@@ -262,19 +262,19 @@
     },
     {
       "task": "E129-DOT-WORKSHOP",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/models/base_workshop.rs",
         "docs/abnahme/E129-doti.md"
       ],
-      "note": "Actual typed paid base workshop expansion, existing measured HomeBase anchors, safe occupancy, preserve Claude model assets; no placeholder art",
-      "updated": "2026-12-27T18:15:59+00:00"
+      "note": "89ccd7f typed paid stage, actual occupancy/anchor tests pending, no actual Claude workshop/lift/garage GLB so visual/debit gate open",
+      "updated": "2026-12-27T18:30:40+00:00"
     },
     {
       "task": "E121-DOT-CONTROLLER",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/session.rs",
         "src/menu/options.rs",
@@ -282,24 +282,24 @@
         "src/preferences.rs",
         "docs/abnahme/E121-doti.md"
       ],
-      "note": "Complete actual native binding capture conflict/draft/apply/cancel UI using typed controller API; integrate R11 baseline, preserve E128 modal",
-      "updated": "2026-12-27T18:15:59+00:00"
+      "note": "Native actual rebind delta e27f953 ready; central CPU and hardware gates pending",
+      "updated": "2026-12-27T18:29:51+00:00"
     },
     {
       "task": "E227-DOT-R4-MESH",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "Actual shared continuous renderer contour on existing exact/coarse owners, eliminate sawtooth not only finer cells; coordinate SurfaceQuery and preserve old fallback and real budget",
-      "updated": "2026-12-27T18:17:01+00:00"
+      "note": "Source 2f397f7 includes shared zero contour and canonical edge; combined CPU/native gates pending",
+      "updated": "2026-12-27T18:32:17+00:00"
     },
     {
       "task": "E125-DOT-TIMELAPSE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/timelapse.rs",
         "src/victory.rs",
@@ -309,21 +309,8 @@
         "docs/abnahme/E125-doti.md",
         "docs/abnahme/E125-ui-doti.md"
       ],
-      "note": "Runtime authoritative record and separate bounded campaign persistence first, real orbital/playback UI if feasible; research save base 4098d9b; user priority R4 other agents",
-      "updated": "2026-12-27T18:17:57+00:00"
-    },
-    {
-      "task": "E227-DOT-R4-SURFACE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/planet/smooth_surface.rs",
-        "src/planet/surface_query.rs",
-        "src/vehicles/terrain_contact.rs",
-        "docs/abnahme/E227-smooth-surface-doti.md"
-      ],
-      "note": "User approves small class-bounded step-assist; shared explicit opt-in smooth contour applies both ray/surface and real vehicle contact, existing exact starter and cliffs preserved",
-      "updated": "2026-12-27T18:22:01+00:00"
+      "note": "Runtime 602f025 and actual UI 2e32125 source ready; central CPU/native and guest transfer pending",
+      "updated": "2026-12-27T18:32:18+00:00"
     },
     {
       "task": "E198-DOT-FEEDBACK",
@@ -335,6 +322,75 @@
       ],
       "note": "Extend existing E187 local report with deliberate typed location/category/bounded annotation and no private data leakage; no automatic sending",
       "updated": "2026-12-27T18:23:43+00:00"
+    },
+    {
+      "task": "E227-DOT-R4-SURFACE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/planet/smooth_surface.rs",
+        "src/planet/surface_query.rs",
+        "src/vehicles/terrain_contact.rs",
+        "src/automation/robots.rs",
+        "docs/abnahme/E227-smooth-surface-doti.md"
+      ],
+      "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
+      "updated": "2026-12-27T18:33:15+00:00"
+    },
+    {
+      "task": "E156-DOT-MODE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/session/mode.rs",
+        "docs/abnahme/E156-doti.md"
+      ],
+      "note": "Typed stable world mode/origin/immutable achievements eligibility, existing test-world and campaign semantics, no retroactive or unsupported success",
+      "updated": "2026-12-27T18:29:51+00:00"
+    },
+    {
+      "task": "E130-DOT-HANGAR",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/game/base_hangar.rs",
+        "docs/abnahme/E130-doti.md"
+      ],
+      "note": "Actual hangar/storage/robot dispatch stage using stable existing fleet/robot ownership and true safe geometry; no duplicate inventory or fabricated model readiness",
+      "updated": "2026-12-27T18:30:41+00:00"
+    },
+    {
+      "task": "E134-DOT-COCKPIT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/cockpit.rs",
+        "docs/abnahme/E134-doti.md"
+      ],
+      "note": "Use real authored vehicle anchors and true simulation instrument values, useful cockpit camera/input contract; no replacement Claude models",
+      "updated": "2026-12-27T18:32:18+00:00"
+    },
+    {
+      "task": "E132-DOT-POWERTRAIN",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/powertrain_parts.rs",
+        "docs/abnahme/E132-doti.md"
+      ],
+      "note": "Typed frozen campaign powertrain parts, actual safe purchase and current vehicle parameters, no free refills or duplicate upgrade paths",
+      "updated": "2026-12-27T18:32:18+00:00"
+    },
+    {
+      "task": "E135-DOT-RECOVERY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/vehicles/recovery.rs",
+        "docs/abnahme/E135-doti.md"
+      ],
+      "note": "Fictional vehicle recovery/rope physics on actual curved terrain, mutual authority and safe disconnect/load; no teleport or real device guidance",
+      "updated": "2026-12-27T18:33:16+00:00"
     }
   ],
   "acks": [
@@ -362,5 +418,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:23:43+00:00"
+  "reported_at": "2026-12-27T18:33:16+00:00"
 }

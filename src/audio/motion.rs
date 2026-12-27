@@ -84,6 +84,7 @@ fn collect(
     mode: Res<InputMode>,
     camera_mode: Res<CameraMode>,
     mut state: ResMut<MotionAudio>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut req: ResMut<AudioRequests>,
 ) {
     let now = epoch.as_ref().map_or(0, |e| e.0);
@@ -191,7 +192,7 @@ fn collect(
     let warning = if let Some(v) = own.and_then(|id| fleet.all.get(&id)) {
         Some((
             WarningSource::Vehicle(v.id),
-            reserve_stage(v.energy, v.capacity(&bal)),
+            reserve_stage(v.energy, v.capacity_researched(&bal, research.as_deref())),
         ))
     } else if let Some(p) = player
         && let Some(pack) = packs.as_ref().and_then(|j| j.state(p.id))

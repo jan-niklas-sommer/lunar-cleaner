@@ -139,8 +139,12 @@ impl Outbox {
         player: PlayerId,
         role: Role,
     ) -> Option<LocalPurchaseToken> {
-        if !matches!(&kind, ActionKind::Buy { .. } | ActionKind::Upgrade { .. })
-            || self.tracked.len() >= 32
+        if !matches!(
+            &kind,
+            ActionKind::Buy { .. }
+                | ActionKind::Upgrade { .. }
+                | ActionKind::ResearchPurchase { .. }
+        ) || self.tracked.len() >= 32
         {
             return None;
         }
@@ -234,8 +238,12 @@ pub struct TickHits(pub Vec<SurfaceHit>);
 #[derive(Resource, Default)]
 pub struct TickThaw(pub Vec<ThawDelta>);
 
-#[derive(Resource,Default)]
-pub struct TickVolume { pub deltas:Vec<crate::planet::excavation::VolumeDelta>, pub receipt:Option<crate::economy::volume::VolumeReceipt>, pub contacts:Vec<crate::planet::excavation::VolumeContactSample> }
+#[derive(Resource, Default)]
+pub struct TickVolume {
+    pub deltas: Vec<crate::planet::excavation::VolumeDelta>,
+    pub receipt: Option<crate::economy::volume::VolumeReceipt>,
+    pub contacts: Vec<crate::planet::excavation::VolumeContactSample>,
+}
 
 #[derive(Resource, Default)]
 pub struct NextSeq(u32);
@@ -340,12 +348,17 @@ pub(crate) struct PreparedChanges {
 impl PreparedChanges {
     /// A resource omitted by the delta retains its current value.
     pub(crate) fn get<'a, T: Resource>(&'a self, current: &'a World) -> &'a T {
-        self.states.get_resource::<T>().unwrap_or_else(|| current.resource::<T>())
+        self.states
+            .get_resource::<T>()
+            .unwrap_or_else(|| current.resource::<T>())
     }
 }
 
 impl Replication {
-    pub(crate) fn prepare_changes(world: &World, blobs: &[StateBlob]) -> Result<PreparedChanges, String> {
+    pub(crate) fn prepare_changes(
+        world: &World,
+        blobs: &[StateBlob],
+    ) -> Result<PreparedChanges, String> {
         let registered = &world.resource::<Self>().0;
         if blobs.len() > registered.len() {
             return Err("Zu viele Zustände im Delta.".into());
@@ -353,9 +366,13 @@ impl Replication {
         let mut keys = Vec::new();
         let mut states = World::new();
         for blob in blobs {
-            let state = registered.iter().find(|state| state.key == blob.key)
+            let state = registered
+                .iter()
+                .find(|state| state.key == blob.key)
                 .ok_or_else(|| format!("Unbekannter Zustand {}", blob.key))?;
-            if keys.contains(&state.key) { return Err(format!("Doppelter Zustand {}", blob.key)); }
+            if keys.contains(&state.key) {
+                return Err(format!("Doppelter Zustand {}", blob.key));
+            }
             (state.apply)(&mut states, &blob.data)
                 .map_err(|error| format!("Ungültiger Zustand {}: {error}", blob.key))?;
             keys.push(state.key);
@@ -654,9 +671,33 @@ pub(crate) fn begin_session_with_campaign_geometry(
     grid: PlanetGrid,
     campaign: Option<FrozenCampaignProfile>,
 ) {
+    let research = campaign.as_ref().map(|p| {
+        crate::economy::research::ResearchState::from_frozen(p.settings())
+            .expect("validated campaign research")
+    });
+    begin_session_with_research_geometry(
+        world, role, player, balancing, seed, grid, campaign, research,
+    );
+}
+pub(crate) fn begin_session_with_research_geometry(
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    seed: u64,
+    grid: PlanetGrid,
+    campaign: Option<FrozenCampaignProfile>,
+    research: Option<crate::economy::research::ResearchState>,
+) {
     world.remove_resource::<FrozenCampaignProfile>();
+    world.remove_resource::<crate::economy::research::ResearchState>();
+    world.insert_resource(crate::economy::research::ResearchFeedback::default());
+    world.insert_resource(crate::economy::research::ResearchPurchaseOutcomes::default());
     if let Some(profile) = campaign {
         world.insert_resource(profile);
+    }
+    if let Some(state) = research {
+        world.insert_resource(state);
     }
     world.insert_resource(IceWorld::new(&grid, balancing.welt.abschluss_prozent));
     world.insert_resource(grid);
@@ -882,6 +923,14 @@ impl Plugin for SessionPlugin {
             .init_resource::<TickHits>()
             .init_resource::<TickThaw>()
             .init_resource::<TickVolume>()
+            .add_message::<crate::economy::research::ResearchPurchaseIntent>()
+            .init_resource::<crate::economy::research::ResearchFeedback>()
+            .init_resource::<crate::economy::research::ResearchPurchaseOutcomes>()
+            .add_systems(Update, crate::economy::research::local_ui)
+            .add_systems(
+                FixedUpdate,
+                crate::economy::research::apply_actions.in_set(SimSet::Systems),
+            )
             .replicate::<RoundInfo>("runde")
             .replicate::<Players>("spieler")
             .replicate::<crate::player::jetpack::Jetpacks>("jetpacks")
@@ -907,6 +956,14 @@ impl Plugin for SessionPlugin {
                     .run_if(in_state(GameState::Playing)),
             )
             .add_systems(FixedUpdate, begin_tick.in_set(SimSet::Input))
+            .add_systems(
+                FixedUpdate,
+                crate::tools::thermal::campaign_melt_bonus
+                    .after(SimSet::Tools)
+                    .before(SimSet::Thaw)
+                    .run_if(simulation_advances)
+                    .run_if(in_state(GameState::Playing)),
+            )
             .add_systems(
                 FixedUpdate,
                 discard_stale_purchase_transmissions

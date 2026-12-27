@@ -4,6 +4,7 @@ pub mod early;
 pub mod grip;
 pub mod heavy;
 pub mod home_base;
+pub mod instances;
 pub mod jetpack;
 pub mod player;
 pub mod registry;
@@ -20,6 +21,7 @@ impl Plugin for ModelsPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((
             registry::RegistryPlugin,
+            instances::InstanceAuditPlugin,
             player::PlayerModelsPlugin,
             bots::BotModelsPlugin,
             transport::TransportModelsPlugin,

@@ -26,7 +26,10 @@ use crate::{
     automation::{drivers::Helpers, robots::Robots},
     balancing::{Balancing, ToolSettings, catalog},
     economy::ledger::{BuyError, Ledger},
-    input::{CameraMode, InputMode, Toasts},
+    input::{
+        CameraMode, InputMode, Toasts,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame, GamepadConfig, InputGlyphs},
+    },
     menu::{
         icon_motion::{self, CueKind, IconMotionAnchor, IconMotionCues},
         illustration::icon_node,
@@ -122,7 +125,9 @@ impl Plugin for ShopPlugin {
                     purchase_status,
                     placement_feedback,
                     scroll_catalog,
+                    controller_tab,
                     refresh_panel,
+                    controller_captions,
                     style_buttons,
                 )
                     .chain()
@@ -277,15 +282,22 @@ fn toggle_shop(
     mut mode: ResMut<InputMode>,
     mut origin: ResMut<ShopOrigin>,
     mut signals: ResMut<UiSignals>,
+    frame: Option<Res<ControllerFrame>>,
 ) {
+    let open = frame
+        .as_ref()
+        .is_some_and(|f| f.play_context() && f.pressed(ControlAction::OpenShop));
+    let back = frame
+        .as_ref()
+        .is_some_and(|f| f.context == ControllerContext::Shop && f.pressed(ControlAction::Back));
     match *mode {
-        InputMode::Play if keys.just_pressed(KeyCode::KeyB) => {
+        InputMode::Play if keys.just_pressed(KeyCode::KeyB) || open => {
             *origin = ShopOrigin::Mobile;
             *mode = InputMode::Shop;
             signals.emit(UiSignal::Activate);
         }
         InputMode::Shop
-            if keys.just_pressed(KeyCode::KeyB) || keys.just_pressed(KeyCode::Escape) =>
+            if keys.just_pressed(KeyCode::KeyB) || keys.just_pressed(KeyCode::Escape) || back =>
         {
             keys.clear_just_pressed(KeyCode::Escape);
             mouse.reset(MouseButton::Left);
@@ -334,6 +346,8 @@ fn choose_tool(
     mut outbox: ResMut<Outbox>,
     mut scrolled: Local<f32>,
     mut pending: Local<Option<(String, f32)>>,
+    frame: Option<Res<ControllerFrame>>,
+    epoch: Option<Res<SnapshotEpoch>>,
 ) {
     let player = players.get(local.0);
     if *mode != InputMode::Play
@@ -348,8 +362,17 @@ fn choose_tool(
         MouseScrollUnit::Line => scroll.delta.y,
         MouseScrollUnit::Pixel => scroll.delta.y / SCROLL_PIXELS_PER_STEP,
     };
-    let steps = scrolled.trunc();
+    let mut steps = scrolled.trunc();
     *scrolled -= steps;
+    if steps == 0. {
+        if let Some(frame) = frame.as_ref().filter(|f| {
+            f.context == ControllerContext::Walk
+                && epoch.as_ref().is_some_and(|e| f.current_for(local.0, e.0))
+        }) {
+            steps = (frame.pressed(ControlAction::NextTool) as i8
+                - frame.pressed(ControlAction::PreviousTool) as i8) as f32;
+        }
+    }
     let digit = DIGITS.iter().position(|key| keys.just_pressed(*key));
     if steps == 0.0 && digit.is_none() {
         return;
@@ -1937,6 +1960,7 @@ struct Panel {
     list: Entity,
     message: Entity,
     recovery: Entity,
+    close_caption: Entity,
 }
 fn sync_panel(
     mut commands: Commands,
@@ -2106,7 +2130,7 @@ fn spawn_panel(
         })
         .add_children(&[money_mark, account_text])
         .id();
-    let (close, _) = spawn_button(
+    let (close, close_caption) = spawn_button(
         commands,
         art,
         lang.text("Schließen [B / Esc]", "Close [B / Esc]"),
@@ -2206,6 +2230,7 @@ fn spawn_panel(
         list,
         message,
         recovery,
+        close_caption,
     }
 }
 fn spawn_button(
@@ -2576,6 +2601,7 @@ fn scroll_catalog(
     mode: Res<InputMode>,
     ui: Res<ShopUi>,
     mut areas: Query<(&ComputedNode, &mut ScrollPosition)>,
+    frame: Option<Res<ControllerFrame>>,
 ) {
     if *mode != InputMode::Shop {
         return;
@@ -2588,9 +2614,14 @@ fn scroll_catalog(
     };
     let visible = node.size().y * node.inverse_scale_factor;
     let max = ((node.content_size().y - node.size().y) * node.inverse_scale_factor).max(0.);
-    let delta = if keys.just_pressed(KeyCode::PageDown) {
+    let pressed = |action| {
+        frame
+            .as_ref()
+            .is_some_and(|f| f.context == ControllerContext::Shop && f.pressed(action))
+    };
+    let delta = if keys.just_pressed(KeyCode::PageDown) || pressed(ControlAction::PageDown) {
         visible * 0.82
-    } else if keys.just_pressed(KeyCode::PageUp) {
+    } else if keys.just_pressed(KeyCode::PageUp) || pressed(ControlAction::PageUp) {
         -visible * 0.82
     } else if keys.just_pressed(KeyCode::ArrowDown) {
         58.
@@ -2605,6 +2636,83 @@ fn scroll_catalog(
         scroll.y = max;
     } else if delta != 0. {
         scroll.y = (scroll.y + delta).clamp(0., max);
+    }
+}
+/// Native catalogue buttons are the same observers used by mouse and keyboard.
+fn controller_tab(
+    mut commands: Commands,
+    mode: Res<InputMode>,
+    frame: Option<Res<ControllerFrame>>,
+    ui: Res<ShopUi>,
+    buttons: Query<(Entity, &ShopButton), Without<InteractionDisabled>>,
+) {
+    if *mode != InputMode::Shop {
+        return;
+    }
+    let Some(f) = frame
+        .as_ref()
+        .filter(|f| f.context == ControllerContext::Shop)
+    else {
+        return;
+    };
+    let d = f.pressed(ControlAction::UiValueUp) as i8 - f.pressed(ControlAction::UiValueDown) as i8;
+    if d == 0 {
+        return;
+    }
+    let current = TABS.iter().position(|(t, _)| *t == ui.tab).unwrap_or(0);
+    let next = TABS[(current as isize + d as isize).rem_euclid(TABS.len() as isize) as usize].0;
+    if let Some((entity, _)) = buttons
+        .iter()
+        .find(|(_, b)| matches!(**b, ShopButton::Tab(tab) if tab == next))
+    {
+        commands.trigger(Activate { entity });
+    }
+}
+/// Keep control glyphs live; no new quote, order or UI model is introduced.
+fn controller_captions(
+    ui: Res<ShopUi>,
+    frame: Option<Res<ControllerFrame>>,
+    config: Option<Res<GamepadConfig>>,
+    mut texts: Query<&mut Text>,
+) {
+    let Some(panel) = ui.panel else {
+        return;
+    };
+    let Some((f, c)) = frame.as_deref().zip(config.as_deref()) else {
+        return;
+    };
+    let lang = panel.language;
+    let close = f.ui_symbol(c, ControlAction::Back, "B / Esc");
+    if let Ok(mut caption) = texts.get_mut(panel.close_caption) {
+        caption.set_if_neq(Text::new(format!(
+            "{} [{close}]",
+            lang.text("Schließen", "Close")
+        )));
+    }
+    if ui.message.is_empty() && matches!(f.glyphs, InputGlyphs::Controller(_)) {
+        let nav = |a| f.ui_symbol(c, a, "");
+        if let Ok(mut hint) = texts.get_mut(panel.message) {
+            hint.set_if_neq(Text::new(format!(
+                "{} · {}/{} {} · {}/{} {} · {} {}",
+                lang.text("Host bestätigt Kauf", "Host confirms purchases"),
+                nav(ControlAction::UiPrevious),
+                nav(ControlAction::UiNext),
+                lang.text("Fokus", "focus"),
+                nav(ControlAction::UiValueDown),
+                nav(ControlAction::UiValueUp),
+                lang.text("Reiter", "tabs"),
+                nav(ControlAction::UiActivate),
+                lang.text("Auswählen", "select")
+            )));
+        }
+    } else if ui.message.is_empty() {
+        // Restore immediately on keyboard/mouse device change, independent of price tick.
+        if let Ok(mut hint) = texts.get_mut(panel.message) {
+            hint.set_if_neq(Text::new(lang.text(
+                "Kauf bestätigt der Host · Mausrad oder Bild ↑/↓: blättern",
+                "Host confirms purchases · Mouse wheel or Page Up/Down to scroll",
+            )));
+        }
     }
 }
 fn refresh_panel(
@@ -3299,6 +3407,94 @@ mod scanner_purchase_tests {
 #[cfg(test)]
 mod catalog_ui_tests {
     use super::*;
+    #[test]
+    fn e121_shop_real_native_controller_activation_preserves_purchase_identity() {
+        use crate::input::gamepad::{PadControl, producer_fixture as f};
+        use bevy::ecs::system::RunSystemOnce;
+        let mut a = f::app(Role::Guest);
+        a.insert_resource(Time::<()>::default())
+            .insert_resource(NetStatus::Connected)
+            .insert_resource(PlanetGrid::new(300., 2000.))
+            .init_resource::<InputFocus>()
+            .init_resource::<UiSignals>()
+            .init_resource::<ShopUi>()
+            .init_resource::<ShopOrigin>()
+            .init_resource::<BuildMode>()
+            .init_resource::<PurchaseFeedback>()
+            .init_resource::<Jetpacks>()
+            .init_resource::<Robots>()
+            .init_resource::<Helpers>()
+            .init_resource::<Buildings>()
+            .init_resource::<Inventory>()
+            .init_resource::<Ledger>();
+        a.world_mut()
+            .resource_mut::<Inventory>()
+            .tools
+            .insert("atem".into());
+        a.world_mut().resource_mut::<Ledger>().money = 10000.;
+        a.add_observer(on_activate);
+        a.add_systems(Update, (toggle_shop, choose_tool, controller_tab).chain());
+        let pad = f::connect(&mut a);
+        f::button(&mut a, pad, PadControl::Right, 1.);
+        assert_eq!(*a.world().resource::<InputMode>(), InputMode::Shop);
+        f::button(&mut a, pad, PadControl::Right, 0.);
+        a.update();
+        let (row, index) = a
+            .world_mut()
+            .run_system_once(|stock: Stock| {
+                stock
+                    .rows(Tab::Werkzeuge)
+                    .into_iter()
+                    .find_map(|r| {
+                        let index = r.entries.iter().position(|e| {
+                            matches!(&e.click,Click::Buy(i) if i.key=="feuerstock")
+                                && e.blocked.is_none()
+                        })?;
+                        Some((r, index))
+                    })
+                    .expect("real affordable tool row")
+            })
+            .unwrap();
+        let w = a.world_mut();
+        let parent = w.spawn(TabGroup::modal()).id();
+        let label = w.spawn_empty().id();
+        let button = w
+            .spawn((
+                ShopButton::Entry(0, index),
+                WidgetButton,
+                TabIndex(0),
+                InheritedVisibility::VISIBLE,
+            ))
+            .id();
+        w.entity_mut(parent).add_child(button);
+        w.resource_mut::<ShopUi>().rows.push(RowView {
+            row,
+            title: label,
+            detail: None,
+            labels: vec![],
+            quotes: vec![],
+            preview: None,
+        });
+        w.resource_mut::<InputFocus>()
+            .set(button, FocusCause::Navigated);
+        f::button(&mut a, pad, PadControl::South, 1.);
+        let actions = f::actions(&mut a);
+        assert_eq!(actions.len(), 1);
+        assert!(
+            matches!(&actions[0],ActionKind::Buy{item,..} if item.category==Category::Werkzeug && item.key=="feuerstock")
+        );
+        assert!(a.world().resource::<ShopUi>().pending.is_some());
+        a.update(); // held button is not a new order
+        assert!(f::actions(&mut a).is_empty());
+        f::button(&mut a, pad, PadControl::South, 0.);
+        f::button(&mut a, pad, PadControl::South, 1.); // pending purchase denies duplicate
+        assert!(f::actions(&mut a).is_empty());
+        f::button(&mut a, pad, PadControl::South, 0.);
+        f::button(&mut a, pad, PadControl::East, 1.);
+        assert_eq!(*a.world().resource::<InputMode>(), InputMode::Play);
+        assert!(a.world().resource::<ShopUi>().pending.is_some());
+    }
+
     #[test]
     fn same_workbench_and_mobile_purchase_state() {
         let mut mode = InputMode::Play;

@@ -1,9 +1,11 @@
 //! E235 static clear atmosphere for genuine ordinary/sandbox Volume rounds
 //! and the explicit E226 art candidate. Existing one E169 pass over the unchanged
-//! native starfield cubemap; no day/night clock, weather or second light rig.
+//! native starfield cubemap. Explicit campaign uses E126/E127; no second
+//! clock, weather simulation, sky pass or light rig.
 use crate::{
+    balancing::strata::WorldProfile,
     game::home_base::HomeBase,
-    input::InputMode,
+    input::{CameraMode, InputMode},
     local_presentation::LocalPresentationSet,
     palette::{self, SunKey, e226_preview_enabled},
     planet::{
@@ -12,20 +14,27 @@ use crate::{
         ice::IceWorld,
         regrowth::GrowthKind,
         surface_query::outer_radius_world,
+        weather::{WeatherField, WeatherSample},
     },
     preferences::Preferences,
     session::{FrozenCampaignProfile, GameState, Role, SnapshotEpoch},
     studio::{
-        StudioInputs, StudioSet,
+        CameraFeed, StudioInputs, StudioSet,
         sky::{self, PaintedSky, RadialFrame, SkyInput, SkyMood, SkyPresentation},
+        weather_fx::{WEATHER_LAYER, WeatherPresentation},
     },
+    studio_weather_adapter::{self, CampaignWeather, station_precip_shelter, station_shelter},
     test_world::{self, Mode},
+    vehicles::{
+        drive::CockpitView,
+        fleet::{Fleet, VehicleKind},
+    },
     world_origin::MainCamera,
 };
 use bevy::{
     camera::{Exposure, visibility::RenderLayers},
     ecs::system::SystemParam,
-    light::Skybox,
+    light::{Skybox, VolumetricFog, VolumetricLight},
     math::DVec3,
     prelude::*,
 };
@@ -152,6 +161,10 @@ struct CampaignContext<'w> {
     home: Option<Res<'w, HomeBase>>,
     role: Option<Res<'w, Role>>,
     prefs: Option<Res<'w, Preferences>>,
+    mode: Option<Res<'w, InputMode>>,
+    camera_mode: Option<Res<'w, CameraMode>>,
+    cockpit: Option<Res<'w, CockpitView>>,
+    fleet: Option<Res<'w, Fleet>>,
     ambient: Option<ResMut<'w, GlobalAmbientLight>>,
 }
 fn campaign_frame(
@@ -160,6 +173,7 @@ fn campaign_frame(
     grid: &PlanetGrid,
     ice: &IceWorld,
     camera: DVec3,
+    weather: WeatherSample,
 ) -> Result<CampaignDaylight, String> {
     let volume = ice.volume().ok_or("E126 needs actual volume round")?;
     if !home.initialized
@@ -178,10 +192,16 @@ fn campaign_frame(
     let canopy = terrain_forest_cover(expected_canopy, full.surface.remaining_m)?;
     let instant = DaylightCycle::from_settings(&frozen.settings().tag_nacht, home.anchor)?
         .instant(volume.simulation_tick);
-    // Fixed clear optical input until the independently owned E127
-    // authoritative weather adapter supplies confirmed weather. No local
-    // weather RNG, second clock or extra lighting simulation is invented.
-    let observer = instant.observer(camera, 1., 0.05, orbit, canopy)?;
+    if weather.tick != instant.tick {
+        return Err("E127 mismatched confirmed tick".into());
+    }
+    let clarity = physical_clarity(weather);
+    let mut observer = instant.observer(camera, clarity, weather.cloud_cover, orbit, canopy)?;
+    // Same physical storm shade even when local fog or particles are off.
+    // E176 applies the sky optical multiplier separately at ApplyInputs;
+    // no additional directional light or ambient source is created.
+    observer.light.sun_multiplier *= 1. - 0.65 * weather.storm;
+    observer.light.ambient_multiplier *= 1. + 0.13 * weather.storm;
     let station_factor = instant.station_light_factor(home.anchor)?;
     Ok(CampaignDaylight {
         instant,
@@ -189,6 +209,103 @@ fn campaign_frame(
         station_factor,
     })
 }
+
+/// Weather sample and optical caps all use the same local absolute observer.
+/// Cache only immutable field parameters; sample the real tick/surface every
+/// feed. A different frozen profile invalidates the cache immediately.
+fn campaign_weather(
+    cache: &mut Option<(WorldProfile, WeatherField)>,
+    camera: CameraFeed,
+    ctx: &CampaignContext,
+    grid: &PlanetGrid,
+    ice: &IceWorld,
+) -> Result<(CampaignWeather, WeatherPresentation), String> {
+    let volume = ice.volume().ok_or("E127 needs actual volume round")?;
+    if cache
+        .as_ref()
+        .is_none_or(|(profile, _)| profile != &volume.profile)
+    {
+        *cache = Some((
+            volume.profile.clone(),
+            WeatherField::from_profile(&volume.profile)?,
+        ));
+    }
+    let Some((_, field)) = cache.as_ref() else {
+        return Err("E127 missing weather field".into());
+    };
+    let sample = field.sample_at(volume, grid, camera.absolute_position)?;
+    let home = ctx.home.as_deref().ok_or("E127 missing actual home")?;
+    // A chase camera is outdoors even when its driver is seated. Only the
+    // real active cockpit (asset/seat resolved) is sheltered for closed kinds.
+    // Photo mode owns its independently movable camera, not the seat pose.
+    let closed_cockpit = ctx.mode.as_deref() != Some(&InputMode::Photo)
+        && ctx.cockpit.as_deref().is_some_and(|c| c.active)
+        && ctx.camera_mode.as_deref().is_some_and(|m| match m {
+            CameraMode::Vehicle(id) => ctx
+                .fleet
+                .as_deref()
+                .and_then(|f| f.all.get(id))
+                .is_some_and(|v| v.kind != VehicleKind::Hovercraft),
+            _ => false,
+        });
+    let shelter = if closed_cockpit {
+        1.
+    } else {
+        station_shelter(home, camera.absolute_position)
+    };
+    let weather = CampaignWeather {
+        sample,
+        camera: camera.entity,
+        observer: camera.absolute_position,
+        shelter,
+        exterior: !closed_cockpit,
+    };
+    let fallback = Preferences::default();
+    let prefs = ctx.prefs.as_deref().unwrap_or(&fallback);
+    let source = sample.presentation(
+        weather.exterior,
+        station_precip_shelter(home, sample),
+        prefs.reduce_flash,
+    );
+    let mut view = studio_weather_adapter::presentation(
+        Some(&source),
+        Some(camera),
+        prefs.graphics,
+        prefs.reduced_motion,
+        prefs.reduce_flash,
+    )
+    .ok_or("E127 invalid real view")?;
+    // E176 density textures are reused until geometry changes. Its spherical
+    // tangent patch is a visual approximation: keep curvature at the frozen
+    // nominal radius, anchor it exactly to the real current ice surface.
+    // This avoids rebuilding 3D textures for every sub-metre relief change.
+    view.geometry.planet_radius_m = grid.radius() as f32;
+    view.validate()?;
+    Ok((weather, view))
+}
+fn physical_clarity(weather: WeatherSample) -> f32 {
+    1. - (0.52 * weather.storm + 0.20 * weather.fog).min(0.76)
+}
+fn sky_for_weather(
+    mut input: SkyInput,
+    weather: WeatherSample,
+    view: &WeatherPresentation,
+) -> SkyInput {
+    // StudioSet::ApplyInputs owns one multiply of E176's sky optics. Feed
+    // the residual instead of dimming twice. The physical storm sky remains
+    // visible even if local particle/fog effects are entirely disabled.
+    let optics = view.optics();
+    input.clarity = (physical_clarity(weather) / optics.sky_clarity).min(1.);
+    if !view.active() {
+        input.intensity *= 1. - 0.42 * weather.storm;
+    }
+    input
+}
+
+/// The existing audio collector must consume the exact resource published
+/// this frame, before the one Studio apply-inputs pass. No second feed.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct CampaignWeatherFeed;
 
 #[derive(Clone, Copy)]
 struct ExposureOwner {
@@ -310,6 +427,7 @@ fn feed(
     mut suns: Query<(&mut Transform, &mut DirectionalLight, Has<SunKey>)>,
     mut campaign: CampaignContext,
     mut was_campaign: Local<bool>,
+    mut weather_cache: Local<Option<(WorldProfile, WeatherField)>>,
     cameras: Query<
         (
             Entity,
@@ -341,6 +459,9 @@ fn feed(
             palette::restore_campaign_light(grid.as_deref(), &mut light, &mut transform, ambient);
         }
         commands.remove_resource::<CampaignDaylight>();
+        commands.remove_resource::<CampaignWeather>();
+        inputs.weather = None;
+        *weather_cache = None;
         *was_campaign = false;
     }
     let current = (|| {
@@ -361,21 +482,26 @@ fn feed(
             if !canonical || campaign.ambient.is_none() {
                 return None;
             }
-            Some(
-                campaign_frame(
-                    campaign.frozen.as_deref()?,
-                    campaign.home.as_deref()?,
-                    grid,
-                    ice,
-                    c.absolute_position,
-                )
-                .ok()?,
+            let (weather, view) =
+                campaign_weather(&mut weather_cache, c, &campaign, grid, ice).ok()?;
+            let day = campaign_frame(
+                campaign.frozen.as_deref()?,
+                campaign.home.as_deref()?,
+                grid,
+                ice,
+                c.absolute_position,
+                weather.sample,
             )
+            .ok()?;
+            Some((day, weather, view))
         } else {
             None
         };
-        let (input, art) = if let Some(d) = frame {
-            (d.observer.sky, d.observer.painted)
+        let (input, art) = if let Some((d, weather, view)) = frame.as_ref() {
+            (
+                sky_for_weather(d.observer.sky, weather.sample, view),
+                d.observer.painted,
+            )
         } else {
             camera_sky(grid, ice, c.absolute_position, sun.rotation * Vec3::Z).ok()?
         };
@@ -387,7 +513,7 @@ fn feed(
             detach_layer(&mut commands, entity, layers, owner);
         }
     }
-    let Some((entity, layers, owner, input, art, daylight)) = current else {
+    let Some((entity, layers, owner, input, art, frame)) = current else {
         if *was_campaign {
             if let (Ok((mut transform, mut light, true)), Some(ambient)) =
                 (suns.single_mut(), campaign.ambient.as_deref_mut())
@@ -400,6 +526,8 @@ fn feed(
                 );
             }
             commands.remove_resource::<CampaignDaylight>();
+            commands.remove_resource::<CampaignWeather>();
+            inputs.weather = None;
             *was_campaign = false;
         }
         // Actual main menu, legacy/load or missing/invalid camera/surface:
@@ -411,7 +539,8 @@ fn feed(
         }
         return;
     };
-    if let Some(daylight) = daylight {
+    let dynamic = frame.is_some();
+    if let Some((daylight, weather, view)) = frame {
         if let (Ok((mut transform, mut light, true)), Some(ambient)) =
             (suns.single_mut(), campaign.ambient.as_deref_mut())
         {
@@ -430,6 +559,8 @@ fn feed(
         }
         *was_campaign = true;
         commands.insert_resource(daylight);
+        commands.insert_resource(weather);
+        inputs.weather = Some(view);
     }
     if layers.is_none_or(|mask| !mask.iter().any(|i| i == sky::SKY_LAYER)) {
         let mask = layers.cloned().unwrap_or_default().with(sky::SKY_LAYER);
@@ -446,7 +577,7 @@ fn feed(
             originally_implicit: false,
         });
     }
-    if owner.is_none() && daylight.is_none() {
+    if owner.is_none() && !dynamic {
         // Preserve the established native review log contract; ordinary play
         // has its own one-per-activation line, never a fake review marker.
         match *mode {
@@ -475,11 +606,145 @@ fn feed(
         input,
         // Decorative movement respects accessibility. Day/solar phase is
         // still the actual frozen volume tick, even with reduced motion.
-        reduced_motion: daylight.is_none()
-            || campaign.prefs.as_deref().is_some_and(|p| p.reduced_motion),
+        reduced_motion: !dynamic || campaign.prefs.as_deref().is_some_and(|p| p.reduced_motion),
         layer: sky::SKY_LAYER,
     });
 }
+/// Add only the E176 camera layer and the opt-in native fog component. Keep
+/// all pre-existing masks/camera state; photo capture already copies these.
+#[derive(Component, Clone, Copy)]
+struct WeatherCamera {
+    added_layer: bool,
+    originally_implicit: bool,
+    previous_fog: Option<VolumetricFog>,
+    last_fog: Option<VolumetricFog>,
+}
+#[derive(Component)]
+struct WeatherSun;
+fn same_fog(a: VolumetricFog, b: VolumetricFog) -> bool {
+    a.ambient_color == b.ambient_color
+        && a.ambient_intensity == b.ambient_intensity
+        && a.step_count == b.step_count
+        && a.jitter == b.jitter
+}
+fn detach_weather_camera(
+    commands: &mut Commands,
+    entity: Entity,
+    layers: Option<&RenderLayers>,
+    fog: Option<&VolumetricFog>,
+    owner: WeatherCamera,
+) {
+    let mut e = commands.entity(entity);
+    if owner.added_layer {
+        if let Some(layers) = layers.filter(|m| m.iter().any(|i| i == WEATHER_LAYER)) {
+            let mask = layers.clone().without(WEATHER_LAYER);
+            if owner.originally_implicit && mask == RenderLayers::default() {
+                e.try_remove::<RenderLayers>();
+            } else {
+                e.try_insert(mask);
+            }
+        }
+    }
+    if fog
+        .copied()
+        .zip(owner.last_fog)
+        .is_some_and(|(a, b)| same_fog(a, b))
+    {
+        if let Some(previous) = owner.previous_fog {
+            e.try_insert(previous);
+        } else {
+            e.try_remove::<VolumetricFog>();
+        }
+    }
+    e.try_remove::<WeatherCamera>();
+}
+fn weather_view(
+    mut commands: Commands,
+    inputs: Res<StudioInputs>,
+    weather: Option<Res<CampaignWeather>>,
+    cameras: Query<
+        (
+            Entity,
+            Option<&RenderLayers>,
+            Option<&VolumetricFog>,
+            Option<&StaticSkyCamera>,
+            Option<&WeatherCamera>,
+        ),
+        With<MainCamera>,
+    >,
+    owners: Query<(
+        Entity,
+        Option<&RenderLayers>,
+        Option<&VolumetricFog>,
+        &WeatherCamera,
+    )>,
+    suns: Query<(Entity, Has<VolumetricLight>, Has<WeatherSun>), With<SunKey>>,
+) {
+    let selected = weather.as_deref().zip(inputs.camera).and_then(|(w, c)| {
+        let view = inputs.weather.as_ref().filter(|v| v.active())?;
+        if !w.matches(c) {
+            return None;
+        }
+        let (entity, mask, fog, sky, owner) = cameras.get(c.entity).ok()?;
+        Some((entity, mask, fog, sky, owner, view.fog_view()))
+    });
+    for (entity, mask, fog, owner) in &owners {
+        if selected.as_ref().is_none_or(|(e, ..)| *e != entity) {
+            detach_weather_camera(&mut commands, entity, mask, fog, *owner);
+        }
+    }
+    let fog_active = selected
+        .as_ref()
+        .is_some_and(|(_, _, _, _, _, f)| f.is_some());
+    for (entity, existing, own) in &suns {
+        let mut e = commands.entity(entity);
+        if fog_active && !existing {
+            e.try_insert((VolumetricLight, WeatherSun));
+        } else if !fog_active && own {
+            e.try_remove::<(VolumetricLight, WeatherSun)>();
+        }
+    }
+    let Some((entity, mask, fog, sky, owner, desired_fog)) = selected else {
+        return;
+    };
+    let added = mask.is_none_or(|m| !m.iter().any(|i| i == WEATHER_LAYER));
+    let mut ownership = owner.copied().unwrap_or(WeatherCamera {
+        added_layer: added,
+        originally_implicit: mask.is_none() || sky.is_some_and(|s| s.originally_implicit),
+        previous_fog: fog.copied(),
+        last_fog: None,
+    });
+    let mut e = commands.entity(entity);
+    if added {
+        e.try_insert(mask.cloned().unwrap_or_default().with(WEATHER_LAYER));
+        ownership.added_layer = true;
+    }
+    if let Some(desired) = desired_fog {
+        // If another camera owner has deliberately changed native fog, don't
+        // replace it and later restore an obsolete value over that owner.
+        if ownership
+            .last_fog
+            .is_some_and(|last| fog.is_none_or(|actual| !same_fog(*actual, last)))
+        {
+            ownership.previous_fog = fog.copied();
+        }
+        if fog.is_none_or(|current| !same_fog(*current, desired)) {
+            e.try_insert(desired);
+        }
+        ownership.last_fog = Some(desired);
+    } else if let Some(last) = ownership.last_fog.take() {
+        if fog.is_some_and(|actual| same_fog(*actual, last)) {
+            if let Some(previous) = ownership.previous_fog {
+                e.try_insert(previous);
+            } else {
+                e.try_remove::<VolumetricFog>();
+            }
+        }
+        ownership.previous_fog = None;
+    }
+    e.try_insert(ownership);
+}
+
 pub struct ArtSkyPreviewPlugin;
 impl ArtSkyPreviewPlugin {
     fn install(app: &mut App, mode: Option<StaticSkyMode>) {
@@ -488,7 +753,11 @@ impl ArtSkyPreviewPlugin {
         // valid Volume view. No painted resource/layer left in menu/legacy.
         app.insert_resource(mode).add_systems(
             Update,
-            (feed, adapt_campaign_exposure)
+            (
+                feed.in_set(CampaignWeatherFeed),
+                weather_view,
+                adapt_campaign_exposure,
+            )
                 .chain()
                 .after(LocalPresentationSet::Feed)
                 .before(StudioSet::ApplyInputs),
@@ -616,6 +885,249 @@ mod tests {
         w.resource_mut::<StudioInputs>().camera = Some(feed);
         ArtSkyPreviewPlugin::install(&mut app, Some(StaticSkyMode::OrdinaryVolume));
         (app, sun, camera, original, feed)
+    }
+
+    #[test]
+    fn e127_real_campaign_weather_shared_front_audio_caps_and_landing() {
+        use crate::{
+            audio::{mixer::AudioRequests, studio_ambience::StudioAmbiencePlugin},
+            planet::weather::adapter_front_witness,
+            session::{
+                LocalPlayer, Players,
+                types::{PlayerId, PlayerPose},
+            },
+            studio::display::Level,
+        };
+        let (grid, mut ice) = volume_world();
+        let (tick, a, b) = adapter_front_witness(ice.volume_mut().unwrap(), &grid);
+        let attach_audio = |app: &mut App, player: PlayerId, pos: DVec3| {
+            let mut players = Players::default();
+            players.join(
+                player,
+                PlayerPose {
+                    pos,
+                    look: pos.normalize().any_orthonormal_vector(),
+                },
+            );
+            app.insert_resource(LocalPlayer(player))
+                .insert_resource(players)
+                .init_resource::<Fleet>()
+                .init_resource::<CameraMode>()
+                .init_resource::<AudioRequests>()
+                .init_resource::<Preferences>()
+                .add_plugins(StudioAmbiencePlugin);
+        };
+        let move_camera = |app: &mut App, mut feed: CameraFeed, pos: DVec3| {
+            feed.absolute_position = pos;
+            feed.render_origin = pos;
+            app.world_mut().resource_mut::<StudioInputs>().camera = Some(feed);
+        };
+        let (mut host, sun, cam, _, hf) = real_campaign_fixture(Role::Host, tick);
+        let (mut guest, _, _, _, gf) = real_campaign_fixture(Role::Guest, tick);
+        attach_audio(&mut host, PlayerId::HOST, a);
+        attach_audio(&mut guest, PlayerId::GUEST, b);
+        // Unlike the historical E126 fixture, do not start pre-registered on
+        // E176's layer: prove real acquisition and release of its own bit.
+        host.world_mut()
+            .entity_mut(cam)
+            .insert(RenderLayers::from_layers(&[0, 17]));
+        move_camera(&mut host, hf, a);
+        move_camera(&mut guest, gf, b);
+        host.update();
+        guest.update();
+        let hs = host.world().resource::<CampaignWeather>().sample;
+        let gs = guest.world().resource::<CampaignWeather>().sample;
+        assert_eq!(hs.tick, tick);
+        assert_eq!(gs.tick, tick);
+        assert!(hs.storm - gs.storm > 0.30);
+        assert!(hs.visibility_factor < 1.);
+        let read = host.world().resource::<StudioInputs>();
+        let view = read.weather.as_ref().unwrap();
+        let sound = read.ambience.unwrap();
+        let sky = read.sky.as_ref().unwrap();
+        assert_eq!(sound.wind, hs.wind);
+        assert_eq!(sound.storm, hs.storm);
+        assert_eq!(
+            host.world().resource::<PaintedSky>().cloud_cover,
+            hs.cloud_cover
+        );
+        assert!(
+            (sky.input.clarity * view.optics().sky_clarity - physical_clarity(hs)).abs() < 1e-6
+        );
+        assert!(view.optics().flash > 0.);
+        assert!((view.input.origin_world + view.input.radial_up_world * 2.).length() < 1e-4);
+        assert!(
+            host.world()
+                .get::<RenderLayers>(cam)
+                .unwrap()
+                .iter()
+                .any(|i| i == WEATHER_LAYER)
+        );
+        assert!(host.world().get::<VolumetricFog>(cam).is_some());
+        assert!(host.world().get::<VolumetricLight>(sun).is_some());
+        // Same confirmed tick and actual same observer after rejoin, neither
+        // wall clock nor independent climate state on the receiving peer.
+        move_camera(&mut guest, gf, a);
+        guest.update();
+        assert_eq!(guest.world().resource::<CampaignWeather>().sample, hs);
+        guest.world_mut().insert_resource(SnapshotEpoch(2));
+        guest.update();
+        assert_eq!(guest.world().resource::<CampaignWeather>().sample, hs);
+        // Low fog and disabled/reduced-flash are presentation policy only.
+        {
+            let mut p = host.world_mut().resource_mut::<Preferences>();
+            p.graphics.fog = Level::Low;
+            p.graphics.particles = Level::Off;
+            p.reduce_flash = true;
+            p.reduced_motion = true;
+        }
+        host.update();
+        let read = host.world().resource::<StudioInputs>();
+        let view = read.weather.as_ref().unwrap();
+        assert_eq!(
+            view.quality,
+            crate::studio::weather_fx::WeatherQuality::GroundLow
+        );
+        assert_eq!(view.input.snow, 0.);
+        assert_eq!(view.input.ice_rain, 0.);
+        assert_eq!(view.optics().flash, 0.);
+        assert!(view.reduced_motion);
+        assert_eq!(read.ambience.unwrap().storm, hs.storm);
+        assert_eq!(host.world().resource::<CampaignWeather>().sample, hs);
+        host.world_mut().resource_mut::<Preferences>().graphics.fog = Level::Off;
+        host.update();
+        let read = host.world().resource::<StudioInputs>();
+        assert!(!read.weather.as_ref().unwrap().active());
+        assert_eq!(read.ambience.unwrap().storm, hs.storm);
+        assert!(host.world().get::<VolumetricFog>(cam).is_none());
+        assert!(host.world().get::<VolumetricLight>(sun).is_none());
+        let layers = host.world().get::<RenderLayers>(cam).unwrap();
+        assert!(layers.iter().any(|i| i == 17));
+        assert!(!layers.iter().any(|i| i == WEATHER_LAYER));
+        // Actual landing vs high altitude: same seeded world/tick, no physics
+        // command, no artificial camera-space fog or render-distance weather.
+        let orbit = a.normalize() * (a.length() + grid.radius() * 0.13);
+        move_camera(&mut host, hf, orbit);
+        host.update();
+        let high = host.world().resource::<CampaignWeather>().sample;
+        assert_eq!(high.fog, 0.);
+        assert_eq!(high.storm, 0.);
+        assert_eq!(high.visibility_factor, 1.);
+        move_camera(&mut host, hf, a);
+        host.update();
+        assert_eq!(host.world().resource::<CampaignWeather>().sample, hs);
+        // No campaign state in historic Volume, menu or explicit art review.
+        host.world_mut().remove_resource::<FrozenCampaignProfile>();
+        host.update();
+        assert!(!host.world().contains_resource::<CampaignWeather>());
+        assert!(host.world().resource::<StudioInputs>().weather.is_none());
+        assert_eq!(
+            host.world()
+                .resource::<StudioInputs>()
+                .ambience
+                .unwrap()
+                .storm,
+            0.
+        );
+        println!(
+            "E127 actual App shared tick={tick} storm {:.4}/{:.4}, fog {:.4}, ground transmission {:.4}, high {:.4}",
+            hs.storm, gs.storm, hs.fog, hs.visibility_factor, high.visibility_factor
+        );
+    }
+
+    #[test]
+    fn e127_real_home_roof_cockpit_chase_and_fog_owner_lifecycle() {
+        use crate::{
+            session::types::{DriveIntent, VehicleId},
+            vehicles::fleet::Vehicle,
+        };
+        let (mut app, sun, camera, _, mut c) = real_campaign_fixture(Role::Solo, 0);
+        let home = app.world().resource::<HomeBase>();
+        let inside = home.point(DVec3::new(0., home.spec.deck_height_m + 1.7, 0.));
+        c.absolute_position = inside;
+        c.render_origin = inside;
+        let id = VehicleId(3);
+        let mut fleet = Fleet::default();
+        fleet.all.insert(
+            id,
+            Vehicle {
+                id,
+                kind: VehicleKind::GKlasse,
+                pos: inside,
+                last_pos: inside,
+                forward: inside.normalize().any_orthonormal_vector(),
+                speed: 0.,
+                breite_stufe: 0,
+                tempo_stufe: 0,
+                driver: None,
+                intent: DriveIntent::default(),
+                energy: 0.,
+                working: false,
+                flying: false,
+            },
+        );
+        app.insert_resource(fleet)
+            .insert_resource(CameraMode::Vehicle(id))
+            .init_resource::<CockpitView>();
+        app.world_mut().resource_mut::<StudioInputs>().camera = Some(c);
+        app.update();
+        let w = app.world().resource::<CampaignWeather>();
+        assert!(w.exterior && w.shelter > 0.5 && w.shelter < 1.);
+        let view = app
+            .world()
+            .resource::<StudioInputs>()
+            .weather
+            .as_ref()
+            .unwrap();
+        let frame =
+            RadialFrame::from_up_east(view.input.radial_up_world, view.input.east_hint_world)
+                .unwrap();
+        let delta = (inside - w.sample.ground_absolute).as_vec3();
+        let local = Vec3::new(
+            delta.dot(frame.east),
+            delta.dot(frame.up),
+            -delta.dot(frame.north),
+        );
+        assert!(view.input.shelters.iter().any(|b| b.excludes(local, 0.)));
+        // The real controller only sets active after a resolved model seat.
+        // Drive this published flag at the actual adapter boundary; never
+        // treat merely possessing a vehicle as an interior camera.
+        app.world_mut().resource_mut::<CockpitView>().active = true;
+        app.update();
+        assert!(!app.world().resource::<CampaignWeather>().exterior);
+        assert!(
+            !app.world()
+                .resource::<StudioInputs>()
+                .weather
+                .as_ref()
+                .unwrap()
+                .active()
+        );
+        assert!(app.world().get::<VolumetricFog>(camera).is_none());
+        assert!(app.world().get::<VolumetricLight>(sun).is_none());
+        // Existing open hovercraft does not claim to be sealed, even if a
+        // model camera is activated. Photo also owns its independent eye.
+        app.world_mut()
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&id)
+            .unwrap()
+            .kind = VehicleKind::Hovercraft;
+        app.update();
+        assert!(app.world().resource::<CampaignWeather>().exterior);
+        app.world_mut()
+            .resource_mut::<Fleet>()
+            .all
+            .get_mut(&id)
+            .unwrap()
+            .kind = VehicleKind::GKlasse;
+        app.world_mut().insert_resource(InputMode::Photo);
+        app.update();
+        assert!(app.world().resource::<CampaignWeather>().exterior);
+        app.world_mut().insert_resource(StaticSkyMode::ArtReview);
+        app.update();
+        assert!(!app.world().contains_resource::<CampaignWeather>());
+        assert!(app.world().resource::<StudioInputs>().weather.is_none());
     }
 
     #[test]

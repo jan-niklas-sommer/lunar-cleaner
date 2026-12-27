@@ -1,15 +1,101 @@
-//! E191 read-only E176 boundary. E127 remains open: there is no production
-//! weather authority in the E190 handoff. A caller must explicitly supply the
-//! real future host-sampled weather and E126 time. Missing data -> None, not
-//! guessed clear sky/storm, synthetic time, random flashes or new authority.
-use crate::studio::{
-    CameraFeed,
-    display::{Graphics, Level},
-    weather_fx::{ShelterBox, WeatherGeometry, WeatherInput, WeatherPresentation, WeatherQuality},
+//! E191/E127 read-only E176 boundary. A caller explicitly supplies the actual
+//! shared weather field sampled at the real volume tick and local camera.
+//! Missing data -> None, not guessed clear sky/storm, synthetic time, random
+//! flashes or a second simulation.
+use crate::{
+    game::home_base::HomeBase,
+    planet::weather::WeatherSample,
+    studio::{
+        CameraFeed,
+        display::{Graphics, Level},
+        sky::RadialFrame,
+        weather_fx::{
+            ShelterBox, WeatherGeometry, WeatherInput, WeatherPresentation, WeatherQuality,
+        },
+    },
 };
 use bevy::{math::DVec3, prelude::*};
 
-/// One presentation sample delivered by the future existing E127 owner.
+/// One read-only local view of the authoritative E127 field, shared by E235,
+/// E176 and E180. No serialized resource, timer or separate weather owner.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct CampaignWeather {
+    pub sample: WeatherSample,
+    pub camera: Entity,
+    pub observer: DVec3,
+    pub shelter: f32,
+    pub exterior: bool,
+}
+impl CampaignWeather {
+    pub fn matches(self, camera: CameraFeed) -> bool {
+        self.camera == camera.entity && self.observer == camera.absolute_position
+    }
+}
+
+/// The real E81 open hangar roof/deck volume, including smooth edge fade.
+/// Shared by the visual adapter and the existing E180 owner. No fake sealed
+/// building, ventilation position or guessed door state.
+pub(crate) fn station_shelter(home: &HomeBase, eye: DVec3) -> f32 {
+    if !home.initialized || !home.enabled || !eye.is_finite() {
+        return 0.;
+    }
+    let p = home.local(eye);
+    let half_w = home.deck_half_width();
+    let half_l = home.deck_half_length();
+    let bottom = home.spec.deck_height_m;
+    let top = bottom + home.spec.hangar_clear_height_m;
+    if p.y < bottom || p.y > top || !p.is_finite() || half_w <= 0. || half_l <= 0. {
+        return 0.;
+    }
+    let margin = (half_w - p.x.abs()).min(half_l - p.z.abs());
+    let weight = (margin / (0.5 * half_w.min(half_l))).clamp(0., 1.);
+    (0.65 * weight * weight * (3. - 2. * weight)) as f32
+}
+
+/// Conservatively exclude precip from the actual covered station deck and
+/// roof in E176's E/up/S frame. Use all eight real corners, not a local guessed
+/// axis-aligned home orientation; skip distant structures outside the patch.
+pub(crate) fn station_precip_shelter(home: &HomeBase, sample: WeatherSample) -> Vec<ShelterBox> {
+    if !home.initialized || !home.enabled || home.origin().distance(sample.ground_absolute) > 160. {
+        return vec![];
+    }
+    let Ok(frame) = RadialFrame::from_up_east(
+        sample.ground_absolute.normalize().as_vec3(),
+        sample.east_world.as_vec3(),
+    ) else {
+        return vec![];
+    };
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = Vec3::splat(f32::NEG_INFINITY);
+    for x in [-home.deck_half_width(), home.deck_half_width()] {
+        for z in [-home.deck_half_length(), home.deck_half_length()] {
+            for y in [home.spec.deck_height_m, home.roof_top_y()] {
+                let delta = (home.point(DVec3::new(x, y, z)) - sample.ground_absolute).as_vec3();
+                let local = Vec3::new(
+                    delta.dot(frame.east),
+                    delta.dot(frame.up),
+                    -delta.dot(frame.north),
+                );
+                lo = lo.min(local);
+                hi = hi.max(local);
+            }
+        }
+    }
+    let box_ = ShelterBox {
+        center_local: (lo + hi) * 0.5,
+        half_extents: (hi - lo) * 0.5,
+    };
+    if box_.center_local.is_finite()
+        && box_.half_extents.is_finite()
+        && box_.half_extents.min_element() > 0.
+    {
+        vec![box_]
+    } else {
+        vec![]
+    }
+}
+
+/// One presentation sample delivered by the existing E127 field.
 /// Deliberately *not* an ECS Resource, simulation, replicated state or clock.
 #[derive(Clone, Debug)]
 pub struct AuthoritativeWeatherSample {

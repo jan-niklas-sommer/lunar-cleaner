@@ -10,14 +10,18 @@ use super::{
         ActorZone, Candidate, CandidateId, ExclusionZone, ExclusionZones, GrowthGroup, GrowthStage,
         Habitat, RegrowthEvaluator, RegrowthSampler, ReleasedGrowth,
     },
+    streaming::{
+        LiveStreamPlan, Request, StreamKind, StreamLimits, StreamQueue, Ticket, WorkKey,
+        live_view_demands,
+    },
     volume_round::VolumeRound,
 };
 use crate::{
     balancing::{Balancing, strata::WorldProfile},
     game::home_base::HomeBase,
     session::{
-        GameState, Players, SnapshotEpoch,
-        types::{BuildKind, HexId},
+        GameState, LocalPlayer, Players, SnapshotEpoch,
+        types::{BuildKind, HexId, PlayerId},
     },
     supply::placement::{Buildings, great_circle, surface_distance},
     vehicles::fleet::Fleet,
@@ -100,9 +104,19 @@ struct FieldView {
     records: BTreeMap<CandidateId, CandidateView>,
     candidates: Option<Vec<Candidate>>,
     completed: bool,
+    // Cursor into immutable candidates from a superseded live sweep. Keep
+    // per-field progress across fair local/peer admission rather than
+    // starving both under simultaneous continuous actual heating.
+    resume_cursor: Option<usize>,
 }
 struct FieldJob {
     hex: HexId,
+    ticket: Ticket,
+    // Candidate IDs are immutable for this frozen seed. If a revision
+    // arrives during a bounded live sweep, admit a fresh token and finish
+    // this cursor before a full follow-up pass, avoiding starvation under
+    // continuous actual heating. No older batch is evaluated after cancel.
+    rerun: bool,
     candidates: Vec<Candidate>,
     cursor: usize,
 }
@@ -144,7 +158,9 @@ struct Cache {
     fields: BTreeMap<HexId, FieldView>,
     job: Option<FieldJob>,
     nearby: BTreeSet<HexId>,
-    near_direction: Option<DVec3>,
+    stream: LiveStreamPlan,
+    queue: StreamQueue,
+    revisions: BTreeMap<HexId, u64>,
     groups: BTreeMap<GrowthGroup, GroupView>,
     zones: ExclusionZones,
     protected_gap: Option<f64>,
@@ -236,6 +252,32 @@ impl FieldView {
     }
 }
 impl Cache {
+    fn note_requested(&mut self, id: HexId) {
+        if self.nearby.contains(&id) {
+            let revision = self.revisions.entry(id).or_default();
+            // Every real dirty footprint/zone notification supersedes the
+            // previous admission. Saturation is practically unreachable and
+            // never wraps stale tokens into a new revision.
+            *revision = revision.saturating_add(1);
+            self.pending.insert(id);
+        }
+    }
+    fn stream_requests(&self) -> Vec<Request> {
+        self.pending
+            .iter()
+            .copied()
+            .chain(self.job.iter().map(|j| j.hex))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|field| Request {
+                key: WorkKey {
+                    kind: StreamKind::Nature,
+                    field,
+                },
+                source_revision: self.revisions.get(&field).copied().unwrap_or(0),
+            })
+            .collect()
+    }
     fn evict_field(&mut self, id: HexId) {
         if let Some(field) = self.fields.remove(&id) {
             self.selection_dirty |= !field.records.is_empty();
@@ -443,7 +485,7 @@ fn note_field(cache: &mut Cache, volume: &VolumeRound, grid: &PlanetGrid, h: Hex
     // adjacent candidates whose exact footprint crosses the changed edge.
     for id in std::iter::once(h).chain(grid.neighbors(h).iter().copied()) {
         if volume.excavation.field(id).is_some() {
-            cache.pending.insert(id);
+            cache.note_requested(id);
         }
     }
 }
@@ -504,6 +546,133 @@ fn view_candidate(
     }))
 }
 
+// Preserve the established 500m/575m actual model visibility contract.
+// This is candidate evaluation/retention, not a new Draw/LOD policy.
+fn nature_stream_limits() -> StreamLimits {
+    StreamLimits {
+        in_flight_jobs: 1,
+        starts_per_frame: 1,
+        admission_ms: CANDIDATE_SLICE.as_secs_f64() * 1000.,
+        ..Default::default()
+    }
+}
+fn install_nature_demand(
+    cache: &mut Cache,
+    tints: &mut NatureTints,
+    volume: &VolumeRound,
+    nearby: BTreeSet<HexId>,
+) {
+    cache.nearby = nearby;
+    cache.pending.retain(|h| cache.nearby.contains(h));
+    cache.revisions.retain(|h, _| cache.nearby.contains(h));
+    cache.warned.retain(|h| cache.nearby.contains(h));
+    // Only the rebuildable field cache/marker buffers are released. Existing
+    // selection handles/mesh groups retire via reconcile's normal path.
+    let evicted = cache
+        .fields
+        .keys()
+        .filter(|h| !cache.nearby.contains(h))
+        .copied()
+        .collect::<Vec<_>>();
+    for h in evicted {
+        cache.evict_field(h);
+        tints.fields.remove(&h);
+    }
+    for &h in &cache.nearby {
+        if volume.excavation.field(h).is_some()
+            && cache.fields.get(&h).is_none_or(|f| !f.completed)
+            && cache.job.as_ref().is_none_or(|j| j.hex != h)
+        {
+            cache.pending.insert(h);
+        }
+    }
+}
+
+/// The existing single FieldJob is the consumer, not a duplicate queue of
+/// generated candidates. `reconcile` receives current measured admission
+/// time, epoch, actual field revisions and finite retained demand every frame.
+fn admit_nature_job(
+    cache: &mut Cache,
+    grid: &PlanetGrid,
+    direction: DVec3,
+    epoch: u64,
+    spent_ms: f64,
+) {
+    if cache.pending.is_empty() && cache.job.is_none() && cache.queue.in_flight() == 0 {
+        return;
+    }
+    let requests = cache.stream_requests();
+    let Some(plan) = cache.stream.get() else {
+        return;
+    };
+    let Ok(admission) = cache.queue.reconcile(epoch, plan, requests, spent_ms) else {
+        return;
+    };
+    if cache
+        .job
+        .as_ref()
+        .is_some_and(|j| admission.cancel.contains(&j.ticket))
+    {
+        let old = cache.job.take().unwrap();
+        if cache.nearby.contains(&old.hex) {
+            cache.pending.insert(old.hex);
+            let field = cache.fields.entry(old.hex).or_default();
+            // Old evaluated records were produced directly from the live
+            // source in prior frames. Only immutable IDs and index survive
+            // cancellation; the next token evaluates at the new revision.
+            field.candidates = Some(old.candidates);
+            field.resume_cursor = Some(old.cursor);
+            field.completed = false;
+        }
+    }
+    if let Some(ticket) = admission.start.first().copied() {
+        let h = ticket.request.key.field;
+        debug_assert!(cache.job.is_none());
+        cache.pending.remove(&h);
+        let resume = cache
+            .fields
+            .get_mut(&h)
+            .and_then(|f| f.resume_cursor.take());
+        let generated = cache
+            .fields
+            .get(&h)
+            .and_then(|f| f.candidates.clone())
+            .map(Ok)
+            .unwrap_or_else(|| cache.sampler.as_ref().unwrap().candidates(grid, h));
+        match generated {
+            Ok(mut candidates) => {
+                let field = cache.fields.entry(h).or_default();
+                field.candidates = Some(candidates.clone());
+                field.completed = false;
+                if resume.is_none() {
+                    candidates.sort_by(|a, b| {
+                        a.direction
+                            .distance_squared(direction)
+                            .total_cmp(&b.direction.distance_squared(direction))
+                            .then(a.id.cmp(&b.id))
+                    });
+                }
+                let cursor = resume.unwrap_or(0).min(candidates.len());
+                cache.job = Some(FieldJob {
+                    hex: h,
+                    ticket,
+                    rerun: cursor > 0,
+                    candidates,
+                    cursor,
+                });
+            }
+            Err(e) => {
+                cache
+                    .queue
+                    .complete(ticket, epoch, ticket.request.source_revision);
+                if cache.warned.insert(h) {
+                    error!("Bewuchs Feld {:?}: {e}", h);
+                }
+            }
+        }
+    }
+}
+
 fn refresh_fields(
     mut cache: ResMut<Cache>,
     mut tints: ResMut<NatureTints>,
@@ -519,7 +688,9 @@ fn refresh_fields(
     epoch: Option<Res<SnapshotEpoch>>,
     camera: Query<&Transform, With<MainCamera>>,
     origin: Res<WorldOrigin>,
+    local: Option<Res<LocalPlayer>>,
 ) {
+    let refresh_start = Instant::now();
     let cache = &mut *cache;
     let (Some(manifest), Some(grid), Some(ice)) = (manifest, grid, ice.as_deref_mut()) else {
         return;
@@ -549,50 +720,38 @@ fn refresh_fields(
         cache.epoch = epoch;
         cache.sampler = Some(sampler);
         cache.biome = Some(biome);
-        // Snapshot/Rejoin: only the sparse authoritative ledgers, not every
-        // cell/field of the planet. IDs are rebuilt from frozen seed.
-        cache
-            .pending
-            .extend(volume.excavation.field_ledgers().map(|(h, _)| h));
-    }
-    for h in std::mem::take(&mut volume.regrowth_dirty_fields) {
-        note_field(cache, volume, &grid, h);
     }
     let Some(eye) = camera.iter().next().map(|t| origin.absolute(t.translation)) else {
         return;
     };
     let direction = eye.normalize_or(DVec3::Y);
-    if cache
-        .near_direction
-        .is_none_or(|d| d.distance(direction) * grid.radius() > 20.)
-    {
-        cache.nearby = nearby_fields(&grid, direction, UPRIGHT_DRAW_M * DRAW_HYSTERESIS + 32.);
-        cache.near_direction = Some(direction);
-        // Keep only nearby evaluated caches, reconstruct lazily on return.
-        let evicted: Vec<_> = cache
-            .fields
-            .keys()
-            .filter(|h| !cache.nearby.contains(h))
+    let stream_epoch = epoch.unwrap_or(0);
+    let views = live_view_demands(
+        eye,
+        local.as_deref().map_or(PlayerId::HOST, |p| p.0),
+        players.as_deref(),
+        fleet.as_deref(),
+        120.,
+    );
+    let demand_changed = cache
+        .stream
+        .refresh(&grid, stream_epoch, &views, nature_stream_limits());
+    if cache.stream.get().is_none() {
+        return;
+    }
+    if demand_changed {
+        let nearby = cache
+            .stream
+            .get()
+            .unwrap()
+            .keep_order(StreamKind::Nature)
+            .iter()
             .copied()
-            .collect();
-        for h in evicted {
-            cache.evict_field(h);
-            if tints.fields.contains_key(&h) {
-                tints.fields.remove(&h);
-            }
-        }
-        if cache
-            .job
-            .as_ref()
-            .is_some_and(|j| !cache.nearby.contains(&j.hex))
-        {
-            cache.job = None;
-        }
-        for &h in &cache.nearby {
-            if volume.excavation.field(h).is_some() && !cache.fields.contains_key(&h) {
-                cache.pending.insert(h);
-            }
-        }
+            .collect::<BTreeSet<_>>();
+        install_nature_demand(cache, &mut tints, volume, nearby);
+    }
+    for h in std::mem::take(&mut volume.regrowth_dirty_fields) {
+        note_field(cache, volume, &grid, h);
     }
     // Static protected areas only rebuild when their input could change.
     // Replicated identical buildings must not restart the candidate jobs.
@@ -614,9 +773,9 @@ fn refresh_fields(
         {
             cache.zones.protected = next;
             cache.selection_dirty = true;
-            cache.pending.extend(cache.fields.keys().copied());
-            if let Some(job) = cache.job.take() {
-                cache.pending.insert(job.hex);
+            let affected = cache.fields.keys().copied().collect::<Vec<_>>();
+            for h in affected {
+                cache.note_requested(h);
             }
         }
     }
@@ -645,53 +804,15 @@ fn refresh_fields(
 
     cache.set_actors(players, vehicles);
 
-    if cache.job.is_none() && !cache.pending.is_empty() {
-        // Nearest dirty *touched* field first. Selection among sparse nearby
-        // keys; stable tie-break by field ID. Work on one field in bounded
-        // candidate slices instead of stalling for the full grove.
-        let next = cache
-            .nearby
-            .iter()
-            .filter(|h| cache.pending.contains(h))
-            .copied()
-            .min_by(|a, b| {
-                let da = grid.center(*a).distance_squared(direction);
-                let db = grid.center(*b).distance_squared(direction);
-                da.total_cmp(&db).then(a.cmp(b))
-            });
-        if let Some(h) = next {
-            cache.pending.remove(&h);
-            let generated = cache
-                .fields
-                .get(&h)
-                .and_then(|f| f.candidates.clone())
-                .map(Ok)
-                .unwrap_or_else(|| cache.sampler.as_ref().unwrap().candidates(&grid, h));
-            match generated {
-                Ok(mut candidates) => {
-                    cache.fields.entry(h).or_default().candidates = Some(candidates.clone());
-                    // Same candidate IDs/positions; prioritization is only
-                    // render latency and never changes the accepted set.
-                    candidates.sort_by(|a, b| {
-                        a.direction
-                            .distance_squared(direction)
-                            .total_cmp(&b.direction.distance_squared(direction))
-                            .then(a.id.cmp(&b.id))
-                    });
-                    cache.fields.entry(h).or_default().completed = false;
-                    cache.job = Some(FieldJob {
-                        hex: h,
-                        candidates,
-                        cursor: 0,
-                    });
-                }
-                Err(e) => {
-                    if cache.warned.insert(h) {
-                        error!("Bewuchs Feld {:?}: {e}", h);
-                    }
-                }
-            }
-        }
+    admit_nature_job(
+        cache,
+        &grid,
+        direction,
+        stream_epoch,
+        refresh_start.elapsed().as_secs_f64() * 1000.,
+    );
+    if refresh_start.elapsed() >= CANDIDATE_SLICE {
+        return;
     }
     let Some(job) = cache.job.as_mut() else {
         return;
@@ -704,7 +825,6 @@ fn refresh_fields(
         cache.sampler.as_ref().unwrap(),
     );
     let field = cache.fields.entry(job.hex).or_default();
-    let started = Instant::now();
     let mut processed = 0;
     let mut changed = false;
     for &candidate in &job.candidates[job.cursor..end] {
@@ -726,7 +846,7 @@ fn refresh_fields(
         };
         changed |= field.update_record(candidate.id, next, &mut cache.counts);
         processed += 1;
-        if started.elapsed() >= CANDIDATE_SLICE {
+        if refresh_start.elapsed() >= CANDIDATE_SLICE {
             break;
         }
     }
@@ -749,7 +869,13 @@ fn refresh_fields(
         }
     }
     if job.cursor == job.candidates.len() {
-        field.completed = true;
+        let h = job.hex;
+        let revision = cache.revisions.get(&h).copied().unwrap_or(0);
+        let accepted = cache.queue.complete(job.ticket, stream_epoch, revision);
+        field.completed = accepted && !job.rerun;
+        if !field.completed && cache.nearby.contains(&h) {
+            cache.pending.insert(h);
+        }
         cache.job = None;
     }
 }
@@ -1034,6 +1160,7 @@ fn reconcile(
             let child = commands
                 .spawn((
                     NatureVisual,
+                    crate::models::instances::InstanceSite::nature(*id, *hex),
                     Name::new(record.key.clone()),
                     ChildOf(root.root),
                     candidate_transform(&record.growth, root.anchor),
@@ -1419,6 +1546,191 @@ mod tests {
         put(&mut cache, next);
         assert_eq!(cache.stats(0), full_counts(&cache));
         assert_eq!(cache.stats(0).tint_candidates, 2);
+    }
+    #[test]
+    fn e116_actual_nature_queue_cancels_revisions_and_rebuilds_real_remote_ids() {
+        use crate::{
+            balancing::strata::ToolFamily,
+            economy::ledger::Ledger,
+            planet::excavation::VolumeHit,
+            session::types::{Cause, HitShape, PlayerPose, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, profile) = profile();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut v = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+        let h = HexId(899);
+        let dir = grid.center(h);
+        let r = grid.hex_at(-dir);
+        let peer = grid.center(r);
+        let mut ledger = Ledger::default();
+        for (center, player) in [(dir, PlayerId::HOST), (peer, PlayerId::GUEST)] {
+            let thermal = ThermalHit {
+                family: ToolFamily::Plasma,
+                energy_uj: 1_000_000_000_000,
+            };
+            assert!(
+                v.process(
+                    &grid,
+                    &values,
+                    &mut ledger,
+                    &[VolumeHit {
+                        surface: SurfaceHit {
+                            cause: Cause::Player(player),
+                            shape: HitShape::Disc {
+                                center,
+                                radius_m: 0.03
+                            },
+                            max_area_m2: None,
+                            thermal: Some(thermal)
+                        },
+                        thermal,
+                    }]
+                )
+                .unwrap()
+                .1
+                .is_some()
+            );
+        }
+        let before = (
+            v.simulation_tick,
+            v.removed_m3(),
+            ledger.earned,
+            v.net_dirty.clone(),
+            v.render_dirty.clone(),
+            v.regrowth_dirty_fields.clone(),
+        );
+        let mut cache = Cache {
+            profile: Some(profile.clone()),
+            epoch: Some(44),
+            sampler: Some(
+                RegrowthSampler::new(
+                    profile.seed.decoration(),
+                    grid.radius(),
+                    profile.strata.bewuchs.clone(),
+                )
+                .unwrap(),
+            ),
+            ..default()
+        };
+        let mut tints = NatureTints::default();
+        let mut players = Players::default();
+        let forward = dir.any_orthonormal_vector();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: dir * grid.radius(),
+                look: forward,
+            },
+        );
+        players.join(
+            PlayerId::GUEST,
+            PlayerPose {
+                pos: peer * grid.radius(),
+                look: -forward,
+            },
+        );
+        let eye = dir * (grid.radius() + 18.);
+        let limits = nature_stream_limits();
+        let update = |cache: &mut Cache, tints: &mut NatureTints, players: &Players, eye: DVec3| {
+            let views = live_view_demands(eye, PlayerId::HOST, Some(players), None, 120.);
+            let changed = cache.stream.refresh(&grid, 44, &views, limits);
+            if changed {
+                let nearby = cache
+                    .stream
+                    .get()
+                    .unwrap()
+                    .keep_order(StreamKind::Nature)
+                    .iter()
+                    .copied()
+                    .collect();
+                install_nature_demand(cache, tints, &v, nearby);
+            }
+            assert!(
+                cache.nearby.len() <= limits.nature_fields
+                    && cache.fields.len() <= limits.nature_fields
+                    && cache.pending.len() <= limits.nature_fields
+            );
+            assert!(cache.queue.in_flight() <= 1);
+        };
+        update(&mut cache, &mut tints, &players, eye);
+        assert!(cache.nearby.contains(&h) && cache.nearby.contains(&r));
+        admit_nature_job(&mut cache, &grid, dir, 44, 0.);
+        let first = cache.job.as_ref().unwrap().ticket;
+        assert_eq!(first.request.key.field, h);
+        let ids = cache
+            .job
+            .as_ref()
+            .unwrap()
+            .candidates
+            .iter()
+            .map(|c| c.id)
+            .collect::<BTreeSet<_>>();
+        assert!(ids.len() > 10);
+        // Same confirmed field dirty path as refresh_fields. Old admission
+        // must never complete, second peer gets the next real candidate job.
+        note_field(&mut cache, &v, &grid, h);
+        admit_nature_job(&mut cache, &grid, dir, 44, 0.);
+        let second = cache.job.as_ref().unwrap().ticket;
+        assert_eq!(second.request.key.field, r);
+        assert!(
+            !cache
+                .queue
+                .complete(first, 44, first.request.source_revision)
+        );
+        assert!(cache.pending.contains(&h));
+        let remote_ids = cache
+            .job
+            .as_ref()
+            .unwrap()
+            .candidates
+            .iter()
+            .map(|c| c.id)
+            .collect::<BTreeSet<_>>();
+        assert!(!remote_ids.is_empty());
+        // Disconnect peer and reverse actual host direction: only retained
+        // nature cache survives, candidate IDs remain deterministic.
+        players.get_mut(PlayerId::GUEST).unwrap().connected = false;
+        for speed in [
+            values.jetpack.lufttempo_m_pro_s,
+            values.fahrzeuge["raumschiff"].flugtempo_m_pro_s.unwrap(),
+        ] {
+            for sign in [1., -1.] {
+                players.get_mut(PlayerId::HOST).unwrap().motion.velocity = forward * speed * sign;
+                update(&mut cache, &mut tints, &players, eye);
+                admit_nature_job(&mut cache, &grid, dir, 44, 0.);
+                assert!(!cache.fields.contains_key(&r));
+                assert!(!cache.pending.contains(&r));
+                assert_eq!(cache.job.as_ref().unwrap().hex, h);
+                assert_eq!(
+                    cache
+                        .job
+                        .as_ref()
+                        .unwrap()
+                        .candidates
+                        .iter()
+                        .map(|c| c.id)
+                        .collect::<BTreeSet<_>>(),
+                    ids
+                );
+                assert!(cache.queue.in_flight() <= 1);
+            }
+        }
+        assert!(
+            !cache
+                .queue
+                .complete(second, 44, second.request.source_revision)
+        );
+        let after = (
+            v.simulation_tick,
+            v.removed_m3(),
+            ledger.earned,
+            v.net_dirty.clone(),
+            v.render_dirty.clone(),
+            v.regrowth_dirty_fields.clone(),
+        );
+        assert_eq!(before, after);
     }
     #[test]
     fn e230_real_dirty_field_release_camera_return_and_snapshot_epoch() {

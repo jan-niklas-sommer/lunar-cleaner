@@ -9,7 +9,7 @@ use crate::{
         types::{OrderId, PlayerId},
     },
 };
-use bevy::prelude::Resource;
+use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -221,6 +221,50 @@ pub struct ResearchEffects {
     pub machine_drive_efficiency: f64,
     pub autonomous_route_efficiency: f64,
     pub plasma_process: f64,
+}
+
+impl Default for ResearchEffects {
+    fn default() -> Self {
+        Self {
+            normal_heat: 1.,
+            scanner_range: 1.,
+            resource_yield: 1.,
+            machine_storage_capacity: 1.,
+            machine_drive_efficiency: 1.,
+            autonomous_route_efficiency: 1.,
+            plasma_process: 1.,
+        }
+    }
+}
+impl ResearchEffects {
+    pub fn from_state(state: Option<&ResearchState>) -> Self {
+        state.map(ResearchState::effects).unwrap_or_default()
+    }
+    /// Abstract game melt offer only: the fantasy Plasma family is deliberately
+    /// separate from ordinary heat; never compound two research factors.
+    pub fn melt_factor(self, family: crate::balancing::strata::ToolFamily) -> f64 {
+        if family == crate::balancing::strata::ToolFamily::Plasma {
+            self.plasma_process
+        } else {
+            self.normal_heat
+        }
+    }
+}
+/// Keep legacy/rank-zero arithmetic bit-identical. A custom pathological
+/// profile may never emit nonfinite capacities or movement demands.
+pub(crate) fn checked_scale(base: f64, factor: f64, consumer: &str) -> f64 {
+    if factor == 1. || base == 0. {
+        return base;
+    }
+    let scaled = base * factor;
+    if !scaled.is_finite() || scaled <= 0. {
+        error!(
+            "Forschungsfaktor fuer {consumer} nicht darstellbar; unveraenderter Basiswert {base}"
+        );
+        base
+    } else {
+        scaled
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -469,6 +513,331 @@ impl ResearchState {
     }
 }
 
+/// Local UI identity is separate from network order sequence. The session
+/// Outbox assigns a normal global order on the next FixedUpdate; only that
+/// exact order and target can settle this token. No client-side purchase.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResearchPurchaseIntent {
+    pub target: ResearchNode,
+    pub epoch: u64,
+    pub token: u64,
+}
+struct PendingLocal {
+    local: crate::session::LocalPurchaseToken,
+    target: ResearchNode,
+}
+#[derive(Default, Resource)]
+pub struct ResearchPurchaseOutcomes {
+    epoch: Option<u64>,
+    pending: BTreeMap<u64, PendingLocal>,
+    completed: BTreeMap<u64, ResearchReceipt>,
+}
+impl ResearchPurchaseOutcomes {
+    pub fn get(&self, token: u64, epoch: u64) -> Option<&ResearchReceipt> {
+        (self.epoch == Some(epoch))
+            .then(|| self.completed.get(&token))
+            .flatten()
+    }
+    pub fn take(&mut self, token: u64, epoch: u64) -> Option<ResearchReceipt> {
+        (self.epoch == Some(epoch))
+            .then(|| self.completed.remove(&token))
+            .flatten()
+    }
+}
+const MAX_RECENT_PER_PLAYER: usize = 64;
+const MAX_LOCAL_PENDING: usize = 32;
+const MAX_REPLICA_BYTES: usize = 64 * 1024;
+const RESEARCH_WIRE_PREFIX: &str = "__campaign_research_";
+const RESEARCH_WIRE_KEY: &str = "__campaign_research_v1";
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct ResearchFeedback(BTreeMap<OrderId, ResearchReceipt>);
+impl ResearchFeedback {
+    fn add(&mut self, receipt: ResearchReceipt) {
+        let player = receipt.request.order.player;
+        let order = receipt.request.order;
+        if self.0.contains_key(&order) {
+            return;
+        }
+        self.0.insert(order, receipt);
+        while self.0.keys().filter(|o| o.player == player).count() > MAX_RECENT_PER_PLAYER {
+            let oldest = self.0.keys().find(|o| o.player == player).copied().unwrap();
+            self.0.remove(&oldest);
+        }
+    }
+    pub(crate) fn forget_player(&mut self, player: PlayerId) {
+        self.0.retain(|order, _| order.player != player);
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ResearchReplica {
+    snapshot: ResearchSnapshot,
+    receipts: Vec<ResearchReceipt>,
+}
+impl ResearchState {
+    pub(crate) fn encode_snapshot(&self) -> Result<Vec<u8>, String> {
+        let bytes = postcard::to_stdvec(&self.snapshot()).map_err(|e| e.to_string())?;
+        if bytes.len() > MAX_REPLICA_BYTES {
+            return Err("Forschungsstand zu gross".into());
+        }
+        Ok(bytes)
+    }
+    pub(crate) fn decode_snapshot(config: &CampaignSettings, bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > MAX_REPLICA_BYTES {
+            return Err("Forschungsstand zu gross".into());
+        }
+        let (snapshot, rest) =
+            postcard::take_from_bytes::<ResearchSnapshot>(bytes).map_err(|e| e.to_string())?;
+        if !rest.is_empty() {
+            return Err("Ueberzaehlige Forschungsdaten".into());
+        }
+        Self::restore(config, snapshot)
+    }
+}
+/// Separate optional extension of typed volume traffic. The normal state
+/// registry and V1-V4 file bodies remain byte-identical. No optional blob on
+/// an ordinary round. Unknown extension versions fail closed on the guest.
+pub(crate) fn replica_blob(world: &World) -> Option<crate::session::types::StateBlob> {
+    world.get_resource::<crate::session::FrozenCampaignProfile>()?;
+    let state = world.get_resource::<ResearchState>()?;
+    let receipts = world
+        .get_resource::<ResearchFeedback>()
+        .map_or_else(Vec::new, |f| f.0.values().copied().collect());
+    let body = ResearchReplica {
+        snapshot: state.snapshot(),
+        receipts,
+    };
+    let data = postcard::to_stdvec(&body).expect("bounded validated campaign research state");
+    assert!(data.len() <= MAX_REPLICA_BYTES);
+    Some(crate::session::types::StateBlob {
+        key: RESEARCH_WIRE_KEY.into(),
+        data,
+    })
+}
+fn decode_replica(
+    config: &CampaignSettings,
+    data: &[u8],
+) -> Result<(ResearchState, ResearchFeedback), String> {
+    if data.len() > MAX_REPLICA_BYTES {
+        return Err("Forschungsreplikat zu gross".into());
+    }
+    let (replica, rest) =
+        postcard::take_from_bytes::<ResearchReplica>(data).map_err(|e| e.to_string())?;
+    if !rest.is_empty() || replica.receipts.len() > MAX_RECENT_PER_PLAYER * 2 {
+        return Err("Ungueltige Forschungsbelege".into());
+    }
+    let state = ResearchState::restore(config, replica.snapshot)?;
+    let mut feedback = ResearchFeedback::default();
+    for r in replica.receipts {
+        let o = r.request.order;
+        let target = r.request.target;
+        let curve = target.track.curve(&state.rules);
+        if !matches!(o.player, PlayerId::HOST | PlayerId::GUEST)
+            || o.seq == 0
+            || feedback.0.contains_key(&o)
+            || r.resulting_rank > state.rank(target.track)
+            || curve.effect(r.resulting_rank).map(f64::to_bits) != Some(r.factor.to_bits())
+            || !r.charged.is_finite()
+            || r.charged < 0.
+            || (r.status == PurchaseStatus::Purchased
+                && (!target.valid()
+                    || r.resulting_rank < target.level
+                    || (!r.replayed
+                        && curve.upgrade_price(target.level - 1).map(f64::to_bits)
+                            != Some(r.charged.to_bits()))))
+            || ((r.status != PurchaseStatus::Purchased || r.replayed) && r.charged != 0.)
+            || (r.status == PurchaseStatus::AlreadyOwned && !state.owns(target))
+            || feedback.0.keys().filter(|a| a.player == o.player).count() >= MAX_RECENT_PER_PLAYER
+        {
+            return Err("Ungueltiger Forschungsbeleg".into());
+        }
+        feedback.0.insert(o, r);
+    }
+    Ok((state, feedback))
+}
+pub(crate) fn take_replica(
+    blobs: &mut Vec<crate::session::types::StateBlob>,
+    config: Option<&CampaignSettings>,
+    previous: Option<&ResearchState>,
+) -> Result<Option<(ResearchState, ResearchFeedback)>, String> {
+    let entries = blobs
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.key.starts_with(RESEARCH_WIRE_PREFIX))
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    match entries.as_slice() {
+        [] => Ok(None),
+        [i] if blobs[*i].key == RESEARCH_WIRE_KEY => {
+            let config = config.ok_or("Forschungsreplikat ohne gueltiges Kampagnenprofil")?;
+            let (state, feedback) = decode_replica(config, &blobs[*i].data)?;
+            if previous.is_some_and(|old| {
+                state
+                    .levels
+                    .iter()
+                    .zip(old.levels)
+                    .any(|(new, old)| *new < old)
+            }) {
+                return Err("Delta setzt Forschungsstufe zurueck".into());
+            }
+            blobs.remove(*i);
+            Ok(Some((state, feedback)))
+        }
+        _ => Err("Unbekannte oder doppelte Forschungsreplikation".into()),
+    }
+}
+/// Called only by the actual authority Systems set. Existing Shop and every
+/// other spending feature share the very same ledger and order sequence.
+pub(crate) fn apply_actions(
+    role: Res<Role>,
+    players: Res<Players>,
+    actions: Res<crate::session::TickActions>,
+    state: Option<ResMut<ResearchState>>,
+    ledger: Option<ResMut<Ledger>>,
+    mut feedback: ResMut<ResearchFeedback>,
+) {
+    let (Some(mut state), Some(mut ledger)) = (state, ledger) else {
+        return;
+    };
+    if *role == Role::Guest {
+        return;
+    }
+    for action in &actions.0 {
+        if let crate::session::types::ActionKind::ResearchPurchase { target } = action.kind {
+            let result = state.purchase(
+                &mut ledger,
+                *role,
+                &players,
+                ResearchRequest {
+                    order: action.order(),
+                    target,
+                },
+            );
+            // Synthetic zero orders and unknown/disconnected senders never
+            // create a wire receipt. Actual authenticated client requests do.
+            if action.seq > 0
+                && matches!(action.player, PlayerId::HOST | PlayerId::GUEST)
+                && result.status != PurchaseStatus::Unauthorized
+            {
+                feedback.add(result);
+            }
+        }
+    }
+}
+/// Local UI adapter; outcome resource is intentionally neither persistent nor
+/// replicated. Confirmations are resolved from authority receipts only.
+pub(crate) fn local_ui(
+    mut intents: MessageReader<ResearchPurchaseIntent>,
+    mut out: ResMut<crate::session::Outbox>,
+    role: Res<Role>,
+    local: Res<crate::session::LocalPlayer>,
+    epoch: Res<crate::session::SnapshotEpoch>,
+    state: Option<Res<ResearchState>>,
+    game: Res<State<crate::session::GameState>>,
+    profile: Option<Res<crate::session::FrozenCampaignProfile>>,
+    ledger: Option<Res<Ledger>>,
+    status: Option<Res<crate::net::sync::NetStatus>>,
+    feedback: Res<ResearchFeedback>,
+    mut outcomes: ResMut<ResearchPurchaseOutcomes>,
+) {
+    if outcomes.epoch != Some(epoch.0) {
+        for p in outcomes.pending.values() {
+            out.finish_purchase(p.local);
+        }
+        outcomes.pending.clear();
+        outcomes.completed.clear();
+        outcomes.epoch = Some(epoch.0);
+    }
+    let ready = state.is_some()
+        && profile.is_some()
+        && ledger.is_some()
+        && *game.get() == crate::session::GameState::Playing
+        && (*role != Role::Guest
+            || status.is_some_and(|s| *s == crate::net::sync::NetStatus::Connected));
+    for request in intents.read() {
+        if !ready
+            || request.epoch != epoch.0
+            || outcomes.pending.len() >= MAX_LOCAL_PENDING
+            || outcomes.completed.contains_key(&request.token)
+            || outcomes.pending.contains_key(&request.token)
+        {
+            continue;
+        }
+        if let Some(token) = out.push_purchase(
+            crate::session::types::ActionKind::ResearchPurchase {
+                target: request.target,
+            },
+            epoch.0,
+            local.0,
+            *role,
+        ) {
+            outcomes.pending.insert(
+                request.token,
+                PendingLocal {
+                    local: token,
+                    target: request.target,
+                },
+            );
+        }
+    }
+    let resolved = outcomes
+        .pending
+        .iter()
+        .filter_map(|(&token, p)| {
+            let action = out.purchase_action(p.local)?;
+            let receipt = feedback.0.get(&action.order())?;
+            (receipt.request.target == p.target).then_some((token, *receipt))
+        })
+        .collect::<Vec<_>>();
+    for (token, r) in resolved {
+        if let Some(p) = outcomes.pending.remove(&token) {
+            out.finish_purchase(p.local);
+        }
+        outcomes.completed.insert(token, r);
+    }
+    while outcomes.completed.len() > MAX_RECENT_PER_PLAYER {
+        outcomes.completed.pop_first();
+    }
+}
+
+/// Consumer fixtures buy every requested rank through the actual shared
+/// wallet and validated prerequisite logic, not fabricated rank bytes.
+#[cfg(test)]
+pub(crate) fn fixture_research(nodes: &[ResearchNode]) -> ResearchState {
+    use crate::session::types::PlayerPose;
+    use bevy::math::DVec3;
+    let profile = CampaignSettings::parse_fragment(include_str!(
+        "../../assets/campaign-profiles/playtest_kompakt.toml"
+    ))
+    .unwrap();
+    let mut ledger = Ledger::default();
+    ledger.money = 10_000.;
+    let mut players = Players::default();
+    players.join(
+        PlayerId::HOST,
+        PlayerPose {
+            pos: DVec3::Y,
+            look: DVec3::Z,
+        },
+    );
+    let mut state = ResearchState::from_frozen(&profile).unwrap();
+    for (i, &target) in nodes.iter().enumerate() {
+        let receipt = state.purchase(
+            &mut ledger,
+            Role::Host,
+            &players,
+            ResearchRequest {
+                order: OrderId {
+                    player: PlayerId::HOST,
+                    seq: i as u32 + 1,
+                },
+                target,
+            },
+        );
+        assert_eq!(receipt.status, PurchaseStatus::Purchased);
+    }
+    state
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -517,6 +886,59 @@ mod tests {
             target: ResearchNode::new(track, level),
         }
     }
+    #[test]
+    fn e128_bad_wire_versions_and_receipts_rejected_before_install() {
+        let c = config(true);
+        let mut world = World::new();
+        world.insert_resource(crate::session::FrozenCampaignProfile::freeze(c.clone()).unwrap());
+        let (mut ledger, players) = authority(42, 5000.);
+        let mut state = ResearchState::from_frozen(&c).unwrap();
+        let req = request(PlayerId::HOST, 1, ResearchTrack::Thermodynamics, 1);
+        let r = state.purchase(&mut ledger, Role::Host, &players, req);
+        let mut feedback = ResearchFeedback::default();
+        feedback.add(r);
+        // A stale/duplicate order cannot replace the original exact receipt.
+        let mut stale = r;
+        stale.status = PurchaseStatus::StaleOrder;
+        stale.charged = 0.;
+        feedback.add(stale);
+        assert_eq!(feedback.0[&req.order], r);
+        world.insert_resource(feedback);
+        world.insert_resource(state.clone());
+        let blob = replica_blob(&world).unwrap();
+        assert!(take_replica(&mut vec![blob.clone()], None, None).is_err());
+        assert!(take_replica(&mut vec![blob.clone(), blob.clone()], Some(&c), None).is_err());
+        let mut unknown = blob.clone();
+        unknown.key = "__campaign_research_v99".into();
+        assert!(take_replica(&mut vec![unknown], Some(&c), None).is_err());
+        let mut decoded = postcard::from_bytes::<ResearchReplica>(&blob.data).unwrap();
+        decoded.receipts[0].charged += 1.;
+        let mut invalid = blob.clone();
+        invalid.data = postcard::to_stdvec(&decoded).unwrap();
+        assert!(take_replica(&mut vec![invalid], Some(&c), None).is_err());
+        let mut trailing = blob.clone();
+        trailing.data.push(0);
+        assert!(take_replica(&mut vec![trailing], Some(&c), None).is_err());
+        let (got, f) = take_replica(&mut vec![blob], Some(&c), None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(got.snapshot(), state.snapshot());
+        assert_eq!(f.0[&req.order], r);
+        let empty = ResearchState::from_frozen(&c).unwrap();
+        world.insert_resource(empty);
+        world.insert_resource(ResearchFeedback::default());
+        assert!(
+            take_replica(
+                &mut vec![replica_blob(&world).unwrap()],
+                Some(&c),
+                Some(&state)
+            )
+            .is_err()
+        );
+        world.remove_resource::<crate::session::FrozenCampaignProfile>();
+        assert!(replica_blob(&world).is_none());
+    }
+
     #[test]
     fn e128_two_specializations_same_seed_actual_wallet_and_exact_factors() {
         use ResearchTrack::*;

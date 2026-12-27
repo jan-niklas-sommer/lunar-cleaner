@@ -4211,6 +4211,203 @@ mod tests {
         assert!(urgent_ground_field(&source, eye, &state).is_none());
     }
     #[test]
+    fn e116_actual_background_queue_preserves_shell_and_cancels_only_hidden_prefetch() {
+        use super::super::{excavation::VolumeHit, volume_round::VolumeRound};
+        use crate::{
+            balancing::{
+                Balancing,
+                strata::{ToolFamily, WorldSeed},
+            },
+            economy::ledger::Ledger,
+            game::home_base::HomeBase,
+            session::types::{Cause, HitShape, PlayerPose, SurfaceHit},
+            tools::thermal::ThermalHit,
+        };
+        let (values, strata) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = strata.unwrap().freeze(WorldSeed(42), &values.welt).unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut volume = VolumeRound::new(profile, &grid, &home).unwrap();
+        let dir = grid.center(HexId(899));
+        let forward = dir.any_orthonormal_vector();
+        let eye = dir * (grid.radius() + 18.);
+        let remote = grid.hex_at(-dir);
+        let mut players = Players::default();
+        players.join(
+            PlayerId::HOST,
+            PlayerPose {
+                pos: eye,
+                look: forward,
+            },
+        );
+        players.join(
+            PlayerId::GUEST,
+            PlayerPose {
+                pos: grid.center(remote) * grid.radius(),
+                look: -forward,
+            },
+        );
+        let mut state = VolumeViewState::default();
+        let mut previous = None;
+        for speed in [
+            values.jetpack.lufttempo_m_pro_s,
+            values.fahrzeuge["raumschiff"].flugtempo_m_pro_s.unwrap(),
+        ] {
+            for sign in [1., -1.] {
+                players.get_mut(PlayerId::HOST).unwrap().motion.velocity = forward * speed * sign;
+                let views = live_view_demands(eye, PlayerId::HOST, Some(&players), None, 120.);
+                assert!(
+                    state
+                        .stream
+                        .refresh(&grid, 17, &views, StreamLimits::default())
+                );
+                state.prefetch = prefetch_detail_fields(&grid, eye, &state.stream);
+                state.missing = grid.ids().collect();
+                stream_missing(&mut state, &grid, eye);
+                let unique = state.missing.iter().copied().collect::<BTreeSet<_>>();
+                assert_eq!(unique, grid.ids().collect());
+                assert_eq!(state.missing.len(), grid.len());
+                assert!(state.missing.iter().take(2).any(|&h| h == remote));
+                assert!(state.prefetch.len() <= MAX_PREFETCH_DETAIL_FIELDS);
+                if speed == values.fahrzeuge["raumschiff"].flugtempo_m_pro_s.unwrap() {
+                    let leading = state.missing.iter().take(12).copied().collect::<Vec<_>>();
+                    if let Some(old) = previous.replace(leading.clone()) {
+                        assert_ne!(
+                            old, leading,
+                            "actual missing shell order must change at flight reversal"
+                        );
+                    }
+                }
+            }
+        }
+        let h = *state
+            .prefetch
+            .iter()
+            .next()
+            .expect("actual second peer coarse preview");
+        let mut world = World::new();
+        let mut meshes = Assets::<Mesh>::default();
+        let material = Handle::<VolumeMaterial>::default();
+        let origin = WorldOrigin(DVec3::ZERO);
+        let empty = BTreeSet::new();
+        let (old, staged, coarse) = {
+            let source = ExcavationSource {
+                grid: &grid,
+                relief: &volume.relief,
+                strata: &volume.strata,
+                excavation: &volume.excavation,
+            };
+            let old = spawn_mesh(
+                &mut world.commands(),
+                &mut meshes,
+                &material,
+                far_field_mesh(&source, h, 2).unwrap(),
+                &origin,
+                "canonical field".into(),
+                false,
+            );
+            let coarse = coarse_refinements(&source, h, &empty);
+            let data = partitioned_field_mesh_with_plan(&source, h, &empty, &coarse).unwrap();
+            let staged = spawn_mesh(
+                &mut world.commands(),
+                &mut meshes,
+                &material,
+                data,
+                &origin,
+                "speculative detailed field".into(),
+                true,
+            );
+            (old, staged, coarse)
+        };
+        world.flush();
+        state.fields.insert(
+            h,
+            FieldVisual {
+                entity: old,
+                detail: false,
+                owned: empty.clone(),
+                coarse: CoarsePlan::default(),
+                complete: false,
+            },
+        );
+        state.field_swap = Some(FieldSwap {
+            hex: h,
+            target_detail: true,
+            target: empty,
+            coarse,
+            complete: false,
+            background: staged,
+            pending: VecDeque::new(),
+            new_patches: BTreeMap::new(),
+            ready_at: Some(3),
+        });
+        state.prefetch_swap = Some((h, staged));
+        let mut ledger = Ledger::default();
+        let center = grid.center(h);
+        let thermal = ThermalHit {
+            family: ToolFamily::Plasma,
+            energy_uj: 1_000_000_000_000,
+        };
+        assert!(
+            volume
+                .process(
+                    &grid,
+                    &values,
+                    &mut ledger,
+                    &[VolumeHit {
+                        surface: SurfaceHit {
+                            cause: Cause::Player(PlayerId::GUEST),
+                            shape: HitShape::Disc {
+                                center,
+                                radius_m: 0.03
+                            },
+                            max_area_m2: None,
+                            thermal: Some(thermal)
+                        },
+                        thermal
+                    }]
+                )
+                .unwrap()
+                .1
+                .is_some()
+        );
+        let before = (
+            volume.simulation_tick,
+            volume.removed_m3(),
+            ledger.earned,
+            volume.net_dirty.clone(),
+            volume.regrowth_dirty_fields.clone(),
+        );
+        let source = ExcavationSource {
+            grid: &grid,
+            relief: &volume.relief,
+            strata: &volume.strata,
+            excavation: &volume.excavation,
+        };
+        invalidate_depth_meshes(&source, &mut state, &volume.render_dirty);
+        assert!(state.dirty_fields.contains(&h));
+        cancel_stale_prefetch_swap(&mut world.commands(), &mut state, &grid, eye);
+        world.flush();
+        assert!(world.get_entity(staged).is_err());
+        assert_eq!(world.get::<Visibility>(old), Some(&Visibility::Inherited));
+        assert_eq!(state.fields[&h].entity, old);
+        assert!(
+            state.field_swap.is_none()
+                && state.prefetch_swap.is_none()
+                && state.patches.len() <= MAX_FINE_PATCHES
+                && state.dirty_fields.contains(&h)
+        );
+        let after = (
+            volume.simulation_tick,
+            volume.removed_m3(),
+            ledger.earned,
+            volume.net_dirty.clone(),
+            volume.regrowth_dirty_fields.clone(),
+        );
+        assert_eq!(before, after);
+    }
+    #[test]
     fn moving_ground_support_reserves_real_wheel_patches_under_hard_cap() {
         use crate::balancing::{Balancing, strata::WorldSeed};
         use crate::game::home_base::HomeBase;
@@ -7310,9 +7507,13 @@ mod tests {
 // only its independent dirty queue; net/save keep their own authoritative data.
 // Hidden staging gives the GPU time to upload new meshes, then swaps a field's
 // ownership atomically: never another globe or overlay over excavated cells.
-use super::{ice::IceWorld, overlay::AimedHex};
+use super::{
+    ice::IceWorld,
+    overlay::AimedHex,
+    streaming::{LiveStreamPlan, StreamKind, StreamLimits, live_view_demands},
+};
 use crate::{
-    session::{GameState, SnapshotEpoch},
+    session::{GameState, LocalPlayer, Players, SnapshotEpoch, types::PlayerId},
     vehicles::{
         drive::{DriveCameraSet, SmoothFleet},
         fleet::Fleet,
@@ -7336,6 +7537,9 @@ const MAX_CONTACT_PATCHES: usize = 20;
 const STAGE_FRAMES: u64 = 3;
 const MAX_FAR_FIELDS_PER_FRAME: usize = 32;
 const FRAME_MESH_BUDGET_MS: f64 = 5.0;
+// Additional optional *coarse* detail fields only. Fine owners and E109
+// current/next support retain their old 64/20 limits and priority.
+const MAX_PREFETCH_DETAIL_FIELDS: usize = 2;
 
 pub struct VolumeViewPlugin;
 impl Plugin for VolumeViewPlugin {
@@ -7427,6 +7631,11 @@ struct VolumeViewState {
     patch_swaps: BTreeMap<PatchKey, PatchSwap>,
     focus: Option<DVec3>,
     missing_focus: Option<DVec3>,
+    stream: LiveStreamPlan,
+    prefetch: BTreeSet<HexId>,
+    // Only a speculative LOD upgrade can be canceled on direction/dirty
+    // changes. Never cancel current support nor a required exact owner.
+    prefetch_swap: Option<(HexId, Entity)>,
 }
 /// Read-only native-review gate for machine/ground screenshots. A staged
 /// replacement is irrelevant until the active detailed field mesh is visible.
@@ -8408,6 +8617,91 @@ fn desired_detail(grid: &PlanetGrid, hex: HexId, eye: DVec3, old: bool, wanted: 
                 NEAR_FIELD_ENTER
             }
 }
+/// Existing detail eligibility is authoritative for local coverage and exact
+/// ownership. Only two extra coarse backgrounds can be prewarmed by flight
+/// direction or the second connected player. No second renderer/owner.
+fn prefetch_detail_fields(
+    grid: &PlanetGrid,
+    eye: DVec3,
+    stream: &LiveStreamPlan,
+) -> BTreeSet<HexId> {
+    if !stream.has_movement_or_peer() {
+        return BTreeSet::new();
+    }
+    stream
+        .get()
+        .into_iter()
+        .flat_map(|p| p.order(StreamKind::TerrainDetail).iter().copied())
+        .filter(|&h| !desired_detail(grid, h, eye, false, false))
+        .take(MAX_PREFETCH_DETAIL_FIELDS)
+        .collect()
+}
+fn stream_detail(
+    state: &VolumeViewState,
+    grid: &PlanetGrid,
+    h: HexId,
+    eye: DVec3,
+    old: bool,
+    wanted: bool,
+) -> bool {
+    desired_detail(grid, h, eye, old, wanted) || state.prefetch.contains(&h)
+}
+fn stream_missing(state: &mut VolumeViewState, grid: &PlanetGrid, eye: DVec3) {
+    let missing = std::mem::take(&mut state.missing);
+    state.missing = if let Some(plan) = state.stream.get() {
+        plan.order_missing_background(grid, missing)
+    } else {
+        sorted_fields(grid, eye, missing)
+    }
+    .into();
+    state.missing_focus = Some(eye);
+}
+fn stream_rank(state: &VolumeViewState, hex: HexId) -> usize {
+    state
+        .stream
+        .get()
+        .and_then(|p| {
+            p.order(StreamKind::TerrainDetail)
+                .iter()
+                .position(|&h| h == hex)
+        })
+        .unwrap_or(usize::MAX)
+}
+
+/// Cancellation is only of a hidden, optional, not-yet-published coarse
+/// upgrade. Authoritative dirty notifications (including a depth revision)
+/// remain queued. Old active owner/shell is never removed in this helper.
+fn cancel_stale_prefetch_swap(
+    commands: &mut Commands,
+    state: &mut VolumeViewState,
+    grid: &PlanetGrid,
+    eye: DVec3,
+) {
+    let Some((hex, entity)) = state.prefetch_swap else {
+        return;
+    };
+    if state
+        .field_swap
+        .as_ref()
+        .is_none_or(|s| s.background != entity || s.hex != hex)
+    {
+        state.prefetch_swap = None;
+        return;
+    }
+    let old = &state.fields[&hex];
+    let wanted = state.wanted.get(&hex).is_some_and(|p| !p.is_empty());
+    if !stream_detail(state, grid, hex, eye, old.detail, wanted)
+        || state.dirty_fields.contains(&hex)
+    {
+        let swap = state.field_swap.take().unwrap();
+        // A prefetch begins only without fine owners. The existing active
+        // coarse owner continues to receive every authoritative dirty field.
+        debug_assert!(swap.target.is_empty() && old.owned.is_empty());
+        discard_field_swap(commands, swap);
+        state.prefetch_swap = None;
+    }
+}
+
 /// A field exchange publishes all its exact owners together. Never add
 /// foreground support slots before excess old slots in other fields retire.
 fn field_target_fits(state: &VolumeViewState, hex: HexId, target: &BTreeSet<PatchKey>) -> bool {
@@ -8897,8 +9191,13 @@ fn update_volume_view(
     fleet: Option<Res<Fleet>>,
     smooth: Option<Res<SmoothFleet>>,
     mut state: ResMut<VolumeViewState>,
-    prefs: Option<Res<crate::preferences::Preferences>>,
+    stream_inputs: (
+        Option<Res<crate::preferences::Preferences>>,
+        Option<Res<LocalPlayer>>,
+        Option<Res<Players>>,
+    ),
 ) {
+    let (prefs, local, players) = stream_inputs;
     let sight = prefs.as_ref().map_or(35, |p| p.graphics.sight_m);
     let (Some(grid), Some(ice)) = (grid, ice.as_deref_mut()) else {
         return;
@@ -8942,6 +9241,19 @@ fn update_volume_view(
         state.tint_ready = true;
         state.missing = sorted_fields(&grid, eye, grid.ids()).into();
         state.missing_focus = Some(eye);
+    }
+    let views = live_view_demands(
+        eye,
+        local.as_deref().map_or(PlayerId::HOST, |p| p.0),
+        players.as_deref(),
+        fleet.as_deref(),
+        f64::from(sight.max(35)),
+    );
+    let stream_changed = state
+        .stream
+        .refresh(&grid, epoch.0, &views, StreamLimits::default());
+    if stream_changed {
+        state.prefetch = prefetch_detail_fields(&grid, eye, &state.stream);
     }
     state.frame = state.frame.wrapping_add(1);
     let frame = state.frame;
@@ -9026,11 +9338,12 @@ fn update_volume_view(
     // Priority order can change without altering ownership; do not rebuild
     // the whole selection just because two nearby tires swap distance order.
     state.contact_targets = contact_targets;
-    if state.missing_focus.is_none_or(|p| p.distance(eye) > 25.0) {
-        let missing = std::mem::take(&mut state.missing);
-        state.missing = sorted_fields(&grid, eye, missing).into();
-        state.missing_focus = Some(eye);
+    if stream_changed || state.missing_focus.is_none_or(|p| p.distance(eye) > 25.0) {
+        stream_missing(&mut state, &grid, eye);
     }
+    // Actual field dirty notifications above invalidate speculative staged
+    // results BEFORE the ordinary dwell/publication below.
+    cancel_stale_prefetch_swap(&mut commands, &mut state, &grid, eye);
     if state
         .contact_coarse_swap
         .as_ref()
@@ -9518,7 +9831,7 @@ fn update_volume_view(
             continue;
         }
         let target = state.wanted.get(&h).cloned().unwrap_or_default();
-        let detail = desired_detail(&grid, h, eye, f.detail, !target.is_empty());
+        let detail = stream_detail(&state, &grid, h, eye, f.detail, !target.is_empty());
         let complete = volume.excavation.is_complete(h);
         if f.owned != target
             || f.detail != detail
@@ -9573,11 +9886,28 @@ fn update_volume_view(
     }
     decisions.sort_by(|a, b| {
         a.0.cmp(&b.0)
+            // Contact, actual depth revisions and exact ownership MUST use
+            // the old physical ordering; forecast only optional/background.
+            .then_with(|| {
+                if a.0 >= 5 && b.0 >= 5 {
+                    stream_rank(&state, a.2).cmp(&stream_rank(&state, b.2))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
             .then_with(|| a.1.total_cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
     });
-    if let Some((_, _, h, detail, target)) = decisions.into_iter().next() {
+    if let Some((priority, _, h, detail, target)) = decisions.into_iter().next() {
         let old = &state.fields[&h];
+        let speculative = priority == 5
+            && detail
+            && !old.detail
+            && old.owned.is_empty()
+            && target.is_empty()
+            && state.prefetch.contains(&h)
+            && !desired_detail(&grid, h, eye, false, false)
+            && !state.dirty_fields.contains(&h);
         let coarse = if detail {
             match freeze_coarse_interfaces(
                 &source,
@@ -9681,6 +10011,9 @@ fn update_volume_view(
                 } else {
                     None
                 };
+                if speculative {
+                    state.prefetch_swap = Some((h, bg));
+                }
                 state.field_swap = Some(FieldSwap {
                     hex: h,
                     target_detail: detail,

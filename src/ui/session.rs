@@ -42,10 +42,12 @@ use crate::{
     playtest_report::{self, ReportControl, ReportOutcome},
     preferences::Preferences,
     save::SaveNotice,
-    session::{GameState, Role, SimSet, begin_session, types::PlayerId},
+    session::{GameState, Role, SimSet, FrozenCampaignProfile, begin_session, types::PlayerId},
 };
 
 use super::production::{self, ProductionSelection, Scope};
+use super::research::{self,ResearchArt,ResearchDisplay,ResearchPage};
+use crate::input::gamepad::{ControlAction,ControllerContext,ControllerFrame};
 
 /// Vorgeschlagener lokaler Port. 0 nimmt einen freien.
 const DEFAULT_PORT: u16 = 7777;
@@ -106,14 +108,12 @@ impl Plugin for SessionMenuPlugin {
                     toggle_pause,
                     sync_report_modal,
                     follow_status,
-                    read_fields,
-                    paste,
+                    (read_fields,controller_menu,paste).chain(),
                     finish_copy,
                     submit_with_enter,
                     run_commands,
                     publish_settings_preview.before(crate::audio::events::AudioSet::Mix),
-                    log_invite,
-                    rebuild,
+                    (log_invite,refresh_research_view,rebuild,research::refresh_wallet).chain(),
                     production::refresh_page,
                     cozy::decorate_new_books,
                     restore_focus,
@@ -209,6 +209,7 @@ enum MenuAction {
     LoadHost,
     Options,
     Production,
+    Research,
     Report,
     Change(Setting, i8),
     Preview(Setting),
@@ -277,6 +278,7 @@ enum Modal {
     ConfirmSave,
     ConfirmLeave,
     Production,
+    Research,
     Report,
 }
 
@@ -368,12 +370,19 @@ fn stop_tunnel_on_exit(mut exits: MessageReader<AppExit>, mut tunnel: ResMut<Hos
 
 fn toggle_pause(
     keys: Res<ButtonInput<KeyCode>>,
+    controller:Option<Res<ControllerFrame>>,
     game: Res<State<GameState>>,
     mut mode: ResMut<InputMode>,
     mut state: ResMut<MenuState>,
     mut signals: ResMut<UiSignals>,
 ) {
-    if !keys.just_pressed(KeyCode::Escape) || state.modal == Modal::Report {
+    let pad=controller.as_deref().is_some_and(|f| f.armed &&
+        ((*mode==InputMode::Play && state.previous==InputMode::Play
+            && matches!(f.context,ControllerContext::Walk|ControllerContext::Build|ControllerContext::OffRoad|
+                ControllerContext::WorkTruck|ControllerContext::Hovercraft|ControllerContext::Plane|ControllerContext::Ship)
+            && f.pressed(ControlAction::Pause))
+         || (*mode==InputMode::Menu && f.context==ControllerContext::Menu && f.pressed(ControlAction::Back))));
+    if !(keys.just_pressed(KeyCode::Escape)||pad) || state.modal == Modal::Report {
         // E187 owns report text editing and Escape; never resume gameplay
         // from the same press that closes its isolated local draft.
         return;
@@ -691,7 +700,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
-        Modal::Production => action==MenuAction::Back,
+        Modal::Production | Modal::Research => action==MenuAction::Back,
         Modal::Report => false, // studio report is the only modal input owner
     }
 }
@@ -735,6 +744,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
             action,
             MenuAction::Resume
                 | MenuAction::Production
+                | MenuAction::Research
                 | MenuAction::Options
                 | MenuAction::Report
                 | MenuAction::Leave
@@ -819,7 +829,7 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
-    mut production:Option<ResMut<ProductionSelection>>,
+    (mut production,campaign):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>),
 ) {
     if state.commands.is_empty() {
         return;
@@ -912,6 +922,12 @@ fn run_commands(
                     state.focus_target=Some(action_key(MenuAction::Back));
                 }
             }
+            MenuAction::Research => {
+                if *game.get()==GameState::Playing && *mode==InputMode::Menu && campaign.is_some() {
+                    state.modal=Modal::Research;
+                    state.focus_target=Some(action_key(MenuAction::Back));
+                }
+            }
             MenuAction::Options => {
                 // A new modal never inherits a previous pending/playing
                 // audition, even if close/reopen commands share one frame.
@@ -972,6 +988,7 @@ fn run_commands(
                 state.focus_target = Some(action_key(match old {
                     Modal::Settings => MenuAction::Options,
                     Modal::Production => MenuAction::Production,
+                    Modal::Research => MenuAction::Research,
                     Modal::ConfirmSave => MenuAction::Save,
                     Modal::ConfirmLeave => MenuAction::Leave,
                     _ => MenuAction::Resume,
@@ -1074,6 +1091,52 @@ fn read_fields(fields: Query<(&Field, &EditableText)>, mut inputs: ResMut<Inputs
 //
 // Bevys `Clipboard` ist ohne das Feature `system_clipboard` nur ein interner
 // Puffer. Unter Windows laufen Kopieren und Einfügen deshalb über Hilfsprozesse.
+
+/// Controller supplies edges to the same current menu producer. The
+/// E121 native navigation plugin remains the *only* Activate producer.
+fn controller_menu(
+    frame:Option<Res<ControllerFrame>>,
+    mode:Res<InputMode>,
+    focus:Res<InputFocus>,
+    mut state:ResMut<MenuState>,
+    mut signals:ResMut<UiSignals>,
+    focused_actions:Query<&MenuAction,Without<InteractionDisabled>>,
+    mut fields:Query<(&Field,&mut EditableText)>,
+    mut scrolls:Query<(&ComputedNode,&mut ScrollPosition),With<MenuScroll>>,
+){
+    let Some(f)=frame.as_deref().filter(|f|f.armed&&f.context==ControllerContext::Menu) else{return;};
+    if *mode!=InputMode::Menu||state.modal==Modal::Report{return;}
+    if [ControlAction::Back,ControlAction::Pause,ControlAction::UiActivate,ControlAction::UiPrevious,ControlAction::UiNext]
+        .into_iter().any(|a|f.pressed(a)){return;}
+    let down=f.pressed(ControlAction::UiValueDown);
+    let up=f.pressed(ControlAction::UiValueUp);
+    if state.modal==Modal::Settings && down!=up {
+        if let Some(MenuAction::Change(setting,_))=focus.get().and_then(|e|focused_actions.get(e).ok()).copied(){
+            if !state.commands.iter().any(|a|matches!(a,MenuAction::Change(s,_) if *s==setting)){
+                state.commands.push(MenuAction::Change(setting,if up{1}else{-1}));
+                signals.emit(UiSignal::Activate);
+            }
+        }
+        return;
+    }
+    if state.modal==Modal::None && f.pressed(ControlAction::UiPaste){
+        if let Some(e)=focus.get()&&let Ok((_field,mut text))=fields.get_mut(e)
+            &&!text.pending_edits.contains(&TextEdit::Paste){
+            text.queue_edit(TextEdit::Paste);
+        }
+        return;
+    }
+    let previous=f.pressed(ControlAction::PageUp);
+    let next=f.pressed(ControlAction::PageDown);
+    if previous!=next && let Ok((node,mut scroll))=scrolls.single_mut(){
+        let scale=node.inverse_scale_factor();
+        let height=node.size().y*scale;
+        let max=(node.content_size().y*scale-height).max(0.);
+        if height.is_finite()&&height>0.&&max.is_finite(){
+            scroll.0.y=(scroll.0.y+(if next{1.}else{-1.})*height*0.85).clamp(0.,max);
+        }
+    }
+}
 
 /// Fängt das Einfügen der Textfelder ab und reicht den Systemtext nach.
 fn paste(
@@ -1235,6 +1298,8 @@ struct View {
     prefs: Preferences,
     save_preview: Option<String>,
     save_problem: Option<String>,
+    campaign_research:bool,
+    research_shape:Option<ResearchPage>,
 }
 
 #[derive(Component)]
@@ -1244,6 +1309,18 @@ struct MenuRoot;
 /// the Lunex ShellPanel. This preserves logical scroll on a status rebuild.
 #[derive(Component)]
 struct MenuScroll;
+
+fn refresh_research_view(world:&mut World){
+    let visible=world.get_resource::<MenuState>().is_some_and(|s|s.modal==Modal::Research);
+    let campaign=world.contains_resource::<FrozenCampaignProfile>();
+    if visible&&!campaign{
+        if let Some(mut state)=world.get_resource_mut::<MenuState>(){
+            state.modal=Modal::None;
+            state.focus_target=Some(action_key(MenuAction::Resume));
+        }
+    }
+    research::refresh_model(world,visible&&campaign);
+}
 
 fn rebuild(
     mut commands: Commands,
@@ -1261,10 +1338,10 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    scrolls: Query<&ScrollPosition, With<MenuScroll>>,
+    (scrolls,research_display,research_art):(Query<&ScrollPosition, With<MenuScroll>>,Option<Res<ResearchDisplay>>,Option<Res<ResearchArt>>),
 ) {
     let main = *game.get() == GameState::Menu;
-    let production_open=state.modal==Modal::Production;
+    let production_open=matches!(state.modal,Modal::Production|Modal::Research);
     // Hide the entire ordinary menu (including host invite/address fields)
     // while the E187 report owns local input. No invisible live buttons.
     let view = ((main || *mode == InputMode::Menu) && state.modal != Modal::Report).then(|| View {
@@ -1285,6 +1362,8 @@ fn rebuild(
         prefs: prefs.clone(),
         save_preview: state.save_preview.clone(),
         save_problem: state.save_problem.clone(),
+        campaign_research:research_display.as_ref().is_some_and(|d|d.explicit_campaign),
+        research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
     });
     if *shown == view {
         return;
@@ -1311,7 +1390,7 @@ fn rebuild(
             .get()
             .and_then(|entity| widget_keys.get(entity).ok())
             .map(|(_, key)| key)
-            .filter(|key| key.0.starts_with("menu:") || key.0.starts_with("field:") || key.0.starts_with("production:"))
+            .filter(|key| key.0.starts_with("menu:") || key.0.starts_with("field:") || key.0.starts_with("production:") || key.0.starts_with("research:"))
             .map(|key| key.0.clone());
     }
     for root in &roots {
@@ -1390,6 +1469,15 @@ fn rebuild(
                 });
                 return;
             }
+            if view.modal == Modal::Research {
+                cozy::research_book(root,scroll,|panel|{
+                    button(panel,tr(&view,"Zurück","Back"),MenuAction::Back);
+                    if let Some(page)=research_display.as_ref().and_then(|d|d.page.as_ref()) {
+                        research::build_tree(panel,page,view.prefs.language,research_art.as_deref(),None);
+                    }
+                });
+                return;
+            }
             if view.modal == Modal::Production {
                 cozy::book_shell(root,scroll,|panel|{
                     // Reachable immediately on small screens; Escape returns
@@ -1423,6 +1511,7 @@ fn rebuild(
             .with_children(|panel| match view.modal {
                 Modal::Settings => unreachable!("settings has one expanded book shell"),
                 Modal::Production => unreachable!("production has one book shell"),
+                Modal::Research => unreachable!("research has one book shell"),
                 Modal::Report => {}, // handled by E187, never an ordinary menu
 
                 Modal::ConfirmSave => confirm_menu(
@@ -1970,6 +2059,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         );
     });
     button(panel,tr(view,"Produktionsjournal","Production journal"),MenuAction::Production);
+    if view.campaign_research {button(panel,tr(view,"Forschung","Research"),MenuAction::Research);}
     if view.role != Role::Guest {
         row(panel, |row| {
             button(
@@ -2215,8 +2305,8 @@ fn settings_sections(panel: &mut ChildSpawnerCommands, view: &View) {
         panel,
         tr(
             view,
-            "Tastaturpreset ändert die Bewegungsbelegung. Controller-Option gilt für unterstützte Bewegungsachsen. Fotomodus zu Fuß: F10, zurück F10/Esc.",
-            "The keyboard preset changes movement keys. Controller option applies to supported movement axes. Photo mode on foot: F10, return with F10/Esc.",
+            "Tastaturpreset ändert die Bewegungsbelegung. Controller aktiviert die Spiel- und Menüaktionen. Steuerkreuz: Auswahl / Werte, Schultertasten: seitenweise scrollen. Fotomodus zu Fuß: F10, zurück F10/Esc.",
+            "The keyboard preset changes movement keys. Controller enables gameplay and menu actions. D-pad: select / adjust values, shoulder buttons: page scroll. Photo mode on foot: F10, return with F10/Esc.",
         ),
         TypeRole::Caption,
     );
@@ -2570,6 +2660,8 @@ mod cozy {
     #[derive(Component)]
     pub(super) struct SettingsBook;
     #[derive(Component)]
+    struct ResearchBook;
+    #[derive(Component)]
     struct SettingsHeader;
     #[derive(Component)]
     struct SettingsFooter;
@@ -2595,18 +2687,22 @@ mod cozy {
         root: &mut ChildSpawnerCommands,
         scroll: ScrollPosition,
         content: impl FnOnce(&mut ChildSpawnerCommands),
-    ) {
+    ) { book_shell_width(root,scroll,560.,false,content); }
+    pub(super) fn research_book(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,content:impl FnOnce(&mut ChildSpawnerCommands)){
+        book_shell_width(root,scroll,1080.,true,content);
+    }
+    fn book_shell_width(root:&mut ChildSpawnerCommands,scroll:ScrollPosition,width:f32,research:bool,content:impl FnOnce(&mut ChildSpawnerCommands)){
         // The existing WidgetsPlugin computes the shell bounds from Lunex.
         // Art is fixed to this non-scrolling cover; only the real inner
         // content scrolls. A zoomed/small window or a long error cannot bury
         // the last action behind the bottom paper edge.
-        root.spawn((
-            Name::new("Feldbuch · Core-Sitzungsmenü"),
+        let mut book=root.spawn((
+            Name::new(if research{"Feldbuch · Forschung"}else{"Feldbuch · Core-Sitzungsmenü"}),
             Book,
             ShellPanel,
             Node {
-                width: px(560.),
-                max_width: px(560.),
+                width: px(width),
+                max_width: px(width),
                 height: px(680.),
                 max_height: percent(100.),
                 min_width: px(0.),
@@ -2627,8 +2723,9 @@ mod cozy {
                 ..default()
             },
             BackgroundColor(PAPER),
-        ))
-        .with_children(|book| {
+        ));
+        if research{book.insert(ResearchBook);}
+        book.with_children(|book| {
             book.spawn((
                 Name::new("Feldbuch · scrollbarer Inhalt"),
                 MenuScroll,
@@ -2938,7 +3035,7 @@ mod cozy {
         let art = world.resource::<Art>().clone();
         for book in books {
             let frame = art.image(Picture::Book);
-            let frame = if world.get::<SettingsBook>(book).is_some() {
+            let frame = if world.get::<SettingsBook>(book).is_some() || world.get::<ResearchBook>(book).is_some() {
                 // Expand only the plain paper; keep cloth spine/rings,
                 // cover corners, edge tabs and the illustrated bottom
                 // corner from the exact 600x704 original master.
@@ -3251,9 +3348,11 @@ mod cozy {
     #[cfg(test)]
     mod tests {
         use super::*;
+        use bevy::ecs::system::RunSystemOnce;
 
         fn production_book_fixture() -> App { book_fixture(false) }
-        fn book_fixture(live_stats:bool) -> App {
+        fn book_fixture(live_stats:bool) -> App {book_fixture_with_controller(live_stats,false)}
+        fn book_fixture_with_controller(live_stats:bool,controller:bool) -> App {
             // Actual production rebuild/observer, validators, queue, and
             // paint systems, with no AssetServer/renderer/network or disk.
             // Art falls back to local colors in this CPU world.
@@ -3275,7 +3374,8 @@ mod cozy {
                 .init_resource::<Art>()
                 .add_message::<AppExit>()
                 .init_resource::<ButtonInput<KeyCode>>()
-                .add_plugins(production::ProductionUiPlugin)
+                .add_message::<crate::economy::research::ResearchPurchaseIntent>()
+                .add_plugins((production::ProductionUiPlugin,research::ResearchUiPlugin))
                 .add_observer(on_activate)
                 .add_systems(First,remember_mode)
                 .add_systems(
@@ -3283,8 +3383,11 @@ mod cozy {
                     (
                         toggle_pause,
                         read_fields,
+                        controller_menu,
                         run_commands,
+                        refresh_research_view,
                         rebuild,
+                        research::refresh_wallet,
                         production::refresh_page,
                         decorate_new_books,
                         restore_focus,
@@ -3321,6 +3424,10 @@ mod cozy {
                 let center=grid.center(crate::session::types::HexId(0));
                 players.join(PlayerId::HOST,crate::session::types::PlayerPose{pos:center*4.,look:center.any_orthonormal_vector()});
                 app.insert_resource(values).insert_resource(grid).insert_resource(ice).insert_resource(players);
+            }
+            if controller{
+                app.add_plugins((bevy::input::InputPlugin,crate::input::gamepad::ControllerInputPlugin));
+                app.world_mut().spawn((Window{focused:true,..default()},PrimaryWindow));
             }
             register_painters(&mut app);
             app.world_mut().resource_mut::<MenuState>().save_preview =
@@ -3361,6 +3468,171 @@ mod cozy {
             key(app, action_key(name)).is_some()
         }
 
+
+
+        #[test]
+        fn e128_live_research_actual_intent_host_receipt_and_modal_focus(){
+            use crate::{
+                balancing::campaign::CampaignSettings,
+                economy::{ledger::Ledger,research::{ResearchState,ResearchTrack,ResearchNode,ResearchPurchaseOutcomes,ResearchFeedback}},
+                session::{Outbox,Inbox,ToHost,NextSeq,TickActions,SnapshotEpoch,LocalPlayer,begin_tick},
+            };
+            let mut app=book_fixture(true);
+            app.world_mut().insert_resource(State::new(GameState::Playing));
+            app.world_mut().insert_resource(Role::Host);
+            app.update();
+            assert!(!has_action(&mut app,MenuAction::Research),"no research in legacy round");
+            let cfg=CampaignSettings::parse_fragment(include_str!("../../assets/campaign-profiles/playtest_kompakt.toml")).unwrap();
+            app.insert_resource(FrozenCampaignProfile::freeze(cfg.clone()).unwrap())
+                .insert_resource(ResearchState::from_frozen(&cfg).unwrap())
+                .insert_resource(LocalPlayer(PlayerId::HOST))
+                .init_resource::<ResearchPurchaseOutcomes>()
+                .init_resource::<ResearchFeedback>()
+                .init_resource::<Outbox>().init_resource::<Inbox>().init_resource::<ToHost>()
+                .init_resource::<NextSeq>().init_resource::<TickActions>();
+            {
+                let w=app.world_mut();
+                let mut values=w.resource_mut::<Balancing>();
+                let breath=values.werkzeuge["atem"].preis;
+                values.wirtschaft.startgeld=1000.+breath;
+            }
+            app.world_mut().run_schedule(crate::session::RoundSetup);
+            app.update();
+            assert!(has_action(&mut app,MenuAction::Research));
+            activate(&mut app,MenuAction::Research);
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::Research);
+            assert_eq!(count::<ResearchBook>(&mut app),1);
+            let target=ResearchNode::new(ResearchTrack::Thermodynamics,1);
+            let locked=ResearchNode::new(ResearchTrack::Plasma,1);
+            let price=app.world().resource::<ResearchState>().quote(app.world().resource::<Ledger>(),target).price.unwrap();
+            let start=app.world().resource::<Ledger>().money;
+            let find=|w:&mut World,target|w.query::<(Entity,&research::ResearchBuy)>().iter(w)
+                .find_map(|(e,n)|(n.0==target).then_some(e)).unwrap();
+            assert_eq!(count::<research::ResearchBuy>(&mut app),15);
+            let locked_e=find(app.world_mut(),locked);
+            assert!(app.world().get::<InteractionDisabled>(locked_e).is_some());
+            assert!(app.world().get::<TabIndex>(locked_e).is_none());
+            let e=find(app.world_mut(),target);
+            assert!(app.world().get::<TabIndex>(e).is_some());
+            app.world_mut().resource_mut::<InputFocus>().set(e,FocusCause::Navigated);
+            app.world_mut().trigger(Activate{entity:e});
+            app.world_mut().trigger(Activate{entity:e});
+            app.update();
+            assert_eq!(app.world().resource::<Ledger>().money,start);
+            assert_eq!(app.world().resource::<ResearchState>().rank(target.track),0);
+            let epoch=app.world().resource::<SnapshotEpoch>().0;
+            let pending=app.world().resource::<research::ResearchPending>().waiting(epoch).unwrap();
+            assert_eq!(pending.target,target);
+            // Real local E128 intent reader -> normal authenticated action
+            // numbering -> real E128 authority consumer -> correlated outcome.
+            app.world_mut().run_system_once(crate::economy::research::local_ui).unwrap();
+            app.world_mut().run_system_once(begin_tick).unwrap();
+            app.world_mut().run_system_once(crate::economy::research::apply_actions).unwrap();
+            app.world_mut().run_system_once(crate::economy::research::local_ui).unwrap();
+            assert!(app.world().resource::<ResearchPurchaseOutcomes>().get(pending.token,epoch).is_some());
+            app.update();
+            assert!(app.world().resource::<research::ResearchPending>().waiting(epoch).is_none());
+            assert_eq!(app.world().resource::<ResearchState>().rank(target.track),1);
+            assert_eq!(app.world().resource::<Ledger>().money,start-price);
+            {
+                let w=app.world_mut();
+                assert!(w.query::<&Text>().iter(w).any(|t|t.0.contains("Bestätigt")));
+            }
+            let owned=find(app.world_mut(),target);
+            assert!(app.world().get::<InteractionDisabled>(owned).is_some());
+            // Only a wallet number changes: existing button entity, book and
+            // focus remain the same. No extra purchase or root remount.
+            let next=find(app.world_mut(),ResearchNode::new(ResearchTrack::Geology,1));
+            app.world_mut().resource_mut::<InputFocus>().set(next,FocusCause::Navigated);
+            app.world_mut().resource_mut::<Ledger>().money+=0.01;
+            app.update();
+            assert!(app.world().get_entity(next).is_ok());
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(next));
+            app.world_mut().resource_mut::<Preferences>().language=crate::preferences::LocalLanguage::En;
+            app.update();
+            {
+                let w=app.world_mut();
+                assert!(w.query::<&Text>().iter(w).any(|t|t.0=="Research journal"));
+                assert!(w.query::<&Text>().iter(w).any(|t|t.0.contains("Confirmed")));
+            }
+            activate(&mut app,MenuAction::Back);
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+            let back=action(&mut app,MenuAction::Research);
+            assert_eq!(app.world().resource::<InputFocus>().get(),Some(back));
+            activate(&mut app,MenuAction::Research);
+            app.world_mut().remove_resource::<FrozenCampaignProfile>();
+            app.update();
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+            assert!(!has_action(&mut app,MenuAction::Research));
+        }
+
+        #[test]
+        fn e121_controller_menu_actual_pad_pause_value_scroll_back_and_paste(){
+            use bevy::input::gamepad::{GamepadConnection,GamepadConnectionEvent,RawGamepadEvent,RawGamepadButtonChangedEvent};
+            use crate::input::gamepad::PadControl;
+            let mut app=book_fixture_with_controller(false,true);
+            let id=app.world_mut().spawn_empty().id();
+            app.world_mut().write_message(GamepadConnectionEvent::new(id,GamepadConnection::Connected{
+                name:"menu-controller fixture".into(),vendor_id:None,product_id:None
+            }));
+            app.update();
+            let press=|a:&mut App,p:PadControl,v:f32|{
+                a.world_mut().write_message(RawGamepadEvent::Button(RawGamepadButtonChangedEvent::new(id,p.button(),v)));
+                a.update();
+            };
+            app.world_mut().insert_resource(State::new(GameState::Playing));
+            app.world_mut().insert_resource(InputMode::Play);
+            app.update();app.update(); // actual context change + neutral
+            press(&mut app,PadControl::Start,1.);
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+            press(&mut app,PadControl::Start,0.);
+            app.update();
+            activate(&mut app,MenuAction::Options);
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::Settings);
+            let initial=app.world().resource::<Preferences>().master;
+            let plus=action(&mut app,MenuAction::Change(Setting::Master,1));
+            app.world_mut().resource_mut::<InputFocus>().set(plus,FocusCause::Navigated);
+            press(&mut app,PadControl::Left,1.);
+            let changed=app.world().resource::<Preferences>().master;
+            let mut expected=app.world().resource::<MenuState>().options_before.clone().unwrap();
+            Setting::Master.adjust(&mut expected,-1);
+            assert_eq!(changed,expected.master,"one value edge");
+            app.update();
+            assert_eq!(app.world().resource::<Preferences>().master,changed,"held not repeated");
+            press(&mut app,PadControl::Left,0.);
+            let scroll={
+                let w=app.world_mut();
+                let e=w.query_filtered::<Entity,With<MenuScroll>>().single(w).unwrap();
+                let mut node=w.get_mut::<ComputedNode>(e).unwrap();
+                node.size=Vec2::new(320.,360.);node.content_size=Vec2::new(320.,1200.);node.inverse_scale_factor=1.;
+                e
+            };
+            press(&mut app,PadControl::Rb,1.);
+            assert!(app.world().get::<ScrollPosition>(scroll).unwrap().0.y>0.);
+            press(&mut app,PadControl::Rb,0.);
+            press(&mut app,PadControl::Lb,1.);
+            assert_eq!(app.world().get::<ScrollPosition>(scroll).unwrap().0.y,0.);
+            press(&mut app,PadControl::Lb,0.);
+            press(&mut app,PadControl::East,1.);
+            assert_eq!(app.world().resource::<MenuState>().modal,Modal::None);
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Menu);
+            assert_eq!(app.world().resource::<Preferences>().master,initial,"Back preserves original settings rollback");
+            press(&mut app,PadControl::East,0.);
+            press(&mut app,PadControl::East,1.);
+            assert_eq!(*app.world().resource::<InputMode>(),InputMode::Play);
+            press(&mut app,PadControl::East,0.);
+            // Actual form field gains one TextEdit::Paste; test fixture does
+            // not run clipboard paste helper, so no private clipboard read.
+            app.world_mut().insert_resource(State::new(GameState::Menu));
+            app.world_mut().insert_resource(InputMode::Menu);
+            app.update();app.update();
+            activate(&mut app,MenuAction::OpenJoin);
+            let addr=key(&mut app,field_key(Field::Address)).unwrap();
+            app.world_mut().resource_mut::<InputFocus>().set(addr,FocusCause::Navigated);
+            press(&mut app,PadControl::West,1.);
+            assert!(app.world().get::<EditableText>(addr).unwrap().pending_edits.contains(&TextEdit::Paste));
+        }
 
         #[test]
         fn e124_live_production_pause_navigation_focus_locale_and_epoch(){
@@ -4157,7 +4429,7 @@ mod tests {
     }
     #[test]
     fn reconnect_only_resumes_the_automatic_disconnect_menu() {
-        for modal in [Modal::None,Modal::Settings,Modal::Production,Modal::Report,Modal::ConfirmLeave,Modal::ConfirmSave] {
+        for modal in [Modal::None,Modal::Settings,Modal::Production,Modal::Research,Modal::Report,Modal::ConfirmLeave,Modal::ConfirmSave] {
             let mut app=App::new();
             app.insert_resource(State::new(GameState::Playing))
                 .insert_resource(Role::Guest)

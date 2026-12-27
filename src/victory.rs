@@ -21,7 +21,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     economy::ledger::Ledger,
-    input::{HudLines, InputMode},
+    input::{
+        HudLines, InputMode,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame},
+    },
     menu::{
         theme::{self, ButtonCaption, ButtonStyle, TypeRole},
         widgets::{ShellPanel, UiSignal, UiSignals, WidgetKey},
@@ -349,16 +352,24 @@ fn search_on_map(
     mut map: ResMut<PlanetMap>,
     mut info: Query<&mut Text, (With<SearchText>, Without<SortText>)>,
     mut sort: Query<&mut Text, (With<SortText>, Without<SearchText>)>,
+    frame: Option<Res<ControllerFrame>>,
 ) {
     if *mode != InputMode::Map {
         return;
     }
     let lang = locale::active(prefs.as_deref());
     let search = &mut *search;
-    if keys.just_pressed(KeyCode::ArrowLeft) {
+    let pad = frame
+        .as_ref()
+        .filter(|f| f.context == ControllerContext::Map);
+    if keys.just_pressed(KeyCode::ArrowLeft)
+        || pad.is_some_and(|f| f.pressed(ControlAction::MapPrevious))
+    {
         search.step = -1;
     }
-    if keys.just_pressed(KeyCode::ArrowRight) {
+    if keys.just_pressed(KeyCode::ArrowRight)
+        || pad.is_some_and(|f| f.pressed(ControlAction::MapNext))
+    {
         search.step = 1;
     }
     if keys.just_pressed(KeyCode::KeyT) || search.toggle_sort {

@@ -39,6 +39,60 @@ impl ThermalHit {
     }
 }
 
+/// A campaign bonus to an already accepted fictional game melt offer. This
+/// is not another hit, no physical aiming/trajectory or weapon mechanism;
+/// terrain shape, owner and existing resource use are unchanged. Apply only
+/// at the authoritative end of the Tools phase, never on a guest or Dev hit.
+fn researched_melt(hit: ThermalHit, factor: f64) -> Result<ThermalHit, ThermalError> {
+    if factor == 1. || hit.energy_uj == 0 {
+        return Ok(hit);
+    }
+    positive(factor, "Kampagnenwirkung")?;
+    let energy = (hit.energy_uj as f64 * factor).round();
+    if !energy.is_finite() || energy >= u64::MAX as f64 {
+        return Err(invalid("Kampagnenwirkung", "Spielwaermeangebot zu gross"));
+    }
+    Ok(ThermalHit {
+        energy_uj: energy as u64,
+        ..hit
+    })
+}
+pub(crate) fn campaign_melt_bonus(
+    role: bevy::prelude::Res<crate::session::Role>,
+    ice: Option<bevy::prelude::Res<crate::planet::ice::IceWorld>>,
+    profile: Option<bevy::prelude::Res<crate::session::FrozenCampaignProfile>>,
+    research: Option<bevy::prelude::Res<crate::economy::research::ResearchState>>,
+    mut hits: bevy::prelude::ResMut<crate::session::TickHits>,
+) {
+    use crate::{
+        economy::research::ResearchEffects,
+        session::{Role, types::Cause},
+    };
+    if *role == Role::Guest
+        || profile.is_none()
+        || !ice.as_deref().is_some_and(|ice| ice.volume().is_some())
+    {
+        return;
+    }
+    let effects = ResearchEffects::from_state(research.as_deref());
+    if effects.normal_heat == 1. && effects.plasma_process == 1. {
+        return;
+    }
+    // Existing accepted offers only. No added hits or changed contacts, and
+    // developer probes remain reproducible across specialization.
+    for offer in &mut hits.0 {
+        if matches!(offer.cause, Cause::Dev) {
+            continue;
+        }
+        if let Some(hit) = offer.thermal {
+            match researched_melt(hit, effects.melt_factor(hit.family)) {
+                Ok(adjusted) => offer.thermal = Some(adjusted),
+                Err(reason) => bevy::log::error!("Kampagnenwirkung verworfen: {reason}"),
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThermalError(String);
 
@@ -642,6 +696,287 @@ mod tests {
             seconds as f64 * values.werkzeuge["feuerstock"].preis / breath_snow_income;
         assert!(ideal_unlock_s.is_finite() && ideal_unlock_s > 0.0);
         println!("E100 modeled first unlock, ideal snow: {ideal_unlock_s:.2}s (not gameplay)");
+    }
+}
+
+#[cfg(test)]
+mod campaign_tests {
+    use super::*;
+    use crate::{
+        balancing::{campaign::CampaignSettings, strata::WorldSeed},
+        economy::{
+            ledger::{Ledger, LedgerPlugin},
+            research::*,
+        },
+        planet::{
+            grid::PlanetGrid,
+            ice::{IcePlugin, IceWorld},
+        },
+        session::{self, GameState, Role, SessionPlugin, SimSet, TickHits, TickVolume, types::*},
+    };
+    use bevy::{ecs::system::RunSystemOnce, math::DVec3, prelude::*, state::app::StatesPlugin};
+    #[derive(Resource)]
+    struct Offers(Vec<SurfaceHit>);
+    fn supply(mut hits: ResMut<TickHits>, offers: Res<Offers>) {
+        hits.0.extend_from_slice(&offers.0);
+    }
+    #[test]
+    fn e128_campaign_melt_real_thaw_and_scanner_specializations_same_seed() {
+        use ResearchTrack::*;
+        let config = CampaignSettings::parse_fragment(include_str!(
+            "../../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let run = |nodes: &[ResearchNode], campaign: bool| {
+            let (mut values, strata) =
+                Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+            values.welt.radius_m = 100.;
+            values.welt.hex_ziel_m2 = 25.;
+            values.wirtschaft.startgeld = 10_000.;
+            let profile = strata.unwrap().freeze(WorldSeed(77), &values.welt).unwrap();
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                StatesPlugin,
+                SessionPlugin,
+                LedgerPlugin,
+                IcePlugin,
+            ))
+            .add_systems(FixedUpdate, supply.in_set(SimSet::Tools));
+            if campaign {
+                session::begin_campaign_volume_session(
+                    app.world_mut(),
+                    Role::Solo,
+                    PlayerId::HOST,
+                    values.clone(),
+                    profile,
+                    config.clone(),
+                )
+                .unwrap();
+            } else {
+                session::begin_volume_session(
+                    app.world_mut(),
+                    Role::Solo,
+                    PlayerId::HOST,
+                    values.clone(),
+                    profile,
+                )
+                .unwrap();
+            }
+            app.world_mut().run_schedule(StateTransition);
+            let spawn = crate::game::home_base::spawn_for(app.world(), PlayerId::HOST);
+            app.world_mut()
+                .resource_mut::<session::Players>()
+                .join(PlayerId::HOST, spawn);
+            for (i, &target) in nodes.iter().enumerate() {
+                app.world_mut()
+                    .resource_scope(|w, mut state: Mut<ResearchState>| {
+                        w.resource_scope(|w, mut ledger: Mut<Ledger>| {
+                            assert_eq!(
+                                state
+                                    .purchase(
+                                        &mut ledger,
+                                        Role::Solo,
+                                        w.resource::<session::Players>(),
+                                        ResearchRequest {
+                                            order: OrderId {
+                                                player: PlayerId::HOST,
+                                                seq: i as u32 + 1
+                                            },
+                                            target
+                                        }
+                                    )
+                                    .status,
+                                PurchaseStatus::Purchased
+                            );
+                        });
+                    });
+            }
+            let w = app.world();
+            let grid = w.resource::<PlanetGrid>();
+            let ice = w.resource::<IceWorld>();
+            let center = fixture_work_direction(ice, grid, 24.);
+            let other = crate::tools::use_tool::travel(
+                center,
+                center.any_orthonormal_vector(),
+                3.,
+                grid.radius(),
+            );
+            let make = |center: DVec3, family, cause| SurfaceHit {
+                cause,
+                shape: HitShape::Disc {
+                    center,
+                    radius_m: 0.07,
+                },
+                max_area_m2: None,
+                thermal: Some(ThermalHit {
+                    family,
+                    energy_uj: 317,
+                }),
+            };
+            let offers = vec![
+                make(center, ToolFamily::Breath, Cause::Player(PlayerId::HOST)),
+                make(other, ToolFamily::Plasma, Cause::Player(PlayerId::HOST)),
+                make(other, ToolFamily::Breath, Cause::Dev),
+            ];
+            let original = offers.clone();
+            app.insert_resource(Offers(offers));
+            // Actual authority FixedUpdate -> Tools -> campaign bonus ->
+            // E97 volume Thaw -> E101 receipt, no fake amount bookkeeping.
+            app.world_mut().run_schedule(FixedUpdate);
+            let w = app.world();
+            assert_eq!(*w.resource::<State<GameState>>().get(), GameState::Playing);
+            let actual = &w.resource::<TickHits>().0;
+            assert_eq!(actual.len(), original.len());
+            for (a, o) in actual.iter().zip(&original) {
+                assert_eq!(a.cause, o.cause);
+                assert_eq!(a.shape, o.shape);
+            }
+            assert_eq!(actual[2], original[2]);
+            let v = w.resource::<IceWorld>().volume().unwrap();
+            let wallet = w.resource::<Ledger>();
+            v.accounting
+                .validate(wallet, w.resource::<PlanetGrid>().len())
+                .unwrap();
+            v.accounting.validate_wallet(wallet, &values).unwrap();
+            // Exact E102/V4 body remains valid with the confirmed extra
+            // fictional melt; a guest/disk restores its real paid masks.
+            use crate::save::format_v4::{
+                SaveSnapshot, SavedWorld, VolumeSave, decode_payload, encode_payload,
+            };
+            let saved = VolumeSave::from_excavation(
+                &v.profile,
+                &v.excavation,
+                &v.accounting,
+                v.simulation_tick,
+            )
+            .unwrap();
+            let blob = encode_payload(&SaveSnapshot {
+                balancing: values.clone(),
+                states: session::Replication::encode_persistent(w),
+                world: SavedWorld::Volume(saved.clone()),
+            })
+            .unwrap();
+            let SavedWorld::Volume(decoded) = decode_payload(&blob).unwrap().world else {
+                panic!("volume lost")
+            };
+            assert_eq!(decoded, saved);
+            let grid = w.resource::<PlanetGrid>();
+            let base = w.resource::<crate::game::home_base::HomeBase>();
+            let mut restored =
+                crate::planet::volume_round::VolumeRound::new(decoded.profile.clone(), grid, base)
+                    .unwrap();
+            restored.excavation = decoded.stage_generated_excavation(grid, &restored).unwrap();
+            decoded
+                .validate_accounting(wallet, &values, grid.len())
+                .unwrap();
+            assert_eq!(restored.removed_m3().to_bits(), v.removed_m3().to_bits());
+            let receipt = w
+                .resource::<TickVolume>()
+                .receipt
+                .clone()
+                .expect("actual melt receipt");
+            (
+                actual[0].thermal.unwrap().energy_uj,
+                actual[1].thermal.unwrap().energy_uj,
+                v.removed_m3(),
+                wallet.earned,
+                receipt,
+            )
+        };
+        let old = run(&[], false);
+        let rank0 = run(&[], true);
+        let thermo = run(
+            &[
+                ResearchNode::new(Thermodynamics, 1),
+                ResearchNode::new(Thermodynamics, 2),
+            ],
+            true,
+        );
+        let geology = run(
+            &[ResearchNode::new(Geology, 1), ResearchNode::new(Geology, 2)],
+            true,
+        );
+        let plasma = run(
+            &[
+                ResearchNode::new(Thermodynamics, 1),
+                ResearchNode::new(Geology, 1),
+                ResearchNode::new(Plasma, 1),
+            ],
+            true,
+        );
+        assert_eq!(
+            (old.0, old.1, old.2.to_bits(), old.3.to_bits()),
+            (rank0.0, rank0.1, rank0.2.to_bits(), rank0.3.to_bits())
+        );
+        assert_eq!(old.4, rank0.4);
+        assert_eq!(
+            (
+                geology.0,
+                geology.1,
+                geology.2.to_bits(),
+                geology.3.to_bits()
+            ),
+            (rank0.0, rank0.1, rank0.2.to_bits(), rank0.3.to_bits())
+        );
+        assert_eq!(thermo.0, (317. * 1.17_f64).round() as u64);
+        assert_eq!(thermo.1, 317);
+        assert_eq!(plasma.0, (317. * 1.08_f64).round() as u64);
+        assert_eq!(plasma.1, (317. * 1.08_f64).round() as u64);
+        println!(
+            "E128 same seed E97/E101: ordinary offer {}, thermo {}; plasma {}; legacy/zero/geology volume {:.9}, thermo {:.9}, plasma {:.9}, receipt income {:.9}/{:.9}",
+            old.0, thermo.0, plasma.1, old.2, thermo.2, plasma.2, old.3, thermo.3
+        );
+        assert!(thermo.2 > old.2 && thermo.3 > old.3);
+    }
+    #[test]
+    fn e128_melt_guest_and_developer_never_apply_research_again() {
+        let b = Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap();
+        let grid = PlanetGrid::new(f64::from(b.welt.radius_m), b.welt.hex_ziel_m2);
+        let ice = fixture_volume_ice(&b, &grid);
+        let profile = CampaignSettings::parse_fragment(include_str!(
+            "../../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let mut w = World::new();
+        w.insert_resource(ice);
+        w.insert_resource(Role::Guest);
+        w.insert_resource(session::FrozenCampaignProfile::freeze(profile).unwrap());
+        w.insert_resource(fixture_research(&[ResearchNode::new(
+            ResearchTrack::Thermodynamics,
+            1,
+        )]));
+        let original = SurfaceHit {
+            cause: Cause::Player(PlayerId::HOST),
+            shape: HitShape::Disc {
+                center: DVec3::Y,
+                radius_m: 0.1,
+            },
+            max_area_m2: None,
+            thermal: Some(ThermalHit {
+                family: ToolFamily::Breath,
+                energy_uj: 317,
+            }),
+        };
+        w.insert_resource(TickHits(vec![original]));
+        w.run_system_once(campaign_melt_bonus).unwrap();
+        assert_eq!(w.resource::<TickHits>().0, [original]);
+        w.insert_resource(Role::Solo);
+        w.remove_resource::<session::FrozenCampaignProfile>();
+        w.run_system_once(campaign_melt_bonus).unwrap();
+        assert_eq!(w.resource::<TickHits>().0, [original]);
+        assert_eq!(
+            researched_melt(
+                ThermalHit {
+                    family: ToolFamily::Breath,
+                    energy_uj: u64::MAX
+                },
+                1.
+            )
+            .unwrap()
+            .energy_uj,
+            u64::MAX
+        );
     }
 }
 

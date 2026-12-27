@@ -18,6 +18,7 @@ impl Plugin for UiPlugins {
             session::SessionMenuPlugin,
             status_icons::StatusIconsPlugin,
             production::ProductionUiPlugin,
+            research::ResearchUiPlugin,
             join_ready::GuestPresentationPlugin,
         ));
     }

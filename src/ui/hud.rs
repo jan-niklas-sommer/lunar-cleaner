@@ -7,7 +7,10 @@ use crate::preferences::LocalLanguage;
 use crate::{
     balancing::{Balancing, catalog},
     economy::ledger::{BuyError, Ledger},
-    input::{HudLines, InputMode, Toasts},
+    input::{
+        HudLines, InputMode, Toasts,
+        gamepad::{ControlAction, ControllerContext, ControllerFrame, GamepadConfig, InputGlyphs},
+    },
     menu::{
         illustration::{IndustrialIcon, icon_node},
         shop::equipment_key,
@@ -1157,6 +1160,7 @@ fn refresh_target(
     epoch: Option<Res<crate::session::SnapshotEpoch>>,
     mode: Res<InputMode>,
     camera: Query<&Transform, With<MainCamera>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut frame: ResMut<ScannerFrame>,
 ) {
     if *mode != InputMode::Play {
@@ -1188,7 +1192,7 @@ fn refresh_target(
             if frame.tool != source {
                 frame.tool = source.to_owned();
             }
-            let output = frame.cache.update(
+            let output = frame.cache.update_researched(
                 time.elapsed_secs_f64(),
                 epoch.as_ref().map_or(0, |e| e.0),
                 &grid,
@@ -1197,6 +1201,7 @@ fn refresh_target(
                 look,
                 source,
                 level,
+                research.as_deref(),
             );
             frame.target = Some(
                 output
@@ -1415,11 +1420,16 @@ fn refresh_texts(
     jetpacks: Option<Res<Jetpacks>>,
     base: Option<Res<crate::game::home_base::HomeBase>>,
     scanner: Res<ScannerFrame>,
-    prefs: Option<Res<Preferences>>,
+    (prefs, research): (Option<Res<Preferences>>, Option<Res<crate::economy::research::ResearchState>>),
+    (controller, controller_config): (Option<Res<ControllerFrame>>, Option<Res<GamepadConfig>>),
     mut texts: Query<(&HudText, &mut Text), Without<HudCaption>>,
     mut captions: Query<(&HudCaption, &mut Text), Without<HudText>>,
 ) {
     let lang = locale::active(prefs.as_deref());
+    let pad = controller
+        .as_deref()
+        .zip(controller_config.as_deref())
+        .filter(|(f, _)| matches!(f.glyphs, InputGlyphs::Controller(_)) && f.play_context());
     let money = |v| locale::numeric_de(lang, money(v));
     let number = |v, d| locale::numeric_de(lang, number(v, d));
     let area = |v| locale::numeric_de(lang, area(v));
@@ -1566,7 +1576,7 @@ fn refresh_texts(
             HudText::ToolPrice => tool.as_ref().map_or_else(String::new, |(_, price)| {
                 tool_price_localized(lang, &ledger, *price)
             }),
-            HudText::Lines => visible_lines_context_localized(
+            HudText::Lines => visible_lines_device(
                 lang,
                 &lines,
                 vehicle.is_some(),
@@ -1574,9 +1584,10 @@ fn refresh_texts(
                 prefs
                     .as_ref()
                     .is_some_and(|p| p.walk_layout == crate::preferences::WalkLayout::Arrows),
+                pad,
             ),
             HudText::Selected => {
-                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values)
+                selected_tool_localized(lang, &players, local.0, &inventory, &fleet, &values, research.as_deref())
             }
             HudText::VehicleName => vehicle.map_or_else(String::new, |v| {
                 locale::equipment(lang, v.kind.key()).into()
@@ -1595,7 +1606,7 @@ fn refresh_texts(
                 )
             }),
             HudText::VehicleEnergy => vehicle.map_or_else(String::new, |v| {
-                let cap = v.capacity(&values);
+                let cap = v.capacity_researched(&values, research.as_deref());
                 format!(
                     "{} {:3.0}% · {} / {}",
                     if v.settings(&values).akku_kwh.is_some() {
@@ -1662,11 +1673,20 @@ fn refresh_texts(
                         lang.text("Reserve lädt am Boden", "Reserve recharges on ground")
                             .into()
                     } else {
-                        lang.text(
-                            "Leertaste halten nach dem Sprung",
-                            "Hold Space after jumping",
-                        )
-                        .into()
+                        if let Some((f, c)) = pad {
+                            localized!(
+                                lang,
+                                "{} halten nach dem Sprung",
+                                "Hold {} after jumping",
+                                f.ui_symbol(c, ControlAction::JumpJetpack, "Space")
+                            )
+                        } else {
+                            lang.text(
+                                "Leertaste halten nach dem Sprung",
+                                "Hold Space after jumping",
+                            )
+                            .into()
+                        }
                     }
                 }
                 (Some(_), Some(j)) if j.thrust > 0.0 => {
@@ -1726,6 +1746,8 @@ fn refresh_nodes(
     gears: Option<Res<RoadGearboxes>>,
     jetpacks: Option<Res<Jetpacks>>,
     scanner: Res<ScannerFrame>,
+    controller: Option<Res<ControllerFrame>>,
+    research: Option<Res<crate::economy::research::ResearchState>>,
     mut nodes: Query<(&HudNode, &mut Node)>,
 ) {
     let target = scanner.target;
@@ -1762,9 +1784,9 @@ fn refresh_nodes(
                     .unwrap_or(0.),
                 )
             }
-            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity(&values) > 0.),
+            HudNode::EnergyPanel => visible = vehicle.is_some_and(|v| v.capacity_researched(&values, research.as_deref()) > 0.),
             HudNode::EnergyFill => {
-                width = filled(vehicle.map_or(0., |v| v.energy / v.capacity(&values).max(0.001)))
+                width = filled(vehicle.map_or(0., |v| v.energy / v.capacity_researched(&values, research.as_deref()).max(0.001)))
             }
             HudNode::JetPanel => visible = pack.is_some() && *mode == InputMode::Play,
             HudNode::JetFill => {
@@ -1795,8 +1817,12 @@ fn refresh_nodes(
                 );
             }
             HudNode::Lines => {
-                visible =
-                    !visible_lines_context(&lines, vehicle.is_some(), pack.is_some()).is_empty()
+                visible = !visible_lines_context(&lines, vehicle.is_some(), pack.is_some())
+                    .is_empty()
+                    || (*mode == InputMode::Play
+                        && controller.as_ref().is_some_and(|f| {
+                            f.play_context() && matches!(f.glyphs, InputGlyphs::Controller(_))
+                        }))
             }
             HudNode::Selected => {
                 visible = vehicle.is_none()
@@ -2004,6 +2030,231 @@ fn visible_lines_context_localized(
         .collect::<Vec<_>>()
         .join("\n")
 }
+/// Localized HUD text is still produced by existing game systems. Only their
+/// known fixed key hints are adapted; no player content or IDs are modified.
+fn visible_lines_device(
+    lang: LocalLanguage,
+    lines: &HudLines,
+    in_vehicle: bool,
+    jetpack: bool,
+    arrows: bool,
+    pad: Option<(&ControllerFrame, &GamepadConfig)>,
+) -> String {
+    let Some((f, c)) = pad else {
+        return visible_lines_context_localized(lang, lines, in_vehicle, jetpack, arrows);
+    };
+    let symbol = |a| f.ui_symbol(c, a, "");
+    let mut hints = Vec::new();
+    for (&key, value) in &lines.0 {
+        if value.is_empty()
+            || (in_vehicle && matches!(key, "fahrzeug_2_zustand" | "fahrzeug_3_geraet"))
+            || (jetpack && key.starts_with("jetpack"))
+        {
+            continue;
+        }
+        let mut text = locale::hint(lang, key, value, arrows);
+        match key {
+            "fahrzeug_4_tasten" => {
+                text = format!(
+                    "LS {} · RS {} · {} {}",
+                    lang.text("Fahren", "Drive"),
+                    lang.text("Blick", "look"),
+                    symbol(ControlAction::CameraCycle),
+                    lang.text("Kamera", "camera")
+                );
+                if matches!(
+                    f.context,
+                    ControllerContext::WorkTruck
+                        | ControllerContext::Hovercraft
+                        | ControllerContext::Ship
+                ) {
+                    text += &format!(
+                        " · {} {}",
+                        symbol(ControlAction::VehicleWork),
+                        lang.text("Auftaugerät", "heat tool")
+                    );
+                }
+                if matches!(
+                    f.context,
+                    ControllerContext::Plane | ControllerContext::Ship
+                ) {
+                    text += &format!(
+                        " · {}/{} {}",
+                        symbol(ControlAction::ClimbUp),
+                        symbol(ControlAction::ClimbDown),
+                        lang.text("Höhe", "altitude")
+                    );
+                }
+                if f.context == ControllerContext::Ship {
+                    text += &format!(
+                        " · {} {}",
+                        symbol(ControlAction::FlightToggle),
+                        lang.text("Flugmodus", "flight mode")
+                    );
+                }
+            }
+            "fahrzeug_1_hinweis" => {
+                if let Some(t) = text.strip_prefix("E · ") {
+                    text = format!("{} · {t}", symbol(ControlAction::Interact));
+                }
+            }
+            "homebase" => {
+                text = text
+                    .replace("F · ", &format!("{} · ", symbol(ControlAction::Workbench)))
+                    .replace(
+                        "B mobiler Shop",
+                        &format!(
+                            "{} {}",
+                            symbol(ControlAction::OpenShop),
+                            lang.text("mobiler Shop", "mobile shop")
+                        ),
+                    )
+                    .replace(
+                        "B mobile shop",
+                        &format!("{} mobile shop", symbol(ControlAction::OpenShop)),
+                    )
+                    .replace(
+                        "M Karte",
+                        &format!("{} Karte", symbol(ControlAction::OpenMap)),
+                    )
+                    .replace("M map", &format!("{} map", symbol(ControlAction::OpenMap)));
+            }
+            "homebase_start" | "erste_schritte" => {
+                let tool = symbol(ControlAction::Tool);
+                text = text
+                    .replace("linke Maustaste", &tool)
+                    .replace("left mouse", &tool)
+                    .replace("B →", &format!("{} →", symbol(ControlAction::OpenShop)))
+                    .replace(
+                        "2 drücken",
+                        &format!("{} drücken", symbol(ControlAction::NextTool)),
+                    )
+                    .replace(
+                        "press 2",
+                        &format!("press {}", symbol(ControlAction::NextTool)),
+                    );
+            }
+            "bau_2" => {
+                text = text.replace(
+                    "G · ",
+                    &format!("{} · ", symbol(ControlAction::BuildConfirm)),
+                );
+            }
+            "bau_3" => {
+                text = text.replace(
+                    "X · ",
+                    &format!("{} · ", symbol(ControlAction::BuildCancel)),
+                );
+            }
+            "transport" => {
+                text = text
+                    .replace(
+                        "R steigen, F sinken",
+                        &format!(
+                            "{} steigen, {} sinken",
+                            symbol(ControlAction::ClimbUp),
+                            symbol(ControlAction::ClimbDown)
+                        ),
+                    )
+                    .replace(
+                        "R ascend, F descend",
+                        &format!(
+                            "{} ascend, {} descend",
+                            symbol(ControlAction::ClimbUp),
+                            symbol(ControlAction::ClimbDown)
+                        ),
+                    )
+                    .replace(
+                        "mit R ab",
+                        &format!("mit {} ab", symbol(ControlAction::ClimbUp)),
+                    )
+                    .replace(
+                        "with R at",
+                        &format!("with {} at", symbol(ControlAction::ClimbUp)),
+                    );
+            }
+            _ => {}
+        }
+        hints.push(text);
+    }
+    let controls = match f.context {
+        ControllerContext::Walk => format!(
+            "{} {} · {} {} · {}/{} {} · {} {} · {} {}",
+            symbol(ControlAction::Tool),
+            lang.text("Auftauen", "Thaw"),
+            symbol(ControlAction::JumpJetpack),
+            lang.text("Sprung", "jump"),
+            symbol(ControlAction::PreviousTool),
+            symbol(ControlAction::NextTool),
+            lang.text("Werkzeug", "tool"),
+            symbol(ControlAction::OpenMap),
+            lang.text("Karte", "map"),
+            symbol(ControlAction::OpenShop),
+            lang.text("Shop", "shop")
+        ),
+        ControllerContext::Build => format!(
+            "{} {} · {} {}",
+            symbol(ControlAction::BuildConfirm),
+            lang.text("Bauen", "build"),
+            symbol(ControlAction::BuildCancel),
+            lang.text("Abbrechen", "cancel")
+        ),
+        _ => format!(
+            "{} {} · {} {}",
+            symbol(ControlAction::OpenMap),
+            lang.text("Karte", "map"),
+            symbol(ControlAction::OpenShop),
+            lang.text("Shop", "shop")
+        ),
+    };
+    hints.push(controls);
+    hints.join("\n")
+}
+#[cfg(test)]
+#[test]
+fn e121_hud_actual_active_device_hints_follow_rebound_buttons_and_disconnect() {
+    use crate::input::gamepad::{PadControl, producer_fixture as f};
+    let mut a = f::app(crate::session::Role::Guest);
+    let mut prefs = Preferences::default();
+    let before = prefs.controller.binding(ControlAction::OpenMap);
+    let swap = prefs.controller.binding(ControlAction::OpenShop);
+    prefs
+        .controller
+        .rebind(
+            prefs.controller.revision,
+            &[
+                (ControlAction::OpenMap, swap),
+                (ControlAction::OpenShop, before),
+            ],
+        )
+        .unwrap();
+    // OpenMap/Shop have the same gameplay scope and both remain reachable.
+    a.insert_resource(prefs);
+    let pad = f::connect(&mut a);
+    f::button(&mut a, pad, PadControl::South, 1.);
+    let mut lines = HudLines::default();
+    lines.set("homebase", "F · Werkbank öffnen · B mobiler Shop");
+    lines.set(
+        "erste_schritte",
+        "Auf Eis zielen und linke Maustaste halten.",
+    );
+    let frame = a.world().resource::<ControllerFrame>();
+    let config = a.world().resource::<GamepadConfig>();
+    let hint = visible_lines_device(
+        LocalLanguage::De,
+        &lines,
+        false,
+        false,
+        false,
+        Some((frame, config)),
+    );
+    assert!(hint.contains("D→ Karte") && hint.contains("D↑ Shop") && hint.contains("RT"));
+    assert!(!hint.contains("linke Maustaste"));
+    f::disconnect(&mut a, pad);
+    let fallback = visible_lines_device(LocalLanguage::De, &lines, false, false, false, None);
+    assert!(fallback.contains("linke Maustaste") && fallback.contains("B mobiler Shop"));
+}
+
 fn visible_lines(lines: &HudLines) -> String {
     let lines: Vec<_> = lines
         .0
@@ -2022,7 +2273,7 @@ fn selected_tool(
     fleet: &Fleet,
     values: &Balancing,
 ) -> String {
-    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values)
+    selected_tool_localized(LocalLanguage::De, players, id, inventory, fleet, values, None)
 }
 fn selected_tool_localized(
     lang: LocalLanguage,
@@ -2031,6 +2282,7 @@ fn selected_tool_localized(
     inventory: &Inventory,
     fleet: &Fleet,
     values: &Balancing,
+    research: Option<&crate::economy::research::ResearchState>,
 ) -> String {
     let number = |v, d| locale::numeric_de(lang, number(v, d));
     if let Some(vehicle) = players
@@ -2038,7 +2290,7 @@ fn selected_tool_localized(
         .and_then(|p| p.vehicle)
         .and_then(|id| fleet.all.get(&id))
     {
-        let cap = vehicle.capacity(values);
+        let cap = vehicle.capacity_researched(values, research);
         let energy = if cap > 0. {
             format!(
                 "{} / {} {} · {}",
@@ -2307,6 +2559,9 @@ fn printable(text: String, ascii: bool) -> String {
             '×' => out.push('x'),
             '…' => out.push_str("..."),
             '→' => out.push_str("->"),
+            '←' => out.push_str("<-"),
+            '↑' => out.push_str("up"),
+            '↓' => out.push_str("down"),
             '·' | '–' | '—' | '•' | '−' => out.push('-'),
             '„' | '“' | '”' => out.push('"'),
             '‚' | '‘' | '’' => out.push('\''),

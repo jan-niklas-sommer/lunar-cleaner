@@ -5,7 +5,9 @@ use crate::{
     economy::{
         ledger::Ledger,
         research::{
-            QuoteStatus, ResearchNode, ResearchQuote, ResearchState, ResearchTrack, all_nodes,
+            PurchaseStatus, QuoteStatus, ResearchNode, ResearchPurchaseIntent,
+            ResearchPurchaseOutcomes, ResearchQuote, ResearchReceipt, ResearchState, ResearchTrack,
+            all_nodes,
         },
     },
     input::InputMode,
@@ -13,8 +15,9 @@ use crate::{
         theme::{self, ButtonStyle, TypeRole},
         widgets::{UiSignal, UiSignals, WidgetKey},
     },
-    preferences::LocalLanguage,
-    session::{GameState, SnapshotEpoch},
+    net::sync::NetStatus,
+    preferences::{LocalLanguage, Preferences},
+    session::{FrozenCampaignProfile, GameState, LocalPlayer, Players, Role, SnapshotEpoch},
 };
 use bevy::{
     ecs::hierarchy::ChildSpawnerCommands,
@@ -67,15 +70,6 @@ fn load_art(server: Option<Res<AssetServer>>, mut art: ResMut<ResearchArt>) {
 pub struct ResearchUiAccess {
     pub enabled: bool,
 }
-/// Local UI correlation token, not an OrderId or an authenticated actor.
-/// Host adapter must mint the ordinary OrderId from the trusted local/network
-/// action pipeline and submit exactly this typed target to ResearchState.
-#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ResearchPurchaseIntent {
-    pub target: ResearchNode,
-    pub epoch: u64,
-    pub token: u64,
-}
 #[derive(Resource, Default, Debug)]
 pub struct ResearchPending {
     next_token: u64,
@@ -119,9 +113,18 @@ fn activate(
     access: Res<ResearchUiAccess>,
     state: Option<Res<ResearchState>>,
     ledger: Option<Res<Ledger>>,
+    profile: Option<Res<FrozenCampaignProfile>>,
+    outcomes: Option<Res<ResearchPurchaseOutcomes>>,
+    feedback: Option<ResMut<ResearchFeedback>>,
     epoch: Option<Res<SnapshotEpoch>>,
     game: Option<Res<State<GameState>>>,
     mode: Option<Res<InputMode>>,
+    session: (
+        Option<Res<Role>>,
+        Option<Res<NetStatus>>,
+        Option<Res<Players>>,
+        Option<Res<LocalPlayer>>,
+    ),
     mut pending: ResMut<ResearchPending>,
     mut requests: MessageWriter<ResearchPurchaseIntent>,
     mut signals: Option<ResMut<UiSignals>>,
@@ -134,7 +137,19 @@ fn activate(
     };
     // Menu/Shop ownership is supplied by the existing root UI. No input
     // path from play, camera, loading or another modal.
+    let (role, status, players, local) = session;
+    let connected = local
+        .as_ref()
+        .and_then(|p| players.as_ref()?.get(p.0))
+        .is_some_and(|p| p.connected);
+    let guest_ready =
+        role.as_deref() != Some(&Role::Guest) || status.as_deref() == Some(&NetStatus::Connected);
     if !access.enabled
+        || !connected
+        || !guest_ready
+        || role.is_none()
+        || outcomes.is_none()
+        || profile.as_ref().is_none_or(|p| !matches_profile(&state, p))
         || game.as_ref().is_none_or(|g| *g.get() != GameState::Playing)
         || !matches!(mode.as_deref(), Some(InputMode::Menu | InputMode::Shop))
     {
@@ -148,22 +163,97 @@ fn activate(
         return;
     }
     if let Some(intent) = pending.issue(button.0, epoch.0) {
+        if let Some(mut f) = feedback {
+            f.last = None;
+        }
         requests.write(intent);
         if let Some(signals) = signals.as_deref_mut() {
             signals.emit(UiSignal::Activate);
         }
     }
 }
-fn invalidate_pending(
-    access: Res<ResearchUiAccess>,
-    epoch: Option<Res<SnapshotEpoch>>,
-    mut pending: ResMut<ResearchPending>,
-) {
+
+#[derive(Resource, Default, Debug)]
+struct ResearchFeedback {
+    last: Option<(u64, ResearchReceipt)>,
+}
+fn matches_profile(state: &ResearchState, profile: &FrozenCampaignProfile) -> bool {
+    let snapshot = state.snapshot();
+    let frozen = profile.settings();
+    snapshot.profile_id == frozen.profil_id && snapshot.rules == frozen.forschung
+}
+fn invalidate_pending(epoch: Option<Res<SnapshotEpoch>>, mut pending: ResMut<ResearchPending>) {
     if pending
         .active
-        .is_some_and(|p| !access.enabled || epoch.as_ref().is_none_or(|e| e.0 != p.epoch))
+        .is_some_and(|p| epoch.as_ref().is_none_or(|e| e.0 != p.epoch))
     {
         pending.active = None;
+    }
+}
+fn synchronize_access(world: &mut World) -> bool {
+    if !world.contains_resource::<ResearchUiAccess>() {
+        return false;
+    }
+    let profile = world.get_resource::<FrozenCampaignProfile>();
+    let state = world.get_resource::<ResearchState>();
+    let campaign = profile.is_some();
+    let role = world.get_resource::<Role>().copied();
+    let connected = world
+        .get_resource::<LocalPlayer>()
+        .and_then(|local| {
+            world
+                .get_resource::<Players>()
+                .and_then(|ps| ps.get(local.0))
+        })
+        .is_some_and(|p| p.connected);
+    let status = world.get_resource::<NetStatus>();
+    let guest_ready = role != Some(Role::Guest) || status == Some(&NetStatus::Connected);
+    let enabled = campaign
+        && profile
+            .zip(state)
+            .is_some_and(|(p, s)| matches_profile(s, p))
+        && world.contains_resource::<Ledger>()
+        && world.contains_resource::<ResearchPurchaseOutcomes>()
+        && world.contains_resource::<bevy::ecs::message::Messages<ResearchPurchaseIntent>>()
+        && world
+            .get_resource::<State<GameState>>()
+            .is_some_and(|s| *s.get() == GameState::Playing)
+        && connected
+        && role.is_some()
+        && guest_ready;
+    world
+        .resource_mut::<ResearchUiAccess>()
+        .set_if_neq(ResearchUiAccess { enabled });
+    campaign
+}
+/// Only actual typed receipt from the existing authority adapter can resolve
+/// a pending UI token. Never fabricate code based on local funds or rank.
+fn resolve_outcome(world: &mut World) {
+    let epoch = world.get_resource::<SnapshotEpoch>().map(|e| e.0);
+    let active = world.resource::<ResearchPending>().active;
+    let has_owner = world.contains_resource::<FrozenCampaignProfile>()
+        && world.contains_resource::<ResearchPurchaseOutcomes>();
+    if let Some(intent) = active {
+        if epoch != Some(intent.epoch) || !has_owner {
+            world.resource_mut::<ResearchPending>().finish(intent);
+        } else if let Some(receipt) = world
+            .get_resource_mut::<ResearchPurchaseOutcomes>()
+            .and_then(|mut outcomes| outcomes.take(intent.token, intent.epoch))
+        {
+            if receipt.request.target == intent.target
+                && world.resource_mut::<ResearchPending>().finish(intent)
+            {
+                world.resource_mut::<ResearchFeedback>().last = Some((intent.epoch, receipt));
+            }
+        }
+    }
+    let outdated = world
+        .resource::<ResearchFeedback>()
+        .last
+        .as_ref()
+        .is_some_and(|(e, _)| epoch != Some(*e) || !has_owner);
+    if outdated {
+        world.resource_mut::<ResearchFeedback>().last = None;
     }
 }
 
@@ -190,9 +280,9 @@ fn availability(
         QuoteStatus::OutOfSequence => Availability::PreviousRank,
         QuoteStatus::MissingPrerequisite => Availability::MissingPrerequisite,
         QuoteStatus::InsufficientFunds => Availability::Funds,
-        QuoteStatus::Ready if !enabled => Availability::ServiceUnavailable,
         QuoteStatus::Ready if pending == Some(quote.node) => Availability::PendingThis,
         QuoteStatus::Ready if pending.is_some() => Availability::PendingOther,
+        QuoteStatus::Ready if !enabled => Availability::ServiceUnavailable,
         QuoteStatus::Ready => Availability::Ready,
     }
 }
@@ -217,6 +307,7 @@ pub struct ResearchPage {
     pub profile_id: Option<String>,
     pub owned: u8,
     pub pending: Option<ResearchNode>,
+    pub feedback: Option<ResearchReceipt>,
     pub paths: Vec<ResearchPathView>,
 }
 impl ResearchPage {
@@ -233,6 +324,7 @@ impl ResearchPage {
                 profile_id: None,
                 owned: 0,
                 pending: None,
+                feedback: None,
                 paths: Vec::new(),
             };
         };
@@ -263,27 +355,124 @@ impl ResearchPage {
             profile_id: Some(state.snapshot().profile_id),
             owned: rank_sum,
             pending,
+            feedback: None,
             paths,
         }
     }
 }
 /// Small immutable view model for the root's existing rebuild mechanism.
+
 pub fn capture_world(world: &World) -> ResearchPage {
     let gate = world
         .get_resource::<ResearchUiAccess>()
         .copied()
         .unwrap_or_default();
-    let pending = world.get_resource::<SnapshotEpoch>().and_then(|epoch| {
+    let epoch = world.get_resource::<SnapshotEpoch>().map(|e| e.0);
+    let pending = epoch.and_then(|e| {
         world
             .get_resource::<ResearchPending>()
-            .and_then(|p| p.waiting(epoch.0))
+            .and_then(|p| p.waiting(e))
     });
-    ResearchPage::capture(
-        world.get_resource::<ResearchState>(),
-        world.get_resource::<Ledger>(),
-        gate,
-        pending,
-    )
+    let state = world.get_resource::<ResearchState>().filter(|state| {
+        world
+            .get_resource::<FrozenCampaignProfile>()
+            .is_some_and(|p| matches_profile(state, p))
+    });
+    let mut page = ResearchPage::capture(state, world.get_resource::<Ledger>(), gate, pending);
+    page.feedback = world
+        .get_resource::<ResearchFeedback>()
+        .and_then(|r| r.last)
+        .filter(|(e, _)| Some(*e) == epoch)
+        .map(|(_, r)| r);
+    page
+}
+/// Outer menu observes only structural quote/receipt changes. Wallet text is
+/// updated in place; a fast income tick never rebuilds focus or scroll.
+impl ResearchPage {
+    pub fn shape_key(&self) -> Self {
+        let mut key = self.clone();
+        key.balance = None;
+        key
+    }
+}
+#[derive(Resource, Default)]
+pub struct ResearchDisplay {
+    pub explicit_campaign: bool,
+    pub page: Option<ResearchPage>,
+}
+pub(super) fn refresh_model(world: &mut World, visible: bool) {
+    if !world.contains_resource::<ResearchDisplay>() {
+        return;
+    }
+    let campaign = synchronize_access(world);
+    resolve_outcome(world);
+    let page = visible.then(|| capture_world(world));
+    let mut display = world.resource_mut::<ResearchDisplay>();
+    if display.explicit_campaign != campaign {
+        display.explicit_campaign = campaign;
+    }
+    if display.page != page {
+        display.page = page;
+    }
+}
+#[derive(Component)]
+pub(super) struct WalletText;
+pub(super) fn refresh_wallet(
+    display: Option<Res<ResearchDisplay>>,
+    prefs: Res<Preferences>,
+    mut wallet: Query<&mut Text, With<WalletText>>,
+) {
+    let balance = display.and_then(|d| d.page.as_ref().and_then(|p| p.balance));
+    let shown = balance
+        .map(|v| money(prefs.language, v))
+        .unwrap_or_else(|| "–".into());
+    for mut text in &mut wallet {
+        if text.0 != shown {
+            text.0.clone_from(&shown);
+        }
+    }
+}
+fn feedback_text(l: LocalLanguage, r: ResearchReceipt) -> String {
+    let what = node_label(l, r.request.target);
+    match r.status {
+        PurchaseStatus::Purchased => format!(
+            "{} · {what} · {} {}",
+            tr(l, "Bestätigt", "Confirmed"),
+            tr(l, "Abbuchung", "Charged"),
+            money(l, r.charged)
+        ),
+        PurchaseStatus::AlreadyOwned => format!(
+            "{} · {what}",
+            tr(
+                l,
+                "Bereits im Team erworben; keine neue Abbuchung",
+                "Already owned by team; no new charge"
+            )
+        ),
+        PurchaseStatus::MissingPrerequisite | PurchaseStatus::OutOfSequence => {
+            tr(l, "Host: Voraussetzung fehlt", "Host: prerequisite missing").into()
+        }
+        PurchaseStatus::InsufficientFunds => tr(
+            l,
+            "Host: Teamgeld reicht nicht",
+            "Host: insufficient team funds",
+        )
+        .into(),
+        PurchaseStatus::Unauthorized => {
+            tr(l, "Host: nicht berechtigt", "Host: not authorized").into()
+        }
+        PurchaseStatus::InvalidTarget | PurchaseStatus::InvalidPrice => {
+            tr(l, "Host: ungültiges Angebot", "Host: invalid offer").into()
+        }
+        PurchaseStatus::InvalidSequence
+        | PurchaseStatus::StaleOrder
+        | PurchaseStatus::LedgerDuplicate => tr(
+            l,
+            "Host: Auftrag nicht erneut gebucht",
+            "Host: order was not charged again",
+        )
+        .into(),
+    }
 }
 
 #[derive(Component)]
@@ -332,8 +521,8 @@ fn detail(l: LocalLanguage, t: ResearchTrack) -> &'static str {
         ResearchTrack::Thermodynamics => tr(l, "Wärmeangebot", "Heat input"),
         ResearchTrack::Geology => tr(
             l,
-            "Scanner-Reichweite & Rohstoffertrag",
-            "Scanner range & resource yield",
+            "Scanner-Reichweite · Rohstoffertrag geplant",
+            "Scanner range · resource yield planned",
         ),
         ResearchTrack::Engineering => tr(
             l,
@@ -742,13 +931,18 @@ pub fn build_tree(
             })
             .with_children(|values| {
                 soft(values, tr(l, "Teamgeld", "Team funds"));
-                label(
-                    values,
-                    page.balance
-                        .map(|v| money(l, v))
-                        .unwrap_or_else(|| "–".into()),
+                values.spawn((
+                    WalletText,
+                    Text::new(
+                        page.balance
+                            .map(|v| money(l, v))
+                            .unwrap_or_else(|| "–".into()),
+                    ),
+                    TextFont::from_font_size(TypeRole::Heading.size()),
+                    TextColor(INK),
                     TypeRole::Heading,
-                );
+                    Pickable::IGNORE,
+                ));
                 soft(
                     values,
                     format!(
@@ -779,6 +973,9 @@ pub fn build_tree(
                 TypeRole::Body,
                 RUST,
             );
+        }
+        if let Some(r) = page.feedback {
+            label(wallet, feedback_text(l, r), TypeRole::Body);
         }
         if let Some(target) = page.pending {
             label(
@@ -815,10 +1012,10 @@ impl Plugin for ResearchUiPlugin {
         app.init_resource::<ResearchUiAccess>()
             .init_resource::<ResearchPending>()
             .init_resource::<ResearchArt>()
-            .add_message::<ResearchPurchaseIntent>()
+            .init_resource::<ResearchFeedback>()
+            .init_resource::<ResearchDisplay>()
             .add_observer(activate)
             .add_systems(Startup, load_art)
-            .add_systems(Update, invalidate_pending)
             .add_systems(PostUpdate, reflow.after(UiSystems::Layout));
     }
 }
@@ -935,8 +1132,14 @@ mod tests {
         let s = ResearchState::from_frozen(&config(false)).unwrap();
         let mut a = App::new();
         a.add_plugins(ResearchUiPlugin)
+            .add_message::<ResearchPurchaseIntent>()
+            .init_resource::<ResearchPurchaseOutcomes>()
+            .insert_resource(FrozenCampaignProfile::freeze(config(false)).unwrap())
             .insert_resource(s)
             .insert_resource(ledger)
+            .insert_resource(Role::Host)
+            .insert_resource(LocalPlayer(PlayerId::HOST))
+            .insert_resource(players.clone())
             .insert_resource(State::new(GameState::Playing))
             .insert_resource(InputMode::Shop)
             .insert_resource(SnapshotEpoch(4))

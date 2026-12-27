@@ -113,7 +113,34 @@ impl Vehicle {
         let s = self.settings(values);
         s.tank_l.or(s.akku_kwh).unwrap_or(0.0)
     }
-    /// Abstand zum Einstieg: seitlich bis zum Rumpf, vertikal bis zur Fahrzeughöhe.
+    /// Effektive Kapazitaet ohne Aenderung der gespeicherten Energiemenge.
+    pub fn capacity_researched(
+        &self,
+        values: &Balancing,
+        research: Option<&crate::economy::research::ResearchState>,
+    ) -> f64 {
+        let effects = crate::economy::research::ResearchEffects::from_state(research);
+        crate::economy::research::checked_scale(
+            self.capacity(values),
+            effects.machine_storage_capacity,
+            "Maschinenspeicher",
+        )
+    }
+    /// Existing vehicle work consumption, expressed in the existing tank's
+    /// liters/kWh. No new energy source and no movement/weapon change.
+    pub(crate) fn work_demand_researched(
+        &self,
+        base: f64,
+        research: Option<&crate::economy::research::ResearchState>,
+    ) -> f64 {
+        let effects = crate::economy::research::ResearchEffects::from_state(research);
+        crate::economy::research::checked_scale(
+            base,
+            1. / effects.machine_drive_efficiency,
+            "Maschinen-Arbeitsverbrauch",
+        )
+    }
+    /// Abstand zum Einstieg: seitlich bis zum Rumpf, vertikal bis zur Fahrzeughoehe.
     pub fn reach_m(&self, pos: DVec3, radius_m: f64) -> f64 {
         let lateral =
             (ground_distance(self.pos, pos, radius_m) - self.kind.hull_radius_m()).max(0.0);
@@ -519,7 +546,8 @@ fn buy_vehicle(
         working: false,
         flying: false,
     };
-    // Starthilfe: voller Tank oder Akku.
+    // Historische Starthilfe: nur die Basisfuellung, auch nach Forschung.
+    // Der zusaetzliche Platz wird allein aus realem Gas/Strom aufgefuellt.
     vehicle.energy = vehicle.capacity(values);
     ledger.buy(action.order(), price).map_err(buy_error)?;
     fleet.next = next;
