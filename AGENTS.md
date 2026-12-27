@@ -58,6 +58,8 @@ Bei Modell- und Animationsaufträgen zuerst [Modellqualität](docs/modellqualita
 
 ## Abnahme vor dem Merge
 
+**Feature-complete / Sammelabnahme (Auftraggeber 27.12.2026):** Vollständig implementierte, auf Main integrierte und lokal belegte Features dürfen mit dem eigenen Status `abnahmebereit` ihre Folgeentwicklung freigeben, wenn ausschließlich eine klar benannte gemeinsame Abschlussprüfung fehlt. Diese wird mit `Featurebeleg`, `Restnachweis` und `Sammelabnahme E238` im Originalticket sowie [E238](tickets/E238.md) nachvollziehbar geführt. Kein Fehlen von Code, Assets, lokaler Pflichtprüfung oder bekannte Qualitätsabweichung delegieren. `erledigt` bleibt ausschließlich für vollständig nachgewiesene Tickets. E238 erst mit realen gemeinsamen Nachweisen abschließen; keine falsche Freigabe, keine wiederholten identischen GPU-Prüfungen im Einzelauftrag ohne Notwendigkeit.
+
 **Der Hauptagent nimmt Tickets eigenverantwortlich ab.** Für beide Teams gilt auch bei bestehenden Tickets und Sammelabnahmen: Keine persönliche Freigabe, gemeinsame Spielsession oder Rückmeldung der Projektinhaber abwarten. Sind alle fachlichen und technischen Kriterien erfüllt, die vorgeschriebenen Eigenprüfungen bestanden und die Belege geprüft, das Ticket auf `erledigt` setzen, integrieren und Folgearbeiten freigeben. Das gilt auch rückwirkend nach Einzelprüfung.
 
 - Subjektive Eindrücke der Spieler separat als „Playtest-Feedback ausstehend“ dokumentieren. Spätere konkrete Befunde als eigene Verbesserungstickets erfassen. Niemals fremde Urteile vorwegnehmen.
