@@ -1,4 +1,5 @@
 pub mod coast;
+pub mod daylight;
 pub mod nature_view;
 pub mod biomes;
 pub mod depth_store;
