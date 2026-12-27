@@ -881,6 +881,86 @@ pub fn work_ready(contact: &VolumeContact<'_>, vehicle: &Vehicle) -> bool {
     })
 }
 
+/// E191 visual-only actual tyre tread center. No new support simulation.
+/// Geometry is the same measured tire cylinder and rigid fitted frame used by
+/// E109. An unsupported centre (e.g. wheel bridging a recess on its edge),
+/// airborne/cushion/water/settling vehicle cannot issue a snow stamp.
+#[derive(Clone, Copy, Debug)]
+pub struct TreadContact {
+    pub index: usize,
+    pub position: DVec3,
+    pub normal: DVec3,
+    pub heading: DVec3,
+    pub width_m: f32,
+}
+pub fn confirmed_treads(contact: &VolumeContact<'_>, vehicle: &Vehicle) -> Vec<TreadContact> {
+    let spec = contact.profile().strata.fahrwerk.vehicle(vehicle.kind);
+    if vehicle.flying
+        || spec.schwebend
+        || !matches!(
+            vehicle.kind,
+            VehicleKind::GKlasse | VehicleKind::Unimog | VehicleKind::Cessna
+        )
+    {
+        return Vec::new();
+    }
+    let Some(frame) = vehicle_support_frame(
+        contact,
+        spec,
+        vehicle.kind,
+        vehicle.pos,
+        vehicle.forward,
+        f64::from(vehicle.intent.steer),
+    ) else {
+        return Vec::new();
+    };
+    if frame.obstruction(spec).is_some()
+        || (vehicle.pos.length() - (frame.radius_m + spec.abstand_m)).abs() > 1e-4
+    {
+        return Vec::new();
+    }
+    let normal = frame.normal;
+    let Some(f) = tangent(normal, vehicle.forward) else {
+        return Vec::new();
+    };
+    let right = f.cross(normal);
+    let mut result = Vec::with_capacity(spec.aufstand_m.len());
+    for (index, &p) in spec.aufstand_m.iter().enumerate() {
+        let Some((_, half_width, steering)) = tire_dimensions(vehicle.kind, p) else {
+            continue;
+        };
+        let foot = vehicle.pos + right * p[0] + f * p[1];
+        let Some(dir) = foot.try_normalize() else {
+            continue;
+        };
+        let Some(sample) = contact.sample(dir) else {
+            continue;
+        };
+        // A physically raised rigid tire may still be supported at its side,
+        // but do not paint the unsupported tread centre over a hole. 2.5cm is
+        // the authoritative raster step; tolerance accommodates curvature.
+        if sample.water_depth() > 0.
+            || sample.cleared
+            || (foot.length() - sample.terrain_radius_m).abs() > 0.035
+        {
+            continue;
+        }
+        let angle = if steering {
+            f64::from(vehicle.intent.steer).clamp(-1., 1.) * 0.42
+        } else {
+            0.
+        };
+        let (sin, cos) = angle.sin_cos();
+        result.push(TreadContact {
+            index,
+            position: dir * sample.terrain_radius_m,
+            normal,
+            heading: f * cos + right * sin,
+            width_m: (2. * half_width) as f32,
+        });
+    }
+    result
+}
 /// Maximum actual terrain or sea level under the aircraft/hover footprint,
 /// suitable for comparing absolute airborne altitude without claiming a safe landing.
 pub fn flight_floor(
