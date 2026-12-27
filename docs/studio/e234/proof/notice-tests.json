@@ -1,0 +1,15 @@
+{
+  "baseline": "PASS",
+  "rejected_as_expected": [
+    "missing-font-sans",
+    "altered-font-mono",
+    "wrong-font-association",
+    "missing-original-from-index",
+    "disagreeing-notice",
+    "dependency-count",
+    "engine-upstream-missing",
+    "cargo-standard-text-missing",
+    "cargo-excerpt-missing"
+  ],
+  "count": 9
+}
