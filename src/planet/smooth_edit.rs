@@ -159,6 +159,9 @@ pub(crate) const HALO_CELLS: usize = PATCH_CELLS / 2;
 const SIDE: usize = PATCH_CELLS + 2 * HALO_CELLS;
 const CACHE_ENTRIES: usize = 96; // at most 3.0 MiB of f64 real center deltas
 const HALO_M: f64 = CELL_M * HALO_CELLS as f64;
+/// Local-chart support extent must include the broader shoulder plus the
+/// shared fan's next true reference cell when certifying an untouched disk.
+pub(crate) const SUPPORT_DEPENDENCY_M: f64 = HALO_M + CELL_M;
 
 #[derive(Default)]
 pub(crate) struct EditShoulderCache {
