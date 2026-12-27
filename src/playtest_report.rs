@@ -4,13 +4,14 @@ use crate::{
     game::home_base::HomeBase,
     input::{CameraMode, InputMode},
     net::sync::NetStatus,
+    preferences::{LocalLanguage, Preferences},
     session::{GameState, LocalPlayer, Players, Role, SnapshotEpoch},
     studio::{
         StudioInputs,
         metrics::MetricsSnapshot,
         report::{
             self, BuildId, NumericMetrics, ReportSession, Scene, ViewClass, ViewStamp,
-            ui::{ReportPanel, ReportUiPlugin, ReportUiSet},
+            ui::{ReportLanguage, ReportPanel, ReportUiPlugin, ReportUiSet},
         },
     },
     world_origin::MainCamera,
@@ -145,6 +146,18 @@ fn publish_build(mut input: Option<ResMut<StudioInputs>>) {
         input.build_id = build_id();
     }
 }
+/// Preferences already owns the active language, including changes made while
+/// a report is open. Isolated headless hosts without settings retain E187's DE.
+fn report_language(world: &World) -> ReportLanguage {
+    match world
+        .get_resource::<Preferences>()
+        .map(|p| p.language)
+        .unwrap_or_default()
+    {
+        LocalLanguage::De => ReportLanguage::De,
+        LocalLanguage::En => ReportLanguage::En,
+    }
+}
 fn report_lifecycle(world: &mut World) {
     let game = *world.resource::<State<GameState>>().get();
     let mode = *world.resource::<InputMode>();
@@ -185,6 +198,13 @@ fn report_lifecycle(world: &mut World) {
             ctl.open = false;
             ctl.requested = false;
             ctl.outcome = Some(outcome);
+        } else {
+            let language = report_language(world);
+            if let Some(mut panel) = world.get_resource_mut::<ReportPanel>()
+                && panel.language() != language
+            {
+                panel.set_language(language);
+            }
         }
         return;
     }
@@ -225,6 +245,7 @@ fn report_lifecycle(world: &mut World) {
         None,
         camera,
     );
+    panel.set_language(report_language(world));
     // All production windows may contain unrelated UI/private invitation
     // fields. Do not offer screenshot until E183 specialist provides a truly
     // isolated render target and independent consent/revalidation at callback.
@@ -248,10 +269,10 @@ fn report_lifecycle(world: &mut World) {
     ctl.outcome = None;
 }
 
-#[path = "e191_local_review.rs"]
-mod native_review;
 #[path = "e191_pair_review.rs"]
 mod native_pair_review;
+#[path = "e191_local_review.rs"]
+mod native_review;
 
 pub struct PlaytestReportPlugin;
 impl Plugin for PlaytestReportPlugin {
@@ -299,6 +320,9 @@ mod tests {
             ..default()
         });
         world.spawn(MainCamera);
+        let mut prefs = Preferences::default();
+        prefs.language = LocalLanguage::En;
+        world.insert_resource(prefs);
         // Missing git/profile directory is a safe failure, not a fictional build.
         if build_id().is_none() || destination().is_none() {
             report_lifecycle(&mut world);
@@ -312,11 +336,23 @@ mod tests {
         report_lifecycle(&mut world);
         assert!(world.resource::<ReportControl>().open);
         let panel = world.resource_mut::<ReportPanel>().into_inner();
+        assert_eq!(panel.language(), ReportLanguage::En);
+        assert!(panel.panel_status().starts_with("Screenshot blocked"));
         assert_eq!(panel.session.view().class, ViewClass::Sensitive);
         assert!(!panel.session.offer_image());
         assert_eq!(panel.session.scene(), Scene::OpenIce);
         panel.session.edit_steps("Walk forward, observe gate");
         assert!(!panel.session.steps().is_empty());
+        world.resource_mut::<Preferences>().language = LocalLanguage::De;
+        report_lifecycle(&mut world);
+        let translated = world.resource::<ReportPanel>();
+        assert_eq!(translated.language(), ReportLanguage::De);
+        assert_eq!(
+            translated.session.steps().text(),
+            "Walk forward, observe gate"
+        );
+        assert_eq!(translated.capture_requests, 0);
+        assert_eq!(translated.session.view().class, ViewClass::Sensitive);
         let name = world.resource::<Opened>().name.clone();
         let base = if cfg!(windows) {
             std::env::var_os("LOCALAPPDATA")
