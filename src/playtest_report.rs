@@ -364,6 +364,10 @@ fn update_feedback(world: &mut World) {
     if let Some(extra) = panel.extra.as_mut() {
         let jump_rows = host.jump.as_ref().map(|j| {
             vec![
+                (if en { "Reproduction" } else { "Reproduktion" },
+                 if en { "Coordinates only; melt state not reproduced" } else { "Nur Koordinaten; Schmelzstand nicht rekonstruiert" }.to_owned()),
+                (if en { "Surface (reported → current)" } else { "Oberfläche (gemeldet → aktuell)" }, j.surface_context()),
+                ("Build (reported → current)", j.build_context()),
                 (
                     if en {
                         "Reported camera (m)"

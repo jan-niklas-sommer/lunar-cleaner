@@ -278,6 +278,31 @@ fn grid_matches(profile: &WorldProfile, grid: &PlanetGrid) -> bool {
             == Some(grid.len())
 }
 
+/// Rendering mode is distinct from the frozen volume profile; that profile
+/// already identifies ordinary versus thick-shell generator versions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum SurfaceVariant { DefaultVolume, SmoothVolume }
+impl SurfaceVariant {
+    fn current() -> Self {
+        if crate::planet::smooth_surface::enabled() { Self::SmoothVolume }
+        else { Self::DefaultVolume }
+    }
+    fn label(self) -> &'static str {
+        match self { Self::DefaultVolume => "Volume / default", Self::SmoothVolume => "Volume / smooth" }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LocationBuild { version: String, commit: String }
+impl LocationBuild {
+    fn current() -> Option<Self> {
+        crate::playtest_report::build_id().map(|b| Self { version: b.version().into(), commit: b.commit().into() })
+    }
+    fn valid(&self) -> bool {
+        crate::studio::report::data::BuildId::new(&self.version, &self.commit).is_ok()
+    }
+}
 /// Locale-independent TOML representation: seed and profile digest fixed
 /// hex strings preserve the complete u64 range (TOML ints are signed).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -289,6 +314,10 @@ pub struct FeedbackLocation {
     field: u32,
     eye_m: [f64; 3],
     look: [f64; 3],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    surface_variant: Option<SurfaceVariant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    report_build: Option<LocationBuild>,
 }
 impl FeedbackLocation {
     fn create(
@@ -315,6 +344,8 @@ impl FeedbackLocation {
             field: grid.hex_at(direction).0,
             eye_m: eye.to_array(),
             look: look.to_array(),
+            surface_variant: Some(SurfaceVariant::current()),
+            report_build: LocationBuild::current(),
         };
         result.validate_for(profile, grid)?;
         Ok(result)
@@ -324,6 +355,7 @@ impl FeedbackLocation {
         hex_u64(&self.seed_hex).is_some()
             && hex_u64(&self.profile_postcard_fnv1a64).is_some()
             && self.generator > 0
+            && self.report_build.as_ref().is_none_or(LocationBuild::valid)
             && self.field < 100_000
             && p.is_finite()
             && p.length_squared().is_finite()
@@ -794,6 +826,17 @@ impl JumpPreview {
     }
     pub fn lifted_for_current_ice(&self) -> bool {
         self.target.distance(self.location.eye()) > 1e-6
+    }
+    /// A location report never contains the terrain snapshot. Even matching
+    /// profile/seed/build is a point reference only, not a reconstruction.
+    pub fn surface_context(&self) -> String {
+        format!("{} → {}", self.location.surface_variant.map_or("unknown", SurfaceVariant::label), SurfaceVariant::current().label())
+    }
+    pub fn build_context(&self) -> String {
+        let short = |b: &LocationBuild| format!("{} / {}", b.version, &b.commit[..8]);
+        let old = self.location.report_build.as_ref().map(&short).unwrap_or_else(|| "unknown".into());
+        let current = LocationBuild::current().as_ref().map(&short).unwrap_or_else(|| "unknown".into());
+        format!("{old} → {current}")
     }
 }
 fn jump_gate(world: &mut World) -> Result<(Entity, u64), FeedbackError> {
