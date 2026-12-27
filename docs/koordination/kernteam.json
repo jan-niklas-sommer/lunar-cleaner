@@ -195,25 +195,25 @@
     },
     {
       "task": "E191-COZY-MENU-CORE",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/ui/session.rs",
         "docs/abnahme/E191-cozy-menu-core.md"
       ],
-      "note": "529/533 CPU green; actual native a0189f1 first guard Exit2, diagnostic Vulkan exit101 Bevy Focus/PostLayout cycle before usable image; Root scoped fix d41507f and shared schedule test, central retest running; no native claim",
-      "updated": "2026-12-27T14:51:24+00:00"
+      "note": "automation_game: actual aafa60f native startup fixed, genuine Home screenshot rejected by body ink gate, real Gluetchen partly overlaps EISPLANET title. Improve actual layout/ink based on real PNG, preserve actions; CPU only until combined.",
+      "updated": "2026-12-27T14:57:58+00:00"
     },
     {
       "task": "E191-COZY-REVIEW-GATE",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/e191_local_review.rs",
         "docs/abnahme/E191-cozy-review-gate.md"
       ],
-      "note": "ice_sim 19b65d5: tatsaechliche Doti PNGs und semantische Witness vor/nach Callback, explizite Home Opt-in, Legacy Settings/Report unveraendert; CPU Tests pending",
-      "updated": "2026-12-27T14:33:12+00:00"
+      "note": "ice_sim: actual aafa60f semantically valid native Home image (body ink 0.006608 vs prior Studio ROI .015), actual product geometry differs; calibrate local action ROI + real semantic witness/world-only negative, no indiscriminate threshold relaxation; CPU only",
+      "updated": "2026-12-27T14:57:58+00:00"
     },
     {
       "task": "E191-COZY-HUD-CORE",
@@ -348,5 +348,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T14:55:08+00:00"
+  "reported_at": "2026-12-27T14:57:58+00:00"
 }
