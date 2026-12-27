@@ -239,17 +239,6 @@
       "updated": "2026-12-27T17:33:51+00:00"
     },
     {
-      "task": "E199-DOT-DISCOVERIES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/planet/discoveries.rs",
-        "docs/abnahme/E199-doti.md"
-      ],
-      "note": "Source 46bdd4b ready, stable frozen placement and confirmed reveal, central CPU and real asset gates pending",
-      "updated": "2026-12-27T17:37:46+00:00"
-    },
-    {
       "task": "E196-DOT-SOAK",
       "slot": null,
       "state": "ready",
@@ -427,19 +416,6 @@
       "updated": "2026-12-27T18:55:42+00:00"
     },
     {
-      "task": "E200-DOT-DISCOVERIES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/models/discoveries.rs",
-        "assets/studio/discoveries",
-        "assets/models/discoveries",
-        "docs/abnahme/E200-doti.md"
-      ],
-      "note": "Source 62f825d seven original GLB/masks + render proof; actual active integration gates pending",
-      "updated": "2026-12-27T18:58:29+00:00"
-    },
-    {
       "task": "E205-DOT-PASSENGERS",
       "slot": null,
       "state": "ready",
@@ -474,15 +450,15 @@
     },
     {
       "task": "E227-DOT-R4-MOTION",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/review_volume.rs",
         "src/review_r4_motion.rs",
         "docs/abnahme/E227-r4-motion.md"
       ],
-      "note": "One focused genuine small-lip / true barrier player and vehicle movement review; reuse already-green hard rim regression, no simulation tuning or extra GPU runs",
-      "updated": "2026-12-27T18:55:42+00:00"
+      "note": "Source 015a405 focused marked 4-take native witness, compile/run pending",
+      "updated": "2026-12-27T19:04:43+00:00"
     },
     {
       "task": "E158-DOT-WORLD-EDITOR",
@@ -529,6 +505,19 @@
       ],
       "note": "R4 renderer source integrated 2f397f7, 759 green; now target actual native large triangular ice mesh discontinuities and cell-rim faceting; preserve shared physical support and actual mass, no collider hacks",
       "updated": "2026-12-27T18:58:43+00:00"
+    },
+    {
+      "task": "E199-E200-DOT-LIVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/planet/discoveries.rs",
+        "src/planet/discovery_runtime.rs",
+        "src/models/discoveries.rs",
+        "docs/abnahme/E199-E200-live-doti.md"
+      ],
+      "note": "Productive actual frozen discovery placement and confirmed journal, native original model import and root lifecycle; no fake recovery payout or original asset mutation",
+      "updated": "2026-12-27T19:04:45+00:00"
     }
   ],
   "acks": [
@@ -556,5 +545,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:58:43+00:00"
+  "reported_at": "2026-12-27T19:04:45+00:00"
 }
