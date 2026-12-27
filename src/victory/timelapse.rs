@@ -298,6 +298,75 @@ impl HistoryArchive {
             }
         }
     }
+
+    /// A one-time guest preview uses the same exact pinned archive logic,
+    /// but bounded serialization is attempted in at most twelve compaction
+    /// rounds. Never allocate a full encoded 48MiB buffer just to reject
+    /// it, and never compromise host archival precision or pinned history.
+    pub(crate) fn encode_guest_preview(&self, limit: usize) -> Result<Vec<u8>, String> {
+        use crate::save::depth::BoundedVec;
+        self.validate()?;
+        let limit = limit.min(MAX_HISTORY_BYTES);
+        let budget = limit
+            .checked_sub(MAGIC.len())
+            .ok_or("E125 guest archive budget")?;
+        let mut compact = self.clone();
+        for pass in 0..=12 {
+            if let Ok(encoded) = postcard::to_io(&compact, BoundedVec::new(budget)) {
+                let body = encoded.into_inner();
+                let mut bytes = Vec::with_capacity(MAGIC.len() + body.len());
+                bytes.extend_from_slice(MAGIC);
+                bytes.extend_from_slice(&body);
+                return Ok(bytes);
+            }
+            if pass == 12 {
+                break;
+            }
+            compact.compact_once();
+        }
+        Err("E125 guest archive cannot preserve pinned history within transfer budget".into())
+    }
+
+    pub(crate) fn latest_receipt(&self) -> Option<u64> {
+        self.latest_receipt
+    }
+
+    /// Check exact stored field identity and tail against the actual installed
+    /// host/guest volume. Read-only: unlike resume(), do not extend the end
+    /// tick to a later heartbeat or otherwise change the shared archive.
+    pub(crate) fn verified_world_tail(
+        &self,
+        grid: &PlanetGrid,
+        world: &VolumeRound,
+    ) -> Result<FieldStates, String> {
+        self.validate()?;
+        if self.world_seed != world.profile.seed.0
+            || self.radius_bits != grid.radius().to_bits()
+            || self.field_count as usize != grid.len()
+            || self.latest_tick > world.simulation_tick
+            || self.latest_receipt != world.accounting.last_seq()
+        {
+            return Err("E125 history does not match installed authoritative world".into());
+        }
+        let tail = self.fields_at(self.latest_tick);
+        let actual = world
+            .excavation
+            .field_ledgers()
+            .map(|(h, l)| (h, FieldState::from_ledger(l)))
+            .filter(|(_, s)| s.observed())
+            .collect::<FieldStates>();
+        if tail != actual
+            || world
+                .excavation
+                .field_ledgers()
+                .filter(|(_, l)| FieldState::from_ledger(l).observed())
+                .any(|(h, l)| self.descriptor(h) != Some(&FieldDescriptor::from_ledger(l)))
+        {
+            return Err("E125 replay tail differs from installed field ledger".into());
+        }
+        Ok(tail)
+    }
+
     pub fn decode(bytes: &[u8]) -> Result<Self, String> {
         if bytes.len() > MAX_HISTORY_BYTES || !bytes.starts_with(MAGIC) {
             return Err("E125 invalid/bounded archive header".into());
