@@ -933,6 +933,7 @@ pub(crate) fn begin_session_with_research_geometry(
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
 ) {
+    crate::game::sandbox::clear_round(world);
     rules::clear_pending(world);
     remove_expedition(world);
     world.remove_resource::<mode::ModeRecord>();
@@ -1144,9 +1145,40 @@ impl LocalRoundPlan {
         let rules=mode::Rules{seed:candidate.seed(),balancing:candidate.balancing(),volume:Some(candidate.volume()),campaign:candidate.campaign()};
         let preview=mode::ModePreview::inspect(requested,rules,ctx)?;
         let record=mode::ModeRecord::create(&preview,rules,ctx)?;
+        crate::game::sandbox::validate_context(Some(&record),ctx)?;
         let seed=candidate.seed().0;
         let (values,volume,campaign,expedition)=candidate.into_parts_with_expedition();
         let expedition=expedition.map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx)).transpose()?;
+        Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record),expedition})
+    }
+    /// Recreate the same genuinely isolated solo world under a new ID and
+    /// irreversible lineage lock. Validation and all expensive placement
+    /// happen before the old round or its save namespace is touched.
+    pub(crate) fn prepare_sandbox_reset(world:&World,intent:crate::game::sandbox::ResetIntent)->Result<Self,String>{
+        let ctx=crate::test_world::for_world(world);
+        let old=world.get_resource::<mode::ModeRecord>().ok_or("no current sandbox mode")?;
+        if !crate::game::sandbox::active(world)||world.get_resource::<Role>()!=Some(&Role::Solo)
+            ||world.get_resource::<LocalPlayer>().map(|p|p.0)!=Some(PlayerId::HOST)
+            ||world.get_resource::<SnapshotEpoch>().map(|e|e.0)!=Some(intent.epoch)
+            ||old.id()!=intent.world_id||world.get_resource::<crate::net::sync::NetStatus>()!=Some(&crate::net::sync::NetStatus::Offline){
+            return Err("sandbox reset no longer matches an isolated solo round".into())
+        }
+        let rules=mode::active_rules(world).ok_or("sandbox rules missing")?;
+        let seed=rules.seed.0;
+        let values=rules.balancing.clone();
+        let volume=rules.volume.cloned().ok_or("sandbox volume missing")?;
+        let campaign=rules.campaign.cloned();
+        let record=old.reset(rules,ctx)?;
+        crate::game::sandbox::validate_context(Some(&record),ctx)?;
+        let expedition=world.get_resource::<ExpeditionSettings>().cloned()
+            .map(|settings|prepare_fresh_expedition(&values,&volume,settings,&record,ctx)).transpose()?;
+        // The non-expedition path uses the same canonical generator as
+        // normal LocalRoundPlan::install, without writing any live resource.
+        if expedition.is_none(){
+            let grid=PlanetGrid::new(volume.radius_m,volume.hex_ziel_m2);
+            let base=crate::game::home_base::HomeBase::preview(&grid,&values.homebase);
+            let _=crate::planet::volume_round::VolumeRound::new(volume.clone(),&grid,&base)?;
+        }
         Ok(Self{values,seed,volume:Some(volume),campaign,mode:Some(record),expedition})
     }
     pub(crate) fn prepare_standard_mode(seed:u64,requested:mode::WorldMode,ctx:&crate::test_world::Context)->Result<Self,String>{
@@ -1162,6 +1194,7 @@ impl LocalRoundPlan {
             let rules=mode::Rules{seed:crate::balancing::strata::WorldSeed(self.seed),balancing:&self.values,volume:self.volume.as_ref(),campaign:self.campaign.as_ref()};
             Some(mode::ModeRecord::restore_snapshot(&record.encode_snapshot()?,rules,crate::test_world::for_world(world))?)
         }else{None};
+        crate::game::sandbox::validate_context(checked_mode.as_ref(),crate::test_world::for_world(world))?;
         if let Some(profile) = self.volume {
             if let Some(prepared) = self.expedition {
                 let mode = checked_mode.ok_or("E199 expedition requires a validated mode")?;
@@ -1176,6 +1209,7 @@ impl LocalRoundPlan {
                 self.campaign,
             )?;
             if let Some(record)=checked_mode{world.insert_resource(record);}
+            crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Fresh)?;
             Ok(())
         } else {
             begin_session(world, role, PlayerId::HOST, self.values, self.seed);
@@ -1259,6 +1293,7 @@ fn begin_expedition_session(
         world.insert_resource(achievement);
     }
     world.insert_resource(settings);
+    crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Fresh)?;
     Ok(())
 }
 

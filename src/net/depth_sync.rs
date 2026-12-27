@@ -263,6 +263,7 @@ pub(crate) struct HostDepth {
     last_rule_head: Option<session::mode::RuleRevisionHead>,
     last_station:Option<crate::game::station_runtime::StationWire>,
     last_geology_seq:Option<u64>,
+    last_sandbox: Option<crate::game::sandbox::Snapshot>,
 }
 impl HostDepth {
     pub fn reset(&mut self) {
@@ -275,9 +276,13 @@ impl HostDepth {
         self.last_rule_head = None;
         self.last_station=None;
         self.last_geology_seq=None;
+        self.last_sandbox = None;
     }
     pub(super) fn station_changed(&self,world:&World)->bool{
         crate::game::station_runtime::host_station_changed(world,self.last_station.as_ref())
+    }
+    pub(super) fn sandbox_changed(&self,world:&World)->bool {
+        world.get_resource::<crate::game::sandbox::SandboxReplica>().and_then(|r|r.0.as_ref())!=self.last_sandbox.as_ref()
     }
     pub(super) fn rule_revision_changed(&self, world:&World)->bool {
         session::rules::revision_head(world).is_some_and(|head|head.revision>0&&Some(head)!=self.last_rule_head)
@@ -345,6 +350,7 @@ impl HostDepth {
         let station=crate::game::station_runtime::append_host_station(world,&mut states,None,true)?;
         crate::economy::geology_income::append_state_blob(world,&mut states)?;
         let geology_seq=volume.geology_income.as_ref().map(|g|g.last_seq());
+        let sandbox=crate::game::sandbox::append_host(world,&mut states,volume.simulation_tick)?;
         if let Some(research) = crate::economy::research::replica_blob(world) {
             if !states.iter().any(|b| b.key == research.key) {
                 states.push(research);
@@ -374,6 +380,7 @@ impl HostDepth {
             began: now,
             staging_since: None,
         });
+        self.last_sandbox=sandbox;
         self.last_rule_head=session::rules::revision_head(world);
         self.last_station=station;
         self.last_geology_seq=geology_seq;
@@ -443,6 +450,7 @@ impl HostDepth {
                 digest: checksum(b),
             })
             .collect();
+        let sandbox=crate::game::sandbox::append_host(world,&mut states,volume.simulation_tick)?;
         let meta = DeltaMeta {
             id,
             simulation_tick: volume.simulation_tick,
@@ -465,6 +473,7 @@ impl HostDepth {
             began: now,
             staging_since: None,
         });
+        self.last_sandbox=sandbox;
         self.last_rule_head=rule_head;
         self.last_station=station;
         self.last_geology_seq=geology_seq;
@@ -1307,6 +1316,7 @@ struct PreparedVolumeSnapshot {
     mode:Option<session::mode::ModeRecord>,
     expedition: Option<session::PreparedExpedition>,
     station:Option<crate::game::station_runtime::PreparedStation>,
+    sandbox: crate::game::sandbox::SandboxReplica,
     campaign: Option<FrozenCampaignProfile>,
     research: Option<crate::economy::research::ResearchState>,
     values: Balancing,
@@ -1339,6 +1349,7 @@ fn prepare_volume_snapshot(
     let expedition_archive=session::take_expedition(&mut blobs)?;
     let station_wire=crate::game::station_runtime::take_host_station(&mut blobs)?;
     let geology=crate::economy::geology_income::take_state_blob(&mut blobs)?;
+    let sandbox=crate::game::sandbox::take_wire(&mut blobs)?;
     let research = crate::economy::research::take_replica(
         &mut blobs,
         campaign.as_ref().map(|p| p.settings()),
@@ -1355,6 +1366,7 @@ fn prepare_volume_snapshot(
         seed:crate::balancing::strata::WorldSeed(seed),balancing:&values,volume:Some(&saved.profile),campaign:campaign.as_ref(),
     },crate::test_world::for_world(world))?;
     if let Some(record)=mode.as_ref(){record.validate_revision_tick(saved.simulation_tick)?;}
+    crate::game::sandbox::validate_wire(&sandbox,mode.as_ref(),crate::test_world::for_world(world),saved.simulation_tick)?;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
     if saved.profile.seed.0 != seed || saved.profile.radius_m != grid.radius() {
         return Err("Volumenprofil passt nicht zur Runde.".into());
@@ -1401,6 +1413,7 @@ fn prepare_volume_snapshot(
         mode,
         expedition,
         station,
+        sandbox,
         campaign,
         research,
         values,
@@ -1418,6 +1431,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
         mode,
         expedition,
         station,
+        sandbox,
         campaign,
         research,
         values,
@@ -1475,6 +1489,9 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     session::install_expedition(world,expedition)
         .expect("exact expedition prepared and validated before host snapshot publication");
     crate::game::station_runtime::install_prepared_station(world,station,true);
+    crate::game::sandbox::install_guest_delta(world,sandbox);
+    crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Guest)
+        .expect("sandbox context and replica validated before host snapshot publication");
 }
 
 pub(crate) fn validate_core_changes(
@@ -1509,6 +1526,8 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     let station_wire=crate::game::station_runtime::take_host_station(&mut meta.states)?;
     let station_before=crate::game::station_runtime::StationSave::capture(world);
     let geology_candidate=crate::economy::geology_income::take_state_blob(&mut meta.states)?;
+    let sandbox=crate::game::sandbox::take_wire(&mut meta.states)?;
+    crate::game::sandbox::validate_delta(world,&sandbox,meta.simulation_tick)?;
     let floor=meta.accounting.last_seq();
     let research = crate::economy::research::take_replica(
         &mut meta.states,
@@ -1644,6 +1663,7 @@ fn apply_delta(world: &mut World, delta: IncomingDelta, show_receipts: bool) -> 
     Replication::install_changes(world, prepared);
     session::install_expedition_delta(world,staged_expedition);
     super::mode_sync::install_delta(world,rule_change);
+    crate::game::sandbox::install_guest_delta(world,sandbox);
     if let Some((state, feedback)) = research {
         world.insert_resource(state);
         world.insert_resource(feedback);

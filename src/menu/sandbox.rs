@@ -620,7 +620,7 @@ fn render(
                 p.spawn(card()).with_children(|c|{
                     text(c,l.text("TESTWELT ZURÜCKSETZEN","RESET TEST WORLD"),TypeRole::Overline);
                     if !m.reset_supported{
-                        text(c,l.text("Der zuständige Sitzungsadapter muss einen echten neuen Weltstart bestätigen.","The session adapter must support a real new world start."),TypeRole::Caption);
+                        text(c,l.text("Reset nur im isolierten Solo-Modus. Koop-Welten zunächst verlassen.","Reset is available only in isolated solo mode. Leave a co-op world first."),TypeRole::Caption);
                     }
                     if m.reset_confirm{
                         theme::label_color(c,l.text("Neue Testwelt aus denselben Regeln starten? Nicht gespeicherte Änderungen gehen verloren.","Start a new test world from the same rules? Unsaved changes will be lost."),TypeRole::Body,RUST);

@@ -126,6 +126,7 @@ impl Plugin for SessionMenuPlugin {
                         log_invite,
                         refresh_research_view,
                         refresh_live_balance_view,
+                        refresh_sandbox_view,
                         rebuild,
                         research::refresh_wallet,
                     )
@@ -252,6 +253,7 @@ enum MenuAction {
     BindCancel,
     Production,
     Research,
+    SandboxTools,
     Report,
     Change(Setting, i8),
     Preview(Setting),
@@ -332,6 +334,7 @@ enum Modal {
     ConfirmLeave,
     Production,
     Research,
+    SandboxTools,
     Report,
     WorldEditor,
     Gallery,
@@ -799,7 +802,7 @@ fn allowed_action(modal: Modal, action: MenuAction) -> bool {
         ),
         Modal::ConfirmSave => matches!(action, MenuAction::SaveNow | MenuAction::Back),
         Modal::ConfirmLeave => matches!(action, MenuAction::LeaveNow | MenuAction::Back),
-        Modal::Production | Modal::Research | Modal::Gallery => action==MenuAction::Back,
+        Modal::Production | Modal::Research | Modal::Gallery | Modal::SandboxTools => action==MenuAction::Back,
         Modal::Report | Modal::WorldEditor => false, // exclusive local modal owners
     }
 }
@@ -820,7 +823,7 @@ fn allowed_page_action(modal: Modal, page: HomePage, game: GameState, action: Me
             HomePage::CreateHost => matches!(action, Host|CampaignHost|FreeplayHost|SandboxHost|Back),
         },
         GameState::Playing => matches!(action,
-            Resume|WorldProfile|Gallery|Production|Research|Options|Report|Leave|Save|Retry|NewInvite|TunnelStart|TunnelStop|ToggleTunnelHelp|CopyAddress|CopyCode|CopyBoth),
+            Resume|WorldProfile|Gallery|Production|Research|SandboxTools|Options|Report|Leave|Save|Retry|NewInvite|TunnelStart|TunnelStop|ToggleTunnelHelp|CopyAddress|CopyCode|CopyBoth),
     }
 }
 /// Stale entities from the previous editor stage cannot dispatch another
@@ -933,7 +936,7 @@ fn run_commands(
     mut signals: ResMut<UiSignals>,
     mut audio: Option<ResMut<crate::audio::mixer::AudioRequests>>,
     mut report: Option<ResMut<ReportControl>>,
-    (mut production,campaign,mut editor,mode_record,ctx,role,gallery,status,join_offer):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,Res<Role>,Option<Res<super::achievement_gallery::AchievementGallery>>,Res<NetStatus>,Option<Res<crate::net::mode_sync::JoinOffer>>),
+    (mut production,campaign,mut editor,mode_record,ctx,role,gallery,status,join_offer,sandbox):(Option<ResMut<ProductionSelection>>,Option<Res<FrozenCampaignProfile>>,Option<ResMut<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,Res<Role>,Option<Res<super::achievement_gallery::AchievementGallery>>,Res<NetStatus>,Option<Res<crate::net::mode_sync::JoinOffer>>,Option<Res<SandboxAvailability>>),
 ) {
     if state.commands.is_empty() {
         return;
@@ -1099,6 +1102,12 @@ fn run_commands(
                 if *game.get()==GameState::Playing && *mode==InputMode::Menu {
                     state.modal=Modal::Production;
                     if let Some(p)=production.as_deref_mut(){p.0=Scope::Team;}
+                    state.focus_target=Some(action_key(MenuAction::Back));
+                }
+            }
+            MenuAction::SandboxTools => {
+                if *game.get()==GameState::Playing && *mode==InputMode::Menu && sandbox.as_deref().is_some_and(|s|s.0) {
+                    state.modal=Modal::SandboxTools;
                     state.focus_target=Some(action_key(MenuAction::Back));
                 }
             }
@@ -1308,6 +1317,7 @@ fn run_commands(
                     Modal::Settings => MenuAction::Options,
                     Modal::Production => MenuAction::Production,
                     Modal::Research => MenuAction::Research,
+                    Modal::SandboxTools => MenuAction::SandboxTools,
                     Modal::Gallery => MenuAction::Gallery,
                     Modal::ConfirmSave => MenuAction::Save,
                     Modal::ConfirmLeave => MenuAction::Leave,
@@ -1803,6 +1813,7 @@ struct View {
     research_shape:Option<ResearchPage>,
     join_offer:Option<crate::net::mode_sync::JoinOffer>,join_review_page:usize,
     live_balance_available:bool,
+    sandbox_tools_available:bool,
 }
 
 #[derive(Component)]
@@ -1849,6 +1860,19 @@ fn refresh_live_balance_view(world:&mut World){
         world.insert_resource(LiveBalanceAvailability{visible,stamp:Some(stamp)});
     }
 }
+#[derive(Resource,Default,PartialEq,Eq)]
+struct SandboxAvailability(bool);
+fn refresh_sandbox_view(world:&mut World){
+    let visible=crate::menu::sandbox::available(world);
+    if !visible&&world.get_resource::<MenuState>().is_some_and(|s|s.modal==Modal::SandboxTools){
+        let mut state=world.resource_mut::<MenuState>();
+        state.modal=Modal::None;
+        state.focus_target=Some(action_key(MenuAction::Resume));
+    }
+    if world.get_resource::<SandboxAvailability>().map(|s|s.0)!=Some(visible){
+        world.insert_resource(SandboxAvailability(visible));
+    }
+}
 fn refresh_research_view(world:&mut World){
     let visible=world.get_resource::<MenuState>().is_some_and(|s|s.modal==Modal::Research);
     let campaign=world.contains_resource::<FrozenCampaignProfile>();
@@ -1877,19 +1901,19 @@ fn rebuild(
     focus: Res<InputFocus>,
     widget_keys: Query<(Option<&Field>, &WidgetKey)>,
     roots: Query<Entity, With<MenuRoot>>,
-    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery,join_offer,live_balance): (
+    (scrolls, research_display, research_art, controller,editor,record,ctx,metadata,gallery,join_offer,live_balance,sandbox): (
         Query<&ScrollPosition, With<MenuScroll>>,
         Option<Res<ResearchDisplay>>,
         Option<Res<ResearchArt>>,
         Option<Res<ControllerFrame>>,
         Option<Res<FreeplayEditor>>,Option<Res<crate::session::mode::ModeRecord>>,Option<Res<crate::test_world::Context>>,
-        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,Option<Res<crate::net::mode_sync::JoinOffer>>,Option<Res<LiveBalanceAvailability>>,
+        Option<Res<WorldListMetadata>>,Option<Res<super::achievement_gallery::AchievementGallery>>,Option<Res<crate::net::mode_sync::JoinOffer>>,Option<Res<LiveBalanceAvailability>>,Option<Res<SandboxAvailability>>,
     ),
 ) {
     let main = *game.get() == GameState::Menu;
     let offer_token=join_offer.as_deref().map(|o|o.token);
     if state.join_review_token!=offer_token{state.join_review_token=offer_token;state.join_review_page=0;}
-    let production_open=matches!(state.modal,Modal::Production|Modal::Research);
+    let production_open=matches!(state.modal,Modal::Production|Modal::Research|Modal::SandboxTools);
     // Hide the entire ordinary menu (including host invite/address fields)
     // while the E187 report owns local input. No invisible live buttons.
     let view = ((main || *mode == InputMode::Menu) && !matches!(state.modal,Modal::Report|Modal::WorldEditor)).then(|| View {
@@ -1921,13 +1945,14 @@ fn rebuild(
         save_preview: state.save_preview.clone(),
         save_problem: state.save_problem.clone(),
         campaign_research:research_display.as_ref().is_some_and(|d|d.explicit_campaign),
-        mode_available:editor.is_some(),sandbox_available:ctx.as_deref().unwrap_or_else(||crate::test_world::active()).is_isolated(),
+        mode_available:editor.is_some(),sandbox_available:crate::game::sandbox::creation_available(ctx.as_deref().unwrap_or_else(||crate::test_world::active())),
         active_mode:record.as_deref().map(crate::session::mode::ModeRecord::mode),mode_eligible:record.as_deref().is_some_and(crate::session::mode::ModeRecord::prospectively_eligible),mode_slots:if main{state.mode_slots.clone()}else{Vec::new()},
         selected_world:active_choice(&state),legacy_modified:state.legacy_modified,slot_problem:state.slot_problem.clone(),world_metadata:metadata.as_deref().cloned(),gallery_available:gallery.is_some(),
         research_shape: if state.modal==Modal::Research{research_display.as_ref().and_then(|d|d.page.as_ref()).map(ResearchPage::shape_key)}else{None},
         join_offer: if main&&state.page==HomePage::Join&&*status==NetStatus::Connecting{join_offer.as_deref().cloned()}else{None},
         join_review_page:state.join_review_page,
         live_balance_available:live_balance.as_deref().is_some_and(|a|a.visible),
+        sandbox_tools_available:sandbox.as_deref().is_some_and(|a|a.0),
     });
     if *shown == view {
         return;
@@ -2048,6 +2073,13 @@ fn rebuild(
                 });
                 return;
             }
+            if view.modal == Modal::SandboxTools {
+                cozy::book_shell(root,scroll,|panel|{
+                    button(panel,tr(&view,"Zurück","Back"),MenuAction::Back);
+                    crate::menu::sandbox::mount(panel);
+                });
+                return;
+            }
             if view.modal == Modal::Production {
                 cozy::book_shell(root,scroll,|panel|{
                     // Reachable immediately on small screens; Escape returns
@@ -2081,6 +2113,7 @@ fn rebuild(
             .with_children(|panel| match view.modal {
                 Modal::Settings => unreachable!("settings has one expanded book shell"),
                 Modal::Production => unreachable!("production has one book shell"),
+                Modal::SandboxTools => unreachable!("sandbox has one book shell"),
                 Modal::Research => unreachable!("research has one book shell"),
                 Modal::Gallery => unreachable!("gallery has one book shell"),
                 Modal::Report | Modal::WorldEditor => {}, // exclusive external modal
@@ -2570,6 +2603,7 @@ fn pause_menu(panel: &mut ChildSpawnerCommands, view: &View) {
         button(row,tr(view,"Produktionsjournal","Production journal"),MenuAction::Production);
         if view.campaign_research{button(row,tr(view,"Forschung","Research"),MenuAction::Research);}
         if view.gallery_available{button(row,tr(view,"Erfolge","Achievements"),MenuAction::Gallery);}
+        if view.sandbox_tools_available{button(row,tr(view,"Sandbox-Werkstatt","Sandbox workshop"),MenuAction::SandboxTools);}
     });
     if let Some(mode)=view.active_mode{
         theme::label(panel,format!("{} · {}",mode_label(view,mode),if view.mode_eligible{tr(view,"offizielles Regelprofil","official rules profile")}else{tr(view,"Erfolge gesperrt","achievements locked")}),TypeRole::Caption);

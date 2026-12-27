@@ -694,6 +694,7 @@ fn prepare_cancellable_profile(
         seed:crate::balancing::strata::WorldSeed(seed),balancing:&values,
         volume:match &stored{SavedWorld::Volume(v)=>Some(&v.profile),_=>None},campaign:frozen,
     },crate::test_world::for_world(world))?;
+    crate::game::sandbox::validate_context(mode.as_ref(),crate::test_world::for_world(world))?;
     if let Some(record)=mode.as_ref(){
         let SavedWorld::Volume(v)=&stored else{return Err("world mode requires actual volume".into())};
         record.validate_revision_tick(v.simulation_tick)?;
@@ -1043,6 +1044,8 @@ impl Prepared {
         session::install_expedition(world,self.expedition.take())
             .expect("exact expedition prepared and validated before save publication");
         crate::game::station_runtime::install_prepared_station(world,self.station.take(),true);
+        crate::game::sandbox::install_round(world,crate::game::sandbox::InstallKind::Loaded)
+            .expect("sandbox context validated before save publication");
         let history_epoch = world.resource::<session::SnapshotEpoch>().0;
         if world.contains_resource::<HistoryRuntime>() || self.history.is_some() {
             world.insert_resource(HistoryRuntime::loaded(
