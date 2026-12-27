@@ -225,6 +225,10 @@ impl FieldLedger {
     pub fn remaining(&self) -> MaterialAmounts {
         std::array::from_fn(|i| self.initial_mm_cells[i] - self.removed_mm_cells[i])
     }
+    /// Reference-cell area is field-specific; never use the nominal raster area.
+    pub fn removed_m3(&self) -> f64 {
+        self.removed_mm_cells.iter().sum::<u128>() as f64 * self.reference_cell_area_m2 / 1000.0
+    }
     pub fn fraction_removed(&self) -> f64 {
         let total: u128 = self.initial_mm_cells.iter().sum();
         if total == 0 {
@@ -334,9 +338,70 @@ fn record_contact(contacts: &mut Vec<VolumeContactSample>, sample: VolumeContact
     }
 }
 
+/// Shared derived presentation statistics, not an additional mass/economy ledger.
+/// The exact persisted material counts and per-field areas remain authoritative.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ExcavationStatistics {
+    pub removed_m3: f64,
+    pub field_progress_sum: f64,
+    pub completed_count: usize,
+}
+impl ExcavationStatistics {
+    fn from_ledger(field: &FieldLedger) -> Self {
+        Self {
+            removed_m3: field.removed_m3(),
+            field_progress_sum: field.fraction_removed(),
+            completed_count: field.completed as usize,
+        }
+    }
+    fn combine(self, rhs: Self) -> Self {
+        Self {
+            removed_m3: self.removed_m3 + rhs.removed_m3,
+            field_progress_sum: self.field_progress_sum + rhs.field_progress_sum,
+            completed_count: self.completed_count + rhs.completed_count,
+        }
+    }
+}
+
+/// Sparse fixed-key aggregate tree (one path of u32::BITS per changed field).
+/// Recombine left then right from absolute child state, never accumulate
+/// new-minus-old floating differences. This avoids drift on repeated edits,
+/// and produces identical bits for identical field ledgers regardless of
+/// whether reached through host hits, absolute deltas, or save/snapshot.
+/// Only nonzero contributions allocate nodes; an untouched round is empty.
+#[derive(Default)]
+struct StatisticsNode {
+    total: ExcavationStatistics,
+    children: [Option<Box<StatisticsNode>>; 2],
+}
+impl StatisticsNode {
+    fn value(node: &Option<Box<Self>>) -> ExcavationStatistics {
+        node.as_ref()
+            .map_or_else(ExcavationStatistics::default, |n| n.total)
+    }
+    fn set(node: &mut Option<Box<Self>>, key: u32, bits: u32, total: ExcavationStatistics) {
+        if node.is_none() && total == ExcavationStatistics::default() {
+            return;
+        }
+        let current = node.get_or_insert_with(Default::default);
+        if bits == 0 {
+            current.total = total;
+        } else {
+            let branch = ((key >> (bits - 1)) & 1) as usize;
+            Self::set(&mut current.children[branch], key, bits - 1, total);
+            current.total =
+                Self::value(&current.children[0]).combine(Self::value(&current.children[1]));
+        }
+        if current.total == ExcavationStatistics::default() {
+            *node = None;
+        }
+    }
+}
+
 pub struct ExcavationWorld {
     depth: DepthStore,
     fields: BTreeMap<HexId, FieldLedger>,
+    statistics: Option<Box<StatisticsNode>>,
     raster_cache: BTreeMap<HexId, Rows>,
     finish_ppm: u128,
 }
@@ -357,7 +422,23 @@ impl TickCheckpoint {
             .entry(key)
             .or_insert_with(|| world.depth.checkpoint_patch(key));
     }
+    fn commit(self, world: &mut ExcavationWorld) {
+        // Every possible ledger insertion/change was checkpointed before
+        // mutation. Publish one absolute contribution per changed field,
+        // only after the complete transaction (including E101) accepted.
+        for (hex, before) in self.fields {
+            let after = world.fields.get(&hex);
+            if before.as_ref() != after {
+                let total = after.map_or_else(
+                    ExcavationStatistics::default,
+                    ExcavationStatistics::from_ledger,
+                );
+                StatisticsNode::set(&mut world.statistics, hex.0, u32::BITS, total);
+            }
+        }
+    }
     fn restore(self, world: &mut ExcavationWorld) {
+        // Derived statistics have not been touched during the transaction.
         for (_, checkpoint) in self.patches {
             world.depth.restore_patch(checkpoint);
         }
@@ -386,6 +467,7 @@ impl ExcavationWorld {
         Ok(Self {
             depth: DepthStore::new(),
             fields: BTreeMap::new(),
+            statistics: None,
             raster_cache: BTreeMap::new(),
             finish_ppm: ppm as u128,
         })
@@ -410,8 +492,11 @@ impl ExcavationWorld {
     pub fn progress(&self, hex: HexId) -> f64 {
         self.field(hex).map_or(0.0, FieldLedger::fraction_removed)
     }
+    pub fn statistics(&self) -> ExcavationStatistics {
+        StatisticsNode::value(&self.statistics)
+    }
     pub fn completed_count(&self) -> usize {
-        self.fields.values().filter(|f| f.completed).count()
+        self.statistics().completed_count
     }
 
     /// Convert a unit direction to the authoritative reference cell. At a
@@ -674,7 +759,12 @@ impl ExcavationWorld {
         {
             return Err("nicht abgeschlossener Feldstand überschreitet Abschlussschwelle".into());
         }
+        // V4/local load/guest snapshot construct a detached ExcavationWorld.
+        // The same absolute leaf is reconstructed from each validated ledger;
+        // no cache data is serialized, trusted from the wire, or paid again.
+        let total = ExcavationStatistics::from_ledger(&ledger);
         self.fields.insert(hex, ledger);
+        StatisticsNode::set(&mut self.statistics, hex.0, u32::BITS, total);
         Ok(())
     }
 
@@ -729,6 +819,8 @@ impl ExcavationWorld {
             self.install_replica_inner(grid, baseline, rules, tiles, ledgers, &mut checkpoint);
         if result.is_err() {
             checkpoint.restore(self);
+        } else {
+            checkpoint.commit(self);
         }
         result
     }
@@ -885,6 +977,8 @@ impl ExcavationWorld {
             });
         if result.is_err() {
             checkpoint.restore(self);
+        } else {
+            checkpoint.commit(self);
         }
         result
     }
@@ -1238,6 +1332,125 @@ mod tests {
         }
     }
 
+    /// Independent, former full-scan formula (not the cached implementation).
+    fn assert_statistics_match_scan(world: &ExcavationWorld) {
+        let mut removed = 0.0;
+        let mut fraction = 0.0;
+        let mut completed = 0;
+        let mut fields = 0;
+        for (_, field) in world.field_ledgers() {
+            removed += field.removed_mm_cells.iter().sum::<u128>() as f64
+                * field.reference_cell_area_m2 / 1000.0;
+            let initial = field.initial_mm_cells.iter().sum::<u128>();
+            fraction += if initial == 0 { 1.0 } else {
+                field.removed_mm_cells.iter().sum::<u128>() as f64 / initial as f64
+            };
+            completed += field.completed as usize;
+            fields += 1;
+        }
+        let stats = world.statistics();
+        // Both add the same non-negative per-field values. Pairwise grouping
+        // changes only f64 addition order: bound by the operations of the old
+        // linear sum plus the 32-level tree. Zero must remain exactly zero.
+        let rounding = f64::EPSILON * (fields as f64 + f64::from(u32::BITS) + 2.0);
+        assert!((stats.removed_m3 - removed).abs() <= removed.abs() * rounding,
+            "cached {:?} != full-scan m3 {removed}", stats);
+        assert!((stats.field_progress_sum - fraction).abs() <= fraction.abs() * rounding,
+            "cached {:?} != full-scan fraction {fraction}", stats);
+        assert_eq!(stats.completed_count, completed);
+        assert_eq!(world.completed_count(), completed);
+    }
+
+    fn assert_same_statistics(a: &ExcavationWorld, b: &ExcavationWorld) {
+        assert_eq!(a.statistics().removed_m3.to_bits(), b.statistics().removed_m3.to_bits());
+        assert_eq!(a.statistics().field_progress_sum.to_bits(), b.statistics().field_progress_sum.to_bits());
+        assert_eq!(a.completed_count(), b.completed_count());
+        assert_statistics_match_scan(a);
+        assert_statistics_match_scan(b);
+    }
+
+    struct ManyLayers;
+    impl Baseline for ManyLayers {
+        fn column(&self, key: PatchKey, _: u8, _: u8) -> Column {
+            // Deliberately different field depths and reference cell areas.
+            // Actual E97 cuts, on all eight stable material IDs.
+            Column::new((0..MATERIAL_COUNT).map(|material| Layer {
+                material: material as u8,
+                depth_mm: 1 + key.hex.0 % 3,
+            }).collect()).unwrap()
+        }
+        fn uniform(&self, key: PatchKey, r: Region) -> Option<Column> {
+            Some(self.column(key, r.x, r.y))
+        }
+    }
+
+    #[test]
+    fn e230_statistics_real_early_late_hits_and_reverse_restore() {
+        let grid = PlanetGrid::new(1.0, 0.2);
+        assert_eq!(grid.len(), 42);
+        let mut rules = rules();
+        rules.heat_per_m3 = [1000.0; MATERIAL_COUNT];
+        let mut world = ExcavationWorld::new(98.0).unwrap();
+        assert_statistics_match_scan(&world);
+        assert!(world.statistics.is_none());
+        let first = HexId(0);
+        // A genuine residual-only hit must not invent volume.
+        let report = world.apply(&grid, &ManyLayers, &rules,
+            &[hit(grid.center(first), 0.045, PlayerId::HOST, 1)]).unwrap();
+        assert!(report.deltas.is_empty());
+        assert!(world.field(first).is_some());
+        assert!(world.depth.changed_keys_in_hex(first).count() > 0);
+        assert_statistics_match_scan(&world);
+        assert!(world.statistics.is_none());
+
+        let shifted = grid.from_local(first, bevy::math::DVec2::new(0.12, 0.0));
+        assert_eq!(grid.hex_at(shifted), first);
+        // Two separate real causes in one field/tick must use one absolute leaf,
+        // not add the duplicated cumulative hex amount in each receipt row.
+        let report = world.apply(&grid, &ManyLayers, &rules, &[
+            hit(grid.center(first), 0.045, PlayerId::HOST, 1_000_000),
+            hit(shifted, 0.045, PlayerId::GUEST, 1_000_000),
+        ]).unwrap();
+        assert_eq!(report.deltas.len(), 2);
+        assert!(report.deltas.iter().all(|d| d.hex == first && !d.completed));
+        assert!(world.statistics().removed_m3 > 0.0);
+        assert_eq!(world.completed_count(), 0);
+        assert_statistics_match_scan(&world);
+        let younger = world.statistics();
+
+        // Aged round via real broad E97 disc work, not pre-filled ledgers.
+        // All but the final few field centers are visited; coverage may also
+        // legitimately cut the bordering cells of their neighbors.
+        for hex in grid.ids().take(grid.len() - 4) {
+            let center = grid.center(hex);
+            let radius = grid.corners(hex).iter()
+                .map(|&d| center.angle_between(d) * grid.radius())
+                .fold(0.0, f64::max) + 0.035;
+            world.apply(&grid, &ManyLayers, &rules,
+                &[hit(center, radius, PlayerId::HOST, 1_000_000_000)]).unwrap();
+            assert_statistics_match_scan(&world);
+        }
+        assert!(world.completed_count() >= grid.len() / 2);
+        assert!(world.statistics().removed_m3 > younger.removed_m3);
+        assert!(world.statistics().field_progress_sum > younger.field_progress_sum);
+        assert!(world.field_ledgers().any(|(_, f)| f.removed_mm_cells.iter().all(|&v| v > 0)));
+
+        // Actual save/snapshot reconstruction entry points in reverse ledger
+        // order. With fixed key grouping, derived floats must match bitwise
+        // regardless of the order or batching of real committed updates.
+        let mut joined = ExcavationWorld::new(98.0).unwrap();
+        for key in world.depth().changed_keys() {
+            joined.depth_mut().install_patch(key, &world.depth().snapshot_patch(key)).unwrap();
+        }
+        let ledgers = world.field_ledgers().map(|(hex, f)| (hex, f.clone())).collect::<Vec<_>>();
+        for (hex, field) in ledgers.into_iter().rev() {
+            joined.install_field_ledger(&grid, &ManyLayers, hex, field).unwrap();
+        }
+        joined.validate_restored(&ManyLayers, &rules).unwrap();
+        assert_eq!(joined.field_ledgers().collect::<Vec<_>>(), world.field_ledgers().collect::<Vec<_>>());
+        assert_same_statistics(&world, &joined);
+    }
+
     #[test]
     fn actual_grid_two_players_overlap_neighbour_edge_and_restore() {
         let grid = PlanetGrid::new(4.0, 12.0);
@@ -1251,6 +1464,7 @@ mod tests {
         assert_eq!(out.deltas.len(), 1);
         assert_eq!(out.deltas[0].cause, Cause::Player(PlayerId::HOST));
         assert!(out.deltas[0].direct_mm_cells[0] > 0);
+        assert_statistics_match_scan(&w);
         assert_eq!(
             out.heat[&Cause::Player(PlayerId::GUEST)].ground_uj,
             1_000_000
@@ -1313,6 +1527,7 @@ mod tests {
             joined.field_ledgers().collect::<Vec<_>>(),
             w.field_ledgers().collect::<Vec<_>>()
         );
+        assert_same_statistics(&w, &joined);
         for key in w.depth().changed_keys() {
             assert_eq!(
                 joined.depth().snapshot_patch(key),
@@ -1340,11 +1555,15 @@ mod tests {
             .install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers)
             .unwrap();
         assert_eq!(guest.field(h), host.field(h));
+        assert_same_statistics(&host, &guest);
+        let before_stats = guest.statistics();
         assert!(guest.depth.take_dirty().is_empty());
         // Replay absolute state (network seq dedup happens in E103): no new volume.
         guest
             .install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers)
             .unwrap();
+        assert_eq!(guest.statistics(), before_stats);
+        assert_same_statistics(&host, &guest);
         let before: Vec<_> = guest
             .depth
             .changed_keys()
@@ -1359,6 +1578,8 @@ mod tests {
                 .is_err()
         );
         assert_eq!(guest.field(h), host.field(h));
+        assert_eq!(guest.statistics(), before_stats);
+        assert_same_statistics(&host, &guest);
         for (k, b) in before {
             assert_eq!(guest.depth.snapshot_patch(k), b);
         }
@@ -1378,6 +1599,9 @@ mod tests {
             .install_replica_update(&grid, &Flat, &rules(), &[], &[(h, closed.clone())])
             .unwrap();
         assert_eq!(guest.field(h), Some(&closed));
+        assert_statistics_match_scan(&guest);
+        assert_eq!(guest.completed_count(), 1);
+        let closed_stats = guest.statistics();
         assert_eq!(guest.depth.changed_keys_in_hex(h).count(), 0);
         assert!(guest.depth.take_dirty().is_empty());
         assert!(
@@ -1385,12 +1609,69 @@ mod tests {
                 .install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers)
                 .is_err()
         );
+        assert_eq!(guest.statistics(), closed_stats);
+        assert_statistics_match_scan(&guest);
         assert_eq!(guest.depth_at(&grid, &Flat, grid.center(h)).unwrap(), 0.0);
         assert_eq!(
             guest.exposed_at(&grid, &Flat, grid.center(h)).unwrap(),
             None
         );
         guest.validate_restored(&Flat, &rules()).unwrap();
+    }
+
+    #[test]
+    fn e230_statistics_invalid_late_field_in_absolute_update_never_publishes() {
+        let grid = PlanetGrid::new(4.0, 12.0);
+        let first = HexId(0);
+        let last = grid.neighbors(first)[0];
+        let mut host = ExcavationWorld::new(98.0).unwrap();
+        host.apply(&grid, &Flat, &rules(), &[
+            hit(grid.center(first), 0.065, PlayerId::HOST, 1_000_000),
+            hit(grid.center(last), 0.065, PlayerId::GUEST, 1_000_000),
+        ]).unwrap();
+        let tiles = host.depth().changed_keys().map(|k| (k, host.depth().snapshot_patch(k))).collect::<Vec<_>>();
+        let ledgers = host.field_ledgers().map(|(h, f)| (h, f.clone())).collect::<Vec<_>>();
+        assert_eq!(ledgers.len(), 2);
+        let mut corrupt = ledgers.clone();
+        // Both actual tiles pass their validation. The first field's ledger
+        // is installed inside the private transaction before the higher ID
+        // fails the final measured-tile equality test.
+        corrupt.last_mut().unwrap().1.removed_mm_cells[0] += 1;
+        let mut guest = ExcavationWorld::new(98.0).unwrap();
+        assert!(guest.install_replica_update(&grid, &Flat, &rules(), &tiles, &corrupt).is_err());
+        assert_eq!(guest.field_ledgers().count(), 0);
+        assert_eq!(guest.depth.stats().patches, 0);
+        assert!(guest.statistics.is_none());
+        assert_statistics_match_scan(&guest);
+        guest.install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers).unwrap();
+        assert_same_statistics(&host, &guest);
+        guest.install_replica_update(&grid, &Flat, &rules(), &tiles, &ledgers).unwrap();
+        assert_same_statistics(&host, &guest);
+    }
+
+    #[test]
+    fn e230_statistics_zero_initial_field_preserves_old_progress_semantics() {
+        struct NoIce;
+        impl Baseline for NoIce {
+            fn column(&self, _: PatchKey, _: u8, _: u8) -> Column {
+                Column::new(Vec::new()).unwrap()
+            }
+            fn uniform(&self, key: PatchKey, r: Region) -> Option<Column> {
+                Some(self.column(key, r.x, r.y))
+            }
+        }
+        let grid = PlanetGrid::new(4.0, 12.0);
+        let h = HexId(0);
+        let mut world = ExcavationWorld::new(98.0).unwrap();
+        let report = world.apply(&grid, &NoIce, &rules(),
+            &[hit(grid.center(h), 0.065, PlayerId::HOST, 10_000)]).unwrap();
+        assert!(report.deltas.is_empty());
+        // Preserve the existing FieldLedger::fraction_removed convention
+        // for touched zero-mass fields without granting any completion.
+        assert_eq!(world.statistics().field_progress_sum, 1.0);
+        assert_eq!(world.statistics().removed_m3, 0.0);
+        assert_eq!(world.completed_count(), 0);
+        assert_statistics_match_scan(&world);
     }
 
     #[test]
@@ -1441,6 +1722,8 @@ mod tests {
         assert_eq!(completions[0].auto_mm_cells[0], initial - target);
         assert_eq!(w.fields[&h].remaining(), [0; 8]);
         assert!(w.is_complete(h));
+        assert_statistics_match_scan(&w);
+        assert_eq!(w.completed_count(), 1);
         assert_eq!(w.depth.changed_keys_in_hex(h).count(), 0);
         assert_eq!(w.fields.len(), 1);
         assert!(
@@ -1469,6 +1752,8 @@ mod tests {
         });
         assert!(rejected.is_err());
         assert!(world.field(hex).is_none());
+        assert_statistics_match_scan(&world);
+        assert_eq!(world.statistics(), ExcavationStatistics::default());
         assert_eq!(world.depth.stats().patches, 0);
         assert!(world.depth.take_dirty().is_empty());
         // Retrying the same valid tick after the rejected wallet write is safe.
@@ -1480,6 +1765,15 @@ mod tests {
             .unwrap();
         assert_eq!(accepted.deltas.len(), 1);
         assert!(world.field(hex).unwrap().removed_mm_cells[0] > 0);
+        assert_statistics_match_scan(&world);
+        let before = world.statistics();
+        let second = hit(grid.center(grid.neighbors(hex)[0]), 0.065, PlayerId::GUEST, 1_000_000);
+        assert!(world.apply_checked(&grid, &Flat, &rules(), &[second], |report| {
+            assert_eq!(report.deltas.len(), 1);
+            Err("account rejected with existing volume".into())
+        }).is_err());
+        assert_eq!(world.statistics(), before);
+        assert_statistics_match_scan(&world);
     }
 
     #[test]
@@ -1518,6 +1812,7 @@ mod tests {
         assert!(res.is_err());
         assert!(w.field(first).is_none());
         assert_eq!(w.field(bad).unwrap().removed_mm_cells, [0; 8]);
+        assert_statistics_match_scan(&w);
         assert_eq!(
             w.depth.changed_keys().collect::<Vec<_>>(),
             before.iter().map(|(key, _)| *key).collect::<Vec<_>>()
