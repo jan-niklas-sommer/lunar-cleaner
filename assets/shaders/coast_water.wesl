@@ -49,7 +49,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     // a deeper cleared basin retains a more clearly blue-green water color.
     color *= 0.94+0.12*ripple;
     color = mix(color,mix(vec3<f32>(0.12,0.22,0.31),vec3<f32>(0.21,0.45,0.57),art),grazing*0.46);
-    let alpha = mix(0.35,0.69,deep)+grazing*0.13+foam*0.08;
+    let base_alpha = mix(0.35,0.69,deep)+grazing*0.13+foam*0.08;
+    // E226 candidate: additional optical absorption of the *actual* wet
+    // interior helps its mineral tint read above the warm visible bed. Fade
+    // in only past the existing foam/shore range, and toward the same deep
+    // limit. Preserve art=0, edge alpha, backface/underwater fog and true PBR.
+    let interior = smoothstep(0.17,0.85,depth);
+    let absorption = art*select(0.0,1.0,is_front)*interior*(1.0-deep)*0.20;
+    let alpha = base_alpha+absorption;
     input.material.base_color = vec4<f32>(max(color,vec3<f32>(0.0)), clamp(alpha*select(0.75,1.0,is_front),0.20,0.83));
     input.material.perceptual_roughness = clamp(0.16+0.24*edge+0.10*(1.0-fade_b),0.13,0.60);
     input.material.metallic = 0.0;

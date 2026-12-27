@@ -143,3 +143,148 @@ Ein B-only-Run a494da9/900 Frames, 1280x720, unveränderte Szene und echter
 Abtrag, Exit 0. [Bild und Receipt](../review/e226/a494da9/README.md).
 Wasser etwas kühler, weiter gedeckt; eckige Eiswände bleiben erkennbar.
 Kein neues A/B, kein Performanceurteil, kein E226-Gesamtabschluss.
+
+### Zweite gezielte optische Korrektur nach a494da9 (noch nicht nativ geprüft)
+
+Reservierung E226-COAST-ART-CANDIDATE erneut auf `179c1bc` bestätigt. Die
+Originalbilder [326bfc4 B](../review/e226/326bfc4/rim-painted.png) und
+[a494da9 B-only](../review/e226/a494da9/rim-painted-cozy-hud.png) wurden
+nochmals direkt betrachtet/CPU-dekodiert. Der
+[echte a494da9-Szenenbeleg](../review/e226/a494da9/scene.txt) bestätigt
+Seed42, Frame900, CandidateId 4/704/1047 pine_a Released, 360,152527 m³,
+Teich 0,8090 m, unveränderte Rim-Supporthöhe, exakt dieselbe absolute
+Augen-/Blickrichtung und 2 echte Quittungen bei der Vorbereitung.
+Kein neu gestarteter A/B- oder GPU-Lauf. Die HUD-Form ist verändert,
+**die ausgewählten sichtbaren Welt-Pixelrechtecke sind davon unberührt**.
+Der verwendete Wassershader in a494da9 und in `179c1bc` ist bytegleich
+(Git-Blob `2f2f80604156da4a1a20ee8c379fd1719c12c8b4`, SHA256
+`3D6E65472A6072A1859D81A22FE2906103E29ED598DC9C7C6C40FBDAB188808B`).
+
+| Festes, visuell ausgewähltes ROI (x0,y0,x1,y1) | 326bfc4 B Mittel-RGB | a494da9 B Mittel-RGB |
+|---|---|---|
+| Teich (726,369,782,401), wie bisher | 156,153 / 166,253 / 158,846 | 155,732 / 165,804 / 164,811 |
+| ergänzend fernere Wasserpixel (700,349,760,366) | 156,733 / 166,130 / 158,907 | 156,281 / 165,401 / 164,224 |
+| ergänzend nahe sichtbare Teichpixel (706,409,750,429) | 164,076 / 168,480 / 157,849 | 164,026 / 168,980 / 164,725 |
+| derselbe trockene Boden (479,391,514,412) | 177,559 / 154,989 / 134,072 | 177,555 / 154,981 / 134,083 |
+| gleicher himmlischer Streifen (330,8,1130,96) | 169,366 / 199,738 / 227,264 | 169,365 / 199,738 / 227,264 |
+| Vordergrund-Eis (700,525,1000,600) | 210,292 / 210,634 / 206,926 | 210,291 / 210,634 / 206,926 |
+
+SHA der unveränderten 1280×720-Originale: 326bfc4 B
+`89B3F3022E523615966F2F2F13A9A76CE621185480C9F9333CDBD527C92B4C0B`,
+a494da9 B `E601BCAD6A90E3B23C62DC2A8E82A270697B83510856B05C933592560B6D7FD7`.
+Gleiches sichtbares Rechteck, keine Segmentierung pro Material oder
+physikalischer Radiometrienachweis. Teich-Mittel-Blau um **5,965** Stufen
+angehoben; B−G von −7,407 auf −0,993, G−R praktisch unverändert bei
+10,100 / 10,071. Mittlere HSV-Sättigungszahl (pro Ausgabepixel
+`(max(R,G,B)-min(R,G,B))/max(1,max(R,G,B))`) sogar .0626 → .0612;
+gewichteter sRGB-Helligkeitswert 163,571 → 163,591. Die erste Korrektur
+hat tatsächlich den Farbton abgekühlt, aber **kaum Farbe/Lesbarkeit
+zurückgegeben**. Warmes Erdreich, Himmel und Vordergrund bleiben in
+vergleichbaren Regionen nahezu unverändert. Sichtbefund: jetzt ein
+etwas neutraleres kaltes Grau statt Grau-Grün, immer noch kein klarer
+mineralisch-türkiser Wasserkörper. Keine Schlussfolgerung zur Leistung.
+
+**Konkreter optischer Engpass:** Im echten vorgeschalteten Bevy-PBR
+`bevy_pbr-0.20.1/src/render/pbr_functions.wesl::apply_pbr_lighting`
+überlebt `in.material.base_color.a` als Ausgabealpha. Die tatsächliche
+`AlphaMode::Blend`-Wasser-Materialregistrierung in
+`src/planet/coast/render.rs` wählt `MeshPipelineKey::BLEND_ALPHA`
+(`bevy_pbr .../material.rs`), mit `BlendState::ALPHA_BLENDING`,
+unverändertem transparentem Tiefenschreibverhalten (`.../render/mesh.rs`).
+Die tatsächliche Vordergrundwasserfarbe wird daher gegenüber dem
+sichtbaren warmen Hintergrund nach Alpha gemischt. Schon bei der realen
+Teichtiefe 0,809 m ist die Basismischung .466756 vor Grazing; auch ein
+stärker blaues lineares Pigment kann bei erheblicher warmer
+Grund-/Lichtbeteiligung weitgehend grau erscheinen. Die reine
+Pigmentkorrektur hat genau das beobachtbar nur teilweise verbessert.
+Die einzelnen PBR-, Specular-, Fog- und Substratanteile wurden nicht
+aus dem RGB-Bild isoliert; deshalb keine vorgetäuschte Rückrechnung.
+
+**Zweiter Versuch:** bewusst keine weitere Erhöhung des RGB-Literals,
+keine Emission, kein Post-Lighting-Farbtrick. Stattdessen derselbe
+physisch vorhandene Wasserkörper mit einer kleinen zusätzlichen
+**optischen** Absorption nur in der tatsächlich nassen tieferen
+Innenfläche und nur frontseitig (Blick von oben). Bestehende Alpha-
+Formel als `base_alpha` exakt beibehalten, nur addieren:
+
+```
+interior = smoothstep(0.17, 0.85, depth)
+absorption = art * select(0.0, 1.0, is_front)
+           * interior * (1.0-deep) * 0.20
+alpha = base_alpha + absorption
+```
+
+Die ursprüngliche Schaum-/Randzone läuft bis Tiefe .17 m aus. Bis dort
+ist `interior` **exakt null**; somit auch kein dunkler künstlicher
+Saum, kein Sprung am flachen Rand. Bei `art=0` und für jede Rückseite
+ist der Extraterm exakt null. Damit bleiben ursprünglicher Standard,
+alle bisherigen Rückseiten-/Unterwasser-Fog-Parameter, echte Wellen-,
+Schaum- und Randalphas sowie Formen und tatsächliche Wassermengen
+unberührt. Zusätzliche optische Absorption verschwindet zum bisherigen
+tiefen Grenzwert wieder; keine neue opaque Scheibe. RGB-Pigmente,
+PBR-Licht-/Reflexions-/Rauheitswerte, reale Schatten, Reflektion,
+Tiefenformel, Mesh, Clipping, Ownership, Bewegung, Physics und
+Licht-/Fog-Registrierung sind unverändert. Die Absorptionskurve ist ein
+offensichtlich lokaler Kunstparameter, keine Simulation neuer
+Wasserzusammensetzung oder Behauptung einer exakten Beer-Lambert-Messung.
+Keine Eingriffe in Doti/Natur/Küste oder Claude-Assets.
+
+### Tatsächlich ausgeführte statische Prüfung der Absorption
+
+Exakt der oben genannte eine Shaderhunk: tatsächliche vollständige
+Rückersetzung auf den alten Ausdruck ergibt den **byteidentischen**
+Wassershader vom a494da9-Nativbeleg. Neue Shader-SHA256
+`AD401390560EFD89C52942B1AA9BB96DAE6AE4D13603A77A1A15C8F260CAD7D5`.
+Keine Bibliothek/Binding/Syntaxänderung außer den vorhandenen
+`let`-/`smoothstep`-/`select`-Operationen. `git diff --check` bestanden.
+
+CPU-Zahlentest mit 1.207 verschiedenen Tiefenwerten (0…120 m, Raster .01
+bis 12 m plus exakte .012/.17/.170001/.809/.85 etc.), je fünf art-,
+Grazing- und Ripplewerten sowie beiden Seiten. Bestehende reale
+Edge-/Schaumformeln und Alpha-Clamp [.20,.83] wurden verwendet.
+**301.750** ausgewertete Fälle; darunter **60.350 art=0**, **5.000
+Randfälle Tiefe≤.17** und **150.875 Rückseitenfälle** exakt unverändert
+(auch gepacktes f32). Diese Teilmengen überlappen sich. Alle Werte
+endlich und in der unveränderten Alpha-Grenze. 250 feste
+Interior-Tiefenkurven (art/View/Ripple/Seite) monoton nicht abnehmend
+after .17 m, derselbe tiefe Grenzwert. Theoretisch folgt außerhalb der
+Schaumzone die monotone Tiefe aus `base=.35+.34*deep+grazing*.13` plus
+`k*S(depth)*(1-deep)`, `0≤k≤.20`, `0≤S≤1` und monotonem S: der
+Deep-Anteil hat Steigung mindestens `.34-.20>0`, der zusätzliche
+S-Anteil ist nicht negativ. Der bestehende Schaumsauslauf selbst wurde
+nicht nachträglich monotonic-gezwungen. Max. beobachteter Alpha-Anstieg
+.129945, größtes tatsächliches Alpha .82, verbleibende Mischung
+mindestens 18 % Hintergrund; unveränderter Clamp .83 bleibt.
+
+| Tiefe m | alte Alpha-Basis | neue Alpha-Basis B | zusätzlicher Term | B bei Grazing=1 |
+|---:|---:|---:|---:|---:|
+| 0,050 | .358726 | .358726 | .000000 | .488726 |
+| 0,170 | .378766 | .378766 | .000000 | .508766 |
+| 0,300 | .399110 | .415480 | .016370 | .545480 |
+| 0,500 | .427842 | .501547 | .073704 | .631547 |
+| **0,809** | **.466756** | **.596701** | **.129945** | **.726701** |
+| 2,000 | .569825 | .640516 | .070691 | .770516 |
+| 4,000 | .647524 | .672510 | .024986 | .802510 |
+| 8,000 | .684693 | .687815 | .003122 | .817815 |
+| tiefer Grenzwert | .690000 | .690000 | .000000 | .820000 |
+
+Alpha-Basis in dieser reinen Zahlentabelle: art=1, Vorderseite,
+Grazing=0, Ripple=.5 (Schaum=0). Am dokumentierten echten 0,809-m-Punkt
+steigt damit der Wasserfarbanteil in dieser vereinfachten Alpha-Basis
+von 46,68 % auf 59,67 %, noch immer 40,33 % Hintergrund (bei Grazing=1
+27,33 %). Kein behaupteter tatsächlicher neuer Bildpixel, weil die
+Tiefen an jedem Pixel, PBR und Komposition nicht separat gemessen wurden.
+
+**Erwartung / offen:** mehr sichtbarer eigener kalter Mineral-Türkis-Anteil
+bei wahrnehmbarer Transparenz und weiterhin differenzierter Tiefe. Ob das
+Bild tatsächlich deutlich weniger grau ist, bleibt zu sehen: im späteren
+kombinierten freigegebenen Lauf exakt dieselbe Szene/ROI vergleichen,
+Zusatzabsorption auf reale flache und tiefere Stellen sowie Sicht auf den
+Boden bewerten; an Rand, Glints und Unterwasser keine Verschlechterung.
+Falls weiterhin primär das Beleuchtungs-/Substrat- oder Terrainbild
+begrenzt, nicht weiter blind Alpha oder Farben hochdrehen; an
+zuständige E226/E108/Material-/Lichtrunde übergeben. WESL-Compiler/integrierte
+GPU-/Alpha-/Fog-Abnahme dieser neuen Variante **nicht** ausgeführt.
+Keine zusätzliche native Probe, keine Performance- oder finale
+E226-/E108-Abnahme; dieses Teilpaket bleibt ein fachlich begründeter
+Candidate-Entwurf.
