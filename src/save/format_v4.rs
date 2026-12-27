@@ -347,7 +347,7 @@ impl VolumeSave {
     /// validation, not a claim that field totals match the real generator.
     pub fn validate_structure(&self) -> Result<(), String> {
         self.profile.validate()?;
-        let count = expected_hex_count(&self.profile);
+        let count = expected_hex_count(&self.profile)?;
         validate_fields(&self.fields, count)?;
         validate_tiles(&self.tiles, &self.fields, count)?;
         self.validate_paid_fields()?;
@@ -464,7 +464,7 @@ impl VolumeSave {
     ) -> Result<ExcavationWorld, String> {
         check_cancel(cancel)?;
         if self.profile != volume.profile
-            || grid.len() != expected_hex_count(&self.profile)
+            || grid.len() != expected_hex_count(&self.profile)?
             || grid.radius() != self.profile.radius_m
         {
             return Err("Volumenprofil passt nicht zum Generator oder Raster.".into());
@@ -532,7 +532,7 @@ impl VolumeSave {
         cancel: Option<&AtomicBool>,
     ) -> Result<ExcavationWorld, String> {
         check_cancel(cancel)?;
-        if grid.len() != expected_hex_count(&self.profile) || grid.radius() != self.profile.radius_m
+        if grid.len() != expected_hex_count(&self.profile)? || grid.radius() != self.profile.radius_m
         {
             return Err("Volumenprofil passt nicht zum Raster.".into());
         }
@@ -595,13 +595,11 @@ fn patch_key(key: TileKey) -> PatchKey {
         y: key.y,
     }
 }
-fn expected_hex_count(profile: &WorldProfile) -> usize {
-    // Same rounding as PlanetGrid::new; validated profile bounds first. E97
-    // must compare again with the actual grid when constructing the world.
-    let wanted =
-        4. * std::f64::consts::PI * profile.radius_m * profile.radius_m / profile.hex_ziel_m2;
-    let n = (((wanted - 2.).max(0.) / 10.).sqrt().round().max(1.)) as usize;
-    10 * n * n + 2
+fn expected_hex_count(profile: &WorldProfile) -> Result<usize, String> {
+    // Same checked integer subdivision/count as PlanetGrid and profile
+    // validation, including calls on a detached/untrusted snapshot.
+    PlanetGrid::checked_field_count(profile.radius_m, profile.hex_ziel_m2)
+        .map_err(|error| format!("weltprofil.hex_ziel_m2: {error}"))
 }
 fn validate_fields(fields: &[DepthFieldV1], count: usize) -> Result<(), String> {
     if fields.len() > count {
@@ -822,7 +820,7 @@ pub(crate) fn decode_payload(payload: &[u8]) -> Result<SaveSnapshot, String> {
         },
         (WorldMode::Volume, Some(meta)) => {
             validate_profile(&meta.profile, &metadata.balancing, &metadata.states)?;
-            let count = expected_hex_count(&meta.profile);
+            let count = expected_hex_count(&meta.profile)?;
             let fields = decode_fields(field_bytes, count)?;
             validate_tiles(world_bytes, &fields, count)?;
             let volume = VolumeSave {
@@ -919,6 +917,19 @@ mod tests {
             world: SavedWorld::Volume(volume),
         }
     }
+    #[test]
+    fn e232_v4_expected_field_count_uses_checked_profile_geometry() {
+        let (values, settings) = Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let mut profile = settings.unwrap().freeze(crate::balancing::strata::WorldSeed(42), &values.welt).unwrap();
+        let area = 4. * std::f64::consts::PI * profile.radius_m * profile.radius_m;
+        assert_eq!(expected_hex_count(&profile), Ok(4_842));
+        profile.hex_ziel_m2 = area / 99_004.49;
+        assert_eq!(expected_hex_count(&profile), Ok(98_012));
+        profile.hex_ziel_m2 = area / 99_800.;
+        let error = expected_hex_count(&profile).unwrap_err();
+        assert!(error.contains("weltprofil.hex_ziel_m2: ergibt 100002 geodätische Felder"), "{error}");
+    }
+
     #[test]
     fn exact_parallel_generated_field_masses_equal_serial_and_reject_wrong_ledger() {
         use crate::game::home_base::HomeBase;

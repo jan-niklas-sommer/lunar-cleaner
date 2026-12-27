@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::{
     automation::{drivers::Helpers, robots::Robots},
     balancing::{Balancing, ToolSettings, catalog},
-    economy::ledger::Ledger,
+    economy::ledger::{BuyError, Ledger},
     input::{CameraMode, InputMode, Toasts},
     menu::{
         illustration::icon_node,
@@ -526,9 +526,13 @@ fn heat_number(rate: f64) -> String {
 }
 
 impl Stock<'_> {
-    /// Kleine Toleranz: Der Kontostand ist eine Summe vieler Bruchteile.
+    /// Gleiche Geldprüfung wie die tatsächliche Host-Buchung.
     fn unaffordable(&self, price: f64) -> Option<&'static str> {
-        (self.ledger.money + price.abs() * 1e-9 < price).then_some("Dafür reicht das Geld nicht.")
+        match self.ledger.affordability(price) {
+            Ok(()) => None,
+            Err(BuyError::InvalidPrice) => Some("Ungültiger Preis."),
+            Err(_) => Some("Dafür reicht das Geld nicht."),
+        }
     }
 
     fn quote(&self, click: &Click) -> Option<Quote> {
@@ -574,12 +578,28 @@ impl Stock<'_> {
             }
             _ => return None,
         };
+        // An invalid, nonfinite wallet or price has no meaningful numerical
+        // quote. The blocked button still gives the real Host comparison.
+        if !price.is_finite()
+            || price < 0.0
+            || !self.ledger.money.is_finite()
+            || self.ledger.money < 0.0
+        {
+            return None;
+        }
         let mut quote = Quote::new(
             price,
             self.ledger.money,
             self.values.wirtschaft.geld_pro_m2,
             per_meter,
         );
+        // A tiny positive numerical shortfall inside the genuine Host
+        // tolerance is covered, not a second UI-specific money requirement.
+        // The real balance/price are untouched; only the quote is normalized.
+        if self.ledger.affordability(price).is_ok() {
+            quote.missing = 0.0;
+            quote.area_m2 = quote.area_m2.map(|_| 0.0);
+        }
         // No single area tariff exists in a volume world. A current material
         // estimate belongs to the actual scanner reading, not a catalog
         // prediction based on legacy m².
@@ -1170,14 +1190,20 @@ fn quote_text(quote: Option<Quote>, entry: &Entry, pending: bool) -> String {
             } else {
                 format!("Preis {}", exact_money(q.price))
             };
-            if q.missing > 1e-9 {
-                let missing = format!("Fehlen {}", exact_money(q.missing));
+            if q.missing > 0.0 {
+                let missing = if q.missing < 0.0001 {
+                    "Fehlen < 0,0001".to_owned()
+                } else {
+                    format!("Fehlen {}", exact_money(q.missing))
+                };
                 let area = q
                     .area_m2
                     .map(|area| {
                         format!(
                             " · {} m² frisches Eis",
-                            if area > 0. && area < 0.01 {
+                            if area > 0. && area < 0.0001 {
+                                "< 0,0001".to_owned()
+                            } else if area > 0. && area < 0.01 {
                                 exact_money(area)
                             } else {
                                 number(area)
@@ -2309,6 +2335,185 @@ mod catalog_ui_tests {
         assert_eq!(entry_key(&buy), entry_key(&equip));
         assert_ne!(entry_key(&buy), entry_key(&Click::Equip("atem".into())));
     }
+    #[test]
+    fn e232_real_stock_quote_and_host_purchase_use_same_exact_boundaries() {
+        use crate::vehicles::fleet::FleetPlugin;
+        use bevy::ecs::system::RunSystemOnce;
+        let values = Balancing::parse(include_str!("../assets/balancing.toml")).unwrap();
+        let radius = values.welt.radius_m as f64;
+        let mut app = App::new();
+        // Actual FleetPlugin and tool host systems; no renderer, no substituted
+        // purchase routine. The supplied synthetic wallet values are per case.
+        app.add_plugins(FleetPlugin)
+            .insert_resource(PlanetGrid::new(radius, values.welt.hex_ziel_m2))
+            .insert_resource(values)
+            .init_resource::<Ledger>()
+            .init_resource::<Inventory>()
+            .init_resource::<Jetpacks>()
+            .init_resource::<Players>()
+            .insert_resource(LocalPlayer(PlayerId::HOST))
+            .init_resource::<Robots>()
+            .init_resource::<Helpers>()
+            .init_resource::<Buildings>()
+            .init_resource::<TickActions>()
+            .init_resource::<Toasts>()
+            .init_resource::<PurchaseFeedback>()
+            .add_systems(FixedUpdate, apply_tool_actions.in_set(SimSet::Systems))
+            .configure_sets(FixedUpdate, (SimSet::Movement, SimSet::Systems).chain());
+        let world = app.world_mut();
+        for (tab, item, price, cases) in [
+            (
+                Tab::Werkzeuge,
+                ItemKey {
+                    category: Category::Werkzeug,
+                    key: "feuerstock".into(),
+                },
+                0.30,
+                vec![
+                    (0.30 - 2e-9, false),
+                    (0.30 - 5e-10, true),
+                    (0.30, true),
+                    (0.30 + 2e-9, true),
+                ],
+            ),
+            (
+                Tab::Fahrzeuge,
+                ItemKey {
+                    category: Category::Fahrzeug,
+                    key: "raumschiff".into(),
+                },
+                150000.,
+                vec![
+                    (149999.99995, false),
+                    (150000. - 3e-7, false),
+                    (150000. - 7.5e-8, true),
+                    (150000., true),
+                    (150000. + 3e-7, true),
+                ],
+            ),
+        ] {
+            assert_eq!(
+                catalog::price(world.resource::<Balancing>(), &item),
+                Some(price)
+            );
+            for (balance, covered) in cases {
+                let mut ledger = Ledger::default();
+                ledger.money = balance;
+                world.insert_resource(ledger);
+                world.insert_resource(Inventory {
+                    tools: BTreeSet::from(["atem".into()]),
+                });
+                world.insert_resource(Fleet::default());
+                world.insert_resource(PurchaseFeedback::default());
+                let mut players = Players::default();
+                players.join(
+                    PlayerId::HOST,
+                    PlayerPose {
+                        pos: DVec3::Y * radius,
+                        look: DVec3::X,
+                    },
+                );
+                world.insert_resource(players);
+                let current_item = item.clone();
+                let (entry, quote, text) = world
+                    .run_system_once(move |stock: Stock| {
+                        let entry = stock
+                            .rows(tab)
+                            .into_iter()
+                            .flat_map(|row| row.entries)
+                            .find(|e| e.click == Click::Buy(current_item.clone()))
+                            .expect("real catalog buy entry");
+                        let quote = stock.quote(&entry.click).expect("real quote");
+                        let text = quote_text(Some(quote), &entry, false);
+                        (entry, quote, text)
+                    })
+                    .unwrap();
+                assert_eq!(
+                    entry.blocked.is_none(),
+                    covered,
+                    "{} balance={balance:.12}",
+                    item.key
+                );
+                assert_eq!(quote.missing == 0.0, covered, "{text}");
+                assert_eq!(text.contains("gedeckt"), covered, "{text}");
+                assert_eq!(text.contains("Fehlen"), !covered, "{text}");
+                if !covered && price - balance < 0.0001 {
+                    assert!(text.contains("Fehlen < 0,0001"), "{text}");
+                }
+                let action = Action {
+                    player: PlayerId::HOST,
+                    seq: 1,
+                    kind: ActionKind::Buy {
+                        item: item.clone(),
+                        at: DVec3::Y * radius,
+                    },
+                };
+                world.resource_mut::<TickActions>().0 = vec![action.clone()];
+                world.run_schedule(FixedUpdate);
+                let owned = match item.category {
+                    Category::Werkzeug => {
+                        usize::from(world.resource::<Inventory>().tools.contains(&item.key))
+                    }
+                    Category::Fahrzeug => world
+                        .resource::<Fleet>()
+                        .all
+                        .values()
+                        .filter(|v| v.kind.key() == item.key)
+                        .count(),
+                    _ => unreachable!(),
+                };
+                assert_eq!(
+                    owned,
+                    usize::from(covered),
+                    "actual host purchase: {} balance={balance:.12}",
+                    item.key
+                );
+                assert_eq!(
+                    world.resource::<PurchaseFeedback>().0[&PlayerId::HOST]
+                        .reason
+                        .is_none(),
+                    covered
+                );
+                let expected = if covered {
+                    (balance - price).max(0.)
+                } else {
+                    balance
+                };
+                assert_eq!(world.resource::<Ledger>().money, expected);
+                world.resource_mut::<TickActions>().0 = vec![action];
+                world.run_schedule(FixedUpdate);
+                assert_eq!(
+                    world.resource::<Ledger>().money,
+                    expected,
+                    "no replay debit"
+                );
+                if item.category == Category::Fahrzeug {
+                    assert_eq!(world.resource::<Fleet>().all.len(), usize::from(covered));
+                }
+            }
+        }
+        // Impossible replicated/account state may not enable a button or
+        // advertise covered funds. Catalog prices themselves stay unchanged.
+        for balance in [f64::NAN, f64::INFINITY, -1.0] {
+            world.resource_mut::<Ledger>().money = balance;
+            let (blocked, no_quote) = world
+                .run_system_once(|stock: Stock| {
+                    let item = ItemKey {
+                        category: Category::Werkzeug,
+                        key: "feuerstock".into(),
+                    };
+                    // The preceding loop may have left owned equipment; evaluate
+                    // the same real comparator and numerical quote by item key.
+                    (
+                        stock.unaffordable(0.30).is_some(),
+                        stock.quote(&Click::Buy(item)).is_none(),
+                    )
+                })
+                .unwrap();
+            assert!(blocked && no_quote);
+        }
+    }
+
     #[test]
     fn fehlbetrag_aus_quote_und_pipeline_kein_falscher_gesamtpreis() {
         let buy = Entry {

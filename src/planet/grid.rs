@@ -12,6 +12,46 @@ use std::{cmp::Reverse, collections::BinaryHeap};
 
 /// Die Felder 0 bis 11 sind die Fünfecke an den Ikosaederecken.
 const PENTAGONS: usize = 12;
+/// Bound the actual allocation of geodesic cells, not the desired area ratio.
+/// Keep this independent of network-delta budgets and configurable world size.
+const MAX_FIELDS: u64 = 100_000;
+
+/// The one rounding and count rule for validation, generator and V4. Preserve
+/// the existing arithmetic/rounding order so accepted frozen grids retain IDs.
+fn checked_resolution(radius_m: f64, target_area_m2: f64) -> Result<(usize, usize), String> {
+    if !radius_m.is_finite() || radius_m <= 0.0 {
+        return Err(format!(
+            "Planetenradius muss positiv und endlich sein: {radius_m}"
+        ));
+    }
+    if !target_area_m2.is_finite() || target_area_m2 <= 0.0 {
+        return Err(format!(
+            "Zielfläche der Felder muss positiv und endlich sein: {target_area_m2}"
+        ));
+    }
+    let area = 4.0 * std::f64::consts::PI * radius_m * radius_m;
+    if !area.is_finite() || area <= 0.0 {
+        return Err("Planetenoberfläche ist nicht endlich und positiv".into());
+    }
+    let wanted = area / target_area_m2;
+    if !wanted.is_finite() {
+        return Err(format!("ergibt mehr als {MAX_FIELDS} geodätische Felder"));
+    }
+    let rounded = ((wanted - 2.0).max(0.0) / 10.0).sqrt().round().max(1.0);
+    // Reject extreme subdivisions before any float-to-integer saturation or
+    // allocation. Even this conservative n bound keeps the u64 product exact.
+    if rounded > MAX_FIELDS as f64 {
+        return Err(format!("ergibt mehr als {MAX_FIELDS} geodätische Felder"));
+    }
+    let n = rounded as u64;
+    let count = 10 * n * n + 2;
+    if count > MAX_FIELDS {
+        return Err(format!(
+            "ergibt {count} geodätische Felder, höchstens {MAX_FIELDS} sind erlaubt"
+        ));
+    }
+    Ok((n as usize, count as usize))
+}
 
 #[derive(Resource, Clone, Debug)]
 pub struct PlanetGrid {
@@ -29,22 +69,22 @@ pub struct PlanetGrid {
 }
 
 impl PlanetGrid {
+    /// Exact number of generated cells after subdivision rounding, without
+    /// creating any grid. Validates the same bounds as the constructor.
+    pub(crate) fn checked_field_count(radius_m: f64, target_area_m2: f64) -> Result<usize, String> {
+        checked_resolution(radius_m, target_area_m2).map(|(_, count)| count)
+    }
+
     /// Wählt die Rasterfeinheit so, dass die mittlere Feldfläche nahe an `target_area_m2` liegt.
     pub fn new(radius_m: f64, target_area_m2: f64) -> Self {
-        assert!(
-            radius_m.is_finite() && radius_m > 0.0,
-            "Planetenradius muss positiv sein: {radius_m}"
+        let (n, count) = checked_resolution(radius_m, target_area_m2)
+            .unwrap_or_else(|error| panic!("Ungültiges Planetenraster: {error}"));
+        let (centers, triangles) = geodesic_mesh(n);
+        assert_eq!(
+            centers.len(),
+            count,
+            "Geodätische Feldzahl muss exakt übereinstimmen"
         );
-        assert!(
-            target_area_m2.is_finite() && target_area_m2 > 0.0,
-            "Zielfläche der Felder muss positiv sein: {target_area_m2}"
-        );
-        let wanted = 4.0 * std::f64::consts::PI * radius_m * radius_m / target_area_m2;
-        let n = ((wanted - 2.0).max(0.0) / 10.0).sqrt().round().max(1.0);
-        assert!(n <= 10_000.0, "Planetenraster zu fein: {wanted:.0} Felder");
-
-        let (centers, triangles) = geodesic_mesh(n as usize);
-        let count = centers.len();
 
         // Umkreismittelpunkte nur einmal je Dreieck, damit angrenzende Felder dieselben Ecken haben.
         let circumcenters: Vec<DVec3> = triangles
@@ -511,6 +551,42 @@ mod tests {
         let settings = crate::balancing::Balancing::load();
         assert_eq!(settings.welt.radius_m, 2000.0);
         assert_eq!(settings.welt.hex_ziel_m2, 10_000.0);
+    }
+
+    #[test]
+    fn e232_rounded_field_limit_matches_mesh_and_rejects_before_allocation() {
+        let radius = 2000.;
+        let area = 4. * PI * radius * radius;
+        // Largest admissible subdivision is 99 (98,012 fields). The half
+        // step at wanted=99,004.5 rounds to n=100 (100,002 fields).
+        let below = area / 99_004.49;
+        let (n, count) = checked_resolution(radius, below).unwrap();
+        assert_eq!((n, count), (99, 98_012));
+        let (centers, triangles) = geodesic_mesh(n);
+        assert_eq!(centers.len(), count);
+        assert_eq!(triangles.len(), 20 * n * n);
+        drop((centers, triangles));
+        for wanted in [99_004.5, 99_004.51, 99_800., 100_001.] {
+            let target = area / wanted;
+            let error = PlanetGrid::checked_field_count(radius, target).unwrap_err();
+            assert!(
+                error.contains("100002 geodätische Felder"),
+                "{wanted}: {error}"
+            );
+        }
+        assert!(std::panic::catch_unwind(|| PlanetGrid::new(radius, area / 99_800.)).is_err());
+        assert!(PlanetGrid::checked_field_count(radius, f64::MIN_POSITIVE).is_err());
+        assert!(PlanetGrid::checked_field_count(f64::MAX, 1.).is_err());
+        assert!(PlanetGrid::checked_field_count(f64::NAN, 1.).is_err());
+        assert!(PlanetGrid::checked_field_count(radius, 0.).is_err());
+        assert_eq!(PlanetGrid::checked_field_count(radius, 1e30), Ok(12));
+        assert_eq!(PlanetGrid::checked_field_count(radius, 10_000.), Ok(4_842));
+        let standard = PlanetGrid::new(radius, 10_000.);
+        assert_eq!(standard.len(), 4_842);
+        assert_eq!(
+            standard.ids().filter(|&id| standard.neighbors(id).len() == 5).count(),
+            12
+        );
     }
 
     #[test]

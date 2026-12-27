@@ -3,7 +3,7 @@
 pub mod catalog;
 pub mod strata;
 
-use crate::game::home_base::HomeBaseSettings;
+use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::Path};
@@ -12,9 +12,6 @@ pub const PATH: &str = "assets/balancing.toml";
 
 /// Nur für die Migration eines Spielstands vor E32; neue Werte stehen in der TOML.
 pub const LEGACY_STRIKE_INTERVAL_S: f64 = 0.25;
-
-/// Mehr Felder kosten beim Start und im Koop zu viel Speicher und Zeit.
-const MAX_FIELDS: f64 = 100_000.0;
 
 const REQUIRED_TOOLS: [&str; 14] = [
     "atem",
@@ -349,16 +346,10 @@ impl Balancing {
         let radius = w.radius_m as f64;
         let radius_ok = check.positive("welt.radius_m", radius);
         let target_ok = check.positive("welt.hex_ziel_m2", w.hex_ziel_m2);
-        if radius_ok && target_ok {
-            let fields = 4.0 * std::f64::consts::PI * radius * radius / w.hex_ziel_m2;
-            if fields > MAX_FIELDS {
-                check.fail(
-                    "welt.hex_ziel_m2",
-                    format!(
-                        "ergibt mit welt.radius_m etwa {fields:.0} Felder, höchstens {MAX_FIELDS} sind erlaubt"
-                    ),
-                );
-            }
+        if radius_ok && target_ok
+            && let Err(error) = PlanetGrid::checked_field_count(radius, w.hex_ziel_m2)
+        {
+            check.fail("welt.hex_ziel_m2", error);
         }
         if !(w.abschluss_prozent > 0.0 && w.abschluss_prozent <= 100.0) {
             check.fail(
@@ -835,6 +826,46 @@ mod tests {
         }
         let error = error_after(|v| v.werkzeuge.get_mut("atem").unwrap().intervall_s = None);
         assert_eq!(error, "werkzeuge.atem.intervall_s: fehlt");
+    }
+
+    #[test]
+    fn e232_config_and_frozen_profile_agree_on_exact_rounded_bound() {
+        let (mut values, strata) = Balancing::parse_with_strata(TEXT).unwrap();
+        let settings = strata.unwrap();
+        let r = f64::from(values.welt.radius_m);
+        let area = 4. * std::f64::consts::PI * r * r;
+        let profile = settings.freeze(strata::WorldSeed(42), &values.welt).unwrap();
+        assert_eq!(
+            PlanetGrid::checked_field_count(r, values.welt.hex_ziel_m2),
+            Ok(4_842)
+        );
+        values.welt.hex_ziel_m2 = area / 99_004.49;
+        values.validate().unwrap();
+        let accepted = settings.freeze(strata::WorldSeed(42), &values.welt).unwrap();
+        assert_eq!(
+            PlanetGrid::checked_field_count(accepted.radius_m, accepted.hex_ziel_m2),
+            Ok(98_012)
+        );
+        for wanted in [99_004.5, 99_004.51, 99_800.] {
+            values.welt.hex_ziel_m2 = area / wanted;
+            let error = values.validate().unwrap_err();
+            assert!(
+                error.contains("welt.hex_ziel_m2: ergibt 100002 geodätische Felder"),
+                "{error}"
+            );
+            let error = settings.freeze(strata::WorldSeed(42), &values.welt).unwrap_err();
+            assert!(
+                error.contains("weltprofil.hex_ziel_m2: ergibt 100002 geodätische Felder"),
+                "{error}"
+            );
+            // A separately decoded frozen profile must not bypass the TOML
+            // gate on Save/Load or on a guest; serialized schema stays intact.
+            let mut received = profile.clone();
+            received.hex_ziel_m2 = values.welt.hex_ziel_m2;
+            let bytes = postcard::to_stdvec(&received).unwrap();
+            let decoded: strata::WorldProfile = postcard::from_bytes(&bytes).unwrap();
+            assert!(decoded.validate().unwrap_err().contains("weltprofil.hex_ziel_m2"));
+        }
     }
 
     #[test]

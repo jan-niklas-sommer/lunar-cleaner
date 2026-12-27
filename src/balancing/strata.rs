@@ -1,8 +1,8 @@
 //! E93: immutable volume-world generation values, deliberately separate from
 //! the legacy surface-mode Balancing wire schema. All configurable values are
 //! read from the central TOML. Geometry and material identity survive rejoin.
-use super::{Balancing, Check, MAX_FIELDS, WorldSettings};
-use crate::game::home_base::HomeBaseSettings;
+use super::{Balancing, Check, WorldSettings};
+use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -814,12 +814,8 @@ impl WorldProfile {
         let radius_ok = check.positive("weltprofil.radius_m", self.radius_m);
         let area_ok = check.positive("weltprofil.hex_ziel_m2", self.hex_ziel_m2);
         if radius_ok && area_ok {
-            let fields = 4.0 * std::f64::consts::PI * self.radius_m.powi(2) / self.hex_ziel_m2;
-            if !fields.is_finite() || fields > MAX_FIELDS {
-                check.fail(
-                    "weltprofil.hex_ziel_m2",
-                    format!("ergibt mehr als {MAX_FIELDS} Felder"),
-                );
+            if let Err(error) = PlanetGrid::checked_field_count(self.radius_m, self.hex_ziel_m2) {
+                check.fail("weltprofil.hex_ziel_m2", error);
             }
             if self.radius_m + self.strata.relief.hoehe_min_m <= 0.0 {
                 check.fail(
