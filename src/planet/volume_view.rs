@@ -2401,6 +2401,7 @@ mod tests {
         lo: DVec3,
         hi: DVec3,
         tris: Vec<[DVec3; 3]>,
+        uv: Vec<[f32; 2]>,
     }
     impl ProbeMesh {
         fn new(data: RenderedMesh) -> Self {
@@ -2425,18 +2426,33 @@ mod tests {
                 .chunks_exact(3)
                 .map(|t| [vertices[t[0]], vertices[t[1]], vertices[t[2]]])
                 .collect();
-            Self { lo, hi, tris }
+            let VertexAttributeValues::Float32x2(uv) =
+                data.mesh.attribute(Mesh::ATTRIBUTE_UV_0).unwrap()
+            else {
+                panic!("uv")
+            };
+            let uv = ids.chunks_exact(3).map(|t| uv[t[0]]).collect();
+            Self { lo, hi, tris, uv }
         }
         fn first_hit(&self, eye: DVec3, ray: DVec3, limit: f64) -> f64 {
             self.hit(eye, ray, limit, true)
         }
         fn hit(&self, eye: DVec3, ray: DVec3, limit: f64, front_only: bool) -> f64 {
+            self.hit_index(eye, ray, limit, front_only).0
+        }
+        fn hit_index(
+            &self,
+            eye: DVec3,
+            ray: DVec3,
+            limit: f64,
+            front_only: bool,
+        ) -> (f64, Option<usize>) {
             let mut first = 0.0f64;
             let mut last = limit;
             for i in 0..3 {
                 if ray[i].abs() < 1e-12 {
                     if eye[i] < self.lo[i] - 1e-4 || eye[i] > self.hi[i] + 1e-4 {
-                        return f64::INFINITY;
+                        return (f64::INFINITY, None);
                     }
                 } else {
                     let a = (self.lo[i] - 1e-4 - eye[i]) / ray[i];
@@ -2446,10 +2462,11 @@ mod tests {
                 }
             }
             if first > last {
-                return f64::INFINITY;
+                return (f64::INFINITY, None);
             }
             let mut best = f64::INFINITY;
-            for &[a, b, c] in &self.tris {
+            let mut index = None;
+            for (i, &[a, b, c]) in self.tris.iter().enumerate() {
                 let e = b - a;
                 let f = c - a;
                 let p = ray.cross(f);
@@ -2469,10 +2486,13 @@ mod tests {
                 }
                 let t = f.dot(q) / det;
                 if t > 1e-5 && t < limit {
-                    best = best.min(t);
+                    if t < best {
+                        best = t;
+                        index = Some(i);
+                    }
                 }
             }
-            best
+            (best, index)
         }
     }
     #[test]
@@ -2929,6 +2949,17 @@ mod tests {
         }
         choices.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         let heading = choices[0].2;
+        // Exact scanner camera in the native b5208d7 fixture; pose sampled
+        // before any heat, just like review_volume::choose_plan.
+        let scanner_side = center.cross(heading).normalize();
+        let focus = travel(center, heading, 8.5);
+        let scanner_dir = (focus + scanner_side * (4.0 / r)).normalize();
+        let scanner_feet = scanner_dir * volume.outer_radius(&grid, scanner_dir).unwrap();
+        let scanner_eye = scanner_feet + scanner_dir * values.bewegung.augenhoehe_m;
+        let focus_sample = volume.sample(&grid, focus).unwrap();
+        let scanner_target =
+            focus * (focus_sample.ground_radius_m + focus_sample.remaining_m * 0.30);
+        let scanner_look = (scanner_target - scanner_eye).normalize();
         for (shape, energy) in [
             (
                 HitShape::Disc {
@@ -3127,6 +3158,105 @@ mod tests {
             all_owned.len(),
             all_owned.intersection(&changed).count()
         );
+        // Recreate the visible scanner-specific mixed ownership, not the rim
+        // camera's different exact patch selection. Sample the actual pixels
+        // along b5208d7 zipper and slit from a 60-degree 1280x720 perspective.
+        let scanner_wanted =
+            target_patches(&grid, &volume.excavation, scanner_eye, &BTreeMap::new());
+        let scanner_owned = scanner_wanted
+            .values()
+            .flat_map(|k| k.iter().copied())
+            .collect::<BTreeSet<_>>();
+        eprintln!(
+            "E99 scanner probe eye={scanner_eye:?} feet={scanner_feet:?} look={scanner_look:?} pitch={:.3} owned={} changed_owned={}",
+            scanner_look.dot(scanner_dir).asin().to_degrees(),
+            scanner_owned.len(),
+            scanner_owned.intersection(&changed).count()
+        );
+        let mut scanner_meshes = Vec::new();
+        for &h in &fields {
+            let keys = scanner_wanted.get(&h).cloned().unwrap_or_default();
+            let plan =
+                freeze_coarse_interfaces(&source, h, &keys, coarse_refinements(&source, h, &keys))
+                    .unwrap();
+            let background = if desired_detail(&grid, h, scanner_eye, false, !keys.is_empty()) {
+                partitioned_field_mesh_with_plan(&source, h, &keys, &plan).unwrap()
+            } else {
+                far_field_mesh(&source, h, 2).unwrap()
+            };
+            scanner_meshes.push((h, None, ProbeMesh::new(background)));
+            for k in keys {
+                scanner_meshes.push((
+                    h,
+                    Some(k),
+                    ProbeMesh::new(
+                        exact_patch_mesh_with_plan(&source, k, &scanner_owned, &plan, true)
+                            .unwrap(),
+                    ),
+                ));
+            }
+        }
+        let right = scanner_look.cross(scanner_dir).normalize();
+        let up = right.cross(scanner_look).normalize();
+        let scale = (30f64.to_radians()).tan();
+        let mut pixels = vec![
+            (290., 376.),
+            (310., 382.),
+            (840., 575.),
+            (850., 580.),
+            (870., 583.),
+            (640., 360.),
+        ];
+        for (x, y) in [
+            (1054., 88.),
+            (1027., 175.),
+            (1001., 251.),
+            (982., 312.),
+            (960., 372.),
+            (937., 435.),
+            (916., 496.),
+            (899., 546.),
+        ] {
+            for dx in [-3., 0., 3.] {
+                pixels.push((x + dx, y));
+            }
+        }
+        for (x, y) in pixels {
+            let ray = (scanner_look
+                + right * ((x + 0.5 - 640.) / 360. * scale)
+                + up * ((360. - y - 0.5) / 360. * scale))
+                .normalize();
+            let nearest = scanner_meshes
+                .iter()
+                .filter_map(|(h, k, m)| {
+                    let (t, i) = m.hit_index(scanner_eye, ray, 20., true);
+                    i.map(|i| (*h, *k, m, t, i))
+                })
+                .min_by(|a, b| a.3.total_cmp(&b.3));
+            let Some((h, owner, m, t, i)) = nearest else {
+                eprintln!(
+                    "E99 scanner pixel {x},{y}: no front mesh; true hit={:?}",
+                    physical_hit(scanner_eye, ray)
+                );
+                continue;
+            };
+            let p = scanner_eye + ray * t;
+            let expected = volume.sample(&grid, p).unwrap();
+            let [a, b, c] = m.tris[i];
+            let n = (b - a).cross(c - a).normalize();
+            let xy = grid.to_local(h, p);
+            let key = owner_patch(&grid, p).unwrap();
+            let cm = source.at(p).unwrap();
+            eprintln!(
+                "E99 scanner pixel {x},{y}: t={t:.4} phys={:?} err_r={:.5} face_radial={:.5} uv={:?} hex={h:?} owner={owner:?} actual={key:?} local={xy:?} actual_mm={} actual_top={:?}",
+                physical_hit(scanner_eye, ray),
+                p.length() - expected.outer_radius_m,
+                n.dot(p.normalize()),
+                m.uv[i],
+                cm.total_mm,
+                cm.top()
+            );
+        }
     }
     #[test]
     fn exact_one_cell_hole_has_four_real_walls_and_background_skips_owned_patch() {
