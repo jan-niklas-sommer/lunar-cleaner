@@ -1350,6 +1350,7 @@ mod tests {
         Players,
         DVec3,
         DVec3,
+        DVec3,
         TrailerAssets,
     ) {
         let (values, strata) =
@@ -1365,7 +1366,18 @@ mod tests {
         let f = tangent(home.forward, d);
         // Actual E97 excavation well clear of the normal supported route;
         // the adjacent proposal into this real altered region is checked.
-        let trench = travel(d, f, 20., grid.radius());
+        let relief = &volume.profile.strata.relief;
+        let cutoff = relief.start_korridor_radius_m + relief.start_uebergang_m + 8.;
+        let coast = relief.kueste_hoehe_m;
+        // The supported starter is deliberately shallow (60 mm), so choose
+        // a real natural dry column outside its transition for the negative.
+        let trench = grid.ids().map(|id| grid.center(id)).find(|dir| {
+            dir.distance(home.anchor) * grid.radius() > cutoff &&
+            volume.sample(&grid, *dir).is_ok_and(|s|
+                s.remaining_m >= 1.6 && s.remaining_m <= 5.0 &&
+                s.normal.dot(*dir) > 0.98 && s.ground_radius_m > grid.radius() + coast + 0.5)
+        }).expect("actual natural dry deep column outside starter");
+        assert!(volume.sample(&grid, trench).unwrap().remaining_m >= 1.6);
         let thermal = ThermalHit {
             family: ToolFamily::Plasma,
             energy_uj: 8_000_000_000,
@@ -1444,12 +1456,12 @@ mod tests {
             fleet.all.insert(v.id, v);
         }
         fleet.next = 3;
-        (values, grid, home, volume, fleet, players, d, f, assets)
+        (values, grid, home, volume, fleet, players, d, f, trench, assets)
     }
 
     #[test]
     fn e136_actual_shared_gas_budget_and_atomic_wallet_stock_rejoin() {
-        let (values, grid, home, volume, mut vehicles, players, d, f, assets) = fixture();
+        let (values, grid, home, volume, mut vehicles, players, d, f, _trench, assets) = fixture();
         let c = VolumeContact {
             grid: &grid,
             volume: &volume,
@@ -1590,7 +1602,7 @@ mod tests {
     }
     #[test]
     fn e136_real_e97_trailer_sweep_and_preflight_do_not_move_or_debit_on_rejection() {
-        let (values, grid, home, volume, mut vehicles, players, d, f, assets) = fixture();
+        let (values, grid, home, volume, mut vehicles, players, d, f, trench, assets) = fixture();
         let c = VolumeContact {
             grid: &grid,
             volume: &volume,
@@ -1641,13 +1653,14 @@ mod tests {
             &mut w,
         );
         assert_eq!(a.outcome, TrailerOutcome::Coupled(TRAILER));
-        let trench = travel(d, f, 20., grid.radius());
         let asset = assets.get().unwrap();
-        let rim = (0..41)
-            .map(|i| {
-                let h = tangent(-f, trench);
-                travel(trench, h, 1.0 + i as f64 * 0.075, grid.radius())
-            })
+        let along = tangent(f, trench);
+        let across = trench.cross(along).normalize();
+        let rim = (0..8).flat_map(|sector| {
+            let a = sector as f64 * std::f64::consts::TAU / 8.;
+            let h = along * a.cos() + across * a.sin();
+            (0..41).map(move |i| travel(trench, h, 1.0 + i as f64 * 0.075, grid.radius()))
+        })
             .find(|&dir| parking_pose(&c, &asset.contact, dir, tangent(f, dir)).is_none())
             .expect("actual E97 altered rim contains a nontraversable support");
         let bad = request(

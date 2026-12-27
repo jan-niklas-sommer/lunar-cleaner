@@ -1028,12 +1028,13 @@ mod tests {
         assert_eq!(initial.len(), 2);
         let first = initial["test.bad_breath"].0;
         let second = initial["test.orbit"].0;
-        // Headless fixture has no render visibility propagation, explicitly
-        // mark the actual native card entities as visible for TabNavigation.
-        for (entity, _) in initial.values() {
-            app.world_mut()
-                .entity_mut(*entity)
-                .insert(InheritedVisibility::VISIBLE);
+        // Headless fixture has no render visibility propagation. Actual
+        // TabNavigation prunes the subtree at any hidden ancestor, so mark
+        // the complete expected-visible gallery fixture, not just cards.
+        let mut visible = app.world_mut().query_filtered::<Entity, With<InheritedVisibility>>();
+        let entities: Vec<_> = visible.iter(app.world()).collect();
+        for entity in entities {
+            app.world_mut().entity_mut(entity).insert(InheritedVisibility::VISIBLE);
         }
         app.world_mut()
             .resource_mut::<InputFocus>()
