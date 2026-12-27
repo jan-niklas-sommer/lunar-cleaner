@@ -219,7 +219,14 @@ fn keyboard(
     mut c: ResMut<Console>,
     mut input: ResMut<InputMode>,
     state: Res<State<GameState>>,
+    role: Res<Role>,
+    status: Res<NetStatus>,
+    requests: Res<NetRequests>,
 ) {
+    if *role != Role::Solo || *status != NetStatus::Offline || !requests.0.is_empty() {
+        events.clear();
+        return;
+    }
     for event in events.read() {
         if event.state != ButtonState::Pressed {
             continue;
@@ -276,11 +283,14 @@ fn draw(
 fn dispatch(world: &mut World) {
     if !permitted(world) {
         let open = world.resource::<Console>().open;
+        let local_offline = *world.resource::<Role>() == Role::Solo
+            && *world.resource::<NetStatus>() == NetStatus::Offline
+            && world.resource::<NetRequests>().0.is_empty();
         let mut c = world.resource_mut::<Console>();
         c.open = false;
         c.pending = None;
         c.setup = None;
-        if open && *world.resource::<InputMode>() == InputMode::Loading {
+        if local_offline && open && *world.resource::<InputMode>() == InputMode::Loading {
             *world.resource_mut::<InputMode>() = InputMode::Play;
         }
         return;
@@ -484,7 +494,7 @@ fn near_free_plan(grid: &PlanetGrid, anchor: DVec3) -> Vec<(DVec3, f64)> {
         })
         .collect()
 }
-fn fixture_step(world: &mut World) {
+pub(super) fn fixture_step(world: &mut World) {
     let Some(mut setup) = world.resource_mut::<Console>().setup.take() else {
         return;
     };

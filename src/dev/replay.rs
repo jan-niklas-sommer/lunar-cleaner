@@ -611,6 +611,7 @@ pub(crate) fn install(app: &mut App) {
         FixedUpdate,
         capture_hits
             .after(SimSet::Tools)
+            .after(super::console::fixture_step)
             .before(SimSet::Thaw)
             .run_if(in_state(GameState::Playing)),
     )

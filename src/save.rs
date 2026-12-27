@@ -1209,7 +1209,7 @@ mod tests {
         // Header-detectable errors are refused immediately by the menu, not
         // merely offered as an unverified Continue button.
         let mut incompatible = valid.clone();
-        incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        incompatible[8..12].copy_from_slice(&(campaign::VERSION + 1).to_le_bytes());
         atomic_write(&file.0, &incompatible).unwrap();
         assert!(preview_header(&file.0).is_err());
         atomic_write(&file.0, &valid[..HEADER_BYTES - 1]).unwrap();
@@ -1307,7 +1307,7 @@ mod tests {
         bad.world = SavedWorld::SurfaceLegacy { ice: Vec::new() };
         assert!(prepare(app.world(), bad).is_err());
         let mut incompatible = encode(&original).unwrap();
-        incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        incompatible[8..12].copy_from_slice(&(campaign::VERSION + 1).to_le_bytes());
         assert!(decode(&incompatible).is_err());
         // Auch im Hauptmenü darf ein fehlerhafter Load keinen Teilstand einsetzen.
         request(&mut app, NetRequest::Leave);
