@@ -15,8 +15,13 @@ Core-Plugins genau einmal in den echten App-Bau einbinden:
   Host-Fixed-Ticks. Kein Impuls allein aufgrund der Eingabe, ausgewählten Waffe oder
   eines schnell wechselnden Werkzeugschlüssels. Misch-/unbekannte Familien werden
   verworfen. Lokaler Atem nahe dem Auge, lokale Brenner und nahe tatsächliche
-  Projektilkontakte werden getrennt klassifiziert. Snapshot-Epoch, Camera-Entity,
-  Floating-Origin und Modal-/Fahrzeugwechsel verhindern nachgeholte Kontakte.
+  Projektilkontakte werden getrennt klassifiziert. Snapshot-/Modal-/Fahrzeug-
+  wechsel verhindern nachgeholte Kontakte. Nach dem Studio-E233-Handoff
+  (0d3342b) sind Renderursprungswechsel keine Visier-Epoch-Wechsel mehr:
+  stabile lokale RoundSetup-Generation, monotone echte Receipt-Floor über
+  gleiche Runden-Resnapshots, und aktueller f64 Render-Origin nur für Kontakt-
+  Koordinaten. Kameraersatz/Resnapshot kann den View kurz trennen, ohne
+  die verbrauchten Sequenzen zurückzusetzen.
 - Die alte Atemwolke/E53-Primärdarstellung bleibt Eigentümerin; das Visier ist nur
   Frost bzw. optischer Rückstand. Separate reduzierte Bewegung, Flash- und
   Visierpräferenzen aus Core. Autoritative Kamera und Aim werden nicht verändert.
@@ -36,6 +41,22 @@ Core-Plugins genau einmal in den echten App-Bau einbinden:
   Simulations- oder Protokollkanal als Abkürzung. Spätere Gameplay-Receipt-Erweiterung
   bedarf eigener Prüfung. Legacy-Oberflächenmodus ohne E110-Volumenreceipt
   bleibt bei den vorhandenen Effekten.
+
+### E233-Core-Handoff (noch keine native Spielabnahme)
+
+Studio E233 liefert VisorWorldAnchor für seine sechs ungeparenteten
+Rückstandswurzeln. Der Core-Adapter spiegelt deren jeweilige absolute
+Position nach dem bestehenden VisorSystems::Draw noch in Update in
+AbsolutePosition; der einzige vorhandene WorldOriginPlugin repositioniert
+die Wurzeln zusammen mit der MainCamera im tatsächlichen Recenter-Frame
+vor Transform-Propagation. Der Ursprung der Kamera und das autoritative
+Aim werden nicht verändert. Kein zweiter Welt-/Effektbesitzer und keine
+eigenen Studio-Änderungen. Tests prüfen stabile tatsächliche Runden- und
+Receipt-Identität, f64-Koordinatenwechsel, neue Sequenz nach View-Wechsel
+sowie die Core-Ankerbindung mit echtem WorldOriginPlugin bei >1000 m.
+Der Studio-Standalone-Bildnachweis ist nicht gleich der produktiven
+Host/Gast-Prüfung; diese bleibt separat offen. E179 behält seine bestehende
+Lebenszyklus-Generation unabhängig vom Visier.
 
 ## E180 – genau ein echter Mixer und ein Waldbett
 

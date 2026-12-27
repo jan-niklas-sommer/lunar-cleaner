@@ -10,13 +10,19 @@ use crate::{
         registry::ModelReady,
         wear::{HOT, WearBinding, WearOwner, WearSet},
     },
+    planet::ice::IceWorld,
     preferences::Preferences,
-    session::{GameState, LocalPlayer, Players, Role, SnapshotEpoch, TickHits, types::*},
+    session::{
+        GameState, LocalPlayer, Players, Role, RoundSetup, SnapshotEpoch, TickHits, types::*,
+    },
     studio::{
-        StudioInputs, StudioSet, VisorFeed,
+        CameraFeed, StudioInputs, StudioSet, VisorFeed,
         display::Level,
         heat_fx::{ContactPlane, HeatFxSet, HeatMode, HeatOwner, HeatPresentation, HeatSource},
-        visor::{ConfirmedKind, ConfirmedPresentation, ViewContext, VisorSettings},
+        visor::{
+            ConfirmedKind, ConfirmedPresentation, ViewContext, VisorSettings, VisorSystems,
+            VisorWorldAnchor,
+        },
     },
     world_origin::AbsolutePosition,
 };
@@ -94,10 +100,46 @@ struct Load {
 }
 #[derive(Resource, Default)]
 struct ConfirmedState {
-    epoch: Option<u64>,
+    // Core RoundSetup is a real local session boundary; SnapshotEpoch also
+    // advances on same-round resnapshots, so it is NOT the visor receipt
+    // generation. A different camera/origin is not another round either.
+    round_generation: u64,
+    snapshot_epoch: Option<u64>,
     last_receipt: Option<u64>,
     pending: Option<Event>,
     recent_heat: BTreeMap<PlayerId, Load>,
+}
+impl ConfirmedState {
+    fn new_round(&mut self, snapshot: u64) {
+        *self = Self {
+            round_generation: self.round_generation.wrapping_add(1),
+            snapshot_epoch: Some(snapshot),
+            ..default()
+        };
+    }
+
+    /// Keep a same-round high-water floor even across actual received
+    /// snapshots. A snapshot may restore transient confirmed contacts; do
+    /// not submit them as new visuals. The floor is read from accepted
+    /// volume accounting and E110's validated current confirmation.
+    fn observe_snapshot(
+        &mut self,
+        snapshot: u64,
+        accounting_floor: Option<u64>,
+        validated_floor: Option<u64>,
+    ) -> bool {
+        if self.snapshot_epoch == Some(snapshot) {
+            return false;
+        }
+        self.snapshot_epoch = Some(snapshot);
+        self.last_receipt = self.last_receipt.max(accounting_floor).max(validated_floor);
+        self.pending = None;
+        self.recent_heat.clear();
+        true
+    }
+}
+fn begin_round(epoch: Res<SnapshotEpoch>, mut state: ResMut<ConfirmedState>) {
+    state.new_round(epoch.0);
 }
 
 fn capture(
@@ -105,6 +147,7 @@ fn capture(
     role: Res<Role>,
     time: Res<Time<Real>>,
     events: Res<ConfirmedLayerEvents>,
+    ice: Res<IceWorld>,
     hits: Res<TickHits>,
     local: Res<LocalPlayer>,
     players: Res<Players>,
@@ -114,12 +157,8 @@ fn capture(
     mounts: Query<(Entity, &ToolMount), With<ModelReady>>,
     mut state: ResMut<ConfirmedState>,
 ) {
-    if state.epoch != Some(epoch.0) {
-        *state = ConfirmedState {
-            epoch: Some(epoch.0),
-            last_receipt: events.seq,
-            ..default()
-        };
+    let accounting_floor = ice.volume().and_then(|v| v.accounting.last_seq());
+    if state.observe_snapshot(epoch.0, accounting_floor, events.seq) {
         return;
     }
     let Some(seq) = events.seq else { return };
@@ -199,11 +238,73 @@ fn capture(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct VisorContextKey {
+    snapshot: u64,
+    camera: Entity,
+    context: ViewContext,
+}
+
 #[derive(Default)]
 struct ViewCursor {
-    key: Option<(u64, Entity, DVec3, ViewContext)>,
-    generation: u64,
-    floor: Option<u64>,
+    visor_round: Option<u64>,
+    visor_key: Option<VisorContextKey>,
+    visor_floor: Option<u64>,
+    // Existing E179 heat lifecycle remains independent of E233's stable
+    // receipt epoch, so no incidental change to its material behaviour.
+    heat_key: Option<(u64, Entity, DVec3, ViewContext)>,
+    heat_generation: u64,
+}
+impl ViewCursor {
+    /// Origin is deliberately absent. A floating-origin shift only changes
+    /// the contact's presentation coordinates, never the visual lifetime,
+    /// round generation, or pending fresh receipt.
+    fn transition(&mut self, actual: &mut ConfirmedState, next: Option<VisorContextKey>) -> bool {
+        if self.visor_round != Some(actual.round_generation) {
+            self.visor_round = Some(actual.round_generation);
+            self.visor_key = None;
+            self.visor_floor = None;
+        }
+        if self.visor_key == next {
+            return false;
+        }
+        let previous = self.visor_key;
+        self.visor_key = next;
+        self.visor_floor = self.visor_floor.max(actual.last_receipt);
+        actual.pending = None;
+        // A replaced camera or accepted snapshot in this same round can
+        // invalidate the view. Drop the feed for one Update (not its epoch)
+        // so Studio E233 reattaches with the same monotone receipt floor.
+        previous
+            .zip(next)
+            .is_some_and(|(old, new)| old.snapshot != new.snapshot || old.camera != new.camera)
+    }
+
+    fn take_visor(&mut self, actual: &mut ConfirmedState) -> (Option<u64>, Option<Event>) {
+        // Doti's receipt_floor must describe consumption BEFORE the event
+        // submitted in this frame, never that same event's sequence.
+        let prior = self.visor_floor;
+        let event = actual
+            .pending
+            .take()
+            .filter(|e| prior.is_none_or(|old| e.seq > old));
+        self.visor_floor = prior.max(actual.last_receipt);
+        (prior, event)
+    }
+}
+fn presentation(event: Event, camera: CameraFeed, round: u64) -> Option<ConfirmedPresentation> {
+    let radial = event.contact.try_normalize()?;
+    let point = (event.contact - camera.render_origin).as_vec3();
+    let distance = event.contact.distance(camera.absolute_position) as f32;
+    (point.is_finite() && distance.is_finite()).then_some(ConfirmedPresentation {
+        epoch: round,
+        sequence: event.seq,
+        kind: event.kind,
+        contact: point,
+        radial_up: radial.as_vec3(),
+        strength: event.strength,
+        viewer_distance_m: distance,
+    })
 }
 
 fn view_context(
@@ -266,41 +367,35 @@ fn feed(
         me.is_some_and(|p| p.vehicle.is_some()),
     );
     let Some(camera) = inputs.camera.filter(|c| c.valid()) else {
+        cursor.transition(&mut actual, None);
         actual.pending = None;
-        cursor.key = None;
+        cursor.visor_floor = cursor.visor_floor.max(actual.last_receipt);
+        cursor.heat_key = None;
         inputs.visor = None;
         inputs.heat = None;
         return;
     };
-    let key = (epoch.0, camera.entity, camera.render_origin, context);
-    if cursor.key != Some(key) {
-        cursor.generation = cursor.generation.wrapping_add(1);
-        cursor.key = Some(key);
-        cursor.floor = actual.last_receipt;
-        actual.pending = None;
+    let drop_view = cursor.transition(
+        &mut actual,
+        Some(VisorContextKey {
+            snapshot: epoch.0,
+            camera: camera.entity,
+            context,
+        }),
+    );
+    let heat_key = (epoch.0, camera.entity, camera.render_origin, context);
+    if cursor.heat_key != Some(heat_key) {
+        cursor.heat_generation = cursor.heat_generation.wrapping_add(1);
+        cursor.heat_key = Some(heat_key);
     }
-    let event = actual
-        .pending
-        .take()
-        .filter(|_| context == ViewContext::OnFoot)
-        .and_then(|e| {
-            let radial = e.contact.try_normalize()?;
-            let point = (e.contact - camera.render_origin).as_vec3();
-            let distance = e.contact.distance(camera.absolute_position) as f32;
-            (point.is_finite() && distance.is_finite()).then_some(ConfirmedPresentation {
-                epoch: cursor.generation,
-                sequence: e.seq,
-                kind: e.kind,
-                contact: point,
-                radial_up: radial.as_vec3(),
-                strength: e.strength,
-                viewer_distance_m: distance,
-            })
-        });
+    let (receipt_floor, fresh) = cursor.take_visor(&mut actual);
     let enabled = context == ViewContext::OnFoot;
-    inputs.visor = Some(VisorFeed {
-        epoch: cursor.generation,
-        receipt_floor: cursor.floor,
+    let event = fresh
+        .filter(|_| enabled && !drop_view)
+        .and_then(|e| presentation(e, camera, actual.round_generation));
+    inputs.visor = (!drop_view).then_some(VisorFeed {
+        epoch: actual.round_generation,
+        receipt_floor,
         context,
         event,
         settings: VisorSettings {
@@ -372,7 +467,7 @@ fn feed(
     sources.sort_by_key(|s| s.owner);
     sources.truncate(crate::studio::heat_fx::MAX_OWNERS);
     inputs.heat = Some(HeatPresentation {
-        epoch: cursor.generation,
+        epoch: cursor.heat_generation,
         mode: heat_mode,
         reduce_flashes: prefs.reduce_flash,
         visual_dt_s: time.delta_secs(),
@@ -384,10 +479,33 @@ fn feed(
     });
 }
 
+// E233 exposes the actual unparented residue roots' body-space positions.
+// Mirror them into the EXISTING WorldOriginPlugin, after Studio Draw and
+// before PostUpdate recenter/Transform propagation in this same frame.
+// Invisible warmup roots are only position mirrors, not new contacts.
+fn bind_visor_anchors(
+    mut commands: Commands,
+    mut roots: Query<(Entity, &VisorWorldAnchor, Option<&mut AbsolutePosition>)>,
+) {
+    for (entity, anchor, absolute) in &mut roots {
+        if !anchor.0.is_finite() {
+            continue;
+        }
+        if let Some(mut absolute) = absolute {
+            if absolute.0 != anchor.0 {
+                absolute.0 = anchor.0;
+            }
+        } else {
+            commands.entity(entity).insert(AbsolutePosition(anchor.0));
+        }
+    }
+}
+
 pub struct StudioConfirmedFxPlugin;
 impl Plugin for StudioConfirmedFxPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<ConfirmedState>()
+            .add_systems(RoundSetup, begin_round)
             .add_systems(
                 FixedUpdate,
                 capture
@@ -399,6 +517,7 @@ impl Plugin for StudioConfirmedFxPlugin {
                 feed.after(LocalPresentationSet::Feed)
                     .before(StudioSet::ApplyInputs),
             )
+            .add_systems(Update, bind_visor_anchors.after(VisorSystems::Draw))
             .configure_sets(PostUpdate, HeatFxSet::Advance.before(WearSet));
     }
 }
@@ -445,6 +564,169 @@ mod tests {
             None
         );
         assert_eq!(confirmed_use(&[], cause), None);
+    }
+    fn confirmed(seq: u64, contact: DVec3) -> Event {
+        Event {
+            seq,
+            contact,
+            kind: ConfirmedKind::Breath,
+            strength: 0.7,
+        }
+    }
+    #[test]
+    fn e233_same_round_rebase_keeps_pending_and_previous_receipt_floor() {
+        let mut actual = ConfirmedState::default();
+        actual.new_round(10);
+        let mut cursor = ViewCursor::default();
+        let mut ecs = World::new();
+        let entity = ecs.spawn_empty().id();
+        let view = VisorContextKey {
+            snapshot: 10,
+            camera: entity,
+            context: ViewContext::OnFoot,
+        };
+        assert!(!cursor.transition(&mut actual, Some(view)));
+        actual.last_receipt = Some(7);
+        let body = DVec3::new(1_002., 2., -1.);
+        actual.pending = Some(confirmed(7, body));
+        let old_origin = DVec3::ZERO;
+        let new_origin = DVec3::new(1_000.1, 0., 0.);
+        let old = CameraFeed {
+            entity,
+            authoritative: Transform::from_translation(Vec3::new(1000.1, 0., 0.)),
+            absolute_position: DVec3::new(1_000.1, 0., 0.),
+            render_origin: old_origin,
+        };
+        let new = CameraFeed {
+            authoritative: Transform::default(),
+            render_origin: new_origin,
+            ..old
+        };
+        // Same actual camera/context/round; origin not in reset identity.
+        assert!(!cursor.transition(&mut actual, Some(view)));
+        let (floor, fresh) = cursor.take_visor(&mut actual);
+        assert_eq!(floor, None);
+        let first = presentation(fresh.unwrap(), old, actual.round_generation).unwrap();
+        let crossing = presentation(confirmed(7, body), new, actual.round_generation).unwrap();
+        assert_eq!(first.epoch, crossing.epoch);
+        assert_eq!(first.sequence, crossing.sequence);
+        assert!(
+            (old_origin + first.contact.as_dvec3() - new_origin - crossing.contact.as_dvec3())
+                .length()
+                < 1e-5
+        );
+        assert_eq!(first.viewer_distance_m, crossing.viewer_distance_m);
+        actual.pending = Some(confirmed(7, body)); // stale local duplicate
+        let (floor, fresh) = cursor.take_visor(&mut actual);
+        assert_eq!(floor, Some(7));
+        assert!(fresh.is_none());
+        actual.last_receipt = Some(8);
+        actual.pending = Some(confirmed(8, body));
+        let (floor, fresh) = cursor.take_visor(&mut actual);
+        assert_eq!(floor, Some(7)); // NOT the simultaneous seq 8
+        assert_eq!(fresh.unwrap().seq, 8);
+    }
+
+    #[test]
+    fn e233_snapshot_and_camera_reattach_keep_epoch_and_high_water_new_round_restarts() {
+        let mut actual = ConfirmedState::default();
+        actual.new_round(4);
+        let round = actual.round_generation;
+        let mut cursor = ViewCursor::default();
+        let mut ecs = World::new();
+        let camera = ecs.spawn_empty().id();
+        let mut key = VisorContextKey {
+            snapshot: 4,
+            camera,
+            context: ViewContext::OnFoot,
+        };
+        cursor.transition(&mut actual, Some(key));
+        actual.last_receipt = Some(12);
+        actual.pending = Some(confirmed(12, DVec3::Y));
+        assert_eq!(cursor.take_visor(&mut actual).1.unwrap().seq, 12);
+        assert!(actual.observe_snapshot(5, Some(9), None)); // old same-round snapshot
+        assert_eq!(actual.last_receipt, Some(12));
+        assert_eq!(actual.round_generation, round);
+        key.snapshot = 5;
+        assert!(cursor.transition(&mut actual, Some(key))); // drop view without new epoch
+        assert_eq!(cursor.visor_floor, Some(12));
+        assert!(cursor.take_visor(&mut actual).1.is_none());
+        assert!(!cursor.transition(&mut actual, None)); // detached camera
+        actual.last_receipt = Some(13);
+        actual.pending = Some(confirmed(13, DVec3::Y));
+        assert!(!cursor.transition(&mut actual, Some(key))); // no replay on return
+        assert!(cursor.take_visor(&mut actual).1.is_none());
+        assert_eq!(cursor.visor_floor, Some(13));
+        actual.last_receipt = Some(14);
+        actual.pending = Some(confirmed(14, DVec3::Y));
+        let (prior, fresh) = cursor.take_visor(&mut actual);
+        assert_eq!(prior, Some(13));
+        assert_eq!(fresh.unwrap().seq, 14);
+        assert!(!cursor.transition(
+            &mut actual,
+            Some(VisorContextKey {
+                context: ViewContext::Menu,
+                ..key
+            })
+        ));
+        assert_eq!(actual.round_generation, round);
+        // Actual new RoundSetup is a new round even with the same seed.
+        actual.new_round(6);
+        assert_ne!(actual.round_generation, round);
+        key.snapshot = 6;
+        cursor.transition(&mut actual, Some(key));
+        assert_eq!(cursor.visor_floor, None);
+        actual.last_receipt = Some(1);
+        actual.pending = Some(confirmed(1, DVec3::Y));
+        assert_eq!(cursor.take_visor(&mut actual).1.unwrap().seq, 1);
+    }
+
+    #[test]
+    fn e233_absolute_anchor_follows_actual_world_origin_in_the_crossing_frame() {
+        use crate::world_origin::{MainCamera, WorldOrigin, WorldOriginPlugin, render_translation};
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(WorldOriginPlugin)
+            .add_systems(Update, bind_visor_anchors);
+        let camera = app
+            .world_mut()
+            .spawn((MainCamera, Transform::from_xyz(1000.1, 0., 0.)))
+            .id();
+        let anchor = DVec3::new(1000.7, 2., -1.);
+        let entity = app
+            .world_mut()
+            .spawn((
+                VisorWorldAnchor(anchor),
+                Transform::from_translation(anchor.as_vec3()),
+            ))
+            .id();
+        app.update();
+        let world = app.world();
+        let origin = world.resource::<WorldOrigin>().0;
+        assert!(origin.length() > 1000.);
+        assert_eq!(
+            world.get::<Transform>(camera).unwrap().translation,
+            Vec3::ZERO
+        );
+        assert_eq!(world.get::<AbsolutePosition>(entity).unwrap().0, anchor);
+        assert_eq!(
+            world.get::<Transform>(entity).unwrap().translation,
+            render_translation(anchor, origin)
+        );
+        let revised = anchor + DVec3::new(0.01, 0.02, 0.03);
+        app.world_mut()
+            .get_mut::<VisorWorldAnchor>(entity)
+            .unwrap()
+            .0 = revised;
+        app.update();
+        assert_eq!(
+            app.world().get::<AbsolutePosition>(entity).unwrap().0,
+            revised
+        );
+        assert_eq!(
+            app.world().get::<Transform>(entity).unwrap().translation,
+            render_translation(revised, origin)
+        );
     }
     #[test]
     fn modal_vehicle_and_fly_are_not_on_foot_visor() {
