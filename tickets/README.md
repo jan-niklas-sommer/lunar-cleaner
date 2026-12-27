@@ -2,6 +2,14 @@
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
+## Gemeinsame Endabnahme · E238
+
+| Ticket | Braucht |
+| --- | --- |
+| [E238 · Gemeinsame Endabnahme der nachweislich feature-complete Tickets](E238.md) | dynamisch: ausschließlich explizit delegierte Restnachweise |
+
+`abnahmebereit` bedeutet nachweislich feature-complete auf Main, nicht endgültig abgenommen. Nur die konkrete gemeinsame Abschlussprüfung wird nach E238 verlagert; fehlende Features, Assets, lokale Pflichtnachweise und bekannte Mängel bleiben `offen`. Im Originalticket werden `Featurebeleg`, `Restnachweis` und `Sammelabnahme E238` festgehalten. Folgeaufträge dürfen auf vollständige Implementationen aufbauen; E238 bleibt bis zum echten gemeinsamen Nachweis offen. Die ursprünglichen Kriterien werden nicht gelöscht.
+
 ## E228–E234 · Unabhängiger Architektur- und Bug-Audit
 
 Sieben gebündelte Folgeaufträge aus dem rein lesenden Sechs-Agenten-Audit auf 519e355 vom 27.12.2026. **Nur nach ausdrücklicher Zuteilung beginnen; keine Änderung bestehender Teamziele und keine Doppelarbeit an laufenden Tickets.** Originalbefunde, konkrete Regressionen und Bezug auf die künftigen Tickets stehen in den Einzelaufträgen. Vor Beginn aktuelle Codepfade prüfen; bereits behobene Punkte nachweisen. E228 zuerst für den Kampagnenausbau priorisieren; E229/E230 vor der breiten Welt-/Flottenskalierung, E232 vor E194, E233/E234 vor bzw. gemeinsam mit E191 und dem nächsten Release. Die genannten späteren Tickets sind Koordinationshinweise, keine automatisch geänderten Abhängigkeiten.
@@ -345,7 +353,7 @@ Der Hauptagent führt diese Befehle im aktualisierten Hauptverzeichnis auf `main
 4. Bei Übergabe benennt der Agent die geänderten Dateien, die Schnittstelle, offene Punkte und den Prüfstand. Der Hauptagent verbindet die Module im jeweiligen Feature-Branch und setzt dort im Ticket `**Status** erledigt`, sobald die Kriterien erfüllt sind. Dann gezielt committen, in `main` integrieren und pushen gemäß [AGENTS.md](../AGENTS.md).
 5. Den sauberen Ticket-Worktree nach erfolgreicher Integration freigeben. Die Liste erneut ausführen und sofort den nächsten unabhängigen Auftrag vergeben. Wartet ein Agent auf Details eines anderen Moduls, mit kleinen Beispieldaten gegen dessen vereinbarte Schnittstelle arbeiten.
 
-**Status** · `offen` wird automatisch zu „bereit“, wenn alle unter „Braucht“ genannten Tickets auf `main` erledigt sind. Ein lokaler Worktree auf `feature/e06` zeigt E06 als „in Arbeit“. Für weitere Rechner teilen sich die Entwickler die Zuteilung über den Hauptagenten, da fremde Worktrees lokal unsichtbar sind. `pausiert` und `optional` bleiben außerhalb der Auswahl, bis der Hauptagent sie auf `offen` stellt.
+**Status** · `offen` wird automatisch zu „bereit“, wenn alle unter „Braucht“ genannten Tickets auf `main` `erledigt` oder nachweislich `abnahmebereit` sind. Ein lokaler Worktree auf `feature/e06` zeigt E06 als „in Arbeit“. Für weitere Rechner teilen sich die Entwickler die Zuteilung über den Hauptagenten, da fremde Worktrees lokal unsichtbar sind. `abnahmebereit` gibt die nachgewiesene Implementation für Folgearbeit frei, zählt aber nicht als `erledigt` (siehe E238). `pausiert` und `optional` bleiben außerhalb der Auswahl, bis der Hauptagent sie auf `offen` stellt.
 
 ## Gemeinsame Schnittstellen
 

@@ -159,6 +159,14 @@
       "text": "Owner authorized Core takeover. Main af1720a: 622/0/13 combined CPU; E113 profile, V5 E114 opt-in archive, E115, E118/E119, E120, E123, E126 foundation, E195, E194 Python independently integrated. E227 actual first native mechanical pass but rejected visual look, separate refix underway. Keep formal gates open and no physical Coop claim.",
       "commit": "af1720a",
       "at": "2026-12-27T17:45:47+00:00"
+    },
+    {
+      "id": "doti-002d99041844",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E238 acceptance consolidation authorized by Jan on 27 Dec. 383ff3f Main: 105 fully accepted, 13 feature-complete only shared final gates, 120 other. Read AGENTS.md and tickets/E238.md. Feature-complete requires actual integrated validated implementation; missing code/assets/local evidence stays open. Use original ticket fields and exact joint evidence; no blanket closure. Existing E89/E112/E144/E166/E191/E224 final routes can share actual checks. No request to resume tonight.",
+      "commit": "383ff3f",
+      "at": "2026-12-27T19:56:53+00:00"
     }
   ],
   "claims": [
@@ -376,8 +384,8 @@
     },
     {
       "task": "E200-E227-DOT-MASKS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/volume_view.rs",
         "src/models/discoveries.rs",
@@ -385,8 +393,8 @@
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E200-E227-masks-doti.md"
       ],
-      "note": "Productive real authored discovery outline masks in existing near-ice material; depth-bounded, no false transparency or geometry edits, existing R5 and accounting unchanged",
-      "updated": "2026-12-27T19:22:01+00:00"
+      "note": "Source 1f2865c plus 5495b39 cherry-picked, WESL/Naga structural PASS; native combined gates pending",
+      "updated": "2026-12-27T19:45:17+00:00"
     },
     {
       "task": "E134-DOT-NATIVE-REVIEW",
@@ -417,8 +425,8 @@
     },
     {
       "task": "E129-E130-DOT-LIVE-STATION",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/game/base_hangar.rs",
         "src/models/base_workshop.rs",
@@ -428,26 +436,26 @@
         "src/ui/workshop.rs",
         "docs/abnahme/E129-E130-live-doti.md"
       ],
-      "note": "Productive actual paid station/garage/hangar and original model readiness, real service proof for vehicle upgrades, no invented building art or free supplies",
-      "updated": "2026-12-27T19:25:22+00:00"
+      "note": "Original source fe12864 delivered; Claude station GLBs and actual E109 floor route required, no debit while missing",
+      "updated": "2026-12-27T19:45:17+00:00"
     },
     {
       "task": "E159-E160-DOT-FREEPLAY-RULES-PRESETS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu/freeplay_rules.rs",
         "src/menu/freeplay_world.rs",
         "src/save/presets.rs",
         "docs/abnahme/E159-E160-doti.md"
       ],
-      "note": "Actual typed Freeplay rules editor and eight validated profiles import/export, safe future-only pending authority plan; no hidden personal info or campaign mutation",
-      "updated": "2026-12-27T19:30:05+00:00"
+      "note": "Source 445f444 full metadata typecheck passed, central/native gates pending",
+      "updated": "2026-12-27T19:48:19+00:00"
     },
     {
       "task": "E237-DOT-MENU-HIERARCHY",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/menu.rs",
         "src/menu/home.rs",
@@ -456,30 +464,181 @@
         "src/ui/session.rs",
         "docs/abnahme/E237-menu-navigation.md"
       ],
-      "note": "Owner-requested mandatory Minecraft-inspired intuitive menu architecture with existing Cozy Lunex and actual world/coop/save paths; no duplicate menus or copied assets",
-      "updated": "2026-12-27T19:33:47+00:00"
+      "note": "Source 7a35835 real menu hierarchy complete, central/native gates pending",
+      "updated": "2026-12-27T19:47:17+00:00"
     },
     {
       "task": "E227-DOT-R6-DIAGNOSTIC",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/rim_diagnostics.rs",
         "docs/abnahme/E227-r6-diagnostic.md"
       ],
-      "note": "Root-cause actual R5 native image unchanged: trace chart seam/near-far geometry and actual draw path, propose smallest true geometry correction; do not touch active volume material",
-      "updated": "2026-12-27T19:35:13+00:00"
+      "note": "Source 0218252 read-only actual trace; native diagnostic pending",
+      "updated": "2026-12-27T19:48:19+00:00"
     },
     {
       "task": "E227-DOT-R4-MOTION-REFINE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/review_r4_motion.rs",
         "docs/abnahme/E227-r4-motion.md"
       ],
-      "note": "Refine actual fourth motion witness with verified finite vehicle geometry and fix isolated synthetic-history gate; preserve true wall/low-lip evidence, no gameplay modification",
-      "updated": "2026-12-27T19:37:10+00:00"
+      "note": "Source 4bbb962 actual finite tire witness refinement; native rerun required",
+      "updated": "2026-12-27T19:48:19+00:00"
+    },
+    {
+      "task": "E211-DOT-LIVE-DISPATCH",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/automation/dispatch.rs",
+        "src/ui/strategy_dispatch.rs",
+        "docs/abnahme/E211-live-doti.md"
+      ],
+      "note": "Source fa846d0 delivered, actual authority/queue/ui central hooks and native gate pending",
+      "updated": "2026-12-27T19:59:55+00:00"
+    },
+    {
+      "task": "E238-DOT-ACCEPTANCE-AUDIT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E238-evidence-audit.md"
+      ],
+      "note": "Evidence doc 44d7a70, 60 tickets reviewed, E40 A, E110 B, rest scoped gates",
+      "updated": "2026-12-27T19:54:56+00:00"
+    },
+    {
+      "task": "E199-E163-DOT-LIVE-PERSISTENCE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save/depth.rs",
+        "src/save/format_v4.rs",
+        "src/save.rs",
+        "src/session.rs",
+        "src/net/depth_sync.rs",
+        "src/planet/excavation.rs",
+        "docs/abnahme/E199-E163-persistence-doti.md"
+      ],
+      "note": "Source 09b4f57 actual optional preflight/save/snapshot/sparse atomic delta, central/native gates pending",
+      "updated": "2026-12-27T19:58:41+00:00"
+    },
+    {
+      "task": "E238-DOT-CAMPAIGN-AUDIT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E238-campaign-evidence.md"
+      ],
+      "note": "Evidence 5a1f463 integrated into 383ff3f; A2 B7 C23",
+      "updated": "2026-12-27T19:56:52+00:00"
+    },
+    {
+      "task": "E238-DOT-EXPEDITION-AUDIT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E238-expedition-evidence.md"
+      ],
+      "note": "Evidence b3b1978: 44 tickets, currently only E194 B besides E192/193 done",
+      "updated": "2026-12-27T19:54:06+00:00"
+    },
+    {
+      "task": "E238-DOT-RECENT-AUDIT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E238-recent-evidence.md"
+      ],
+      "note": "Evidence 35a6207 integrated; final official counts 105 closed, 13 feature-complete; E238 remains open",
+      "updated": "2026-12-27T19:56:52+00:00"
+    },
+    {
+      "task": "E197-DOT-LIVE-BALANCE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/dev/live_balance.rs",
+        "src/ui/live_balance.rs",
+        "docs/abnahme/E197-live-doti.md"
+      ],
+      "note": "Isolated existing test-world context, strict typed prospective development balance proposal now/apply/rollback; central host/net hooks explicit, no regular TOML changes",
+      "updated": "2026-12-27T19:54:06+00:00"
+    },
+    {
+      "task": "E237-DOT-NATIVE-REVIEW",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/e191_pair_review.rs",
+        "src/models/home_base/review.rs",
+        "docs/abnahme/E237-native-review-doti.md"
+      ],
+      "note": "Adapt existing actual review routes to E237 hierarchy with real local input and prior E191 fixture; existing Doti-ready src/review_ui.rs claim coordinated centrally; no broad GPU runs",
+      "updated": "2026-12-27T19:55:05+00:00"
+    },
+    {
+      "task": "E161-DOT-LIVE-RULES",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/net/mode_sync.rs",
+        "src/session/rules.rs",
+        "docs/abnahme/E161-live-doti.md"
+      ],
+      "note": "Actual host-only validated profile revision same lineage and tick, no geometry/remuneration/achievement retroactivity, coordinate E197 and central net hooks",
+      "updated": "2026-12-27T19:56:53+00:00"
+    },
+    {
+      "task": "E126-DOT-STATION-LIGHT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/planet/daylight.rs",
+        "src/models/home_base/daylight.rs",
+        "docs/abnahme/E126-station-light-doti.md"
+      ],
+      "note": "Source ceb0d94 exact seven original spots, true world-clock factor; central and native gates pending",
+      "updated": "2026-12-27T20:02:47+00:00"
+    },
+    {
+      "task": "E124-DOT-FULL-REPORT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/stats/production.rs",
+        "docs/abnahme/E124-live-report-doti.md"
+      ],
+      "note": "Actual bounded full-world remaining volume and personal/guest confirmed production report. Existing Doti ready src/ui/production.rs scope reused, no persistent mass override",
+      "updated": "2026-12-27T19:58:41+00:00"
+    },
+    {
+      "task": "E115-DOT-LIVE-WEATHER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E115-weather-live-doti.md"
+      ],
+      "note": "Previously reserved Doti console source reused; actual safe isolated weather command, real developer test fixture and compile gate, no normal saves",
+      "updated": "2026-12-27T19:59:55+00:00"
+    },
+    {
+      "task": "E125-DOT-GUEST-TIMELAPSE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/victory/timelapse.rs",
+        "src/victory/guest_timelapse.rs",
+        "src/victory.rs",
+        "docs/abnahme/E125-guest-timelapse-doti.md"
+      ],
+      "note": "Bounded authentic confirmed host archive for guest playback, no simulated replacement history, real existing victory UI; no central transport changes without coordination",
+      "updated": "2026-12-27T20:02:47+00:00"
     }
   ],
   "acks": [
@@ -507,5 +666,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T19:37:10+00:00"
+  "reported_at": "2026-12-27T20:02:48+00:00"
 }
