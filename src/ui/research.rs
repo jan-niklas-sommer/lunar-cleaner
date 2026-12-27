@@ -12,7 +12,7 @@ use crate::{
     },
     input::InputMode,
     menu::{
-        theme::{self, ButtonStyle, TypeRole},
+        theme::{self, ButtonCaption, ButtonStyle, TypeRole},
         widgets::{UiSignal, UiSignals, WidgetKey},
     },
     net::sync::NetStatus,
@@ -107,6 +107,47 @@ impl ResearchPending {
 }
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ResearchBuy(pub ResearchNode);
+/// Local reading/navigation preference; not a research request or an unlock.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+struct PathChoice(ResearchTrack);
+#[derive(Resource, Default)]
+struct PathSelection(Option<(u64, ResearchTrack)>);
+impl PathSelection {
+    fn current(&self, epoch: u64) -> ResearchTrack {
+        self.0
+            .filter(|(e, _)| *e == epoch)
+            .map_or(ResearchTrack::Thermodynamics, |(_, t)| t)
+    }
+}
+fn select_path(
+    event: On<Activate>,
+    paths: Query<&PathChoice, Without<InteractionDisabled>>,
+    epoch: Option<Res<SnapshotEpoch>>,
+    game: Option<Res<State<GameState>>>,
+    mode: Option<Res<InputMode>>,
+    profile: Option<Res<FrozenCampaignProfile>>,
+    state: Option<Res<ResearchState>>,
+    mut selection: ResMut<PathSelection>,
+    mut signals: Option<ResMut<UiSignals>>,
+) {
+    let (Ok(path), Some(epoch), Some(profile), Some(state)) =
+        (paths.get(event.entity), epoch, profile, state)
+    else {
+        return;
+    };
+    if game.as_ref().is_none_or(|g| *g.get() != GameState::Playing)
+        || !matches!(mode.as_deref(), Some(InputMode::Menu | InputMode::Shop))
+        || !matches_profile(&state, &profile)
+    {
+        return;
+    }
+    if selection.current(epoch.0) != path.0 {
+        selection.0 = Some((epoch.0, path.0));
+        if let Some(signals) = signals.as_deref_mut() {
+            signals.emit(UiSignal::Activate);
+        }
+    }
+}
 fn activate(
     event: On<Activate>,
     buttons: Query<&ResearchBuy, Without<InteractionDisabled>>,
@@ -305,6 +346,7 @@ pub struct ResearchPage {
     pub balance: Option<f64>,
     pub purchasing_enabled: bool,
     pub profile_id: Option<String>,
+    pub selected: Option<ResearchTrack>,
     pub owned: u8,
     pub pending: Option<ResearchNode>,
     pub feedback: Option<ResearchReceipt>,
@@ -322,6 +364,7 @@ impl ResearchPage {
                 balance: None,
                 purchasing_enabled: false,
                 profile_id: None,
+                selected: None,
                 owned: 0,
                 pending: None,
                 feedback: None,
@@ -353,6 +396,7 @@ impl ResearchPage {
             balance: ledger.money.is_finite().then_some(ledger.money),
             purchasing_enabled: access.enabled,
             profile_id: Some(state.snapshot().profile_id),
+            selected: Some(ResearchTrack::Thermodynamics),
             owned: rank_sum,
             pending,
             feedback: None,
@@ -379,6 +423,11 @@ pub fn capture_world(world: &World) -> ResearchPage {
             .is_some_and(|p| matches_profile(state, p))
     });
     let mut page = ResearchPage::capture(state, world.get_resource::<Ledger>(), gate, pending);
+    if !page.paths.is_empty() {
+        if let (Some(epoch), Some(selection)) = (epoch, world.get_resource::<PathSelection>()) {
+            page.selected = Some(selection.current(epoch));
+        }
+    }
     page.feedback = world
         .get_resource::<ResearchFeedback>()
         .and_then(|r| r.last)
@@ -417,18 +466,58 @@ pub(super) fn refresh_model(world: &mut World, visible: bool) {
 }
 #[derive(Component)]
 pub(super) struct WalletText;
+#[derive(Component)]
+pub(super) struct NeededMoney(ResearchNode);
+fn deficit_text(l: LocalLanguage, rank: &RankView, balance: Option<f64>) -> String {
+    if rank.status != Availability::Funds {
+        return String::new();
+    }
+    let Some(missing) = rank
+        .quote
+        .price
+        .zip(balance)
+        .map(|(price, money)| price - money)
+        .filter(|n| n.is_finite() && *n > 0.)
+    else {
+        return String::new();
+    };
+    format!(
+        "{} {}",
+        tr(l, "Es fehlen:", "Still needed:"),
+        money(l, missing)
+    )
+}
 pub(super) fn refresh_wallet(
     display: Option<Res<ResearchDisplay>>,
     prefs: Res<Preferences>,
-    mut wallet: Query<&mut Text, With<WalletText>>,
+    mut wallet: Query<&mut Text, (With<WalletText>, Without<NeededMoney>)>,
+    mut deficits: Query<(&NeededMoney, &mut Text), Without<WalletText>>,
 ) {
-    let balance = display.and_then(|d| d.page.as_ref().and_then(|p| p.balance));
+    let page = display.as_ref().and_then(|d| d.page.as_ref());
+    let balance = page.and_then(|p| p.balance);
     let shown = balance
         .map(|v| money(prefs.language, v))
         .unwrap_or_else(|| "–".into());
     for mut text in &mut wallet {
         if text.0 != shown {
             text.0.clone_from(&shown);
+        }
+    }
+    // Use the already confirmed page/quote, not a local second quote or a
+    // shape-key money field. A per-tick balance change keeps focus/scroll.
+    for (target, mut text) in &mut deficits {
+        let current = page
+            .and_then(|p| {
+                p.paths
+                    .iter()
+                    .flat_map(|t| &t.ranks)
+                    .find(|rank| rank.quote.node == target.0)
+            })
+            .map_or_else(String::new, |rank| {
+                deficit_text(prefs.language, rank, balance)
+            });
+        if text.0 != current {
+            text.0 = current;
         }
     }
 }
@@ -477,6 +566,18 @@ fn feedback_text(l: LocalLanguage, r: ResearchReceipt) -> String {
 
 #[derive(Component)]
 struct RankGrid;
+#[derive(Component)]
+struct PickerGrid;
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+struct TrackLane {
+    track: ResearchTrack,
+    selected: bool,
+}
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+struct TrackProgressCell {
+    node: ResearchNode,
+    status: Availability,
+}
 fn columns(width: Option<f32>) -> usize {
     let width = width.filter(|w| w.is_finite() && *w > 0.).unwrap_or(260.);
     if width >= 3. * 216. + 16. {
@@ -490,7 +591,7 @@ fn columns(width: Option<f32>) -> usize {
 fn tracks(n: usize) -> Vec<RepeatedGridTrack> {
     vec![GridTrack::flex(1.); n]
 }
-fn reflow(mut grids: Query<(&ComputedNode, &mut Node), With<RankGrid>>) {
+fn reflow(mut grids: Query<(&ComputedNode, &mut Node), Or<(With<RankGrid>, With<PickerGrid>)>>) {
     for (measured, mut node) in &mut grids {
         // Inner physical width converted to actual logical pixels, after
         // Lunex/Bevy layout. The enclosing fieldbook controls viewport/scroll.
@@ -515,26 +616,63 @@ fn title(l: LocalLanguage, t: ResearchTrack) -> &'static str {
     }
 }
 fn detail(l: LocalLanguage, t: ResearchTrack) -> &'static str {
-    // Semantic names from ResearchEffects; this is a frozen rule preview,
-    // not a claim that the actual gameplay consumers are already plugged in.
+    // Actual existing prospective game consumers; don't promise garage parts,
+    // bonus credit for old removed ice, or a full machine speed multiplier.
     match t {
-        ResearchTrack::Thermodynamics => tr(l, "Wärmeangebot", "Heat input"),
+        ResearchTrack::Thermodynamics => tr(
+            l,
+            "Normale Schmelzwärme (ohne Plasma)",
+            "Ordinary melting heat (not plasma)",
+        ),
         ResearchTrack::Geology => tr(
             l,
-            "Scanner-Reichweite · direkter Materialertrag",
-            "Scanner range · direct material income",
+            "Scanner-Reichweite · neuer direkter Materialertrag",
+            "Scanner range · new direct material income",
         ),
         ResearchTrack::Engineering => tr(
             l,
-            "Tank-/Speicherkapazität & Antriebseffizienz",
-            "Storage capacity & drive efficiency",
+            "Mehr Tank-/Akkukapazität · geringerer Arbeitsverbrauch",
+            "More tank/battery capacity · less energy per work",
         ),
         ResearchTrack::Robotics => tr(
             l,
-            "Autonome Routen-/Arbeitsablaufeffizienz",
-            "Autonomous route efficiency",
+            "Effizientere autonome Verlegefahrten",
+            "More efficient autonomous repositioning",
         ),
-        ResearchTrack::Plasma => tr(l, "Plasma-Schmelzprozess", "Plasma melting process"),
+        ResearchTrack::Plasma => tr(
+            l,
+            "Separater Plasma-Schmelzprozess",
+            "Separate plasma melting process",
+        ),
+    }
+}
+fn meaning(l: LocalLanguage, t: ResearchTrack) -> &'static str {
+    match t {
+        ResearchTrack::Thermodynamics => tr(
+            l,
+            "Faktor auf das normale Wärmeangebot; tatsächlicher Abtrag hängt vom Eis ab.",
+            "Factor on ordinary heat input; actual removal depends on the ice.",
+        ),
+        ResearchTrack::Geology => tr(
+            l,
+            "Weitere bestätigte Direktarbeit zahlt mehr; alte Auszahlungen ändern sich nicht.",
+            "New confirmed direct work earns more; past payments do not change.",
+        ),
+        ResearchTrack::Engineering => tr(
+            l,
+            "Kapazität × Faktor, Arbeitsverbrauch ÷ Faktor. Garage und Teile benötigen eigene Freigaben; kein Gratis-Tanken.",
+            "Capacity × factor, work demand ÷ factor. Garage and parts have separate requirements; no free refills.",
+        ),
+        ResearchTrack::Robotics => tr(
+            l,
+            "Faktor auf autonome Verlegewege; kein garantierter zusätzlicher Abtrag.",
+            "Factor on autonomous repositioning; no guaranteed extra removal.",
+        ),
+        ResearchTrack::Plasma => tr(
+            l,
+            "Eigener Spielfaktor statt zusätzlicher Thermodynamik.",
+            "Its own game factor, not an extra thermodynamics multiplier.",
+        ),
     }
 }
 fn roman(rank: u8) -> &'static str {
@@ -646,36 +784,42 @@ fn image(p: &mut ChildSpawnerCommands, handle: &Handle<Image>, size: f32) {
         },
     ));
 }
-fn progress_rail(p: &mut ChildSpawnerCommands, rank: u8, l: LocalLanguage) {
+fn rank_fill(status: Availability) -> Color {
+    match status {
+        Availability::Owned => SECONDARY,
+        Availability::Ready | Availability::PendingThis => APRICOT,
+        Availability::Funds => ERROR_PAPER,
+        _ => PAPER_DIM,
+    }
+}
+fn progress_rail(p: &mut ChildSpawnerCommands, track: &ResearchPathView, l: LocalLanguage) {
     p.spawn((
         Node {
             width: percent(100.),
             height: px(8.),
             align_items: AlignItems::Stretch,
-            column_gap: px(3.),
+            column_gap: px(4.),
             ..default()
         },
         Pickable::IGNORE,
     ))
     .with_children(|rail| {
-        for i in 1..=3 {
+        for rank in &track.ranks {
             rail.spawn((
+                TrackProgressCell {
+                    node: rank.quote.node,
+                    status: rank.status,
+                },
                 Node {
                     flex_basis: px(0.),
                     flex_grow: 1.,
                     min_width: px(0.),
                     height: percent(100.),
                     border: UiRect::all(px(1.)),
-                    border_radius: BorderRadius::px(3., 3., 3., 3.),
+                    border_radius: BorderRadius::px(4., 4., 4., 4.),
                     ..default()
                 },
-                BackgroundColor(if i <= rank {
-                    SECONDARY
-                } else if i == rank + 1 {
-                    APRICOT
-                } else {
-                    PAPER_DIM
-                }),
+                BackgroundColor(rank_fill(rank.status)),
                 BorderColor::all(SECONDARY),
                 Pickable::IGNORE,
             ));
@@ -684,10 +828,115 @@ fn progress_rail(p: &mut ChildSpawnerCommands, rank: u8, l: LocalLanguage) {
     soft(
         p,
         format!(
-            "{} {rank}/3",
-            tr(l, "Ränge freigeschaltet:", "Ranks unlocked:")
+            "{} {}/3",
+            tr(l, "Bestätigte Ränge:", "Confirmed ranks:"),
+            track.rank
         ),
     );
+}
+fn path_order(page: &ResearchPage) -> impl Iterator<Item = &ResearchPathView> {
+    let selected = page.selected;
+    page.paths
+        .iter()
+        .filter(move |t| Some(t.track) == selected)
+        .chain(page.paths.iter().filter(move |t| Some(t.track) != selected))
+}
+fn picker_caption(l: LocalLanguage, path: &ResearchPathView) -> String {
+    let name = match path.track {
+        ResearchTrack::Plasma => tr(l, "Plasma", "Plasma"),
+        t => title(l, t),
+    };
+    let next = path.ranks.get(usize::from(path.rank)).map_or_else(
+        || tr(l, "Abgeschlossen", "Complete").into(),
+        |r| {
+            let state = match r.status {
+                Availability::Ready => tr(l, "Bereit", "Ready"),
+                Availability::Funds => tr(l, "Geld fehlt", "Need funds"),
+                Availability::MissingPrerequisite | Availability::PreviousRank => {
+                    tr(l, "Voraussetzung", "Prerequisite")
+                }
+                Availability::PendingThis => tr(l, "Host prüft", "Host pending"),
+                Availability::PendingOther => tr(l, "Wartet", "Pending"),
+                Availability::ServiceUnavailable => tr(l, "Nur Ansicht", "View only"),
+                Availability::Owned => tr(l, "Erworben", "Owned"),
+                Availability::Invalid => tr(l, "Gesperrt", "Locked"),
+            };
+            format!("{} · {state}", roman(r.quote.node.level))
+        },
+    );
+    format!("{name} · {}/3\n{next}", path.rank)
+}
+fn picker(
+    p: &mut ChildSpawnerCommands,
+    page: &ResearchPage,
+    l: LocalLanguage,
+    art: Option<&ResearchArt>,
+    width: Option<f32>,
+) {
+    soft(
+        p,
+        tr(
+            l,
+            "Forschungsweg wählen · nur Ansicht",
+            "Choose a path · view only",
+        ),
+    );
+    p.spawn((
+        PickerGrid,
+        Node {
+            display: Display::Grid,
+            width: percent(100.),
+            min_width: px(0.),
+            grid_template_columns: tracks(columns(width)),
+            row_gap: px(6.),
+            column_gap: px(6.),
+            ..default()
+        },
+    ))
+    .with_children(|grid| {
+        // Stable choices always retain canonical ordering, even if a different
+        // path's detailed lane is moved first. No additional ResearchBuy.
+        for path in &page.paths {
+            let style = if page.selected == Some(path.track) {
+                ButtonStyle::Selected
+            } else {
+                ButtonStyle::Quiet
+            };
+            let (mut n, bg, border, styled, hover) = theme::button_node(style);
+            n.width = percent(100.);
+            n.column_gap = px(6.);
+            n.padding = UiRect::axes(px(8.), px(6.));
+            grid.spawn((
+                Button,
+                PathChoice(path.track),
+                WidgetKey(format!("research:path:{}", path.track.key())),
+                TabIndex(0),
+                n,
+                bg,
+                border,
+                styled,
+                hover,
+            ))
+            .with_children(|choice| {
+                if let Some(a) = art.filter(|a| a.loaded) {
+                    image(choice, &a.tracks[path.track.index()], 23.);
+                }
+                // Direct caption keeps the existing Cozy button tint
+                // adapter effective; wrapping is intentional even for
+                // a long localized name on a narrow book.
+                choice.spawn((
+                    Text::new(picker_caption(l, path)),
+                    TextLayout::default(),
+                    TextFont::from_font_size(15.),
+                    TextColor(theme::INK),
+                    TypeRole::Caption,
+                    ButtonCaption,
+                    Pickable::IGNORE,
+                    theme::button_caption_node(),
+                ));
+            });
+        }
+    });
 }
 fn buy_button(p: &mut ChildSpawnerCommands, rank: &RankView, l: LocalLanguage) {
     let enabled = rank.status == Availability::Ready;
@@ -731,8 +980,14 @@ fn buy_button(p: &mut ChildSpawnerCommands, rank: &RankView, l: LocalLanguage) {
         )
     });
 }
-fn rank_card(p: &mut ChildSpawnerCommands, rank: &RankView, l: LocalLanguage) {
+fn rank_card(
+    p: &mut ChildSpawnerCommands,
+    rank: &RankView,
+    l: LocalLanguage,
+    balance: Option<f64>,
+) {
     let q = &rank.quote;
+    let next = q.node.level == q.current_rank + 1;
     let fill = match rank.status {
         Availability::Owned => MINT,
         Availability::Ready | Availability::PendingThis => PAPER,
@@ -740,70 +995,96 @@ fn rank_card(p: &mut ChildSpawnerCommands, rank: &RankView, l: LocalLanguage) {
         _ => PAPER_DIM,
     };
     box_node(p, fill, |card| {
-        label(
-            card,
-            format!("{} {}", tr(l, "Rang", "Rank"), roman(q.node.level)),
-            TypeRole::Heading,
-        );
-        theme::label_color(
-            card,
-            status_text(l, rank.status),
-            TypeRole::Caption,
-            if matches!(
-                rank.status,
-                Availability::Funds
-                    | Availability::MissingPrerequisite
-                    | Availability::PreviousRank
-            ) {
-                RUST
-            } else {
-                SECONDARY
-            },
-        );
+        card.spawn(theme::row_node()).with_children(|row| {
+            label(row, roman(q.node.level), TypeRole::Heading);
+            theme::label_color(
+                row,
+                status_text(l, rank.status),
+                TypeRole::Caption,
+                if matches!(
+                    rank.status,
+                    Availability::Funds
+                        | Availability::MissingPrerequisite
+                        | Availability::PreviousRank
+                ) {
+                    RUST
+                } else {
+                    SECONDARY
+                },
+            );
+        });
         if let Some(target) = q.target_factor {
-            let current = factor(l, q.current_factor);
             let dest = factor(l, target);
-            if rank.status == Availability::Owned {
+            if next && rank.status != Availability::Owned {
                 label(
                     card,
-                    format!("{} {dest}", tr(l, "Rangfaktor", "Rank factor")),
+                    format!("{} → {dest}", factor(l, q.current_factor)),
                     TypeRole::Metric,
                 );
                 soft(
                     card,
-                    format!("{} {current}", tr(l, "Aktueller Pfad", "Current path")),
+                    tr(l, "Nächster Rang · Basisfaktor", "Next rank · base factor"),
                 );
             } else {
-                label(card, format!("{current} → {dest}"), TypeRole::Metric);
-                soft(card, tr(l, "Aktuell → Zielrang", "Current → target rank"));
+                label(card, dest, TypeRole::Metric);
+                soft(
+                    card,
+                    if rank.status == Availability::Owned {
+                        tr(l, "Bestätigter Rangfaktor", "Confirmed rank factor")
+                    } else {
+                        tr(l, "Späterer Rangfaktor", "Future rank factor")
+                    },
+                );
             }
         }
-        let price = q.price.map(|v| money(l, v)).unwrap_or_else(|| "–".into());
-        label(
-            card,
-            format!("{}: {price}", tr(l, "Rangpreis", "Rank cost")),
-            TypeRole::Metric,
-        );
-        soft(card, tr(l, "Voraussetzungen", "Prerequisites"));
-        if q.prerequisites.is_empty() {
-            soft(card, tr(l, "Keine", "None"));
-        }
-        for &need in &q.prerequisites {
-            let unlocked = !q.missing.contains(&need);
-            theme::label_color(
+        if rank.status == Availability::Owned {
+            soft(
                 card,
-                format!(
-                    "{} · {}",
-                    if unlocked {
-                        tr(l, "Erfüllt", "Met")
-                    } else {
-                        tr(l, "Fehlt", "Missing")
-                    },
-                    node_label(l, need)
+                tr(
+                    l,
+                    "Im Team erworben · keine neue Abbuchung",
+                    "Owned by team · no new charge",
                 ),
-                TypeRole::Caption,
-                if unlocked { SECONDARY } else { RUST },
             );
+        } else {
+            let price = q.price.map(|v| money(l, v)).unwrap_or_else(|| "–".into());
+            label(
+                card,
+                format!("{}: {price}", tr(l, "Rangpreis", "Rank cost")),
+                TypeRole::Metric,
+            );
+        }
+        if rank.status == Availability::Funds {
+            card.spawn((
+                NeededMoney(q.node),
+                Text::new(deficit_text(l, rank, balance)),
+                TextLayout::default(),
+                TextColor(RUST),
+                TextFont::from_font_size(TypeRole::Caption.size()),
+                TypeRole::Caption,
+                Pickable::IGNORE,
+            ));
+        }
+        if q.prerequisites.is_empty() {
+            soft(card, tr(l, "Ohne Vorbedingungen", "No prerequisites"));
+        } else {
+            for &need in &q.prerequisites {
+                let unlocked = !q.missing.contains(&need);
+                theme::label_color(
+                    card,
+                    format!(
+                        "{} · {}",
+                        if unlocked {
+                            tr(l, "Erfüllt", "Met")
+                        } else {
+                            tr(l, "Fehlt", "Missing")
+                        },
+                        node_label(l, need)
+                    ),
+                    TypeRole::Caption,
+                    if unlocked { SECONDARY } else { RUST },
+                );
+            }
         }
         buy_button(card, rank, l);
     });
@@ -814,26 +1095,41 @@ fn path(
     l: LocalLanguage,
     art: Option<&ResearchArt>,
     width: Option<f32>,
+    selected: bool,
+    balance: Option<f64>,
 ) {
     // Paper fieldbook bands group the three ranks per path. Cross-track
     // links are textual *actual prerequisite* chips, never invented arrows.
     p.spawn((
+        TrackLane {
+            track: track.track,
+            selected,
+        },
         Node {
             width: percent(100.),
             max_width: percent(100.),
             min_width: px(0.),
             flex_direction: FlexDirection::Column,
-            row_gap: px(8.),
-            padding: UiRect::axes(px(4.), px(10.)),
+            row_gap: px(6.),
+            padding: UiRect::axes(px(6.), px(8.)),
             border: UiRect {
                 bottom: px(1.),
+                left: px(if selected { 4. } else { 0. }),
                 ..default()
             },
             ..default()
         },
-        BorderColor::all(SECONDARY),
+        BorderColor::all(if selected { RUST } else { SECONDARY }),
     ))
     .with_children(|lane| {
+        if selected {
+            theme::label_color(
+                lane,
+                tr(l, "GEWÄHLTER WEG", "SELECTED PATH"),
+                TypeRole::Overline,
+                RUST,
+            );
+        }
         lane.spawn(theme::row_node()).with_children(|row| {
             if let Some(a) = art.filter(|a| a.loaded) {
                 image(row, &a.tracks[track.track.index()], 48.);
@@ -853,14 +1149,17 @@ fn path(
                     copy,
                     format!(
                         "{} {}",
-                        tr(l, "Profilfaktor", "Profile factor"),
+                        tr(l, "Aktueller Faktor", "Current factor"),
                         factor(l, track.factor)
                     ),
                     TypeRole::Metric,
                 );
             });
         });
-        progress_rail(lane, track.rank, l);
+        progress_rail(lane, track, l);
+        if selected {
+            soft(lane, meaning(l, track.track));
+        }
         lane.spawn((
             RankGrid,
             Node {
@@ -876,7 +1175,7 @@ fn path(
         ))
         .with_children(|ranks| {
             for rank in &track.ranks {
-                rank_card(ranks, rank, l);
+                rank_card(ranks, rank, l, balance);
             }
         });
     });
@@ -891,19 +1190,13 @@ pub fn build_tree(
     art: Option<&ResearchArt>,
     width: Option<f32>,
 ) {
-    label(
-        p,
-        tr(l, "Forschungsjournal", "Research journal"),
+    p.spawn((
+        Text::new(tr(l, "Forschungsjournal", "Research journal")),
+        TextFont::from_font_size(33.),
+        TextColor(INK),
         TypeRole::Display,
-    );
-    soft(
-        p,
-        tr(
-            l,
-            "Fünf Forschungswege · gemeinsames Teamgeld · je drei Ränge",
-            "Five research paths · shared team funds · three ranks each",
-        ),
-    );
+        Pickable::IGNORE,
+    ));
     if page.paths.is_empty() {
         box_node(p, PAPER, |c| {
             label(
@@ -947,7 +1240,7 @@ pub fn build_tree(
                     values,
                     format!(
                         "{} {}/15",
-                        tr(l, "Ränge freigeschaltet:", "Ranks unlocked:"),
+                        tr(l, "Bestätigte Teamränge:", "Confirmed team ranks:"),
                         page.owned
                     ),
                 );
@@ -975,7 +1268,18 @@ pub fn build_tree(
             );
         }
         if let Some(r) = page.feedback {
-            label(wallet, feedback_text(l, r), TypeRole::Body);
+            // Confirmation describes the actual correlated receipt, not a
+            // locally guessed result based on the newly displayed rank.
+            let good = matches!(
+                r.status,
+                PurchaseStatus::Purchased | PurchaseStatus::AlreadyOwned
+            );
+            theme::label_color(
+                wallet,
+                feedback_text(l, r),
+                TypeRole::Body,
+                if good { INK } else { RUST },
+            );
         }
         if let Some(target) = page.pending {
             label(
@@ -996,13 +1300,22 @@ pub fn build_tree(
             wallet,
             tr(
                 l,
-                "Preise und Faktoren gelten laut gespeichert gewähltem Profil. Der Host prüft und bucht erneut.",
-                "Prices and factors come from the frozen selected profile. The host revalidates and charges.",
+                "Nur der Host bestätigt und bucht den konkreten Rang.",
+                "The host alone confirms and charges the exact rank.",
             ),
         );
     });
-    for track in &page.paths {
-        path(p, track, l, art, width);
+    picker(p, page, l, art, width);
+    for track in path_order(page) {
+        path(
+            p,
+            track,
+            l,
+            art,
+            width,
+            Some(track.track) == page.selected,
+            page.balance,
+        );
     }
 }
 
@@ -1014,7 +1327,9 @@ impl Plugin for ResearchUiPlugin {
             .init_resource::<ResearchArt>()
             .init_resource::<ResearchFeedback>()
             .init_resource::<ResearchDisplay>()
+            .init_resource::<PathSelection>()
             .add_observer(activate)
+            .add_observer(select_path)
             .add_systems(Startup, load_art)
             .add_systems(PostUpdate, reflow.after(UiSystems::Layout));
     }
@@ -1326,6 +1641,187 @@ mod tests {
         }
     }
 
+    #[test]
+    fn e128_ui_path_picker_is_read_only_epoch_scoped_and_preserves_every_rank() {
+        use ResearchTrack::*;
+        let (ledger, players) = authority(5000.);
+        let frozen = config(false);
+        let research = ResearchState::from_frozen(&frozen).unwrap();
+        let untouched = research.snapshot();
+        let funds = ledger.money;
+        let mut a = App::new();
+        a.add_plugins(ResearchUiPlugin)
+            .add_message::<ResearchPurchaseIntent>()
+            .init_resource::<ResearchPurchaseOutcomes>()
+            .insert_resource(FrozenCampaignProfile::freeze(frozen).unwrap())
+            .insert_resource(research)
+            .insert_resource(ledger)
+            .insert_resource(Role::Host)
+            .insert_resource(LocalPlayer(PlayerId::HOST))
+            .insert_resource(players)
+            .insert_resource(State::new(GameState::Playing))
+            .insert_resource(InputMode::Shop)
+            .insert_resource(SnapshotEpoch(4))
+            .insert_resource(ResearchUiAccess { enabled: true });
+        let initial = capture_world(a.world());
+        assert_eq!(initial.selected, Some(Thermodynamics));
+        let w = a.world_mut();
+        w.run_system_once(move |mut c: Commands| {
+            c.spawn(Node::default())
+                .with_children(|p| build_tree(p, &initial, LocalLanguage::En, None, Some(960.)));
+        })
+        .unwrap();
+        let picks = w
+            .query::<(Entity, &PathChoice, &WidgetKey, &TabIndex)>()
+            .iter(w)
+            .map(|(e, p, k, i)| (p.0, e, k.0.clone(), i.0))
+            .collect::<Vec<_>>();
+        assert_eq!(picks.len(), 5);
+        for (t, _, key, i) in &picks {
+            assert_eq!(key, &format!("research:path:{}", t.key()));
+            assert_eq!(*i, 0);
+        }
+        let entity = picks.iter().find(|p| p.0 == Engineering).unwrap().1;
+        w.trigger(Activate { entity });
+        let selected = capture_world(w);
+        assert_eq!(selected.selected, Some(Engineering));
+        assert_eq!(path_order(&selected).next().unwrap().track, Engineering);
+        assert_eq!(
+            selected.paths.iter().map(|p| p.track).collect::<Vec<_>>(),
+            ResearchTrack::ALL.to_vec()
+        );
+        assert_eq!(w.query::<&ResearchBuy>().iter(w).count(), 15);
+        assert!(drain(w).is_empty());
+        assert_eq!(w.resource::<Ledger>().money, funds);
+        assert_eq!(w.resource::<ResearchState>().snapshot(), untouched);
+        let geo = picks.iter().find(|p| p.0 == Geology).unwrap().1;
+        w.insert_resource(InputMode::Play);
+        w.trigger(Activate { entity: geo });
+        assert_eq!(capture_world(w).selected, Some(Engineering));
+        w.resource_mut::<SnapshotEpoch>().0 = 5;
+        assert_eq!(capture_world(w).selected, Some(Thermodynamics));
+    }
+    #[test]
+    fn e128_ui_exact_needed_funds_and_actual_rank_progress_nodes() {
+        use ResearchTrack::*;
+        let (ledger, _) = authority(0.);
+        let (more, _) = authority(0.01);
+        let research = ResearchState::from_frozen(&config(false)).unwrap();
+        let access = ResearchUiAccess { enabled: true };
+        let page = ResearchPage::capture(Some(&research), Some(&ledger), access, None);
+        let richer = ResearchPage::capture(Some(&research), Some(&more), access, None);
+        assert_eq!(
+            page.shape_key(),
+            richer.shape_key(),
+            "number-only changes must not remount controls"
+        );
+        let rank = &page.paths[0].ranks[0];
+        assert_eq!(rank.status, Availability::Funds);
+        assert_eq!(
+            deficit_text(LocalLanguage::En, rank, page.balance),
+            format!(
+                "Still needed: {}",
+                money(LocalLanguage::En, rank.quote.price.unwrap() - ledger.money)
+            )
+        );
+        assert_ne!(
+            deficit_text(LocalLanguage::De, rank, page.balance),
+            deficit_text(LocalLanguage::De, &richer.paths[0].ranks[0], richer.balance)
+        );
+        assert!(
+            picker_caption(
+                LocalLanguage::En,
+                &page.paths[ResearchTrack::Plasma.index()]
+            )
+            .contains("Prerequisite")
+        );
+        for (lang, width) in [(LocalLanguage::De, 170.), (LocalLanguage::En, 960.)] {
+            let mut w = World::new();
+            let page = page.clone();
+            w.run_system_once(move |mut c: Commands| {
+                c.spawn(Node::default())
+                    .with_children(|p| build_tree(p, &page, lang, None, Some(width)));
+            })
+            .unwrap();
+            let lanes = w
+                .query::<&TrackLane>()
+                .iter(&w)
+                .copied()
+                .collect::<Vec<_>>();
+            assert_eq!(lanes.len(), 5);
+            assert_eq!(
+                lanes
+                    .iter()
+                    .filter(|l| l.selected)
+                    .map(|l| l.track)
+                    .collect::<Vec<_>>(),
+                vec![Thermodynamics]
+            );
+            assert_eq!(w.query::<&PathChoice>().iter(&w).count(), 5);
+            assert_eq!(
+                w.query_filtered::<&Node, With<PickerGrid>>()
+                    .iter(&w)
+                    .next()
+                    .unwrap()
+                    .grid_template_columns
+                    .len(),
+                columns(Some(width))
+            );
+            let markers = w
+                .query::<(&TrackProgressCell, &BackgroundColor)>()
+                .iter(&w)
+                .map(|(c, b)| (*c, b.0))
+                .collect::<Vec<_>>();
+            assert_eq!(markers.len(), 15);
+            for (marker, fill) in markers {
+                assert_eq!(fill, rank_fill(marker.status));
+                assert_ne!(marker.status, Availability::Owned);
+                assert_ne!(marker.status, Availability::Ready);
+            }
+            assert!(
+                w.query::<(&NeededMoney, &Text)>()
+                    .iter(&w)
+                    .any(|(n, t)| n.0 == ResearchNode::new(Thermodynamics, 1) && !t.0.is_empty())
+            );
+            // The live number-only updater touches the same real entities.
+            let needed = w
+                .query::<(Entity, &NeededMoney)>()
+                .iter(&w)
+                .find_map(|(e, n)| (n.0 == ResearchNode::new(Thermodynamics, 1)).then_some(e))
+                .unwrap();
+            let before = w.get::<Text>(needed).unwrap().0.clone();
+            let focus_target = w
+                .query::<(Entity, &PathChoice)>()
+                .iter(&w)
+                .find_map(|(e, p)| (p.0 == Thermodynamics).then_some(e))
+                .unwrap();
+            let mut focus = bevy::input_focus::InputFocus::default();
+            focus.set(focus_target, bevy::input_focus::FocusCause::Navigated);
+            w.insert_resource(focus);
+            w.insert_resource(Preferences {
+                language: lang,
+                ..default()
+            });
+            w.insert_resource(ResearchDisplay {
+                explicit_campaign: true,
+                page: Some(richer.clone()),
+            });
+            w.run_system_once(refresh_wallet).unwrap();
+            assert_ne!(before, w.get::<Text>(needed).unwrap().0);
+            assert_eq!(
+                w.resource::<bevy::input_focus::InputFocus>().get(),
+                Some(focus_target)
+            );
+            assert_ne!(
+                rank_fill(Availability::Funds),
+                rank_fill(Availability::Ready)
+            );
+            assert_ne!(
+                rank_fill(Availability::MissingPrerequisite),
+                rank_fill(Availability::Ready)
+            );
+        }
+    }
     #[test]
     fn e128_ui_width_and_exact_decimal_display() {
         assert_eq!(columns(None), 1);
