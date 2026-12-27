@@ -534,6 +534,90 @@ impl ReplicateAppExt for App {
     }
 }
 
+/// Validated, immutable optional campaign settings. This resource is only
+/// present for an explicitly selected campaign and is installed BEFORE
+/// RoundSetup. It is not a ReplicatedState (normal saves/deltas stay exact).
+#[derive(Resource, Clone, Debug, PartialEq)]
+pub struct FrozenCampaignProfile(crate::balancing::campaign::CampaignSettings);
+impl FrozenCampaignProfile {
+    const MAGIC: &'static [u8; 4] = b"FCP1";
+    pub(crate) const MAX_BYTES: usize = 64 * 1024;
+    pub fn freeze(settings: crate::balancing::campaign::CampaignSettings) -> Result<Self, String> {
+        settings.validate()?;
+        let frozen = Self(settings);
+        frozen.encode()?;
+        Ok(frozen)
+    }
+    pub fn settings(&self) -> &crate::balancing::campaign::CampaignSettings {
+        &self.0
+    }
+    pub(crate) fn encode(&self) -> Result<Vec<u8>, String> {
+        self.0.validate()?;
+        let body = postcard::to_stdvec(&self.0).map_err(|e| format!("Kampagnenprofil: {e}"))?;
+        if body.len() > Self::MAX_BYTES - 4 {
+            return Err("Kampagnenprofil ist zu gross.".into());
+        }
+        let mut bytes = Vec::with_capacity(body.len() + 4);
+        bytes.extend_from_slice(Self::MAGIC);
+        bytes.extend(body);
+        Ok(bytes)
+    }
+    pub(crate) fn decode(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() > Self::MAX_BYTES || !bytes.starts_with(Self::MAGIC) {
+            return Err("Inkompatible Kampagnenprofil-Version oder Groesse.".into());
+        }
+        let (settings, tail) =
+            postcard::take_from_bytes::<crate::balancing::campaign::CampaignSettings>(&bytes[4..])
+                .map_err(|e| format!("Kampagnenprofil: {e}"))?;
+        if !tail.is_empty() {
+            return Err("Ueberzaehlige Kampagnenprofil-Daten.".into());
+        }
+        Self::freeze(settings)
+    }
+}
+const CAMPAIGN_WIRE_PREFIX: &str = "__campaign_profile_";
+const CAMPAIGN_WIRE_KEY: &str = "__campaign_profile_v1";
+/// This optional versioned blob belongs EXCLUSIVELY to the validated volume
+/// network snapshot. Old clients reject the extra state at their exact
+/// registered-state-count/unknown-key gate; no silent defaults.
+pub(crate) fn append_campaign_snapshot(
+    world: &World,
+    blobs: &mut Vec<StateBlob>,
+) -> Result<(), String> {
+    if blobs
+        .iter()
+        .any(|b| b.key.starts_with(CAMPAIGN_WIRE_PREFIX))
+    {
+        return Err("Doppelte Kampagnenprofil-Snapshot-Metadaten.".into());
+    }
+    if let Some(profile) = world.get_resource::<FrozenCampaignProfile>() {
+        blobs.push(StateBlob {
+            key: CAMPAIGN_WIRE_KEY.into(),
+            data: profile.encode()?,
+        });
+    }
+    Ok(())
+}
+pub(crate) fn take_campaign_snapshot(
+    blobs: &mut Vec<StateBlob>,
+) -> Result<Option<FrozenCampaignProfile>, String> {
+    let ids = blobs
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.key.starts_with(CAMPAIGN_WIRE_PREFIX))
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    match ids.as_slice() {
+        [] => Ok(None),
+        [i] if blobs[*i].key == CAMPAIGN_WIRE_KEY => {
+            let p = FrozenCampaignProfile::decode(&blobs[*i].data)?;
+            blobs.remove(*i);
+            Ok(Some(p))
+        }
+        _ => Err("Inkompatibles oder doppeltes Kampagnenprofil im Snapshot.".into()),
+    }
+}
+
 /// Beginnt eine neue Runde. Der Gast übergibt die Werte aus dem Snapshot und
 /// spielt danach Eis und Zustände darüber.
 pub fn begin_session(
@@ -556,6 +640,24 @@ pub fn begin_session_with_geometry(
     seed: u64,
     grid: PlanetGrid,
 ) {
+    begin_session_with_campaign_geometry(world, role, player, balancing, seed, grid, None);
+}
+
+/// Shared detached-load/new-world/install path. Only a previously validated
+/// typed value can reach this point; absence actively clears a former profile.
+pub(crate) fn begin_session_with_campaign_geometry(
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    seed: u64,
+    grid: PlanetGrid,
+    campaign: Option<FrozenCampaignProfile>,
+) {
+    world.remove_resource::<FrozenCampaignProfile>();
+    if let Some(profile) = campaign {
+        world.insert_resource(profile);
+    }
     world.insert_resource(IceWorld::new(&grid, balancing.welt.abschluss_prozent));
     world.insert_resource(grid);
     world.insert_resource(balancing);
@@ -586,44 +688,179 @@ pub fn begin_session_with_geometry(
         .set(GameState::Playing);
 }
 
-
 /// Explicit experimental well-formed volume start; legacy callers and all old
 /// save/test entry points continue through begin_session unchanged.
 pub fn begin_volume_session(
-    world:&mut World, role:Role, player:PlayerId, balancing:Balancing,
-    profile:crate::balancing::strata::WorldProfile,
-)->Result<(),String> {
-    let grid=PlanetGrid::new(balancing.welt.radius_m as f64,balancing.welt.hex_ziel_m2);
-    let home=crate::game::home_base::HomeBase::preview(&grid,&balancing.homebase);
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    profile: crate::balancing::strata::WorldProfile,
+) -> Result<(), String> {
+    begin_volume_session_inner(world, role, player, balancing, profile, None)
+}
+
+/// Explicit typed campaign constructor for host/solo. A joining guest can
+/// only install the already validated host snapshot, never this local path.
+pub fn begin_campaign_volume_session(
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    profile: crate::balancing::strata::WorldProfile,
+    campaign: crate::balancing::campaign::CampaignSettings,
+) -> Result<(), String> {
+    if role == Role::Guest {
+        return Err("Nur Solo/Host darf eine neue Kampagne einfrieren.".into());
+    }
+    let campaign = FrozenCampaignProfile::freeze(campaign)?;
+    begin_volume_session_inner(world, role, player, balancing, profile, Some(campaign))
+}
+fn begin_volume_session_inner(
+    world: &mut World,
+    role: Role,
+    player: PlayerId,
+    balancing: Balancing,
+    profile: crate::balancing::strata::WorldProfile,
+    campaign: Option<FrozenCampaignProfile>,
+) -> Result<(), String> {
+    let grid = PlanetGrid::new(balancing.welt.radius_m as f64, balancing.welt.hex_ziel_m2);
+    let home = crate::game::home_base::HomeBase::preview(&grid, &balancing.homebase);
     // Stage before mutating existing resources. For a fresh round the canonical
     // HomeBase anchor is verified again after RoundSetup.
-    let mut volume=crate::planet::volume_round::VolumeRound::new(profile.clone(),&grid,&home)?;
-    let _=volume.strata.baseline(&grid,&volume.relief)
+    let mut volume = crate::planet::volume_round::VolumeRound::new(profile.clone(), &grid, &home)?;
+    let _ = volume
+        .strata
+        .baseline(&grid, &volume.relief)
         .initial_field(grid.hex_at(home.anchor));
-    begin_session_with_geometry(world,role,player,balancing,profile.seed.0,grid);
-    let actual=world.resource::<crate::game::home_base::HomeBase>();
-    if actual.anchor!=home.anchor {
-        volume=crate::planet::volume_round::VolumeRound::new(profile,world.resource::<PlanetGrid>(),actual)?;
+    begin_session_with_campaign_geometry(
+        world,
+        role,
+        player,
+        balancing,
+        profile.seed.0,
+        grid,
+        campaign,
+    );
+    let actual = world.resource::<crate::game::home_base::HomeBase>();
+    if actual.anchor != home.anchor {
+        volume = crate::planet::volume_round::VolumeRound::new(
+            profile,
+            world.resource::<PlanetGrid>(),
+            actual,
+        )?;
     }
-    install_prepared_volume(world,volume);
+    install_prepared_volume(world, volume);
     crate::supply::gas::prepare_new_volume_fields(world);
     Ok(())
 }
-pub fn install_prepared_volume(world:&mut World, volume:crate::planet::volume_round::VolumeRound) {
+pub fn install_prepared_volume(
+    world: &mut World,
+    volume: crate::planet::volume_round::VolumeRound,
+) {
     world.resource_mut::<IceWorld>().install_volume(volume);
 }
-pub fn volume_requested()->bool {
-    std::env::args().any(|a|a=="--volume") || std::env::var("EISPLANET_VOLUME").is_ok_and(|v|v=="1")
+pub(crate) fn campaign_requested() -> bool {
+    std::env::args_os().any(|a| a == "--campaign" || a == "--campaign-profile")
+        || std::env::var("EISPLANET_CAMPAIGN").is_ok_and(|v| v == "1")
+        || std::env::var_os("EISPLANET_CAMPAIGN_PROFILE").is_some()
 }
-pub fn begin_new_solo(world:&mut World,seed:u64)->Result<(),String>{
-    let (b,s)=Balancing::load_bundle(crate::balancing::PATH)?;
-    if volume_requested(){
-        let s=s.ok_or("Volumenmodus benötigt [eisschichten] in balancing.toml")?;
-        let p=s.freeze(crate::balancing::strata::WorldSeed(seed),&b.welt)?;
-        begin_volume_session(world,Role::Solo,PlayerId::HOST,b,p)
-    }else{
-        begin_session(world,Role::Solo,PlayerId::HOST,b,seed);Ok(())
+fn campaign_fragment() -> Result<Option<std::path::PathBuf>, String> {
+    let args: Vec<_> = std::env::args_os().collect();
+    let mut fragment = None;
+    for (i, arg) in args.iter().enumerate() {
+        if arg == "--campaign-profile" {
+            let path = args
+                .get(i + 1)
+                .filter(|s| !s.is_empty() && !s.to_string_lossy().starts_with("--"))
+                .ok_or("--campaign-profile verlangt einen lokalen Profilpfad.")?;
+            if fragment
+                .replace(std::path::PathBuf::from(path.as_os_str()))
+                .is_some()
+            {
+                return Err("Kampagnenprofil-Option mehrfach angegeben.".into());
+            }
+        }
     }
+    let from_env = std::env::var_os("EISPLANET_CAMPAIGN_PROFILE").map(std::path::PathBuf::from);
+    if fragment
+        .as_ref()
+        .zip(from_env.as_ref())
+        .is_some_and(|(a, b)| a != b)
+    {
+        return Err("Widerspruechliche Kampagnenprofil-Auswahl.".into());
+    }
+    let selected = fragment.or(from_env);
+    if selected.as_ref().is_some_and(|p| p.as_os_str().is_empty()) {
+        return Err("Leerer Kampagnenprofilpfad.".into());
+    }
+    Ok(selected)
+}
+pub fn volume_requested() -> bool {
+    campaign_requested()
+        || std::env::args().any(|a| a == "--volume")
+        || std::env::var("EISPLANET_VOLUME").is_ok_and(|v| v == "1")
+}
+/// Prepared before a host port is rebound. Only a local new-world request
+/// calls this; save and net load never consult local campaign TOML.
+pub(crate) struct LocalRoundPlan {
+    values: Balancing,
+    seed: u64,
+    volume: Option<crate::balancing::strata::WorldProfile>,
+    campaign: Option<FrozenCampaignProfile>,
+}
+impl LocalRoundPlan {
+    pub(crate) fn prepare(seed: u64) -> Result<Self, String> {
+        let mut bundle = Balancing::load_campaign_bundle(crate::balancing::PATH)?;
+        let campaign = if campaign_requested() {
+            if let Some(path) = campaign_fragment()? {
+                bundle = bundle.with_campaign_profile(path)?;
+            }
+            Some(FrozenCampaignProfile::freeze(
+                bundle.require_campaign()?.clone(),
+            )?)
+        } else {
+            None
+        };
+        let volume = if volume_requested() {
+            let strata = bundle
+                .strata
+                .ok_or("Volumenmodus benoetigt [eisschichten] in balancing.toml")?;
+            Some(strata.freeze(
+                crate::balancing::strata::WorldSeed(seed),
+                &bundle.values.welt,
+            )?)
+        } else {
+            None
+        };
+        Ok(Self {
+            values: bundle.values,
+            seed,
+            volume,
+            campaign,
+        })
+    }
+    pub(crate) fn install(self, world: &mut World, role: Role) -> Result<(), String> {
+        if role == Role::Guest {
+            return Err("Gast muss den Host-Snapshot laden.".into());
+        }
+        if let Some(profile) = self.volume {
+            begin_volume_session_inner(
+                world,
+                role,
+                PlayerId::HOST,
+                self.values,
+                profile,
+                self.campaign,
+            )
+        } else {
+            begin_session(world, role, PlayerId::HOST, self.values, self.seed);
+            Ok(())
+        }
+    }
+}
+pub fn begin_new_solo(world: &mut World, seed: u64) -> Result<(), String> {
+    LocalRoundPlan::prepare(seed)?.install(world, Role::Solo)
 }
 
 pub struct SessionPlugin;

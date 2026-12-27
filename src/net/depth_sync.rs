@@ -294,7 +294,7 @@ impl HostDepth {
     pub fn start_snapshot(
         &mut self,
         world: &mut World,
-        states: Vec<StateBlob>,
+        mut states: Vec<StateBlob>,
         seq: u64,
     ) -> Result<HostFrame, String> {
         self.reset();
@@ -317,6 +317,7 @@ impl HostDepth {
             &volume.accounting,
             volume.simulation_tick,
         )?;
+        session::append_campaign_snapshot(world, &mut states)?;
         let bytes = format_v4::encode_payload(&SaveSnapshot {
             balancing: world.resource::<Balancing>().clone(),
             states,
@@ -1157,6 +1158,7 @@ impl GuestDepth {
 /// volume on the active guest. Host state is installed as-is; unlike loading a
 /// disk save, no player positions or current motion are normalized locally.
 struct PreparedVolumeSnapshot {
+    campaign: Option<FrozenCampaignProfile>,
     values: Balancing,
     grid: PlanetGrid,
     volume: VolumeRound,
@@ -1175,13 +1177,14 @@ fn prepare_volume_snapshot(
     }
     let SaveSnapshot {
         balancing: values,
-        states: blobs,
+        states: mut blobs,
         world: stored,
     } = snapshot;
     let SavedWorld::Volume(saved) = stored else {
         return Err("Volumensnapshot ohne Volumenprofil.".into());
     };
     values.validate()?;
+    let campaign = session::take_campaign_snapshot(&mut blobs)?;
     let states = Replication::prepare_all(world, &blobs)?;
     let seed = states.resource::<RoundInfo>().seed;
     let grid = PlanetGrid::new(values.welt.radius_m as f64, values.welt.hex_ziel_m2);
@@ -1222,6 +1225,7 @@ fn prepare_volume_snapshot(
         ensure_not_canceled(cancel)?;
     }
     Ok(PreparedVolumeSnapshot {
+        campaign,
         values,
         grid,
         volume,
@@ -1234,6 +1238,7 @@ fn prepare_volume_snapshot(
 /// regeneration remains on this path.
 fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) {
     let PreparedVolumeSnapshot {
+        campaign,
         values,
         grid,
         volume,
@@ -1243,6 +1248,7 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
     let same = *world.resource::<State<GameState>>().get() == GameState::Playing
         && *world.resource::<Role>() == Role::Guest
         && world.resource::<LocalPlayer>().0 == PlayerId::GUEST
+        && world.get_resource::<FrozenCampaignProfile>() == campaign.as_ref()
         && world.resource::<RoundInfo>().seed == seed
         && postcard::to_stdvec(world.resource::<Balancing>()).ok()
             == postcard::to_stdvec(&values).ok()
@@ -1251,13 +1257,14 @@ fn install_volume_snapshot(world: &mut World, prepared: PreparedVolumeSnapshot) 
             .volume()
             .is_some_and(|v| v.profile == volume.profile);
     if !same {
-        session::begin_session_with_geometry(
+        session::begin_session_with_campaign_geometry(
             world,
             Role::Guest,
             PlayerId::GUEST,
             values.clone(),
             seed,
             grid,
+            campaign,
         );
     }
     let grid = world.resource::<PlanetGrid>();
@@ -1609,6 +1616,44 @@ mod tests {
         })
         .unwrap();
         (bytes, saved, ledger)
+    }
+    #[test]
+    fn e114_optional_volume_snapshot_profile_validated_without_legacy_registration_change() {
+        let (bytes, _, _) = actual_snapshot(77);
+        let mut snapshot = format_v4::decode_payload(&bytes).unwrap();
+        let a = stage_app();
+        let settings = crate::balancing::campaign::CampaignSettings::parse_fragment(include_str!(
+            "../../assets/campaign-profiles/playtest_kompakt.toml"
+        ))
+        .unwrap();
+        let frozen = FrozenCampaignProfile::freeze(settings).unwrap();
+        let mut detached = World::new();
+        detached.insert_resource(frozen.clone());
+        session::append_campaign_snapshot(&detached, &mut snapshot.states).unwrap();
+        // Historical strict registered state validation fails explicitly with
+        // new campaign metadata; a legacy peer cannot silently default it.
+        assert!(Replication::prepare_all(a.world(), &snapshot.states).is_err());
+        let encoded = format_v4::encode_payload(&snapshot).unwrap();
+        let decoded = format_v4::decode_payload(&encoded).unwrap();
+        let checked = prepare_volume_snapshot(a.world(), decoded, None).unwrap();
+        assert_eq!(checked.campaign, Some(frozen));
+        for invalid in ["__campaign_profile_v99", "__campaign_profile_v1"] {
+            let mut damaged = format_v4::decode_payload(&encoded).unwrap();
+            damaged.states.push(StateBlob {
+                key: invalid.into(),
+                data: vec![0],
+            });
+            assert!(prepare_volume_snapshot(a.world(), damaged, None).is_err());
+        }
+        let mut invalid = format_v4::decode_payload(&encoded).unwrap();
+        let blob = invalid
+            .states
+            .iter_mut()
+            .find(|b| b.key == "__campaign_profile_v1")
+            .unwrap();
+        blob.data[0] = 0;
+        assert!(prepare_volume_snapshot(a.world(), invalid, None).is_err());
+        assert!(a.world().get_resource::<FrozenCampaignProfile>().is_none());
     }
     fn offer(depth: &mut GuestDepth, w: &mut World, id: TransferId, bytes: &[u8]) {
         assert!(bytes.len() <= PAGE_BYTES);
