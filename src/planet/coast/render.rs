@@ -43,6 +43,9 @@ const COMPLETE_FIELD_CAP: usize = 24;
 const COARSE_FALLBACK_FIELD_CAP: usize = 8;
 const COARSE_FALLBACK_M: f64 = 64.0;
 const BUILDS_PER_FRAME: usize = 2;
+// In a newly exposed view, even cheap negative depth probes have a frame
+// budget. A published revision is probed once, not once per tick.
+const PROBES_PER_FRAME: usize = NEAR_PATCH_CAP;
 const COAST_VIEW_M: f64 = 650.0;
 const COMPLETE_EDGE_M: f64 = 4.0;
 const MIN_DRAW_DEPTH_M: f64 = 0.001;
@@ -505,16 +508,14 @@ fn nearby_coarse_patches(
         for key in volume.excavation.depth().changed_keys_in_hex(hex) {
             let distance = patch_center(key).distance_squared(local);
             if distance <= COARSE_FALLBACK_M * COARSE_FALLBACK_M {
-                candidates.push((key, owner, distance));
+                candidates.push((key, owner));
             }
         }
     }
-    candidates.sort_by(|a, b| a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
-    candidates.truncate(NEAR_PATCH_CAP);
+    // Candidate metadata only, bounded by the local radius and field count.
+    // Applying the surface budget here would permanently exclude a pond
+    // behind 96 merely scratched (or fully exposed but high/dry) patches.
     candidates
-        .into_iter()
-        .map(|(key, owner, _)| (key, owner))
-        .collect()
 }
 
 fn merge_partial_owners(
@@ -688,7 +689,6 @@ fn sync_water(
         .filter(|t| t.3 <= COAST_VIEW_M * COAST_VIEW_M)
         .collect();
     partial.sort_by(|a, b| a.3.total_cmp(&b.3).then(a.0.cmp(&b.0)));
-    partial.truncate(NEAR_PATCH_CAP);
     let wanted_partial = partial.iter().map(|&(key, e, _, _)| (key, e)).collect();
     let wanted_complete = complete.iter().map(|&(key, e, _)| (key, e)).collect();
     prune(&mut commands, &mut state.partial, &wanted_partial);
@@ -696,18 +696,27 @@ fn sync_water(
 
     // Independent revision ownership, no stealing terrain or network dirty
     // queues. Water is regenerated only for changed visible mesh entities.
-    let mut builds = 0;
+    let (mut builds, mut probes, mut wet) = (0, 0, 0);
     for (key, owner, coarse, _) in partial {
-        if builds >= BUILDS_PER_FRAME {
-            break;
-        }
-        if state
-            .partial
-            .get(&key)
-            .is_some_and(|entry| entry.owner == owner)
-        {
+        if wet == NEAR_PATCH_CAP {
+            // Only confirmed, actually published water occupies a slot.
+            // Free a farther mesh if nearer water just displaced it; do
+            // not forget an inexpensive negative verdict for this owner.
+            if let Some(entity) = state.partial.get(&key).and_then(|e| e.entity) {
+                state.partial.remove(&key);
+                commands.entity(entity).try_despawn();
+            }
             continue;
         }
+        let prior = state.partial.get(&key);
+        if prior.is_some_and(|entry| entry.owner == owner)
+            || builds >= BUILDS_PER_FRAME
+            || probes >= PROBES_PER_FRAME
+        {
+            wet += usize::from(prior.is_some_and(|entry| entry.entity.is_some()));
+            continue;
+        }
+        probes += 1;
         let mut any_finished = false;
         volume
             .excavation
@@ -733,6 +742,7 @@ fn sync_water(
             build_partial(&grid, volume, key),
             coarse,
         );
+        wet += usize::from(entity.is_some());
         if let Some(old) = state.partial.insert(key, Entry { owner, entity })
             && let Some(e) = old.entity
         {
@@ -921,6 +931,10 @@ impl Plugin for CoastPlugin {
             );
     }
 }
+
+#[cfg(test)]
+#[path = "water_budget_test.rs"]
+mod water_budget_test;
 
 #[cfg(test)]
 mod tests {
