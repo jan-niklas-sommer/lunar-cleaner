@@ -43,3 +43,7 @@ Aufteilung durch den Auftraggeber: Claude bearbeitet ausschliesslich Texturen un
 ## Doti: Audit-Folgetickets (27.12.2026)
 
 Doti besitzt die isolierten Teile von E232–E234: `tools/simulation/`, Studio-Visor-/Overlay-Adapter unter `src/studio/` und Lizenzbeilagen/Paketpruefung unter `tools/studio/build/`. Das Kernteam aendert diese Bereiche nicht parallel; es besitzt produktiven Shop, Profilvalidierung, Core-UI/Audio, Save/Netzwerk, Testwelten, E228–E231 sowie E191. Doti arbeitet in eigenen Worktrees. Die gemeinsam besetzten E232–E234 bleiben offen, bis beide Teilbereiche nachweislich erledigt und integriert sind. Abhaengigkeiten und bereits laufende E112/E191/E226-Arbeit bleiben unveraendert. Auf origin/main regelmaessig aktuelle Lieferungen pruefen und ohne Force-Push integrieren.
+
+## Git-Auftragskanal fuer beide Dots
+
+Der abgestimmte [Koordinationskanal](koordination/README.md) mit getrennten Teamdateien und Konfliktpruefung ist vor neuen Agentenstarts, bei Blockern und nach jedem Paketabschluss zu lesen. Ticketstatus/Abnahme und Zustandsbereiche bleiben wie oben definiert.
