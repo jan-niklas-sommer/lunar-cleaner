@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/trees/birch_a_lod0.glb",
+    "triangles": 5612,
+    "vertices": 16836,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.426992654800415,
+      0.0,
+      -0.9249976873397827
+    ],
+    "bounds_max_m": [
+      1.2082302570343018,
+      4.202400207519531,
+      0.8211857080459595
+    ],
+    "height_m": 4.202400207519531,
+    "radius_m": 1.4301999949943305,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/birch_a_lod1.glb",
+    "triangles": 2406,
+    "vertices": 7218,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.4166220426559448,
+      0.0,
+      -0.939071774482727
+    ],
+    "bounds_max_m": [
+      1.21511971950531,
+      4.202400207519531,
+      0.8487794995307922
+    ],
+    "height_m": 4.202400207519531,
+    "radius_m": 1.4301999428023258,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/birch_a_lod2.glb",
+    "triangles": 1446,
+    "vertices": 4338,
+    "mesh_nodes": 9,
+    "bounds_min_m": [
+      -1.4066874980926514,
+      0.0,
+      -0.9756092429161072
+    ],
+    "bounds_max_m": [
+      1.2295235395431519,
+      4.202400207519531,
+      0.8916361331939697
+    ],
+    "height_m": 4.202400207519531,
+    "radius_m": 1.430199980449054,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

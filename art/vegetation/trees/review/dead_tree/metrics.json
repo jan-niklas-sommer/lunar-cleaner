@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/trees/dead_tree_lod0.glb",
+    "triangles": 1080,
+    "vertices": 3240,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -1.622260332107544,
+      0.0,
+      -0.8573762774467468
+    ],
+    "bounds_max_m": [
+      1.4434365034103394,
+      3.950000047683716,
+      0.7996482253074646
+    ],
+    "height_m": 3.950000047683716,
+    "radius_m": 1.6500000261324217,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/dead_tree_lod1.glb",
+    "triangles": 690,
+    "vertices": 2070,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -1.6197130680084229,
+      0.0,
+      -0.8560998439788818
+    ],
+    "bounds_max_m": [
+      1.443824052810669,
+      3.950000047683716,
+      0.7984278798103333
+    ],
+    "height_m": 3.950000047683716,
+    "radius_m": 1.6499999482501588,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/dead_tree_lod2.glb",
+    "triangles": 442,
+    "vertices": 1326,
+    "mesh_nodes": 4,
+    "bounds_min_m": [
+      -1.6231342554092407,
+      0.0,
+      -0.8540183305740356
+    ],
+    "bounds_max_m": [
+      1.444595217704773,
+      3.950000047683716,
+      0.8001027703285217
+    ],
+    "height_m": 3.950000047683716,
+    "radius_m": 1.6500000107996524,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

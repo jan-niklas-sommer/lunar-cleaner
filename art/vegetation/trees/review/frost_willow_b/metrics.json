@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/trees/frost_willow_b_lod0.glb",
+    "triangles": 7424,
+    "vertices": 22272,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -1.233896017074585,
+      0.0,
+      -0.9595823884010315
+    ],
+    "bounds_max_m": [
+      1.0866851806640625,
+      1.7599999904632568,
+      0.8681206107139587
+    ],
+    "height_m": 1.7599999904632568,
+    "radius_m": 1.2799999823938353,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/frost_willow_b_lod1.glb",
+    "triangles": 3194,
+    "vertices": 9582,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -1.2280573844909668,
+      0.0,
+      -0.9289143085479736
+    ],
+    "bounds_max_m": [
+      1.096440076828003,
+      1.7599999904632568,
+      0.8866977095603943
+    ],
+    "height_m": 1.7599999904632568,
+    "radius_m": 1.2800000020695577,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/frost_willow_b_lod2.glb",
+    "triangles": 1842,
+    "vertices": 5526,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -1.2217679023742676,
+      0.0,
+      -0.9308614134788513
+    ],
+    "bounds_max_m": [
+      1.0885562896728516,
+      1.7599999904632568,
+      0.905345618724823
+    ],
+    "height_m": 1.7599999904632568,
+    "radius_m": 1.280000012948262,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

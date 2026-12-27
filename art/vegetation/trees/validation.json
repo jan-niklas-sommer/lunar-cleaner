@@ -1,0 +1,218 @@
+{
+  "model_count": 7,
+  "glb_count": 21,
+  "checks": "GLB header/accessors, finite, Ground identity, normals, winding, duplicate triangular faces, exact manifest bounds/SHA256, LOD reduction; deliberate branch/leaf joints can overlap; no blanket mesh-intersection clearance",
+  "errors": [],
+  "models": [
+    {
+      "file": "birch_a_lod0.glb",
+      "triangles": 5612,
+      "min_y_m": 0.0,
+      "height_m": 4.202400207519531,
+      "footprint_radius_m": 1.4301999949943307,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "579b7b61780ef9ca43b6c99c6404a39215e253bb157176da5ea7af57301dcde1"
+    },
+    {
+      "file": "birch_a_lod1.glb",
+      "triangles": 2406,
+      "min_y_m": 0.0,
+      "height_m": 4.202400207519531,
+      "footprint_radius_m": 1.430199942802326,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "1d922c565d610264d2f3944823ef315106ebaf45b84fc7f4db796aaf1b6b045b"
+    },
+    {
+      "file": "birch_a_lod2.glb",
+      "triangles": 1446,
+      "min_y_m": 0.0,
+      "height_m": 4.202400207519531,
+      "footprint_radius_m": 1.4301999804490542,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "0368f6255ff6112ac92a308ed1503d7c59b0d1e99ad18beeddcf4d40c9215793"
+    },
+    {
+      "file": "birch_b_lod0.glb",
+      "triangles": 8848,
+      "min_y_m": 0.0,
+      "height_m": 5.508200168609619,
+      "footprint_radius_m": 2.141699940557884,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "ef9e595367176369fe4b60e49302f1589c01b947a6dc0de390cc8e80ca3b96f6"
+    },
+    {
+      "file": "birch_b_lod1.glb",
+      "triangles": 3738,
+      "min_y_m": 0.0,
+      "height_m": 5.508200168609619,
+      "footprint_radius_m": 2.1416999096865483,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "f12d612ef3e8a4f2ccd997fdab0738051cabf01692e1dd5e78966177b4a3e0ee"
+    },
+    {
+      "file": "birch_b_lod2.glb",
+      "triangles": 2266,
+      "min_y_m": 0.0,
+      "height_m": 5.508200168609619,
+      "footprint_radius_m": 2.141699983975085,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "3f4a50d912571b45db156740a589081ac2e2de059882b4edfb2d4ef416f116dc"
+    },
+    {
+      "file": "frost_willow_a_lod0.glb",
+      "triangles": 5730,
+      "min_y_m": 0.0,
+      "height_m": 1.2200000286102295,
+      "footprint_radius_m": 1.0500000304209212,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "f9d93b753a257dea7afaeffdaf529c416d8d98f4d2fd95e3773ae9d3cd58560c"
+    },
+    {
+      "file": "frost_willow_a_lod1.glb",
+      "triangles": 2484,
+      "min_y_m": 0.0,
+      "height_m": 1.2200000286102295,
+      "footprint_radius_m": 1.0499999443826427,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "cabc1411454f656fb11e64d6a7621536765e2c9cfae3fde4430942b891629d0b"
+    },
+    {
+      "file": "frost_willow_a_lod2.glb",
+      "triangles": 1432,
+      "min_y_m": 0.0,
+      "height_m": 1.2200000286102295,
+      "footprint_radius_m": 1.0500000461839027,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "b3a53b24ffdabd72025887a4a7c60e2ccc2edff4e9228bcb9a1ec4b3390b6119"
+    },
+    {
+      "file": "frost_willow_b_lod0.glb",
+      "triangles": 7424,
+      "min_y_m": 0.0,
+      "height_m": 1.7599999904632568,
+      "footprint_radius_m": 1.2799999823938353,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "70ac8e042392560fe37ec61f59fce620b63ba0224a37e60467b8d9fee68a6ddd"
+    },
+    {
+      "file": "frost_willow_b_lod1.glb",
+      "triangles": 3194,
+      "min_y_m": 0.0,
+      "height_m": 1.7599999904632568,
+      "footprint_radius_m": 1.2800000020695577,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "83fce9d459e88e946e82e90cde3a8a8dbb6e2f53a7cbd744fbc80a0668b6dc0c"
+    },
+    {
+      "file": "frost_willow_b_lod2.glb",
+      "triangles": 1842,
+      "min_y_m": 0.0,
+      "height_m": 1.7599999904632568,
+      "footprint_radius_m": 1.280000012948262,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "d68a92a75d8f34ed8d05cb5cdbb149f5d335943356a8ca057ef9cb16ad4a49c5"
+    },
+    {
+      "file": "frost_willow_c_lod0.glb",
+      "triangles": 9118,
+      "min_y_m": 0.0,
+      "height_m": 2.4200000762939453,
+      "footprint_radius_m": 1.5700000292912188,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "d7d436ff25ef41dde44e89749e9531d95072805ba562b646e263bcd0ec59e11b"
+    },
+    {
+      "file": "frost_willow_c_lod1.glb",
+      "triangles": 3904,
+      "min_y_m": 0.0,
+      "height_m": 2.4200000762939453,
+      "footprint_radius_m": 1.5700000101692344,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "209c57e5a300f480f1e8548417db47f867f11573095c143b7daf0097d3e91f44"
+    },
+    {
+      "file": "frost_willow_c_lod2.glb",
+      "triangles": 2252,
+      "min_y_m": 0.0,
+      "height_m": 2.4200000762939453,
+      "footprint_radius_m": 1.569999964232835,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "a75030f4a2bc34f77d9d9908835f9c231285c2278d1206a11f12b18aefe0b975"
+    },
+    {
+      "file": "broadleaf_canopy_lod0.glb",
+      "triangles": 10356,
+      "min_y_m": -0.0012256854679435492,
+      "height_m": 5.25,
+      "footprint_radius_m": 3.0999999266882607,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "6087b95fe91771d681a36fe4b8107ec1a4379bb25312ed34de785b233a78ba0b"
+    },
+    {
+      "file": "broadleaf_canopy_lod1.glb",
+      "triangles": 4350,
+      "min_y_m": -0.0011965564917773008,
+      "height_m": 5.25,
+      "footprint_radius_m": 3.0999999266882607,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "79744bddce490de302668aec8a0f267b09212cfa6fb80a05058b9ea2f27da16d"
+    },
+    {
+      "file": "broadleaf_canopy_lod2.glb",
+      "triangles": 2662,
+      "min_y_m": -0.001146989525295794,
+      "height_m": 5.25,
+      "footprint_radius_m": 3.0999999315627993,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "74dba075f24a94298ab4c497decb5529549bf0245a113862e1e5dd707970b470"
+    },
+    {
+      "file": "dead_tree_lod0.glb",
+      "triangles": 1080,
+      "min_y_m": 0.0,
+      "height_m": 3.950000047683716,
+      "footprint_radius_m": 1.6500000261324217,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "e0b9b25fd865ac890dd065240c19b0490225ff9cd9a97cd749e81d1768f0e570"
+    },
+    {
+      "file": "dead_tree_lod1.glb",
+      "triangles": 690,
+      "min_y_m": 0.0,
+      "height_m": 3.950000047683716,
+      "footprint_radius_m": 1.6499999482501586,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "d594193e50cf776000698c3a6380c8f8421448719b5a688f41267902bbb81ddb"
+    },
+    {
+      "file": "dead_tree_lod2.glb",
+      "triangles": 442,
+      "min_y_m": 0.0,
+      "height_m": 3.950000047683716,
+      "footprint_radius_m": 1.6500000107996524,
+      "duplicate_faces": 0,
+      "invalid_faces": 0,
+      "sha256": "9f8819ea54f2d1fd131fb94a6d5bf077d5a1b6adac2018ce566859357276258d"
+    }
+  ]
+}

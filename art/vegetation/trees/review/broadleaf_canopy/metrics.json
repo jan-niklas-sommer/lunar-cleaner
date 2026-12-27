@@ -1,0 +1,65 @@
+[
+  {
+    "file": "art/vegetation/trees/broadleaf_canopy_lod0.glb",
+    "triangles": 10356,
+    "vertices": 31068,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -2.9476535320281982,
+      -0.0012256854679435492,
+      -2.8738269805908203
+    ],
+    "bounds_max_m": [
+      3.0632033348083496,
+      5.25,
+      2.6622445583343506
+    ],
+    "height_m": 5.2512256854679435,
+    "radius_m": 3.0999999266882607,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/broadleaf_canopy_lod1.glb",
+    "triangles": 4350,
+    "vertices": 13050,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -3.087887763977051,
+      -0.0011965564917773008,
+      -2.965730905532837
+    ],
+    "bounds_max_m": [
+      3.0640814304351807,
+      5.25,
+      2.852820873260498
+    ],
+    "height_m": 5.251196556491777,
+    "radius_m": 3.0999999266882607,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  },
+  {
+    "file": "art/vegetation/trees/broadleaf_canopy_lod2.glb",
+    "triangles": 2662,
+    "vertices": 7986,
+    "mesh_nodes": 8,
+    "bounds_min_m": [
+      -3.046978235244751,
+      -0.001146989525295794,
+      -2.989861488342285
+    ],
+    "bounds_max_m": [
+      3.049654006958008,
+      5.25,
+      2.8560361862182617
+    ],
+    "height_m": 5.251146989525296,
+    "radius_m": 3.0999999315627993,
+    "ground_named": true,
+    "finite": true,
+    "degenerate_faces": 0
+  }
+]

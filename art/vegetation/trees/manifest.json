@@ -1,0 +1,687 @@
+{
+  "license": "Project-original (no third-party geometry or textures)",
+  "source": "original deterministic procedural botanic forms; existing E92 assets only visual/metric reference",
+  "version": 1,
+  "models": [
+    {
+      "id": "birch_a",
+      "replaces": "birch_a",
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 4.2024,
+      "target_footprint_radius_m": 1.4302,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "birch_a_lod0.glb",
+          "sha256": "579b7b61780ef9ca43b6c99c6404a39215e253bb157176da5ea7af57301dcde1",
+          "triangles": 5612,
+          "bounds_min_m": [
+            -1.426992659920032,
+            0.0,
+            -0.9249976833439587
+          ],
+          "bounds_max_m": [
+            1.2082302633116,
+            4.2024,
+            0.8211857194170894
+          ],
+          "height_m": 4.2024,
+          "footprint_radius_m": 1.4302,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 60
+        },
+        {
+          "lod": 1,
+          "file": "birch_a_lod1.glb",
+          "sha256": "1d922c565d610264d2f3944823ef315106ebaf45b84fc7f4db796aaf1b6b045b",
+          "triangles": 2406,
+          "bounds_min_m": [
+            -1.4166221013787161,
+            0.0,
+            -0.9390717915082079
+          ],
+          "bounds_max_m": [
+            1.2151197279424193,
+            4.2024,
+            0.8487795283995165
+          ],
+          "height_m": 4.2024,
+          "footprint_radius_m": 1.4302,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 39
+        },
+        {
+          "lod": 2,
+          "file": "birch_a_lod2.glb",
+          "sha256": "0368f6255ff6112ac92a308ed1503d7c59b0d1e99ad18beeddcf4d40c9215793",
+          "triangles": 1446,
+          "bounds_min_m": [
+            -1.4066875178870462,
+            0.0,
+            -0.9756092342374841
+          ],
+          "bounds_max_m": [
+            1.2295235472839956,
+            4.2024,
+            0.8916361448484136
+          ],
+          "height_m": 4.2024,
+          "footprint_radius_m": 1.4302,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 24
+        }
+      ]
+    },
+    {
+      "id": "birch_b",
+      "replaces": "birch_b",
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 5.5082,
+      "target_footprint_radius_m": 2.1417,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "birch_b_lod0.glb",
+          "sha256": "ef9e595367176369fe4b60e49302f1589c01b947a6dc0de390cc8e80ca3b96f6",
+          "triangles": 8848,
+          "bounds_min_m": [
+            -2.098307638882643,
+            0.0,
+            -1.9188483941545151
+          ],
+          "bounds_max_m": [
+            1.891832658504632,
+            5.5082,
+            1.6640758654353593
+          ],
+          "height_m": 5.5082,
+          "footprint_radius_m": 2.1417,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 100
+        },
+        {
+          "lod": 1,
+          "file": "birch_b_lod1.glb",
+          "sha256": "f12d612ef3e8a4f2ccd997fdab0738051cabf01692e1dd5e78966177b4a3e0ee",
+          "triangles": 3738,
+          "bounds_min_m": [
+            -2.0663593693554105,
+            0.0,
+            -1.8072209962375834
+          ],
+          "bounds_max_m": [
+            1.8251939324216395,
+            5.5082,
+            1.5698034912275616
+          ],
+          "height_m": 5.5082,
+          "footprint_radius_m": 2.1417000000000006,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 65
+        },
+        {
+          "lod": 2,
+          "file": "birch_b_lod2.glb",
+          "sha256": "3f4a50d912571b45db156740a589081ac2e2de059882b4edfb2d4ef416f116dc",
+          "triangles": 2266,
+          "bounds_min_m": [
+            -2.046422818237149,
+            0.0,
+            -1.915051223108159
+          ],
+          "bounds_max_m": [
+            1.9603445382546925,
+            5.5082,
+            1.6966235603677533
+          ],
+          "height_m": 5.5082,
+          "footprint_radius_m": 2.1417,
+          "material_names": [
+            "birch_cream",
+            "birch_deep",
+            "birch_gold",
+            "birch_leaf",
+            "birch_lichen",
+            "birch_light",
+            "birch_mark",
+            "birch_mid",
+            "birch_shade"
+          ],
+          "attachment_count": 40
+        }
+      ]
+    },
+    {
+      "id": "frost_willow_a",
+      "replaces": null,
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 1.22,
+      "target_footprint_radius_m": 1.05,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "frost_willow_a_lod0.glb",
+          "sha256": "f9d93b753a257dea7afaeffdaf529c416d8d98f4d2fd95e3773ae9d3cd58560c",
+          "triangles": 5730,
+          "bounds_min_m": [
+            -1.0499552184126824,
+            0.0,
+            -0.8196693751800544
+          ],
+          "bounds_max_m": [
+            0.8478282132518692,
+            1.22,
+            0.7134841927881028
+          ],
+          "height_m": 1.22,
+          "footprint_radius_m": 1.05,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 63
+        },
+        {
+          "lod": 1,
+          "file": "frost_willow_a_lod1.glb",
+          "sha256": "cabc1411454f656fb11e64d6a7621536765e2c9cfae3fde4430942b891629d0b",
+          "triangles": 2484,
+          "bounds_min_m": [
+            -1.0491712649323182,
+            0.0,
+            -0.8359121431779107
+          ],
+          "bounds_max_m": [
+            0.8570929213375601,
+            1.22,
+            0.6848943445140234
+          ],
+          "height_m": 1.22,
+          "footprint_radius_m": 1.05,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 42
+        },
+        {
+          "lod": 2,
+          "file": "frost_willow_a_lod2.glb",
+          "sha256": "b3a53b24ffdabd72025887a4a7c60e2ccc2edff4e9228bcb9a1ec4b3390b6119",
+          "triangles": 1432,
+          "bounds_min_m": [
+            -1.0473898184593544,
+            0.0,
+            -0.8515228195434364
+          ],
+          "bounds_max_m": [
+            0.8656382657428303,
+            1.22,
+            0.6865099524777359
+          ],
+          "height_m": 1.22,
+          "footprint_radius_m": 1.05,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 24
+        }
+      ]
+    },
+    {
+      "id": "frost_willow_b",
+      "replaces": null,
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 1.76,
+      "target_footprint_radius_m": 1.28,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "frost_willow_b_lod0.glb",
+          "sha256": "70ac8e042392560fe37ec61f59fce620b63ba0224a37e60467b8d9fee68a6ddd",
+          "triangles": 7424,
+          "bounds_min_m": [
+            -1.2338960363705465,
+            0.0,
+            -0.9595823962631396
+          ],
+          "bounds_max_m": [
+            1.0866851221257918,
+            1.76,
+            0.8681206207907701
+          ],
+          "height_m": 1.76,
+          "footprint_radius_m": 1.28,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 84
+        },
+        {
+          "lod": 1,
+          "file": "frost_willow_b_lod1.glb",
+          "sha256": "83fce9d459e88e946e82e90cde3a8a8dbb6e2f53a7cbd744fbc80a0668b6dc0c",
+          "triangles": 3194,
+          "bounds_min_m": [
+            -1.2280573837704472,
+            0.0,
+            -0.9289143373899403
+          ],
+          "bounds_max_m": [
+            1.0964400853310974,
+            1.76,
+            0.8866976926715396
+          ],
+          "height_m": 1.76,
+          "footprint_radius_m": 1.28,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 56
+        },
+        {
+          "lod": 2,
+          "file": "frost_willow_b_lod2.glb",
+          "sha256": "d68a92a75d8f34ed8d05cb5cdbb149f5d335943356a8ca057ef9cb16ad4a49c5",
+          "triangles": 1842,
+          "bounds_min_m": [
+            -1.2217678867715493,
+            0.0,
+            -0.9308614088325801
+          ],
+          "bounds_max_m": [
+            1.0885562876729182,
+            1.76,
+            0.9053455891202544
+          ],
+          "height_m": 1.76,
+          "footprint_radius_m": 1.28,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 32
+        }
+      ]
+    },
+    {
+      "id": "frost_willow_c",
+      "replaces": null,
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 2.42,
+      "target_footprint_radius_m": 1.57,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "frost_willow_c_lod0.glb",
+          "sha256": "d7d436ff25ef41dde44e89749e9531d95072805ba562b646e263bcd0ec59e11b",
+          "triangles": 9118,
+          "bounds_min_m": [
+            -1.4705733479430376,
+            0.0,
+            -1.1051614628454092
+          ],
+          "bounds_max_m": [
+            1.3443581566138374,
+            2.42,
+            1.2087992601366806
+          ],
+          "height_m": 2.42,
+          "footprint_radius_m": 1.57,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 105
+        },
+        {
+          "lod": 1,
+          "file": "frost_willow_c_lod1.glb",
+          "sha256": "209c57e5a300f480f1e8548417db47f867f11573095c143b7daf0097d3e91f44",
+          "triangles": 3904,
+          "bounds_min_m": [
+            -1.4638087742663912,
+            0.0,
+            -1.1235497132915209
+          ],
+          "bounds_max_m": [
+            1.4312641151575094,
+            2.42,
+            1.1507933306179903
+          ],
+          "height_m": 2.42,
+          "footprint_radius_m": 1.57,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 70
+        },
+        {
+          "lod": 2,
+          "file": "frost_willow_c_lod2.glb",
+          "sha256": "a75030f4a2bc34f77d9d9908835f9c231285c2278d1206a11f12b18aefe0b975",
+          "triangles": 2252,
+          "bounds_min_m": [
+            -1.5172532415051425,
+            0.0,
+            -1.2080410086649662
+          ],
+          "bounds_max_m": [
+            1.4805299575533473,
+            2.42,
+            1.1933108697482224
+          ],
+          "height_m": 2.42,
+          "footprint_radius_m": 1.57,
+          "material_names": [
+            "willow_bark",
+            "willow_bark_shade",
+            "willow_deep",
+            "willow_gold",
+            "willow_leaf",
+            "willow_light",
+            "willow_mid",
+            "willow_tip"
+          ],
+          "attachment_count": 40
+        }
+      ]
+    },
+    {
+      "id": "broadleaf_canopy",
+      "replaces": null,
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 5.25,
+      "target_footprint_radius_m": 3.1,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "broadleaf_canopy_lod0.glb",
+          "sha256": "6087b95fe91771d681a36fe4b8107ec1a4379bb25312ed34de785b233a78ba0b",
+          "triangles": 10356,
+          "bounds_min_m": [
+            -2.947653456759655,
+            -0.0012256855039075663,
+            -2.8738270845505975
+          ],
+          "bounds_max_m": [
+            3.063203408159881,
+            5.25,
+            2.662244634874991
+          ],
+          "height_m": 5.25,
+          "footprint_radius_m": 3.1,
+          "material_names": [
+            "oak_bark",
+            "oak_bark_shade",
+            "oak_deep",
+            "oak_gold",
+            "oak_leaf",
+            "oak_light",
+            "oak_mid",
+            "oak_tip"
+          ],
+          "attachment_count": 120
+        },
+        {
+          "lod": 1,
+          "file": "broadleaf_canopy_lod1.glb",
+          "sha256": "79744bddce490de302668aec8a0f267b09212cfa6fb80a05058b9ea2f27da16d",
+          "triangles": 4350,
+          "bounds_min_m": [
+            -3.087887778654454,
+            -0.0011965564491120565,
+            -2.9657309813440658
+          ],
+          "bounds_max_m": [
+            3.0640815374878057,
+            5.25,
+            2.852820897535989
+          ],
+          "height_m": 5.25,
+          "footprint_radius_m": 3.1,
+          "material_names": [
+            "oak_bark",
+            "oak_bark_shade",
+            "oak_deep",
+            "oak_gold",
+            "oak_leaf",
+            "oak_light",
+            "oak_mid",
+            "oak_tip"
+          ],
+          "attachment_count": 78
+        },
+        {
+          "lod": 2,
+          "file": "broadleaf_canopy_lod2.glb",
+          "sha256": "74dba075f24a94298ab4c497decb5529549bf0245a113862e1e5dd707970b470",
+          "triangles": 2662,
+          "bounds_min_m": [
+            -3.046978182326063,
+            -0.0011469894944036365,
+            -2.98986145330865
+          ],
+          "bounds_max_m": [
+            3.0496540725013492,
+            5.25,
+            2.8560362785843827
+          ],
+          "height_m": 5.25,
+          "footprint_radius_m": 3.1000000000000005,
+          "material_names": [
+            "oak_bark",
+            "oak_bark_shade",
+            "oak_deep",
+            "oak_gold",
+            "oak_leaf",
+            "oak_light",
+            "oak_mid",
+            "oak_tip"
+          ],
+          "attachment_count": 48
+        }
+      ]
+    },
+    {
+      "id": "dead_tree",
+      "replaces": null,
+      "kind": "tree",
+      "ground_anchor": "Ground",
+      "axis": "+Y up, +X right, -Z forward",
+      "target_height_m": 3.95,
+      "target_footprint_radius_m": 1.65,
+      "lods": [
+        {
+          "lod": 0,
+          "file": "dead_tree_lod0.glb",
+          "sha256": "e0b9b25fd865ac890dd065240c19b0490225ff9cd9a97cd749e81d1768f0e570",
+          "triangles": 1080,
+          "bounds_min_m": [
+            -1.6222603034824967,
+            0.0,
+            -0.857376294397617
+          ],
+          "bounds_max_m": [
+            1.4434364575581105,
+            3.9499999999999997,
+            0.7996482379738157
+          ],
+          "height_m": 3.9499999999999997,
+          "footprint_radius_m": 1.65,
+          "material_names": [
+            "dead_bark",
+            "dead_cut",
+            "dead_shade",
+            "dead_worn"
+          ],
+          "attachment_count": 0
+        },
+        {
+          "lod": 1,
+          "file": "dead_tree_lod1.glb",
+          "sha256": "d594193e50cf776000698c3a6380c8f8421448719b5a688f41267902bbb81ddb",
+          "triangles": 690,
+          "bounds_min_m": [
+            -1.6197130994047426,
+            0.0,
+            -0.8560998177308304
+          ],
+          "bounds_max_m": [
+            1.4438240374461881,
+            3.9500000000000006,
+            0.7984278772793986
+          ],
+          "height_m": 3.9500000000000006,
+          "footprint_radius_m": 1.6499999999999997,
+          "material_names": [
+            "dead_bark",
+            "dead_cut",
+            "dead_shade",
+            "dead_worn"
+          ],
+          "attachment_count": 0
+        },
+        {
+          "lod": 2,
+          "file": "dead_tree_lod2.glb",
+          "sha256": "9f8819ea54f2d1fd131fb94a6d5bf077d5a1b6adac2018ce566859357276258d",
+          "triangles": 442,
+          "bounds_min_m": [
+            -1.6231342427725526,
+            0.0,
+            -0.8540183507827515
+          ],
+          "bounds_max_m": [
+            1.4445952554297763,
+            3.95,
+            0.8001027953477211
+          ],
+          "height_m": 3.95,
+          "footprint_radius_m": 1.65,
+          "material_names": [
+            "dead_bark",
+            "dead_cut",
+            "dead_shade",
+            "dead_worn"
+          ],
+          "attachment_count": 0
+        }
+      ]
+    }
+  ]
+}
