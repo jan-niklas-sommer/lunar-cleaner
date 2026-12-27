@@ -244,8 +244,8 @@
     },
     {
       "task": "E227-DOT-R4-SURFACE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/planet/smooth_surface.rs",
         "src/planet/surface_query.rs",
@@ -253,8 +253,8 @@
         "src/automation/robots.rs",
         "docs/abnahme/E227-smooth-surface-doti.md"
       ],
-      "note": "Shared source 4fe23d2 plus af080c3 real robot local invalidation; renderer paired, CPU and real opt-in native proof pending",
-      "updated": "2026-12-27T18:33:15+00:00"
+      "note": "R7 now focused on confirmed natural Cartesian 8m macro-column boundary; conservative continuous shared rendering/support, actual R25 native ray proof, retain E97 mass and contact",
+      "updated": "2026-12-27T20:35:43+00:00"
     },
     {
       "task": "E134-DOT-COCKPIT",
@@ -584,15 +584,15 @@
     },
     {
       "task": "E161-DOT-LIVE-RULES",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/net/mode_sync.rs",
         "src/session/rules.rs",
         "docs/abnahme/E161-live-doti.md"
       ],
-      "note": "Actual host-only validated profile revision same lineage and tick, no geometry/remuneration/achievement retroactivity, coordinate E197 and central net hooks",
-      "updated": "2026-12-27T19:56:53+00:00"
+      "note": "Source 9cff076/f825c88/8bc4b1b + exact supporting hooks central candidate; native and corrected fixture checks pending",
+      "updated": "2026-12-27T20:23:43+00:00"
     },
     {
       "task": "E126-DOT-STATION-LIGHT",
@@ -657,8 +657,8 @@
     },
     {
       "task": "E120-DOT-LOCALE-FINAL",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/ui/locale.rs",
         "src/ui/hud.rs",
@@ -667,18 +667,18 @@
         "src/ui/join_ready.rs",
         "docs/abnahme/E120-live-localization-doti.md"
       ],
-      "note": "Complete actual missing known dynamic gameplay/save/connection localization at presentation boundary; central Session UI and victory owned by other agents",
-      "updated": "2026-12-27T20:10:31+00:00"
+      "note": "Source 9421041 and fixture-only f73ae5c; 861/862 R25, final retry pending",
+      "updated": "2026-12-27T20:29:45+00:00"
     },
     {
       "task": "E129-E130-DOT-DRIVE-ADAPTER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E129-E130-drive-adapter-doti.md"
       ],
-      "note": "Actual station structure support and collision in E109, no invisible buildings or debit, maintain source original models and ordinary terrain; existing Doti-ready drive.rs/terrain_contact.rs/homebase/station scope coordinated",
-      "updated": "2026-12-27T20:10:50+00:00"
+      "note": "Source 433f5a7 + a3be1ca true station support vehicle/robot paths, original model and native route gates remain",
+      "updated": "2026-12-27T20:23:43+00:00"
     },
     {
       "task": "E202-DOT-LIVE-REACTIONS",
@@ -688,8 +688,8 @@
         "src/planet/reaction_runtime.rs",
         "docs/abnahme/E202-live-doti.md"
       ],
-      "note": "Actual natural environment heat source lifecycle and precise confirmed receipts, existing Doti-ready reactions.rs reused; no artificial sources, no payment duplicate",
-      "updated": "2026-12-27T20:12:15+00:00"
+      "note": "Source 82124a3 ready; now original natural geological source art, bounded lifecycle and explicit distinct environment cause contract",
+      "updated": "2026-12-27T20:29:46+00:00"
     },
     {
       "task": "E162-DOT-SANDBOX-TOOLS",
@@ -700,8 +700,8 @@
         "src/game/sandbox.rs",
         "docs/abnahme/E162-live-doti.md"
       ],
-      "note": "Actual marked sandbox host policy and safe native tools, no Infinity or regular campaign mutation, central existing real paths only",
-      "updated": "2026-12-27T20:16:51+00:00"
+      "note": "Source b86d434 ready; actual typed sandbox registration, authorized local mode and atomic optional replica in progress",
+      "updated": "2026-12-27T20:35:43+00:00"
     },
     {
       "task": "E128-DOT-GEOLOGY-REVENUE",
@@ -712,8 +712,43 @@
         "src/economy/research.rs",
         "docs/abnahme/E128-geology-live-doti.md"
       ],
-      "note": "Actual prospective confirmed geology research revenue using exact E101 receipt accounting without retroactive payout or old-save corruption; coordinate shared economy and persistence",
-      "updated": "2026-12-27T20:16:51+00:00"
+      "note": "Source 1737838 ready; central actual E101 prospective premium, bounded optional save/net and exact statistics integration in isolated branch",
+      "updated": "2026-12-27T20:29:46+00:00"
+    },
+    {
+      "task": "E129-E130-DOT-CENTRAL-STATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/game.rs",
+        "docs/abnahme/E129-E130-central-doti.md"
+      ],
+      "note": "Real station and existing upgrade authority registration/save/delta hooks, existing Doti-ready station and session/save/net scopes reused; fail-closed missing Claude art",
+      "updated": "2026-12-27T20:23:43+00:00"
+    },
+    {
+      "task": "E134-DOT-COCKPIT-COMFORT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/ui/cockpit_settings.rs",
+        "src/preferences.rs",
+        "docs/abnahme/E134-cockpit-comfort-doti.md"
+      ],
+      "note": "Source 76e7c25 actual local cockpit settings; central registration and native settings evidence pending",
+      "updated": "2026-12-27T20:34:29+00:00"
+    },
+    {
+      "task": "E51-DOT-LIVE-WORLD-AUDIO",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/audio/world.rs",
+        "assets/audio/world/",
+        "docs/abnahme/E51-live-doti.md"
+      ],
+      "note": "Actual distance/landing/supply/robot/world loops with existing asset bank; no synthetic audio proof",
+      "updated": "2026-12-27T20:29:45+00:00"
     }
   ],
   "acks": [
@@ -741,5 +776,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T20:16:51+00:00"
+  "reported_at": "2026-12-27T20:35:44+00:00"
 }
