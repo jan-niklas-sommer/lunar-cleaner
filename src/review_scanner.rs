@@ -252,54 +252,58 @@ fn book_heat(
         Ok(())
     }))
 }
-fn thin_or_crystal(world: &mut World, p: &Plan, crystal: bool) -> Result<(), String> {
-    let (wanted, family, per_cell) = {
-        let v = world
-            .resource::<IceWorld>()
-            .volume()
-            .ok_or("review requires volume")?;
-        let wanted = if crystal {
-            p.column
-                .layers()
-                .iter()
-                .rev()
-                .take_while(|l| l.material != MaterialId::Crystal as u8)
-                .map(|l| l.depth_mm)
-                .sum()
-        } else {
-            p.column.layers().last().ok_or("empty column")?.depth_mm - 1
-        };
-        let rules = v.rules.for_cell_area(p.area)?;
-        let family = ToolFamily::Plasma; // explicit accelerator for this fixture
-        // Find minimal per-cell offer with the real E97 melt_cell function.
-        // Equal-area cells in the verified single field share the equal budget.
-        let mut hi = 1u64;
-        let removed = |u| {
-            melt_cell(&p.column, DepthCell::UNCHANGED, family, u, &rules)
-                .map(|m| m.next.removed_mm)
-                .map_err(|e| e.to_string())
-        };
-        while removed(hi)? < wanted {
-            hi = hi.checked_mul(2).ok_or("heat budget overflow")?;
-        }
-        let mut lo = 0u64;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if removed(mid)? < wanted {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        if removed(lo)? != wanted {
-            return Err("no exact integer millimetre offer".into());
-        }
-        (wanted, family, lo)
+fn thin_offer(v: &VolumeRound, p: &Plan, crystal: bool) -> Result<(u32, ThermalHit), String> {
+    let wanted = if crystal {
+        p.column
+            .layers()
+            .iter()
+            .rev()
+            .take_while(|l| l.material != MaterialId::Crystal as u8)
+            .map(|l| l.depth_mm)
+            .sum()
+    } else {
+        p.column.layers().last().ok_or("empty column")?.depth_mm - 1
     };
+    let rules = v.rules.for_cell_area(p.area)?;
+    let family = ToolFamily::Plasma; // explicit accelerator for this fixture
+    // Find minimal per-cell offer with the real E97 melt_cell function.
+    // Equal-area cells in the verified single field share the equal budget.
+    let mut hi = 1u64;
+    let removed = |u| {
+        melt_cell(&p.column, DepthCell::UNCHANGED, family, u, &rules)
+            .map(|m| m.next.removed_mm)
+            .map_err(|e| e.to_string())
+    };
+    while removed(hi)? < wanted {
+        hi = hi.checked_mul(2).ok_or("heat budget overflow")?;
+    }
+    let mut lo = 0u64;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if removed(mid)? < wanted {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    if removed(lo)? != wanted {
+        return Err("no exact integer millimetre offer".into());
+    }
     let thermal = ThermalHit {
         family,
-        energy_uj: per_cell.checked_mul(p.count).ok_or("disc heat overflow")?,
+        energy_uj: lo.checked_mul(p.count).ok_or("disc heat overflow")?,
     };
+    Ok((wanted, thermal))
+}
+fn thin_or_crystal(world: &mut World, p: &Plan, crystal: bool) -> Result<(), String> {
+    let (wanted, thermal) = thin_offer(
+        world
+            .resource::<IceWorld>()
+            .volume()
+            .ok_or("review requires volume")?,
+        p,
+        crystal,
+    )?;
     book_heat(
         world,
         p.dir,
@@ -801,4 +805,121 @@ pub(crate) fn frame(world: &mut World, frame: u32, case: &str) {
             r.failed = true;
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        balancing::strata::WorldSeed,
+        game::home_base::HomeBase,
+        tools::{
+            breath,
+            thermal::{self, ToolEmission},
+        },
+    };
+
+    #[test]
+    fn native_scanner_plan_real_uniform_cut_and_ineffective_breath_preflight() {
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(42), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let world = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+        let plan = target(&grid, &world).expect("bounded native real Snow/Crystal disc in seed 42");
+        println!(
+            "E106 native plan: hex={} raster_cells={} cell_area_m2={:.9} baseline={:?}",
+            plan.hex.0,
+            plan.count,
+            plan.area,
+            plan.column.layers()
+        );
+        for crystal in [false, true] {
+            let mut world = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
+            let mut ledger = Ledger::default();
+            let (want, heat) = thin_offer(&world, &plan, crystal).unwrap();
+            let h = VolumeHit {
+                surface: SurfaceHit {
+                    cause: Cause::Player(PlayerId::HOST),
+                    shape: HitShape::Disc {
+                        center: plan.dir,
+                        radius_m: WIDTH,
+                    },
+                    max_area_m2: None,
+                    thermal: Some(heat),
+                },
+                thermal: heat,
+            };
+            let (_, receipt) = world.process(&grid, &values, &mut ledger, &[h]).unwrap();
+            assert!(receipt.is_some() && ledger.earned > 0.0);
+            let baseline = world.strata.baseline(&grid, &world.relief);
+            let c = world
+                .excavation
+                .sample_at(&grid, &baseline, plan.dir)
+                .unwrap();
+            assert_eq!(c.cell.removed_mm, want);
+            let current = if crystal {
+                MaterialId::Crystal
+            } else {
+                MaterialId::Snow
+            };
+            assert_eq!(c.exposed(), Some(current));
+            let reading = scan::read(&grid, &world, plan.dir, "atem", 3).unwrap();
+            assert_eq!(reading.material, Some(current));
+            if !crystal {
+                assert_eq!(reading.layers[0], (MaterialId::Snow, 0.001));
+                assert!(
+                    reading
+                        .layers
+                        .iter()
+                        .any(|(m, _)| *m == MaterialId::Crystal)
+                );
+            } else {
+                let before = (
+                    ledger.money.to_bits(),
+                    ledger.earned.to_bits(),
+                    world.removed_m3().to_bits(),
+                );
+                let ToolEmission::Pulse { hit: offer, .. } =
+                    thermal::tool_emission(&values, &profile, "atem").unwrap()
+                else {
+                    panic!("breath is a pulse")
+                };
+                let tool = &values.werkzeuge["atem"];
+                let h = VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Player(PlayerId::HOST),
+                        shape: HitShape::Disc {
+                            center: plan.dir,
+                            radius_m: breath::pulse_radius_m(tool)
+                                + crate::planet::patch::CELL_M * std::f64::consts::FRAC_1_SQRT_2,
+                        },
+                        max_area_m2: Some(breath::pulse_area_m2(tool)),
+                        thermal: Some(offer),
+                    },
+                    thermal: offer,
+                };
+                let (report, receipt) = world.process(&grid, &values, &mut ledger, &[h]).unwrap();
+                assert!(receipt.is_none());
+                let energy = report.heat[&Cause::Player(PlayerId::HOST)];
+                assert_eq!(energy.blocked_uj, u128::from(offer.energy_uj));
+                assert_eq!(
+                    (
+                        ledger.money.to_bits(),
+                        ledger.earned.to_bits(),
+                        world.removed_m3().to_bits()
+                    ),
+                    before
+                );
+                println!(
+                    "E106 actual preflight on Crystal: blocked={} micro-SWE, unchanged wallet/depth",
+                    energy.blocked_uj
+                );
+            }
+        }
+    }
 }
