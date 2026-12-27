@@ -164,14 +164,14 @@
   "claims": [
     {
       "task": "E227-DOT-MESH",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "Second source ba0df18 prepared after native visual rejection; combined true geometry QA and new screenshot pending",
-      "updated": "2026-12-27T17:40:00+00:00"
+      "note": "R2 native raw images show residual coarse sawtooth and ribbed crater walls; pursue actual refined cut-edge ownership and geometry, preserve exact support/contact and budgets",
+      "updated": "2026-12-27T17:56:41+00:00"
     },
     {
       "task": "E227-DOT-MATERIAL",
@@ -358,14 +358,14 @@
     },
     {
       "task": "E125-DOT-TIMELAPSE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/victory/timelapse.rs",
         "docs/abnahme/E125-doti.md"
       ],
-      "note": "Authoritative bounded confirmed delta history and playback, no fake frozen state; central adapter later",
-      "updated": "2026-12-27T17:48:13+00:00"
+      "note": "Source b6f32dc, true confirmed history; central tests and archive/menu adapter queued",
+      "updated": "2026-12-27T17:56:41+00:00"
     },
     {
       "task": "E121-DOT-CONTROLLER",
@@ -433,5 +433,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:49:40+00:00"
+  "reported_at": "2026-12-27T17:56:41+00:00"
 }
