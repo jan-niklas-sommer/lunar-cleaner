@@ -13,7 +13,7 @@ use crate::{
     input::CameraMode,
     models::{registry::ModelReady, transport::VehicleModel},
     planet::{
-        excavation::VolumeHit, grid::PlanetGrid, ice::IceWorld,
+        excavation::VolumeHit, grid::PlanetGrid, ice::IceWorld, volume_round::VolumeRound,
         volume_view::review_volume_surface_ready,
     },
     player::controller::LocalBody,
@@ -37,16 +37,30 @@ use bevy::{
     render::view::screenshot::{Screenshot, save_to_disk},
 };
 use std::{
+    collections::BTreeSet,
+    io::Write,
     path::{Path, PathBuf},
     time::Instant,
 };
 
 const SEED: u64 = 42;
-#[derive(Clone, Copy)]
+// Test geometry only: the existing 34m / 7m centre-line gate left too little
+// room beyond the jump, vehicle placement, curve and braking. Reserve a real
+// 48m / 12m snow corridor; never substitute a height or material.
+const ROUTE_LENGTH_M: f64 = 48.;
+const ROUTE_HALF_WIDTH_M: f64 = 6.;
+const FUND_RADIUS_M: f64 = 4.5;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RouteKind {
+    Natural,
+    Starter,
+}
+#[derive(Clone, Copy, Debug)]
 struct Site {
     start: DVec3,
     heading: DVec3,
     fund: DVec3,
+    route: RouteKind,
 }
 #[derive(Clone, Copy)]
 struct Shot {
@@ -84,6 +98,7 @@ enum Phase {
 struct Review {
     phase: Phase,
     boot: Instant,
+    frames: u32,
     since: f64,
     path: PathBuf,
     site: Option<Site>,
@@ -123,95 +138,288 @@ impl Review {
         info!("E178_NATIVE_STAGE {phase:?}");
     }
 }
-fn choose(world: &World) -> Result<Site, String> {
-    let grid = world.resource::<PlanetGrid>();
-    let volume = world
-        .resource::<IceWorld>()
-        .volume()
-        .ok_or("missing volume")?;
-    let home = world.resource::<HomeBase>();
+/// True current E97 snow surface, including the naturally generated starter
+/// snow when explicitly selected. The latter is not a fabricated ice slab:
+/// the immutable starter profile itself must still exist at each query.
+fn route_snow(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    home: &HomeBase,
+    dir: DVec3,
+    kind: RouteKind,
+) -> Option<f64> {
+    let sample = volume.sample(grid, dir).ok()?;
+    let depth_ok = match kind {
+        RouteKind::Natural => sample.remaining_m > 0.06,
+        RouteKind::Starter => {
+            volume.relief.start_weight(dir) == Some(1.)
+                && sample.removed_m == 0.
+                && (sample.remaining_m - volume.profile.starter_total_mm() as f64 / 1000.).abs()
+                    < 1e-9
+        }
+    };
+    (depth_ok
+        && sample.material == Some(MaterialId::Snow)
+        && sample.normal.dot(dir) > 0.98
+        && !home.reserves_surface(dir * sample.outer_radius_m, 0.3))
+    .then_some(sample.outer_radius_m)
+}
+
+/// Recheck all real corridor probes and the actual finite-wheel support —
+/// not a smooth bed-only normal, visual mesh or the old reference sphere.
+fn route_valid(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    home: &HomeBase,
+    start: DVec3,
+    heading: DVec3,
+    kind: RouteKind,
+) -> bool {
     let radius = grid.radius();
+    let snow = |dir| route_snow(grid, volume, home, dir, kind);
+    // Cheap far-end/middle rejection before the detailed corridor sweep.
+    if [0., ROUTE_LENGTH_M / 2., ROUTE_LENGTH_M]
+        .into_iter()
+        .any(|m| snow(travel(start, heading, m, radius)).is_none())
+    {
+        return false;
+    }
+    let offsets = [-ROUTE_HALF_WIDTH_M, -3., 0., 3., ROUTE_HALF_WIDTH_M];
+    let mut previous: Option<[f64; 5]> = None;
+    // Twice the old longitudinal resolution and five transverse samples,
+    // retaining the original maximum radial change limits.
+    for k in 0..=ROUTE_LENGTH_M as usize {
+        let d = travel(start, heading, k as f64, radius);
+        let side = tangent(heading, d).cross(d).normalize();
+        let Some(center) = snow(d) else { return false };
+        let mut row = [0.; 5];
+        for (i, offset) in offsets.into_iter().enumerate() {
+            let Some(y) = snow(travel(d, side, offset, radius)) else {
+                return false;
+            };
+            if (y - center).abs() > 0.45 || previous.is_some_and(|last| (last[i] - y).abs() > 0.38)
+            {
+                return false;
+            }
+            row[i] = y;
+        }
+        previous = Some(row);
+    }
+    let contact = VolumeContact { grid, volume };
+    // Candidate purchase begins near the actual walk/sprint/jump endpoint;
+    // sample potential parking/curve support in the latter half as well.
+    // This does not claim that a drive passed: its real native gates remain.
+    for m in [18., 22., 28., 34., 40., 44.] {
+        let center = travel(start, heading, m, radius);
+        let side = tangent(heading, center).cross(center).normalize();
+        for offset in [-2.5, 0., 2.5] {
+            let d = travel(center, side, offset, radius);
+            let Some(pos) =
+                vehicle_parking_pose(&contact, VehicleKind::GKlasse, d, tangent(heading, d))
+            else {
+                return false;
+            };
+            if home.reserves_surface(pos, VehicleKind::GKlasse.hull_radius_m()) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// A separate real funding disc, safely outside the whole measured route.
+/// Choose a conservatively thick footprint from the exact profile, not an
+/// invented wallet. `fund` still requires actual E97 receipt and catalogue
+/// money before running any movement.
+fn find_fund(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    home: &HomeBase,
+    values: &Balancing,
+    start: DVec3,
+    heading: DVec3,
+) -> Option<DVec3> {
+    let r = grid.radius();
+    let price = values.fahrzeuge["g_klasse"].preis + values.werkzeuge["sturmfeuerzeug"].preis;
+    let min_credit = MaterialId::ALL
+        .into_iter()
+        .map(|m| volume.profile.material(m).erloes_pro_m3)
+        .fold(f64::INFINITY, f64::min);
+    let depth_min =
+        (price * 2. / (std::f64::consts::PI * FUND_RADIUS_M.powi(2) * min_credit)).max(0.16);
+    let side = heading.cross(start).normalize();
+    for distance in [80., 120., 200., 300.] {
+        for i in 0..8 {
+            let angle = f64::from(i) * std::f64::consts::TAU / 8.;
+            let d = travel(
+                start,
+                -heading * angle.cos() + side * angle.sin(),
+                distance,
+                r,
+            );
+            if d.distance(start) * r <= ROUTE_LENGTH_M + ROUTE_HALF_WIDTH_M + 2. * FUND_RADIUS_M {
+                continue;
+            }
+            let a = d.any_orthonormal_vector();
+            let b = d.cross(a).normalize();
+            if [
+                d,
+                travel(d, a, FUND_RADIUS_M, r),
+                travel(d, -a, FUND_RADIUS_M, r),
+                travel(d, b, FUND_RADIUS_M, r),
+                travel(d, -b, FUND_RADIUS_M, r),
+            ]
+            .into_iter()
+            .all(|probe| {
+                volume.sample(grid, probe).is_ok_and(|sample| {
+                    sample.remaining_m > depth_min
+                        && !home.reserves_surface(probe * sample.outer_radius_m, FUND_RADIUS_M + 1.)
+                })
+            }) {
+                return Some(d);
+            }
+        }
+    }
+    None
+}
+
+fn choose_site(
+    grid: &PlanetGrid,
+    volume: &VolumeRound,
+    home: &HomeBase,
+    values: &Balancing,
+) -> Result<Site, String> {
+    let radius = grid.radius();
+    let mut tries = 0usize;
+    let mut candidate = |center: DVec3, forward: DVec3, route| {
+        tries += 1;
+        let forward = tangent(forward, center);
+        let start = travel(center, -forward, ROUTE_LENGTH_M / 2., radius);
+        let heading = tangent(forward, start);
+        if !route_valid(grid, volume, home, start, heading, route) {
+            return None;
+        }
+        let fund = find_fund(grid, volume, home, values, start, heading)?;
+        let site = Site {
+            start,
+            heading,
+            fund,
+            route,
+        };
+        info!(
+            "E178_NATIVE_SITE kind={route:?} candidates={tries} corridor={}x{}m fund_distance_m={:.3}",
+            ROUTE_LENGTH_M,
+            ROUTE_HALF_WIDTH_M * 2.,
+            start.distance(fund) * radius
+        );
+        Some(site)
+    };
+
+    // Historical 70 nearby hex centroids did not represent the real 8m E96
+    // Cartesian deposition cells. Probe a deterministic broad mix of nearby
+    // and low-latitude fields, then off-centre routes independent of charts.
+    // No unbounded search: at most (96+96)*8 + 48*4*8 natural headings.
     let mut fields = grid
         .ids()
         .filter_map(|h| {
             let d = grid.center(h);
             let distance = d.distance(home.anchor) * radius;
-            (distance > 100. && distance < 800.).then_some((distance, h))
+            (distance
+                > volume.relief.start_radius_m()
+                    + volume.profile.strata.relief.start_uebergang_m
+                    + ROUTE_LENGTH_M / 2.
+                    + ROUTE_HALF_WIDTH_M)
+                .then_some((distance, d.y.abs(), h))
         })
         .collect::<Vec<_>>();
-    fields.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-    let snow = |d: DVec3| -> Option<f64> {
-        let s = volume.sample(grid, d).ok()?;
-        let p = d * s.outer_radius_m;
-        (s.material == Some(MaterialId::Snow)
-            && s.remaining_m > 0.06
-            && s.normal.dot(d) > 0.98
-            && !home.reserves_surface(p, 0.3))
-        .then_some(s.outer_radius_m)
-    };
-    let contact = VolumeContact { grid, volume };
-    // Search genuine exposed uniform-enough snow, wide enough for a real
-    // walk, sprint, jump, parking and gentle curved drive. No flat replacement.
-    for (_, h) in fields.into_iter().take(70) {
+    fields.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+    let mut field_ids = fields.iter().take(96).map(|p| p.2).collect::<Vec<_>>();
+    let mut seen: BTreeSet<_> = field_ids.iter().copied().collect();
+    fields.sort_by(|a, b| {
+        a.1.total_cmp(&b.1)
+            .then(a.0.total_cmp(&b.0))
+            .then(a.2.cmp(&b.2))
+    });
+    for (_, _, h) in fields.into_iter().take(96) {
+        if seen.insert(h) {
+            field_ids.push(h);
+        }
+    }
+    for h in field_ids.iter().copied() {
         let center = grid.center(h);
         let a = center.any_orthonormal_vector();
         let b = center.cross(a).normalize();
         for i in 0..8 {
             let angle = f64::from(i) * std::f64::consts::TAU / 8.;
-            let f = a * angle.cos() + b * angle.sin();
-            let start = travel(center, -f, 14., radius);
-            let heading = tangent(f, start);
-            let mut last = None;
-            let mut valid = true;
-            for k in 0..=17 {
-                let d = travel(start, heading, f64::from(k) * 2., radius);
-                let side = tangent(heading, d).cross(d).normalize();
-                let Some(y) = snow(d) else {
-                    valid = false;
-                    break;
-                };
-                if last.is_some_and(|p: f64| (p - y).abs() > 0.38) {
-                    valid = false;
-                    break;
-                }
-                last = Some(y);
-                if [-3.5_f64, 3.5].into_iter().any(|x| {
-                    snow(travel(d, side * x.signum(), f64::abs(x), radius))
-                        .is_none_or(|s| (s - y).abs() > 0.45)
-                }) {
-                    valid = false;
-                    break;
-                }
-            }
-            if !valid {
-                continue;
-            }
-            let park = travel(start, heading, 18., radius);
-            if vehicle_parking_pose(&contact, VehicleKind::GKlasse, park, tangent(heading, park))
-                .is_none()
-            {
-                continue;
-            }
-            let fund = travel(start, -heading, 45., radius);
-            let s = volume.sample(grid, fund)?;
-            if s.remaining_m > 0.16 && !home.reserves_surface(fund * s.outer_radius_m, 4.) {
-                return Ok(Site {
-                    start,
-                    heading,
-                    fund,
-                });
+            if let Some(site) = candidate(
+                center,
+                a * angle.cos() + b * angle.sin(),
+                RouteKind::Natural,
+            ) {
+                return Ok(site);
             }
         }
     }
-    Err("no bounded real wide snow route in seed42".into())
+    // Offset from the field centre by genuine metric distances; macro strata
+    // are not aligned to the Voronoi centres or neighbouring chart axes.
+    for h in field_ids.iter().step_by(4).take(48).copied() {
+        let center = grid.center(h);
+        let a = center.any_orthonormal_vector();
+        let b = center.cross(a).normalize();
+        for offset in [a, -a, b, -b] {
+            let c = travel(center, offset, 12., radius);
+            let x = c.any_orthonormal_vector();
+            let y = c.cross(x).normalize();
+            for i in 0..8 {
+                let angle = f64::from(i) * std::f64::consts::TAU / 8.;
+                if let Some(site) =
+                    candidate(c, x * angle.cos() + y * angle.sin(), RouteKind::Natural)
+                {
+                    return Ok(site);
+                }
+            }
+        }
+    }
+    // A genuine alternative: the actual game's untouched snow-coated starter
+    // cap (20mm Snow + 40mm Ice in the shipped profile) is still curved snow
+    // supported by E97. Move well to the side of the reserved station so all
+    // wheel, walk, jump, entry, exit and real thaw phases remain applicable.
+    // The full unchanged route_valid gate applies; any previously melted
+    // starter or a smaller custom cap rejects the candidate instead.
+    for side in [home.right(), -home.right()] {
+        let offset = home.deck_half_width() + ROUTE_HALF_WIDTH_M + 6.;
+        let center = travel(home.anchor, side, offset, radius);
+        for forward in [home.forward, -home.forward] {
+            if let Some(site) = candidate(center, forward, RouteKind::Starter) {
+                return Ok(site);
+            }
+        }
+    }
+    drop(candidate);
+    Err(format!(
+        "no real wide snow route in seed42 after {tries} bounded candidates (natural/starter); snow/support/funding gates unchanged"
+    ))
 }
+
+fn choose(world: &World) -> Result<Site, String> {
+    choose_site(
+        world.resource::<PlanetGrid>(),
+        world
+            .resource::<IceWorld>()
+            .volume()
+            .ok_or("missing volume")?,
+        world.resource::<HomeBase>(),
+        world.resource::<Balancing>(),
+    )
+}
+
 fn fund(world: &mut World, site: Site) -> Result<(), String> {
     // Test-only accelerated, separately booked real volume outside the route.
     // No fabricated balance. All measured later movement/melt is ordinary.
     let before = world.resource::<Ledger>().earned;
     world.resource_scope(|world,mut ice:Mut<IceWorld>|world.resource_scope(|world,mut ledger:Mut<Ledger>|{
         let grid=world.resource::<PlanetGrid>();let values=world.resource::<Balancing>();let v=ice.volume_mut().ok_or("no volume")?;
-        let radius=4.5;let worst=|f|MaterialId::ALL.into_iter().map(|m|{let p=v.profile.material(m);p.waerme_pro_m3/p.efficiency(f)}).fold(0.,f64::max);
+        let radius=FUND_RADIUS_M;let worst=|f|MaterialId::ALL.into_iter().map(|m|{let p=v.profile.material(m);p.waerme_pro_m3/p.efficiency(f)}).fold(0.,f64::max);
         let family=ToolFamily::ALL.into_iter().filter(|&f|MaterialId::ALL.into_iter().all(|m|v.profile.material(m).efficiency(f)>0.))
             .min_by(|&a,&b|worst(a).total_cmp(&worst(b))).ok_or("no common heat family")?;
         let raw=(std::f64::consts::PI*radius*radius*v.profile.strata.verteilung.max_saeule_m*worst(family)*1.35*MICRO_HEAT_PER_UNIT as f64).ceil();
@@ -402,15 +610,15 @@ pub(super) fn install(app: &mut App) {
                 .all(|n| !p.with_file_name(n).exists())
         });
     if !valid {
-        app.add_systems(Startup, |mut exit: MessageWriter<AppExit>| {
-            error!("E178_NATIVE_FAILED unsafe nonfresh review args");
-            exit.write(AppExit::error());
+        app.add_systems(Startup, || {
+            fail_review("unsafe nonfresh review args");
         });
         return;
     }
     app.insert_resource(Review {
         phase: Phase::Setup,
         boot: Instant::now(),
+        frames: 0,
         since: 0.,
         path: path.unwrap(),
         site: None,
@@ -451,9 +659,6 @@ pub(super) fn install(app: &mut App) {
     .add_systems(PostUpdate, frame.after(ToolFrame::Input));
 }
 fn step(world: &mut World, r: &mut Review, now: f64) -> Result<(), String> {
-    if r.boot.elapsed().as_secs_f64() > 75. {
-        return Err(format!("track native timeout in {:?}", r.phase));
-    }
     let age = now - r.since;
     if r.phase == Phase::Setup {
         if world.resource::<RoundInfo>().seed != SEED {
@@ -472,8 +677,8 @@ fn step(world: &mut World, r: &mut Review, now: f64) -> Result<(), String> {
         r.prepared_earned = world.resource::<Ledger>().earned;
         r.prepared_money = world.resource::<Ledger>().money;
         info!(
-            "E178_NATIVE_PLAN actual_snow_route start={:?} heading={:?}",
-            site.start, site.heading
+            "E178_NATIVE_PLAN actual_snow_route kind={:?} start={:?} heading={:?}",
+            site.route, site.start, site.heading
         );
         r.next(Phase::Ready, now);
         return Ok(());
@@ -887,17 +1092,183 @@ fn step(world: &mut World, r: &mut Review, now: f64) -> Result<(), String> {
     }
     Ok(())
 }
+/// The application's existing main ignores the AppExit return code. For this
+/// explicit, isolated review only, fail the process with a flushed terminal
+/// marker. Ordinary game sessions never install this review system.
+fn fail_review(message: &str) -> ! {
+    eprintln!("E178_NATIVE_FAILED {message}");
+    let _ = std::io::stderr().flush();
+    std::process::exit(1)
+}
 fn frame(world: &mut World) {
-    if *world.resource::<Role>() != Role::Solo
-        || *world.resource::<State<GameState>>().get() != GameState::Playing
-    {
-        return;
-    }
     let now = world.resource::<Time<Real>>().elapsed_secs_f64();
     world.resource_scope(|world, mut r: Mut<Review>| {
+        r.frames += 1;
+        // The separate generic screenshot hook targets frame 6000. Never
+        // let that unrelated fallback image/exit masquerade as E178 success.
+        if r.boot.elapsed().as_secs_f64() > 75. || r.frames >= 5900 {
+            fail_review(&format!(
+                "track native timeout in {:?}, frames={}",
+                r.phase, r.frames
+            ));
+        }
+        if *world.resource::<Role>() != Role::Solo
+            || *world.resource::<State<GameState>>().get() != GameState::Playing
+        {
+            return;
+        }
         if let Err(e) = step(world, &mut r, now) {
-            error!("E178_NATIVE_FAILED {e}");
-            world.write_message(AppExit::error());
+            fail_review(&e);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::balancing::strata::WorldSeed;
+
+    fn genuine_world() -> World {
+        let (values, settings) =
+            Balancing::parse_with_strata(include_str!("../../assets/balancing.toml")).unwrap();
+        let profile = settings
+            .unwrap()
+            .freeze(WorldSeed(SEED), &values.welt)
+            .unwrap();
+        let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
+        let home = HomeBase::preview(&grid, &values.homebase);
+        let mut ice = IceWorld::new(&grid, profile.abschluss_prozent);
+        ice.install_volume(VolumeRound::new(profile, &grid, &home).unwrap());
+        let mut world = World::new();
+        world.insert_resource(values);
+        world.insert_resource(grid);
+        world.insert_resource(home);
+        world.insert_resource(ice);
+        world.insert_resource(Ledger::default());
+        world
+    }
+
+    #[test]
+    fn native_seed42_genuine_route_parking_funding_and_real_melt_rejection() {
+        let mut world = genuine_world();
+        let site = choose(&world).expect("bounded search must find actual current seed42 snow");
+        {
+            let grid = world.resource::<PlanetGrid>();
+            let volume = world.resource::<IceWorld>().volume().unwrap();
+            let home = world.resource::<HomeBase>();
+            assert_eq!(grid.radius(), 2000.);
+            assert_eq!(volume.profile.seed, WorldSeed(SEED));
+            assert!(route_valid(
+                grid,
+                volume,
+                home,
+                site.start,
+                site.heading,
+                site.route
+            ));
+            assert!(
+                site.start.distance(site.fund) * grid.radius()
+                    > ROUTE_LENGTH_M + ROUTE_HALF_WIDTH_M + 2. * FUND_RADIUS_M
+            );
+            // Independently verify the untouched real starter alternative,
+            // regardless of whether the broader natural search found a match.
+            let center = travel(
+                home.anchor,
+                home.right(),
+                home.deck_half_width() + ROUTE_HALF_WIDTH_M + 6.,
+                grid.radius(),
+            );
+            let forward = tangent(home.forward, center);
+            let start = travel(center, -forward, ROUTE_LENGTH_M / 2., grid.radius());
+            let heading = tangent(forward, start);
+            assert!(route_valid(
+                grid,
+                volume,
+                home,
+                start,
+                heading,
+                RouteKind::Starter
+            ));
+            assert!(
+                !route_valid(
+                    grid,
+                    volume,
+                    home,
+                    home.anchor,
+                    home.forward,
+                    RouteKind::Starter
+                ),
+                "the genuinely snow-covered station footprint is not an allowed route"
+            );
+            eprintln!(
+                "E178 CPU actual_seed42 radius={} route={:?} support_and_snow=true corridor={}x{} fund_distance={:.3}",
+                grid.radius(),
+                site.route,
+                ROUTE_LENGTH_M,
+                ROUTE_HALF_WIDTH_M * 2.,
+                site.start.distance(site.fund) * grid.radius()
+            );
+        }
+        // Existing accelerated but genuine preparation funding; no fixture
+        // cash injection. It must not change the separate measured corridor.
+        fund(&mut world, site).unwrap();
+        let grid = world.resource::<PlanetGrid>();
+        let values = world.resource::<Balancing>();
+        let home = world.resource::<HomeBase>();
+        let volume = world.resource::<IceWorld>().volume().unwrap();
+        assert!(world.resource::<Ledger>().earned > 0.);
+        assert!(
+            world.resource::<Ledger>().money
+                >= values.fahrzeuge["g_klasse"].preis + values.werkzeuge["sturmfeuerzeug"].preis
+        );
+        assert!(route_valid(
+            grid,
+            volume,
+            home,
+            site.start,
+            site.heading,
+            site.route
+        ));
+        // Genuine E97 removal at the first corridor sample, using the existing
+        // isolated review thermal fixture style. Source Snow must be gone and
+        // no route can be accepted by pretending the original surface exists.
+        world.resource_scope(|world, mut ice: Mut<IceWorld>| {
+            world.resource_scope(|world, mut ledger: Mut<Ledger>| {
+                let grid = world.resource::<PlanetGrid>();
+                let values = world.resource::<Balancing>();
+                let volume = ice.volume_mut().unwrap();
+                let heat = ThermalHit {
+                    family: ToolFamily::Plasma,
+                    energy_uj: 100_000_000_000,
+                };
+                let hit = VolumeHit {
+                    surface: SurfaceHit {
+                        cause: Cause::Dev,
+                        shape: HitShape::Disc {
+                            center: site.start,
+                            radius_m: 0.3,
+                        },
+                        max_area_m2: None,
+                        thermal: Some(heat),
+                    },
+                    thermal: heat,
+                };
+                let (report, receipt) = volume.process(grid, values, &mut ledger, &[hit]).unwrap();
+                assert!(!report.deltas.is_empty() && receipt.is_some());
+                assert_ne!(
+                    volume.sample(grid, site.start).unwrap().material,
+                    Some(MaterialId::Snow)
+                );
+                let home = world.resource::<HomeBase>();
+                assert!(!route_valid(
+                    grid,
+                    volume,
+                    home,
+                    site.start,
+                    site.heading,
+                    site.route
+                ));
+            })
+        });
+    }
 }
