@@ -268,6 +268,23 @@ class Assumptions:
             raise ValueError(f"target: unbekannte oder nicht modellierte ID {self.target!r}")
 
 
+def _purchase_net(*, baseline, gain, price, window, wait, shopping, assignment):
+    """Cash delta vs continuing to work, at current team earnings per second.
+
+    Both paths earn baseline while saving up. Once shopping begins, the
+    purchasing team stops earning anything until shopping and assignment end.
+    As in the event loop, the price is paid at the *end* of shopping. Ignore
+    future shop choices, field changes and bonuses in this local comparison.
+    """
+    if wait > window:
+        return 0.  # No interaction or transaction before the horizon.
+    remaining = window - wait
+    if shopping > remaining:
+        return -baseline * remaining  # The purchase has not completed.
+    idle = min(remaining, shopping + assignment)
+    return gain * (remaining - idle) - baseline * idle - price
+
+
 def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_events=True, sample_times=()) -> dict:
     """Deterministic event engine; O(purchases + completed fields), no per-frame loop.
 
@@ -374,9 +391,10 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
                 return min(first_bots, key=lambda p: (p.price, p.key))
         pool = hand + auto_candidates
         def score(p):
-            delay = cfg.purchase_delay_s + (cfg.robot_assignment_s if p.category == "robot" else 0.)
-            productive = max(0., window - wait(p) - delay)
-            return gain(p) * profile.money_per_m2 * productive - p.price
+            return _purchase_net(
+                baseline=rate * profile.money_per_m2, gain=gain(p) * profile.money_per_m2,
+                price=p.price, window=window, wait=wait(p), shopping=cfg.purchase_delay_s,
+                assignment=cfg.robot_assignment_s if p.category == "robot" else 0.)
         best = max(pool, key=lambda p: (score(p), -p.price, p.key))
         # If no candidate repays within the short plan, work towards the
         # earliest affordable improvement, while still allowing a stalled run.
@@ -492,13 +510,13 @@ def simulate(profile: Profile, cfg: Assumptions = Assumptions(), *, include_even
             state[p.key] = "purchased"
         else:
             never.append(p.key)
-            if peak_cash + max(EPS, p.price * 1e-12) < p.price:
+            if p.category == "robot" and cfg.robot_limit_per_kind == 0:
+                state[p.key] = "disabled_by_assumption"
+            elif peak_cash + max(EPS, p.price * 1e-12) < p.price:
                 state[p.key] = "not_affordable"
                 unreachable.append(p.key)
             elif p.category == "tool" and p.rate <= tool.rate:
                 state[p.key] = "skipped_or_dominated"
-            elif p.category == "robot" and cfg.robot_limit_per_kind == 0:
-                state[p.key] = "disabled_by_assumption"
             else:
                 state[p.key] = "affordable_never_selected"
     event("stop", reason=reason, cash=cash)
@@ -541,6 +559,8 @@ def print_report(r):
     print("Zeit s:", ", ".join(f"{key}={value:.2f}" for key, value in r["time_s"].items()))
     print("Am Ende geplantes Upgrade:", r["end_goal"] or "-")
     print("Nicht gekauft:", ", ".join(r["never_selected"]) or "-")
+    print("Per Annahme deaktiviert:", ", ".join(
+        key for key, status in r["candidate_status"].items() if status == "disabled_by_assumption") or "-")
     print("Nie bezahlbar:", ", ".join(r["never_affordable"]) or "-")
     print("Nicht modelliert:", ", ".join(r["not_modelled"]))
 

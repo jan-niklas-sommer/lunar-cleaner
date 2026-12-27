@@ -10,6 +10,7 @@ import unittest
 
 import sweep
 from progression import Assumptions
+from verify_sweep import verify
 
 
 class SweepTests(unittest.TestCase):
@@ -97,6 +98,25 @@ class SweepTests(unittest.TestCase):
             self.assertNotIn('href="http',html)
             self.assertIn("Balance Lab",html)
         self.assertEqual(before,{p:sweep.sha(p) for p in before})
+
+    def test_robot_limit_reaches_cli_csv_html_and_replay(self):
+        # Same seed, profiles and horizon; only robot_limit_per_kind changes.
+        # Neither run can afford a robot: unavailable must not mean unaffordable.
+        for limit, expected in ((0, "disabled_by_assumption"), (1, "not_affordable")):
+            with self.subTest(limit=limit), tempfile.TemporaryDirectory(prefix="status-test-", dir=sweep.HERE) as d:
+                opts = {"robot_limit_per_kind": limit}
+                rows, info, products = sweep.sweep(sweep.BASELINE, sweep.SCENARIO, 1, 1, 5., **opts)
+                sweep.write_results(d, rows, info, products, 1, 1, 5., **opts)
+                proof = verify(d, generate=False)
+                self.assertEqual(proof["html_csv_status_rows_verified"], 72)
+                robots = [k for k, item in info["A"]["products"].items() if item["category"] == "robot"]
+                self.assertEqual(len(robots), 2)
+                for replay in proof["replays"]:
+                    self.assertTrue(all(replay["status"][k] == expected for k in robots))
+                summary = sweep.summaries(rows, products)
+                for group in (summary["normal"], summary["stress"]):
+                    for k in robots:
+                        self.assertEqual(group["upgrades"][k]["statuses"][expected], group["runs"])
 
     def test_exact_ledger_samples_and_boundary(self):
         from progression import load_profile, simulate
