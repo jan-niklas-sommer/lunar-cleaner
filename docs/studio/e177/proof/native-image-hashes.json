@@ -1,0 +1,207 @@
+{
+  "on/idle.png": {
+    "original_sha256": "58b625cad1e133e9b0644ada05e59bf1289ecac2b3f83151e8aa8909325dd631",
+    "stored_sha256": "3a5b73aea6c73df182b9cb94818fbd4e5f8c5170a5e1f1d34c72bbc501b8a6e2",
+    "losslessly_reencoded": true
+  },
+  "on/primary.png": {
+    "original_sha256": "dbf567e4f5b8f35f97c819a36682f0edaf197d250f968bb2799f87a9d4916b9c",
+    "stored_sha256": "333e56a07cf92bf670161b2ba377e8936590c1488e28fa2ef391395113f0b3a7",
+    "losslessly_reencoded": true
+  },
+  "on/terminal.png": {
+    "original_sha256": "3097168d65c40992d98adae1938af7cead584630e9c8789c6aab279c6858f9f8",
+    "stored_sha256": "cdfdda3546ca052dd7d331767f36a1ff5817f59b062d6dc57e36aaf7794c2e33",
+    "losslessly_reencoded": true
+  },
+  "on/frost.png": {
+    "original_sha256": "bf885957702007013fc09866d61c00e39fb9ffd46a5eff76a3514071c5e1fc31",
+    "stored_sha256": "4f7415e5e3b6a641c7ebd39b5eb93e4257643addd8922761d3af3113291ccfec",
+    "losslessly_reencoded": true
+  },
+  "on/burner.png": {
+    "original_sha256": "a6a87e04bacbda0cc16e2c42d240cd7b9581753f12c7088bfd047d9a36638cb0",
+    "stored_sha256": "d02e2f9fc5ad54bc1c4a4033b61b7cac3866c0554cc85c29f0cdc2c0f28b0e5b",
+    "losslessly_reencoded": true
+  },
+  "on/explosion.png": {
+    "original_sha256": "7bfe8473867b85c7e9bfc024298902d3105b0c399443423615d1edc93d8db3cf",
+    "stored_sha256": "fd99bd16ae3c51c809abf06a3ad9c616a3f016691273c4ff551d51e06bb3a093",
+    "losslessly_reencoded": true
+  },
+  "on/before_vehicle.png": {
+    "original_sha256": "46aa3515473a1a02578e804f5c27323ce39d7a45059668bee13a8de93f8153d9",
+    "stored_sha256": "f4d7b52d9a50d3e2dcde039b3577fad7b4e344d2039a164d0d8d89054ad480e3",
+    "losslessly_reencoded": true
+  },
+  "on/vehicle_settled.png": {
+    "original_sha256": "7d7dd81fce30fbecb1efa1d706677b5152ba6d1b8a1eb3ec3c0e7b1649aac319",
+    "stored_sha256": "453034f5cc677275a5928e7e5e892a79a04a6665345cf35a1697d38eba900f3a",
+    "losslessly_reencoded": true
+  },
+  "on/menu_settled.png": {
+    "original_sha256": "2a673cd9639bf8a8017b5c39b06a4194c29a89bfd4584db3a96b74f2c4484912",
+    "stored_sha256": "e37df431587140a233ee7037cafade6c45f7418559d8c9e74b5ee51edf61cc90",
+    "losslessly_reencoded": true
+  },
+  "on/camera_disabled.png": {
+    "original_sha256": "a0962d79b92e8f9bf8f5de76e4629882ac2c994e04d2139f2035860ab1fbd0c9",
+    "stored_sha256": "92d65b3285dde14f29fc3f1cc70fe8dae4fb70fc6955d5347af8fa3dcf9c943a",
+    "losslessly_reencoded": true
+  },
+  "on/frost_disabled.png": {
+    "original_sha256": "da5eefd4e82a9729dec4c99a3ad50d677012a3862b356b2f15a1bb1b9076cbb6",
+    "stored_sha256": "dc202cf06e3335d941503933886f48fa8e0aa9bea94dfbfbacaae58a8a87022e",
+    "losslessly_reencoded": true
+  },
+  "on/final_clear.png": {
+    "original_sha256": "58b625cad1e133e9b0644ada05e59bf1289ecac2b3f83151e8aa8909325dd631",
+    "stored_sha256": "3a5b73aea6c73df182b9cb94818fbd4e5f8c5170a5e1f1d34c72bbc501b8a6e2",
+    "losslessly_reencoded": true
+  },
+  "off/idle.png": {
+    "original_sha256": "58b625cad1e133e9b0644ada05e59bf1289ecac2b3f83151e8aa8909325dd631",
+    "stored_sha256": "3a5b73aea6c73df182b9cb94818fbd4e5f8c5170a5e1f1d34c72bbc501b8a6e2",
+    "losslessly_reencoded": true
+  },
+  "off/primary.png": {
+    "original_sha256": "19c4bf500b483adc1996b5e169798a6fe4eed32a4f50b5bdb784fd60d48c5ba1",
+    "stored_sha256": "1d55c00f1119ccf9bf63e9eb320d5a20b9ae75af53a8a022d12b91b51aa3745f",
+    "losslessly_reencoded": true
+  },
+  "off/terminal.png": {
+    "original_sha256": "cc0a8f5c7e2498b21fcab1ea6477ae0d829bc8799a4d9b145fc68a482e15f707",
+    "stored_sha256": "342613d3b44175af1916a92ac8293dd6bc9e8707430df4db3507d8959b5899c1",
+    "losslessly_reencoded": true
+  },
+  "off/frost.png": {
+    "original_sha256": "cc0a8f5c7e2498b21fcab1ea6477ae0d829bc8799a4d9b145fc68a482e15f707",
+    "stored_sha256": "342613d3b44175af1916a92ac8293dd6bc9e8707430df4db3507d8959b5899c1",
+    "losslessly_reencoded": true
+  },
+  "off/burner.png": {
+    "original_sha256": "87ed20582ca5470762fa302befae79d34ceecdc4a7b22cbcc244c6f581bce906",
+    "stored_sha256": "b53cd145486232f95afba19f0281f4a41a192f4d03d48f254e2108c8c9699410",
+    "losslessly_reencoded": true
+  },
+  "off/explosion.png": {
+    "original_sha256": "680a4142676f63394802ee411534cd08dac478bee16426645899202ccea702a2",
+    "stored_sha256": "c591e5083abcc3c1b86c0f400f2b9bb3be3a6a062230ced73f8e87ee97d6680a",
+    "losslessly_reencoded": true
+  },
+  "off/before_vehicle.png": {
+    "original_sha256": "171c69e77842c75cb94a8cc91277052533d288b286d431c410f8fad6b477f065",
+    "stored_sha256": "8a69806530bba0e639e6f9c2430597385c04ec84296d85ac3c65ca122c903aa1",
+    "losslessly_reencoded": true
+  },
+  "off/vehicle_settled.png": {
+    "original_sha256": "7d7dd81fce30fbecb1efa1d706677b5152ba6d1b8a1eb3ec3c0e7b1649aac319",
+    "stored_sha256": "453034f5cc677275a5928e7e5e892a79a04a6665345cf35a1697d38eba900f3a",
+    "losslessly_reencoded": true
+  },
+  "off/menu_settled.png": {
+    "original_sha256": "2a673cd9639bf8a8017b5c39b06a4194c29a89bfd4584db3a96b74f2c4484912",
+    "stored_sha256": "e37df431587140a233ee7037cafade6c45f7418559d8c9e74b5ee51edf61cc90",
+    "losslessly_reencoded": true
+  },
+  "off/camera_disabled.png": {
+    "original_sha256": "3c578086fc95ac0822dadd0074fdc4fe430f5386d7b25fafbc2612fce8dc2578",
+    "stored_sha256": "26d8c5e5cf3f2e5821a24092ceef037d9f07e6ca377f45544a895d48daa995ad",
+    "losslessly_reencoded": true
+  },
+  "off/frost_disabled.png": {
+    "original_sha256": "92606590506dfdcf575b79c09c5e6c2efc5cb6d4e3d7308c876280f292304c03",
+    "stored_sha256": "e18e1418345fbcef5eb733186b17969928abca2b700bd5bc34b8c10111955fd3",
+    "losslessly_reencoded": true
+  },
+  "off/final_clear.png": {
+    "original_sha256": "58b625cad1e133e9b0644ada05e59bf1289ecac2b3f83151e8aa8909325dd631",
+    "stored_sha256": "3a5b73aea6c73df182b9cb94818fbd4e5f8c5170a5e1f1d34c72bbc501b8a6e2",
+    "losslessly_reencoded": true
+  },
+  "reduced/idle.png": {
+    "original_sha256": "58b625cad1e133e9b0644ada05e59bf1289ecac2b3f83151e8aa8909325dd631",
+    "stored_sha256": "3a5b73aea6c73df182b9cb94818fbd4e5f8c5170a5e1f1d34c72bbc501b8a6e2",
+    "losslessly_reencoded": true
+  },
+  "reduced/primary.png": {
+    "original_sha256": "ade40246ed35a7d847b3fc8853c6ee2eac68eb14052c26237deb678315d16284",
+    "stored_sha256": "4a91960f0ce698c3e88d3ad57a632529ae85a15c03c62bedacdcd3eec5f05a62",
+    "losslessly_reencoded": true
+  },
+  "reduced/terminal.png": {
+    "original_sha256": "cc2375c37226c233ba3e904abd4d15c8a584bfb1ca0af8f6c545eb986cb8222f",
+    "stored_sha256": "b9772591149f96ff931638d1081e2cf3fc756e557cf10972132eda2c74573aa9",
+    "losslessly_reencoded": true
+  },
+  "reduced/frost.png": {
+    "original_sha256": "e0668fc87db37e6d701e31a0ec037234da5797b3de42bb4a5b3b2af9718d2f53",
+    "stored_sha256": "ad9ce52c778d4d4cf8b71c84487a217281fee06fa735edc76216cdf7ce199631",
+    "losslessly_reencoded": true
+  },
+  "reduced/burner.png": {
+    "original_sha256": "7de51c4d46fbc8c8d30daffc865c0beb82ac70cb54ec1be9401739fdeab5180b",
+    "stored_sha256": "cf675c394c48940a0077acec8904a99cae6f8dfa5b44fb5965332bedfe4556dc",
+    "losslessly_reencoded": true
+  },
+  "reduced/explosion.png": {
+    "original_sha256": "70ae6cfb58be8b03665e334e8764acf14ff76782cbb1272e12d5087c97283bd0",
+    "stored_sha256": "93fe4498dc7464e22269b0a6d1362f66f4bbc20e17daeebf388fb350a3fbcd20",
+    "losslessly_reencoded": true
+  },
+  "reduced/before_vehicle.png": {
+    "original_sha256": "22d20cf514e144d7b7ff9f2212616fb8061b5f2536527aa2424d795c0d0947d8",
+    "stored_sha256": "894644c9cd61adada1a82a8e1568ff38569d8713bdcc42eb0bd372425f2765fd",
+    "losslessly_reencoded": true
+  },
+  "reduced/vehicle_settled.png": {
+    "original_sha256": "7d7dd81fce30fbecb1efa1d706677b5152ba6d1b8a1eb3ec3c0e7b1649aac319",
+    "stored_sha256": "453034f5cc677275a5928e7e5e892a79a04a6665345cf35a1697d38eba900f3a",
+    "losslessly_reencoded": true
+  },
+  "reduced/menu_settled.png": {
+    "original_sha256": "2a673cd9639bf8a8017b5c39b06a4194c29a89bfd4584db3a96b74f2c4484912",
+    "stored_sha256": "e37df431587140a233ee7037cafade6c45f7418559d8c9e74b5ee51edf61cc90",
+    "losslessly_reencoded": true
+  },
+  "reduced/camera_disabled.png": {
+    "original_sha256": "fb9f41c7e9bab7ef927781f400fe8da313f43b90454afc2ffc22b422d5eac9ae",
+    "stored_sha256": "1ca81440697d0bbc8990e2b13b4e49b4cbdba98b23209578ed0a02f33f8129cb",
+    "losslessly_reencoded": true
+  },
+  "reduced/frost_disabled.png": {
+    "original_sha256": "d59e66a42457f50a2566f670c0c854081ce3b42c69ae4f8ff74d793909d3bb00",
+    "stored_sha256": "a6b0d4a4ac7ffe8e2e6f9ca50ac2dd23bfbe7f0a1cabfa8c1bc25c4ba45ef1bf",
+    "losslessly_reencoded": true
+  },
+  "reduced/final_clear.png": {
+    "original_sha256": "58b625cad1e133e9b0644ada05e59bf1289ecac2b3f83151e8aa8909325dd631",
+    "stored_sha256": "3a5b73aea6c73df182b9cb94818fbd4e5f8c5170a5e1f1d34c72bbc501b8a6e2",
+    "losslessly_reencoded": true
+  },
+  "uw/idle.png": {
+    "original_sha256": "16fd5916514962159f09c21971598cef865b382a0f4bc37a5226ab07bf33ffb6",
+    "stored_sha256": "1a8813416a116f255fe943c6c251c62554d16f06eae870f4d4d605c6eea452ef",
+    "losslessly_reencoded": true
+  },
+  "uw/terminal.png": {
+    "original_sha256": "2a20712bba1c050c91468cdc554769f2cc2ec7a1f66933d6b9a0070c3a0d27b8",
+    "stored_sha256": "ec353981170e20db5e6cda2a385a41274573e17df22064bedbf08b169af4945d",
+    "losslessly_reencoded": true
+  },
+  "uw/frost.png": {
+    "original_sha256": "e7b5209f779dfae1d6e97097612fa319885fbb6fcd74bb6c7b591f7788a2d181",
+    "stored_sha256": "0abf11b80f75b57030f3c7fd99ec6213a35cc2caf2de0a8d957133bf18ecb0cd",
+    "losslessly_reencoded": true
+  },
+  "uw/burner.png": {
+    "original_sha256": "a0111ee3d65485fe2d2edf6488067e46857a54d7b02a7e6bfa3ce3ca23419c6b",
+    "stored_sha256": "7cecce9796bd250f503c8682927026672f4ae634f2cfa02a61c6f5779b02441d",
+    "losslessly_reencoded": true
+  },
+  "uw/vehicle_settled.png": {
+    "original_sha256": "9126a9564278cb95037c25ab4982b0f7e6419e9321beaca3e52a3a576ae19290",
+    "stored_sha256": "99310fced83b67aca1d7348b2a29793205278c804010a47f2f2f8c11a364bf1e",
+    "losslessly_reencoded": true
+  }
+}
