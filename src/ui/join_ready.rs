@@ -175,6 +175,7 @@ fn acknowledge_render(
     }
 }
 fn spawn_overlay(world: &mut World) -> Entity {
+    let lang = super::locale::active(world.get_resource::<crate::preferences::Preferences>());
     world
         .spawn((
             Node {
@@ -198,18 +199,18 @@ fn spawn_overlay(world: &mut World) -> Entity {
         ))
         .with_children(|panel| {
             panel.spawn((
-                Text::new("KOOP  /  EISPLANET"),
+                Text::new(lang.text("KOOP  /  EISPLANET", "CO-OP  /  EISPLANET")),
                 TextFont::from_font_size(15.0),
                 TextColor(Color::srgb(0.37, 0.80, 0.87)),
             ));
             panel.spawn((
-                Text::new("Umgebung wird dargestellt"),
+                Text::new(lang.text("Umgebung wird dargestellt", "Preparing the world")),
                 TextFont::from_font_size(30.0),
                 TextColor(Color::srgb(0.92, 0.96, 1.0)),
                 TextLayout::justify(Justify::Center),
             ));
             panel.spawn((
-                Text::new("Esc: Menü"),
+                Text::new(lang.text("Esc: Menü", "Esc: Menu")),
                 TextFont::from_font_size(16.0),
                 TextColor(Color::srgb(0.65, 0.76, 0.84)),
             ));

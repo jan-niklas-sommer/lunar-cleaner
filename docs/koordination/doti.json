@@ -151,6 +151,14 @@
       "text": "Owner explicitly authorizes Doti takeover of Core areas while you are offline. Six disjoint assignments E227 mesh/material/nature/shell/FX and E191 report locale. Retain your existing E110 and E191 track review claims, original model art and existing save/coop behavior; no unpushed work touched. On return fetch and check our claims before resumes.",
       "commit": null,
       "at": "2026-12-27T17:06:30+00:00"
+    },
+    {
+      "id": "doti-7ee77f125f0e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Owner authorized Core takeover. Main af1720a: 622/0/13 combined CPU; E113 profile, V5 E114 opt-in archive, E115, E118/E119, E120, E123, E126 foundation, E195, E194 Python independently integrated. E227 actual first native mechanical pass but rejected visual look, separate refix underway. Keep formal gates open and no physical Coop claim.",
+      "commit": "af1720a",
+      "at": "2026-12-27T17:45:47+00:00"
     }
   ],
   "claims": [
@@ -162,8 +170,8 @@
         "src/planet/volume_view.rs",
         "docs/abnahme/E227-mesh-doti.md"
       ],
-      "note": "Source ready, central validation underway; independent agent slot released.",
-      "updated": "2026-12-27T17:16:06+00:00"
+      "note": "Second source ba0df18 prepared after native visual rejection; combined true geometry QA and new screenshot pending",
+      "updated": "2026-12-27T17:40:00+00:00"
     },
     {
       "task": "E227-DOT-MATERIAL",
@@ -173,13 +181,13 @@
         "assets/shaders/ice_layers.wesl",
         "docs/abnahme/E227-material-doti.md"
       ],
-      "note": "Source ready, central validation underway; independent agent slot released.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Second source c74e6c7 ready, WESL/Naga and 404 controls; actual GPU proof pending",
+      "updated": "2026-12-27T17:46:48+00:00"
     },
     {
       "task": "E227-DOT-SHELL",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/planet/strata.rs",
         "src/planet/relief.rs",
@@ -188,8 +196,8 @@
         "assets/balancing.toml",
         "docs/abnahme/E227-shell-doti.md"
       ],
-      "note": "Source ready, central validation underway; independent agent slot released.",
-      "updated": "2026-12-27T17:16:07+00:00"
+      "note": "Strengthen opt-in V2 continuous round ice shell based on genuine high nature coverage; preserve V1 and save compatibility, independently test true frozen assets",
+      "updated": "2026-12-27T17:40:00+00:00"
     },
     {
       "task": "E227-DOT-FX",
@@ -229,49 +237,8 @@
         "src/review_mixed_biomes.rs",
         "tools/review_e227_mixed.ps1"
       ],
-      "note": "Source and test-only mixed fixture ready; combined tests/native proof pending.",
-      "updated": "2026-12-27T17:19:13+00:00"
-    },
-    {
-      "task": "E114-DOT-CAMPAIGN-SAVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "docs/abnahme/E114-doti.md"
-      ],
-      "note": "CP01 source 7d7b784 plus f524ee4 ready; central CPU gate queued",
-      "updated": "2026-12-27T17:24:20+00:00"
-    },
-    {
-      "task": "E113-DOT-CAMPAIGN-BALANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/balancing/campaign.rs",
-        "src/balancing.rs",
-        "tools/balancing.py",
-        "docs/abnahme/E113-doti.md",
-        "assets/campaign-profiles"
-      ],
-      "note": "Typed campaign profile 7eaaadc source ready, Python 6/6; central TOML fragment and combined CPU gate queued",
-      "updated": "2026-12-27T17:24:20+00:00"
-    },
-    {
-      "task": "E118-DOT-VOICE-VIRTUAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/audio/virtualization.rs",
-        "src/audio/mod.rs",
-        "src/audio/vehicle_mix.rs",
-        "src/audio/world.rs",
-        "src/audio/mixer.rs",
-        "docs/abnahme/E118-doti.md"
-      ],
-      "note": "Source 7acff0a ready, pure CPU tests 2/2; combined CPU and native hearing pending",
-      "updated": "2026-12-27T17:25:51+00:00"
+      "note": "Second source ad5f96e ready, exact basin CPU and native gates pending",
+      "updated": "2026-12-27T17:45:46+00:00"
     },
     {
       "task": "E115-DOT-DEV-CONSOLE",
@@ -287,88 +254,92 @@
       "updated": "2026-12-27T17:25:51+00:00"
     },
     {
-      "task": "E119-DOT-FX-POOL",
+      "task": "E126-DOT-DAYLIGHT",
       "slot": null,
       "state": "ready",
-      "scopes": [
-        "src/fx/pool.rs",
-        "src/fx/mod.rs",
-        "src/fx/ice.rs",
-        "src/fx/tools.rs",
-        "src/projectiles.rs",
-        "docs/abnahme/E119-doti.md"
-      ],
-      "note": "1c7fcdd source ready; central actual ECS tests queued",
-      "updated": "2026-12-27T17:27:05+00:00"
-    },
-    {
-      "task": "E123-DOT-PRODUCTION",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/stats",
-        "src/stats.rs",
-        "docs/abnahme/E123-doti.md"
-      ],
-      "note": "Production telemetry, rolling statistics, exact confirmed host accounting, stage integration contract; main.rs centrally coordinated with E115",
-      "updated": "2026-12-27T17:24:20+00:00"
-    },
-    {
-      "task": "E126-DOT-DAYLIGHT",
-      "slot": 1,
-      "state": "working",
       "scopes": [
         "src/planet/daylight.rs",
         "docs/abnahme/E126-doti.md"
       ],
-      "note": "Authoritative tick-derived day phase, existing sky pass integration contract, no second sky/clock; module registration centrally coordinated",
-      "updated": "2026-12-27T17:24:20+00:00"
-    },
-    {
-      "task": "E194-DOT-VOLUME-BALANCE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/simulation/volume.py",
-        "tools/simulation/test_volume.py",
-        "tools/simulation/E194-acceptance.md",
-        "tools/simulation/volume_profiles"
-      ],
-      "note": "Actual volumetric model calibrated with existing E111 receipts; no synthetic native claim, no game balance change",
-      "updated": "2026-12-27T17:25:51+00:00"
+      "note": "Source dc82b8b ready for actual host tick/sky adapter; integration and native gate pending",
+      "updated": "2026-12-27T17:30:40+00:00"
     },
     {
       "task": "E195-DOT-REPLAY",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/dev/replay.rs",
         "docs/abnahme/E195-doti.md"
       ],
-      "note": "Explicit isolated local diagnostic replay, real validated commands and checkpoint comparison; registration centrally after E115, no personal saves/network",
-      "updated": "2026-12-27T17:25:52+00:00"
+      "note": "Source 2419d55; central adapter and CPU isolated test pending",
+      "updated": "2026-12-27T17:33:51+00:00"
     },
     {
       "task": "E199-DOT-DISCOVERIES",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/planet/discoveries.rs",
         "docs/abnahme/E199-doti.md"
       ],
-      "note": "Deterministic discovery placement, frozen existing assets and stable IDs, confirmed reveal semantics; no Claude art asset changes; runtime integration centrally",
-      "updated": "2026-12-27T17:27:05+00:00"
+      "note": "Source 46bdd4b ready, stable frozen placement and confirmed reveal, central CPU and real asset gates pending",
+      "updated": "2026-12-27T17:37:46+00:00"
     },
     {
-      "task": "E120-DOT-LOCALE",
+      "task": "E121-DOT-CONTROLLER",
       "slot": 6,
       "state": "working",
       "scopes": [
+        "src/input/gamepad.rs",
+        "docs/abnahme/E121-doti.md"
+      ],
+      "note": "Controller bindings and deterministic device ownership, existing input/UI action adapters; no local settings or HUD edits during central merge",
+      "updated": "2026-12-27T17:33:51+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/economy/research.rs",
+        "docs/abnahme/E128-doti.md"
+      ],
+      "note": "Source 3625bab ready; actual wallet verification and persistence/real HUD adapter pending",
+      "updated": "2026-12-27T17:40:00+00:00"
+    },
+    {
+      "task": "E116-DOT-STREAM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/streaming.rs",
+        "docs/abnahme/E116-doti.md"
+      ],
+      "note": "Real local terrain/nature streaming priority planner, authoritative collision untouched; root integrates shared view paths after E227",
+      "updated": "2026-12-27T17:40:00+00:00"
+    },
+    {
+      "task": "E124-DOT-PRODUCTION-UI",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/ui/production.rs",
         "src/ui.rs",
+        "src/ui/session.rs",
+        "docs/abnahme/E124-doti.md"
+      ],
+      "note": "Integrate real production view into existing Pause/Cozy Lunex menu, exact tested E120 candidate base, only own modal and bind actual stats",
+      "updated": "2026-12-27T17:41:54+00:00"
+    },
+    {
+      "task": "E120-DOT-LOCALE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
         "src/ui/locale.rs",
         "src/ui/hud.rs",
         "src/ui/ice_scanner.rs",
-        "src/ui/session.rs",
         "src/ui/join_ready.rs",
         "src/shop.rs",
         "src/preferences.rs",
@@ -377,8 +348,35 @@
         "src/victory.rs",
         "docs/abnahme/E120-doti.md"
       ],
-      "note": "Runtime EN/DE actual UI across game including victory presentation only; existing purchase keys/raw input preserved",
-      "updated": "2026-12-27T17:29:01+00:00"
+      "note": "E120 622 combined CPU tests passed; native UI test pending, source in candidate; session/ui ROOT handed to E124",
+      "updated": "2026-12-27T17:41:53+00:00"
+    },
+    {
+      "task": "E114-DOT-CAMPAIGN-SAVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/save/campaign.rs",
+        "src/save.rs",
+        "src/session.rs",
+        "src/net/sync.rs",
+        "src/net/depth_sync.rs",
+        "src/net/systems.rs",
+        "docs/abnahme/E114-doti.md"
+      ],
+      "note": "Bind exact E113 frozen campaign profile to real new-host/solo creation, versioned disk archive and validated guest/rejoin snapshots; preserve old formats and no accidental legacy progression; E128 state later",
+      "updated": "2026-12-27T17:45:47+00:00"
+    },
+    {
+      "task": "E127-DOT-WEATHER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/planet/weather.rs",
+        "docs/abnahme/E127-doti.md"
+      ],
+      "note": "Deterministic tick/seed weather zones and real presentation inputs for existing sky/audio; no separate clock or gameplay changes",
+      "updated": "2026-12-27T17:46:48+00:00"
     }
   ],
   "acks": [
@@ -406,5 +404,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T17:29:01+00:00"
+  "reported_at": "2026-12-27T17:46:48+00:00"
 }

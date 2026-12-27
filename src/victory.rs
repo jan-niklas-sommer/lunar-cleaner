@@ -4,6 +4,8 @@
 //! lokal für beide Rollen allein aus dem gemeinsamen Stand.
 //! Texte kommen ohne Umlaute aus, die Standardschrift kennt nur ASCII.
 
+use crate::preferences::{LocalLanguage, Preferences};
+use crate::ui::locale::{self, localized};
 use bevy::{
     input_focus::{
         AutoFocus,
@@ -258,8 +260,10 @@ fn button_node() -> impl Bundle {
 fn toggle_search_panel(
     mut commands: Commands,
     mode: Res<InputMode>,
+    prefs: Option<Res<Preferences>>,
     panel: Query<Entity, With<SearchPanel>>,
 ) {
+    let lang = locale::active(prefs.as_deref());
     let open = *mode == InputMode::Map;
     if open == !panel.is_empty() {
         return;
@@ -287,7 +291,7 @@ fn toggle_search_panel(
         },
         BackgroundColor(PANEL),
         children![
-            label("Restliches Eis", 22.0),
+            label(lang.text("Restliches Eis", "Remaining ice"), 22.0),
             (SearchText, label("", 16.0)),
             (
                 Node {
@@ -298,13 +302,16 @@ fn toggle_search_panel(
                     (
                         button_node(),
                         WidgetKey("ice-search:prev".into()),
-                        children![(label("< Voriges", 16.0), ButtonCaption)],
+                        children![(
+                            label(lang.text("< Voriges", "< Previous"), 16.0),
+                            ButtonCaption
+                        )],
                         observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.step = -1),
                     ),
                     (
                         button_node(),
                         WidgetKey("ice-search:next".into()),
-                        children![(label("Weiter >", 16.0), ButtonCaption)],
+                        children![(label(lang.text("Weiter >", "Next >"), 16.0), ButtonCaption)],
                         observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.step = 1),
                     ),
                 ],
@@ -315,8 +322,17 @@ fn toggle_search_panel(
                 children![(SortText, label("", 14.0), ButtonCaption)],
                 observe(|_: On<Activate>, mut search: ResMut<IceSearch>| search.toggle_sort = true),
             ),
-            label("Pfeiltasten links/rechts: Feld wechseln", 13.0),
-            label("Im Spiel N: Wegweiser an/aus", 13.0),
+            label(
+                lang.text(
+                    "Pfeiltasten links/rechts: Feld wechseln",
+                    "Left / right arrows: switch field"
+                ),
+                13.0
+            ),
+            label(
+                lang.text("Im Spiel N: Wegweiser an/aus", "In game N: toggle guide"),
+                13.0
+            ),
         ],
     ));
 }
@@ -325,6 +341,7 @@ fn search_on_map(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mode: Res<InputMode>,
+    prefs: Option<Res<Preferences>>,
     grid: Res<PlanetGrid>,
     ice: Res<IceWorld>,
     mut search: ResMut<IceSearch>,
@@ -335,6 +352,7 @@ fn search_on_map(
     if *mode != InputMode::Map {
         return;
     }
+    let lang = locale::active(prefs.as_deref());
     let search = &mut *search;
     if keys.just_pressed(KeyCode::ArrowLeft) {
         search.step = -1;
@@ -379,20 +397,28 @@ fn search_on_map(
         search.cursor = i;
     }
     let mut text = if search.open.is_empty() {
-        "Kein Eis mehr.".to_string()
+        lang.text("Kein Eis mehr.", "No ice remaining.").to_string()
     } else {
-        format!("{} von {} Feldern offen", search.open.len(), grid.len())
+        localized!(
+            lang,
+            "{} von {} Feldern offen",
+            "{} of {} fields remaining",
+            search.open.len(),
+            grid.len()
+        )
     };
     match (selected, position) {
         (Some(hex), _) if ice.is_complete(hex) => {
-            text += &format!("\nFeld {}: fertig", hex.0);
+            text += &localized!(lang, "\nFeld {}: fertig", "\nField {}: done", hex.0);
         }
         (Some(hex), Some(i)) => {
-            text += &format!(
+            text += &localized!(
+                lang,
                 "\nFeld {} ({}. der Liste)\n{} % frei",
+                "\nField {} ({} in list)\n{} % clear",
                 hex.0,
                 i + 1,
-                open_percent(ice.progress(hex))
+                locale::numeric_de(lang, open_percent(ice.progress(hex)))
             );
         }
         _ => {}
@@ -401,9 +427,12 @@ fn search_on_map(
         set_text(&mut info, &text);
     }
     let order = if search.by_progress {
-        "Sortierung (T): fast fertige zuerst"
+        lang.text(
+            "Sortierung (T): fast fertige zuerst",
+            "Sort (T): nearly cleared first",
+        )
     } else {
-        "Sortierung (T): Feldnummer"
+        lang.text("Sortierung (T): Feldnummer", "Sort (T): field number")
     };
     for mut sort in &mut sort {
         set_text(&mut sort, order);
@@ -454,6 +483,7 @@ fn update_compass(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mode: Res<InputMode>,
+    prefs: Option<Res<Preferences>>,
     grid: Res<PlanetGrid>,
     ice: Res<IceWorld>,
     map: Res<PlanetMap>,
@@ -489,21 +519,38 @@ fn update_compass(
         compass.target = find_target(&grid, &ice, map.selected, up);
     }
 
+    let lang = locale::active(prefs.as_deref());
     let text = match compass.target {
-        None => "Kein Eis mehr".to_string(),
+        None => lang.text("Kein Eis mehr", "No ice remaining").to_string(),
         Some(target) => {
             let distance = up.angle_between(target.dir) * grid.radius();
             let name = if target.rest {
-                "Eisrest".to_string()
+                lang.text("Eisrest", "Remaining ice").to_string()
             } else {
-                format!("Offenes Feld {}", target.hex.0)
+                localized!(lang, "Offenes Feld {}", "Open field {}", target.hex.0)
             };
             if distance < 1.0 {
-                format!("{name}: direkt hier")
+                localized!(lang, "{name}: direkt hier", "{name}: right here")
             } else {
                 let forward = camera.forward().as_dvec3();
                 let side = direction(up, forward, camera.up().as_dvec3(), target.dir);
-                format!("{name}: {}, {side}", format_distance(distance))
+                let side = lang.text(
+                    side,
+                    match side {
+                        "voraus" => "ahead",
+                        "rechts vorn" => "front right",
+                        "rechts" => "right",
+                        "rechts hinten" => "back right",
+                        "hinten" => "behind",
+                        "links hinten" => "back left",
+                        "links" => "left",
+                        _ => "front left",
+                    },
+                );
+                format!(
+                    "{name}: {}, {side}",
+                    locale::numeric_de(lang, format_distance(distance))
+                )
             }
         }
     };
@@ -627,6 +674,7 @@ fn show_victory(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     mut mode: ResMut<InputMode>,
+    prefs: Option<Res<Preferences>>,
     victory: Res<Victory>,
     ledger: Res<Ledger>,
     ice: Res<IceWorld>,
@@ -638,7 +686,12 @@ fn show_victory(
     if !victory.won {
         return;
     }
-    lines.set("bilanz", "V: Gemeinsame Schlussbilanz");
+    let lang = locale::active(prefs.as_deref());
+    let format_money = |v| locale::numeric_de(lang, format_money(v));
+    lines.set(
+        "bilanz",
+        lang.text("V: Gemeinsame Schlussbilanz", "V: Shared final results"),
+    );
     if let Some(entity) = panel.iter().next() {
         if dismissed.0
             || *mode != InputMode::Map
@@ -666,12 +719,14 @@ fn show_victory(
         return;
     };
     let payout = match ledger.last_bonus {
-        Some((hex, bonus)) => format!(
+        Some((hex, bonus)) => localized!(
+            lang,
             "Letzte Auszahlung: {} (Feld {})",
+            "Last payout: {} (Field {})",
             format_money(bonus),
             hex.0
         ),
-        None => "Letzte Auszahlung: -".into(),
+        None => lang.text("Letzte Auszahlung: -", "Last payout: -").into(),
     };
     commands.spawn((
         VictoryPanel,DespawnOnExit(GameState::Playing),UiTargetCamera(camera),TabGroup::modal(),GlobalZIndex(100),
@@ -681,31 +736,31 @@ fn show_victory(
         shell.max_width=px(720.);shell.row_gap=px(14.);
         root.spawn((ShellPanel,ScrollArea,shell,fill,border,BoxShadow::new(Color::srgba(0.,0.,0.,0.4),px(0.),px(7.),px(1.),px(24.))))
             .with_children(|panel| {
-                theme::label(panel,"MISSION / ABGESCHLOSSEN",TypeRole::Overline);
-                theme::label_color(panel,"Der Planet ist eisfrei",TypeRole::Display,theme::ICE);
-                theme::label(panel,"Gemeinsame Bilanz · vom Host bestätigt",TypeRole::Body);
+                theme::label(panel,lang.text("MISSION / ABGESCHLOSSEN","MISSION / COMPLETE"),TypeRole::Overline);
+                theme::label_color(panel,lang.text("Der Planet ist eisfrei","The planet is ice-free"),TypeRole::Display,theme::ICE);
+                theme::label(panel,lang.text("Gemeinsame Bilanz · vom Host bestätigt","Shared results · confirmed by host"),TypeRole::Body);
                 panel.spawn(theme::row_node()).with_children(|metrics| {
                     for (title,value) in [
-                        ("FREIGELEGT",format!("{} m²",format_money(ice.total_thawed_m2()))),
-                        ("FELDER",ice.completed_count().to_string()),
-                        ("TEAMKONTO",format_money(victory.final_money)),
+                        (lang.text("FREIGELEGT","THAWED"),format!("{} m²",format_money(ice.total_thawed_m2()))),
+                        (lang.text("FELDER","FIELDS"),ice.completed_count().to_string()),
+                        (lang.text("TEAMKONTO","TEAM ACCOUNT"),format_money(victory.final_money)),
                     ] {
                         metrics.spawn((Node {flex_grow:1.,flex_basis:px(155.),flex_direction:FlexDirection::Column,row_gap:px(5.),padding:px(12.).all(),border:UiRect::all(px(1.)),border_radius:BorderRadius::all(px(4.)),..default()},BackgroundColor(theme::CARD),BorderColor::all(theme::LINE)))
                             .with_children(|metric|{theme::label(metric,title,TypeRole::Overline);theme::label(metric,value,TypeRole::Heading);});
                     }
                 });
                 theme::label(panel,payout,TypeRole::Caption);
-                theme::label(panel,format!("Gesamtertrag: {}",format_money(ledger.earned)),TypeRole::Metric);
+                theme::label(panel,localized!(lang,"Gesamtertrag: {}","Total earnings: {}",format_money(ledger.earned)),TypeRole::Metric);
                 panel.spawn(theme::row_node()).with_children(|actions| {
                     actions.spawn((Button,TabIndex(0),AutoFocus,WidgetKey("victory:map".into()),theme::button_node(ButtonStyle::Primary),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut signals:Option<ResMut<UiSignals>>| {
                         dismissed.0=true;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Activate);}
-                    }))).with_children(|b|theme::button_content(b,"Weiter zur Karte",Some(">"),ButtonStyle::Primary));
+                    }))).with_children(|b|theme::button_content(b,lang.text("Weiter zur Karte","Continue to map"),Some(">"),ButtonStyle::Primary));
                     actions.spawn((Button,TabIndex(0),WidgetKey("victory:play".into()),theme::button_node(ButtonStyle::Secondary),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut mode:ResMut<InputMode>,mut mouse:ResMut<ButtonInput<MouseButton>>,mut signals:Option<ResMut<UiSignals>>| {
                         dismissed.0=true;mouse.reset(MouseButton::Left);*mode=InputMode::Play;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Back);}
-                    }))).with_children(|b|theme::button_content(b,"Weiter im Spiel",Some(">"),ButtonStyle::Secondary));
+                    }))).with_children(|b|theme::button_content(b,lang.text("Weiter im Spiel","Continue playing"),Some(">"),ButtonStyle::Secondary));
                     actions.spawn((Button,TabIndex(0),WidgetKey("victory:menu".into()),theme::button_node(ButtonStyle::Quiet),observe(|_:On<Activate>,mut dismissed:ResMut<Dismissed>,mut mode:ResMut<InputMode>,mut signals:Option<ResMut<UiSignals>>| {
                         dismissed.0=true;*mode=InputMode::Menu;if let Some(signals)=signals.as_deref_mut(){signals.emit(UiSignal::Back);}
-                    }))).with_children(|b|theme::button_content(b,"Menü",None,ButtonStyle::Quiet));
+                    }))).with_children(|b|theme::button_content(b,lang.text("Menü","Menu"),None,ButtonStyle::Quiet));
                 });
             });
     });

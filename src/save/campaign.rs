@@ -1,0 +1,581 @@
+//! Explicit E114 campaign envelope. The individual planet bodies are the
+//! existing V4 codec, including its legacy adapter and complete accounting.
+//! V5 on disk is NOT the network protocol and never changes the default slot.
+use super::{
+    PendingFile, Prepared, SaveSnapshot, VERSION as ROUND_VERSION, check_cancel, decode_payload,
+    depth::{self, Envelope},
+    format_v4, kind, prepare_cancellable, stage_sections, versions,
+};
+use crate::{
+    session::{Role, RoundInfo, SnapshotEpoch},
+    test_world::{self, Context},
+};
+use bevy::prelude::*;
+use std::{
+    fs::{self, File},
+    io::Read,
+    path::{Path, PathBuf},
+    sync::atomic::AtomicBool,
+};
+
+pub(super) const VERSION: u32 = 5;
+const MAGIC: &[u8; 4] = b"CP01";
+const HEADER: usize = 40;
+const ENTRY: usize = 20;
+const MAX_PLANETS: usize = 256;
+
+/// Stable independent identity; never derived from seed, geometry or filename.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CampaignId(pub [u8; 16]);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct PlanetId(pub u64);
+#[derive(Clone, Debug)]
+pub struct CampaignSummary {
+    pub id: CampaignId,
+    pub active: PlanetId,
+    pub planets: Vec<PlanetId>,
+}
+#[derive(Clone, Copy, Debug, Resource)]
+pub(super) struct ActivePlanet {
+    pub id: CampaignId,
+    pub planet: PlanetId,
+    pub epoch: u64,
+}
+struct Planet {
+    id: PlanetId,
+    body: Vec<u8>,
+}
+struct Archive {
+    id: CampaignId,
+    active: PlanetId,
+    next: u64,
+    planets: Vec<Planet>,
+}
+impl Archive {
+    fn new(body: Vec<u8>) -> Result<Self, String> {
+        let mut id = [0; 16];
+        getrandom::fill(&mut id).map_err(|e| format!("Kampagnen-ID: {e}"))?;
+        if id == [0; 16] {
+            return Err("Ungültige Kampagnen-ID.".into());
+        }
+        Ok(Self {
+            id: CampaignId(id),
+            active: PlanetId(1),
+            next: 2,
+            planets: vec![Planet {
+                id: PlanetId(1),
+                body,
+            }],
+        })
+    }
+    fn body(&self, id: PlanetId) -> Result<&[u8], String> {
+        self.planets
+            .iter()
+            .find(|p| p.id == id)
+            .map(|p| p.body.as_slice())
+            .ok_or("Planet gehört nicht zu dieser Kampagne.".into())
+    }
+    fn summary(&self) -> CampaignSummary {
+        CampaignSummary {
+            id: self.id,
+            active: self.active,
+            planets: self.planets.iter().map(|p| p.id).collect(),
+        }
+    }
+    fn push(&mut self, body: Vec<u8>) -> Result<PlanetId, String> {
+        if self.planets.len() >= MAX_PLANETS {
+            return Err("Kampagnenlimit erreicht.".into());
+        }
+        let id = PlanetId(self.next);
+        self.next = self.next.checked_add(1).ok_or("Planet-ID erschöpft.")?;
+        self.planets.push(Planet { id, body });
+        Ok(id)
+    }
+    fn encode(&self) -> Result<Vec<u8>, String> {
+        self.body(self.active)?;
+        let len = self
+            .planets
+            .iter()
+            .try_fold(HEADER, |n, p| {
+                n.checked_add(ENTRY)?.checked_add(p.body.len())
+            })
+            .filter(|&n| n <= depth::MAX_SAVE_PAYLOAD)
+            .ok_or("Kampagne überschreitet das 256-MiB-Dateilimit.")?;
+        let mut b = Vec::new();
+        b.try_reserve_exact(len)
+            .map_err(|_| "Zu wenig Speicher für Kampagne.")?;
+        b.extend_from_slice(MAGIC);
+        b.extend_from_slice(&self.id.0);
+        b.extend_from_slice(&self.active.0.to_le_bytes());
+        b.extend_from_slice(&self.next.to_le_bytes());
+        b.extend_from_slice(&(self.planets.len() as u32).to_le_bytes());
+        for p in &self.planets {
+            b.extend_from_slice(&p.id.0.to_le_bytes());
+            b.extend_from_slice(&(p.body.len() as u32).to_le_bytes());
+            b.extend_from_slice(&depth::checksum(&p.body).to_le_bytes());
+            b.extend_from_slice(&p.body);
+        }
+        Ok(b)
+    }
+    fn decode(mut b: &[u8]) -> Result<Self, String> {
+        if b.len() > depth::MAX_SAVE_PAYLOAD {
+            return Err("Kampagne zu groß.".into());
+        }
+        let h = take(&mut b, HEADER)?;
+        if &h[..4] != MAGIC {
+            return Err("Unbekanntes Kampagnenformat.".into());
+        }
+        let id = CampaignId(h[4..20].try_into().unwrap());
+        let active = PlanetId(u64::from_le_bytes(h[20..28].try_into().unwrap()));
+        let next = u64::from_le_bytes(h[28..36].try_into().unwrap());
+        let count = u32::from_le_bytes(h[36..40].try_into().unwrap()) as usize;
+        if id.0 == [0; 16] || count == 0 || count > MAX_PLANETS || count > b.len() / ENTRY {
+            return Err("Ungültiger Kampagnenkopf.".into());
+        }
+        let mut planets = Vec::with_capacity(count);
+        let mut last = 0;
+        for _ in 0..count {
+            let e = take(&mut b, ENTRY)?;
+            let id = PlanetId(u64::from_le_bytes(e[..8].try_into().unwrap()));
+            let len = u32::from_le_bytes(e[8..12].try_into().unwrap()) as usize;
+            let hash = u64::from_le_bytes(e[12..].try_into().unwrap());
+            if id.0 <= last || id.0 >= next || len < 16 {
+                return Err("Ungültige oder doppelte Planet-ID/Rundendaten.".into());
+            }
+            last = id.0;
+            let body = take(&mut b, len)?;
+            if &body[..4] != b"SV41" || depth::checksum(body) != hash {
+                return Err("Beschädigter Planet in Kampagne.".into());
+            }
+            // Bounds are checked before copying. The ordinary V4 decoder and
+            // exact semantic validator run before a planet can be installed.
+            let mut owned = Vec::new();
+            owned
+                .try_reserve_exact(len)
+                .map_err(|_| "Zu wenig Speicher für Planeten.")?;
+            owned.extend_from_slice(body);
+            planets.push(Planet { id, body: owned });
+        }
+        if !b.is_empty() {
+            return Err("Unerwartete Kampagnen-Restbytes.".into());
+        }
+        let a = Self {
+            id,
+            active,
+            next,
+            planets,
+        };
+        a.body(active)?;
+        Ok(a)
+    }
+}
+fn take<'a>(b: &mut &'a [u8], n: usize) -> Result<&'a [u8], String> {
+    if n > b.len() {
+        return Err("Unvollständige Kampagnendaten.".into());
+    }
+    let (a, rest) = b.split_at(n);
+    *b = rest;
+    Ok(a)
+}
+
+/// Explicit new-slot convention; an existing V1-V4 file with this suffix is
+/// NOT overwritten by the V5 writer. The normal .eis path remains unchanged.
+pub(super) fn requested(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|s| s.to_ascii_lowercase().ends_with(".campaign.eis"))
+}
+fn previous_path(path: &Path) -> Result<PathBuf, String> {
+    let mut name = path
+        .file_name()
+        .ok_or("Ungültiger Kampagnenpfad.")?
+        .to_owned();
+    name.push(".previous.eis");
+    Ok(path.with_file_name(name))
+}
+fn existing_head(path: &Path, ctx: &Context) -> Result<Option<Envelope>, String> {
+    ctx.check_save_path(path, false)?;
+    let meta = match fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.to_string()),
+    };
+    if !meta.is_file() {
+        return Err("Keine reguläre Kampagnendatei.".into());
+    }
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    depth::preview_envelope_for(&mut f, meta.len(), versions(kind(ctx)), kind(ctx)).map(Some)
+}
+pub(super) fn reject_downgrade(path: &Path, ctx: &Context) -> Result<(), String> {
+    // Preserve historical V4 writer behaviour, even if a non-campaign target
+    // contains invalid old bytes. Only explicitly versioned campaigns differ.
+    if let Ok(mut f) = File::open(path) {
+        let mut h = [0; 12];
+        if f.read_exact(&mut h).is_ok()
+            && &h[..8] == kind(ctx).magic()
+            && u32::from_le_bytes(h[8..].try_into().unwrap()) >= VERSION
+        {
+            return Err(
+                "Kampagne nicht als Einzelplanet überschreiben; .campaign.eis verwenden.".into(),
+            );
+        }
+    }
+    Ok(())
+}
+fn read(path: &Path, ctx: &Context) -> Result<(Envelope, Vec<u8>), String> {
+    ctx.check_save_path(path, false)?;
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    let meta = f.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("Keine reguläre Kampagnendatei.".into());
+    }
+    depth::read_envelope_for(&mut f, meta.len(), versions(kind(ctx)), kind(ctx))
+}
+fn frozen_identity(snapshot: &SaveSnapshot) -> Result<(u64, u64, u64, Vec<u8>), String> {
+    let round = snapshot
+        .states
+        .iter()
+        .find(|s| s.key == "runde")
+        .ok_or("Kampagnenplanet ohne Rundendaten.")?;
+    let info: RoundInfo = postcard::from_bytes(&round.data).map_err(|e| e.to_string())?;
+    let profile = match &snapshot.world {
+        format_v4::SavedWorld::Volume(v) => {
+            postcard::to_stdvec(&v.profile).map_err(|e| e.to_string())?
+        }
+        _ => Vec::new(),
+    };
+    Ok((
+        info.seed,
+        f64::from(snapshot.balancing.welt.radius_m).to_bits(),
+        snapshot.balancing.welt.hex_ziel_m2.to_bits(),
+        profile,
+    ))
+}
+
+/// The worker can stage the primary and previous generation but only the
+/// coordinator that owns the current round may publish, exactly as with V4.
+pub(super) struct PendingCampaign {
+    path: PathBuf,
+    expected: Option<Envelope>,
+    backup: Option<(PendingFile, Option<Envelope>)>,
+}
+impl PendingCampaign {
+    pub(super) fn publish(self, main: PendingFile, ctx: &Context) -> Result<PathBuf, String> {
+        ctx.check_save_path(&self.path, true)?;
+        if existing_head(&self.path, ctx)? != self.expected {
+            return Err("Kampagne inzwischen verändert; erneut laden.".into());
+        }
+        // Never delete/rename away the live primary first. Either rename
+        // failure leaves it intact; the backup is published before primary.
+        if let Some((b, expected)) = self.backup {
+            ctx.check_save_path(&b.target, true)?;
+            if existing_head(&b.target, ctx)? != expected {
+                return Err("Sicherung inzwischen verändert.".into());
+            }
+            b.publish()?;
+        }
+        main.publish()
+    }
+}
+fn stage(
+    path: &Path,
+    ctx: &Context,
+    a: &Archive,
+    old: Option<(Envelope, Vec<u8>)>,
+    cancel: Option<&AtomicBool>,
+) -> Result<(PendingFile, PendingCampaign), String> {
+    check_cancel(cancel)?;
+    let data = a.encode()?;
+    let header = Envelope::for_payload(VERSION, &data)?.header_kind(kind(ctx));
+    let main = stage_sections(
+        path,
+        &[&header, &data],
+        || ctx.check_save_path(path, true),
+        cancel,
+    )?;
+    let expected = old.as_ref().map(|(h, _)| *h);
+    let backup = if let Some((old_header, bytes)) = old {
+        let backup_path = previous_path(path)?;
+        // Never overwrite some unrelated save already using the deterministic
+        // backup filename. A previous generated backup must have the same ID.
+        let prior_backup = existing_head(&backup_path, ctx)?;
+        if let Some(head) = prior_backup {
+            let mut f = File::open(&backup_path).map_err(|e| e.to_string())?;
+            let mut prefix = [0; depth::SAVE_HEADER_BYTES + 20];
+            f.read_exact(&mut prefix).map_err(|e| e.to_string())?;
+            if head.version != VERSION
+                || prefix[..depth::SAVE_HEADER_BYTES] != head.header_kind(kind(ctx))
+                || &prefix[depth::SAVE_HEADER_BYTES..depth::SAVE_HEADER_BYTES + 4] != MAGIC
+                || prefix[depth::SAVE_HEADER_BYTES + 4..] != a.id.0
+            {
+                return Err(
+                    "Sicherungsdateiname ist durch einen anderen Spielstand belegt.".into(),
+                );
+            }
+        }
+        let h = old_header.header_kind(kind(ctx));
+        Some((
+            stage_sections(
+                &backup_path,
+                &[&h, &bytes],
+                || ctx.check_save_path(&backup_path, true),
+                cancel,
+            )?,
+            prior_backup,
+        ))
+    } else {
+        None
+    };
+    check_cancel(cancel)?;
+    Ok((
+        main,
+        PendingCampaign {
+            path: path.to_owned(),
+            expected,
+            backup,
+        },
+    ))
+}
+pub(super) fn stage_round(
+    path: &Path,
+    ctx: &Context,
+    registry: &World,
+    snapshot: SaveSnapshot,
+    body: Vec<u8>,
+    active: Option<ActivePlanet>,
+    cancel: Option<&AtomicBool>,
+) -> Result<(PendingFile, PendingCampaign), String> {
+    let identity = frozen_identity(&snapshot)?;
+    prepare_cancellable(registry, snapshot, cancel)?;
+    let old = existing_head(path, ctx)?
+        .map(|_| read(path, ctx))
+        .transpose()?;
+    let a = if let Some((h, bytes)) = &old {
+        if h.version != VERSION {
+            return Err(
+                "Einzelspielstand zunächst ausdrücklich in neue Kampagnendatei migrieren.".into(),
+            );
+        }
+        let mut a = Archive::decode(bytes)?;
+        let planet = if let Some(link) = active {
+            if link.id != a.id {
+                return Err("Geladene Runde gehört zu einer anderen Kampagne.".into());
+            }
+            link.planet
+        } else {
+            if a.planets.len() != 1 {
+                return Err("Mehrplanetenkampagne zuerst gezielt laden.".into());
+            }
+            a.active
+        };
+        let prior = format_v4::decode_payload(a.body(planet)?)?;
+        if frozen_identity(&prior)? != identity {
+            return Err("Seed, Raster oder Weltprofil des Planeten stimmen nicht überein.".into());
+        }
+        // Backup is a complete validated previous generation, not corrupted
+        // bytes copied solely because their header happens to parse.
+        let prev_active = if planet == a.active {
+            prior
+        } else {
+            format_v4::decode_payload(a.body(a.active)?)?
+        };
+        prepare_cancellable(registry, prev_active, cancel)?;
+        a.planets.iter_mut().find(|p| p.id == planet).unwrap().body = body;
+        a.active = planet;
+        a
+    } else {
+        Archive::new(body)?
+    };
+    stage(path, ctx, &a, old, cancel)
+}
+
+pub(super) fn prepare_loaded(
+    world: &World,
+    bytes: &[u8],
+    selected: Option<PlanetId>,
+) -> Result<Prepared, String> {
+    let a = Archive::decode(bytes)?;
+    let planet = selected.unwrap_or(a.active);
+    let mut p = prepare_cancellable(world, format_v4::decode_payload(a.body(planet)?)?, None)?;
+    p.campaign = Some(ActivePlanet {
+        id: a.id,
+        planet,
+        epoch: 0,
+    });
+    Ok(p)
+}
+
+/// Local campaign metadata; the frontend can select a stable ID without
+/// inventing a second simulation, net registration or cross-planet economy.
+#[allow(dead_code)] // E138/E156 frontend consumes these explicit APIs.
+pub fn summary(world: &World, path: &Path) -> Result<CampaignSummary, String> {
+    let (h, b) = read(path, test_world::for_world(world))?;
+    if h.version != VERSION {
+        return Err("Kein Kampagnen-Spielstand.".into());
+    }
+    Ok(Archive::decode(&b)?.summary())
+}
+#[allow(dead_code)]
+pub fn load_planet(world: &World, path: &Path, id: PlanetId) -> Result<Prepared, String> {
+    let (h, b) = read(path, test_world::for_world(world))?;
+    if h.version != VERSION {
+        return Err("Kein Kampagnen-Spielstand.".into());
+    }
+    prepare_loaded(world, &b, Some(id))
+}
+/// Import one *exact existing* historical round from another explicit file.
+/// The original is never touched. Existing campaign requires matching ID;
+/// each import receives a distinct ID even with equal world seed.
+#[allow(dead_code)]
+pub fn import_planet(
+    world: &World,
+    source: &Path,
+    destination: &Path,
+    expected: Option<CampaignId>,
+) -> Result<PlanetId, String> {
+    if world.get_resource::<Role>() == Some(&Role::Guest) {
+        return Err("Nur Solo/Host darf eine Kampagne ändern.".into());
+    }
+    let ctx = test_world::for_world(world);
+    if !requested(destination) {
+        return Err("Neuer Kampagnenpfad muss .campaign.eis enden.".into());
+    }
+    let (h, b) = read(source, ctx)?;
+    if h.version == VERSION {
+        return Err("Einzelplanet als Importquelle erforderlich.".into());
+    }
+    let snapshot = decode_payload(h.version, &b)?;
+    let body = if h.version == ROUND_VERSION {
+        b
+    } else {
+        format_v4::encode_payload(&snapshot)?
+    };
+    prepare_cancellable(world, snapshot, None)?;
+    let old = existing_head(destination, ctx)?
+        .map(|_| read(destination, ctx))
+        .transpose()?;
+    let (a, id) = if let Some((h, b)) = &old {
+        if h.version != VERSION {
+            return Err("Ziel ist kein Kampagnen-Spielstand.".into());
+        }
+        let mut a = Archive::decode(b)?;
+        if expected != Some(a.id) {
+            return Err("Kampagnen-ID nicht bestätigt.".into());
+        }
+        prepare_cancellable(world, format_v4::decode_payload(a.body(a.active)?)?, None)?;
+        let id = a.push(body)?;
+        (a, id)
+    } else {
+        if expected.is_some() {
+            return Err("Kampagne fehlt.".into());
+        }
+        (Archive::new(body)?, PlanetId(1))
+    };
+    let (file, pending) = stage(destination, ctx, &a, old, None)?;
+    pending.publish(file, ctx)?;
+    Ok(id)
+}
+/// Recovery is explicit: load the validated last complete generation, never
+/// silently rewrite a damaged original or mix in its incomplete progress.
+#[allow(dead_code)]
+pub fn recover_previous(world: &World, path: &Path) -> Result<Prepared, String> {
+    let (h, b) = read(&previous_path(path)?, test_world::for_world(world))?;
+    if h.version != VERSION {
+        return Err("Keine vorherige Kampagnengeneration.".into());
+    }
+    prepare_loaded(world, &b, None)
+}
+pub(super) fn linked(world: &World) -> Option<ActivePlanet> {
+    let epoch = world.get_resource::<SnapshotEpoch>()?.0;
+    world
+        .get_resource::<ActivePlanet>()
+        .copied()
+        .filter(|l| l.epoch == epoch)
+}
+
+/// Copy the complete previous generation to a new explicit campaign path.
+/// A broken primary stays available for forensic recovery and is never
+/// overwritten automatically. Each copied planet is checked by the real
+/// detached load validator, so no post-crash partial progress is published.
+#[allow(dead_code)]
+pub fn restore_previous_as(
+    world: &World,
+    primary: &Path,
+    destination: &Path,
+) -> Result<(), String> {
+    if world.get_resource::<Role>() == Some(&Role::Guest) {
+        return Err("Nur Solo/Host darf eine Kampagne ändern.".into());
+    }
+    let ctx = test_world::for_world(world);
+    if !requested(destination) || existing_head(destination, ctx)?.is_some() {
+        return Err("Wiederherstellung benötigt einen neuen .campaign.eis-Pfad.".into());
+    }
+    let (h, b) = read(&previous_path(primary)?, ctx)?;
+    if h.version != VERSION {
+        return Err("Keine vorherige Kampagnengeneration.".into());
+    }
+    let a = Archive::decode(&b)?;
+    for planet in &a.planets {
+        prepare_cancellable(world, format_v4::decode_payload(&planet.body)?, None)?;
+    }
+    let (file, pending) = stage(destination, ctx, &a, None, None)?;
+    pending.publish(file, ctx)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn bytes(fill: u8) -> Vec<u8> {
+        let mut b = b"SV41".to_vec();
+        b.extend([fill; 20]);
+        b
+    }
+    #[test]
+    fn e114_container_roundtrips_ids_and_rejects_bad_nested_sections() {
+        let mut a = Archive {
+            id: CampaignId([7; 16]),
+            active: PlanetId(1),
+            next: 2,
+            planets: vec![Planet {
+                id: PlanetId(1),
+                body: bytes(5),
+            }],
+        };
+        assert_eq!(a.push(bytes(6)).unwrap(), PlanetId(2));
+        let b = a.encode().unwrap();
+        let recovered = Archive::decode(&b).unwrap();
+        assert_eq!(recovered.summary().id, a.id);
+        assert_eq!(recovered.summary().planets, [PlanetId(1), PlanetId(2)]);
+        assert_eq!(recovered.body(PlanetId(2)).unwrap(), bytes(6));
+        assert_eq!(recovered.encode().unwrap(), b);
+        for n in 0..b.len() {
+            assert!(
+                Archive::decode(&b[..n]).is_err(),
+                "accepted truncated prefix {n}"
+            );
+        }
+        let mut corrupt = b.clone();
+        let second = HEADER + ENTRY + bytes(5).len();
+        corrupt[second..second + 8].copy_from_slice(&1u64.to_le_bytes());
+        assert!(Archive::decode(&corrupt).is_err(), "duplicate ID");
+        corrupt = b.clone();
+        corrupt[20..28].copy_from_slice(&3u64.to_le_bytes());
+        assert!(Archive::decode(&corrupt).is_err(), "absent selected planet");
+        corrupt = b.clone();
+        corrupt[36..40].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(Archive::decode(&corrupt).is_err(), "unbounded planet count");
+        corrupt = b.clone();
+        corrupt[HEADER + 8..HEADER + 12].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(
+            Archive::decode(&corrupt).is_err(),
+            "unbounded section length"
+        );
+        corrupt = b.clone();
+        *corrupt.last_mut().unwrap() ^= 0x80;
+        assert!(Archive::decode(&corrupt).is_err(), "corrupt nested planet");
+        corrupt = b.clone();
+        corrupt.push(0);
+        assert!(Archive::decode(&corrupt).is_err(), "trailing data");
+    }
+}

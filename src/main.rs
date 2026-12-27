@@ -6,6 +6,8 @@
 mod audio;
 mod automation;
 mod balancing;
+#[cfg(any(test, all(debug_assertions, feature = "dev")))]
+mod dev;
 mod e226_sky_preview;
 mod economy;
 mod fly_camera;
@@ -31,6 +33,7 @@ mod save;
 mod session;
 mod shop;
 mod starfield;
+mod stats;
 mod studio;
 mod studio_core;
 mod studio_weather_adapter;
@@ -112,6 +115,7 @@ fn main() {
             automation::AutomationPlugins,
             game::GamePlugins,
         ))
+        .add_plugins(stats::ProductionStatsPlugin)
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
         .add_plugins(studio::StudioPlugin {
@@ -141,6 +145,8 @@ fn main() {
     review_ui::install(&mut app);
     volume_machine_review::install(&mut app);
     review_midgame::install(&mut app);
+    #[cfg(all(debug_assertions, feature = "dev"))]
+    dev::install(&mut app);
     app.run();
 }
 

@@ -3,10 +3,11 @@
 use super::{
     events::{AudioEvents, AudioSet},
     pcm::PcmClip,
+    virtualization::{Importance, VirtualVoices, horizon, resume_frame},
 };
 use crate::{
     preferences::Preferences,
-    session::{GameState, RoundSetup},
+    session::{GameState, RoundSetup, SnapshotEpoch},
     world_origin::{AbsolutePosition, MainCamera, WorldOrigin, render_translation},
 };
 use bevy::{
@@ -17,7 +18,7 @@ use bevy::{
     math::DVec3,
     prelude::*,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -130,6 +131,10 @@ struct Spec {
     resume_frame: Option<u32>,
     priority: u8,
     preview: Option<PreviewTarget>,
+    importance: Importance,
+    virtualized: bool,
+    phase_seconds: f64,
+    range_limit: Option<f64>,
 }
 impl Spec {
     fn new(path: String, bus: Bus, pos: Option<DVec3>, gain: f32, rate: f32) -> Self {
@@ -144,6 +149,10 @@ impl Spec {
             resume_frame: None,
             priority: 0,
             preview: None,
+            importance: Importance::Ordinary,
+            virtualized: false,
+            phase_seconds: 0.,
+            range_limit: None,
         }
     }
     fn ranking(&self, eye: DVec3) -> f32 {
@@ -177,7 +186,7 @@ enum Request {
 /// Loops in jedem Update auffrischen; fehlende Aktualisierung verblasst auch
 /// ohne explizites Stop (z.B. nach Verbindungsabbruch).
 #[derive(Resource, Default)]
-pub struct AudioRequests(Vec<Request>);
+pub struct AudioRequests(Vec<Request>, VirtualVoices);
 impl AudioRequests {
     #[cfg(test)]
     pub(crate) fn queued(&self) -> usize {
@@ -242,6 +251,31 @@ impl AudioRequests {
             key.into(),
             Spec::new(path.into(), bus, pos, gain, rate),
         ));
+    }
+    /// Machines keep a logical loop even at zero audible weight or beyond
+    /// the mixer horizon. The real mixer alone owns playback allocation.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn virtual_loop(
+        &mut self,
+        key: impl Into<String>,
+        path: impl Into<String>,
+        bus: Bus,
+        pos: Option<DVec3>,
+        gain: f32,
+        rate: f32,
+        importance: Importance,
+        drivetrain: bool,
+        range_limit: Option<f64>,
+    ) {
+        let mut s = Spec::new(path.into(), bus, pos, gain, rate);
+        s.importance = importance;
+        if pos.is_some_and(|p| !p.is_finite()) {
+            s.gain = 0.;
+        }
+        s.virtualized = true;
+        s.drivetrain = drivetrain;
+        s.range_limit = range_limit;
+        self.0.push(Request::Loop(key.into(), s));
     }
     /// E86: E85 already interpolates physical RPM. A second long
     /// mixer lag would mask a 0.20 s shift pause. Still fade continuous
@@ -365,6 +399,10 @@ struct Voice {
 pub struct AudioMeters {
     pub voices: [usize; 4],
     pub peak_budget: [f32; 4],
+    /// Logical virtualizable machine layers (including selected real voices).
+    pub logical_loops: usize,
+    /// CPU time of the mixer planner itself, not the audio device callback.
+    pub planner_us: u64,
 }
 const TTL: f64 = 0.28;
 fn listener(
@@ -403,6 +441,7 @@ fn mix(
     origin: Res<WorldOrigin>,
     state: Res<State<GameState>>,
     prefix: Option<Res<Preferences>>,
+    epoch: Option<Res<SnapshotEpoch>>,
     camera: Query<&Transform, With<MainCamera>>,
     mut requests: ResMut<AudioRequests>,
     mut bank: ResMut<ClipBank>,
@@ -420,6 +459,7 @@ fn mix(
         Without<MainCamera>,
     >,
 ) {
+    let planner_start = std::time::Instant::now();
     let now = time.elapsed_secs_f64();
     let dt = time.delta_secs().clamp(0., 0.1);
     let eye = camera
@@ -428,9 +468,16 @@ fn mix(
         .unwrap_or(origin.0);
     let playing = *state.get() == GameState::Playing;
     let preferences = prefix.as_deref();
+    let epoch = epoch.as_ref().map(|e| e.0);
+    let epoch_changed = requests.1.epoch != epoch;
+    if epoch_changed || !playing {
+        requests.1.reset(epoch);
+    }
+    requests.1.begin();
     let mut desired = BTreeMap::<String, Spec>::new();
     let mut shots = Vec::new();
-    let mut stops = Vec::new();
+    let mut stops = BTreeSet::new();
+    let mut logical = BTreeMap::<String, Spec>::new();
     let mut preview_open = false;
     let mut replace_preview = false;
     let mut audition = None;
@@ -446,7 +493,9 @@ fn mix(
                 }
             }
             Request::Loop(k, s) => {
-                if (playing || s.bus == Bus::Ui)
+                if playing && s.virtualized {
+                    logical.insert(k, s);
+                } else if (playing || s.bus == Bus::Ui)
                     && s.gain > 0.
                     && s.score(eye) > 0.
                     && (s.resume_frame.is_none() || level(s.bus, preferences) > 0.)
@@ -456,7 +505,8 @@ fn mix(
             }
             Request::Stop(k) => {
                 desired.remove(&k);
-                stops.push(k)
+                logical.remove(&k);
+                stops.insert(k);
             }
             Request::Preview(target) => {
                 audition = Some(target);
@@ -471,24 +521,73 @@ fn mix(
             }
         }
     }
+    // A Stop queued before this frame's same-ID replacement does not erase
+    // the replacement (notably a rejoin / snapshot-epoch handover).
+    for k in &stops {
+        if !logical.contains_key(k) {
+            requests.1.forget(k);
+        }
+    }
+    for (k, s) in logical.iter_mut() {
+        let (phase, rate) = requests.1.observe(k, &s.path, now, s.pitch, s.drivetrain);
+        s.phase_seconds = phase;
+        s.pitch = rate;
+        if let Some(pos) = s.pos {
+            s.gain *= horizon(pos.distance(eye), s.range_limit.unwrap_or(s.bus.range()));
+        }
+        if s.gain > 0.005 && s.score(eye) > 0. && level(s.bus, preferences) > 0. {
+            desired.insert(k.clone(), s.clone());
+        }
+    }
+    requests.1.finish();
     let preview = audition
         .filter(|_| preview_open)
         .map(PreviewTarget::spec)
         .filter(|s| level(s.bus, preferences) > 0.);
     // Nur die lautesten angeforderten Schleifen pro Gruppe. Die anderen
     // werden gezielt ausgemischt und landen nicht im Audiothread.
+    let incumbents: BTreeSet<_> = voices
+        .iter()
+        .filter_map(|(_, v, _, _, _, _)| {
+            (!epoch_changed && !v.retire)
+                .then(|| v.key.clone())
+                .flatten()
+        })
+        .collect();
     let mut ranked: Vec<_> = desired
         .iter()
-        .map(|(k, s)| (s.ranking(eye), k.clone(), s.bus))
+        .map(|(k, s)| {
+            (
+                s.confirmed,
+                if s.bus == Bus::Tools && s.pos.is_none() && s.preview.is_none() {
+                    Importance::Own
+                } else {
+                    s.importance
+                },
+                s.ranking(eye)
+                    * if s.virtualized && incumbents.contains(k) {
+                        1.15
+                    } else {
+                        1.
+                    },
+                k.clone(),
+                s.bus,
+            )
+        })
         .collect();
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    ranked.sort_by(|a, b| {
+        b.0.cmp(&a.0)
+            .then(b.1.cmp(&a.1))
+            .then(b.2.total_cmp(&a.2))
+            .then(a.3.cmp(&b.3))
+    });
     let mut allowed = [0usize; 4];
-    for (_, k, bus) in ranked {
+    for (_, _, _, k, bus) in ranked {
         let n = &mut allowed[bus.index()];
         // Zwei Plätze je Bus bleiben für kurze bestätigte Ereignisse reserviert.
         if *n >= bus.capacity().saturating_sub(2) {
             desired.remove(&k);
-            stops.push(k);
+            stops.insert(k);
         } else {
             *n += 1;
         }
@@ -505,7 +604,12 @@ fn mix(
         confirmed_texture[spec.bus.index()] = true;
     }
     for (_, v, _, _, _, _) in &mut voices {
-        if v.spec.confirmed && !v.looped && !v.retire && now < v.expires - 0.5 {
+        if !(epoch_changed && v.spec.bus != Bus::Ui)
+            && v.spec.confirmed
+            && !v.looped
+            && !v.retire
+            && now < v.expires - 0.5
+        {
             urgent[v.spec.bus.index()] = true;
         }
     }
@@ -516,6 +620,7 @@ fn mix(
         let cancel_audition = is_preview
             && (!preview_open || replace_preview || level(v.spec.bus, preferences) <= 0.);
         if cancel_audition
+            || (epoch_changed && v.spec.bus != Bus::Ui && !is_preview)
             || (!playing && v.spec.bus != Bus::Ui && !is_preview)
             || (!v.looped && now > v.expires)
         {
@@ -553,7 +658,17 @@ fn mix(
                     v.key = None;
                     v.retire = true;
                 }
-            } else if now - v.last > TTL || stops.contains(&key) {
+            } else if let Some(s) = logical.get(&key)
+                && v.spec.virtualized
+                && s.path == v.spec.path
+                && s.pos.is_some() == v.spec.pos.is_some()
+            {
+                // Out of the allocation but still this same machine. Its
+                // phase and position continue while it fades. Allow a
+                // quick return to un-retire this same sink before expiry.
+                v.spec = s.clone();
+                v.retire = true;
+            } else if v.spec.virtualized || now - v.last > TTL || stops.contains(&key) {
                 v.key = None;
                 v.retire = true;
             }
@@ -580,7 +695,12 @@ fn mix(
             .exp();
         v.gain += (target - v.gain) * blend;
         let rate = v.spec.pitch;
-        v.rate += (rate - v.rate) * (1. - (-dt * if v.spec.drivetrain { 34. } else { 11. }).exp());
+        if v.spec.virtualized {
+            v.rate = rate; // logical clock already integrated/smoothed rate
+        } else {
+            v.rate +=
+                (rate - v.rate) * (1. - (-dt * if v.spec.drivetrain { 34. } else { 11. }).exp());
+        }
         if let (Some(pos), Some(mut abs), Some(mut tr)) = (v.spec.pos, absolute, transform) {
             abs.0 = pos;
             tr.translation = render_translation(pos, origin.0);
@@ -605,6 +725,7 @@ fn mix(
                     v.spec.bus == s.bus
                         && v.spec.preview.is_none()
                         && !v.spec.confirmed
+                        && v.spec.importance == Importance::Ordinary
                         && !v.retire
                 })
                 .min_by(|a, b| {
@@ -657,6 +778,7 @@ fn mix(
     fresh.sort_by(|a, b| {
         b.1.confirmed
             .cmp(&a.1.confirmed)
+            .then(b.1.importance.cmp(&a.1.importance))
             .then(b.1.ranking(eye).total_cmp(&a.1.ranking(eye)))
     });
     for (key, s) in fresh {
@@ -695,7 +817,14 @@ fn mix(
         };
         let duration = assets.get(&handle).map_or(1., PcmClip::seconds).max(0.01);
         let handle = if looped {
-            s.resume_frame
+            let frame = if s.virtualized {
+                assets
+                    .get(&handle)
+                    .map(|clip| resume_frame(s.phase_seconds, clip.sample_rate_hz(), clip.frames()))
+            } else {
+                s.resume_frame
+            };
+            frame
                 .filter(|frame| *frame > 0)
                 .and_then(|frame| assets.get(&handle).map(|clip| clip.at_phase(frame)))
                 .map_or(handle, |rotated| assets.add(rotated))
@@ -757,6 +886,11 @@ fn mix(
             ));
         }
     }
+    meter.logical_loops = requests.1.len();
+    meter.planner_us = planner_start
+        .elapsed()
+        .as_micros()
+        .min(u128::from(u64::MAX)) as u64;
     meter.voices = count;
     meter.peak_budget = std::array::from_fn(|i| sum[i].min(1.) * [0.29, 0.28, 0.25, 0.12][i]);
 }
@@ -771,6 +905,7 @@ fn clear_world(
             commands.entity(e).try_despawn();
         }
     }
+    requests.1.reset(None);
     requests
         .0
         .retain(|r| matches!(r,Request::Shot(s) if s.bus==Bus::Ui));
@@ -895,7 +1030,7 @@ mod planner_tests {
             .init_resource::<AudioRequests>()
             .init_resource::<AudioMeters>()
             .init_resource::<AudioEvents>()
-            .add_systems(Update, mix);
+            .add_systems(Update, mix.in_set(AudioSet::Mix));
         app
     }
     fn request_preview(app: &mut App, target: PreviewTarget) {
@@ -1136,7 +1271,7 @@ mod planner_tests {
             .init_resource::<ClipBank>()
             .init_resource::<AudioRequests>()
             .init_resource::<AudioMeters>()
-            .add_systems(Update, mix);
+            .add_systems(Update, mix.in_set(AudioSet::Mix));
         let fill = |a: &mut App| {
             let mut r = a.world_mut().resource_mut::<AudioRequests>();
             for i in 0..16 {
@@ -1224,6 +1359,300 @@ mod planner_tests {
         assert!(m.peak_budget.iter().sum::<f32>() < 1.);
     }
     #[test]
+    fn e118_virtual_fleet_pcm_phase_and_protected_slots() {
+        use bevy::audio::Decodable;
+        let mut app = preview_fixture(GameState::Playing);
+        app.world_mut().insert_resource(SnapshotEpoch(1));
+        let path = "audio/world/robot_small.wav";
+        let emit = |app: &mut App, moved: bool| {
+            let mut r = app.world_mut().resource_mut::<AudioRequests>();
+            for i in 0..192 {
+                r.virtual_loop(
+                    format!("robot/{i}"),
+                    path,
+                    Bus::Machines,
+                    Some(DVec3::new(i as f64 * 1.1, 0., 0.)),
+                    0.80,
+                    1.25,
+                    Importance::Ordinary,
+                    false,
+                    None,
+                );
+            }
+            r.virtual_loop(
+                "own",
+                path,
+                Bus::Machines,
+                None,
+                0.10,
+                1.,
+                Importance::Own,
+                false,
+                None,
+            );
+            r.virtual_loop(
+                "partner",
+                path,
+                Bus::Machines,
+                Some(DVec3::new(72., 0., 0.)),
+                0.12,
+                1.,
+                Importance::Partner,
+                false,
+                None,
+            );
+            if moved {
+                r.critical_shot("audio/world/motion_reserve.wav", Bus::Ui, None, 0.93, 1.);
+            }
+        };
+        let mut cpu = Vec::new();
+        for n in 0..40 {
+            emit(&mut app, n == 12);
+            tick(&mut app);
+            let m = app.world().resource::<AudioMeters>();
+            assert_eq!(m.logical_loops, 194);
+            assert!(m.voices[Bus::Machines.index()] <= Bus::Machines.capacity());
+            assert!(m.peak_budget.iter().sum::<f32>() < 1.);
+            if n == 12 {
+                assert!(m.voices[Bus::Ui.index()] > 0);
+            }
+            cpu.push(m.planner_us);
+        }
+        let mut q = app.world_mut().query::<(Entity, &Voice)>();
+        let at_start = q
+            .iter(app.world())
+            .find(|(_, v)| v.key.as_deref() == Some("robot/0"))
+            .unwrap()
+            .0;
+        assert!(
+            q.iter(app.world())
+                .any(|(_, v)| v.key.as_deref() == Some("own"))
+        );
+        assert!(
+            q.iter(app.world())
+                .any(|(_, v)| v.key.as_deref() == Some("partner"))
+        );
+        let before = q
+            .iter(app.world())
+            .find(|(e, _)| *e == at_start)
+            .unwrap()
+            .1
+            .gain;
+        assert!(before > 0.1);
+        // Brief virtual trip: the old sink retires softly, and can be
+        // reinstated while it still exists (no duplicate emitter).
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::X * 1000.;
+        emit(&mut app, false);
+        tick(&mut app);
+        let fade = app.world().get::<Voice>(at_start).unwrap();
+        assert!(fade.gain > 0. && fade.gain < before && fade.retire);
+        let fade_gain = fade.gain;
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::ZERO;
+        emit(&mut app, false);
+        tick(&mut app);
+        assert!(!app.world().get::<Voice>(at_start).unwrap().retire);
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::X * 1000.;
+        for _ in 0..51 {
+            emit(&mut app, false);
+            tick(&mut app);
+        }
+        assert!(app.world().get_entity(at_start).is_err());
+        assert_eq!(
+            app.world().resource::<AudioMeters>().voices[Bus::Machines.index()],
+            1
+        );
+        assert!(
+            app.world()
+                .resource::<AudioRequests>()
+                .1
+                .contains("robot/0")
+        );
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::ZERO;
+        emit(&mut app, false);
+        tick(&mut app);
+        let re = q
+            .iter(app.world())
+            .find(|(_, v)| v.key.as_deref() == Some("robot/0"))
+            .unwrap();
+        let eid = re.0;
+        assert_ne!(eid, at_start);
+        let expected_time = app.world().resource::<Time<Real>>().elapsed_secs_f64() - 1. / 30.;
+        assert!((re.1.spec.phase_seconds - expected_time * 1.25).abs() < 2e-6);
+        assert_eq!(re.1.gain, 0.);
+        let world = app.world();
+        let base_handle = world
+            .resource::<ClipBank>()
+            .0
+            .get(path)
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        let bank = world.resource::<Assets<PcmClip>>();
+        let base = bank.get(base_handle).unwrap();
+        let frame = resume_frame(
+            re.1.spec.phase_seconds,
+            base.sample_rate_hz(),
+            base.frames(),
+        );
+        assert!(frame > 0);
+        let playing = bank
+            .get(&world.get::<AudioPlayer<PcmClip>>(eid).unwrap().0)
+            .unwrap();
+        assert_eq!(
+            playing.decoder().take(64).collect::<Vec<_>>(),
+            base.at_phase(frame).decoder().take(64).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            world
+                .get::<PlaybackSettings>(eid)
+                .unwrap()
+                .volume
+                .to_linear(),
+            0.
+        );
+        emit(&mut app, false);
+        tick(&mut app);
+        let current = app.world().get::<Voice>(eid).unwrap().gain;
+        assert!(current > 0. && current < 0.8);
+        cpu.sort_unstable();
+        println!(
+            "E118 194 logical layers; machine max {}, returned PCM frame {}, fade {:.6}->{:.6}; planner headless warmup p50/p95 {} / {} us",
+            Bus::Machines.capacity(),
+            frame,
+            before,
+            fade_gain,
+            cpu[cpu.len() / 2],
+            cpu[37]
+        );
+        // A replaced snapshot produces new clocks/voices once, not an
+        // assembly of stale assets from a previous round.
+        app.world_mut().insert_resource(SnapshotEpoch(2));
+        emit(&mut app, false);
+        tick(&mut app);
+        assert!(app.world().get_entity(eid).is_err());
+        assert_eq!(app.world().resource::<AudioMeters>().logical_loops, 194);
+        assert!(
+            q.iter(app.world())
+                .filter(|(_, v)| v.spec.virtualized)
+                .all(|(_, v)| v.spec.phase_seconds == 0.)
+        );
+        for _ in 0..40 {
+            tick(&mut app);
+        }
+        assert_eq!(app.world().resource::<AudioMeters>().logical_loops, 0);
+        assert_eq!(app.world().resource::<AudioMeters>().voices, [0; 4]);
+    }
+
+    #[test]
+    fn e118_production_vehicle_collector_keeps_the_whole_fleet_logical() {
+        use crate::{
+            balancing::Balancing,
+            session::{
+                LocalPlayer, Players,
+                types::{PlayerId, PlayerPose, VehicleId},
+            },
+            vehicles::fleet::{Driver, Fleet, Vehicle, VehicleKind},
+        };
+        let mut app = preview_fixture(GameState::Playing);
+        app.configure_sets(Update, (AudioSet::Collect, AudioSet::Mix).chain())
+            .add_plugins(crate::audio::vehicle_mix::VehicleAudioPlugin);
+        app.insert_resource(Balancing::parse(include_str!("../../assets/balancing.toml")).unwrap());
+        app.insert_resource(SnapshotEpoch(1));
+        app.insert_resource(LocalPlayer(PlayerId::HOST));
+        let mut players = Players::default();
+        for (player, id) in [(PlayerId::HOST, 0), (PlayerId::GUEST, 95)] {
+            players.join(
+                player,
+                PlayerPose {
+                    pos: DVec3::Y * 2000.,
+                    look: DVec3::X,
+                },
+            );
+            players.get_mut(player).unwrap().vehicle = Some(VehicleId(id));
+        }
+        app.insert_resource(players);
+        let mut fleet = Fleet::default();
+        for i in 0..96 {
+            let pos = DVec3::Y * 2000. + DVec3::X * i as f64;
+            fleet.all.insert(
+                VehicleId(i),
+                Vehicle {
+                    id: VehicleId(i),
+                    kind: VehicleKind::GKlasse,
+                    pos,
+                    last_pos: pos,
+                    forward: DVec3::Z,
+                    speed: 0.,
+                    breite_stufe: 0,
+                    tempo_stufe: 0,
+                    driver: Some(match i {
+                        0 => Driver::Player(PlayerId::HOST),
+                        95 => Driver::Player(PlayerId::GUEST),
+                        _ => Driver::Helper,
+                    }),
+                    intent: Default::default(),
+                    energy: 20.,
+                    working: false,
+                    flying: false,
+                },
+            );
+        }
+        app.insert_resource(fleet);
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::Y * 2000.;
+        for _ in 0..30 {
+            tick(&mut app);
+        }
+        let now = app.world().resource::<AudioMeters>();
+        assert_eq!(now.logical_loops, 96 * 8);
+        assert!(now.voices[Bus::Machines.index()] <= 14);
+        let mut q = app.world_mut().query::<&Voice>();
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.importance == Importance::Own)
+        );
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.importance == Importance::Partner)
+        );
+        // Player exits own machine and both players are far from all
+        // machines. The real collector must keep their RPM/phase alive.
+        app.world_mut()
+            .resource_mut::<Players>()
+            .get_mut(PlayerId::HOST)
+            .unwrap()
+            .vehicle = None;
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::Y * 3000.;
+        for _ in 0..25 {
+            tick(&mut app);
+        }
+        let far = app.world().resource::<AudioMeters>();
+        assert_eq!(far.logical_loops, 96 * 8);
+        assert_eq!(far.voices[Bus::Machines.index()], 0);
+        app.world_mut().resource_mut::<WorldOrigin>().0 = DVec3::Y * 2000. + DVec3::X * 95.;
+        tick(&mut app);
+        let near = app.world().resource::<AudioMeters>();
+        assert!(near.voices[Bus::Machines.index()] > 0);
+        assert!(
+            q.iter(app.world())
+                .any(|v| v.spec.importance == Importance::Partner)
+        );
+        assert!(
+            q.iter(app.world())
+                .filter(|v| v.spec.virtualized)
+                .all(|v| v.spec.phase_seconds > 1.0)
+        );
+        println!(
+            "E118 actual 96-vehicle collector: 768 logical clocks, distant machines 0, return {} allocated voices",
+            near.voices[Bus::Machines.index()]
+        );
+        app.world_mut().resource_mut::<Fleet>().all.clear();
+        for _ in 0..40 {
+            tick(&mut app);
+        }
+        assert_eq!(app.world().resource::<AudioMeters>().logical_loops, 0);
+        assert_eq!(app.world().resource::<AudioMeters>().voices, [0; 4]);
+    }
+    #[test]
     fn volle_szene_reserviert_menu_und_werkzeuge_raeumt_ab() {
         // Reales Mixer-System und Assets, bewusst ohne Audioausgabegerät.
         // Sink-Start erfolgt im Spiel in Bevys PostUpdate; hier prüfen wir
@@ -1237,7 +1666,7 @@ mod planner_tests {
             .init_resource::<ClipBank>()
             .init_resource::<AudioRequests>()
             .init_resource::<AudioMeters>()
-            .add_systems(Update, mix);
+            .add_systems(Update, mix.in_set(AudioSet::Mix));
         let start = Instant::now();
         for frame in 0..90 {
             {

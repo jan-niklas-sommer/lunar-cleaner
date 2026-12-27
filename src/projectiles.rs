@@ -73,7 +73,7 @@ impl Plugin for ProjectilesPlugin {
             .add_systems(FixedUpdate, simulate.in_set(SimSet::Tools))
             .add_systems(
                 FixedUpdate,
-                (track_age, show_impacts).in_set(SimSet::Output),
+                (track_age, show_impacts.run_if(in_state(GameState::Playing))).in_set(SimSet::Output),
             )
             .add_systems(
                 Update,
@@ -640,14 +640,18 @@ impl ProjectileAssets {
     }
 }
 
-#[derive(Component)]
+// These slots are renderer-only. Preserve the existing active display count;
+// retain at most this many dormant entities between uses.
+use crate::fx::pool::{FramePool, Slot};
+const IDLE_DISPLAY_SLOTS: usize = 64;
+
 struct ProjectileView {
     id: u32,
     pos: DVec3,
 }
 
-#[derive(Component)]
 struct Impact {
+    epoch: u64,
     key: String,
     radius_m: f32,
     age_s: f32,
@@ -726,17 +730,39 @@ fn draw_projectiles(
     assets: Res<ProjectileAssets>,
     origin: Res<WorldOrigin>,
     preferences: Option<Res<Preferences>>,
-    camera: Single<&Transform, (With<MainCamera>, Without<ProjectileView>)>,
+    camera: Single<&Transform, (With<MainCamera>, Without<Slot<ProjectileView>>)>,
+    epoch: Res<crate::session::SnapshotEpoch>,
+    mut last_epoch: Local<Option<u64>>,
+    mut pool: Local<FramePool>,
     mut views: Query<(
         Entity,
-        &mut ProjectileView,
+        &mut Slot<ProjectileView>,
         &mut AbsolutePosition,
         &mut Visibility,
         &mut Transform,
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
-    if projectiles.flying.is_empty() && views.is_empty() {
+    // A replacement snapshot can reuse a numeric ID. Never reuse its
+    // old interpolated visual history, even while Playing.
+    if *last_epoch != Some(epoch.0) {
+        *last_epoch = Some(epoch.0);
+        for (_, mut slot, _, mut visible, _, _) in &mut views {
+            slot.hide(&mut visible);
+        }
+    }
+    pool.begin(usize::MAX);
+    for (entity, slot, _, _, _, _) in &views {
+        pool.record(entity, slot.idle());
+    }
+    if projectiles.flying.is_empty() {
+        for (entity, mut slot, _, mut visible, _, _) in &mut views {
+            if !slot.idle() {
+                slot.hide(&mut visible);
+                pool.retire(&mut commands, entity, IDLE_DISPLAY_SLOTS);
+            }
+        }
+        pool.trim_idle(&mut commands, IDLE_DISPLAY_SLOTS);
         return;
     }
     let ahead = (age.0 as f64 / TICK_HZ + fixed.overstep().as_secs_f64()).min(MAX_EXTRAPOLATION_S);
@@ -770,9 +796,13 @@ fn draw_projectiles(
     let mut shown = HashSet::new();
     let frame = time.delta_secs_f64();
     let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
-    for (entity, mut view, mut absolute, mut visible, mut transform, mut material) in &mut views {
+    for (entity, mut slot, mut absolute, mut visible, mut transform, mut material) in &mut views {
+        let Some(view) = slot.0.as_mut() else {
+            continue;
+        };
         let Some(p) = projectiles.flying.iter().find(|p| p.id == view.id) else {
-            commands.entity(entity).despawn();
+            slot.hide(&mut visible);
+            pool.retire(&mut commands, entity, IDLE_DISPLAY_SLOTS);
             continue;
         };
         shown.insert(p.id);
@@ -825,22 +855,26 @@ fn draw_projectiles(
         let style = assets.style(&p.key);
         let target = predict(p);
         let pos = target.unwrap_or(p.pos);
-        commands.spawn((
-            Name::new("Geschoss"),
-            ProjectileView { id: p.id, pos },
-            AbsolutePosition(pos),
-            Mesh3d(assets.sphere.clone()),
-            MeshMaterial3d(if reduced {
-                style.quiet_ball.clone()
-            } else {
-                style.ball.clone()
-            }),
-            Transform::from_scale(Vec3::splat(style.ball_radius_m)),
-            visibility(p, target),
-            NotShadowCaster,
-            DespawnOnExit(GameState::Playing),
-        ));
+        pool.take(
+            &mut commands,
+            (
+                Name::new("Geschoss"),
+                Slot::active(ProjectileView { id: p.id, pos }),
+                AbsolutePosition(pos),
+                Mesh3d(assets.sphere.clone()),
+                MeshMaterial3d(if reduced {
+                    style.quiet_ball.clone()
+                } else {
+                    style.ball.clone()
+                }),
+                Transform::from_scale(Vec3::splat(style.ball_radius_m)),
+                visibility(p, target),
+                NotShadowCaster,
+                DespawnOnExit(GameState::Playing),
+            ),
+        );
     }
+    pool.trim_idle(&mut commands, IDLE_DISPLAY_SLOTS);
 }
 
 /// Lage eines flachen Kreises knapp über dem Boden.
@@ -860,7 +894,27 @@ fn show_impacts(
     ice: Option<Res<IceWorld>>,
     assets: Res<ProjectileAssets>,
     preferences: Option<Res<Preferences>>,
+    epoch: Res<crate::session::SnapshotEpoch>,
+    mut last_epoch: Local<Option<u64>>,
+    mut pool: Local<FramePool>,
+    mut slots: Query<(Entity, &mut Slot<Impact>, &mut Visibility)>,
 ) {
+    let replaced = last_epoch.is_some() && *last_epoch != Some(epoch.0);
+    if *last_epoch != Some(epoch.0) {
+        *last_epoch = Some(epoch.0);
+        for (_, mut slot, mut visible) in &mut slots {
+            slot.hide(&mut visible);
+        }
+    }
+    pool.begin(usize::MAX);
+    for (e, slot, _) in &slots {
+        pool.record(e, slot.idle());
+    }
+    if replaced {
+        // Old confirmed visual samples cannot survive a replaced snapshot.
+        pool.trim_idle(&mut commands, IDLE_DISPLAY_SLOTS);
+        return;
+    }
     let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
     for hit in &hits.0 {
         if hit.max_area_m2.is_some() {
@@ -882,33 +936,39 @@ fn show_impacts(
             continue;
         };
         let (position, rotation) = on_ground(center, radius);
-        commands.spawn((
-            Name::new("Einschlag"),
-            Impact {
-                key: key.clone(),
-                radius_m: radius_m as f32,
-                age_s: 0.0,
-            },
-            position,
-            Mesh3d(if reduced {
-                assets.ring.clone()
-            } else {
-                assets.disc.clone()
-            }),
-            MeshMaterial3d(if reduced {
-                assets.style(key).quiet_fade[0].clone()
-            } else {
-                assets.style(key).fade[0].clone()
-            }),
-            Transform::from_rotation(rotation).with_scale(Vec3::splat(if reduced {
-                radius_m as f32
-            } else {
-                0.2 * radius_m as f32
-            })),
-            NotShadowCaster,
-            DespawnOnExit(GameState::Playing),
-        ));
+        pool.take(
+            &mut commands,
+            (
+                Name::new("Einschlag"),
+                Slot::active(Impact {
+                    epoch: epoch.0,
+                    key: key.clone(),
+                    radius_m: radius_m as f32,
+                    age_s: 0.0,
+                }),
+                position,
+                Mesh3d(if reduced {
+                    assets.ring.clone()
+                } else {
+                    assets.disc.clone()
+                }),
+                MeshMaterial3d(if reduced {
+                    assets.style(key).quiet_fade[0].clone()
+                } else {
+                    assets.style(key).fade[0].clone()
+                }),
+                Transform::from_rotation(rotation).with_scale(Vec3::splat(if reduced {
+                    radius_m as f32
+                } else {
+                    0.2 * radius_m as f32
+                })),
+                Visibility::Inherited,
+                NotShadowCaster,
+                DespawnOnExit(GameState::Playing),
+            ),
+        );
     }
+    pool.trim_idle(&mut commands, IDLE_DISPLAY_SLOTS);
 }
 
 /// Der Kreis springt schnell auf die echte Trefferfläche auf und verblasst.
@@ -917,18 +977,34 @@ fn fade_impacts(
     time: Res<Time>,
     assets: Res<ProjectileAssets>,
     preferences: Option<Res<Preferences>>,
+    epoch: Res<crate::session::SnapshotEpoch>,
+    mut pool: Local<FramePool>,
     mut impacts: Query<(
         Entity,
-        &mut Impact,
+        &mut Slot<Impact>,
+        &mut Visibility,
         &mut Transform,
         &mut MeshMaterial3d<StandardMaterial>,
     )>,
 ) {
     let reduced = preferences.as_ref().is_some_and(|p| p.reduced_motion);
-    for (entity, mut impact, mut transform, mut material) in &mut impacts {
+    pool.begin(usize::MAX);
+    for (e, slot, _, _, _) in &impacts {
+        pool.record(e, slot.idle());
+    }
+    for (entity, mut slot, mut visible, mut transform, mut material) in &mut impacts {
+        let Some(impact) = slot.0.as_mut() else {
+            continue;
+        };
+        if impact.epoch != epoch.0 {
+            slot.hide(&mut visible);
+            pool.retire(&mut commands, entity, IDLE_DISPLAY_SLOTS);
+            continue;
+        }
         impact.age_s += time.delta_secs();
         if impact.age_s >= IMPACT_S {
-            commands.entity(entity).despawn();
+            slot.hide(&mut visible);
+            pool.retire(&mut commands, entity, IDLE_DISPLAY_SLOTS);
             continue;
         }
         let growth = if reduced {

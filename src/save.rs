@@ -21,6 +21,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
 
+pub(crate) mod campaign;
 pub(crate) mod depth;
 pub(crate) mod format_v4;
 mod legacy;
@@ -29,7 +30,9 @@ use depth::{Envelope, SaveKind};
 use depth::{SAVE_HEADER_BYTES as HEADER_BYTES, SAVE_MAGIC as MAGIC, checksum};
 use format_v4::{DepthFieldV1, SaveSnapshot, SavedWorld, VolumeSave};
 const VERSION: u32 = 4;
+#[cfg(test)]
 const SUPPORTED: &[u32] = &[1, 2, 3, VERSION];
+const LOADABLE: &[u32] = &[1, 2, 3, VERSION, campaign::VERSION];
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Sichtbare Rückmeldung in Menü und CLI (kein NetStatus).
@@ -45,9 +48,9 @@ fn kind(ctx: &crate::test_world::Context) -> SaveKind {
 }
 fn versions(kind: SaveKind) -> &'static [u32] {
     if kind == SaveKind::Isolated {
-        &[VERSION]
+        &[VERSION, campaign::VERSION]
     } else {
-        SUPPORTED
+        LOADABLE
     }
 }
 
@@ -379,12 +382,14 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
 /// It is inserted into a new local World solely for exact validation.
 pub(crate) struct SaveWork {
     captured: CapturedRound,
+    campaign: Option<campaign::ActivePlanet>,
     registry: Replication,
     path: PathBuf,
     ctx: crate::test_world::Context,
 }
 pub(crate) struct StagedSave {
     file: PendingFile,
+    campaign: Option<campaign::PendingCampaign>,
     ctx: crate::test_world::Context,
 }
 impl SaveWork {
@@ -407,6 +412,7 @@ impl SaveWork {
         let captured = CapturedRound::capture(world)?;
         Ok(Self {
             captured,
+            campaign: campaign::linked(world),
             registry: world.resource::<Replication>().clone(),
             path,
             ctx,
@@ -415,6 +421,7 @@ impl SaveWork {
     pub(crate) fn stage(self, cancel: Option<&AtomicBool>) -> Result<StagedSave, String> {
         let Self {
             captured,
+            campaign: link,
             registry,
             path,
             ctx,
@@ -423,9 +430,20 @@ impl SaveWork {
         let snapshot = captured.materialize(cancel)?;
         let body = format_v4::encode_payload(&snapshot)?;
         check_cancel(cancel)?;
-        let header = Envelope::for_payload(VERSION, &body)?.header_kind(kind(&ctx));
         let mut registry_only = World::new();
         registry_only.insert_resource(registry);
+        if campaign::requested(&path) {
+            let (file, pending) =
+                campaign::stage_round(&path, &ctx, &registry_only, snapshot, body, link, cancel)?;
+            return Ok(StagedSave {
+                file,
+                ctx,
+                campaign: Some(pending),
+            });
+        }
+        ctx.check_save_path(&path, true)?;
+        campaign::reject_downgrade(&path, &ctx)?;
+        let header = Envelope::for_payload(VERSION, &body)?.header_kind(kind(&ctx));
         // Exact same semantic validation as load; validates original encoded
         // state before any write, including independent generator field sums.
         // The sanitized Prepared value is discarded, never installed or encoded.
@@ -437,7 +455,11 @@ impl SaveWork {
             || ctx.check_save_path(&path, true),
             cancel,
         )?;
-        Ok(StagedSave { file, ctx })
+        Ok(StagedSave {
+            file,
+            ctx,
+            campaign: None,
+        })
     }
 }
 impl StagedSave {
@@ -445,6 +467,10 @@ impl StagedSave {
     /// cancellation token. The worker never calls this or owns the live World.
     pub(crate) fn commit(self) -> Result<PathBuf, String> {
         self.ctx.check_save_path(&self.file.target, true)?;
+        if let Some(campaign) = self.campaign {
+            return campaign.publish(self.file, &self.ctx);
+        }
+        campaign::reject_downgrade(&self.file.target, &self.ctx)?;
         self.file.publish()
     }
 }
@@ -466,6 +492,7 @@ pub struct Prepared {
     volume: Option<VolumeRound>,
     states: World,
     seed: u64,
+    campaign: Option<campaign::ActivePlanet>,
 }
 
 fn prepare(world: &World, snapshot: SaveSnapshot) -> Result<Prepared, String> {
@@ -595,6 +622,7 @@ fn prepare_cancellable(
         volume,
         states,
         seed,
+        campaign: None,
     })
 }
 
@@ -735,6 +763,9 @@ pub fn load(world: &World, path: &Path) -> Result<Prepared, String> {
         .map_err(|e| format!("Spielstanddatei: {e}"))?
         .len();
     let (header, payload) = depth::read_envelope_for(&mut file, len, versions(k), k)?;
+    if header.version == campaign::VERSION {
+        return campaign::prepare_loaded(world, &payload, None);
+    }
     prepare(world, decode_payload(header.version, &payload)?)
 }
 
@@ -758,6 +789,11 @@ impl Prepared {
         }
         if let Some(mut epoch) = world.get_resource_mut::<session::SnapshotEpoch>() {
             epoch.0 = epoch.0.wrapping_add(1);
+        }
+        world.remove_resource::<campaign::ActivePlanet>();
+        if let Some(mut link) = self.campaign {
+            link.epoch = world.resource::<session::SnapshotEpoch>().0;
+            world.insert_resource(link);
         }
     }
 }
@@ -887,6 +923,121 @@ mod tests {
         }
     }
 
+    #[test]
+    fn e114_marked_campaign_two_planets_backup_cancel_and_recover() {
+        let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
+        let ctx = f.context();
+        let path = f.root.join("archive.campaign.eis");
+        let backup = f.root.join("archive.campaign.eis.previous.eis");
+        let source = f.root.join("source.eis");
+        let restored = f.root.join("restored.campaign.eis");
+        let mut a = test_app();
+        make_round(&mut a);
+        a.insert_resource(ctx.clone());
+        a.insert_resource(crate::preferences::Preferences {
+            master: 0.31,
+            ..default()
+        });
+        save(a.world(), &source).unwrap(); // existing V4 fixture, exact inner payload
+        let source_bytes = fs::read(&source).unwrap();
+        assert_eq!(
+            campaign::import_planet(a.world(), &source, &path, None).unwrap(),
+            campaign::PlanetId(1)
+        );
+        assert_eq!(&fs::read(&path).unwrap()[..8], depth::TEST_SAVE_MAGIC);
+        let info = campaign::summary(a.world(), &path).unwrap();
+        assert!(preview_header_with_context(&path, &ctx).unwrap().is_some());
+        // Importing the same seed is intentionally another stable planet ID.
+        assert_eq!(
+            campaign::import_planet(a.world(), &source, &path, Some(info.id)).unwrap(),
+            campaign::PlanetId(2)
+        );
+        let p = campaign::load_planet(a.world(), &path, campaign::PlanetId(2)).unwrap();
+        p.install(a.world_mut(), Role::Solo);
+        a.world_mut().run_schedule(StateTransition);
+        assert_eq!(
+            a.world()
+                .resource::<crate::preferences::Preferences>()
+                .master,
+            0.31
+        );
+        a.world_mut().resource_mut::<Ledger>().money = 222.22;
+        save(a.world(), &path).unwrap();
+        assert_eq!(
+            campaign::summary(a.world(), &path).unwrap().planets,
+            [campaign::PlanetId(1), campaign::PlanetId(2)]
+        );
+        assert_eq!(
+            campaign::summary(a.world(), &path).unwrap().active,
+            campaign::PlanetId(2)
+        );
+        assert_eq!(
+            load(a.world(), &path)
+                .unwrap()
+                .states
+                .resource::<Ledger>()
+                .money,
+            222.22
+        );
+        assert_eq!(
+            campaign::load_planet(a.world(), &path, campaign::PlanetId(1))
+                .unwrap()
+                .states
+                .resource::<Ledger>()
+                .money,
+            123.45
+        );
+        let old = fs::read(&path).unwrap();
+        let old_backup = fs::read(&backup).unwrap();
+        assert!(
+            SaveWork::capture(a.world(), &path)
+                .unwrap()
+                .stage(Some(&AtomicBool::new(true)))
+                .is_err()
+        );
+        let staged = SaveWork::capture(a.world(), &path)
+            .unwrap()
+            .stage(None)
+            .unwrap();
+        drop(staged); // canceled worker never publishes either file
+        assert_eq!(fs::read(&path).unwrap(), old);
+        assert_eq!(fs::read(&backup).unwrap(), old_backup);
+        // Official world must not accept our marked campaign.
+        let normal = test_app();
+        assert!(load(normal.world(), &path).is_err());
+        // A pre-existing unrelated file at the deterministic backup name
+        // may never be overwritten by an ordinary campaign save.
+        fs::write(&backup, &source_bytes).unwrap();
+        assert!(save(a.world(), &path).is_err());
+        assert_eq!(fs::read(&backup).unwrap(), source_bytes);
+        assert_eq!(fs::read(&path).unwrap(), old);
+        fs::write(&backup, &old_backup).unwrap();
+        // Recreate a corrupt/truncated primary just in this synthetic test.
+        let mut corrupt = old.clone();
+        let end = corrupt.len() - 1;
+        corrupt[end] ^= 0x80;
+        fs::write(&path, &corrupt).unwrap();
+        assert!(load(a.world(), &path).is_err());
+        assert!(save(a.world(), &path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), corrupt);
+        assert_eq!(
+            campaign::recover_previous(a.world(), &path)
+                .unwrap()
+                .states
+                .resource::<Ledger>()
+                .money,
+            123.45
+        );
+        campaign::restore_previous_as(a.world(), &path, &restored).unwrap();
+        let recovered = campaign::summary(a.world(), &restored).unwrap();
+        assert_eq!(recovered.id, info.id);
+        assert_eq!(
+            recovered.planets,
+            [campaign::PlanetId(1), campaign::PlanetId(2)]
+        );
+        assert_eq!(fs::read(&source).unwrap(), source_bytes);
+        assert!(campaign::restore_previous_as(a.world(), &path, &restored).is_err());
+    }
     #[test]
     fn e234_actual_save_load_isolated_and_regular_state_never_cross() {
         let f = crate::test_world::fixture::Fixture::new(crate::test_world::Mode::Review);
@@ -1058,7 +1209,7 @@ mod tests {
         // Header-detectable errors are refused immediately by the menu, not
         // merely offered as an unverified Continue button.
         let mut incompatible = valid.clone();
-        incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        incompatible[8..12].copy_from_slice(&(campaign::VERSION + 1).to_le_bytes());
         atomic_write(&file.0, &incompatible).unwrap();
         assert!(preview_header(&file.0).is_err());
         atomic_write(&file.0, &valid[..HEADER_BYTES - 1]).unwrap();
@@ -1156,7 +1307,7 @@ mod tests {
         bad.world = SavedWorld::SurfaceLegacy { ice: Vec::new() };
         assert!(prepare(app.world(), bad).is_err());
         let mut incompatible = encode(&original).unwrap();
-        incompatible[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
+        incompatible[8..12].copy_from_slice(&(campaign::VERSION + 1).to_le_bytes());
         assert!(decode(&incompatible).is_err());
         // Auch im Hauptmenü darf ein fehlerhafter Load keinen Teilstand einsetzen.
         request(&mut app, NetRequest::Leave);
@@ -1329,6 +1480,32 @@ mod tests {
                 (radius, hexes, seed)
             );
             assert_eq!(loaded.states.resource::<Inventory>().tools, inventory.tools);
+            assert_eq!(fs::read(&original_file.0).unwrap(), bytes);
+            // Real historical binary -> explicit campaign, not an area→volume
+            // conversion or regenerated template. Repeat normal save/load.
+            let mut slot = TestFile::new();
+            slot.0.set_extension("campaign.eis");
+            let backup = TestFile(slot.0.with_file_name(format!(
+                "{}.previous.eis",
+                slot.0.file_name().unwrap().to_string_lossy()
+            )));
+            campaign::import_planet(app.world(), &original_file.0, &slot.0, None).unwrap();
+            for _ in 0..2 {
+                let p = load(app.world(), &slot.0).unwrap();
+                assert_eq!(
+                    (p.grid.radius(), p.grid.len(), p.seed),
+                    (radius, hexes, seed)
+                );
+                assert_eq!(p.ice.encode(), mask);
+                assert_eq!(
+                    p.states.resource::<Ledger>().money.to_bits(),
+                    ledger.money.to_bits()
+                );
+                p.install(app.world_mut(), Role::Solo);
+                app.world_mut().run_schedule(StateTransition);
+                save(app.world(), &slot.0).unwrap();
+            }
+            assert!(backup.0.is_file());
             assert_eq!(fs::read(&original_file.0).unwrap(), bytes);
             println!(
                 "{name} -> V4 surface: {radius} m {hexes} fields, {:.5} money, {} complete, {} bytes",
@@ -2408,6 +2585,36 @@ mod tests {
                 bytes,
                 "immutable fixture never written"
             );
+            let mut slot = TestFile::new();
+            slot.0.set_extension("campaign.eis");
+            let _backup = TestFile(slot.0.with_file_name(format!(
+                "{}.previous.eis",
+                slot.0.file_name().unwrap().to_string_lossy()
+            )));
+            campaign::import_planet(a.world(), &path, &slot.0, None).unwrap();
+            for _ in 0..2 {
+                let p = load(a.world(), &slot.0).unwrap();
+                assert_eq!(p.seed, proof.seed);
+                assert_eq!(
+                    p.states.resource::<Ledger>().money.to_bits(),
+                    u64::from_str_radix(&proof.money_bits, 16).unwrap()
+                );
+                assert_eq!(&p.volume.as_ref().unwrap().accounting, &before.accounting);
+                p.install(a.world_mut(), Role::Solo);
+                a.world_mut().run_schedule(StateTransition);
+                save(a.world(), &slot.0).unwrap();
+                let after = CapturedRound::capture(a.world())
+                    .unwrap()
+                    .materialize(None)
+                    .unwrap();
+                let SavedWorld::Volume(v) = after.world else {
+                    panic!("lost volume")
+                };
+                assert_eq!(&v.accounting, &before.accounting);
+                assert_eq!(&v.tiles, &before.tiles);
+            }
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+            let w = a.world();
             println!(
                 "E228_GOLDEN_V4_LOAD actual bytes={} FNV={} fields={} completed={} residual_regions={} money={:.9} earned={:.9}",
                 proof.bytes,
