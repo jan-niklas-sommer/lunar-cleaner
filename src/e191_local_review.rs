@@ -23,7 +23,7 @@ use bevy::{
     },
     input_focus::{FocusCause, InputFocus},
     prelude::*,
-    render::view::screenshot::{Screenshot, save_to_disk},
+    render::view::screenshot::{Screenshot, ScreenshotCaptured},
     ui::{ComputedNode, InteractionDisabled},
     window::PrimaryWindow,
 };
@@ -50,6 +50,79 @@ impl Phase {
         }
     }
 }
+const CAPTURE_ATTEMPTS: u8 = 5;
+#[derive(Debug, Clone, Copy)]
+enum CaptureStatus {
+    Pending,
+    Retry(Instant),
+    Accepted,
+    Failed,
+}
+struct CaptureAttempt {
+    path: PathBuf,
+    attempt: u8,
+    status: CaptureStatus,
+}
+/// Measure actual captured RGB pixels, independently of ECS node layout.
+/// The already-checked menu text must be accompanied by visible theme/text
+/// coverage in the expected panel region. A black or merely flat frame is
+/// NOT evidence. The metric is a technical gate, not visual/OCR acceptance.
+#[derive(Debug, Clone, Copy)]
+struct CaptureCoverage {
+    nonblack: f64,
+    bright: f64,
+    cyan: f64,
+}
+impl CaptureCoverage {
+    fn measure(width: u32, height: u32, rgb: &[u8], main: bool) -> Option<Self> {
+        let (w, h) = (width as usize, height as usize);
+        if w < 400 || h < 300 || w.checked_mul(h)?.checked_mul(3)? != rgb.len() {
+            return None;
+        }
+        let (left, right) = if main {
+            (0, w * 48 / 100)
+        } else {
+            (w / 8, w * 7 / 8)
+        };
+        let (top, bottom) = (h / 10, h * 9 / 10);
+        let (mut total, mut lit, mut panel, mut bright, mut cyan) = (0u64, 0u64, 0u64, 0u64, 0u64);
+        // Bounded 3px sample grid; use actual RGB8 readback before file IO.
+        for y in (0..h).step_by(3) {
+            for x in (0..w).step_by(3) {
+                let i = (y * w + x) * 3;
+                let (r, g, b) = (
+                    i16::from(rgb[i]),
+                    i16::from(rgb[i + 1]),
+                    i16::from(rgb[i + 2]),
+                );
+                let high = r.max(g).max(b);
+                let low = r.min(g).min(b);
+                total += 1;
+                if high >= 32 {
+                    lit += 1;
+                }
+                if x >= left && x < right && y >= top && y < bottom {
+                    panel += 1;
+                    if low >= 180 && high - low <= 45 {
+                        bright += 1;
+                    }
+                    if b >= 120 && g >= 120 && g - r >= 28 && b - r >= 28 {
+                        cyan += 1;
+                    }
+                }
+            }
+        }
+        (total > 0 && panel > 0).then(|| Self {
+            nonblack: lit as f64 / total as f64,
+            bright: bright as f64 / panel as f64,
+            cyan: cyan as f64 / panel as f64,
+        })
+    }
+    fn ready(self) -> bool {
+        self.nonblack >= 0.15 && self.bright >= 0.002 && self.cyan >= 0.0015
+    }
+}
+
 #[derive(Resource)]
 struct Review {
     phase: Phase,
@@ -61,7 +134,7 @@ struct Review {
     frame: u32,
     released: Option<KeyCode>,
     armed: Option<(Entity, Instant)>,
-    capture: Option<PathBuf>,
+    capture: Option<CaptureAttempt>,
     baseline: Option<Preferences>,
     original: Option<Vec<u8>>,
     done: bool,
@@ -410,17 +483,67 @@ fn photo(world: &mut World, r: &mut Review, name: &str) -> bool {
     if r.age() < 0.8 {
         return false;
     }
-    if let Some(path) = &r.capture {
-        return fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
-    }
     let path = r.proof.join(name);
+    let attempt = match &r.capture {
+        None => 1,
+        Some(c) if c.path == path => match c.status {
+            CaptureStatus::Pending => return false,
+            CaptureStatus::Accepted => return regular_file(&path),
+            CaptureStatus::Failed => {
+                finish(world, r, false, "screenshot conversion/write failed");
+                return false;
+            }
+            CaptureStatus::Retry(at) => {
+                if c.attempt >= CAPTURE_ATTEMPTS {
+                    finish(
+                        world,
+                        r,
+                        false,
+                        "no visible rendered UI in bounded screenshot attempts",
+                    );
+                    return false;
+                }
+                if at.elapsed().as_secs_f64() < 0.65 {
+                    return false;
+                }
+                c.attempt + 1
+            }
+        },
+        Some(_) => {
+            finish(world, r, false, "capture state mismatch");
+            return false;
+        }
+    };
     if !absent(&path) {
+        finish(world, r, false, "screenshot destination already exists");
         return false;
     }
-    world
-        .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(path.clone()));
-    r.capture = Some(path);
+    let step = r.step;
+    let main = name.contains("main-");
+    let rejected = r.proof.join(format!(
+        "rejected-{}-{attempt:02}.png",
+        name.trim_end_matches(".png")
+    ));
+    r.capture = Some(CaptureAttempt {
+        path: path.clone(),
+        attempt,
+        status: CaptureStatus::Pending,
+    });
+    world.spawn(Screenshot::primary_window()).observe(move |event:On<ScreenshotCaptured>,mut review:ResMut<Review>|{
+        // Stay in the same actual UI state until a rendered readback passes.
+        if review.step!=step{return;}
+        let Some(c)=review.capture.as_mut().filter(|c|c.path==path&&c.attempt==attempt&&matches!(c.status,CaptureStatus::Pending))else{return;};
+        let Ok(img)=event.image.clone().try_into_dynamic()else{c.status=CaptureStatus::Failed;return;};
+        let rgb=img.to_rgb8();
+        let Some(coverage)=CaptureCoverage::measure(rgb.width(),rgb.height(),rgb.as_raw(),main) else {c.status=CaptureStatus::Failed;return;};
+        let accepted=coverage.ready();
+        let target=if accepted{&path}else{&rejected};
+        // Reject prior evidence rather than overwriting either an accepted or
+        // rejected file. Saved RGB is the exact readback measured above.
+        if !absent(target)||rgb.save(target).is_err(){c.status=CaptureStatus::Failed;return;}
+        info!("REVIEW E191 screenshot stage={step} attempt={attempt} accepted={accepted} nonblack={:.5} bright={:.5} cyan={:.5} size={}x{}",coverage.nonblack,coverage.bright,coverage.cyan,rgb.width(),rgb.height());
+        c.status=if accepted{CaptureStatus::Accepted}else{CaptureStatus::Retry(Instant::now())};
+    });
     false
 }
 fn defaults(p: &Preferences) -> bool {
@@ -484,10 +607,11 @@ fn finish(world: &mut World, r: &mut Review, pass: bool, reason: &str) {
     let outcome = if pass {
         let id = build_id().unwrap();
         let text = format!(
-            "phase={:?}\nstatus=pass\nbuild_version={}\nbuild_commit={}\nprofile=Balanced\nlanguage=EN\nkeyboard=Arrows\nreports=1\nreport_files=2\nreport_screenshot=blocked\ndirty_draft_discarded=true\n",
+            "phase={:?}\nstatus=pass\nbuild_version={}\nbuild_commit={}\nprofile=Balanced\nlanguage=EN\nkeyboard=Arrows\nreports=1\nreport_files=2\nreport_screenshot=blocked\ndirty_draft_discarded=true\npixel_gate=passed\naccepted_screenshots={}\n",
             r.phase,
             id.version(),
-            id.commit()
+            id.commit(),
+            if r.phase == Phase::Prepare { 4 } else { 2 }
         );
         fs::OpenOptions::new()
             .create_new(true)
@@ -615,6 +739,7 @@ fn frame(world: &mut World) {
             13 if changed(&p)
                 && persisted(&r, &p)
                 && visible_text(world, "Report issue")
+                && visible_text(world, "Settings saved.")
                 && visible_text(world, &build_label()) =>
             {
                 if photo(world, &mut r, "main-en.png") {
@@ -805,4 +930,49 @@ pub(super) fn install(app: &mut App) {
     };
     app.insert_resource(r)
         .add_systems(PreUpdate, frame.before(InputSystems));
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::*;
+    #[test]
+    fn rendered_review_gate_rejects_black_flat_world_and_missing_panel_text() {
+        let (w, h) = (960u32, 540u32);
+        let mut image = vec![0u8; (w * h * 3) as usize];
+        let check = |bytes: &[u8]| CaptureCoverage::measure(w, h, bytes, true).unwrap().ready();
+        assert!(!check(&image));
+        for px in image.chunks_exact_mut(3) {
+            px.copy_from_slice(&[50, 70, 100]);
+        }
+        assert!(!check(&image));
+        // Cyan/white pixels only in scenery, not in the expected menu panel.
+        for y in 90..460 {
+            for x in 600..900 {
+                let i = ((y * w + x) * 3) as usize;
+                image[i..i + 3].copy_from_slice(if y % 6 < 3 {
+                    &[240, 240, 240]
+                } else {
+                    &[90, 200, 220]
+                });
+            }
+        }
+        assert!(!check(&image));
+        // The actual screenshot parser is exercised with both UI color types
+        // in the expected panel. Synthetic input tests threshold semantics,
+        // not actual UI composition (native fixture remains decisive).
+        for y in 120..420 {
+            for x in 75..350 {
+                if y % 35 < 6 {
+                    let i = ((y * w + x) * 3) as usize;
+                    image[i..i + 3].copy_from_slice(if y % 70 < 35 {
+                        &[240, 240, 240]
+                    } else {
+                        &[90, 200, 220]
+                    });
+                }
+            }
+        }
+        assert!(check(&image));
+        assert!(CaptureCoverage::measure(w, h, &image[..42], true).is_none());
+    }
 }

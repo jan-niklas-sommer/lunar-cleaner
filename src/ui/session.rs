@@ -2141,7 +2141,11 @@ fn notice(panel: &mut ChildSpawnerCommands, view: &View) {
             } else {
                 "HINWEIS / EINGABE PRÜFEN"
             },
-            text.clone(),
+            if text == "Einstellungen gespeichert." {
+                tr(view, "Einstellungen gespeichert.", "Settings saved.").to_owned()
+            } else {
+                text.clone()
+            },
             !success,
         );
     }

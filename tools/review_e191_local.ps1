@@ -51,7 +51,10 @@ function Run-Phase([string]$phase) {
         if(Test-Path -LiteralPath $fail -PathType Leaf){Get-Content -LiteralPath $fail}
         throw "E191 $phase failed (exit $($p.ExitCode))."
     }
-    Get-Content -LiteralPath $marker
+    $receipt=Get-Content -LiteralPath $marker
+    $expected=if($phase-eq'prepare'){4}else{2}
+    if('pixel_gate=passed' -notin $receipt -or "accepted_screenshots=$expected" -notin $receipt){throw "E191 $phase capture gate receipt missing; functional-only/black PNG is not visual evidence."}
+    $receipt
     "E191 $phase PASS real native process ($([Math]::Round($timer.Elapsed.TotalSeconds,2))s)."
 }
 function Report-Fingerprints {
