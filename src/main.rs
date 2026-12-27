@@ -23,16 +23,18 @@ mod player;
 mod preferences;
 mod projectiles;
 mod review_ui;
-mod volume_machine_review;
 mod save;
 mod session;
 mod shop;
 mod starfield;
+mod studio;
+mod studio_core;
 mod supply;
 mod tools;
 mod ui;
 mod vehicles;
 mod victory;
+mod volume_machine_review;
 mod world_origin;
 
 use balancing::Balancing;
@@ -94,7 +96,15 @@ fn main() {
         ))
         .add_plugins(models::ModelsPlugin)
         .add_plugins(menu::MenuPlugin)
-        .add_plugins((audio::GameAudioPlugin, audio::ice_layers::IceLayerAudioPlugin, fx::ice_layers::LayerFxPlugin))
+        .add_plugins(studio::StudioPlugin {
+            gpu_diagnostics: std::env::var_os("EISPLANET_STUDIO_GPU").is_some(),
+        })
+        .add_plugins(studio_core::StudioCorePlugin)
+        .add_plugins((
+            audio::GameAudioPlugin,
+            audio::ice_layers::IceLayerAudioPlugin,
+            fx::ice_layers::LayerFxPlugin,
+        ))
         .add_plugins((
             fx::ice::IceFxPlugin,
             fx::rewards::RewardFxPlugin,
