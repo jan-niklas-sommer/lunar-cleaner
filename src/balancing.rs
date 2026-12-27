@@ -1,5 +1,6 @@
 //! Alle Spielwerte aus `assets/balancing.toml`. Der Host gibt sie der Runde vor.
 
+pub mod campaign;
 pub mod catalog;
 pub mod strata;
 
@@ -250,6 +251,13 @@ impl Balancing {
     pub fn load_bundle(
         path: impl AsRef<Path>,
     ) -> Result<(Self, Option<strata::StrataSettings>), String> {
+        Self::load_campaign_bundle(path).map(|b| (b.values, b.strata))
+    }
+    /// Same canonical file boundary, including the optional typed campaign.
+    /// Only a new host campaign should select a different local profile.
+    pub fn load_campaign_bundle(
+        path: impl AsRef<Path>,
+    ) -> Result<campaign::CampaignBundle, String> {
         let path = path.as_ref();
         let text = fs::read_to_string(path).map_err(|e| {
             format!(
@@ -257,16 +265,21 @@ impl Balancing {
                 path.display()
             )
         })?;
-        Self::parse_with_strata(&text).map_err(|e| format!("Fehler in {}:\n{e}", path.display()))
+        Self::parse_campaign_bundle(&text)
+            .map_err(|e| format!("Fehler in {}:\n{e}", path.display()))
     }
-
     pub fn parse_with_strata(text: &str) -> Result<(Self, Option<strata::StrataSettings>), String> {
+        Self::parse_campaign_bundle(text).map(|b| (b.values, b.strata))
+    }
+    pub fn parse_campaign_bundle(text: &str) -> Result<campaign::CampaignBundle, String> {
         // Only the TOML boundary knows this wrapper. Balancing's legacy
         // serialization and validation on received/loaded DTOs stay exact.
         #[derive(Deserialize)]
         struct Bundle {
             #[serde(rename = "eisschichten", default)]
             strata: Option<strata::StrataSettings>,
+            #[serde(rename = "kampagne", default)]
+            campaign: Option<campaign::CampaignSettings>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -278,7 +291,14 @@ impl Balancing {
             settings.validate_homebase(&values.homebase)?;
             settings.validate_catalog(&values)?;
         }
-        Ok((values, bundle.strata))
+        if let Some(settings) = &bundle.campaign {
+            settings.validate()?;
+        }
+        Ok(campaign::CampaignBundle {
+            values,
+            strata: bundle.strata,
+            campaign: bundle.campaign,
+        })
     }
 
     /// Sammelt alle Fehler, einen je Zeile, jeweils mit Schlüsselpfad.
@@ -346,7 +366,8 @@ impl Balancing {
         let radius = w.radius_m as f64;
         let radius_ok = check.positive("welt.radius_m", radius);
         let target_ok = check.positive("welt.hex_ziel_m2", w.hex_ziel_m2);
-        if radius_ok && target_ok
+        if radius_ok
+            && target_ok
             && let Err(error) = PlanetGrid::checked_field_count(radius, w.hex_ziel_m2)
         {
             check.fail("welt.hex_ziel_m2", error);
