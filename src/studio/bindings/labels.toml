@@ -1,0 +1,592 @@
+schema = 1
+# E181 supplement: new Studio-only IDs, not copied E170/product translations.
+
+[[messages]]
+key = "bindings.title"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.title"
+context = "bindings"
+de = "Tastenbelegung"
+en = "Controls"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.caption"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.caption"
+context = "bindings"
+de = "STATION / EINGABE"
+en = "STATION / INPUT"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.device.keyboard_mouse"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.device.keyboard_mouse"
+context = "bindings.device"
+de = "Tastatur & Maus"
+en = "Keyboard & mouse"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.device.controller"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.device.controller"
+context = "bindings.device"
+de = "Controller"
+en = "Controller"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.group.shared"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.group.shared"
+context = "bindings.group"
+de = "Menü & Werkzeuge"
+en = "Menu & tools"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.group.movement"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.group.movement"
+context = "bindings.group"
+de = "Zu Fuß & Fahrzeug"
+en = "Movement & vehicle"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.map"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.map"
+context = "bindings.action"
+de = "Planetenkarte öffnen"
+en = "Open planet map"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.shop"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.shop"
+context = "bindings.action"
+de = "Mobilen Shop öffnen"
+en = "Open mobile shop"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.tool"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.tool"
+context = "bindings.action"
+de = "Werkzeug benutzen"
+en = "Use tool"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.interact"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.interact"
+context = "bindings.action"
+de = "Ein-/aussteigen"
+en = "Enter / exit vehicle"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.build"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.build"
+context = "bindings.action"
+de = "Bauort bestätigen"
+en = "Confirm build site"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.forward"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.forward"
+context = "bindings.action"
+de = "Vorwärts gehen / fahren"
+en = "Move / drive forward"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.sprint"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.sprint"
+context = "bindings.action"
+de = "Sprinten"
+en = "Sprint"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.jump"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.jump"
+context = "bindings.action"
+de = "Springen / Jetpack-Schub"
+en = "Jump / jetpack thrust"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.vehicle_thaw"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.vehicle_thaw"
+context = "bindings.action"
+de = "Auftaugerät einschalten"
+en = "Toggle thawing tool"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.ascend"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.ascend"
+context = "bindings.action"
+de = "Fliegen: steigen"
+en = "Flight: ascend"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.descend"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.descend"
+context = "bindings.action"
+de = "Fliegen: sinken"
+en = "Flight: descend"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.action.mode"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.action.mode"
+context = "bindings.action"
+de = "Flug-/Schwebemodus"
+en = "Flight / hover mode"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.column.action"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.column.action"
+context = "bindings.column"
+de = "AKTION"
+en = "ACTION"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.column.primary"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.column.primary"
+context = "bindings.column"
+de = "PRIMÄR"
+en = "PRIMARY"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.column.alternative"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.column.alternative"
+context = "bindings.column"
+de = "ALTERNATIV"
+en = "ALTERNATIVE"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.hint"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.hint"
+context = "bindings"
+de = "Aktion auswählen, dann neue Eingabe wählen. Mehrfachbelegung in gleichzeitig aktiven Aktionen wird geprüft."
+en = "Select an action, then choose a new input. The editor checks overlapping action contexts."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.unbound"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.unbound"
+context = "bindings"
+de = "Nicht belegt"
+en = "Unbound"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.clean"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.clean"
+context = "bindings.status"
+de = "Keine ungespeicherten Änderungen"
+en = "No unsaved changes"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.changed"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.changed"
+context = "bindings.status"
+de = "Änderungen in der Vorschau"
+en = "Changes in preview"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.swap"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.swap"
+context = "bindings.status"
+de = "Getauscht · Belegung konfliktfrei"
+en = "Swapped · No overlapping bindings"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.capture_applied"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.capture_applied"
+context = "bindings.status"
+de = "Neue Belegung in der Vorschau"
+en = "New binding in preview"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.canceled"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.canceled"
+context = "bindings.status"
+de = "Belegung unverändert"
+en = "Binding unchanged"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.reset"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.reset"
+context = "bindings.status"
+de = "Standard dieses Geräts in der Vorschau"
+en = "Device defaults restored in preview"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.discarded"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.discarded"
+context = "bindings.status"
+de = "Änderungen verworfen · ursprüngliche Belegung aktiv"
+en = "Changes discarded · Original bindings restored"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.submitted"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.submitted"
+context = "bindings.status"
+de = "Änderungsvorschlag zur Übergabe bereit"
+en = "Changes ready for the input owner"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.status.none_submitted"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.status.none_submitted"
+context = "bindings.status"
+de = "Keine Änderungen zur Übergabe"
+en = "Nothing to submit"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.reset"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.reset"
+context = "bindings.button"
+de = "Gerät zurücksetzen"
+en = "Reset device"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.swap"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.swap"
+context = "bindings.button"
+de = "Tauschen"
+en = "Swap"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.discard"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.discard"
+context = "bindings.button"
+de = "Änderungen verwerfen"
+en = "Discard changes"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.clear"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.clear"
+context = "bindings.button"
+de = "Belegung entfernen"
+en = "Clear binding"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.pick"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.pick"
+context = "bindings.button"
+de = "Eingabe auswählen"
+en = "Choose input"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.previous"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.previous"
+context = "bindings.button"
+de = "‹ Zurück"
+en = "‹ Previous"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.button.next"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.button.next"
+context = "bindings.button"
+de = "Weiter ›"
+en = "Next ›"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.capture.title"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.capture.title"
+context = "bindings.capture"
+de = "Neue Eingabe"
+en = "New input"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.capture.action"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.capture.action"
+context = "bindings.capture"
+de = "{action} · {slot}"
+en = "{action} · {slot}"
+variables = { action = "text", slot = "text" }
+control = false
+
+[[messages]]
+key = "bindings.capture.keyboard_help"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.capture.keyboard_help"
+context = "bindings.capture"
+de = "Taste drücken oder eine Eingabe unten wählen. Escape bricht ab."
+en = "Press a key or choose an input below. Escape cancels."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.capture.controller_help"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.capture.controller_help"
+context = "bindings.capture"
+de = "Controller-Eingabe wählen (vom Eingabeadapter bereitgestellt)."
+en = "Choose a controller input (supplied by the input adapter)."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.capture.primary"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.capture.primary"
+context = "bindings.capture"
+de = "Primär"
+en = "Primary"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.capture.alternative"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.capture.alternative"
+context = "bindings.capture"
+de = "Alternativ"
+en = "Alternative"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.conflict.title"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.conflict.title"
+context = "bindings.conflict"
+de = "Doppelbelegung erkannt"
+en = "Overlapping binding detected"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.conflict.detail"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.conflict.detail"
+context = "bindings.conflict"
+de = "{input} ist bereits belegt: {action}."
+en = "{input} is already assigned: {action}."
+variables = { input = "raw", action = "text" }
+control = false
+
+[[messages]]
+key = "bindings.conflict.target"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.conflict.target"
+context = "bindings.conflict"
+de = "Neue Belegung für: {action}"
+en = "New binding for: {action}"
+variables = { action = "text" }
+control = false
+
+[[messages]]
+key = "bindings.conflict.swap_help"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.conflict.swap_help"
+context = "bindings.conflict"
+de = "Tauschen übernimmt die neue Belegung und verschiebt die vorherige Eingabe zur anderen Aktion."
+en = "Swap assigns the new input and moves the previous binding to the other action."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.conflict.blocked_help"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.conflict.blocked_help"
+context = "bindings.conflict"
+de = "Ein Tausch würde weitere Konflikte erzeugen oder eine notwendige Belegung entfernen. Bitte zuerst die betroffenen Aktionen ändern."
+en = "Swapping would create more conflicts or remove a required binding. Edit the affected actions first."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.discard.title"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.discard.title"
+context = "bindings.discard"
+de = "Änderungen verwerfen?"
+en = "Discard changes?"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.discard.help"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.discard.help"
+context = "bindings.discard"
+de = "Alle noch nicht bestätigten Änderungen beider Geräte werden verworfen. Die ursprüngliche Belegung bleibt erhalten."
+en = "All unconfirmed changes on both devices will be discarded. The original bindings are kept."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.error.required"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.error.required"
+context = "bindings.error"
+de = "Diese Aktion benötigt mindestens eine Belegung für das Gerät."
+en = "This action needs at least one binding for the device."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.error.conflicts"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.error.conflicts"
+context = "bindings.error"
+de = "Beheb zuerst alle Doppelbelegungen."
+en = "Resolve overlapping bindings first."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.error.invalid"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.error.invalid"
+context = "bindings.error"
+de = "Diese Eingabe kann hier nicht zugewiesen werden."
+en = "This input cannot be assigned here."
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.page"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.page"
+context = "bindings"
+de = "Seite {page}/{total}"
+en = "Page {page}/{total}"
+variables = { page = "int", total = "int" }
+control = false
+
+[[messages]]
+key = "bindings.context.on_foot"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.context.on_foot"
+context = "bindings.context"
+de = "Zu Fuß"
+en = "On foot"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.context.vehicle"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.context.vehicle"
+context = "bindings.context"
+de = "Im Fahrzeug"
+en = "In a vehicle"
+variables = {  }
+control = false
+
+[[messages]]
+key = "bindings.context.gameplay"
+source_path = "src/studio/bindings/labels.toml"
+source_text = "bindings.context.gameplay"
+context = "bindings.context"
+de = "Im Spiel"
+en = "In gameplay"
+variables = {  }
+control = false
