@@ -272,25 +272,6 @@
       "updated": "2026-12-27T17:57:33+00:00"
     },
     {
-      "task": "E128-DOT-RESEARCH",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/economy/research.rs",
-        "src/save/campaign.rs",
-        "src/save.rs",
-        "src/session.rs",
-        "src/session/types.rs",
-        "src/net/sync.rs",
-        "src/net/depth_sync.rs",
-        "src/net/systems.rs",
-        "docs/abnahme/E114-doti.md",
-        "docs/abnahme/E128-doti.md"
-      ],
-      "note": "Bind research to real frozen campaign host, typed actions and receipts, strictly versioned snapshot/save roundtrip; no legacy behavior change",
-      "updated": "2026-12-27T17:57:33+00:00"
-    },
-    {
       "task": "E128-DOT-RESEARCH-UI",
       "slot": 5,
       "state": "working",
@@ -354,6 +335,23 @@
       ],
       "note": "Integrate real existing renderer background priorities/budget, exact R3 geometry candidate base, preserve authority/collision and E227 review. R3 validation root.",
       "updated": "2026-12-27T18:05:28+00:00"
+    },
+    {
+      "task": "E128-DOT-RESEARCH",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/economy/research.rs",
+        "src/session.rs",
+        "src/ui/ice_scanner.rs",
+        "src/tools/thermal.rs",
+        "src/economy/volume.rs",
+        "src/vehicles/fleet.rs",
+        "src/automation/robots.rs",
+        "docs/abnahme/E128-doti.md"
+      ],
+      "note": "Runtime 4098d9b prepared. Apply actual frozen research effect consumers selectively, preserve normal worlds and exact ledger/receipt, no new opaque balance defaults",
+      "updated": "2026-12-27T18:06:47+00:00"
     }
   ],
   "acks": [
@@ -381,5 +379,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-27T18:05:28+00:00"
+  "reported_at": "2026-12-27T18:06:47+00:00"
 }
