@@ -570,7 +570,30 @@ const SPECIAL_MARKERS: &[&str] = &[
     "e191-review.marker",
     "E226-ISOLATED-REVIEW",
 ];
-fn game_dir(profile: &Path, claimed: bool, mode: Mode) -> Result<(), String> {
+/// A fresh foreign-language proof is explicitly seeded, not copied from a
+/// personal profile. Match the same narrow native E237 runner envelope before
+/// the normal Preferences reader is permitted to open its two-key fixture.
+/// All generic review, demo and sandbox startup rules remain unchanged.
+fn e237_english_seed(s: &Startup, mode: Mode, root: &Path, profile: &Path) -> bool {
+    const FLAG: &str = "EISPLANET_REVIEW_E237_NAVIGATION";
+    const COMMIT: &str = "EISPLANET_REVIEW_E237_COMMIT";
+    mode == Mode::Review
+        && s.get(FLAG).is_some_and(|v| v == "1")
+        && s.get(COMMIT).is_some_and(|v| v == env!("EISPLANET_SOURCE_COMMIT"))
+        && s.get("EISPLANET_VOLUME").is_some_and(|v| v == "1")
+        && s.get("EISPLANET_REVIEW_SIZE").is_some_and(|v| v == "1280x720" || v == "2560x1080")
+        && s.effective_args().is_empty()
+        && s.env.keys().all(|k| {
+            !(k.starts_with("EISPLANET_") || k.starts_with("LUNEX_"))
+                || matches!(k.as_str(), FLAG | COMMIT | ROOT_ENV | "EISPLANET_REVIEW_SIZE" | "EISPLANET_VOLUME")
+        })
+        && root.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("e237-native-"))
+            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)))
+        && profile == root.join("profile")
+        && ["LOCALAPPDATA", "APPDATA", "XDG_DATA_HOME"].into_iter()
+            .all(|key| s.get(key).is_some_and(|v| Path::new(v) == profile))
+}
+fn game_dir(profile: &Path, claimed: bool, mode: Mode, e237_english: bool) -> Result<(), String> {
     let dir = profile.join("Eisplanet");
     if absent(&dir) {
         return Ok(());
@@ -584,7 +607,12 @@ fn game_dir(profile: &Path, claimed: bool, mode: Mode) -> Result<(), String> {
             regular(&path)?;
             if !claimed {
                 let txt = read_small(&path, 1024)?;
-                // New runners may seed ONLY the optional process-local mute.
+                // New runners may seed ONLY the optional process-local mute,
+                // except the exact two-line E237 native English Review fixture.
+                // No arbitrary language, other key, whitespace or metadata.
+                if e237_english && txt == "master = 0.0\nlanguage = \"en\"" {
+                    continue;
+                }
                 let v: toml::Value = toml::from_str(&txt)
                     .map_err(|_| fail("kein frischer Testlautstärke-Preset"))?;
                 let t = v
@@ -684,7 +712,7 @@ fn preflight(s: &Startup) -> Result<Option<Permit>, String> {
             .to_str()
             .ok_or_else(|| fail("Testprofilname nicht prüfbar"))?;
         if n == "Eisplanet" {
-            game_dir(&profile, claimed, marker.mode)?;
+            game_dir(&profile, claimed, marker.mode, e237_english_seed(s, marker.mode, &root, &profile))?;
         } else if SPECIAL_MARKERS.contains(&n) || n == CLAIM || (claimed && n == LOCK) {
             regular(&p)?;
         } else if claimed {
@@ -936,6 +964,51 @@ pub(crate) mod fixture {
         assert!(!f.profile.join(CLAIM).exists());
         f.startup.args.clear();
         assert!(preflight(&f.startup).is_ok());
+    }
+    #[test]
+    fn e237_exact_english_review_seed_never_admits_general_or_personal_settings() {
+        let mut f = Fixture::new(Mode::Review);
+        // Use the exact marked, new runner basename and matching all-profile
+        // roots; do not mutate a real personal or process-global environment.
+        let root = f.dir.join("e237-native-unit-test");
+        fs::rename(&f.root, &root).unwrap();
+        f.root = root;
+        f.profile = f.root.join("profile");
+        f.startup.env.insert(ROOT_ENV.into(), f.root.clone().into_os_string());
+        for key in ["LOCALAPPDATA", "APPDATA", "XDG_DATA_HOME"] {
+            f.startup.env.insert(key.into(), f.profile.clone().into_os_string());
+        }
+        let game = f.profile.join("Eisplanet");
+        fs::create_dir(&game).unwrap();
+        let prefs = game.join("einstellungen.toml");
+        let exact = b"master = 0.0\nlanguage = \"en\"";
+        fs::write(&prefs, exact).unwrap();
+        assert!(preflight(&f.startup).is_err());
+        f.startup.env.insert("EISPLANET_REVIEW_E237_NAVIGATION".into(), "1".into());
+        f.startup.env.insert("EISPLANET_REVIEW_E237_COMMIT".into(), env!("EISPLANET_SOURCE_COMMIT").into());
+        f.startup.env.insert("EISPLANET_REVIEW_SIZE".into(), "2560x1080".into());
+        f.startup.env.insert("EISPLANET_VOLUME".into(), "1".into());
+        assert!(preflight(&f.startup).is_ok());
+        assert!(!f.profile.join(CLAIM).exists());
+        for wrong in [
+            b"master = 0.0\nlanguage = \"de\"".as_slice(),
+            b"master = 0.0\nlanguage = \"en\"\nmouse = 0.7".as_slice(),
+            b"master = 0.9\nlanguage = \"en\"".as_slice(),
+            b"master = 0.0\nlanguage = \"en\"\n".as_slice(),
+        ] {
+            fs::write(&prefs, wrong).unwrap();
+            assert!(preflight(&f.startup).is_err());
+        }
+        fs::write(&prefs, exact).unwrap();
+        f.startup.env.insert("EISPLANET_REVIEW_E237_COMMIT".into(), "other".into());
+        assert!(preflight(&f.startup).is_err());
+        f.startup.env.insert("EISPLANET_REVIEW_E237_COMMIT".into(), env!("EISPLANET_SOURCE_COMMIT").into());
+        f.startup.env.insert("EISPLANET_E191_REVIEW_PAIR".into(), "1".into());
+        assert!(preflight(&f.startup).is_err());
+        f.startup.env.remove("EISPLANET_E191_REVIEW_PAIR");
+        fs::write(f.root.join(ROOT_MARKER), format!("{ROOT_HEADER}\nkind=sandbox\nid=0123456789abcdef0123456789abcdef\n")).unwrap();
+        assert!(preflight(&f.startup).is_err());
+        assert_eq!(fs::read(&prefs).unwrap(), exact);
     }
     #[test]
     fn preferences_rechecked_after_successful_preflight_reject_later_hardlink() {

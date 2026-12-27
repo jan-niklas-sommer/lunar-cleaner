@@ -1766,6 +1766,7 @@ struct MenuReview{
     step:u8,from:Instant,since:Instant,armed:Option<(Entity,Instant)>,release:Option<(KeyCode,Key)>,
     photo:Option<Photo>,captures:u8,slot:Option<crate::save::ModeSlot>,saved:Option<Vec<u8>>,
     initial_epoch:Option<u64>,world_id:Option<crate::session::mode::WorldId>,done:bool,
+    language_trace:Option<(bool,bool,bool,bool,bool)>,
 }
 impl MenuReview{
     fn next(&mut self,step:u8){self.step=step;self.since=Instant::now();self.armed=None;self.photo=None;info!("E237 MENU stage={step}");}
@@ -1792,7 +1793,7 @@ fn prepare_e237()->Option<MenuReview>{
     let baseline=Preferences::load();let mut expected=Preferences::default();expected.master=0.;
     if original==b"master = 0.0\nlanguage = \"en\""{expected.language=LocalLanguage::En;}
     if baseline!=expected{return None;}
-    Some(MenuReview{profile,proof,baseline,original,size,step:0,from:Instant::now(),since:Instant::now(),armed:None,release:None,photo:None,captures:0,slot:None,saved:None,initial_epoch:None,world_id:None,done:false})
+    Some(MenuReview{profile,proof,baseline,original,size,step:0,from:Instant::now(),since:Instant::now(),armed:None,release:None,photo:None,captures:0,slot:None,saved:None,initial_epoch:None,world_id:None,done:false,language_trace:None})
 }
 fn menu_focus(world:&World,key:&str)->bool{
     world.resource::<InputFocus>().get().and_then(|e|world.get::<WidgetKey>(e)).is_some_and(|k|k.0==key)
@@ -1924,11 +1925,26 @@ fn menu_state(world:&mut World,r:&mut MenuReview,w:Entity)->Result<bool,&'static
         // shortcut to Language+). The actual scroll jump then owns focus.
         20=>menu_action(world,r,w,"menu:SettingsCategory(Language)",201),
         201=>{
-            if e237_category_tabs_visible(world,r.size)
-                &&crate::ui::session::selected_settings_category(world)==Some(crate::menu::options::Category::Language)
-                &&menu_focus(world,"menu:Change(Language, 1)")
-                &&menu_arm(world,r,"menu:Change(Language, 1)").is_some()
-                &&menu_photo(world,r,"09-settings-language.png",vec![label("Einstellungen","Settings",None),label("Sprache","Language",None),label("Abbrechen","Cancel",Some("menu:Back"))],false)?{menu_escape(world,r,w,21);}
+            let tabs=e237_category_tabs_visible(world,r.size);
+            let selected=crate::ui::session::selected_settings_category(world)==Some(crate::menu::options::Category::Language);
+            // Do not arm a hidden value as a substitute for the real tab
+            // action: the native category route itself must transfer focus.
+            let focus=menu_focus(world,"menu:Change(Language, 1)");
+            let visible=widget(world,"menu:Change(Language, 1)").is_some_and(|e|control_visible_at(world,e,r.size));
+            let labels=vec![label("Einstellungen","Settings",None),label("Sprache","Language",None),label("Abbrechen","Cancel",Some("menu:Back"))];
+            let settled=tabs&&selected&&focus&&visible;
+            let witness=settled&&r.since.elapsed()>=Duration::from_millis(850)&&{
+                let mut state=SystemState::<Probe>::new(world);
+                state.get(world).ok().and_then(|p|p.witness_at(&labels,"",r.size,false)).is_some()
+            };
+            let trace=(tabs,selected,focus,visible,witness);
+            if r.language_trace!=Some(trace){
+                r.language_trace=Some(trace);
+                info!("E237 LANGUAGE tabs={} settled={} focus={} visible={} witness={} {}",tabs,selected,focus,visible,witness,
+                    crate::ui::session::settings_navigation_diagnostic(world));
+            }
+            if settled&&menu_arm(world,r,"menu:Change(Language, 1)").is_some()
+                &&menu_photo(world,r,"09-settings-language.png",labels,false)?{menu_escape(world,r,w,21);}
         }
         21 if (menu_focus(world,"menu:Options")||r.armed.is_some())&&mode==InputMode::Menu=>menu_action(world,r,w,"menu:Leave",22),
         22=>menu_action(world,r,w,"menu:LeaveNow",23),
