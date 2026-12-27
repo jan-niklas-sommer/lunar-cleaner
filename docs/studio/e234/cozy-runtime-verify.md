@@ -51,7 +51,9 @@ Derselbe Kandidat bestand vollständig den unabhängig erweiterten Runtime-Verif
 | Unerlaubtes Heater-Raster, SVG-Master, Menü-Glütchen-PNG, Trim-Studie | 4/4 abgewiesen |
 | Zusätzliche LF- und CRLF-Positivproben des exakt identischen Vertrags | 2/2 akzeptiert |
 
-**59/59 Negativfälle**, positiver Originalvergleich aller 467 Studio-Dateien und des separaten Quellvertrags, 2/2 Zeilenendungs-Positivproben, ZIP und Ausgangsinventar nach allen Mutationen unverändert. Tatsächlicher Beleg: `%TEMP%/E234-runtime-215e4bc32266477e997291195627d785/runtime-verify.json`, SHA256 `2af183884375774b7434aecee73a3d564e21b6f55784a65d2f2ebe1f46e899bd`. Dieser Lauf verwendete eine separate, aus der zuvor geprüften Test-Fixture erweiterte synthetische ZIP-Datei; die erneute unabhängige Prüfung der tatsächlich vom Kandidaten-Packager erzeugten Fixture erfolgt ebenfalls getrennt.
+**59/59 Negativfälle**, positiver Originalvergleich aller 467 Studio-Dateien und des separaten Quellvertrags, 2/2 Zeilenendungs-Positivproben, ZIP und Ausgangsinventar nach allen Mutationen unverändert. Tatsächlicher Beleg: `%TEMP%/E234-runtime-215e4bc32266477e997291195627d785/runtime-verify.json`, SHA256 `2af183884375774b7434aecee73a3d564e21b6f55784a65d2f2ebe1f46e899bd`. Dieser Lauf verwendete eine separate, aus der zuvor geprüften Test-Fixture erweiterte synthetische ZIP-Datei.
+
+**Zweiter unabhängiger Durchgang mit dem endgültigen Testskript gegen die vom Kandidaten-Packager tatsächlich erzeugte Fixture:** 490 Payload-Dateien, 491 ZIP-Einträge, 8.928.991 Bytes, SHA256 `20311cd88b3937aee72d967662009e5bce164a9c7a1f4778ad29e61a0e39dede`. Wieder **59/59 Negative und 2/2 LF/CRLF Positive**, alle 467 Originale und Vertrag byteidentisch, ZIP und Ausgangsinventar nach allen Mutationen unverändert. Tatsächlicher Beleg: `%TEMP%/E234-runtime-520a460d95c14d6bbf1078e85a315515/runtime-verify.json`, SHA256 `7c8cd2a464abd7d2ac6b0f3657b3b56f214cc7894e214d7ff2b12b846c81209a`. Beide Proofs betreffen tatsächliche Assetdateien, aber nur synthetische EXE-/Cargo-Notice-Fixtures; weder neue Spielbinärdatei noch produktiver Spielstart.
 
 ### Noch getrennt
 
