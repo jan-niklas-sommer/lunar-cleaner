@@ -90,7 +90,7 @@ struct LayerParticle {
 
 /// Thick, asymmetrical, angular splinter (not a box placeholder). Flat
 /// authored faces reflect light coherently, no per-particle mesh creation.
-fn shard() -> Mesh {
+pub(crate) fn shard() -> Mesh {
     let vertices = [
         Vec3::new(-0.49, -0.35, -0.24),
         Vec3::new(0.39, -0.38, -0.30),
@@ -252,6 +252,7 @@ fn spawn(
     prefs: Option<Res<Preferences>>,
     existing: Query<Entity, With<LayerParticle>>,
     mut cursor: Local<FxCursor>,
+    glacier: Option<Res<crate::fx::glacier::GlacierClaims>>,
 ) {
     if cursor.epoch != Some(epoch.0) {
         for e in &existing {
@@ -357,7 +358,11 @@ fn spawn(
             ));
             slots -= 1;
         }
-        if reduced || v < 0.08 || s.chips == 0 {
+        if reduced
+            || v < 0.08
+            || s.chips == 0
+            || glacier.as_ref().is_some_and(|g| g.owns_fracture(seq, c))
+        {
             continue;
         }
         for i in 0..usize::from(s.chips).min(slots) {
@@ -496,6 +501,7 @@ impl Plugin for LayerFxPlugin {
             .add_systems(
                 FixedUpdate,
                 spawn
+                    .after(crate::fx::glacier::GlacierFxSet)
                     .in_set(LayerSet::Feedback)
                     .run_if(in_state(GameState::Playing)),
             )

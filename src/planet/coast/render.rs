@@ -910,6 +910,7 @@ impl Plugin for CoastPlugin {
             .add_systems(
                 FixedUpdate,
                 fx::spawn
+                    .after(crate::fx::glacier::GlacierFxSet)
                     .in_set(LayerSet::Feedback)
                     .run_if(in_state(GameState::Playing)),
             )

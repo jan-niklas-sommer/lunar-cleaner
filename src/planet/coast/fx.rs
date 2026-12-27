@@ -208,6 +208,7 @@ pub(super) fn spawn(
     art: Res<CoastFxArt>,
     existing: Query<Entity, With<CoastEffect>>,
     mut seen: Local<Seen>,
+    glacier: Option<Res<crate::fx::glacier::GlacierClaims>>,
 ) {
     let Some(v) = ice.volume() else { return };
     let Some(events) = events else {
@@ -236,8 +237,13 @@ pub(super) fn spawn(
     let eye = origin.absolute(cam.translation);
     let (cap, distance) = fx_limits(prefs.as_deref());
     // Coast gets a bounded slice of the existing local particle allowance.
+    let glacier_slots = if glacier.is_some() {
+        crate::fx::glacier::reserved_slots(cap)
+    } else {
+        0
+    };
     let mut remaining = MAX_FX
-        .min(cap / 3)
+        .min((cap / 3).saturating_sub(glacier_slots))
         .saturating_sub(existing.iter().count())
         .min(MAX_PER_BURST);
     let mut emitted = std::collections::BTreeSet::new();
@@ -304,6 +310,9 @@ pub(super) fn spawn(
         ));
         remaining -= 1;
         if remaining > 0
+            && !glacier
+                .as_ref()
+                .is_some_and(|g| g.owns_runoff(seq, contact.cause))
             && let Some((a, b, up)) = runoff_segment(&grid, v, dir, &col)
         {
             let along = (b - a).normalize();
