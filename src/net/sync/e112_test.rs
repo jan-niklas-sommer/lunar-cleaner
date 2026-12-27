@@ -1265,3 +1265,386 @@ fn e112_e90_full() {
         );
     }
 }
+
+// Separate explicitly opted-in export for the native Guest staging/Cancel
+// review. Do not mix with the old CPU full-roundtrip fixture: in Review mode
+// the normal default slot is deliberately forbidden, and an empty precreated
+// .eis file would fail the isolated-save permission check. Use the actual
+// E234 process bootstrap/lease and a fresh, reserved contained output instead.
+const NATIVE_EXPORT_ENV: &str = "EISPLANET_REVIEW_E112_NATIVE_EXPORT";
+const NATIVE_EXPORT_TEST: &str = "net::sync::e112_test::e112_native_near_end_export";
+const NATIVE_EXPORT_PROFILE: &str = "e112-export-profile";
+const NATIVE_EXPORT_DIR: &str = "e112-native-fullworld";
+const NATIVE_EXPORT_FILE: &str = "near-end.eis";
+
+fn native_export_request(
+    opt_in: Option<&std::ffi::OsStr>,
+    marked_root: Option<&std::ffi::OsStr>,
+    profiles: [Option<&std::ffi::OsStr>; 3],
+    args: &[std::ffi::OsString],
+) -> Result<PathBuf, String> {
+    use std::{ffi::OsStr, path::Component};
+    if opt_in != Some(OsStr::new("1")) {
+        return Err(format!(
+            "E112 export requires explicit {NATIVE_EXPORT_ENV}=1"
+        ));
+    }
+    let root =
+        PathBuf::from(marked_root.ok_or("E112 export requires explicit EISPLANET_TEST_WORLD")?);
+    if !root.is_absolute()
+        || root
+            .components()
+            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+    {
+        return Err("E112 export requires an absolute local marked root".into());
+    }
+    #[cfg(windows)]
+    if !matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+    {
+        return Err("E112 export refuses UNC/device/network paths".into());
+    }
+    let expected_profile = root.join(NATIVE_EXPORT_PROFILE);
+    // All three explicitly assigned, same dedicated profile. In particular do
+    // not inherit LOCALAPPDATA, APPDATA or XDG_DATA_HOME from a normal game.
+    if profiles
+        .iter()
+        .any(|p| p.map(Path::new) != Some(expected_profile.as_path()))
+    {
+        return Err("E112 export requires its own dedicated profile under the marked root".into());
+    }
+    // bootstrap() holds a process-wide Context/lease. Never allow this ignored
+    // test to run with other libtest tests, even when someone passes --ignored.
+    let only = [
+        NATIVE_EXPORT_TEST,
+        "--ignored",
+        "--exact",
+        "--nocapture",
+        "--test-threads=1",
+    ];
+    if args.len() != only.len()
+        || only.iter().any(|required| {
+            args.iter()
+                .filter(|a| a.as_os_str() == OsStr::new(*required))
+                .count()
+                != 1
+        })
+    {
+        return Err(
+            "E112 export must be the sole, exact ignored test in a dedicated process".into(),
+        );
+    }
+    Ok(root)
+}
+
+/// Additional freshness conditions for this fixture only. We examine metadata
+/// on the explicit local path (no payload or settings read) and require its own
+/// empty export profile. Reject linked parents before enumerating that profile.
+/// This is NOT a substitute for E234 preflight, mode, containment or OS lease.
+fn native_export_not_linked(meta: &fs::Metadata) -> bool {
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn native_export_require_absent(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Ok(_) => Err("E112 export destination already exists; use a fresh marked root".into()),
+        Err(_) => Err("E112 export destination could not be checked".into()),
+    }
+}
+
+fn native_export_fresh_profile(root: &Path) -> Result<(), String> {
+    let profile = root.join(NATIVE_EXPORT_PROFILE);
+    // Do not enumerate a caller-supplied link/reparse point or copied profile.
+    for path in profile.ancestors() {
+        let meta =
+            fs::symlink_metadata(path).map_err(|_| "E112 export local profile parent missing")?;
+        if !meta.is_dir() || !native_export_not_linked(&meta) {
+            return Err("E112 export profile is not a real local directory".into());
+        }
+    }
+    let marker = fs::symlink_metadata(root.join(crate::test_world::ROOT_MARKER))
+        .map_err(|_| "E112 export requires the E234 test-world marker")?;
+    if !marker.is_file() || !native_export_not_linked(&marker) {
+        return Err("E112 export requires a regular E234 marker".into());
+    }
+    // Only check emptiness, never inspect any existing profile content. The
+    // real bootstrap validates marker format, canonical containment, personal
+    // directories, hardlinks, fresh profile and mode before claiming its lease.
+    if fs::read_dir(&profile)
+        .map_err(|_| "E112 export profile cannot be checked")?
+        .next()
+        .is_some()
+    {
+        return Err("E112 export profile must not have been claimed/used before".into());
+    }
+    native_export_require_absent(&root.join(NATIVE_EXPORT_DIR))
+}
+
+fn native_export_target(
+    ctx: &crate::test_world::Context,
+    requested_root: &Path,
+) -> Result<PathBuf, String> {
+    if ctx.mode() != crate::test_world::Mode::Review
+        || ctx.root() != Some(requested_root)
+        || ctx.data_root() != Some(requested_root.join(NATIVE_EXPORT_PROFILE).as_path())
+    {
+        return Err("E112 export requires its explicitly bootstrapped Review context".into());
+    }
+    let path = requested_root
+        .join(NATIVE_EXPORT_DIR)
+        .join(NATIVE_EXPORT_FILE);
+    if ctx.default_slot().as_ref() == Some(&path) {
+        return Err("E112 export cannot use the default save slot".into());
+    }
+    ctx.check_save_path(&path, true)?;
+    Ok(path)
+}
+
+fn native_export_reserve(
+    ctx: &crate::test_world::Context,
+    root: &Path,
+) -> Result<(PathBuf, fs::File), String> {
+    let path = native_export_target(ctx, root)?;
+    let folder = path.parent().ok_or("E112 export parent missing")?;
+    native_export_require_absent(folder)?;
+    // Reserve the entire directory atomically. An empty .eis reservation would
+    // violate E234's existing save-kind checks; instead keep a create-new
+    // guard in the new directory, plus the real process-wide profile lease.
+    fs::create_dir(folder).map_err(|_| "E112 export output directory not newly created")?;
+    ctx.check_save_path(&path, true)?;
+    let mut guard = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(folder.join(".e112-export-claim"))
+        .map_err(|_| "E112 export guard could not be created exclusively")?;
+    guard
+        .write_all(b"E112_NATIVE_NEAR_END_EXPORT_V1\n")
+        .and_then(|_| guard.sync_all())
+        .map_err(|_| "E112 export guard not durable")?;
+    native_export_require_absent(&path)?;
+    // The guard/directory survive success or failure. Never retry by replacing
+    // another fixture; the caller must explicitly prepare a new marked root.
+    Ok((path, guard))
+}
+
+#[test]
+#[ignore = "E112 native R2000 near-end isolated save export; exact opt-in Review bootstrap, multi-minute CPU, no GPU/network"]
+fn e112_native_near_end_export() {
+    let opt_in = std::env::var_os(NATIVE_EXPORT_ENV);
+    let marked_root = std::env::var_os(crate::test_world::ROOT_ENV);
+    let profiles = ["LOCALAPPDATA", "APPDATA", "XDG_DATA_HOME"].map(std::env::var_os);
+    let args = std::env::args_os().skip(1).collect::<Vec<_>>();
+    let root = native_export_request(
+        opt_in.as_deref(),
+        marked_root.as_deref(),
+        profiles.each_ref().map(|p| p.as_deref()),
+        &args,
+    )
+    .unwrap();
+    native_export_fresh_profile(&root).unwrap();
+    // The review-prefixed explicit env flag is recognized by E234 preflight:
+    // unmarked, Demo or Sandbox starts fail BEFORE the real OS lease/claim.
+    // This is the same bootstrap used by main, not a fabricated Context or the
+    // unleased test_world::fixture helper. Keep its process lease to exit.
+    let ctx = crate::test_world::bootstrap().expect("actual E234 Review bootstrap");
+    assert_eq!(ctx.mode(), crate::test_world::Mode::Review);
+    assert_eq!(
+        crate::test_world::active().mode(),
+        crate::test_world::Mode::Review
+    );
+    let (path, _create_new_guard) = native_export_reserve(&ctx, &root).unwrap();
+
+    // Same exact E96/E97 generated mass, deterministic rare remaining field,
+    // E101 paid history as the previous genuine full R2000 near-end fixture.
+    // A prepared development history, not an ordinary play-through or funds
+    // injected into a user's game. No final shot, no transport, no GPU/window.
+    let (mut h, last) = prepare_host(2000., 10_000.);
+    h.world_mut().insert_resource(ctx.clone());
+    let w = h.world();
+    let grid = w.resource::<PlanetGrid>();
+    let ice = w.resource::<IceWorld>();
+    let volume = ice.volume().unwrap();
+    let ledger = w.resource::<Ledger>();
+    assert_eq!((grid.radius(), grid.len()), (2000., 4842));
+    assert_eq!(volume.profile.seed.0, 42);
+    assert_eq!(ice.completed_count(), 4841);
+    assert_eq!(ledger.completed, 4841);
+    assert!(!w.resource::<Victory>().won);
+    assert_eq!(*w.resource::<Role>(), Role::Host);
+    assert!(!w.resource::<NetLink>().is_host() && !w.resource::<NetLink>().is_guest());
+    assert!(w.resource::<Players>().get(PlayerId::GUEST).is_none());
+    assert_eq!(
+        crate::test_world::for_world(w).mode(),
+        crate::test_world::Mode::Review
+    );
+    assert_last_reachable(w, last);
+    let expected = capture(w);
+    let expected_states = Replication::encode_persistent(w);
+    let expected_balancing = postcard::to_stdvec(w.resource::<Balancing>()).unwrap();
+
+    // Real save::save independently re-generates every exact field baseline,
+    // validates profile/patch/wallet/cross-resource semantics and atomically
+    // writes EISTEST1 V4. No hand-assembled envelope/magic or semantic bypass.
+    ctx.check_save_path(&path, true).unwrap();
+    native_export_require_absent(&path).unwrap();
+    save::save(w, &path)
+        .expect("production isolated V4 save including exact full semantic validation");
+    ctx.check_save_path(&path, false).unwrap();
+    let mut file = fs::File::open(&path).unwrap();
+    let len = file.metadata().unwrap().len();
+    let (header, bytes) = crate::save::depth::read_envelope_for(
+        &mut file,
+        len,
+        &[4],
+        crate::save::depth::SaveKind::Isolated,
+    )
+    .unwrap();
+    assert_eq!(header.version, 4);
+    let reopened = format_v4::decode_payload(&bytes).unwrap();
+    let SavedWorld::Volume(actual) = reopened.world else {
+        panic!("expected actual volume save")
+    };
+    assert_eq!(actual, expected);
+    assert_eq!(reopened.states, expected_states);
+    assert_eq!(
+        postcard::to_stdvec(&reopened.balancing).unwrap(),
+        expected_balancing
+    );
+    // No second full baseline computation needed here: actual save above did
+    // semantic validation, then we re-read and compare its checked payload.
+    // The native Host will independently run real save::load next time.
+    assert!(!w.resource::<Victory>().won);
+    assert_eq!(capture(w), expected);
+    assert_eq!(Replication::encode_persistent(w), expected_states);
+    println!(
+        "E112 NATIVE EXPORT PASS path={NATIVE_EXPORT_DIR}/{NATIVE_EXPORT_FILE} kind=EISTEST1 version={} bytes={len} checksum={:016x} seed=42 radius=2000 fields=4842 completed=4841 last_field={} last_fraction={:.12} removed_m3={:.9} wallet={:.9} earned={:.9} receipt_seq={:?} exact_encoded_profile_tiles_account_and_states=true no_network=true no_gpu=true won=false",
+        header.version,
+        header.digest,
+        last.last.0,
+        ice.progress(last.last),
+        volume.removed_m3(),
+        ledger.money,
+        ledger.earned,
+        volume.accounting.last_seq()
+    );
+}
+
+#[test]
+fn e112_native_export_invocation_fails_closed_without_marked_opt_in_and_exact_filter() {
+    use std::ffi::{OsStr, OsString};
+    let root = std::env::temp_dir().join("e112-not-created-for-invocation-test");
+    let profile = root.join(NATIVE_EXPORT_PROFILE);
+    let profiles = [Some(profile.as_os_str()); 3];
+    let args = [
+        NATIVE_EXPORT_TEST,
+        "--ignored",
+        "--exact",
+        "--nocapture",
+        "--test-threads=1",
+    ]
+    .map(OsString::from);
+    let request =
+        |flag, mark, profiles, args: &[OsString]| native_export_request(flag, mark, profiles, args);
+    assert_eq!(
+        request(
+            Some(OsStr::new("1")),
+            Some(root.as_os_str()),
+            profiles,
+            &args
+        )
+        .unwrap(),
+        root
+    );
+    assert!(request(None, Some(root.as_os_str()), profiles, &args).is_err());
+    assert!(
+        request(
+            Some(OsStr::new("0")),
+            Some(root.as_os_str()),
+            profiles,
+            &args
+        )
+        .is_err()
+    );
+    assert!(request(Some(OsStr::new("1")), None, profiles, &args).is_err());
+    assert!(
+        request(
+            Some(OsStr::new("1")),
+            Some(OsStr::new("relative-root")),
+            profiles,
+            &args
+        )
+        .is_err()
+    );
+    assert!(
+        request(
+            Some(OsStr::new("1")),
+            Some(root.as_os_str()),
+            [None, profiles[1], profiles[2]],
+            &args
+        )
+        .is_err()
+    );
+    for missing in 0..args.len() {
+        let mut bad = args.to_vec();
+        bad.remove(missing);
+        assert!(
+            request(
+                Some(OsStr::new("1")),
+                Some(root.as_os_str()),
+                profiles,
+                &bad
+            )
+            .is_err()
+        );
+    }
+    let mut extra = args.to_vec();
+    extra.push("e112_e90_full".into());
+    assert!(
+        request(
+            Some(OsStr::new("1")),
+            Some(root.as_os_str()),
+            profiles,
+            &extra
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn e112_native_export_freshness_guards_reject_unmarked_or_reused_without_writing_save() {
+    use crate::test_world::{Context, Mode, ROOT_MARKER, fixture::Fixture};
+    // Test-owned E234 fixture only for the read-only guard checks, never used
+    // to bootstrap/reserve/save the full world (the exporter above uses real lease).
+    let f = Fixture::new(Mode::Review);
+    let profile = f.root.join(NATIVE_EXPORT_PROFILE);
+    fs::create_dir(&profile).unwrap();
+    assert!(native_export_fresh_profile(&f.root).is_ok());
+    assert!(native_export_target(&Context::default(), &f.root).is_err());
+    assert!(
+        native_export_target(&f.context(), &f.root).is_err(),
+        "different profile, even a marked one, is refused"
+    );
+    let existing = f.root.join(NATIVE_EXPORT_DIR);
+    fs::create_dir(&existing).unwrap();
+    let sentinel = existing.join(NATIVE_EXPORT_FILE);
+    fs::write(&sentinel, b"untouched fixture sentinel").unwrap();
+    assert!(native_export_fresh_profile(&f.root).is_err());
+    assert!(native_export_require_absent(&sentinel).is_err());
+    assert_eq!(fs::read(&sentinel).unwrap(), b"untouched fixture sentinel");
+    fs::remove_file(f.root.join(ROOT_MARKER)).unwrap();
+    assert!(native_export_fresh_profile(&f.root).is_err());
+    assert_eq!(fs::read(&sentinel).unwrap(), b"untouched fixture sentinel");
+    // No output directory, guard or save was created by either refusal.
+    assert!(!existing.join(".e112-export-claim").exists());
+    assert!(fs::read_dir(&profile).unwrap().next().is_none());
+}
