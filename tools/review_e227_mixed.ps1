@@ -8,7 +8,8 @@ param(
     [ValidateSet('1280x720','2560x1080')][string]$Size='1280x720',
     [ValidatePattern('^\d+x\d+$')][string]$ExpectedPhysicalSize,
     [ValidateRange(360,1200)][int]$Frames=420,
-    [ValidateRange(60,300)][int]$TimeoutSeconds=180
+    [ValidateRange(60,300)][int]$TimeoutSeconds=180,
+    [switch]$LegacyRim
 )
 $ErrorActionPreference='Stop'
 if(!$ExpectedPhysicalSize){$ExpectedPhysicalSize=$Size}
@@ -27,7 +28,7 @@ $summary=[ordered]@{
     commit=$Commit; exe_sha256=$hash[0]; balancing_sha256=$hash[1]
     nature_sha256=$hash[2]; ice_material_sha256=$hash[3]
     seed=42;logical_size=$Size;physical_size=$ExpectedPhysicalSize;frames=$Frames;runs=@();same_plan_and_camera=$null;frozen_unchanged=$null
-    visual_acceptance='pending real image inspection'
+    route=$(if($LegacyRim){'legacy_rim_30cm_total'}else{'basin_real_thin_cap'}); visual_acceptance='pending real image inspection'
 }
 function WriteManifest {$summary|ConvertTo-Json -Depth 10|Set-Content -LiteralPath (Join-Path $root 'results.json') -Encoding utf8}
 function Anonymize([string[]]$lines){@($lines|ForEach-Object{$_ -replace [regex]::Escape($game),'<frozen-game>' -replace [regex]::Escape($root),'<review-root>' -replace '(?i)[a-z]:\\users\\[^\\\s]+','<user-home>'})}
@@ -47,7 +48,7 @@ function Capture([string]$name){
     $dir=(New-Item -ItemType Directory -Path (Join-Path $root $name)).FullName
     $profile=(New-Item -ItemType Directory -Path (Join-Path $dir 'profile')).FullName
     $png=Join-Path $dir 'view.png';$err=Join-Path $dir 'stderr.log';$out=Join-Path $dir 'stdout.log'
-    $case="volume:mixed:e227-$name"
+    $case=if($LegacyRim){"volume:mixed:e227-$name"}else{"volume:mixed:e227-basin-$name"}
     $keys=@('LOCALAPPDATA','APPDATA','XDG_DATA_HOME','BEVY_ASSET_ROOT','CARGO_MANIFEST_DIR','RUST_LOG',
       'EISPLANET_TEST_WORLD','EISPLANET_VOLUME','EISPLANET_REVIEW_CASE','EISPLANET_REVIEW_PNG','EISPLANET_REVIEW_SIZE','EISPLANET_REVIEW_SEED','EISPLANET_REVIEW_FRAMES')
     $keys=@($keys+@(Get-ChildItem Env: |Where-Object{$_.Name -like 'EISPLANET_*' -or $_.Name -like 'LUNEX_*'}|ForEach-Object{$_.Name})|Sort-Object -Unique)
@@ -97,6 +98,9 @@ function Capture([string]$name){
     }
     $errors=@(Anonymize @($fatalLines|Where-Object{$_ -match '\bERROR\b|panicked at|Shader compilation|shader.*(failed|invalid)|REVIEW MIX FAILED|validation error|DeviceLost'}|Select-Object -First 30))
     $thin=@(Anonymize @($lines|Where-Object{$_ -match 'REVIEW E227 THIN id='}))
+    $basin=@(Anonymize @($lines|Where-Object{$_ -match 'REVIEW E227 BASIN pass='}))
+    $sight=@(Anonymize @($lines|Where-Object{$_ -match 'REVIEW E227 SIGHT id='}))
+
     $last=(LineMatch $lines 'REVIEW MIX FRAME') -join ''
     $perf=(LineMatch $lines "REVIEW: case=$case ") -join ''
     $dims=PngSize $png
@@ -111,10 +115,18 @@ function Capture([string]$name){
             $m=[regex]::Match($cover[$i],'remaining_m=([\d.]+) removed_m=([\d.]+)')
             if(!$m.Success){$stageOk=$false;continue}
             $rest=Num $m.Groups[1].Value;$removed=Num $m.Groups[2].Value
+            $h=[regex]::Match($cover[$i],'height_m=([\d.]+)')
+            if(!$LegacyRim -and !$h.Success){$stageOk=$false;continue}
+            $height=if($h.Success){Num $h.Groups[1].Value}else{0}
+            $shellLimit=[Math]::Min($height * 0.30,0.8)
+            $above=$rest-$height
+
             if($name -eq 'before'){
-                $stageOk=$stageOk -and $rest -gt 0.24 -and $removed -eq 0 -and $actual[$i] -match 'no_actual_record' -and $cover[$i] -match 'marker_present=false'
+                $thick=if($LegacyRim){$rest -gt 0.24}else{$rest -gt ($height+$shellLimit)}
+                $stageOk=$stageOk -and $thick -and $removed -eq 0 -and $actual[$i] -match 'no_actual_record' -and $cover[$i] -match 'marker_present=false'
             }elseif($name -eq 'thin'){
-                $stageOk=$stageOk -and $rest -ge 0.18 -and $rest -le 0.5 -and $removed -gt 0 -and $actual[$i] -match 'stage=Tint.+match=true.+ground_delta_m=0\.000000000.+mesh_parts=0 visible=false' -and $cover[$i] -match 'marker_present=true marker_match=true'
+                $capOk=if($LegacyRim){$rest -ge 0.18 -and $rest -le 0.5}else{$above -ge 0.179 -and $above -le 0.501 -and $above -lt $shellLimit}
+                $stageOk=$stageOk -and $capOk -and $removed -gt 0 -and $actual[$i] -match 'stage=Tint.+match=true.+ground_delta_m=0\.000000000.+mesh_parts=0 visible=false' -and $cover[$i] -match 'marker_present=true marker_match=true'
             }else{
                 $stageOk=$stageOk -and $rest -eq 0 -and $removed -gt 0 -and $actual[$i] -match 'stage=Released.+match=true.+ground_delta_m=0\.000000000.+mesh_parts=[1-9][0-9]* visible=true' -and $cover[$i] -match 'marker_present=true marker_match=true'
             }
@@ -124,9 +136,20 @@ function Capture([string]$name){
     $ledgerOk=$volume.Success -and $(if($name -eq 'before'){(Num $volume.Groups[1].Value) -eq 0 -and (Num $volume.Groups[2].Value) -eq 0}else{(Num $volume.Groups[1].Value) -gt 0 -and (Num $volume.Groups[2].Value) -gt 0})
     $camDelta=[regex]::Match($camera,'exact_delta_m=([\d.]+)')
     $camOk=$cameraPlan -and $camDelta.Success -and (Num $camDelta.Groups[1].Value) -lt 0.01 -and $camera -match 'profile=Some\(Quality\)'
+    $sightOk=$true
+    if(!$LegacyRim -and $name -ne 'before'){
+        $sightOk=$sight.Count -eq 2 -and $basin.Count -ge 2 -and $thin.Count -eq 2
+        foreach($i in 0,1){
+            if($sight.Count -ne 2){break}
+            $idPattern=[regex]::Escape($ids[$i])
+            $m=[regex]::Match($sight[$i],'root_clear=true ring_visible=(\d+) minimum_clearance_m=([\d.]+) actual_surface_distance_m=([\d.]+)')
+            $sightOk=$sightOk -and $sight[$i] -match $idPattern -and $m.Success
+            if($m.Success){$sightOk=$sightOk -and (Num $m.Groups[1].Value) -ge 5 -and (Num $m.Groups[2].Value) -ge 0.02 -and (Num $m.Groups[3].Value) -lt 23.0}
+        }
+    }
     $exit=if($proc -and $proc.HasExited){$proc.ExitCode}else{$null}
-    $ok=(!$failure -and !$timedOut -and $exit -eq 0 -and $dims -eq $ExpectedPhysicalSize -and $stageOk -and $camOk -and $ledgerOk -and $perf -and !$errors.Count -and ($name -ne 'thin' -or $thin.Count -eq 2))
-    $row=[ordered]@{name=$name;case=$case;exit=$exit;timeout=$timedOut;failure=$failure;mechanical_ok=$ok;png_size=$dims;png_sha256=$sha;plan=@($plans|ForEach-Object{$_ -replace '^.*?REVIEW MIX PLAN ',' '});camera_plan=$cameraPlan;camera=$camera;actual=@(Anonymize $actual);cover=@(Anonymize $cover);thermal_disc=$thin;last=$last;perf=$perf;errors=$errors;benign_vulkan_loader=@(Anonymize $benign)}
+    $ok=(!$failure -and !$timedOut -and $exit -eq 0 -and $dims -eq $ExpectedPhysicalSize -and $stageOk -and $camOk -and $sightOk -and $ledgerOk -and $perf -and !$errors.Count -and ($name -ne 'thin' -or $thin.Count -eq 2))
+    $row=[ordered]@{name=$name;case=$case;exit=$exit;timeout=$timedOut;failure=$failure;mechanical_ok=$ok;png_size=$dims;png_sha256=$sha;plan=@($plans|ForEach-Object{$_ -replace '^.*?REVIEW MIX PLAN ',' '});camera_plan=$cameraPlan;camera=$camera;actual=@(Anonymize $actual);cover=@(Anonymize $cover);thermal_disc=$thin;basin_pulses=$basin;actual_sight=$sight;sight_ok=$sightOk;last=$last;perf=$perf;errors=$errors;benign_vulkan_loader=@(Anonymize $benign)}
     $summary.runs+=@($row);WriteManifest
     Write-Host "$name mechanical=$ok dims=$dims";Write-Host ($row.cover -join "`n")
     if(!$ok){throw "E227 mechanical comparison failed: $name (see results.json)"}
