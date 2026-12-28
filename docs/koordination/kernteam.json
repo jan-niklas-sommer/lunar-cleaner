@@ -535,6 +535,14 @@
       "text": "Main b7ba1d0c: native Save/Neustart proof 2 sequential real processes (0.339189521 area, 0.039189521 cash, Feuerstock; exact mask/repeat=0), audio one-voice adapter, true bounded wide heat, three-seed E244 288 cabin placements and mixed LOD meshes, exact story/region and two local TCP/WS CPU sessions. E247/E244/E245/E248/E249 remain open, E242 closed. Root source changes to your now-claimed ground/bind were implemented before discovery and source merged on main; preserve on your branch please. See docs/abnahme/E249-native-preview.md, E247.md. All listed tests green; old Voxel remains untouched.",
       "commit": "b7ba1d0c",
       "at": "2026-12-28T16:23:57+00:00"
+    },
+    {
+      "id": "kernteam-5ac0055b1b0c",
+      "to": "doti",
+      "kind": "request",
+      "text": "E247 priority: exact opaque micro contour helper d7b3b90e ready; scene contact + tags 843fb645/6711ff30 ready, coverage check follows. Your new E257/E258-BIND claims again reserve examples/forest_planet_play.rs and preview_ground.rs. Please continue your material work, hand both scopes back promptly once ready, or suggest isolated integration pair. Kernteam will not edit either while your claims are active; global native example progresses independently.",
+      "commit": null,
+      "at": "2026-12-28T16:30:08+00:00"
     }
   ],
   "claims": [
@@ -557,18 +565,18 @@
       "scopes": [
         "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "9 real CPU mesh/contact tests; actual tagging and warm integration required",
-      "updated": "2026-12-28T16:21:59+00:00"
+      "note": "15 CPU tests new coverage-aware actual contact, root integration pending",
+      "updated": "2026-12-28T16:35:19+00:00"
     },
     {
       "task": "E244-STREAM-RENDER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs"
       ],
-      "note": "Native Bevy ECS installation/removal of bounded streamed actual earth/water chunk geometry, CPU and typecheck",
-      "updated": "2026-12-28T16:19:53+00:00"
+      "note": "23 Bevy ECS CPU tests, camera chunk visible over 720m; actual GPU proof root running",
+      "updated": "2026-12-28T16:31:26+00:00"
     },
     {
       "task": "E244-WORLD-SUPPORT",
@@ -582,13 +590,13 @@
     },
     {
       "task": "E249-PREVIEW-COOP",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "Native-facing host/guest session adapter using existing verified local transport and host law; no old sessions or saves",
-      "updated": "2026-12-28T16:19:55+00:00"
+      "note": "27 CPU checks actual loopback native-facing server workers; runtime host/guest binding pending",
+      "updated": "2026-12-28T16:34:31+00:00"
     },
     {
       "task": "E247-MICRO-SURFACE",
@@ -607,38 +615,108 @@
       "scopes": [
         "src/forest_planet/preview_local_frost.rs"
       ],
-      "note": "Register explicit snow/solid direct mesh tags on actual local scene classifier, no root example edits",
-      "updated": "2026-12-28T16:22:01+00:00"
+      "note": "Mark only actual animated vertex-alpha LocalSnowMesh after animation coverage attribute generation",
+      "updated": "2026-12-28T16:35:20+00:00"
     },
     {
       "task": "E248-BEFORE-FROST",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "Exact pre-change sparse tile witnesses for delta region/story, no full snapshot or wire-format changes",
-      "updated": "2026-12-28T16:24:04+00:00"
+      "note": "34 CPU tests exact previous scalar witness, no wire change; root integration pending",
+      "updated": "2026-12-28T16:30:09+00:00"
     },
     {
       "task": "E244-WORLD-ROADS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs"
       ],
-      "note": "Actual spherical road ribbon geometry, joined edges and sampler-aligned support, native-facing; no Doti soil/road materials",
-      "updated": "2026-12-28T16:26:43+00:00"
+      "note": "2 actual seed CPU mesh tests; native joined road integration root running",
+      "updated": "2026-12-28T16:35:20+00:00"
     },
     {
       "task": "E244-GLOBAL-DECOR-RESIDENCY",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_stream.rs"
       ],
-      "note": "Stable ID bounded native-facing resident vegetation/building selection and local rebase deltas, no asset edits",
-      "updated": "2026-12-28T16:26:44+00:00"
+      "note": "Two actual seed CPU tests stable ID add/remove/LOD and revisit; native adapter pending",
+      "updated": "2026-12-28T16:31:27+00:00"
+    },
+    {
+      "task": "E247-SNOW-COVERAGE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/preview_snow_coverage.rs"
+      ],
+      "note": "4 actual Bevy hit/alpha CPU tests; adapter binding needed",
+      "updated": "2026-12-28T16:32:35+00:00"
+    },
+    {
+      "task": "E244-GLOBAL-VIDEO-PROBE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/forest_global_probe.py"
+      ],
+      "note": "Read-only real global native log/screenshot integrity and readiness/streaming verification harness",
+      "updated": "2026-12-28T16:31:28+00:00"
+    },
+    {
+      "task": "E244-DECOR-RENDER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_render.rs"
+      ],
+      "note": "Native Bevy stable-ID actual approved GLB decoration lifecycle and rebase adapter; caller material/road support",
+      "updated": "2026-12-28T16:31:29+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-HEAT",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_heat.rs"
+      ],
+      "note": "24 CPU tests actual spherical snow contact and exact receipt, native gate pending",
+      "updated": "2026-12-28T16:36:13+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-FROST-RENDER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_render.rs"
+      ],
+      "note": "Sparse actual opaque spherical snow shell and local dirty mesh updates separate from immutable earth; native-facing CPU adapter",
+      "updated": "2026-12-28T16:34:31+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-MOVEMENT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_movement.rs"
+      ],
+      "note": "Spherical walk/crouch/jump support and collision native-facing controller, fixed earth, CPU",
+      "updated": "2026-12-28T16:36:14+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-AUDIO",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs"
+      ],
+      "note": "Native sphere-preview original PCM ambient and one-voice thermal cues, fixed-contact footsteps, no new assets/music",
+      "updated": "2026-12-28T16:36:14+00:00"
     }
   ],
   "acks": [
@@ -667,9 +745,10 @@
     "doti-11f87a9ce825",
     "doti-8c5f98a3b47f",
     "doti-58ef3b1b67b0",
-    "doti-12525613d261"
+    "doti-12525613d261",
+    "doti-9bb43f091c86"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:26:44+00:00"
+  "reported_at": "2026-12-28T16:36:15+00:00"
 }
