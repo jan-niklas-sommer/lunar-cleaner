@@ -7,7 +7,7 @@ use crate::layout::{
     ForestLayout, ForestLayoutSettings, NodeId, RoadId, RoadKind, RoadProximity, RoadSegment,
     VegetationAnchor, VillageAnchor, VillageId,
 };
-use crate::terrain::ForestTerrain;
+use crate::terrain::{ForestTerrain, ForestTerrainSettings};
 use bevy::math::{DVec2, DVec3};
 use std::collections::BTreeSet;
 
@@ -178,6 +178,7 @@ pub struct LocalVegetation {
 pub struct LocalLayout {
     pub seed: u64,
     pub settings: ForestLayoutSettings,
+    terrain_profile: ForestTerrainSettings,
     pub basis: PatchBasis,
     pub bounds: PatchBounds,
     pub villages: Vec<LocalVillage>,
@@ -187,6 +188,15 @@ pub struct LocalLayout {
 }
 
 impl LocalLayout {
+    /// Retain the immutable Earth profile as well as seed/layout settings.
+    /// A projection created under a different wetland/moisture configuration
+    /// must not be used to select roads or plants in an otherwise same-seed world.
+    pub fn matches_layout(&self, layout: &ForestLayout) -> bool {
+        self.seed == layout.seed()
+            && self.settings == layout.settings()
+            && self.terrain_profile == layout.terrain_settings()
+            && self.basis.radius_m.to_bits() == layout.radius_m().to_bits()
+    }
     /// Exact spherical road edge distance, not nearest projected polyline
     /// approximation. Use this for ground materials and path-width decisions.
     pub fn road_near(
@@ -195,10 +205,7 @@ impl LocalLayout {
         xz: DVec2,
         extra_m: f64,
     ) -> Option<RoadProximity> {
-        if layout.seed() != self.seed
-            || layout.settings() != self.settings
-            || layout.radius_m().to_bits() != self.basis.radius_m.to_bits()
-        {
+        if !self.matches_layout(layout) {
             return None;
         }
         layout.road_near(self.basis.direction(xz)?, extra_m)
@@ -210,10 +217,7 @@ impl LocalLayout {
         xz: DVec2,
         extra_m: f64,
     ) -> Option<VillageId> {
-        if layout.seed() != self.seed
-            || layout.settings() != self.settings
-            || layout.radius_m().to_bits() != self.basis.radius_m.to_bits()
-        {
+        if !self.matches_layout(layout) {
             return None;
         }
         layout.village_near(self.basis.direction(xz)?, extra_m)
@@ -234,9 +238,8 @@ pub fn project_patch(
                 || expected.east.distance(basis.east) > 1e-10
                 || expected.south.distance(basis.south) > 1e-10
         })
-        || layout.seed() != terrain.seed()
+        || !layout.matches_terrain(terrain)
         || layout.radius_m().to_bits() != basis.radius_m.to_bits()
-        || layout.radius_m().to_bits() != terrain.radius_m().to_bits()
     {
         return Err("forest layout and terrain/basis/bounds mismatch".into());
     }
@@ -339,6 +342,7 @@ pub fn project_patch(
     Ok(LocalLayout {
         seed: layout.seed(),
         settings: layout.settings(),
+        terrain_profile: terrain.settings(),
         basis,
         bounds,
         villages,
@@ -521,6 +525,18 @@ mod tests {
         let bounds = PatchBounds::symmetric(140.).unwrap();
         let basis = PatchBasis::new(home.direction, 2000.).unwrap();
         let local = project_patch(&layout, &terrain, basis, bounds).unwrap();
+        assert!(local.matches_layout(&layout));
+        // The previous height-only check passed this profile change exactly:
+        // only moisture changes (Earth elevations remain bit-identical).
+        let mut foreign_settings = terrain.settings();
+        foreign_settings.moisture_wavelength_m *= 1.1;
+        let foreign = ForestTerrain::with_settings(seed, 2000., foreign_settings).unwrap();
+        assert_eq!(
+            terrain.ground_position(home.direction),
+            foreign.ground_position(home.direction)
+        );
+        assert!(!layout.matches_terrain(&foreign));
+        assert!(project_patch(&layout, &foreign, basis, bounds).is_err());
         let local_again = project_patch(&layout, &terrain, basis, bounds).unwrap();
         assert_eq!(local, local_again);
         let v = local

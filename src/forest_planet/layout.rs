@@ -307,11 +307,42 @@ impl ForestLayout {
     pub fn settings(&self) -> ForestLayoutSettings {
         self.settings
     }
+    /// One frozen terrain identity for geometry, ecology and road proof.
+    /// A water/moisture-only profile change can keep every village's earth
+    /// height identical but invalidate the dry corridor and forest recipe.
+    pub fn terrain_settings(&self) -> ForestTerrainSettings {
+        self.terrain_profile
+    }
+    pub fn matches_terrain(&self, terrain: &ForestTerrain) -> bool {
+        self.seed == terrain.seed()
+            && self.radius_m.to_bits() == terrain.radius_m().to_bits()
+            && self.terrain_profile == terrain.settings()
+    }
     pub fn villages(&self) -> &[VillageAnchor] {
         &self.villages
     }
     pub fn roads(&self) -> &[RoadSegment] {
         &self.roads
+    }
+    /// Resolve a persisted road identity directly, independent of which road
+    /// happens to win a nearest-distance tie at a junction.
+    pub fn road_by_id(&self, id: RoadId) -> Option<&RoadSegment> {
+        self.roads
+            .binary_search_by_key(&id, |r| r.id)
+            .ok()
+            .map(|i| &self.roads[i])
+    }
+    /// Same exact spherical minor-arc query as road_near, restricted to a
+    /// stable road ID. For an entry anchor, compare this distance to half width.
+    pub fn road_proximity(&self, id: RoadId, direction: DVec3) -> Option<RoadProximity> {
+        let q = unit(direction)?;
+        let r = self.road_by_id(id)?;
+        Some(RoadProximity {
+            road: r.id,
+            kind: r.kind,
+            centerline_distance_m: distance_to_arc(q, r.start, r.end) * self.radius_m,
+            half_width_m: r.half_width_m,
+        })
     }
     pub fn coarse_cell_count(&self) -> usize {
         6 * (self.settings.graph_face_side as usize).pow(2)
@@ -400,11 +431,7 @@ impl ForestLayout {
         terrain: &ForestTerrain,
         cell: NodeId,
     ) -> Vec<VegetationAnchor> {
-        if terrain.seed() != self.seed
-            || terrain.radius_m().to_bits() != self.radius_m.to_bits()
-            || terrain.settings() != self.terrain_profile
-            || cell.0 as usize >= self.coarse_cell_count()
-        {
+        if !self.matches_terrain(terrain) || cell.0 as usize >= self.coarse_cell_count() {
             return Vec::new();
         }
         let n = self.settings.graph_face_side as usize;
