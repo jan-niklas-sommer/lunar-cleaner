@@ -6,7 +6,7 @@ HOLZ, STEIN = {'Wood', 'Holz2', 'WoodDark'}, {'Stone', 'StoneDark', 'Basalt', 'F
 ENDE = dict(Hirnholz='hirnholz', Fenster='fenster', Stoff='stoff', Schindel='schindel', Schindelfeld='schindelfeld', Email='email')
 FEST = {**{k: 'holz' for k in HOLZ}, **{k: 'stein' for k in STEIN}, **{k: 'metall' for k in ('Steel', 'Copper', 'Brass', 'Trim')}, **{k: 'stoff' for k in ('Fabric', 'FabricShade', 'FabricTeal', 'Fleece', 'Leather')}, **{k: 'moos' for k in ('Moos', 'Moss', 'Meadow')}, 'Putz': 'putz', 'Snow': 'schnee', 'Ice': 'eis', 'IceDeep': 'eis', 'Crystal': 'eis', 'Lava': 'lava', 'LavaHell': 'lava', 'PV': 'solar', 'PV2': 'solar', 'DachRot': 'schindelfeld', 'DachTeal': 'schindelfeld', 'DachSenf': 'schindelfeld'}
 LACK = {'Paint', 'Mustard', 'Cream', 'Shade', 'Accent', 'Tank', 'TankDeep', 'Himmel', 'HimmelTief', 'Orange', 'Violet', 'Plum'}
-OHNE = {'Screen', 'Glass', 'Lamp', 'Glow', 'Amber', 'Mint', 'Dark', 'Rubber', 'Sole', 'Visor', 'VisorHell', 'collider_hidden'}     # Anzeigen, Leuchten, Gummi bleiben glatt
+OHNE = {'Suppe', 'SuppeHell', 'Screen', 'Glass', 'Lamp', 'Glow', 'Amber', 'Mint', 'Dark', 'Rubber', 'Sole', 'Visor', 'VisorHell', 'collider_hidden'}     # Anzeigen, Leuchten, Gummi bleiben glatt
 def regel_bau(gruppe):
     def f(n):
         if gruppe == 'hangar' and n.startswith('Dach'): return 'email'                       # gewoelbtes Wellblech, keine Schindeln

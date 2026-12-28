@@ -24,6 +24,8 @@ mod global_movement;
 mod global_preview_audio;
 #[path = "../src/forest_planet/global_streaming_render.rs"]
 mod global_streaming_render;
+#[path = "../src/forest_planet/homebase_life.rs"]
+mod homebase_life;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
 #[path = "../src/audio/pcm.rs"]
@@ -476,6 +478,7 @@ fn main() -> AppExit {
         preview_mips::CozyTextureMipsPlugin,
     ))
     .add_plugins(global_material_review::MaterialReview)
+    .add_plugins(homebase_life::HomebaseLifePlugin)
     .add_systems(Startup, setup)
     .add_systems(
         Update,

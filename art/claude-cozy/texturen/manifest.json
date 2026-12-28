@@ -671,10 +671,10 @@
  },
  "modelle": {
   "art/claude-cozy/infrastructure/base/models/homebase_lod0.glb": {
-   "sha256": "e26c520f2c218d4af62f1dcdd951444546b8a6158ce10b4581e959e775cfd249",
-   "bytes": 12920084,
-   "dreiecke": 222276,
-   "primitive": 290,
+   "sha256": "91b5303690e73e84b2cb372c84f8eaa185d74f7e9d6308d70e3866147db35d0c",
+   "bytes": 13021196,
+   "dreiecke": 223958,
+   "primitive": 306,
    "texturen": [
     "../../../texturen/eis_basecolor.png",
     "../../../texturen/eis_normal.png",
@@ -723,13 +723,13 @@
     "../../../texturen/stoff_normal.png",
     "../../../texturen/stoff_orm.png"
    ],
-   "geprueft": true
+   "geprueft": false
   },
   "art/claude-cozy/infrastructure/base/models/homebase_lod1.glb": {
-   "sha256": "ab7ad1bfc1d1146ca600075bb666ab5ffc701c89e582e2b440548ca19c5e7c10",
-   "bytes": 7282456,
-   "dreiecke": 121342,
-   "primitive": 287,
+   "sha256": "1216bb6345a6165f4988c5e0ecc197f517fb91da3b9ee93d4ab8900bbbb98738",
+   "bytes": 7364188,
+   "dreiecke": 122582,
+   "primitive": 301,
    "texturen": [
     "../../../texturen/eis_basecolor.png",
     "../../../texturen/eis_normal.png",
@@ -772,13 +772,13 @@
     "../../../texturen/stoff_normal.png",
     "../../../texturen/stoff_orm.png"
    ],
-   "geprueft": true
+   "geprueft": false
   },
   "art/claude-cozy/infrastructure/base/models/homebase_lod2.glb": {
-   "sha256": "2930169a8f7bc07c5100b91e3e531f44d23633e9a33ae5f4b9a6d13a5db18d1c",
-   "bytes": 4049128,
-   "dreiecke": 57522,
-   "primitive": 268,
+   "sha256": "b4626855cc68942c6a969a1d5f45b5dc419a0f22a4c53f229f238da7f7515c94",
+   "bytes": 4071104,
+   "dreiecke": 57942,
+   "primitive": 274,
    "texturen": [
     "../../../texturen/eis_basecolor.png",
     "../../../texturen/eis_normal.png",
@@ -821,7 +821,7 @@
     "../../../texturen/stoff_normal.png",
     "../../../texturen/stoff_orm.png"
    ],
-   "geprueft": true
+   "geprueft": false
   },
   "art/claude-cozy/infrastructure/workshop/workshop_left_lod0.glb": {
    "sha256": "b9bd55e3fedc1c57bdfbbd38f7454e30406b85c240d7d32e0124cf56d814b89f",
@@ -2824,6 +2824,10 @@
   "flamme_gas": {
    "pfad": "art/claude-cozy/effekte/flamme_gas.png",
    "sha256": "3a41004fc32f9fab745aaf9b940d8f6e0beb5cb9d9e508701e69a46567e2b3ad"
+  },
+  "kaminfeuer": {
+   "pfad": "art/claude-cozy/effekte/kaminfeuer.png",
+   "sha256": "071037a07f286464290ae26b0f233016cc52d778effa296a4d5c2db5ddee42d7"
   },
   "muendung_feuer": {
    "pfad": "art/claude-cozy/effekte/muendung_feuer.png",

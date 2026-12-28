@@ -1,6 +1,6 @@
 {
  "infrastructure/base/models/homebase_lod0.glb": {
-  "uv_dreiecke": 215586,
+  "uv_dreiecke": 216500,
   "streckung": {
    "anteil_ueber_2": 0.0008
   },
@@ -23,7 +23,7 @@
   ]
  },
  "infrastructure/base/models/homebase_lod1.glb": {
-  "uv_dreiecke": 116906,
+  "uv_dreiecke": 117670,
   "streckung": {
    "anteil_ueber_2": 0.001
   },
@@ -44,7 +44,7 @@
   ]
  },
  "infrastructure/base/models/homebase_lod2.glb": {
-  "uv_dreiecke": 55782,
+  "uv_dreiecke": 55866,
   "streckung": {
    "anteil_ueber_2": 0.0007
   },

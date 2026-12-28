@@ -3,9 +3,13 @@
  "vergleich": "1c5d6d6f",
  "modelle": {
   "bau/base/models/homebase_lod0.glb": {
-   "fehler": [],
-   "dreiecke": 222276,
-   "primitive": 290,
+   "fehler": [
+    "Form weicht ab",
+    "Knoten/Clips weichen ab",
+    "Clipdaten weichen ab"
+   ],
+   "dreiecke": 223958,
+   "primitive": 306,
    "materialien": {
     "StoneDark": "stein",
     "Stone": "stein",
@@ -46,7 +50,6 @@
     "Steel": "metall",
     "Basalt": "stein",
     "Copper": "metall",
-    "Lava": "lava",
     "Snow": "schnee",
     "Orange": "lackholz",
     "Mustard_Schindel": "schindel",
@@ -55,17 +58,25 @@
     "Mustard_Schindelfeld": "schindelfeld",
     "Tank_Email": "email",
     "Accent_Email": "email",
+    "Lava": "lava",
     "collider_hidden": null,
     "Himmel": "lackholz",
     "Moss": "moos",
-    "Mint": null
+    "Mint": null,
+    "Cream_Email": "email",
+    "Suppe": null,
+    "SuppeHell": null
    },
-   "bytes": 12920084
+   "bytes": 13021196
   },
   "bau/base/models/homebase_lod1.glb": {
-   "fehler": [],
-   "dreiecke": 121342,
-   "primitive": 287,
+   "fehler": [
+    "Form weicht ab",
+    "Knoten/Clips weichen ab",
+    "Clipdaten weichen ab"
+   ],
+   "dreiecke": 122582,
+   "primitive": 301,
    "materialien": {
     "StoneDark": "stein",
     "Fels": "stein",
@@ -105,7 +116,6 @@
     "Steel": "metall",
     "Basalt": "stein",
     "Copper": "metall",
-    "Lava": "lava",
     "Snow": "schnee",
     "Orange": "lackholz",
     "Mustard_Schindelfeld": "schindelfeld",
@@ -113,17 +123,25 @@
     "Ice": "eis",
     "Tank_Email": "email",
     "Accent_Email": "email",
+    "Lava": "lava",
     "collider_hidden": null,
     "Himmel": "lackholz",
     "Moss": "moos",
-    "Mint": null
+    "Mint": null,
+    "Cream_Email": "email",
+    "Suppe": null,
+    "SuppeHell": null
    },
-   "bytes": 7282456
+   "bytes": 7364188
   },
   "bau/base/models/homebase_lod2.glb": {
-   "fehler": [],
-   "dreiecke": 57522,
-   "primitive": 268,
+   "fehler": [
+    "Form weicht ab",
+    "Knoten/Clips weichen ab",
+    "Clipdaten weichen ab"
+   ],
+   "dreiecke": 57942,
+   "primitive": 274,
    "materialien": {
     "StoneDark": "stein",
     "Stone": "stein",
@@ -163,20 +181,23 @@
     "Steel": "metall",
     "Basalt": "stein",
     "Copper": "metall",
-    "Lava": "lava",
     "Snow": "schnee",
     "Orange": "lackholz",
     "Mustard_Schindelfeld": "schindelfeld",
     "DachSenf_Schindelfeld": "schindelfeld",
     "Tank_Email": "email",
     "Accent_Email": "email",
+    "Lava": "lava",
     "collider_hidden": null,
     "Himmel": "lackholz",
     "Moss": "moos",
     "Ice": "eis",
-    "Mint": null
+    "Mint": null,
+    "Cream_Email": "email",
+    "Suppe": null,
+    "SuppeHell": null
    },
-   "bytes": 4049128
+   "bytes": 4071104
   },
   "bau/hangar/hangar_left.glb": {
    "fehler": [],
