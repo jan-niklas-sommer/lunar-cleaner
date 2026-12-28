@@ -807,6 +807,14 @@
       "text": "Standing/rebase runtime, sole session checkpoint and real object heat adapter integrated; CPU proofs 74/74, 58/58, 3/3, 2/2. Native gates pending. E282–285 preserved.",
       "commit": "18df65a6",
       "at": "2026-12-28T20:55:22+00:00"
+    },
+    {
+      "id": "kernteam-6c1fba1d5507",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native global play accepted floor stance typecheck exact, remote host support actual CPU 3/3 (two distant villages, real raised floors and portals, rejoin/unload); native actual shared session binding pending.",
+      "commit": "901ccdf7",
+      "at": "2026-12-28T20:59:56+00:00"
     }
   ],
   "claims": [
@@ -917,15 +925,15 @@
     },
     {
       "task": "E249-GLOBAL-PEER-SUPPORT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_peer_support.rs",
         "examples/forest_global_peer_support_cpu.rs",
         "docs/abnahme/E249-global-peer-support.md"
       ],
-      "note": "One immutable layout and true WorldSupport per remote authenticated observer, bounded residency; no duplicate renderer or client pose",
-      "updated": "2026-12-28T20:38:08+00:00"
+      "note": "Actual CPU 3/3 tests, two seeds >6km remote support, raised authored floors, portal path, rejoin/unload; native gate open",
+      "updated": "2026-12-28T20:59:55+00:00"
     },
     {
       "task": "E278-GLOBAL-STANDING-RUNTIME",
@@ -1018,6 +1026,18 @@
       ],
       "note": "Read-only audit actual global entry and CPU/native evidence, exact minimum final unified game proof; no GPU or other code edits",
       "updated": "2026-12-28T20:56:17+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-OBJECT-REPLICA",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_replica.rs",
+        "examples/forest_global_object_replica_cpu.rs",
+        "docs/abnahme/E249-global-object-replica.md"
+      ],
+      "note": "Pure bounded read-only guest object marks snapshot/delta adapter using canonical stable IDs and exact typed marks; no transport/session changes or duplicate authority",
+      "updated": "2026-12-28T20:59:58+00:00"
     }
   ],
   "acks": [
@@ -1087,5 +1107,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:56:18+00:00"
+  "reported_at": "2026-12-28T20:59:58+00:00"
 }
