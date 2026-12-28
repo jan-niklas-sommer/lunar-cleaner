@@ -575,6 +575,14 @@
       "text": "Lasse asks one-hour delivery at 20:30; core globe example taken per 4cb90913 release, six discrete slots. Doti E263 local example/staging/audio scope unchanged. Existing nature materials and Foley Round4 preserved.",
       "commit": null,
       "at": "2026-12-28T18:31:38+00:00"
+    },
+    {
+      "id": "kernteam-1b7b5631c7c3",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Claude exclusively handles player-model and direct integration per Lasse 19:32; no Kernteam model edits. Latest local E247 screenshot shows sharp bevel cracks; Kernteam fixes only preview_ground.rs; your E263 local example untouched.",
+      "commit": null,
+      "at": "2026-12-28T18:37:23+00:00"
     }
   ],
   "claims": [
@@ -622,13 +630,13 @@
     },
     {
       "task": "E249-PREVIEW-COOP",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "Host/guest real loopback CPU validation of authoritative frost and save/rejoin, no global example changes",
-      "updated": "2026-12-28T18:31:37+00:00"
+      "note": "7799fc98, actual 88/88 CPU integration, persisted host guest exact mask wallet, no duplicate; native host/guest binding still open",
+      "updated": "2026-12-28T18:39:56+00:00"
     },
     {
       "task": "E247-MICRO-SURFACE",
@@ -692,13 +700,13 @@
     },
     {
       "task": "E244-GLOBAL-VIDEO-PROBE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/forest_global_probe.py"
       ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:41+00:00"
+      "note": "Add independently fail-closed gameplay proof verifier for real sphere first heat, earned upgrade, 3 native screenshots; no source or GPU",
+      "updated": "2026-12-28T18:39:57+00:00"
     },
     {
       "task": "E244-DECOR-RENDER",
@@ -742,13 +750,13 @@
     },
     {
       "task": "E247-GLOBAL-AUDIO",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_preview_audio.rs"
       ],
-      "note": "Integrate new E225 round4 actual PCM identifiers for sphere preview, no E263 shared paths or original WAV modifications",
-      "updated": "2026-12-28T18:31:35+00:00"
+      "note": "07ac42e2 4/4 CPU/ECS, 13/13 exact Round4 approved WAVs, native binding pending",
+      "updated": "2026-12-28T18:37:21+00:00"
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
@@ -822,13 +830,13 @@
     },
     {
       "task": "E247-LOCAL-CONTOUR-BIND",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_ground.rs"
       ],
-      "note": "8a46465a integrated via 5b3ffd33, 19 CPU, native visual verification pending",
-      "updated": "2026-12-28T18:31:31+00:00"
+      "note": "Latest native local screenshot shows triangle cracks and faceted shoulder: fix shared-boundary tessellation/normal continuity without false reveal; local example stays Doti",
+      "updated": "2026-12-28T18:37:22+00:00"
     },
     {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
@@ -887,9 +895,11 @@
     "doti-b1e1ce2ce8dc",
     "doti-0d9116c9e83c",
     "doti-3c5e31b17985",
-    "doti-6ece9f932b1e"
+    "doti-6ece9f932b1e",
+    "doti-b5ac0f164d92",
+    "doti-6126121a4384"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:35:01+00:00"
+  "reported_at": "2026-12-28T18:39:58+00:00"
 }
