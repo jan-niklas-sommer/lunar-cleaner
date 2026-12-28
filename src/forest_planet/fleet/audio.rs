@@ -1,58 +1,72 @@
-//! Three bounded seat voices. Engine load follows actual motion and the
-//! device follows confirmed snow contacts, never a button or a visual cue.
+//! One seat plays at a time. The emitter follows the vehicle even on bare ground.
+//! Only a positive area reported by the frost ledger produces a contact sound.
 use super::*;
-use crate::pcm::PcmClip;
-use bevy::audio::{AudioSink, AudioSinkPlayback, Volume};
-use std::path::Path;
+use bevy::audio::AddAudioSource;
+use std::sync::{Arc, Mutex};
 
-// The UFO reuses the approved plasma engine recording. No extra vehicle ID.
-const CUES: [(&str, &str); 5] = [
-    ("road/g_klasse", "doppel_unkrautbrenner"),
-    ("air/cessna", "plasmapistole"),
-    ("road/unimog", "ice_hiss"),
-    ("air/hovercraft", "plasmagewehr"),
-    ("plasma/raumschiff", "plasmawerfer"),
-];
+#[path = "ufo_audio.rs"]
+mod renderer;
+use renderer::{Capture, Layer, SeatSource, Target};
 
-type Bank = [Option<Handle<PcmClip>>; 3];
-
-fn load(root: &Path, index: usize, clips: &mut Assets<PcmClip>) -> Bank {
-    let (motor, device) = CUES[index];
-    [
-        format!("audio/engines/{motor}_idle_outside.wav"),
-        format!("audio/engines/{motor}_load_outside.wav"),
-        format!("audio/tools/{device}.wav"),
-    ]
-    .map(|relative| {
-        let path = root.join(relative);
-        let result = std::fs::read(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|bytes| PcmClip::from_wav(&bytes).map_err(str::to_string));
-        match result {
-            Ok(clip) => Some(clips.add(clip)),
-            Err(e) => {
-                warn!(
-                    "Fahrzeugton {} fehlt oder ist unlesbar: {e}",
-                    path.display()
-                );
-                None
-            }
-        }
-    })
-}
-
-#[derive(Default)]
-struct Voice {
-    entity: Option<Entity>,
-    gain: f32,
+pub(super) fn install(app: &mut App) {
+    app.add_audio_source::<SeatSource>();
 }
 
 #[derive(Default)]
 pub(super) struct SeatMix {
-    index: Option<usize>,
-    bank: [Option<Bank>; 5],
-    voices: [Voice; 3],
+    target: Option<Arc<Mutex<Target>>>,
+    capture: Option<Capture>,
     load: f32,
+    seat: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+struct Perspective {
+    pan: f32,
+    level: f32,
+    filter: f32,
+}
+
+impl Perspective {
+    fn new(camera: &Transform, point: Vec3, distance: f32, cockpit: bool) -> Self {
+        let offset = point - camera.translation;
+        let sideways = offset.normalize_or_zero().dot(camera.rotation * Vec3::X);
+        let range = offset.length() / distance;
+        let (width, gain, cutoff) = if cockpit {
+            (0.32, 0.72, 1250.)
+        } else {
+            (0.86, 1.12, 12500. / range.max(1.))
+        };
+        Self {
+            pan: sideways * width,
+            level: gain / (1. + 0.3 * range * range).sqrt(),
+            filter: 1. - (-std::f32::consts::TAU * cutoff / renderer::RATE as f32).exp(),
+        }
+    }
+
+    fn layer(self, gain: f32, speed: f32) -> Layer {
+        let level = self.level * gain;
+        Layer {
+            left: level * (1. - self.pan).sqrt(),
+            right: level * (1. + self.pan).sqrt(),
+            speed,
+            filter: self.filter,
+        }
+    }
+}
+
+fn device_gain(index: usize, active: bool) -> f32 {
+    if !active {
+        return 0.;
+    }
+    // Transport never has a heat source, even with stale work state on a seat change.
+    match index {
+        PLANE => 0.045,
+        2 => 0.050,
+        HOVER => 0.043,
+        UFO => 0.068,
+        _ => 0.,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -62,11 +76,12 @@ pub(super) fn sound(
     play: Res<GlobePlay>,
     pilot: Res<Pilot>,
     time: Res<Time<Real>>,
-    mut clips: ResMut<Assets<PcmClip>>,
-    mut sinks: Query<&mut AudioSink>,
+    world: Res<WorldView>,
+    camera: Single<&Transform, With<GlobalCamera>>,
+    mut clips: ResMut<Assets<SeatSource>>,
     mut mix: Local<SeatMix>,
 ) {
-    let requested = f.index.filter(|&i| {
+    let seat = f.index.filter(|&i| {
         f.driven
             && pilot.captured
             && !f.menu
@@ -77,61 +92,87 @@ pub(super) fn sound(
             && f.garage.battery[i] > 0.
     });
     let mix = &mut *mix;
-    if mix.index.is_none() {
-        mix.index = requested;
-    }
-    let Some(i) = mix.index else { return };
-    let bank = mix.bank[i].get_or_insert_with(|| load(&play.root, i, &mut clips));
-    let dt = time.delta_secs();
-    // Equal-power idle/load blend. Keep both engine phases running during
-    // transitions. Release old voices before allocating the next vehicle.
-    let enabled = requested == Some(i);
-    let load = (f.speed.abs() / f.profiles.tiers[i].travel_speed_m_s).clamp(0., 1.) as f32;
-    mix.load += (load - mix.load) * (1. - (-dt / 0.12).exp());
-    let contact = f.work.active && !f.work.contacts.is_empty();
-    let gains = [
-        0.085 * (1. - mix.load).sqrt(),
-        0.115 * mix.load.sqrt(),
-        if contact { 0.085 } else { 0. },
-    ];
-    let pitch = [0.96 + 0.11 * mix.load, 0.85 + 0.26 * mix.load, 0.82];
-    for (channel, voice) in mix.voices.iter_mut().enumerate() {
-        let Some(handle) = &bank[channel] else {
-            continue;
-        };
-        let target = if enabled { gains[channel] } else { 0. };
-        let step = dt * 1.4;
-        voice.gain += (target - voice.gain).clamp(-step, step);
-        if (!enabled || channel == 2 && !contact) && voice.gain <= f32::EPSILON {
-            if let Some(entity) = voice.entity.take() {
-                if let Ok(sink) = sinks.get(entity) {
-                    sink.stop();
-                }
-                commands.entity(entity).try_despawn();
-            }
-            continue;
+    if mix.target.is_none() {
+        if seat.is_none() {
+            return;
         }
-        let volume = Volume::Linear(voice.gain);
-        if let Some(entity) = voice.entity {
-            if let Ok(mut sink) = sinks.get_mut(entity) {
-                sink.set_volume(volume);
-                sink.set_speed(pitch[channel]);
-            }
-        } else {
-            voice.entity = Some(
-                commands
-                    .spawn((
-                        AudioPlayer(handle.clone()),
-                        PlaybackSettings::LOOP
-                            .with_volume(volume)
-                            .with_speed(pitch[channel]),
-                    ))
-                    .id(),
-            );
-        }
+        let source = SeatSource::load(&play.root);
+        mix.target = Some(source.target.clone());
+        mix.capture = source.capture();
+        // One streaming source for the lifetime of the local seat. The decoder
+        // handles crossfades internally, including mute, resume and re-entry.
+        commands.spawn((AudioPlayer(clips.add(source)), PlaybackSettings::ONCE));
     }
-    if !enabled && mix.voices.iter().all(|voice| voice.entity.is_none()) {
-        mix.index = None;
+    if mix.seat != seat {
+        mix.seat = seat;
         mix.load = 0.;
+    }
+    let mut target = Target::default();
+    if let Some(i) = seat {
+        let p = &f.profiles.tiers[i];
+        let speed = (f.speed.abs() / p.travel_speed_m_s).clamp(0., 1.) as f32;
+        mix.load += (speed - mix.load) * (1. - (-time.delta_secs() / 0.12).exp());
+        let load = mix.load;
+        let perspective = |dir: DVec3, altitude: f64| {
+            let at = drive::surface(&world, &play.frost, dir) + dir * altitude;
+            Perspective::new(
+                &camera,
+                pilot.frame.body_to_local(at).as_vec3(),
+                p.camera_m as f32,
+                f.cockpit,
+            )
+        };
+        let seat = perspective(f.dir, f.altitude);
+        let layers = &mut target[i];
+        layers[0] = seat.layer(0.085 * (1. - load).sqrt(), 0.96 + 0.11 * load);
+        layers[1] = seat.layer(0.115 * load.sqrt(), 0.85 + 0.26 * load);
+        let gain = device_gain(i, f.work.active);
+        if gain > 0. {
+            layers[2] = seat.layer(gain, if i == UFO { 1. } else { 0.82 });
+            // A pair of nozzles still shares a single bounded contact voice.
+            if let Some(hit) = f
+                .work
+                .contacts
+                .iter()
+                .filter(|h| h.area > 0.)
+                .max_by(|a, b| a.area.total_cmp(&b.area))
+            {
+                layers[3] = perspective(hit.dir, 0.).layer(0.12, 0.95);
+            }
+        }
+    }
+    if let Some(control) = &mix.target {
+        *control.lock().unwrap() = target;
+    }
+    if let Some(capture) = &mut mix.capture {
+        if let Err(e) = capture.flush() {
+            warn!("Sitzmix-Beleg abgebrochen: {e}");
+            mix.capture = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_working_devices_are_audible_over_dry_ground() {
+        assert_eq!(device_gain(0, true), 0.);
+        for i in [PLANE, 2, HOVER, UFO] {
+            assert!(device_gain(i, true) > 0.);
+            assert_eq!(device_gain(i, false), 0.);
+        }
+    }
+
+    #[test]
+    fn camera_controls_position_level_and_cabin_filter() {
+        let camera = Transform::IDENTITY;
+        let near = Perspective::new(&camera, Vec3::X, 10., false);
+        let far = Perspective::new(&camera, 20. * Vec3::X, 10., false);
+        let inside = Perspective::new(&camera, Vec3::X, 10., true);
+        let right = near.layer(1., 1.);
+        assert!(right.right > right.left);
+        assert!(near.level > far.level && near.filter > far.filter);
+        assert!(inside.filter < near.filter && inside.level < near.level);
     }
 }

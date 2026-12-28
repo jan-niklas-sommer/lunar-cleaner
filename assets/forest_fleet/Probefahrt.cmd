@@ -18,6 +18,8 @@ set "FOREST_LOAD="
 set "FOREST_SAVE_PATH="
 
 set "FOREST_FLEET_PROOF="
+set "FOREST_FLEET_AUDIO_PROOF="
+set "FOREST_FLEET_CLIP="
 "%~dp0Waldflotte.exe" --fahrzeuge --probefahrt
 if errorlevel 1 (
   echo Die Waldflotte ist mit einem Fehler beendet worden.

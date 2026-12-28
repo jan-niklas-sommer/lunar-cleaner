@@ -18,16 +18,22 @@ def validate(data):
     tiers = fleet.get("tiers")
     if not isinstance(tiers, list) or len(tiers) != len(IDS):
         raise ValueError("waldflotte.tiers braucht fünf Fahrzeuge")
-    price = power = 0.0
+    price, power = 0.0, -1.0
     for tier, key in zip(tiers, IDS, strict=True):
         path = f"waldflotte.tiers.{key}"
         if not isinstance(tier, dict) or tier.get("id") != key:
             raise ValueError(f"{path}.id fehlt oder steht an falscher Stelle")
         for field in ("price", "work_speed_m_s", "travel_speed_m_s", "acceleration_m_s2",
                       "width_m", "capacity_kwh", "drive_kw", "heat_kw", "charge_kw", "price_per_kwh"):
-            number(tier, field, path)
+            unused = key == "g_klasse" and field in ("work_speed_m_s", "width_m", "heat_kw")
+            if number(tier, field, path, zero=unused) and unused:
+                raise ValueError(f"{path}.{field} muss beim Transportfahrzeug 0 sein")
+        if key == "g_klasse":
+            for field in ("aim_m", "aux_y_m", "aux_z_m"):
+                if number(tier, field, path, zero=True):
+                    raise ValueError(f"{path}.{field} muss beim Transportfahrzeug 0 sein")
         share = number(tier, "front_share", path, zero=True)
-        if share >= 1 or (share == 0) != (key == "ufo"):
+        if share >= 1 or (share == 0) != (key in ("g_klasse", "ufo")):
             raise ValueError(f"{path}.front_share ungültig")
         if tier["travel_speed_m_s"] < tier["work_speed_m_s"]:
             raise ValueError(f"{path}.travel_speed_m_s kleiner als Arbeitstempo")
@@ -41,7 +47,7 @@ def validate(data):
 
 def rate(tier):
     # Front and auxiliary head draw from a single pulse budget.
-    return tier["width_m"] * tier["work_speed_m_s"]
+    return 0.0 if tier["id"] == "g_klasse" else tier["width_m"] * tier["work_speed_m_s"]
 
 
 def travel_s(tier, distance):
@@ -118,17 +124,18 @@ def bericht_waldflotte(data, args):
     print(f"Je Richtung {args.anfahrt_m:g} m · Arbeitsfenster {args.einsatz_s:g} s · "
           f"Altfläche {args.altanteil:.0%} · gemeinsame Spur {args.ueberlappung:.0%} · "
           f"manuell aktiv {args.manuell_anteil:.0%}")
-    print("Duo fährt die Vorstufe mit, beim ersten Fahrzeug geht der zweite Spieler mit dem Handgerät.")
+    print("G-Klasse nur Transport. Im Duo unterstützt die vorige Arbeitsstufe, bei der Cessna das Handgerät.")
     print("Zyklus enthält beide Wege und serielles Nachladen. Kaufzeit in ganzen Zyklen ab leerem Konto.")
     if args.rest_m2 is not None:
         print(f"Einmaliger Restflächenlauf mit höchstens {args.rest_m2:g} m².")
     print("Fahrzeug    Modus Team Einsatz-s     Neu-m²   m²/min     kWh    Kosten Laden-s Zyklus-s  Kauf-s")
     for idx, tier in enumerate(tiers):
-        for mode, duty in (("Auto", 1.0), ("Hand", args.manuell_anteil), ("Aus", 0.0)):
-            for duo in (False, True):
+        modes = (("Auto", 1.0), ("Hand", args.manuell_anteil), ("Aus", 0.0)) if idx else (("Fahrt", 0.0),)
+        for mode, duty in modes:
+            for duo in ((False, True) if idx else (False,)):
                 vehicles = [tier]
                 foot = None
-                if duo and idx:
+                if duo and idx > 1:
                     vehicles.append(tiers[idx - 1])
                 elif duo:
                     foot = (hand.rate, economy.walk_speed)

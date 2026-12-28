@@ -48,6 +48,7 @@ pub struct Contact {
 }
 #[derive(Debug, Default)]
 pub struct Work {
+    pub altitude_m: f64,
     pub carry: f64,
     pub lateral: f64,
     pub reach: f64,
@@ -70,13 +71,23 @@ impl Work {
         self.reach = 0.;
     }
     pub fn target(&self, p: &VehicleProfile, dir: DVec3, heading: DVec3) -> DVec3 {
-        if p.aim_m == 0. {
+        if !p.can_heat() || p.aim_m == 0. {
             return dir;
         }
         let (s, c) = self.lateral.sin_cos();
         let ray = heading * c + heading.cross(dir) * s;
-        let range = p.aim_m + self.reach * (p.aim_m + p.aux_z_m);
-        step_dir(dir, ray, range.max(-p.aux_z_m))
+        let near = -p.aux_z_m;
+        // A belly emitter has no clearance for a long horizontal jet on
+        // the runway. Keep its axis on the underside until the plane lifts.
+        if p.id == "cessna" {
+            let at = step_dir(dir, heading, near);
+            let lift = (self.altitude_m / p.work_altitude_m).clamp(0., 1.);
+            return step_dir(at, ray, lift * (p.aim_m - near) * (1. + self.reach));
+        }
+        // Keep a sideways manual target outside the cab and the bow.
+        let near = p.front_z_m.hypot(p.front_width_m / 2.) + p.wheel_base_m / 2.;
+        let range = p.aim_m + self.reach * (p.aim_m - near);
+        step_dir(dir, ray, range.max(near))
     }
     pub fn aim(&mut self, profile: &FleetProfiles, controls: Controls, dt: f64) {
         if self.mode == Mode::Manual {
@@ -89,7 +100,8 @@ impl Work {
         }
     }
     pub fn heating(&self, controls: Controls, altitude: f64, p: &VehicleProfile) -> bool {
-        altitude <= p.work_altitude_m
+        p.can_heat()
+            && altitude <= p.work_altitude_m
             && (self.mode == Mode::Auto || self.mode == Mode::Manual && controls.manual)
     }
     pub fn pulse(
@@ -103,6 +115,12 @@ impl Work {
         mut on_receipt: impl FnMut(&FrostSurface, &ThawDelta, &thaw::BeforeTiles),
         mut dry_ground: impl FnMut(DVec3) -> bool,
     ) -> Result<(), String> {
+        // A stale request for the old front heater cannot reach the
+        // spherical raster, receipt callback, contact FX or income path.
+        if !p.can_heat() {
+            self.switch(Mode::Off);
+            return Ok(());
+        }
         if !seconds.is_finite() || seconds <= 0. || !dir.is_normalized() || !heading.is_normalized()
         {
             return Err("Ungültiger Fahrzeugimpuls".into());
