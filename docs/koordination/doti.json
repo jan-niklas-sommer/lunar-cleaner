@@ -1071,6 +1071,23 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E279-LAVA",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx/molten.rs",
+        "src/forest_planet/tool_vfx/volume.rs",
+        "src/forest_planet/tool_vfx/library.rs",
+        "src/forest_planet/tool_vfx/strokes.rs",
+        "assets/tool_vfx/paint.wesl",
+        "assets/tool_vfx/QUELLE.md",
+        "docs/abnahme/E279.md",
+        "tickets/E279.md"
+      ],
+      "note": "Playtest-Nacharbeit an der Lava Gun auf direkten Auftrag. Blickdichter, dickflüssiger Strahl mit gelegentlichen seitlichen Klumpen. Keine Änderung der anderen Werkzeuge, Wärme, Reichweite oder Bilanz.",
+      "updated": "2026-12-28T20:21:04+00:00"
     }
   ],
   "acks": [
@@ -1108,5 +1125,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:20:17+00:00"
+  "reported_at": "2026-12-28T20:21:05+00:00"
 }
