@@ -632,30 +632,31 @@ service_radius_m = 15.0       # Reichweite der Ladestation
 
 [[waldflotte.tiers]]
 id = "g_klasse"
-name = "Geländewagen"
-device = "Kupfer-Doppellinsen"
+name = "G-Klasse"
+device = "Transport"
 price = 3600.0
-work_speed_m_s = 11.0
+work_speed_m_s = 0.0
 travel_speed_m_s = 18.0
 turn_rad_s = 1.65
 acceleration_m_s2 = 7.0
 climb_m_s = 0.0
 work_altitude_m = 0.0
 max_altitude_m = 0.0
-width_m = 4.0
-aim_m = 9.0
-front_share = 0.24
+width_m = 0.0
+aim_m = 0.0
+front_share = 0.0
 capacity_kwh = 6.0
 drive_kw = 25.0
-heat_kw = 65.0
+heat_kw = 0.0
 charge_kw = 900.0
 price_per_kwh = 18.0
 camera_m = 9.0
+# Die drei Frontmaße beschreiben nur die Stoßstange für den Bodenkontakt.
 front_width_m = 2.12
 front_y_m = 0.68
 front_z_m = -2.50
-aux_y_m = 0.68
-aux_z_m = -2.56
+aux_y_m = 0.0
+aux_z_m = 0.0
 wheel_base_m = 2.84
 wheel_radius_m = 0.48
 
@@ -683,15 +684,15 @@ camera_m = 19.0
 front_width_m = 1.04
 front_y_m = 0.88
 front_z_m = -2.94
-aux_y_m = 0.76
-aux_z_m = -2.94
+aux_y_m = 0.44
+aux_z_m = -1.68
 wheel_base_m = 2.67
 wheel_radius_m = 0.37
 
 [[waldflotte.tiers]]
 id = "unimog"
 name = "Unimog"
-device = "Dampfdiffusor"
+device = "Dampfglocke"
 price = 24000.0
 work_speed_m_s = 15.0
 travel_speed_m_s = 21.0
@@ -712,15 +713,15 @@ camera_m = 12.0
 front_width_m = 2.44
 front_y_m = 1.045
 front_z_m = -3.25
-aux_y_m = 1.045
-aux_z_m = -3.30
+aux_y_m = 4.08
+aux_z_m = -1.05
 wheel_base_m = 3.10
 wheel_radius_m = 0.70
 
 [[waldflotte.tiers]]
 id = "hovercraft"
 name = "Hovercraft"
-device = "Turbinen-Wärmering"
+device = "Doppelgebläse"
 price = 72000.0
 work_speed_m_s = 20.0
 travel_speed_m_s = 32.0
@@ -741,8 +742,8 @@ camera_m = 14.0
 front_width_m = 4.60
 front_y_m = 0.59
 front_z_m = -3.86
-aux_y_m = 0.59
-aux_z_m = -3.90
+aux_y_m = 2.25
+aux_z_m = -0.36
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 

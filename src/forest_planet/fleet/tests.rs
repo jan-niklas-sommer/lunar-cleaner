@@ -10,7 +10,7 @@ fn setup() -> (FleetProfiles, ForestEconomy, FrostSurface) {
 #[test]
 fn shared_heat_never_exceeds_one_budget_or_pays_a_clear_disc() {
     let (cfg, mut money, mut frost) = setup();
-    let p = &cfg.tiers[0];
+    let p = &cfg.tiers[2];
     let mut device = Work::default();
     device.switch(Mode::Auto);
     let at = DVec3::Y;
@@ -73,6 +73,13 @@ fn seat_mode_and_beam_axis_are_independent_of_camera() {
         work.switch(Mode::Off);
         assert!(!work.heating(pilot, 0., p));
         work.switch(work.mode.next());
+        work.altitude_m = p.work_altitude_m;
+        if !p.can_heat() {
+            assert!(!work.heating(pilot, 0., p));
+            work.switch(Mode::Manual);
+            assert!(!work.heating(pilot, 0., p));
+            continue;
+        }
         assert!(work.heating(Controls::default(), p.work_altitude_m, p));
         work.carry = cfg.pulse_s / 2.;
         work.switch(work.mode.next());
@@ -91,6 +98,48 @@ fn seat_mode_and_beam_axis_are_independent_of_camera() {
         work.switch(work.mode.next());
         assert_eq!(work.mode, Mode::Off);
     }
+}
+
+#[test]
+fn transport_rejects_stale_device_commands_before_frost_or_payment() {
+    let (mut cfg, mut money, mut frost) = setup();
+    let before = (money.balance(), money.area(), frost.snapshot());
+    let transport = &mut cfg.tiers[0];
+    // Even a stale profile with a powered front and auxiliary head cannot heat.
+    transport.heat_kw = 65.;
+    transport.front_share = 0.24;
+    transport.work_speed_m_s = 11.;
+    transport.width_m = 4.;
+    assert_eq!(transport.area_m2_s(), 0.);
+    assert_eq!(transport.energy_kwh(3600., true, true), transport.drive_kw);
+    assert_eq!(transport.energy_kwh(3600., false, true), 0.);
+    let mut device = Work::default();
+    for mode in [Mode::Auto, Mode::Manual, Mode::Off] {
+        device.switch(mode);
+        device.active = true;
+        device.carry = cfg.pulse_s;
+        device.contacts.push(Contact::default());
+        let keys = Controls {
+            manual: true,
+            ..default()
+        };
+        assert!(!device.heating(keys, 0., transport));
+        device
+            .pulse(
+                transport,
+                DVec3::Y,
+                DVec3::X,
+                cfg.pulse_s,
+                &mut frost,
+                &mut money,
+                |_, _, _| panic!("G-Klasse erzeugt Quittung"),
+                |_| panic!("G-Klasse sucht Schneekontakt"),
+            )
+            .unwrap();
+        assert_eq!(device.mode, Mode::Off);
+        assert!(device.contacts.is_empty() && !device.active && device.carry == 0.);
+    }
+    assert_eq!(before, (money.balance(), money.area(), frost.snapshot()));
 }
 
 #[test]

@@ -48,6 +48,9 @@ impl Fleet {
         if !self.garage.owned[i] {
             return Err("Fahrzeug fehlt in der Garage".into());
         }
+        if !p.can_heat() {
+            self.work.switch(Mode::Off);
+        }
         let mut receipts = Vec::new();
         let was_active = self.work.active;
         if self.charging {
@@ -161,7 +164,10 @@ impl Fleet {
                     self.msg = "Hindernis • zurücksetzen oder abdrehen".into()
                 }
             }
-            self.work.aim(&self.profiles, input, h);
+            self.work.altitude_m = self.altitude;
+            if p.can_heat() {
+                self.work.aim(&self.profiles, input, h);
+            }
             if !heating || !self.work.heating(input, self.altitude, p) {
                 self.work.stop();
                 continue;
@@ -340,4 +346,52 @@ impl Fleet {
         *camera = Transform::from_translation(pilot.frame.body_to_local(eye).as_vec3())
             .looking_at(pilot.frame.body_to_local(look).as_vec3(), Vec3::Y);
     }
+}
+
+/// Resolve the authored seat from this frame's chassis pose. Reading the
+/// previous GlobalTransform here would shake when the streamed origin moves.
+#[allow(clippy::type_complexity)]
+pub(super) fn driver_view(
+    f: Res<Fleet>,
+    rigs: Query<(Entity, &Transform), (With<Rig>, Without<GlobalCamera>)>,
+    nodes: Query<(&Name, &Transform, &ChildOf), (Without<Rig>, Without<GlobalCamera>)>,
+    children: Query<&Children>,
+    mut camera: Single<&mut Transform, (With<GlobalCamera>, Without<Rig>)>,
+    mut cached: Local<Option<(Entity, Entity)>>,
+) {
+    if !f.driven || !f.cockpit || f.menu {
+        return;
+    }
+    let Ok((root, pose)) = rigs.single() else {
+        return;
+    };
+    let anchor = cached
+        .filter(|(e, _)| *e == root)
+        .map(|(_, a)| a)
+        .or_else(|| {
+            children
+                .iter_descendants(root)
+                .find(|e| nodes.get(*e).is_ok_and(|(n, _, _)| n.as_str() == "Camera"))
+        });
+    let Some(anchor) = anchor else { return };
+    *cached = Some((root, anchor));
+    let Ok((_, seat, parent)) = nodes.get(anchor) else {
+        *cached = None;
+        return;
+    };
+    let mut local = *seat;
+    let mut at = parent.parent();
+    while at != root {
+        let Ok((_, joint, parent)) = nodes.get(at) else {
+            break;
+        };
+        local = joint.mul_transform(local);
+        at = parent.parent();
+    }
+    let seat = pose.mul_transform(local);
+    **camera = Transform::from_translation(seat.translation).with_rotation(
+        seat.rotation
+            * Quat::from_rotation_y(-f.orbit as f32)
+            * Quat::from_rotation_x(-f.tilt as f32 - 0.1),
+    );
 }
