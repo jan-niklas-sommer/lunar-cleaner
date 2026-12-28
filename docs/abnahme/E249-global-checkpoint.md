@@ -101,3 +101,7 @@ Byte Schema 1, 2389 Byte Schema 2, Dach seed42/village353/slot1, Baum-ID
 37814272, Source 1 unveraendert. Exakte Marken, Coverage, Wallet/Masken-/Story-
 und Host-Frontier, Rollback verweigert. Beide vorherigen Baseline-Tests weiterhin
 gruen, darunter echte Paid-/Zero-Receipt-/Rejoin-Pruefung bei Source 32.
+Session-Anschluss: `GlobalSessionBridge` besitzt die typisierten Marks direkt
+in Solo/Host, liest sie aus `LoadedGlobalCheckpoint` und speichert sie ueber den
+neuen Capture-Hook. Ein Guest hat keine eigene Mark-Autoritaet. F5-Rejoin-
+Einbindung und native Renderer-/Heat-Takt-Aufrufstelle bleiben separat zu pruefen.
