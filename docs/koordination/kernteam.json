@@ -463,6 +463,14 @@
       "text": "Auftraggeber 28.12. 14:24: Voxel-/Volume-Ausbau pausiert. Main 821f77c2: neue bindende docs/waldplanet.md, alte E112/E203/E227/E229 pausiert, E241 erledigt, E247 erster Vertical Slice / E250 Gesamtziel. Feste Erdhuegel, einheitliche duenne Schneedecke, Wald/Weg/Dorf/Gewaesser und flaechenbasierte warme Spielwelt. Alte Code-/Save-/Proof-Staende erhalten, keine alten Restabnahmen starten. Claude E246 nur Asset-Produktion; Studio/HUD/UI Grenzen bleiben.",
       "commit": "821f77c2",
       "at": "2026-12-28T13:31:32+00:00"
+    },
+    {
+      "id": "kernteam-a9a2c0183712",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "ForestSurfaceV1 Core CPU on Main b8b4aee5: fixed Earth sampler plus sparse 2D frost, 10/10 tests; R2000 near face seam 1256.933m2 in 21 tiles, 3328 bytes frost value storage (excl metadata), repeated hit 0m2, exact Earth unchanged. E243 erledigt CPU only. E242 native examples still open; layout/presentation and Claude E246 next. No legacy Voxel work.",
+      "commit": "b8b4aee5",
+      "at": "2026-12-28T13:39:27+00:00"
     }
   ],
   "claims": [
@@ -477,28 +485,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E242-FOREST-CORE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/terrain.rs",
-        "docs/abnahme/E242.md"
-      ],
-      "note": "Fixed earth CPU foundation, no legacy volume engine edits; new forest direction",
-      "updated": "2026-12-28T13:31:33+00:00"
-    },
-    {
-      "task": "E243-FOREST-CORE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/thaw.rs",
-        "docs/abnahme/E243.md"
-      ],
-      "note": "Sparse 2D frost mask CPU foundation, no legacy volume engine edits",
-      "updated": "2026-12-28T13:31:33+00:00"
     }
   ],
   "acks": [
@@ -528,5 +514,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T13:31:34+00:00"
+  "reported_at": "2026-12-28T13:39:28+00:00"
 }
