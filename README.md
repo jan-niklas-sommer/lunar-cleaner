@@ -1,5 +1,9 @@
 # Eisplanet
 
+> **Einziges Hauptspiel:** [Waldplanet (ForestSurfaceV1)](docs/waldplanet.md) ist die verbindliche aktuelle Richtung. Die dicke Voxel-Eiskugel wurde als Produkt verworfen; alter Stand und frühere Spielregeln unten sind historisch, keine zusätzliche Spielwelt. [Aktiver Ticketplan E250](tickets/README.md), [240 Altentscheidungen](docs/waldplanet-ticketmigration.md), [Konzeptregal](docs/waldplanet-konzeptregal.md). E265/E271 liefern den getesteten normalen Wald-Startpfad; bis dahin sind alte Startbefehle nur Legacy-Referenzen.
+
+## Historischer Prototyp (Archivbeschreibung)
+
 Ihr steht zu zweit auf einem Eisplaneten. Eure erste Ausrüstung ist euer Atem. Später zieht ihr mit einem Plasma-Raumschiff breite Schneisen ins Eis, während eure Helfer selbstständig ganze Regionen auftauen.
 
 Für jede neu freigelegte Fläche gibt es automatisch Geld. Bei **98 %** taut der Rest dieses Hexagons auf. Die Nachbarfelder bleiben unverändert. Für jedes abgeschlossene Hexagon steigt der nächste Abschlussbonus.

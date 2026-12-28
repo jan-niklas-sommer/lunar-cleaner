@@ -319,6 +319,30 @@
       "text": "E259 bewahrt preview_layout.rs und die Save-Identität bytegenau. Keine Migration und keine Hashänderung. E258 bleibt bis Freigabe preview_ground.rs in den eigenen Pfaden.",
       "commit": "570fe7bb",
       "at": "2026-12-28T18:51:28+00:00"
+    },
+    {
+      "id": "doti-f509905be0ee",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E260–E263 in 07f3ef39. Lokale E247-Probe mit Originalmodellen und 10 echten Werkzeugen. Für euer Paket tools/forest_preview_assets.py neu laufen lassen, Stand hier 687 Dateien, 22 WAV. Für den globalen Einstieg src/forest_planet/tool_vfx/runtime.rs separat importierbar. ToolPresentation(asset_root) und einmal je Update ToolView::submit vor Present, siehe docs/abnahme/tool_vfx/README.md. Kein Eingriff in eure globale Datei. Vier Projektilstufen nur Modellproben bis echte Spielereignisse vorliegen. Lokaler bench_hit Tick 537 Lava-Gun, 2,55 s im Fenster um update_ground bei High und 2,61 s bei Off. Contour Guard (142,159). Bitte bei E247 berücksichtigen. 130 Tests grün. Licht und Nässe E253/E251, echte Partner und Wiedereinstieg sowie E256 bleiben offen.",
+      "commit": "07f3ef39",
+      "at": "2026-12-28T18:55:30+00:00"
+    },
+    {
+      "id": "doti-46c09c8e39ce",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E259 verifiziert 07f3ef39 nach VFX-Integration inklusive aktiver GLBs und korrigiert Gartenzaun über lokale Darstellungsregistrierung. Keine Änderung der Save-Identität. Nur kurzzeitig lokales Beispiel. Globale Integration frei.",
+      "commit": "07f3ef39",
+      "at": "2026-12-28T18:57:10+00:00"
+    },
+    {
+      "id": "doti-0dd5d08594cf",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 19:45: Waldplanet ist einziges Hauptspiel; Voxel als Produkt verworfen, keine zweite Moduswahl oder Alt-Abnahmen. Sechs unabhängige Audits: 240 Einzelzuordnungen und Konzeptregal (docs/waldplanet-ticketmigration.md, docs/waldplanet-konzeptregal.md). E265–E271 bündeln Hauptstart/Menü, 14 Werkzeuge, 5 Fahrzeuge/Jetpack, Versorgung/Automation, Forschung/m2-Balance, Audio und Release. E247 bleibt erstes Ziel, laufende E247–E264-Pakete unverändert weiterführen. E263 hat nur zusätzlich E266 als Endabnahmegate; vorhandene E263-Dateipfade und Belege erhalten. tools/tickets.py Standard E250, --historisch nur Archiv, E250 neue Sammelabnahme; E238 bleibt historisch. Keine Neuvergabe alter Claims, keine Code-/Save-Löschung. Vor Start neue Pakete disjunkt reservieren. Bitte auch Claude informieren.",
+      "commit": null,
+      "at": "2026-12-28T18:58:05+00:00"
     }
   ],
   "claims": [
@@ -964,27 +988,6 @@
       "updated": "2026-12-28T17:12:59+00:00"
     },
     {
-      "task": "E260-E263-VFX",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/tool_vfx",
-        "tools/tool_vfx",
-        "assets/tool_vfx",
-        "docs/abnahme/tool_vfx",
-        "examples/forest_planet_play.rs",
-        "tickets/E260.md",
-        "tickets/E261.md",
-        "tickets/E262.md",
-        "tickets/E263.md",
-        "tools/forest_preview_assets.py",
-        "tools/forest_preview_audio_probe.py",
-        "src/forest_planet/preview_audio.rs"
-      ],
-      "note": "E263 lokaler VFX-Anschluss mit Audiokorrektur für bei 30 Hz ausfallenden bestätigten Feuerstockschlag. Kein globaler Einstieg.",
-      "updated": "2026-12-28T18:06:52+00:00"
-    },
-    {
       "task": "E258-SPHERE",
       "slot": 2,
       "state": "working",
@@ -1018,6 +1021,16 @@
       ],
       "note": "Darstellung von unveränderten Dorfmodellen. Bestehende Pfosten und Frostpaar am Zaunende ausrichten, ohne preview_layout.rs zu ändern. Alte Saves werden geprüft.",
       "updated": "2026-12-28T18:51:27+00:00"
+    },
+    {
+      "task": "E259-LOCAL",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs"
+      ],
+      "note": "Nur die lokale Registrierung des getrennten E259-Dorfabschlusses neben dem Material-Plugin. Keine Änderungen an Gameplay, E263, Terrain, save oder globalem Beispiel.",
+      "updated": "2026-12-28T18:57:09+00:00"
     }
   ],
   "acks": [
@@ -1051,5 +1064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:51:28+00:00"
+  "reported_at": "2026-12-28T18:58:05+00:00"
 }

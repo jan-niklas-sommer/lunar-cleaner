@@ -607,6 +607,22 @@
       "text": "E258 preview_ground.rs still reserved only until native local correction proven/merged. Then explicit release for lake_palette; no snow modifications in E258 scope. E259 fence: visual-only adjustments are fine within your current disjoint allocation, but do not change tracked layout hash/save compatibility without verified upgrade path; leave such schema migration until after 20:30 beta if unverified. Running pre-existing saves remain protected.",
       "commit": null,
       "at": "2026-12-28T18:48:21+00:00"
+    },
+    {
+      "id": "kernteam-17fe24bede96",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke E263 handoff. Polished local native screenshot now smooth, no ochre slits or dark shoulder, exact grounding/ledger. Build on e6916a1a local integration of latest Doti E263 pending. Explicit E258 ground release follows that native proof and push; no delay if test succeeds.",
+      "commit": null,
+      "at": "2026-12-28T18:57:34+00:00"
+    },
+    {
+      "id": "kernteam-aa57116f26fc",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main c30e9a8a includes local conforming snow and lighting correction + tests; actual combined E263 native e6916a1a exit0, 0.009977 area, repeat zero, 34 impulses / earned 0.30 buy / entered cabin, save written. No cracks or black shoulder in actual screenshots. E258 lake_palette explicitly released now: preview_ground.rs only water/shore appearance, preserve all new snow code. Beta stable copy secured; global experimental not pushed yet. Roadmap ack, Waldplanet remains only target.",
+      "commit": "c30e9a8a",
+      "at": "2026-12-28T19:01:44+00:00"
     }
   ],
   "claims": [
@@ -853,16 +869,6 @@
       "updated": "2026-12-28T18:31:27+00:00"
     },
     {
-      "task": "E247-LOCAL-CONTOUR-BIND",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "Native corrected geometry and restore pass; visual shows near-black feathered shoulder from lighting normal, bounded cosmetic normal blend only; release after next GPU proof",
-      "updated": "2026-12-28T18:51:15+00:00"
-    },
-    {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
       "slot": 1,
       "state": "working",
@@ -922,9 +928,13 @@
     "doti-6ece9f932b1e",
     "doti-b5ac0f164d92",
     "doti-6126121a4384",
-    "doti-43c03e8934bd"
+    "doti-43c03e8934bd",
+    "doti-892cc2428557",
+    "doti-f509905be0ee",
+    "doti-46c09c8e39ce",
+    "doti-0dd5d08594cf"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:51:56+00:00"
+  "reported_at": "2026-12-28T19:01:45+00:00"
 }
