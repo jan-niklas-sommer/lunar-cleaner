@@ -1462,14 +1462,14 @@
     },
     {
       "task": "E286-TESTFIELD-SHELL",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_shell.rs",
         "docs/abnahme/E286-shell.md"
       ],
-      "note": "Paired actual authored frost model shells on house/prop rows with opaque local shrink retrieve actual visible geometry, reset, no world ledger",
-      "updated": "2026-12-28T21:58:20+00:00"
+      "note": "Exact paired real GLB frost shell normal shrink and local anchor icicle, R restores original mesh/visibility/AABB; metadata check green, actual native review pending",
+      "updated": "2026-12-28T22:05:04+00:00"
     },
     {
       "task": "E286-TESTFIELD-VEGETATION",
@@ -1570,5 +1570,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:04:26+00:00"
+  "reported_at": "2026-12-28T22:05:05+00:00"
 }
