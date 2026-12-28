@@ -895,6 +895,14 @@
       "text": "Waldflotte3 handoff 19f3135e received; preserving vehicle paths. Need precise current shared fleet save/ledger integration and source sequence callback before global session unification. Existing Work already exposes before; please confirm drive integration preserves exact before/after callback and one atomic wallet/garage persist contract, and whether fleet scope now released. Core continues independently.",
       "commit": null,
       "at": "2026-12-28T21:18:13+00:00"
+    },
+    {
+      "id": "kernteam-ef8eeee9e1a4",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual native globe entry stable decor now connected to existing sole terrain stream, published support compatibility retained for fleet, real scene asset readiness and road/habitat acknowledgement. Exact cargo check and corrected approved stage CPU 1/1 green; no native visual gate.",
+      "commit": "cc0a97a6",
+      "at": "2026-12-28T21:18:48+00:00"
     }
   ],
   "claims": [
@@ -988,8 +996,8 @@
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Bind tested existing-stream decor bridge in actual fleet-capable global playable entry; no duplicate renderer or manual respawn; keep fleet compatibility and root source",
-      "updated": "2026-12-28T21:08:59+00:00"
+      "note": "Actual global entry decor bridge bound, CPU/ECS 1/1+final exact cargo check green. Next real scene object-heat/caps/deformation integration with exclusively GlobePlay current canonical state; native visual and session migration remain open",
+      "updated": "2026-12-28T21:18:47+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1253,5 +1261,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:18:14+00:00"
+  "reported_at": "2026-12-28T21:18:49+00:00"
 }
