@@ -1,0 +1,57 @@
+Windows · 28.12.2026 · 9986d899 · Bevy 0.20.1 · CPU
+forest_planet_global_play --test / fleet native_foot_dispatch_consumes --test-threads=2
+
+running 44 tests
+test fleet::art::devices::molten::tests::only_a_contact_adds_a_crown_and_only_a_receipt_ejects_sparks ... ok
+test fleet::art::devices::tests::fixed_front_uses_only_the_central_socket_and_reaches_the_live_target ... ok
+test fleet::art::devices::tests::hover_never_uses_the_cabin_centre_as_nozzle ... ok
+test fleet::art::devices::tests::raised_jet_stops_at_wall_and_only_confirmed_hits_spread_on_it ... ok
+test fleet::art::devices::tests::slewing_tracks_live_aim_without_moving_an_old_receipt ... ok
+test fleet::art::devices::tests::actual_socket_directions_and_receipt_only_impacts ... ok
+test fleet::art::devices::tests::transports_ignore_stale_devices_and_positive_receipts ... ok
+test fleet::art::devices::volume::tests::flame_contact_adds_outward_curls_displaced_along_the_surface ... ok
+test fleet::art::devices::volume::tests::flint_emits_only_short_chips_at_the_strike ... ok
+test fleet::art::devices::volume::tests::lava_gun_keeps_a_thick_core_and_casts_occasional_side_clumps ... ok
+test fleet::art::tests::manual_laser_is_filled_opaque_and_keeps_its_projected_size ... ok
+test fleet::art::tests::saucer_marker_stays_at_the_raised_aim ... ok
+test fleet::art::tests::ufo_shares_one_vertical_column_and_keeps_side_impacts_on_roofs ... ok
+test fleet::audio::renderer::tests::release_and_resume_are_bounded_on_the_audio_clock ... ok
+test fleet::audio::renderer::tests::transport_has_no_device_or_contact_clip ... ok
+test fleet::audio::tests::camera_controls_position_level_and_cabin_filter ... ok
+test fleet::audio::tests::confirmed_building_impacts_need_no_ground_credit ... ok
+test fleet::audio::tests::only_working_devices_are_audible_over_dry_ground ... ok
+test fleet::art::devices::volume::tests::all_stages_have_depth_and_respect_oblique_walls ... ok
+test fleet::houses::tests::vehicle_auto_targets_authored_roof_and_respects_wall_without_payout ... ok
+test fleet::houses::tests::ufo_hits_a_real_roof_from_above_and_the_side_once_without_double_payment ... ok
+test fleet::houses::trees::tests::tree_suggestions_require_visible_triangle_coverage ... ok
+test fleet::houses::ufo_roofs::tests::off_axis_column_clips_the_roof_edge_to_the_lens_disc ... ok
+test fleet::houses::tree_tests::vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment ... ok
+test fleet::target::tests::auto_clears_nearest_ring_before_distant_lane_then_parks ... ok
+test fleet::target::tests::changing_goal_does_not_reverse_the_turret_in_one_frame ... ok
+test fleet::target::tests::long_slew_eases_at_both_ends_and_crosses_the_seam_by_the_short_arc ... ok
+test fleet::target::tests::losing_a_distant_target_brakes_instead_of_finishing_a_blind_turn ... ok
+test fleet::tests::automatic_search_and_lock_leave_both_driver_views_identical_to_off ... ok
+test fleet::tests::garage_never_skips_an_upgrade_or_refills_a_repeat_purchase ... ok
+test fleet::tests::roofs_follow_the_operator_over_the_seam_and_on_high_ridges ... ok
+test fleet::tests::seat_mode_and_beam_axis_are_independent_of_camera ... ok
+test fleet::save::tests::v1_and_v2_share_the_career_and_only_restore_seeded_object_ids ... ok
+test fleet::tests::showcase_parks_the_unlocked_vehicle_beside_the_pilot_in_boarding_range ... ok
+test fleet::tests::single_front_contact_stays_on_vehicle_axis_when_roof_crosses_it ... ok
+test fleet::tests::steering_keeps_locked_world_bearings_across_the_yaw_seam ... ok
+test fleet::tests::transport_rejects_stale_device_commands_before_frost_or_payment ... ok
+test fleet::tests::shared_heat_never_exceeds_one_budget_or_pays_a_clear_disc ... ok
+test fleet_profiles::tests::both_transport_profiles_ignore_stale_equipment_and_use_travel_speed ... ok
+test fleet_profiles::tests::one_budget_and_separate_energy_costs ... ok
+test fleet::tests::vehicle_pulse_on_a_shared_surface_survives_reload ... ok
+test fleet_profiles::tests::wider_fan_and_full_swivel_share_one_heat_budget ... ok
+test fleet_profiles::tests::rejects_missing_extra_or_impossible_stages ... ok
+test native_foot_dispatch_consumes_queue_once_and_respects_blocker ... ok
+
+test result: ok. 44 passed; 0 failed; 0 ignored; 0 measured; 162 filtered out; finished in 29.11s
+
+python -B -m unittest tools.simulation.waldflotte.test_routes
+.........
+----------------------------------------------------------------------
+Ran 9 tests in 0.063s
+
+OK
