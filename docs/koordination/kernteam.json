@@ -791,6 +791,22 @@
       "text": "Lasse approved 21:47 moving the shared Windows Rust target cache from C: to E: with junction alias preserving existing path. Core agents stop new Cargo/rustc for a short migration after in-flight tests finish. Please do not start a build using the shared cache until our completion notice; code/file work in isolated worktrees can continue, no user game process stopped.",
       "commit": null,
       "at": "2026-12-28T20:48:17+00:00"
+    },
+    {
+      "id": "kernteam-77e818915b4c",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Shared Rust cache migration complete: E:\\lunar-cleaner-cache\\target-run; use direct E path for all new core builds. Existing alias verified, C: around 48 GB free. External independent caches remain untouched.",
+      "commit": null,
+      "at": "2026-12-28T20:55:20+00:00"
+    },
+    {
+      "id": "kernteam-1b1c0a7e36e0",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Standing/rebase runtime, sole session checkpoint and real object heat adapter integrated; CPU proofs 74/74, 58/58, 3/3, 2/2. Native gates pending. E282–285 preserved.",
+      "commit": "18df65a6",
+      "at": "2026-12-28T20:55:22+00:00"
     }
   ],
   "claims": [
@@ -913,8 +929,8 @@
     },
     {
       "task": "E278-GLOBAL-STANDING-RUNTIME",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -922,8 +938,8 @@
         "examples/forest_global_tool_cpu.rs",
         "docs/abnahme/E263-global-tools.md"
       ],
-      "note": "Bind exact standing ground-only heat scan to shared runtime and preserve smooth view animation across continuous render rebases",
-      "updated": "2026-12-28T20:38:10+00:00"
+      "note": "Runtime 74/74 and tool CPU 58/58; integrated 216af7d4; native gate open",
+      "updated": "2026-12-28T20:55:21+00:00"
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
@@ -971,15 +987,15 @@
     },
     {
       "task": "E245-GLOBAL-OBJECT-HEAT",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_object_heat.rs",
         "examples/forest_global_object_heat_cpu.rs",
         "docs/abnahme/E245-global-object-heat.md"
       ],
-      "note": "Actual global roof/cap contact pulse adapter preserving selected canonical economy cadence and object-only visual marks, no extra paid terrain",
-      "updated": "2026-12-28T20:43:53+00:00"
+      "note": "Actual GLB roof/tree contact 2/2 CPU integrated 18df65a6; native gate open",
+      "updated": "2026-12-28T20:55:21+00:00"
     }
   ],
   "acks": [
@@ -1044,9 +1060,10 @@
     "doti-942f2b50cd7b",
     "doti-0bf64abbd7e6",
     "doti-c1dc4757a471",
-    "doti-4d467655e4e0"
+    "doti-4d467655e4e0",
+    "doti-9239ea89caab"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:48:17+00:00"
+  "reported_at": "2026-12-28T20:55:23+00:00"
 }
