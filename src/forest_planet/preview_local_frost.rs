@@ -1,16 +1,20 @@
 //! E247 native preview visual frost. One authoritative world-space texture is
 //! shared by every authored frost overlay; the shader tests actual fragments,
 //! not roots or material classes. Never changes terrain or collision.
-use crate::{HALF, Patch, preview_scene_contact::SceneContactTag};
+use crate::{
+    HALF, Patch, preview_layout::nature_lod::NaturePlant, preview_scene_contact::SceneContactTag,
+    preview_vegetation_snow::TreeMelt,
+};
 use bevy::{
     asset::{AssetId, AssetPath, RenderAssetUsages},
     image::{ImageSampler, ImageSamplerDescriptor},
     material::OpaqueRendererMethod,
     math::Affine3A,
-    mesh::{PrimitiveTopology, VertexAttributeValues},
+    mesh::{MeshTag, PrimitiveTopology, VertexAttributeValues},
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
     render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
+    render::storage::ShaderBuffer,
     shader::ShaderRef,
     transform::TransformSystems,
     world_serialization::WorldAssetRoot,
@@ -29,6 +33,8 @@ struct LocalFrostExtension {
     #[texture(101)]
     #[sampler(102)]
     mask: Handle<Image>,
+    #[storage(103, read_only)]
+    tree_marks: Handle<ShaderBuffer>,
 }
 impl MaterialExtension for LocalFrostExtension {
     fn fragment_shader() -> ShaderRef {
@@ -52,6 +58,8 @@ struct LocalTintExtension {
     #[texture(101)]
     #[sampler(102)]
     mask: Handle<Image>,
+    #[storage(103, read_only)]
+    tree_marks: Handle<ShaderBuffer>,
 }
 impl MaterialExtension for LocalTintExtension {
     fn fragment_shader() -> ShaderRef {
@@ -67,7 +75,10 @@ struct LocalFrostMask {
     handle: Handle<Image>,
     revision: u64,
     materials: HashMap<AssetId<StandardMaterial>, Handle<LocalFrostMaterial>>,
-    tint_materials: HashMap<AssetId<StandardMaterial>, Handle<LocalTintMaterial>>,
+    tint_materials: HashMap<(AssetId<StandardMaterial>, u8), Handle<LocalTintMaterial>>,
+    tree_marks: Handle<ShaderBuffer>,
+    tree_slots: HashMap<u64, u32>,
+    uploaded: (u64, usize),
 }
 #[derive(Component)]
 struct ClassifiedFrostMesh;
@@ -93,6 +104,7 @@ impl Plugin for LocalFrostPlugin {
             (
                 refresh_mask,
                 localize_overlay_materials,
+                refresh_tree_marks,
                 update_normal_snow,
                 register_icicles,
                 update_icicles,
@@ -102,7 +114,11 @@ impl Plugin for LocalFrostPlugin {
         );
     }
 }
-fn setup_mask(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+fn setup_mask(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
     // All cells are frozen in a freshly started immutable preview. The first
     // revision change updates dirty bounds. Texture has no colour conversion.
     let mut image = Image::new_fill(
@@ -122,8 +138,66 @@ fn setup_mask(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         revision: 0,
         materials: HashMap::new(),
         tint_materials: HashMap::new(),
+        tree_marks: buffers.add(ShaderBuffer::from(vec![[0.0f32; 4]])),
+        tree_slots: HashMap::new(),
+        uploaded: (0, 0),
     });
 }
+// Shared, compact shader lookup. Slot zero is reserved for ordinary
+// geometry. Each planting gets one header, regardless of its LOD or how
+// many primitives it contains. No per-tree clone of a mesh or material.
+fn pack_tree_marks(slots: &HashMap<u64, u32>, trees: &TreeMelt) -> Vec<[f32; 4]> {
+    let mut packed = vec![[0f32; 4]; slots.len() + 1];
+    // TreeMelt emits marks grouped by stable planting ID (BTreeMap).
+    let mut marks = trees.marks().peekable();
+    let mut records = Vec::new();
+    while let Some(&(id, _, _)) = marks.peek() {
+        records.clear();
+        while let Some((_, p, r)) = marks.next_if(|m| m.0 == id) {
+            records.push((p, r));
+        }
+        let Some(&slot) = slots.get(&id) else {
+            continue;
+        };
+        let start = packed.len();
+        // Bounds let the fragment skip groups of distant strokes without
+        // dropping earlier thaw marks on frequently visited trees.
+        records.sort_unstable_by(|a, b| a.0.y.total_cmp(&b.0.y));
+        for group in records.chunks(12) {
+            let mut lo = Vec3::splat(f32::INFINITY);
+            let mut hi = Vec3::splat(f32::NEG_INFINITY);
+            for &(p, r) in group {
+                let ext = Vec3::new(r, r.min(0.42), r);
+                lo = lo.min(p - ext);
+                hi = hi.max(p + ext);
+            }
+            packed.push(lo.extend(group.len() as f32).to_array());
+            packed.push(hi.extend(0.).to_array());
+            packed.extend(group.iter().map(|(p, r)| p.extend(*r).to_array()));
+        }
+        packed[slot as usize] = [start as f32, packed.len() as f32, 0., 0.];
+    }
+    packed
+}
+
+fn refresh_tree_marks(
+    trees: Res<TreeMelt>,
+    mut state: ResMut<LocalFrostMask>,
+    mut buffers: ResMut<Assets<ShaderBuffer>>,
+) {
+    let version = (trees.revision(), state.tree_slots.len());
+    if version == state.uploaded || version.0 == 0 {
+        return;
+    }
+    let Some(mut buffer) = buffers.get_mut(&state.tree_marks) else {
+        return;
+    };
+    let packed = pack_tree_marks(&state.tree_slots, &trees);
+    buffer.clear();
+    buffer.extend_from_slice(&packed);
+    state.uploaded = version;
+}
+
 fn world_coord(i: usize) -> f32 {
     -HALF + (i as f32 + 0.5) * STEP
 }
@@ -356,6 +430,7 @@ fn localize_overlay_materials(
         (With<Mesh3d>, Without<ClassifiedFrostMesh>),
     >,
     parents: Query<&ChildOf>,
+    plants: Query<&NaturePlant>,
     names: Query<&Name>,
     scene_roots: Query<&WorldAssetRoot>,
     globals: Query<&GlobalTransform>,
@@ -440,17 +515,27 @@ fn localize_overlay_materials(
         base.opaque_render_method = OpaqueRendererMethod::Forward;
         let id = base_handle.0.id();
         if tint {
-            let handle = if let Some(h) = state.tint_materials.get(&id) {
+            let tree = plants.get(current).ok().and_then(|plant| plant.frost_id);
+            let coat = if let Some(key) = tree {
+                let next = state.tree_slots.len() as u32 + 1;
+                let slot = *state.tree_slots.entry(key).or_insert(next);
+                commands.entity(entity).insert(MeshTag::new(slot));
+                2u8
+            } else {
+                u8::from(nature)
+            };
+            let handle = if let Some(h) = state.tint_materials.get(&(id, coat)) {
                 h.clone()
             } else {
                 let h = tint_materials.add(LocalTintMaterial {
                     base,
                     extension: LocalTintExtension {
-                        bounds: Vec4::new(HALF, 1., f32::from(nature), 1. / SPAN),
+                        bounds: Vec4::new(HALF, 1., f32::from(coat), 1. / SPAN),
+                        tree_marks: state.tree_marks.clone(),
                         mask: state.handle.clone(),
                     },
                 });
-                state.tint_materials.insert(id, h.clone());
+                state.tint_materials.insert((id, coat), h.clone());
                 h
             };
             commands
@@ -519,6 +604,7 @@ fn localize_overlay_materials(
                 base,
                 extension: LocalFrostExtension {
                     bounds: Vec4::new(HALF, 0., 0., 1. / SPAN),
+                    tree_marks: state.tree_marks.clone(),
                     mask: state.handle.clone(),
                 },
             });
@@ -1209,6 +1295,18 @@ fn update_icicles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tree_buffer_keeps_height_and_owner_across_multiple_groups() {
+        let id = 0xe281_0000_0000_0001;
+        let mut trees = TreeMelt::default();
+        trees.restore((0..13).map(|i| (id, Vec3::Y * i as f32, 0.5)));
+        let packed = pack_tree_marks(&HashMap::from([(id, 2), (id + 1, 1)]), &trees);
+        assert_eq!(packed[1], [0.; 4]);
+        assert_eq!(packed[2], [3., 20., 0., 0.]);
+        assert_eq!(packed[3], [-0.5, -0.42, -0.5, 12.]);
+        assert_eq!(packed[19], [0., 12., 0., 0.5]);
+    }
+
     #[test]
     fn exact_world_asset_paths_not_scene_root_name_wildcards() {
         let classify = |p| contact_asset(&AssetPath::parse(p));
