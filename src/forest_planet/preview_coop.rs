@@ -13,7 +13,7 @@ use super::{
     thaw::{BeforeTiles, FrostSurface},
     transport::{
         self, GuestHeatIntent, GuestMovementIntent, GuestRequest, HostHeatGrant, HostPacket,
-        SessionBinding,
+        HostPoseSnapshot, SessionBinding,
     },
 };
 use bevy::{math::DVec3, prelude::Resource};
@@ -38,6 +38,7 @@ const QUEUE_MESSAGES: usize = 80; // one 64-packet replica recovery + control
 const QUEUE_BYTES: usize = transport::MAX_FOREST_WIRE_BYTES + (1 << 20);
 const MAX_POLL_EVENTS: usize = 12;
 const MAX_MOVEMENT_IN_FLIGHT: u64 = 4;
+const POSE_INTERVAL_S: f64 = 0.10;
 const MAX_POLL_BYTES: usize = 4 << 20;
 const IO_TICK: Duration = Duration::from_millis(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -198,6 +199,8 @@ enum NetEvent {
 }
 struct Link {
     tx: SyncSender<Outgoing>,
+    pose_tx: SyncSender<Outgoing>,
+    pose_budget: Arc<Budget>,
     rx: Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
@@ -207,6 +210,7 @@ struct Link {
 struct Worker {
     tx: SyncSender<NetEvent>,
     rx: Receiver<Outgoing>,
+    pose_rx: Receiver<Outgoing>,
     inbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -224,6 +228,7 @@ impl Drop for Link {
 }
 fn link_pair() -> (Link, Worker) {
     let (to_worker, from_main) = mpsc::sync_channel(QUEUE_MESSAGES);
+    let (pose_tx, pose_rx) = mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
@@ -231,6 +236,8 @@ fn link_pair() -> (Link, Worker) {
     (
         Link {
             tx: to_worker,
+            pose_tx,
+            pose_budget: Budget::new(),
             rx: Mutex::new(from_worker),
             outbound: Budget::new(),
             stop: stop.clone(),
@@ -240,6 +247,7 @@ fn link_pair() -> (Link, Worker) {
         Worker {
             tx: to_main,
             rx: from_main,
+            pose_rx,
             inbound: Budget::new(),
             stop,
             disconnect,
@@ -258,6 +266,15 @@ impl Link {
             self.close(connection);
         }
         result
+    }
+    /// Optional presentation does not displace/close an already queued paid
+    /// frost frame. No sequence is consumed if this bounded enqueue is full.
+    fn try_send_presentation(&self, connection: u64, bytes: Vec<u8>) -> bool {
+        self.pose_budget.reserve(bytes).ok().is_some_and(|frame| {
+            self.pose_tx
+                .try_send(Outgoing { connection, frame })
+                .is_ok()
+        })
     }
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
@@ -329,6 +346,7 @@ fn connection_loop(
     while !worker.stopped() && worker.disconnect.load(Ordering::Acquire) != connection {
         // Bounded write batch before each read. Stale queued frames are never
         // delivered onto the next authenticated connection.
+        let mut reliable_drained = false;
         for _ in 0..8 {
             match worker.rx.try_recv() {
                 Ok(mut outgoing) => {
@@ -339,8 +357,23 @@ fn connection_loop(
                         }
                     }
                 }
-                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Empty) => {
+                    reliable_drained = true;
+                    break;
+                }
                 Err(TryRecvError::Disconnected) => return "Forest preview stopped".into(),
+            }
+        }
+        // Optional one-slot lane never consumes a reliable queue slot or byte
+        // reservation. Paid frost/ACK/recovery is always drained first.
+        if reliable_drained {
+            if let Ok(mut outgoing) = worker.pose_rx.try_recv() {
+                if outgoing.connection == connection {
+                    let bytes = std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e) = ws.send(Message::Binary(bytes.into())) {
+                        return format!("Forest pose send: {e}");
+                    }
+                }
             }
         }
         match ws.read() {
@@ -615,6 +648,7 @@ pub enum GuestEvent {
     Duplicate { sequence: u64 },
     Acknowledged { accepted_through: u64 },
     MovementAcknowledged { accepted_through: u64 },
+    PoseConfirmed { sequence: u64, host_tick: u64 },
     Disconnected(String),
     Error(String),
 }
@@ -642,6 +676,10 @@ pub struct PreviewCoopHost {
     local_sequence: u64,
     last_guest_session: u64,
     guest_movement_sequence: u64,
+    pose_enabled: bool,
+    pose_sequence: u64,
+    last_pose_tick: u64,
+    last_pose_at: Option<f64>,
     clock_s: f64,
     local_gate: Gate,
     guest_gate: Gate,
@@ -793,6 +831,10 @@ impl PreviewCoopHost {
             local_sequence: 0,
             last_guest_session,
             guest_movement_sequence: 0,
+            pose_enabled: false,
+            pose_sequence: 0,
+            last_pose_tick: 0,
+            last_pose_at: None,
             clock_s: 0.0,
             local_gate: Gate {
                 aim: None,
@@ -823,6 +865,47 @@ impl PreviewCoopHost {
     }
     pub fn active_binding(&self) -> Option<SessionBinding> {
         self.active.map(|(_, b)| b)
+    }
+    /// Host-only authoritative presentation; guest opt-in and exact binding
+    /// required. Rate/budget independent of paid frost and movement ACK lanes.
+    pub fn publish_pose(
+        &mut self,
+        binding: SessionBinding,
+        mut pose: HostPoseSnapshot,
+    ) -> Result<bool, String> {
+        let Some((id, current)) = self.active else {
+            return Ok(false);
+        };
+        if current != binding {
+            return Err("foreign pose session binding".into());
+        }
+        if !self.pose_enabled {
+            return Ok(false);
+        }
+        if pose.host_tick <= self.last_pose_tick
+            || pose.guest_accepted_through > self.guest_movement_sequence
+        {
+            return Err("stale or future host pose movement frontier".into());
+        }
+        if self
+            .last_pose_at
+            .is_some_and(|t| self.clock_s - t + TIME_EPS < POSE_INTERVAL_S)
+        {
+            return Ok(false);
+        }
+        pose.sequence = self
+            .pose_sequence
+            .checked_add(1)
+            .ok_or("pose sequence exhausted")?;
+        let bytes =
+            transport::encode_host(current, &HostPacket::PoseSnapshot(pose)).map_err(error)?;
+        self.last_pose_at = Some(self.clock_s);
+        if !self.link.try_send_presentation(id, bytes) {
+            return Ok(false);
+        }
+        self.pose_sequence = pose.sequence;
+        self.last_pose_tick = pose.host_tick;
+        Ok(true)
     }
     pub fn set_peer_aim(&mut self, peer: u64, aim: Option<PeerAim>) -> Result<(), String> {
         let gate = match peer {
@@ -999,6 +1082,10 @@ impl PreviewCoopHost {
         let binding = SessionBinding::new(self.ticket.world, GUEST_PEER, session).map_err(error)?;
         self.active = Some((id, binding));
         self.guest_movement_sequence = 0;
+        self.pose_enabled = false;
+        self.pose_sequence = 0;
+        self.last_pose_tick = 0;
+        self.last_pose_at = None;
         self.guest_gate.aim = None;
         let packet = transport::welcome_packet(&self.replica, binding).map_err(error)?;
         self.send_active(&packet)?;
@@ -1019,6 +1106,10 @@ impl PreviewCoopHost {
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
         match *request.request() {
+            GuestRequest::EnablePoseReplication => {
+                self.pose_enabled = true;
+                Ok(None)
+            }
             GuestRequest::Movement(intent) => {
                 if intent.sequence <= self.guest_movement_sequence {
                     self.send_active(&HostPacket::MovementAck {
@@ -1181,6 +1272,8 @@ pub struct PreviewCoopGuest {
     last_movement: Option<GuestRequest>,
     next_movement: u64,
     movement_acked: u64,
+    pose_requested: bool,
+    confirmed_pose: Option<HostPoseSnapshot>,
     recovering: bool,
     dead_reported: bool,
     explicitly_disconnected: bool,
@@ -1198,6 +1291,8 @@ impl PreviewCoopGuest {
             last_movement: None,
             next_movement: 1,
             movement_acked: 0,
+            pose_requested: false,
+            confirmed_pose: None,
             recovering: false,
             dead_reported: false,
             explicitly_disconnected: false,
@@ -1217,6 +1312,8 @@ impl PreviewCoopGuest {
         self.last_movement = None;
         self.next_movement = 1;
         self.movement_acked = 0;
+        self.pose_requested = false;
+        self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
         self.explicitly_disconnected = false;
@@ -1226,6 +1323,8 @@ impl PreviewCoopGuest {
         self.explicitly_disconnected = true;
         self.link.stop.store(true, Ordering::Release);
         self.binding = None;
+        self.pose_requested = false;
+        self.confirmed_pose = None;
         self.last_heat = None;
         self.recovering = false;
     }
@@ -1247,6 +1346,22 @@ impl PreviewCoopGuest {
             .ok_or("Forest guest has not received trusted Welcome")?;
         let bytes = transport::encode_guest(binding, request).map_err(error)?;
         self.link.send(1, bytes)
+    }
+    /// Opt-in only after authenticated Welcome; older v1/v2 clients never
+    /// receive the new pose packet, and no existing frost traffic changes.
+    pub fn enable_pose_replication(&mut self) -> Result<(), String> {
+        if !self.pose_requested {
+            self.send(&GuestRequest::EnablePoseReplication)?;
+            self.pose_requested = true;
+        }
+        Ok(())
+    }
+    pub fn confirmed_pose(&self) -> Option<&HostPoseSnapshot> {
+        self.binding?;
+        self.confirmed_pose.as_ref()
+    }
+    pub fn pose_replication_enabled(&self) -> bool {
+        self.binding.is_some() && self.pose_requested
     }
     pub fn send_heat(&mut self, direction: DVec3) -> Result<u64, String> {
         if self.recovering {
@@ -1331,6 +1446,8 @@ impl PreviewCoopGuest {
             self.last_movement = None;
             self.next_movement = 1;
             self.movement_acked = 0;
+            self.pose_requested = false;
+            self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
@@ -1369,6 +1486,27 @@ impl PreviewCoopGuest {
                     );
                 }
                 Ok(Some(GuestEvent::Acknowledged { accepted_through }))
+            }
+            HostPacket::PoseSnapshot(p) => {
+                if !self.pose_requested || p.guest_accepted_through >= self.next_movement {
+                    return Err("unsolicited/future guest pose packet".into());
+                }
+                if let Some(old) = self.confirmed_pose {
+                    if old.sequence.checked_add(1) != Some(p.sequence)
+                        || p.host_tick <= old.host_tick
+                        || p.guest_accepted_through < old.guest_accepted_through
+                        || p.guest_simulated_through < old.guest_simulated_through
+                    {
+                        return Err("stale or discontinuous host pose lane".into());
+                    }
+                } else if p.sequence != 1 {
+                    return Err("host pose lane must start at sequence 1".into());
+                }
+                self.confirmed_pose = Some(p);
+                Ok(Some(GuestEvent::PoseConfirmed {
+                    sequence: p.sequence,
+                    host_tick: p.host_tick,
+                }))
             }
             HostPacket::MovementAck { accepted_through } => {
                 if accepted_through >= self.next_movement || accepted_through < self.movement_acked
@@ -1545,6 +1683,78 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
     }
+    #[test]
+    fn pose_opt_in_and_discontinuous_lane_fail_closed_actual_socket() {
+        use transport::BodyPose;
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, false).unwrap();
+        let mut host = host(&money);
+        let ticket = host.join_ticket();
+        let mut guest = PreviewCoopGuest::connect(ticket).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.binding().is_some()
+        });
+        let binding = guest.binding().unwrap();
+        // Structural-only protocol fixture: actual movement/camera is covered
+        // by the distinct full globe controller acceptance.
+        let p = BodyPose {
+            foot_body: [0., 2000., 0.],
+            heading: [1., 0., 0.],
+            camera_origin: [0., 2001.68, 0.],
+            camera_forward: [1., 0., 0.],
+            camera_up: [0., 1., 0.],
+            camera_right: [0., 0., 1.],
+            grounded: true,
+            crouched: false,
+        };
+        let pose = HostPoseSnapshot {
+            sequence: 0,
+            host_tick: 1,
+            guest_accepted_through: 0,
+            guest_simulated_through: 0,
+            host: p,
+            guest: p,
+        };
+        assert!(!host.publish_pose(binding, pose).unwrap());
+        assert!(guest.confirmed_pose().is_none());
+        guest.enable_pose_replication().unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, _, _, _| {
+            h.pose_enabled
+        });
+        assert!(host.publish_pose(binding, pose).unwrap());
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.confirmed_pose().is_some()
+        });
+        assert_eq!(guest.confirmed_pose().unwrap().sequence, 1);
+        // A forged discontinuity on trusted socket must not leave the old pose
+        // visible or affect the authoritative paid ledger.
+        host.send_active(&HostPacket::PoseSnapshot(HostPoseSnapshot {
+            sequence: 3,
+            host_tick: 2,
+            ..pose
+        }))
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let _ = host.poll(0., &mut money);
+            let events = guest.poll();
+            if events
+                .iter()
+                .any(|e| matches!(e,GuestEvent::Error(s) if s.contains("discontinuous")))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(guest.binding().is_none() && guest.confirmed_pose().is_none());
+        assert_eq!(host.sequence(), 0);
+        assert_eq!(money.area(), 0.);
+        println!(
+            "E249_POSE_WIRE_COMPAT opt_in_required=true discontinuity_closed=true stale_pose_hidden=true no_receipt=true"
+        );
+    }
+
     #[test]
     fn actual_socket_movement_gap_closes_session_without_heat_or_event() {
         let assets = TempBalance::new();

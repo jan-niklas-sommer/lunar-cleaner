@@ -5,13 +5,13 @@
 //!
 //! Host-side poses MUST come from actual trusted GlobalMovement/scene queries,
 //! never from a guest's supplied target direction. Current transport carries
-//! heat and authenticated input intents, not wallet/purchase or camera packets;
-//! the native binding derives guest camera and equipment from host simulation.
+//! heat and authenticated input intents plus opt-in host-authored pose evidence;
+//! no guest wallet/purchase or pose authority.
 use crate::{
     global_checkpoint::global_checkpoint_network_profile,
     global_heat::{GroundContact, first_ground_contact},
-    global_movement::{CameraPose, MovementInput},
-    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent},
+    global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings},
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent, PeerPoseSnapshot},
     global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
     preview_coop::{
         GUEST_PEER, GuestEvent, HOST_PEER, HostAction, HostEvent, JoinTicket, PeerAim,
@@ -24,7 +24,7 @@ use crate::{
     save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
     terrain::ForestTerrain,
     thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
-    transport::{GuestMovementIntent, SessionBinding},
+    transport::{BodyPose, GuestMovementIntent, HostPoseSnapshot, SessionBinding},
 };
 use bevy::{math::DVec3, prelude::Resource};
 use std::net::SocketAddrV4;
@@ -168,6 +168,57 @@ impl GlobalCoopWorld {
     }
 }
 
+/// Convert actual host-side movement to a presentation-only wire body.
+pub fn body_pose_from_movement(movement: &GlobalMovement, settings: &MovementSettings) -> BodyPose {
+    let camera = movement.camera_pose(settings);
+    body_pose(
+        movement.foot_body(),
+        movement.heading(),
+        camera,
+        movement.grounded(),
+        movement.crouched(),
+    )
+}
+pub fn body_pose_from_peer(peer: &PeerPoseSnapshot) -> BodyPose {
+    body_pose(
+        peer.foot_body,
+        peer.heading,
+        peer.camera,
+        peer.grounded,
+        peer.crouched,
+    )
+}
+fn body_pose(
+    foot: DVec3,
+    heading: DVec3,
+    camera: CameraPose,
+    grounded: bool,
+    crouched: bool,
+) -> BodyPose {
+    BodyPose {
+        foot_body: foot.to_array(),
+        heading: heading.to_array(),
+        camera_origin: camera.origin_body.to_array(),
+        camera_forward: camera.forward.to_array(),
+        camera_up: camera.up.to_array(),
+        camera_right: camera.right.to_array(),
+        grounded,
+        crouched,
+    }
+}
+pub fn body_pose_camera(pose: &BodyPose) -> CameraPose {
+    CameraPose {
+        origin_body: DVec3::from_array(pose.camera_origin),
+        forward: DVec3::from_array(pose.camera_forward),
+        up: DVec3::from_array(pose.camera_up),
+        right: DVec3::from_array(pose.camera_right),
+    }
+}
+fn body_pose_world_ok(world: &GlobalCoopWorld, pose: &BodyPose) -> bool {
+    let radius = world.save_world.radius_m;
+    let foot = DVec3::from_array(pose.foot_body).length();
+    foot.is_finite() && (radius * 0.5..=radius * 1.5).contains(&foot)
+}
 /// TRUSTED host-only camera sample from body-space movement and the game's
 /// actual solid first-hit scene query. `None` blocker means the trusted local
 /// scene found none; invalid blockers fail closed in first_ground_contact.
@@ -427,6 +478,42 @@ impl GlobalCoopHost {
             economy,
         })
     }
+    /// Native controls supply actual host movement and authenticated peer
+    /// simulation from the same host tick. No client pose, time or authority.
+    pub fn publish_pose(
+        &mut self,
+        host_tick: u64,
+        host: BodyPose,
+        guest: PeerPoseSnapshot,
+    ) -> Result<bool, String> {
+        if self.network.active_binding() != Some(guest.binding)
+            || guest.simulated_tick != Some(host_tick)
+        {
+            return Ok(false);
+        }
+        let guest_body = body_pose(
+            guest.foot_body,
+            guest.heading,
+            guest.camera,
+            guest.grounded,
+            guest.crouched,
+        );
+        if !body_pose_world_ok(&self.world, &host) || !body_pose_world_ok(&self.world, &guest_body)
+        {
+            return Err("foreign globe pose radius".into());
+        }
+        self.network.publish_pose(
+            guest.binding,
+            HostPoseSnapshot {
+                sequence: 0,
+                host_tick,
+                guest_accepted_through: guest.accepted_through,
+                guest_simulated_through: guest.simulated_through,
+                host,
+                guest: guest_body,
+            },
+        )
+    }
     pub fn join_ticket(&self) -> JoinTicket {
         self.network.join_ticket()
     }
@@ -671,6 +758,18 @@ impl GlobalCoopGuest {
         self.surface()?;
         Some(self.network.binding()?.session)
     }
+    pub fn enable_pose_replication(&mut self) -> Result<(), String> {
+        self.network.enable_pose_replication()
+    }
+    pub fn pose_replication_enabled(&self) -> bool {
+        self.network.pose_replication_enabled()
+    }
+    pub fn confirmed_pose(&self) -> Option<&HostPoseSnapshot> {
+        self.surface()?;
+        self.network.confirmed_pose().filter(|p| {
+            body_pose_world_ok(&self.world, &p.host) && body_pose_world_ok(&self.world, &p.guest)
+        })
+    }
     pub fn poll(&mut self) -> GuestFrameResult {
         let before = (self.session(), self.sequence());
         let mut events = self.network.poll();
@@ -682,6 +781,12 @@ impl GlobalCoopGuest {
         {
             self.network.disconnect();
             events.push(GuestEvent::Error("foreign global coop frost mask".into()));
+        }
+        if self.network.confirmed_pose().is_some_and(|p| {
+            !body_pose_world_ok(&self.world, &p.host) || !body_pose_world_ok(&self.world, &p.guest)
+        }) {
+            self.network.disconnect();
+            events.push(GuestEvent::Error("foreign global coop pose radius".into()));
         }
         let after = (self.session(), self.sequence());
         GuestFrameResult {
