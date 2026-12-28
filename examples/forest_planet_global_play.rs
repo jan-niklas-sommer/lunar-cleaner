@@ -24,6 +24,8 @@ mod global_movement;
 mod global_preview_audio;
 #[path = "../src/forest_planet/global_streaming_render.rs"]
 mod global_streaming_render;
+#[path = "../src/forest_planet/global_tool_presentation.rs"]
+mod global_tool_presentation;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
 #[path = "../src/audio/pcm.rs"]
@@ -76,15 +78,18 @@ use global_frost_render::{DirtyFrostTiles, GlobalFrostShell, refine_exact};
 use global_gameplay_runtime::{GlobalGameplayRuntime, RuntimeInput, ShopAction};
 use global_movement::{CameraPose, MovementInput, MovementSettings};
 use global_preview_audio::{
-    GlobalAudioConfig, GlobalAudioCues, GlobalAudioFrame, GlobalPreviewAudio, HeatContact,
+    GlobalAudioConfig, GlobalAudioCues, GlobalAudioFrame, GlobalPreviewAudio, GlobalToolAudioInput,
 };
 use global_streaming_render::{
     GlobalStreamBudget, GlobalStreamChunkPart, GlobalStreamMaterials, GlobalStreamRender,
     GlobalStreamingRenderPlugin, GlobalStreamingRenderSet, StreamSurfaceLayer,
 };
+use global_tool_presentation::{
+    GlobalToolFrame, Present as ToolPresent, ToolContact, ToolFrameInput, ToolView,
+};
 use layout::{ForestLayout, ForestLayoutSettings, VegetationKind, VillageId};
 use preview_aim::AimRay;
-use preview_economy::ForestEconomy;
+use preview_economy::{ForestEconomy, ToolUse};
 use preview_global_layout::{PatchBasis, PatchBounds, project_patch};
 use preview_scene_contact::{SceneContactQuery, SceneContactTag};
 use preview_streaming_mesh::LocalFrame;
@@ -121,6 +126,11 @@ struct GlobePlay {
     zero_receipts: u64,
     grounded_distance: f64,
     valid_contact: bool,
+    foot_tool: Option<ToolFrameInput>,
+    foot_use: ToolUse,
+    foot_controls: bool,
+    foot_held: bool,
+    foot_receipt: Option<u64>,
     shop: bool,
     shop_cursor: usize,
     status: String,
@@ -375,6 +385,11 @@ fn main() -> AppExit {
             zero_receipts: 0,
             grounded_distance: 0.,
             valid_contact: false,
+            foot_tool: None,
+            foot_use: ToolUse::default(),
+            foot_controls: false,
+            foot_held: false,
+            foot_receipt: None,
             shop: false,
             shop_cursor: 0,
             status: String::new(),
@@ -492,6 +507,15 @@ fn main() -> AppExit {
     if vehicles {
         fleet::Fleet::install(&mut app);
     }
+    if let Some(play) = app.world().get_resource::<GlobePlay>() {
+        let asset_root = play.root.clone();
+        app.add_plugins(global_tool_presentation::ToolPresentation(asset_root))
+            .add_systems(PostStartup, close_global_tool_view)
+            .add_systems(
+                Update,
+                globe_tool_view.after(pilot_control).before(ToolPresent),
+            );
+    }
     app.run()
 }
 fn setup(
@@ -579,6 +603,10 @@ fn pilot_control(
     window: Single<&Window, With<PrimaryWindow>>,
 ) {
     if let Some(mut play) = gameplay {
+        play.foot_tool = None;
+        play.foot_controls = false;
+        play.foot_held = false;
+        play.foot_receipt = None;
         if let Some(f) = fleet.as_deref_mut()
             && f.control(
                 &mut play,
@@ -596,6 +624,10 @@ fn pilot_control(
             )
         {
             play.valid_contact = false;
+            let index = play.economy.selected_index();
+            let interval = play.economy.selected().pulse_s;
+            play.foot_use
+                .advance(index, false, time.delta_secs_f64(), interval, false);
             return;
         }
         if game_proof.is_none() {
@@ -682,8 +714,16 @@ fn pilot_control(
                 input.shop = Some(ShopAction::PurchaseAndSelect(1));
             }
         }
-        input.heat_held &= play.snow_ready && !play.fatal_visual;
+        input.heat_held &= play.snow_ready && !play.fatal_visual && window.focused;
+        play.foot_controls = input.controls_enabled
+            && !input.shop_open
+            && window.focused
+            && play.snow_ready
+            && !play.fatal_visual;
+        play.foot_held = play.foot_controls && input.heat_held;
         let frame = pilot.frame;
+        let mut ground_hit = None;
+        let mut fresh_contact = None;
         let GloboParts {
             runtime,
             frost,
@@ -709,6 +749,7 @@ fn pilot_control(
                     };
                 }
                 play.grounded_distance += result.grounded_distance_m;
+                ground_hit = result.heat.contact;
                 play.valid_contact = input.heat_held
                     && input.controls_enabled
                     && !input.shop_open
@@ -731,6 +772,9 @@ fn pilot_control(
                         if let Err(e) = play.notice_delta(&receipt.delta, &stream) {
                             play.status = e;
                             play.fatal_visual = true;
+                        } else if receipt.delta.newly_thawed_m2 > 0.0 {
+                            fresh_contact = Some(receipt.contact);
+                            play.foot_receipt = Some(play.revision);
                         }
                     } else {
                         play.zero_receipts += 1;
@@ -757,9 +801,58 @@ fn pilot_control(
         pilot.frame = LocalFrame::from_radial(foot, pilot.dir).unwrap();
         stream.set_frame(pilot.frame);
         stream.set_observers(&[pilot.dir]).expect("globe observer");
+        let pose_body = play.runtime.camera();
         let pose = play.runtime.camera_in_frame(pilot.frame);
         **camera = Transform::from_translation(pose.position.as_vec3())
             .looking_to(pose.forward.as_vec3(), pose.up.as_vec3());
+        let tool = play.economy.selected();
+        let index = play.economy.selected_index();
+        let interval = tool.pulse_s;
+        let base = f64::from(tool.reach_m);
+        let eye_height = if m.grounded() {
+            play.runtime.settings().eye(m.crouched())
+        } else {
+            0.0
+        };
+        let clearance =
+            ((pose_body.origin_body.length() - foot.length()) as f32 - SNOW_M as f32).max(0.0);
+        let fresh = match (ground_hit, fresh_contact) {
+            (Some(current), Some(confirmed)) => current.point.distance(confirmed.point) < 0.025,
+            _ => false,
+        };
+        let contact = if let Some(hit) = ground_hit {
+            ToolContact::Ground {
+                contact: hit,
+                normal: world
+                    .terrain
+                    .sample(hit.direction)
+                    .map(|s| s.normal)
+                    .unwrap_or(hit.direction),
+                snow_present: fresh || play.frost.frost_at(hit.direction).is_some_and(|v| v > 0),
+            }
+        } else if play.foot_held {
+            globe_tool_scene_contact(&scene, frame, pose_body, base)
+        } else {
+            ToolContact::Unavailable
+        };
+        let held = play.foot_held;
+        play.foot_use
+            .advance(index, held, time.delta_secs_f64(), interval, fresh);
+        play.foot_tool = Some(ToolFrameInput {
+            frame: pilot.frame,
+            eye: pose_body.origin_body,
+            forward: pose_body.forward,
+            up: pose_body.up,
+            eye_height_m: eye_height,
+            clearance_m: clearance,
+            controls_enabled: play.foot_controls,
+            shop_open: play.shop,
+            driving: false,
+            held,
+            trigger: play.foot_use.trigger,
+            fresh_pulse: fresh,
+            contact,
+        });
         return;
     }
     if proof.out.is_none() {
@@ -812,6 +905,74 @@ struct GloboParts<'a> {
     runtime: &'a mut GlobalGameplayRuntime,
     frost: &'a mut FrostSurface,
     economy: &'a mut ForestEconomy,
+}
+fn close_global_tool_view(mut view: Single<&mut Projection, With<GlobalCamera>>) {
+    if let Projection::Perspective(lens) = &mut **view {
+        lens.near = 0.04;
+        lens.near_clip_plane.w = -lens.near;
+    }
+}
+fn globe_tool_view(
+    play: Res<GlobePlay>,
+    pilot: Res<Pilot>,
+    mut tracking: ResMut<GlobalToolFrame>,
+    mut view: ResMut<ToolView>,
+) {
+    // Missing frame data (driving, blocked readiness) must hide the held tool,
+    // rather than keep a stale world-space endpoint or activation.
+    let input = play.foot_tool.unwrap_or_else(|| {
+        let p = play.runtime.camera();
+        ToolFrameInput {
+            frame: pilot.frame,
+            eye: p.origin_body,
+            forward: p.forward,
+            up: p.up,
+            eye_height_m: 0.0,
+            clearance_m: 0.0,
+            controls_enabled: false,
+            shop_open: play.shop,
+            driving: true,
+            held: false,
+            trigger: false,
+            fresh_pulse: false,
+            contact: ToolContact::Unavailable,
+        }
+    });
+    let _ =
+        global_tool_presentation::submit_tool_view(&mut tracking, &mut view, &play.economy, input);
+}
+fn globe_tool_scene_contact(
+    scene: &SceneContactQuery,
+    frame: LocalFrame,
+    pose: CameraPose,
+    range: f64,
+) -> ToolContact {
+    let Some(ray) = AimRay::new(
+        frame.body_to_local(pose.origin_body).as_vec3(),
+        frame.vector_to_local(pose.forward).as_vec3(),
+        range as f32,
+    ) else {
+        return ToolContact::Unavailable;
+    };
+    match scene.collect_with_surfaces(ray) {
+        Ok(hits) => {
+            let Some(hit) = hits
+                .into_iter()
+                .min_by(|a, b| a.hit.distance_m.total_cmp(&b.hit.distance_m))
+            else {
+                return ToolContact::Miss;
+            };
+            ToolContact::Blocked {
+                surface: hit.surface.map(|(point, normal)| {
+                    (
+                        frame.local_to_body(point.as_dvec3()),
+                        frame.local_to_body(normal.as_dvec3()) - frame.origin_body(),
+                    )
+                }),
+            }
+        }
+        Err(_) => ToolContact::Unavailable,
+    }
 }
 fn split_play(play: &mut GlobePlay) -> GloboParts<'_> {
     GloboParts {
@@ -1535,7 +1696,7 @@ fn globe_audio(
     };
     let movement = play.runtime.movement();
     let tool = play.economy.selected();
-    audio.tick(
+    audio.tick_active(
         &mut commands,
         &clips,
         &cues,
@@ -1546,13 +1707,16 @@ fn globe_audio(
             distance_m: play.grounded_distance,
             grounded: movement.grounded(),
             world_epoch: 1,
-            heat: Some(HeatContact {
-                revision: play.revision,
-                valid_contact: play.valid_contact,
-                tool_id: &tool.id,
-                pulse_s: tool.pulse_s,
-                cue: cues.tool(&tool.id),
-            }),
+            heat: None,
+        },
+        GlobalToolAudioInput {
+            controls_enabled: play.foot_controls,
+            held: play.foot_held,
+            selected_index: play.economy.selected_index(),
+            tool_id: &tool.id,
+            pulse_s: tool.pulse_s,
+            supported: tool.supported,
+            confirmed_change: play.foot_receipt,
         },
         GlobalAudioConfig::default(),
     );
@@ -1998,6 +2162,11 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
             zero_receipts: 0,
             grounded_distance: 0.,
             valid_contact: false,
+            foot_tool: None,
+            foot_use: ToolUse::default(),
+            foot_controls: false,
+            foot_held: false,
+            foot_receipt: None,
             shop: false,
             shop_cursor: 0,
             status: String::new(),
