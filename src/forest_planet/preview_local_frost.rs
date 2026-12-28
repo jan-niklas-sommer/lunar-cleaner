@@ -1,9 +1,9 @@
 //! E247 native preview visual frost. One authoritative world-space texture is
 //! shared by every authored frost overlay; the shader tests actual fragments,
 //! not roots or material classes. Never changes terrain or collision.
-use crate::{HALF, Patch};
+use crate::{HALF, Patch, preview_scene_contact::SceneContactTag};
 use bevy::{
-    asset::{AssetId, RenderAssetUsages},
+    asset::{AssetId, AssetPath, RenderAssetUsages},
     image::{ImageSampler, ImageSamplerDescriptor},
     material::OpaqueRendererMethod,
     math::Affine3A,
@@ -13,6 +13,7 @@ use bevy::{
     render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
     shader::ShaderRef,
     transform::TransformSystems,
+    world_serialization::WorldAssetRoot,
 };
 use std::collections::HashMap;
 
@@ -189,6 +190,160 @@ fn refresh_mask(
         );
     }
 }
+// Contact tags use actual scene asset paths, not a generic root-name wildcard.
+// Only explicit authored model families from the current preview are eligible.
+// Small grass/flower cover, landscape, particles and unrelated studio assets
+// must remain transparent to the local ground selection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ContactAsset {
+    VillageFrost,
+    Solid,
+    NatureSolid,
+    Other,
+}
+
+fn contact_asset(path: &AssetPath<'_>) -> ContactAsset {
+    if path.label() != Some("Scene0") {
+        return ContactAsset::Other;
+    }
+    let Some(path) = path.path().to_str() else {
+        return ContactAsset::Other;
+    };
+    let path = path.replace('\\', "/");
+    let Some(stem) = path.strip_suffix(".glb").and_then(|p| {
+        let (stem, lod) = p.rsplit_once("_lod")?;
+        matches!(lod, "0" | "1" | "2").then_some(stem)
+    }) else {
+        return ContactAsset::Other;
+    };
+
+    if let Some(stem) = stem.strip_prefix("forest/claude/villages/") {
+        let (stem, frost) = stem
+            .strip_suffix("_frost")
+            .map_or((stem, false), |s| (s, true));
+        let known = matches!(
+            stem,
+            "haeuser/huette_foerster"
+                | "haeuser/huette_kraeuter"
+                | "haeuser/huette_fischer"
+                | "haeuser/huette_weber"
+                | "haeuser/huette_ausguck"
+                | "haeuser/huette_baecker"
+                | "nebengebaeude/scheune"
+                | "nebengebaeude/schuppen"
+                | "details/wegweiser"
+                | "details/dorfbogen"
+                | "details/laternenmast"
+                | "details/briefkasten"
+                | "details/bank"
+                | "details/brunnen"
+                | "details/hochbeet"
+                | "details/gartentor"
+                | "details/zaun"
+                | "details/zaun_pfosten"
+                | "details/holzlager"
+                | "details/hackklotz"
+                | "details/handkarren"
+                | "details/waescheleine"
+                | "details/vogelhaus"
+                | "details/veranda_modul"
+                | "details/steg"
+                | "details/ruderboot"
+        );
+        return if !known {
+            ContactAsset::Other
+        } else if frost {
+            ContactAsset::VillageFrost
+        } else {
+            ContactAsset::Solid
+        };
+    }
+    if let Some(stem) = stem.strip_prefix("forest/nature/") {
+        return if matches!(
+            stem,
+            "conifers/pine_a"
+                | "conifers/pine_b"
+                | "conifers/pine_sparse"
+                | "conifers/pine_sapling"
+                | "conifers/creeping_mountain_pine"
+                | "trees/birch_a"
+                | "trees/birch_b"
+                | "trees/broadleaf_canopy"
+                | "trees/dead_tree"
+                | "trees/frost_willow_a"
+                | "trees/frost_willow_b"
+                | "trees/frost_willow_c"
+                | "trees/mountain_birch"
+                | "rocks-deadwood/fallen_log"
+                | "rocks-deadwood/root_stump"
+                | "rocks-deadwood/mossy_glacial_boulder"
+                | "rocks-deadwood/stone_a"
+                | "rocks-deadwood/stone_b"
+                | "rocks-deadwood/stone_cluster"
+                | "rocks-deadwood/stone_tall"
+                | "rocks-deadwood/basalt_cluster"
+                | "rocks-deadwood/basalt_spire"
+        ) {
+            ContactAsset::NatureSolid
+        } else {
+            ContactAsset::Other
+        };
+    }
+    if let Some(stem) = stem.strip_prefix("forest/claude/infrastructure/") {
+        if matches!(
+            stem,
+            "base/models/homebase"
+                | "supply/solarzelle"
+                | "supply/speicher"
+                | "supply/gasfeld"
+                | "supply/gasanschluss"
+                | "supply/pipeline"
+                | "supply/pipe"
+                | "supply/pipe_support"
+                | "supply/coupling"
+                | "robots/grosser_roboter"
+                | "robots/kleiner_roboter"
+                | "robots/helper"
+        ) {
+            return ContactAsset::Solid;
+        }
+    }
+    ContactAsset::Other
+}
+
+fn scene_contact_tag(
+    entity: Entity,
+    asset: Option<ContactAsset>,
+    direct_name: Option<&str>,
+    authored_icicle: bool,
+    canopy_anchor: bool,
+    localized_snow: bool,
+) -> Option<SceneContactTag> {
+    let snow = || Some(SceneContactTag::SnowSurface(entity.to_bits()));
+    match asset {
+        Some(ContactAsset::VillageFrost) if authored_icicle || localized_snow => snow(),
+        Some(ContactAsset::NatureSolid)
+            if direct_name == Some("Canopy icicle") && canopy_anchor =>
+        {
+            snow()
+        }
+        Some(ContactAsset::Solid | ContactAsset::NatureSolid) => {
+            Some(SceneContactTag::SolidBlocker)
+        }
+        // Generated meshes created by the preview itself, with no imported
+        // WorldAsset root. Snow batch ID still describes only hit geometry;
+        // the thaw caller must use the actual 3D hit, never clear a whole batch.
+        None if direct_name == Some("Vegetation snow surface batch") => snow(),
+        None if matches!(
+            direct_name,
+            Some("Terraced cabin approach step" | "Masonry foundation support")
+        ) =>
+        {
+            Some(SceneContactTag::SolidBlocker)
+        }
+        _ => None,
+    }
+}
 fn localize_overlay_materials(
     mut commands: Commands,
     candidates: Query<
@@ -202,6 +357,7 @@ fn localize_overlay_materials(
     >,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
+    scene_roots: Query<&WorldAssetRoot>,
     globals: Query<&GlobalTransform>,
     named_globals: Query<(Entity, &Name, &GlobalTransform)>,
     meshes: Res<Assets<Mesh>>,
@@ -217,16 +373,26 @@ fn localize_overlay_materials(
         let mut overlay = false;
         let mut tint = false;
         let mut icicle = false;
+        let mut authored_icicle = false;
+        let mut canopy_anchor = false;
+        let mut contact_root = None;
         let mut support_node: Option<(String, Entity)> = None;
         let mut paired_root: Option<(String, Entity)> = None;
         // GLTF scenes may be loaded asynchronously, so walk the current
         // ancestor chain instead of assuming all descendants exist at startup.
         for _ in 0..24 {
+            if contact_root.is_none() {
+                if let Ok(root) = scene_roots.get(current) {
+                    contact_root = Some(root.0.path().map_or(ContactAsset::Other, contact_asset));
+                }
+            }
             if let Ok(name) = names.get(current) {
                 let name = name.as_str();
                 if name.starts_with("Frost_") && support_node.is_none() {
                     support_node = Some((name.to_owned(), current));
                 }
+                authored_icicle |= name.starts_with("Eiszapfen_");
+                canopy_anchor |= name == "Canopy icicle anchor";
                 icicle |= name.starts_with("Eiszapfen_")
                     || name == "Canopy icicle anchor"
                     || name == "Canopy icicle";
@@ -248,6 +414,17 @@ fn localize_overlay_materials(
                 break;
             };
             current = parent.parent();
+        }
+        let direct_name = names.get(entity).ok().map(Name::as_str);
+        if let Some(tag) = scene_contact_tag(
+            entity,
+            contact_root,
+            direct_name,
+            authored_icicle,
+            canopy_anchor,
+            false,
+        ) {
+            commands.entity(entity).insert(tag);
         }
         // Authored hanging ice is animated on its actual anchor below, rather
         // than faded as a surface. It is intentionally excluded from the overlay shader.
@@ -350,6 +527,16 @@ fn localize_overlay_materials(
             .entity(entity)
             .remove::<MeshMaterial3d<StandardMaterial>>()
             .insert((MeshMaterial3d(handle), ClassifiedFrostMesh, normal_snow));
+        if let Some(tag) = scene_contact_tag(
+            entity,
+            contact_root,
+            direct_name,
+            authored_icicle,
+            canopy_anchor,
+            true,
+        ) {
+            commands.entity(entity).insert(tag);
+        }
         converted += 1;
     }
     if converted > 0 || tinted > 0 {
@@ -978,6 +1165,177 @@ fn update_icicles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exact_world_asset_paths_not_scene_root_name_wildcards() {
+        let classify = |p| contact_asset(&AssetPath::parse(p));
+        assert_eq!(
+            classify("forest/claude/villages/haeuser/huette_foerster_lod0.glb#Scene0"),
+            ContactAsset::Solid
+        );
+        assert_eq!(
+            classify("forest/claude/villages/nebengebaeude/scheune_frost_lod1.glb#Scene0"),
+            ContactAsset::VillageFrost
+        );
+        assert_eq!(
+            classify("forest/nature/trees/birch_a_lod2.glb#Scene0"),
+            ContactAsset::NatureSolid
+        );
+        assert_eq!(
+            classify("forest/claude/infrastructure/base/models/homebase_lod0.glb#Scene0"),
+            ContactAsset::Solid
+        );
+        assert_eq!(
+            classify("forest/nature/groundcover/models/grass_a_lod0.glb#Scene0"),
+            ContactAsset::Other
+        );
+        assert_eq!(
+            classify("forest/claude/villages/haeuser/unapproved_lod0.glb#Scene0"),
+            ContactAsset::Other
+        );
+        assert_eq!(
+            classify("forest/nature/trees/birch_a_lod0.glb#Mesh0"),
+            ContactAsset::Other
+        );
+        assert_eq!(
+            classify("studio/villages/haeuser/huette_foerster_lod0.glb#Scene0"),
+            ContactAsset::Other
+        );
+    }
+
+    #[test]
+    fn only_actual_local_snow_or_authored_icicle_is_warmable() {
+        let mut world = World::new();
+        let a = world.spawn_empty().id();
+        let b = world.spawn_empty().id();
+        let tag = |e, k, name, ice, canopy, snow| scene_contact_tag(e, k, name, ice, canopy, snow);
+        assert_eq!(
+            tag(
+                a,
+                Some(ContactAsset::VillageFrost),
+                None,
+                false,
+                false,
+                false
+            ),
+            None
+        );
+        assert_eq!(
+            tag(
+                a,
+                Some(ContactAsset::VillageFrost),
+                None,
+                false,
+                false,
+                true
+            ),
+            Some(SceneContactTag::SnowSurface(a.to_bits()))
+        );
+        assert_eq!(
+            tag(
+                b,
+                Some(ContactAsset::VillageFrost),
+                None,
+                true,
+                false,
+                false
+            ),
+            Some(SceneContactTag::SnowSurface(b.to_bits()))
+        );
+        assert_ne!(
+            tag(
+                a,
+                Some(ContactAsset::VillageFrost),
+                None,
+                false,
+                false,
+                true
+            ),
+            tag(
+                b,
+                Some(ContactAsset::VillageFrost),
+                None,
+                false,
+                false,
+                true
+            )
+        );
+        assert_eq!(
+            tag(
+                a,
+                Some(ContactAsset::Solid),
+                Some("Frost_Dach"),
+                true,
+                false,
+                true
+            ),
+            Some(SceneContactTag::SolidBlocker)
+        );
+        assert_eq!(
+            tag(
+                a,
+                Some(ContactAsset::NatureSolid),
+                Some("Canopy icicle"),
+                false,
+                true,
+                false
+            ),
+            Some(SceneContactTag::SnowSurface(a.to_bits()))
+        );
+        assert_eq!(
+            tag(
+                a,
+                Some(ContactAsset::NatureSolid),
+                Some("Canopy icicle"),
+                false,
+                false,
+                false
+            ),
+            Some(SceneContactTag::SolidBlocker)
+        );
+        assert_eq!(
+            tag(
+                a,
+                None,
+                Some("Vegetation snow surface batch"),
+                false,
+                false,
+                false
+            ),
+            Some(SceneContactTag::SnowSurface(a.to_bits()))
+        );
+        assert_eq!(
+            tag(
+                a,
+                Some(ContactAsset::Other),
+                Some("Vegetation snow surface batch"),
+                false,
+                false,
+                false
+            ),
+            None
+        );
+        for name in [
+            "Heat marker",
+            "Ground snow",
+            "Steam puff",
+            "Village fake",
+            "Woodland fake",
+            "Canopy icicle",
+        ] {
+            assert_eq!(tag(a, None, Some(name), false, false, false), None);
+        }
+        assert_eq!(
+            tag(
+                a,
+                None,
+                Some("Terraced cabin approach step"),
+                false,
+                false,
+                false
+            ),
+            Some(SceneContactTag::SolidBlocker)
+        );
+    }
     #[test]
     fn tilted_surface_shrinks_only_along_support_normal() {
         let transform = Affine3A::from_scale_rotation_translation(
