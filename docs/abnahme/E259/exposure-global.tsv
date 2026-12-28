@@ -1,0 +1,10 @@
+GLB	material	selection	triangles	m2	max_cm2	min_xyz_m	max_xyz_m	front_px	right_px	back_px	left_px	top_px	max_pct	node/primitive/triangle
+art/claude-cozy/villages/haeuser/huette_ausguck_lod0.glb	Lamp_Fenster	UV>4	92	0.499637	111.113	-1.520,1.190,-2.511	2.511,4.770,2.511	0	0	0	0	0	0.0	0/11/31
+art/claude-cozy/villages/haeuser/huette_ausguck_lod0.glb	Tank	UV>4	167	0.050624	5.366	-1.124,0.885,-1.560	0.497,1.945,2.026	0	0	0	0	0	0.0	0/30/251
+art/claude-cozy/villages/haeuser/huette_baecker_lod0.glb	Lamp_Fenster	UV>4	76	0.434691	123.763	-3.511,1.190,-2.411	2.695,2.340,2.411	0	0	0	0	0	0.0	0/11/87
+art/claude-cozy/villages/haeuser/huette_baecker_lod0.glb	Copper	UV>4	7	0.044435	91.463	-5.173,2.500,-1.403	-4.720,2.580,-1.061	0	0	0	0	0	0.0	0/28/2
+art/claude-cozy/villages/haeuser/huette_baecker_lod0.glb	Tank	UV>4	223	0.043615	5.366	-3.226,0.872,-1.464	2.460,2.024,2.199	0	0	0	0	0	0.0	0/29/698
+art/claude-cozy/villages/nebengebaeude/scheune_lod0.glb	Lamp_Fenster	UV>4	200	0.586431	140.867	-3.718,1.440,-3.060	3.718,5.310,4.614	0	0	0	0	0	0.0	0/9/47
+art/claude-cozy/villages/nebengebaeude/scheune_lod0.glb	Shade	UV>4	12	0.09504	79.201	-0.016,4.620,-5.478	0.016,5.500,-5.442	25	23	0	23	0	0.0265	0/14/7
+art/claude-cozy/villages/nebengebaeude/schuppen_lod0.glb	Lamp_Fenster	UV>4	44	0.088221	95.175	-1.416,1.240,-0.410	-1.384,1.960,0.410	0	0	0	0	0	0.0	0/7/41
+art/claude-cozy/villages/nebengebaeude/schuppen_lod0.glb	Brass	UV>4	14	0.003389	14.643	-1.100,1.043,-2.480	-1.090,1.212,-2.460	0	0	0	0	0	0.0	2/3/93

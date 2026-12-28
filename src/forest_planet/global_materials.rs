@@ -75,6 +75,7 @@ fn palette(
         TextureFormat::Rgba8Unorm,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
+    habitat.texture_descriptor.label = Some("E257_habitat");
     habitat.sampler = ImageSampler::linear();
     commands.insert_resource(Palette(ground.add(ExtendedMaterial {
         base: StandardMaterial {
@@ -124,7 +125,8 @@ fn stamp(local: &LocalLayout, pixels: &mut [u8]) -> Mat3 {
             VegetationKind::Birch | VegetationKind::Broadleaf => (3.8, 0.86, 0.14, 1., 0.),
             VegetationKind::Understory | VegetationKind::Deadwood => (2.5, 0.14, 0.98, 0.83, 0.),
             VegetationKind::ShorePlant => (1.3, 0., 0.43, 0.6, 1.),
-            VegetationKind::Meadow => continue,
+            // A tuft has no litter canopy, only a small contact shadow.
+            VegetationKind::Meadow => (0.62, 0., 0., 0.92, 0.),
         };
         let radius = radius * a.scale_hint as f32 * density;
         let p = Vec2::new(plant.position.x as f32, plant.position.z as f32) * density
@@ -148,7 +150,11 @@ fn stamp(local: &LocalLayout, pixels: &mut [u8]) -> Mat3 {
                 for (v, w) in pixels[idx..idx + 4].iter_mut().zip([
                     f * litter,
                     f * moss,
-                    t.powi(6) * contact,
+                    t.powi(if a.kind == VegetationKind::Meadow {
+                        3
+                    } else {
+                        6
+                    }) * contact,
                     f * reeds,
                 ]) {
                     *v = (*v).max((w * 255.).round() as u8);
@@ -189,9 +195,11 @@ fn paint_chunks(
                     .insert(MeshMaterial3d(palette.0.clone()));
             }
             StreamSurfaceLayer::Water => {
-                // A translucent lake must not stamp an opaque disk shadow
-                // on the bed or occlude the light at its own shoreline.
-                commands.entity(entity).insert(bevy::light::NotShadowCaster);
+                // A transparent tint has no second opaque surface. Keep
+                // the one cast shadow on the bed visible through the lake.
+                commands
+                    .entity(entity)
+                    .insert((bevy::light::NotShadowCaster, bevy::light::NotShadowReceiver));
                 let Some(Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
                     unreachable!()
                 };
@@ -476,6 +484,7 @@ mod tests {
                 if standard {
                     wet += 1;
                     assert!(w.get::<bevy::light::NotShadowCaster>(e).is_some());
+                    assert!(w.get::<bevy::light::NotShadowReceiver>(e).is_some());
                 }
             }
         }
