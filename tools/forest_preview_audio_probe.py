@@ -25,6 +25,7 @@ from pathlib import Path, PurePosixPath
 PREVIEW = "examples/forest_planet_play.rs"
 ECONOMY = "src/forest_planet/preview_economy.rs"
 DECODER = "src/audio/pcm.rs"
+ADAPTER = "src/forest_planet/preview_audio.rs"
 MIX_ROLES = {
     "wind": "audio/ice_layers/forest_wind.wav",
     "snow_step": "audio/ice_layers/step_schnee.wav",
@@ -281,10 +282,13 @@ def catalog_and_balance(economy_src: str, balancing: dict) -> tuple[list[dict], 
     return supported, unsupported
 
 
-def check_wiring(preview_src: str, economy_src: str, decoder_src: str) -> dict:
+def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_src: str) -> dict:
     """Fail closed if the currently audited Rust cue wiring changes structurally."""
     src = compact(preview_src)
     decoder = compact(decoder_src)
+    # Exclude tests from source-token checks: test assertions must never make
+    # a missing production branch appear to be wired.
+    adapter = compact(adapter_src.split("#[cfg(test)]", 1)[0])
     literal(src, "ForestEconomy::load(&PathBuf::from(&asset_root),sandbox)", "runtime balancing root")
     literal(compact(economy_src), '.join("balancing.toml")', "native balancing file")
     literal(src, ".add_audio_source::<pcm::PcmClip>()", "PCM source registered")
@@ -304,12 +308,85 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str) -> dict:
             "Native sound update system not registered")
     literal(src, "letcue=ifpatch.frost(p.x,p.z)>0.4{audio.snow.clone()}else{audio.ground.clone()}", "surface-dependent step selection")
     literal(src, "AudioPlayer(cue),PlaybackSettings::DESPAWN.with_volume", "step playback")
-    literal(src, "ifstate.hot&&patch.revision!=*heat", "heat revision trigger")
-    literal(src, "*heat=patch.revision", "once per observed revision")
-    literal(src, ".tool_cues.get(&economy.selected().id).cloned().unwrap_or_else(||audio.heat.clone())",
-            "heat playback selects actual purchased/selected tool ID")
-    require("PlaybackSettings::DESPAWN.with_volume" in src[src.index("ifstate.hot&&patch.revision!=*heat"):],
-            "One-shot cue playback not wired")
+    literal(src, '#[path="../src/forest_planet/preview_audio.rs"]modpreview_audio;', "native heat adapter module loaded")
+    literal(src, "mutheat:Local<preview_audio::PreviewHeatAudio>", "one persistent native heat adapter")
+    literal(src, "clips:Res<Assets<pcm::PcmClip>>", "actual loaded PCM durations available")
+    literal(src, "lettool=economy.selected();", "selected native tool")
+    literal(src, "lethandle=audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);",
+            "heat lookup uses selected tool ID and original fallback")
+    literal(src, "letcue=clips.get(handle).map(|c|(handle,c.seconds()));",
+            "actual loaded cue duration forwarded")
+    call = re.search(
+        r"heat\.tick\(&mutcommands,time\.delta_secs\(\),state\.hot&&tool\.supported,"
+        r"patch\.revision,&tool\.id,tool\.pulse_s,cue,([0-9.]+),?\);", src,
+    )
+    require(call is not None, "Native heat adapter contact/receipt/selected cue/cadence forwarding mismatch")
+    assert call is not None
+    heat_gain = number(float(call.group(1)), "heat adapter gain")
+    require(heat_gain <= 1.0, "Native heat playback gain > 1")
+    sound_match = re.search(r"fnsound\(.*?(?=fn[a-zA-Z_])", src)
+    require(sound_match is not None, "Native sound update body not found")
+    assert sound_match is not None
+    sound_body = sound_match.group(0)
+    require(sound_body.count("AudioPlayer(") == 1 and sound_body.count("heat.tick(") == 1,
+            "Native sound bypasses bounded adapter or has duplicate heat playback")
+    require("ifstate.hot&&patch.revision!=*heat" not in sound_body,
+            "Former revision-triggered direct playback remains in sound")
+
+    # The exact adapter lifecycle must still be one tracked Entity, with an
+    # old voice removed before a replacement and loop/one-shot selected from
+    # actual loaded duration and configured numerical cadence.
+    literal(adapter, "pubstructPreviewHeatAudio{cadence:HeatCadence,voice:Option<Entity>,}",
+            "adapter has exactly one optional tracked voice")
+    literal(adapter, "letusable=cue.is_some()&&gain.is_finite()&&gain>0.0&&gain<=1.0;",
+            "missing/invalid cue fails closed")
+    literal(adapter, "letduration=cue.map_or(0.0,|(_,seconds)|seconds);", "adapter forwards actual duration")
+    literal(adapter, "letdecision=self.cadence.tick(dt_s,valid_contact&&usable,revision,tool_id,pulse_s,duration,);",
+            "adapter forwards contact, receipt, selected tool and cue cadence")
+    literal(adapter, "ifdecision.stop||decision.play.is_some(){ifletSome(entity)=self.voice.take(){commands.entity(entity).try_despawn();",
+            "stop old voice Entity before starting replacement")
+    literal(adapter, "HeatPlayback::Impulse=>PlaybackSettings::DESPAWN", "short impulses self-despawn")
+    literal(adapter, "HeatPlayback::ContinuousLoop=>PlaybackSettings::LOOP", "continuous hold uses a single loop")
+    literal(adapter, "self.voice=Some(commands.spawn((AudioPlayer(handle.clone()),settings.with_volume(Volume::Linear(gain)),)).id(),);",
+            "only one new Entity stores the chosen original PCM handle")
+    require(adapter.count("AudioPlayer(") == 1 and adapter.count("commands.spawn(") == 1,
+            "Adapter has another unbounded AudioPlayer spawn path")
+    require(adapter.index("commands.entity(entity).try_despawn()") < adapter.index("commands.spawn("),
+            "Replacement order does not stop old voice before spawn")
+
+    literal(adapter, "ifduration_sasf64>pulse_sasf64+TIME_EPS{Self::ContinuousLoop}else{Self::Impulse}",
+            "clip longer than pulse spacing is held loop, not a repeatedly spawned one-shot")
+    literal(adapter, "decision.stop|=self.voice_started;self.tool_id=None;self.mode=None;self.voice_started=false;self.impulse_wait_s=0.0;",
+            "clearing contact or switching resets previous playback state")
+    literal(adapter, "letlast=self.observed_revision.replace(revision);", "revision receipts consumed once")
+    literal(adapter, "letnew_receipt=last.is_some_and(|r|revision>r);", "only fresh positive revision can start sound")
+    literal(adapter, "letreset=last.is_some_and(|r|revision<r);", "world revision reset stops sound")
+    literal(adapter, "ifreset||!valid_contact||!valid_dt||tool_id.is_empty()||!pulse_s.is_finite()||pulse_s<=0.0||!duration_s.is_finite()||duration_s<=0.0||duration_s>120.0{self.clear_voice(&mutdecision);returndecision;}",
+            "release/lost contact/invalid timing/clip/reset stops heat")
+    literal(adapter, "ifself.tool_id.as_deref()!=Some(tool_id)||self.mode!=Some(mode){self.clear_voice(&mutdecision);",
+            "tool switch clears old voice")
+    literal(adapter, "if!new_receipt||self.global_wait_s>TIME_EPS{returndecision;}",
+            "no stale receipt or rapid source retrigger")
+    literal(adapter, "HeatPlayback::ContinuousLoopifself.voice_started=>returndecision",
+            "continuous loop does not retrigger at numerical heat cadence")
+    literal(adapter, "HeatPlayback::Impulseifself.impulse_wait_s>TIME_EPS=>returndecision",
+            "impulse waits for cadence and previous clip")
+    literal(adapter, "decision.stop|=self.voice_started;decision.play=Some(mode);self.voice_started=true;self.global_wait_s=MIN_START_GAP_S;",
+            "new receipt has bounded single-voice replacement")
+    literal(adapter, "self.impulse_wait_s=MIN_START_GAP_S.max(pulse_sasf64).max(duration_sasf64);",
+            "impulses cannot stack before clip or pulse interval ends")
+    literal(adapter, "self.global_wait_s=(self.global_wait_s-dt).max(0.0);",
+            "global start wait advances monotonically")
+    literal(adapter, "self.impulse_wait_s=(self.impulse_wait_s-dt).max(0.0);",
+            "impulse wait advances monotonically")
+    cadence_constants = {}
+    for key in ("MIN_START_GAP_S", "TIME_EPS"):
+        match = re.search(r"const" + key + r":f64=([0-9.eE+\-]+);", adapter)
+        require(match is not None, f"Native audio scheduler timing not found: {key}")
+        assert match is not None
+        cadence_constants[key] = number(float(match.group(1)), key)
+    require(cadence_constants["TIME_EPS"] < cadence_constants["MIN_START_GAP_S"],
+            "Native source-start timing epsilon defeats guard")
     literal(decoder, 'bytes.get(..4)!=Some(b"RIFF")', "Rust RIFF decoder")
     literal(decoder, "data.push(sum/channelsasf32)", "Rust mono downmix")
     literal(decoder, "sample.clamp(-1.0,1.0)", "Rust PCM clamp")
@@ -328,16 +405,20 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str) -> dict:
         "static_source_contract": "pass",
         "wind_loop_gain": gain_after("AudioPlayer(wind)"),
         "step_one_shot_gain": gain_after("AudioPlayer(cue)"),
-        "heat_one_shot_gain": gain_after("ifstate.hot&&patch.revision!=*heat"),
+        "heat_voice_gain": heat_gain,
+        "max_tracked_heat_voice_entities": 1,
+        "min_source_start_gap_s": cadence_constants["MIN_START_GAP_S"],
+        "scheduler_time_epsilon_s": cadence_constants["TIME_EPS"],
         "runtime_fallback": MIX_ROLES["heat_fallback"],
-        "note": "The original decoder, lookup and cue trigger are source-checked, not heard.",
+        "note": "Original decoder, selected-tool forwarding and one-voice lifecycle are source-checked. "
+                "Actual device playback, mixer and listening are not measured.",
     }
 
 
 def audit(candidate: Path, runtime: Path) -> dict:
     require(candidate.is_dir() and runtime.is_dir(), "Candidate or staged asset root missing")
     head = git_text(candidate, "rev-parse", "--verify", "HEAD")
-    source_snapshot = {name: read(under(candidate, name)) for name in (PREVIEW, ECONOMY, DECODER)}
+    source_snapshot = {name: read(under(candidate, name)) for name in (PREVIEW, ECONOMY, DECODER, ADAPTER)}
     sources = {name: decode_utf8(data, name) for name, data in source_snapshot.items()}
     manifest_bytes = read(under(runtime, "forest/asset-manifest.json"))
     try:
@@ -356,7 +437,7 @@ def audit(candidate: Path, runtime: Path) -> dict:
     except tomllib.TOMLDecodeError as exc:
         raise AuditError(f"Invalid staged tool balancing: {exc}") from exc
     supported, unsupported = catalog_and_balance(sources[ECONOMY], balancing)
-    wiring = check_wiring(sources[PREVIEW], sources[ECONOMY], sources[DECODER])
+    wiring = check_wiring(sources[PREVIEW], sources[ECONOMY], sources[DECODER], sources[ADAPTER])
 
     required = {f"assets/{tool['cue']}" for tool in supported}
     required.update(f"assets/{path}" for path in MIX_ROLES.values())
@@ -373,24 +454,36 @@ def audit(candidate: Path, runtime: Path) -> dict:
         info["native_wired"] = source in required
         audio[info["runtime"]] = info
 
-    overlaps = []
+    legacy_overlaps = []
+    loops = []
+    impulses = []
+    # Match the Rust decision's actual f32 cue duration and pulse interval;
+    # neither the label nor the legacy estimate measures audible playback.
+    f32 = lambda v: struct.unpack("<f", struct.pack("<f", v))[0]
     for tool in supported:
         stats = audio[tool["cue"]]
         duration = stats["frames"] / stats["sample_rate_hz"]
         interval = tool["effective_pulse_interval_s"]
-        # The current code spawns one AudioPlayer per observed patch revision.
-        # This is an upper estimate at nominal cadence, NOT measured polyphony.
         estimate = max(1, math.ceil(duration / interval - 1e-10))
-        tool["nominal_max_simultaneous_oneshots_if_every_pulse_triggers"] = estimate
+        tool["legacy_nominal_overlap_if_every_pulse_spawned"] = estimate
+        tool["scheduled_max_tracked_heat_voice_entities"] = 1
+        actual_duration = f32(f32(stats["frames"]) / f32(stats["sample_rate_hz"]))
+        mode = ("continuous_loop" if actual_duration > f32(interval) + wiring["scheduler_time_epsilon_s"]
+                else "impulse")
+        tool["scheduled_playback_mode"] = mode
+        if mode == "continuous_loop":
+            loops.append(tool["id"])
+        else:
+            impulses.append(tool["id"])
         if estimate > 1:
-            overlaps.append(tool["id"])
+            legacy_overlaps.append(tool["id"])
     by_hash: dict[str, list[str]] = {}
     for path, stats in audio.items():
         by_hash.setdefault(stats["sha256"], []).append(path)
 
     # Read candidate source hashes and ensure files weren't changing under us.
     source_proof = []
-    for name in (PREVIEW, ECONOMY, DECODER):
+    for name in (PREVIEW, ECONOMY, DECODER, ADAPTER):
         data = source_snapshot[name]
         require(data == read(under(candidate, name)), f"Candidate source changed during audit: {name}")
         tracked = git(candidate, "show", f"{head}:{name}")
@@ -415,8 +508,11 @@ def audit(candidate: Path, runtime: Path) -> dict:
         "native_non_tool_cues": MIX_ROLES,
         "additional_staged_but_not_wired_wavs": sorted(manifest_wavs - {name.removeprefix("assets/") for name in required}),
         "identical_audio_content_groups": sorted(paths for paths in by_hash.values() if len(paths) > 1),
-        "potential_overlap_at_nominal_cadence": overlaps,
-        "overlap_note": "Duration/cadence estimate only; actual voice pooling, overlap, volume and listening not verified.",
+        "legacy_overlap_candidates_avoided_by_scheduler_contract": legacy_overlaps,
+        "scheduled_continuous_loop_tools": loops,
+        "scheduled_impulse_tools": impulses,
+        "overlap_note": "Legacy duration/cadence estimate is now addressed by the source-checked single-voice scheduler. "
+                        "Actual audio output, gain balance, loop seam and listening remain unmeasured.",
         "wav_count": len(audio), "wavs": list(audio.values()),
     }
 
@@ -432,6 +528,8 @@ def synthetic_wav(samples: list[int], channels: int = 1, rate: int = 48000, alig
 
 # Synthetic source contract excerpt used solely to exercise rejection paths.
 SYNTHETIC_PREVIEW = '''
+#[path = "../src/forest_planet/preview_audio.rs"]
+mod preview_audio;
 ForestEconomy::load(&PathBuf::from(&asset_root), sandbox);
 .add_audio_source::<pcm::PcmClip>()
 .add_systems(Update, (control, warm, sound, proof))
@@ -447,12 +545,71 @@ let audio=PreviewAudio{tool_cues,snow:clip("audio/ice_layers/step_schnee.wav"),
  ground:clip("audio/world/step_ground.wav"),heat:clip("audio/world/burner.wav")};
 commands.insert_resource(audio);
 AudioPlayer(wind),PlaybackSettings::LOOP.with_volume(bevy::audio::Volume::Linear(0.15));
-let cue = if patch.frost(p.x,p.z)>0.4 {audio.snow.clone()}else{audio.ground.clone()};
-AudioPlayer(cue), PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2));
-if state.hot && patch.revision != *heat {
- *heat=patch.revision;
- AudioPlayer(audio.tool_cues.get(&economy.selected().id).cloned().unwrap_or_else(||audio.heat.clone())),
- PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.12));
+fn sound(mut heat: Local<preview_audio::PreviewHeatAudio>, clips: Res<Assets<pcm::PcmClip>>) {
+ let cue = if patch.frost(p.x,p.z)>0.4 {audio.snow.clone()}else{audio.ground.clone()};
+ AudioPlayer(cue), PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2));
+ let tool = economy.selected();
+ let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
+ let cue = clips.get(handle).map(|c| (handle, c.seconds()));
+ heat.tick(&mut commands, time.delta_secs(), state.hot && tool.supported,
+           patch.revision, &tool.id, tool.pulse_s, cue, 0.12,);
+}
+fn next_system() {}
+'''
+SYNTHETIC_ADAPTER = '''
+const MIN_START_GAP_S: f64 = 0.05;
+const TIME_EPS: f64 = 0.00001;
+fn from_cadence(duration_s:f32,pulse_s:f32) -> Self {
+ if duration_s as f64 > pulse_s as f64 + TIME_EPS {Self::ContinuousLoop} else {Self::Impulse}
+}
+fn clear_voice(&mut self, decision:&mut HeatAudioDecision) {
+ decision.stop |= self.voice_started;
+ self.tool_id = None;
+ self.mode = None;
+ self.voice_started = false;
+ self.impulse_wait_s = 0.0;
+}
+fn scheduler_tick() {
+ self.global_wait_s = (self.global_wait_s - dt).max(0.0);
+ self.impulse_wait_s = (self.impulse_wait_s - dt).max(0.0);
+ let last = self.observed_revision.replace(revision);
+ let new_receipt = last.is_some_and(|r| revision > r);
+ let reset = last.is_some_and(|r| revision < r);
+ if reset || !valid_contact || !valid_dt || tool_id.is_empty() ||
+ !pulse_s.is_finite() || pulse_s <= 0.0 || !duration_s.is_finite() ||
+ duration_s <= 0.0 || duration_s > 120.0 {
+ self.clear_voice(&mut decision); return decision;
+ }
+ if self.tool_id.as_deref() != Some(tool_id) || self.mode != Some(mode) {
+ self.clear_voice(&mut decision);
+ }
+ if !new_receipt || self.global_wait_s > TIME_EPS {return decision;}
+ match mode {
+ HeatPlayback::ContinuousLoop if self.voice_started => return decision,
+ HeatPlayback::Impulse if self.impulse_wait_s > TIME_EPS => return decision,
+ _ => {}
+ }
+ decision.stop |= self.voice_started;
+ decision.play = Some(mode);
+ self.voice_started = true;
+ self.global_wait_s = MIN_START_GAP_S;
+ if mode == HeatPlayback::Impulse {
+ self.impulse_wait_s = MIN_START_GAP_S.max(pulse_s as f64).max(duration_s as f64);
+ }
+}
+pub struct PreviewHeatAudio {cadence:HeatCadence, voice:Option<Entity>,}
+fn adapter_tick() {
+ let usable = cue.is_some() && gain.is_finite() && gain > 0.0 && gain <= 1.0;
+ let duration = cue.map_or(0.0, |(_,seconds)|seconds);
+ let decision = self.cadence.tick(dt_s,valid_contact && usable,revision,tool_id,pulse_s,duration,);
+ if decision.stop || decision.play.is_some() {
+ if let Some(entity)=self.voice.take() { commands.entity(entity).try_despawn(); }
+ }
+ let settings = match mode {
+ HeatPlayback::Impulse=>PlaybackSettings::DESPAWN,
+ HeatPlayback::ContinuousLoop=>PlaybackSettings::LOOP,
+ };
+ self.voice=Some(commands.spawn((AudioPlayer(handle.clone()), settings.with_volume(Volume::Linear(gain)),)).id(),);
 }
 '''
 SYNTHETIC_ECONOMY = '''
@@ -500,14 +657,32 @@ class AudioProbeSelfTests(unittest.TestCase):
             verify_asset_bytes(source, wav, wav[:-1]+b"!", entry)
 
     def test_source_wiring_mismatch(self):
-        result = check_wiring(SYNTHETIC_PREVIEW, SYNTHETIC_ECONOMY, SYNTHETIC_DECODER)
+        result = check_wiring(SYNTHETIC_PREVIEW, SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
         self.assertEqual(result["static_source_contract"], "pass")
+        self.assertEqual(result["max_tracked_heat_voice_entities"], 1)
         with self.assertRaisesRegex(AuditError, "identity/path"):
             check_wiring(SYNTHETIC_PREVIEW.replace("audio/tools/{}.wav", "audio/tools/wrong.wav"),
-                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER)
+                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
         with self.assertRaisesRegex(AuditError, "selected tool ID"):
-            check_wiring(SYNTHETIC_PREVIEW.replace(".get(&economy.selected().id)", ".get(&other.id)"),
-                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER)
+            check_wiring(SYNTHETIC_PREVIEW.replace(".get(&tool.id)", ".get(&other.id)"),
+                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
+        with self.assertRaisesRegex(AuditError, "contact/receipt"):
+            check_wiring(SYNTHETIC_PREVIEW.replace("state.hot && tool.supported", "state.hot"),
+                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
+
+    def test_adapter_cadence_and_lifecycle_mismatch(self):
+        for old, new, error in (
+            ("try_despawn()", "do_nothing()", "stop old voice"),
+            ("ContinuousLoop=>PlaybackSettings::LOOP", "ContinuousLoop=>PlaybackSettings::DESPAWN", "single loop"),
+            ("ContinuousLoop if self.voice_started", "ContinuousLoop if false", "does not retrigger"),
+            ("if !new_receipt || self.global_wait_s > TIME_EPS", "if false", "no stale receipt"),
+            ("if reset || !valid_contact", "if reset || true", "release/lost contact"),
+        ):
+            with self.subTest(old=old):
+                self.assertIn(old, SYNTHETIC_ADAPTER)
+                with self.assertRaisesRegex(AuditError, error):
+                    check_wiring(SYNTHETIC_PREVIEW, SYNTHETIC_ECONOMY, SYNTHETIC_DECODER,
+                                 SYNTHETIC_ADAPTER.replace(old, new, 1))
 
     def test_catalog_mode_and_mismatch(self):
         balancing = {"werkzeuge": {
@@ -560,7 +735,10 @@ def main() -> int:
             role = "wired" if wav["native_wired"] else "staged-only"
             print(f"{role} {wav['runtime']} duration={wav['duration_s']:.3f}s "
                   f"peak={wav['mono_peak']:.4f} rms={wav['mono_rms']:.4f} sha256={wav['sha256']}")
-        print(f"Nominal retrigger overlap candidates (not measured): {', '.join(report['potential_overlap_at_nominal_cadence'])}")
+        print(f"Legacy nominal overlap candidates addressed by one-voice scheduler (not actual mix measurement): "
+              f"{', '.join(report['legacy_overlap_candidates_avoided_by_scheduler_contract'])}")
+        print(f"Scheduled modes: {len(report['scheduled_continuous_loop_tools'])} continuous loops, "
+              f"{len(report['scheduled_impulse_tools'])} impulses; one tracked heat voice")
     return 0
 
 
