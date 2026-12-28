@@ -940,10 +940,15 @@
         "src/forest_planet/tool_vfx",
         "tools/tool_vfx",
         "assets/tool_vfx",
-        "docs/abnahme/tool_vfx"
+        "docs/abnahme/tool_vfx",
+        "examples/forest_planet_play.rs",
+        "tickets/E260.md",
+        "tickets/E261.md",
+        "tickets/E262.md",
+        "tickets/E263.md"
       ],
-      "note": "Lasse: E260–263. Reine Darstellung. tools/tool_vfx/e{260,261,262}.py render(id, phase 0..1) -> PIL RGBA 256x128, Ursprung links mittig, Ziel rechts. E263 Atlas, Bevy Pool und Eingang aus bestätigten Zuständen. Kernteam behält Einstieg.",
-      "updated": "2026-12-28T17:23:23+00:00"
+      "note": "E260–263: reine VFX plus freie lokale E247-Beispielanbindung. Globaler Einstieg bleibt Kernteam.",
+      "updated": "2026-12-28T17:26:13+00:00"
     },
     {
       "task": "E259-DOCK",
@@ -985,5 +990,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:25:30+00:00"
+  "reported_at": "2026-12-28T17:26:14+00:00"
 }
