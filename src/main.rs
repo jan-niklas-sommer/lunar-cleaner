@@ -9,6 +9,7 @@ mod balancing;
 mod cozy_asset_catalog;
 mod cozy_asset_preview;
 mod cozy_texture_mips;
+mod cozy_blockhouse;
 #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
 mod dev;
 mod e226_sky_preview;
@@ -132,6 +133,7 @@ fn main() {
         .add_plugins(models::ModelsPlugin)
         .add_plugins(cozy_asset_preview::CozyAssetPreviewPlugin)
         .add_plugins(cozy_texture_mips::CozyTextureMipsPlugin)
+        .add_plugins(cozy_blockhouse::CozyBlockhousePlugin)
         .add_plugins(menu::MenuPlugin)
         .add_plugins(studio::StudioPlugin {
             gpu_diagnostics: std::env::var_os("EISPLANET_STUDIO_GPU").is_some(),
