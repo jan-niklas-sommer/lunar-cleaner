@@ -3,7 +3,7 @@
 //! selected tool's configured reach and the current Patch surface sampler,
 //! then routes a Ground or Local target to its existing authority exactly once.
 
-use crate::preview_aim::{AimRay, ContactKind, first_contact};
+use crate::preview_aim::{AimRay, ContactKind, SceneKind, first_contact};
 use crate::preview_scene_contact::{SceneContactError, SceneContactQuery};
 use bevy::math::{Vec2, Vec3};
 
@@ -68,14 +68,27 @@ pub fn resolve_contact(
     origin: Vec3,
     forward: Vec3,
     reach_m: f32,
-    mut terrain: impl FnMut(Vec2) -> Option<GroundSurface>,
+    terrain: impl FnMut(Vec2) -> Option<GroundSurface>,
 ) -> ContactOutcome {
+    resolve_contact_with_surface(scene, origin, forward, reach_m, terrain).0
+}
+
+/// Same authority decision as resolve_contact, with optional world point
+/// and facing normal for rendering. Blockers can have a surface but never
+/// a target. Terrain currently supplies a provisional upright normal.
+pub fn resolve_contact_with_surface(
+    scene: &SceneContactQuery<'_, '_>,
+    origin: Vec3,
+    forward: Vec3,
+    reach_m: f32,
+    mut terrain: impl FnMut(Vec2) -> Option<GroundSurface>,
+) -> (ContactOutcome, Option<(Vec3, Vec3)>) {
     let Some(ray) = AimRay::new(origin, forward, reach_m) else {
-        return ContactOutcome::InvalidRay;
+        return (ContactOutcome::InvalidRay, None);
     };
-    let hits = match scene.collect(ray) {
+    let hits = match scene.collect_with_surfaces(ray) {
         Ok(hits) => hits,
-        Err(error) => return ContactOutcome::SceneUnavailable(error),
+        Err(error) => return (ContactOutcome::SceneUnavailable(error), None),
     };
     let mut invalid_terrain = false;
     let contact = first_contact(
@@ -88,33 +101,45 @@ pub fn resolve_contact(
             }
             Some(sample.height_m)
         },
-        hits,
+        hits.iter().map(|h| h.hit),
     );
     if invalid_terrain {
-        return ContactOutcome::InvalidTerrain;
+        return (ContactOutcome::InvalidTerrain, None);
     }
     let Some(contact) = contact else {
-        return ContactOutcome::Miss;
+        return (ContactOutcome::Miss, None);
     };
     let world_xz = Vec2::new(contact.point.x, contact.point.z);
-    let surface = match contact.kind {
-        ContactKind::SolidBlocker => return ContactOutcome::Blocked,
-        ContactKind::OutsidePatch => return ContactOutcome::OutsidePatch,
-        ContactKind::LocalSnow(id) => ThawSurface::Local(id),
+    // Match the exact winning candidate, not merely the nearest distance.
+    // A coincident blocker or a smaller snow ID can win the authority tie.
+    let geometry = |kind| {
+        hits.iter()
+            .find(|h| h.hit.distance_m == contact.distance_m && h.hit.kind == kind)
+            .and_then(|h| h.surface)
+    };
+    let (surface, visual) = match contact.kind {
+        ContactKind::SolidBlocker => {
+            return (ContactOutcome::Blocked, geometry(SceneKind::SolidBlocker));
+        }
+        ContactKind::OutsidePatch => return (ContactOutcome::OutsidePatch, None),
+        ContactKind::LocalSnow(id) => {
+            (ThawSurface::Local(id), geometry(SceneKind::SnowSurface(id)))
+        }
         ContactKind::GroundSnow => {
             // Bare earth still blocks everything behind it. The ray marcher
             // uses the real visible surface height regardless of frost state,
             // then we ask the caller's authority whether snow remains there.
             let Some(sample) = terrain(world_xz) else {
-                return ContactOutcome::OutsidePatch;
+                return (ContactOutcome::OutsidePatch, None);
             };
             if !sample.height_m.is_finite() {
-                return ContactOutcome::InvalidTerrain;
+                return (ContactOutcome::InvalidTerrain, None);
             }
+            let visual = Some((contact.point, Vec3::Y));
             if !sample.snow_present {
-                return ContactOutcome::BareTerrain;
+                return (ContactOutcome::BareTerrain, visual);
             }
-            ThawSurface::Ground
+            (ThawSurface::Ground, visual)
         }
     };
     // Preserve the actual 3D contact and its x/z projection. The selected
@@ -124,14 +149,17 @@ pub fn resolve_contact(
         || contact.distance_m < 0.
         || contact.distance_m > ray.reach_m()
     {
-        return ContactOutcome::InvalidRay;
+        return (ContactOutcome::InvalidRay, None);
     }
-    ContactOutcome::Target(ThawTarget {
-        point: contact.point,
-        world_xz,
-        distance_m: contact.distance_m,
-        surface,
-    })
+    (
+        ContactOutcome::Target(ThawTarget {
+            point: contact.point,
+            world_xz,
+            distance_m: contact.distance_m,
+            surface,
+        }),
+        visual,
+    )
 }
 
 #[cfg(test)]
@@ -214,6 +242,68 @@ mod tests {
             e.insert(tag);
         }
         e.id()
+    }
+
+    #[test]
+    fn sloping_wall_returns_facing_geometry_without_authorizing_thaw() {
+        for reverse in [false, true] {
+            let mut world = make_world();
+            let mut face = [[0., 0., 0.3], [1., 0., 0.8], [0., 1., 0.3]];
+            if reverse {
+                face.swap(1, 2);
+            }
+            spawn(
+                &mut world,
+                mesh(face.to_vec(), None),
+                Some(SceneContactTag::SolidBlocker),
+                true,
+            );
+            // Even a slightly closer snow layer loses to this coincident blocker.
+            spawn(
+                &mut world,
+                mesh(wall(0.39995).to_vec(), None),
+                Some(SceneContactTag::SnowSurface(42)),
+                true,
+            );
+            let mut state = SystemState::<SceneContactQuery>::new(&mut world);
+            let scene = state.get(&world).unwrap();
+            let origin = Vec3::new(0.2, 0.1, 0.);
+            let (outcome, visual) =
+                resolve_contact_with_surface(&scene, origin, Vec3::Z, 1., ground(-1., true));
+            assert_eq!(outcome, ContactOutcome::Blocked);
+            assert!(outcome.target().is_none());
+            assert_eq!(
+                outcome,
+                resolve_contact(&scene, origin, Vec3::Z, 1., ground(-1., true))
+            );
+            let (point, normal) = visual.unwrap();
+            assert!(point.distance(Vec3::new(0.2, 0.1, 0.4)) < 1e-5);
+            assert!(normal.distance(Vec3::new(0.5, 0., -1.).normalize()) < 1e-5);
+        }
+    }
+
+    #[test]
+    fn shader_discard_uses_the_second_triangles_geometry() {
+        let mut world = make_world();
+        let mut triangles = wall(0.15).to_vec();
+        triangles.extend([[0., 0., 0.3], [1., 0., 0.3], [0., 1., 0.8]]);
+        spawn(
+            &mut world,
+            mesh(triangles, Some(vec![0., 0., 0., 1., 1., 1.])),
+            Some(SceneContactTag::ShaderVertexAlpha(5)),
+            true,
+        );
+        let mut state = SystemState::<SceneContactQuery>::new(&mut world);
+        let scene = state.get(&world).unwrap();
+        let origin = Vec3::new(0.1, 0.2, 0.);
+        let (outcome, visual) =
+            resolve_contact_with_surface(&scene, origin, Vec3::Z, 1., ground(-1., true));
+        let target = outcome.target().unwrap();
+        let (point, normal) = visual.unwrap();
+        assert_eq!(target.surface, ThawSurface::Local(5));
+        assert!(point.distance(target.point) < 1e-5);
+        assert!(point.distance(Vec3::new(0.1, 0.2, 0.4)) < 1e-5);
+        assert!(normal.distance(Vec3::new(0., 0.5, -1.).normalize()) < 1e-5);
     }
 
     #[test]
