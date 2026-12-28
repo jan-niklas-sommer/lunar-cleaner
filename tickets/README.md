@@ -28,7 +28,7 @@ Nach dem ersten spielbaren Vertical Slice E247 folgen unabhängig koordinierte G
 | [E253 · Waldplanet: warmes Feuerlicht, Glut, Dampf und Heat-FX](E253.md) | E247 |
 | [E254 · Waldplanet: stilisiertes lebendiges Wasser und Reflexionen](E254.md) | E247 |
 | [E255 · Waldplanet: lebendige Natur, Wind und erwachende Cozy-Dörfer](E255.md) | E248 |
-| [E256 · Waldplanet: integrierter Cozy-Grafikpass, Qualitätsprofile und Performance](E256.md) | E251 E252 E253 E254 E255 E257 E258 E259 E263 |
+| [E256 · Waldplanet: integrierter Cozy-Grafikpass, Qualitätsprofile und Performance](E256.md) | E251 E252 E253 E254 E255 E257 E258 E259 E263 E264 |
 | [E257 · Waldplanet: hochauflösende Cozy-Boden- und Wegmaterialien](E257.md) | E247 |
 | [E258 · Waldplanet: natürliche Ufer, Seegrund und Terrain-Materialübergänge](E258.md) | E247 |
 | [E259 · Waldplanet: Materialaudit für Natur, Dorfdetails und Infrastruktur](E259.md) | E247 E246 |
@@ -36,6 +36,7 @@ Nach dem ersten spielbaren Vertical Slice E247 folgen unabhängig koordinierte G
 | [E261 · Waldplanet: stilisierte Brenner- und Flammen-VFX](E261.md) | E247 |
 | [E262 · Waldplanet: eigenständige fantastische Lava- und Plasma-VFX](E262.md) | E247 |
 | [E263 · Waldplanet: gemeinsame Werkzeug-VFX-Integration und Qualitätsabnahme](E263.md) | E260 E261 E262 E253 E251 |
+| [E264 · Waldplanet: dynamisches Wetter, Blizzard-Whiteout und Schutz in Hütten](E264.md) | E247 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
