@@ -331,6 +331,15 @@ impl FrostSurface {
             Some(FrostTileState::Mixed(v)) => v[i],
         })
     }
+    /// Conservative read-only tile query for the streamed visual shell.
+    /// A valid omitted or mixed tile is not certified completely clear.
+    pub fn tile_is_clear(&self, key: FrostTileKey) -> Option<bool> {
+        let count = self.face_resolution / self.tile_edge();
+        if key.x >= count || key.y >= count {
+            return None;
+        }
+        Some(matches!(self.tiles.get(&key), Some(FrostTileState::Clear)))
+    }
     pub fn frost_at(&self, direction: DVec3) -> Option<u8> {
         self.frost_cell(self.cell_at(direction)?)
     }
@@ -1764,6 +1773,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tile_clear_query_never_certifies_mixed_or_missing() {
+        let mut s = FrostSurface::new(12., 32).unwrap();
+        let key = FrostTileKey {
+            face: FrostFace::PosX,
+            x: 0,
+            y: 0,
+        };
+        assert_eq!(s.tile_is_clear(key), Some(false));
+        assert_eq!(
+            s.tile_is_clear(FrostTileKey {
+                face: FrostFace::PosX,
+                x: 99,
+                y: 0
+            }),
+            None
+        );
+        s.apply_disc(DVec3::X, 0.1, 128).unwrap();
+        assert_eq!(s.tile_is_clear(key), Some(false));
+        s.apply_disc(DVec3::X, 12. * std::f64::consts::PI, 255)
+            .unwrap();
+        assert_eq!(s.tile_is_clear(key), Some(true));
+    }
     #[test]
     fn full_planet_uses_only_clear_markers() {
         let mut s = FrostSurface::new(12.0, 32).unwrap();

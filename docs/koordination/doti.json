@@ -909,6 +909,16 @@
       ],
       "note": "Gemeinsame Mips für Kugel- und Lokalprobe, Kugelkameras. Eigene Dateien.",
       "updated": "2026-12-28T16:46:03+00:00"
+    },
+    {
+      "task": "E259-TSV",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E259"
+      ],
+      "note": "Aktuelles Materialinventar aller 408 Paket-GLBs, UV- und Farbraumprüfung",
+      "updated": "2026-12-28T16:57:24+00:00"
     }
   ],
   "acks": [
@@ -939,5 +949,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:52:30+00:00"
+  "reported_at": "2026-12-28T16:57:24+00:00"
 }
