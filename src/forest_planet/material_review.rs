@@ -12,6 +12,8 @@ pub struct Review;
 struct Route {
     shots: Vec<Shot>,
     wait: usize,
+    pixel_probe: bool,
+    hidden_scene: Option<Entity>,
     index: usize,
     frame: usize,
     start: Instant,
@@ -72,6 +74,8 @@ impl Plugin for Review {
         app.insert_resource(Route {
             shots,
             wait: 0,
+            pixel_probe: std::env::var_os("FOREST_NATURE_PIXELS").is_some(),
+            hidden_scene: None,
             index: 0,
             frame: 0,
             start: Instant::now(),
@@ -147,9 +151,17 @@ fn track(
             v.y,
         )
     };
-    **camera = Transform::from_translation(point(shot.eye)).looking_at(point(shot.target), Vec3::Y);
+    // At a shallow bank the water can be above the whole plant. Keep the
+    // camera above water, but measure the aim height from the actual root.
+    let target = if let Some((stem, _)) = &shot.witness {
+        let (_, _, root) = nature.site(stem, shot.target.xz());
+        root.translation() + Vec3::Y * shot.target.y
+    } else {
+        point(shot.target)
+    };
+    **camera = Transform::from_translation(point(shot.eye)).looking_at(target, Vec3::Y);
     if route.frame == warmup && shot.witness.is_some() {
-        let Some(line) = nature.witness(shot, &server) else {
+        let Some((entity, line)) = nature.witness(shot, &server) else {
             route.wait += 1;
             assert!(
                 route.wait < 240,
@@ -158,6 +170,13 @@ fn track(
             );
             return;
         };
+        if route.pixel_probe {
+            assert_eq!(
+                shot.frames, 1,
+                "plant comparisons require a stationary shot"
+            );
+            route.hidden_scene = Some(entity);
+        }
         println!("{line}");
         route.wait = 0;
     }
@@ -174,7 +193,42 @@ fn track(
             }
         }
     }
-    if route.frame >= warmup {
+    // An opt-in three-frame comparison distinguishes a frustum candidate
+    // from a plant behind an opaque wall. Keep the camera and the selection
+    // fixed. Only the diagnostic middle image hides the loaded scene, after
+    // the first frame's culling pass. Allow visibility to propagate each way.
+    if route.frame >= warmup && shot.witness.is_some() && route.pixel_probe {
+        let scene = route.hidden_scene.expect("missing plant in pixel probe");
+        let suffix = match frame {
+            0 => {
+                commands.entity(scene).insert(Visibility::Hidden);
+                Some("000")
+            }
+            2 => {
+                commands.entity(scene).insert(Visibility::Inherited);
+                Some("omitted")
+            }
+            4 => {
+                let (restored, _) = nature.witness(shot, &server).expect("plant did not return");
+                assert_eq!(scene, restored);
+                route.hidden_scene = None;
+                Some("restored")
+            }
+            _ => None,
+        };
+        if let Some(suffix) = suffix {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(
+                    dir.join(format!("{}-{suffix}.png", shot.name)),
+                ));
+        }
+        if frame < 4 {
+            route.frame += 1;
+            return;
+        }
+        route.frame = warmup;
+    } else if route.frame >= warmup {
         if shot.name.starts_with("bench") {
             let gpu = diagnostics
                 .iter()
@@ -241,22 +295,34 @@ impl NatureView<'_, '_> {
         }
     }
 
-    fn witness(&self, shot: &Shot, server: &AssetServer) -> Option<String> {
-        let (stem, wanted) = shot.witness.as_ref()?;
-        let (_, plant, at) = self
+    fn site(
+        &self,
+        stem: &str,
+        target: Vec2,
+    ) -> (
+        Entity,
+        &preview_layout::nature_lod::NaturePlant,
+        &GlobalTransform,
+    ) {
+        let site = self
             .sites
             .iter()
             .filter(|(_, plant, _)| plant.stem == stem)
             .min_by(|a, b| {
-                let d =
-                    |t: &GlobalTransform| t.translation().xz().distance_squared(shot.target.xz());
+                let d = |t: &GlobalTransform| t.translation().xz().distance_squared(target);
                 d(a.2).total_cmp(&d(b.2))
             })
             .expect("missing nature family");
         assert!(
-            at.translation().xz().distance(shot.target.xz()) < 0.01,
+            site.2.translation().xz().distance(target) < 0.01,
             "moved nature site {stem}"
         );
+        site
+    }
+
+    fn witness(&self, shot: &Shot, server: &AssetServer) -> Option<(Entity, String)> {
+        let (stem, wanted) = shot.witness.as_ref()?;
+        let (_, plant, _) = self.site(stem, shot.target.xz());
         if plant.active.0 != *wanted {
             return None;
         }
@@ -280,9 +346,12 @@ impl NatureView<'_, '_> {
             }
         }
         (all > 0 && seen == all).then(|| {
-            format!(
-                "NATURE_FRAME {} {path} total={all} candidates={seen}",
-                shot.name
+            (
+                plant.active.1,
+                format!(
+                    "NATURE_FRAME {} {path} total={all} candidates={seen}",
+                    shot.name
+                ),
             )
         })
     }
