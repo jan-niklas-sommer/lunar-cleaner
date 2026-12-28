@@ -651,6 +651,16 @@
       ],
       "note": "Independent preview hit/range and local surface targeting CPU contract, fictional non-combat thaw tools",
       "updated": "2026-12-28T16:00:04+00:00"
+    },
+    {
+      "task": "E247-AUDIO-PROOF",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_preview_audio_probe.py"
+      ],
+      "note": "Public gameplay assets and actual staged WAV/decoder validation; no GPU and no subjective listening claim",
+      "updated": "2026-12-28T16:00:53+00:00"
     }
   ],
   "acks": [
@@ -682,5 +692,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:00:04+00:00"
+  "reported_at": "2026-12-28T16:00:53+00:00"
 }
