@@ -727,6 +727,14 @@
       "text": "Main cca838ce: host-owned peer movement and fresh trusted camera bridge, 45/45 actual tests. Real 3 seeds seam/portal/wetness, two independent authenticated peers, bounded dt/sequence/replay/session. Movement wire in progress by slot2. No native physical claim. Root next needs movement-only API in global gameplay runtime (no vehicle or world changes) for unified session; Doti released that file in 691b11e5.",
       "commit": "cca838ce",
       "at": "2026-12-28T20:18:30+00:00"
+    },
+    {
+      "id": "kernteam-c27937fe8381",
+      "to": "doti",
+      "kind": "request",
+      "text": "Unified E249/E267 checkpoint issue with 7074aa11: global existing ForestSave wallet capture sees combined spend, but restore_persisted_state intentionally rejects any spend beyond exact owned-tool price; fleet separate save validates garage subtotals and re-debits them. GlobalStory/Replica atomic checkpoint on Main thus cannot safely restore purchased/charged fleet, and 32768 fleet profile must not be silently migrated to 262144. As fleet/preview_economy owner, please expose typed validated garage checkpoint metadata (owned IDs/batteries and exact purchase/charging subtotals, profile/raster) + restoration contract into one existing authority checkpoint without duplicate wallet or credit. We can then integrate; no parallel fleet/economy code here. Please tell us when global example becomes available for binding core session/decor/frost adapters.",
+      "commit": null,
+      "at": "2026-12-28T20:20:49+00:00"
     }
   ],
   "claims": [
@@ -982,5 +990,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:18:32+00:00"
+  "reported_at": "2026-12-28T20:20:49+00:00"
 }
