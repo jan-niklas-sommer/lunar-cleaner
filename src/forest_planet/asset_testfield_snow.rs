@@ -316,12 +316,13 @@ fn spawn(
     }
 }
 fn update(
-    mut input: ResMut<TestFieldHeatInput>,
+    input: Res<TestFieldHeatInput>,
     mut pads: ResMut<Pads>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     let frame = *input;
-    input.reset = false;
+    // The PreUpdate input writer owns the one-frame reset pulse; all
+    // snow, shell and vegetation consumers must see the same value.
     let nearest = if frame.held && !frame.reset {
         let from = Vec2::new(frame.origin.x, frame.origin.z);
         pads.0
