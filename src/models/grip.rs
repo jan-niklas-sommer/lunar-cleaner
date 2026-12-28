@@ -11,7 +11,10 @@ pub const STRIKE_CONTACT_X: f32 = -0.083;
 #[derive(Clone, Copy, Debug)]
 pub struct HandGrip {
     pub local: Vec3,
+    /// Pocket for middle, ring and little finger.
     pub curl: f32,
+    /// Separate index finger; closes further while the trigger is pulled.
+    pub index: f32,
 }
 pub fn shoulder(right: bool) -> Vec3 {
     Vec3::new(if right { 0.28 } else { -0.28 }, SHOULDER_Y, 0.0)
@@ -22,42 +25,37 @@ pub fn hand_grip(
     right: bool,
     motion: MotionPose,
 ) -> Option<HandGrip> {
-    let side = if right { 1.0 } else { -1.0 };
-    let anchor = if right {
-        Vec3::new(
-            if key == "feuerstock" {
-                motion.strike_x
-            } else {
-                0.0
-            },
-            0.0,
-            0.0,
-        )
-    } else {
-        spec.left_grip?
-    };
-    let stone = key == "feuerstock" && !right;
-    let width = if stone {
-        0.052
-    } else if key == "doppel_unkrautbrenner" && !right {
-        0.034
-    } else {
-        0.039
-    };
-    let drop = if stone { 0.042 } else { 0.035 };
-    let pressure = if key == "feuerstock" {
+    let anchor = if right { Vec3::ZERO } else { spec.left_grip? };
+    let stock = key == "feuerstock";
+    let lighter = matches!(key, "feuerzeug" | "sturmfeuerzeug");
+    let pressure = if stock {
         (motion.strike_x / STRIKE_CONTACT_X).clamp(0.0, 1.0)
     } else {
         0.0
     };
+    // The glove closes around a vertical bar 39 mm beside the palm centre.
+    // Wide blocks rest against the leather palm instead.
+    let pad = match (right, stock, lighter) {
+        (true, true, _) => Vec3::new(0.057 + motion.strike_x, 0.006, -0.026),
+        (false, true, _) => Vec3::new(-0.066, -0.016, -0.026),
+        (true, _, true) => Vec3::new(0.047, -0.020, -0.012),
+        (true, ..) => Vec3::new(0.039, -0.062, 0.010),
+        (false, ..) => Vec3::new(-0.039, -0.056, -0.008),
+    };
+    let curl = if stock {
+        0.30 + 0.06 * pressure
+    } else if lighter {
+        0.44
+    } else {
+        0.62
+    };
     Some(HandGrip {
-        local: anchor + Vec3::new(side * width, -drop, -0.008),
-        curl: if stone {
-            0.28 + 0.12 * pressure
-        } else if matches!(key, "feuerstock" | "feuerzeug" | "sturmfeuerzeug") {
-            0.46 + 0.10 * pressure
+        local: anchor + pad,
+        curl,
+        index: if stock || lighter || !right {
+            curl
         } else {
-            0.52
+            0.36 + 0.26 * motion.shot_flash
         },
     })
 }
@@ -189,6 +187,16 @@ mod tests {
         .unwrap();
         assert!(((firing.local - idle.local).x - STRIKE_CONTACT_X).abs() < 1e-6);
         assert!(firing.curl > idle.curl);
+        let burner = model_spec("flammenwerfer").unwrap();
+        let trigger = |shot_flash| {
+            let motion = MotionPose {
+                shot_flash,
+                ..default()
+            };
+            hand_grip("flammenwerfer", burner, true, motion).unwrap()
+        };
+        assert!(trigger(1.0).index > trigger(0.0).index);
+        assert_eq!(trigger(1.0).curl, trigger(0.0).curl);
         assert_eq!(spec.outlets[0].unwrap().x, -0.13);
     }
 }

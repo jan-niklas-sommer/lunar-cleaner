@@ -155,7 +155,7 @@ def auflage_y(m, x, z):
     if not hasattr(m, 'stoff'): m.stoff = np.array([v[0] for g in ('Rumpf', 'Arm_L', 'Arm_R') for k in ('Jacke', 'JackeTief') for v in m.nodes[g]['prims'].get(k, [])], float).reshape(-1, 3, 3)
     a, b, c = m.stoff[:, 0], m.stoff[:, 1], m.stoff[:, 2]; q = lambda p, r: (r[:, 0]-p[:, 0])*(z-p[:, 2])-(r[:, 2]-p[:, 2])*(x-p[:, 0]); u, v, w = q(b, c), q(c, a), q(a, b); s = u+v+w; ok = (abs(s) > 1e-12) & (((u >= 0) & (v >= 0) & (w >= 0)) | ((u <= 0) & (v <= 0) & (w <= 0))); return float(((u*a[:, 1]+v*b[:, 1]+w*c[:, 1])[ok]/s[ok]).max())
 def rucksack(m):
-    m.use('Oben'); m.box('Segel', (0, 1.205, .238), (.310, .300, .150), .050, seg=4, cs=5); m.box('Leder', (0, 1.330, .246), (.330, .115, .172), .045, seg=4, cs=5)
+    m.use('Rucksack'); m.box('Segel', (0, 1.205, .238), (.310, .300, .150), .050, seg=4, cs=5); m.box('Leder', (0, 1.330, .246), (.330, .115, .172), .045, seg=4, cs=5)
     m.box('SegelTief', (0, 1.135, .312), (.190, .130, .040), .018, seg=3, cs=4); m.box('Leder', (0, 1.188, .316), (.200, .042, .044), .014, seg=2, cs=3); m.disc('Brass', (0, 1.182, .337), Z, .009, .006, .002, 14)
     for s in (-1, 1):
         m.box('LederTief', (s*.118, 1.235, .319), (.024, .200, .014), .005); m.box('Brass', (s*.118, 1.215, .327), (.036, .030, .010), .004)
@@ -174,6 +174,14 @@ def rucksack(m):
         m.tube('LederTief', [(.150, 1.268, .238), (.178, 1.290, .238), (.204, 1.268, .238), (.198, 1.250, .238), (.160, 1.250, .238)], .006, 6, closed=True)
         F = (-.186, 0, .236); m.lathe('Tank', [(0, 1.10), (.029, 1.10), (.034, 1.107), (.034, 1.235), (.026, 1.250), (.022, 1.254), (0, 1.254)], F, Y, 22, 45); m.lathe('Rahmen', [(0, 1.250), (.024, 1.250), (.024, 1.276), (.019, 1.282), (0, 1.282)], F, Y, 18, 45); ring(m, 'LederTief', add(F, (0, 1.150, 0)), Y, .031, .0375, .018, 20); m.box('LederTief', (-.158, 1.160, .236), (.026, .030, .030), .006)
 def farbe(mat, pfad): return 'Leder'
+def griff(D):
+    """Sitzfigur: Haende um das Lenkrad geschlossen"""
+    gelenke(D); s = 1
+    def go(i, s):
+        n = D['nodes'][i]; k = n['name']; s = 1 if k.startswith('Joint_') and k.endswith('_R') else -1 if k.startswith('Joint_') and k.endswith('_L') else s
+        if k.startswith('Joint_Finger_') or k == 'Joint_Thumb': a = 0 if k == 'Joint_Thumb' else .62*(.76 if k.endswith('_Tip') else 1); n['rotation'] = [0, math.sin(s*a/2), 0, math.cos(s*a/2)]
+        for c in n.get('children', []): go(c, s)
+    for i in D['scenes'][0]['nodes']: go(i, 1)
 def bau(lod, sitzend=False):
     """sitzend ohne Rucksack: er steckte sonst in der Lehne"""
     m = Figur(lod); rumpf(m); kapuze(m); kopf(m); schal(m)
@@ -188,4 +196,4 @@ if __name__ == '__main__':
             for a in A:
                 alt = dict(MATS)
                 if a == 'guest': [MATS.__setitem__(k, (v,)+tuple(MATS[k][1:])) for k, v in GAST.items()]
-                schreiben(m, os.path.join(HIER, f'{a}{z}_lod{l}.glb'), os.path.join(ALT, f'{a}{z}_lod{l}.glb'), farbe, .92 if z else 0., gelenke, handhaut); MATS.clear(); MATS.update(alt)
+                schreiben(m, os.path.join(HIER, f'{a}{z}_lod{l}.glb'), os.path.join(ALT, f'{a}{z}_lod{l}.glb'), farbe, .92 if z else 0., griff if z else gelenke, handhaut); MATS.clear(); MATS.update(alt)

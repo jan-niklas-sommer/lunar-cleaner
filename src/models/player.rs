@@ -2,7 +2,7 @@
 use super::{
     animation::ToolMotion,
     early::{ToolModelSet, ToolMount, model_spec},
-    grip::{arm_pose, ego_origin, hand_grip},
+    grip::{HandGrip, arm_pose, ego_origin, hand_grip},
     registry::{ModelFallback, ModelReady, ModelSlot},
 };
 use crate::{
@@ -34,13 +34,18 @@ use std::collections::{BTreeMap, BTreeSet};
 pub fn world_slot(id: PlayerId) -> ModelSlot {
     if id == PlayerId::HOST {
         ModelSlot::new("spieler_host", "models/player/host.glb")
+            .with_lod("models/player/host_lod1.glb", 9.)
+            .with_lod("models/player/host_lod2.glb", 30.)
     } else {
         ModelSlot::new("spieler_gast", "models/player/guest.glb")
+            .with_lod("models/player/guest_lod1.glb", 9.)
+            .with_lod("models/player/guest_lod2.glb", 30.)
     }
 }
 
+/// Right hand and the player whose jacket colours it shows.
 #[derive(Component)]
-struct EgoHand(bool);
+struct EgoHand(bool, PlayerId);
 
 #[derive(Resource)]
 struct HandFallback {
@@ -62,24 +67,30 @@ fn setup(
 fn spawn_hands(
     mut commands: Commands,
     camera: Query<Entity, With<MainCamera>>,
-    existing: Query<&EgoHand>,
+    existing: Query<(Entity, &EgoHand)>,
+    local: Res<LocalPlayer>,
     art: Res<HandFallback>,
 ) {
     let Some(camera) = camera.iter().next() else {
         return;
     };
     for right in [true, false] {
-        if existing.iter().any(|hand| hand.0 == right) {
-            continue;
+        if let Some((entity, hand)) = existing.iter().find(|(_, hand)| hand.0 == right) {
+            if hand.1 == local.0 {
+                continue;
+            }
+            // Joining as guest changes the local jacket.
+            commands.entity(entity).try_despawn();
         }
-        let (key, path) = if right {
-            ("ego_hand_r", "models/player/hand_r.glb")
-        } else {
-            ("ego_hand_l", "models/player/hand_l.glb")
+        let (key, path) = match (right, local.0 == PlayerId::HOST) {
+            (true, true) => ("ego_hand_r", "models/player/hand_r.glb"),
+            (false, true) => ("ego_hand_l", "models/player/hand_l.glb"),
+            (true, false) => ("ego_hand_r", "models/player/hand_r_gast.glb"),
+            (false, false) => ("ego_hand_l", "models/player/hand_l_gast.glb"),
         };
         commands
             .spawn((
-                EgoHand(right),
+                EgoHand(right, local.0),
                 ModelSlot::new(key, path),
                 Transform::default(),
                 Visibility::Hidden,
@@ -145,10 +156,17 @@ fn pose_hands(
     }
 }
 
+/// Relaxed three-finger glove as modelled: index, pocket and thumb.
+const REST_INDEX: [f32; 2] = [-0.22, 0.10];
+const REST_POCKET: [f32; 2] = [-0.14, 0.24];
+const REST_THUMB: f32 = -0.80;
+
+/// Positive angles close the glove. The index finger moves on its own, the
+/// pocket carries the other three fingers and the thumb closes a grip.
 fn curl_fingers(
     root: Entity,
     right: bool,
-    curl: f32,
+    grip: Option<HandGrip>,
     children: &Query<&Children>,
     joints: &mut Query<(&Name, &mut Transform), (Without<Avatar>, Without<ToolMount>)>,
 ) {
@@ -157,14 +175,24 @@ fn curl_fingers(
         let Ok((name, mut tr)) = joints.get_mut(node) else {
             continue;
         };
-        if name.as_str().starts_with("Joint_Finger_") {
-            let angle = if name.as_str().ends_with("_Tip") {
-                curl * 0.76
-            } else {
-                curl
-            };
-            tr.rotation = Quat::from_rotation_y(-side * angle);
-        }
+        let name = name.as_str();
+        let angle = if name.starts_with("Joint_Finger_") {
+            let index = name.starts_with("Joint_Finger_1");
+            let tip = name.ends_with("_Tip");
+            match grip {
+                Some(grip) => {
+                    let curl = if index { grip.index } else { grip.curl };
+                    if tip { curl * 0.76 } else { curl }
+                }
+                None if index => REST_INDEX[usize::from(tip)],
+                None => REST_POCKET[usize::from(tip)],
+            }
+        } else if name == "Joint_Thumb" {
+            if grip.is_some() { 0. } else { REST_THUMB }
+        } else {
+            continue;
+        };
+        tr.rotation = Quat::from_rotation_y(side * angle);
     }
 }
 
@@ -180,10 +208,9 @@ fn pose_fingers(
         return;
     };
     for (entity, hand) in &roots {
-        let curl = model_spec(&player.tool)
-            .and_then(|spec| hand_grip(&player.tool, spec, hand.0, motion.pose(local.0)))
-            .map_or(0.12, |p| p.curl);
-        curl_fingers(entity, hand.0, curl, &children, &mut joints);
+        let grip = model_spec(&player.tool)
+            .and_then(|spec| hand_grip(&player.tool, spec, hand.0, motion.pose(local.0)));
+        curl_fingers(entity, hand.0, grip, &children, &mut joints);
     }
 }
 
@@ -209,15 +236,15 @@ fn pose_partner_grips(
         for right in [true, false] {
             let side = if right { "R" } else { "L" };
             let grip = spec.and_then(|s| hand_grip(&player.tool, s, right, anim));
-            let (arm, curl) = if let Some(((_, prop_pos, tool), grip)) = prop.zip(grip) {
+            let (arm, held) = if let Some(((_, prop_pos, tool), grip)) = prop.zip(grip) {
                 let relative = body.rotation.inverse() * tool.rotation;
                 let origin = body.rotation.inverse() * (prop_pos.0 - body_pos.0).as_vec3();
                 (
                     Some(arm_pose(right, origin + relative * grip.local, relative)),
-                    grip.curl,
+                    Some(grip),
                 )
             } else {
-                (None, 0.12)
+                (None, None)
             };
             let shoulder_name = format!("Joint_Shoulder_{side}");
             let elbow_name = format!("Joint_Elbow_{side}");
@@ -244,7 +271,7 @@ fn pose_partner_grips(
                 }
             }
             if let Some(root) = hand_root {
-                curl_fingers(root, right, curl, &children, &mut joints);
+                curl_fingers(root, right, held, &children, &mut joints);
             }
         }
     }

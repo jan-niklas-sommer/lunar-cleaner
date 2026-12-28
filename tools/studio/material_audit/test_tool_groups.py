@@ -34,15 +34,20 @@ class ToolMaterialTests(unittest.TestCase):
                                and label in r['labels'].split('|')]
                     self.assertEqual(matches, [prim['material']])
         self.assertEqual(primitive_labels(), expected)
-        self.assertEqual((len(expected), len(self.data)), (229, 161))
-        self.assertEqual(sum(r['triangles'] for r in self.data), 195903)
+        self.assertEqual((len(expected), len(self.data)), (221, 177))
+        self.assertEqual(sum(r['triangles'] for r in self.data), 242863)
         with OUT.open(encoding='utf8') as stream:
             self.assertEqual(list(csv.DictReader(stream, delimiter='\t')),
                              [{k: str(v) for k, v in r.items()} for r in self.data])
 
     def test_multi_material_glass_emission_and_gloves(self):
         for r in self.data:
-            self.assertEqual((r['maps'], r['UVtriangles'], r['px_m'], r['tangent']), ('-', 0, '-', 0))
+            if r['source'] == 'factor':
+                self.assertEqual((r['maps'], r['UVtriangles'], r['px_m'], r['tangent']), ('-', 0, '-', 0))
+        self.assertEqual({(r['GLB'][-10:], r['material'], r['maps'].split('_')[0], r['images'])
+                          for r in self.data if r['source'] == 'embedded'},
+                         {(f'hand_{s}.glb', m, t, 3) for s in 'lr' for m, t in
+                          (('Handstoff', 'gewebe'), ('HandRiemen', 'leder'), ('HandLeder', 'leder'))})
         glass = [r for r in self.data if r['alpha'] == 'BLEND']
         self.assertEqual(len(glass), 7)
         self.assertTrue(all(r['material'] == 'GlassClear' and r['double_sided'] == 1
@@ -52,7 +57,8 @@ class ToolMaterialTests(unittest.TestCase):
         for side in ('l', 'r'):
             glove = [r for r in self.data if r['GLB'].endswith(f'hand_{side}.glb')]
             self.assertEqual({r['material']: r['group_primitives'] for r in glove},
-                             dict(slate=6, rubber=9, ivory=1))
+                             dict(Handstoff=2, HandRiemen=1, HandLeder=1, HandPaspel=1, HandNaht=1,
+                                  Brass=1, Jacke=1, Futter=1, Pelz=1, PelzTief=1, PelzHell=1))
             self.assertEqual(sum(r['skinned_primitives'] for r in glove), 4)
 
     def test_unreviewed_embedded_or_external_maps_cannot_pass_as_factors(self):
@@ -66,6 +72,16 @@ class ToolMaterialTests(unittest.TestCase):
         doc['materials'][0]['normalTexture'] = {'index': 0}
         with self.assertRaisesRegex(ValueError, 'map binding'):
             list(groups(src, doc, data))
+        for change in (lambda d: d['images'].pop(), lambda d: d['images'][0].update(name='anders'),
+                       lambda d: d['images'][0].update(uri='foo.png')):
+            src, doc, data = model('hand_r')
+            change(doc)
+            with self.assertRaisesRegex(ValueError, 'images'):
+                list(groups(src, doc, data))
+        src, doc, data = model('hand_r')
+        doc['materials'][0]['normalTexture'] = {'index': 0}
+        with self.assertRaisesRegex(ValueError, 'map binding'):
+            list(groups(src, doc, data))
 
     def test_missing_anchors_and_finger_bindings(self):
         for stem, marker in [('doppel_unkrautbrenner_lod0', 'Effect_L'),
@@ -76,7 +92,8 @@ class ToolMaterialTests(unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaisesRegex(ValueError, marker):
                 list(groups(src, doc, data))
         src, doc, data = model('hand_r')
-        doc['skins'][0]['joints'][1] = doc['skins'][1]['joints'][1]
+        joints = doc['skins'][0]['joints']
+        joints[1], joints[2] = joints[2], joints[1]
         with self.assertRaisesRegex(ValueError, 'finger tip'):
             list(groups(src, doc, data))
 

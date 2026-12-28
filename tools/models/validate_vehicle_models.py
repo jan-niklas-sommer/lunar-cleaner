@@ -194,10 +194,12 @@ def fan_radius(m):
     i=next(i for i,node in enumerate(m.nodes) if node["name"]=="Joint_Propeller")
     return max(math.hypot(p[0],p[1]) for p in all_points(m,i))
 def main():
-    driver,pick,eye=pilot_bounds("host_seated")
-    guest,gpick,geye=pilot_bounds("guest_seated")
-    helper,hpick,heye=pilot_bounds("helper","bots")
-    assert driver==guest==helper and eye==geye==heye
+    # The helper keeps the original suit envelope these procedural cabs were
+    # built for. The winter figures share one geometry in both team colours.
+    host,_,heye=pilot_bounds("host_seated")
+    guest,_,geye=pilot_bounds("guest_seated")
+    driver,pick,eye=pilot_bounds("helper","bots")
+    assert host==guest and eye==geye==heye
     for factory in (offroad,airplane,implement_truck,hovercraft,spaceship):
         hi,lo=factory(False),factory(True)
         a,na,ba=validate_glb(hi);b,nb,bb=validate_glb(lo)

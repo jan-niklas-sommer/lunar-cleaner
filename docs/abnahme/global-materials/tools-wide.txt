@@ -1,12 +1,8 @@
 GLB_INSPECTION tool_review vertical_fov_deg=96
-GLB_MESH models/player/hand_r.glb#Mesh5/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh8/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh11/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh14/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh5/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh8/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh11/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh14/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh2/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh2/Primitive1
+GLB_MESH models/player/hand_l.glb#Mesh2/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh2/Primitive1
 GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive0
 GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive1
 GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive2
@@ -204,31 +200,26 @@ GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh1/Primitive1
 GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh2/Primitive0
 GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh3/Primitive0
 GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh4/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh0/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive2
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive3
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive4
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive5
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive6
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive7
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive2
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive3
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive4
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive5
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive6
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive7
 GLB_MESH models/player/hand_r.glb#Mesh1/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh2/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh3/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh6/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh9/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh12/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh15/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh4/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh7/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh10/Primitive0
-GLB_MESH models/player/hand_r.glb#Mesh13/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh0/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh1/Primitive1
 GLB_MESH models/player/hand_l.glb#Mesh1/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh2/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh3/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh6/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh9/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh12/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh15/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh4/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh7/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh10/Primitive0
-GLB_MESH models/player/hand_l.glb#Mesh13/Primitive0
-GPU_AUX tool_frames Rgba8UnormSrgb 128 64 180 8
+GLB_MESH models/player/hand_l.glb#Mesh1/Primitive1
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive1
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive1
 GPU_AUX reticle Rgba8UnormSrgb 52 52 1 1
 GPU_AUX anonymous_r8 R8Unorm 1024 1024 1 1
 VFX_VIEW atem 4 aim=Idle active=0 outlets=1 opacity=0.000 revision=0 area=0.000000000 balance=0.010000000
@@ -244,37 +235,29 @@ VFX_VIEW atem 32 aim=Free active=1 outlets=1 opacity=1.000 revision=1 area=0.009
 VFX_VIEW atem 36 aim=Free active=1 outlets=1 opacity=1.000 revision=1 area=0.009975624 balance=0.019975624
 VFX_VIEW atem 41 aim=Free active=1 outlets=1 opacity=1.000 revision=1 area=0.009975624 balance=0.019975624
 VFX_VIEW atem 46 aim=Idle active=1 outlets=1 opacity=0.933 revision=1 area=0.009975624 balance=0.019975624
-GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/player/hand_l.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/player/hand_l.glb#Mesh2/Primitive1
 GLB_CANDIDATE models/player/hand_l.glb#Mesh2/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh3/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh4/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh6/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh7/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh9/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh10/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh12/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh13/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh15/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh11/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh5/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh14/Primitive0
-GLB_CANDIDATE models/player/hand_l.glb#Mesh8/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh8/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh14/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh5/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh11/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh15/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh13/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh12/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh10/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh9/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh7/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh6/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh4/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh3/Primitive0
-GLB_CANDIDATE models/player/hand_r.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/player/hand_r.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/player/hand_r.glb#Mesh2/Primitive1
+GLB_CANDIDATE models/player/hand_r.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive1
 GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive6
 GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive5
@@ -301,7 +284,7 @@ VFX_VIEW feuerstock 28 aim=Idle active=1 outlets=1 opacity=0.333 revision=4 area
 VFX_VIEW feuerstock 32 aim=Free active=1 outlets=1 opacity=1.000 revision=4 area=0.046690857 balance=0.056690857
 VFX_VIEW feuerstock 36 aim=Free active=1 outlets=1 opacity=0.556 revision=4 area=0.046690857 balance=0.056690857
 VFX_VIEW feuerstock 41 aim=Free active=1 outlets=1 opacity=1.000 revision=4 area=0.046690857 balance=0.056690857
-VFX_VIEW feuerstock 46 aim=Idle active=1 outlets=1 opacity=0.111 revision=4 area=0.046690857 balance=0.056690857
+VFX_VIEW feuerstock 46 aim=Idle active=0 outlets=1 opacity=0.111 revision=4 area=0.046690857 balance=0.056690857
 GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive1
 GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive2
@@ -374,16 +357,16 @@ GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive1
 GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive0
 VFX_VIEW bunsenbrenner 4 aim=Idle active=0 outlets=1 opacity=0.000 revision=12 area=0.172689448 balance=0.182689448
 VFX_VIEW bunsenbrenner 7 aim=Contact(Vec3(1.6, 5.16667, 19.999994)) active=0 outlets=1 opacity=0.000 revision=12 area=0.172689448 balance=0.182689448
-VFX_VIEW bunsenbrenner 9 aim=Contact(Vec3(1.6, 5.0239635, 19.966288)) active=2 outlets=1 opacity=1.000 revision=13 area=0.222689208 balance=0.232689208
-VFX_VIEW bunsenbrenner 12 aim=Contact(Vec3(1.6, 5.184354, 20.449995)) active=2 outlets=1 opacity=1.000 revision=14 area=0.272688935 balance=0.282688935
-VFX_VIEW bunsenbrenner 15 aim=Contact(Vec3(1.6, 5.196207, 20.719994)) active=2 outlets=1 opacity=1.000 revision=16 area=0.372688561 balance=0.382688561
-VFX_VIEW bunsenbrenner 19 aim=Contact(Vec3(1.6, 5.063269, 20.86527)) active=2 outlets=1 opacity=1.000 revision=17 area=0.422688462 balance=0.432688462
-VFX_VIEW bunsenbrenner 22 aim=Contact(Vec3(1.6, 5.2276382, 21.349995)) active=2 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
-VFX_VIEW bunsenbrenner 24 aim=Idle active=2 outlets=1 opacity=0.467 revision=18 area=0.472688300 balance=0.482688300
+VFX_VIEW bunsenbrenner 9 aim=Contact(Vec3(1.6, 5.0239635, 19.966288)) active=1 outlets=1 opacity=1.000 revision=13 area=0.222689208 balance=0.232689208
+VFX_VIEW bunsenbrenner 12 aim=Contact(Vec3(1.6, 5.184354, 20.449995)) active=1 outlets=1 opacity=1.000 revision=14 area=0.272688935 balance=0.282688935
+VFX_VIEW bunsenbrenner 15 aim=Contact(Vec3(1.6, 5.196207, 20.719994)) active=1 outlets=1 opacity=1.000 revision=16 area=0.372688561 balance=0.382688561
+VFX_VIEW bunsenbrenner 19 aim=Contact(Vec3(1.6, 5.063269, 20.86527)) active=1 outlets=1 opacity=1.000 revision=17 area=0.422688462 balance=0.432688462
+VFX_VIEW bunsenbrenner 22 aim=Contact(Vec3(1.6, 5.2276382, 21.349995)) active=1 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
+VFX_VIEW bunsenbrenner 24 aim=Idle active=1 outlets=1 opacity=0.467 revision=18 area=0.472688300 balance=0.482688300
 VFX_VIEW bunsenbrenner 28 aim=Idle active=0 outlets=1 opacity=0.000 revision=18 area=0.472688300 balance=0.482688300
-VFX_VIEW bunsenbrenner 32 aim=Free active=2 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
-VFX_VIEW bunsenbrenner 36 aim=Free active=2 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
-VFX_VIEW bunsenbrenner 41 aim=Free active=2 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
+VFX_VIEW bunsenbrenner 32 aim=Free active=1 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
+VFX_VIEW bunsenbrenner 36 aim=Free active=1 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
+VFX_VIEW bunsenbrenner 41 aim=Free active=1 outlets=1 opacity=1.000 revision=18 area=0.472688300 balance=0.482688300
 VFX_VIEW bunsenbrenner 46 aim=Idle active=0 outlets=1 opacity=0.000 revision=18 area=0.472688300 balance=0.482688300
 GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh2/Primitive0
 GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh1/Primitive0
@@ -400,16 +383,16 @@ GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive1
 GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive0
 VFX_VIEW unkrautbrenner 4 aim=Idle active=0 outlets=1 opacity=0.000 revision=18 area=0.472688300 balance=0.482688300
 VFX_VIEW unkrautbrenner 7 aim=Contact(Vec3(-3.0, 5.2683964, 20.000002)) active=0 outlets=1 opacity=0.000 revision=18 area=0.472688300 balance=0.482688300
-VFX_VIEW unkrautbrenner 9 aim=Exposed active=2 outlets=1 opacity=1.000 revision=19 area=0.597688047 balance=0.607688047
-VFX_VIEW unkrautbrenner 12 aim=Contact(Vec3(-3.0, 5.284897, 20.449993)) active=2 outlets=1 opacity=1.000 revision=20 area=0.722687778 balance=0.732687778
-VFX_VIEW unkrautbrenner 15 aim=Contact(Vec3(-3.0, 5.2958903, 20.719984)) active=2 outlets=1 opacity=1.000 revision=20 area=0.722687778 balance=0.732687778
-VFX_VIEW unkrautbrenner 19 aim=Contact(Vec3(-3.0, 5.3117714, 21.079994)) active=2 outlets=1 opacity=1.000 revision=21 area=0.847687699 balance=0.857687699
-VFX_VIEW unkrautbrenner 22 aim=Exposed active=2 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
-VFX_VIEW unkrautbrenner 24 aim=Idle active=2 outlets=1 opacity=0.467 revision=22 area=0.972687432 balance=0.982687432
+VFX_VIEW unkrautbrenner 9 aim=Exposed active=1 outlets=1 opacity=1.000 revision=19 area=0.597688047 balance=0.607688047
+VFX_VIEW unkrautbrenner 12 aim=Contact(Vec3(-3.0, 5.284897, 20.449993)) active=1 outlets=1 opacity=1.000 revision=20 area=0.722687778 balance=0.732687778
+VFX_VIEW unkrautbrenner 15 aim=Contact(Vec3(-3.0, 5.2958903, 20.719984)) active=1 outlets=1 opacity=1.000 revision=20 area=0.722687778 balance=0.732687778
+VFX_VIEW unkrautbrenner 19 aim=Contact(Vec3(-3.0, 5.3117714, 21.079994)) active=1 outlets=1 opacity=1.000 revision=21 area=0.847687699 balance=0.857687699
+VFX_VIEW unkrautbrenner 22 aim=Exposed active=1 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
+VFX_VIEW unkrautbrenner 24 aim=Idle active=1 outlets=1 opacity=0.467 revision=22 area=0.972687432 balance=0.982687432
 VFX_VIEW unkrautbrenner 28 aim=Idle active=0 outlets=1 opacity=0.000 revision=22 area=0.972687432 balance=0.982687432
-VFX_VIEW unkrautbrenner 32 aim=Free active=2 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
-VFX_VIEW unkrautbrenner 36 aim=Free active=2 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
-VFX_VIEW unkrautbrenner 41 aim=Free active=2 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
+VFX_VIEW unkrautbrenner 32 aim=Free active=1 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
+VFX_VIEW unkrautbrenner 36 aim=Free active=1 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
+VFX_VIEW unkrautbrenner 41 aim=Free active=1 outlets=1 opacity=1.000 revision=22 area=0.972687432 balance=0.982687432
 VFX_VIEW unkrautbrenner 46 aim=Idle active=0 outlets=1 opacity=0.000 revision=22 area=0.972687432 balance=0.982687432
 GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive1
@@ -425,16 +408,16 @@ GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive10
 GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh1/Primitive0
 VFX_VIEW doppel_unkrautbrenner 4 aim=Idle active=0 outlets=2 opacity=0.000 revision=22 area=0.972687432 balance=0.982687432
 VFX_VIEW doppel_unkrautbrenner 7 aim=Contact(Vec3(3.0, 5.1764708, 19.999992)) active=0 outlets=2 opacity=0.000 revision=22 area=0.972687432 balance=0.982687432
-VFX_VIEW doppel_unkrautbrenner 9 aim=Exposed active=4 outlets=2 opacity=1.000 revision=23 area=1.222687065 balance=1.232687065
-VFX_VIEW doppel_unkrautbrenner 12 aim=Contact(Vec3(3.0, 5.1941967, 20.449984)) active=4 outlets=2 opacity=1.000 revision=23 area=1.222687065 balance=1.232687065
-VFX_VIEW doppel_unkrautbrenner 15 aim=Exposed active=4 outlets=2 opacity=1.000 revision=24 area=1.472686821 balance=1.482686821
-VFX_VIEW doppel_unkrautbrenner 19 aim=Exposed active=4 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
-VFX_VIEW doppel_unkrautbrenner 22 aim=Contact(Vec3(3.0, 5.237664, 21.349995)) active=4 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
-VFX_VIEW doppel_unkrautbrenner 24 aim=Idle active=4 outlets=2 opacity=0.467 revision=25 area=1.722686807 balance=1.732686807
+VFX_VIEW doppel_unkrautbrenner 9 aim=Exposed active=2 outlets=2 opacity=1.000 revision=23 area=1.222687065 balance=1.232687065
+VFX_VIEW doppel_unkrautbrenner 12 aim=Contact(Vec3(3.0, 5.1941967, 20.449984)) active=2 outlets=2 opacity=1.000 revision=23 area=1.222687065 balance=1.232687065
+VFX_VIEW doppel_unkrautbrenner 15 aim=Exposed active=2 outlets=2 opacity=1.000 revision=24 area=1.472686821 balance=1.482686821
+VFX_VIEW doppel_unkrautbrenner 19 aim=Exposed active=2 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
+VFX_VIEW doppel_unkrautbrenner 22 aim=Contact(Vec3(3.0, 5.237664, 21.349995)) active=2 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
+VFX_VIEW doppel_unkrautbrenner 24 aim=Idle active=2 outlets=2 opacity=0.467 revision=25 area=1.722686807 balance=1.732686807
 VFX_VIEW doppel_unkrautbrenner 28 aim=Idle active=0 outlets=2 opacity=0.000 revision=25 area=1.722686807 balance=1.732686807
-VFX_VIEW doppel_unkrautbrenner 32 aim=Free active=4 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
-VFX_VIEW doppel_unkrautbrenner 36 aim=Free active=4 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
-VFX_VIEW doppel_unkrautbrenner 41 aim=Free active=4 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
+VFX_VIEW doppel_unkrautbrenner 32 aim=Free active=2 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
+VFX_VIEW doppel_unkrautbrenner 36 aim=Free active=2 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
+VFX_VIEW doppel_unkrautbrenner 41 aim=Free active=2 outlets=2 opacity=1.000 revision=25 area=1.722686807 balance=1.732686807
 VFX_VIEW doppel_unkrautbrenner 46 aim=Idle active=0 outlets=2 opacity=0.000 revision=25 area=1.722686807 balance=1.732686807
 GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh1/Primitive0
 GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive13
@@ -453,16 +436,16 @@ GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive11
 GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive12
 VFX_VIEW flammenwerfer 4 aim=Idle active=0 outlets=1 opacity=0.000 revision=25 area=1.722686807 balance=1.732686807
 VFX_VIEW flammenwerfer 7 aim=Contact(Vec3(-6.0, 5.416504, 19.99998)) active=0 outlets=1 opacity=0.000 revision=25 area=1.722686807 balance=1.732686807
-VFX_VIEW flammenwerfer 9 aim=Exposed active=2 outlets=1 opacity=1.000 revision=26 area=2.222686565 balance=2.232686565
-VFX_VIEW flammenwerfer 12 aim=Exposed active=2 outlets=1 opacity=1.000 revision=27 area=2.722686284 balance=2.732686284
-VFX_VIEW flammenwerfer 15 aim=Exposed active=2 outlets=1 opacity=1.000 revision=28 area=3.222685899 balance=3.232685899
-VFX_VIEW flammenwerfer 19 aim=Contact(Vec3(-6.0, 5.6227922, 24.31999)) active=2 outlets=1 opacity=1.000 revision=29 area=3.722685895 balance=3.732685895
-VFX_VIEW flammenwerfer 22 aim=Contact(Vec3(-6.0, 5.685246, 25.4)) active=2 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
-VFX_VIEW flammenwerfer 24 aim=Idle active=2 outlets=1 opacity=0.467 revision=30 area=4.222685535 balance=4.232685535
+VFX_VIEW flammenwerfer 9 aim=Exposed active=1 outlets=1 opacity=1.000 revision=26 area=2.222686565 balance=2.232686565
+VFX_VIEW flammenwerfer 12 aim=Exposed active=1 outlets=1 opacity=1.000 revision=27 area=2.722686284 balance=2.732686284
+VFX_VIEW flammenwerfer 15 aim=Exposed active=1 outlets=1 opacity=1.000 revision=28 area=3.222685899 balance=3.232685899
+VFX_VIEW flammenwerfer 19 aim=Contact(Vec3(-6.0, 5.6227922, 24.31999)) active=1 outlets=1 opacity=1.000 revision=29 area=3.722685895 balance=3.732685895
+VFX_VIEW flammenwerfer 22 aim=Contact(Vec3(-6.0, 5.685246, 25.4)) active=1 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
+VFX_VIEW flammenwerfer 24 aim=Idle active=1 outlets=1 opacity=0.467 revision=30 area=4.222685535 balance=4.232685535
 VFX_VIEW flammenwerfer 28 aim=Idle active=0 outlets=1 opacity=0.000 revision=30 area=4.222685535 balance=4.232685535
-VFX_VIEW flammenwerfer 32 aim=Free active=2 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
-VFX_VIEW flammenwerfer 36 aim=Free active=2 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
-VFX_VIEW flammenwerfer 41 aim=Free active=2 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
+VFX_VIEW flammenwerfer 32 aim=Free active=1 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
+VFX_VIEW flammenwerfer 36 aim=Free active=1 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
+VFX_VIEW flammenwerfer 41 aim=Free active=1 outlets=1 opacity=1.000 revision=30 area=4.222685535 balance=4.232685535
 VFX_VIEW flammenwerfer 46 aim=Idle active=0 outlets=1 opacity=0.000 revision=30 area=4.222685535 balance=4.232685535
 GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive1
@@ -484,16 +467,16 @@ GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh1/Primitive1
 GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh2/Primitive0
 VFX_VIEW grosser_flammenwerfer 4 aim=Idle active=0 outlets=1 opacity=0.000 revision=30 area=4.222685535 balance=4.232685535
 VFX_VIEW grosser_flammenwerfer 7 aim=Contact(Vec3(7.0, 5.325673, 19.99999)) active=0 outlets=1 opacity=0.000 revision=30 area=4.222685535 balance=4.232685535
-VFX_VIEW grosser_flammenwerfer 9 aim=Exposed active=2 outlets=1 opacity=1.000 revision=31 area=5.222685292 balance=5.232685292
-VFX_VIEW grosser_flammenwerfer 12 aim=Exposed active=2 outlets=1 opacity=1.000 revision=32 area=6.222684945 balance=6.232684945
-VFX_VIEW grosser_flammenwerfer 15 aim=Exposed active=2 outlets=1 opacity=1.000 revision=33 area=7.222684604 balance=7.232684604
-VFX_VIEW grosser_flammenwerfer 19 aim=Contact(Vec3(7.0, 5.553979, 24.320002)) active=2 outlets=1 opacity=1.000 revision=34 area=8.222684535 balance=8.232684535
-VFX_VIEW grosser_flammenwerfer 22 aim=Contact(Vec3(7.0, 5.630088, 25.4)) active=2 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
-VFX_VIEW grosser_flammenwerfer 24 aim=Idle active=2 outlets=1 opacity=0.467 revision=35 area=9.222684296 balance=9.232684296
+VFX_VIEW grosser_flammenwerfer 9 aim=Exposed active=1 outlets=1 opacity=1.000 revision=31 area=5.222685292 balance=5.232685292
+VFX_VIEW grosser_flammenwerfer 12 aim=Exposed active=1 outlets=1 opacity=1.000 revision=32 area=6.222684945 balance=6.232684945
+VFX_VIEW grosser_flammenwerfer 15 aim=Exposed active=1 outlets=1 opacity=1.000 revision=33 area=7.222684604 balance=7.232684604
+VFX_VIEW grosser_flammenwerfer 19 aim=Contact(Vec3(7.0, 5.553979, 24.320002)) active=1 outlets=1 opacity=1.000 revision=34 area=8.222684535 balance=8.232684535
+VFX_VIEW grosser_flammenwerfer 22 aim=Contact(Vec3(7.0, 5.630088, 25.4)) active=1 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
+VFX_VIEW grosser_flammenwerfer 24 aim=Idle active=1 outlets=1 opacity=0.467 revision=35 area=9.222684296 balance=9.232684296
 VFX_VIEW grosser_flammenwerfer 28 aim=Idle active=0 outlets=1 opacity=0.000 revision=35 area=9.222684296 balance=9.232684296
-VFX_VIEW grosser_flammenwerfer 32 aim=Free active=2 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
-VFX_VIEW grosser_flammenwerfer 36 aim=Free active=2 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
-VFX_VIEW grosser_flammenwerfer 41 aim=Free active=2 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
+VFX_VIEW grosser_flammenwerfer 32 aim=Free active=1 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
+VFX_VIEW grosser_flammenwerfer 36 aim=Free active=1 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
+VFX_VIEW grosser_flammenwerfer 41 aim=Free active=1 outlets=1 opacity=1.000 revision=35 area=9.222684296 balance=9.232684296
 VFX_VIEW grosser_flammenwerfer 46 aim=Idle active=0 outlets=1 opacity=0.000 revision=35 area=9.222684296 balance=9.232684296
 GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh2/Primitive0
 GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh1/Primitive1
@@ -512,16 +495,16 @@ GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive3
 GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive4
 VFX_VIEW lava_gun 4 aim=Idle active=0 outlets=1 opacity=0.000 revision=35 area=9.222684296 balance=9.232684296
 VFX_VIEW lava_gun 7 aim=Contact(Vec3(-1.0, 5.1999702, 19.99999)) active=0 outlets=1 opacity=0.000 revision=35 area=9.222684296 balance=9.232684296
-VFX_VIEW lava_gun 9 aim=Exposed active=3 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 12 aim=Exposed active=3 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 15 aim=Exposed active=3 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 19 aim=Exposed active=2 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 22 aim=Exposed active=2 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 24 aim=Idle active=2 outlets=1 opacity=0.467 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 9 aim=Exposed active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 12 aim=Exposed active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 15 aim=Exposed active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 19 aim=Exposed active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 22 aim=Exposed active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 24 aim=Idle active=1 outlets=1 opacity=0.467 revision=36 area=10.848932420 balance=10.858932420
 VFX_VIEW lava_gun 28 aim=Idle active=0 outlets=1 opacity=0.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 32 aim=Free active=2 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 36 aim=Free active=2 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
-VFX_VIEW lava_gun 41 aim=Free active=2 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 32 aim=Free active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 36 aim=Free active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
+VFX_VIEW lava_gun 41 aim=Free active=1 outlets=1 opacity=1.000 revision=36 area=10.848932420 balance=10.858932420
 VFX_VIEW lava_gun 46 aim=Idle active=0 outlets=1 opacity=0.000 revision=36 area=10.848932420 balance=10.858932420
 GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive0
 GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive1

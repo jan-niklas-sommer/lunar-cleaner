@@ -9,7 +9,7 @@ use crate::{
 };
 use bevy::prelude::*;
 
-pub const BACK_MOUNT: Vec3 = Vec3::new(0.0, 1.18, 0.31);
+pub const BACK_MOUNT: Vec3 = Vec3::new(0.0, 1.18, 0.29);
 pub const POD_END: Vec3 = Vec3::new(0.0, -0.171, 0.0);
 
 #[derive(Component)]
@@ -35,7 +35,7 @@ impl Plugin for JetpackModelsPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup).add_systems(
             Update,
-            (spawn, pose)
+            (spawn, pose, swap_backpack)
                 .chain()
                 .after(ControllerSet)
                 .in_set(JetpackModelSet)
@@ -160,6 +160,29 @@ fn pose(
             };
             if matches!(name.as_str(), "Joint_Nozzle_R" | "Joint_Nozzle_L") {
                 tr.rotation = Quat::from_rotation_x(mount.angle);
+            }
+        }
+    }
+}
+
+/// The canvas backpack and the jetpack share the same place on the back.
+fn swap_backpack(
+    packs: Res<Jetpacks>,
+    avatars: Query<(Entity, &Avatar)>,
+    children: Query<&Children>,
+    mut parts: Query<(&Name, &mut Visibility), (Without<JetpackMount>, Without<Avatar>)>,
+) {
+    for (root, avatar) in &avatars {
+        let wanted = if packs.state(avatar.player).is_some() {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        for node in children.iter_descendants(root) {
+            if let Ok((name, mut visible)) = parts.get_mut(node)
+                && name.as_str() == "Rucksack"
+            {
+                visible.set_if_neq(wanted);
             }
         }
     }

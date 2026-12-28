@@ -22,8 +22,8 @@ GAMEPLAY = ('atem', 'feuerstock', 'feuerzeug', 'sturmfeuerzeug', 'bunsenbrenner'
             'grosser_flammenwerfer', 'lava_gun')
 POSES = ('lavawerfer', 'plasmapistole', 'plasmagewehr', 'plasmawerfer')
 TICKS = (4, 7, 9, 12, 15, 19, 22, 24, 28, 32, 36, 41, 46)
+# E263 draws every tool effect as a mesh, so no effect flipbook is uploaded.
 AUX = {
-    'tool_frames Rgba8UnormSrgb 128 64 180 8',
     'reticle Rgba8UnormSrgb 52 52 1 1',
     'anonymous_r8 R8Unorm 1024 1024 1 1',
 }
@@ -34,7 +34,8 @@ VIEW = re.compile(
 DONE = re.compile(rf'VFX_DONE area=({NUMBER}) balance=({NUMBER}) revision=(\d+)')
 # Known non-candidates are still reported as missing. Any new loss is a regression.
 GAPS = {'models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive12',
-        'models/player/hand_r.glb#Mesh2/Primitive0', 'models/player/hand_r.glb#Mesh12/Primitive0'}
+        # Brass buckle on the right cuff, just below the regular view.
+        'models/player/hand_r.glb#Mesh0/Primitive2'}
 
 
 def check_views(views, done):

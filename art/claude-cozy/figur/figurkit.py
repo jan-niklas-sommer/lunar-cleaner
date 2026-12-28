@@ -37,7 +37,7 @@ def g_bein(s):
     q = 'R' if s > 0 else 'L'; h = 'Joint_Hip_'+q; k = 'Joint_Knee_'+q
     def f(P): t = st(.545, .375, P[:, 1]); o = st(.96, .84, P[:, 1]); return _w(len(P), {'Wurzel': 1-o, h: o*(1-t), k: o*t})
     return f
-GEW = {'Rumpf': g_rumpf, 'Oben': fest('Wurzel'), 'Hals': g_hals, 'Schal': g_schal, 'Kopf': fest('Joint_Head'), **{f'{n}_{q}': f(s) for q, s in (('L', -1), ('R', 1)) for n, f in (('Arm', g_arm), ('Bein', g_bein), ('Stiefel', lambda s, q=q: fest('Joint_Knee_'+q)))}}
+GEW = {'Rumpf': g_rumpf, 'Oben': fest('Wurzel'), 'Rucksack': fest('Wurzel'), 'Hals': g_hals, 'Schal': g_schal, 'Kopf': fest('Joint_Head'), **{f'{n}_{q}': f(s) for q, s in (('L', -1), ('R', 1)) for n, f in (('Arm', g_arm), ('Bein', g_bein), ('Stiefel', lambda s, q=q: fest('Joint_Knee_'+q)))}}
 
 class Figur(Cozy):
     def __init__(self, lod):
@@ -135,10 +135,11 @@ def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, handhaut=None, 
     glb(tmp, D, B); auflegen(tmp, tmp, STOFF.get, '../texturen', .55, samen='figur'); D, B = load(tmp); os.remove(tmp); buf = bytearray(B[:D['buffers'][0]['byteLength']]); B = bytes(buf)
     name = {n['name']: i for i, n in enumerate(D['nodes'])}; wi = next(i for i in D['scenes'][0]['nodes'] if D['nodes'][i]['name'] not in GEW); prim = {}; leer = set()
     for g in GEW:
+        if g not in name: continue
         kn = D['nodes'][name[g]]; leer.add(name[g])
         for c in kn.get('children', []):
             leer.add(c)
-            for p in D['meshes'][D['nodes'][c]['mesh']]['primitives']: gew = g_rumpf_sitz if versatz and g == 'Rumpf' else GEW[g]; A = {k: acc(D, B, v).astype(float) for k, v in p['attributes'].items()}; prim.setdefault(p['material'], []).append((A, gew(A['POSITION']), acc(D, B, p['indices']).astype(np.int64)))
+            for p in D['meshes'][D['nodes'][c]['mesh']]['primitives']: gew = g_rumpf_sitz if versatz and g == 'Rumpf' else GEW[g]; A = {k: acc(D, B, v).astype(float) for k, v in p['attributes'].items()}; prim.setdefault((g == 'Rucksack', p['material']), []).append((A, gew(A['POSITION']), acc(D, B, p['indices']).astype(np.int64)))
     def put(a, typ, comp, target=None, mm=False):
         while len(buf) % 4: buf.append(0)
         v = dict(buffer=0, byteOffset=len(buf), byteLength=a.nbytes); buf.extend(a.tobytes())
@@ -146,15 +147,16 @@ def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, handhaut=None, 
         D['bufferViews'].append(v); q = dict(bufferView=len(D['bufferViews'])-1, componentType=comp, count=len(a), type=typ)
         if mm: q.update(min=a.min(0).tolist(), max=a.max(0).tolist())
         D['accessors'].append(q); return len(D['accessors'])-1
-    pr = []; ges = 0
-    for mt, L in prim.items():
+    netze = {}; ges = 0
+    for (sack, mt), L in prim.items():
+        pr = netze.setdefault('Rucksack' if sack else 'Kleidung', [])
         A = {k: np.concatenate([l[0][k] for l in L]) for k in L[0][0]}; W = np.concatenate([l[1] for l in L]); of = np.cumsum([0]+[len(l[1]) for l in L]); F = np.concatenate([l[2]+o for l, o in zip(L, of)]); ges += len(F)//3
         o = np.argsort(-W, 1)[:, :4]; G = np.take_along_axis(W, o, 1); G[G < .004] = 0; G /= G.sum(1, keepdims=True); o = np.where(G > 0, o, 0)
         at = {k: put(v.astype('<f4'), f'VEC{v.shape[1]}', 5126, 34962, k == 'POSITION') for k, v in A.items()}; at.update(JOINTS_0=put(o.astype('u1'), 'VEC4', 5121, 34962), WEIGHTS_0=put(G.astype('<f4'), 'VEC4', 5126, 34962)); pr.append(dict(attributes=at, indices=put(F.astype('<u4').reshape(-1, 1), 'SCALAR', 5125, 34963), material=mt))
     if handhaut: handhaut(D, B, put)
     W0 = np.eye(4); W0[1, 3] = versatz; IB = np.stack([np.linalg.inv(RUHE.get(j, W0)) for j in JOINTS]).transpose(0, 2, 1).reshape(-1, 16)
     D.setdefault('skins', []).append(dict(name='Kleidung', joints=[wi if j == 'Wurzel' else name[j] for j in JOINTS], inverseBindMatrices=put(IB.astype('<f4'), 'MAT4', 5126)))
-    D['meshes'].append(dict(name='Kleidung', primitives=pr)); D['nodes'].append(dict(name='Kleidung', mesh=len(D['meshes'])-1, skin=len(D['skins'])-1)); D['nodes'][wi].setdefault('children', []).append(len(D['nodes'])-1)
+    for nm, pr in netze.items(): D['meshes'].append(dict(name=nm, primitives=pr)); D['nodes'].append(dict(name=nm, mesh=len(D['meshes'])-1, skin=len(D['skins'])-1)); D['nodes'][wi].setdefault('children', []).append(len(D['nodes'])-1)      # Rucksack getrennt: verschwindet unter dem Jetpack
     bleibt = [i for i in range(len(D['nodes'])) if i not in leer]; neu = {a: i for i, a in enumerate(bleibt)}; D['nodes'] = [D['nodes'][i] for i in bleibt]
     for n in D['nodes']:
         if 'children' in n: n['children'] = [neu[c] for c in n['children']]

@@ -30,14 +30,14 @@ class ToolRuntimeTests(unittest.TestCase):
         runs = {'day': audit.check_run(day, self.labels),
                 'dusk': audit.check_run(self.full, self.labels)}
         data = list(audit.coverage(self.index, runs))
-        self.assertEqual(len(data), 229)
+        self.assertEqual(len(data), 221)
         self.assertEqual(Counter(r['day_coverage'] for r in data),
-                         dict(candidate=226, same_group_only=1, no_group_candidate=2))
+                         dict(candidate=219, no_group_candidate=2))
         self.assertTrue(all(r['dusk_candidate'] and r['dusk_spawned'] for r in data))
         self.assertEqual({r['material']: (r['day_group_candidates'],
                                           len(r['day_related_candidates'].split('|')))
                           for r in data if not r['day_candidate']},
-                         {'Wood': (0, 4), 'rubber': (8, 8), 'ivory': (0, 1)})
+                         {'Wood': (0, 4), 'Brass': (0, 21)})
         self.assertEqual({r['category'] for r in data}, {'shared_hand', 'gameplay', 'pose_only'})
 
     def test_inspection_is_explicit_and_must_also_cover_the_cuffs(self):
@@ -47,11 +47,10 @@ class ToolRuntimeTests(unittest.TestCase):
             audit.check_inspection(self.full, self.labels)
         with self.assertRaisesRegex(ValueError, 'Inspection missed'):
             audit.check_inspection(prefix + self.full.replace(
-                'GLB_CANDIDATE models/player/hand_r.glb#Mesh2/Primitive0\n', ''), self.labels)
+                'GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive2\n', ''), self.labels)
 
     def test_gpu_roles_dimensions_and_mips(self):
-        for before, after in [('128 64 180 8', '128 64 179 8'), ('180 8', '180 1'),
-                              ('Rgba8UnormSrgb', 'Rgba8Unorm'), ('52 52', '52 53'),
+        for before, after in [('Rgba8UnormSrgb', 'Rgba8Unorm'), ('52 52', '52 53'),
                               ('R8Unorm', 'Rgba8Unorm'), ('1024 1024', '512 512')]:
             with self.subTest(before=before), self.assertRaisesRegex(ValueError, 'GPU_AUX'):
                 audit.check_run(self.full.replace(before, after), self.labels)

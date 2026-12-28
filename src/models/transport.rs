@@ -211,11 +211,11 @@ fn sync_drivers(
         } else {
             Visibility::Inherited
         };
-        wanted.insert(v.id, (player, seat, visible));
+        wanted.insert(v.id, (player, seat, visible, v.kind));
     }
     let mut seen = BTreeSet::new();
     for (entity, pilot, mut visible) in &mut existing {
-        let Some(&(player, seat, target)) = wanted.get(&pilot.vehicle) else {
+        let Some(&(player, seat, target, _)) = wanted.get(&pilot.vehicle) else {
             commands.entity(entity).try_despawn();
             continue;
         };
@@ -225,14 +225,18 @@ fn sync_drivers(
         }
         visible.set_if_neq(target);
     }
-    for (vehicle, (player, seat, visible)) in wanted {
+    for (vehicle, (player, seat, visible, kind)) in wanted {
         if seen.contains(&vehicle) {
             continue;
         }
-        let (key, path) = if player == PlayerId::HOST {
-            ("fahrer_host", "models/player/host_seated.glb")
+        let slot = if player == PlayerId::HOST {
+            ModelSlot::new("fahrer_host", "models/player/host_seated.glb")
+                .with_lod("models/player/host_seated_lod1.glb", 9.)
+                .with_lod("models/player/host_seated_lod2.glb", 30.)
         } else {
-            ("fahrer_gast", "models/player/guest_seated.glb")
+            ModelSlot::new("fahrer_gast", "models/player/guest_seated.glb")
+                .with_lod("models/player/guest_seated_lod1.glb", 9.)
+                .with_lod("models/player/guest_seated_lod2.glb", 30.)
         };
         commands.spawn((
             Name::new("Fahrer"),
@@ -241,26 +245,59 @@ fn sync_drivers(
                 player,
                 seat,
             },
-            ModelSlot::new(key, path),
+            slot,
             ChildOf(seat),
-            Transform::IDENTITY,
+            Transform::from_translation(driver_fit(kind).shift),
             visible,
         ));
     }
+}
+
+/// Purely visual fit of the winter suit to each original cab.
+#[derive(Clone, Copy)]
+struct DriverFit {
+    /// Figure relative to the seat anchor.
+    shift: Vec3,
+    /// How far the rim or yoke leans away from vertical at the hands (rad).
+    lean: f32,
+    /// Turns both wrists inwards, away from a close door (rad).
+    toe: f32,
+    /// Sideways bend of the elbows; negative keeps them close to the body.
+    elbow: f32,
+}
+fn driver_fit(kind: VehicleKind) -> DriverFit {
+    let (shift, lean, toe, elbow) = match kind {
+        VehicleKind::GKlasse => (Vec3::ZERO, 0.72, 0., 0.04),
+        VehicleKind::Unimog => (Vec3::ZERO, 0.55, 0., 0.04),
+        VehicleKind::Hovercraft => (Vec3::new(0., 0., -0.09), 0.62, 0., 0.04),
+        VehicleKind::Cessna => (Vec3::new(0.05, 0., -0.05), 0., 0.75, -0.5),
+        VehicleKind::Raumschiff => (Vec3::new(0., 0., -0.06), 0., 0., 0.04),
+    };
+    DriverFit {
+        shift,
+        lean,
+        toe,
+        elbow,
+    }
+}
+
+/// Winter glove: the wrist joint sits beside the bar held by its fingers.
+fn glove_on_bar(side: f32, bar: Vec3, rotation: Quat) -> Vec3 {
+    bar - rotation * Vec3::new(-side * 0.039, 0., 0.008)
 }
 
 /// Solve the two rigid joints of the original suit (upper arm .31 m,
 /// forearm .27 m) to an actual imported grip. Keep elbow below wrist and
 /// near the torso instead of using an unconstrained pose through the doors.
 /// The tiny safety margin avoids singular fully-extended arms.
-fn seated_arm(side: f32, target: Vec3) -> (Quat, Quat) {
+fn seated_arm(side: f32, target: Vec3, elbow: f32) -> (Quat, Quat) {
     let shoulder = Vec3::new(side * 0.28, 0.45, 0.0);
     let offset = target - shoulder;
     let direction = offset.try_normalize().unwrap_or(Vec3::NEG_Z);
     let (a, b) = (0.31_f32, 0.27_f32);
     let length = offset.length().clamp((a - b).abs() + 0.001, a + b - 0.001);
     let middle = (a * a - b * b + length * length) / (2.0 * length);
-    let bend = Vec3::new(side * 0.04, -1.0, 0.2);
+    let bend = Vec3::new(side * elbow, -1.0, 0.2);
     let plane = (bend - direction * bend.dot(direction))
         .try_normalize()
         .unwrap_or(Vec3::X);
@@ -300,20 +337,34 @@ fn animate_seated_arms(
         let grip_r = find("ControlGrip_R");
         // Both seat and control are siblings under the original cab articulation.
         // Coordinates below are therefore pelvis-relative and independent of world origin.
-        let (left, right) = {
+        let pilot = matches!(v.driver, Some(Driver::Player(_)));
+        let fit = driver_fit(v.kind);
+        let (left, right, hand_l, hand_r) = {
             let read = transforms.p0();
             let (Ok(seat_tr), Ok(control_tr)) = (read.get(seat), read.get(control)) else {
                 continue;
             };
+            let hand = seat_tr.rotation.inverse()
+                * control_tr.rotation
+                * Quat::from_rotation_x(-fit.lean);
+            let hand = |side: f32| hand * Quat::from_rotation_y(-side * fit.toe);
             let target = |grip: Option<Entity>, side: f32| {
                 let grip = grip
                     .and_then(|e| read.get(e).ok())
                     .map_or(Vec3::new(side * 0.165, 0.0, 0.035), |t| t.translation);
-                let relative = seat_tr.rotation.inverse()
+                let mut relative = seat_tr.rotation.inverse()
                     * (control_tr.transform_point(grip) - seat_tr.translation);
-                seated_arm(side, relative)
+                if pilot {
+                    relative = glove_on_bar(side, relative - fit.shift, hand(side));
+                }
+                seated_arm(side, relative, if pilot { fit.elbow } else { 0.04 })
             };
-            (target(grip_l, -1.0), target(grip_r, 1.0))
+            (
+                target(grip_l, -1.0),
+                target(grip_r, 1.0),
+                hand(-1.0),
+                hand(1.0),
+            )
         };
         let mut write = transforms.p1();
         for joint in children.iter_descendants(seat) {
@@ -325,6 +376,8 @@ fn animate_seated_arms(
                 "Joint_Elbow_L" => left.1,
                 "Joint_Shoulder_R" => right.0,
                 "Joint_Elbow_R" => right.1,
+                "Joint_Hand_L" if pilot => (left.0 * left.1).inverse() * hand_l,
+                "Joint_Hand_R" if pilot => (right.0 * right.1).inverse() * hand_r,
                 _ => continue,
             };
             if let Ok(mut transform) = write.get_mut(joint) {
@@ -551,7 +604,7 @@ mod cockpit_tests {
             for turn in [-1.05, 0.0, 1.05] {
                 let target = Vec3::new(0.0, 0.30, -0.52)
                     + Quat::from_rotation_z(turn) * Vec3::new(side * 0.165, 0.0, 0.035);
-                let (upper, lower) = seated_arm(side, target);
+                let (upper, lower) = seated_arm(side, target, 0.04);
                 let shoulder = Vec3::new(side * 0.28, 0.45, 0.0);
                 let elbow = shoulder + upper * Vec3::NEG_Y * 0.31;
                 let wrist = elbow + upper * lower * Vec3::NEG_Y * 0.27;
