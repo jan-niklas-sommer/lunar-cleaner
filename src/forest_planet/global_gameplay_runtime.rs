@@ -2,7 +2,10 @@
 //! terrain/support, frost authority, economy and optional story/save ledger.
 //! This resource owns only player state and immutable caller movement settings.
 use crate::{
-    global_heat::{GlobalHeatReceipt, GlobalHeatTick, tick_global_heat_with_receipt},
+    global_heat::{
+        GlobalHeatReceipt, GlobalHeatTick, standing_ground_reach, tick_global_heat_with_receipt,
+        tick_global_heat_with_standing_receipt,
+    },
     global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings, MovementStep},
     preview_economy::ForestEconomy,
     preview_streaming_mesh::LocalFrame,
@@ -121,6 +124,28 @@ impl GlobalGameplayRuntime {
     pub fn camera(&self) -> CameraPose {
         self.movement.camera_pose(&self.settings)
     }
+    /// E278 floor-only stance witness. The same current authored support and
+    /// accepted body state used by movement must still agree. Airborne,
+    /// crouched, invalid support, or occupied body poses never extend reach.
+    /// The obstacle callback is a trusted read-only native scene query.
+    pub fn standing_ground_eye_height(
+        &self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Option<f64> {
+        if !self.movement.grounded() || self.movement.crouched() {
+            return None;
+        }
+        let foot = self.movement.foot_body();
+        let actual = support.walkable_ground(terrain, self.movement.direction())?;
+        if actual.distance(foot) > 1e-5 || obstacle(foot, self.settings.stand_body_m) {
+            return None;
+        }
+        let height = self.camera().origin_body.distance(foot);
+        (height.is_finite() && height > 0.).then_some(height)
+    }
+
     /// Presentation-only conversion. Rebase cannot change body-space
     /// movement, frost lookup, tool contact, shop balance, or story identity.
     pub fn camera_in_frame(&self, frame: LocalFrame) -> RenderCameraPose {
@@ -195,7 +220,9 @@ impl GlobalGameplayRuntime {
     /// The caller passes the existing native authority resources, not copies.
     /// The geometry callbacks are trusted local scene queries: obstacle
     /// returns true when blocked, scene_blocker returns nearest real solid
-    /// distance along the camera ray, limited to selected catalog reach.
+    /// distance along the camera ray, limited to the requested floor envelope.
+    /// A solid beyond catalog reach can block E278 standing ground, but does
+    /// not become an object hit.
     /// The story observer receives exact after-state and prior witness
     /// synchronously, before any subsequent overlapping pulse is accepted.
     ///
@@ -271,19 +298,52 @@ impl GlobalGameplayRuntime {
                 economy.tick_heat(step.simulated_dt_s, false, false);
                 continue;
             }
-            let blocker = scene_blocker(out.camera, f64::from(economy.selected().reach_m));
-            let heat = match tick_global_heat_with_receipt(
-                terrain,
-                frost,
-                economy,
-                self.snow_depth_m,
-                step.simulated_dt_s,
-                true,
-                out.camera.origin_body,
-                out.camera.forward,
-                blocker,
-                &mut on_receipt,
-            ) {
+            let base_reach = f64::from(economy.selected().reach_m);
+            let standing_eye = if matches!(economy.selected().id.as_str(), "atem" | "feuerstock")
+                && out.camera.forward.dot(out.camera.up) < 0.
+            {
+                self.standing_ground_eye_height(terrain, support, &mut obstacle)
+            } else {
+                None
+            };
+            let reach = standing_eye.map_or(base_reach, |eye| {
+                standing_ground_reach(
+                    &economy.selected().id,
+                    base_reach,
+                    eye,
+                    out.camera.origin_body,
+                    out.camera.forward,
+                )
+            });
+            let blocker = scene_blocker(out.camera, reach);
+            let heat = match if let Some(eye) = standing_eye {
+                tick_global_heat_with_standing_receipt(
+                    terrain,
+                    frost,
+                    economy,
+                    self.snow_depth_m,
+                    step.simulated_dt_s,
+                    true,
+                    out.camera.origin_body,
+                    out.camera.forward,
+                    blocker,
+                    eye,
+                    &mut on_receipt,
+                )
+            } else {
+                tick_global_heat_with_receipt(
+                    terrain,
+                    frost,
+                    economy,
+                    self.snow_depth_m,
+                    step.simulated_dt_s,
+                    true,
+                    out.camera.origin_body,
+                    out.camera.forward,
+                    blocker,
+                    &mut on_receipt,
+                )
+            } {
                 Ok(heat) => heat,
                 Err(e) => {
                     out.heat.rejected = Some(e);
@@ -458,7 +518,7 @@ mod tests {
             direct_area += r.delta.newly_thawed_m2;
             observed += 1;
         };
-        // Standing and looking down still cannot reach the ground with breath.
+        // Horizontal standing breath remains at ordinary catalog reach.
         let stand = runtime
             .tick(
                 &t,
@@ -467,7 +527,7 @@ mod tests {
                 &mut eco,
                 RuntimeInput {
                     movement: MovementInput {
-                        pitch_rad: -1.35,
+                        pitch_rad: 0.,
                         ..Default::default()
                     },
                     heat_held: true,
@@ -481,7 +541,7 @@ mod tests {
             .unwrap();
         assert!(stand.heat.receipts.is_empty());
         assert_eq!(eco.area(), 0.);
-        // Crouch changes the actual camera; first real breath can now reach.
+        // Crouch changes the actual camera; downward contact uses strict reach.
         let first = runtime
             .tick(
                 &t,
@@ -491,6 +551,7 @@ mod tests {
                 RuntimeInput {
                     movement: MovementInput {
                         crouch: true,
+                        pitch_rad: -1.35,
                         ..Default::default()
                     },
                     heat_held: true,
@@ -633,6 +694,122 @@ mod tests {
             progress.credited_units().0,
             eco.selected_index()
         );
+    }
+
+    #[test]
+    fn standing_runtime_scans_extended_ground_only_and_keeps_real_pulse_budget() {
+        let t = terrain();
+        let support = WorldSupport::default();
+        for index in [0, 1] {
+            let mut frost = FrostSurface::new(t.radius_m(), FINE_FACE_RESOLUTION).unwrap();
+            let mut eco = economy(true);
+            if index != 0 {
+                assert!(eco.purchase(index).unwrap());
+                assert!(eco.select(index));
+            }
+            let mut runtime = GlobalGameplayRuntime::new(
+                &t,
+                &support,
+                DVec3::X,
+                DVec3::Z,
+                -1.35,
+                settings(),
+                0.15,
+            )
+            .unwrap();
+            let base = f64::from(eco.selected().reach_m);
+            let area_before = frost.snapshot();
+            let mut reach_seen = 0f64;
+            // A real blocker reported *outside* normal reach must prevent the
+            // E278 floor receipt; the caller scans the entire new envelope.
+            let denied = runtime
+                .tick(
+                    &t,
+                    &support,
+                    &mut frost,
+                    &mut eco,
+                    RuntimeInput {
+                        heat_held: true,
+                        ..Default::default()
+                    },
+                    0.2,
+                    |_, _| false,
+                    |_, reach| {
+                        reach_seen = reach;
+                        Some((base + 1.53) * 0.5)
+                    },
+                    |_, _| panic!("blocked floor receipt"),
+                )
+                .unwrap();
+            assert!(denied.heat.receipts.is_empty() && denied.heat.contact.is_none());
+            assert!(reach_seen > 1.68 && reach_seen > base);
+            assert_eq!(frost.snapshot(), area_before);
+            let out = runtime
+                .tick(
+                    &t,
+                    &support,
+                    &mut frost,
+                    &mut eco,
+                    RuntimeInput {
+                        heat_held: true,
+                        ..Default::default()
+                    },
+                    0.01,
+                    |_, _| false,
+                    |_, reach| {
+                        assert!((reach - reach_seen).abs() < 1e-10);
+                        None
+                    },
+                    |_, _| {},
+                )
+                .unwrap();
+            assert_eq!(out.heat.receipts.len(), 1);
+            let receipt = &out.heat.receipts[0];
+            assert!(receipt.contact.distance_m > base && receipt.contact.distance_m <= reach_seen);
+            assert_eq!(f64::from(receipt.pulse.reach_m), base);
+            assert!(receipt.delta.newly_thawed_m2 <= receipt.pulse.budget_m2);
+            if index == 0 {
+                assert!((0.0099..=0.01).contains(&receipt.delta.newly_thawed_m2));
+            }
+            assert!((frost.thawed_area_m2() - eco.area()).abs() < 1e-10);
+            println!(
+                "GLOBAL_RUNTIME_STANDING tool={} scan={reach_seen:.6} hit={:.6} paid_m2={:.9}",
+                eco.selected().id,
+                receipt.contact.distance_m,
+                eco.area()
+            );
+            // Airborne actual movement, not a caller-declared stance.
+            let air = runtime
+                .tick(
+                    &t,
+                    &support,
+                    &mut frost,
+                    &mut eco,
+                    RuntimeInput {
+                        heat_held: true,
+                        movement: MovementInput {
+                            jump_pressed: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    },
+                    0.2,
+                    |_, _| false,
+                    |_, reach| {
+                        assert_eq!(reach, base);
+                        None
+                    },
+                    |_, _| panic!("jump extended floor"),
+                )
+                .unwrap();
+            assert!(air.movement.jumped && !runtime.movement().grounded());
+            assert!(
+                air.heat.receipts.is_empty()
+                    && runtime
+                        .standing_ground_eye_height(&t, &support, |_, _| false)
+                        .is_none()
+            );
+        }
     }
 
     #[test]
