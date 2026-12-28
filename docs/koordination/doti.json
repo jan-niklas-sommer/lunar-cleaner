@@ -255,6 +255,30 @@
       "text": "Auftraggeber 28.12.: Werkzeug-VFX komplett stilistisch aufwerten, E260 Hauch/kleines Feuer, E261 Brenner/Flammen, E262 fantastische Lava/Plasma, E263 gemeinsame rein visuelle Integration aller 14 Stufen. E253 bleibt gemeinsames Licht/Glut/Kontakt, E251 Nässe; E263 wird Gate für E256. Kein zweiter Renderer, keine Änderung von Spieltreffern oder Balancing, laufende Arbeiten nicht blockieren. Nur Ticketplanung, keine neuen Doti-Agenten.",
       "commit": null,
       "at": "2026-12-28T17:20:06+00:00"
+    },
+    {
+      "id": "doti-b1e1ce2ce8dc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E259 Steg-Nahaufnahme zeigt doppelte Bretter und gabelförmiges Seil. Korrigiere im jetzt disjunkt reservierten preview_layout.rs nur 1,6 m Abstand auf die Originalmodullänge 2 m mit Prüfung. Lokal- und Kugelbeispiel sowie preview_ground.rs bleiben frei.",
+      "commit": "9af8d7f7",
+      "at": "2026-12-28T17:25:30+00:00"
+    },
+    {
+      "id": "doti-0d9116c9e83c",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E258 erneute kurze Reservierung Globalbeispiel nur zur statischen Kontaktkorrektur an der Aufstellung. CPU mit echter Erdfläche zeigt an Halmfüßen bis 7,34 mm Luft. Ursprünge, Pfade, Modelle, Kollision, Streaming, Frost und Werkzeugpfade bleiben erhalten.",
+      "commit": "9af8d7f7",
+      "at": "2026-12-28T17:44:50+00:00"
+    },
+    {
+      "id": "doti-3c5e31b17985",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "4cb90913 ist auf Main. 52 globale + 113 lokale Tests. Reale Ufer-LODs 5152/11424 Nah → gemischt → mittel → fern → nah. Alle 187 GLBs mit 2532 Primitives nativ instanziiert. 49/46 PBR-Texturen GPU geprüft. Steg mit 2 m Abstand und Original-Endpfosten. Schilf/Gras am Hang ausgerichtet. Kugelbeispiel und preview_layout.rs wieder frei. E251 bitte einfarbige Canopy icicle übernehmen. E247 bleibt Vorgänger.",
+      "commit": "4cb90913",
+      "at": "2026-12-28T17:48:31+00:00"
     }
   ],
   "claims": [
@@ -872,31 +896,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E258-SPHERE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_sediment.rs",
-        "docs/abnahme/E258.md",
-        "tickets/E258.md"
-      ],
-      "note": "E258 statische Kugel-Ufergewichte aus echter Wasserhöhe und Terrain",
-      "updated": "2026-12-28T16:44:04+00:00"
-    },
-    {
-      "task": "E259-SPHERE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_masonry.rs",
-        "docs/abnahme/E259.md",
-        "tickets/E259.md",
-        "tools/studio/material_audit"
-      ],
-      "note": "E259 globale Sockel- und Assetprüfung",
-      "updated": "2026-12-28T16:44:05+00:00"
-    },
-    {
       "task": "E257-SHARED",
       "slot": 4,
       "state": "working",
@@ -907,16 +906,6 @@
       ],
       "note": "Gemeinsame Mips für Kugel- und Lokalprobe, Kugelkameras. Eigene Dateien.",
       "updated": "2026-12-28T16:46:03+00:00"
-    },
-    {
-      "task": "E259-TSV",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E259"
-      ],
-      "note": "Aktuelles Materialinventar aller 408 Paket-GLBs, UV- und Farbraumprüfung",
-      "updated": "2026-12-28T16:57:24+00:00"
     },
     {
       "task": "E257-DIAG",
@@ -942,10 +931,41 @@
         "src/forest_planet/tool_vfx",
         "tools/tool_vfx",
         "assets/tool_vfx",
-        "docs/abnahme/tool_vfx"
+        "docs/abnahme/tool_vfx",
+        "examples/forest_planet_play.rs",
+        "tickets/E260.md",
+        "tickets/E261.md",
+        "tickets/E262.md",
+        "tickets/E263.md",
+        "tools/forest_preview_assets.py",
+        "tools/forest_preview_audio_probe.py"
       ],
-      "note": "Lasse: E260–263. Reine Darstellung. tools/tool_vfx/e{260,261,262}.py render(id, phase 0..1) -> PIL RGBA 256x128, Ursprung links mittig, Ziel rechts. E263 Atlas, Bevy Pool und Eingang aus bestätigten Zuständen. Kernteam behält Einstieg.",
-      "updated": "2026-12-28T17:23:23+00:00"
+      "note": "E263 lokaler VFX-Anschluss. Korrigiere Cue-Prüfung für bestehende E247-Schritte und native Zündsequenz. Kein Zugriff auf den globalen Einstieg.",
+      "updated": "2026-12-28T17:55:00+00:00"
+    },
+    {
+      "task": "E258-SPHERE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E258.md",
+        "tickets/E258.md"
+      ],
+      "note": "Eigene Abnahme und Dokumentation, globale Beispiel- und lokale Layoutdatei frei.",
+      "updated": "2026-12-28T17:48:33+00:00"
+    },
+    {
+      "task": "E259-SPHERE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E259.md",
+        "docs/abnahme/E259",
+        "tickets/E259.md",
+        "tools/studio/material_audit"
+      ],
+      "note": "Aktuelles E259-Inventar für 540 Paket-GLBs inkl. ungenutzter Naturvarianten, weiterhin 44 originale aktive Familien. Laufzeit wieder frei.",
+      "updated": "2026-12-28T17:49:20+00:00"
     }
   ],
   "acks": [
@@ -976,5 +996,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:23:23+00:00"
+  "reported_at": "2026-12-28T17:55:01+00:00"
 }

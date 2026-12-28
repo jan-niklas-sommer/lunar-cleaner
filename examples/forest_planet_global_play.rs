@@ -31,7 +31,7 @@ use bevy::{
     app::AppExit,
     asset::AssetPlugin,
     input::mouse::AccumulatedMouseMotion,
-    math::{DVec3, Mat3},
+    math::{DQuat, DVec3, Mat3},
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow},
@@ -404,6 +404,42 @@ fn scene(assets: &AssetServer, path: String) -> WorldAssetRoot {
     global_material_review::trace(&path);
     WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
 }
+// A radial base can leave the downhill blades in midair. Rotate the intact
+// clump around its original anchor. Use the fixed sampler, never the active
+// render LOD, so reloading the same patch cannot change its orientation.
+fn groundcover_tilt(terrain: &ForestTerrain, kind: VegetationKind, dir: DVec3) -> DQuat {
+    if matches!(kind, VegetationKind::Meadow | VegetationKind::ShorePlant) {
+        let support = terrain.sample(dir).expect("vegetation support");
+        DQuat::from_rotation_arc(support.direction, support.normal)
+    } else {
+        DQuat::IDENTITY
+    }
+}
+
+#[test]
+fn groundcover_fits_the_bank_without_leaning_the_trees() {
+    let terrain = ForestTerrain::new(42, RADIUS).unwrap();
+    for point in [
+        DVec3::new(1446.9017256407262, -10.703113103643707, -1380.8840731273206),
+        DVec3::new(1542.9490385231443, -279.4715503188915, -1241.6191172360504),
+    ] {
+        let dir = point.normalize();
+        let normal = terrain.sample(dir).unwrap().normal;
+        assert!(normal.distance(dir) > 0.05);
+        for kind in [VegetationKind::ShorePlant, VegetationKind::Meadow] {
+            let tilt = groundcover_tilt(&terrain, kind, dir);
+            assert!((tilt * dir).distance(normal) < 1e-10);
+            let root = tangent(DVec3::X, dir) * 0.075;
+            assert!((tilt * root).dot(normal).abs() < 1e-10);
+            assert!(((tilt * root).length() - root.length()).abs() < 1e-10);
+        }
+        assert_eq!(
+            groundcover_tilt(&terrain, VegetationKind::Birch, dir),
+            DQuat::IDENTITY
+        );
+    }
+}
+
 fn refresh_decor(
     mut commands: Commands,
     mut world: ResMut<WorldView>,
@@ -538,8 +574,10 @@ fn refresh_decor(
         let (si, co) = a.yaw_radians.sin_cos();
         let x = pose.x * co - pose.z * si;
         let z = pose.x * si + pose.z * co;
-        pose.x = x;
-        pose.z = z;
+        let tilt = groundcover_tilt(&world.terrain, a.kind, dir);
+        pose.x = tilt * x;
+        pose.y = tilt * pose.y;
+        pose.z = tilt * z;
         pose.scale = Vec3::splat(a.scale_hint as f32);
         let distance = arc(dir, pilot.dir);
         let lod = if distance < 16. {
