@@ -1095,6 +1095,14 @@
       "text": "E286 dedicated permanent native asset-testfield source now typechecked, all 129 current families in strict ordered rows including boat lake and shared R reset. Root single actual build then user visible launch. Not product world, no fleet changes.",
       "commit": "f5af2e1f",
       "at": "2026-12-28T22:06:19+00:00"
+    },
+    {
+      "id": "kernteam-074e7caa299d",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Owner explicitly confirmed 18:23 volumetric/textured tree bank art/claude-cozy/nature at 0f0f728d. E286 exact 13 tree families now staged into canonical forest/nature aliases, no old trees or duplicate tree rows in testfield. Production forest packager still has original-source default; use confirmed bank and exact real geometry for future tree support, avoid competing production edits.",
+      "commit": "c7f5fbd6",
+      "at": "2026-12-28T22:25:48+00:00"
     }
   ],
   "claims": [
@@ -1523,12 +1531,12 @@
     {
       "task": "E286-TREE-PROVENANCE",
       "slot": null,
-      "state": "blocked",
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E286-tree-provenance.md"
       ],
-      "note": "44/44 staged original ChatGPT vegetation GLBs have no texture images; only git high-poly textured bank explicitly Claude 0f0f728d; owner asked to confirm source; no unauthorised substitution",
-      "updated": "2026-12-28T22:22:01+00:00"
+      "note": "Owner selected high-detail 18:23 0f0f728d; 13 tree families/39 GLBs/15 image aliases exact source blobs, rest 622 unchanged, native PID24136 all 44 caps + correct dense tree source faces loaded, Desktop starter. Visual owner review open.",
+      "updated": "2026-12-28T22:25:47+00:00"
     }
   ],
   "acks": [
@@ -1605,9 +1613,10 @@
     "doti-e1ae47bda20f",
     "doti-0d4014199145",
     "doti-422f36d41484",
-    "doti-77fd7fe17f47"
+    "doti-77fd7fe17f47",
+    "doti-b56d6e45a5cd"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:22:25+00:00"
+  "reported_at": "2026-12-28T22:25:49+00:00"
 }
