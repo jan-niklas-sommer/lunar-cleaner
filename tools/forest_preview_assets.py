@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import posixpath
+import re
 import struct
 import subprocess
 from collections import Counter, deque
@@ -24,6 +25,7 @@ EXTRA_ROOTS = (
     "assets/studio/ambience/",
     "assets/studio/skybox-probe/",
     "assets/studio/cozy/hud/",
+    "assets/forest_preview/",
 )
 EXTRA_FILES = {
     "assets/fonts/FiraSans-Regular.ttf",
@@ -78,7 +80,9 @@ def selected(path):
             and path.startswith(("art/claude-cozy/texturen/", "art/claude-cozy/effekte/"))
             and "/review/" not in path
         )
-    return path in EXTRA_FILES or (path.startswith("assets/studio/cozy/hud/") and extension == ".png")
+    return (path in EXTRA_FILES
+            or (path.startswith("assets/studio/cozy/hud/") and extension == ".png")
+            or (path.startswith("assets/forest_preview/") and extension in (".wesl", ".wgsl")))
 
 
 class GitBlobs:
@@ -149,6 +153,54 @@ def glb_dependencies(blob, source):
         yield dep
 
 
+def nature_family_report(files, dependencies, layout):
+    """Prove the source, complete LOD chain and actual layout path selection.
+
+    This is not a second catalog: the names are extracted from the three Rust
+    placement constants. Claude's mapped delivery supersedes a matching older
+    approved candidate; unmodified families deliberately retain the approved
+    art/vegetation pack, never the older assets/nature/models runtime set.
+    """
+    choices = {}
+    for constant, source in (("TREES", "claude"), ("UNDERSTORY_CLAUDE", "claude"),
+                             ("UNDERSTORY_ORIGINAL", "approved")):
+        match = re.search(r"const " + constant + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", layout, re.S)
+        if match is None:
+            raise ValueError(f"Missing Rust vegetation catalog: {constant}")
+        for stem in re.findall(r'"([^"\n]+)"', match.group(1)):
+            if stem in choices:
+                raise ValueError(f"Duplicate vegetation family: {stem}")
+            choices[stem] = source
+    source_prefixes = {"claude": "art/claude-cozy/vegetation/", "approved": "art/vegetation/"}
+    delivered = {kind: set() for kind in source_prefixes}
+    for path in files:
+        for kind, prefix in source_prefixes.items():
+            if path.startswith(prefix) and path.endswith("_lod0.glb"):
+                delivered[kind].add(path[len(prefix):-len("_lod0.glb")])
+    missing = (delivered["approved"] | delivered["claude"]) - choices.keys()
+    if missing:
+        raise ValueError(f"Unassigned delivered vegetation families: {sorted(missing)}")
+    report = {}
+    for stem, selected_source in sorted(choices.items()):
+        preferred = "claude" if stem in delivered["claude"] else "approved"
+        if selected_source != preferred:
+            raise ValueError(f"Stale layout nature selection for {stem}: {selected_source}, latest {preferred}")
+        prefix = source_prefixes[selected_source]
+        lods = []
+        for lod in range(3):
+            path = prefix + stem + f"_lod{lod}.glb"
+            if path not in files:
+                raise ValueError(f"Missing selected LOD{lod} for {stem}: {path}")
+            refs = sorted(dependencies.get(path, set()))
+            if selected_source == "claude" and not refs:
+                raise ValueError(f"Claude vegetation LOD without mapped textures: {path}")
+            lods.append({"lod": lod, "source_path": path, "runtime_path": files[path]["path"],
+                         "git_blob": files[path]["git_blob"], "sha256": files[path]["sha256"],
+                         "texture_dependencies": refs})
+        report[stem] = {"selected_source": selected_source, "lods": lods}
+    return report
+
+
 def destination_path(out, path):
     dest = (out / runtime_path(path)).resolve()
     if not dest.is_relative_to(out):
@@ -198,8 +250,16 @@ def stage(repo, commit, out, verify_only=False):
     for model, dep in refs:
         if dep not in files or not destination_path(out, dep).is_file():
             raise ValueError(f"Unclosed GLB dependency: {model}: {dep}")
+    dependency_map = {}
+    for model, dep in refs:
+        dependency_map.setdefault(model, set()).add(dep)
+    layout = (repo / "src/forest_planet/preview_layout.rs").read_text(encoding="utf-8-sig")
+    selected_nature = nature_family_report(files, dependency_map, layout)
+    nature_sources = Counter(family["selected_source"] for family in selected_nature.values())
     report = {
         "source_commit": commit,
+        "nature_families": selected_nature,
+        "nature_sources": dict(sorted(nature_sources.items())),
         "files": files,
         "summary": dict(sorted(counts.items())),
         "external_dependencies": len(refs),
@@ -213,6 +273,7 @@ def stage(repo, commit, out, verify_only=False):
             raise ValueError("Manifest path escapes staging root")
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"FOREST_NATURE_SELECTION_OK families={len(selected_nature)} sources={dict(nature_sources)} exact_lods={len(selected_nature) * 3}")
     print(f"FOREST_ASSET_{'VERIFY' if verify_only else 'STAGE'}_OK files={len(files)} bytes={report['total_bytes']} {dict(counts)} external_refs={len(refs)} unique={report['unique_dependencies']} source={commit}")
     return report
 

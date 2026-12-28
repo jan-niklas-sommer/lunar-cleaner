@@ -388,6 +388,59 @@ const TREES: &[(&str, f32, &[[f32; 3]])] = &[
     ),
     ("trees/dead_tree", 0.31, &[]),
 ];
+// These are measured points from the corresponding textured LOD0 foliage
+// meshes (nearest authored vertex to the LOD1 attachment). The full-detail
+// crowns use their own positions rather than inheriting the coarse anchors.
+const TREE_ANCHORS_LOD0: &[&[[f32; 3]]] = &[
+    &[
+        [1.286, 1.143, 0.206],
+        [-0.604, 1.051, 1.006],
+        [-0.456, 1.493, -1.126],
+    ],
+    &[
+        [1.099, 2.281, 0.644],
+        [-0.811, 2.138, 0.912],
+        [-0.573, 2.261, -1.158],
+    ],
+    &[
+        [0.975, 2.054, 0.592],
+        [-0.530, 1.329, 0.972],
+        [-0.386, 2.415, -1.107],
+    ],
+    &[
+        [0.738, 3.007, 0.303],
+        [-0.678, 2.500, 0.635],
+        [-0.607, 2.596, -0.624],
+    ],
+    &[
+        [1.234, 2.701, 0.760],
+        [-1.072, 3.200, 0.948],
+        [0.037, 4.025, -1.400],
+    ],
+    &[
+        [1.562, 1.857, 0.735],
+        [-1.544, 3.385, 1.512],
+        [-0.299, 3.028, -2.002],
+    ],
+    &[],
+];
+
+// Full detail in the accessible path and village corridor; medium-detail
+// beyond and distant detail in the outer forest. Static placement remains
+// deterministic: changing LOD must not change forest IDs or the random stream.
+fn vegetation_lod(x: f32, z: f32, edge: f32) -> usize {
+    let distance = Vec2::new(x, z + 27.).length();
+    let village =
+        Vec2::new(x, z + 51.).length() < 24. || Vec2::new(x - 63., z + 25.).length() < 24.;
+    if distance < 43. || edge < 13.5 || village {
+        0
+    } else if distance < 83. || edge < 22. {
+        1
+    } else {
+        2
+    }
+}
+
 const UNDERSTORY_CLAUDE: &[&str] = &[
     "conifers/pine_sapling",
     "conifers/creeping_mountain_pine",
@@ -641,9 +694,10 @@ pub fn spawn_layout(
     }
 
     // Jittered deterministic planting on earth with broad density fields and
-    // open areas around both villages. LOD1 uses exact textured Claude GLBs;
-    // LOD2 only beyond the center's view corridor. No global voxel or prefab grid.
+    // open areas around both villages. Every tree uses Claudes textured GLBs,
+    // LOD0 along the visible path, LOD1/2 away from the core play corridor.
     let mut trees = 0;
+    let mut tree_lods = [0usize; 3];
     for iz in -16..=16 {
         for ix in -16..=16 {
             let x = ix as f32 * 8.15 + (next_random(&mut random) - 0.5) * 5.5;
@@ -672,22 +726,30 @@ pub fn spawn_layout(
                 continue;
             }
             let idx = (next_random(&mut random) * TREES.len() as f32) as usize;
-            let (stem, r, anchors) = TREES[idx.min(TREES.len() - 1)];
+            let idx = idx.min(TREES.len() - 1);
+            let (stem, r, anchors) = TREES[idx];
             let scale = 0.90 + next_random(&mut random) * 0.60;
             let yaw = next_random(&mut random) * TAU;
             let near = (Vec2::new(x, z + 27.)).length() < 83. || edge < 12.;
-            let lod = if near { 1 } else { 2 };
+            let lod = vegetation_lod(x, z, edge);
+            tree_lods[lod] += 1;
+            let anchors = if lod == 0 {
+                TREE_ANCHORS_LOD0[idx]
+            } else {
+                anchors
+            };
             let tr = yaw_transform(x, patch.height(x, z) - 0.025, z, yaw, scale);
             let e = commands
                 .spawn((
-                    Name::new(format!("Woodland {stem}")),
+                    Name::new(format!("Woodland {stem} (Claude PBR LOD{lod})")),
                     authored(assets, stem, lod, false, true),
                     tr,
                     Visibility::Inherited,
                     FrostRoot::new(x, z, FrostKind::Tint),
                 ))
                 .id();
-            if lod == 1 && edge < 16. {
+            // Retain the prior random decisions and exact deterministic placement.
+            if near && edge < 16. {
                 for a in anchors {
                     let length = 0.22 + next_random(&mut random) * 0.23;
                     let anchor = commands
@@ -719,6 +781,8 @@ pub fn spawn_layout(
     // Understory in irregular small groups, with all approved categories
     // represented in the native scene rather than a separate art gallery.
     let mut under = 0;
+    let mut understory_lods = [0usize; 3];
+    let mut understory_claude = 0usize;
     let mut plants: Vec<Vec2> = Vec::new();
     let mut model = 0usize;
     for _i in 0..1100 {
@@ -750,9 +814,17 @@ pub fn spawn_layout(
             )
         };
         let scale = 0.80 + next_random(&mut random) * 0.65;
+        let lod = vegetation_lod(x, z, edge);
+        understory_lods[lod] += 1;
+        understory_claude += usize::from(claude);
+        let source = if claude {
+            "Claude PBR"
+        } else {
+            "approved nature"
+        };
         commands.spawn((
-            Name::new(format!("Understory {stem}")),
-            authored(assets, stem, 1, false, claude),
+            Name::new(format!("Understory {stem} ({source} LOD{lod})")),
+            authored(assets, stem, lod, false, claude),
             yaw_transform(
                 x,
                 patch.height(x, z) - 0.015,
@@ -779,6 +851,17 @@ pub fn spawn_layout(
         dock_count,
         trees,
         under
+    );
+    info!(
+        "FOREST_NATURE_LODS trees_claude_lod0={} lod1={} lod2={} understory_claude={} approved={} lod0={} lod1={} lod2={}",
+        tree_lods[0],
+        tree_lods[1],
+        tree_lods[2],
+        understory_claude,
+        under - understory_claude,
+        understory_lods[0],
+        understory_lods[1],
+        understory_lods[2]
     );
 }
 
