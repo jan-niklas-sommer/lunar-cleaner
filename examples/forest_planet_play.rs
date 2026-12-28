@@ -9,6 +9,8 @@ mod preview_ground;
 mod preview_layout;
 #[path = "../src/forest_planet/preview_local_frost.rs"]
 mod preview_local_frost;
+#[path = "../src/forest_planet/preview_vegetation_snow.rs"]
+mod preview_vegetation_snow;
 #[allow(dead_code)]
 #[path = "../src/forest_planet/terrain.rs"]
 mod terrain;
@@ -207,6 +209,7 @@ fn main() -> AppExit {
         .add_plugins((
             preview_mips::CozyTextureMipsPlugin,
             preview_local_frost::LocalFrostPlugin,
+            preview_vegetation_snow::VegetationSnowPlugin,
         ))
         .add_audio_source::<pcm::PcmClip>()
         .add_systems(Startup, setup)
@@ -703,6 +706,24 @@ fn proof(
     let elapsed = time.elapsed_secs_f64() - start;
     // Locate the actual authored rotated snow anchor on the heated side of the
     // forester cottage. This camera shows its normal thickness edge-on.
+    let birch_view = |tr: &mut Transform| -> Vec3 {
+        let origin = Vec3::new(0., 0., 20.);
+        let birch = tree_roots
+            .iter()
+            .filter(|(n, _)| n.as_str().starts_with("Woodland trees/birch_a"))
+            .min_by(|(_, a), (_, b)| {
+                a.translation()
+                    .xz()
+                    .distance_squared(origin.xz())
+                    .total_cmp(&b.translation().xz().distance_squared(origin.xz()))
+            })
+            .expect("approved birch")
+            .1
+            .translation();
+        *tr = Transform::from_translation(birch + Vec3::new(4.5, 5.2, 5.0))
+            .looking_at(birch + Vec3::new(0., 3.7, 0.), Vec3::Y);
+        birch
+    };
     let roof_view = |tr: &mut Transform| {
         let target = Vec2::new(-6., -42.);
         let roof = tree_roots
@@ -718,8 +739,8 @@ fn proof(
             })
             .expect("authored roof frost anchor")
             .1;
-        let eye = roof.transform_point(Vec3::new(5.1, 1.10, 3.8));
-        let aim = roof.transform_point(Vec3::new(0.0, 0.14, 0.0));
+        let eye = roof.transform_point(Vec3::new(-5.1, 1.35, 3.8));
+        let aim = roof.transform_point(Vec3::new(-1.35, 0.14, 0.0));
         *tr = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
         println!(
             "FOREST_THICKNESS_CAMERA anchor={:?} eye={eye:?} aim={aim:?} normal={:?}",
@@ -784,12 +805,75 @@ fn proof(
             .observe(save_to_disk(path.join("04-roof-local-wide.png")));
         proof.phase = 8;
     } else if proof.phase == 8 && elapsed >= 34. {
+        let (tr, _) = &mut *player;
+        let _ = birch_view(tr);
+        proof.phase = 9;
+    } else if proof.phase == 9 && elapsed >= 37. {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("05-birch-snow.png")));
+        proof.phase = 10;
+    } else if proof.phase == 10 && elapsed >= 39. {
+        let (tr, _) = &mut *player;
+        let birch = birch_view(tr);
+        patch.heat(birch.xz(), WARM_RADIUS, 255);
+        proof.phase = 11;
+    } else if proof.phase == 11 && elapsed >= 42. {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("06-birch-thawed.png")));
+        proof.phase = 12;
+    } else if proof.phase == 12 && elapsed >= 43. {
+        let (tr, _) = &mut *player;
+        for z in [20., 10., 0., -10., -20.] {
+            patch.heat(Vec2::new(0., z), 10., 255);
+        }
+        patch.changed = Some((Vec2::new(-13., -33.), Vec2::new(13., 33.)));
+        **tr = Transform::from_xyz(0., patch.height(0., 24.) + 2.6, 24.)
+            .looking_at(Vec3::new(0., patch.height(0., -13.) + 0.7, -13.), Vec3::Y);
+        proof.phase = 13;
+    } else if proof.phase == 13 && elapsed >= 47. {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("07-grass-and-path.png")));
+        proof.phase = 14;
+    } else if proof.phase == 14 && elapsed >= 49. {
+        let (tr, _) = &mut *player;
+        let shore_target = Vec2::new(-48., -78.);
+        let reed = tree_roots
+            .iter()
+            .filter(|(n, _)| {
+                n.as_str().starts_with("Understory ")
+                    && (n.as_str().contains("coastal_reed") || n.as_str().contains("marsh_plant"))
+            })
+            .min_by(|(_, a), (_, b)| {
+                a.translation()
+                    .xz()
+                    .distance_squared(shore_target)
+                    .total_cmp(&b.translation().xz().distance_squared(shore_target))
+            })
+            .expect("native shore plants")
+            .1
+            .translation();
+        let lake = Vec2::new(-70., -90.);
+        let toward = (lake - reed.xz()).normalize_or_zero();
+        let center = reed.xz() - toward * 4.8;
+        **tr = Transform::from_xyz(center.x, patch.height(center.x, center.y) + 2.5, center.y)
+            .looking_at(reed + Vec3::new(toward.x * 5., 0.4, toward.y * 5.), Vec3::Y);
+        println!("FOREST_SHORE_PROOF reed={reed:?}");
+        proof.phase = 15;
+    } else if proof.phase == 15 && elapsed >= 52. {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("08-wetland-reeds.png")));
+        proof.phase = 16;
+    } else if proof.phase == 16 && elapsed >= 54. {
         println!(
             "FOREST_PROOF_COMPLETE area={:.3} revision={}",
             patch.area, patch.revision
         );
         exit.write(AppExit::Success);
-        proof.phase = 9;
+        proof.phase = 17;
     }
 }
 #[cfg(test)]
