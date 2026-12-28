@@ -863,6 +863,14 @@
       "text": "Tested one-stream decor bridge 1/1 (16 original scene roots, 7 actual steps, 77 chunks, actual road/habitat, stable rebase); approved provenance audit verified 44/44 owner source, old wrong picks, fresh exact 132 files. Actual entry binding next.",
       "commit": "74f7a7ca",
       "at": "2026-12-28T21:09:01+00:00"
+    },
+    {
+      "id": "kernteam-9193972130ae",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Approved local and global runtime models now use forest/nature only. Preview packager excludes both wrong Claude nature banks, includes map icons, preserves exact originals; fresh stage verified 132/132 and 0 Claude. Actual global CPU 2/2. Fleet packager inherits base, do not edit shared source; studio audit paths need aligned as sent.",
+      "commit": "b11cd12d",
+      "at": "2026-12-28T21:09:45+00:00"
     }
   ],
   "claims": [
@@ -1089,14 +1097,14 @@
     },
     {
       "task": "E244-APPROVED-NATURE-PROVENANCE",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "tools/test_forest_approved_nature.py",
         "docs/abnahme/E244-approved-nature-provenance.md"
       ],
-      "note": "Owner gallery/source 44/44 exact; old stages 0/132 approved selected; fresh fix 132/132 actual approved and 0 Claude; combined source gate pending",
-      "updated": "2026-12-28T21:08:57+00:00"
+      "note": "Fresh exact combined Main stage of preview/fleet and strict verification; old source aliases absent; no GPU",
+      "updated": "2026-12-28T21:09:44+00:00"
     },
     {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
@@ -1112,8 +1120,8 @@
     },
     {
       "task": "E244-APPROVED-NATURE-FIX",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_nature_lod.rs",
         "src/forest_planet/global_decor_render.rs",
@@ -1122,8 +1130,8 @@
         "tools/forest_preview_assets.py",
         "docs/abnahme/E244-approved-nature-fix.md"
       ],
-      "note": "Correct both local and global stable model picker to approved overnight forest/nature aliases; preserve frost classification, remove wrong active staged alias; exact map icon staging compatibility; root separately fixes legacy globe example",
-      "updated": "2026-12-28T21:02:31+00:00"
+      "note": "Exact approved 132 GLBs, 0 Claude, 3 map icons and 2/2 actual global CPU tests; native final combined asset gate pending",
+      "updated": "2026-12-28T21:09:42+00:00"
     },
     {
       "task": "E281-APPROVED-TREE-ANCHORS",
@@ -1217,5 +1225,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:09:02+00:00"
+  "reported_at": "2026-12-28T21:09:45+00:00"
 }
