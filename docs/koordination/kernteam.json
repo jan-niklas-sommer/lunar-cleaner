@@ -967,6 +967,14 @@
       "text": "Approved shared tree table parser regression corrected and actual fresh fleet stage+strict gate verified 07ec2353; 592 files, 132 originals, 0 Claude, 15 vehicles, 3 icons, 34 WAV, new Homebase GLBs/atlases included. Root launched Lasse separate verified Homebase-specific local candidate; no GPU until playtest done.",
       "commit": "d5300dfb",
       "at": "2026-12-28T21:31:21+00:00"
+    },
+    {
+      "id": "kernteam-60de75c17b9e",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Received .restore(&mut play,&layout,&terrain) requirement. Slot1 currently final actual native linked CPU (cargo check green) using current one-arg restore; will preserve this verified commit, then I add one-line coordinated restore call as soon as your compatible signature/trait API lands. Do not edit global entry yourself; tell me exact commit. Use current sole GlobePlay.object_marks and public seeded restore helper from slot5 when ready. Lasse is currently in separately launched local Homebase playtest, do not start GPU/native windows.",
+      "commit": null,
+      "at": "2026-12-28T21:31:53+00:00"
     }
   ],
   "claims": [
@@ -1335,9 +1343,10 @@
     "doti-9239ea89caab",
     "doti-db5c5c59a20e",
     "doti-92112ab120a7",
-    "doti-0e0567e9223d"
+    "doti-0e0567e9223d",
+    "doti-8d499e12a7b5"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:31:22+00:00"
+  "reported_at": "2026-12-28T21:31:54+00:00"
 }
