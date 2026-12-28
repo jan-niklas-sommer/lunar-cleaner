@@ -53,13 +53,11 @@ def variant(name, work):
         # Shift the existing roof horn beside the stationary kingpost.
         source = source.replace("(.0, YR+.19, -1.60)", "(.63, YR+.19, -1.60)")
         source = source.replace("(0, YR+.15, -1.42)", "(.63, YR+.15, -1.42)")
-        source = between(source, "    m.disc('Cream', (s*.86, 1.045, -3.175)",
-                         "    m.tube('Accent', [(s*.60, 1.05, 2.96)")
         source = between(source, " Brennertraeger: feste Fuehrungsschiene", "HX, HY = -.70",
                          " Leitung entlang des Rahmens\n")
         # End the existing feed *inside* the bumper. Keep valve, clamps and bulkhead.
         source = between(source, "(-.58, .862, -2.86)", "], .028, 14, .12)",
-                         "(-.58, 1.045, -2.89), (-.58, 1.045, -3.04)")
+                         "(-.58, 1.045, -2.89), (-.58, 1.045, -3.04), (0, 1.045, -3.04), (0, 1.045, -3.195)")
         source = between(source, "m.lathe('Steel', [(0, 0), (.038, 0), (.038, .05)",
                          "for z in (-1.02, -2.12)")
         source = between(source, "m.box('Trim', (0, .815, -3.305)", " Innenraum", "#")
@@ -90,12 +88,24 @@ def variant(name, work):
 # E226 simplification folds narrow features first. Constrain the actual end
 # edges and tyre contact, using the very same position arrays as its simplifier.
 LOCKS = """
-        const farTruck = budget===3000 && basename(process.argv[2])==='unimog.glb';
-        if (name==='Front_Heat') {
+        const vehicle = basename(process.argv[2]);
+        const farTruck = budget===3000 && vehicle==='unimog.glb';
+        if (name==='Front_Heat' && vehicle==='buschflugzeug.glb') {
             let maxX = 0;
             for (let i=0;i<locks.length;i++) maxX=Math.max(maxX,Math.abs(P[3*i]));
             for (let i=0;i<locks.length;i++)
-                if (Math.abs(P[3*i]) >= maxX - (farTruck ? .020 : 0)) locks[i]|=1;
+                if (Math.abs(P[3*i]) >= maxX) locks[i]|=1;
+        }
+        if (name==='Front_Heat' && vehicle!=='buschflugzeug.glb') {
+            // Fixed central lens. Retain the convex pole and the nearby
+            // compass points instead of relying on the outer bumper width.
+            const truck = vehicle==='unimog.glb';
+            const cy = truck ? 1.045 : .59;
+            for (let i=0;i<locks.length;i++) {
+                const x=P[3*i], y=P[3*i+1]-cy;
+                if (P[3*i+2] < (truck ? -3.289 : -3.896) && Math.abs(x*y)<.00001)
+                    locks[i]|=1;
+            }
         }
         // Preserve the two fan hubs even when the vanes collapse to the
         // backing disc. Keep a tiny axial cap, not the full turbine detail.
