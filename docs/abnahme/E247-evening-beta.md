@@ -1,0 +1,16 @@
+# E247 — Abend-Beta 28.12.2026
+
+## Geprüfter lokaler Spielstand
+
+- Build-Quellcommit `e6916a1a818ea010fb255ce99549fa356b35b636`, inklusive E263 `07f3ef39`, lokal native Windows/Vulkan RTX 2070 SUPER. Geprüfte EXE SHA256 `963E6CA5CA3825A772C5C49F06EA751ECE6E3652885A3CA11C8BB96F694544BC`.
+- 687 paketierte Dateien, 300045243 Bytes; 555 GLBs, 101 PNGs, 22 WAVs. Original-Schnee #19 und Boden #20 aus Foley-Runde 4 verifiziert. Originalmodelle und Pfade erhalten. Keine Umstellung alter Volume-Saves.
+- Der echte Probelauf endete mit Exit 0: erstes Hauchbudget 0.010000 m², tatsächliche Fläche 0.009977 m², R 0.056419 m und Reichweite 0.3810 m. Wiederholung 0 m². Nach 34 Impulsen 0.339189521 m², regulär Feuerstock für 0.30 gekauft, Restgeld 0.039189521. Original-Hütteneingang in 27 Schritten tatsächlich erreicht.
+- Reale getrennte Neustartprobe Exit 0: Fläche 0.339189521, Kontostand 0.039189521, Feuerstock, 14 feine Kacheln; identische kanonische Frostmaske, Wiederholung null, Save-Datei unverändert. SHA256 Test-Save `647CA6D214EFB66C8E9C4E1D4344CE2D4FBF533EF2F4A77C659CC0F122F89831`.
+- Früherer nativer Screenshot zeigte 4.165/3.387 mm lokalisierte Spalten im Flach-/Hang-CPU-Messfixture. Konforme Kanten und gemeinsame Punkthöhen beseitigen sie; unabhängige 31/31 CPU-Prüfungen, 17/17 Bodentests, bei wiederholten asymmetrischen Atemimpulsen 15 nm maximale Nahtabweichung. Die tatsächliche neue GPU-Nahaufnahme zeigt keine ockerfarbenen Schlitze und keine vorherige dunkle Schulter (Schneebeleuchtungsnormale max. 16.7°, geometrischer Rückgang bleibt unverändert). Screenshot `02-breath-after.png` SHA256 `aea0decab13c2380a66e55c7aa9ea738ed9498c24492bba0fdc8e3d5549d27b0`; Restore-Screenshot `06-save-restored.png` SHA256 `666b374c4bbf8a846bd0c8f730ad1875fa270d3c87512f30f00b0bb21782a57d`.
+- Gemeinsamer voriger Integrationslauf 88 + 107 + 128 + 117 = 440 bestandene CPU-Testausführungen, davon Echter WebSocket-Loopback mit exakt gepaartem Frost/Wallet-Checkpoint. E263-Hör-/Bildstand aus Doti nachgewiesen; keine zusätzliche subjektive Hörfreigabe behauptet.
+
+## Spielertest und Abgrenzung
+
+- Getrennte Normal- und Sandbox-Starter mit eigener Save-Datei. Normaler Progressionstest nativ bestanden; Sandbox-Paket mechanisch geprüft, kein eigener nativer Sandbox-Test behauptet. F5 speichert, Neustart lädt den jeweiligen Slot. Alte Spielstände unverändert.
+- Fenster/Routen, Größe und Mechanik geprüft, aber keine Produktionsfreigabe: globaler Experimentalmodus hat native (Vulkan) 42.664 m reale Bewegung, 31 bestätigte Quittungen, ersten Kauf, 216 Schneekacheln und zwei Nullquittungen geschafft. Sichtprüfung noch offen, weil die aktuelle globale Nahaufnahme trotz kanonischer Fläche einen Schneeverdeckungstreffer meldet. Kein globaler Beta-Standardstart. Native Koop-Paarung, Dach-/Baumschmelze im globalen Modus, Workshop/Automation und endgültiges Balancing bleiben offen.
+- Die Originalbelege befinden sich auf dem Windows-Testcomputer in `proof-beta-combined-67ad35b4c943448c9208ede7c740c4f0` und `proof-beta-combined-restore-b9072eb4c3d64c348c26ff3fe10a58d5` beim isolierten Beta-Build. Keine fremden Saves oder Modelle umgeschrieben. Diese Notiz dokumentiert den geprüften Zwischenstand, nicht eine E247-/E250-Gesamtfreigabe.
