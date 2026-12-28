@@ -822,6 +822,55 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E257",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs",
+        "assets/shaders/forest_detail.wgsl",
+        "tools/studio/ground",
+        "assets/studio/ground",
+        "docs/abnahme/E257.md"
+      ],
+      "note": "Direktauftrag E257 Detailmaterial, Integration mit Kernteam abstimmen",
+      "updated": "2026-12-28T16:11:57+00:00"
+    },
+    {
+      "task": "E258",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/shore_material.rs",
+        "docs/abnahme/E258.md"
+      ],
+      "note": "Direktauftrag statische Masken, E257 Material",
+      "updated": "2026-12-28T16:11:58+00:00"
+    },
+    {
+      "task": "E259",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/studio/material_audit",
+        "docs/abnahme/E259.md",
+        "docs/abnahme/E259",
+        "src/forest_planet/preview_layout.rs"
+      ],
+      "note": "Direktauftrag Audit und Sockelmaterial, keine Originaländerungen",
+      "updated": "2026-12-28T16:11:58+00:00"
+    },
+    {
+      "task": "E257-BIND",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "assets/forest_preview/ground.wesl"
+      ],
+      "note": "E257 Plugin und WESL statt WGSL, E258 angebunden",
+      "updated": "2026-12-28T16:14:34+00:00"
     }
   ],
   "acks": [
@@ -849,5 +898,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:07:39+00:00"
+  "reported_at": "2026-12-28T16:14:34+00:00"
 }
