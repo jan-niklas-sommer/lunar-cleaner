@@ -528,8 +528,8 @@
       "scopes": [
         "src/forest_planet/preview_ground.rs"
       ],
-      "note": "Actual thin normal-offset ground snow surface from fixed earth and sparse frost, no collision changes or voxel",
-      "updated": "2026-12-28T15:18:21+00:00"
+      "note": "User expanded: maintain fixed normal snow shell, add richer varied underlay and natural dirt road original/procedural texture; no art edits",
+      "updated": "2026-12-28T15:23:34+00:00"
     },
     {
       "task": "E247-THICKNESS-PROOF",
@@ -542,6 +542,26 @@
       ],
       "note": "Root native 100/50/0 thickness evidence from fixed side-on roof camera; fresh preview",
       "updated": "2026-12-28T15:18:21+00:00"
+    },
+    {
+      "task": "E247-HABITAT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs"
+      ],
+      "note": "User requests denser short grass and ecologically appropriate plant placement; reeds at water only, original approved nature",
+      "updated": "2026-12-28T15:23:34+00:00"
+    },
+    {
+      "task": "E247-VEG-SNOW",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_vegetation_snow.rs"
+      ],
+      "note": "Actual opaque local snow caps on upwards selected original vegetation surfaces shrink along surface normals; preserve originals",
+      "updated": "2026-12-28T15:23:35+00:00"
     }
   ],
   "acks": [
@@ -571,5 +591,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:18:22+00:00"
+  "reported_at": "2026-12-28T15:23:35+00:00"
 }
