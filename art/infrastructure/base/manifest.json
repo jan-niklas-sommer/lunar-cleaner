@@ -1,0 +1,307 @@
+{
+  "homebase": {
+    "hash": "dfc7dea9dfae5f1cebaeca69cfddecdf31dd82b9f03a27081c4419cd952210d5",
+    "contract_seed": 42,
+    "radius_m": 2000.0,
+    "lods": [
+      {
+        "sha256": "200844f50d9100665df4783d97bbe3ae91931833b99aff30b088841bbe444ae3",
+        "triangles": 19080,
+        "vertices": 57240,
+        "duplicate_faces": 0,
+        "degenerate_faces": 0,
+        "anchors": {
+          "Ground": [
+            0,
+            0,
+            0
+          ],
+          "Model_Deck_Top": [
+            0,
+            2.8,
+            0
+          ],
+          "Model_Ramp_Toe": [
+            0,
+            -0.10325134143979994,
+            -17.0
+          ],
+          "Model_Roof_Underside": [
+            0,
+            5.25,
+            0
+          ],
+          "Lamp_L": [
+            -2.0999999999999996,
+            5.175,
+            -2.52
+          ],
+          "Lamp_R": [
+            2.0999999999999996,
+            5.175,
+            -2.52
+          ]
+        },
+        "bounds": [
+          [
+            -6.070000000298023,
+            -0.3532513380050659,
+            -17.070000000298023
+          ],
+          [
+            6.070000000298023,
+            5.449999809265137,
+            7.070000000298023
+          ]
+        ],
+        "closed_shared_edges": {
+          "continuous deck+ramp": 7446,
+          "roof": 2634,
+          "Post LF": 330,
+          "Post LB": 330,
+          "Post RF": 330,
+          "Post RB": 330,
+          "Rear homebase plaque /": 1722,
+          "Front fascia plaque /": 1722,
+          "Workbench top /": 90
+        },
+        "deck_dimensions_m": [
+          12.0,
+          14.0,
+          2.8,
+          0.25
+        ],
+        "roof_y_m": [
+          5.25,
+          5.45
+        ],
+        "ramp_toe_y_m": -0.10325134143979994,
+        "ramp_nominal_m": [
+          4.0,
+          10.0
+        ],
+        "clear_tunnel_width_m": 4.0,
+        "underdeck_nominal_clear_height_m": 2.55,
+        "deck_nominal_clear_height_m": 2.45,
+        "post_centers_m": [
+          [
+            -5.6499999999999995,
+            -6.6499999999999995
+          ],
+          [
+            5.6499999999999995,
+            -6.6499999999999995
+          ],
+          [
+            -5.6499999999999995,
+            6.6499999999999995
+          ],
+          [
+            5.6499999999999995,
+            6.6499999999999995
+          ]
+        ],
+        "triangle_bounding_box_route_checks": "PASS all actual triangles: deck center corridor, underdeck center corridor, slope-relative ramp; nominal R2000 local art only"
+      },
+      {
+        "sha256": "a3e3d19106e8f9e88026b153ee0ddf1d5e4e365076f92809e7e708bd94e17de4",
+        "triangles": 14504,
+        "vertices": 43512,
+        "duplicate_faces": 0,
+        "degenerate_faces": 0,
+        "anchors": {
+          "Ground": [
+            0,
+            0,
+            0
+          ],
+          "Model_Deck_Top": [
+            0,
+            2.8,
+            0
+          ],
+          "Model_Ramp_Toe": [
+            0,
+            -0.10325134143979994,
+            -17.0
+          ],
+          "Model_Roof_Underside": [
+            0,
+            5.25,
+            0
+          ],
+          "Lamp_L": [
+            -2.0999999999999996,
+            5.175,
+            -2.52
+          ],
+          "Lamp_R": [
+            2.0999999999999996,
+            5.175,
+            -2.52
+          ]
+        },
+        "bounds": [
+          [
+            -6.070000000298023,
+            -0.3532513380050659,
+            -17.070000000298023
+          ],
+          [
+            6.070000000298023,
+            5.449999809265137,
+            7.070000000298023
+          ]
+        ],
+        "closed_shared_edges": {
+          "continuous deck+ramp": 7446,
+          "roof": 2634,
+          "Post LF": 330,
+          "Post LB": 330,
+          "Post RF": 330,
+          "Post RB": 330,
+          "Rear homebase plaque /": 1722,
+          "Front fascia plaque /": 1722,
+          "Workbench top /": 90
+        },
+        "deck_dimensions_m": [
+          12.0,
+          14.0,
+          2.8,
+          0.25
+        ],
+        "roof_y_m": [
+          5.25,
+          5.45
+        ],
+        "ramp_toe_y_m": -0.10325134143979994,
+        "ramp_nominal_m": [
+          4.0,
+          10.0
+        ],
+        "clear_tunnel_width_m": 4.0,
+        "underdeck_nominal_clear_height_m": 2.55,
+        "deck_nominal_clear_height_m": 2.45,
+        "post_centers_m": [
+          [
+            -5.6499999999999995,
+            -6.6499999999999995
+          ],
+          [
+            5.6499999999999995,
+            -6.6499999999999995
+          ],
+          [
+            -5.6499999999999995,
+            6.6499999999999995
+          ],
+          [
+            5.6499999999999995,
+            6.6499999999999995
+          ]
+        ],
+        "triangle_bounding_box_route_checks": "PASS all actual triangles: deck center corridor, underdeck center corridor, slope-relative ramp; nominal R2000 local art only"
+      },
+      {
+        "sha256": "ae2f926dad3853a8c60e373a3d7333325aa51720f7b5838a91b9c0a9c622b260",
+        "triangles": 12088,
+        "vertices": 36264,
+        "duplicate_faces": 0,
+        "degenerate_faces": 0,
+        "anchors": {
+          "Ground": [
+            0,
+            0,
+            0
+          ],
+          "Model_Deck_Top": [
+            0,
+            2.8,
+            0
+          ],
+          "Model_Ramp_Toe": [
+            0,
+            -0.10325134143979994,
+            -17.0
+          ],
+          "Model_Roof_Underside": [
+            0,
+            5.25,
+            0
+          ],
+          "Lamp_L": [
+            -2.0999999999999996,
+            5.175,
+            -2.52
+          ],
+          "Lamp_R": [
+            2.0999999999999996,
+            5.175,
+            -2.52
+          ]
+        },
+        "bounds": [
+          [
+            -6.070000000298023,
+            -0.3532513380050659,
+            -17.070000000298023
+          ],
+          [
+            6.070000000298023,
+            5.449999809265137,
+            7.070000000298023
+          ]
+        ],
+        "closed_shared_edges": {
+          "continuous deck+ramp": 7446,
+          "roof": 2634,
+          "Post LF": 162,
+          "Post LB": 162,
+          "Post RF": 162,
+          "Post RB": 162,
+          "Rear homebase plaque /": 1722,
+          "Front fascia plaque /": 1722,
+          "Workbench top /": 90
+        },
+        "deck_dimensions_m": [
+          12.0,
+          14.0,
+          2.8,
+          0.25
+        ],
+        "roof_y_m": [
+          5.25,
+          5.45
+        ],
+        "ramp_toe_y_m": -0.10325134143979994,
+        "ramp_nominal_m": [
+          4.0,
+          10.0
+        ],
+        "clear_tunnel_width_m": 4.0,
+        "underdeck_nominal_clear_height_m": 2.55,
+        "deck_nominal_clear_height_m": 2.45,
+        "post_centers_m": [
+          [
+            -5.6499999999999995,
+            -6.6499999999999995
+          ],
+          [
+            5.6499999999999995,
+            -6.6499999999999995
+          ],
+          [
+            -5.6499999999999995,
+            6.6499999999999995
+          ],
+          [
+            5.6499999999999995,
+            6.6499999999999995
+          ]
+        ],
+        "triangle_bounding_box_route_checks": "PASS all actual triangles: deck center corridor, underdeck center corridor, slope-relative ramp; nominal R2000 local art only"
+      }
+    ],
+    "scope": "candidate authoring art only; no runtime or collision"
+  }
+}
