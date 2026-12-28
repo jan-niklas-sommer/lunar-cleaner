@@ -1451,14 +1451,14 @@
     },
     {
       "task": "E286-TESTFIELD-SNOW",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_snow.rs",
         "docs/abnahme/E286-snow.md"
       ],
-      "note": "Small repeatable native snow and ice lake test using existing canonical FrostSurface/real opaque contour and melt/reset; shared actual input",
-      "updated": "2026-12-28T21:58:19+00:00"
+      "note": "1/1 actual local procedural planar geometry test, opaque thickness shrink and exact snow/lake R reset; isolated test field not production ledger",
+      "updated": "2026-12-28T22:03:40+00:00"
     },
     {
       "task": "E286-TESTFIELD-SHELL",
@@ -1569,5 +1569,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:03:06+00:00"
+  "reported_at": "2026-12-28T22:03:41+00:00"
 }
