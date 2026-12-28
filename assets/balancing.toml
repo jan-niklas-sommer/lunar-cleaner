@@ -630,6 +630,8 @@ min_flight_speed_m_s = 12.0   # Mindestflugtempo der Cessna
 manual_slew_rad_s = 2.6       # Schwenkgeschwindigkeit des Zusatzgeräts
 service_radius_m = 15.0       # Reichweite der Ladestation
 
+# aux_y_m und aux_z_m sind die Mitte des Neigelagers im Modell (vorne = −Z).
+# Schwenkwinkel je Seite. Neigung ab waagerecht nach unten, beim Bauchprisma ab Lot nach vorn.
 [[waldflotte.tiers]]
 id = "g_klasse"
 name = "G-Klasse"
@@ -657,6 +659,8 @@ front_y_m = 0.68
 front_z_m = -2.50
 aux_y_m = 0.0
 aux_z_m = 0.0
+aux_yaw_limit_deg = 0.0
+aux_pitch_limit_deg = 0.0
 wheel_base_m = 2.84
 wheel_radius_m = 0.48
 
@@ -684,8 +688,10 @@ camera_m = 19.0
 front_width_m = 1.04
 front_y_m = 0.88
 front_z_m = -2.94
-aux_y_m = 0.44
-aux_z_m = -1.68
+aux_y_m = 0.46
+aux_z_m = -1.605
+aux_yaw_limit_deg = 120.0
+aux_pitch_limit_deg = 54.0
 wheel_base_m = 2.67
 wheel_radius_m = 0.37
 
@@ -713,8 +719,10 @@ camera_m = 12.0
 front_width_m = 2.44
 front_y_m = 1.045
 front_z_m = -3.25
-aux_y_m = 4.08
-aux_z_m = -1.05
+aux_y_m = 4.45
+aux_z_m = -1.15
+aux_yaw_limit_deg = 120.0
+aux_pitch_limit_deg = 42.0
 wheel_base_m = 3.10
 wheel_radius_m = 0.70
 
@@ -742,8 +750,10 @@ camera_m = 14.0
 front_width_m = 4.60
 front_y_m = 0.59
 front_z_m = -3.86
-aux_y_m = 2.25
-aux_z_m = -0.36
+aux_y_m = 3.97
+aux_z_m = -1.65
+aux_yaw_limit_deg = 120.0
+aux_pitch_limit_deg = 42.0
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 
@@ -771,8 +781,10 @@ camera_m = 30.0
 front_width_m = 0.00
 front_y_m = 0.00
 front_z_m = 0.00
-aux_y_m = 0.00
-aux_z_m = 0.00
+aux_y_m = 0.0
+aux_z_m = 0.0
+aux_yaw_limit_deg = 0.0
+aux_pitch_limit_deg = 0.0
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 

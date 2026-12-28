@@ -66,6 +66,8 @@ pub struct VehicleProfile {
     pub front_z_m: f64,
     pub aux_y_m: f64,
     pub aux_z_m: f64,
+    pub aux_yaw_limit_deg: f64,
+    pub aux_pitch_limit_deg: f64,
     pub wheel_base_m: f64,
     pub wheel_radius_m: f64,
 }
@@ -149,9 +151,37 @@ impl VehicleProfile {
         // Physical bumper dimensions remain useful for ground and collision
         // samples even on the transport-only G-Klasse.
         required_if(&path, "front_width_m", self.front_width_m, !ufo)?;
-        if !self.can_heat() {
-            required_if(&path, "aux_y_m", self.aux_y_m, false)?;
-            required_if(&path, "aux_z_m", self.aux_z_m, false)?;
+        let movable = self.can_heat() && !ufo;
+        required_if(&path, "aux_y_m", self.aux_y_m, movable)?;
+        required_if(&path, "aux_z_m", -self.aux_z_m, movable)?;
+        required_if(&path, "aux_yaw_limit_deg", self.aux_yaw_limit_deg, movable)?;
+        required_if(
+            &path,
+            "aux_pitch_limit_deg",
+            self.aux_pitch_limit_deg,
+            movable,
+        )?;
+        if self.aux_yaw_limit_deg >= 180. {
+            return Err(format!(
+                "{path}.aux_yaw_limit_deg: Schwenkbereich je Seite muss unter 180° liegen"
+            ));
+        }
+        if self.aux_pitch_limit_deg >= 90. {
+            return Err(format!(
+                "{path}.aux_pitch_limit_deg: Neigeweg muss unter 90° liegen"
+            ));
+        }
+        if movable && self.aim_m + self.aux_z_m <= 0. {
+            return Err(format!("{path}.aim_m: Ziel muss vor dem Drehpunkt liegen"));
+        }
+        if movable
+            && !flying
+            && (self.aim_m + self.aux_z_m) * self.aux_pitch_limit_deg.to_radians().tan()
+                <= self.aux_y_m
+        {
+            return Err(format!(
+                "{path}.aux_pitch_limit_deg: Dachgerät erreicht die Spur nicht"
+            ));
         }
         for (key, value) in [
             ("front_y_m", self.front_y_m),
@@ -343,6 +373,12 @@ mod tests {
         bad("width_m", |f| f.tiers[0].width_m = 1.);
         bad("work_speed_m_s", |f| f.tiers[0].work_speed_m_s = 1.);
         bad("aux_y_m", |f| f.tiers[0].aux_y_m = 1.);
+        bad("aux_pitch_limit_deg", |f| {
+            f.tiers[2].aux_pitch_limit_deg = 0.
+        });
+        bad("aux_yaw_limit_deg", |f| f.tiers[1].aux_yaw_limit_deg = 180.);
+        bad("aux_yaw_limit_deg", |f| f.tiers[4].aux_yaw_limit_deg = 1.);
+        bad("aux_z_m", |f| f.tiers[3].aux_z_m = 0.);
         bad("front_share", |f| f.tiers[0].front_share = 0.1);
         bad("front_z_m", |f| f.tiers[0].front_z_m = 1.0);
         bad("min_flight_speed_m_s", |f| {

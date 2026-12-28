@@ -181,7 +181,7 @@ impl Fleet {
     fn reset(&mut self) {
         self.speed = 0.;
         self.steer = 0.;
-        self.work.switch(Mode::Off);
+        self.work = Work::default();
         self.charging = false;
         self.cockpit = false;
         self.framing = 0.;

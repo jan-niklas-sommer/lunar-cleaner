@@ -67,36 +67,62 @@ impl Work {
     pub fn switch(&mut self, mode: Mode) {
         self.stop();
         self.mode = mode;
-        self.lateral = 0.;
-        self.reach = 0.;
+        // A mode change releases the trigger, not the physical bearings.
+        // On the next update they slew back instead of snapping to zero.
     }
+
+    /// The aim starts at the projection of the pitch bearing, never at the
+    /// vehicle origin. All callers (frost, HUD, joints and VFX) use this spot.
     pub fn target(&self, p: &VehicleProfile, dir: DVec3, heading: DVec3) -> DVec3 {
         if !p.can_heat() || p.aim_m == 0. {
             return dir;
         }
+        let pivot = step_dir(dir, heading, -p.aux_z_m);
+        let forward = tangent(heading, pivot);
         let (s, c) = self.lateral.sin_cos();
-        let ray = heading * c + heading.cross(dir) * s;
-        let near = -p.aux_z_m;
-        // A belly emitter has no clearance for a long horizontal jet on
-        // the runway. Keep its axis on the underside until the plane lifts.
-        if p.id == "cessna" {
-            let at = step_dir(dir, heading, near);
+        let ray = forward * c + forward.cross(pivot) * s;
+        let far = p.aim_m + p.aux_z_m;
+        let max_tilt = p.aux_pitch_limit_deg.to_radians();
+        // Interpolate angles so a steady stick gives steady pitch even at
+        // short range. On the runway the belly lens points straight down.
+        let reach = if p.id == "cessna" {
             let lift = (self.altitude_m / p.work_altitude_m).clamp(0., 1.);
-            return step_dir(at, ray, lift * (p.aim_m - near) * (1. + self.reach));
-        }
-        // Keep a sideways manual target outside the cab and the bow.
-        let near = p.front_z_m.hypot(p.front_width_m / 2.) + p.wheel_base_m / 2.;
-        let range = p.aim_m + self.reach * (p.aim_m - near);
-        step_dir(dir, ray, range.max(near))
+            let height = p.aux_y_m + self.altitude_m;
+            let ceiling = (far * lift).atan2(height).min(max_tilt);
+            height * (ceiling * (1. + self.reach)).tan()
+        } else {
+            let height = p.aux_y_m
+                + if p.id == "hovercraft" {
+                    art::SKIRT_DEPTH
+                } else {
+                    0.
+                };
+            let near = p.front_z_m.hypot(p.front_width_m / 2.) + p.wheel_base_m / 2.;
+            let shallow = height.atan2(far);
+            let steep = height.atan2(near).min(max_tilt).max(shallow);
+            height / (shallow - self.reach * (steep - shallow)).tan()
+        };
+        step_dir(pivot, ray, reach)
     }
-    pub fn aim(&mut self, profile: &FleetProfiles, controls: Controls, dt: f64) {
+
+    pub fn aim(
+        &mut self,
+        profile: &FleetProfiles,
+        p: &VehicleProfile,
+        controls: Controls,
+        dt: f64,
+    ) {
+        if !p.can_heat() || p.aim_m == 0. {
+            return;
+        }
+        let slew = profile.manual_slew_rad_s * dt;
+        let yaw = p.aux_yaw_limit_deg.to_radians();
         if self.mode == Mode::Manual {
-            self.lateral = (self.lateral
-                + controls.lateral.clamp(-1., 1.) * profile.manual_slew_rad_s * dt)
-                .clamp(-std::f64::consts::FRAC_PI_2, std::f64::consts::FRAC_PI_2);
-            self.reach = (self.reach
-                + controls.reach.clamp(-1., 1.) * profile.manual_slew_rad_s * dt)
-                .clamp(-1., 0.);
+            self.lateral = (self.lateral + controls.lateral.clamp(-1., 1.) * slew).clamp(-yaw, yaw);
+            self.reach = (self.reach + controls.reach.clamp(-1., 1.) * slew).clamp(-1., 0.);
+        } else {
+            self.lateral -= self.lateral.clamp(-slew, slew);
+            self.reach = (self.reach + slew).min(0.);
         }
     }
     pub fn heating(&self, controls: Controls, altitude: f64, p: &VehicleProfile) -> bool {

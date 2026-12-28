@@ -88,7 +88,7 @@ fn seat_mode_and_beam_axis_are_independent_of_camera() {
         assert!(work.heating(pilot, p.work_altitude_m, p));
         assert!(!work.heating(pilot, p.work_altitude_m + 1., p));
         let automatic = work.target(p, DVec3::Y, DVec3::X);
-        work.aim(&cfg, pilot, cfg.pulse_s);
+        work.aim(&cfg, p, pilot, cfg.pulse_s);
         let aimed = work.target(p, DVec3::Y, DVec3::X);
         if p.id == "ufo" {
             assert_eq!(aimed, DVec3::Y)
@@ -190,4 +190,86 @@ fn vehicle_pulse_on_a_shared_surface_survives_reload() {
     assert_eq!(loaded.snapshot(), peer.snapshot());
     assert!((money.area() - loaded.thawed_area_m2()).abs() < 1e-6);
     assert!(money.area() > 0. && money.area() <= p.area_m2_s() * cfg.pulse_s + 1e-7);
+}
+
+#[test]
+fn roof_and_belly_track_both_axes_through_a_quarter_turn_and_recenter() {
+    let (cfg, _, _) = setup();
+    for i in [PLANE, 2, HOVER] {
+        let p = &cfg.tiers[i];
+        let mut work = Work::default();
+        work.mode = Mode::Manual;
+        work.altitude_m = p.work_altitude_m;
+        // A non-axis-aligned vehicle must solve in its local frame.
+        let root = Transform::from_xyz(8., 3., 5.)
+            .with_rotation(Quat::from_rotation_y(0.9) * Quat::from_rotation_z(-0.15));
+        let axis = if i == PLANE { Vec3::NEG_Y } else { Vec3::NEG_Z };
+        let pivot = Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32);
+        let height = work.altitude_m + if i == HOVER { art::SKIRT_DEPTH } else { 0. };
+        let solve = |w: &Work| {
+            let dir = w.target(p, DVec3::Y, DVec3::NEG_Z);
+            let flat = Vec3::new(
+                (dir.x * RADIUS) as f32,
+                -(height as f32),
+                (dir.z * RADIUS) as f32,
+            );
+            let head = joints::Head::solve(
+                p,
+                &root,
+                root.transform_point(flat),
+                w.lateral,
+                w.altitude_m,
+            );
+            let ray = Quat::from_rotation_y(head.yaw) * Quat::from_rotation_x(head.pitch) * axis;
+            assert!(
+                ray.dot((flat - pivot).normalize()) > 0.99999,
+                "{} {head:?} target={flat:?}",
+                p.id
+            );
+            head
+        };
+        let straight = solve(&work);
+        assert!(straight.yaw.abs() < 1e-4);
+        for side in [-1., 1.] {
+            let turn = std::f64::consts::FRAC_PI_2 / cfg.manual_slew_rad_s;
+            for tick in 0..24 {
+                let input = Controls {
+                    lateral: side,
+                    reach: if tick < 6 { -1. } else { 0. },
+                    ..default()
+                };
+                work.aim(&cfg, p, input, turn / 24.);
+                let head = solve(&work);
+                assert!((head.yaw + work.lateral as f32).abs() < 0.001);
+            }
+            let side_pose = solve(&work);
+            assert!((side_pose.pitch - straight.pitch).abs() > 0.05);
+            assert!((side_pose.yaw.abs() - std::f32::consts::FRAC_PI_2).abs() < 0.001);
+            work.switch(Mode::Off);
+            work.aim(&cfg, p, default(), turn / 2.);
+            assert!((work.lateral.abs() - std::f64::consts::FRAC_PI_4).abs() < 0.001);
+            work.aim(&cfg, p, default(), turn);
+            assert_eq!(work.lateral, 0.);
+            assert_eq!(work.reach, 0.);
+            work.switch(Mode::Manual);
+        }
+        let limit = Controls {
+            lateral: 1.,
+            reach: -1.,
+            ..default()
+        };
+        work.aim(&cfg, p, limit, 10.);
+        assert_eq!(work.lateral, p.aux_yaw_limit_deg.to_radians());
+        if i == PLANE {
+            work.altitude_m = 0.;
+            let head = joints::Head::solve(
+                p,
+                &root,
+                root.transform_point(pivot + Vec3::NEG_Y),
+                work.lateral,
+                0.,
+            );
+            assert_eq!(head.pitch, 0.);
+        }
+    }
 }

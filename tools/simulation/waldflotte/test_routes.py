@@ -28,6 +28,12 @@ class Routes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "g_klasse.work_speed_m_s"):
             validate(self.data)
 
+    def test_swivel_stops(self):
+        car = self.data["waldflotte"]["tiers"][2]
+        car["aux_pitch_limit_deg"] = 0
+        with self.assertRaisesRegex(ValueError, "unimog.aux_pitch_limit_deg"):
+            validate(self.data)
+
     def test_overlap_costs_both_drivers(self):
         solo = route([self.ufo], self.pulse, 1, self.args)
         pair = route([self.ufo, self.hover], self.pulse, 1, self.args)
