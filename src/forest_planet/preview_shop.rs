@@ -143,42 +143,26 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, economy: Res<ForestEc
                 position_type: PositionType::Absolute,
                 right: px(20.),
                 top: px(20.),
-                width: px(300.),
-                height: px(92.),
-                padding: UiRect {
-                    left: px(73.),
-                    right: px(12.),
-                    top: px(8.),
-                    bottom: px(8.),
-                },
+                width: px(260.),
+                padding: UiRect::all(px(13.)),
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
                 row_gap: px(2.),
+                border: UiRect::all(px(3.)),
+                border_radius: BorderRadius::all(px(12.)),
                 ..default()
             },
-            ImageNode::new(assets.load("studio/cozy/hud/pouch.png")),
+            BackgroundColor(PAPER),
+            BorderColor::all(TEAL),
             GlobalZIndex(2),
         ))
         .with_children(|p| {
             p.spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(100.),
-                    top: px(11.),
-                    ..default()
-                },
                 Text::new("TEAMKASSE"),
                 TextFont::from_font_size(13.).with_font(regular.clone()),
                 TextColor(INK),
             ));
             p.spawn((
                 Label::Wallet,
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: px(100.),
-                    top: px(34.),
-                    ..default()
-                },
                 Text::new("0,00"),
                 TextFont::from_font_size(26.).with_font(bold.clone()),
                 TextColor(INK),
