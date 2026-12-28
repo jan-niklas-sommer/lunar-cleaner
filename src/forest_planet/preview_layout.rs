@@ -234,28 +234,22 @@ fn can_place(patch: &Patch, x: f32, z: f32, pad: f32) -> bool {
         && ((x + 20.).abs() > 2.9 + pad || !(-0.5 - pad..=11. + pad).contains(&z)) // homebase ramp
 }
 
-fn authored(
-    assets: &AssetServer,
-    stem: &str,
-    lod: usize,
-    frost: bool,
-    claude: bool,
-) -> WorldAssetRoot {
-    let prefix = if claude
-        && (stem.starts_with("conifers/")
-            || stem.starts_with("trees/")
-            || stem.starts_with("rocks-deadwood/"))
-    {
-        "forest/claude/vegetation"
-    } else if claude && (stem.starts_with("supply/") || stem.starts_with("robots/")) {
+// Two disjoint loaders: the author's approved overnight nature package is
+// deliberately not the Claude-material overlay. Buildings and service art
+// still use Claude's source, while every vegetation family uses its exact
+// original GLB and materials. No fallback to a different material source.
+fn authored(assets: &AssetServer, stem: &str, lod: usize, frost: bool) -> WorldAssetRoot {
+    let prefix = if stem.starts_with("supply/") || stem.starts_with("robots/") {
         "forest/claude/infrastructure"
-    } else if claude {
-        "forest/claude"
     } else {
-        "forest/nature"
+        "forest/claude"
     };
     let suffix = if frost { "_frost" } else { "" };
     let path = format!("{prefix}/{stem}{suffix}_lod{lod}.glb");
+    WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
+}
+fn approved_nature(assets: &AssetServer, stem: &str, lod: usize) -> WorldAssetRoot {
+    let path = format!("forest/nature/{stem}_lod{lod}.glb");
     WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
 }
 fn spawn_pair(
@@ -269,13 +263,13 @@ fn spawn_pair(
 ) {
     commands.spawn((
         Name::new(format!("Village {stem}")),
-        authored(assets, stem, lod, false, true),
+        authored(assets, stem, lod, false),
         tr,
         Visibility::Inherited,
     ));
     commands.spawn((
         Name::new(format!("Village frost {stem}")),
-        authored(assets, stem, lod, true, true),
+        authored(assets, stem, lod, true),
         tr,
         Visibility::Inherited,
     ));
@@ -292,7 +286,7 @@ fn next_random(state: &mut u64) -> f32 {
     ((*state >> 40) as f32) / (1u32 << 24) as f32
 }
 
-// LOD1 canopy vertices measured directly from the authored GLBs (same root frame).
+// LOD1 canopy vertices measured directly from the approved original GLBs (same root frame).
 // Ice bases meet the canopy rather than hover around arbitrary primitive crowns.
 const TREES: &[(&str, f32, &[[f32; 3]])] = &[
     (
@@ -351,7 +345,7 @@ const TREES: &[(&str, f32, &[[f32; 3]])] = &[
     ),
     ("trees/dead_tree", 0.31, &[]),
 ];
-// These are measured points from the corresponding textured LOD0 foliage
+// These are measured points from the corresponding approved LOD0 foliage
 // meshes (nearest authored vertex to the LOD1 attachment). The full-detail
 // crowns use their own positions rather than inheriting the coarse anchors.
 const TREE_ANCHORS_LOD0: &[&[[f32; 3]]] = &[
@@ -404,7 +398,7 @@ fn vegetation_lod(x: f32, z: f32, edge: f32) -> usize {
     }
 }
 
-const UNDERSTORY_CLAUDE: &[&str] = &[
+const UNDERSTORY_ACCENTS: &[&str] = &[
     "conifers/pine_sapling",
     "conifers/creeping_mountain_pine",
     "trees/frost_willow_a",
@@ -414,7 +408,7 @@ const UNDERSTORY_CLAUDE: &[&str] = &[
     "rocks-deadwood/fallen_log",
     "rocks-deadwood/root_stump",
 ];
-const UNDERSTORY_ORIGINAL: &[&str] = &[
+const UNDERSTORY_APPROVED: &[&str] = &[
     "rocks-deadwood/mossy_glacial_boulder",
     "rocks-deadwood/stone_a",
     "rocks-deadwood/stone_b",
@@ -485,7 +479,7 @@ pub fn spawn_layout(
         if i == 0 {
             commands.spawn((
                 Name::new("Original Claude Homebase"),
-                authored(assets, b.model, 0, false, true),
+                authored(assets, b.model, 0, false),
                 tr,
                 Visibility::Inherited,
             ));
@@ -546,7 +540,7 @@ pub fn spawn_layout(
         let y = patch.height(x, z) + if stem.ends_with("/helper") { 0.60 } else { 0. };
         commands.spawn((
             Name::new(format!("Parked service art {stem}")),
-            authored(assets, stem, 1, false, true),
+            authored(assets, stem, 1, false),
             yaw_transform(x, y, z, yaw, 1.),
             Visibility::Inherited,
         ));
@@ -655,7 +649,7 @@ pub fn spawn_layout(
     }
 
     // Jittered deterministic planting on earth with broad density fields and
-    // open areas around both villages. Every tree uses Claudes textured GLBs,
+    // open areas around both villages. Every tree uses the approved original GLB,
     // LOD0 along the visible path, LOD1/2 away from the core play corridor.
     let mut trees = 0;
     let mut tree_lods = [0usize; 3];
@@ -702,8 +696,8 @@ pub fn spawn_layout(
             let tr = yaw_transform(x, patch.height(x, z) - 0.025, z, yaw, scale);
             let e = commands
                 .spawn((
-                    Name::new(format!("Woodland {stem} (Claude PBR LOD{lod})")),
-                    authored(assets, stem, lod, false, true),
+                    Name::new(format!("Woodland {stem} (approved nature LOD{lod})")),
+                    approved_nature(assets, stem, lod),
                     tr,
                     Visibility::Inherited,
                 ))
@@ -741,7 +735,6 @@ pub fn spawn_layout(
     // represented in the native scene rather than a separate art gallery.
     let mut under = 0;
     let mut understory_lods = [0usize; 3];
-    let mut understory_claude = 0usize;
     let mut plants: Vec<Vec2> = Vec::new();
     let mut model = 0usize;
     for _i in 0..1100 {
@@ -761,29 +754,18 @@ pub fn spawn_layout(
         {
             continue;
         }
-        let (stem, claude) = if model % 3 == 0 {
-            (
-                UNDERSTORY_CLAUDE[(model / 3) % UNDERSTORY_CLAUDE.len()],
-                true,
-            )
+        // Keep exactly the previous plant sequence and deterministic RNG.
+        let stem = if model % 3 == 0 {
+            UNDERSTORY_ACCENTS[(model / 3) % UNDERSTORY_ACCENTS.len()]
         } else {
-            (
-                UNDERSTORY_ORIGINAL[(model - model / 3 - 1) % UNDERSTORY_ORIGINAL.len()],
-                false,
-            )
+            UNDERSTORY_APPROVED[(model - model / 3 - 1) % UNDERSTORY_APPROVED.len()]
         };
         let scale = 0.80 + next_random(&mut random) * 0.65;
         let lod = vegetation_lod(x, z, edge);
         understory_lods[lod] += 1;
-        understory_claude += usize::from(claude);
-        let source = if claude {
-            "Claude PBR"
-        } else {
-            "approved nature"
-        };
         commands.spawn((
-            Name::new(format!("Understory {stem} ({source} LOD{lod})")),
-            authored(assets, stem, lod, false, claude),
+            Name::new(format!("Understory {stem} (approved nature LOD{lod})")),
+            approved_nature(assets, stem, lod),
             yaw_transform(
                 x,
                 patch.height(x, z) - 0.015,
@@ -811,12 +793,11 @@ pub fn spawn_layout(
         under
     );
     info!(
-        "FOREST_NATURE_LODS trees_claude_lod0={} lod1={} lod2={} understory_claude={} approved={} lod0={} lod1={} lod2={}",
+        "FOREST_NATURE_LODS trees_approved_lod0={} lod1={} lod2={} understory_approved={} lod0={} lod1={} lod2={} claude_nature=0",
         tree_lods[0],
         tree_lods[1],
         tree_lods[2],
-        understory_claude,
-        under - understory_claude,
+        under,
         understory_lods[0],
         understory_lods[1],
         understory_lods[2]

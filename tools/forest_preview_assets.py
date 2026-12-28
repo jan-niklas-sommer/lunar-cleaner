@@ -74,6 +74,11 @@ def runtime_path(source):
 
 def selected(path):
     extension = PurePosixPath(path).suffix.lower()
+    # Owner explicitly chose the overnight approved original nature package,
+    # not Claude's rematerialization. Do not stage a second nature variant:
+    # native playtests therefore cannot accidentally load that overlay.
+    if path.startswith("art/claude-cozy/vegetation/"):
+        return False
     if path.startswith(tuple(ROOTS)):
         return extension == ".glb" or (
             extension == ".png"
@@ -157,13 +162,13 @@ def nature_family_report(files, dependencies, layout):
     """Prove the source, complete LOD chain and actual layout path selection.
 
     This is not a second catalog: the names are extracted from the three Rust
-    placement constants. Claude's mapped delivery supersedes a matching older
-    approved candidate; unmodified families deliberately retain the approved
-    art/vegetation pack, never the older assets/nature/models runtime set.
+    placement constants. Every family must use the exact user-approved
+    art/vegetation pack, not Claude's rematerialized variation or the older
+    assets/nature/models runtime set.
     """
     choices = {}
-    for constant, source in (("TREES", "claude"), ("UNDERSTORY_CLAUDE", "claude"),
-                             ("UNDERSTORY_ORIGINAL", "approved")):
+    for constant, source in (("TREES", "approved"), ("UNDERSTORY_ACCENTS", "approved"),
+                             ("UNDERSTORY_APPROVED", "approved")):
         match = re.search(r"const " + constant + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", layout, re.S)
         if match is None:
             raise ValueError(f"Missing Rust vegetation catalog: {constant}")
@@ -182,9 +187,8 @@ def nature_family_report(files, dependencies, layout):
         raise ValueError(f"Unassigned delivered vegetation families: {sorted(missing)}")
     report = {}
     for stem, selected_source in sorted(choices.items()):
-        preferred = "claude" if stem in delivered["claude"] else "approved"
-        if selected_source != preferred:
-            raise ValueError(f"Stale layout nature selection for {stem}: {selected_source}, latest {preferred}")
+        if selected_source != "approved" or stem not in delivered["approved"]:
+            raise ValueError(f"Unapproved layout nature selection: {stem}: {selected_source}")
         prefix = source_prefixes[selected_source]
         lods = []
         for lod in range(3):
@@ -192,8 +196,6 @@ def nature_family_report(files, dependencies, layout):
             if path not in files:
                 raise ValueError(f"Missing selected LOD{lod} for {stem}: {path}")
             refs = sorted(dependencies.get(path, set()))
-            if selected_source == "claude" and not refs:
-                raise ValueError(f"Claude vegetation LOD without mapped textures: {path}")
             lods.append({"lod": lod, "source_path": path, "runtime_path": files[path]["path"],
                          "git_blob": files[path]["git_blob"], "sha256": files[path]["sha256"],
                          "texture_dependencies": refs})
@@ -256,6 +258,7 @@ def stage(repo, commit, out, verify_only=False):
     layout = (repo / "src/forest_planet/preview_layout.rs").read_text(encoding="utf-8-sig")
     selected_nature = nature_family_report(files, dependency_map, layout)
     nature_sources = Counter(family["selected_source"] for family in selected_nature.values())
+    nature_sources.setdefault("claude", 0)
     report = {
         "source_commit": commit,
         "nature_families": selected_nature,
