@@ -18,3 +18,5 @@ Im tatsächlichen Solo-Session-Test konnte der Bodenkontakt durch die bereits be
 ## Restnachweis
 
 Der separate, tatsächliche gemischte Solo-Session-Test (Dachkontakt, Wiederholung, Speichern und stehender Bodenkontakt) muss denselben Commit im verbundenen Runtimepfad erneut prüfen. Kein eigener GPU-Start durchgeführt, laufende Homebase-Spielprobe nicht berührt. Keine visuelle oder subjektive Freigabe aus CPU-Nachweisen ableiten.
+
+Nachlauf des identischen bereits gelinkten CPU-Executables: **50/50 Tests erfolgreich in 50,33 s**, inklusive Weltlayout mehrerer Seeds, exaktem Story-Endspiel, Progression, Regionalbelegen, Terrain und Frost-Snapshots.
