@@ -1,6 +1,5 @@
 """Audit the staged forest art. Python 3.11+, NumPy. Optional FOREST_PROOF stdout."""
 import csv
-
 import math
 from pathlib import Path
 import re
@@ -10,9 +9,7 @@ from collections import Counter, defaultdict
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tools"))
-import forest_preview_assets as stage
+from texture_contract import ROOT, bindings, check_errors, check_maps, records, stage, stone_maps
 
 OUT = ROOT / "docs/abnahme/E259"
 
@@ -32,7 +29,7 @@ def layout_paths():
     details = src.split('let details:')[1].split('];')[0]
     for stem, x in re.findall(r'\("([^"]+)", ([-.\d]+)', details):
         add('villages/details/' + stem, int(float(x) > 40))
-    for stem in ('steg', 'ruderboot'):
+    for stem in ('bank', 'steg', 'ruderboot'):
         add('villages/details/' + stem, 0)
     nature = set(re.findall(r'"((?:conifers|trees|fungi|groundcover|rocks-deadwood|shrub-flower)/[^"]+)"', src))
     for stem in nature:
@@ -74,30 +71,16 @@ def metrics(doc, binary, prim):
                      area[valid & stretched].sum(), area[valid & (uv < 1e-12)].sum()])
 
 
-def material(doc, m, source, files):
+def material(doc, m, source, files, expected=None):
     p = m.get('pbrMetallicRoughness', {})
     maps = {}
     resolution = None
-    for role, key, suffix in [('C','baseColorTexture','basecolor'),('N','normalTexture','normal'),
-                              ('AO','occlusionTexture','orm'),('MR','metallicRoughnessTexture','orm'),
-                              ('E','emissiveTexture','emissive')]:
-        info = p.get(key, m.get(key))
-        if not info:
-            continue
-        if info.get('texCoord', 0) != 0:
-            raise ValueError(f'Additional UV channel: {source}')
-        texture = doc['textures'][info['index']]
-        uri = doc['images'][texture['source']]['uri']
-        path = (ROOT / source).parent.joinpath(uri).resolve().relative_to(ROOT).as_posix()
-        if path not in files or not path.endswith(('_basecolor.png','_emissive.png') if role=='E' else '_'+suffix+'.png'):
-            raise ValueError(f'{role}: {source} {path}')
-        with (ROOT / path).open('rb') as f:
-            w,h = struct.unpack_from('>II', f.read(24),16)
-        if w != h or w not in (512,1024):
-            raise ValueError(f'No mip preparation: {path}')
-        maps[role] = f'{Path(uri).stem}@{w}'
+    for role, path, width, usage in bindings(doc, m, source, files):
+        maps[role] = f'{Path(path).stem}@{width}'
+        if expected is not None:
+            expected[path] = (width, usage)
         if role == 'C':
-            resolution = w
+            resolution = width
     return (m.get('name','-'), ','.join(k+'='+v for k,v in maps.items()) or '-',
             ','.join(map(str,p.get('baseColorFactor',[1]*4))), p.get('roughnessFactor',1),
             p.get('metallicFactor',1), m.get('alphaMode','OPAQUE'),
@@ -110,10 +93,18 @@ def main():
     available = {stage.runtime_path(s):s for s in files if s.endswith('.glb')}
     candidates = layout_paths()
     actual = set()
+    expected = stone_maps()
+    log = None
     if len(sys.argv)>1:
-        actual = set(re.findall(r'FOREST_MATERIAL_MODEL path=(\S+)',Path(sys.argv[1]).read_text(encoding='utf8', errors='replace')))
+        log = Path(sys.argv[1]).read_text(encoding='utf-8-sig')
+        check_errors(log)
+        actual = {path.replace('\\', '/') for path, in records(
+            log, 'FOREST_MATERIAL_MODEL', r'FOREST_MATERIAL_MODEL path=(\S+)')}
         if not actual or actual - candidates:
             raise ValueError(f'Check native trace {actual - candidates}')
+        if 'FOREST_PREVIEW_WORLD_READY' not in log and not all(
+                line.startswith('FOREST_MATERIAL_MODEL ') for line in log.splitlines()):
+            raise ValueError('Incomplete preview trace')
     if candidates - available.keys():
         raise ValueError(candidates - available.keys())
     print('Layout',len(candidates),'pack',len(available),'trace',len(actual))
@@ -131,13 +122,17 @@ def main():
         status = 'trace' if path in actual else 'layout' if path in candidates else 'reserve'
         for (mid,colors,tangent),(n,tex,a,b,stretch,flat) in groups.items():
             m = doc['materials'][mid] if mid is not None else {}
-            fields,res = material(doc,m,source,files)
-            if fields[1]!='-' and tex!=n:
+            fields,res = material(doc,m,source,files,expected if path in actual else None)
+            if fields[1]!='-' and (tex!=n or not tangent):
                 raise ValueError(f'Missing UV {source}')
             source_type = 'maps' if fields[1]!='-' else 'vertex' if colors else 'factor'
             rows.append((source, status, *fields, source_type, int(n), int(tex), int(tangent),
                          round(res*math.sqrt(b/a),1) if res and a else '-',
                          round(100*stretch/a,2) if a else '-',round(100*flat/a,2) if a else '-'))
+    if log is not None and ('PREPARED' in log or 'MAP ' in log):
+        print('PBR maps prepared',check_maps(log, expected))
+    elif log is not None:
+        print('Model list only, no mip proof')
     print(Counter((r[1],r[9]) for r in rows))
     OUT.mkdir(parents=True, exist_ok=True)
     with (OUT/'materials.tsv').open('w', encoding='utf8', newline='') as f:
