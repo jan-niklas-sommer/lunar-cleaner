@@ -1,0 +1,2308 @@
+{
+  "description": "Independent exported GLB candidate-only readback. No native visual acceptance.",
+  "models": {
+    "gasanschluss": {
+      "original": {
+        "sha256": "d9c4655e5d06fc0d58a95613a97322d5ab72a7275f8328ee77e27103cb7360d3",
+        "triangles": 1064,
+        "bounds_min_m": [
+          -0.75,
+          -0.05000000715255737,
+          -0.7250000238418579
+        ],
+        "bounds_max_m": [
+          0.75,
+          2.980000004172325,
+          0.7250000238418579
+        ],
+        "max_radius_m": 0.9885524730715303,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          },
+          "Nozzle": {
+            "local_translation": [
+              0,
+              1.36,
+              -0.48
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              1.36,
+              -0.48
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          },
+          "Effect": {
+            "local_translation": [
+              0,
+              1.36,
+              -0.5
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              1.36,
+              -0.5
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 128172
+      },
+      "lods": [
+        {
+          "sha256": "6c5f29eca00106449a9e9d3e27adf9d120fc539e67956337ea3e5bc81318160c",
+          "triangles": 2784,
+          "bounds_min_m": [
+            -0.75,
+            -0.049999996721744544,
+            -0.7250000238418579
+          ],
+          "bounds_max_m": [
+            0.75,
+            2.980000004172325,
+            0.7250000238418579
+          ],
+          "max_radius_m": 1.0108635174273777,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                0,
+                1.36,
+                -0.48
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                -0.48
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0,
+                1.36,
+                -0.5
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                -0.5
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 253116,
+          "closed_material_group_count": 16,
+          "closed_welded_edges": 4176,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.0029999999478458883
+          }
+        },
+        {
+          "sha256": "e35e842264abdc9ccfea709d2bc98dd48b97e4c3ddc4f826ca564b43555816d1",
+          "triangles": 1808,
+          "bounds_min_m": [
+            -0.75,
+            -0.049999996721744544,
+            -0.7250000238418579
+          ],
+          "bounds_max_m": [
+            0.75,
+            2.980000004172325,
+            0.7250000238418579
+          ],
+          "max_radius_m": 1.0108635174273777,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                0,
+                1.36,
+                -0.48
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                -0.48
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0,
+                1.36,
+                -0.5
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                -0.5
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 168060,
+          "closed_material_group_count": 16,
+          "closed_welded_edges": 2712,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.0029999999478458883
+          }
+        },
+        {
+          "sha256": "2abeb7d55c8ed9b944af453aa65936f5f52f15bcf01e4788525d83ca7ea3fa82",
+          "triangles": 1080,
+          "bounds_min_m": [
+            -0.75,
+            -0.049999996721744544,
+            -0.7250000238418579
+          ],
+          "bounds_max_m": [
+            0.75,
+            2.980000004172325,
+            0.7250000238418579
+          ],
+          "max_radius_m": 1.0108635174273777,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                0,
+                1.36,
+                -0.48
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                -0.48
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0,
+                1.36,
+                -0.5
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                -0.5
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 102516,
+          "closed_material_group_count": 14,
+          "closed_welded_edges": 1620,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.0029999999478458883
+          }
+        }
+      ],
+      "combined_sha256": "eeadd0fd39874e584ed58e601a9c56a87f1841c7cfd73ac2af839274ce0c68f7"
+    },
+    "pipe": {
+      "original": {
+        "sha256": "e45f54dc4405ce231dc6a0abaecaafb1271ec060ab89afc33f1ac91f24415521",
+        "triangles": 128,
+        "bounds_min_m": [
+          -1.0,
+          -0.5,
+          -1.0
+        ],
+        "bounds_max_m": [
+          1.0,
+          0.5,
+          1.0
+        ],
+        "max_radius_m": 1.0,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 24416
+      },
+      "lods": [
+        {
+          "sha256": "7d211da109c6d47e49ef43970275be26a98bf8ebf1ba39b7859c53cdecbc6c10",
+          "triangles": 640,
+          "bounds_min_m": [
+            -1.0,
+            -0.5,
+            -1.0
+          ],
+          "bounds_max_m": [
+            1.0,
+            0.5,
+            1.0
+          ],
+          "max_radius_m": 1.0,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 56588,
+          "closed_material_group_count": 1,
+          "closed_welded_edges": 960
+        },
+        {
+          "sha256": "6fde7fc2ce9bbe85417112458eae9b37a05e4f76d3ec397b8c656c0dd9595197",
+          "triangles": 400,
+          "bounds_min_m": [
+            -1.0,
+            -0.5,
+            -1.0
+          ],
+          "bounds_max_m": [
+            1.0,
+            0.5,
+            1.0
+          ],
+          "max_radius_m": 1.0000000250926921,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 36428,
+          "closed_material_group_count": 1,
+          "closed_welded_edges": 600
+        },
+        {
+          "sha256": "47a177aa82a47328cc8da64a398a65f8c10948623a0ff8a4435b0ed481a03a53",
+          "triangles": 240,
+          "bounds_min_m": [
+            -1.0,
+            -0.5,
+            -1.0
+          ],
+          "bounds_max_m": [
+            1.0,
+            0.5,
+            1.0
+          ],
+          "max_radius_m": 1.0,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 22984,
+          "closed_material_group_count": 1,
+          "closed_welded_edges": 360
+        }
+      ],
+      "combined_sha256": "70be3069175f169569001d484eff7b2a0cd5cf2760454befd7a0c71d93a43eb4"
+    },
+    "coupling": {
+      "original": {
+        "sha256": "c42883667d164fa4d42b901cef3321a2a48f6cc9a3b60ddea5617589a9f24394",
+        "triangles": 128,
+        "bounds_min_m": [
+          -1.1799999475479126,
+          -0.5,
+          -1.1799999475479126
+        ],
+        "bounds_max_m": [
+          1.1799999475479126,
+          0.5,
+          1.1799999475479126
+        ],
+        "max_radius_m": 1.1800000447210872,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 24992
+      },
+      "lods": [
+        {
+          "sha256": "f71fa441c4d02728a0210ade068ca3d8302871292f4a39d2358971367d22fe14",
+          "triangles": 768,
+          "bounds_min_m": [
+            -1.1799999475479126,
+            -0.5,
+            -1.1799999475479126
+          ],
+          "bounds_max_m": [
+            1.1799999475479126,
+            0.5,
+            1.1799999475479126
+          ],
+          "max_radius_m": 1.1800000447210872,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 68212,
+          "closed_material_group_count": 1,
+          "closed_welded_edges": 1152
+        },
+        {
+          "sha256": "0d7364a1a577f9f950f29822d25323c2775a58975e9547ea161715397c530b4b",
+          "triangles": 480,
+          "bounds_min_m": [
+            -1.1799999475479126,
+            -0.5,
+            -1.1799999475479126
+          ],
+          "bounds_max_m": [
+            1.1799999475479126,
+            0.5,
+            1.1799999475479126
+          ],
+          "max_radius_m": 1.180000051576194,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 44020,
+          "closed_material_group_count": 1,
+          "closed_welded_edges": 720
+        },
+        {
+          "sha256": "155958ee740e8c200383e2f8e96a7d0d63825ef88a8207e09e28f78027fa410d",
+          "triangles": 384,
+          "bounds_min_m": [
+            -1.1799999475479126,
+            -0.5,
+            -1.1799999475479126
+          ],
+          "bounds_max_m": [
+            1.1799999475479126,
+            0.5,
+            1.1799999475479126
+          ],
+          "max_radius_m": 1.1800000447210872,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 35948,
+          "closed_material_group_count": 1,
+          "closed_welded_edges": 576
+        }
+      ],
+      "combined_sha256": "217ff3958d3f9cf4345f5adbc2f35da5b850bf97592d15312dc814999783df25"
+    },
+    "pipe_support": {
+      "original": {
+        "sha256": "272d91901717f4d48cad90ec5dacff3d1bcee18f8b5e12abe01339a5aab2e409",
+        "triangles": 440,
+        "bounds_min_m": [
+          -0.33500000834465027,
+          -0.03500000029802322,
+          -0.1899999976158142
+        ],
+        "bounds_max_m": [
+          0.33500000834465027,
+          0.3288740028502908,
+          0.1899999976158142
+        ],
+        "max_radius_m": 0.3706039069619223,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 43284
+      },
+      "lods": [
+        {
+          "sha256": "14c644ff8d0ac2b3a627637df3c35f1ec44038955eb3408511750580d97a2fa9",
+          "triangles": 364,
+          "bounds_min_m": [
+            -0.33500000834465027,
+            -0.03500000029802322,
+            -0.1899999976158142
+          ],
+          "bounds_max_m": [
+            0.33500000834465027,
+            0.33091193437576294,
+            0.1899999976158142
+          ],
+          "max_radius_m": 0.3706039069619223,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 35816,
+          "closed_material_group_count": 4,
+          "closed_welded_edges": 546,
+          "minimum_radius_from_real_pipe_axis_m": 0.20153488335396386
+        },
+        {
+          "sha256": "f13e3c1393f4e28c5307dada2cfa269b0e396424ac43901f3f97f9452ad9ebd7",
+          "triangles": 284,
+          "bounds_min_m": [
+            -0.33500000834465027,
+            -0.03500000029802322,
+            -0.1899999976158142
+          ],
+          "bounds_max_m": [
+            0.33500000834465027,
+            0.33091193437576294,
+            0.1899999976158142
+          ],
+          "max_radius_m": 0.3706039069619223,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 29084,
+          "closed_material_group_count": 4,
+          "closed_welded_edges": 426,
+          "minimum_radius_from_real_pipe_axis_m": 0.20095399207871947
+        },
+        {
+          "sha256": "5eb4fe911f97407b1de58f25281def6cb3c95c154ad0694e02d14021f77b47da",
+          "triangles": 204,
+          "bounds_min_m": [
+            -0.33500000834465027,
+            -0.03500000029802322,
+            -0.1899999976158142
+          ],
+          "bounds_max_m": [
+            0.33500000834465027,
+            0.33091193437576294,
+            0.1899999976158142
+          ],
+          "max_radius_m": 0.3706039069619223,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 20776,
+          "closed_material_group_count": 3,
+          "closed_welded_edges": 306,
+          "minimum_radius_from_real_pipe_axis_m": 0.2004943165661691
+        }
+      ],
+      "combined_sha256": "c71164f3af96a8f0839845acbfb3eb799801b83f8a251edc18d76a32efc53bbb"
+    },
+    "pipeline": {
+      "original": {
+        "sha256": "f1715d01253337590fbbd4d60b8248cc7a31b73edca123cd08e65805045a0f58",
+        "triangles": 432,
+        "bounds_min_m": [
+          -0.550000011920929,
+          -0.019999999403953556,
+          -0.550000011920929
+        ],
+        "bounds_max_m": [
+          0.550000011920929,
+          0.6249999988079071,
+          0.550000011920929
+        ],
+        "max_radius_m": 0.7436398903376609,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          },
+          "Nozzle": {
+            "local_translation": [
+              0,
+              0.4,
+              -0.33
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.4,
+              -0.33
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 62360
+      },
+      "lods": [
+        {
+          "sha256": "c2850550cc843bb41860bfcc324979c6201e74fa5070346a95d40b9272f5927e",
+          "triangles": 1160,
+          "bounds_min_m": [
+            -0.550000011920929,
+            -0.019999996721744545,
+            -0.550000011920929
+          ],
+          "bounds_max_m": [
+            0.550000011920929,
+            0.625,
+            0.550000011920929
+          ],
+          "max_radius_m": 0.7451560608330664,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                0,
+                0.4,
+                -0.33
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.4,
+                -0.33
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 108580,
+          "closed_material_group_count": 9,
+          "closed_welded_edges": 1740,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.002999999947845833
+          }
+        },
+        {
+          "sha256": "d99916b97a1461cfa104d184d33e8baa45c9e0f4b8c8737cadac0eb29183058d",
+          "triangles": 808,
+          "bounds_min_m": [
+            -0.550000011920929,
+            -0.019999996721744545,
+            -0.550000011920929
+          ],
+          "bounds_max_m": [
+            0.550000011920929,
+            0.6249999988079071,
+            0.550000011920929
+          ],
+          "max_radius_m": 0.7451560608330664,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                0,
+                0.4,
+                -0.33
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.4,
+                -0.33
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 77528,
+          "closed_material_group_count": 9,
+          "closed_welded_edges": 1212,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.002999999947845833
+          }
+        },
+        {
+          "sha256": "0d6c800e931f1c9abb2128796e172fd57f62d52bbd5dbbac0a239ca69aeaa332",
+          "triangles": 552,
+          "bounds_min_m": [
+            -0.550000011920929,
+            -0.019999996721744545,
+            -0.550000011920929
+          ],
+          "bounds_max_m": [
+            0.550000011920929,
+            0.6249999988079071,
+            0.550000011920929
+          ],
+          "max_radius_m": 0.7451560608330664,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                0,
+                0.4,
+                -0.33
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.4,
+                -0.33
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 52972,
+          "closed_material_group_count": 8,
+          "closed_welded_edges": 828,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.002999999947845833
+          }
+        }
+      ],
+      "combined_sha256": "6d733726d24f329bdafea515c2885fa6116d35614f5bb9dc75756748a79e22da"
+    },
+    "solarzelle": {
+      "original": {
+        "sha256": "e0ca2d6ec5d071080630f19691c063b6cbbfc9dc2b194dd0323f6e1efb14794b",
+        "triangles": 2180,
+        "bounds_min_m": [
+          -1.5,
+          -0.019999999403953556,
+          -0.8947220256956007
+        ],
+        "bounds_max_m": [
+          1.5,
+          1.8824451936857574,
+          0.8947220256956007
+        ],
+        "max_radius_m": 1.7335664447192125,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          },
+          "Joint_Panel": {
+            "local_translation": [
+              0,
+              1.36,
+              0
+            ],
+            "local_rotation": [
+              0.24740395925452294,
+              0.0,
+              0.0,
+              0.9689124217106447
+            ],
+            "world_translation": [
+              0.0,
+              1.36,
+              0.0
+            ],
+            "world_rotation": [
+              0.24740395925452294,
+              0.0,
+              0.0,
+              0.9689124217106447
+            ],
+            "parent": null
+          },
+          "Effect": {
+            "local_translation": [
+              0,
+              0.09,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              1.4389824305701335,
+              0.04314829847437827
+            ],
+            "world_rotation": [
+              0.24740395925452294,
+              0.0,
+              0.0,
+              0.9689124217106447
+            ],
+            "parent": "Joint_Panel"
+          }
+        },
+        "bytes": 223216
+      },
+      "lods": [
+        {
+          "sha256": "748dcd90267a383a9b1801afe9d650931d5881778e04920465619dde71afb03f",
+          "triangles": 2932,
+          "bounds_min_m": [
+            -1.5,
+            -0.019999996721744545,
+            -0.8947220256956007
+          ],
+          "bounds_max_m": [
+            1.5,
+            1.8824451936857574,
+            0.8947220256956007
+          ],
+          "max_radius_m": 1.7335664447192125,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Joint_Panel": {
+              "local_translation": [
+                0,
+                1.36,
+                0
+              ],
+              "local_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                0.0
+              ],
+              "world_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0,
+                0.09,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.4389824305701335,
+                0.04314829847437827
+              ],
+              "world_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "parent": "Joint_Panel"
+            }
+          },
+          "bytes": 278340,
+          "closed_material_group_count": 16,
+          "closed_welded_edges": 4398,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.003999999947845889
+          }
+        },
+        {
+          "sha256": "9481d5ce742a3caccbaa9ca997b72474a4d508adfeae482697a953044f35c344",
+          "triangles": 1548,
+          "bounds_min_m": [
+            -1.5,
+            -0.019999996721744545,
+            -0.8947220256956007
+          ],
+          "bounds_max_m": [
+            1.5,
+            1.8824451936857574,
+            0.8947220256956007
+          ],
+          "max_radius_m": 1.7335664447192125,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Joint_Panel": {
+              "local_translation": [
+                0,
+                1.36,
+                0
+              ],
+              "local_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                0.0
+              ],
+              "world_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0,
+                0.09,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.4389824305701335,
+                0.04314829847437827
+              ],
+              "world_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "parent": "Joint_Panel"
+            }
+          },
+          "bytes": 149100,
+          "closed_material_group_count": 16,
+          "closed_welded_edges": 2322,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.003999999947845889
+          }
+        },
+        {
+          "sha256": "f0078d845508e23a4cf6bda67a68f686db4463c1b517065dafc27e5c2b22322f",
+          "triangles": 840,
+          "bounds_min_m": [
+            -1.5,
+            -0.019999996721744545,
+            -0.8947220256956007
+          ],
+          "bounds_max_m": [
+            1.5,
+            1.8824451936857574,
+            0.8947220256956007
+          ],
+          "max_radius_m": 1.7335664447192125,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Joint_Panel": {
+              "local_translation": [
+                0,
+                1.36,
+                0
+              ],
+              "local_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "world_translation": [
+                0.0,
+                1.36,
+                0.0
+              ],
+              "world_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0,
+                0.09,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                1.4389824305701335,
+                0.04314829847437827
+              ],
+              "world_rotation": [
+                0.24740395925452294,
+                0.0,
+                0.0,
+                0.9689124217106447
+              ],
+              "parent": "Joint_Panel"
+            }
+          },
+          "bytes": 81636,
+          "closed_material_group_count": 14,
+          "closed_welded_edges": 1260,
+          "display_clearance": {
+            "checked_samples": 81,
+            "minimum_screen_clearance_m": 0.003999999947845889
+          }
+        }
+      ],
+      "combined_sha256": "d24e03ca4f67723edda27ec1846f0d64b57e3bdd7dde347e1ff4a4d16dacec28"
+    },
+    "speicher": {
+      "original": {
+        "sha256": "bdd939c13c3d71642a69f412e1158b826f79f6e302c2b96186e0234ad16deeef",
+        "triangles": 1532,
+        "bounds_min_m": [
+          -1.527500033378601,
+          -0.02499999582767487,
+          -1.090000033378601
+        ],
+        "bounds_max_m": [
+          1.527500033378601,
+          2.015000002980232,
+          1.0180000066757202
+        ],
+        "max_radius_m": 1.8226458717014749,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          },
+          "Effect": {
+            "local_translation": [
+              0.36,
+              1.55,
+              -1.06
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.36,
+              1.55,
+              -1.06
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          },
+          "Nozzle": {
+            "local_translation": [
+              -0.64,
+              0.65,
+              -1.1
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              -0.64,
+              0.65,
+              -1.1
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 206124
+      },
+      "lods": [
+        {
+          "sha256": "7114b0c81dab1db4265569523fbfdb79f9697791066567a64a67435e148a950f",
+          "triangles": 3076,
+          "bounds_min_m": [
+            -1.524999976158142,
+            -0.02499999672174455,
+            -1.090000033378601
+          ],
+          "bounds_max_m": [
+            1.524999976158142,
+            2.015000002980232,
+            1.0149999856948853
+          ],
+          "max_radius_m": 1.8061464543887709,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 287132,
+          "closed_material_group_count": 17,
+          "closed_welded_edges": 4614,
+          "display_clearance": {
+            "checked_samples": 246,
+            "minimum_screen_clearance_m": 0.001999999905004879
+          }
+        },
+        {
+          "sha256": "82dfebd574c09649303d72019aefebd32f545e75cc581a900c32334e09598a98",
+          "triangles": 2148,
+          "bounds_min_m": [
+            -1.524999976158142,
+            -0.02499999672174455,
+            -1.090000033378601
+          ],
+          "bounds_max_m": [
+            1.524999976158142,
+            2.015000002980232,
+            1.0149999856948853
+          ],
+          "max_radius_m": 1.8061464543887709,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 203380,
+          "closed_material_group_count": 16,
+          "closed_welded_edges": 3222,
+          "display_clearance": {
+            "checked_samples": 246,
+            "minimum_screen_clearance_m": 0.001999999905004879
+          }
+        },
+        {
+          "sha256": "d39fbe0a497cb1235e429535152505d6949838df997d0a9eaf822e7fcafdebff",
+          "triangles": 1524,
+          "bounds_min_m": [
+            -1.524999976158142,
+            -0.02499999672174455,
+            -1.090000033378601
+          ],
+          "bounds_max_m": [
+            1.524999976158142,
+            2.015000002980232,
+            1.0149999856948853
+          ],
+          "max_radius_m": 1.8061464543887709,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Effect": {
+              "local_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.36,
+                1.55,
+                -1.06
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            },
+            "Nozzle": {
+              "local_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                -0.64,
+                0.65,
+                -1.1
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 145084,
+          "closed_material_group_count": 14,
+          "closed_welded_edges": 2286,
+          "display_clearance": {
+            "checked_samples": 246,
+            "minimum_screen_clearance_m": 0.001999999905004879
+          }
+        }
+      ],
+      "combined_sha256": "784f235163d97e3f356e90f9b0f6bc72bef5b78dfc479fb3a560e8a59558d676"
+    },
+    "gasfeld": {
+      "original": {
+        "sha256": "65de939b07d35af131e363b07d84e29ab5a71076b072ee15a701150852927654",
+        "triangles": 780,
+        "bounds_min_m": [
+          -3.5226785617555403,
+          -0.2772000047683716,
+          -3.534803562113167
+        ],
+        "bounds_max_m": [
+          3.522678561755539,
+          0.7128000047683716,
+          3.52267856175554
+        ],
+        "max_radius_m": 3.895686789761656,
+        "duplicate_faces": 0,
+        "anchors": {
+          "Ground": {
+            "local_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "local_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "world_translation": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "world_rotation": [
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ],
+            "parent": null
+          }
+        },
+        "bytes": 75900
+      },
+      "lods": [
+        {
+          "sha256": "5b18925c97b104f518da653e06ac9b5123d8ee785101f08e05e35d55b438be5a",
+          "triangles": 1432,
+          "bounds_min_m": [
+            -3.562605619430542,
+            -0.2750000059604645,
+            -3.403428077697754
+          ],
+          "bounds_max_m": [
+            3.4603374004364014,
+            0.6995786428451538,
+            3.262289047241211
+          ],
+          "max_radius_m": 3.9880330835663065,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 140732,
+          "closed_material_group_count": 4,
+          "closed_welded_edges": 2148
+        },
+        {
+          "sha256": "730a127e35c1f8032df4ad136f7c7c58fa1074d842522bf01cc0e6b607277793",
+          "triangles": 1104,
+          "bounds_min_m": [
+            -3.613309860229492,
+            -0.2750000059604645,
+            -3.4292454719543457
+          ],
+          "bounds_max_m": [
+            3.4096298217773438,
+            0.6993908286094666,
+            3.2478082180023193
+          ],
+          "max_radius_m": 4.001038130765022,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 113216,
+          "closed_material_group_count": 4,
+          "closed_welded_edges": 1656
+        },
+        {
+          "sha256": "18907618081104d15ca6cc3411bf1cd13803663ceb253e43d42d22b570f07065",
+          "triangles": 632,
+          "bounds_min_m": [
+            -3.6541459560394287,
+            -0.2750000059604645,
+            -3.314476251602173
+          ],
+          "bounds_max_m": [
+            3.376107692718506,
+            0.6993908286094666,
+            3.2176995277404785
+          ],
+          "max_radius_m": 3.9774907868026763,
+          "duplicate_faces": 0,
+          "anchors": {
+            "Ground": {
+              "local_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "local_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "world_translation": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "world_rotation": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "parent": null
+            }
+          },
+          "bytes": 70188,
+          "closed_material_group_count": 3,
+          "closed_welded_edges": 948
+        }
+      ],
+      "combined_sha256": "1915bd094f10204735892164e1d3a21b640891a71dc1d290cb032cb41ea22a90"
+    }
+  },
+  "pipe_assembly": {
+    "0": [
+      {
+        "bend_deg": 0,
+        "minimum_conservative_clearance_m": 0.007993599332750095
+      },
+      {
+        "bend_deg": 4,
+        "minimum_conservative_clearance_m": 0.006939553553368033
+      },
+      {
+        "bend_deg": 8,
+        "minimum_conservative_clearance_m": 0.005632864979391777
+      },
+      {
+        "bend_deg": 12,
+        "minimum_conservative_clearance_m": 0.004056870526552125
+      }
+    ],
+    "1": [
+      {
+        "bend_deg": 0,
+        "minimum_conservative_clearance_m": 0.006426854706986729
+      },
+      {
+        "bend_deg": 4,
+        "minimum_conservative_clearance_m": 0.0053728089276046664
+      },
+      {
+        "bend_deg": 8,
+        "minimum_conservative_clearance_m": 0.004066120353628411
+      },
+      {
+        "bend_deg": 12,
+        "minimum_conservative_clearance_m": 0.002489708604316021
+      }
+    ],
+    "2": [
+      {
+        "bend_deg": 0,
+        "minimum_conservative_clearance_m": 0.004984115186127541
+      },
+      {
+        "bend_deg": 4,
+        "minimum_conservative_clearance_m": 0.003930069406745479
+      },
+      {
+        "bend_deg": 8,
+        "minimum_conservative_clearance_m": 0.002623380832769223
+      },
+      {
+        "bend_deg": 12,
+        "minimum_conservative_clearance_m": 0.001046584843982984
+      }
+    ]
+  }
+}
