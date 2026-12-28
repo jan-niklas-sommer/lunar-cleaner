@@ -54,17 +54,36 @@ def render(id, phase):
             x = 186 - 168*u
             y = 64 + sign*(19 + (i*7)%29)*sin(pi*u) + 8*u
             molten(x, y, (3+i%5)*sin(pi*u))
-        def flow(u):
-            return 64 + (9 if big else 5)*sin(t-9*u)*(1-u)
-        def spread(u):
-            return (5+13*u+3*sin(t-15*u))*(.22+u) * (1 if big else .59) * (1 - .75*u**8)
-        for k, color in enumerate(("#922032", "#ec3a1c", "#ff931f", "#ffda50")):
-            ribbon(9, 211 if big else 227, flow, lambda u: spread(u)*(1-k*.26)*min(1, u*8), color)
-        for i in range(4):
-            u = (phase + i/4) % 1
-            molten(9+(202 if big else 218)*u, flow(u), spread(u)*sin(pi*u)*1.24)
-        molten(207 if big else 227, 64, (34 if big else 18)+1.4*sin(t))
-        if big:
+        if not big:
+            # The direct tool drips in four heavy knots. Each droplet
+            # advances by one position per loop, leaving clear air between
+            # the last streaks instead of forming a continuous bright rod.
+            def stream(x):
+                u = (x-10)/218
+                return 64 + (10 + 7*sin(t - 8*u))*sin(pi*u)
+            molten(13, 64, 6 + 1.2*sin(t))
+            for i in range(4):
+                u = (phase + i) / 4
+                x = 10 + u*218
+                growth = sin(pi*u)**.43
+                r = (8 + 5*u)*growth
+                tail = max(8, x - 34*growth)
+                for k, c in enumerate(("#922032", "#ec3a1c", "#ff931f", "#ffda50")):
+                    ribbon(tail, x, lambda f: stream(tail+(x-tail)*f),
+                           lambda f: r*(1-k*.24)*f**1.4*.93, c)
+                molten(x, stream(x), r, .18*cos(t-6*u))
+            molten(227, 64, 16+1.6*sin(t))
+        else:
+            def flow(u):
+                return 64 + 9*sin(t-9*u)*(1-u)
+            def spread(u):
+                return (5+13*u+3*sin(t-15*u))*(.22+u)*(1-.75*u**8)
+            for k, color in enumerate(("#922032", "#ec3a1c", "#ff931f", "#ffda50")):
+                ribbon(9, 211, flow, lambda u: spread(u)*(1-k*.26)*min(1, u*8), color)
+            for i in range(4):
+                u = (phase + i/4) % 1
+                molten(9+202*u, flow(u), spread(u)*sin(pi*u)*1.24)
+            molten(207, 64, 34+1.4*sin(t))
             for i in range(6):
                 a = t+i*tau/6
                 oval(207+31*cos(a), 64+26*sin(a), 7, 3.6, "#85202c", a+pi/2, .14)
