@@ -125,7 +125,12 @@ impl Mounts {
                 }
             }
             for (slot, &name) in SOCKETS.iter().enumerate() {
-                if (slot < 3 || slot == 4 || i == HOVER) && self.nodes[slot].is_none() {
+                let expected = match slot {
+                    0 | 2 => i == PLANE,
+                    3 | 5 => i == HOVER,
+                    _ => true,
+                };
+                if expected && self.nodes[slot].is_none() {
                     error!("E284 {} lacks GLB node {name}", NAMES[i]);
                 }
             }
@@ -197,12 +202,15 @@ fn draw(
             .iter()
             .find(|h| h.front == front && h.area > 0.);
         let aim = if front {
-            step_dir(f.dir, f.heading, -p.front_z_m)
+            f.work.front_target(p, f.dir, f.heading)
         } else {
             f.work.target(p, f.dir, f.heading)
         };
+        // A receipt can lag behind a turn by a whole host pulse. Never
+        // steer or clip the current outlet against that previous position.
+        let target = ground(aim);
         let dir = hit.map_or(aim, |h| h.dir);
-        let point = ground(dir);
+        let point = if dir == aim { target } else { ground(dir) };
         let normal = world
             .terrain
             .sample(dir)
@@ -225,27 +233,44 @@ fn draw(
         // extended tangent plane at a distant hit may cross the outlet.
         let outlets = if front { &sockets[..3] } else { &sockets[3..] };
         let clip = spread > 0.
+            && (front && i == PLANE || dir == aim)
             && outlets
                 .iter()
                 .flatten()
                 .all(|socket| (socket.translation - point).dot(normal) > 0.);
         shape.reset(clip.then_some((point, normal)));
         let ready = if front {
-            flow.front(&mut shape, &sockets, ground(aim))
+            flow.front(&mut shape, &sockets, target)
         } else {
-            flow.aux(&mut shape, &sockets)
+            flow.aimed_at(target).aux(&mut shape, &sockets)
         };
         if !ready {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         }
         if spread > 0. {
-            flow.impact(&mut shape, front);
+            // On the runway the lens is very close to the receipt. Keep
+            // vapour and recoil beneath it without shrinking the footprint.
+            let height = if !front && i == PLANE {
+                sockets[4].map_or(spread, |socket| {
+                    ((socket.translation - point).dot(normal) * 0.65).clamp(0., spread)
+                })
+            } else {
+                spread
+            };
+            flow.impact(&mut shape, front, height);
             for (lamp, mut pose, mut light) in &mut lamps {
                 if lamp.front == front {
+                    if front {
+                        light.color = if i == HOVER {
+                            Color::srgb(0.23, 1., 0.72)
+                        } else {
+                            Color::srgb(1., 0.46, 0.12)
+                        };
+                    }
                     light.range = spread * 1.25 + 1.;
                     light.intensity = 620. * spread * spread;
-                    pose.translation = point + normal * (spread * 0.28);
+                    pose.translation = point + normal * (height * 0.28);
                 }
             }
         }
@@ -271,31 +296,50 @@ struct Flow {
     detail: Detail,
 }
 
-// A cubic centreline leaves the physical nozzle along its own axis before
-// turning towards the real work point. The whole envelope travels with it.
+// The inner part of the jet is coaxial with the articulated socket. Once
+// both hover jets have cleared their parallel nozzles they converge gradually.
+// Only the transverse component needs easing. An aligned shot stays straight.
 #[derive(Clone, Copy)]
 struct Path {
     start: Vec3,
-    exit: Vec3,
-    bend: Vec3,
-    end: Vec3,
+    axis: Vec3,
+    forward: f32,
+    lateral: Vec3,
+    aligned: bool,
+}
+
+fn smooth(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
 }
 
 impl Path {
+    const THROAT: f32 = 0.18;
+
     fn at(self, u: f32) -> Vec3 {
-        let v = 1. - u;
-        self.start * v.powi(3)
-            + self.exit * (3. * v * v * u)
-            + self.bend * (3. * v * u * u)
-            + self.end * u.powi(3)
+        let v = (u - Self::THROAT) / (1. - Self::THROAT);
+        self.start + self.axis * (self.forward * u) + self.lateral * smooth(v)
     }
 
     fn direction(self, u: f32) -> Vec3 {
-        (self.at((u + 0.002).min(1.)) - self.at((u - 0.002).max(0.))).normalize_or(Vec3::NEG_Y)
+        let v = ((u - Self::THROAT) / (1. - Self::THROAT)).clamp(0., 1.);
+        let slope = 6. * v * (1. - v) / (1. - Self::THROAT);
+        (self.axis * self.forward + self.lateral * slope).normalize_or(self.axis)
     }
 }
 
 impl Flow {
+    // All steam, ejecta and lamps are still drawn by the original flow at
+    // the receipt. Moving beyond it leaves a free jet until the next pulse.
+    fn aimed_at(self, target: Vec3) -> Self {
+        let on_snow = target.distance_squared(self.point) <= self.spread * self.spread;
+        Self {
+            point: target,
+            spread: if on_snow { self.spread } else { 0. },
+            ..self
+        }
+    }
+
     fn jet(
         self,
         m: &mut Sculpt,
@@ -335,15 +379,17 @@ impl Flow {
     }
 
     fn front(self, m: &mut Sculpt, nodes: &[Option<Transform>; 6], aim: Vec3) -> bool {
+        if matches!(self.i, 2 | HOVER) {
+            return nodes[1].is_some_and(|mount| self.fixed_jet(m, mount, aim));
+        }
         let [Some(left), Some(mid), Some(right)] = nodes[..3] else {
             return false;
         };
         let side = (right.translation - left.translation).normalize_or(mid.rotation * Vec3::X);
         let half = left.translation.distance(right.translation) * 0.5;
         let width = half.min(self.radius);
-        let n = if self.i == PLANE { 1 } else { 2 };
-        for j in -n..=n {
-            let k = j as f32 / n as f32;
+        for j in -1..=1 {
+            let k = j as f32;
             let edge = if j < 0 { left } else { right };
             let start = mid.translation.lerp(edge.translation, k.abs());
             // Front heat follows the moving bumper. Only the recorded contact
@@ -358,6 +404,89 @@ impl Flow {
                 width * 0.15,
                 k * 0.57,
                 false,
+            );
+        }
+        true
+    }
+
+    // One fixed front socket. Shells share a centreline in the vehicle's
+    // frame. Pressure waves and rolling highlights never steer the stream.
+    fn fixed_jet(self, m: &mut Sculpt, mount: Transform, aim: Vec3) -> bool {
+        let start = mount.translation;
+        let axis = mount.rotation * Vec3::NEG_Z;
+        let side = mount.rotation * Vec3::X;
+        let delta = aim - start;
+        let run = delta.dot(axis);
+        if run <= 0.001 {
+            return false;
+        }
+        let drop = delta - axis * run;
+        let hover = self.i == HOVER;
+        // E283 clear bore radii 82/120 mm. Leave the metal lip exposed.
+        let mouth = if hover { 0.103 } else { 0.071 };
+        let swell = (self.radius * 0.32).min(run * 0.11).max(mouth);
+        let (heart, mantle, edge) = if hover {
+            (
+                Vec3::new(0.82, 1., 0.93),
+                Vec3::new(0.16, 1., 0.68),
+                Vec3::new(0.04, 0.64, 0.78),
+            )
+        } else {
+            (
+                Vec3::new(1.05, 0.98, 0.68),
+                GOLD,
+                Vec3::new(1., 0.22, 0.026),
+            )
+        };
+        let phase = self.t * if hover { 8.3 } else { 10.1 };
+        let hot = self.spread > 0.;
+        let reach = if hot { 1. } else { 0.84 };
+        let q = self.detail.q;
+        for layer in 0..3 {
+            let (width, color, alpha) = match layer {
+                0 => (0.50, heart, 0.96),
+                1 => (0.82, mantle, 0.65),
+                _ => (1., edge, 0.36),
+            };
+            m.loft_surface(
+                13 + 4 * q,
+                8 + 2 * q,
+                |v| {
+                    let u = v * reach;
+                    // Straight barrel exit followed by a smooth fall into the
+                    // live front target. No reference to the roof head or cursor.
+                    let bend = ((u - Path::THROAT) / (1. - Path::THROAT)).max(0.);
+                    let center = start + axis * (u * run) + drop * (bend * bend);
+                    let tangent =
+                        (axis * run + drop * (2. * bend / (1. - Path::THROAT))).normalize_or(axis);
+                    let up = side.cross(tangent).normalize_or(mount.rotation * Vec3::Y);
+                    let right = tangent.cross(up);
+                    let wave = 17. * u - phase + 0.72 * layer as f32;
+                    let twist = if hover {
+                        wave * 0.42
+                    } else {
+                        0.35 * wave.sin()
+                    };
+                    let (s, c) = twist.sin_cos();
+                    let pulse = 1. + 0.15 * wave.cos() + 0.075 * (wave * 1.73).sin();
+                    let expansion = smooth(v * 1.67) * (swell * pulse - mouth);
+                    let taper = (1. - v.powi(4)).max(0.).sqrt();
+                    let r = width * (mouth + expansion) * taper;
+                    let fade = if hot { 1. - v.powi(8) } else { (1. - v).sqrt() };
+                    Ring {
+                        center,
+                        u: (right * c + up * s) * r,
+                        v: (up * c - right * s) * (r * (1. - 0.09 * bend)),
+                        color: color.lerp(mantle, 0.27 * v).extend(alpha * fade).to_array(),
+                    }
+                },
+                |ring, c, s| {
+                    let mut color = ring.color;
+                    // Raised, turning filaments on a single continuous mantle.
+                    let ridge = (c * c - s * s).powi(4);
+                    color[3] *= if layer == 0 { 1. } else { 0.68 + 0.32 * ridge };
+                    color
+                },
             );
         }
         true
@@ -378,52 +507,36 @@ impl Flow {
         true
     }
 
-    fn path(self, mount: Transform, sign: f32) -> Path {
+    fn path(self, mount: Transform) -> Path {
         let start = mount.translation;
-        let forward = mount.rotation * Vec3::NEG_Z;
-        let up = mount.rotation * Vec3::Y;
-        let out = mount.rotation * Vec3::X * sign;
-        let end = self.point + out * (self.spread * 0.37);
-        let delta = end - start;
-        let length = delta.length();
-        let (exit, bend) = match self.i {
-            PLANE => {
-                // Initial drop under the belly, then open the fan below the
-                // nose wheel. At ground level the target is under the socket.
-                let fall = (-delta.dot(up)).max(0.);
-                (
-                    start - up * (fall * 0.64),
-                    end - delta.reject_from_normalized(up) * 0.37 + up * fall * 0.24,
-                )
-            }
-            HOVER => {
-                // Keep both streams outside of the cabin until ahead of
-                // the skirt, even when aiming back across the centreline.
-                let run = self.radius.max(length * 0.42);
-                (
-                    start + (forward + out * 0.32) * run,
-                    end + out * (run * 0.44) + up * (run * 0.16) + forward * (run * 0.27),
-                )
-            }
-            _ => {
-                let run = self.radius.max(length * 0.38);
-                (
-                    start + forward * run,
-                    end + up * (run * 0.81) + forward * (run * 0.23),
-                )
-            }
-        };
+        let axis = mount.rotation
+            * if self.i == PLANE {
+                Vec3::NEG_Y
+            } else {
+                Vec3::NEG_Z
+            };
+        let delta = self.point - start;
+        let forward = delta.dot(axis);
+        let lateral = delta - axis * forward;
+        // A head still slewing through a large error may emit at the socket,
+        // but must never bend a jet back through the vehicle to suggest a hit.
+        let aligned = forward > 0. && lateral.length_squared() <= (forward * 0.36).powi(2);
         Path {
             start,
-            exit,
-            bend,
-            end,
+            axis,
+            forward: if aligned {
+                forward
+            } else {
+                delta.length().min(self.radius * 0.21)
+            },
+            lateral: if aligned { lateral } else { Vec3::ZERO },
+            aligned,
         }
     }
 
     fn plume(self, m: &mut Sculpt, mount: Transform, sign: f32) {
-        let path = self.path(mount, sign);
-        let length = path.start.distance(path.end);
+        let path = self.path(mount);
+        let length = path.forward;
         if length < 0.001 {
             return;
         }
@@ -452,16 +565,24 @@ impl Flow {
         };
         let r = (self.radius * scale).min(length * 0.16);
         let q = self.detail.q;
-        let hot = self.spread > 0.;
-        let reach = if hot { 1. } else { 0.72 };
+        let hot = self.spread > 0. && path.aligned;
+        let reach = if hot { 1. } else { 0.86 };
+        // Visual aperture inside the E283 bezels, in local X and the other
+        // transverse axis. Keep the belly lens readable even on the runway.
+        let aperture = match self.i {
+            PLANE => Vec2::new(0.18, 0.081),
+            HOVER => Vec2::splat(0.20),
+            _ => Vec2::splat(0.24),
+        }
+        .min(Vec2::splat(length * 0.62));
         let speed = match self.i {
             PLANE => 6.2,
             HOVER => 7.3,
             _ => 9.1,
         };
         let phase = self.t * speed + sign * 2.4;
-        let root = path.at(0.18);
-        self.jet(m, row, path.start, root, r * 0.32, sign, false);
+        let root = path.at(Path::THROAT);
+        self.jet(m, row, path.start, root, r * 0.28, sign, false);
         let right = mount.rotation * Vec3::X;
         let frame = |u: f32| {
             let axis = path.direction(u);
@@ -476,17 +597,18 @@ impl Flow {
             let pulse = 1. + 0.16 * wave.sin() + 0.09 * (wave * 1.61).cos();
             let along = u / reach;
             let life = (PI * along).sin().max(0.);
+            let open = smooth((u - Path::THROAT) * 4.);
             let swell = r * life * (0.32 + along) * pulse;
             let twist = match self.i {
                 PLANE => 0.78 * (u * 6. - phase * 0.35).sin(),
                 HOVER => sign * (u * TAU * 1.47 - phase * 0.53),
                 _ => u * 3.2 + 0.52 * wave.cos(),
             };
-            let angle = twist + arm as f32 * TAU / wings as f32;
+            let angle = twist * open + arm as f32 * TAU / wings as f32;
             let radial = a * angle.cos() + b * angle.sin();
             let cross = b * angle.cos() - a * angle.sin();
             let core = arm == wings;
-            let drift = (a * wave.sin() + b * (wave * 0.7).cos()) * (swell * 0.19);
+            let drift = (a * wave.sin() + b * (wave * 0.7).cos()) * (swell * 0.13 * open);
             let flare = match self.i {
                 PLANE => 1.58 * along,
                 HOVER => 0.87,
@@ -497,7 +619,7 @@ impl Flow {
                 + if core {
                     Vec3::ZERO
                 } else {
-                    radial * (swell * flare)
+                    radial * (swell * flare * open)
                 };
             let size = (r * (0.14 + 0.10 * along) + swell) * (1. - along.powi(6));
             let (width, height) = if core {
@@ -509,6 +631,8 @@ impl Flow {
                     _ => (0.56, 0.47),
                 }
             };
+            let mouth = aperture * if core { 0.57 } else { 1. };
+            let section = mouth.lerp(Vec2::new(width, height) * size, smooth(along * 2.6));
             let color = if core {
                 Vec3::new(1.05, 0.99, 0.77).lerp(GOLD, along)
             } else {
@@ -522,8 +646,8 @@ impl Flow {
             };
             Ring {
                 center,
-                u: radial * (size * width),
-                v: cross * (size * height),
+                u: radial * section.x,
+                v: cross * section.y,
                 color: color.extend(opacity * fade).to_array(),
             }
         };
@@ -535,7 +659,7 @@ impl Flow {
                 let seed = j as f32 * 2.39996;
                 let u = (seed + phase * 0.127).fract();
                 let life = (PI * u).sin();
-                let x = u * reach;
+                let x = Path::THROAT + u * (reach - Path::THROAT);
                 let (a, b) = frame(x);
                 let drift = (a * seed.cos() + b * seed.sin()) * r * life * (0.73 + u);
                 let at = path.at(x) + drift;
@@ -552,7 +676,7 @@ impl Flow {
 
     // Fresh area controls the boiling footprint and light. The manual aiming
     // ring remains independent and shows the maximum available working disc.
-    fn impact(self, m: &mut Sculpt, front: bool) {
+    fn impact(self, m: &mut Sculpt, front: bool, height: f32) {
         let r = self.spread;
         if r <= 0. {
             return;
@@ -563,8 +687,16 @@ impl Flow {
             .normalize_or(n.any_orthonormal_vector());
         let cross = n.cross(side);
         let q = self.detail.q;
-        let base = self.point + n * (0.03 + r * 0.03);
-        let tint = if front {
+        let lift = 0.03 + r * 0.03;
+        let base = self.point
+            + n * if height < r {
+                lift.min(height * 0.24)
+            } else {
+                lift
+            };
+        let tint = if front && self.i == HOVER {
+            Vec3::new(0.18, 1., 0.70)
+        } else if front {
             GOLD
         } else {
             match self.i {
@@ -581,7 +713,15 @@ impl Flow {
         } else {
             7
         };
-        self.jet(m, row, base + n * r * 0.47, base, r * 0.16, 0., true);
+        self.jet(
+            m,
+            row,
+            base + n * height * 0.47,
+            base,
+            height * 0.16,
+            0.,
+            true,
+        );
         let rolls = 3 + q;
         for j in 0..rolls {
             let seed = j as f32 * 2.39996;
@@ -595,35 +735,35 @@ impl Flow {
                 let fade = (PI * v).sin().max(0.);
                 let wave = (a * 4. - self.t * 6.7).sin();
                 let size = r * fade * (0.13 + 0.047 * wave);
+                let rise = size * height / r;
                 Ring {
                     center: base
                         + ray * r * (0.61 + 0.17 * u + 0.09 * wave)
-                        + n * size * (0.66 + 0.75 * v),
+                        + n * rise * (0.66 + 0.75 * v),
                     u: ray * size * 1.26,
-                    v: n * size * 0.66,
+                    v: n * rise * 0.66,
                     color: GOLD.lerp(tint, v).extend(fade * 0.67).to_array(),
                 }
             });
             let ray = side * angle.cos() + cross * angle.sin();
-            let steam = base + r * (ray * (0.48 + 0.45 * u) + n * (0.12 + u * u * 0.93));
+            let steam = base + r * ray * (0.48 + 0.45 * u) + height * n * (0.12 + u * u * 0.93);
             let s = r * life * (0.15 + u * 0.18);
             m.oval(
                 steam,
                 ray * s,
-                n * (1.21 * s),
+                n * (1.21 * s * height / r),
                 n.cross(ray) * s,
                 Vec3::new(0.89, 0.94, 1.).extend(0.34 * life).to_array(),
             );
             if q >= 2 {
                 let drop = |x: f32| {
-                    base + r
-                        * (ray * (0.21 + x * 0.76)
-                            + n * (0.12 + (1. + 0.42 * seed.sin()) * x * (1. - x)))
+                    base + r * ray * (0.21 + x * 0.76)
+                        + height * n * (0.12 + (1. + 0.42 * seed.sin()) * x * (1. - x))
                 };
                 m.drop(
                     drop(u * 0.92),
                     drop(u * 0.92 + 0.07),
-                    s * 0.11,
+                    s * 0.11 * height / r,
                     tint.lerp(Vec3::ONE, 0.58).extend(life * 0.87).to_array(),
                 );
             }
@@ -637,18 +777,105 @@ mod tests {
     use bevy::mesh::VertexAttributeValues;
 
     #[test]
+    fn fixed_front_uses_only_the_central_socket_and_reaches_the_live_target() {
+        for (i, start, run, opening) in [
+            (2, Vec3::new(0., 1.045, -3.31), 3., 0.082),
+            (HOVER, Vec3::new(0., 0.98, -3.91), 3.5, 0.120),
+        ] {
+            let mount = Transform::from_translation(start)
+                .with_rotation(Quat::from_rotation_y(0.75) * Quat::from_rotation_x(-0.13));
+            let axis = mount.rotation * Vec3::NEG_Z;
+            let target = mount.transform_point(Vec3::new(0., -start.y, -run));
+            let mut sockets = [None; 6];
+            sockets[1] = Some(mount);
+            let mut m = Sculpt::default();
+            for hot in [false, true] {
+                let flow = Flow {
+                    i,
+                    t: 0.34,
+                    radius: 1.2,
+                    point: Vec3::X * 5.,
+                    normal: Vec3::Y,
+                    spread: if hot { 0.5 } else { 0. },
+                    detail: Detail {
+                        q: 3,
+                        reduced: false,
+                    },
+                };
+                m.reset(None);
+                assert!(flow.front(&mut m, &sockets, target));
+                let mut mesh = Sculpt::mesh();
+                m.upload(&mut mesh);
+                let Some(VertexAttributeValues::Float32x3(vertices)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("no fixed jet")
+                };
+                let mut at_target = false;
+                let mut at_mouth = false;
+                for &v in vertices {
+                    let p = Vec3::from_array(v);
+                    let d = p - start;
+                    let travel = d.dot(axis);
+                    assert!(travel >= -0.0001 && travel <= run + 0.0001);
+                    if travel.abs() < 0.0001 {
+                        assert!(d.length() < opening);
+                        at_mouth = true;
+                    }
+                    at_target |= p.distance(target) < 0.0001;
+                }
+                assert!(at_mouth);
+                assert_eq!(at_target, hot);
+                let mut missing = [None; 6];
+                missing[0] = Some(mount);
+                missing[2] = Some(mount);
+                assert!(!flow.front(&mut m, &missing, target));
+            }
+        }
+    }
+
+    #[test]
+    fn cessna_front_still_requires_three_sockets() {
+        let flow = Flow {
+            i: PLANE,
+            t: 0.32,
+            radius: 0.52,
+            point: Vec3::ZERO,
+            normal: Vec3::Y,
+            spread: 0.34,
+            detail: Detail {
+                q: 1,
+                reduced: false,
+            },
+        };
+        let mut m = Sculpt::default();
+        let mut sockets = [None; 6];
+        let aim = Vec3::NEG_Z * 2.94;
+        sockets[1] = Some(Transform::from_xyz(0., 0.88, -2.94));
+        assert!(!flow.front(&mut m, &sockets, aim));
+        sockets[0] = Some(Transform::from_xyz(-0.52, 0.88, -2.85));
+        sockets[2] = Some(Transform::from_xyz(0.52, 0.88, -2.85));
+        assert!(flow.front(&mut m, &sockets, aim));
+        assert!(m.bounds().unwrap().half_extents.x > 0.5);
+    }
+
+    #[test]
     fn actual_socket_directions_and_receipt_only_impacts() {
         for (i, start, radius, range) in [
-            (PLANE, Vec3::new(0., 16.44, -1.68), 3., 24.),
-            (2, Vec3::new(0., 4.08, -1.05), 6., 16.),
-            (HOVER, Vec3::new(1.57, 2.25, -0.36), 9., 22.),
+            (PLANE, Vec3::new(0., 16.36, -1.73), 3., 24.),
+            (2, Vec3::new(0., 4.19, -2.04), 6., 16.),
+            (HOVER, Vec3::new(0., 3.84, -2.36), 9., 22.),
         ] {
-            let mount = Transform::from_translation(start);
+            let axis = if i == PLANE { Vec3::NEG_Y } else { Vec3::NEG_Z };
+            let target = Vec3::new(0.65 * range, 0., -0.76 * range);
+            let rotation = Quat::from_rotation_arc(axis, (target - start).normalize());
+            let mount = Transform::from_translation(start).with_rotation(rotation);
             let mut sockets = [None; 6];
             sockets[4] = Some(mount);
             if i == HOVER {
-                sockets[3] = Some(Transform::from_xyz(-start.x, start.y, start.z));
-                sockets[5] = Some(mount);
+                for (idx, dx) in [(3, -0.61), (5, 0.61)] {
+                    sockets[idx] = Some(mount.mul_transform(Transform::from_xyz(dx, 0., 0.)));
+                }
             }
             for q in 1..=3 {
                 let mut count = 0;
@@ -657,18 +884,27 @@ mod tests {
                         i,
                         t: 0.31,
                         radius,
-                        point: Vec3::NEG_Z * range,
+                        point: target,
                         normal: Vec3::Y,
                         spread: if hit { radius * 0.27 } else { 0. },
                         detail: Detail { q, reduced: q == 1 },
                     };
-                    let path = flow.path(mount, if i == HOVER { 1. } else { 0. });
-                    assert_eq!(path.at(0.), start);
-                    let axis = if i == PLANE { Vec3::NEG_Y } else { Vec3::NEG_Z };
-                    assert!(path.direction(0.).dot(axis) > 0.93);
+                    for socket in sockets.iter().flatten() {
+                        let path = flow.path(*socket);
+                        assert!(path.aligned);
+                        assert_eq!(path.at(0.), socket.translation);
+                        let forward = socket.rotation * axis;
+                        assert!(path.direction(Path::THROAT).dot(forward) > 0.99999);
+                        assert!(
+                            path.at(Path::THROAT).distance(
+                                socket.translation + forward * (path.forward * Path::THROAT)
+                            ) < 0.00001
+                        );
+                        assert!(path.at(1.).distance(target) < 0.00001);
+                    }
                     let mut shape = Sculpt::default();
                     flow.aux(&mut shape, &sockets);
-                    flow.impact(&mut shape, false);
+                    flow.impact(&mut shape, false, flow.spread);
                     let bounds = shape.bounds().unwrap();
                     assert!(bounds.half_extents.min_element() > 0.);
                     let mut mesh = Sculpt::mesh();
@@ -686,6 +922,84 @@ mod tests {
                     count = vertices.len();
                 }
             }
+        }
+    }
+
+    #[test]
+    fn slewing_tracks_live_aim_without_moving_an_old_receipt() {
+        let receipt = Flow {
+            i: 2,
+            t: 0.3,
+            radius: 6.,
+            point: Vec3::new(0., 0., -16.),
+            normal: Vec3::Y,
+            spread: 1.5,
+            detail: Detail {
+                q: 2,
+                reduced: false,
+            },
+        };
+        let target = Vec3::new(8., 0., -12.);
+        let mount = Transform::from_xyz(0., 4.3, -2.).looking_at(target, Vec3::Y);
+        let source = receipt.aimed_at(target);
+        let path = source.path(mount);
+        for u in [0., 0.18, 0.5, 0.8, 1.] {
+            assert!(path.at(u).distance(mount.translation.lerp(target, u)) < 0.00001);
+        }
+        assert_eq!(source.spread, 0.);
+        assert_eq!(receipt.point, Vec3::new(0., 0., -16.));
+        assert_eq!(receipt.spread, 1.5);
+        let mut m = Sculpt::default();
+        source.impact(&mut m, false, source.spread);
+        assert!(m.bounds().is_none());
+        let opposite = Transform::from_translation(mount.translation)
+            .looking_at(mount.translation * 2. - target, Vec3::Y);
+        let dry = source.path(opposite);
+        assert!(!dry.aligned);
+        assert!(dry.direction(1.).dot(opposite.rotation * Vec3::NEG_Z) > 0.99999);
+        assert!(dry.at(1.).distance(opposite.translation) < receipt.radius);
+    }
+
+    #[test]
+    fn runway_jet_starts_inside_the_lens_and_stays_below_it() {
+        for height in [0.05, 0.292] {
+            let mount = Transform::from_xyz(0., height, -1.605);
+            let flow = Flow {
+                i: PLANE,
+                t: 0.23,
+                radius: 3.,
+                point: Vec3::new(0., 0., -1.605),
+                normal: Vec3::Y,
+                spread: 1.5,
+                detail: Detail {
+                    q: 3,
+                    reduced: false,
+                },
+            };
+            let mut m = Sculpt::default();
+            m.reset(Some((flow.point, flow.normal)));
+            flow.plume(&mut m, mount, 0.);
+            let mut mesh = Sculpt::mesh();
+            m.upload(&mut mesh);
+            let Some(VertexAttributeValues::Float32x3(vertices)) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+            else {
+                panic!("no belly plume")
+            };
+            assert!(
+                vertices
+                    .iter()
+                    .any(|v| (v[1] - height).abs() < 0.0001 && v[0].abs() > height * 0.35)
+            );
+            assert!(
+                vertices
+                    .iter()
+                    .all(|v| v[1] <= height + 0.0001 && v[1] >= 0.)
+            );
+            m.reset(Some((flow.point, flow.normal)));
+            flow.impact(&mut m, false, height * 0.65);
+            let bounds = m.bounds().unwrap();
+            assert!(bounds.center.y + bounds.half_extents.y < height);
         }
     }
 

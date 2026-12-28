@@ -40,7 +40,7 @@ MATS = {
   'Fels': ('78868A', .0, .9), 'FelsBlau': ('5E7180', .0, .9), 'FelsWarm': ('A79E86', .0, .9), 'Moos': ('7F9862', .0, .92),
  'DachRot': ('A9432E', .0, .55), 'DachTeal': ('3F8380', .0, .55), 'DachSenf': ('C48A24', .0, .55), 'Holz2': ('A66C40', .0, .75), 'Putz': ('F3E7D0', .0, .85),
  'Lamp': ('FFF1CC', .0, .25, dict(glow=.85)), 'Amber': ('FF9A2E', .0, .3, dict(glow=.35)), 'Glow': ('FF9A2E', .0, .3, dict(glow=.8)), 'Lava': ('FF6A1C', .0, .4, dict(glow=.85)), 'LavaHell': ('FFC24A', .0, .35, dict(glow=.95)),
- 'Screen': ('1F3B47', .0, .3), 'Mint': ('7FD6D0', .0, .4, dict(glow=.4)), 'Visor': ('23576B', .15, .16), 'VisorHell': ('5FA9BE', .1, .18), 'PV': ('2E5C9E', .1, .24), 'PV2': ('3A6FB4', .1, .24), 'Glass': ('9CCBDD', .0, .08, dict(alpha=.28)),
+ 'Suppe': ('E2912F', .0, .32), 'SuppeHell': ('F2B457', .0, .30), 'Screen': ('1F3B47', .0, .3), 'Mint': ('7FD6D0', .0, .4, dict(glow=.4)), 'Visor': ('23576B', .15, .16), 'VisorHell': ('5FA9BE', .1, .18), 'PV': ('2E5C9E', .1, .24), 'PV2': ('3A6FB4', .1, .24), 'Glass': ('9CCBDD', .0, .08, dict(alpha=.28)),
  'collider_hidden': ('FFFFFF', .0, 1, dict(alpha=0)),
  'E151_OpticalRing_Warm': ('E9A24A', .2, .4), 'E154_SootExterior_tech': ('E0752E', .0, .5), 'E154_HeatFinish': ('C27A4E', .6, .38), 'E151_Enamel': ('F1E4CB', .0, .5), 'E151_ExteriorPanel': ('4F9A97', .0, .45),
 }

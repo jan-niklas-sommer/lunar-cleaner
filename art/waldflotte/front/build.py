@@ -50,17 +50,20 @@ def variant(name, work):
     source = source[:source.index("\nout = os.path.join(")]
     # G-Class uses the unmodified original winch, tow eyes and bumper.
     if name == "unimog":
-        source = between(source, "    m.disc('Cream', (s*.86, 1.045, -3.175)",
-                         "    m.tube('Accent', [(s*.60, 1.05, 2.96)")
+        # Shift the existing roof horn beside the stationary kingpost.
+        source = source.replace("(.0, YR+.19, -1.60)", "(.63, YR+.19, -1.60)")
+        source = source.replace("(0, YR+.15, -1.42)", "(.63, YR+.15, -1.42)")
         source = between(source, " Brennertraeger: feste Fuehrungsschiene", "HX, HY = -.70",
                          " Leitung entlang des Rahmens\n")
         # End the existing feed *inside* the bumper. Keep valve, clamps and bulkhead.
         source = between(source, "(-.58, .862, -2.86)", "], .028, 14, .12)",
-                         "(-.58, 1.045, -2.89), (-.58, 1.045, -3.04)")
+                         "(-.58, 1.045, -2.89), (-.58, 1.045, -3.04), (0, 1.045, -3.04), (0, 1.045, -3.195)")
         source = between(source, "m.lathe('Steel', [(0, 0), (.038, 0), (.038, .05)",
                          "for z in (-1.02, -2.12)")
         source = between(source, "m.box('Trim', (0, .815, -3.305)", " Innenraum", "#")
     if name == "hovercraft":
+        # Shorter aft-raked whip clears the swept volume of the roof fans.
+        source = source.replace("(.55, RY+.95, -.72)", "(.82, RY+.504, -.54)")
         # The orange deck line now terminates in the collector at the bow.
         source = between(source, "(-.45, .84, -3.42)", "], .028, 14, .14)",
                          "(0, .84, -3.42), (0, .84, -3.575), (0, .64, -3.62)")
@@ -85,20 +88,47 @@ def variant(name, work):
 # E226 simplification folds narrow features first. Constrain the actual end
 # edges and tyre contact, using the very same position arrays as its simplifier.
 LOCKS = """
-        const farTruck = budget===3000 && basename(process.argv[2])==='unimog.glb';
-        if (name==='Front_Heat') {
+        const vehicle = basename(process.argv[2]);
+        const farTruck = budget===3000 && vehicle==='unimog.glb';
+        if (name==='Front_Heat' && vehicle==='buschflugzeug.glb') {
             let maxX = 0;
             for (let i=0;i<locks.length;i++) maxX=Math.max(maxX,Math.abs(P[3*i]));
             for (let i=0;i<locks.length;i++)
-                if (Math.abs(P[3*i]) >= maxX - (farTruck ? .020 : 0)) locks[i]|=1;
+                if (Math.abs(P[3*i]) >= maxX) locks[i]|=1;
+        }
+        if (name==='Front_Heat' && vehicle!=='buschflugzeug.glb') {
+            // Keep the rear plate seated in the bumper at long distance.
+            if (budget===3000 && flags.includes('Prune'))
+                flags.splice(flags.indexOf('Prune'),1);
+            // Fixed central lens. Retain the convex pole and the nearby
+            // compass points instead of relying on the outer bumper width.
+            const truck = vehicle==='unimog.glb';
+            const cy = truck ? 1.045 : .59;
+            for (let i=0;i<locks.length;i++) {
+                const x=P[3*i], y=P[3*i+1]-cy;
+                if (budget===3000 && Math.abs(x)>.25 && Math.abs(y)<.025)
+                    locks[i]|=1;
+                if (P[3*i+2] < (truck ? -3.266 : -3.871) && Math.abs(x*y)<.00001)
+                    locks[i]|=1;
+            }
         }
         // Preserve the two fan hubs even when the vanes collapse to the
         // backing disc. Keep a tiny axial cap, not the full turbine detail.
         if (name==='Aux_TidalFans' && budget===3000) {
             if (flags.includes('Prune')) flags.splice(flags.indexOf('Prune'),1);
             for (let i=0;i<locks.length;i++) {
-                const x=Math.abs(P[3*i])-1.57, y=P[3*i+1]-2.25;
+                const x=Math.abs(P[3*i])-.61, y=P[3*i+1];
                 if (P[3*i+2]<-.28 && x*x+y*y<.008 && Math.abs(x*y)<.00001)
+                    locks[i]|=1;
+            }
+        }
+        if (name==='Aux_SteamBell' && budget===3000) {
+            // Centre and four compass points keep the orange aperture on
+            // the optical axis when the small decorative waves drop out.
+            if (flags.includes('Prune')) flags.splice(flags.indexOf('Prune'),1);
+            for (let i=0;i<locks.length;i++) {
+                const x=P[3*i], y=P[3*i+1];
+                if (P[3*i+2]<-.88 && x*x+y*y<.043 && Math.abs(x*y)<.00001)
                     locks[i]|=1;
             }
         }

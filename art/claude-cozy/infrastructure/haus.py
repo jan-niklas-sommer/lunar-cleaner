@@ -87,6 +87,30 @@ def feuer(m, k, eltern, at, s=1.):
         if i == 0: m.lathe('LavaHell', [(0, .02*s), (r*.6*s, .05*s), (r*.62*s, .15*s), (0, .42*s)], (0, 0, -r*.55*s), Y, 10, 70)
         zyklus(m, q, 'scale', lambda t, i=i: (1+.10*math.sin(6.283*t+i), 1+.24*math.sin(6.283*t+1.7*i), 1+.10*math.cos(6.283*t+i)), 12+2*(i % 3), .2*i, 6); m.use(k)
     m.use(c)
+def suppentopf(m, k, eltern, at):
+    """Emailletopf mit koechelnder Gemuesesuppe. Bewegt im Clip Leben: {k}_Spiegel samt Einlage, {k}_Blase_0..6, {k}_Loeffel."""
+    c = m.cur; m.node(k, eltern, at); r = .172
+    m.lathe('Accent_Email', [(0, 0), (.150, 0), (.178, .012), (.190, .045), (.190, .205), (.186, .212), (.183, .212), (.180, .205), (.180, .024), (0, .022)], (0, 0, 0), Y, 34, 40)
+    m.lathe('Cream_Email', [(0, .030), (r+.002, .030), (r+.002, .209), (r-.004, .209), (r-.004, .036), (0, .036)], (0, 0, 0), Y, 34, 40)
+    ring(m, 'Cream_Email', (0, .206, 0), Y, r-.002, .197, .014, 34)
+    for s in (-1, 1): m.tube('Trim', [(s*.180, .160, -.045), (s*.232, .160, -.045), (s*.232, .160, .045), (s*.180, .160, .045)], .012, 8, .022)
+    q = k+'_Spiegel'; m.node(q, k, (0, .158, 0)); R = [(r-.001, -.020), (r-.001, 0), (.135, .004), (.090, .001), (.045, .005), (.0006, .004)]; N = _n(30, 12)
+    m.loft(lambda i, j: 'SuppeHell' if i == 1 and math.sin(4*2*math.pi*j/N+1) > -.35 else 'Suppe', [[(a*math.cos(2*math.pi*j/N), y+(.0025*math.sin(5*2*math.pi*j/N+a*40) if 0 < i else 0), a*math.sin(2*math.pi*j/N)) for j in range(N)] for i, (a, y) in enumerate(R)], 70)
+    pendelt(m, q, Y, .55, 1)                                                     # Einlage zieht langsam hin und her
+    if m.lod < 2:
+        for i, (a, d) in enumerate(((.3, .105), (1.5, .060), (2.6, .118), (3.7, .075), (4.7, .122), (5.6, .050))):   # Moehrenscheiben, Kartoffeln, Kraeuter
+            e = f'{k}_Einlage_{i}'; p = (d*math.cos(a), .006, d*math.sin(a)); m.node(e, q, p)
+            if i % 3 == 0: m.lathe('Orange', [(0, -.006), (.022, -.006), (.024, 0), (.021, .007), (0, .008)], (0, 0, 0), norm((.18, 1, .10*(i-2))), 14, 40)
+            elif i % 3 == 1: m.box('Cream', (0, 0, 0), (.034, .022, .029), .008, U=norm((1, .1, .3*i)), V=Y, W=norm((-.3*i, 0, 1)))
+            else: m.ball('Meadow', (0, .003, 0), (.016, .004, .009), 9, 5); m.ball('Meadow', (.018, .003, .010), (.011, .004, .007), 8, 5)
+            zyklus(m, e, 'translation', lambda t, p=p: (p[0], p[1]+.0045*math.sin(6.283*t), p[2]), 7+i % 3, .17*i, 6)
+    m.use(k)
+    for i, (x, z, g) in enumerate(((.02, .035, .027), (-.075, -.030, .021), (.085, -.055, .023), (-.035, .100, .018), (.055, .105, .020), (-.115, .050, .016), (.005, -.105, .024))):
+        if i > 6-2*m.lod: break
+        b = f'{k}_Blase_{i}'; m.node(b, k, (x, .160, z)); m.ball('SuppeHell', (0, 0, 0), (g, g*.80, g), 12, 7)        # waechst, zittert, platzt
+        zyklus(m, b, 'scale', lambda t: (.001,)*3 if t < .06 or t > .74 else (lambda e: (e, e*(1 if t < .62 else 1.18), e))(min(1, (t-.06)/.42)**.6), 7+(i*3) % 5, .23*i, 12)
+    n = k+'_Loeffel'; m.node(n, k, (.120, .214, -.118)); D = norm((.44, .74, -.42)); m.tube('Wood', [mul(D, -.10), mul(D, .20)], .0105, 9); m.ball('Holz2', mul(D, .20), .014, 9, 6); pendelt(m, n, norm((.7, 0, .7)), .028, 9)      # lehnt am Rand, zittert im Koecheln
+    m.use(c)
 def tisch(m, x, z, y, r=.62, h=.76):
     m.lathe('Wood', [(0, h-.07), (r-.03, h-.07), (r, h-.05), (r, h-.02), (r-.02, h), (0, h)], (x, y, z), Y, 30); m.lathe('Holz2', [(0, 0), (.30, 0), (.30, .05), (.10, .10), (.08, .40), (.12, h-.10), (.24, h-.06), (0, h-.06)], (x, y, z), Y, 18)
 def hocker(m, x, z, y, f='Accent', h=.46):

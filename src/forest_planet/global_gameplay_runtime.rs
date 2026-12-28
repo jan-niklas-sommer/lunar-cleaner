@@ -3,11 +3,11 @@
 //! This resource owns only player state and immutable caller movement settings.
 use crate::{
     global_heat::{
-        GlobalHeatReceipt, GlobalHeatTick, standing_ground_reach, tick_global_heat_with_receipt,
-        tick_global_heat_with_standing_receipt,
+        GlobalHeatReceipt, GlobalHeatTick, GroundContact, standing_ground_reach,
+        tick_global_heat_with_receipt, tick_global_heat_with_standing_receipt,
     },
     global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings, MovementStep},
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy, HeatPulse},
     preview_streaming_mesh::LocalFrame,
     preview_world_support::WorldSupport,
     terrain::ForestTerrain,
@@ -82,6 +82,47 @@ pub struct RuntimeTick {
     /// In the unlikely case a later movement substep fails, prior accepted
     /// movement/heat receipts must still be delivered to the caller.
     pub movement_rejected: Option<String>,
+}
+
+/// Actual post-movement camera and trusted stance, produced by the same
+/// movement loop that accepted the substep. No caller-supplied pose or dt.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuntimeHeatAim {
+    pub camera: CameraPose,
+    pub standing_eye_m: Option<f64>,
+    pub snow_depth_m: f64,
+}
+impl RuntimeHeatAim {
+    /// Existing unified dispatcher accepts a nonnegative eye-height. Zero
+    /// explicitly disables the standing-floor envelope for all tools.
+    pub fn floor_eye_height_m(self) -> f64 {
+        self.standing_eye_m.unwrap_or(0.)
+    }
+}
+/// Read-only target on the *current* post-movement camera. Native callers
+/// obtain this from their trusted real scene/canonical ground resolver.
+pub struct RuntimeResolvedTarget<T> {
+    pub target: T,
+    pub eligible: bool,
+    pub ground_contact: Option<GroundContact>,
+}
+/// Each consumed pulse is routed by the caller's single real dispatcher. The
+/// dispatcher owns the existing canonical mutation and is called precisely once;
+/// the runtime never pays a Ground receipt a second time.
+pub enum RuntimeRoutedPulse<T, O> {
+    Ground(GlobalHeatReceipt),
+    Object(O),
+    NoChange(T),
+}
+#[derive(Debug)]
+pub struct DispatchedRuntimeTick<T, O> {
+    pub runtime: RuntimeTick,
+    pub target: Option<T>,
+    pub object_outcomes: Vec<O>,
+    /// Number of offers consumed from the one authoritative cadence. May
+    /// include a rejected/unrouted suffix after an explicit dispatch error.
+    pub consumed_pulses: usize,
+    pub no_change_pulses: usize,
 }
 
 #[derive(Resource, Debug)]
@@ -238,9 +279,172 @@ impl GlobalGameplayRuntime {
         economy: &mut ForestEconomy,
         input: RuntimeInput,
         dt_s: f64,
-        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
         mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
         mut on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<RuntimeTick, String> {
+        self.tick_with_heat_step(
+            terrain,
+            support,
+            frost,
+            economy,
+            input,
+            dt_s,
+            obstacle,
+            |frost, economy, aim, dt| {
+                let base_reach = f64::from(economy.selected().reach_m);
+                let reach = aim.standing_eye_m.map_or(base_reach, |eye| {
+                    standing_ground_reach(
+                        &economy.selected().id,
+                        base_reach,
+                        eye,
+                        aim.camera.origin_body,
+                        aim.camera.forward,
+                    )
+                });
+                let blocker = scene_blocker(aim.camera, reach);
+                if let Some(eye) = aim.standing_eye_m {
+                    tick_global_heat_with_standing_receipt(
+                        terrain,
+                        frost,
+                        economy,
+                        aim.snow_depth_m,
+                        dt,
+                        true,
+                        aim.camera.origin_body,
+                        aim.camera.forward,
+                        blocker,
+                        eye,
+                        &mut on_receipt,
+                    )
+                } else {
+                    tick_global_heat_with_receipt(
+                        terrain,
+                        frost,
+                        economy,
+                        aim.snow_depth_m,
+                        dt,
+                        true,
+                        aim.camera.origin_body,
+                        aim.camera.forward,
+                        blocker,
+                        &mut on_receipt,
+                    )
+                }
+            },
+        )
+    }
+
+    /// Unified native heat dispatch without adding a module dependency to
+    /// historical callers of `tick`. The native caller maps its actual
+    /// `global_object_heat::resolve_heat_target`/`dispatch_consumed_pulse` into
+    /// the generic target/outcome types. Resolve must be read-only and use
+    /// the exact supplied camera and stance; dispatch must re-resolve and
+    /// mutate exactly one canonical path for the consumed pulse. Do NOT call
+    /// the old `tick_global_heat` or a second economy clock in either callback.
+    /// Any scene/dispatch fault fails closed and retains earlier real receipts.
+    pub fn tick_dispatched<T, O>(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut resolve: impl FnMut(
+            &FrostSurface,
+            &ForestEconomy,
+            RuntimeHeatAim,
+        ) -> Result<RuntimeResolvedTarget<T>, String>,
+        mut dispatch: impl FnMut(
+            &mut FrostSurface,
+            &mut ForestEconomy,
+            RuntimeHeatAim,
+            HeatPulse,
+        ) -> Result<RuntimeRoutedPulse<T, O>, String>,
+        mut on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<DispatchedRuntimeTick<T, O>, String> {
+        let mut target = None;
+        let mut object_outcomes = Vec::new();
+        let mut consumed_pulses = 0usize;
+        let mut no_change_pulses = 0usize;
+        let runtime = self.tick_with_heat_step(
+            terrain,
+            support,
+            frost,
+            economy,
+            input,
+            dt_s,
+            obstacle,
+            |frost, economy, aim, dt| {
+                let mut out = GlobalHeatTick::default();
+                let picked = match resolve(frost, economy, aim) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        target = None;
+                        economy.tick_heat(dt, false, false);
+                        out.rejected = Some(e);
+                        return Ok(out);
+                    }
+                };
+                let eligible = picked.eligible;
+                out.contact = picked.ground_contact;
+                target = Some(picked.target);
+                // Exactly one consumed cadence for this accepted movement slice.
+                let offers = economy.tick_heat(dt, true, eligible);
+                consumed_pulses += offers.len();
+                for pulse in offers {
+                    match dispatch(frost, economy, aim, pulse) {
+                        Ok(RuntimeRoutedPulse::Ground(receipt)) => {
+                            out.contact = Some(receipt.contact);
+                            on_receipt(frost, &receipt);
+                            out.receipts.push(receipt);
+                        }
+                        Ok(RuntimeRoutedPulse::Object(object)) => {
+                            out.contact = None;
+                            object_outcomes.push(object);
+                        }
+                        Ok(RuntimeRoutedPulse::NoChange(t)) => {
+                            target = Some(t);
+                            no_change_pulses += 1;
+                            out.contact = None;
+                        }
+                        Err(e) => {
+                            target = None;
+                            out.contact = None;
+                            out.rejected = Some(e);
+                            break;
+                        }
+                    }
+                }
+                Ok(out)
+            },
+        )?;
+        Ok(DispatchedRuntimeTick {
+            runtime,
+            target,
+            object_outcomes,
+            consumed_pulses,
+            no_change_pulses,
+        })
+    }
+
+    fn tick_with_heat_step(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut heat_step: impl FnMut(
+            &mut FrostSurface,
+            &mut ForestEconomy,
+            RuntimeHeatAim,
+            f64,
+        ) -> Result<GlobalHeatTick, String>,
     ) -> Result<RuntimeTick, String> {
         if terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
             return Err("terrain/frost reference radius mismatch".into());
@@ -298,7 +502,6 @@ impl GlobalGameplayRuntime {
                 economy.tick_heat(step.simulated_dt_s, false, false);
                 continue;
             }
-            let base_reach = f64::from(economy.selected().reach_m);
             let standing_eye = if matches!(economy.selected().id.as_str(), "atem" | "feuerstock")
                 && out.camera.forward.dot(out.camera.up) < 0.
             {
@@ -306,44 +509,12 @@ impl GlobalGameplayRuntime {
             } else {
                 None
             };
-            let reach = standing_eye.map_or(base_reach, |eye| {
-                standing_ground_reach(
-                    &economy.selected().id,
-                    base_reach,
-                    eye,
-                    out.camera.origin_body,
-                    out.camera.forward,
-                )
-            });
-            let blocker = scene_blocker(out.camera, reach);
-            let heat = match if let Some(eye) = standing_eye {
-                tick_global_heat_with_standing_receipt(
-                    terrain,
-                    frost,
-                    economy,
-                    self.snow_depth_m,
-                    step.simulated_dt_s,
-                    true,
-                    out.camera.origin_body,
-                    out.camera.forward,
-                    blocker,
-                    eye,
-                    &mut on_receipt,
-                )
-            } else {
-                tick_global_heat_with_receipt(
-                    terrain,
-                    frost,
-                    economy,
-                    self.snow_depth_m,
-                    step.simulated_dt_s,
-                    true,
-                    out.camera.origin_body,
-                    out.camera.forward,
-                    blocker,
-                    &mut on_receipt,
-                )
-            } {
+            let aim = RuntimeHeatAim {
+                camera: out.camera,
+                standing_eye_m: standing_eye,
+                snow_depth_m: self.snow_depth_m,
+            };
+            let heat = match heat_step(frost, economy, aim, step.simulated_dt_s) {
                 Ok(heat) => heat,
                 Err(e) => {
                     out.heat.rejected = Some(e);

@@ -166,7 +166,7 @@ impl Fleet {
             }
             self.work.altitude_m = self.altitude;
             if p.can_heat() {
-                self.work.aim(&self.profiles, input, h);
+                self.work.aim(&self.profiles, p, input, h);
             }
             if !heating || !self.work.heating(input, self.altitude, p) {
                 self.work.stop();
@@ -338,11 +338,12 @@ impl Fleet {
         if self.framing > 0. && i != UFO {
             let at = self.work.target(p, self.dir, self.heading);
             let delta = surface(world, &play.frost, at) - base - self.dir * self.altitude;
-            // Do not swing the camera with the reticle in manual mode.
-            focus = (self.heading * delta.reject_from_normalized(self.dir).length() * 0.38
-                + self.dir * delta.dot(self.dir) * 0.32)
+            // Follow the centre between cab and contact without rotating
+            // the chase camera. A lateral sweep must keep both in view.
+            focus = (delta.reject_from_normalized(self.dir) * 0.43
+                + self.dir * delta.dot(self.dir) * 0.34)
                 * self.framing;
-            widen = (delta.length() * 1.08 - p.camera_m).max(0.) * self.framing;
+            widen = (delta.length() * 1.08 + p.width_m * 0.17 - p.camera_m).max(0.) * self.framing;
         }
         let distance = if i == UFO {
             p.camera_m + self.altitude.min(p.work_altitude_m) * 0.78

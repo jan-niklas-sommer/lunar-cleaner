@@ -43,6 +43,26 @@
    "groesse_m": 0.5,
    "fuer": "Bunsenbrenner, Unkrautbrenner"
   },
+  "kaminfeuer": {
+   "datei": "kaminfeuer.png",
+   "sha256": "071037a07f286464290ae26b0f233016cc52d778effa296a4d5c2db5ddee42d7",
+   "breite": 1536,
+   "hoehe": 1024,
+   "spalten": 6,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 24,
+   "fps": 16,
+   "ablauf": "Schleife",
+   "drehpunkt": [
+    0.5,
+    0.955
+   ],
+   "richtung": "hoch",
+   "mischmodus": "Blend",
+   "groesse_m": 1.05,
+   "fuer": "Kamin der Homebase"
+  },
   "muendung_feuer": {
    "datei": "muendung_feuer.png",
    "sha256": "3d3b3c9f79fc0fcf054d8d66da22499f7a078f26c0580e4dc8b191364d5ca16c",

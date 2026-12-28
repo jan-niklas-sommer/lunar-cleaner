@@ -71,24 +71,36 @@ impl Fleet {
             _ => {
                 // Take off at work height. Stop to show a dry pulse on
                 // the same real patch, switch off and return to chase view.
-                input.drive = if (i == PLANE || t > 0.85) && t < 2.6 {
+                input.drive = if i == PLANE {
+                    f64::from((t < 1.88) as u8)
+                } else {
+                    f64::from(((0.85..2.45).contains(&t)) as u8)
+                };
+                // Pan before pressing the trigger. Sweep through the middle
+                // to the other side while changing pitch with the second axis.
+                input.manual = t >= 2.62;
+                let side = if i == HOVER { -1. } else { 1. };
+                input.lateral = if (2.26..2.87).contains(&t) {
+                    side
+                } else if (3.25..4.37).contains(&t) {
+                    -side
+                } else {
+                    0.
+                };
+                input.reach = if (2.39..2.59).contains(&t) {
+                    -1.
+                } else if (3.49..3.68).contains(&t) {
                     1.
                 } else {
                     0.
                 };
-                input.manual = t >= 2.55;
-                input.lateral = if (2.55..2.96).contains(&t) {
-                    if i == HOVER { -1. } else { 1. }
-                } else {
-                    0.
-                };
-                if i == PLANE {
-                    // A gentle turn keeps the landing strip clear of the forest.
-                    input.steer = if (1.84..3.25).contains(&t) { -0.67 } else { 0. };
+                if i != PLANE {
+                    // Show the inset fixed muzzle before pulling around to
+                    // the moving head. No special lighting or FX overrides.
+                    self.orbit += (2.85 - self.orbit) * (1. - ((t - 0.72) / 1.01).clamp(0., 1.));
                 }
-                if t > 2.65 {
-                    self.orbit = if i == HOVER { 0.34 } else { -0.34 };
-                }
+                // Shift from broadside to the driver's normal chase camera.
+                self.orbit *= 1. - ((t - 1.94) / 0.82).clamp(0., 1.);
                 if t < 0.85 || t >= 6.8 {
                     Mode::Off
                 } else if t < 2.26 {
@@ -106,12 +118,15 @@ impl Fleet {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn record(
     mut c: Commands,
     mut f: ResMut<Fleet>,
     mut play: ResMut<GlobePlay>,
     pilot: Res<Pilot>,
     world: Res<WorldView>,
+    names: Query<(Entity, &Name)>,
+    transforms: Query<(&Transform, Option<&ChildOf>)>,
     mut exit: MessageWriter<AppExit>,
     mut clip: Local<Option<bool>>,
     mut last: Local<(usize, u32)>,
@@ -138,9 +153,11 @@ pub(super) fn record(
         ],
         _ => &[
             (0.62, "vorher"),
+            (1.18, "front"),
             (1.82, "arbeit"),
             (2.43, "pause"),
             (3.04, "manuell"),
+            (4.52, "schwenk"),
             (6.6, "trocken"),
             (7.04, "aus"),
         ],
@@ -180,6 +197,56 @@ pub(super) fn record(
             f.work.last_m2,
             play.status
         );
+        if matches!(i, PLANE | 2 | HOVER) {
+            let p = &f.profiles.tiers[i];
+            let at = f.work.target(p, f.dir, f.heading);
+            let target = pilot
+                .frame
+                .body_to_local(drive::surface(&world, &play.frost, at))
+                .as_vec3();
+            let entity = |name: &str| {
+                names
+                    .iter()
+                    .find(|(_, n)| n.as_str() == name)
+                    .map(|(e, _)| e)
+            };
+            if let (Some(mut e), Some(y), Some(x)) = (
+                entity("Heat_Aux"),
+                entity("Joint_HeatYaw"),
+                entity("Joint_HeatPitch"),
+            ) {
+                let mut m = Transform::IDENTITY;
+                while let Ok((tr, parent)) = transforms.get(e) {
+                    m = tr.mul_transform(m);
+                    let Some(parent) = parent else {
+                        break;
+                    };
+                    e = parent.parent();
+                }
+                let axis = m.rotation * if i == PLANE { Vec3::NEG_Y } else { Vec3::NEG_Z };
+                let err = axis.angle_between(target - m.translation).to_degrees();
+                let yaw = transforms
+                    .get(y)
+                    .unwrap()
+                    .0
+                    .rotation
+                    .to_euler(EulerRot::YXZ)
+                    .0
+                    .to_degrees();
+                let pitch = transforms
+                    .get(x)
+                    .unwrap()
+                    .0
+                    .rotation
+                    .to_euler(EulerRot::XYZ)
+                    .0
+                    .to_degrees();
+                println!(
+                    "FLEET_HEAD id={} shot={} yaw_deg={yaw:.2} pitch_deg={pitch:.2} error_deg={err:.3}",
+                    p.id, tag
+                );
+            }
+        }
         f.demo_shot += 1;
     } else if t > takes.last().unwrap().0 + 0.58 {
         if i == UFO {

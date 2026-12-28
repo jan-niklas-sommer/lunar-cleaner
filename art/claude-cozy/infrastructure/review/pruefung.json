@@ -3,11 +3,11 @@
   "dateien": {
    "lod0": {
     "pfad": "infrastructure/base/models/homebase_lod0.glb",
-    "sha256": "e26c520f2c218d4af62f1dcdd951444546b8a6158ce10b4581e959e775cfd249",
+    "sha256": "91b5303690e73e84b2cb372c84f8eaa185d74f7e9d6308d70e3866147db35d0c",
     "original_sha256": "200844f50d9100665df4783d97bbe3ae91931833b99aff30b088841bbe444ae3",
-    "dreiecke": 222264,
+    "dreiecke": 223946,
     "original_dreiecke": 19080,
-    "kb": 12617,
+    "kb": 12716,
     "huelle": [
      [
       -7.315,
@@ -39,15 +39,15 @@
      "netze": 0,
      "clips": 0
     },
-    "offene_kanten": 52
+    "offene_kanten": 74
    },
    "lod1": {
     "pfad": "infrastructure/base/models/homebase_lod1.glb",
-    "sha256": "ab7ad1bfc1d1146ca600075bb666ab5ffc701c89e582e2b440548ca19c5e7c10",
+    "sha256": "1216bb6345a6165f4988c5e0ecc197f517fb91da3b9ee93d4ab8900bbbb98738",
     "original_sha256": "a3e3d19106e8f9e88026b153ee0ddf1d5e4e365076f92809e7e708bd94e17de4",
-    "dreiecke": 121330,
+    "dreiecke": 122570,
     "original_dreiecke": 14504,
-    "kb": 7111,
+    "kb": 7191,
     "huelle": [
      [
       -7.283,
@@ -79,15 +79,15 @@
      "netze": 0,
      "clips": 0
     },
-    "offene_kanten": 44
+    "offene_kanten": 57
    },
    "lod2": {
     "pfad": "infrastructure/base/models/homebase_lod2.glb",
-    "sha256": "2930169a8f7bc07c5100b91e3e531f44d23633e9a33ae5f4b9a6d13a5db18d1c",
+    "sha256": "b4626855cc68942c6a969a1d5f45b5dc419a0f22a4c53f229f238da7f7515c94",
     "original_sha256": "ae2f926dad3853a8c60e373a3d7333325aa51720f7b5838a91b9c0a9c622b260",
-    "dreiecke": 57510,
+    "dreiecke": 57930,
     "original_dreiecke": 12088,
-    "kb": 3954,
+    "kb": 3975,
     "huelle": [
      [
       -7.283,
@@ -119,7 +119,7 @@
      "netze": 0,
      "clips": 0
     },
-    "offene_kanten": 44
+    "offene_kanten": 56
    }
   },
   "paare": {},

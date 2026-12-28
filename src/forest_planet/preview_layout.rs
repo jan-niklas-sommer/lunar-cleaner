@@ -670,6 +670,12 @@ impl Plugin for PreviewBuildingPlugin {
             .add_systems(
                 PostUpdate,
                 sync_door_poses.before(bevy::transform::TransformSystems::Propagate),
+            )
+            .add_systems(
+                PostUpdate,
+                sync_canopy_ice_support
+                    .after(bevy::transform::TransformSystems::Propagate)
+                    .before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
     }
 }
@@ -817,66 +823,99 @@ fn next_random(state: &mut u64) -> f32 {
     ((*state >> 40) as f32) / (1u32 << 24) as f32
 }
 
-// Trunk radius for collision and lower canopy points measured on the LOD0 meshes
-// (art/claude-cozy/nature/manifest.json, same root frame). Ice bases meet the
-// canopy rather than hover around arbitrary primitive crowns.
-const TREES: &[(&str, f32, &[[f32; 3]])] = &[
+// Rooted woody trunk shell + nonsteppable buttress contacts measured directly
+// from the approved original art/vegetation GLBs (all three LODs). Each
+// ice entry is the measured base center XYZ and supported disk radius in m,
+// including the small actual embed. Broadleaf contact exists only on LOD0;
+// its lower-detail leaves are materially different. See tree-anchor CPU audit.
+const TREES: &[(&str, f32, bool, &[[f32; 4]])] = &[
     (
         "conifers/pine_a",
-        0.24,
+        0.16,
+        false,
         &[
-            [1.56, 0.998, 0.496],
-            [-1.005, 1.046, 1.251],
-            [-0.578, 0.961, -1.511],
+            [1.575, 0.8992, -0.07, 0.039],
+            [-0.525, 1.015, 1.295, 0.039],
+            [-0.7, 0.8223, -1.015, 0.039],
         ],
     ),
     (
         "conifers/pine_b",
-        0.31,
+        0.24,
+        false,
         &[
-            [1.832, 1.524, 0.321],
-            [-0.961, 1.695, 1.491],
-            [-1.036, 1.549, -1.428],
+            [1.82, 3.015, 0.175, 0.039],
+            [-0.945, 2.8688, 1.505, 0.039],
+            [-0.735, 2.2373, -1.26, 0.039],
         ],
     ),
     (
         "conifers/pine_sparse",
-        0.24,
+        0.17,
+        false,
         &[
-            [1.556, 1.027, 0.217],
-            [-1.11, 1.11, 1.131],
-            [-0.549, 1.039, -1.59],
+            [1.085, 2.6629, 0.385, 0.039],
+            [-0.63, 2.55, 0.665, 0.039],
+            [-0.35, 2.4637, -1.015, 0.039],
         ],
     ),
     (
         "trees/birch_a",
-        0.22,
+        0.27,
+        true,
         &[
-            [1.041, 2.927, -0.017],
-            [-1.128, 2.437, 0.648],
-            [-0.68, 2.577, -0.514],
+            [0.84, 2.7595, 0., 0.03],
+            [-0.735, 2.6445, 0.63, 0.039],
+            [-1.085, 2.3053, -0.035, 0.039],
         ],
     ),
     (
         "trees/birch_b",
-        0.27,
+        0.41,
+        true,
         &[
-            [1.732, 3.161, 0.705],
-            [-1.791, 2.983, 1.051],
-            [0.239, 3.705, -1.834],
+            [1.645, 3.3398, 0.525, 0.039],
+            [-1.19, 3.1609, 1.015, 0.039],
+            [0.28, 3.951, -1.68, 0.039],
         ],
     ),
     (
         "trees/broadleaf_canopy",
-        0.38,
+        0.53,
+        true,
         &[
-            [2.691, 2.584, 0.676],
-            [-1.665, 2.751, 1.713],
-            [-0.07, 3.062, -2.504],
+            [2.765, 2.9052, 0.455, 0.039],
+            [-1.47, 2.7962, 1.61, 0.039],
+            [-0.14, 3.379, -2.52, 0.039],
         ],
     ),
-    ("trees/dead_tree", 0.31, &[]),
+    ("trees/dead_tree", 0.44, false, &[]),
 ];
+
+// This separate parent gate never writes the LocalIcicle anchor visibility:
+// melting can hide the child permanently while LOD/view state changes.
+#[derive(Component)]
+struct CanopyIceSupport {
+    lod0_only: bool,
+}
+fn sync_canopy_ice_support(
+    trees: Query<&nature_lod::NaturePlant, With<nature_lod::SnowDerived>>,
+    mut gates: Query<(&ChildOf, &CanopyIceSupport, &mut Visibility)>,
+) {
+    for (parent, support, mut visibility) in &mut gates {
+        let supported = trees
+            .get(parent.parent())
+            .is_ok_and(|tree| !support.lod0_only || tree.active.0 == 0);
+        let next = if supported {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != next {
+            *visibility = next;
+        }
+    }
+}
 
 // Each measured radius/height is a conservative bound from the approved
 // original LOD0 mesh; the cozy models stay inside it. All LODs share the root frame. The arrays
@@ -1735,23 +1774,35 @@ pub fn spawn_layout(
             }
             let idx = (next_random(&mut random) * TREES.len() as f32) as usize;
             let idx = idx.min(TREES.len() - 1);
-            let (stem, r, anchors) = TREES[idx];
+            let (stem, r, lod0_only, anchors) = TREES[idx];
             let scale = 0.90 + next_random(&mut random) * 0.60;
             let yaw = next_random(&mut random) * TAU;
             let near = (Vec2::new(x, z + 27.)).length() < 83. || edge < 12.;
             let tr = yaw_transform(x, patch.height(x, z) - 0.025, z, yaw, scale);
             let name = format!("Woodland {stem} (cozy nature)");
             let e = nature_lod::spawn(commands, assets, name, stem, true, tr);
-            // Retain the prior random decisions and exact deterministic placement.
-            if near && edge < 16. {
+            // Retain the existing icicle-length random draws. Measured trunk
+            // clearance can change which subsequent nearby sites fit.
+            if near && edge < 16. && !anchors.is_empty() {
+                // The selected original GLB must be loaded and supported at
+                // its active detail level before the attached ice can render.
+                let ice_support = commands
+                    .spawn((
+                        Name::new("Canopy ice geometry support"),
+                        CanopyIceSupport { lod0_only },
+                        Transform::IDENTITY,
+                        Visibility::Hidden,
+                        ChildOf(e),
+                    ))
+                    .id();
                 for a in anchors {
                     let length = 0.22 + next_random(&mut random) * 0.23;
                     let anchor = commands
                         .spawn((
                             Name::new("Canopy icicle anchor"),
-                            Transform::from_translation(Vec3::from_array(*a) + Vec3::Y * 0.03),
+                            Transform::from_xyz(a[0], a[1], a[2]),
                             Visibility::Inherited,
-                            ChildOf(e),
+                            ChildOf(ice_support),
                         ))
                         .id();
                     commands.spawn((
@@ -1760,7 +1811,7 @@ pub fn spawn_layout(
                         MeshMaterial3d(ice_mat.clone()),
                         Transform::from_xyz(0., -length * 0.5, 0.)
                             .with_rotation(Quat::from_rotation_x(PI))
-                            .with_scale(Vec3::new(0.65, length, 0.65)),
+                            .with_scale(Vec3::new(a[3] / 0.060, length, a[3] / 0.060)),
                         Visibility::Inherited,
                         NotShadowCaster,
                         ChildOf(anchor),

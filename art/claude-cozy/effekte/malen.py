@@ -30,6 +30,17 @@ def flamme(pal, t, s=0):
     C, a = hitze(f, 'feuer' if pal == 'gas' else pal)
     if pal == 'gas': b = np.maximum(stufe(.42-y+.05*n, 0, .16)*stufe(.80-f, 0, .25), stufe(.20-y, 0, .1)*.85); C = C*(1-b[..., None])+(hx('3E8BEA')*.6+hx('8FD0FF')*.4*np.clip(f*2, 0, 1)[..., None])*b[..., None]
     return C, a
+def kaminfeuer(pal, t, s=0):
+    """breites Feuer: bauchige Zungen verschmelzen weich ueber einem runden Glutbett, dazu abreissende Flaemmchen; ganze Perioden, nahtlos"""
+    S = np.zeros((N, N)); k = 7.; F = np.full((N, N), -1.); n = welle(X, Y, t, 151+s, 2.6, (0, 1.)); sin = lambda q, p: np.sin(TAU*(q*t)+p)
+    for i, (x, h, b) in enumerate(((.50, .76, .200), (.335, .56, .160), (.670, .61, .165), (.215, .35, .120), (.790, .38, .125))):
+        p = i*2.4+s; L = h*(1+.10*sin(1, p)+.07*sin(2, 1.7*p)); y = (Y-.05)/L; u = np.clip(y, 0, 1)
+        mitte = x+(.5-x)*.16*u**1.5+(.060*np.sin(TAU*(t-y*.80)+p)+.020*np.sin(TAU*(2*t-y*1.5)+2*p))*u**1.3; w = b*1.30*(u+.10)**.38*(1-u)**.95+1e-4          # spitz zulaufend, unten bauchig
+        g = np.where(y < 1, (1-np.abs(X-mitte)/w)*(1-.42*u), -1.5); S = S+np.exp(k*np.clip(g, -1.5, 1.2))
+        z = (t+i*.37) % 1.; r = b*.20*np.sin(np.pi*z)**.8; cy = .05+h*(.92+.30*z); cx = x+(.5-x)*.16+.040*np.sin(TAU*z+p)                                    # abgerissene Flamme steigt auf und vergeht
+        if r > .004: v = (Y-cy)/(r*2.1); F = np.maximum(F, .66*(1-np.hypot((X-cx-.010*np.sin(TAU*t+v*2))/(r*np.clip(1.02-.55*v, .15, 1.6)), v)))
+    f = np.log(S)/k-.10; unten = 1-np.clip((.115-Y)/.075, 0, 1)**2*(.35+2.6*np.clip(np.abs(X-.5)/.42, 0, 1)**2); f = f+.10*n*np.clip(Y*1.5, .15, 1)-(1-unten)                    # Glutbett laeuft rund aus
+    return hitze((np.maximum(f, F)+1)*stufe(Y, .040, .066)*rand(.02)-1+1e-6, pal, (.0, .15, .33, .56, .80))
 def muendung(pal, t, s=0):
     g = aus(min(1, (t+.12)/.42)); z = np.clip((t-.30)/.70, 0, 1); r = np.random.default_rng(20+s); f = np.full((N, N), -1.); x0 = .07
     for i, (a, l, b) in enumerate(((0, .86, .125), (.42, .56, .085), (-.40, .60, .085), (.86, .36, .062), (-.88, .34, .062))):
@@ -73,7 +84,7 @@ def funke(pal, i):
     f = 1-(np.abs(u/L)**.62+np.abs(v/b)**.62) if i in (2, 6) else 1-np.hypot(np.where(u < 0, u/L, u/(L*.45)), v/b); return hitze(f*1.25*rand(), pal)
 def ring(pal, t, s=0):
     q = np.hypot(X-.5, Y-.5); ph = np.arctan2(Y-.5, X-.5); e = aus(t); n = sum(np.sin(k*ph+p) for k, p in ((5, .3), (8, 2.), (13, 4.)))/3; R = .06+.36*e+.012*n; b = .085*(1-t)**.7+.006; f = (1-np.abs(q-R)/b)*(1-t**2)+.10*n*(1-t)-.30*t; return hitze(f*rand(), pal)
-STEUER = {'flamme_feuer': ('Flammenwerfer, Lagerfeuer, Feuerstock, Feuerzeuge', 'flamme', 'feuer', 4, 4, 16, True, (.5, .95), 'hoch', 'Blend', .9), 'flamme_gas': ('Bunsenbrenner, Unkrautbrenner', 'flamme', 'gas', 4, 4, 16, True, (.5, .95), 'hoch', 'Blend', .5)}
+STEUER = {'flamme_feuer': ('Flammenwerfer, Lagerfeuer, Feuerstock, Feuerzeuge', 'flamme', 'feuer', 4, 4, 16, True, (.5, .95), 'hoch', 'Blend', .9), 'flamme_gas': ('Bunsenbrenner, Unkrautbrenner', 'flamme', 'gas', 4, 4, 16, True, (.5, .95), 'hoch', 'Blend', .5), 'kaminfeuer': ('Kamin der Homebase', 'kaminfeuer', 'feuer', 6, 4, 24, True, (.5, .955), 'hoch', 'Blend', 1.05)}
 for p, g, w in (('feuer', .9, 'Flammenwerfer beim Anzuenden'), ('lava', .8, 'Lava Gun, Lavawerfer'), ('plasma', .5, 'Plasmapistole, Plasmagewehr'), ('plasmaball', 1.4, 'Plasmawerfer')): STEUER['muendung_'+p] = (w, 'muendung', p, 4, 2, 8, False, (.07, .5), 'rechts', 'Blend', g)
 for p, r_, w in (('lava', .35, 'Lava Gun, Lavawerfer'), ('plasma', .18, 'Plasmapistole, Plasmagewehr'), ('plasmaball', 1., 'Plasmawerfer')): STEUER['projektil_'+p] = (w, 'projektil', p, 4, 2, 8, True, (.66, .5), 'rechts', 'Blend', round(r_/.20, 3)); STEUER['einschlag_'+p] = (w, 'einschlag', p, 4, 4, 16, False, (.5, .5), 'frei', 'Blend', round(r_*5+.6, 2)); STEUER['bodenring_'+p] = (w, 'ring', p, 4, 2, 8, False, (.5, .5), 'boden', 'Blend', round(r_*6+.6, 2)); STEUER['funken_'+p] = (w, 'funke', p, 4, 2, 8, None, (.5, .5), 'rechts', 'Add', .12)
 STEUER['dampf'] = ('Schmelzstelle, alle Werkzeuge', 'wolke', ('FFFFFF', 'E4F3F8', 'B4D6E4'), 4, 4, 16, False, (.5, .85), 'hoch', 'Blend', 1.6); STEUER['rauch'] = ('Fehlschlag, Abkuehlen', 'wolke', ('A79FA6', '7B7480', '55505E'), 4, 4, 16, False, (.5, .85), 'hoch', 'Blend', 1.2); STEUER['schmelzspritzer'] = ('Eis und Schnee getroffen', 'spritzer', None, 4, 4, 16, False, (.5, .9), 'hoch', 'Blend', 1.)
@@ -87,7 +98,7 @@ def blatt(name):
             z = sum(np.roll(rgb, d, (0, 1)) for d in ((0, 1), (0, -1), (1, 0), (-1, 0))); v = sum(np.roll(gew, d, (0, 1)) for d in ((0, 1), (0, -1), (1, 0), (-1, 0))); neu = (gew < .5) & (v > 0); rgb = np.where(neu, z/np.maximum(v, 1), rgb); gew = np.where(neu, 1, gew)
         rgb = np.where(gew > .5, rgb, (c*al).sum((0, 1))/max(al.sum(), 1e-6)); y, x = i//sp*K, i % sp*K; B[y:y+K, x:x+K] = np.round(np.concatenate([rgb, al], 2)*255).astype(np.uint8)
     Image.fromarray(B, 'RGBA').save(os.path.join(HIER, name+'.png'), optimize=True)
-    return name, dict(datei=name+'.png', sha256=hashlib.sha256(open(os.path.join(HIER, name+'.png'), 'rb').read()).hexdigest(), breite=sp*K, hoehe=ze*K, spalten=sp, zeilen=ze, kachel_px=K, bilder=n, fps={'flamme': 16, 'projektil': 14, 'muendung': 30, 'einschlag': 28, 'ring': 18, 'wolke': 14, 'spritzer': 24, 'funke': 0}[art], ablauf='Schleife' if schl else 'Varianten' if schl is None else 'einmal', drehpunkt=list(piv), richtung=ri, mischmodus=mi, groesse_m=g, fuer=w)
+    return name, dict(datei=name+'.png', sha256=hashlib.sha256(open(os.path.join(HIER, name+'.png'), 'rb').read()).hexdigest(), breite=sp*K, hoehe=ze*K, spalten=sp, zeilen=ze, kachel_px=K, bilder=n, fps={'flamme': 16, 'kaminfeuer': 16, 'projektil': 14, 'muendung': 30, 'einschlag': 28, 'ring': 18, 'wolke': 14, 'spritzer': 24, 'funke': 0}[art], ablauf='Schleife' if schl else 'Varianten' if schl is None else 'einmal', drehpunkt=list(piv), richtung=ri, mischmodus=mi, groesse_m=g, fuer=w)
 def vorschau(A):
     W = 8; q = 150; H = len(A); im = Image.new('RGB', (W*q+230, H*q), (214, 232, 241)); d = ImageDraw.Draw(im); G = [Image.new('RGB', (6*170, 3*170+0), (58, 66, 92)) for _ in range(16)]
     for j, (k, m) in enumerate(A.items()):

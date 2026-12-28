@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 #[path = "../src/audio/pcm.rs"]
 mod pcm;
+#[path = "../src/forest_planet/homebase_life.rs"]
+mod homebase_life;
 #[path = "../src/forest_planet/preview_aim.rs"]
 mod preview_aim;
 #[path = "../src/forest_planet/preview_audio.rs"]
@@ -460,6 +462,7 @@ fn main() -> AppExit {
             preview_vegetation_snow::VegetationSnowPlugin,
             preview_layout::PreviewBuildingPlugin,
             preview_shop::PreviewShopPlugin,
+            homebase_life::HomebaseLifePlugin,
             tool_vfx::ToolVfx,
         ))
         .add_audio_source::<pcm::PcmClip>()

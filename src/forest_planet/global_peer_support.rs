@@ -1,0 +1,465 @@
+//! E249 host-only remote collision/support residency. A single WorldSupport
+//! holds the union of actual authored villages needed by active remote peers.
+//! No scene entities, asset handles, terrain replacement, client pose or save.
+use crate::{
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerPoseSnapshot},
+    layout::{ForestLayout, VillageId},
+    preview_world_placements::place_village,
+    preview_world_support::WorldSupport,
+    replica::WorldIdentity,
+    terrain::ForestTerrain,
+    transport::SessionBinding,
+};
+use bevy::{math::DVec3, prelude::Resource};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+
+// World placement keeps actual authored plot corners within the clearing and
+// connects them via <=15m entry routes; add a conservative margin for approach
+// stairs, authored broad-phase and avatar body radius. This is a query band,
+// never a new collider, placement, road or movement rule.
+const PORTAL_MARGIN_M: f64 = 20.;
+const MAX_PEERS: usize = 64;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeerSupportPolicy {
+    pub max_active_peers: usize,
+    pub max_known_peers: usize,
+    pub max_villages_per_observer: usize,
+    pub max_resident_villages: usize,
+    pub enter_m: f64,
+    pub retain_m: f64,
+    /// Maximum caller query distance beyond the last accepted host pose.
+    /// Includes ordinary per-tick movement and requested local reach. No
+    /// remote-world query may silently fall back to bare terrain outside it.
+    pub query_radius_m: f64,
+}
+impl Default for PeerSupportPolicy {
+    fn default() -> Self {
+        Self {
+            max_active_peers: 4,
+            max_known_peers: 64,
+            max_villages_per_observer: 4,
+            max_resident_villages: 24,
+            enter_m: 120.,
+            retain_m: 150.,
+            query_radius_m: 24.,
+        }
+    }
+}
+impl PeerSupportPolicy {
+    fn valid(self, radius: f64) -> bool {
+        (1..=MAX_PEERS).contains(&self.max_known_peers)
+            && (1..=self.max_known_peers).contains(&self.max_active_peers)
+            && (1..=128).contains(&self.max_resident_villages)
+            && (1..=self.max_resident_villages).contains(&self.max_villages_per_observer)
+            && self.query_radius_m.is_finite()
+            && self.query_radius_m > 0.
+            && self.enter_m.is_finite()
+            && self.enter_m >= self.query_radius_m + 5.
+            && self.retain_m.is_finite()
+            && self.retain_m > self.enter_m
+            && self.retain_m < radius * std::f64::consts::PI
+    }
+}
+#[derive(Clone, Debug)]
+struct Active {
+    binding: SessionBinding,
+    direction: DVec3,
+    villages: BTreeSet<VillageId>,
+}
+#[derive(Clone, Debug)]
+struct Pending {
+    binding: SessionBinding,
+    centers: Vec<DVec3>,
+    villages: BTreeSet<VillageId>,
+}
+#[derive(Clone, Copy, Debug)]
+struct Known {
+    last_session: u64,
+    grounded_direction: Option<DVec3>,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PeerSupportStats {
+    pub active_observers: usize,
+    pub pending_joins: usize,
+    pub resident_villages: usize,
+    pub resident_buildings: usize,
+    pub total_loaded: u64,
+    pub total_unloaded: u64,
+}
+#[derive(Resource)]
+pub struct GlobalPeerSupport {
+    world: WorldIdentity,
+    terrain: Arc<ForestTerrain>,
+    layout: Arc<ForestLayout>,
+    policy: PeerSupportPolicy,
+    active: BTreeMap<u64, Active>,
+    pending: BTreeMap<u64, Pending>,
+    known: BTreeMap<u64, Known>,
+    resident: BTreeSet<VillageId>,
+    support: WorldSupport,
+    total_loaded: u64,
+    total_unloaded: u64,
+}
+fn unit(q: DVec3) -> Result<DVec3, String> {
+    if !q.is_finite() || q.abs().max_element() == 0. {
+        return Err("invalid host observer direction".into());
+    }
+    (q / q.abs().max_element())
+        .try_normalize()
+        .filter(|v| v.is_finite())
+        .ok_or("invalid host observer direction".into())
+}
+fn arc_distance(a: DVec3, b: DVec3, r: f64) -> f64 {
+    a.cross(b).length().atan2(a.dot(b)) * r
+}
+impl GlobalPeerSupport {
+    pub fn new(
+        world: WorldIdentity,
+        terrain: Arc<ForestTerrain>,
+        layout: Arc<ForestLayout>,
+        policy: PeerSupportPolicy,
+    ) -> Result<Self, String> {
+        SessionBinding::new(world, 1, 1).map_err(|_| "invalid peer support world")?;
+        if !layout.matches_terrain(&terrain) || !policy.valid(terrain.radius_m()) {
+            return Err("invalid peer support layout/terrain/policy".into());
+        }
+        Ok(Self {
+            world,
+            terrain,
+            layout,
+            policy,
+            active: BTreeMap::new(),
+            pending: BTreeMap::new(),
+            known: BTreeMap::new(),
+            resident: BTreeSet::new(),
+            support: WorldSupport::default(),
+            total_loaded: 0,
+            total_unloaded: 0,
+        })
+    }
+    pub fn stats(&self) -> PeerSupportStats {
+        PeerSupportStats {
+            active_observers: self.active.len(),
+            pending_joins: self.pending.len(),
+            resident_villages: self.resident.len(),
+            resident_buildings: self.support.buildings().count(),
+            total_loaded: self.total_loaded,
+            total_unloaded: self.total_unloaded,
+        }
+    }
+    pub fn village_ids(&self) -> impl Iterator<Item = VillageId> + '_ {
+        self.resident.iter().copied()
+    }
+    fn require_binding(&self, b: SessionBinding) -> Result<(), String> {
+        SessionBinding::new(b.world, b.peer, b.session)
+            .map_err(|_| "invalid peer support binding")?;
+        if b.world != self.world {
+            return Err("foreign peer support world".into());
+        }
+        Ok(())
+    }
+    fn select(
+        &self,
+        dir: DVec3,
+        prior: &BTreeSet<VillageId>,
+    ) -> Result<BTreeSet<VillageId>, String> {
+        let mut mandatory = BTreeSet::new();
+        let mut retained = Vec::new();
+        for anchor in self.layout.villages() {
+            // Every possible plot, portal and approach in this clearing is
+            // included before even the first physics substep enters it.
+            let distance = (arc_distance(dir, anchor.direction, self.terrain.radius_m())
+                - anchor.clearing_radius_m
+                - PORTAL_MARGIN_M)
+                .max(0.);
+            if distance <= self.policy.enter_m {
+                mandatory.insert(anchor.id);
+            } else if distance <= self.policy.retain_m && prior.contains(&anchor.id) {
+                retained.push((distance, anchor.id));
+            }
+        }
+        if mandatory.len() > self.policy.max_villages_per_observer {
+            return Err("peer support mandatory village coverage exceeds observer budget".into());
+        }
+        retained.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let free = self.policy.max_villages_per_observer - mandatory.len();
+        mandatory.extend(retained.into_iter().take(free).map(|p| p.1));
+        Ok(mandatory)
+    }
+    fn desired(
+        &self,
+        active: &BTreeMap<u64, Active>,
+        pending: &BTreeMap<u64, Pending>,
+    ) -> Result<BTreeSet<VillageId>, String> {
+        let observer_count = active
+            .keys()
+            .chain(pending.keys())
+            .collect::<BTreeSet<_>>()
+            .len();
+        if observer_count > self.policy.max_active_peers {
+            return Err("peer support observer budget exceeded".into());
+        }
+        let ids = active
+            .values()
+            .flat_map(|x| x.villages.iter().copied())
+            .chain(pending.values().flat_map(|x| x.villages.iter().copied()))
+            .collect::<BTreeSet<_>>();
+        if ids.len() > self.policy.max_resident_villages {
+            return Err("peer support total village budget exceeded".into());
+        }
+        Ok(ids)
+    }
+    /// Transactional staging: actual stable village/portal/road geometry only.
+    /// Old residents survive until all new canonical loads succeed; failed
+    /// additions are rolled back and no partial observer state is published.
+    fn apply(
+        &mut self,
+        active: BTreeMap<u64, Active>,
+        pending: BTreeMap<u64, Pending>,
+    ) -> Result<(), String> {
+        let desired = self.desired(&active, &pending)?;
+        let additions = desired
+            .difference(&self.resident)
+            .copied()
+            .collect::<Vec<_>>();
+        let removals = self
+            .resident
+            .difference(&desired)
+            .copied()
+            .collect::<Vec<_>>();
+        let mut staged = Vec::new();
+        for id in additions {
+            let result = place_village(&self.layout, &self.terrain, id).and_then(|v| {
+                self.support
+                    .load_for_layout(&self.terrain, &self.layout, &v)
+            });
+            if let Err(error) = result {
+                for id in staged {
+                    self.support.unload(id);
+                }
+                return Err(error);
+            }
+            staged.push(id);
+        }
+        for id in &removals {
+            self.support.unload(*id);
+        }
+        self.total_loaded = self.total_loaded.saturating_add(staged.len() as u64);
+        self.total_unloaded = self.total_unloaded.saturating_add(removals.len() as u64);
+        self.resident = desired;
+        self.active = active;
+        self.pending = pending;
+        Ok(())
+    }
+    fn snapshot(
+        &self,
+        movement: &GlobalPeerMovement,
+        binding: SessionBinding,
+    ) -> Result<PeerPoseSnapshot, String> {
+        self.require_binding(binding)?;
+        movement
+            .snapshot(binding)
+            .map_err(|e| format!("host movement observer unavailable: {e:?}"))
+    }
+    /// Authenticated host connection event only. Before GlobalPeerMovement's
+    /// connect, load both its trusted host fallback and our last accepted
+    /// grounded snapshot (if any). This preserves actual raised indoor support
+    /// on rejoin even after disconnected geometry was evicted. No guest pose.
+    pub fn prepare_connect(
+        &mut self,
+        binding: SessionBinding,
+        fallback: HostSpawn,
+    ) -> Result<&WorldSupport, String> {
+        self.require_binding(binding)?;
+        if self.pending.contains_key(&binding.peer)
+            || self
+                .known
+                .get(&binding.peer)
+                .is_some_and(|k| binding.session <= k.last_session)
+        {
+            return Err("stale or pending peer support session".into());
+        }
+        if !self.known.contains_key(&binding.peer)
+            && self.known.len()
+                + self
+                    .pending
+                    .keys()
+                    .filter(|p| !self.known.contains_key(p))
+                    .count()
+                >= self.policy.max_known_peers
+        {
+            return Err("known peer support capacity".into());
+        }
+        let fallback_direction = unit(fallback.direction)?;
+        let mut centers = vec![fallback_direction];
+        let mut villages = self.select(fallback_direction, &BTreeSet::new())?;
+        if let Some(q) = self
+            .known
+            .get(&binding.peer)
+            .and_then(|k| k.grounded_direction)
+        {
+            centers.push(q);
+            villages.extend(self.select(q, &BTreeSet::new())?);
+        }
+        let mut pending = self.pending.clone();
+        pending.insert(
+            binding.peer,
+            Pending {
+                binding,
+                centers,
+                villages,
+            },
+        );
+        self.apply(self.active.clone(), pending)?;
+        Ok(&self.support)
+    }
+    /// Call only after successful GlobalPeerMovement::connect. Read the actual
+    /// accepted snapshot, not the requested fallback; drop unused candidate
+    /// villages. If the movement chose an unprepared checkpoint, fail closed.
+    pub fn finish_connect(
+        &mut self,
+        binding: SessionBinding,
+        movement: &GlobalPeerMovement,
+    ) -> Result<(), String> {
+        self.require_binding(binding)?;
+        let proposal = self
+            .pending
+            .get(&binding.peer)
+            .filter(|p| p.binding == binding)
+            .ok_or("unprepared peer support join")?;
+        let snap = self.snapshot(movement, binding)?;
+        let direction = unit(snap.direction)?;
+        let villages = self.select(direction, &BTreeSet::new())?;
+        if !proposal
+            .centers
+            .iter()
+            .any(|q| arc_distance(*q, direction, self.terrain.radius_m()) < 0.00001)
+            || !villages.is_subset(&proposal.villages)
+        {
+            return Err("accepted join outside prepared host support".into());
+        }
+        let mut active = self.active.clone();
+        active.insert(
+            binding.peer,
+            Active {
+                binding,
+                direction,
+                villages,
+            },
+        );
+        let mut pending = self.pending.clone();
+        pending.remove(&binding.peer);
+        self.apply(active, pending)?;
+        self.known.insert(
+            binding.peer,
+            Known {
+                last_session: binding.session,
+                grounded_direction: snap.grounded.then_some(direction),
+            },
+        );
+        Ok(())
+    }
+    /// Roll back an unsuccessful movement connect. An old active session, if
+    /// still live, retains its original collision residency and checkpoint.
+    pub fn cancel_connect(&mut self, binding: SessionBinding) -> Result<(), String> {
+        self.require_binding(binding)?;
+        if self
+            .pending
+            .get(&binding.peer)
+            .is_none_or(|p| p.binding != binding)
+        {
+            return Err("stale pending peer support session".into());
+        }
+        let mut pending = self.pending.clone();
+        pending.remove(&binding.peer);
+        self.apply(self.active.clone(), pending)
+    }
+    /// Host must call before each GlobalPeerMovement::tick and immediately
+    /// after a successful tick (also before a disconnect). No list of client
+    /// positions: enumerate our exact authenticated bindings and read the
+    /// host simulator's current snapshots. The single union is safe for the
+    /// existing all-peer tick. Failure means DO NOT simulate using old support.
+    pub fn refresh(&mut self, movement: &GlobalPeerMovement) -> Result<&WorldSupport, String> {
+        if !self.pending.is_empty() || movement.active_count() != self.active.len() {
+            return Err("incomplete peer support connection set".into());
+        }
+        let mut active = self.active.clone();
+        let mut known = self.known.clone();
+        for observer in active.values_mut() {
+            let snap = self.snapshot(movement, observer.binding)?;
+            let direction = unit(snap.direction)?;
+            observer.villages = self.select(direction, &observer.villages)?;
+            observer.direction = direction;
+            if snap.grounded {
+                known
+                    .get_mut(&observer.binding.peer)
+                    .ok_or("missing peer support checkpoint")?
+                    .grounded_direction = Some(direction);
+            }
+        }
+        self.apply(active, self.pending.clone())?;
+        self.known = known;
+        Ok(&self.support)
+    }
+    /// For individual local contact/support consumers after refresh: deny
+    /// stale binding or a query outside the covered host pose neighborhood.
+    pub fn support_for(
+        &self,
+        movement: &GlobalPeerMovement,
+        binding: SessionBinding,
+        direction: DVec3,
+    ) -> Result<&WorldSupport, String> {
+        self.require_binding(binding)?;
+        if !self.pending.is_empty() {
+            return Err("pending peer support join".into());
+        }
+        let observer = self
+            .active
+            .get(&binding.peer)
+            .filter(|a| a.binding == binding)
+            .ok_or("stale peer support observer")?;
+        let actual = unit(self.snapshot(movement, binding)?.direction)?;
+        if arc_distance(actual, observer.direction, self.terrain.radius_m()) > 0.00001 {
+            return Err("peer support snapshot changed; refresh first".into());
+        }
+        if arc_distance(
+            unit(direction)?,
+            observer.direction,
+            self.terrain.radius_m(),
+        ) > self.policy.query_radius_m
+        {
+            return Err("remote support query outside trusted observer coverage".into());
+        }
+        Ok(&self.support)
+    }
+    /// Call after the movement disconnect, which itself checks exact session.
+    /// Evict unreferenced villages immediately; cached checkpoint is only a
+    /// body direction (not a collision asset). Stale socket close cannot evict
+    /// a replacement session or clear another observer's shared village.
+    pub fn disconnect(&mut self, binding: SessionBinding) -> Result<(), String> {
+        self.require_binding(binding)?;
+        if self
+            .active
+            .get(&binding.peer)
+            .is_none_or(|a| a.binding != binding)
+        {
+            return Err("stale peer support disconnect".into());
+        }
+        let mut active = self.active.clone();
+        active.remove(&binding.peer);
+        self.apply(active, self.pending.clone())
+    }
+    /// End of this world/session owner, not a way to reuse a world epoch.
+    pub fn clear(&mut self) {
+        for id in std::mem::take(&mut self.resident) {
+            self.support.unload(id);
+            self.total_unloaded = self.total_unloaded.saturating_add(1);
+        }
+        self.active.clear();
+        self.pending.clear();
+        self.known.clear();
+    }
+}

@@ -5,28 +5,39 @@
 //!
 //! Host-side poses MUST come from actual trusted GlobalMovement/scene queries,
 //! never from a guest's supplied target direction. Current transport carries
-//! heat and authenticated input intents, not wallet/purchase or camera packets;
-//! the native binding derives guest camera and equipment from host simulation.
+//! heat and authenticated input intents plus opt-in host-authored pose evidence;
+//! no guest wallet/purchase or pose authority.
 use crate::{
     global_checkpoint::global_checkpoint_network_profile,
+    global_decor_stream::DecorId,
     global_heat::{GroundContact, first_ground_contact},
-    global_movement::{CameraPose, MovementInput},
-    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent},
+    global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings},
+    global_object_frost::{ObjectMarkEntry, ObjectMarkSnapshot},
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent, PeerPoseSnapshot},
     global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
+    layout::{VegetationId, VillageId},
     preview_coop::{
         GUEST_PEER, GuestEvent, HOST_PEER, HostAction, HostEvent, JoinTicket, PeerAim,
         PreviewCoopGuest, PreviewCoopHost, fresh_world,
     },
     preview_economy::ForestEconomy,
     preview_story::StorySettings,
+    preview_world_placements::PlacementId,
     preview_world_support::WorldSupport,
     replica::{FrostHost, ReplicaDelta, ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
     terrain::ForestTerrain,
     thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
-    transport::{GuestMovementIntent, SessionBinding},
+    transport::{
+        BodyPose, GuestMovementIntent, HostPoseSnapshot, MAX_OBJECT_WIRE_EDITS,
+        MAX_OBJECT_WIRE_MARKS, ObjectWireDelta, ObjectWireEdit, ObjectWireId, ObjectWireMark,
+        ObjectWireSnapshot, SessionBinding,
+    },
 };
-use bevy::{math::DVec3, prelude::Resource};
+use bevy::{
+    math::DVec3,
+    prelude::{Resource, Vec3},
+};
 use std::net::SocketAddrV4;
 
 // Same maximum accepted local simulated frame dt as the playable globe. A
@@ -168,6 +179,143 @@ impl GlobalCoopWorld {
     }
 }
 
+/// Lossless typed row conversion. Kept in this globe adapter (not legacy
+/// transport), because older transport-only examples deliberately do not load
+/// the world/mark renderer. GuestObjectReplica still validates actual IDs.
+pub fn object_mark_to_wire(mark: &ObjectMarkEntry) -> Result<ObjectWireMark, String> {
+    let id = match mark.id {
+        DecorId::Vegetation(id) => ObjectWireId::Vegetation(id.0),
+        DecorId::Building(id) => ObjectWireId::Building {
+            seed: id.seed,
+            village: id.village.0,
+            slot: id.slot,
+        },
+        DecorId::Road(_) => return Err("road cannot carry object coating mark".into()),
+    };
+    Ok(ObjectWireMark {
+        id,
+        point_m: mark.point_m.to_array(),
+        radius_m: mark.radius_m,
+    })
+}
+pub fn object_mark_from_wire(mark: ObjectWireMark) -> ObjectMarkEntry {
+    let id = match mark.id {
+        ObjectWireId::Vegetation(id) => DecorId::Vegetation(VegetationId(id)),
+        ObjectWireId::Building {
+            seed,
+            village,
+            slot,
+        } => DecorId::Building(PlacementId {
+            seed,
+            village: VillageId(village),
+            slot,
+        }),
+    };
+    ObjectMarkEntry {
+        id,
+        point_m: Vec3::from_array(mark.point_m),
+        radius_m: mark.radius_m,
+    }
+}
+pub fn object_snapshot_to_wire(
+    snapshot: &ObjectMarkSnapshot,
+) -> Result<ObjectWireSnapshot, String> {
+    if snapshot.entries.len() > MAX_OBJECT_WIRE_MARKS {
+        return Err("object snapshot wire cap".into());
+    }
+    Ok(ObjectWireSnapshot {
+        revision: snapshot.revision,
+        entries: snapshot
+            .entries
+            .iter()
+            .map(object_mark_to_wire)
+            .collect::<Result<_, _>>()?,
+    })
+}
+pub fn object_snapshot_from_wire(snapshot: ObjectWireSnapshot) -> ObjectMarkSnapshot {
+    ObjectMarkSnapshot {
+        revision: snapshot.revision,
+        entries: snapshot
+            .entries
+            .into_iter()
+            .map(object_mark_from_wire)
+            .collect(),
+    }
+}
+/// Adapt the sparse rows from ObjectReplicaDelta::between. Caller provides
+/// canonical mark rows and insertion ordinals, not heat/contact commands.
+pub fn object_delta_to_wire(
+    base_revision: u64,
+    revision: u64,
+    edits: impl IntoIterator<Item = (u16, ObjectMarkEntry)>,
+) -> Result<ObjectWireDelta, String> {
+    let mut rows = Vec::new();
+    for (index, mark) in edits {
+        if rows.len() >= MAX_OBJECT_WIRE_EDITS {
+            return Err("object delta wire cap".into());
+        }
+        rows.push(ObjectWireEdit {
+            index,
+            mark: object_mark_to_wire(&mark)?,
+        });
+    }
+    Ok(ObjectWireDelta {
+        base_revision,
+        revision,
+        edits: rows,
+    })
+}
+/// Convert actual host-side movement to a presentation-only wire body.
+pub fn body_pose_from_movement(movement: &GlobalMovement, settings: &MovementSettings) -> BodyPose {
+    let camera = movement.camera_pose(settings);
+    body_pose(
+        movement.foot_body(),
+        movement.heading(),
+        camera,
+        movement.grounded(),
+        movement.crouched(),
+    )
+}
+pub fn body_pose_from_peer(peer: &PeerPoseSnapshot) -> BodyPose {
+    body_pose(
+        peer.foot_body,
+        peer.heading,
+        peer.camera,
+        peer.grounded,
+        peer.crouched,
+    )
+}
+fn body_pose(
+    foot: DVec3,
+    heading: DVec3,
+    camera: CameraPose,
+    grounded: bool,
+    crouched: bool,
+) -> BodyPose {
+    BodyPose {
+        foot_body: foot.to_array(),
+        heading: heading.to_array(),
+        camera_origin: camera.origin_body.to_array(),
+        camera_forward: camera.forward.to_array(),
+        camera_up: camera.up.to_array(),
+        camera_right: camera.right.to_array(),
+        grounded,
+        crouched,
+    }
+}
+pub fn body_pose_camera(pose: &BodyPose) -> CameraPose {
+    CameraPose {
+        origin_body: DVec3::from_array(pose.camera_origin),
+        forward: DVec3::from_array(pose.camera_forward),
+        up: DVec3::from_array(pose.camera_up),
+        right: DVec3::from_array(pose.camera_right),
+    }
+}
+fn body_pose_world_ok(world: &GlobalCoopWorld, pose: &BodyPose) -> bool {
+    let radius = world.save_world.radius_m;
+    let foot = DVec3::from_array(pose.foot_body).length();
+    foot.is_finite() && (radius * 0.5..=radius * 1.5).contains(&foot)
+}
 /// TRUSTED host-only camera sample from body-space movement and the game's
 /// actual solid first-hit scene query. `None` blocker means the trusted local
 /// scene found none; invalid blockers fail closed in first_ground_contact.
@@ -427,6 +575,71 @@ impl GlobalCoopHost {
             economy,
         })
     }
+    /// Native controls supply actual host movement and authenticated peer
+    /// simulation from the same host tick. No client pose, time or authority.
+    pub fn publish_pose(
+        &mut self,
+        host_tick: u64,
+        host: BodyPose,
+        guest: PeerPoseSnapshot,
+    ) -> Result<bool, String> {
+        if self.network.active_binding() != Some(guest.binding)
+            || guest.simulated_tick != Some(host_tick)
+        {
+            return Ok(false);
+        }
+        let guest_body = body_pose(
+            guest.foot_body,
+            guest.heading,
+            guest.camera,
+            guest.grounded,
+            guest.crouched,
+        );
+        if !body_pose_world_ok(&self.world, &host) || !body_pose_world_ok(&self.world, &guest_body)
+        {
+            return Err("foreign globe pose radius".into());
+        }
+        self.network.publish_pose(
+            guest.binding,
+            HostPoseSnapshot {
+                sequence: 0,
+                host_tick,
+                guest_accepted_through: guest.accepted_through,
+                guest_simulated_through: guest.simulated_through,
+                host,
+                guest: guest_body,
+            },
+        )
+    }
+    pub fn object_replication_requested(&self) -> bool {
+        self.network.object_replication_requested()
+    }
+    pub fn object_sent_frontier(&self) -> Option<(u64, u64)> {
+        self.network.object_sent_frontier()
+    }
+    /// Existing host only; caller reads canonical GlobalObjectMarks snapshot,
+    /// publishes after opt-in and keeps the last successfully enqueued state.
+    pub fn publish_object_snapshot(
+        &mut self,
+        binding: SessionBinding,
+        snapshot: &ObjectMarkSnapshot,
+    ) -> Result<bool, String> {
+        if self.network.active_binding().is_some_and(|b| b != binding) {
+            return Err("foreign object session binding".into());
+        }
+        if !self.network.object_replication_requested() {
+            return Ok(false);
+        }
+        self.network
+            .publish_object_snapshot(binding, object_snapshot_to_wire(snapshot)?)
+    }
+    pub fn publish_object_delta(
+        &mut self,
+        binding: SessionBinding,
+        delta: ObjectWireDelta,
+    ) -> Result<bool, String> {
+        self.network.publish_object_delta(binding, delta)
+    }
     pub fn join_ticket(&self) -> JoinTicket {
         self.network.join_ticket()
     }
@@ -671,6 +884,27 @@ impl GlobalCoopGuest {
         self.surface()?;
         Some(self.network.binding()?.session)
     }
+    pub fn enable_object_replication(&mut self) -> Result<(), String> {
+        self.network.enable_object_replication()
+    }
+    pub fn object_replication_enabled(&self) -> bool {
+        self.network.object_replication_enabled()
+    }
+    pub fn object_received_frontier(&self) -> Option<(u64, u64)> {
+        self.network.object_received_frontier()
+    }
+    pub fn enable_pose_replication(&mut self) -> Result<(), String> {
+        self.network.enable_pose_replication()
+    }
+    pub fn pose_replication_enabled(&self) -> bool {
+        self.network.pose_replication_enabled()
+    }
+    pub fn confirmed_pose(&self) -> Option<&HostPoseSnapshot> {
+        self.surface()?;
+        self.network.confirmed_pose().filter(|p| {
+            body_pose_world_ok(&self.world, &p.host) && body_pose_world_ok(&self.world, &p.guest)
+        })
+    }
     pub fn poll(&mut self) -> GuestFrameResult {
         let before = (self.session(), self.sequence());
         let mut events = self.network.poll();
@@ -682,6 +916,15 @@ impl GlobalCoopGuest {
         {
             self.network.disconnect();
             events.push(GuestEvent::Error("foreign global coop frost mask".into()));
+        }
+        if self.network.confirmed_pose().is_some_and(|p| {
+            !body_pose_world_ok(&self.world, &p.host) || !body_pose_world_ok(&self.world, &p.guest)
+        }) {
+            self.network.disconnect();
+            events.push(GuestEvent::Error("foreign global coop pose radius".into()));
+        }
+        if self.network.binding().is_none() {
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }));
         }
         let after = (self.session(), self.sequence());
         GuestFrameResult {

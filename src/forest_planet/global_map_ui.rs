@@ -1,0 +1,1175 @@
+//! E265 native read-only globe map overlay. The caller owns focus/input and
+//! paired host/guest state. Reuses existing Cozy HUD palette/icons/Fira fonts;
+//! only a transient texture of actual map geometry is generated in memory.
+use crate::{
+    global_map_adapter::{
+        FROST_ICON_ID, GlobalMapAdapter, GlobalMapFrame, HOMEBASE_ICON_ID, MAP_ICON_ID, MapBearing,
+        MapFrostProbe, MapPlayerPose,
+    },
+    layout::{RoadKind, VillageId},
+    progression::AreaUnits,
+    thaw::FrostSurface,
+};
+use bevy::{
+    asset::{LoadState, RenderAssetUsages},
+    math::DVec3,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+
+// Exact values from existing Cozy FieldHud / fleet HUD, not a separate theme.
+const INK: [u8; 4] = [23, 61, 66, 255];
+const PAPER: [u8; 4] = [255, 241, 207, 255];
+const SEA: [u8; 4] = [213, 232, 217, 255];
+const MUTED: [u8; 4] = [66, 90, 81, 255];
+const RUST: [u8; 4] = [126, 65, 41, 255];
+const GOLD: [u8; 4] = [249, 194, 115, 255];
+const MINT: [u8; 4] = [168, 229, 199, 255];
+const W: u32 = 768;
+const H: u32 = 384;
+const R: f64 = 172.;
+const MAX_DRAW_ROADS: usize = 16_384;
+const UPDATE_S: f32 = 0.25;
+fn color(c: [u8; 4]) -> Color {
+    Color::srgb_u8(c[0], c[1], c[2])
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Default)]
+pub enum MapUiLanguage {
+    #[default]
+    German,
+    English,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapOverlayLayout {
+    pub panel: Vec2,
+    pub map_origin: Vec2,
+    pub map_size: Vec2,
+}
+impl MapOverlayLayout {
+    /// Existing HUD safe margin of 16px; logical not physical/DPI size.
+    pub fn for_viewport(view: Vec2) -> Result<Self, String> {
+        if !view.is_finite() || view.x < 640. || view.y < 420. {
+            return Err("map viewport below supported safe layout".into());
+        }
+        let width = (view.x - 32.).min(1120.);
+        let map_h = (view.y - 32. - 230.).min((width - 32.) / 2.).min(400.);
+        let map_size = Vec2::new(map_h * 2., map_h);
+        Ok(Self {
+            panel: Vec2::new(width, map_h + 230.),
+            map_origin: Vec2::new((width - map_size.x) / 2., 99.),
+            map_size,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MapUiMarker {
+    pub id: VillageId,
+    pub pixel: Vec2,
+    pub restored: bool,
+    pub homebase: bool,
+    pub nearest: bool,
+}
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapRasterStats {
+    pub road_segments: usize,
+    pub thaw_probes: usize,
+    pub marker_count: usize,
+    pub restored_markers: usize,
+}
+pub struct MapRaster {
+    pub pixels: Vec<u8>,
+    pub markers: Vec<MapUiMarker>,
+    pub stats: MapRasterStats,
+}
+impl MapRaster {
+    pub fn marker_at(&self, uv: Vec2) -> Option<VillageId> {
+        if !uv.is_finite() || uv.x < 0. || uv.y < 0. || uv.x > 1. || uv.y > 1. {
+            return None;
+        }
+        let p = uv * Vec2::new(W as f32, H as f32);
+        self.markers
+            .iter()
+            .filter_map(|m| {
+                let d = m.pixel.distance_squared(p);
+                (d <= 144.).then_some((d, m.id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+            .map(|(_, id)| id)
+    }
+}
+#[derive(Clone, Copy)]
+struct Hemisphere {
+    front: DVec3,
+    up: DVec3,
+    right: DVec3,
+    center: DVec2,
+}
+use bevy::math::DVec2;
+impl Hemisphere {
+    fn pair(p: MapPlayerPose) -> [Self; 2] {
+        let right = p.heading.cross(p.direction);
+        [
+            Self {
+                front: p.direction,
+                up: p.heading,
+                right,
+                center: DVec2::new(W as f64 / 4., H as f64 / 2.),
+            },
+            Self {
+                front: -p.direction,
+                up: p.heading,
+                right: -right,
+                center: DVec2::new(W as f64 * 0.75, H as f64 / 2.),
+            },
+        ]
+    }
+    fn visible(self, p: DVec3) -> bool {
+        self.front.dot(p) >= -1e-12
+    }
+    fn project(self, p: DVec3) -> DVec2 {
+        self.center + DVec2::new(p.dot(self.right), -p.dot(self.up)) * R
+    }
+    /// Clip short actual spherical E244 arc at hemisphere horizon, instead
+    /// of drawing a chord across the projection or connecting the two discs.
+    fn segment(self, a: DVec3, b: DVec3) -> Option<(DVec2, DVec2)> {
+        let av = self.visible(a);
+        let bv = self.visible(b);
+        if !av && !bv {
+            return None;
+        }
+        if av && bv {
+            return Some((self.project(a), self.project(b)));
+        }
+        let (mut front, mut back) = if av { (a, b) } else { (b, a) };
+        for _ in 0..28 {
+            let mid = (front + back).try_normalize()?;
+            if self.visible(mid) {
+                front = mid
+            } else {
+                back = mid
+            }
+        }
+        let front_end = self.project(if av { a } else { b });
+        let edge = self.project(front);
+        Some((front_end, edge))
+    }
+}
+fn pixel(data: &mut [u8], x: i32, y: i32, c: [u8; 4]) {
+    if x >= 0 && y >= 0 && x < W as i32 && y < H as i32 {
+        let i = ((y as u32 * W + x as u32) * 4) as usize;
+        data[i..i + 4].copy_from_slice(&c)
+    }
+}
+fn disk(data: &mut [u8], p: DVec2, r: i32, c: [u8; 4]) {
+    let (x, y) = (p.x.round() as i32, p.y.round() as i32);
+    for dy in -r..=r {
+        for dx in -r..=r {
+            if dx * dx + dy * dy <= r * r {
+                pixel(data, x + dx, y + dy, c)
+            }
+        }
+    }
+}
+fn line(data: &mut [u8], a: DVec2, b: DVec2, c: [u8; 4], width: i32) {
+    let steps = (a.distance(b).ceil() as usize).max(1).min(2 * W as usize);
+    for i in 0..=steps {
+        disk(data, a.lerp(b, i as f64 / steps as f64), width, c)
+    }
+}
+fn ring(data: &mut [u8], p: DVec2, r: i32, c: [u8; 4]) {
+    let (x, y) = (p.x.round() as i32, p.y.round() as i32);
+    for dy in -r..=r {
+        for dx in -r..=r {
+            let d = dx * dx + dy * dy;
+            if d <= r * r && d >= (r - 2) * (r - 2) {
+                pixel(data, x + dx, y + dy, c)
+            }
+        }
+    }
+}
+/// Actual canonical map frame/probes only. Discs are neutral navigation chart
+/// backgrounds, not frost coverage. Positive thaw samples are individual
+/// points; no interpolated heatmap/false clear coarse cells.
+pub fn rasterize(
+    adapter: &GlobalMapAdapter,
+    frame: &GlobalMapFrame,
+    probes: &[MapFrostProbe],
+) -> Result<MapRaster, String> {
+    if frame.story.world != adapter.world()
+        || frame.villages.len() != adapter.villages().len()
+        || adapter.roads().len() > MAX_DRAW_ROADS
+        || probes.len() > crate::global_map_adapter::MAX_MAP_PROBES
+    {
+        return Err("map frame or geometry outside verified render budget".into());
+    }
+    let p = MapPlayerPose::new(frame.player.direction, frame.player.heading)?;
+    let hemis = Hemisphere::pair(p);
+    let mut data = vec![0; W as usize * H as usize * 4];
+    for px in data.chunks_exact_mut(4) {
+        px.copy_from_slice(&PAPER);
+    }
+    let mut stats = MapRasterStats::default();
+    let mut markers = Vec::new();
+    for h in hemis {
+        disk(&mut data, h.center, R as i32, SEA);
+        ring(&mut data, h.center, R as i32 + 1, INK);
+        for probe in probes {
+            if probe.point.frost < 255 && h.visible(probe.direction) {
+                disk(
+                    &mut data,
+                    h.project(probe.direction),
+                    1,
+                    if probe.point.frost == 0 { MINT } else { GOLD },
+                );
+                stats.thaw_probes += 1;
+            }
+        }
+        for r in adapter.roads() {
+            if let Some((a, b)) = h.segment(r.start, r.end) {
+                let c = match r.kind {
+                    RoadKind::CountryLane => RUST,
+                    RoadKind::Footpath => MUTED,
+                };
+                line(
+                    &mut data,
+                    a,
+                    b,
+                    c,
+                    if r.kind == RoadKind::CountryLane {
+                        1
+                    } else {
+                        0
+                    },
+                );
+                stats.road_segments += 1;
+            }
+        }
+        for (v, anchor) in frame.villages.iter().zip(adapter.villages()) {
+            if v.anchor != *anchor || v.presentation.progress.id != anchor.id.0 {
+                return Err("map village identity mismatch".into());
+            }
+            if !h.visible(anchor.direction) {
+                continue;
+            }
+            let center = h.project(anchor.direction);
+            let restored = v.presentation.restored;
+            let nearest = frame
+                .nearest_remaining_village
+                .is_some_and(|n| n.target == anchor.id);
+            let base = anchor.is_homebase;
+            if nearest {
+                ring(&mut data, center, 11, GOLD);
+            }
+            disk(&mut data, center, 7, if restored { MINT } else { PAPER });
+            ring(&mut data, center, 7, if restored { INK } else { RUST });
+            // Homebase is square-in-circle: shape distinguishes from ordinary
+            // villages even without color; existing nav-homebase icon labels navigation.
+            if base {
+                for x in -2..=2 {
+                    for y in -2..=2 {
+                        pixel(
+                            &mut data,
+                            center.x.round() as i32 + x,
+                            center.y.round() as i32 + y,
+                            INK,
+                        );
+                    }
+                }
+            }
+            markers.push(MapUiMarker {
+                id: anchor.id,
+                pixel: center.as_vec2(),
+                restored,
+                homebase: base,
+                nearest,
+            });
+            stats.marker_count += 1;
+            if restored {
+                stats.restored_markers += 1;
+            }
+        }
+    }
+    // Current player at front-centre; map up is their actual heading, not
+    // north or camera render origin. Arrow stays legible over home/roads.
+    let center = hemis[0].center;
+    disk(&mut data, center, 5, INK);
+    line(
+        &mut data,
+        center + DVec2::new(0., -13.),
+        center + DVec2::new(-6., -5.),
+        INK,
+        1,
+    );
+    line(
+        &mut data,
+        center + DVec2::new(0., -13.),
+        center + DVec2::new(6., -5.),
+        INK,
+        1,
+    );
+    line(&mut data, center, center + DVec2::new(0., -12.), INK, 1);
+    Ok(MapRaster {
+        pixels: data,
+        markers,
+        stats,
+    })
+}
+fn exact_area(a: AreaUnits, lang: MapUiLanguage) -> String {
+    let whole = a.0 / 1_000_000;
+    let rem = a.0 % 1_000_000;
+    if rem == 0 {
+        return whole.to_string();
+    }
+    let frac = format!("{rem:06}");
+    format!(
+        "{whole}{}{}",
+        if lang == MapUiLanguage::German {
+            ','
+        } else {
+            '.'
+        },
+        frac.trim_end_matches('0')
+    )
+}
+fn bearing_label(b: MapBearing, lang: MapUiLanguage) -> String {
+    let distance = if b.distance_m >= 1000. {
+        format!("{:.1} km", b.distance_m / 1000.)
+    } else {
+        format!("{:.0} m", b.distance_m)
+    };
+    let direction = match b.relative_rad {
+        Some(r) if r.abs() < 0.20 => {
+            if lang == MapUiLanguage::German {
+                "geradeaus"
+            } else {
+                "ahead"
+            }
+        }
+        Some(r) if r.abs() > 2.94 => {
+            if lang == MapUiLanguage::German {
+                "hinter dir"
+            } else {
+                "behind"
+            }
+        }
+        Some(r) => {
+            if r > 0. {
+                if lang == MapUiLanguage::German {
+                    "rechts"
+                } else {
+                    "right"
+                }
+            } else {
+                if lang == MapUiLanguage::German {
+                    "links"
+                } else {
+                    "left"
+                }
+            }
+        }
+        None => {
+            if b.distance_m < 0.01 {
+                if lang == MapUiLanguage::German {
+                    "hier"
+                } else {
+                    "here"
+                }
+            } else {
+                "—"
+            }
+        }
+    };
+    format!("{distance} · {direction}")
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapUiLabels {
+    pub header: String,
+    pub metrics: String,
+    pub front: String,
+    pub back: String,
+    pub legend: String,
+    pub home: String,
+    pub nearest: String,
+    pub footer: String,
+}
+pub fn labels(frame: &GlobalMapFrame, lang: MapUiLanguage) -> MapUiLabels {
+    let german = lang == MapUiLanguage::German;
+    let thaw = exact_area(frame.story.planet_thawed, lang);
+    let remaining = exact_area(frame.remaining, lang);
+    let nearest = frame.nearest_remaining_village.and_then(|b| {
+        frame
+            .villages
+            .iter()
+            .find(|v| v.anchor.id == b.target)
+            .map(|v| (b, v.remaining))
+    });
+    MapUiLabels{header:if german{"WALDPLANET / KARTE"}else{"FOREST PLANET / MAP"}.into(),metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),legend:if german{"● Mint: wiederhergestellt   ○ Rost: Restfläche   □ Heimatbasis   Goldring: nächstes Dorf"}else{"● Mint: restored   ○ Rust: remaining   □ Homebase   Gold ring: next village"}.into(),home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest:if let Some((b,left))=nearest{format!("{} {} · {} · {} m² {}",if german{"Nächstes Dorf"}else{"Next village"},b.target.0,bearing_label(b,lang),exact_area(left,lang),if german{"Rest"}else{"remaining"})}else{if german{"Keine verbleibende Dorfregion"}else{"No remaining village region"}.into()},footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into()}
+}
+/// Real required asset load gate. Handles alone are not loaded assets. The
+/// overlay is hidden until all three existing icons and both fonts are ready.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MapUiAssetState {
+    Pending,
+    Ready,
+    Failed,
+}
+/// Native ECS owner. No key binding of its own; central input calls set_open
+/// and suppresses movement/shop/fleet actions while this overlay is active.
+#[derive(Resource)]
+pub struct GlobalMapUi {
+    root: Entity,
+    panel: Entity,
+    map: Entity,
+    image: Handle<Image>,
+    required_icons: [Handle<Image>; 3],
+    required_fonts: [Handle<Font>; 2],
+    texts: [Entity; 8],
+    open: bool,
+    elapsed: f32,
+    layout: Option<MapOverlayLayout>,
+    language: MapUiLanguage,
+    close_hint: Option<String>,
+    last_raster: Option<MapRaster>,
+}
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: px(x),
+        top: px(y),
+        width: px(w),
+        height: px(h),
+        ..default()
+    }
+}
+impl GlobalMapUi {
+    pub fn spawn(world: &mut World) -> Result<Self, String> {
+        let assets = world
+            .get_resource::<AssetServer>()
+            .ok_or("map asset server missing")?;
+        let bold: Handle<Font> = assets.load("fonts/FiraSans-Bold.ttf");
+        let regular: Handle<Font> = assets.load("fonts/FiraSans-Regular.ttf");
+        let icons: [Handle<Image>; 3] = [MAP_ICON_ID, HOMEBASE_ICON_ID, FROST_ICON_ID]
+            .map(|id| assets.load(format!("studio/cozy/icons/status/raster/{id}-48.png")));
+        let texture = Image::new(
+            Extent3d {
+                width: W,
+                height: H,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            vec![0; W as usize * H as usize * 4],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        );
+        let image = world
+            .get_resource_mut::<Assets<Image>>()
+            .ok_or("map image assets missing")?
+            .add(texture);
+        let root = world
+            .spawn((
+                Name::new("Global confirmed map overlay"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: percent(100.),
+                    height: percent(100.),
+                    display: Display::None,
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.10, 0.24, 0.23, 0.48)),
+                GlobalZIndex(110),
+                Pickable::IGNORE,
+            ))
+            .id();
+        let panel = world
+            .spawn((
+                ChildOf(root),
+                Node {
+                    border_radius: BorderRadius::all(px(14.)),
+                    border: UiRect::all(px(2.)),
+                    ..default()
+                },
+                BackgroundColor(color(PAPER)),
+                BorderColor::all(color(INK)),
+                Pickable::IGNORE,
+            ))
+            .id();
+        let map = world
+            .spawn((
+                ChildOf(panel),
+                rect(0., 0., 0., 0.),
+                ImageNode::new(image.clone()),
+                Pickable::IGNORE,
+            ))
+            .id();
+        let sizes = [24., 17., 13., 13., 14., 16., 16., 13.];
+        let texts = std::array::from_fn(|i| {
+            world
+                .spawn((
+                    ChildOf(panel),
+                    Text::new(""),
+                    TextFont::from_font_size(sizes[i]).with_font(if matches!(i, 0 | 1 | 5 | 6) {
+                        bold.clone()
+                    } else {
+                        regular.clone()
+                    }),
+                    TextColor(color(if i == 7 { MUTED } else { INK })),
+                    TextLayout::no_wrap(),
+                    Node {
+                        overflow: Overflow::clip(),
+                        ..rect(0., 0., 0., 0.)
+                    },
+                    Pickable::IGNORE,
+                ))
+                .id()
+        });
+        // These semantic source PNGs are the existing approved status icons.
+        for (i, handle) in icons.iter().cloned().enumerate() {
+            world.spawn((
+                ChildOf(panel),
+                Name::new(match i {
+                    0 => "Map icon",
+                    1 => "Homebase icon",
+                    _ => "Frost sample icon",
+                }),
+                MapUiIcon(i),
+                rect(0., 0., 24., 24.),
+                ImageNode::new(handle),
+                Pickable::IGNORE,
+            ));
+        }
+        Ok(Self {
+            root,
+            panel,
+            map,
+            image,
+            required_icons: icons,
+            required_fonts: [bold, regular],
+            texts,
+            open: false,
+            elapsed: UPDATE_S,
+            layout: None,
+            language: MapUiLanguage::German,
+            close_hint: None,
+            last_raster: None,
+        })
+    }
+    /// Read actual Bevy AssetServer state and resident asset data. No fallback
+    /// icons/font or alternate bank may silently appear in the map.
+    pub fn asset_state(&self, world: &World) -> MapUiAssetState {
+        let (Some(server), Some(images), Some(fonts)) = (
+            world.get_resource::<AssetServer>(),
+            world.get_resource::<Assets<Image>>(),
+            world.get_resource::<Assets<Font>>(),
+        ) else {
+            return MapUiAssetState::Failed;
+        };
+        let mut pending = false;
+        for h in &self.required_icons {
+            match server.get_load_state(h.id()) {
+                Some(LoadState::Failed(_)) => return MapUiAssetState::Failed,
+                Some(LoadState::Loaded) if server.is_loaded_with_dependencies(h.id()) => {
+                    if images
+                        .get(h)
+                        .is_none_or(|image| image.size() != UVec2::splat(48))
+                    {
+                        return MapUiAssetState::Failed;
+                    }
+                }
+                _ => pending = true,
+            }
+        }
+        for h in &self.required_fonts {
+            match server.get_load_state(h.id()) {
+                Some(LoadState::Failed(_)) => return MapUiAssetState::Failed,
+                Some(LoadState::Loaded) if server.is_loaded_with_dependencies(h.id()) => {
+                    if fonts.get(h).is_none_or(|font| {
+                        let data: &[u8] = font.data.as_ref();
+                        !data.starts_with(&[0, 1, 0, 0])
+                    }) {
+                        return MapUiAssetState::Failed;
+                    }
+                }
+                _ => pending = true,
+            }
+        }
+        if pending {
+            MapUiAssetState::Pending
+        } else {
+            MapUiAssetState::Ready
+        }
+    }
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+    pub fn set_open(&mut self, world: &mut World, open: bool) {
+        if self.open != open {
+            self.open = open;
+            self.elapsed = UPDATE_S;
+            self.last_raster = None;
+            // Never reopen displaying a stale frame from the previous world.
+            if let Some(mut n) = world.get_mut::<Node>(self.root) {
+                n.display = Display::None;
+            }
+        }
+    }
+    pub fn set_language(&mut self, language: MapUiLanguage) {
+        if self.language != language {
+            self.language = language;
+            self.elapsed = UPDATE_S;
+        }
+    }
+    /// Central input owner supplies its actual keyboard/controller binding.
+    pub fn set_close_hint(&mut self, hint: Option<String>) {
+        if self.close_hint != hint {
+            self.close_hint = hint;
+            self.elapsed = UPDATE_S;
+        }
+    }
+    pub fn marker_at(&self, map_uv: Vec2) -> Option<VillageId> {
+        if !self.open {
+            return None;
+        }
+        self.last_raster.as_ref()?.marker_at(map_uv)
+    }
+    pub fn layout(&self) -> Option<MapOverlayLayout> {
+        self.layout
+    }
+    pub fn refresh(
+        &mut self,
+        world: &mut World,
+        adapter: &GlobalMapAdapter,
+        surface: &FrostSurface,
+        frame: &GlobalMapFrame,
+        viewport: Vec2,
+        dt_s: f32,
+    ) -> Result<bool, String> {
+        if !self.open {
+            return Ok(false);
+        }
+        let result = self.refresh_open(world, adapter, surface, frame, viewport, dt_s);
+        if result.is_err() {
+            self.set_open(world, false);
+        }
+        result
+    }
+    fn refresh_open(
+        &mut self,
+        world: &mut World,
+        adapter: &GlobalMapAdapter,
+        surface: &FrostSurface,
+        frame: &GlobalMapFrame,
+        viewport: Vec2,
+        dt_s: f32,
+    ) -> Result<bool, String> {
+        if frame.story.world != adapter.world() {
+            return Err("foreign confirmed map frame".into());
+        }
+        match self.asset_state(world) {
+            MapUiAssetState::Ready => {}
+            MapUiAssetState::Failed => {
+                return Err("required map icon or Fira font failed to load".into());
+            }
+            MapUiAssetState::Pending => {
+                self.elapsed = UPDATE_S;
+                self.last_raster = None;
+                if let Some(mut n) = world.get_mut::<Node>(self.root) {
+                    n.display = Display::None;
+                }
+                return Ok(false);
+            }
+        }
+        let l = MapOverlayLayout::for_viewport(viewport)?;
+        if self.layout != Some(l) {
+            self.apply_layout(world, l);
+            self.layout = Some(l);
+            self.elapsed = UPDATE_S;
+        }
+        if dt_s.is_finite() && dt_s >= 0. {
+            self.elapsed = (self.elapsed + dt_s).min(UPDATE_S);
+        }
+        if self.elapsed < UPDATE_S {
+            return Ok(false);
+        }
+        self.elapsed = 0.;
+        let probes = adapter.frost_probes(surface)?;
+        let mut raster = rasterize(adapter, frame, &probes)?;
+        {
+            let mut images = world
+                .get_resource_mut::<Assets<Image>>()
+                .ok_or("map texture resources missing")?;
+            let mut tex = images.get_mut(&self.image).ok_or("map image missing")?;
+            tex.data = Some(std::mem::take(&mut raster.pixels));
+        }
+        let mut label = labels(frame, self.language);
+        if let Some(hint) = &self.close_hint {
+            label.footer.push_str("   ·   ");
+            label.footer.push_str(hint);
+        }
+        for (e, s) in self.texts.into_iter().zip([
+            label.header,
+            label.metrics,
+            label.front,
+            label.back,
+            label.legend,
+            label.home,
+            label.nearest,
+            label.footer,
+        ]) {
+            if let Some(mut t) = world.get_mut::<Text>(e) {
+                **t = s;
+            }
+        }
+        self.last_raster = Some(raster);
+        if let Some(mut node) = world.get_mut::<Node>(self.root) {
+            node.display = Display::Flex;
+        }
+        Ok(true)
+    }
+    fn apply_layout(&self, world: &mut World, l: MapOverlayLayout) {
+        if let Some(mut n) = world.get_mut::<Node>(self.panel) {
+            n.width = px(l.panel.x);
+            n.height = px(l.panel.y);
+        }
+        if let Some(mut n) = world.get_mut::<Node>(self.map) {
+            *n = rect(l.map_origin.x, l.map_origin.y, l.map_size.x, l.map_size.y);
+        }
+        let end = l.map_origin.y + l.map_size.y;
+        let w = l.panel.x;
+        let mid = l.map_origin.x + l.map_size.x * 0.5;
+        let rows = [
+            [47., 14., w - 65., 36.],
+            [18., 54., w - 36., 30.],
+            [l.map_origin.x + 8., 81., l.map_size.x * 0.5 - 16., 20.],
+            [mid + 8., 81., l.map_size.x * 0.5 - 16., 20.],
+            [18., end + 8., w - 36., 22.],
+            [47., end + 33., w - 65., 26.],
+            [18., end + 59., w - 36., 26.],
+            [47., end + 89., w - 65., 20.],
+        ];
+        for (e, [x, y, w, h]) in self.texts.into_iter().zip(rows) {
+            if let Some(mut n) = world.get_mut::<Node>(e) {
+                *n = Node {
+                    overflow: Overflow::clip(),
+                    ..rect(x, y, w, h)
+                };
+            }
+        }
+        let mut query = world.query::<(&MapUiIcon, &ChildOf, &mut Node)>();
+        for (i, p, mut n) in query.iter_mut(world) {
+            if p.parent() == self.panel {
+                let y = match i.0 {
+                    0 => 16.,
+                    1 => end + 32.,
+                    _ => end + 85.,
+                };
+                *n = rect(18., y, 24., 24.);
+            }
+        }
+    }
+    pub fn despawn(self, world: &mut World) {
+        let _ = world.despawn(self.root);
+        if let Some(mut images) = world.get_resource_mut::<Assets<Image>>() {
+            images.remove(self.image.id());
+        }
+    }
+}
+#[derive(Component)]
+struct MapUiIcon(usize);
+
+#[cfg(test)]
+mod map_ui_tests {
+    use super::*;
+    use crate::{
+        global_story_adapter::{GlobalStoryAdapter, GlobalStoryView},
+        layout::{ForestLayout, ForestLayoutSettings},
+        preview_story::StorySettings,
+        progression::{VillageMilestone, VillageStatus},
+        terrain::ForestTerrain,
+    };
+    use bevy::{
+        asset::{AssetApp, AssetPlugin},
+        image::{CompressedImageFormats, ImageLoader},
+        text::{FontLoader, FontSource},
+    };
+    use std::{
+        path::PathBuf,
+        time::{Duration, Instant},
+    };
+    fn wait_assets(app: &mut App, ui: &GlobalMapUi, expected: MapUiAssetState) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            app.update();
+            let state = ui.asset_state(app.world());
+            if state == expected {
+                return;
+            }
+            assert_ne!(
+                state,
+                MapUiAssetState::Failed,
+                "required real map asset failed"
+            );
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for real map assets: {state:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    fn pixel_fingerprint(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        })
+    }
+    fn check_loaded_assets(w: &mut World, ui: &GlobalMapUi, root: &std::path::Path) -> Vec<Entity> {
+        let mut icon_entities = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut q = w.query::<(Entity, &MapUiIcon, &Name, &ImageNode, &ChildOf, &Node)>();
+        let layout = ui.layout().unwrap();
+        let end = layout.map_origin.y + layout.map_size.y;
+        for (e, i, name, node, parent, pos) in q.iter(w) {
+            assert_eq!(parent.parent(), ui.panel);
+            assert!(seen.insert(node.image.id()));
+            let id = [MAP_ICON_ID, HOMEBASE_ICON_ID, FROST_ICON_ID][i.0];
+            let names = ["Map icon", "Homebase icon", "Frost sample icon"];
+            assert_eq!(name.as_str(), names[i.0]);
+            assert_eq!(node.image.id(), ui.required_icons[i.0].id());
+            assert_eq!(pos.left, px(18.));
+            assert_eq!(pos.top, px([16., end + 32., end + 85.][i.0]));
+            assert_eq!(pos.width, px(24.));
+            assert_eq!(pos.height, px(24.));
+            let rel = format!("studio/cozy/icons/status/raster/{id}-48.png");
+            assert_eq!(
+                node.image.path().unwrap().path(),
+                std::path::Path::new(&rel)
+            );
+            assert!(
+                w.resource::<AssetServer>()
+                    .is_loaded_with_dependencies(node.image.id())
+            );
+            let image = w
+                .resource::<Assets<Image>>()
+                .get(&node.image)
+                .expect("actual decoded PNG exists");
+            assert_eq!(image.size(), UVec2::splat(48));
+            assert_eq!(
+                image.texture_descriptor.format,
+                TextureFormat::Rgba8UnormSrgb
+            );
+            let pixels = image.data.as_ref().unwrap();
+            assert_eq!(pixels.len(), 48 * 48 * 4);
+            // Fixed independent standard-library PNG decode of verified stage bytes.
+            assert_eq!(
+                pixel_fingerprint(pixels),
+                [0xa9c92b99c37e170d, 0xb23c142f91497636, 0xb99bb73e5e423bdf][i.0]
+            );
+            assert_eq!(
+                pixels.chunks_exact(4).filter(|p| p[3] > 0).count(),
+                [1182, 1093, 1097][i.0]
+            );
+            assert!(pixels.chunks_exact(4).any(|p| p[3] == 0));
+            icon_entities.push(e);
+        }
+        assert_eq!(icon_entities.len(), 3);
+        assert_eq!(seen.len(), 3);
+        assert_ne!(ui.required_fonts[0].id(), ui.required_fonts[1].id());
+        for (i, h) in ui.required_fonts.iter().enumerate() {
+            let rel = ["fonts/FiraSans-Bold.ttf", "fonts/FiraSans-Regular.ttf"][i];
+            assert_eq!(h.path().unwrap().path(), std::path::Path::new(rel));
+            assert!(
+                w.resource::<AssetServer>()
+                    .is_loaded_with_dependencies(h.id())
+            );
+            let f = w
+                .resource::<Assets<Font>>()
+                .get(h)
+                .expect("actual loaded Fira font");
+            let data: &[u8] = f.data.as_ref();
+            assert_eq!(data, std::fs::read(root.join(rel)).unwrap());
+            assert_eq!(data.len(), [473876, 440984][i]);
+            assert_eq!(
+                pixel_fingerprint(data),
+                [0xfdd43a0e2c38aa1b, 0x203e704df4160d7e][i]
+            );
+        }
+        for (i, e) in ui.texts.iter().enumerate() {
+            let f = w.get::<TextFont>(*e).unwrap();
+            let FontSource::Handle(h) = &f.font else {
+                panic!("map font replaced by fallback")
+            };
+            assert_eq!(
+                h.id(),
+                ui.required_fonts[if matches!(i, 0 | 1 | 5 | 6) { 0 } else { 1 }].id()
+            );
+            assert_eq!(w.get::<ChildOf>(*e).unwrap().parent(), ui.panel);
+        }
+        assert_eq!(w.get::<ChildOf>(ui.panel).unwrap().parent(), ui.root);
+        assert_eq!(w.get::<ChildOf>(ui.map).unwrap().parent(), ui.panel);
+        assert_eq!(w.get::<Children>(ui.panel).unwrap().len(), 12);
+        icon_entities
+    }
+    #[test]
+    fn actual_confirmed_map_native_overlay_pixels_labels_safe_layout_and_guest() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let home = *layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let mut frost = FrostSurface::new(2000., 2048).unwrap();
+        let settings = StorySettings {
+            village_region_extra_m: 0.,
+            village_milestones: vec![
+                VillageMilestone {
+                    id: 8,
+                    threshold_ppm: 1,
+                    status: VillageStatus::LightsOn,
+                    reward: 3,
+                },
+                VillageMilestone {
+                    id: 9,
+                    threshold_ppm: 8,
+                    status: VillageStatus::Habitable,
+                    reward: 5,
+                },
+                VillageMilestone {
+                    id: 10,
+                    threshold_ppm: 1000000,
+                    status: VillageStatus::Restored,
+                    reward: 7,
+                },
+            ],
+            planet_completion_reward: 13,
+        };
+        let mut story = GlobalStoryAdapter::new(&layout, &frost, &settings).unwrap();
+        let adapter = GlobalMapAdapter::new(&layout, &frost, &settings, 17).unwrap();
+        let pose = MapPlayerPose::new(home.direction, home.access_heading).unwrap();
+        let first = adapter.host_frame(&frost, &story, pose).unwrap();
+        let probes = adapter.frost_probes(&frost).unwrap();
+        let before = rasterize(&adapter, &first, &probes).unwrap();
+        assert_eq!(before.stats.restored_markers, 0);
+        assert_eq!(before.stats.thaw_probes, 0);
+        assert!(before.stats.road_segments >= adapter.roads().len());
+        assert_eq!(
+            before
+                .markers
+                .iter()
+                .map(|m| m.id)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
+            layout.villages().len()
+        );
+        // Real canonical cap/witness restores a whole actual village. A second
+        // actual cap at a probe centre proves positive individual dot routing.
+        let (delta, prior) = frost
+            .apply_disc_with_before(home.direction, home.clearing_radius_m + 4., 255)
+            .unwrap();
+        story.accept_host_delta(1, &frost, &delta, &prior).unwrap();
+        let (delta, prior) = frost.apply_disc_with_before(DVec3::Y, 8., 255).unwrap();
+        story.accept_host_delta(2, &frost, &delta, &prior).unwrap();
+        let frame = adapter.host_frame(&frost, &story, pose).unwrap();
+        assert_eq!(frame.story.villages_restored, 1);
+        assert_ne!(frame.nearest_remaining_village.unwrap().target, home.id);
+        let probes = adapter.frost_probes(&frost).unwrap();
+        let after = rasterize(&adapter, &frame, &probes).unwrap();
+        assert_eq!(after.stats.restored_markers, 1);
+        assert!(after.stats.thaw_probes > 0);
+        assert_ne!(after.pixels, before.pixels);
+        assert_eq!(after.pixels.len(), W as usize * H as usize * 4);
+        let home_marker = after.markers.iter().find(|m| m.homebase).unwrap();
+        assert!(home_marker.restored);
+        assert_eq!(
+            after.marker_at(home_marker.pixel / Vec2::new(W as f32, H as f32)),
+            Some(home.id)
+        );
+        let snapshot = story.checkpoint(&frost, frost.thawed_area_m2()).unwrap();
+        let replica = FrostSurface::from_snapshot(frost.snapshot()).unwrap();
+        let guest =
+            GlobalStoryView::from_host_snapshot(&layout, &replica, &settings, snapshot).unwrap();
+        let guest_frame = adapter.guest_frame(&replica, &guest, pose).unwrap();
+        assert_eq!(frame, guest_frame);
+        assert_eq!(
+            after.pixels,
+            rasterize(
+                &adapter,
+                &guest_frame,
+                &adapter.frost_probes(&replica).unwrap()
+            )
+            .unwrap()
+            .pixels
+        );
+        let german = labels(&frame, MapUiLanguage::German);
+        assert!(german.metrics.contains("1/24 Dörfer"));
+        assert!(
+            german.nearest.contains(
+                &frame
+                    .nearest_remaining_village
+                    .unwrap()
+                    .target
+                    .0
+                    .to_string()
+            )
+        );
+        assert!(german.home.contains("hier"));
+        assert!(german.footer.contains("keine Flächenabdeckung"));
+        let english = labels(&frame, MapUiLanguage::English);
+        assert!(english.metrics.contains("1/24 villages restored"));
+        let safe = MapOverlayLayout::for_viewport(Vec2::new(1280., 720.)).unwrap();
+        let wide = MapOverlayLayout::for_viewport(Vec2::new(3440., 1440.)).unwrap();
+        for (v, l) in [
+            (Vec2::new(1280., 720.), safe),
+            (Vec2::new(3440., 1440.), wide),
+        ] {
+            assert!(l.panel.x <= v.x - 32. && l.panel.y <= v.y - 32.);
+            assert_eq!(l.map_size.x, 2. * l.map_size.y);
+            assert!(l.map_origin.x >= 0. && l.map_origin.x + l.map_size.x <= l.panel.x);
+        }
+        let asset_root = PathBuf::from(
+            std::env::var_os("FOREST_MAP_ASSET_ROOT")
+                .or_else(|| std::env::var_os("FOREST_ASSET_ROOT"))
+                .expect("provide exact verified map asset stage"),
+        );
+        let mut app = App::new();
+        // Actual Bevy PNG/TTF loaders, identical decoding implementations as
+        // the native game; no RenderPlugin, GPU device or fake handle insertion.
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin {
+                file_path: asset_root.to_string_lossy().into_owned(),
+                ..default()
+            },
+        ))
+        .init_asset::<Image>()
+        .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
+        .init_asset::<Font>()
+        .init_asset_loader::<FontLoader>();
+        let mut ui = GlobalMapUi::spawn(app.world_mut()).unwrap();
+        assert_eq!(
+            app.world().get::<Node>(ui.root).unwrap().display,
+            Display::None
+        );
+        assert!(
+            !ui.refresh(
+                app.world_mut(),
+                &adapter,
+                &frost,
+                &frame,
+                Vec2::new(1280., 720.),
+                1.
+            )
+            .unwrap()
+        );
+        ui.set_open(app.world_mut(), true);
+        ui.set_close_hint(Some("Esc".into()));
+        assert_eq!(ui.asset_state(app.world()), MapUiAssetState::Pending);
+        assert!(
+            !ui.refresh(
+                app.world_mut(),
+                &adapter,
+                &frost,
+                &frame,
+                Vec2::new(1280., 720.),
+                0.
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            app.world().get::<Node>(ui.root).unwrap().display,
+            Display::None
+        );
+        wait_assets(&mut app, &ui, MapUiAssetState::Ready);
+        let w = app.world_mut();
+        assert!(
+            ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 0.)
+                .unwrap()
+        );
+        assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::Flex);
+        assert_eq!(w.get::<Text>(ui.texts[1]).unwrap().0, german.metrics);
+        assert_eq!(
+            w.resource::<Assets<Image>>()
+                .get(&ui.image)
+                .unwrap()
+                .data
+                .as_ref()
+                .unwrap(),
+            &after.pixels
+        );
+        assert_eq!(
+            ui.marker_at(home_marker.pixel / Vec2::new(W as f32, H as f32)),
+            Some(home.id)
+        );
+        assert!(
+            !ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 0.05)
+                .unwrap()
+        );
+        ui.set_language(MapUiLanguage::English);
+        assert!(
+            ui.refresh(
+                w,
+                &adapter,
+                &replica,
+                &guest_frame,
+                Vec2::new(3440., 1440.),
+                0.
+            )
+            .unwrap()
+        );
+        assert_eq!(w.get::<Text>(ui.texts[1]).unwrap().0, english.metrics);
+        assert_eq!(ui.layout(), Some(wide));
+        let icon_entities = check_loaded_assets(w, &ui, &asset_root);
+        ui.set_open(w, false);
+        assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::None);
+        assert!(
+            !ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 1.)
+                .unwrap()
+        );
+        assert!(ui.marker_at(Vec2::splat(0.5)).is_none());
+        // Fault injection through the actual missing-file AssetServer loader;
+        // the verified stage is read-only and no real source PNG is modified.
+        let retained_icon = ui.required_icons[0].clone();
+        let missing: Handle<Image> = w
+            .resource::<AssetServer>()
+            .load("studio/cozy/icons/status/raster/__missing_e265_required_icon__.png");
+        let e = icon_entities
+            .iter()
+            .copied()
+            .find(|e| w.get::<MapUiIcon>(*e).unwrap().0 == 0)
+            .unwrap();
+        w.get_mut::<ImageNode>(e).unwrap().image = missing.clone();
+        ui.required_icons[0] = missing;
+        ui.set_open(w, true);
+        wait_assets(&mut app, &ui, MapUiAssetState::Failed);
+        let w = app.world_mut();
+        assert!(
+            ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 0.)
+                .is_err()
+        );
+        assert!(!ui.is_open());
+        assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::None);
+        let texture = ui.image.clone();
+        let mut entities = vec![ui.root, ui.panel, ui.map];
+        entities.extend(ui.texts);
+        entities.extend(icon_entities);
+        ui.despawn(w);
+        assert!(entities.iter().all(|e| w.get_entity(*e).is_err()));
+        assert!(w.resource::<Assets<Image>>().get(&texture).is_none());
+        assert!(
+            w.resource::<Assets<Image>>().get(&retained_icon).is_some(),
+            "shared approved icon must not be deleted on teardown"
+        );
+        println!(
+            "E265_MAP_ASSET_GATE loaded_real_png=3/3 pixels_exact=true fonts_real=2/2 byte_exact=true pending_hidden=true missing_failed_closed=true teardown_entities={} shared_asset_preserved=true",
+            entities.len()
+        );
+        println!(
+            "E265_NATIVE_MAP_UI roads={} hemisphere_segments={} village_markers={} restored={} exact_thaw_points={} 720p={}x{} ultrawide={}x{} guest_pixels_identical=true",
+            adapter.roads().len(),
+            after.stats.road_segments,
+            after.stats.marker_count,
+            after.stats.restored_markers,
+            after.stats.thaw_probes,
+            safe.panel.x,
+            safe.panel.y,
+            wide.panel.x,
+            wide.panel.y
+        );
+    }
+}
