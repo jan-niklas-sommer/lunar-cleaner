@@ -479,6 +479,14 @@
       "text": "Main 3e5577c7: native playable Waldplanet ForestSurfaceV1 local seed42 280x280m. 522 exact files/408 GLBs, 2799 refs closed; 18/18 CPU tests, proof actual RTX2070S exit0, no errors, 3552.026 m2 thaw, same earth height, 70 mip preparations. 9 buildings incl 6 Claude cabins, 27 village props, 356 trees, 130 understory; live isolated preview open for Lasse. See docs/abnahme/E247.md and actual captures. E242/E244/E245/E246/E247 still open production gates incl spherical streaming, shop/vehicles/coop/saves/collision/sound/quality. Release all 4 slots. No old voxel work.",
       "commit": "3e5577c7",
       "at": "2026-12-28T14:52:53+00:00"
+    },
+    {
+      "id": "kernteam-accbbd60c42e",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 10bc3c19 native local frost: 21 tests green, actual one-sided house screenshot, near=0 far=1 R6.5 m, immutable height, 134.193 m2. Owner corrected source preference: all nature now use original approved 44 models, not Claude texture overlay; snow partial dither visible grid, soften. New scoped follow-up; old volume remains paused.",
+      "commit": "10bc3c19",
+      "at": "2026-12-28T15:10:40+00:00"
     }
   ],
   "claims": [
@@ -495,48 +503,38 @@
       "updated": "2026-12-27T14:22:55+00:00"
     },
     {
-      "task": "E247-LOCAL-FROST",
+      "task": "E247-FADE-V3",
       "slot": 1,
       "state": "working",
       "scopes": [
         "src/forest_planet/preview_local_frost.rs",
         "assets/forest_preview"
       ],
-      "note": "Per-surface scalar mask, authored frost overlays, exact local heat radius, native preview only",
-      "updated": "2026-12-28T14:59:03+00:00"
+      "note": "Replace partial snow hole grid with continuous local organic soft alpha; no radius regression",
+      "updated": "2026-12-28T15:10:41+00:00"
     },
     {
-      "task": "E247-NATURE",
+      "task": "E247-NATURE-V3",
       "slot": 2,
       "state": "working",
       "scopes": [
         "src/forest_planet/preview_layout.rs",
         "tools/forest_preview_assets.py"
       ],
-      "note": "Inspect newest committed Claude asset delivery, near LOD0, ensure all actual paths and separate original fallback",
-      "updated": "2026-12-28T14:59:03+00:00"
+      "note": "Owner corrected: use 44 original overnight approved vegetation families/materials, no Claude tree overlays",
+      "updated": "2026-12-28T15:10:42+00:00"
     },
     {
-      "task": "E247-MELT-GROUND",
+      "task": "E247-PREVIEW-V3",
       "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "Smooth snow-to-ground visual fade and improve natural palette, no collision changes",
-      "updated": "2026-12-28T14:59:04+00:00"
-    },
-    {
-      "task": "E247-PREVIEW-INTEGRATE",
-      "slot": 4,
       "state": "working",
       "scopes": [
         "examples/forest_planet_play.rs",
         "docs/abnahme/E247.md",
-        "docs/abnahme/E247-preview-v2"
+        "docs/abnahme/E247-preview-v3"
       ],
-      "note": "Root integrates spatial overlay, native fixed-radius proof and fresh user game",
-      "updated": "2026-12-28T14:59:05+00:00"
+      "note": "Root native partial melt and original vegetation proof; launch fresh preview",
+      "updated": "2026-12-28T15:10:42+00:00"
     }
   ],
   "acks": [
@@ -566,5 +564,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T14:59:05+00:00"
+  "reported_at": "2026-12-28T15:10:43+00:00"
 }
