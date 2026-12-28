@@ -8,9 +8,11 @@ use crate::{
 };
 use bevy::{
     asset::RenderAssetUsages,
+    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
 
 // Presentation mesh subdivision for this bounded interactive prototype, not a
@@ -28,6 +30,12 @@ const SNOW_DEPTH_M: f32 = 0.15;
 // frost quantity/heat radius is unchanged. Coalesce GPU colour updates to ~30 Hz.
 const MELT_SECONDS: f32 = 0.34;
 const COLOUR_INTERVAL: f32 = 1.0 / 30.0;
+// One patch-space texture for all 100 immutable earth tiles, not a repeating
+// grass bitmap. At 280m / 2048 pixels it resolves detail below the mesh grid.
+// Road distance is precomputed at half-meter spacing to avoid a whole graph
+// search per pixel; the material itself is evaluated at full pixel density.
+const EARTH_TEX_SIDE: usize = 2048;
+const ROAD_FIELD_SIDE: usize = 2 * CELLS + 1;
 
 type Rgba = [f32; 4];
 
@@ -167,6 +175,196 @@ fn grain(x: f32, z: f32, scale: f32) -> f32 {
     let a = hash(ix, iz) * (1.0 - tx) + hash(ix + 1, iz) * tx;
     let b = hash(ix, iz + 1) * (1.0 - tx) + hash(ix + 1, iz + 1) * tx;
     a * (1.0 - tz) + b * tz
+}
+
+/// Continuous patch UVs. Two copies of a tile boundary get exactly the same
+/// UV; snow's original repeated Claude texture uses its own separate UVs.
+fn earth_uv(x: f32, z: f32) -> [f32; 2] {
+    [(x + HALF) / (2.0 * HALF), (z + HALF) / (2.0 * HALF)]
+}
+
+struct RoadField {
+    values: Vec<[f32; 2]>,
+}
+impl RoadField {
+    fn new() -> Self {
+        let span = 2. * HALF;
+        let mut values = Vec::with_capacity(ROAD_FIELD_SIDE * ROAD_FIELD_SIDE);
+        for z in 0..ROAD_FIELD_SIDE {
+            let wz = -HALF + span * z as f32 / (ROAD_FIELD_SIDE - 1) as f32;
+            for x in 0..ROAD_FIELD_SIDE {
+                let wx = -HALF + span * x as f32 / (ROAD_FIELD_SIDE - 1) as f32;
+                values.push([path_distance(wx, wz), path_width(wx, wz).max(0.01)]);
+            }
+        }
+        Self { values }
+    }
+    fn sample(&self, x: f32, z: f32) -> [f32; 2] {
+        let [u, v] = earth_uv(x, z);
+        let x = u.clamp(0., 1.) * (ROAD_FIELD_SIDE - 1) as f32;
+        let z = v.clamp(0., 1.) * (ROAD_FIELD_SIDE - 1) as f32;
+        let ix = (x.floor() as usize).min(ROAD_FIELD_SIDE - 2);
+        let iz = (z.floor() as usize).min(ROAD_FIELD_SIDE - 2);
+        let (tx, tz) = (x - ix as f32, z - iz as f32);
+        let a = self.values[iz * ROAD_FIELD_SIDE + ix];
+        let b = self.values[iz * ROAD_FIELD_SIDE + ix + 1];
+        let c = self.values[(iz + 1) * ROAD_FIELD_SIDE + ix];
+        let d = self.values[(iz + 1) * ROAD_FIELD_SIDE + ix + 1];
+        std::array::from_fn(|k| {
+            (a[k] * (1. - tx) + b[k] * tx) * (1. - tz) + (c[k] * (1. - tx) + d[k] * tx) * tz
+        })
+    }
+}
+
+/// Art-space sRGB mixing: the resulting bytes are uploaded as an sRGB texture
+/// and converted to linear by the renderer. This keeps the hand-picked grass
+/// and clay palette independent of the white snow material.
+fn pigment(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t.clamp(0., 1.))
+}
+fn earth_texel(x: f32, z: f32, distance: f32, width: f32) -> [u8; 4] {
+    // De-correlated, world anchored scales plus warped clump boundaries. A
+    // scene has sunny yellow-green grass, shady moss and sparse bare earth,
+    // instead of one flat green palette or a repeated tile of stripes.
+    let warp_x = grain(x + 76.3, z - 11.4, 8.5) - 0.5;
+    let warp_z = grain(x - 19.7, z + 81.2, 8.5) - 0.5;
+    let broad = grain(x + warp_x * 5., z + warp_z * 5., 19.);
+    let clumps = grain(x + warp_x * 1.4 + 128., z + warp_z * 1.4 - 93., 3.9);
+    let tussock = grain(x * 1.17 - 7.3, z * 0.82 + 43.1, 0.62);
+    let fleck = grain(x + 31.7, z - 48.9, 0.245);
+    let moisture = grain(x - 152.2, z - 59.7, 7.8);
+    let vegetation = broad * 0.53 + clumps * 0.32 + tussock * 0.15;
+
+    let moss = pigment([57., 86., 44.], [93., 122., 62.], tussock);
+    let grass = pigment([87., 122., 56.], [149., 167., 81.], vegetation);
+    let mut field = pigment(grass, moss, smooth(0.44, 0.83, moisture) * 0.68);
+    // Warm small clusters of grass tips are sparse, not an all-over noise.
+    let tips = smooth(0.63, 0.91, fleck) * smooth(0.31, 0.77, tussock);
+    field = pigment(field, [168., 176., 91.], tips * 0.38);
+    let soil_warmth = pigment([113., 93., 59.], [152., 125., 79.], broad);
+    let sparse =
+        smooth(0.62, 0.86, clumps * 0.69 + tussock * 0.31) * (1.0 - smooth(0.32, 0.62, moisture));
+    field = pigment(field, soil_warmth, sparse * 0.80);
+    field = std::array::from_fn(|k| field[k] * (0.90 + fleck * 0.18));
+
+    // Irregular dirt shoulders. Wider paths carry two soft, compacted wheel
+    // ruts on opposing sides, since the route distance is unsigned. Narrow
+    // footpaths wear their centre instead. Rut strength varies along routes.
+    let width = width.max(0.01);
+    let irregular_edge = width + warp_x * 0.42 + (clumps - 0.5) * 0.27;
+    let path_weight = 1.0 - smooth(irregular_edge - 0.24, irregular_edge + 0.46, distance);
+    let q = distance / width;
+    let wide = smooth(1.35, 2.12, width);
+    let tire_rut = 1.0 - smooth(0.07, 0.22, (q - 0.56).abs());
+    let single_track = 1.0 - smooth(0.11, 0.65, q);
+    let worn = tire_rut * wide + single_track * (1. - wide);
+    let clay = pigment(
+        [132., 92., 56.],
+        [185., 143., 92.],
+        broad * 0.56 + clumps * 0.44,
+    );
+    let mut track = pigment(clay, [103., 77., 50.], worn * (0.23 + moisture * 0.23));
+    track = pigment(track, [191., 166., 115.], (1. - worn) * tussock * 0.23);
+    // Tiny scattered flat pebble pigment and packed-soil aggregates. No
+    // geometry, collision or vegetation is added by the texture.
+    let pebble = smooth(0.74, 0.94, fleck) * smooth(0.54, 0.87, tussock);
+    track = pigment(track, [214., 194., 151.], pebble * 0.52);
+    track = std::array::from_fn(|k| track[k] * (0.88 + fleck * 0.21));
+    // Occasional grass between the ruts, not an artificial uniform stripe.
+    let ridge =
+        (1.0 - smooth(0.10, 0.30, q)) * smooth(0.48, 0.79, clumps * 0.72 + tussock * 0.28) * wide;
+    track = pigment(track, field, ridge * 0.50);
+    let base = pigment(field, track, path_weight);
+    [
+        base[0].round().clamp(0., 255.) as u8,
+        base[1].round().clamp(0., 255.) as u8,
+        base[2].round().clamp(0., 255.) as u8,
+        255,
+    ]
+}
+
+/// Append conventional, linear-light averaged mip levels for a single RGBA8
+/// texture (single layer, mip-major layout). The 2048 texture plus all levels
+/// totals 21.33 MiB, and no new textures are allocated during gameplay.
+fn append_earth_mips(bytes: &mut Vec<u8>, side: usize) -> u32 {
+    assert!(side.is_power_of_two());
+    assert_eq!(bytes.len(), side * side * 4);
+    let linear: [f32; 256] = std::array::from_fn(|i| lin(i as u8));
+    let encode = |v: f32| -> u8 {
+        let srgb = if v <= 0.003_130_8 {
+            v * 12.92
+        } else {
+            1.055 * v.powf(1.0 / 2.4) - 0.055
+        };
+        (srgb * 255.).round().clamp(0., 255.) as u8
+    };
+    let mut start = 0;
+    let mut width = side;
+    let mut levels = 1;
+    bytes.reserve(side * side * 4 / 3);
+    while width > 1 {
+        let next_start = bytes.len();
+        for z in (0..width).step_by(2) {
+            for x in (0..width).step_by(2) {
+                let a = start + (z * width + x) * 4;
+                let indices = [a, a + 4, a + width * 4, a + width * 4 + 4];
+                let rgb: [u8; 3] = std::array::from_fn(|k| {
+                    let sum: f32 = indices.iter().map(|&i| linear[bytes[i + k] as usize]).sum();
+                    encode(sum * 0.25)
+                });
+                bytes.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+            }
+        }
+        start = next_start;
+        width /= 2;
+        levels += 1;
+    }
+    levels
+}
+
+fn bake_earth_texture() -> Image {
+    let started = std::time::Instant::now();
+    let road = RoadField::new();
+    let mut bytes = Vec::with_capacity(EARTH_TEX_SIDE * EARTH_TEX_SIDE * 4 * 4 / 3);
+    let step = 2. * HALF / EARTH_TEX_SIDE as f32;
+    for z in 0..EARTH_TEX_SIDE {
+        let wz = -HALF + (z as f32 + 0.5) * step;
+        for x in 0..EARTH_TEX_SIDE {
+            let wx = -HALF + (x as f32 + 0.5) * step;
+            let [distance, width] = road.sample(wx, wz);
+            bytes.extend_from_slice(&earth_texel(wx, wz, distance, width));
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width: EARTH_TEX_SIDE as u32,
+            height: EARTH_TEX_SIDE as u32,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        bytes,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    let levels = append_earth_mips(
+        image.data.as_mut().expect("CPU earth texture"),
+        EARTH_TEX_SIDE,
+    );
+    image.texture_descriptor.mip_level_count = levels;
+    let mut sampler = ImageSamplerDescriptor::linear();
+    sampler.address_mode_u = ImageAddressMode::ClampToEdge;
+    sampler.address_mode_v = ImageAddressMode::ClampToEdge;
+    sampler.lod_max_clamp = (levels - 1) as f32;
+    sampler.anisotropy_clamp = 4;
+    image.sampler = ImageSampler::Descriptor(sampler);
+    info!(
+        "FOREST_EARTH_TEXTURE {}x{} unique world-UV patch, {} mip levels, baked in {:.3}s",
+        EARTH_TEX_SIDE,
+        EARTH_TEX_SIDE,
+        levels,
+        started.elapsed().as_secs_f32()
+    );
+    image
 }
 
 fn earth_palette(x: f32, z: f32, normal: Vec3, near_water: bool) -> Palette {
@@ -345,6 +543,20 @@ pub fn spawn_ground(
         reflectance: 0.16,
         ..default()
     });
+    // No spawn API change: enqueue the one generated Image into the world's
+    // asset collection during the same startup pass, before any render frame.
+    let texture_material = ground_mat.clone();
+    commands.queue(move |world: &mut World| {
+        let texture = world
+            .resource_mut::<Assets<Image>>()
+            .add(bake_earth_texture());
+        if let Some(mut material) = world
+            .resource_mut::<Assets<StandardMaterial>>()
+            .get_mut(&texture_material)
+        {
+            material.base_color_texture = Some(texture);
+        }
+    });
     let snow_mat = materials.add(StandardMaterial {
         base_color_texture: Some(snow_texture),
         base_color: Color::WHITE,
@@ -470,11 +682,14 @@ pub fn spawn_ground(
                     }
                 }
             }
-            let earth_colour = palette.iter().map(|p| p.summer).collect();
+            // Earth has its own unique world-space texture, so vertex colours
+            // stay neutral. The snow mesh still uses the authored repeat UV.
+            let earth_colour = vec![[1., 1., 1., 1.]; positions.len()];
+            let base_uv = positions.iter().map(|p| earth_uv(p[0], p[2])).collect();
             let earth_handle = meshes.add(mesh(
                 positions.clone(),
                 normals.clone(),
-                uv.clone(),
+                base_uv,
                 earth_colour,
                 indices.clone(),
             ));
@@ -676,6 +891,42 @@ pub fn update_ground(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn earth_texture_uv_and_pigment_vary_without_tile_repetition() {
+        assert_eq!(earth_uv(-HALF, -HALF), [0., 0.]);
+        assert_eq!(earth_uv(HALF, HALF), [1., 1.]);
+        assert_eq!(earth_uv(0., 0.), [0.5, 0.5]);
+        let x = -17.32;
+        let z = 26.48;
+        let grass = earth_texel(x, z, 10., 2.45);
+        let dirt = earth_texel(x, z, 0., 2.45);
+        assert!(grass[1] > grass[0], "grass is green: {grass:?}");
+        assert!(dirt[0] > dirt[1], "dirt is warmly coloured: {dirt:?}");
+        assert_eq!(grass, earth_texel(x, z, 10., 2.45));
+        let variants: std::collections::BTreeSet<_> = (0..32)
+            .map(|i| earth_texel(x + i as f32 * 0.74, z - i as f32 * 0.49, 10., 2.45))
+            .collect();
+        assert!(variants.len() > 20);
+        for colour in variants.iter().chain([grass, dirt].iter()) {
+            assert_eq!(colour[3], 255);
+        }
+    }
+
+    #[test]
+    fn earth_mips_keep_opaque_linear_light_average() {
+        let mut source = [
+            0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255,
+        ]
+        .to_vec();
+        let levels = append_earth_mips(&mut source, 2);
+        assert_eq!(levels, 2);
+        assert_eq!(source.len(), 20);
+        assert!((187..=189).contains(&source[16]));
+        assert_eq!(source[16], source[17]);
+        assert_eq!(source[17], source[18]);
+        assert_eq!(source[19], 255);
+    }
+
     #[test]
     fn snow_shell_retreats_only_along_support_normal() {
         let base = Vec3::new(4.5, 6.0, -9.0);
