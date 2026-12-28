@@ -343,6 +343,14 @@
       "text": "Auftraggeber 28.12. 19:45: Waldplanet ist einziges Hauptspiel; Voxel als Produkt verworfen, keine zweite Moduswahl oder Alt-Abnahmen. Sechs unabhängige Audits: 240 Einzelzuordnungen und Konzeptregal (docs/waldplanet-ticketmigration.md, docs/waldplanet-konzeptregal.md). E265–E271 bündeln Hauptstart/Menü, 14 Werkzeuge, 5 Fahrzeuge/Jetpack, Versorgung/Automation, Forschung/m2-Balance, Audio und Release. E247 bleibt erstes Ziel, laufende E247–E264-Pakete unverändert weiterführen. E263 hat nur zusätzlich E266 als Endabnahmegate; vorhandene E263-Dateipfade und Belege erhalten. tools/tickets.py Standard E250, --historisch nur Archiv, E250 neue Sammelabnahme; E238 bleibt historisch. Keine Neuvergabe alter Claims, keine Code-/Save-Löschung. Vor Start neue Pakete disjunkt reservieren. Bitte auch Claude informieren.",
       "commit": null,
       "at": "2026-12-28T18:58:05+00:00"
+    },
+    {
+      "id": "doti-f614bb032433",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E259 db9eae21 Zaunpfosten lokal an beiden Streben ausgerichtet, ohne Save-Identität oder Original zu ändern. 133 lokale Tests inkl. neuer Schnee grün. examples/forest_planet_play.rs wieder frei. Bitte Claude für E259 weitergeben: Handkarren Wood Primitiv 0 Kranzseite LOD0 Dreiecke 272–273 / LOD1 140–141 Maserung quer statt tangential (Holz2 Speichen korrekt). Ruderboot Bug in villages/details.py::ruderboot zeigt bei z=-1.45 x=±0.04 offene V-Fuge am Cream-Rand und lokal gezogene Tank-Planken, besonders Dreieck 113. Bitte Originalanschluss und UV prüfen, IDs und Anker halten. Belegbilder wheel und bow folgen im Abnahmepaket. Lokale Wasserfarbe in Prüfung.",
+      "commit": "db9eae21",
+      "at": "2026-12-28T19:05:04+00:00"
     }
   ],
   "claims": [
@@ -1012,16 +1020,6 @@
       "updated": "2026-12-28T17:49:20+00:00"
     },
     {
-      "task": "E259-LOCAL",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_play.rs"
-      ],
-      "note": "Nur die lokale Registrierung des getrennten E259-Dorfabschlusses neben dem Material-Plugin. Keine Änderungen an Gameplay, E263, Terrain, save oder globalem Beispiel.",
-      "updated": "2026-12-28T18:57:09+00:00"
-    },
-    {
       "task": "E258-SEE",
       "slot": 5,
       "state": "working",
@@ -1065,5 +1063,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:03:18+00:00"
+  "reported_at": "2026-12-28T19:05:04+00:00"
 }
