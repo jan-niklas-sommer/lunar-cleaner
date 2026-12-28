@@ -1537,6 +1537,16 @@
       ],
       "note": "Owner selected high-detail 18:23 0f0f728d; 13 tree families/39 GLBs/15 image aliases exact source blobs, rest 622 unchanged, native PID24136 all 44 caps + correct dense tree source faces loaded, Desktop starter. Visual owner review open.",
       "updated": "2026-12-28T22:25:47+00:00"
+    },
+    {
+      "task": "E286-HOUSE-COLLIDERS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/asset_testfield_collision.rs"
+      ],
+      "note": "Actual house mesh collisions in isolated playable field; walk/fly movement",
+      "updated": "2026-12-28T22:27:46+00:00"
     }
   ],
   "acks": [
@@ -1618,5 +1628,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:25:49+00:00"
+  "reported_at": "2026-12-28T22:27:47+00:00"
 }
