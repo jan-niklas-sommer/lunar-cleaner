@@ -636,7 +636,7 @@ if __name__ == "__main__":
     parser.add_argument("--hex-ziel-m2", type=float, help="Nur für Bericht: Zielfeldfläche überschreiben")
     parser.add_argument("--weltvergleich", action="store_true", help="Vier E90-Referenzfälle zusätzlich zeigen")
     fleet = parser.add_argument_group("Waldflotte · Modellannahmen für eine Fahrt ab Station")
-    fleet.add_argument("--waldflotte", action="store_true", help="E275 Flächen-, Zeit- und Energievergleich")
+    fleet.add_argument("--waldflotte", action="store_true", help="E275 Transport, gemeinsame Front- und Dachleistung, Zeit- und Energievergleich")
     fleet.add_argument("--anfahrt-m", type=float, default=200.0, help="Strecke je Richtung in m")
     fleet.add_argument("--einsatz-s", type=float, default=90.0, help="Fahrzeit im Arbeitsgebiet in s")
     fleet.add_argument("--altanteil", type=float, default=0.1, help="Anteil schon freier Fläche, 0 bis 1")
