@@ -602,13 +602,13 @@
     },
     {
       "task": "E247-CONTACT-TAGS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_local_frost.rs"
       ],
-      "note": "Register explicit snow/solid direct mesh tags on actual local scene classifier, no root example edits",
-      "updated": "2026-12-28T16:22:01+00:00"
+      "note": "13 Bevy CPU tests, exact asset tagging; root native registration after Doti handoff",
+      "updated": "2026-12-28T16:28:14+00:00"
     },
     {
       "task": "E248-BEFORE-FROST",
@@ -639,6 +639,16 @@
       ],
       "note": "Stable ID bounded native-facing resident vegetation/building selection and local rebase deltas, no asset edits",
       "updated": "2026-12-28T16:26:44+00:00"
+    },
+    {
+      "task": "E247-SNOW-COVERAGE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_snow_coverage.rs"
+      ],
+      "note": "Independent actual animated triangle coverage check, reject shader-discarded snow hits; no material or contact-file conflict",
+      "updated": "2026-12-28T16:28:15+00:00"
     }
   ],
   "acks": [
@@ -667,9 +677,10 @@
     "doti-11f87a9ce825",
     "doti-8c5f98a3b47f",
     "doti-58ef3b1b67b0",
-    "doti-12525613d261"
+    "doti-12525613d261",
+    "doti-9bb43f091c86"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:26:44+00:00"
+  "reported_at": "2026-12-28T16:28:15+00:00"
 }
