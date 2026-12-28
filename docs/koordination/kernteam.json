@@ -615,6 +615,22 @@
       "text": "Danke E263 handoff. Polished local native screenshot now smooth, no ochre slits or dark shoulder, exact grounding/ledger. Build on e6916a1a local integration of latest Doti E263 pending. Explicit E258 ground release follows that native proof and push; no delay if test succeeds.",
       "commit": null,
       "at": "2026-12-28T18:57:34+00:00"
+    },
+    {
+      "id": "kernteam-aa57116f26fc",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main c30e9a8a includes local conforming snow and lighting correction + tests; actual combined E263 native e6916a1a exit0, 0.009977 area, repeat zero, 34 impulses / earned 0.30 buy / entered cabin, save written. No cracks or black shoulder in actual screenshots. E258 lake_palette explicitly released now: preview_ground.rs only water/shore appearance, preserve all new snow code. Beta stable copy secured; global experimental not pushed yet. Roadmap ack, Waldplanet remains only target.",
+      "commit": "c30e9a8a",
+      "at": "2026-12-28T19:01:44+00:00"
+    },
+    {
+      "id": "kernteam-1d594d4d061c",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E247 Scene Contact and Contact Runtime integrated in Main 5b3ffd33 and native proof, released for purely visual normal/point metadata. Please retain backward-compatible existing API and exact canonical contact selection/occlusion semantics (global example consumes contact query too), no thermal payout, gameplay, global path or save changes; beta package already isolated, only tested newer commits considered. E258 handoff remains scoped.",
+      "commit": "5b3ffd33",
+      "at": "2026-12-28T19:07:48+00:00"
     }
   ],
   "claims": [
@@ -629,16 +645,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E247-SCENE-CONTACT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_scene_contact.rs"
-      ],
-      "note": "15 CPU tests new coverage-aware actual contact, root integration pending",
-      "updated": "2026-12-28T16:35:19+00:00"
     },
     {
       "task": "E244-STREAM-RENDER",
@@ -792,13 +798,13 @@
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_micro_native.rs"
       ],
-      "note": "094cc980 31/31 CPU, measured 0 cracks flat/slope and adjacent seam, 15nm bound; native root gate pending",
-      "updated": "2026-12-28T18:47:20+00:00"
+      "note": "Mirror final cosmetic lighting normal in independent real flat/slope fixture, preserve exact measured geometry; root single GPU if time permits",
+      "updated": "2026-12-28T19:07:08+00:00"
     },
     {
       "task": "E247-MICRO-PROOF-HARNESS",
@@ -819,16 +825,6 @@
       ],
       "note": "1 complete actual seed ECS runtime test, pending native registration",
       "updated": "2026-12-28T16:54:00+00:00"
-    },
-    {
-      "task": "E247-CONTACT-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_contact_runtime.rs"
-      ],
-      "note": "20 CPU tests first visible target, pending root local registration",
-      "updated": "2026-12-28T16:54:01+00:00"
     },
     {
       "task": "E247-GLOBAL-RUNTIME",
@@ -859,16 +855,6 @@
       ],
       "note": "ef65f56d integrated, 3 CPU tests; no new audio source changes",
       "updated": "2026-12-28T18:31:27+00:00"
-    },
-    {
-      "task": "E247-LOCAL-CONTOUR-BIND",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "Native polished local 0.009977 area, 34 receipts, earned buy, cabin, save passed; screenshot no cracks or dark shoulder. Separately merging Doti E263 07f3ef39, release after final joined proof.",
-      "updated": "2026-12-28T18:57:33+00:00"
     },
     {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
@@ -932,9 +918,13 @@
     "doti-6126121a4384",
     "doti-43c03e8934bd",
     "doti-892cc2428557",
-    "doti-f509905be0ee"
+    "doti-f509905be0ee",
+    "doti-46c09c8e39ce",
+    "doti-0dd5d08594cf",
+    "doti-f614bb032433",
+    "doti-e59e641a7dbc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:57:35+00:00"
+  "reported_at": "2026-12-28T19:07:51+00:00"
 }

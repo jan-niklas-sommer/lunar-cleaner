@@ -424,9 +424,12 @@ fn lake_palette(x: f32, z: f32, depth: f32) -> Palette {
     Palette {
         xy: Vec2::new(x, z),
         summer: {
-            let mut c = mix(rgb(52, 127, 141), rgb(101, 182, 183), tint);
-            // Soften the contact edge using the existing bed, never a second shoreline.
-            c[3] = 0.04 + 0.44 * smooth(0., 1.65, depth);
+            // The metre-wide local vertex grid needs a shorter colour ramp in
+            // shallows. Keep the planetary depth limit and clear contact line.
+            let shallow = mix(rgb(41, 171, 183), rgb(84, 197, 197), tint);
+            let deep = mix(rgb(29, 103, 131), rgb(47, 127, 147), tint);
+            let mut c = mix(shallow, deep, smooth(0., 2.15, depth));
+            c[3] = 0.55 * smooth(0., 0.18, depth) + 0.17 * smooth(0., 1.65, depth);
             c
         },
         winter: mix(rgb(139, 191, 212), rgb(203, 231, 234), tint),
@@ -2669,6 +2672,25 @@ mod tests {
         assert_eq!(deep.colour(255)[3], 1.);
         assert!(shore.colour(0)[3] < deep.colour(0)[3]);
         assert!(deep.colour(0)[3] < 1.);
+    }
+
+    #[test]
+    fn lake_reads_in_shallow_water_without_tinting_dry_land_or_ice() {
+        let water = |d| lake_palette(-44., -57.8, d);
+        assert_eq!(water(-0.02).summer[3], 0.);
+        assert_eq!(water(0.).summer[3], 0.);
+        assert!((0.24..0.30).contains(&water(0.09).summer[3]));
+        assert!((0.50..0.6).contains(&water(0.32).summer[3]));
+        assert!((water(3.).summer[3] - 0.72).abs() < 1e-6);
+        let ice = water(0.).colour(255);
+        let mut last_alpha = 0.;
+        for i in 0..=250 {
+            let p = water(i as f32 * 0.01);
+            let [r, g, b, a] = p.summer;
+            assert!(g > r && b > r && a >= last_alpha);
+            assert_eq!(p.colour(255), ice);
+            last_alpha = a;
+        }
     }
 
     #[test]

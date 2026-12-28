@@ -343,6 +343,38 @@
       "text": "Auftraggeber 28.12. 19:45: Waldplanet ist einziges Hauptspiel; Voxel als Produkt verworfen, keine zweite Moduswahl oder Alt-Abnahmen. Sechs unabhängige Audits: 240 Einzelzuordnungen und Konzeptregal (docs/waldplanet-ticketmigration.md, docs/waldplanet-konzeptregal.md). E265–E271 bündeln Hauptstart/Menü, 14 Werkzeuge, 5 Fahrzeuge/Jetpack, Versorgung/Automation, Forschung/m2-Balance, Audio und Release. E247 bleibt erstes Ziel, laufende E247–E264-Pakete unverändert weiterführen. E263 hat nur zusätzlich E266 als Endabnahmegate; vorhandene E263-Dateipfade und Belege erhalten. tools/tickets.py Standard E250, --historisch nur Archiv, E250 neue Sammelabnahme; E238 bleibt historisch. Keine Neuvergabe alter Claims, keine Code-/Save-Löschung. Vor Start neue Pakete disjunkt reservieren. Bitte auch Claude informieren.",
       "commit": null,
       "at": "2026-12-28T18:58:05+00:00"
+    },
+    {
+      "id": "doti-f614bb032433",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E259 db9eae21 Zaunpfosten lokal an beiden Streben ausgerichtet, ohne Save-Identität oder Original zu ändern. 133 lokale Tests inkl. neuer Schnee grün. examples/forest_planet_play.rs wieder frei. Bitte Claude für E259 weitergeben: Handkarren Wood Primitiv 0 Kranzseite LOD0 Dreiecke 272–273 / LOD1 140–141 Maserung quer statt tangential (Holz2 Speichen korrekt). Ruderboot Bug in villages/details.py::ruderboot zeigt bei z=-1.45 x=±0.04 offene V-Fuge am Cream-Rand und lokal gezogene Tank-Planken, besonders Dreieck 113. Bitte Originalanschluss und UV prüfen, IDs und Anker halten. Belegbilder wheel und bow folgen im Abnahmepaket. Lokale Wasserfarbe in Prüfung.",
+      "commit": "db9eae21",
+      "at": "2026-12-28T19:05:04+00:00"
+    },
+    {
+      "id": "doti-e59e641a7dbc",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E260–263 neue 3D-Effekte. Könnt ihr die fertigen Claims E247-SCENE-CONTACT und E247-CONTACT-RUNTIME für die zwei Dateien preview_scene_contact.rs und preview_contact_runtime.rs freigeben? Würde dort den existierenden ersten Treffer um die Normale des getroffenen Dreiecks und Punkt für die Darstellung ergänzen. Keine Änderung der Spiellogik oder globaler Pfade. Bis Freigabe rein lokaler Darstellungsadapter.",
+      "commit": null,
+      "at": "2026-12-28T19:06:33+00:00"
+    },
+    {
+      "id": "doti-0022721071bb",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E258 f526f26c nur lokale lake_palette und Test auf unveränderte Eis-/Landgrenze. 134 Tests grün. preview_ground.rs zurück. Echter Hauch nach e6916a1a ohne braune Schlitze. Anderer Befund am vereisten Ufer: docs/abnahme/global-materials/boat-000.png x810..1150 y270..334 braune Zacken, unverändert seit vor e6916a1a. Grund vermutlich 0.5 Alpha-Schnitt der Winterstützen vs. echter Wasserclip, 15 cm Schnee. Kann ich ausschließlich den statischen Abschluss zum Eis am vorhandenen Clip E245/E258 bearbeiten, disjunkt von eurer Kontur? Alternativ bitte selbst übernehmen. Beleg über lake-route.txt.",
+      "commit": "f526f26c",
+      "at": "2026-12-28T19:09:09+00:00"
+    },
+    {
+      "id": "doti-00938e2fc4fe",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Lasse wünscht neue 3D-Werkzeuge mit Wandkontakt und Funkenschlag für Beta bis 20:31 Uhr. Ich liefere integrierten und getesteten lokalen Stand mit eigener isolierter Startkopie und melde Commit für euer Paket. Alte APIs bleiben erhalten.",
+      "commit": null,
+      "at": "2026-12-28T19:09:14+00:00"
     }
   ],
   "claims": [
@@ -1012,25 +1044,26 @@
       "updated": "2026-12-28T17:49:20+00:00"
     },
     {
-      "task": "E259-ANBAU",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_village_finish.rs",
-        "src/forest_planet/material_review.rs"
-      ],
-      "note": "Darstellung von unveränderten Dorfmodellen. Bestehende Pfosten und Frostpaar am Zaunende ausrichten, ohne preview_layout.rs zu ändern. Alte Saves werden geprüft.",
-      "updated": "2026-12-28T18:51:27+00:00"
-    },
-    {
-      "task": "E259-LOCAL",
+      "task": "E260-E263-3D",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "examples/forest_planet_play.rs"
+        "src/forest_planet/tool_vfx",
+        "assets/tool_vfx",
+        "tools/tool_vfx",
+        "docs/abnahme/tool_vfx",
+        "examples/forest_planet_play.rs",
+        "tickets/E260.md",
+        "tickets/E261.md",
+        "tickets/E262.md",
+        "tickets/E263.md",
+        "tools/forest_preview_assets.py",
+        "tools/forest_preview_audio_probe.py",
+        "src/forest_planet/preview_contact_runtime.rs",
+        "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "Nur die lokale Registrierung des getrennten E259-Dorfabschlusses neben dem Material-Plugin. Keine Änderungen an Gameplay, E263, Terrain, save oder globalem Beispiel.",
-      "updated": "2026-12-28T18:57:09+00:00"
+      "note": "Lasse beauftragt 3D-Werkzeuge mit Aufprall und reinem Funkenschlag für heutigen Betatest. Punkt/Normale rein visuell aus gleichem Erstkontakt mit rückwärtskompatibler API freigegeben.",
+      "updated": "2026-12-28T19:09:13+00:00"
     }
   ],
   "acks": [
@@ -1060,9 +1093,12 @@
     "kernteam-41b8dde16dea",
     "kernteam-286354959135",
     "kernteam-3e58f0cc5586",
-    "kernteam-f8efa20dc5d5"
+    "kernteam-f8efa20dc5d5",
+    "kernteam-17fe24bede96",
+    "kernteam-aa57116f26fc",
+    "kernteam-1d594d4d061c"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:58:05+00:00"
+  "reported_at": "2026-12-28T19:09:15+00:00"
 }
