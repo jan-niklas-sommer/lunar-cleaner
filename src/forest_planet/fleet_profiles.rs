@@ -71,16 +71,36 @@ pub struct VehicleProfile {
 }
 
 impl VehicleProfile {
+    /// Equipment is granted by the stable catalog identity, not by whatever
+    /// numbers a saved setting, old client or developer hotkey supplied.
+    pub fn can_heat(&self) -> bool {
+        matches!(self.id.as_str(), "cessna" | "unimog" | "hovercraft" | "ufo")
+    }
+    pub fn motion_reference_m_s(&self) -> f64 {
+        if self.can_heat() {
+            self.work_speed_m_s
+        } else {
+            self.travel_speed_m_s
+        }
+    }
     /// Combined heat budget before overlap or terrain limits. Only the
     /// authoritative frost surface can report newly cleared square metres.
     pub fn area_m2_s(&self) -> f64 {
-        self.width_m * self.work_speed_m_s
+        if self.can_heat() {
+            self.width_m * self.work_speed_m_s
+        } else {
+            0.
+        }
     }
 
     /// The full action costs energy even when it hits already clear ground.
     pub fn energy_kwh(&self, dt_s: f64, moving: bool, heating: bool) -> f64 {
         let drive = if moving { self.drive_kw } else { 0.0 };
-        let heat = if heating { self.heat_kw } else { 0.0 };
+        let heat = if self.can_heat() && heating {
+            self.heat_kw
+        } else {
+            0.0
+        };
         (drive + heat) * dt_s / 3600.0
     }
 
@@ -98,14 +118,11 @@ impl VehicleProfile {
         let ufo = id == "ufo";
         for (key, value) in [
             ("price", self.price),
-            ("work_speed_m_s", self.work_speed_m_s),
             ("travel_speed_m_s", self.travel_speed_m_s),
             ("turn_rad_s", self.turn_rad_s),
             ("acceleration_m_s2", self.acceleration_m_s2),
-            ("width_m", self.width_m),
             ("capacity_kwh", self.capacity_kwh),
             ("drive_kw", self.drive_kw),
-            ("heat_kw", self.heat_kw),
             ("charge_kw", self.charge_kw),
             ("price_per_kwh", self.price_per_kwh),
             ("camera_m", self.camera_m),
@@ -120,11 +137,21 @@ impl VehicleProfile {
             required_if(&path, key, value, flying)?;
         }
         for (key, value) in [
-            ("aim_m", self.aim_m),
-            ("front_share", self.front_share),
-            ("front_width_m", self.front_width_m),
+            ("work_speed_m_s", self.work_speed_m_s),
+            ("width_m", self.width_m),
+            ("heat_kw", self.heat_kw),
         ] {
-            required_if(&path, key, value, !ufo)?;
+            required_if(&path, key, value, self.can_heat())?;
+        }
+        for (key, value) in [("aim_m", self.aim_m), ("front_share", self.front_share)] {
+            required_if(&path, key, value, self.can_heat() && !ufo)?;
+        }
+        // Physical bumper dimensions remain useful for ground and collision
+        // samples even on the transport-only G-Klasse.
+        required_if(&path, "front_width_m", self.front_width_m, !ufo)?;
+        if !self.can_heat() {
+            required_if(&path, "aux_y_m", self.aux_y_m, false)?;
+            required_if(&path, "aux_z_m", self.aux_z_m, false)?;
         }
         for (key, value) in [
             ("front_y_m", self.front_y_m),
@@ -150,7 +177,7 @@ impl VehicleProfile {
                 "{path}.front_share: Zusatzgerät braucht einen positiven Anteil"
             ));
         }
-        if self.front_width_m > self.width_m {
+        if self.can_heat() && self.front_width_m > self.width_m {
             return Err(format!("{path}.front_width_m: größer als width_m"));
         }
         if self.travel_speed_m_s < self.work_speed_m_s {
@@ -282,7 +309,8 @@ mod tests {
             assert_eq!(p.energy_kwh(3600.0, true, true), p.drive_kw + p.heat_kw);
             assert_eq!(p.energy_kwh(3600.0, false, false), 0.0);
             let budget = p.area_m2_s() * fleet.pulse_s;
-            assert!(budget > 0.0 && budget <= p.width_m.powi(2));
+            assert_eq!(budget > 0., p.can_heat());
+            assert!(budget <= p.width_m.powi(2));
         }
         assert_eq!(fleet.tiers.last().unwrap().front_share, 0.0);
     }
@@ -311,6 +339,11 @@ mod tests {
         bad("aim_m", |f| f.tiers[4].aim_m = 1.0);
         bad("front_share", |f| f.tiers[2].front_share = 1.0);
         bad("heat_kw", |f| f.tiers[3].heat_kw = 0.0);
+        bad("heat_kw", |f| f.tiers[0].heat_kw = 1.);
+        bad("width_m", |f| f.tiers[0].width_m = 1.);
+        bad("work_speed_m_s", |f| f.tiers[0].work_speed_m_s = 1.);
+        bad("aux_y_m", |f| f.tiers[0].aux_y_m = 1.);
+        bad("front_share", |f| f.tiers[0].front_share = 0.1);
         bad("front_z_m", |f| f.tiers[0].front_z_m = 1.0);
         bad("min_flight_speed_m_s", |f| {
             f.min_flight_speed_m_s = f.tiers[1].travel_speed_m_s + 1.0

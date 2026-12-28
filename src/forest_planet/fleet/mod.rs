@@ -7,6 +7,7 @@ mod audio;
 mod drive;
 mod hud;
 mod joints;
+mod probe;
 mod ready;
 mod save;
 mod snow;
@@ -39,12 +40,14 @@ pub(super) struct Fleet {
     orbit: f64,
     tilt: f64,
     charging: bool,
+    cockpit: bool,
+    framing: f64,
     msg: String,
     gamepad: bool,
     travel: f64,
     demo: Option<PathBuf>,
     demo_time: f64,
-    demo_shot: bool,
+    demo_shot: usize,
     saved_at: f64,
     dirty: bool,
     elapsed: f64,
@@ -64,7 +67,7 @@ impl Fleet {
                 None
             },
             demo_time: 0.,
-            demo_shot: false,
+            demo_shot: 0,
             home,
             home_heading: heading,
             dir: home,
@@ -81,6 +84,8 @@ impl Fleet {
             orbit: 0.,
             tilt: 0.,
             charging: false,
+            cockpit: false,
+            framing: 0.,
             msg: String::new(),
             gamepad: false,
             travel: 0.,
@@ -96,6 +101,8 @@ impl Fleet {
     }
     pub fn install(app: &mut App) {
         ready::install(app);
+        art::install(app);
+        audio::install(app);
         app.add_plugins(bevy_lunex::prelude::UiLunexPlugins)
             .add_systems(Startup, (hud::setup, art::setup))
             .add_systems(
@@ -103,11 +110,12 @@ impl Fleet {
                 (
                     art::present,
                     joints::animate,
+                    drive::driver_view,
                     art::effects,
                     audio::sound,
                     hud::paint,
                     save::checkpoint,
-                    proof,
+                    probe::record,
                 )
                     .chain()
                     .after(globe_hud),
@@ -119,15 +127,40 @@ impl Fleet {
     fn station(&self, pos: DVec3, play: &GlobePlay) -> bool {
         play.economy.sandbox() || self.near(pos)
     }
-    fn board(&mut self, i: usize, pilot: &Pilot, play: &mut GlobePlay) -> Result<(), String> {
+    fn board(
+        &mut self,
+        i: usize,
+        pilot: &Pilot,
+        play: &mut GlobePlay,
+        world: &WorldView,
+    ) -> Result<(), String> {
         if !self.station(pilot.dir, play) {
             return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
         }
         self.garage.buy(&self.profiles, &mut play.economy, i)?;
+        if self.index != Some(i) {
+            self.travel = 0.;
+        }
         if self.index != Some(i) || !self.driven {
             self.dir = pilot.dir;
             self.heading = pilot.heading;
-            if self.near(pilot.dir) {
+            // A sandbox swap from a plane above a forest must never put
+            // the next chassis inside a tree. Fall back to the home pad.
+            let p = &self.profiles.tiers[i];
+            let blocked = p.climb_m_s == 0.
+                && [0., -p.front_z_m, -p.wheel_base_m / 2.]
+                    .into_iter()
+                    .any(|z| {
+                        !drive::allowed(
+                            world,
+                            step_dir(self.dir, self.heading, z),
+                            0.,
+                            i,
+                            p,
+                            &self.profiles,
+                        )
+                    });
+            if self.near(pilot.dir) || blocked {
                 self.dir = self.home;
                 self.heading = self.home_heading
             }
@@ -150,6 +183,8 @@ impl Fleet {
         self.steer = 0.;
         self.work.switch(Mode::Off);
         self.charging = false;
+        self.cockpit = false;
+        self.framing = 0.;
         self.orbit = 0.;
         self.tilt = 0.;
         self.recall = 0.;
@@ -220,15 +255,7 @@ impl Fleet {
         if self.demo.is_some() {
             pilot.captured = true;
             if self.ready && stream.observers_ready() && world.center.is_some() && play.snow_ready {
-                self.demo_time += dt;
-                let i = self.index.unwrap();
-                if self.demo_time > 0.85 && self.work.mode == Mode::Off {
-                    self.work.switch(Mode::Auto)
-                }
-                let drive = if self.demo_time > 0.85 { 1. } else { 0. };
-                self.orbit = if i == UFO { -0.4 } else { 1.04 };
-                self.step(play, world, stream, Controls { drive, ..default() }, dt)
-                    .expect("fleet work");
+                self.probe_step(play, world, stream, dt);
             }
             self.camera(world, pilot, stream, camera, play);
             return true;
@@ -256,7 +283,11 @@ impl Fleet {
             .position(|k| keys.just_pressed(*k));
         if !play.shop
             && (keys.just_pressed(KeyW)
-                || keys.just_pressed(KeyM)
+                || self.driven
+                    && self
+                        .index
+                        .is_some_and(|i| self.profiles.tiers[i].can_heat())
+                    && keys.just_pressed(KeyM)
                 || pad_input
                 || mouse.just_pressed(MouseButton::Left)
                 || digit.is_some()
@@ -303,7 +334,7 @@ impl Fleet {
         if let Some(i) = digit {
             self.choice = i;
             if play.economy.sandbox() && !self.menu {
-                if let Err(e) = self.board(i, pilot, play) {
+                if let Err(e) = self.board(i, pilot, play, world) {
                     self.msg = e
                 }
             } else {
@@ -322,7 +353,7 @@ impl Fleet {
                 self.msg.clear()
             }
             if hit(Enter, B::South) {
-                if let Err(e) = self.board(self.choice, pilot, play) {
+                if let Err(e) = self.board(self.choice, pilot, play, world) {
                     self.msg = e
                 }
             }
@@ -382,11 +413,15 @@ impl Fleet {
         }
         play.valid_contact = false;
         let i = self.index.unwrap();
-        if hit(KeyM, B::North) {
+        let can_heat = self.profiles.tiers[i].can_heat();
+        if !can_heat {
+            self.work.switch(Mode::Off);
+        }
+        if can_heat && hit(KeyM, B::North) {
             self.work.switch(self.work.mode.next());
             self.msg.clear()
         }
-        if hit(KeyX, B::DPadDown) {
+        if can_heat && hit(KeyX, B::DPadDown) {
             self.work.switch(Mode::Off);
             self.msg.clear()
         }
@@ -410,7 +445,14 @@ impl Fleet {
             self.orbit += mouse_delta.x + r.x as f64 * slew;
             self.tilt = (self.tilt + mouse_delta.y - r.y as f64 * slew).clamp(-0.25, 0.82);
         }
-        if hit(KeyC, B::LeftThumb) {
+        let swap_view = hit(KeyV, B::DPadRight);
+        if swap_view {
+            self.cockpit = !self.cockpit;
+        }
+        if self.cockpit {
+            self.orbit = self.orbit.clamp(-1.35, 1.35);
+        }
+        if swap_view || hit(KeyC, B::LeftThumb) {
             self.orbit = 0.;
             self.tilt = 0.
         }
@@ -420,8 +462,9 @@ impl Fleet {
             climb: (axis(Space, ControlLeft)
                 + f64::from(button(B::RightTrigger) as i32 - button(B::LeftTrigger) as i32))
             .clamp(-1., 1.),
-            manual: mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left)
-                || button(B::RightTrigger2),
+            manual: can_heat
+                && (mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left)
+                    || button(B::RightTrigger2)),
             lateral: axis(ArrowRight, ArrowLeft),
             reach: axis(ArrowUp, ArrowDown),
         };
@@ -443,44 +486,5 @@ impl Fleet {
         play.economy.tick_heat(dt, false, false);
         self.camera(world, pilot, stream, camera, play);
         true
-    }
-}
-fn proof(
-    mut c: Commands,
-    mut f: ResMut<Fleet>,
-    mut play: ResMut<GlobePlay>,
-    pilot: Res<Pilot>,
-    mut exit: MessageWriter<AppExit>,
-) {
-    let Some(out) = f.demo.clone() else { return };
-    let i = f.index.unwrap();
-    if f.demo_time > 0.62 && f.demo_time < 0.85 && !f.demo_shot {
-        std::fs::create_dir_all(&out).unwrap();
-        c.spawn(Screenshot::primary_window())
-            .observe(save_to_disk(out.join(format!("{}-vorher.png", i + 1))));
-        f.demo_shot = true;
-    }
-    if f.demo_time > 1.82 && f.demo_time < 2.1 && f.demo_shot {
-        c.spawn(Screenshot::primary_window())
-            .observe(save_to_disk(out.join(format!("{}-arbeit.png", i + 1))));
-        println!(
-            "FLEET_PROBE id={} area_m2={:.6} rate={:.3} kwh={:.6} contacts={} status={}",
-            f.profiles.tiers[i].id,
-            play.economy.area(),
-            f.rate,
-            f.garage.battery[i],
-            f.work.contacts.len(),
-            play.status
-        );
-        f.demo_shot = false;
-    }
-    if f.demo_time > 2.65 {
-        if i == UFO {
-            exit.write(AppExit::Success);
-            return;
-        }
-        f.board(i + 1, &pilot, &mut play).unwrap();
-        f.demo_time = 0.;
-        f.demo_shot = false;
     }
 }

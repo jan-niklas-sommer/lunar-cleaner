@@ -28,7 +28,7 @@ impl Motion {
         }
         self.last_m = f.spin;
         if f.driven && f.garage.battery[i] > 0. {
-            let load = f.speed.abs() / p.work_speed_m_s;
+            let load = f.speed.abs() / p.motion_reference_m_s();
             let angular = match i {
                 PLANE | HOVER => -TAU * p.turn_rad_s * (1. + load),
                 UFO => p.turn_rad_s * (1. + load),
@@ -43,7 +43,7 @@ fn steering(p: &VehicleProfile, steer: f64, speed: f64, x: f32) -> Quat {
     // Ackermann geometry. Body clearance of the authored wheel arches is
     // checked through ±0.42 rad by art/pruefen.py. This limit only restricts
     // the visual joint, never the driving model.
-    let curvature = steer * p.turn_rad_s / speed.abs().max(p.work_speed_m_s);
+    let curvature = steer * p.turn_rad_s / speed.abs().max(p.motion_reference_m_s());
     let angle = (p.wheel_base_m * curvature).atan2(1. - x as f64 * curvature);
     Quat::from_rotation_y(-angle.clamp(-0.42, 0.42) as f32)
 }

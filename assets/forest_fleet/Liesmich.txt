@@ -5,20 +5,21 @@ Mit 5 zum UFO wechseln, dann mit M die Automatik starten. Der Kegel arbeitet
 direkt unter der Untertasse. Nur frischer Schnee gibt Fläche. Die Probefahrt
 schaltet alle Fahrzeuge frei und schreibt keinen Spielstand.
 
-1  Geländewagen mit Kupfer-Doppellinsen
-2  Cessna mit Polarlicht-Prisma
-3  Unimog mit Dampfdiffusor
-4  Hovercraft mit Turbinen-Wärmering
+1  G-Klasse für Fahrten ohne Schmelzgerät. Mit F aussteigen und zu Fuß arbeiten.
+2  Cessna mit Polarlicht-Prisma unter dem Rumpf
+3  Unimog mit Dampfglocke auf dem Dach
+4  Hovercraft mit zwei Wärmegebläsen
 5  UFO mit senkrechtem Heizstrahl
 
 W und S fahren vorwärts und rückwärts. A und D lenken.
 Leertaste und linke Strg-Taste steuern die Flughöhe.
 Die Cessna braucht zum Abheben Anlauf. Bei wenig Tempo sinkt sie.
-M schaltet von Aus auf Auto, weiter auf Manuell und zurück auf Aus.
+Bei den Fahrzeugen 2 bis 5 schaltet M von Aus auf Auto, weiter auf Manuell und zurück auf Aus.
 X schaltet die Wärme direkt aus. Zum manuellen Heizen die linke
-Maustaste halten. Bei den ersten vier Fahrzeugen mit der Maus zielen.
+Maustaste halten. Bei den Fahrzeugen 2 bis 4 mit der Maus zielen.
 Beim UFO bestimmt allein die Flugposition den Mittelpunkt.
 Mit gehaltener rechter Maustaste umsehen. C setzt die Kamera zurück.
+V oder Steuerkreuz rechts wechselt zwischen Außenansicht und Cockpit.
 G öffnet die Garage. Mit den Pfeiltasten auswählen und mit Enter bestätigen.
 F steigt am Fahrzeug ein oder bei geringer Geschwindigkeit am Boden aus.
 L lädt an der Basis. R halten holt das Fahrzeug dorthin zurück.
