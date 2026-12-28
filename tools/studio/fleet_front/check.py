@@ -33,15 +33,36 @@ def geometry(source):
 # These are the authored attachment dimensions in metres. Runtime actuation
 # limits and the effect footprint are separate from this construction check.
 RIGS = {
-    "buschflugzeug": ((0, .655, -1.605), -.195, (0, -.168, 0), 54),
-    "unimog": ((0, 3.27, -1.15), 1.18, (0, 0, -.928), -42),
-    "hovercraft": ((0, 2.85, -1.65), 1.12, (0, 0, -.73), -42),
+    "unimog": ((0, 3.27, -1.15), 1.18, (0, 0, -.928)),
+    "hovercraft": ((0, 2.85, -1.65), 1.12, (0, 0, -.73)),
 }
 
 
-def rig_clearance(name, graph, nodes, clouds):
+def headroom(source, nodes, bottom, aft):
+    # For every heading the whole moving envelope lies above bottom and
+    # forward of aft. Compare each fixed triangle on both axes. The higher
+    # aft fan is separate in Z, the lights and reservoir are separate in Y.
+    doc = source[0]
+    gap = math.inf
+    for n in doc["nodes"]:
+        if "mesh" not in n or n["name"].startswith(("Joint_Heat", "Aux_")):
+            continue
+        _, y, z = nodes[n["name"]]
+        for p in doc["meshes"][n["mesh"]]["primitives"]:
+            points = lod.read(source, p["attributes"]["POSITION"])
+            indices = lod.read(source, p["indices"])
+            for i in range(0, len(indices), 3):
+                a, b, c = (points[k] for (k,) in indices[i:i+3])
+                above = bottom - (y + max(a[1], b[1], c[1]))
+                behind = z + min(a[2], b[2], c[2]) - aft
+                gap = min(gap, max(above, behind))
+    return gap
+
+
+def rig_clearance(name, source, nodes, clouds):
+    graph = source[0]["nodes"]
     by_name = {n["name"]: n for n in graph}
-    yaw, tilt_y, socket, stop = RIGS[name]
+    yaw, tilt_y, socket = RIGS[name]
 
     def child(parent, label, offset):
         n = by_name[label]
@@ -68,7 +89,7 @@ def rig_clearance(name, graph, nodes, clouds):
     local = [(x, y-pivot[1], z-pivot[2]) for x, y, z in moving]
     bound = max(math.hypot(y, z) for x, y, z in local)*math.radians(.5)
     low, high, radius = float("inf"), -float("inf"), 0.
-    for angle in range(min(stop, 0), max(0, stop)+1):
+    for angle in range(-42, 66):
         a = math.radians(angle)
         c, s = math.cos(a), math.sin(a)
         for x, y, z in local:
@@ -76,25 +97,10 @@ def rig_clearance(name, graph, nodes, clouds):
             low, high = min(low, h), max(high, h)
             radius = max(radius, math.hypot(x, d))
     low, high, radius = low-bound, high+bound, radius+bound
-    carrier = clouds["Joint_HeatYaw"]
-    if name == "buschflugzeug":
-        # The underside of the cradle runs at Y=.599. No part of the tilted
-        # optic can enter the sole, move back into the luggage pod, or cross
-        # the entire swept volume of the steerable nose gear.
-        radius = max(radius, max(math.hypot(x, z-pivot[2]) for x, y, z in carrier))
-        assert low > .274 and high < .599, (low, high)
-        assert pivot[2] + radius < -1.12
-        for key in ("Joint_Wheel_N", "Joint_Steer_N"):
-            axle = nodes[key][2]
-            r = max(math.hypot(x, z-axle) for x, y, z in clouds[key])
-            assert pivot[2] - radius > axle + r
-    else:
-        assert low > (3.4 if name == "unimog" else 3.1), low
-        # The return lines are attached to the fixed base, never the head.
-        line, = [k for k in clouds if k.startswith("Feed_")]
-        assert max(y for x, y, z in clouds[line]) < low
-        assert pivot[2]+radius < 1.0
-    print(f"  pitch {stop:+} deg, swept head height [{low:.3f}, {high:.3f}] m, radius {radius:.3f} m")
+    clearance = headroom(source, nodes, low, pivot[2]+radius)
+    assert clearance > 0, (name, clearance)
+    print(f"  360 deg yaw, -42..+65 deg pitch, swept height [{low:.3f}, {high:.3f}] m,"
+          f" radius {radius:.3f} m, fixed body clearance >= {clearance:.3f} m")
     return moving
 
 
@@ -116,40 +122,35 @@ def check_model(name):
                 assert key not in nodes, key
             elif key not in ("Nozzle", "Effect", "NozzlePivot", "Seat_Helper"):
                 assert nodes[key] == original, key
-        if name == "gelaendewagen":
+        if name in ("gelaendewagen", "buschflugzeug"):
             assert not any(key.startswith(("Heat_", "Front_", "Aux_", "Nozzle", "Effect", "Feed_", "Joint_Heat"))
                            for key in nodes)
+            assert set(nodes) == set(old_nodes) - {"Nozzle", "NozzlePivot", "Effect"}
+            assert set(m["name"] for m in source[0]["materials"]) <= {
+                m["name"] for m in old[0]["materials"]}
             continue
         _, middle, _ = modules.FLEET[name]
         graph = source[0]["nodes"]
         ground = next(n for n in graph if n["name"] == "Ground")
         attached = {graph[i]["name"] for i in ground["children"]}
         expected = {"Heat_Front": middle}
-        if name == "buschflugzeug":
-            w, y, z = modules.PLANE_TIP
-            expected.update(Heat_Front_L=(-w, y, z), Heat_Front_R=(w, y, z))
         assert {k for k in nodes if k.startswith("Heat_Front")} == set(expected)
         for key, at in expected.items():
             n = next(n for n in graph if n["name"] == key)
             assert key in attached and nodes[key] == at, key
             assert not {"matrix", "rotation", "scale"} & n.keys(), key
         front = clouds["Front_Heat"]
-        device = rig_clearance(name, graph, nodes, clouds)
+        device = rig_clearance(name, source, nodes, clouds)
         fit = [v for key, cloud in clouds.items() if key.startswith("Front_") for v in cloud]
         width = [v[0] for v in front]
-        if name == "buschflugzeug":
-            assert math.isclose(max(width), w, abs_tol=1e-6)
-            assert math.isclose(min(width), -w, abs_tol=1e-6)
-            assert max(abs(p[0]) for p in fit) <= w + 1e-6
-        else:
-            # One central glazing, narrower than the tow eyes and set back
-            # from the leading edge of the bumper hardware or rubber apron.
-            assert len(front) == len(fit) and max(map(abs, width)) < .28
-            assert min(math.dist(middle, p) for p in front) < .045
-            assert min(p[2] for p in front) > middle[2]
-            assert max(p[2] for p in front if p[1] < .74 or name == "unimog") > (
-                -3.21 if name == "unimog" else -3.80)
-            assert min(p[1] for p in front) > (.9 if name == "unimog" else .4)
+        # One central glazing, narrower than the tow eyes and set back
+        # from the leading edge of the bumper hardware or rubber apron.
+        assert len(front) == len(fit) and max(map(abs, width)) < .28
+        assert min(math.dist(middle, p) for p in front) < .045
+        assert min(p[2] for p in front) > middle[2]
+        assert max(p[2] for p in front if p[1] < .74 or name == "unimog") > (
+            -3.21 if name == "unimog" else -3.80)
+        assert min(p[1] for p in front) > (.9 if name == "unimog" else .4)
         bottom, aft = min(p[1] for p in fit), max(p[2] for p in fit)
         floor = min(v[1] for points in clouds.values() for v in points)
         assert bottom > 0 and abs(round(floor - (-.39 if name == "hovercraft" else 0.), 6)) <= .005
@@ -165,14 +166,12 @@ def check_model(name):
                     gap = axle - max(math.hypot(v[0]-nodes[key][0], v[2]-axle) for v in points) - aft
                 clear[key] = gap
                 # Include the entire swept wheel envelope when checking the
-                # separate elevated device or the pod between the wheels.
+                # roof assembly and its attachment points.
                 clearance = min(math.dist(p, nodes[key]) for p in device) - radius
                 if key.startswith("Joint_Steer_"):
                     clearance = min(math.hypot(p[0]-nodes[key][0], p[2]-axle) for p in device) - max(
                         math.hypot(p[0]-nodes[key][0], p[2]-axle) for p in points)
                 clear[key + "/aux"] = clearance
-            elif key == "Joint_Propeller" and nodes[key][2] < 0:
-                clear[key] = min(p[2] for p in fit) - max(p[2] for p in points)
         assert all(gap > 0 for gap in clear.values()), clear
         print(f"  width {max(width)-min(width):.3f}, bottom {bottom:.4f}, ground {floor:.4f} m",
               {k: round(v, 3) for k, v in clear.items()})
