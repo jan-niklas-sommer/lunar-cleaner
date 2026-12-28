@@ -58,6 +58,10 @@ impl Default for TestFieldSnowConfig {
 /// shrinks only along the underlying plane's +Y normal, never by alpha.
 const STEP: f32 = 0.25;
 const CHUNK_M: f32 = 16.;
+/// Dedicated 4m square at the catalog snow station: tiny Atem footprint can
+/// hit any point without enlarging its radius. Matching fine strips share seams.
+const FINE_STEP: f32 = 0.035;
+const FINE_HALF: f32 = 2.;
 const MAX_DT: f32 = 0.15;
 const MELT_RATE: f32 = 1.5;
 const BASE_Y: f32 = 0.025;
@@ -79,8 +83,11 @@ struct Pad {
 }
 impl Pad {
     fn new(center: Vec2, size: Vec2, kind: PadKind) -> Self {
-        let nx = (size.x / STEP).ceil().max(1.) as usize;
-        let nz = (size.y / STEP).ceil().max(1.) as usize;
+        Self::with_steps(center, size, kind, Vec2::splat(STEP))
+    }
+    fn with_steps(center: Vec2, size: Vec2, kind: PadKind, steps: Vec2) -> Self {
+        let nx = (size.x / steps.x).ceil().max(1.) as usize;
+        let nz = (size.y / steps.y).ceil().max(1.) as usize;
         Self {
             center,
             size,
@@ -214,11 +221,11 @@ impl Pad {
                 let dx = self.depth
                     * (self.frost[self.idx((x + 1).min(self.nx), z)]
                         - self.frost[self.idx(x.saturating_sub(1), z)])
-                    / (2. * STEP);
+                    / (2. * self.size.x / self.nx as f32);
                 let dz = self.depth
                     * (self.frost[self.idx(x, (z + 1).min(self.nz))]
                         - self.frost[self.idx(x, z.saturating_sub(1))])
-                    / (2. * STEP);
+                    / (2. * self.size.y / self.nz as f32);
                 n.push(
                     Vec3::new(-dx.clamp(-1., 1.), 1., -dz.clamp(-1., 1.))
                         .normalize()
@@ -306,7 +313,7 @@ pub fn install(app: &mut App) {
 }
 /// Split along the lake's exact authored rectangle first, then into bounded
 /// chunks; no ground snow triangle can cover the separate water/ice surface.
-fn ground_pads(bounds: [f32; 4], lake: Vec2) -> Vec<Pad> {
+fn ground_pads(bounds: [f32; 4], lake: Vec2, fine: Vec2) -> Vec<Pad> {
     let [xmin, xmax, zmin, zmax] = bounds;
     if bounds.iter().any(|v| !v.is_finite())
         || xmax <= xmin
@@ -318,14 +325,17 @@ fn ground_pads(bounds: [f32; 4], lake: Vec2) -> Vec<Pad> {
     }
     let lmin = lake - Vec2::new(6., 5.);
     let lmax = lake + Vec2::new(6., 5.);
-    fn split(lo: f32, hi: f32, a: f32, b: f32) -> Vec<f32> {
+    let fmin = fine - Vec2::splat(FINE_HALF);
+    let fmax = fine + Vec2::splat(FINE_HALF);
+    fn split(lo: f32, hi: f32, marks: [f32; 4]) -> Vec<f32> {
         let mut cuts = vec![lo, hi];
-        for p in [a, b] {
+        for p in marks {
             if p > lo && p < hi {
                 cuts.push(p);
             }
         }
         cuts.sort_by(f32::total_cmp);
+        cuts.dedup();
         let mut out = vec![lo];
         for pair in cuts.windows(2) {
             let n = ((pair[1] - pair[0]) / CHUNK_M).ceil().max(1.) as usize;
@@ -339,8 +349,8 @@ fn ground_pads(bounds: [f32; 4], lake: Vec2) -> Vec<Pad> {
         }
         out
     }
-    let xs = split(xmin, xmax, lmin.x, lmax.x);
-    let zs = split(zmin, zmax, lmin.y, lmax.y);
+    let xs = split(xmin, xmax, [lmin.x, lmax.x, fmin.x, fmax.x]);
+    let zs = split(zmin, zmax, [lmin.y, lmax.y, fmin.y, fmax.y]);
     let mut pads = Vec::new();
     for x in xs.windows(2) {
         for z in zs.windows(2) {
@@ -350,7 +360,21 @@ fn ground_pads(bounds: [f32; 4], lake: Vec2) -> Vec<Pad> {
             if center.x > lmin.x && center.x < lmax.x && center.y > lmin.y && center.y < lmax.y {
                 continue;
             }
-            pads.push(Pad::new(center, hi - lo, PadKind::Snow));
+            let steps = Vec2::new(
+                if center.x > fmin.x && center.x < fmax.x {
+                    FINE_STEP
+                } else {
+                    STEP
+                },
+                if center.y > fmin.y && center.y < fmax.y {
+                    FINE_STEP
+                } else {
+                    STEP
+                },
+            );
+            // Along a shared edge every adjacent chunk uses the same axis
+            // partition: no coarse/fine T junctions, no overlapping pad.
+            pads.push(Pad::with_steps(center, hi - lo, PadKind::Snow, steps));
         }
     }
     pads
@@ -380,7 +404,11 @@ fn spawn(
         metallic: 0.13,
         ..default()
     });
-    let mut planned = ground_pads(config.ground_bounds, config.lake_center);
+    let mut planned = ground_pads(
+        config.ground_bounds,
+        config.lake_center,
+        config.ground_center,
+    );
     let coverage: f32 = planned.iter().map(|p| p.size.x * p.size.y).sum();
     let chunks = planned.len();
     if config.lake_center.is_finite() {
@@ -412,11 +440,13 @@ fn spawn(
         pads.0.push(pad);
     }
     println!(
-        "E286_GROUND_SNOW bounds={:?} coverage_m2={:.2} chunks={} mesh_count={}",
+        "E286_GROUND_SNOW bounds={:?} coverage_m2={:.2} chunks={} mesh_count={} fine_center={:?} fine_step_m={}",
         config.ground_bounds,
         coverage,
         chunks,
-        pads.0.len()
+        pads.0.len(),
+        config.ground_center,
+        FINE_STEP
     );
 }
 fn update(
@@ -492,7 +522,7 @@ mod tests {
     use super::*;
     #[test]
     fn complete_field_lake_exclusion_and_seam() {
-        let mut pads = ground_pads([-55., 55., -160., 160.], Vec2::ZERO);
+        let mut pads = ground_pads([-55., 55., -160., 160.], Vec2::ZERO, Vec2::new(-8., 12.));
         let area: f32 = pads.iter().map(|p| p.size.x * p.size.y).sum();
         assert!((area - (110. * 320. - 120.)).abs() < 0.1);
         assert!(pads.len() < 400);
@@ -516,6 +546,31 @@ mod tests {
             p.reset();
             assert!(p.frost.iter().all(|v| *v == 1.));
         }
+    }
+    #[test]
+    fn tiny_atem_arbitrary_subcell_hit_and_reset() {
+        let centre = Vec2::new(-8., 12.);
+        let mut pads = ground_pads([-55., 55., -160., 160.], Vec2::new(8., 12.), centre);
+        let pad = pads.iter_mut().find(|p| p.grid(centre).is_some()).unwrap();
+        assert!(pad.size.x / pad.nx as f32 <= FINE_STEP && pad.size.y / pad.nz as f32 <= FINE_STEP);
+        let hit = pad.point(pad.nx / 2, pad.nz / 2)
+            + Vec2::new(
+                0.5 * pad.size.x / pad.nx as f32,
+                0.5 * pad.size.y / pad.nz as f32,
+            );
+        let radius = (0.01f32 / std::f32::consts::PI).sqrt();
+        let before = pad.mesh_data();
+        assert!(pad.melt(hit, radius, 0.15));
+        for z in 0..=pad.nz {
+            for x in 0..=pad.nx {
+                if pad.point(x, z).distance(hit) > radius {
+                    assert_eq!(pad.frost[pad.idx(x, z)], 1.);
+                }
+            }
+        }
+        assert!(pad.height(hit).unwrap() < 0.11);
+        assert!(pad.reset());
+        assert_eq!(pad.mesh_data(), before);
     }
     #[test]
     fn repeatable_local_opaque_orthogonal_shrink_and_lake_reset() {
