@@ -422,7 +422,9 @@ fn main() -> AppExit {
                         } else {
                             (1440, 900).into()
                         },
-                        present_mode: if review {
+                        present_mode: if review || std::env::var("FOREST_TOOL_REVIEW")
+                            .is_ok_and(|route| route.starts_with("bench"))
+                        {
                             PresentMode::AutoNoVsync
                         } else {
                             PresentMode::AutoVsync
@@ -821,7 +823,8 @@ fn warm(
             ContactOutcome::Target(t) => tool_vfx::Aim::Contact(t.point),
             // Both misses and bare earth can show the outlet, never a
             // new impact. The depth test clips paint at opaque ground.
-            ContactOutcome::Miss | ContactOutcome::BareTerrain => tool_vfx::Aim::Free,
+            ContactOutcome::Miss => tool_vfx::Aim::Free,
+            ContactOutcome::BareTerrain => tool_vfx::Aim::Exposed,
             _ => tool_vfx::Aim::Blocked,
         };
         outcome.target()
@@ -917,6 +920,7 @@ fn sound(
     mut commands: Commands,
     mut step: Local<preview_local_footsteps::PreviewLocalFootsteps>,
     mut heat: Local<preview_audio::PreviewHeatAudio>,
+    mut contact: Local<tool_vfx::LoopContact>,
     clips: Res<Assets<pcm::PcmClip>>,
 ) {
     use preview_local_footsteps::{FootstepConfig, FootstepFrame, FootstepStance};
@@ -947,18 +951,32 @@ fn sound(
     let tool = economy.selected();
     let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
+    let index = economy.selected_index();
+    let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision);
     let cue_decision = heat.tick(
         &mut commands,
         time.delta_secs(),
-        state.hot && tool.supported,
+        valid && tool.supported,
         patch.revision,
         &tool.id,
         tool.pulse_s,
         cue,
         0.12,
     );
+    if cue_decision.stop || cue_decision.play.is_some() {
+        contact.started(
+            index,
+            patch.revision,
+            cue_decision.play == Some(preview_audio::HeatPlayback::ContinuousLoop),
+        );
+    } else if state.hot {
+        contact.advance(index, patch.revision);
+    }
     if cue_decision.play.is_some() {
-        info!("TOOL_CUE_FRAME tool={} revision={} frame={}", tool.id,patch.revision,time.elapsed_secs_f64());
+        info!(
+            "TOOL_CUE_FRAME tool={} revision={} frame={}",
+            tool.id, patch.revision, time.elapsed_secs_f64()
+        );
     }
 }
 fn melt_frames(
@@ -1011,7 +1029,12 @@ fn melt_fx(
     mut commands: Commands,
     mut seen: Local<u64>,
     mut gizmos: Gizmos,
+    economy: Res<ForestEconomy>,
+    budget: Res<tool_vfx::MeltBudget>,
+    mut selected: Local<usize>,
 ) {
+    let switched = *selected != economy.selected_index();
+    *selected = economy.selected_index();
     if state.hot && state.tool_aim == tool_vfx::Aim::Idle {
         if let Some(center) = state.target {
             let points = (0..=56).map(|i| {
@@ -1032,7 +1055,7 @@ fn melt_fx(
     }
     if let Some((lo, hi)) = patch.changed {
         let center = (lo + hi) * 0.5;
-        if patch.revision != *seen && particles.iter().len() + 3 <= 32 {
+        if patch.revision != *seen && (switched || particles.iter().len() + 3 <= budget.0) {
             info!("FOREST_MELT_FX revision={}", patch.revision);
             for i in 0..3 {
                 let a = (patch.revision as f32 * 2.399 + i as f32 * 2.094) % std::f32::consts::TAU;
@@ -1082,6 +1105,10 @@ fn melt_fx(
     }
     *seen = patch.revision;
     for (e, mut p, mut tr, mut mesh) in &mut particles {
+        if switched {
+            commands.entity(e).despawn();
+            continue;
+        }
         p.age += time.delta_secs();
         let fps = if p.steam { 14.0 } else { 24.0 };
         let frame = (p.age * fps) as usize;

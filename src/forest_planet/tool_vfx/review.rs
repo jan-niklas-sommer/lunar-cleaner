@@ -51,12 +51,12 @@ pub(super) fn install(app: &mut App) {
     let sequence = match route.as_str() {
         "style" => vec![0, 2, 8, 9, 13],
         "day" | "dusk" => (0..IDS.len()).collect(),
-        "listen" => (0..10).collect(),
+        "listen" | "bench_hit" => (0..10).collect(),
         "bench" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
         "shore" | "slope" | "wall" => vec![0, 2, 6, 8, 9],
         _ => panic!("Unknown FOREST_TOOL_REVIEW {route}"),
     };
-    if route == "bench" {
+    if route.starts_with("bench") {
         app.add_plugins(timer::MetricsGpuTimer);
     }
     if route != "listen" {
@@ -73,7 +73,22 @@ pub(super) fn install(app: &mut App) {
         last_frame: Instant::now(),
     })
     .add_systems(Update, drive.after(crate::control).before(crate::warm))
-    .add_systems(Last, capture);
+    .add_systems(Last, capture)
+    .add_systems(PostUpdate, hide_gameplay_hud_during_pose_samples);
+}
+
+// These four tools cannot be selected in this slice. Keep the actual
+// selection untouched and avoid mislabelling their isolated pictures with
+// the previous tool's gameplay HUD. The pose samples end the proof route.
+fn hide_gameplay_hud_during_pose_samples(
+    review: Res<Review>,
+    mut roots: Query<&mut Visibility, (With<Node>, Without<ChildOf>)>,
+) {
+    if review.shot().is_some_and(|(id, _)| id >= 10) {
+        for mut root in &mut roots {
+            root.set_if_neq(Visibility::Hidden);
+        }
+    }
 }
 
 fn drive(
@@ -139,6 +154,7 @@ fn drive(
             6 => 3.,
             7 => -6.,
             8 => 7.,
+            9 => -1.0,
             _ => 0.,
         };
     }
@@ -192,10 +208,20 @@ pub(super) fn samples(
     frame.equipped = true;
     frame.active = (7..32).contains(&t);
     frame.age = t.saturating_sub(7) as f32 / 30.;
-    let f = frame.age * if frame.reduced { 0.55 } else { 1. };
+    let f = frame.age;
     let alpha = ((t as f32 - 6.) / 4.).clamp(0., 1.) * ((38. - t as f32) / 8.).clamp(0., 1.);
-    let start = frame.eye.transform_point(Vec3::new(0.54, -0.10, -2.4));
-    let end = frame.eye.transform_point(Vec3::new(-0.74, 0.26, -2.4));
+    // A lateral presentation pass in camera space. Only a turntable:
+    // no collision query, impact or projectile is simulated.
+    let travel = if frame.reduced {
+        0.5
+    } else {
+        ((t as f32 - 7.) / 26.).clamp(0., 1.)
+    };
+    let end =
+        frame
+            .eye
+            .transform_point(Vec3::new(0.10 - 0.98 * travel, 0.07 + 0.20 * travel, -2.4));
+    let start = end + frame.eye.rotation * Vec3::new(1.28, -0.36, 0.);
     extra.submit(Stroke {
         id: IDS[id],
         start,
@@ -226,7 +252,7 @@ fn capture(
     if let Some((id, t)) = review.shot() {
         let active = slots.iter().filter(|v| **v != Visibility::Hidden).count();
         let name = IDS[id];
-        if review.route == "bench" {
+        if review.route.starts_with("bench") {
             let gpu = diagnostics
                 .iter()
                 .find(|d| d.path().as_str() == "render/e172_render_graph/elapsed_gpu")

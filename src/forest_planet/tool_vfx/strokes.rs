@@ -128,6 +128,23 @@ fn ribbon(eye: Transform, s: Stroke) -> Option<Ink> {
     if !delta.is_finite() || delta.length_squared() <= f32::EPSILON {
         return None;
     }
+    // A direct look along the stroke has no stable cross product. Show
+    // the front of the same painted body instead of losing the entire
+    // effect or swinging a full-length band sideways across the camera.
+    if db > 0. && da > 0. && a.normalize().cross(b.normalize()).length_squared() < 0.0016 {
+        let center = if row >= 10 || db <= da {
+            s.end
+        } else {
+            s.start
+        };
+        let size = s.width.min(delta.length()) * 0.62;
+        return Some(Ink {
+            transform: Transform::from_translation(center)
+                .with_rotation(eye.rotation)
+                .with_scale(Vec3::new(size, size, 1.)),
+            tag: tag(row, s.phase, s.opacity, 0.),
+        });
+    }
     if row >= 10 {
         if db <= 0. {
             return None;
@@ -296,7 +313,11 @@ pub(super) fn draw(
 ) {
     let mut batch = Batch::default();
     batch.emit(&f, &tips, *quality);
-    for sample in extra.samples.iter_mut().filter_map(Option::take) {
+    for mut sample in extra.samples.iter_mut().filter_map(Option::take) {
+        if f.reduced {
+            sample.phase *= 0.48;
+            sample.opacity *= 0.78;
+        }
         // Cull tiny distant effects before submission as well as Bevy's
         // normal per-camera frustum test on each transformed quad.
         if sample.start.distance_squared(f.eye.translation) < (sample.width * 512.).powi(2) {
@@ -317,6 +338,55 @@ pub(super) fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn head_on_views_keep_the_front_without_a_sideways_trail() {
+        for id in IDS {
+            let pose = Stroke {
+                id,
+                start: -Vec3::Z,
+                end: Vec3::NEG_Z * 3.,
+                width: 0.6,
+                phase: 0.25,
+                opacity: 1.,
+            };
+            let ink = ribbon(Transform::IDENTITY, pose).unwrap();
+            assert_eq!(ink.tag >> 24, 0);
+            assert!(ink.transform.scale.x <= pose.width);
+            assert!(ink.transform.translation.x.abs() < 1e-6);
+            assert_eq!(
+                ink.transform.translation,
+                if IDS[10..].contains(&id) {
+                    pose.end
+                } else {
+                    pose.start
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn both_players_fit_even_with_twin_outlets() {
+        let frame = Frame {
+            id: IDS[6],
+            equipped: true,
+            end: Some(-Vec3::Z * 2.),
+            width: Some(1.6),
+            opacity: 1.,
+            ..default()
+        };
+        let tips = Outlets([
+            Some(Vec3::new(-0.15, -0.1, -0.5)),
+            Some(Vec3::new(0.15, -0.1, -0.5)),
+        ]);
+        for (profile, expected) in [(Quality::Low, 4), (Quality::Medium, 8), (Quality::High, 8)] {
+            let mut batch = Batch::default();
+            for _ in 0..2 {
+                batch.emit(&frame, &tips, profile);
+            }
+            assert_eq!(batch.n, expected);
+        }
+    }
+
     #[test]
     fn budget_and_layers() {
         let s = Stroke {

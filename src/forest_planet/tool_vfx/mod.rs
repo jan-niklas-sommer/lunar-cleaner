@@ -33,9 +33,39 @@ pub enum Aim {
     #[default]
     Idle,
     Free,
+    Exposed,
     Blocked,
     Contact(Vec3),
 }
+
+/// The first exposed surface still supports the sound of an already
+/// burning tool. It can never start a cue or stand in for a thaw receipt.
+/// Losing the ray, switching or releasing clears the continuation.
+#[derive(Default)]
+pub struct LoopContact(Option<(usize, u64)>);
+impl LoopContact {
+    pub fn valid(&mut self, hot: bool, aim: Aim, id: usize, revision: u64) -> bool {
+        let key = (id, revision);
+        let continued = aim == Aim::Exposed && self.0 == Some(key);
+        if !hot && !continued {
+            self.0 = None;
+        }
+        hot || continued
+    }
+
+    pub fn started(&mut self, id: usize, revision: u64, playing: bool) {
+        self.0 = playing.then_some((id, revision));
+    }
+
+    pub fn advance(&mut self, id: usize, revision: u64) {
+        if self.0.is_some_and(|(old, _)| old == id) {
+            self.0 = Some((id, revision));
+        }
+    }
+}
+
+#[derive(Resource)]
+pub struct MeltBudget(pub usize);
 
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 enum Quality {
@@ -72,10 +102,30 @@ impl Plugin for ToolVfx {
             Ok("off") => Quality::Off,
             Ok("low") => Quality::Low,
             Ok("medium") => Quality::Medium,
+            Err(_)
+                if std::env::var_os("FOREST_PROOF").is_some()
+                    && std::env::var_os("FOREST_TOOL_REVIEW").is_none() =>
+            {
+                Quality::Off
+            }
             Ok("high") | Err(_) => Quality::High,
             _ => panic!("FOREST_TOOL_VFX: expected off, low, medium or high"),
         };
         let reduced = std::env::var("FOREST_TOOL_REDUCED").as_deref() == Ok("1");
+        let limit = match quality {
+            Quality::Off => 32, // original E247 contact pool
+            _ if reduced => 3,
+            Quality::Low => 3,
+            Quality::Medium => 6,
+            Quality::High => 9,
+        };
+        app.insert_resource(MeltBudget(limit))
+            .init_resource::<mount::Outlets>();
+        review::install(app);
+        if quality == Quality::Off {
+            app.init_resource::<Frame>();
+            return;
+        }
         app.insert_resource(quality)
             .insert_resource(Frame {
                 reduced,
@@ -91,7 +141,6 @@ impl Plugin for ToolVfx {
                     .after(crate::sound)
                     .in_set(Present),
             );
-        review::install(app);
     }
 }
 
@@ -138,7 +187,7 @@ impl Frame {
         }
 
         let impulse = matches!(s.id, "atem" | "feuerstock");
-        let free = s.aim == Aim::Free;
+        let free = matches!(s.aim, Aim::Free | Aim::Exposed);
         let new_free = free && self.previous == Aim::Idle;
         let touch = matches!(s.aim, Aim::Contact(_));
         self.age += dt;
@@ -158,15 +207,17 @@ impl Frame {
         let start = if impulse {
             new_free || (free && self.age >= s.interval) || (touch && s.pulse)
         } else {
-            new_free || (touch && (!self.active || self.previous == Aim::Free))
+            new_free || (touch && s.pulse && !self.active)
         };
         if start {
             self.age = 0.;
         }
-        if free || touch {
+        // A held tool first touching fresh snow lights on its receipt,
+        // never one fixed economy step before the corresponding cue.
+        if free || (touch && (start || self.active)) {
             if !impulse || start || self.active {
                 self.end = match s.aim {
-                    Aim::Free => Some(s.eye.translation + s.eye.forward() * s.reach),
+                    Aim::Free | Aim::Exposed => Some(s.eye.translation + s.eye.forward() * s.reach),
                     Aim::Contact(p) => Some(p),
                     _ => None,
                 };
@@ -243,6 +294,24 @@ mod tests {
             interval: 1.,
         }
     }
+    #[test]
+    fn dry_surface_can_only_continue_the_current_confirmed_voice() {
+        let mut c = LoopContact::default();
+        assert!(!c.valid(false, Aim::Exposed, 8, 11));
+        assert!(c.valid(true, Aim::Contact(Vec3::Y), 8, 12));
+        c.started(8, 12, true);
+        c.advance(8, 13);
+        assert!(c.valid(false, Aim::Exposed, 8, 13));
+        assert!(!c.valid(false, Aim::Exposed, 8, 14));
+        c.started(8, 14, true);
+        assert!(!c.valid(false, Aim::Exposed, 7, 14));
+        for loss in [Aim::Blocked, Aim::Free, Aim::Idle] {
+            c.started(8, 14, true);
+            assert!(!c.valid(false, loss, 8, 14));
+            assert!(!c.valid(false, Aim::Exposed, 8, 14));
+        }
+    }
+
     #[test]
     fn miss_block_stop_switch_and_receipts() {
         let mut f = Frame::default();
