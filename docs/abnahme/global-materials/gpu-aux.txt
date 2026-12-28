@@ -1,0 +1,2 @@
+GPU_AUX reticle Rgba8UnormSrgb 52 52 1 1
+GPU_AUX anonymous_r8 R8Unorm 1024 1024 1 1

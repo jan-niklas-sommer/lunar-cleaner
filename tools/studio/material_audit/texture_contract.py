@@ -8,6 +8,12 @@ import sys
 from urllib.parse import unquote
 
 ROOT = Path(__file__).resolve().parents[3]
+# Some Windows checkouts already use most of MAX_PATH before the deeply
+# nested LOD filename. Keep the extended prefix on disk paths only, never on
+# the portable runtime names or the GLB source names written into the audit.
+if sys.platform == "win32" and not str(ROOT).startswith("\\\\?\\"):
+    path = str(ROOT)
+    ROOT = Path("\\\\?\\UNC\\" + path[2:] if path.startswith("\\\\") else "\\\\?\\" + path)
 sys.path.insert(0, str(ROOT / 'tools'))
 import forest_preview_assets as stage
 

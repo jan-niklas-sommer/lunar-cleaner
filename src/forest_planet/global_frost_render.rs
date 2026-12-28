@@ -1,0 +1,2095 @@
+//! Native-facing opaque spherical snow mesh, independent of static earth
+//! chunk installation and materials. The canonical FrostSurface remains the
+//! only authority. Coarse samples are presentation, not exact 11 cm contours.
+//! Near callers can replace individual coarse triangles with bounded exact
+//! cell-clipped geometry without moving the underlying rendered earth.
+use crate::{
+    preview_streaming_mesh::{
+        ChunkGeometry, ChunkMeshSpec, LocalFrame, SurfaceMeshData, SurfaceVertex,
+    },
+    streaming::{ChunkEdge, ChunkGrid, ChunkId},
+    terrain::ForestTerrain,
+    thaw::{
+        FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FROST_VERSION, FULL_FROST, FrostCell, FrostFace,
+        FrostSurface, FrostTileKey, ThawDelta,
+    },
+};
+use bevy::{
+    math::{DVec2, DVec3},
+    prelude::Mesh,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+const MAX_VISIBLE_CHUNKS: usize = 1024;
+const MAX_DIRTY_KEYS: usize = 400_000;
+const MAX_CLEAR_PROBES_PER_CHUNK: usize = 131_072;
+const MAX_REFINEMENT_CELLS: usize = 65_536;
+const MAX_REFINED_VERTICES: usize = 262_144;
+const MAX_REFINED_INDICES: usize = 1_572_864;
+const EPS: f64 = 1e-10;
+
+fn frost_face(face: u8) -> Option<FrostFace> {
+    FrostFace::ALL.get(face as usize).copied()
+}
+/// ChunkGrid and FrostFace use *different* coordinate conventions. Project a
+/// real direction instead of reusing a chunk's UV. Explicit face also works
+/// at shared edges/corners where canonical FrostSurface ownership uses ties.
+fn raw_face_uv(face: FrostFace, d: DVec3) -> Option<DVec2> {
+    if !d.is_finite() {
+        return None;
+    }
+    let (a, u, v) = match face {
+        FrostFace::PosX => (d.x, -d.z, d.y),
+        FrostFace::NegX => (-d.x, d.z, d.y),
+        FrostFace::PosY => (d.y, d.x, -d.z),
+        FrostFace::NegY => (-d.y, d.x, d.z),
+        FrostFace::PosZ => (d.z, d.x, d.y),
+        FrostFace::NegZ => (-d.z, -d.x, d.y),
+    };
+    if a <= 0.0 {
+        return None;
+    }
+    Some(DVec2::new(u / a, v / a))
+}
+fn face_uv(face: FrostFace, d: DVec3) -> Option<DVec2> {
+    let uv = raw_face_uv(face, d)?;
+    if uv.abs().max_element() > 1.0 + 1e-9 {
+        return None;
+    }
+    Some(uv.clamp(DVec2::splat(-1.0), DVec2::ONE))
+}
+fn face_denom(face: FrostFace, d: DVec3) -> f64 {
+    match face {
+        FrostFace::PosX => d.x,
+        FrostFace::NegX => -d.x,
+        FrostFace::PosY => d.y,
+        FrostFace::NegY => -d.y,
+        FrostFace::PosZ => d.z,
+        FrostFace::NegZ => -d.z,
+    }
+}
+fn cell_coords(face: FrostFace, d: DVec3, n: u32) -> Option<DVec2> {
+    Some((face_uv(face, d)? + DVec2::ONE) * (0.5 * f64::from(n)))
+}
+
+/// Half-open canonical face cell rectangle. Uses the actual FrostFace chart,
+/// and is independent of render origin, camera and earth mesh LOD.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FrostCellRect {
+    pub face: FrostFace,
+    pub x0: u32,
+    pub x1: u32,
+    pub y0: u32,
+    pub y1: u32,
+}
+impl FrostCellRect {
+    pub fn cell_count(self) -> u64 {
+        u64::from(self.x1.saturating_sub(self.x0)) * u64::from(self.y1.saturating_sub(self.y0))
+    }
+    fn bounds(face: FrostFace, points: &[DVec2], n: u32, margin: u32) -> Result<Self, String> {
+        if points.is_empty() || points.iter().any(|p| !p.is_finite()) {
+            return Err("invalid frost projection".into());
+        }
+        let lo = points
+            .iter()
+            .copied()
+            .fold(DVec2::splat(f64::INFINITY), DVec2::min);
+        let hi = points
+            .iter()
+            .copied()
+            .fold(DVec2::splat(f64::NEG_INFINITY), DVec2::max);
+        let low = |v: f64| (v.floor().clamp(0.0, f64::from(n)) as u32).saturating_sub(margin);
+        let high = |v: f64| {
+            (v.ceil().clamp(0.0, f64::from(n)) as u32)
+                .saturating_add(margin)
+                .min(n)
+        };
+        let r = Self {
+            face,
+            x0: low(lo.x),
+            x1: high(hi.x),
+            y0: low(lo.y),
+            y1: high(hi.y),
+        };
+        if r.x0 >= r.x1 || r.y0 >= r.y1 {
+            return Err("degenerate frost cell rectangle".into());
+        }
+        Ok(r)
+    }
+    fn tile_bounds(self, edge: u32) -> (u32, u32, u32, u32) {
+        (
+            self.x0 / edge,
+            (self.x1 - 1) / edge,
+            self.y0 / edge,
+            (self.y1 - 1) / edge,
+        )
+    }
+}
+fn chunk_rect(grid: ChunkGrid, id: ChunkId, n: u32) -> Result<FrostCellRect, String> {
+    let (face, _, _) = grid.cell_coords(id).ok_or("unknown visible chunk")?;
+    let face = frost_face(face).ok_or("unknown FrostFace")?;
+    let bounds = grid.bounds(id).ok_or("invalid chunk bounds")?;
+    let coords = bounds.corners.map(|d| cell_coords(face, d, n));
+    let [Some(a), Some(b), Some(c), Some(d)] = coords else {
+        return Err("chunk/FrostFace projection mismatch".into());
+    };
+    // A changed fine cell can alter *display height* of the still-covered rim
+    // beyond its own cell. Conservatively route the maximum supported shoulder
+    // radius so an adjacent resident chunk cannot keep its old frozen rim.
+    // Coarse masks retain the original one-cell shared-sample margin.
+    let margin = if n > 8192 { MAX_BEVEL_PADDING } else { 1 };
+    FrostCellRect::bounds(face, &[a, b, c, d], n, margin)
+}
+fn chunk_rects(grid: ChunkGrid, id: ChunkId, n: u32) -> Result<Vec<FrostCellRect>, String> {
+    let own = chunk_rect(grid, id, n)?;
+    let mut result = vec![own];
+    for edge in ChunkEdge::ALL {
+        if let Some(neighbor) = grid.neighbor(id, edge) {
+            let other = chunk_rect(grid, neighbor, n)?;
+            if other.face != own.face {
+                result.push(other);
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Sparse dirty routing from host-issued changed tile keys only. No global
+/// FrostSurface snapshot/clone, no enumeration of hidden chunks or dense mask.
+#[derive(Clone, Debug)]
+pub struct DirtyFrostTiles {
+    radius_m: f64,
+    resolution: u32,
+    edge: u32,
+    version: u16,
+    rows: BTreeMap<(FrostFace, u32), BTreeSet<u32>>,
+    count: usize,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefinementTileSelection {
+    pub tiles: Vec<FrostTileKey>,
+    pub truncated: bool,
+}
+impl DirtyFrostTiles {
+    pub fn from_delta(delta: &ThawDelta) -> Result<Self, String> {
+        let n = delta.face_resolution;
+        let surface = FrostSurface::new(delta.radius_m, n)?;
+        let version = if n > 8192 {
+            FINE_FROST_VERSION
+        } else {
+            FROST_VERSION
+        };
+        if delta.version != version || n > FINE_FACE_RESOLUTION {
+            return Err("foreign frost dirty version".into());
+        }
+        let mut out = Self {
+            radius_m: delta.radius_m,
+            resolution: n,
+            edge: surface.tile_edge(),
+            version,
+            rows: BTreeMap::new(),
+            count: 0,
+        };
+        out.merge_delta(delta)?;
+        Ok(out)
+    }
+    pub fn merge_delta(&mut self, delta: &ThawDelta) -> Result<(), String> {
+        if delta.radius_m.to_bits() != self.radius_m.to_bits()
+            || delta.face_resolution != self.resolution
+            || delta.version != self.version
+        {
+            return Err("foreign frost dirty shape".into());
+        }
+        if delta.changed_tiles.len() > MAX_DIRTY_KEYS {
+            return Err("too many dirty frost keys; use bounded visible rebuild".into());
+        }
+        let mut extra = BTreeSet::new();
+        let max = self.resolution / self.edge;
+        for t in &delta.changed_tiles {
+            let k = t.key;
+            if k.x >= max || k.y >= max {
+                return Err("invalid dirty frost tile key".into());
+            }
+            if !self
+                .rows
+                .get(&(k.face, k.x))
+                .is_some_and(|ys| ys.contains(&k.y))
+            {
+                extra.insert(k);
+            }
+        }
+        if self.count + extra.len() > MAX_DIRTY_KEYS {
+            return Err("merged dirty frost key cap exceeded; use bounded visible rebuild".into());
+        }
+        self.count += extra.len();
+        for k in extra {
+            self.rows.entry((k.face, k.x)).or_default().insert(k.y);
+        }
+        Ok(())
+    }
+    pub fn len(&self) -> usize {
+        self.count
+    }
+    pub fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+    fn matches(&self, frost: &FrostSurface) -> bool {
+        self.radius_m.to_bits() == frost.radius_m().to_bits()
+            && self.resolution == frost.face_resolution()
+            && self.edge == frost.tile_edge()
+    }
+    pub fn intersects_rect(&self, rect: FrostCellRect) -> bool {
+        if rect.x0 >= rect.x1
+            || rect.y0 >= rect.y1
+            || rect.x1 > self.resolution
+            || rect.y1 > self.resolution
+        {
+            return false;
+        }
+        let (x0, x1, y0, y1) = rect.tile_bounds(self.edge);
+        self.rows
+            .range((rect.face, x0)..=(rect.face, x1))
+            .any(|(_, ys)| ys.range(y0..=y1).next().is_some())
+    }
+    /// Dirty-cell selection for the real fine shoulder, including those on
+    /// neighboring cube faces. The canonical cell_rect alone is insufficient:
+    /// its still-covered neighbour may have changed display depth as well.
+    pub fn intersects_refinement(
+        &self,
+        triangle: &RefinementTriangle,
+    ) -> Result<bool, RefinementError> {
+        if self.resolution != triangle.face_resolution
+            || self.radius_m.to_bits() != triangle.radius_m.to_bits()
+        {
+            return Err(RefinementError::InvalidInput);
+        }
+        Ok(triangle
+            .shoulder_rects()?
+            .into_iter()
+            .any(|r| self.intersects_rect(r)))
+    }
+    pub fn intersects_chunk(&self, grid: ChunkGrid, id: ChunkId) -> Result<bool, String> {
+        Ok(chunk_rects(grid, id, self.resolution)?
+            .into_iter()
+            .any(|r| self.intersects_rect(r)))
+    }
+    /// Call with the actual resident/visible chunk IDs. At most these IDs and
+    /// their four edge neighbors' ranges are considered; no all-planet walk.
+    pub fn dirty_visible_chunks(
+        &self,
+        grid: ChunkGrid,
+        visible: &[ChunkId],
+    ) -> Result<Vec<ChunkId>, String> {
+        if visible.len() > MAX_VISIBLE_CHUNKS {
+            return Err("visible frost chunk cap exceeded".into());
+        }
+        let mut dirty = BTreeSet::new();
+        for &id in visible {
+            if self.intersects_chunk(grid, id)? {
+                dirty.insert(id);
+            }
+        }
+        Ok(dirty.into_iter().collect())
+    }
+    /// Specific near-refinement hook. Return exact canonical dirty keys in
+    /// the chunk and conservative cross-face neighbors, not a resampled mask.
+    /// Truncated means refine only a budgeted subset or defer; never mark the
+    /// unreturned cells as clear or claim exact contour there.
+    pub fn tiles_for_chunk(
+        &self,
+        grid: ChunkGrid,
+        id: ChunkId,
+        max_tiles: usize,
+    ) -> Result<RefinementTileSelection, String> {
+        if max_tiles == 0 || max_tiles > MAX_DIRTY_KEYS {
+            return Err("invalid refinement tile limit".into());
+        }
+        let mut keys = BTreeSet::new();
+        let mut truncated = false;
+        'ranges: for rect in chunk_rects(grid, id, self.resolution)? {
+            let (x0, x1, y0, y1) = rect.tile_bounds(self.edge);
+            for (&(face, x), ys) in self.rows.range((rect.face, x0)..=(rect.face, x1)) {
+                for &y in ys.range(y0..=y1) {
+                    let k = FrostTileKey { face, x, y };
+                    if !keys.contains(&k) {
+                        if keys.len() == max_tiles {
+                            truncated = true;
+                            break 'ranges;
+                        }
+                        keys.insert(k);
+                    }
+                }
+            }
+        }
+        Ok(RefinementTileSelection {
+            tiles: keys.into_iter().collect(),
+            truncated,
+        })
+    }
+}
+
+/// Display-only uniform normal displacement. Zero frost stays exactly on the
+/// immutable earth triangle; clear polygons are removed from the index mesh,
+/// not made transparent or used as a second physical support surface.
+pub fn displaced_snow_vertex(base: SurfaceVertex, depth: u8, nominal: f64) -> SurfaceVertex {
+    let mut snow = base;
+    snow.body_position += base.body_normal * (nominal * f64::from(depth) / f64::from(FULL_FROST));
+    snow
+}
+fn sample_depth(frost: &FrostSurface, v: SurfaceVertex) -> Result<u8, String> {
+    frost
+        .frost_at(v.direction)
+        .ok_or("invalid earth frost direction".into())
+}
+
+fn cross(a: DVec2, b: DVec2) -> f64 {
+    a.perp_dot(b)
+}
+fn polygon_area(p: &[DVec2]) -> f64 {
+    if p.len() < 3 {
+        return 0.0;
+    }
+    let origin = p[0];
+    p[1..]
+        .windows(2)
+        .map(|w| cross(w[0] - origin, w[1] - origin))
+        .sum::<f64>()
+        * 0.5
+}
+fn clip(p: &[DVec2], value: impl Fn(DVec2) -> f64) -> Vec<DVec2> {
+    let mut out = Vec::new();
+    let Some(&last) = p.last() else {
+        return out;
+    };
+    let (mut prev, mut a) = (last, value(last));
+    for &next in p {
+        let b = value(next);
+        if (a >= 0.0) != (b >= 0.0) {
+            out.push(prev.lerp(next, (a / (a - b)).clamp(0.0, 1.0)));
+        }
+        if b >= 0.0 {
+            out.push(next);
+        }
+        prev = next;
+        a = b;
+    }
+    out
+}
+fn clip_rect(t: &[DVec2; 3], x0: f64, x1: f64, y0: f64, y1: f64) -> Vec<DVec2> {
+    let p = clip(t, |p| p.x - x0);
+    let p = clip(&p, |p| x1 - p.x);
+    let p = clip(&p, |p| p.y - y0);
+    let mut p = clip(&p, |p| y1 - p.y);
+    p.dedup_by(|a, b| a.distance_squared(*b) <= 1e-20);
+    if p.len() > 1 && p[0].distance_squared(*p.last().unwrap()) <= 1e-20 {
+        p.pop();
+    }
+    p
+}
+
+/// One actual outward-wound earth triangle and its canonical cube-cell
+/// projection. The refiner receives the exact *rendered* static support,
+/// nominal snow thickness and original shared boundaries. It never writes
+/// back to ChunkGeometry or authoritative terrain/frost.
+#[derive(Clone, Debug)]
+pub struct RefinementTriangle {
+    pub chunk: ChunkId,
+    pub triangle_index: usize,
+    pub source: [SurfaceVertex; 3],
+    pub cell_triangle: [DVec2; 3],
+    pub cell_rect: FrostCellRect,
+    pub canonical_depth: [u8; 3],
+    pub nominal_thickness_m: f64,
+    pub face_resolution: u32,
+    pub radius_m: f64,
+}
+impl RefinementTriangle {
+    fn new(
+        chunk: ChunkId,
+        triangle_index: usize,
+        face: FrostFace,
+        source: [SurfaceVertex; 3],
+        frost: &FrostSurface,
+        nominal: f64,
+    ) -> Result<Self, String> {
+        let n = frost.face_resolution();
+        let mapped = source.map(|v| cell_coords(face, v.direction, n));
+        let [Some(a), Some(b), Some(c)] = mapped else {
+            return Err("earth triangle crosses unexpected FrostFace".into());
+        };
+        let cell_triangle = [a, b, c];
+        if polygon_area(&cell_triangle).abs() <= EPS {
+            return Err("degenerate projected earth triangle".into());
+        }
+        let rect = FrostCellRect::bounds(face, &cell_triangle, n, 0)?;
+        let canonical_depth = [
+            sample_depth(frost, source[0])?,
+            sample_depth(frost, source[1])?,
+            sample_depth(frost, source[2])?,
+        ];
+        Ok(Self {
+            chunk,
+            triangle_index,
+            source,
+            cell_triangle,
+            cell_rect: rect,
+            canonical_depth,
+            nominal_thickness_m: nominal,
+            face_resolution: frost.face_resolution(),
+            radius_m: frost.radius_m(),
+        })
+    }
+    /// Canonical cell search ranges needed for exact footprint plus the
+    /// display-only geometric shoulder. Calling this does not scan cells.
+    pub fn shoulder_rects(&self) -> Result<Vec<FrostCellRect>, RefinementError> {
+        if self.face_resolution > 8192 {
+            bevel_search_rects(self)
+        } else {
+            Ok(vec![self.cell_rect])
+        }
+    }
+    fn barycentric(&self, p: DVec2) -> Option<[f64; 3]> {
+        let [a, b, c] = self.cell_triangle;
+        let denom = cross(b - a, c - a);
+        if denom.abs() <= EPS {
+            return None;
+        }
+        let w = [
+            cross(b - p, c - p) / denom,
+            cross(c - p, a - p) / denom,
+            cross(a - p, b - p) / denom,
+        ];
+        if w.iter()
+            .any(|v| !v.is_finite() || *v < -1e-8 || *v > 1.0 + 1e-8)
+        {
+            return None;
+        }
+        Some(w)
+    }
+    fn support_weights(&self, p: DVec2) -> Option<[f64; 3]> {
+        // Gnomonic cell coordinates are ratios of body coordinates. Convert
+        // their barycentric weights to perspective-correct weights on the
+        // *actual straight rendered earth triangle*, not a newly invented
+        // higher-resolution support that could float/clip into the old mesh.
+        let bary = self.barycentric(p)?;
+        let mut w = std::array::from_fn::<_, 3, _>(|i| {
+            bary[i].clamp(0.0, 1.0) / face_denom(self.cell_rect.face, self.source[i].body_position)
+        });
+        let total = w.iter().sum::<f64>();
+        if !total.is_finite() || total <= 0.0 {
+            return None;
+        }
+        for t in &mut w {
+            *t /= total;
+        }
+        Some(w)
+    }
+    /// A canonical face-cell-space point mapped to the unchanged rendered base
+    /// triangle, with shared-edge normal interpolation. Actual physical ground
+    /// remains ForestTerrain, as with the original ChunkGeometry.
+    pub fn support_at(&self, p: DVec2) -> Option<SurfaceVertex> {
+        let w = self.support_weights(p)?;
+        let body_position = self
+            .source
+            .iter()
+            .zip(w)
+            .map(|(v, s)| v.body_position * s)
+            .sum::<DVec3>();
+        let body_normal = self
+            .source
+            .iter()
+            .zip(w)
+            .map(|(v, s)| v.body_normal * s)
+            .sum::<DVec3>()
+            .try_normalize()?;
+        let direction = body_position.try_normalize()?;
+        let uv0 = std::array::from_fn(|j| {
+            self.source
+                .iter()
+                .zip(w)
+                .map(|(v, s)| f64::from(v.uv0[j]) * s)
+                .sum::<f64>() as f32
+        });
+        let support_elevation_m = self
+            .source
+            .iter()
+            .zip(w)
+            .map(|(v, s)| v.support_elevation_m * s)
+            .sum();
+        let moisture = self
+            .source
+            .iter()
+            .zip(w)
+            .map(|(v, s)| f64::from(v.moisture) * s)
+            .sum::<f64>() as f32;
+        let biggest = (0..3).max_by(|&a, &b| w[a].total_cmp(&w[b])).unwrap();
+        Some(SurfaceVertex {
+            body_position,
+            body_normal,
+            direction,
+            uv0,
+            support_elevation_m,
+            moisture,
+            water_kind: self.source[biggest].water_kind,
+        })
+    }
+    fn refined_vertex(
+        &self,
+        p: DVec2,
+        depth: u8,
+        displayed_depth: f64,
+        preserve_coarse_edges: [bool; 3],
+    ) -> Result<SurfaceVertex, RefinementError> {
+        let base = self.support_at(p).ok_or(RefinementError::InvalidInput)?;
+        let bary = self.barycentric(p).ok_or(RefinementError::InvalidInput)?;
+        let mut snow = base;
+        snow.body_position +=
+            base.body_normal * (self.nominal_thickness_m * displayed_depth / f64::from(FULL_FROST));
+        // Boundary contract: AB, BC, CA. On an unrefined neighbor's edge,
+        // preserve the exact coarse shell chord. If its scalar disagrees,
+        // defer until both triangles can be refined atomically.
+        for (edge, (a, b, opposite)) in [(0, 1, 2), (1, 2, 0), (2, 0, 1)].into_iter().enumerate() {
+            if preserve_coarse_edges[edge] && bary[opposite].abs() <= 1e-8 {
+                if depth != self.canonical_depth[a]
+                    || depth != self.canonical_depth[b]
+                    || (displayed_depth - f64::from(depth)).abs() > 1e-6
+                {
+                    return Err(RefinementError::NeedRefinedNeighbor);
+                }
+                let weights = self
+                    .support_weights(p)
+                    .ok_or(RefinementError::InvalidInput)?;
+                let coarse_a = displaced_snow_vertex(
+                    self.source[a],
+                    self.canonical_depth[a],
+                    self.nominal_thickness_m,
+                );
+                let coarse_b = displaced_snow_vertex(
+                    self.source[b],
+                    self.canonical_depth[b],
+                    self.nominal_thickness_m,
+                );
+                let denom = weights[a] + weights[b];
+                if denom <= 0.0 {
+                    return Err(RefinementError::InvalidInput);
+                }
+                snow.body_position = coarse_a.body_position * (weights[a] / denom)
+                    + coarse_b.body_position * (weights[b] / denom);
+            }
+        }
+        Ok(snow)
+    }
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RefinementError {
+    InvalidInput,
+    WorkLimit,
+    NeedRefinedNeighbor,
+}
+/// A complete replacement top surface for one selected coarse triangle.
+/// Every zero canonical rectangle is omitted exactly. Nonzero polygons keep
+/// their exact footprint; display-only shoulder height tapers toward nearby
+/// lower cells along the immutable support normal. Adjacent equal-depth cells
+/// are merged first, then split only where this shoulder affects them.
+/// Projected area is a geometric witness in cube-cell units, not paid m².
+/// No transparency or additional holes. Boundary policy prevents cracks
+/// against unrefined coarse neighbors.
+#[derive(Debug)]
+pub struct ExactRefinement {
+    mesh: SurfaceMeshData,
+    pub scanned_cells: usize,
+    pub clear_projected_cells2: f64,
+    pub covered_projected_cells2: f64,
+}
+impl ExactRefinement {
+    pub fn mesh(&self) -> &SurfaceMeshData {
+        &self.mesh
+    }
+}
+#[derive(Clone, Copy)]
+struct DepthRect {
+    x0: u32,
+    x1: u32,
+    y0: u32,
+    y1: u32,
+    depth: u8,
+}
+// A short physical shoulder is independent of the chart orientation. Search
+// adjacent cube faces too: two refined triangles see the same lower-cell
+// field at a seam, without adding a second FrostSurface or changing cell IDs.
+const MAX_BEVEL_REGIONS: usize = 512;
+const MAX_BEVEL_PADDING: u32 = 128;
+const MAX_BEVEL_CHECKS: usize = 2_000_000;
+
+fn depth_rectangles(
+    r: FrostCellRect,
+    frost: &FrostSurface,
+) -> Result<Vec<DepthRect>, RefinementError> {
+    let mut active: BTreeMap<(u32, u32, u8), DepthRect> = BTreeMap::new();
+    let mut rects = Vec::new();
+    for y in r.y0..r.y1 {
+        let mut next = BTreeMap::new();
+        let mut x0 = r.x0;
+        let mut previous = None;
+        for x in r.x0..=r.x1 {
+            let depth = if x == r.x1 {
+                None
+            } else {
+                Some(
+                    frost
+                        .frost_cell(FrostCell { face: r.face, x, y })
+                        .ok_or(RefinementError::InvalidInput)?,
+                )
+            };
+            if depth != previous {
+                if let Some(depth) = previous {
+                    let key = (x0, x, depth);
+                    let mut rect = active.remove(&key).unwrap_or(DepthRect {
+                        x0,
+                        x1: x,
+                        y0: y,
+                        y1: y + 1,
+                        depth,
+                    });
+                    rect.y1 = y + 1;
+                    next.insert(key, rect);
+                }
+                x0 = x;
+                previous = depth;
+            }
+        }
+        rects.extend(active.into_values());
+        active = next;
+    }
+    rects.extend(active.into_values());
+    Ok(rects)
+}
+
+fn direction_at(face: FrostFace, point: DVec2, n: u32) -> DVec3 {
+    let uv = point * (2.0 / f64::from(n)) - DVec2::ONE;
+    face.direction(uv.x, uv.y)
+}
+fn rect_corners(rect: DepthRect) -> [DVec2; 4] {
+    let (x0, x1, y0, y1) = (
+        rect.x0 as f64,
+        rect.x1 as f64,
+        rect.y0 as f64,
+        rect.y1 as f64,
+    );
+    [
+        DVec2::new(x0, y0),
+        DVec2::new(x1, y0),
+        DVec2::new(x1, y1),
+        DVec2::new(x0, y1),
+    ]
+}
+
+#[derive(Clone, Copy)]
+struct BevelRegion {
+    face: FrostFace,
+    rect: DepthRect,
+    corners: [DVec3; 4],
+}
+impl BevelRegion {
+    fn new(face: FrostFace, rect: DepthRect, n: u32) -> Self {
+        Self {
+            face,
+            rect,
+            corners: rect_corners(rect).map(|p| direction_at(face, p, n)),
+        }
+    }
+    /// Euclidean distance on the reference sphere to the spherical cell
+    /// rectangle. Its edges are minor great-circle arcs, so the closest point
+    /// on the edge is found by projecting onto its plane, then checking that
+    /// it lies on the arc. Works identically when queried from either face.
+    fn distance_m(self, dir: DVec3, n: u32, radius: f64) -> f64 {
+        if let Some(p) = cell_coords(self.face, dir, n) {
+            if p.x >= f64::from(self.rect.x0) - EPS
+                && p.x <= f64::from(self.rect.x1) + EPS
+                && p.y >= f64::from(self.rect.y0) - EPS
+                && p.y <= f64::from(self.rect.y1) + EPS
+            {
+                return 0.;
+            }
+        }
+        let mut distance = f64::INFINITY;
+        for i in 0..4 {
+            let a = self.corners[i];
+            let b = self.corners[(i + 1) % 4];
+            distance = distance.min(a.distance(dir)).min(b.distance(dir));
+            if let Some(normal) = a.cross(b).try_normalize() {
+                if let Some(q) = (dir - normal * dir.dot(normal)).try_normalize() {
+                    if a.cross(q).dot(normal) >= -1e-12 && q.cross(b).dot(normal) >= -1e-12 {
+                        distance = distance.min(q.distance(dir));
+                    }
+                }
+            }
+        }
+        distance * radius
+    }
+}
+
+struct BevelField {
+    width_m: f64,
+    n: u32,
+    radius_m: f64,
+    lowers: Vec<BevelRegion>,
+    checks: usize,
+}
+impl BevelField {
+    fn spend(&mut self, count: usize) -> Result<(), RefinementError> {
+        self.checks = self.checks.saturating_add(count);
+        if self.checks > MAX_BEVEL_CHECKS {
+            return Err(RefinementError::WorkLimit);
+        }
+        Ok(())
+    }
+    fn displayed_depth(&mut self, dir: DVec3, canonical: u8) -> Result<f64, RefinementError> {
+        if canonical == 0 {
+            return Ok(0.);
+        }
+        self.spend(self.lowers.len())?;
+        let mut depth = f64::from(canonical);
+        for &low in &self.lowers {
+            if f64::from(low.rect.depth) >= depth {
+                continue;
+            }
+            let t = (low.distance_m(dir, self.n, self.radius_m) / self.width_m).clamp(0., 1.);
+            let smooth = t * t * (3. - 2. * t);
+            // Fixed upper envelope (not canonical depth) makes the displayed
+            // height continuous even where three different scalar cells meet.
+            let d = f64::from(low.rect.depth);
+            depth = depth.min(d + (f64::from(FULL_FROST) - d) * smooth);
+        }
+        Ok(depth)
+    }
+    /// Conservative spherical bound: a rectangle's corner chord distances
+    /// bound the entire minor-arc rectangle as it lies in a single cube face.
+    fn affects(&mut self, face: FrostFace, rect: DepthRect) -> Result<bool, RefinementError> {
+        self.spend(self.lowers.len())?;
+        if self.lowers.is_empty() || rect.depth == 0 {
+            return Ok(false);
+        }
+        let corners = rect_corners(rect).map(|p| direction_at(face, p, self.n));
+        let center = direction_at(
+            face,
+            (DVec2::new(rect.x0 as f64, rect.y0 as f64)
+                + DVec2::new(rect.x1 as f64, rect.y1 as f64))
+                * 0.5,
+            self.n,
+        );
+        // Triangle inequality; factor 2 makes the bound conservative even for
+        // off-centre gnomonic charts near an edge, at negligible near cost.
+        let reach = corners
+            .iter()
+            .map(|&p| p.distance(center) * self.radius_m)
+            .fold(0., f64::max)
+            * 2.0
+            + self.width_m;
+        Ok(self.lowers.iter().any(|&low| {
+            low.rect.depth < rect.depth && low.distance_m(center, self.n, self.radius_m) <= reach
+        }))
+    }
+}
+
+fn bevel_search_rects(t: &RefinementTriangle) -> Result<Vec<FrostCellRect>, RefinementError> {
+    // Derivative of the gnomonic projection is bounded on and immediately
+    // beyond its chart. Use a generous 4x margin, in cells, for the 15cm
+    // physical width and search up to all six charts for exact cube seams.
+    let padding = (4.0 * t.nominal_thickness_m * f64::from(t.face_resolution) / (2.0 * t.radius_m))
+        .ceil() as u32
+        + 2;
+    if padding > MAX_BEVEL_PADDING {
+        return Err(RefinementError::WorkLimit);
+    }
+    let mut out = Vec::new();
+    let n = f64::from(t.face_resolution);
+    let p = f64::from(padding);
+    for face in FrostFace::ALL {
+        let points = t
+            .source
+            .map(|v| raw_face_uv(face, v.direction).map(|uv| (uv + DVec2::ONE) * (0.5 * n)));
+        let [Some(a), Some(b), Some(c)] = points else {
+            continue;
+        };
+        let lo = a.min(b).min(c);
+        let hi = a.max(b).max(c);
+        if lo.x > n + p || lo.y > n + p || hi.x < -p || hi.y < -p {
+            continue;
+        }
+        if let Ok(r) = FrostCellRect::bounds(face, &[a, b, c], t.face_resolution, padding) {
+            out.push(r);
+        }
+    }
+    if !out.iter().any(|r| r.face == t.cell_rect.face) {
+        return Err(RefinementError::InvalidInput);
+    }
+    Ok(out)
+}
+
+// Every fine leaf boundary is cut at *all* integer canonical grid-line
+// intersections, including coarse source triangle edges. Adaptive rectangle
+// partitions can therefore never leave a curved-height hanging point on a
+// longer independently tessellated chord. Across cube seams neighbouring
+// charts agree on integer edge samples (possibly reversed or axis-swapped).
+// Preserved coarse edges still interpolate the exact original shell chord.
+const STITCH_EPS_CELL: f64 = 1e-7;
+fn stitched_boundary(poly: &[DVec2]) -> Result<Vec<DVec2>, RefinementError> {
+    let mut out = Vec::new();
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        let ab = b - a;
+        let len = ab.length();
+        if !len.is_finite() {
+            return Err(RefinementError::InvalidInput);
+        }
+        if len <= EPS {
+            continue;
+        }
+        out.push(a);
+        let mut crossings = Vec::<f64>::new();
+        for axis in 0..2 {
+            if ab[axis].abs() <= EPS {
+                continue;
+            }
+            let lo = a[axis].min(b[axis]).ceil() as i64;
+            let hi = a[axis].max(b[axis]).floor() as i64;
+            if hi < lo {
+                continue;
+            }
+            if hi.saturating_sub(lo) as usize > MAX_REFINED_VERTICES {
+                return Err(RefinementError::WorkLimit);
+            }
+            for k in lo..=hi {
+                let t = (k as f64 - a[axis]) / ab[axis];
+                if t * len > STITCH_EPS_CELL && (1. - t) * len > STITCH_EPS_CELL {
+                    crossings.push(t);
+                }
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        crossings.dedup_by(|a, b| (*a - *b).abs() * len <= STITCH_EPS_CELL);
+        if out.len() + crossings.len() > MAX_REFINED_VERTICES {
+            return Err(RefinementError::WorkLimit);
+        }
+        out.extend(crossings.into_iter().map(|t| a.lerp(b, t)));
+    }
+    Ok(out)
+}
+
+fn emit_rect(
+    triangle: &RefinementTriangle,
+    rect: DepthRect,
+    mut field: Option<&mut BevelField>,
+    preserve: [bool; 3],
+    out: &mut ExactRefinement,
+) -> Result<(), RefinementError> {
+    let poly = clip_rect(
+        &triangle.cell_triangle,
+        rect.x0 as f64,
+        rect.x1 as f64,
+        rect.y0 as f64,
+        rect.y1 as f64,
+    );
+    let area = polygon_area(&poly).abs();
+    if poly.len() < 3 || area <= EPS {
+        return Ok(());
+    }
+    let influenced = match field.as_mut() {
+        Some(f) => f.affects(triangle.cell_rect.face, rect)?,
+        None => false,
+    };
+    // Exact partition only where the shoulder is present. Uniform areas still
+    // use merged rectangles. On the fine grid one base cell is ~1.5cm at face
+    // centre; no long triangles stretch all the way across a micro-thaw rim.
+    let w = rect.x1 - rect.x0;
+    let h = rect.y1 - rect.y0;
+    if influenced && (w > 1 || h > 1) {
+        let (a, b) = if w >= h && w > 1 {
+            let m = rect.x0 + w / 2;
+            (DepthRect { x1: m, ..rect }, DepthRect { x0: m, ..rect })
+        } else {
+            let m = rect.y0 + h / 2;
+            (DepthRect { y1: m, ..rect }, DepthRect { y0: m, ..rect })
+        };
+        emit_rect(triangle, a, field.as_deref_mut(), preserve, out)?;
+        return emit_rect(triangle, b, field, preserve, out);
+    }
+    // A fan anchored at the *interior* retains every collinear stitched
+    // boundary segment. A boundary-anchored fan would silently skip those
+    // segments and reintroduce a long edge. Clear polygons need no geometry.
+    let stitched = field.is_some() && rect.depth != 0;
+    let use_center = influenced || stitched;
+    let center = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+    let mut points = if stitched {
+        stitched_boundary(&poly)?
+    } else {
+        poly
+    };
+    let polygon_len = points.len();
+    if use_center {
+        // A cell enclosed in clear neighbours can also have zero height at
+        // every corner; a centre sample retains its nonzero interior coating.
+        points.push(center);
+    }
+    let mut verts = Vec::with_capacity(points.len());
+    for &p in &points {
+        let dir = direction_at(triangle.cell_rect.face, p, triangle.face_resolution);
+        let depth = match field.as_mut() {
+            Some(f) => f.displayed_depth(dir, rect.depth)?,
+            None => f64::from(rect.depth),
+        };
+        verts.push(triangle.refined_vertex(p, rect.depth, depth, preserve)?);
+    }
+    // Validate preserved coarse edges even for clear rectangles before omit.
+    if rect.depth == 0 {
+        out.clear_projected_cells2 += area;
+        return Ok(());
+    }
+    out.covered_projected_cells2 += area;
+    let triangle_count = if use_center {
+        polygon_len
+    } else {
+        polygon_len - 2
+    };
+    if out.mesh.vertices.len() + verts.len() > MAX_REFINED_VERTICES
+        || out.mesh.indices.len() + triangle_count * 3 > MAX_REFINED_INDICES
+    {
+        return Err(RefinementError::WorkLimit);
+    }
+    let first = out.mesh.vertices.len() as u32;
+    out.mesh.vertices.extend(verts);
+    if use_center {
+        let c = polygon_len;
+        for i in 0..polygon_len {
+            let j = (i + 1) % polygon_len;
+            if cross(points[j] - points[i], points[c] - points[i]).abs() > EPS {
+                out.mesh
+                    .indices
+                    .extend([first + i as u32, first + j as u32, first + c as u32]);
+            }
+        }
+    } else {
+        for i in 1..polygon_len - 1 {
+            if cross(points[i] - points[0], points[i + 1] - points[0]).abs() > EPS {
+                out.mesh
+                    .indices
+                    .extend([first, first + i as u32, first + i as u32 + 1]);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Actual bounded micro contour, e.g. one/two near triangles touched by an
+/// 11cm breath. `preserve_coarse_edges=[true;3]` is safe for an isolated
+/// triangle. If a changed cell OR its opaque height shoulder reaches one such
+/// edge this returns NeedRefinedNeighbor; caller can stage both sides and pass
+/// false for their shared edge in the same activation group. Never suppress
+/// the coarse triangle if this returns an error. Work count includes the
+/// canonical shoulder search, and is bounded by the supplied cell budget.
+pub fn refine_exact(
+    triangle: &RefinementTriangle,
+    frost: &FrostSurface,
+    max_cells: usize,
+    preserve_coarse_edges: [bool; 3],
+) -> Result<ExactRefinement, RefinementError> {
+    let r = triangle.cell_rect;
+    if triangle.face_resolution != frost.face_resolution()
+        || triangle.radius_m.to_bits() != frost.radius_m().to_bits()
+        || r.x1 > frost.face_resolution()
+        || r.y1 > frost.face_resolution()
+    {
+        return Err(RefinementError::InvalidInput);
+    }
+    // Older coarse masks keep the exact-cell renderer. The geometric shoulder
+    // is enabled for ForestSurface's fine profile, not fabricated by opacity.
+    let fine = frost.face_resolution() > 8192;
+    let search = triangle.shoulder_rects()?;
+    let count = search.iter().map(|q| q.cell_count()).sum::<u64>();
+    if max_cells == 0 || count > max_cells.min(MAX_REFINEMENT_CELLS) as u64 {
+        return Err(RefinementError::WorkLimit);
+    }
+    let mut rects = Vec::new();
+    let mut field = BevelField {
+        width_m: triangle.nominal_thickness_m,
+        n: triangle.face_resolution,
+        radius_m: triangle.radius_m,
+        lowers: Vec::new(),
+        checks: 0,
+    };
+    for search_rect in search {
+        let found = depth_rectangles(search_rect, frost)?;
+        if fine {
+            for &rect in &found {
+                if rect.depth < FULL_FROST {
+                    if field.lowers.len() == MAX_BEVEL_REGIONS {
+                        return Err(RefinementError::WorkLimit);
+                    }
+                    field
+                        .lowers
+                        .push(BevelRegion::new(search_rect.face, rect, field.n));
+                }
+            }
+        }
+        if search_rect.face == r.face {
+            rects = found;
+        }
+    }
+    let mut out = ExactRefinement {
+        mesh: SurfaceMeshData::default(),
+        scanned_cells: count as usize,
+        clear_projected_cells2: 0.,
+        covered_projected_cells2: 0.,
+    };
+    for rect in rects {
+        emit_rect(
+            triangle,
+            rect,
+            if fine { Some(&mut field) } else { None },
+            preserve_coarse_edges,
+            &mut out,
+        )?;
+    }
+    Ok(out)
+}
+
+// Clear certification reads only bounded actual tile/cell queries. A whole
+// clear marker proves every canonical cell within it; omitted/mixed tiles do
+// not. Geometric clipping avoids falsely retaining large unrelated bbox areas.
+enum ClearProof {
+    Clear,
+    NonClear { point: DVec2, depth: u8 },
+    Unresolved,
+}
+fn prove_clear(t: &RefinementTriangle, frost: &FrostSurface, budget: &mut usize) -> ClearProof {
+    let r = t.cell_rect;
+    let edge = frost.tile_edge();
+    let (tx0, tx1, ty0, ty1) = r.tile_bounds(edge);
+    for tx in tx0..=tx1 {
+        for ty in ty0..=ty1 {
+            if *budget == 0 {
+                return ClearProof::Unresolved;
+            }
+            *budget -= 1;
+            let x0 = (tx * edge).max(r.x0);
+            let x1 = ((tx + 1) * edge).min(r.x1);
+            let y0 = (ty * edge).max(r.y0);
+            let y1 = ((ty + 1) * edge).min(r.y1);
+            let tile_poly = clip_rect(
+                &t.cell_triangle,
+                f64::from(x0),
+                f64::from(x1),
+                f64::from(y0),
+                f64::from(y1),
+            );
+            if tile_poly.is_empty() {
+                continue;
+            }
+            match frost.tile_is_clear(FrostTileKey {
+                face: r.face,
+                x: tx,
+                y: ty,
+            }) {
+                Some(true) => continue,
+                Some(false) => {}
+                None => return ClearProof::Unresolved,
+            }
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    if *budget == 0 {
+                        return ClearProof::Unresolved;
+                    }
+                    *budget -= 1;
+                    let Some(depth) = frost.frost_cell(FrostCell { face: r.face, x, y }) else {
+                        return ClearProof::Unresolved;
+                    };
+                    if depth == 0 {
+                        continue;
+                    }
+                    let poly = clip_rect(
+                        &t.cell_triangle,
+                        f64::from(x),
+                        f64::from(x + 1),
+                        f64::from(y),
+                        f64::from(y + 1),
+                    );
+                    if poly.is_empty() {
+                        continue;
+                    }
+                    // Treat a numerically unresolved touching nonzero cell as
+                    // unresolved, not certification of a false clear polygon.
+                    if polygon_area(&poly).abs() <= EPS {
+                        return ClearProof::Unresolved;
+                    }
+                    let point = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+                    return ClearProof::NonClear { point, depth };
+                }
+            }
+        }
+    }
+    ClearProof::Clear
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlobalFrostStats {
+    pub earth_vertices: usize,
+    pub earth_triangles: usize,
+    pub coarse_triangles: usize,
+    pub omitted_clear_triangles: usize,
+    /// All coarse corners are clear but not all interior cells were certified.
+    /// A conservative opaque wedge remains; exact near refinement is needed.
+    pub unresolved_coarse_triangles: usize,
+    pub refined_triangles: usize,
+    pub deferred_refinements: usize,
+    pub scanned_refinement_cells: usize,
+    pub clear_probes: usize,
+    pub refinement_budget_exhausted: bool,
+    /// Measured largest actual base triangle edge, not a fine contour claim.
+    pub max_coarse_edge_m: f64,
+}
+#[derive(Clone, Debug)]
+pub struct GlobalFrostShell {
+    pub spec: ChunkMeshSpec,
+    pub chunk_origin_body: DVec3,
+    pub shell: SurfaceMeshData,
+    pub stats: GlobalFrostStats,
+    pub refined_triangles: Vec<usize>,
+    radius_m: f64,
+    terrain_seed: u64,
+    terrain_settings: crate::terrain::ForestTerrainSettings,
+    nominal: f64,
+}
+type Refiner<'a> = dyn FnMut(
+        &RefinementTriangle,
+        &FrostSurface,
+        usize,
+    ) -> Result<Option<ExactRefinement>, RefinementError>
+    + 'a;
+impl GlobalFrostShell {
+    pub fn build(
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        nominal: f64,
+    ) -> Result<Self, String> {
+        Self::build_impl(geometry, terrain, frost, nominal, None)
+    }
+    /// Caller can select exact near triangles by cell_rect, dirty tile keys,
+    /// observer radius, or retain previous `refined_triangles`. The callback
+    /// receives its remaining *chunk* cell budget and should call refine_exact.
+    /// Only successful full replacements suppress their coarse triangle.
+    pub fn build_with_refinement(
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        nominal: f64,
+        mut refine: impl FnMut(
+            &RefinementTriangle,
+            &FrostSurface,
+            usize,
+        ) -> Result<Option<ExactRefinement>, RefinementError>,
+    ) -> Result<Self, String> {
+        Self::build_impl(geometry, terrain, frost, nominal, Some(&mut refine))
+    }
+    fn build_impl(
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        nominal: f64,
+        mut refine: Option<&mut Refiner<'_>>,
+    ) -> Result<Self, String> {
+        if terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
+            return Err("Forest snow/terrain reference radius mismatch".into());
+        }
+        if !nominal.is_finite() || nominal <= 0.0 || nominal > terrain.radius_m() * 0.1 {
+            return Err("invalid nominal snow thickness".into());
+        }
+        let grid = ChunkGrid::new(geometry.spec.grid_side).map_err(str::to_owned)?;
+        geometry.spec.validate(grid).map_err(str::to_owned)?;
+        let face = frost_face(
+            grid.cell_coords(geometry.spec.id)
+                .ok_or("invalid snow chunk")?
+                .0,
+        )
+        .ok_or("invalid FrostFace")?;
+        let earth = &geometry.earth;
+        let n = usize::from(geometry.spec.segments) + 1;
+        if earth.vertices.is_empty()
+            || earth.vertices.len() > n * n
+            || earth.indices.len() % 3 != 0
+            || earth.indices.len() > 6 * (n - 1) * (n - 1)
+            || earth
+                .indices
+                .iter()
+                .any(|&i| i as usize >= earth.vertices.len())
+        {
+            return Err("invalid static earth topology for frost shell".into());
+        }
+        let mut depth = Vec::with_capacity(earth.vertices.len());
+        let mut shell = SurfaceMeshData {
+            vertices: Vec::with_capacity(earth.vertices.len()),
+            indices: Vec::with_capacity(earth.indices.len()),
+        };
+        for &v in &earth.vertices {
+            if !v.body_position.is_finite()
+                || !v.body_normal.is_finite()
+                || (v.body_normal.length_squared() - 1.0).abs() > 1e-7
+                || !v.direction.is_finite()
+                || (v.direction.length_squared() - 1.0).abs() > 1e-7
+            {
+                return Err("invalid earth vertex/normal for frost shell".into());
+            }
+            // Detect a foreign seed/settings geometry, not merely its radius.
+            let exact = terrain
+                .ground_position(v.direction)
+                .ok_or("invalid terrain support direction")?;
+            if exact.distance(v.body_position) > 1e-6 {
+                return Err("snow shell received foreign static terrain geometry".into());
+            }
+            let scalar = sample_depth(frost, v)?;
+            depth.push(scalar);
+            shell
+                .vertices
+                .push(displaced_snow_vertex(v, scalar, nominal));
+        }
+        let mut stats = GlobalFrostStats {
+            earth_vertices: earth.vertices.len(),
+            earth_triangles: earth.triangle_count(),
+            ..Default::default()
+        };
+        let mut refined_triangles = Vec::new();
+        let mut clear_budget = MAX_CLEAR_PROBES_PER_CHUNK;
+        const MAX_CHUNK_REFINEMENT_CELLS: usize = 262_144;
+        let mut remaining = MAX_CHUNK_REFINEMENT_CELLS;
+        let (mut extra_vertices, mut extra_indices) = (0usize, 0usize);
+        for (index, tri) in earth.indices.chunks_exact(3).enumerate() {
+            let ids = [tri[0] as usize, tri[1] as usize, tri[2] as usize];
+            let source = ids.map(|i| earth.vertices[i]);
+            for i in 0..3 {
+                stats.max_coarse_edge_m = stats.max_coarse_edge_m.max(
+                    source[i]
+                        .body_position
+                        .distance(source[(i + 1) % 3].body_position),
+                );
+            }
+            let corners = ids.map(|i| depth[i]);
+            let all_zero = corners.iter().all(|&d| d == 0);
+            let mut projected = None;
+            if all_zero || refine.is_some() {
+                projected = Some(RefinementTriangle::new(
+                    geometry.spec.id,
+                    index,
+                    face,
+                    source,
+                    frost,
+                    nominal,
+                )?);
+            }
+            if let (Some(callback), Some(t)) = (refine.as_mut(), projected.as_ref()) {
+                if remaining > 0 {
+                    match callback(t, frost, remaining.min(MAX_REFINEMENT_CELLS)) {
+                        Ok(Some(exact)) => {
+                            if exact.scanned_cells > remaining.min(MAX_REFINEMENT_CELLS) {
+                                return Err(
+                                    "exact frost refinement exceeded provided chunk budget".into(),
+                                );
+                            }
+                            remaining = remaining.saturating_sub(exact.scanned_cells);
+                            stats.scanned_refinement_cells += exact.scanned_cells;
+                            let area = polygon_area(&t.cell_triangle).abs();
+                            let sum = exact.clear_projected_cells2 + exact.covered_projected_cells2;
+                            if (sum - area).abs() > (area * 1e-8).max(1e-7)
+                                || (exact.scanned_cells as u64) < t.cell_rect.cell_count()
+                            {
+                                return Err("exact frost refinement coverage does not match the source triangle".into());
+                            }
+                            if exact.mesh.vertices.len() + extra_vertices > MAX_REFINED_VERTICES
+                                || exact.mesh.indices.len() + extra_indices > MAX_REFINED_INDICES
+                            {
+                                stats.deferred_refinements += 1;
+                            } else {
+                                extra_vertices += exact.mesh.vertices.len();
+                                extra_indices += exact.mesh.indices.len();
+                                let first = shell.vertices.len() as u32;
+                                shell.vertices.extend(exact.mesh.vertices);
+                                shell
+                                    .indices
+                                    .extend(exact.mesh.indices.into_iter().map(|i| first + i));
+                                stats.refined_triangles += 1;
+                                refined_triangles.push(index);
+                                if exact.covered_projected_cells2 == 0.0 {
+                                    stats.omitted_clear_triangles += 1;
+                                }
+                                continue;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(RefinementError::NeedRefinedNeighbor | RefinementError::WorkLimit) => {
+                            // A rejected exact attempt may already have scanned
+                            // the complete shoulder. Charge its bounded search,
+                            // not just the original triangle, even on failure.
+                            let estimated = t
+                                .shoulder_rects()
+                                .map(|rs| rs.iter().map(|r| r.cell_count()).sum::<u64>())
+                                .unwrap_or(MAX_REFINEMENT_CELLS as u64);
+                            let attempted =
+                                estimated.min(remaining.min(MAX_REFINEMENT_CELLS) as u64) as usize;
+                            remaining = remaining.saturating_sub(attempted);
+                            stats.deferred_refinements += 1;
+                        }
+                        Err(RefinementError::InvalidInput) => {
+                            return Err("invalid exact frost refinement".into());
+                        }
+                    }
+                } else {
+                    stats.refinement_budget_exhausted = true;
+                }
+            }
+            if !all_zero {
+                shell.indices.extend_from_slice(tri);
+                stats.coarse_triangles += 1;
+                continue;
+            }
+            let t = projected.as_ref().unwrap();
+            let proof = prove_clear(t, frost, &mut clear_budget);
+            if matches!(proof, ClearProof::Clear) {
+                stats.omitted_clear_triangles += 1;
+                continue;
+            }
+            // The coarse corners have zero depth, but that is not proof of an
+            // interior hole. Preserve an opaque wedge using a witnessed frozen
+            // interior cell if possible. Without a positive interior witness
+            // (e.g. budget exhaustion), keep conservative nominal snow at the
+            // centroid, explicitly unresolved until exact local refinement.
+            // Edges stay at the shared zero-depth vertices: no coplanar face
+            // and no fake clear surface or displaced earth.
+            stats.unresolved_coarse_triangles += 1;
+            let center = (t.cell_triangle[0] + t.cell_triangle[1] + t.cell_triangle[2]) / 3.0;
+            let (point, witness) = match proof {
+                ClearProof::NonClear { point, depth }
+                    if t.barycentric(point)
+                        .is_some_and(|w| w.iter().all(|&x| x > 1e-8)) =>
+                {
+                    (point, Some(depth))
+                }
+                _ => (center, None),
+            };
+            let base = t
+                .support_at(point)
+                .ok_or("invalid unresolved frost triangle support")?;
+            let scalar = witness.unwrap_or(sample_depth(frost, base)?);
+            let scalar = if scalar == 0 { FULL_FROST } else { scalar };
+            let middle = shell.vertices.len() as u32;
+            shell
+                .vertices
+                .push(displaced_snow_vertex(base, scalar, nominal));
+            shell.indices.extend([
+                tri[0], tri[1], middle, tri[1], tri[2], middle, tri[2], tri[0], middle,
+            ]);
+            stats.coarse_triangles += 3;
+        }
+        stats.clear_probes = MAX_CLEAR_PROBES_PER_CHUNK - clear_budget;
+        Ok(Self {
+            spec: geometry.spec,
+            chunk_origin_body: geometry.chunk_origin_body,
+            shell,
+            stats,
+            refined_triangles,
+            radius_m: terrain.radius_m(),
+            terrain_seed: terrain.seed(),
+            terrain_settings: terrain.settings(),
+            nominal,
+        })
+    }
+    pub fn nominal_thickness_m(&self) -> f64 {
+        self.nominal
+    }
+    /// Conservative warning only: a coarse lattice can miss a small feature.
+    /// A false result still doesn't promise exact clipping; use refine_exact
+    /// for the actual cell boundary/11cm breath proof.
+    pub fn coarse_undersamples(&self, diameter_m: f64) -> bool {
+        !diameter_m.is_finite()
+            || diameter_m <= 0.0
+            || self.stats.max_coarse_edge_m > diameter_m * 0.5
+    }
+    pub fn to_bevy_mesh(&self, frame: LocalFrame) -> Result<Option<Mesh>, String> {
+        if self.shell.is_empty() {
+            Ok(None)
+        } else {
+            self.shell
+                .to_bevy_mesh(frame)
+                .map(Some)
+                .map_err(str::to_owned)
+        }
+    }
+    /// One resident chunk only. No rebuild for unrelated dirty keys. A changed
+    /// LOD/edge key or immutable geometry identity forces a replacement even
+    /// with empty dirty tiles. Callers with exact near refinements should use
+    /// refresh_with_refinement and include retained refinement indices.
+    pub fn refresh(
+        &mut self,
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        dirty: &DirtyFrostTiles,
+    ) -> Result<bool, String> {
+        self.refresh_impl(geometry, terrain, frost, dirty, None)
+    }
+    pub fn refresh_with_refinement(
+        &mut self,
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        dirty: &DirtyFrostTiles,
+        mut refine: impl FnMut(
+            &RefinementTriangle,
+            &FrostSurface,
+            usize,
+        ) -> Result<Option<ExactRefinement>, RefinementError>,
+    ) -> Result<bool, String> {
+        self.refresh_impl(geometry, terrain, frost, dirty, Some(&mut refine))
+    }
+    fn refresh_impl(
+        &mut self,
+        geometry: &ChunkGeometry,
+        terrain: &ForestTerrain,
+        frost: &FrostSurface,
+        dirty: &DirtyFrostTiles,
+        refine: Option<&mut Refiner<'_>>,
+    ) -> Result<bool, String> {
+        if !dirty.matches(frost) || terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
+            return Err("foreign frost dirty surface".into());
+        }
+        let geometry_changed = self.spec != geometry.spec
+            || self.chunk_origin_body != geometry.chunk_origin_body
+            || self.radius_m.to_bits() != terrain.radius_m().to_bits()
+            || self.terrain_seed != terrain.seed()
+            || self.terrain_settings != terrain.settings();
+        if !geometry_changed {
+            let grid = ChunkGrid::new(self.spec.grid_side).map_err(str::to_owned)?;
+            if !dirty.intersects_chunk(grid, self.spec.id)? {
+                return Ok(false);
+            }
+        }
+        let next = Self::build_impl(geometry, terrain, frost, self.nominal, refine)?;
+        *self = next;
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{preview_streaming_mesh::build_chunk_mesh, streaming::ChunkLod};
+    const NOMINAL: f64 = 0.15;
+    const RADIUS: f64 = 2000.0;
+    fn terrain() -> ForestTerrain {
+        ForestTerrain::new(42, RADIUS).unwrap()
+    }
+    fn up() -> DVec3 {
+        DVec3::new(
+            -0.6288524263769303,
+            -0.7537499999999999,
+            0.19080241963834602,
+        )
+        .normalize()
+    }
+    fn geometry(
+        terrain: &ForestTerrain,
+        grid: ChunkGrid,
+        id: ChunkId,
+        segments: u16,
+    ) -> ChunkGeometry {
+        let spec = ChunkMeshSpec::new(id, grid, ChunkLod::Near, segments, [segments; 4]).unwrap();
+        build_chunk_mesh(terrain, grid, spec).unwrap()
+    }
+    fn triangle_source(g: &ChunkGeometry, index: usize) -> [SurfaceVertex; 3] {
+        let i = &g.earth.indices[index * 3..index * 3 + 3];
+        [
+            g.earth.vertices[i[0] as usize],
+            g.earth.vertices[i[1] as usize],
+            g.earth.vertices[i[2] as usize],
+        ]
+    }
+    #[test]
+    fn frozen_shell_and_fractional_normal_shrink_leave_exact_static_earth() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 16);
+        let before = g.earth.clone();
+        let mut frost = FrostSurface::new(RADIUS, 8192).unwrap();
+        let frozen = GlobalFrostShell::build(&g, &t, &frost, NOMINAL).unwrap();
+        assert_eq!(frozen.shell.indices, g.earth.indices);
+        assert_eq!(frozen.stats.omitted_clear_triangles, 0);
+        for (base, snow) in g.earth.vertices.iter().zip(&frozen.shell.vertices) {
+            assert!(
+                (snow.body_position - base.body_position - base.body_normal * NOMINAL).length()
+                    < 1e-10
+            );
+            assert_eq!(snow.body_normal, base.body_normal);
+            assert_eq!(snow.support_elevation_m, base.support_elevation_m);
+        }
+        let v = g.earth.vertices[g.earth.vertices.len() / 2];
+        frost.apply_disc(v.direction, 0.000001, 128).unwrap();
+        assert_eq!(frost.frost_at(v.direction), Some(127));
+        let partial = GlobalFrostShell::build(&g, &t, &frost, NOMINAL).unwrap();
+        let idx = g.earth.vertices.len() / 2;
+        let lifted = partial.shell.vertices[idx].body_position - v.body_position;
+        assert!((lifted - v.body_normal * (NOMINAL * 127.0 / 255.0)).length() < 1e-10);
+        assert_eq!(g.earth, before);
+        let frame = LocalFrame::from_radial(g.chunk_origin_body, grid.center(id).unwrap()).unwrap();
+        assert!(partial.to_bevy_mesh(frame).unwrap().is_some());
+    }
+    #[test]
+    fn all_clear_polygons_omitted_but_clear_corners_alone_do_not_erase_frozen_interior() {
+        let t = terrain();
+        let grid = ChunkGrid::new(12).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 2);
+        let before = g.earth.clone();
+        let mut frost = FrostSurface::new(RADIUS, 64).unwrap();
+        // Clear only the owner cells of every coarse vertex. The interiors of
+        // these actual large earth triangles are still mostly frozen.
+        for v in &g.earth.vertices {
+            frost.apply_disc(v.direction, 0.000001, FULL_FROST).unwrap();
+        }
+        assert!(
+            g.earth
+                .vertices
+                .iter()
+                .all(|v| frost.frost_at(v.direction) == Some(0))
+        );
+        let ambiguous = GlobalFrostShell::build(&g, &t, &frost, NOMINAL).unwrap();
+        assert!(ambiguous.stats.unresolved_coarse_triangles > 0);
+        assert!(!ambiguous.shell.is_empty());
+        // Now remove the entire chunk plus surrounding canonical tile cells.
+        // All actual covered cells are zero, so certified polygons disappear.
+        frost
+            .apply_disc(grid.center(id).unwrap(), 1000.0, FULL_FROST)
+            .unwrap();
+        let cleared = GlobalFrostShell::build(&g, &t, &frost, NOMINAL).unwrap();
+        assert_eq!(
+            cleared.stats.omitted_clear_triangles,
+            g.earth.triangle_count()
+        );
+        assert_eq!(cleared.stats.unresolved_coarse_triangles, 0);
+        assert!(cleared.shell.is_empty());
+        let frame = LocalFrame::from_radial(g.chunk_origin_body, grid.center(id).unwrap()).unwrap();
+        assert!(cleared.to_bevy_mesh(frame).unwrap().is_none());
+        assert_eq!(g.earth, before);
+    }
+    #[test]
+    fn cross_face_shared_lod_edge_stays_equal_after_dirty_frost() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let n = u32::from(grid.side());
+        let id = ChunkId((n / 2) * n);
+        let edge = ChunkEdge::UMin;
+        let neighbor = grid.neighbor(id, edge).unwrap();
+        let other = grid.reciprocal_edge(id, neighbor).unwrap();
+        assert_ne!(
+            grid.cell_coords(id).unwrap().0,
+            grid.cell_coords(neighbor).unwrap().0
+        );
+        let near = ChunkMeshSpec::new(id, grid, ChunkLod::Near, 32, [8, 32, 32, 32]).unwrap();
+        let far = ChunkMeshSpec::new(neighbor, grid, ChunkLod::Far, 8, [8; 4]).unwrap();
+        let a = build_chunk_mesh(&t, grid, near).unwrap();
+        let b = build_chunk_mesh(&t, grid, far).unwrap();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let mut sa = GlobalFrostShell::build(&a, &t, &frost, NOMINAL).unwrap();
+        let mut sb = GlobalFrostShell::build(&b, &t, &frost, NOMINAL).unwrap();
+        let seam = a.earth.vertices[a.edge(edge)[a.edge(edge).len() / 2] as usize].direction;
+        let delta = frost
+            .apply_budgeted_disc(seam, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        let dirty = DirtyFrostTiles::from_delta(&delta).unwrap();
+        let unrelated = grid.cell_for(-grid.center(id).unwrap()).unwrap();
+        let visible = dirty
+            .dirty_visible_chunks(grid, &[id, neighbor, unrelated])
+            .unwrap();
+        assert!(
+            visible.contains(&id) && visible.contains(&neighbor) && !visible.contains(&unrelated)
+        );
+        assert!(sa.refresh(&a, &t, &frost, &dirty).unwrap());
+        assert!(sb.refresh(&b, &t, &frost, &dirty).unwrap());
+        let mut max_error = 0.0_f64;
+        for &av in a.edge(edge) {
+            let p = a.earth.vertices[av as usize].direction;
+            let bv = *b
+                .edge(other)
+                .iter()
+                .find(|&&i| b.earth.vertices[i as usize].direction.distance(p) < 1e-12)
+                .expect("shared seam direction");
+            let error = sa.shell.vertices[av as usize]
+                .body_position
+                .distance(sb.shell.vertices[bv as usize].body_position);
+            max_error = max_error.max(error);
+            assert!(error < 1e-9);
+        }
+        let keys = dirty.tiles_for_chunk(grid, id, 1).unwrap();
+        assert!(!keys.tiles.is_empty());
+        assert!(
+            keys.tiles
+                .iter()
+                .all(|key| delta.changed_tiles.iter().any(|t| t.key == *key))
+        );
+        println!(
+            "GLOBAL_SNOW_SEAM near=32 far=8 shared_vertices={} max_error_m={max_error:.12} dirty_visible={}",
+            a.edge(edge).len(),
+            visible.len()
+        );
+    }
+    #[test]
+    fn breath_is_below_coarse_resolution_but_exact_selected_triangle_refines_real_cells() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let before = g.earth.clone();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let index = g.earth.triangle_count() / 2;
+        let source = triangle_source(&g, index);
+        let center = source
+            .iter()
+            .map(|v| v.body_position)
+            .sum::<DVec3>()
+            .normalize();
+        let mut coarse = GlobalFrostShell::build(&g, &t, &frost, NOMINAL).unwrap();
+        assert!(coarse.coarse_undersamples(0.11284));
+        let original_shell = coarse.shell.clone();
+        let delta = frost
+            .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        assert!((0.0099..=0.01).contains(&delta.newly_thawed_m2));
+        let dirty = DirtyFrostTiles::from_delta(&delta).unwrap();
+        assert!(dirty.intersects_chunk(grid, id).unwrap());
+        // Coarse mesh cannot represent this actual 11cm hit; never claim it
+        // does. The precise replacement is selected from canonical dirty tiles.
+        assert!(coarse.refresh(&g, &t, &frost, &dirty).unwrap());
+        assert_eq!(coarse.shell, original_shell);
+        let mut witness = (0.0, 0.0, 0usize);
+        assert!(
+            coarse
+                .refresh_with_refinement(&g, &t, &frost, &dirty, |tri, surface, budget| {
+                    if tri.triangle_index != index {
+                        return Ok(None);
+                    }
+                    assert!(dirty.intersects_rect(tri.cell_rect));
+                    let exact = refine_exact(tri, surface, budget, [true; 3])?;
+                    witness = (
+                        exact.clear_projected_cells2,
+                        exact.covered_projected_cells2,
+                        exact.scanned_cells,
+                    );
+                    assert!(exact.mesh().triangle_count() > 0);
+                    // The surrounding coarse triangles remain unrefined;
+                    // all stitched points on their shared edges must lie on
+                    // the original straight snow chord, not a curved offset.
+                    let mut edge_points=0;
+                    let mut error=0.0_f64;
+                    for v in &exact.mesh().vertices {
+                        let p=cell_coords(tri.cell_rect.face,v.direction,tri.face_resolution).unwrap();
+                        let w=tri.barycentric(p).unwrap();
+                        for (a,b,opposite) in [(0,1,2),(1,2,0),(2,0,1)] {
+                            if w[opposite].abs()>1e-8 {continue;}
+                            edge_points+=1;
+                            let ca=displaced_snow_vertex(tri.source[a],tri.canonical_depth[a],tri.nominal_thickness_m).body_position;
+                            let cb=displaced_snow_vertex(tri.source[b],tri.canonical_depth[b],tri.nominal_thickness_m).body_position;
+                            let delta=cb-ca;
+                            let f=((v.body_position-ca).dot(delta)/delta.length_squared()).clamp(0.,1.);
+                            error=error.max(v.body_position.distance(ca+delta*f));
+                        }
+                    }
+                    assert!(edge_points>20 && error<1e-8);
+                    println!("GLOBAL_BEVEL_COARSE_CHORD edge_points={edge_points} max_error_m={error:.12}");
+                    for face in exact.mesh().indices.chunks_exact(3) {
+                        let p = exact.mesh().vertices[face[0] as usize].body_position;
+                        let q = exact.mesh().vertices[face[1] as usize].body_position;
+                        let r = exact.mesh().vertices[face[2] as usize].body_position;
+                        assert!(
+                            (q - p).cross(r - p).dot(p + q + r) > 0.0,
+                            "degenerate or reversed exact snow triangle"
+                        );
+                    }
+                    Ok(Some(exact))
+                })
+                .unwrap()
+        );
+        assert_eq!(coarse.stats.refined_triangles, 1);
+        assert!(witness.0 > 0.0 && witness.1 > 0.0 && witness.2 <= MAX_REFINEMENT_CELLS);
+        assert_ne!(coarse.shell, original_shell);
+        assert_eq!(g.earth, before);
+        let far = grid.cell_for(-up()).unwrap();
+        let far_geom = geometry(&t, grid, far, 8);
+        let mut far_shell = GlobalFrostShell::build(&far_geom, &t, &frost, NOMINAL).unwrap();
+        let far_before = far_shell.shell.clone();
+        assert!(!far_shell.refresh(&far_geom, &t, &frost, &dirty).unwrap());
+        assert_eq!(far_shell.shell, far_before);
+        println!(
+            "GLOBAL_SNOW_MICRO authority_m2={:.9} coarse_edge_m={:.4} clear_projected_cells2={:.4} scanned={} exact_refined_triangles={}",
+            delta.newly_thawed_m2,
+            coarse.stats.max_coarse_edge_m,
+            witness.0,
+            witness.2,
+            coarse.stats.refined_triangles
+        );
+    }
+    #[derive(Debug, Default)]
+    struct JunctionWitness {
+        hanging: usize,
+        cracks: usize,
+        coincident_mismatch: usize,
+        max_gap_m: f64,
+    }
+    // Real projected edge audit: gnomonic UV is perspective, so the 3-D
+    // witness is point-to-segment distance (not linear chart-parameter lerp).
+    fn junction_witness(meshes: &[&SurfaceMeshData], chart: FrostFace) -> JunctionWitness {
+        let mut witness = JunctionWitness::default();
+        let mut points = Vec::<(DVec2, DVec3)>::new();
+        let mut bins = BTreeMap::<(i64, i64), Vec<usize>>::new();
+        let mut keys = BTreeMap::<(i64, i64), Vec<usize>>::new();
+        let mut edges = BTreeSet::<[usize; 2]>::new();
+        const TOL_CELL: f64 = 1e-7;
+        const TOL_M: f64 = 2e-5;
+        let bin = |p: DVec2| ((p.x / 4.).floor() as i64, (p.y / 4.).floor() as i64);
+        let key = |p: DVec2| {
+            (
+                (p.x / TOL_CELL).round() as i64,
+                (p.y / TOL_CELL).round() as i64,
+            )
+        };
+        for mesh in meshes {
+            let mut ids = Vec::with_capacity(mesh.vertices.len());
+            for v in &mesh.vertices {
+                let p = (raw_face_uv(chart, v.direction).unwrap() + DVec2::ONE)
+                    * (0.5 * f64::from(FINE_FACE_RESOLUTION));
+                let k = key(p);
+                let mut same = None;
+                for &i in keys.get(&k).into_iter().flatten() {
+                    let gap = points[i].1.distance(v.body_position);
+                    if gap <= 1e-8 {
+                        same = Some(i);
+                        break;
+                    }
+                    witness.max_gap_m = witness.max_gap_m.max(gap);
+                    if gap > TOL_M {
+                        witness.coincident_mismatch += 1;
+                    }
+                }
+                let i = same.unwrap_or_else(|| {
+                    let i = points.len();
+                    points.push((p, v.body_position));
+                    keys.entry(k).or_default().push(i);
+                    bins.entry(bin(p)).or_default().push(i);
+                    i
+                });
+                ids.push(i);
+            }
+            for tri in mesh.indices.chunks_exact(3) {
+                for i in 0..3 {
+                    let mut e = [ids[tri[i] as usize], ids[tri[(i + 1) % 3] as usize]];
+                    e.sort();
+                    edges.insert(e);
+                }
+            }
+        }
+        for [ia, ib] in edges {
+            let (a, wa) = points[ia];
+            let (b, wb) = points[ib];
+            let ab = b - a;
+            let len = ab.length();
+            if len <= 4. * TOL_CELL {
+                continue;
+            }
+            let (x0, y0) = bin(a.min(b) - DVec2::splat(TOL_CELL));
+            let (x1, y1) = bin(a.max(b) + DVec2::splat(TOL_CELL));
+            let mut cracked = false;
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    for &i in bins.get(&(x, y)).into_iter().flatten() {
+                        let (p, wp) = points[i];
+                        let t = (p - a).dot(ab) / ab.length_squared();
+                        if t * len <= TOL_CELL
+                            || (1. - t) * len <= TOL_CELL
+                            || (p - a).perp_dot(ab).abs() / len > TOL_CELL
+                        {
+                            continue;
+                        }
+                        witness.hanging += 1;
+                        let edge = wb - wa;
+                        let f = ((wp - wa).dot(edge) / edge.length_squared()).clamp(0., 1.);
+                        let gap = wp.distance(wa + edge * f);
+                        witness.max_gap_m = witness.max_gap_m.max(gap);
+                        cracked |= gap > TOL_M;
+                    }
+                }
+            }
+            witness.cracks += usize::from(cracked);
+        }
+        witness
+    }
+    #[test]
+    fn exact_bevel_preserves_area_and_earth_and_has_intermediate_normal_thickness() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let earth = g.earth.clone();
+        let src = triangle_source(&g, g.earth.triangle_count() / 2);
+        let center =
+            (src[0].body_position + src[1].body_position + src[2].body_position).normalize();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let delta = frost
+            .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        let snapshot = frost.snapshot();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let tri =
+            RefinementTriangle::new(id, g.earth.triangle_count() / 2, face, src, &frost, NOMINAL)
+                .unwrap();
+        let exact = refine_exact(&tri, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+        let points: Vec<_> = exact
+            .mesh
+            .vertices
+            .iter()
+            .map(|v| cell_coords(face, v.direction, FINE_FACE_RESOLUTION).unwrap())
+            .collect();
+        let mut covered = 0.;
+        for ids in exact.mesh.indices.chunks_exact(3) {
+            let vertices = [
+                points[ids[0] as usize],
+                points[ids[1] as usize],
+                points[ids[2] as usize],
+            ];
+            covered += polygon_area(&vertices).abs();
+        }
+        assert!((covered - exact.covered_projected_cells2).abs() < 0.00001);
+        assert!(
+            (covered + exact.clear_projected_cells2 - polygon_area(&tri.cell_triangle).abs()).abs()
+                < 0.00001
+        );
+        assert!(exact.clear_projected_cells2 > 0.);
+        assert!(exact.scanned_cells as u64 > tri.cell_rect.cell_count());
+        let mut tapered = 0;
+        let mut unchanged = 0;
+        let mut zero = 0;
+        let mut lateral: f64 = 0.;
+        for (v, p) in exact.mesh.vertices.iter().zip(points) {
+            let base = tri.support_at(p).unwrap();
+            let d = v.body_position - base.body_position;
+            let normal_depth = d.dot(base.body_normal);
+            lateral = lateral.max((d - base.body_normal * normal_depth).length());
+            assert!(normal_depth >= -1e-8 && normal_depth <= NOMINAL + 1e-8);
+            if normal_depth > 1e-7 && normal_depth < NOMINAL - 1e-7 {
+                tapered += 1;
+            }
+            if normal_depth >= NOMINAL - 1e-7 {
+                unchanged += 1;
+            }
+            if normal_depth <= 1e-7 {
+                zero += 1;
+            }
+        }
+        assert!(
+            tapered > 50 && unchanged > 0 && zero > 0,
+            "tapered={tapered} unchanged={unchanged} zero={zero}"
+        );
+        assert!(lateral < 1e-7);
+        let junctions = junction_witness(&[exact.mesh()], face);
+        println!("GLOBAL_BEVEL_JUNCTION {junctions:?}");
+        assert_eq!(
+            junctions.hanging + junctions.cracks + junctions.coincident_mismatch,
+            0,
+            "{junctions:?}"
+        );
+        assert_eq!(frost.snapshot(), snapshot);
+        assert_eq!(g.earth, earth);
+        println!(
+            "GLOBAL_BEVEL authority_m2={:.9} clear_cells2={:.8} covered_cells2={covered:.8} tapered={tapered} zero_edge={zero} frozen={unchanged} lateral_m={lateral:.12} scanned={}",
+            delta.newly_thawed_m2, exact.clear_projected_cells2, exact.scanned_cells
+        );
+    }
+    #[test]
+    fn exact_bevel_uses_shared_spherical_lower_cells_across_cube_face() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let n = u32::from(grid.side());
+        let id = ChunkId((n / 2) * n);
+        let edge = ChunkEdge::UMin;
+        let neighbor = grid.neighbor(id, edge).unwrap();
+        let other = grid.reciprocal_edge(id, neighbor).unwrap();
+        let a = geometry(&t, grid, id, 64);
+        let b = geometry(&t, grid, neighbor, 64);
+        let av = a.edge(edge);
+        let a0 = av[av.len() / 2];
+        let a1 = av[av.len() / 2 + 1];
+        let da0 = a.earth.vertices[a0 as usize].direction;
+        let da1 = a.earth.vertices[a1 as usize].direction;
+        let find_b = |d: DVec3| {
+            *b.edge(other)
+                .iter()
+                .find(|&&i| b.earth.vertices[i as usize].direction.distance(d) < 1e-12)
+                .unwrap()
+        };
+        let b0 = find_b(da0);
+        let b1 = find_b(da1);
+        let index_for = |g: &ChunkGeometry, u: u32, v: u32| {
+            g.earth
+                .indices
+                .chunks_exact(3)
+                .position(|face| face.contains(&u) && face.contains(&v))
+                .unwrap()
+        };
+        let ai = index_for(&a, a0, a1);
+        let bi = index_for(&b, b0, b1);
+        let fa = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let fb = frost_face(grid.cell_coords(neighbor).unwrap().0).unwrap();
+        assert_ne!(fa, fb);
+        let center = (da0 + da1).normalize();
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        frost
+            .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        let ta =
+            RefinementTriangle::new(id, ai, fa, triangle_source(&a, ai), &frost, NOMINAL).unwrap();
+        let tb =
+            RefinementTriangle::new(neighbor, bi, fb, triangle_source(&b, bi), &frost, NOMINAL)
+                .unwrap();
+        assert!(
+            bevel_search_rects(&ta)
+                .unwrap()
+                .iter()
+                .any(|r| r.face == fb)
+        );
+        assert!(
+            bevel_search_rects(&tb)
+                .unwrap()
+                .iter()
+                .any(|r| r.face == fa)
+        );
+        let ra = refine_exact(&ta, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+        let rb = refine_exact(&tb, &frost, MAX_REFINEMENT_CELLS, [false; 3]).unwrap();
+        assert!(ra.clear_projected_cells2 > 0. && rb.clear_projected_cells2 > 0.);
+        let plane = da0.cross(da1).normalize();
+        let mut matches = 0;
+        let mut tapered = 0;
+        let mut max_error = 0.0_f64;
+        for va in &ra.mesh.vertices {
+            if va.direction.dot(plane).abs() > 1e-10 {
+                continue;
+            }
+            if let Some(vb) = rb
+                .mesh
+                .vertices
+                .iter()
+                .find(|v| v.direction.distance(va.direction) < 1e-10)
+            {
+                matches += 1;
+                let error = va.body_position.distance(vb.body_position);
+                max_error = max_error.max(error);
+                let pa = cell_coords(fa, va.direction, FINE_FACE_RESOLUTION).unwrap();
+                let base = ta.support_at(pa).unwrap();
+                let height = (va.body_position - base.body_position).dot(base.body_normal);
+                if height > 1e-7 && height < NOMINAL - 1e-7 {
+                    tapered += 1;
+                }
+            }
+        }
+        assert!(
+            matches > 10 && tapered > 2,
+            "matches={matches} tapered={tapered}"
+        );
+        assert!(max_error < 1e-7, "seam bevel difference {max_error}");
+        let junctions = junction_witness(&[ra.mesh(), rb.mesh()], fa);
+        println!("GLOBAL_BEVEL_CUBE_JUNCTION {junctions:?}");
+        assert_eq!(
+            junctions.hanging + junctions.cracks + junctions.coincident_mismatch,
+            0,
+            "{junctions:?}"
+        );
+        println!(
+            "GLOBAL_BEVEL_CUBE_SEAM matches={matches} tapered={tapered} max_error_m={max_error:.12}"
+        );
+    }
+    #[test]
+    fn adjacent_visible_chunk_dirty_routing_includes_the_covered_shoulder() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let edge = ChunkEdge::UMax;
+        let neighbor = grid.neighbor(id, edge).unwrap();
+        assert_eq!(
+            grid.cell_coords(id).unwrap().0,
+            grid.cell_coords(neighbor).unwrap().0
+        );
+        let g = geometry(&t, grid, id, 32);
+        let edge_vertices = g.edge(edge);
+        let seam = g.earth.vertices[edge_vertices[edge_vertices.len() / 2] as usize].direction;
+        let to_other = (grid.center(neighbor).unwrap()
+            - seam * grid.center(neighbor).unwrap().dot(seam))
+        .normalize();
+        let old_face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let [a, b, c, d] = grid
+            .bounds(id)
+            .unwrap()
+            .corners
+            .map(|v| cell_coords(old_face, v, FINE_FACE_RESOLUTION).unwrap());
+        let old = FrostCellRect::bounds(old_face, &[a, b, c, d], FINE_FACE_RESOLUTION, 1).unwrap();
+        let mut witness = None;
+        // Find an actual hit outside the old one-cell dirty margin, while the
+        // bounded new shoulder route still invalidates both visible chunks.
+        for offset in [0.18_f64, 0.20, 0.22, 0.24, 0.28] {
+            let center =
+                (seam * (offset / RADIUS).cos() + to_other * (offset / RADIUS).sin()).normalize();
+            let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+            let delta = frost
+                .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+                .unwrap();
+            let dirty = DirtyFrostTiles::from_delta(&delta).unwrap();
+            if !dirty.intersects_rect(old) {
+                assert!(dirty.intersects_chunk(grid, id).unwrap());
+                assert!(dirty.intersects_chunk(grid, neighbor).unwrap());
+                assert!(
+                    !dirty
+                        .intersects_chunk(grid, grid.cell_for(-up()).unwrap())
+                        .unwrap()
+                );
+                witness = Some(offset);
+                break;
+            }
+        }
+        assert!(witness.is_some());
+        println!(
+            "GLOBAL_BEVEL_DIRTY_MARGIN off_edge_m={:.3}",
+            witness.unwrap()
+        );
+    }
+    #[test]
+    fn exact_refinement_touching_coarse_edge_defers_until_neighbor_is_ready() {
+        let t = terrain();
+        let grid = ChunkGrid::new(56).unwrap();
+        let id = grid.cell_for(up()).unwrap();
+        let g = geometry(&t, grid, id, 32);
+        let mut frost = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let index = g.earth.triangle_count() / 2;
+        let src = triangle_source(&g, index);
+        let center = (src[0].body_position + src[1].body_position).normalize();
+        frost
+            .apply_budgeted_disc(center, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        let face = frost_face(grid.cell_coords(id).unwrap().0).unwrap();
+        let tri = RefinementTriangle::new(id, index, face, src, &frost, NOMINAL).unwrap();
+        assert_eq!(
+            refine_exact(&tri, &frost, MAX_REFINEMENT_CELLS, [true; 3]).unwrap_err(),
+            RefinementError::NeedRefinedNeighbor
+        );
+        assert!(refine_exact(&tri, &frost, MAX_REFINEMENT_CELLS, [false, true, true]).is_ok());
+        assert_eq!(
+            refine_exact(&tri, &frost, 1, [false; 3]).unwrap_err(),
+            RefinementError::WorkLimit
+        );
+    }
+}

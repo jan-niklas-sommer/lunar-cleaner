@@ -1,0 +1,642 @@
+//! Native-facing E247 gameplay composition. The caller retains the one world
+//! terrain/support, frost authority, economy and optional story/save ledger.
+//! This resource owns only player state and immutable caller movement settings.
+use crate::{
+    global_heat::{GlobalHeatReceipt, GlobalHeatTick, tick_global_heat_with_receipt},
+    global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings, MovementStep},
+    preview_economy::ForestEconomy,
+    preview_streaming_mesh::LocalFrame,
+    preview_world_support::WorldSupport,
+    terrain::ForestTerrain,
+    thaw::FrostSurface,
+};
+use bevy::{math::DVec3, prelude::Resource};
+
+const MAX_RUNTIME_SUBSTEPS: usize = 4096;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShopAction {
+    Purchase(usize),
+    Select(usize),
+    PurchaseAndSelect(usize),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShopOutcome {
+    pub purchased: bool,
+    pub selected_index: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuntimeInput {
+    pub movement: MovementInput,
+    pub heat_held: bool,
+    /// Host/native focus/capture. False suppresses camera input and heat.
+    pub controls_enabled: bool,
+    pub shop_open: bool,
+    /// Actual native shop-access decision, never supplied by a remote guest.
+    pub shop_allowed: bool,
+    pub shop: Option<ShopAction>,
+}
+impl Default for RuntimeInput {
+    fn default() -> Self {
+        Self {
+            movement: MovementInput::default(),
+            heat_held: false,
+            controls_enabled: true,
+            shop_open: false,
+            shop_allowed: false,
+            shop: None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RenderCameraPose {
+    pub position: DVec3,
+    pub forward: DVec3,
+    pub up: DVec3,
+    pub right: DVec3,
+}
+
+#[derive(Debug)]
+pub struct RuntimeTick {
+    pub movement: MovementStep,
+    pub heat: GlobalHeatTick,
+    pub shop: Option<Result<ShopOutcome, String>>,
+    pub camera: CameraPose,
+    /// Accepted ground-to-ground travel only; use this for actual footsteps.
+    pub grounded_distance_m: f64,
+    /// In the unlikely case a later movement substep fails, prior accepted
+    /// movement/heat receipts must still be delivered to the caller.
+    pub movement_rejected: Option<String>,
+}
+
+#[derive(Resource, Debug)]
+pub struct GlobalGameplayRuntime {
+    movement: GlobalMovement,
+    settings: MovementSettings,
+    snow_depth_m: f64,
+}
+
+impl GlobalGameplayRuntime {
+    pub fn new(
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        direction: DVec3,
+        heading: DVec3,
+        pitch: f64,
+        settings: MovementSettings,
+        snow_depth_m: f64,
+    ) -> Result<Self, String> {
+        if !snow_depth_m.is_finite() || snow_depth_m < 0. {
+            return Err("invalid nominal snow thickness".into());
+        }
+        let movement = GlobalMovement::new(terrain, support, direction, heading, pitch, &settings)?;
+        Ok(Self {
+            movement,
+            settings,
+            snow_depth_m,
+        })
+    }
+
+    pub fn movement(&self) -> &GlobalMovement {
+        &self.movement
+    }
+    pub fn settings(&self) -> &MovementSettings {
+        &self.settings
+    }
+    pub fn snow_depth_m(&self) -> f64 {
+        self.snow_depth_m
+    }
+    pub fn camera(&self) -> CameraPose {
+        self.movement.camera_pose(&self.settings)
+    }
+    /// Presentation-only conversion. Rebase cannot change body-space
+    /// movement, frost lookup, tool contact, shop balance, or story identity.
+    pub fn camera_in_frame(&self, frame: LocalFrame) -> RenderCameraPose {
+        let c = self.camera();
+        RenderCameraPose {
+            position: frame.body_to_local(c.origin_body),
+            forward: frame.vector_to_local(c.forward),
+            up: frame.vector_to_local(c.up),
+            right: frame.vector_to_local(c.right),
+        }
+    }
+
+    /// The caller passes the existing native authority resources, not copies.
+    /// The geometry callbacks are trusted local scene queries: obstacle
+    /// returns true when blocked, scene_blocker returns nearest real solid
+    /// distance along the camera ray, limited to selected catalog reach.
+    /// The story observer receives exact after-state and prior witness
+    /// synchronously, before any subsequent overlapping pulse is accepted.
+    ///
+    /// The movement and heat timelines share bounded simulated time. During
+    /// moving heat input, substep before ray sampling so a stalled render
+    /// frame cannot credit an entire interval at a teleported final pose.
+    /// Shop/focus pauses new movement and heat, not gravity or cooldown.
+    pub fn tick(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frost: &mut FrostSurface,
+        economy: &mut ForestEconomy,
+        input: RuntimeInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+        mut on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+    ) -> Result<RuntimeTick, String> {
+        if terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
+            return Err("terrain/frost reference radius mismatch".into());
+        }
+        if !dt_s.is_finite() || dt_s < 0. {
+            return Err("invalid gameplay dt".into());
+        }
+        let enabled = input.controls_enabled && !input.shop_open;
+        let motion = if enabled {
+            input.movement
+        } else {
+            MovementInput {
+                crouch: self.movement.crouched(),
+                ..Default::default()
+            }
+        };
+        let dt = dt_s.min(self.settings.max_dt_s);
+        // Keep actual footstep distance separate from movement while airborne.
+        // Small body-space steps also make held heat consistent with movement
+        // and stance. Frames without heat still use GlobalMovement's bounds.
+        let n = (dt / self.settings.max_substep_s).ceil().max(1.) as usize;
+        if n > MAX_RUNTIME_SUBSTEPS {
+            return Err("gameplay frame exceeds bounded simulation".into());
+        }
+        let h = dt / n as f64;
+        let mut out = RuntimeTick {
+            movement: MovementStep::default(),
+            heat: GlobalHeatTick::default(),
+            shop: None,
+            camera: self.camera(),
+            grounded_distance_m: 0.,
+            movement_rejected: None,
+        };
+
+        for i in 0..n {
+            let frame_motion = if i == 0 {
+                motion
+            } else {
+                MovementInput {
+                    jump_pressed: false,
+                    yaw_rad: 0.,
+                    pitch_rad: 0.,
+                    ..motion
+                }
+            };
+            let was_grounded = self.movement.grounded();
+            let step = match self.movement.step(
+                terrain,
+                support,
+                &self.settings,
+                frame_motion,
+                h,
+                &mut obstacle,
+            ) {
+                Ok(step) => step,
+                Err(e) if i == 0 => return Err(e.into()),
+                Err(e) => {
+                    out.movement_rejected = Some(e.into());
+                    break;
+                }
+            };
+            out.movement.advanced_m += step.advanced_m;
+            out.movement.simulated_dt_s += step.simulated_dt_s;
+            out.movement.substeps += step.substeps;
+            out.movement.blocked |= step.blocked;
+            out.movement.jumped |= step.jumped;
+            out.movement.landed |= step.landed;
+            if was_grounded && self.movement.grounded() && !step.jumped {
+                out.grounded_distance_m += step.advanced_m;
+            }
+            out.camera = self.camera();
+            // No offer or ray work while the shop or focus suppresses input.
+            // Advancing the same economy clock prevents cooldown resets.
+            if !enabled || !input.heat_held || out.heat.rejected.is_some() {
+                economy.tick_heat(step.simulated_dt_s, false, false);
+                continue;
+            }
+            let blocker = scene_blocker(out.camera, f64::from(economy.selected().reach_m));
+            let heat = match tick_global_heat_with_receipt(
+                terrain,
+                frost,
+                economy,
+                self.snow_depth_m,
+                step.simulated_dt_s,
+                true,
+                out.camera.origin_body,
+                out.camera.forward,
+                blocker,
+                &mut on_receipt,
+            ) {
+                Ok(heat) => heat,
+                Err(e) => {
+                    out.heat.rejected = Some(e);
+                    continue;
+                }
+            };
+            out.heat.contact = heat.contact;
+            out.heat.receipts.extend(heat.receipts);
+            if let Some(e) = heat.rejected {
+                out.heat.rejected = Some(e);
+            }
+        }
+
+        // A shop transaction is explicit and uses the same economy instance.
+        // A denied transaction does not cancel already accepted simulation.
+        if let Some(action) = input.shop {
+            out.shop = Some(if input.shop_open && input.shop_allowed {
+                apply_shop(economy, action)
+            } else {
+                Err("shop action outside authorized access".into())
+            });
+        }
+        Ok(out)
+    }
+}
+
+fn apply_shop(economy: &mut ForestEconomy, action: ShopAction) -> Result<ShopOutcome, String> {
+    let (index, purchase, select) = match action {
+        ShopAction::Purchase(i) => (i, true, false),
+        ShopAction::Select(i) => (i, false, true),
+        ShopAction::PurchaseAndSelect(i) => (i, true, true),
+    };
+    let purchased = if purchase {
+        economy.purchase(index)?
+    } else {
+        false
+    };
+    if select && !economy.select(index) {
+        return Err("tool is not owned or unavailable".into());
+    }
+    Ok(ShopOutcome {
+        purchased,
+        selected_index: economy.selected_index(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        receipt_regions::{RegionAccumulator, RegionOwner, RegionPartition, RegionTerritory},
+        terrain::ForestTerrainSettings,
+        thaw::FINE_FACE_RESOLUTION,
+    };
+    use std::path::PathBuf;
+    fn settings() -> MovementSettings {
+        MovementSettings {
+            walk_speed_m_s: 3.5,
+            sprint_speed_m_s: 6.,
+            crouch_speed_m_s: 1.5,
+            stand_eye_m: 1.68,
+            crouch_eye_m: 0.43,
+            stand_body_m: 1.74,
+            crouch_body_m: 0.65,
+            gravity_m_s2: 9.81,
+            jump_speed_m_s: 4.5,
+            step_height_m: 0.25,
+            max_dt_s: 0.2,
+            max_substep_s: 0.025,
+            max_substep_distance_m: 0.1,
+            max_pitch_rad: 1.35,
+        }
+    }
+    fn terrain() -> ForestTerrain {
+        ForestTerrain::with_settings(
+            42,
+            2000.,
+            ForestTerrainSettings {
+                broad_amplitude_m: 0.,
+                hill_amplitude_m: 0.,
+                detail_amplitude_m: 0.,
+                mean_elevation_m: 8.,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    }
+    fn economy(sandbox: bool) -> ForestEconomy {
+        let assets = std::env::var_os("FOREST_ASSET_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+        ForestEconomy::load(&assets, sandbox).expect("actual tracked balancing.toml")
+    }
+    #[test]
+    fn actual_runtime_movement_crouched_breath_story_shop_and_rebase() {
+        let t = terrain();
+        let support = WorldSupport::default();
+        let mut frost = FrostSurface::new(t.radius_m(), FINE_FACE_RESOLUTION).unwrap();
+        let mut eco = economy(false);
+        let start = DVec3::new(1., 0., 1.).normalize();
+        let heading = (DVec3::Z - start * start.dot(DVec3::Z)).normalize();
+        let mut runtime =
+            GlobalGameplayRuntime::new(&t, &support, start, heading, 0., settings(), 0.15).unwrap();
+        let p = RegionPartition::from_territories(
+            42,
+            1,
+            &frost,
+            vec![RegionTerritory {
+                id: 7,
+                direction: start,
+                radius_m: 80.,
+            }],
+        )
+        .unwrap();
+        let mut progress = RegionAccumulator::new(p);
+        let mut seq = 0;
+        let mut direct_area = 0.;
+        let mut observed = 0;
+        let mut observe = |after: &FrostSurface, r: &GlobalHeatReceipt| {
+            assert!(r.delta.newly_thawed_m2 <= r.pulse.budget_m2);
+            let d = progress
+                .partition()
+                .partition_delta(after, &r.delta, |c| r.before.frost_cell(c))
+                .unwrap();
+            seq += 1;
+            progress.apply(seq, d).unwrap();
+            direct_area += r.delta.newly_thawed_m2;
+            observed += 1;
+        };
+        // Standing and looking down still cannot reach the ground with breath.
+        let stand = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    movement: MovementInput {
+                        pitch_rad: -1.35,
+                        ..Default::default()
+                    },
+                    heat_held: true,
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |_, _| None,
+                &mut observe,
+            )
+            .unwrap();
+        assert!(stand.heat.receipts.is_empty());
+        assert_eq!(eco.area(), 0.);
+        // Crouch changes the actual camera; first real breath can now reach.
+        let first = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    movement: MovementInput {
+                        crouch: true,
+                        ..Default::default()
+                    },
+                    heat_held: true,
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |camera, reach| {
+                    assert!(
+                        (camera.origin_body.length()
+                            - t.ground_radius_m(camera.origin_body).unwrap()
+                            - 0.43)
+                            .abs()
+                            < 1e-8
+                    );
+                    assert!((reach - 0.5).abs() < 1e-9);
+                    None
+                },
+                &mut observe,
+            )
+            .unwrap();
+        assert_eq!(first.heat.receipts.len(), 1);
+        assert!(first.heat.newly_thawed_m2() >= 0.0099);
+        let after_first = eco.area();
+        // Shop opens while heat and movement are still held: neither action
+        // is admitted, and the player cannot buy an unearned upgrade.
+        let blocked = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    movement: MovementInput {
+                        forward: 1.,
+                        ..Default::default()
+                    },
+                    heat_held: true,
+                    shop_open: true,
+                    shop_allowed: true,
+                    shop: Some(ShopAction::PurchaseAndSelect(1)),
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |_, _| panic!("shop must suppress scene queries"),
+                &mut observe,
+            )
+            .unwrap();
+        assert_eq!(blocked.movement.advanced_m, 0.);
+        assert!(blocked.heat.receipts.is_empty());
+        assert!(blocked.shop.unwrap().is_err());
+        assert_eq!(eco.area(), after_first);
+        // Keep moving on the real terrain and hold the starter tool until the
+        // existing catalog upgrade can be paid solely by accepted receipts.
+        let mut distance = 0.;
+        for _ in 0..180 {
+            let frame = runtime
+                .tick(
+                    &t,
+                    &support,
+                    &mut frost,
+                    &mut eco,
+                    RuntimeInput {
+                        movement: MovementInput {
+                            forward: 1.,
+                            crouch: true,
+                            ..Default::default()
+                        },
+                        heat_held: true,
+                        ..Default::default()
+                    },
+                    0.2,
+                    |_, _| false,
+                    |_, _| None,
+                    &mut observe,
+                )
+                .unwrap();
+            assert!(frame.heat.rejected.is_none());
+            distance += frame.grounded_distance_m;
+            if eco.balance() >= eco.tools()[1].price {
+                break;
+            }
+        }
+        assert!(distance > 30. && eco.balance() >= eco.tools()[1].price);
+        let before_purchase = eco.balance();
+        let price = eco.tools()[1].price;
+        let shop = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    shop_open: true,
+                    shop_allowed: true,
+                    shop: Some(ShopAction::PurchaseAndSelect(1)),
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |_, _| None,
+                &mut observe,
+            )
+            .unwrap();
+        assert_eq!(
+            shop.shop.unwrap().unwrap(),
+            ShopOutcome {
+                purchased: true,
+                selected_index: 1
+            }
+        );
+        assert!((eco.balance() - (before_purchase - price)).abs() < 1e-12);
+        drop(observe);
+        assert_eq!(eco.area().to_bits(), direct_area.to_bits());
+        assert_eq!(seq, observed);
+        assert!((progress.credited_units().0 as f64 / 1e6 - direct_area).abs() < 2e-6);
+        assert_eq!(
+            progress.region_credited(RegionOwner::Village(7)),
+            Some(progress.credited_units())
+        );
+        assert!((frost.thawed_area_m2() - eco.area()).abs() < 1e-10);
+        let c = runtime.camera();
+        let snapshot = frost.snapshot();
+        let f1 = LocalFrame::from_radial(
+            runtime.movement().foot_body(),
+            runtime.movement().direction(),
+        )
+        .unwrap();
+        let f2 = LocalFrame::from_radial(start * 2000., start).unwrap();
+        for f in [f1, f2] {
+            let local = runtime.camera_in_frame(f);
+            assert!(f.local_to_body(local.position).distance(c.origin_body) < 1e-9);
+            assert!((f.local_to_body(local.forward) - f.origin_body()).distance(c.forward) < 1e-10);
+        }
+        assert_eq!(runtime.camera(), c);
+        assert_eq!(snapshot, frost.snapshot());
+        println!(
+            "GLOBAL_RUNTIME_PROOF distance_m={distance:.3} receipts={observed} accepted_m2={direct_area:.9} progress_units={} selected={}",
+            progress.credited_units().0,
+            eco.selected_index()
+        );
+    }
+
+    #[test]
+    fn runtime_native_obstacle_and_focus_gate_no_second_authority() {
+        let t = terrain();
+        let support = WorldSupport::default();
+        let mut frost = FrostSurface::new(t.radius_m(), FINE_FACE_RESOLUTION).unwrap();
+        let mut eco = economy(true);
+        let mut runtime =
+            GlobalGameplayRuntime::new(&t, &support, DVec3::X, DVec3::Z, -1.35, settings(), 0.15)
+                .unwrap();
+        let old = frost.snapshot();
+        let denied = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    shop: Some(ShopAction::PurchaseAndSelect(1)),
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |_, _| None,
+                |_, _| panic!("unexpected receipt"),
+            )
+            .unwrap();
+        assert!(denied.shop.unwrap().is_err() && !eco.is_owned(1));
+        let blocked = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    movement: MovementInput {
+                        forward: 1.,
+                        crouch: true,
+                        ..Default::default()
+                    },
+                    heat_held: true,
+                    ..Default::default()
+                },
+                0.2,
+                |p, _| p.z > 0.15,
+                |_, _| Some(0.01),
+                |_, _| panic!("occluded heat"),
+            )
+            .unwrap();
+        assert!(blocked.movement.blocked && blocked.grounded_distance_m < 0.15 + 1e-8);
+        assert!(blocked.heat.receipts.is_empty());
+        let lost = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    controls_enabled: false,
+                    heat_held: true,
+                    movement: MovementInput {
+                        forward: 1.,
+                        yaw_rad: 0.5,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |_, _| panic!("focus gate"),
+                |_, _| panic!("focus receipt"),
+            )
+            .unwrap();
+        assert_eq!(lost.movement.advanced_m, 0.);
+        assert!(lost.heat.receipts.is_empty());
+        assert_eq!(old, frost.snapshot());
+        assert_eq!(eco.area(), 0.);
+        let buy = runtime
+            .tick(
+                &t,
+                &support,
+                &mut frost,
+                &mut eco,
+                RuntimeInput {
+                    shop_open: true,
+                    shop_allowed: true,
+                    shop: Some(ShopAction::PurchaseAndSelect(1)),
+                    ..Default::default()
+                },
+                0.2,
+                |_, _| false,
+                |_, _| None,
+                |_, _| panic!("shop receipt"),
+            )
+            .unwrap();
+        assert!(buy.shop.unwrap().unwrap().purchased);
+        assert_eq!(eco.selected_index(), 1);
+        assert_eq!(eco.area(), 0.);
+    }
+}

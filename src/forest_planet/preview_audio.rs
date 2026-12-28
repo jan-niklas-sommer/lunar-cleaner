@@ -153,6 +153,34 @@ pub struct PreviewHeatAudio {
 }
 
 impl PreviewHeatAudio {
+    /// The local heat authority already spaced these pulses. At 30 Hz a
+    /// quarter-second interval alternates between 7 and 8 frames. Waiting
+    /// another 0.25 s from the rounded first frame would drop every other
+    /// strike. Only a fresh, directly attributed pulse may bypass that
+    /// second clock. The global start guard and single-voice replacement
+    /// still apply. A plain revision observation retains the full guard.
+    pub fn confirm_local_pulse(&mut self, revision: u64) {
+        if self
+            .cadence
+            .observed_revision
+            .is_some_and(|last| revision > last)
+        {
+            self.cadence.impulse_wait_s = 0.;
+        }
+    }
+
+    /// On release, let a confirmed single shot decay via DESPAWN. In
+    /// particular the opening of a breath is quiet and a one-frame tap
+    /// would otherwise cut it off. This cannot produce another onset:
+    /// the selected tool and revision must still match exactly.
+    pub fn finishing_local_impulse(&self, tool_id: &str, revision: u64) -> bool {
+        self.cadence.mode == Some(HeatPlayback::Impulse)
+            && self.cadence.voice_started
+            && self.cadence.tool_id.as_deref() == Some(tool_id)
+            && self.cadence.observed_revision == Some(revision)
+            && self.cadence.impulse_wait_s > TIME_EPS
+    }
+
     /// Pass the loaded original PCM handle and its actual `seconds()`.
     /// `None` is a safe stop if the clip is missing; a caller may select the
     /// pre-existing burner fallback before invoking this method.
@@ -253,6 +281,64 @@ mod tests {
         assert_eq!(
             continuous(&mut s, 0.05, true, 401).play,
             Some(HeatPlayback::ContinuousLoop)
+        );
+    }
+
+    #[test]
+    fn tap_keeps_only_the_confirmed_short_clip_without_retrigger_or_switch_bleed() {
+        let mut a = PreviewHeatAudio::default();
+        for (id, interval, duration) in [("atem", 1., 0.52), ("feuerstock", 0.25, 0.19)] {
+            a.cadence.tick(0.1, false, 0, id, interval, duration);
+            assert!(!a.finishing_local_impulse(id, 0));
+            let hit = a.cadence.tick(0.1, true, 1, id, interval, duration);
+            assert_eq!(hit.play, Some(HeatPlayback::Impulse));
+            assert!(!a.finishing_local_impulse("feuerzeug", 1));
+            assert!(!a.finishing_local_impulse(id, 0));
+            assert!(!a.finishing_local_impulse(id, 2));
+            for _ in 0..3 {
+                let tail = a.finishing_local_impulse(id, 1);
+                assert!(tail);
+                assert_eq!(
+                    a.cadence.tick(0.05, tail, 1, id, interval, duration),
+                    HeatAudioDecision::default()
+                );
+            }
+            a.cadence.tick(interval, true, 1, id, interval, duration);
+            assert!(!a.finishing_local_impulse(id, 1));
+        }
+        continuous(&mut a.cadence, 0.1, true, 2);
+        assert!(!a.finishing_local_impulse("bunsenbrenner", 2));
+        assert!(continuous(&mut a.cadence, 0.01, false, 2).stop);
+    }
+
+    #[test]
+    fn confirmed_strikes_survive_fractional_frame_cadence() {
+        let mut audio = PreviewHeatAudio::default();
+        let mut revision = 0;
+        let dt = 1. / 30.;
+        audio.cadence.tick(dt, false, 0, "feuerstock", 0.25, 0.19);
+        let mut starts = Vec::new();
+        for frame in 0..31 {
+            if [0, 7, 15, 22, 30].contains(&frame) {
+                revision += 1;
+                audio.confirm_local_pulse(revision);
+            }
+            let cue = audio
+                .cadence
+                .tick(dt, true, revision, "feuerstock", 0.25, 0.19);
+            if cue.play == Some(HeatPlayback::Impulse) {
+                assert_eq!(cue.stop, !starts.is_empty());
+                starts.push(frame);
+            }
+        }
+        assert_eq!(starts, [0, 7, 15, 22, 30]);
+        audio.confirm_local_pulse(revision + 1);
+        assert_eq!(
+            audio
+                .cadence
+                .tick(dt, true, revision + 1, "feuerstock", 0.25, 0.19)
+                .play,
+            None
         );
     }
 

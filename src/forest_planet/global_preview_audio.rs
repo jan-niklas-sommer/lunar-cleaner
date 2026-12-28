@@ -1,4 +1,4 @@
-//! Native sphere-preview audio: original PCM ambience, actual movement contact
+//! Native sphere-preview audio: approved E225 PCM ambience, actual movement contact
 //! and the shared one-voice thermal adapter. No audio assets are generated here.
 //! The caller owns movement/heat authority; there is no camera-space or key-hold
 //! dependency and no artificial frost/thermal receipt.
@@ -8,23 +8,50 @@ use crate::{
     thaw::FrostSurface,
 };
 use bevy::{asset::AssetId, audio::Volume, math::DVec3, prelude::*};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
+// E225 Foley round 4 #93: actual short forest wind, not generated at runtime.
 pub const ORIGINAL_WIND: &str = "audio/ice_layers/forest_wind.wav";
-// E225 round 3 #19: the explicitly approved snow stomp/crunch.
+// E225 Foley round 4 #19: the approved snow stomp/crunch, not #53.
 pub const ORIGINAL_SNOW_STEP: &str = "audio/world/step_ice.wav";
+// E225 Foley round 4 #20: distinct dry ground footfall.
 pub const ORIGINAL_GROUND_STEP: &str = "audio/world/step_ground.wav";
+
+// E225 Foley round 4 #01–10: direct-heat tool bank. The preview has no
+// implemented projectile mechanics; do not substitute a generic burner or
+// replay the projectile sound on a direct receipt. E263 owns the ignition
+// transition and separate projectile/impact routing.
+pub const APPROVED_DIRECT_TOOLS: [(&str, &str); 10] = [
+    ("atem", "audio/tools/atem.wav"),
+    ("feuerstock", "audio/tools/feuerstock.wav"),
+    ("feuerzeug", "audio/tools/feuerzeug.wav"),
+    ("sturmfeuerzeug", "audio/tools/sturmfeuerzeug.wav"),
+    ("bunsenbrenner", "audio/tools/bunsenbrenner.wav"),
+    ("unkrautbrenner", "audio/tools/unkrautbrenner.wav"),
+    (
+        "doppel_unkrautbrenner",
+        "audio/tools/doppel_unkrautbrenner.wav",
+    ),
+    ("flammenwerfer", "audio/tools/flammenwerfer.wav"),
+    (
+        "grosser_flammenwerfer",
+        "audio/tools/grosser_flammenwerfer.wav",
+    ),
+    ("lava_gun", "audio/tools/lava_gun.wav"),
+];
 
 #[derive(Resource, Clone)]
 pub struct GlobalAudioCues {
     pub wind: Handle<PcmClip>,
     pub snow: Handle<PcmClip>,
     pub ground: Handle<PcmClip>,
+    tools: BTreeMap<&'static str, Handle<PcmClip>>,
 }
 impl GlobalAudioCues {
-    /// Load precisely the original tracked files from the same runtime asset
-    /// root used by the local preview. A missing file fails explicitly; no
-    /// placeholder, synthesized cue or external provider is substituted.
+    /// Load precisely the approved E225 tracked files from the same runtime
+    /// asset root used by the local preview. Decode the complete required bank
+    /// before inserting any handles so a missing/corrupt clip cannot leave a
+    /// partially registered bank. No placeholder or external substitution.
     pub fn load_originals(root: &Path, clips: &mut Assets<PcmClip>) -> Result<Self, String> {
         let read = |path: &str| {
             let bytes = std::fs::read(root.join(path)).map_err(|e| format!("{path}: {e}"))?;
@@ -33,11 +60,24 @@ impl GlobalAudioCues {
         let wind = read(ORIGINAL_WIND)?;
         let snow = read(ORIGINAL_SNOW_STEP)?;
         let ground = read(ORIGINAL_GROUND_STEP)?;
+        let tools = APPROVED_DIRECT_TOOLS
+            .iter()
+            .map(|&(id, path)| read(path).map(|p| (id, p)))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Self {
             wind: clips.add(wind),
             snow: clips.add(snow),
             ground: clips.add(ground),
+            tools: tools
+                .into_iter()
+                .map(|(id, clip)| (id, clips.add(clip)))
+                .collect(),
         })
+    }
+
+    /// Exact profile ID, deliberately no generic fallback for unknown IDs.
+    pub fn tool(&self, id: &str) -> Option<&Handle<PcmClip>> {
+        self.tools.get(id)
     }
 }
 /// Presentation settings, not speed/heat balancing. May be varied by movement
@@ -71,6 +111,8 @@ pub struct HeatContact<'a> {
     pub valid_contact: bool,
     pub tool_id: &'a str,
     pub pulse_s: f32,
+    /// Optional handle hint; None selects the exact approved bank entry,
+    /// while an explicitly supplied mismatching handle stops the voice.
     pub cue: Option<&'a Handle<PcmClip>>,
 }
 #[derive(Clone, Copy, Debug)]
@@ -285,8 +327,13 @@ impl GlobalPreviewAudio {
             pulse_s: 0.,
             cue: None,
         });
-        let cue = contact
-            .cue
+        // The loaded, receipt-selected source ID is authoritative rather
+        // than a caller passing an old/generic WAV handle. Unknown profiles,
+        // a mismatching explicit hint, absent assets or invalid contact fail
+        // closed in the shared cadence. None means use the canonical source.
+        let cue = cues
+            .tool(contact.tool_id)
+            .filter(|h| contact.cue.is_none_or(|hint| hint.id() == h.id()))
             .and_then(|h| clips.get(h).map(|p| (h, p.seconds())));
         decision.heat = self.heat.tick(
             commands,
@@ -391,6 +438,50 @@ mod tests {
     }
 
     #[test]
+    fn approved_e225_bank_has_exact_distinct_sources_and_no_unknown_fallback() {
+        use bevy::audio::Decodable;
+        use std::collections::BTreeSet;
+        let root = std::env::var_os("FOREST_ASSET_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"));
+        let mut clips = Assets::<PcmClip>::default();
+        let cues = GlobalAudioCues::load_originals(&root, &mut clips).unwrap();
+        let expected = [
+            (ORIGINAL_WIND, &cues.wind, 131072),
+            (ORIGINAL_SNOW_STEP, &cues.snow, 14880),
+            (ORIGINAL_GROUND_STEP, &cues.ground, 9600),
+        ];
+        let mut ids = BTreeSet::new();
+        for (path, handle, frames) in expected {
+            assert!(ids.insert(handle.id()));
+            let loaded = clips.get(handle).unwrap();
+            let direct = PcmClip::from_wav(&std::fs::read(root.join(path)).unwrap()).unwrap();
+            assert_eq!(loaded.sample_rate_hz(), 48000, "{path}");
+            assert_eq!(loaded.frames(), frames, "{path}");
+            assert!(loaded.decoder().eq(direct.decoder()), "{path}");
+        }
+        for (i, (id, path)) in APPROVED_DIRECT_TOOLS.into_iter().enumerate() {
+            let handle = cues.tool(id).unwrap();
+            assert!(ids.insert(handle.id()));
+            let loaded = clips.get(handle).unwrap();
+            let direct = PcmClip::from_wav(&std::fs::read(root.join(path)).unwrap()).unwrap();
+            assert_eq!(loaded.sample_rate_hz(), 48000, "{path}");
+            assert_eq!(
+                loaded.frames(),
+                [
+                    24960, 9120, 62400, 62400, 62400, 62400, 62400, 62400, 62400, 62400
+                ][i],
+                "{path}"
+            );
+            assert!(loaded.decoder().eq(direct.decoder()), "{path}");
+        }
+        assert_eq!(ids.len(), 13);
+        assert!(cues.tool("unknown").is_none());
+        assert!(cues.tool("plasmapistole").is_none());
+        assert!(cues.tool("feuerzeug_ignite").is_none());
+    }
+
+    #[test]
     fn actual_original_pcm_and_ecs_voices_are_bounded() {
         let mut world = World::new();
         let mut clips = Assets::<PcmClip>::default();
@@ -401,10 +492,7 @@ mod tests {
         assert!(clips.get(&cues.wind).unwrap().seconds() > 2.);
         assert!(clips.get(&cues.snow).unwrap().seconds() > 0.2);
         assert!(clips.get(&cues.ground).unwrap().seconds() > 0.1);
-        let heat = clips.add(
-            PcmClip::from_wav(&std::fs::read(root.join("audio/tools/bunsenbrenner.wav")).unwrap())
-                .unwrap(),
-        );
+        let heat = cues.tool("bunsenbrenner").unwrap().clone();
         let mut mask = FrostSurface::new(R, 8192).unwrap();
         let cfg = GlobalAudioConfig {
             stride_m: 1.,
@@ -454,7 +542,7 @@ mod tests {
             valid_contact: true,
             tool_id: "bunsenbrenner",
             pulse_s: 0.05,
-            cue: Some(&heat),
+            cue: Some(&cues.ground),
         });
         assert!(run(&mut state, &mut world, &mask, f, cfg).wind_started);
         let wind = state.wind.unwrap();
@@ -465,11 +553,13 @@ mod tests {
                 valid_contact: true,
                 tool_id: "bunsenbrenner",
                 pulse_s: 0.05,
-                cue: Some(&heat),
+                cue: None,
             });
             let d = run(&mut state, &mut world, &mask, f, cfg);
             if rev == 1 {
                 assert!(d.heat.play.is_some());
+                let mut q = world.query::<&AudioPlayer<PcmClip>>();
+                assert!(q.iter(&world).any(|p| p.0.id() == heat.id()));
             }
             if rev == 4 {
                 assert_eq!(d.step, Some(FootSurface::Snow));

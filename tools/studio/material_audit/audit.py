@@ -34,7 +34,7 @@ def layout_paths():
     nature = set(re.findall(r'"((?:conifers|trees|fungi|groundcover|rocks-deadwood|shrub-flower)/[^"]+)"', src))
     for stem in nature:
         for lod in range(3):
-            paths.add(f'forest/nature/{stem}_lod{lod}.glb')
+            paths.add(f'forest/claude/nature/{stem}_lod{lod}.glb')
     return paths
 
 

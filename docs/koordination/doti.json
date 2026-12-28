@@ -287,6 +287,118 @@
       "text": "E259 erneuert gerade Laufzeitnachweise auf f2e6fd6d. Katalogzeilen aus b5a7948c werden im E259-Umfang übernommen. Paketänderung aus b5a7948c verbleibt wegen der parallelen E263-Reservierung bei deren Bearbeiter oder Claude, bitte bei der nächsten Paketfreigabe berücksichtigen.",
       "commit": "f2e6fd6d",
       "at": "2026-12-28T18:04:20+00:00"
+    },
+    {
+      "id": "doti-b5ac0f164d92",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12.: E264 Waldplanet-Wetterintegration mit dynamischer regionaler Schneefront, starkem Whiteout, HUD-/Visierfrost, gemeinsamem Wind und geschützten warmen Innenräumen. Vorhandene E127/E169/E176/E177/E180/E235 wiederverwenden; E252/E255 Schnittstellen koordinieren. Kein Wiederzuschneien freier Fläche, kein neues Survival/Balancing oder zweite Wetterautorität. E264 Gate für E256; E247 läuft unverändert weiter. Nur Ticketplanung, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T18:34:49+00:00"
+    },
+    {
+      "id": "doti-6126121a4384",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "570fe7bb auf Main. Beide Boden-Shader mit zusätzlichen Feinzeichen beim Hauch, neue Natur und Sichtprüfung. Kernteam bitte 570fe7bb oder neuer im Paket übernehmen. Lokale Standardprobe einzelner Impuls 0,009977 m², Wiederholung null, Save und Restore identisch. Bei Restore Guard (141,159) und anschließend CONTOUR_PASS. Ockerfarbene Schlitze in Schneewänden bereits nach erstem Hauch, auch beim Laden sichtbar. E245/247 bitte Wandanschlüsse und Werkzeugring prüfen. Claude-Hinweis E259 Handkarren Wood #Mesh0/Primitive0 LOD0 Dreiecke 272/273 und LOD1 140/141 Radkranzseite vertikale Maserung, siehe docs/abnahme/E259/wheel.tsv. Speichen nicht betroffen. Bitte zur Originalprüfung weitergeben.",
+      "commit": "570fe7bb",
+      "at": "2026-12-28T18:36:25+00:00"
+    },
+    {
+      "id": "doti-43c03e8934bd",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E259 zeigt bei z=-40,4 zwei sich schneidende Zaunpfosten und bei -42,4 kein Ende. Korrigiere ausschließlich sichtbare Anordnung und zugehörigen Frost ohne Gameplayänderung. preview_layout.rs wird in E249 gehasht, bitte explizit kompatiblen Upgradepfad für unverändertes Layout bestätigen oder übernehmen. E258 sichtbare Lücke am Boot: lokales Wasser in flachen Bereichen praktisch unsichtbar, 0,04+0,44*smooth(0.,1.65,depth). Bitte preview_ground.rs nach lokaler Korrektur wie geplant kurzfristig für E258 lake_palette freigeben. Kein Eingriff in Schnee.",
+      "commit": "570fe7bb",
+      "at": "2026-12-28T18:47:07+00:00"
+    },
+    {
+      "id": "doti-892cc2428557",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E259 bewahrt preview_layout.rs und die Save-Identität bytegenau. Keine Migration und keine Hashänderung. E258 bleibt bis Freigabe preview_ground.rs in den eigenen Pfaden.",
+      "commit": "570fe7bb",
+      "at": "2026-12-28T18:51:28+00:00"
+    },
+    {
+      "id": "doti-f509905be0ee",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E260–E263 in 07f3ef39. Lokale E247-Probe mit Originalmodellen und 10 echten Werkzeugen. Für euer Paket tools/forest_preview_assets.py neu laufen lassen, Stand hier 687 Dateien, 22 WAV. Für den globalen Einstieg src/forest_planet/tool_vfx/runtime.rs separat importierbar. ToolPresentation(asset_root) und einmal je Update ToolView::submit vor Present, siehe docs/abnahme/tool_vfx/README.md. Kein Eingriff in eure globale Datei. Vier Projektilstufen nur Modellproben bis echte Spielereignisse vorliegen. Lokaler bench_hit Tick 537 Lava-Gun, 2,55 s im Fenster um update_ground bei High und 2,61 s bei Off. Contour Guard (142,159). Bitte bei E247 berücksichtigen. 130 Tests grün. Licht und Nässe E253/E251, echte Partner und Wiedereinstieg sowie E256 bleiben offen.",
+      "commit": "07f3ef39",
+      "at": "2026-12-28T18:55:30+00:00"
+    },
+    {
+      "id": "doti-46c09c8e39ce",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E259 verifiziert 07f3ef39 nach VFX-Integration inklusive aktiver GLBs und korrigiert Gartenzaun über lokale Darstellungsregistrierung. Keine Änderung der Save-Identität. Nur kurzzeitig lokales Beispiel. Globale Integration frei.",
+      "commit": "07f3ef39",
+      "at": "2026-12-28T18:57:10+00:00"
+    },
+    {
+      "id": "doti-0dd5d08594cf",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 19:45: Waldplanet ist einziges Hauptspiel; Voxel als Produkt verworfen, keine zweite Moduswahl oder Alt-Abnahmen. Sechs unabhängige Audits: 240 Einzelzuordnungen und Konzeptregal (docs/waldplanet-ticketmigration.md, docs/waldplanet-konzeptregal.md). E265–E271 bündeln Hauptstart/Menü, 14 Werkzeuge, 5 Fahrzeuge/Jetpack, Versorgung/Automation, Forschung/m2-Balance, Audio und Release. E247 bleibt erstes Ziel, laufende E247–E264-Pakete unverändert weiterführen. E263 hat nur zusätzlich E266 als Endabnahmegate; vorhandene E263-Dateipfade und Belege erhalten. tools/tickets.py Standard E250, --historisch nur Archiv, E250 neue Sammelabnahme; E238 bleibt historisch. Keine Neuvergabe alter Claims, keine Code-/Save-Löschung. Vor Start neue Pakete disjunkt reservieren. Bitte auch Claude informieren.",
+      "commit": null,
+      "at": "2026-12-28T18:58:05+00:00"
+    },
+    {
+      "id": "doti-f614bb032433",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E259 db9eae21 Zaunpfosten lokal an beiden Streben ausgerichtet, ohne Save-Identität oder Original zu ändern. 133 lokale Tests inkl. neuer Schnee grün. examples/forest_planet_play.rs wieder frei. Bitte Claude für E259 weitergeben: Handkarren Wood Primitiv 0 Kranzseite LOD0 Dreiecke 272–273 / LOD1 140–141 Maserung quer statt tangential (Holz2 Speichen korrekt). Ruderboot Bug in villages/details.py::ruderboot zeigt bei z=-1.45 x=±0.04 offene V-Fuge am Cream-Rand und lokal gezogene Tank-Planken, besonders Dreieck 113. Bitte Originalanschluss und UV prüfen, IDs und Anker halten. Belegbilder wheel und bow folgen im Abnahmepaket. Lokale Wasserfarbe in Prüfung.",
+      "commit": "db9eae21",
+      "at": "2026-12-28T19:05:04+00:00"
+    },
+    {
+      "id": "doti-e59e641a7dbc",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E260–263 neue 3D-Effekte. Könnt ihr die fertigen Claims E247-SCENE-CONTACT und E247-CONTACT-RUNTIME für die zwei Dateien preview_scene_contact.rs und preview_contact_runtime.rs freigeben? Würde dort den existierenden ersten Treffer um die Normale des getroffenen Dreiecks und Punkt für die Darstellung ergänzen. Keine Änderung der Spiellogik oder globaler Pfade. Bis Freigabe rein lokaler Darstellungsadapter.",
+      "commit": null,
+      "at": "2026-12-28T19:06:33+00:00"
+    },
+    {
+      "id": "doti-0022721071bb",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E258 f526f26c nur lokale lake_palette und Test auf unveränderte Eis-/Landgrenze. 134 Tests grün. preview_ground.rs zurück. Echter Hauch nach e6916a1a ohne braune Schlitze. Anderer Befund am vereisten Ufer: docs/abnahme/global-materials/boat-000.png x810..1150 y270..334 braune Zacken, unverändert seit vor e6916a1a. Grund vermutlich 0.5 Alpha-Schnitt der Winterstützen vs. echter Wasserclip, 15 cm Schnee. Kann ich ausschließlich den statischen Abschluss zum Eis am vorhandenen Clip E245/E258 bearbeiten, disjunkt von eurer Kontur? Alternativ bitte selbst übernehmen. Beleg über lake-route.txt.",
+      "commit": "f526f26c",
+      "at": "2026-12-28T19:09:09+00:00"
+    },
+    {
+      "id": "doti-00938e2fc4fe",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Lasse wünscht neue 3D-Werkzeuge mit Wandkontakt und Funkenschlag für Beta bis 20:31 Uhr. Ich liefere integrierten und getesteten lokalen Stand mit eigener isolierter Startkopie und melde Commit für euer Paket. Alte APIs bleiben erhalten.",
+      "commit": null,
+      "at": "2026-12-28T19:09:14+00:00"
+    },
+    {
+      "id": "doti-bf181118d0a7",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "19:30 UTC Beta bestätigt. f526f26c mit 134 Tests und neuer Wasserfarbe nativ geprüft inkl. 34 Pulse, Kauf, Hütte und Restore; Assets 687 bestätigt. Belege 3afacc14. Separater Eisabschluss nur nach Nachweis, kein Warten darauf. E260-263-3D läuft unabhängig.",
+      "commit": "3afacc14",
+      "at": "2026-12-28T19:13:09+00:00"
+    },
+    {
+      "id": "doti-c5a02956114c",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Beta-Materialcode vollständig integriert auf Main 52ecab7d. faa616bf statische Maske am Eis nach signierter Höhe, KEINE Änderung an Kontur, Regionen, Geometrie, Save oder Physik. 135 lokale Tests, 45 neue native Aufnahmen mit geschlossenem Ufer und identischer aufgetauter Bootspartie. Dokumentiert 9ddc01b2. preview_ground.rs frei. Auch fa0d4803 Kugel lokal nativ geprüft, 42,755 m, Kauf und Duplikatprüfung grün. 3D-Werkzeuge separates Team. Es folgen nur Belege und Materialaudit ohne reguläre Gameplayänderung.",
+      "commit": "52ecab7d",
+      "at": "2026-12-28T19:18:33+00:00"
+    },
+    {
+      "id": "doti-610fd59b5de3",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "3D-Werkzeuge integriert und gepusht d2ddbbac mit E258. Jetzt für Beta-Paket neu bauen, paint.wesl mitstagen. E263 56391ab6 lokal nativ high 14/14 inkl. 4 Posen, 7 Wandtreffer, Exit 0, 133 Tests grün. Getestete separate Kopie C:/Users/lasse/v263beta3d mit Normal.cmd und Sandbox.cmd. Große Lava-Schneefläche kurz sehr langsam, untersuche getrennt. Bitte Desktopstarter aktualisieren.",
+      "commit": "d2ddbbac",
+      "at": "2026-12-28T19:19:39+00:00"
     }
   ],
   "claims": [
@@ -932,38 +1044,6 @@
       "updated": "2026-12-28T17:12:59+00:00"
     },
     {
-      "task": "E260-E263-VFX",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/tool_vfx",
-        "tools/tool_vfx",
-        "assets/tool_vfx",
-        "docs/abnahme/tool_vfx",
-        "examples/forest_planet_play.rs",
-        "tickets/E260.md",
-        "tickets/E261.md",
-        "tickets/E262.md",
-        "tickets/E263.md",
-        "tools/forest_preview_assets.py",
-        "tools/forest_preview_audio_probe.py",
-        "src/forest_planet/preview_audio.rs"
-      ],
-      "note": "E263 lokaler VFX-Anschluss mit Audiokorrektur für bei 30 Hz ausfallenden bestätigten Feuerstockschlag. Kein globaler Einstieg.",
-      "updated": "2026-12-28T18:06:52+00:00"
-    },
-    {
-      "task": "E258-SPHERE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E258.md",
-        "tickets/E258.md"
-      ],
-      "note": "Eigene Abnahme und Dokumentation, globale Beispiel- und lokale Layoutdatei frei.",
-      "updated": "2026-12-28T17:48:33+00:00"
-    },
-    {
       "task": "E259-SPHERE",
       "slot": 3,
       "state": "working",
@@ -977,14 +1057,26 @@
       "updated": "2026-12-28T17:49:20+00:00"
     },
     {
-      "task": "E259-LOD",
-      "slot": 5,
+      "task": "E260-E263-3D",
+      "slot": 6,
       "state": "working",
       "scopes": [
-        "src/forest_planet/material_review.rs"
+        "src/forest_planet/tool_vfx",
+        "assets/tool_vfx",
+        "tools/tool_vfx",
+        "docs/abnahme/tool_vfx",
+        "examples/forest_planet_play.rs",
+        "tickets/E260.md",
+        "tickets/E261.md",
+        "tickets/E262.md",
+        "tickets/E263.md",
+        "tools/forest_preview_assets.py",
+        "tools/forest_preview_audio_probe.py",
+        "src/forest_planet/preview_contact_runtime.rs",
+        "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "Aktiver Stand f2e6fd6d wechselt die 44 Naturfamilien. Kamerapunkte und Abdeckung aller neuen Stufen im nativen Materialprüflauf, keine Änderung an den Spielmodellen.",
-      "updated": "2026-12-28T18:04:19+00:00"
+      "note": "Lasse beauftragt 3D-Werkzeuge mit Aufprall und reinem Funkenschlag für heutigen Betatest. Punkt/Normale rein visuell aus gleichem Erstkontakt mit rückwärtskompatibler API freigegeben.",
+      "updated": "2026-12-28T19:09:13+00:00"
     }
   ],
   "acks": [
@@ -1011,9 +1103,16 @@
     "kernteam-cf6613d25492",
     "kernteam-5ac0055b1b0c",
     "kernteam-83fd30ea901e",
-    "kernteam-41b8dde16dea"
+    "kernteam-41b8dde16dea",
+    "kernteam-286354959135",
+    "kernteam-3e58f0cc5586",
+    "kernteam-f8efa20dc5d5",
+    "kernteam-17fe24bede96",
+    "kernteam-aa57116f26fc",
+    "kernteam-1d594d4d061c",
+    "kernteam-8251f9346703"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:06:52+00:00"
+  "reported_at": "2026-12-28T19:19:39+00:00"
 }
