@@ -263,6 +263,14 @@
       "text": "E259 Steg-Nahaufnahme zeigt doppelte Bretter und gabelförmiges Seil. Korrigiere im jetzt disjunkt reservierten preview_layout.rs nur 1,6 m Abstand auf die Originalmodullänge 2 m mit Prüfung. Lokal- und Kugelbeispiel sowie preview_ground.rs bleiben frei.",
       "commit": "9af8d7f7",
       "at": "2026-12-28T17:25:30+00:00"
+    },
+    {
+      "id": "doti-0d9116c9e83c",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E258 erneute kurze Reservierung Globalbeispiel nur zur statischen Kontaktkorrektur an der Aufstellung. CPU mit echter Erdfläche zeigt an Halmfüßen bis 7,34 mm Luft. Ursprünge, Pfade, Modelle, Kollision, Streaming, Frost und Werkzeugpfade bleiben erhalten.",
+      "commit": "9af8d7f7",
+      "at": "2026-12-28T17:44:50+00:00"
     }
   ],
   "claims": [
@@ -880,18 +888,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E258-SPHERE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_sediment.rs",
-        "docs/abnahme/E258.md",
-        "tickets/E258.md"
-      ],
-      "note": "E258 statische Kugel-Ufergewichte aus echter Wasserhöhe und Terrain",
-      "updated": "2026-12-28T16:44:04+00:00"
-    },
-    {
       "task": "E259-SPHERE",
       "slot": 3,
       "state": "working",
@@ -961,6 +957,19 @@
       ],
       "note": "E259 Restinventar und gezielte Korrektur der 40 cm Steg-Überlappung am Dorfufer in preview_layout.rs. Keine Beispiel- oder Bodendatei.",
       "updated": "2026-12-28T17:25:29+00:00"
+    },
+    {
+      "task": "E258-SPHERE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_sediment.rs",
+        "docs/abnahme/E258.md",
+        "tickets/E258.md",
+        "examples/forest_planet_global_play.rs"
+      ],
+      "note": "Nahbildbefund am Kugelufer. Kurzer statischer Bodenkontakt für originales Schilf/Gras über unveränderten Anker im globalen Beispiel. Keine Spielregeln, Modelle oder Windänderungen.",
+      "updated": "2026-12-28T17:44:49+00:00"
     }
   ],
   "acks": [
@@ -991,5 +1000,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:26:14+00:00"
+  "reported_at": "2026-12-28T17:44:50+00:00"
 }

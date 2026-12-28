@@ -588,6 +588,30 @@ fn yaw_transform(x: f32, y: f32, z: f32, yaw: f32, scale: f32) -> Transform {
         .with_rotation(Quat::from_rotation_y(yaw))
         .with_scale(Vec3::splat(scale))
 }
+
+// details.py::steg spans two metres along local Z. Use one chord of the
+// projected water surface so both rope ends and the deck stay aligned.
+fn dock_modules(x: f32, z: f32, water: f32, end_water: f32) -> [Transform; 3] {
+    let anchor = Vec3::new(x, water + 0.12, z);
+    let slope = (water - end_water).atan2(4.0);
+    let rotation = Quat::from_rotation_z(slope) * Quat::from_rotation_y(FRAC_PI_2);
+    [0., 2., 4.].map(|distance| {
+        Transform::from_translation(anchor + rotation * (Vec3::NEG_Z * distance))
+            .with_rotation(rotation)
+    })
+}
+
+// Each module has only one pair of piles at its centre. Tie the four
+// remaining rope ends to the existing village end posts. The centre of
+// details.py::pf is 45 mm in front of its origin, under the rounded cap.
+fn dock_posts(modules: &[Transform; 3]) -> [Transform; 4] {
+    [(0, 1., -1.), (0, 1., 1.), (2, -1., -1.), (2, -1., 1.)].map(|(index, end, side)| {
+        let module = modules[index];
+        let p = module.transform_point(Vec3::new(side * 0.97, -0.12, end - 0.045));
+        Transform::from_translation(p).with_rotation(module.rotation)
+    })
+}
+
 fn next_random(state: &mut u64) -> f32 {
     *state = state
         .wrapping_mul(6364136223846793005)
@@ -1483,19 +1507,26 @@ pub fn spawn_layout(
                 .map(|w| (xf, w))
         });
         if let Some((x, w)) = edge {
-            for i in [0., 1., 2.] {
-                let px = x - 1.6 * i;
-                let local_w = patch.water_height(px, z).unwrap_or(w);
+            let end_water = patch.water_height(x - 4., z).unwrap_or(w);
+            let modules = dock_modules(x, z, w, end_water);
+            for tr in modules {
+                let p = tr.translation.xz();
+                spawn_pair(commands, assets, "villages/details/steg", 0, p.x, p.y, tr);
+                habitat_decor.push((p, 1.25));
+                dock_count += 1;
+            }
+            for tr in dock_posts(&modules) {
+                let p = tr.translation.xz();
                 spawn_pair(
                     commands,
                     assets,
-                    "villages/details/steg",
+                    "villages/details/zaun_pfosten",
                     0,
-                    px,
-                    z,
-                    yaw_transform(px, local_w + 0.12, z, FRAC_PI_2, 1.),
+                    p.x,
+                    p.y,
+                    tr,
                 );
-                habitat_decor.push((Vec2::new(px, z), 1.25));
+                habitat_decor.push((p, 0.15));
                 dock_count += 1;
             }
             if let Some(w2) = patch.water_height(x - 3., z + 2.2) {
@@ -1694,6 +1725,43 @@ pub fn spawn_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dock_ropes_and_deck_meet_on_projected_water() {
+        let modules = dock_modules(-41., -60., 1., 0.915);
+        assert_eq!(modules[0].translation, Vec3::new(-41., 1.12, -60.));
+        assert!(
+            modules[2]
+                .translation
+                .distance(Vec3::new(-45., 1.035, -60.))
+                < 0.001
+        );
+        for pair in modules.windows(2) {
+            for side in [-1., 1.] {
+                for (x, y) in [(0.97, 0.78), (0.90, 0.30)] {
+                    let a = pair[0].transform_point(Vec3::new(side * x, y, -1.));
+                    let b = pair[1].transform_point(Vec3::new(side * x, y, 1.));
+                    assert!(a.distance(b) < 1e-5);
+                }
+                // Each end plank is inset by 12 mm, matching the internal joints.
+                let a = pair[0].transform_point(Vec3::new(side * 0.8, 0.30, -0.988));
+                let b = pair[1].transform_point(Vec3::new(side * 0.8, 0.30, 0.988));
+                assert!(((b - a).dot(pair[0].rotation * Vec3::NEG_Z) - 0.024).abs() < 1e-5);
+            }
+        }
+        for (i, post) in dock_posts(&modules).iter().enumerate() {
+            let (module, end) = if i < 2 {
+                (modules[0], 1.)
+            } else {
+                (modules[2], -1.)
+            };
+            let side = if i % 2 == 0 { -1. } else { 1. };
+            let knot = module.transform_point(Vec3::new(side * 0.97, 0.78, end));
+            let tie = post.transform_point(Vec3::new(0., 0.90, 0.045));
+            assert!(knot.distance(tie) < 1e-5);
+        }
+    }
+
     #[test]
     fn parked_helper_sits_on_bench_clear_of_backrest() {
         let patch = Patch::new(crate::default_up());
