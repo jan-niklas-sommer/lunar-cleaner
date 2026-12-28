@@ -5,7 +5,7 @@ import bevy_pbr::render::{
 };
 import bevy_pbr::decal::clustered::apply_decals;
 
-import package::forest_preview::ground_brush::{Cover, footprint, pigment, colour, relief};
+import package::forest_preview::ground_brush::{Cover, footprint, pigment, dry_grain, colour, relief};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var habitat: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(103) var lookup: sampler;
@@ -85,6 +85,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let axis = cut / dot(cut,vec3<f32>(1.0));
     let view = axis*detail;
     let sample = pigment(a,w,view.x) + pigment(b,w,view.y) + pigment(c,w,view.z)
+        + dry_grain(a,span,axis.x*dry) + dry_grain(b,span,axis.y*dry) + dry_grain(c,span,axis.z*dry)
         + vec4<f32>(0.502,0.502,0.502,0.83)*(1.0-detail);
     // Compensate for variance lost by blending several independent projections.
     let contrast = 1.17 * inverseSqrt(dot(axis,axis));

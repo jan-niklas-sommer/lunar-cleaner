@@ -17,9 +17,24 @@ struct Footprint {
 // single pixel of a bank or a path keeps the same mip as the adjacent terrain.
 fn brush(f: Footprint, layer: i32, weight: f32) -> vec4<f32> {
     if weight <= 0.0 { return vec4<f32>(0.0); }
-    let a = textureSampleGrad(strokes, filtering, f.a, layer, f.ax, f.ay);
-    let b = textureSampleGrad(strokes, filtering, f.b, layer, f.bx, f.by);
+    // Moss tips form smaller tufts than the surrounding blades and litter.
+    // Scale both gradients with the strokes, including at a grazing angle.
+    let scale = select(1.0,1.42,layer == 2);
+    let a = textureSampleGrad(strokes, filtering, f.a*scale, layer, f.ax*scale, f.ay*scale);
+    let b = textureSampleGrad(strokes, filtering, f.b*scale, layer, f.bx*scale, f.by*scale);
     return weight * mix(a,b,f.blend);
+}
+
+// Fine broken strokes for the crouched, close inspection of a breath mark.
+// The soil layer has small irregular swipes and seed-sized stones. Reuse it
+// without enlarging the gravel or changing the material's mean value.
+fn dry_grain(f: Footprint, span: f32, exposed: f32) -> vec4<f32> {
+    let amount = exposed * (1.0-smoothstep(0.0011,0.0031,span));
+    if amount <= 0.0 { return vec4<f32>(0.0); }
+    let a = textureSampleGrad(strokes, filtering, f.a*6.37, 3, f.ax*6.37, f.ay*6.37);
+    let b = textureSampleGrad(strokes, filtering, f.b*8.15, 3, f.bx*8.15, f.by*8.15);
+    return (mix(a,b,f.blend)-vec4<f32>(0.502,0.502,0.502,0.875))
+        * vec4<f32>(0.71,0.48,0.15,0.32)*amount;
 }
 
 // Shared painterly layers. The dry and wet palettes give the values their
@@ -60,5 +75,8 @@ fn relief(world: vec3<f32>, n: vec3<f32>, height: f32) -> vec3<f32> {
     let v = cross(n,dx);
     let det = dot(dx,u);
     let grad = dpdx(height)*u + dpdy(height)*v;
-    return normalize(n - sign(det)*0.005*grad/max(abs(det),0.00001));
+    // det has units of square metres per pixel. A fixed 1e-5 floor erased
+    // nearly all relief when the tool was within a few centimetres of snow.
+    let slope = sign(det)*0.005*grad/max(abs(det),0.000000001);
+    return normalize(n - slope*min(1.0,0.19*inverseSqrt(max(0.000001,dot(slope,slope)))));
 }

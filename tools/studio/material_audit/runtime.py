@@ -38,18 +38,108 @@ def gpu_contract(log, expected, local):
     return uploaded
 
 
+def describe(keys):
+    """Keep every affected LOD and mesh in the diagnostic, including split foliage."""
+    by_mesh = defaultdict(list)
+    for path, mesh, prim in sorted(keys):
+        by_mesh[path, mesh].append(prim)
+    return ', '.join(f'{path}#Mesh{mesh}/Primitive{indices}'
+                     for (path, mesh), indices in by_mesh.items())
+
+
 def mesh_contract(log, expected):
     def collect(event):
         return {(path.replace('\\', '/'), int(m), int(p)) for path, m, p in records(
             log, event, rf'{event} (\S+\.glb)#Mesh(\d+)/Primitive(\d+)')}
 
     spawned, visible = collect('GLB_MESH'), collect('GLB_CANDIDATE')
-    if not expected or spawned != expected:
-        raise ValueError(f'GLB primitive mismatch: missing={sorted(expected-spawned)[:3]} '
-                         f'extra={sorted(spawned-expected)[:3]}')
-    if not visible or visible - spawned:
-        raise ValueError('Empty or unknown camera candidates')
+    if not expected:
+        raise ValueError('Empty primitive inventory')
+    errors = []
+    for label, keys in (
+        ('Missing GLB_MESH', expected - spawned),
+        ('Unexpected GLB_MESH', spawned - expected),
+        ('Missing GLB_CANDIDATE for instantiated primitives', spawned - visible),
+        ('GLB_CANDIDATE without GLB_MESH', visible - spawned),
+    ):
+        if keys:
+            errors.append(f'{label} ({len(keys)}): {describe(keys)}')
+    if errors:
+        raise ValueError('\n'.join(errors))
     return Counter(t[0] for t in spawned), Counter(t[0] for t in visible)
+
+
+def scene_meshes(doc, source):
+    """Both examples load Scene(0). Mesh labels index meshes, not nodes."""
+    pending = list(doc['scenes'][0]['nodes'])
+    seen = set()
+    meshes = set()
+    while pending:
+        node = pending.pop()
+        if not 0 <= node < len(doc['nodes']) or node in seen:
+            raise ValueError(f'Invalid scene node {node} in {source}')
+        seen.add(node)
+        entry = doc['nodes'][node]
+        pending.extend(entry.get('children', []))
+        if 'mesh' in entry:
+            meshes.add(entry['mesh'])
+    # The inventory counts all mesh definitions. Do not silently include detached art.
+    defined = set(range(len(doc['meshes'])))
+    if not meshes or meshes != defined:
+        raise ValueError(f'Scene 0 mesh mismatch in {source}: detached={sorted(defined-meshes)} '
+                         f'unknown={sorted(meshes-defined)}')
+    return sorted(meshes)
+
+
+def primitive_inventory(doc, source, files, rows, expected):
+    """Match material/attribute groups independently of the number of scene nodes."""
+    groups = {}
+    primitives = set()
+    for i in scene_meshes(doc, source):
+        for j, prim in enumerate(doc['meshes'][i]['primitives']):
+            primitives.add((i, j))
+            attrs = prim['attributes']
+            mid = prim.get('material')
+            if mid is not None and not 0 <= mid < len(doc.get('materials', [])):
+                raise ValueError(f'Invalid material {mid} in {source}#Mesh{i}/Primitive{j}')
+            material = doc['materials'][mid] if mid is not None else {}
+            slots = []
+            for key, target, size, kind in bindings(doc, material, source, files):
+                slots.append(f'{key}={Path(target).stem}@{size}')
+                if expected.setdefault(target, (size, kind)) != (size, kind):
+                    raise ValueError(f'Conflicting texture bindings: {target} in {source}')
+            color, tangent = 'COLOR_0' in attrs, 'TANGENT' in attrs
+            if slots and (not tangent or 'TEXCOORD_0' not in attrs):
+                raise ValueError(f'Incomplete mapped primitive {source}#Mesh{i}/Primitive{j}')
+            kind = 'maps' if slots else 'vertex' if color else 'factor'
+            groups[mid, color, tangent] = (material.get('name', '-'), ','.join(slots) or '-',
+                                           kind, str(int(tangent)))
+    recorded = Counter((r['material'], r['maps'], r['source'], r['tangent']) for r in rows)
+    actual = Counter(groups.values())
+    if recorded != actual:
+        raise ValueError(f'Stale material groups for {source}: missing={actual-recorded} '
+                         f'extra={recorded-actual}')
+    return primitives
+
+
+def plant_contract(log, inventory, spawned):
+    """Match shots to the specific placed plant, not just another copy of that species."""
+    expected = {p for p, rows in inventory.items() if p.startswith('forest/claude/nature/')
+                and rows[0]['status'] != 'reserve'}
+    seen, names = set(), set()
+    for name, path, total, candidates in records(
+            log, 'NATURE_FRAME',
+            r'NATURE_FRAME (family-\d+-[012]) (\S+\.glb) total=(\d+) candidates=(\d+)'):
+        path = path.replace('\\', '/')
+        if (path in seen or name in names or path not in expected
+                or not path.endswith('_lod' + name[-1] + '.glb')
+                or int(total) == 0 or int(total) != spawned[path] or total != candidates):
+            raise ValueError(f'Plant instance mismatch {name} {path}, {candidates}/{total}')
+        seen.add(path)
+        names.add(name)
+    if not expected or seen != expected:
+        raise ValueError(f'Missing nature witnesses: {sorted(expected - seen)}')
+    return len(seen)
 
 
 def verify(log, inventory, local):
@@ -58,14 +148,19 @@ def verify(log, inventory, local):
         paths = {p.replace('\\', '/') for p, in records(
             log, 'FOREST_MATERIAL_MODEL', r'FOREST_MATERIAL_MODEL path=(\S+)')}
         traced = {p for p, group in inventory.items() if group[0]['status'] == 'trace'}
-        if paths != traced or 'FOREST_PREVIEW_WORLD_READY' not in log.splitlines():
-            raise ValueError('Local proof does not match the recorded layout')
+        if 'FOREST_PREVIEW_WORLD_READY' not in log.splitlines():
+            raise ValueError('Missing FOREST_PREVIEW_WORLD_READY')
+        if not paths or paths != traced:
+            raise ValueError(f'Local trace mismatch: missing={sorted(traced-paths)} '
+                             f'extra={sorted(paths-traced)}')
     else:
         known, pairs = catalog()
         paths = set(check_trace(log, known, pairs))
         if known != paths:
             raise ValueError(f'Missing global proof: {sorted(known - paths)}')
 
+    if paths - inventory.keys():
+        raise ValueError(f'Missing inventory paths: {sorted(paths - inventory.keys())}')
     primitives = set()
     expected = stone_maps()
     for path in sorted(paths):
@@ -73,19 +168,31 @@ def verify(log, inventory, local):
         blob = (ROOT / source).read_bytes()
         files = {source, *stage.glb_dependencies(blob, source)}
         doc = stage.glb_document(blob, source)
-        for i, mesh in enumerate(doc['meshes']):
-            for j, prim in enumerate(mesh['primitives']):
-                primitives.add((path, i, j))
-                material = doc['materials'][prim['material']] if 'material' in prim else {}
-                for _, target, size, kind in bindings(doc, material, source, files):
-                    expected[target] = (size, kind)
+        indices = primitive_inventory(doc, source, files, inventory[path], expected)
+        primitives.update((path, i, j) for i, j in indices)
 
-    check_maps(log, expected)
-    uploads = gpu_contract(log, expected, local)
-    spawned, visible = mesh_contract(log, primitives)
+    # Report independent gaps together so one camera rerun can address them all.
+    errors = []
+    try:
+        check_maps(log, expected)
+    except ValueError as exc:
+        errors.append(str(exc))
+    try:
+        uploads = gpu_contract(log, expected, local)
+    except ValueError as exc:
+        errors.append(str(exc))
+    try:
+        spawned, visible = mesh_contract(log, primitives)
+    except ValueError as exc:
+        errors.append(str(exc))
+    if errors:
+        route = 'local' if local else 'globe'
+        raise ValueError(f'{route} material proof failed:\n' + '\n'.join(errors))
     print('local' if local else 'globe', f'models={len(paths)} spawned={sum(spawned.values())} '
           f'candidates={sum(visible.values())} PBR={len(expected)} GPU={len(uploads)} '
           f'GPU_with_reloads={sum(uploads.values())}')
+    if local:
+        print('placed plant witnesses', plant_contract(log, inventory, spawned))
     return spawned, visible
 
 
