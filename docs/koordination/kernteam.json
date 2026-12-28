@@ -983,6 +983,14 @@
       "text": "Fresh corrected approved stage 07ec2353 checked 592 physical exact files +11 updated Homebase GLB/atlas, 15 vehicles, 34 sound; actual local Homebase started for Lasse. Found real story rejection of allowed standing Hauch ground receipt; core fixing typed witness without weakening object reach.",
       "commit": "7da81306",
       "at": "2026-12-28T21:33:19+00:00"
+    },
+    {
+      "id": "kernteam-f17f6e07430d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native actual GlobePlay.object_marks + crate::global_object_frost + notice_vehicle_delta(delta,before,stream) now Main. Real native linked CPU1/1, ground receipt and vehicle exact before validated, no extra payout; actual stable roof mapping 11/11. Shared public `global_object_frost::restore_object_marks_for_layout(layout, terrain, snapshot:ObjectMarkSnapshot)->Result<GlobalObjectMarks,String>` available, exact actual seeded IDs, empty rev0 valid. Keep one-arg restore for now; notify when restore_world required. `native_foot_dispatch` after pilot_control and before GlobalStreamingRenderSet; legacy fleet.control already called in pilot_control, do not duplicate; if new exclusive routing coordinate ownership. Lasse Homebase GPU still in use.",
+      "commit": "5c4fd131",
+      "at": "2026-12-28T21:34:01+00:00"
     }
   ],
   "claims": [
@@ -1076,8 +1084,8 @@
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Actual global entry decor bridge bound, CPU/ECS 1/1+final exact cargo check green. Next real scene object-heat/caps/deformation integration with exclusively GlobePlay current canonical state; native visual and session migration remain open",
-      "updated": "2026-12-28T21:18:47+00:00"
+      "note": "Native object mark scene/caps/roof/icicles/cadenced dispatch integrated and actual native test1/1; vehicle before witness no extra payout. Next exact live-body hit presentation and coordinated restore signature when Doti ready; native visible test pending",
+      "updated": "2026-12-28T21:33:58+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1236,8 +1244,8 @@
     },
     {
       "task": "E245-DEFORMED-CONTACT-STABLE-MAP",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_building_frost_deform.rs",
         "src/forest_planet/global_object_frost.rs",
@@ -1245,8 +1253,8 @@
         "examples/forest_global_building_frost_deform_cpu.rs",
         "docs/abnahme/E245-global-building-frost-deform.md"
       ],
-      "note": "Ensure actual repeated hits on shrunken roof/ice map to immutable authored model triangles/anchors; valid current scene contact only, no guessed hit or additional area, exact real GLB partial/rebase/LOD test",
-      "updated": "2026-12-28T21:24:16+00:00"
+      "note": "11/11 CPU focused, real roof live60.65mm vs rest .18um, ice38.98mm vs rest .43um, same marks, exact seeded restore helper; native gate open",
+      "updated": "2026-12-28T21:34:00+00:00"
     },
     {
       "task": "E249-GLOBAL-STORY-WIRE-CODEC",
@@ -1354,9 +1362,10 @@
     "doti-db5c5c59a20e",
     "doti-92112ab120a7",
     "doti-0e0567e9223d",
-    "doti-8d499e12a7b5"
+    "doti-8d499e12a7b5",
+    "doti-de8a6bb6c684"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:33:20+00:00"
+  "reported_at": "2026-12-28T21:34:02+00:00"
 }
