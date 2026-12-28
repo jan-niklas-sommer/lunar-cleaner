@@ -543,6 +543,14 @@
       "text": "E247 priority: exact opaque micro contour helper d7b3b90e ready; scene contact + tags 843fb645/6711ff30 ready, coverage check follows. Your new E257/E258-BIND claims again reserve examples/forest_planet_play.rs and preview_ground.rs. Please continue your material work, hand both scopes back promptly once ready, or suggest isolated integration pair. Kernteam will not edit either while your claims are active; global native example progresses independently.",
       "commit": null,
       "at": "2026-12-28T16:30:08+00:00"
+    },
+    {
+      "id": "kernteam-9b879edb0a39",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User requested Windows storage cleanup, temporarily paused new builds. Main bd6cc69b contains native global village/walking 195→207 resident chunks, 20.072m, corrected logical road union native screenshots; saved all tested source. Old integrated clean worktrees only removed, branches retained, active/unique/legacy saves protected. Our slots ready/blocked while cleanup.",
+      "commit": "bd6cc69b",
+      "at": "2026-12-28T16:45:47+00:00"
     }
   ],
   "claims": [
@@ -610,13 +618,13 @@
     },
     {
       "task": "E247-CONTACT-TAGS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_local_frost.rs"
       ],
-      "note": "Mark only actual animated vertex-alpha LocalSnowMesh after animation coverage attribute generation",
-      "updated": "2026-12-28T16:35:20+00:00"
+      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
+      "updated": "2026-12-28T16:45:45+00:00"
     },
     {
       "task": "E248-BEFORE-FROST",
@@ -660,23 +668,23 @@
     },
     {
       "task": "E244-GLOBAL-VIDEO-PROBE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_global_probe.py"
       ],
-      "note": "Read-only real global native log/screenshot integrity and readiness/streaming verification harness",
-      "updated": "2026-12-28T16:31:28+00:00"
+      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
+      "updated": "2026-12-28T16:45:41+00:00"
     },
     {
       "task": "E244-DECOR-RENDER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_render.rs"
       ],
-      "note": "Native Bevy stable-ID actual approved GLB decoration lifecycle and rebase adapter; caller material/road support",
-      "updated": "2026-12-28T16:31:29+00:00"
+      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
+      "updated": "2026-12-28T16:45:42+00:00"
     },
     {
       "task": "E247-GLOBAL-HEAT",
@@ -690,33 +698,33 @@
     },
     {
       "task": "E247-GLOBAL-FROST-RENDER",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "src/forest_planet/global_frost_render.rs"
       ],
-      "note": "Sparse actual opaque spherical snow shell and local dirty mesh updates separate from immutable earth; native-facing CPU adapter",
-      "updated": "2026-12-28T16:34:31+00:00"
+      "note": "User requested disk cleanup after 5.3 GiB free; no new worktree or build created, resume after capacity",
+      "updated": "2026-12-28T16:45:46+00:00"
     },
     {
       "task": "E247-GLOBAL-MOVEMENT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_movement.rs"
       ],
-      "note": "Spherical walk/crouch/jump support and collision native-facing controller, fixed earth, CPU",
-      "updated": "2026-12-28T16:36:14+00:00"
+      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
+      "updated": "2026-12-28T16:45:43+00:00"
     },
     {
       "task": "E247-GLOBAL-AUDIO",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_preview_audio.rs"
       ],
-      "note": "Native sphere-preview original PCM ambient and one-voice thermal cues, fixed-contact footsteps, no new assets/music",
-      "updated": "2026-12-28T16:36:14+00:00"
+      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
+      "updated": "2026-12-28T16:45:44+00:00"
     }
   ],
   "acks": [
@@ -750,5 +758,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:36:15+00:00"
+  "reported_at": "2026-12-28T16:45:47+00:00"
 }
