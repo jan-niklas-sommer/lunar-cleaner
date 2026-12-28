@@ -1,6 +1,6 @@
 //! Opt-in native proof. The first ten stages go through warm() and sound().
 //! The last four are pose samples only, with no synthetic gameplay or cues.
-use super::{
+use super::runtime::{
     Frame, IDS,
     mount::Outlets,
     strokes::{Extra, Slot, Stroke},

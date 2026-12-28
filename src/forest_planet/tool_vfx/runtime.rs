@@ -1,0 +1,357 @@
+//! Shared Bevy presenter. Standalone import for either Waldplanet entry.
+//! Feed one camera-relative world snapshot before Present each Update.
+//! No dependency on a terrain, player controller, save format or audio mixer.
+#[path = "library.rs"]
+mod library;
+#[path = "mount.rs"]
+pub(super) mod mount;
+#[path = "strokes.rs"]
+pub mod strokes;
+
+use bevy::prelude::*;
+use std::path::PathBuf;
+
+pub const IDS: [&str; 14] = [
+    "atem",
+    "feuerstock",
+    "feuerzeug",
+    "sturmfeuerzeug",
+    "bunsenbrenner",
+    "unkrautbrenner",
+    "doppel_unkrautbrenner",
+    "flammenwerfer",
+    "grosser_flammenwerfer",
+    "lava_gun",
+    "lavawerfer",
+    "plasmapistole",
+    "plasmagewehr",
+    "plasmawerfer",
+];
+
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+pub enum Aim {
+    #[default]
+    Idle,
+    Free,
+    Exposed,
+    Blocked,
+    Contact(Vec3),
+}
+
+#[derive(Resource)]
+pub struct MeltBudget(pub usize);
+
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+enum Quality {
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Resource)]
+struct AssetDirectory(PathBuf);
+
+#[derive(Resource, Default)]
+pub(super) struct Frame {
+    pub(super) id: &'static str,
+    pub(super) eye: Transform,
+    pub(super) end: Option<Vec3>,
+    pub(super) equipped: bool,
+    pub(super) reduced: bool,
+    pub(super) active: bool,
+    clearance: f32,
+    pub(super) age: f32,
+    pub(super) opacity: f32,
+    width: Option<f32>,
+    pub(super) splash: Option<(Vec3, f32)>,
+    previous: Aim,
+}
+
+/// Submit ToolView and any strokes::Extra before this set in Update.
+#[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+pub struct Present;
+
+#[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+pub(super) enum Stage {
+    Animate,
+    Mount,
+    Paint,
+}
+
+/// Directory must match AssetPlugin's file_path. Off keeps the same hands,
+/// view model and camera, skipping the atlas, paint material and effect slots.
+pub struct ToolPresentation(pub PathBuf);
+
+impl Plugin for ToolPresentation {
+    fn build(&self, app: &mut App) {
+        let quality = match std::env::var("FOREST_TOOL_VFX").as_deref() {
+            Ok("off") => Quality::Off,
+            Ok("low") => Quality::Low,
+            Ok("medium") => Quality::Medium,
+            Ok("high") | Err(_) => Quality::High,
+            _ => panic!("FOREST_TOOL_VFX: expected off, low, medium or high"),
+        };
+        let reduced = std::env::var("FOREST_TOOL_REDUCED").as_deref() == Ok("1");
+        let limit = match quality {
+            _ if reduced => 3,
+            Quality::Low => 3,
+            Quality::Medium => 6,
+            Quality::Off | Quality::High => 9,
+        };
+        app.insert_resource(MeltBudget(limit))
+            .insert_resource(AssetDirectory(self.0.clone()))
+            .insert_resource(quality)
+            .init_resource::<ToolView>()
+            .insert_resource(Frame {
+                reduced,
+                ..default()
+            })
+            .configure_sets(
+                Update,
+                (Stage::Animate, Stage::Mount, Stage::Paint)
+                    .chain()
+                    .in_set(Present),
+            )
+            .add_systems(Startup, mount::setup)
+            .add_systems(
+                Update,
+                (
+                    animate.in_set(Stage::Animate),
+                    mount::pose.in_set(Stage::Mount),
+                ),
+            );
+        if quality != Quality::Off {
+            app.init_resource::<strokes::Extra>()
+                .add_plugins(MaterialPlugin::<library::Paint>::default())
+                .add_systems(Startup, strokes::setup)
+                .add_systems(Update, strokes::draw.in_set(Stage::Paint));
+        }
+    }
+}
+
+/// One local view for this frame, in the same render-origin space as the
+/// camera. A missing submission (e.g. a disconnect) cancels stale effects.
+#[derive(Resource, Default)]
+pub struct ToolView(Option<Sample>);
+
+impl ToolView {
+    pub fn submit(&mut self, sample: Sample) {
+        if !IDS.contains(&sample.id) {
+            error!("E263 unknown tool ID {:?}", sample.id);
+            self.0 = None;
+            return;
+        }
+        self.0 = Some(sample);
+    }
+}
+
+pub struct Sample {
+    pub id: &'static str,
+    pub aim: Aim,
+    pub eye: Transform,
+    pub equipped: bool,
+    /// True only on a fresh authority receipt for this tool.
+    pub pulse: bool,
+    /// Existing catalog values, in metres and seconds.
+    pub reach: f32,
+    pub width: Option<f32>,
+    pub interval: f32,
+    /// Space between the eye and the support surface, in metres.
+    pub clearance: f32,
+}
+
+fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>, time: Res<Time>) {
+    if let Some(sample) = view.0.take() {
+        frame.step(sample, time.delta_secs());
+    } else if !frame.id.is_empty() {
+        *frame = Frame {
+            reduced: frame.reduced,
+            ..default()
+        };
+    }
+}
+
+// The only clock here animates existing paint. Switching, losing visibility
+// or invalidating the scene must invalidate every previous source immediately.
+impl Frame {
+    fn step(&mut self, s: Sample, dt: f32) {
+        if self.id != s.id || !s.equipped || !dt.is_finite() || dt < 0. {
+            *self = Self {
+                reduced: self.reduced,
+                ..default()
+            };
+        }
+        if self.previous == Aim::Idle && s.aim != Aim::Idle {
+            // Pressing again during release must not paint the previous
+            // world target while waiting for the new tool receipt.
+            self.end = None;
+            self.opacity = 0.;
+            self.splash = None;
+        }
+        if s.aim == Aim::Idle
+            && let Some(p) = self.end
+        {
+            // A releasing flame stays on the moving outlet. Never sweep the
+            // old world point back through the camera during the fade.
+            let local = self.eye.rotation.inverse() * (p - self.eye.translation);
+            self.end = Some(s.eye.transform_point(local));
+        }
+        self.id = s.id;
+        self.eye = s.eye;
+        self.equipped = s.equipped;
+        self.width = s.width;
+        self.clearance = s.clearance;
+        if !s.equipped || s.aim == Aim::Blocked || !dt.is_finite() || dt < 0. {
+            self.end = None;
+            self.opacity = 0.;
+            self.splash = None;
+            self.active = false;
+            self.previous = Aim::Idle;
+            return;
+        }
+
+        let impulse = matches!(s.id, "atem" | "feuerstock");
+        let free = matches!(s.aim, Aim::Free | Aim::Exposed);
+        let new_free = free && self.previous == Aim::Idle;
+        let touch = matches!(s.aim, Aim::Contact(_));
+        self.age += dt;
+        self.splash = self
+            .splash
+            .and_then(|(p, t)| (t + dt < 0.32).then_some((p, t + dt)));
+        if touch
+            && s.pulse
+            && s.id == "lava_gun"
+            && self.splash.is_none()
+            && let Aim::Contact(point) = s.aim
+        {
+            self.splash = Some((point, 0.));
+        }
+        // Free exhalations and sparks are only decorative. On a hit, an
+        // impulse starts on the same receipt as the original audio cue.
+        let start = if impulse {
+            new_free || (free && self.age >= s.interval) || (touch && s.pulse)
+        } else {
+            new_free || (touch && s.pulse && !self.active)
+        };
+        if start {
+            self.age = 0.;
+        }
+        // A held tool first touching fresh snow lights on its receipt,
+        // never one fixed economy step before the corresponding cue.
+        if free || (touch && (start || self.active)) {
+            if !impulse || start || self.active {
+                self.end = match s.aim {
+                    Aim::Free | Aim::Exposed => Some(s.eye.translation + s.eye.forward() * s.reach),
+                    Aim::Contact(p) => Some(p),
+                    _ => None,
+                };
+            }
+            self.active = !impulse || start || (self.active && self.age < s.interval.min(0.64));
+        } else {
+            self.active = false;
+        }
+        self.previous = s.aim;
+        let envelope = if self.active {
+            if impulse {
+                ((s.interval.min(0.64) - self.age) / 0.15).clamp(0., 1.)
+            } else {
+                1.
+            }
+        } else {
+            0.
+        };
+        let speed = if envelope > self.opacity { 18. } else { 8. };
+        self.opacity += (envelope - self.opacity).clamp(-dt * speed, dt * speed);
+        if self.opacity <= 0. && !self.active {
+            self.end = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample(id: &'static str, aim: Aim, pulse: bool) -> Sample {
+        Sample {
+            id,
+            aim,
+            pulse,
+            eye: Transform::IDENTITY,
+            equipped: true,
+            width: Some(0.2),
+            reach: 1.,
+            interval: 1.,
+            clearance: 1.5,
+        }
+    }
+
+    #[test]
+    fn missing_view_drops_held_stroke_and_contact_on_the_next_update() {
+        let mut app = App::new();
+        app.insert_resource(Time::<()>::default())
+            .init_resource::<ToolView>()
+            .insert_resource(Frame {
+                reduced: true,
+                ..default()
+            })
+            .add_systems(Update, animate);
+        app.world_mut().resource_mut::<ToolView>().submit(sample(
+            "lava_gun",
+            Aim::Contact(Vec3::NEG_Z),
+            true,
+        ));
+        app.update();
+        let f = app.world().resource::<Frame>();
+        assert!(f.active && f.end.is_some() && f.splash.is_some());
+        assert_eq!(f.clearance, 1.5);
+        app.update();
+        let f = app.world().resource::<Frame>();
+        assert!(f.reduced && !f.equipped && !f.active && f.end.is_none() && f.splash.is_none());
+    }
+
+    #[test]
+    fn unknown_catalog_entry_cannot_reuse_the_previous_sample() {
+        let mut view = ToolView::default();
+        view.submit(sample("atem", Aim::Free, false));
+        view.submit(sample("unregistered", Aim::Free, false));
+        assert!(view.0.is_none());
+    }
+
+    #[test]
+    fn quick_repress_drops_the_old_point_before_a_new_receipt() {
+        let mut f = Frame::default();
+        let hit = Aim::Contact(Vec3::NEG_Z);
+        f.step(sample("lava_gun", hit, true), 0.07);
+        f.step(sample("lava_gun", Aim::Idle, false), 0.016);
+        assert!(f.opacity > 0. && f.splash.is_some());
+        let mut next = sample("lava_gun", Aim::Contact(Vec3::X), false);
+        next.eye.rotation = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+        f.step(next, 0.016);
+        assert!(f.end.is_none() && f.splash.is_none());
+        assert_eq!(f.opacity, 0.);
+    }
+
+    #[test]
+    fn miss_block_stop_switch_and_receipts() {
+        let mut f = Frame::default();
+        let target = Aim::Contact(-Vec3::Z);
+        f.step(sample("atem", target, false), 0.1);
+        assert!(f.end.is_none());
+        f.step(sample("atem", target, true), 0.1);
+        assert!(f.active);
+        f.step(sample("feuerstock", target, false), 0.1);
+        assert!(!f.active && f.end.is_none());
+        f.step(sample("lava_gun", Aim::Free, true), 0.1);
+        assert!(f.active && f.splash.is_none());
+        f.step(sample("lava_gun", target, true), 0.1);
+        assert!(f.splash.is_some());
+        f.step(sample("lava_gun", Aim::Blocked, false), 0.01);
+        assert!(f.splash.is_none() && f.end.is_none());
+        f.step(sample("bunsenbrenner", target, true), 0.1);
+        f.step(sample("bunsenbrenner", Aim::Idle, false), 0.04);
+        assert!(!f.active && f.opacity > 0. && f.opacity < 1.);
+        f.step(sample("bunsenbrenner", Aim::Idle, false), 0.2);
+        assert!(f.end.is_none());
+    }
+}

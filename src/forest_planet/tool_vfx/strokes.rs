@@ -1,7 +1,7 @@
 //! One unlit quad per layer, no persistent ribbons or trail entities.
 //! A frame is rebuilt from the two presenters' current, clipped endpoints.
 use super::{
-    Frame, IDS, PreviewAssetRoot, Quality,
+    AssetDirectory, Frame, IDS, Quality,
     library::{self, CELLS, Paint},
     mount::Outlets,
 };
@@ -11,11 +11,11 @@ const CAP: usize = 12;
 const SPLASH: usize = IDS.len();
 
 #[derive(Component)]
-pub(super) struct Slot(usize);
+pub(crate) struct Slot(usize);
 
 pub(super) fn setup(
     mut commands: Commands,
-    root: Res<PreviewAssetRoot>,
+    root: Res<AssetDirectory>,
     quality: Res<Quality>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<Paint>>,
@@ -327,6 +327,10 @@ pub(super) fn draw(
     let mut batch = Batch::default();
     batch.emit(&f, &tips, *quality);
     for mut sample in extra.samples.iter_mut().filter_map(Option::take) {
+        // A dropped camera invalidates even externally submitted samples.
+        if f.id.is_empty() {
+            continue;
+        }
         if f.reduced {
             sample.phase *= 0.48;
             sample.opacity *= 0.78;

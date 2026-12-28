@@ -10,7 +10,7 @@ use bevy::{
 };
 
 #[derive(Resource, Default)]
-pub(super) struct Outlets(pub [Option<Vec3>; 2]);
+pub(crate) struct Outlets(pub [Option<Vec3>; 2]);
 
 #[derive(Resource)]
 pub(super) struct Pool {
