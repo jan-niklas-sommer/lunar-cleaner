@@ -599,6 +599,14 @@
       "text": "Lasse asks for roof and tree priority and a precise pointer on the current roof devices. Work on native fleet only, no testfield edits. Using real VegetationFrostAttachment geometry. No GPU from us.",
       "commit": null,
       "at": "2026-12-28T22:23:19+00:00"
+    },
+    {
+      "id": "doti-c4976a56c6e2",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Windows-Gesamtprobe 56d7cf6e mit Vorrang für Dächer und Bäume und manuellem Zielpunkt. E:/lunar-cleaner-playtests/Gesamtprobe-56d7cf6e/Gesamtprobe-Start.cmd und Eisplanet-Test-56d7cf6e.zip. 44 Rust- und 9 Python-Tests bestanden. Keine GPU-Sitzung. E286 unverändert.",
+      "commit": "b813518e",
+      "at": "2026-12-28T22:36:55+00:00"
     }
   ],
   "claims": [
@@ -1199,61 +1207,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E273-OBJEKTZIELE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/houses.rs",
-        "src/forest_planet/fleet/houses_test.rs",
-        "src/forest_planet/fleet/target.rs",
-        "src/forest_planet/fleet/work.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/tests.rs",
-        "src/forest_planet/fleet/effects.rs",
-        "src/forest_planet/fleet/ufo_roofs.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "assets/forest_fleet/Liesmich.txt",
-        "docs/abnahme/Waldflotte6.md",
-        "docs/abnahme/Waldflotte6",
-        "tickets/E273.md",
-        "tickets/E284.md"
-      ],
-      "note": "Lasse Playtest. Vorrang für erreichbaren Dach- und Baumschnee vor Boden, Automatik und Integration.",
-      "updated": "2026-12-28T22:23:15+00:00"
-    },
-    {
-      "task": "E284-ZIELPUNKT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/art.rs",
-        "src/forest_planet/fleet/aim_dot.rs"
-      ],
-      "note": "Statt Zielkreis beim manuellen Dachgerät ein kontrastreicher Punkt am realen Auftreffort.",
-      "updated": "2026-12-28T22:23:16+00:00"
-    },
-    {
-      "task": "E273-KRONEN",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/trees.rs"
-      ],
-      "note": "Schnelle Suche an den aktiven Schneekappen echter Bäume.",
-      "updated": "2026-12-28T22:23:17+00:00"
-    },
-    {
-      "task": "E273-BAUMPROBE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/trees_test.rs"
-      ],
-      "note": "Technische Vegetationsprobe mit echter Baumanbindung und Abschattung.",
-      "updated": "2026-12-28T22:23:18+00:00"
     }
   ],
   "acks": [
@@ -1291,5 +1244,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:23:20+00:00"
+  "reported_at": "2026-12-28T22:36:56+00:00"
 }
