@@ -1492,13 +1492,13 @@
     },
     {
       "task": "E286-TESTFIELD-PACKAGE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E286-package.md"
       ],
-      "note": "Stage actual latest verified native test assets and build single separate example, package launcher, root visible launch only",
-      "updated": "2026-12-28T21:58:22+00:00"
+      "note": "Exact e01d8a00 executable and all 661 staged assets verified; visible responding native testfield PID43184; 129 assets + 29 frost, all 44 vegetation caps and actual Homebase cat logs, Desktop starter. User visual review pending.",
+      "updated": "2026-12-28T22:10:55+00:00"
     }
   ],
   "acks": [
@@ -1578,5 +1578,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:06:19+00:00"
+  "reported_at": "2026-12-28T22:10:56+00:00"
 }
