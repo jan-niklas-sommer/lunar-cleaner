@@ -7,6 +7,14 @@ from ..progression import number, parse_profile, table
 IDS = ("g_klasse", "cessna", "unimog", "hovercraft", "ufo")
 
 
+def can_heat(tier):
+    return tier["id"] in ("unimog", "hovercraft", "ufo")
+
+
+def heat_kw(tier):
+    return tier["heat_kw"] if can_heat(tier) else 0.0
+
+
 def validate(data):
     fleet = table(data, "waldflotte")
     if type(fleet.get("version")) is not int or fleet["version"] != 1:
@@ -15,6 +23,9 @@ def validate(data):
     if type(n) is not int or not 16384 <= n <= 262144 or n & (n - 1):
         raise ValueError("waldflotte.face_resolution muss eine Zweierpotenz von 16384 bis 262144 sein")
     pulse = number(fleet, "pulse_s", "waldflotte")
+    for field in ("manual_slew_rad_s", "auto_slew_rad_s", "auto_scan_s", "manual_mouse_rad_px",
+                  "min_flight_speed_m_s", "clearance_m"):
+        number(fleet, field, "waldflotte")
     tiers = fleet.get("tiers")
     if not isinstance(tiers, list) or len(tiers) != len(IDS):
         raise ValueError("waldflotte.tiers braucht fünf Fahrzeuge")
@@ -23,48 +34,74 @@ def validate(data):
         path = f"waldflotte.tiers.{key}"
         if not isinstance(tier, dict) or tier.get("id") != key:
             raise ValueError(f"{path}.id fehlt oder steht an falscher Stelle")
-        for field in ("price", "work_speed_m_s", "travel_speed_m_s", "acceleration_m_s2",
-                      "width_m", "capacity_kwh", "drive_kw", "heat_kw", "charge_kw", "price_per_kwh"):
-            unused = key == "g_klasse" and field in ("work_speed_m_s", "width_m", "heat_kw")
-            if number(tier, field, path, zero=unused) and unused:
-                raise ValueError(f"{path}.{field} muss beim Transportfahrzeug 0 sein")
-        if key == "g_klasse":
-            for field in ("aim_m", "aux_y_m", "aux_z_m"):
-                if number(tier, field, path, zero=True):
-                    raise ValueError(f"{path}.{field} muss beim Transportfahrzeug 0 sein")
+        for field in ("price", "travel_speed_m_s", "acceleration_m_s2",
+                      "capacity_kwh", "drive_kw", "charge_kw", "price_per_kwh"):
+            number(tier, field, path)
+
+        def required_if(field, enabled):
+            value = number(tier, field, path, zero=not enabled)
+            if value and not enabled:
+                raise ValueError(f"{path}.{field} muss bei diesem Modell 0 sein")
+            return value
+
+        for field in ("work_speed_m_s", "width_m", "heat_kw"):
+            required_if(field, can_heat(tier))
+        flying = key in ("cessna", "ufo")
+        for field in ("climb_m_s", "work_altitude_m", "max_altitude_m"):
+            required_if(field, flying)
+        if flying and not fleet["clearance_m"] <= tier["work_altitude_m"] <= tier["max_altitude_m"]:
+            raise ValueError(f"{path}.work_altitude_m außerhalb des gültigen Flugbereichs")
+        if key == "cessna" and fleet["min_flight_speed_m_s"] > tier["travel_speed_m_s"]:
+            raise ValueError(f"waldflotte.min_flight_speed_m_s größer als {path}.travel_speed_m_s")
+
         fixed_bow = key in ("unimog", "hovercraft")
-        lead = number(tier, "front_lead_m", path, zero=not fixed_bow)
-        if (not fixed_bow and lead != 0) or (fixed_bow and lead - tier["front_z_m"] >= tier["aim_m"]):
+        front = required_if("front_width_m", key != "ufo")
+        aim = required_if("aim_m", fixed_bow)
+        share = required_if("front_share", fixed_bow)
+        fan = required_if("front_fan_m", fixed_bow)
+        lead = required_if("front_lead_m", fixed_bow)
+        if share >= 1:
+            raise ValueError(f"{path}.front_share lässt dem Zusatzgerät kein Budget")
+        if fixed_bow and not front < fan <= tier["width_m"]:
+            raise ValueError(f"{path}.front_fan_m muss über front_width_m und höchstens bei width_m liegen")
+        front_z = tier.get("front_z_m")
+        if type(front_z) not in (int, float) or not math.isfinite(front_z) or (
+                front_z != 0 if key == "ufo" else front_z >= 0):
+            raise ValueError(f"{path}.front_z_m ungültig")
+        if fixed_bow and lead - front_z >= aim:
             raise ValueError(f"{path}.front_lead_m unpassend für das Fahrzeug")
-        movable = key not in ("g_klasse", "ufo")
-        for field, end in (("aux_yaw_limit_deg", 180), ("aux_pitch_limit_deg", 90)):
-            angle = number(tier, field, path, zero=not movable)
-            if angle >= end or (not movable and angle != 0):
-                raise ValueError(f"{path}.{field} außerhalb des Schwenkbereichs")
-        if movable:
-            pivot = number(tier, "aux_y_m", path)
-            z = tier.get("aux_z_m")
-            if type(z) not in (int, float) or not math.isfinite(z) or z >= 0:
-                raise ValueError(f"{path}.aux_z_m muss vor der Fahrzeugmitte liegen")
-            throw = number(tier, "aim_m", path) + z
-            if throw <= 0 or (key != "cessna" and throw * math.tan(math.radians(tier["aux_pitch_limit_deg"])) <= pivot):
-                raise ValueError(f"{path}.aim_m und aux_pitch_limit_deg erreichen die Spur nicht")
-        share = number(tier, "front_share", path, zero=True)
-        if share >= 1 or (share == 0) != (key in ("g_klasse", "ufo")):
-            raise ValueError(f"{path}.front_share ungültig")
+        pivot = required_if("aux_y_m", fixed_bow)
+        z = tier.get("aux_z_m")
+        if type(z) not in (int, float) or not math.isfinite(z) or (z >= 0 if fixed_bow else z != 0):
+            raise ValueError(f"{path}.aux_z_m ungültig")
+        if required_if("aux_yaw_limit_deg", fixed_bow) > 180:
+            raise ValueError(f"{path}.aux_yaw_limit_deg außerhalb des Schwenkbereichs")
+        for field in ("aux_pitch_limit_deg", "aux_rise_limit_deg"):
+            if required_if(field, fixed_bow) >= 90:
+                raise ValueError(f"{path}.{field} außerhalb des Neigebereichs")
+        if fixed_bow and (aim + z) * math.tan(math.radians(tier["aux_pitch_limit_deg"])) <= pivot:
+            raise ValueError(f"{path}.aim_m und aux_pitch_limit_deg erreichen die Spur nicht")
         if tier["travel_speed_m_s"] < tier["work_speed_m_s"]:
             raise ValueError(f"{path}.travel_speed_m_s kleiner als Arbeitstempo")
         if pulse * tier["work_speed_m_s"] > tier["width_m"]:
             raise ValueError(f"{path}.width_m zu klein für waldflotte.pulse_s")
-        if tier["price"] <= price or rate(tier) <= power:
-            raise ValueError(f"{path}.price und width_m × work_speed_m_s müssen steigen")
+        if tier["price"] <= price:
+            raise ValueError(f"{path}.price muss steigen")
+        if can_heat(tier) and rate(tier) <= power:
+            raise ValueError(f"{path}.width_m × work_speed_m_s muss für Arbeitsfahrzeuge steigen")
         price, power = tier["price"], rate(tier)
     return fleet
 
 
 def rate(tier):
     # Front and auxiliary head draw from a single pulse budget.
-    return 0.0 if tier["id"] == "g_klasse" else tier["width_m"] * tier["work_speed_m_s"]
+    return tier["width_m"] * tier["work_speed_m_s"] if can_heat(tier) else 0.0
+
+
+def split_rate(tier):
+    total = rate(tier)
+    front = total * tier["front_share"]
+    return front, total - front
 
 
 def travel_s(tier, distance):
@@ -94,7 +131,7 @@ def route(vehicles, pulse, duty, args, *, on_foot=None):
         remaining = v["capacity_kwh"] * 3600 - trip * v["drive_kw"]
         if remaining < 0:
             raise ValueError(f"{v['id']}.capacity_kwh reicht nicht für Hin- und Rückfahrt")
-        duration = min(duration, remaining / (v["drive_kw"] + duty * v["heat_kw"]))
+        duration = min(duration, remaining / (v["drive_kw"] + duty * heat_kw(v)))
     rates = [rate(v) for v in vehicles]
     if on_foot:
         hand_rate, walk_speed = on_foot
@@ -114,7 +151,7 @@ def route(vehicles, pulse, duty, args, *, on_foot=None):
         area = min(area, args.rest_m2)
     energy = cost = charge = 0.0
     for v, trip in zip(vehicles, trips, strict=True):
-        kwh = ((trip + duration) * v["drive_kw"] + pulses * pulse * v["heat_kw"]) / 3600
+        kwh = ((trip + duration) * v["drive_kw"] + pulses * pulse * heat_kw(v)) / 3600
         energy += kwh
         cost += kwh * v["price_per_kwh"]
         charge += 3600 * kwh / v["charge_kw"]
@@ -141,18 +178,28 @@ def bericht_waldflotte(data, args):
     print(f"Je Richtung {args.anfahrt_m:g} m · Arbeitsfenster {args.einsatz_s:g} s · "
           f"Altfläche {args.altanteil:.0%} · gemeinsame Spur {args.ueberlappung:.0%} · "
           f"manuell aktiv {args.manuell_anteil:.0%}")
-    print("G-Klasse nur Transport. Im Duo unterstützt die vorige Arbeitsstufe, bei der Cessna das Handgerät.")
+    print("G-Klasse und Cessna nur Transport. Im Duo unterstützt die vorige Arbeitsstufe, "
+          "beim Unimog das Handgerät.")
+    print(f"Automatik alle {fleet['auto_scan_s']:g} s bei {fleet['auto_slew_rad_s']:g} rad/s · "
+          f"Maus {fleet['manual_mouse_rad_px']:g} rad/px")
+    for tier in tiers:
+        if tier["front_fan_m"]:
+            front, head = split_rate(tier)
+            print(f"{tier['name']} · Frontfächer {tier['front_fan_m']:g} m · Ziel bis {tier['aim_m']:g} m · "
+                  f"Front {front:g} + Dach {head:g} = {rate(tier):g} m²/s")
     print("Zyklus enthält beide Wege und serielles Nachladen. Kaufzeit in ganzen Zyklen ab leerem Konto.")
     if args.rest_m2 is not None:
         print(f"Einmaliger Restflächenlauf mit höchstens {args.rest_m2:g} m².")
     print("Fahrzeug    Modus Team Einsatz-s     Neu-m²   m²/min     kWh    Kosten Laden-s Zyklus-s  Kauf-s")
     for idx, tier in enumerate(tiers):
-        modes = (("Auto", 1.0), ("Hand", args.manuell_anteil), ("Aus", 0.0)) if idx else (("Fahrt", 0.0),)
+        working = can_heat(tier)
+        modes = (("Auto", 1.0), ("Hand", args.manuell_anteil), ("Aus", 0.0)) if working else (
+            ("Flug" if tier["id"] == "cessna" else "Fahrt", 0.0),)
         for mode, duty in modes:
-            for duo in ((False, True) if idx else (False,)):
+            for duo in ((False, True) if working else (False,)):
                 vehicles = [tier]
                 foot = None
-                if duo and idx > 1:
+                if duo and can_heat(tiers[idx - 1]):
                     vehicles.append(tiers[idx - 1])
                 elif duo:
                     foot = (hand.rate, economy.walk_speed)
