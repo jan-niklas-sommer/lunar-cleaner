@@ -226,8 +226,8 @@ fn animate(
     let Some(dir) = input.direction.try_normalize() else {
         return;
     };
-    let radius = input.radius_m.clamp(0.08, 4.);
-    let mut nearest = 25.;
+    let radius = input.radius_m.clamp(0.02, 40.);
+    let mut nearest = input.hit_limit();
     let mut selected = None;
     for (root, cap) in &caps.0 {
         let delta = cap.centre - input.origin;

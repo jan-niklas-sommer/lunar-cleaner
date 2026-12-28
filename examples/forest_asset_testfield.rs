@@ -1,5 +1,5 @@
 //! E286: permanent development-only, deterministic, walkable original-asset field.
-//! No production game, save, economy, procedural world or previous playtest state.
+//! Playable asset lab with real configured tool and vehicle presentation, no procedural world or saves.
 #[path = "../src/forest_planet/asset_testfield_shell.rs"]
 mod asset_testfield_shell;
 #[path = "../src/forest_planet/asset_testfield_snow.rs"]
@@ -12,13 +12,28 @@ mod homebase_life;
 mod preview_snow_coverage;
 
 use asset_testfield_shell::{TestShellBaseRoot, TestShellRoot};
-use asset_testfield_snow::{TestFieldHeatInput, TestFieldSnowConfig};
+use asset_testfield_snow::TestFieldSnowConfig;
+#[path = "../src/forest_planet/asset_testfield_fleet.rs"]
+mod asset_testfield_fleet;
+#[path = "../src/forest_planet/asset_testfield_tools.rs"]
+mod asset_testfield_tools;
+#[path = "../src/studio/cozy_hud/mod.rs"]
+mod cozy_hud;
+#[path = "../src/forest_planet/preview_economy.rs"]
+mod preview_economy;
+#[path = "../src/forest_planet/tool_vfx/runtime.rs"]
+mod tool_vfx;
+use asset_testfield_fleet::{FleetInput, TestFieldFleet, TestFieldVehicle};
+use asset_testfield_tools::{TestFieldToolCollider, TestFieldToolInput};
 use asset_testfield_vegetation::TestVegetationRoot;
 use bevy::{
     app::AppExit,
     asset::AssetPlugin,
     gltf::GltfAssetLabel,
-    input::{InputSystems, mouse::AccumulatedMouseMotion},
+    input::{
+        InputSystems,
+        mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
+    },
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow},
     world_serialization::{WorldAssetRoot, WorldInstance, WorldInstanceSpawner},
@@ -128,7 +143,6 @@ struct Inspector {
     flying: bool,
     yaw: f32,
     pitch: f32,
-    radius_m: f32,
     zone: usize,
 }
 impl Default for Inspector {
@@ -138,7 +152,6 @@ impl Default for Inspector {
             flying: false,
             yaw: 0.,
             pitch: -0.07,
-            radius_m: 1.0,
             zone: 0,
         }
     }
@@ -174,6 +187,7 @@ fn main() -> AppExit {
         ground_center: Vec2::from_array(c.snow_center),
         lake_center: Vec2::from_array(c.lake_center),
     };
+    let bounds = c.ground_bounds;
     let mut app = App::new();
     app.insert_resource(c)
         .insert_resource(snow)
@@ -207,6 +221,10 @@ fn main() -> AppExit {
     asset_testfield_snow::install(&mut app);
     asset_testfield_shell::install(&mut app);
     asset_testfield_vegetation::install(&mut app);
+    asset_testfield_fleet::install(&mut app, &root, bounds)
+        .expect("aktuelle Fahrzeugprofile und Gelenke");
+    asset_testfield_tools::install(&mut app, root.clone())
+        .expect("original equipment, hands and HUD");
     app.run()
 }
 fn glb(assets: &AssetServer, path: &str) -> WorldAssetRoot {
@@ -223,6 +241,7 @@ fn setup(
     let center = Vec3::new((xmin + xmax) * 0.5, -0.1, (zmin + zmax) * 0.5);
     commands.spawn((
         Name::new("Begehbares flaches Testfeld"),
+        TestFieldToolCollider,
         Mesh3d(meshes.add(Cuboid::new(xmax - xmin, 0.2, zmax - zmin))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgb(0.39, 0.48, 0.42),
@@ -272,11 +291,15 @@ fn setup(
             let mut base = commands.spawn((
                 Name::new(e.label.clone()),
                 FieldAssetRoot,
+                TestFieldToolCollider,
                 TestShellBaseRoot,
                 glb(&assets, &e.path),
                 transform,
                 ChildOf(parent),
             ));
+            if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
+                base.insert(vehicle);
+            }
             if e.vegetation {
                 base.insert(TestVegetationRoot {
                     path: e.path.clone(),
@@ -285,6 +308,7 @@ fn setup(
             commands.spawn((
                 Name::new(format!("{} · Schnee/Eis", e.label)),
                 FieldAssetRoot,
+                TestFieldToolCollider,
                 TestShellRoot,
                 glb(&assets, frost),
                 transform,
@@ -294,9 +318,13 @@ fn setup(
             let mut base = commands.spawn((
                 Name::new(e.label.clone()),
                 FieldAssetRoot,
+                TestFieldToolCollider,
                 glb(&assets, &e.path),
                 transform,
             ));
+            if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
+                base.insert(vehicle);
+            }
             if e.vegetation {
                 base.insert(TestVegetationRoot {
                     path: e.path.clone(),
@@ -310,10 +338,10 @@ fn setup(
             Node {
                 position_type: PositionType::Absolute,
                 top: px(14.),
-                left: px(14.),
+                left: percent(35.),
                 padding: UiRect::all(px(14.)),
                 border_radius: BorderRadius::all(px(11.)),
-                max_width: px(620.),
+                max_width: px(460.),
                 ..default()
             },
             BackgroundColor(PAPER),
@@ -322,26 +350,15 @@ fn setup(
             p.spawn((
                 FieldHud,
                 Text::new("ASSET-TESTFELD\nOriginalmodelle werden geladen …"),
-                TextFont::from_font_size(19.).with_font(font.clone()),
+                TextFont::from_font_size(15.).with_font(font.clone()),
                 TextColor(WARM_INK),
             ));
         });
-    commands.spawn((Node {position_type:PositionType::Absolute,bottom:px(12.),left:px(14.),right:px(14.),
-        padding:UiRect::all(px(10.)),border_radius:BorderRadius::all(px(10.)),..default()},BackgroundColor(PAPER)))
-        .with_children(|p| {p.spawn((Text::new("Klick: Maus fangen · WASD: gehen · Shift: schnell · F: Flug · Leertaste/Strg: hoch/runter\nTab/Shift+Tab: Abschnitt · 1–9 direkt · Pos1/Ende: Start/See · LMT: auftauen · +/−: Radius · R: Schnee/Eis zurücksetzen · Esc: Maus frei"),
-            TextFont::from_font_size(16.).with_font(font),TextColor(WARM_INK)));});
-    commands.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: percent(50.),
-            top: percent(50.),
-            width: px(5.),
-            height: px(5.),
-            border_radius: BorderRadius::all(px(2.5)),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.14, 0.30, 0.27, 0.9)),
-    ));
+    commands.spawn((Node {position_type:PositionType::Absolute,bottom:px(12.),left:percent(29.),right:percent(29.),
+        padding:UiRect::all(px(8.)),border_radius:BorderRadius::all(px(10.)),..default()},BackgroundColor(PAPER)))
+        .with_children(|p| {p.spawn((Text::new("WASD · Shift · F: Inspektionsflug · E: Fahrzeug · Maus-Rad: Werkzeug · LMT: auftauen · R: Schnee zurücksetzen
+Tab: Abschnitt · Pos1/Ende: Start/See · T: Fahrzeuge zurücksetzen · Esc: Maus frei"),
+            TextFont::from_font_size(13.).with_font(font),TextColor(WARM_INK)));});
 }
 
 fn controls(
@@ -349,12 +366,15 @@ fn controls(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
+    scroll: Res<AccumulatedMouseScroll>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut cursor: Single<&mut CursorOptions, With<PrimaryWindow>>,
     catalog: Res<Catalog>,
     mut inspector: ResMut<Inspector>,
     mut camera: Single<&mut Transform, With<FieldCamera>>,
-    mut heat: ResMut<TestFieldHeatInput>,
+    mut tool: ResMut<TestFieldToolInput>,
+    mut fleet: ResMut<TestFieldFleet>,
+    mut vehicles: Query<(Entity, &mut Transform, &mut TestFieldVehicle), Without<FieldCamera>>,
 ) {
     let dt = time.delta_secs().clamp(0., 0.1);
     let captured_click =
@@ -369,7 +389,7 @@ fn controls(
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
     }
-    if window.focused && keys.just_pressed(KeyCode::KeyF) {
+    if window.focused && !fleet.active() && keys.just_pressed(KeyCode::KeyF) {
         inspector.flying = !inspector.flying;
         if !inspector.flying {
             camera.translation.y = EYE_M;
@@ -405,6 +425,30 @@ fn controls(
             });
         }
     }
+    let axis =
+        |positive, negative| (keys.pressed(positive) as i32 - keys.pressed(negative) as i32) as f32;
+    let vehicle_frame = asset_testfield_fleet::tick(
+        &mut fleet,
+        &mut vehicles,
+        &mut camera,
+        FleetInput {
+            dt_s: dt,
+            enabled: inspector.captured && window.focused,
+            interact: window.focused && keys.just_pressed(KeyCode::KeyE),
+            drive: axis(KeyCode::KeyW, KeyCode::KeyS),
+            steer: axis(KeyCode::KeyD, KeyCode::KeyA),
+            climb: axis(KeyCode::Space, KeyCode::ControlLeft),
+            camera_delta: motion.delta,
+            leave_for_teleport: teleport.is_some() || keys.just_pressed(KeyCode::Home),
+            return_home: window.focused && keys.just_pressed(KeyCode::KeyT),
+            ..default()
+        },
+    );
+    if vehicle_frame.exited {
+        inspector.yaw = 0.;
+        inspector.pitch = -0.07;
+        inspector.flying = false;
+    }
     if let Some(i) = teleport {
         inspector.zone = i;
         camera.translation = Vec3::from_array(catalog.zones[i].center);
@@ -417,17 +461,7 @@ fn controls(
         inspector.yaw = 0.;
         inspector.pitch = -0.07;
     }
-    if window.focused
-        && (keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::NumpadAdd))
-    {
-        inspector.radius_m = (inspector.radius_m + 0.25).min(4.0);
-    }
-    if window.focused
-        && (keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::NumpadSubtract))
-    {
-        inspector.radius_m = (inspector.radius_m - 0.25).max(0.25);
-    }
-    if inspector.captured && window.focused {
+    if !vehicle_frame.camera_owned && inspector.captured && window.focused {
         inspector.yaw -= motion.delta.x * 0.0025;
         inspector.pitch = (inspector.pitch - motion.delta.y * 0.0025).clamp(-1.48, 1.48);
         let yaw = inspector.yaw;
@@ -452,13 +486,15 @@ fn controls(
         }
     }
     let [xmin, xmax, zmin, zmax] = catalog.ground_bounds;
-    camera.translation.x = camera.translation.x.clamp(xmin + 0.6, xmax - 0.6);
-    camera.translation.z = camera.translation.z.clamp(zmin + 0.6, zmax - 0.6);
-    camera.translation.y = if inspector.flying {
-        camera.translation.y.clamp(0.35, 48.)
-    } else {
-        EYE_M
-    };
+    if !vehicle_frame.camera_owned {
+        camera.translation.x = camera.translation.x.clamp(xmin + 0.6, xmax - 0.6);
+        camera.translation.z = camera.translation.z.clamp(zmin + 0.6, zmax - 0.6);
+        camera.translation.y = if inspector.flying {
+            camera.translation.y.clamp(0.35, 48.)
+        } else {
+            EYE_M
+        };
+    }
     let pos = camera.translation;
     if let Some((i, _)) = catalog.zones.iter().enumerate().min_by(|(_, a), (_, b)| {
         let d = |z: &Zone| Vec2::new(pos.x - z.center[0], pos.z - z.center[2]).length_squared();
@@ -471,22 +507,32 @@ fn controls(
         inspector.pitch.sin(),
         inspector.yaw.cos() * inspector.pitch.cos(),
     );
-    camera.rotation = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
-    *heat = TestFieldHeatInput {
-        origin: camera.translation,
-        direction,
+    if !vehicle_frame.camera_owned {
+        camera.rotation = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
+    }
+    *tool = TestFieldToolInput {
+        eye: **camera,
+        equipped: inspector.captured && window.focused && !vehicle_frame.camera_owned,
         held: inspector.captured
             && window.focused
             && mouse.pressed(MouseButton::Left)
-            && !captured_click,
+            && !captured_click
+            && !vehicle_frame.camera_owned,
         reset: window.focused && keys.just_pressed(KeyCode::KeyR),
-        radius_m: inspector.radius_m,
+        cycle: if window.focused && !vehicle_frame.camera_owned {
+            scroll.delta.y.signum() as i32
+        } else {
+            0
+        },
         dt_s: dt,
+        viewport: Vec2::new(window.width(), window.height()),
+        ..default()
     };
 }
 fn hud(
     catalog: Res<Catalog>,
     inspector: Res<Inspector>,
+    fleet: Res<TestFieldFleet>,
     camera: Single<&Transform, With<FieldCamera>>,
     instances: Query<&WorldInstance, With<FieldAssetRoot>>,
     spawner: Res<WorldInstanceSpawner>,
@@ -517,15 +563,16 @@ fn hud(
         )
     });
     **text = Text::new(format!(
-        "ASSET-TESTFELD   ·   Abschnitt {z}/{}: {label}\n{} / {} Szenen bereit   ·   Radius {:.2} m   ·   {}{selected}",
+        "ASSET-TESTFELD   ·   Abschnitt {z}/{}: {label}\n{} / {} Szenen bereit   ·   {}{selected}",
         catalog.zones.len(),
         live,
         catalog.expected_roots(),
-        inspector.radius_m,
-        if inspector.flying {
-            "Inspektionsflug"
+        if fleet.active() {
+            fleet.status()
+        } else if inspector.flying {
+            "Inspektionsflug".into()
         } else {
-            "Zu Fuß"
+            "Zu Fuß".into()
         }
     ));
 }

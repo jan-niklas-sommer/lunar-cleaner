@@ -20,7 +20,6 @@ pub struct TestShellBaseRoot;
 
 const MAX_BASE_TRIANGLES: usize = 250_000;
 const MAX_PAIR_SHELL_VERTICES: usize = 100_000;
-const MAX_RAY_M: f32 = 35.0;
 const CLEAR: f32 = 0.0001;
 const THAW_SECONDS: f32 = 0.50;
 
@@ -677,7 +676,7 @@ fn update(world: &mut World, field: &mut ShellField, input: TestFieldHeatInput) 
         return stats;
     };
     let mut hit = None;
-    let mut cap = MAX_RAY_M;
+    let mut cap = input.hit_limit();
     for (&id, p) in &field.pairs {
         if !p.bounds.ray(input.origin, direction, cap) {
             continue;
@@ -702,7 +701,7 @@ fn update(world: &mut World, field: &mut ShellField, input: TestFieldHeatInput) 
         return stats;
     }
     let centre = input.origin + direction * cap;
-    let radius = input.radius_m.clamp(0.04, 4.0);
+    let radius = input.radius_m.clamp(0.02, 40.0);
     let Some(pair) = field.pairs.get_mut(&id) else {
         return stats;
     };
