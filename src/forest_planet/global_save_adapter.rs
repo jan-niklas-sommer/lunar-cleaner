@@ -1,0 +1,479 @@
+//! E249 spherical ForestSurfaceV1 persistence, over the existing FORESTV1 codec.
+//! No second wallet, authority or serialization schema. The profile is derived
+//! once from the immutable global layout; player position/render LOD do not
+//! enter it. A loaded game restarts at a checked caller-owned home spawn.
+use crate::{
+    global_gameplay_runtime::GlobalGameplayRuntime,
+    global_movement::MovementSettings,
+    layout::{FOREST_LAYOUT_VERSION, ForestLayout, RoadKind},
+    preview_economy::ForestEconomy,
+    preview_world_support::WorldSupport,
+    save::{
+        self, FOREST_TOOL_CATALOG_VERSION, ForestSave, ForestWallet, ForestWorldIdentity,
+        FrozenLayoutSettings,
+    },
+    terrain::{FOREST_TERRAIN_VERSION, ForestTerrain, WaterKind},
+    thaw::{FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface, FrostTileState},
+};
+use bevy::math::DVec3;
+use std::{fs, path::Path};
+
+/// Separate filenames for globe, local prototype, and archived legacy saves.
+/// The format itself is still save::FOREST_SAVE_SCHEMA, not a second schema.
+pub const GLOBAL_SAVE_EXTENSION: &str = "forest-globe";
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlobalSaveProfile {
+    identity: ForestWorldIdentity,
+}
+impl GlobalSaveProfile {
+    pub fn identity(&self) -> &ForestWorldIdentity {
+        &self.identity
+    }
+}
+
+// Four deterministic FNV lanes, making a conservative *identity* digest, not
+// authentication, anti-cheat or a cryptographic signature. Exact authored
+// placement and support recipe bytes enter the digest, but never render code,
+// camera pose or LOD budgets. CRLF/LF normalization matches the local profile.
+struct Recipe([u64; 4]);
+impl Recipe {
+    fn new() -> Self {
+        let mut h = [0; 4];
+        for (i, lane) in h.iter_mut().enumerate() {
+            *lane = 0xcbf2_9ce4_8422_2325 ^ (i as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        }
+        Self(h)
+    }
+    fn add(&mut self, data: &[u8]) {
+        for &v in data {
+            for lane in &mut self.0 {
+                *lane = (*lane ^ u64::from(v)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+    }
+    fn u64(&mut self, v: u64) {
+        self.add(&v.to_le_bytes());
+    }
+    fn f64(&mut self, v: f64) {
+        self.u64(v.to_bits());
+    }
+    fn vec3(&mut self, v: DVec3) {
+        for x in v.to_array() {
+            self.f64(x);
+        }
+    }
+    fn recipe(&mut self, name: &[u8], source: &[u8]) {
+        self.u64(name.len() as u64);
+        self.add(name);
+        // Length and bytes include normalize-rule identity; do not hash the
+        // platform-dependent raw source length.
+        for (i, &byte) in source.iter().enumerate() {
+            if byte != b'\r' || source.get(i + 1) != Some(&b'\n') {
+                self.add(&[byte]);
+            }
+        }
+        self.add(&[0]);
+    }
+    fn finish(self) -> [u8; 32] {
+        let mut result = [0; 32];
+        for (i, v) in self.0.into_iter().enumerate() {
+            result[8 * i..8 * i + 8].copy_from_slice(&v.to_le_bytes());
+        }
+        result
+    }
+}
+
+/// Freeze the actual physical layout and fine mask recipe, independent of
+/// movement and presentation. Existing `FrozenLayoutSettings` names originate
+/// in the tangent patch preview: in this domain-separated global profile its
+/// origin/extent are the deterministic home anchor and clearing radius, **not**
+/// the extent of the save. The snapshot is a complete sparse sphere.
+/// Compare exact generated world IDs and geometry in addition to frozen settings.
+/// Changes to physical recipe deliberately reject old incompatible saves; no
+/// silent migration. This does not claim cross-platform float determinism beyond
+/// the existing terrain/layout sampler contract.
+pub fn global_save_profile(
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    nominal_frost_thickness_m: f64,
+) -> Result<GlobalSaveProfile, String> {
+    let settings = layout.settings();
+    settings
+        .validate(terrain.radius_m())
+        .map_err(|e| format!("invalid globe layout: {e}"))?;
+    if layout.seed() != terrain.seed()
+        || layout.radius_m().to_bits() != terrain.radius_m().to_bits()
+    {
+        return Err("globe layout/terrain seed or reference radius mismatch".into());
+    }
+    let mut homes = layout.villages().iter().filter(|v| v.is_homebase);
+    let home = homes.next().ok_or("global layout has no home anchor")?;
+    if homes.next().is_some() {
+        return Err("global layout has multiple home anchors".into());
+    }
+    let mut h = Recipe::new();
+    h.add(b"ForestSurfaceV1/whole-sphere/layout-profile-v1\0");
+    h.u64(FOREST_LAYOUT_VERSION.into());
+    h.u64(FINE_FACE_RESOLUTION.into());
+    h.u64(FINE_FROST_VERSION.into());
+    h.u64(terrain.seed());
+    h.f64(terrain.radius_m());
+    h.u64(settings.graph_face_side.into());
+    h.u64(settings.village_count.into());
+    h.u64(settings.additional_links.into());
+    h.u64(settings.vegetation_subdivisions.into());
+    for value in [
+        settings.village_min_spacing_m,
+        settings.settlement_radius_m,
+        settings.settlement_max_slope_deg,
+        settings.settlement_max_relief_m,
+        settings.road_half_width_m,
+        settings.trail_half_width_m,
+        settings.max_road_grade_deg,
+        settings.max_road_surface_slope_deg,
+        settings.route_sample_step_m,
+        settings.shoreline_margin_m,
+    ] {
+        h.f64(value);
+    }
+    h.recipe(b"layout", include_bytes!("layout.rs"));
+    h.recipe(
+        b"settlement-placement",
+        include_bytes!("preview_world_placements.rs"),
+    );
+    h.recipe(
+        b"cabin-physical-data",
+        include_bytes!("preview_building_data.rs"),
+    );
+    h.recipe(
+        b"building-support",
+        include_bytes!("preview_world_support.rs"),
+    );
+    // Canonically order the generated records by actual stable IDs rather than
+    // renderer iteration order. Checking the authored ground anchors catches a
+    // foreign layout built over different terrain even with a matching seed.
+    let mut villages: Vec<_> = layout.villages().iter().collect();
+    villages.sort_unstable_by_key(|v| v.id);
+    if villages.windows(2).any(|p| p[0].id == p[1].id) {
+        return Err("duplicate globe village ID".into());
+    }
+    h.u64(villages.len() as u64);
+    for v in villages {
+        let s = terrain
+            .sample(v.direction)
+            .ok_or("invalid globe village support")?;
+        if s.water != WaterKind::Dry || s.ground_position().distance(v.ground_position) > 1e-8 {
+            return Err("globe layout uses different terrain/settings at authored village".into());
+        }
+        h.u64(v.id.0.into());
+        h.u64(v.node.0.into());
+        h.u64(u64::from(v.is_homebase));
+        h.vec3(v.direction);
+        h.vec3(v.ground_position);
+        h.vec3(v.access_heading);
+        h.f64(v.clearing_radius_m);
+        h.f64(v.sampled_max_slope_deg);
+        h.f64(v.sampled_relief_m);
+    }
+    let mut roads: Vec<_> = layout.roads().iter().collect();
+    roads.sort_unstable_by_key(|r| r.id);
+    if roads.windows(2).any(|p| p[0].id == p[1].id) {
+        return Err("duplicate globe road ID".into());
+    }
+    h.u64(roads.len() as u64);
+    for r in roads {
+        h.u64(r.id.0);
+        h.u64(r.from.0.into());
+        h.u64(r.to.0.into());
+        h.u64(match r.kind {
+            RoadKind::CountryLane => 1,
+            RoadKind::Footpath => 2,
+        });
+        h.vec3(r.start);
+        h.vec3(r.end);
+        h.f64(r.half_width_m);
+        h.f64(r.length_m);
+        h.f64(r.sampled_max_grade_deg);
+        h.f64(r.sampled_max_surface_slope_deg);
+        h.f64(r.sampled_min_elevation_m);
+    }
+    let identity = ForestWorldIdentity {
+        seed: terrain.seed(),
+        radius_m: terrain.radius_m(),
+        terrain_version: FOREST_TERRAIN_VERSION,
+        terrain: terrain.settings().into(),
+        layout: FrozenLayoutSettings {
+            version: FOREST_LAYOUT_VERSION,
+            layout_seed: layout.seed(),
+            recipe_digest: h.finish(),
+            origin_direction: home.direction.to_array(),
+            patch_half_extent_m: home.clearing_radius_m,
+        },
+        nominal_frost_thickness_m,
+    };
+    identity.validate()?;
+    Ok(GlobalSaveProfile { identity })
+}
+
+fn money_matches(a: f64, b: f64) -> bool {
+    a.is_finite()
+        && b.is_finite()
+        && (a - b).abs() <= (a.abs().max(b.abs()) * 64. * f64::EPSILON).max(1e-10)
+}
+fn area_matches(a: f64, b: f64) -> bool {
+    a.is_finite()
+        && b.is_finite()
+        && a >= 0.
+        && b >= 0.
+        && (a - b).abs() <= (a.abs().max(b.abs()) * 2e-12).clamp(1e-10, 1e-4)
+}
+fn validate_frost(profile: &GlobalSaveProfile, frost: &FrostSurface) -> Result<(), String> {
+    if frost.radius_m().to_bits() != profile.identity.radius_m.to_bits()
+        || frost.face_resolution() != FINE_FACE_RESOLUTION
+    {
+        return Err("whole-globe save requires its exact fine reference sphere".into());
+    }
+    Ok(())
+}
+
+/// Capture exactly the already-paid authoritative mask and wallet from the
+/// same host tick. No `record_area`, purchase, thaw replay or secondary balance.
+/// The actual current economy has no story payout ledger; progression is None
+/// until it is genuinely bound, never inferred from visible thaw.
+pub fn capture_global(
+    profile: &GlobalSaveProfile,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+) -> Result<ForestSave, String> {
+    validate_frost(profile, frost)?;
+    if !area_matches(economy.area(), frost.thawed_area_m2()) {
+        return Err("globe wallet paid area differs from authoritative thaw".into());
+    }
+    let (starting_balance, money_per_m2, spent) = economy.persistence_terms();
+    let mut wallet = ForestWallet {
+        tool_catalog_version: FOREST_TOOL_CATALOG_VERSION,
+        sandbox: economy.sandbox(),
+        starting_balance,
+        spent,
+        money_per_m2,
+        paid_area_m2: economy.area(),
+        balance: economy.balance(),
+        owned_tools: economy
+            .tools()
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| economy.is_owned(*i))
+            .map(|(_, t)| t.id.clone())
+            .collect(),
+        selected_tool: economy.selected().id.clone(),
+    };
+    wallet.canonicalize_ownership_order();
+    ForestSave::capture(profile.identity.clone(), frost, wallet, None)
+}
+
+/// Detached replacement for the caller's authoritative state. Install all
+/// fields together only after success, then invalidate visible snow/dirty caches
+/// from the entire loaded mask (not an invented thaw delta). Desktop caller
+/// must clear held input, cached receipt/heat/audio and start a fresh session
+/// unless restoring the actual matching replica frontier separately.
+pub struct LoadedGlobal {
+    pub frost: FrostSurface,
+    pub economy: ForestEconomy,
+    pub paid_area_m2: f64,
+}
+
+/// Restore from the same existing envelope, including an independently
+/// captured host snapshot. The caller does not mutate live resources until all
+/// validation succeeds. No session frontier is invented from the wallet save.
+pub fn restore_global_snapshot(
+    profile: &GlobalSaveProfile,
+    snapshot: &ForestSave,
+    asset_root: &Path,
+    sandbox: bool,
+) -> Result<LoadedGlobal, String> {
+    snapshot.validate_for_world(profile.identity())?;
+    if snapshot.frost.version != FINE_FROST_VERSION
+        || snapshot.frost.face_resolution != FINE_FACE_RESOLUTION
+    {
+        return Err("globe save has an incompatible frost profile".into());
+    }
+    if snapshot.progression.is_some() {
+        return Err("globe preview cannot restore progression before its live economy receipt ledger is bound".into());
+    }
+    let frost = snapshot.restore_frost()?;
+    validate_frost(profile, &frost)?;
+    let w = &snapshot.wallet;
+    if w.sandbox != sandbox {
+        return Err("globe save sandbox/normal role mismatch".into());
+    }
+    if !area_matches(w.paid_area_m2, frost.thawed_area_m2()) {
+        return Err("globe save paid area differs from thaw ledger".into());
+    }
+    let mut economy = ForestEconomy::load(asset_root, sandbox)?;
+    let (start, rate, _) = economy.persistence_terms();
+    if start.to_bits() != w.starting_balance.to_bits() || rate.to_bits() != w.money_per_m2.to_bits()
+    {
+        return Err(
+            "globe save frozen starting money/area rate differs from current balancing.toml".into(),
+        );
+    }
+    let mut owned = Vec::with_capacity(w.owned_tools.len());
+    for id in &w.owned_tools {
+        let i = economy
+            .tools()
+            .iter()
+            .position(|t| t.id == *id)
+            .ok_or_else(|| format!("unknown globe tool {id}"))?;
+        owned.push(i);
+    }
+    let selected = economy
+        .tools()
+        .iter()
+        .position(|t| t.id == w.selected_tool)
+        .ok_or("unknown selected globe tool")?;
+    // Existing economy hook validates the actual catalog price sum/ownership,
+    // restores exactly, and conservatively clears accrued heat/cooldowns.
+    economy.restore_persisted_state(w.paid_area_m2, w.spent, &owned, selected)?;
+    if !money_matches(economy.balance(), w.balance)
+        || capture_global(profile, &frost, &economy)? != *snapshot
+    {
+        return Err("globe economy direct restore failed exact snapshot recapture check".into());
+    }
+    Ok(LoadedGlobal {
+        frost,
+        economy,
+        paid_area_m2: w.paid_area_m2,
+    })
+}
+
+fn explicit_path(path: &Path) -> Result<(), String> {
+    if !path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case(GLOBAL_SAVE_EXTENSION))
+    {
+        return Err(format!(
+            "global save requires explicit separate .{GLOBAL_SAVE_EXTENSION} file"
+        ));
+    }
+    Ok(())
+}
+
+/// Persist an existing slot only monotonically; old mixed-cell geometry cannot
+/// become more frozen, terrain identity/role cannot change, already-owned items
+/// and spent receipts cannot be rolled back. New game: choose a different slot.
+/// The underlying codec validates bytes and publishes atomically with the
+/// existing single-host writer contract; never delete the prior file first.
+fn validate_successor(old: &ForestSave, new: &ForestSave) -> Result<(), String> {
+    old.validate_for_world(&new.world)?;
+    if old.progression.is_some()
+        || old.frost.version != new.frost.version
+        || old.frost.face_resolution != new.frost.face_resolution
+        || old.wallet.sandbox != new.wallet.sandbox
+        || old.wallet.starting_balance.to_bits() != new.wallet.starting_balance.to_bits()
+        || old.wallet.money_per_m2.to_bits() != new.wallet.money_per_m2.to_bits()
+    {
+        return Err(
+            "existing globe slot has incompatible authority/role/accounting profile".into(),
+        );
+    }
+    if (new.wallet.paid_area_m2 < old.wallet.paid_area_m2
+        && !area_matches(new.wallet.paid_area_m2, old.wallet.paid_area_m2))
+        || (new.wallet.spent < old.wallet.spent
+            && !money_matches(new.wallet.spent, old.wallet.spent))
+        || old
+            .wallet
+            .owned_tools
+            .iter()
+            .any(|id| new.wallet.owned_tools.binary_search(id).is_err())
+    {
+        return Err("refusing to roll back globe paid area/spending/ownership".into());
+    }
+    for tile in &old.frost.tiles {
+        let i = new
+            .frost
+            .tiles
+            .binary_search_by_key(&tile.key, |t| t.key)
+            .map_err(|_| "refusing to re-freeze a previously stored globe tile")?;
+        match (&tile.state, &new.frost.tiles[i].state) {
+            (_, FrostTileState::Clear) => {}
+            (FrostTileState::Mixed(a), FrostTileState::Mixed(b))
+                if a.len() == b.len() && a.iter().zip(b).all(|(a, b)| b <= a) => {}
+            _ => return Err("refusing to re-freeze previously saved globe frost cells".into()),
+        }
+    }
+    Ok(())
+}
+
+pub fn save_global(
+    path: &Path,
+    profile: &GlobalSaveProfile,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+) -> Result<(), String> {
+    explicit_path(path)?;
+    let snapshot = capture_global(profile, frost, economy)?;
+    match fs::symlink_metadata(path) {
+        Ok(m) => {
+            if !m.file_type().is_file() || m.file_type().is_symlink() {
+                return Err("refusing nonregular globe save destination".into());
+            }
+            validate_successor(&save::read_save(path)?, &snapshot)?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    }
+    save::write_atomic(path, &snapshot)
+}
+pub fn load_global(
+    path: &Path,
+    profile: &GlobalSaveProfile,
+    asset_root: &Path,
+    sandbox: bool,
+) -> Result<LoadedGlobal, String> {
+    explicit_path(path)?;
+    let m = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !m.file_type().is_file() || m.file_type().is_symlink() {
+        return Err("refusing nonregular globe save source".into());
+    }
+    restore_global_snapshot(profile, &save::read_save(path)?, asset_root, sandbox)
+}
+
+/// Pose intentionally isn't in FORESTV1. Restart at the same caller-owned
+/// deterministic home/trail spawn, not a serialized camera or position. The
+/// immutable layout and runtime nominal frost must match the saved profile;
+/// terrain/support reject non-walkable spawn. A same-epoch network reconnect
+/// can instead retain its trusted authority-issued pose after validation.
+pub fn restart_global_runtime(
+    profile: &GlobalSaveProfile,
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    support: &WorldSupport,
+    direction: DVec3,
+    heading: DVec3,
+    pitch: f64,
+    settings: MovementSettings,
+) -> Result<GlobalGameplayRuntime, String> {
+    if global_save_profile(terrain, layout, profile.identity.nominal_frost_thickness_m)? != *profile
+    {
+        return Err("globe restart terrain/layout does not match save profile".into());
+    }
+    if !direction.is_finite() || (direction.length_squared() - 1.).abs() > 1e-8 {
+        return Err("globe restart requires a finite unit spawn direction".into());
+    }
+    let home = DVec3::from_array(profile.identity.layout.origin_direction);
+    let distance = terrain.radius_m() * home.dot(direction).clamp(-1., 1.).acos();
+    if distance > profile.identity.layout.patch_half_extent_m {
+        return Err("globe restart spawn is outside the actual home clearing".into());
+    }
+    GlobalGameplayRuntime::new(
+        terrain,
+        support,
+        direction,
+        heading,
+        pitch,
+        settings,
+        profile.identity.nominal_frost_thickness_m,
+    )
+}
