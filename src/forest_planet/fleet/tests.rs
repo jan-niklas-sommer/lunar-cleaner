@@ -1,5 +1,29 @@
 //! Short regressions on real TOML, spherical raster and shop, without a renderer.
 use super::*;
+impl Work {
+    fn fire_test(
+        &mut self,
+        p: &VehicleProfile,
+        at: DVec3,
+        heading: DVec3,
+        dt: f64,
+        frost: &mut FrostSurface,
+        wallet: &mut ForestEconomy,
+        mut on_receipt: impl FnMut(&FrostSurface, &ThawDelta, &thaw::BeforeTiles),
+        mut dry_ground: impl FnMut(DVec3) -> bool,
+    ) -> Result<(), String> {
+        self.pulse(p, at, heading, dt, |front, q, r, limit| {
+            if !dry_ground(q) {
+                return Ok(None);
+            }
+            let Some((hit, d, before)) = ground_disc(frost, wallet, front, q, r, limit)? else {
+                return Ok(None);
+            };
+            on_receipt(frost, &d, &before);
+            Ok(Some(hit))
+        })
+    }
+}
 fn setup() -> (FleetProfiles, ForestEconomy, FrostSurface) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
     let profiles = FleetProfiles::load(&root).unwrap();
@@ -22,7 +46,7 @@ fn shared_heat_never_exceeds_one_budget_or_pays_a_clear_disc() {
     for _ in 0..10 {
         let before = money.area();
         device
-            .pulse(
+            .fire_test(
                 p,
                 at,
                 heading,
@@ -45,7 +69,7 @@ fn shared_heat_never_exceeds_one_budget_or_pays_a_clear_disc() {
     let paid = money.balance();
     device.switch(Mode::Manual);
     device
-        .pulse(
+        .fire_test(
             p,
             at,
             heading,
@@ -103,43 +127,45 @@ fn seat_mode_and_beam_axis_are_independent_of_camera() {
 #[test]
 fn transport_rejects_stale_device_commands_before_frost_or_payment() {
     let (mut cfg, mut money, mut frost) = setup();
-    let before = (money.balance(), money.area(), frost.snapshot());
-    let transport = &mut cfg.tiers[0];
-    // Even a stale profile with a powered front and auxiliary head cannot heat.
-    transport.heat_kw = 65.;
-    transport.front_share = 0.24;
-    transport.work_speed_m_s = 11.;
-    transport.width_m = 4.;
-    assert_eq!(transport.area_m2_s(), 0.);
-    assert_eq!(transport.energy_kwh(3600., true, true), transport.drive_kw);
-    assert_eq!(transport.energy_kwh(3600., false, true), 0.);
-    let mut device = Work::default();
-    for mode in [Mode::Auto, Mode::Manual, Mode::Off] {
-        device.switch(mode);
-        device.active = true;
-        device.carry = cfg.pulse_s;
-        device.contacts.push(Contact::default());
-        let keys = Controls {
-            manual: true,
-            ..default()
-        };
-        assert!(!device.heating(keys, 0., transport));
-        device
-            .pulse(
-                transport,
-                DVec3::Y,
-                DVec3::X,
-                cfg.pulse_s,
-                &mut frost,
-                &mut money,
-                |_, _, _| panic!("G-Klasse erzeugt Quittung"),
-                |_| panic!("G-Klasse sucht Schneekontakt"),
-            )
-            .unwrap();
-        assert_eq!(device.mode, Mode::Off);
-        assert!(device.contacts.is_empty() && !device.active && device.carry == 0.);
+    for index in [0, PLANE] {
+        let before = (money.balance(), money.area(), frost.snapshot());
+        let transport = &mut cfg.tiers[index];
+        // Even a stale profile with a powered front and auxiliary head cannot heat.
+        transport.heat_kw = 65.;
+        transport.front_share = 0.24;
+        transport.work_speed_m_s = 11.;
+        transport.width_m = 4.;
+        assert_eq!(transport.area_m2_s(), 0.);
+        assert_eq!(transport.energy_kwh(3600., true, true), transport.drive_kw);
+        assert_eq!(transport.energy_kwh(3600., false, true), 0.);
+        let mut device = Work::default();
+        for mode in [Mode::Auto, Mode::Manual, Mode::Off] {
+            device.switch(mode);
+            device.active = true;
+            device.carry = cfg.pulse_s;
+            device.contacts.push(Contact::default());
+            let keys = Controls {
+                manual: true,
+                ..default()
+            };
+            assert!(!device.heating(keys, 0., transport));
+            device
+                .fire_test(
+                    transport,
+                    DVec3::Y,
+                    DVec3::X,
+                    cfg.pulse_s,
+                    &mut frost,
+                    &mut money,
+                    |_, _, _| panic!("G-Klasse erzeugt Quittung"),
+                    |_| panic!("G-Klasse sucht Schneekontakt"),
+                )
+                .unwrap();
+            assert_eq!(device.mode, Mode::Off);
+            assert!(device.contacts.is_empty() && !device.active && device.carry == 0.);
+        }
+        assert_eq!(before, (money.balance(), money.area(), frost.snapshot()));
     }
-    assert_eq!(before, (money.balance(), money.area(), frost.snapshot()));
 }
 
 #[test]
@@ -172,7 +198,7 @@ fn vehicle_pulse_on_a_shared_surface_survives_reload() {
     device.switch(Mode::Auto);
     let mut peer = FrostSurface::new(RADIUS, cfg.face_resolution).unwrap();
     device
-        .pulse(
+        .fire_test(
             p,
             DVec3::X,
             DVec3::Y,
@@ -193,84 +219,57 @@ fn vehicle_pulse_on_a_shared_surface_survives_reload() {
 }
 
 #[test]
-fn roof_and_belly_track_both_axes_through_a_quarter_turn_and_recenter() {
+fn roofs_follow_the_operator_over_the_seam_and_on_high_ridges() {
     let (cfg, _, _) = setup();
-    for i in [PLANE, 2, HOVER] {
+    for i in [2, HOVER] {
         let p = &cfg.tiers[i];
         let mut work = Work::default();
-        work.mode = Mode::Manual;
-        work.altitude_m = p.work_altitude_m;
-        // A non-axis-aligned vehicle must solve in its local frame.
+        work.switch(Mode::Manual);
         let root = Transform::from_xyz(8., 3., 5.)
             .with_rotation(Quat::from_rotation_y(0.9) * Quat::from_rotation_z(-0.15));
-        let axis = if i == PLANE { Vec3::NEG_Y } else { Vec3::NEG_Z };
         let pivot = Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32);
-        let height = work.altitude_m + if i == HOVER { art::SKIRT_DEPTH } else { 0. };
-        let solve = |w: &Work| {
-            let dir = w.target(p, DVec3::Y, DVec3::NEG_Z);
-            let flat = Vec3::new(
-                (dir.x * RADIUS) as f32,
-                -(height as f32),
-                (dir.z * RADIUS) as f32,
-            );
-            let head = joints::Head::solve(
-                p,
-                &root,
-                root.transform_point(flat),
-                w.lateral,
-                w.altitude_m,
-            );
-            let ray = Quat::from_rotation_y(head.yaw) * Quat::from_rotation_x(head.pitch) * axis;
-            assert!(
-                ray.dot((flat - pivot).normalize()) > 0.99999,
-                "{} {head:?} target={flat:?}",
-                p.id
-            );
-            head
-        };
-        let straight = solve(&work);
-        assert!(straight.yaw.abs() < 1e-4);
-        for side in [-1., 1.] {
-            let turn = std::f64::consts::FRAC_PI_2 / cfg.manual_slew_rad_s;
-            for tick in 0..24 {
-                let input = Controls {
-                    lateral: side,
-                    reach: if tick < 6 { -1. } else { 0. },
-                    ..default()
-                };
-                work.aim(&cfg, p, input, turn / 24.);
-                let head = solve(&work);
-                assert!((head.yaw + work.lateral as f32).abs() < 0.001);
+        for yaw in [
+            -181_f64, -180., -179., -90., 0., 90., 179., 180., 181., 540.,
+        ] {
+            for pitch in [0_f64, 25., 65.] {
+                let ray = Quat::from_rotation_y(-yaw.to_radians() as f32)
+                    * Quat::from_rotation_x(pitch.to_radians() as f32)
+                    * Vec3::NEG_Z;
+                let head = joints::Head::solve(p, &root, root.transform_point(pivot + ray * 22.));
+                let out = Quat::from_rotation_y(head.yaw)
+                    * Quat::from_rotation_x(head.pitch)
+                    * Vec3::NEG_Z;
+                assert!(out.dot(ray) > 0.99999, "{i} {yaw} {pitch} {head:?}");
             }
-            let side_pose = solve(&work);
-            assert!((side_pose.pitch - straight.pitch).abs() > 0.05);
-            assert!((side_pose.yaw.abs() - std::f32::consts::FRAC_PI_2).abs() < 0.001);
-            work.switch(Mode::Off);
-            work.aim(&cfg, p, default(), turn / 2.);
-            assert!((work.lateral.abs() - std::f64::consts::FRAC_PI_4).abs() < 0.001);
-            work.aim(&cfg, p, default(), turn);
-            assert_eq!(work.lateral, 0.);
-            assert_eq!(work.reach, 0.);
-            work.switch(Mode::Manual);
         }
-        let limit = Controls {
-            lateral: 1.,
-            reach: -1.,
-            ..default()
-        };
-        work.aim(&cfg, p, limit, 10.);
-        assert_eq!(work.lateral, p.aux_yaw_limit_deg.to_radians());
-        if i == PLANE {
-            work.altitude_m = 0.;
-            let head = joints::Head::solve(
+        let turn = std::f64::consts::TAU / cfg.manual_slew_rad_s;
+        for _ in 0..72 {
+            work.aim(
+                &cfg,
                 p,
-                &root,
-                root.transform_point(pivot + Vec3::NEG_Y),
-                work.lateral,
-                0.,
+                Controls {
+                    lateral: 1.,
+                    reach: 1.,
+                    ..default()
+                },
+                turn / 72.,
             );
-            assert_eq!(head.pitch, 0.);
         }
+        assert!(work.lateral.abs() < 1e-10);
+        assert_eq!(work.pitch, p.aux_rise_limit_deg.to_radians());
+        work.aim(
+            &cfg,
+            p,
+            Controls {
+                lateral: -1.,
+                ..default()
+            },
+            turn / 4.,
+        );
+        assert!((work.lateral + std::f64::consts::FRAC_PI_2).abs() < 1e-10);
+        work.switch(Mode::Off);
+        work.aim(&cfg, p, default(), turn);
+        assert_eq!((work.lateral, work.pitch), (0., 0.));
     }
 }
 
@@ -302,7 +301,7 @@ fn single_front_contact_stays_on_vehicle_axis_when_roof_crosses_it() {
             if side < 0. {
                 let roof = work.target(p, pos, forward);
                 assert!(roof.x < 0.);
-                work.pulse(
+                work.fire_test(
                     p,
                     pos,
                     forward,

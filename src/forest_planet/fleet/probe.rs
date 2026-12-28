@@ -52,6 +52,13 @@ impl Fleet {
                 self.menu = (5.0..5.5).contains(&t);
                 if t < 2.5 { Mode::Auto } else { Mode::Manual }
             }
+            PLANE => {
+                // Transport only. Try both commands during the same flight.
+                input.drive = f64::from((t < 1.88) as u8);
+                input.manual = true;
+                self.cockpit = (2.0..2.48).contains(&t);
+                if t < 2.26 { Mode::Auto } else { Mode::Manual }
+            }
             UFO => {
                 // Reference camera and first activation match the E274 take.
                 self.cockpit = (3.0..4.5).contains(&t);
@@ -69,41 +76,26 @@ impl Fleet {
                 }
             }
             _ => {
-                // Take off at work height. Stop to show a dry pulse on
-                // the same real patch, switch off and return to chase view.
-                input.drive = if i == PLANE {
-                    f64::from((t < 1.88) as u8)
-                } else {
-                    f64::from(((0.85..2.45).contains(&t)) as u8)
-                };
-                // Pan before pressing the trigger. Sweep through the middle
-                // to the other side while changing pitch with the second axis.
-                input.manual = t >= 2.62;
+                // Let the real search choose a house before making a full
+                // manual orbit, then lift toward the roof ridge and stop.
                 let side = if i == HOVER { -1. } else { 1. };
-                input.lateral = if (2.26..2.87).contains(&t) {
-                    side
-                } else if (3.25..4.37).contains(&t) {
-                    -side
+                input.drive = f64::from(((0.85..1.45).contains(&t)) as u8);
+                input.manual = t >= 3.65;
+                input.lateral = if (3.3..5.9).contains(&t) {
+                    side * std::f64::consts::TAU / (2.6 * self.profiles.manual_slew_rad_s)
                 } else {
                     0.
                 };
-                input.reach = if (2.39..2.59).contains(&t) {
-                    -1.
-                } else if (3.49..3.68).contains(&t) {
+                input.reach = if (4.72..4.89).contains(&t) {
                     1.
+                } else if (5.7..5.96).contains(&t) {
+                    -1.
                 } else {
                     0.
                 };
-                if i != PLANE {
-                    // Show the inset fixed muzzle before pulling around to
-                    // the moving head. No special lighting or FX overrides.
-                    self.orbit += (2.85 - self.orbit) * (1. - ((t - 0.72) / 1.01).clamp(0., 1.));
-                }
-                // Shift from broadside to the driver's normal chase camera.
-                self.orbit *= 1. - ((t - 1.94) / 0.82).clamp(0., 1.);
                 if t < 0.85 || t >= 6.8 {
                     Mode::Off
-                } else if t < 2.26 {
+                } else if t < 3.3 {
                     Mode::Auto
                 } else {
                     Mode::Manual
@@ -112,6 +104,9 @@ impl Fleet {
         };
         if self.work.mode != mode {
             self.work.switch(mode);
+        }
+        if self.manual_roof() {
+            self.orbit = self.work.lateral;
         }
         self.step(play, world, stream, input, dt)
             .expect("fleet work");
@@ -155,10 +150,12 @@ pub(super) fn record(
             (0.62, "vorher"),
             (1.18, "front"),
             (1.82, "arbeit"),
-            (2.43, "pause"),
-            (3.04, "manuell"),
-            (4.52, "schwenk"),
-            (6.6, "trocken"),
+            (2.43, "haus"),
+            (3.48, "pause"),
+            (3.98, "manuell"),
+            (4.62, "schwenk"),
+            (5.28, "hoch"),
+            (6.6, "rundum"),
             (7.04, "aus"),
         ],
     };
@@ -197,12 +194,16 @@ pub(super) fn record(
             f.work.last_m2,
             play.status
         );
-        if matches!(i, PLANE | 2 | HOVER) {
+        if matches!(i, 2 | HOVER) {
             let p = &f.profiles.tiers[i];
             let at = f.work.target(p, f.dir, f.heading);
             let target = pilot
                 .frame
-                .body_to_local(drive::surface(&world, &play.frost, at))
+                .body_to_local(
+                    f.work
+                        .aim_body
+                        .unwrap_or_else(|| drive::surface(&world, &play.frost, at)),
+                )
                 .as_vec3();
             let entity = |name: &str| {
                 names
@@ -223,7 +224,7 @@ pub(super) fn record(
                     };
                     e = parent.parent();
                 }
-                let axis = m.rotation * if i == PLANE { Vec3::NEG_Y } else { Vec3::NEG_Z };
+                let axis = m.rotation * Vec3::NEG_Z;
                 let err = axis.angle_between(target - m.translation).to_degrees();
                 let yaw = transforms
                     .get(y)
@@ -241,6 +242,15 @@ pub(super) fn record(
                     .to_euler(EulerRot::XYZ)
                     .0
                     .to_degrees();
+                println!(
+                    "FLEET_AIM id={} shot={} house={} marks={} height={:.2} m",
+                    p.id,
+                    tag,
+                    f.work.tracker.building,
+                    play.object_marks.snapshot().entries.len(),
+                    f.work.aim_body.map_or(0., |pt| pt.length()
+                        - drive::surface(&world, &play.frost, pt.normalize()).length())
+                );
                 println!(
                     "FLEET_HEAD id={} shot={} yaw_deg={yaw:.2} pitch_deg={pitch:.2} error_deg={err:.3}",
                     p.id, tag

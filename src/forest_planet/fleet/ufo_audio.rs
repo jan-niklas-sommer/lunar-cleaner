@@ -22,12 +22,7 @@ const ENGINES: [&str; 4] = [
     "road/unimog",
     "air/hovercraft",
 ];
-const DEVICES: [Option<&str>; 4] = [
-    None,
-    Some("bunsenbrenner"),
-    Some("grosser_flammenwerfer"),
-    Some("lava_gun"),
-];
+const DEVICES: [Option<&str>; 4] = [None, None, Some("grosser_flammenwerfer"), Some("lava_gun")];
 
 #[derive(Clone, Copy, Default)]
 pub(super) struct Layer {
@@ -317,7 +312,7 @@ mod tests {
 
     #[test]
     fn transport_has_no_device_or_contact_clip() {
-        assert!(DEVICES[0].is_none());
-        assert!(DEVICES[1..].iter().all(Option::is_some));
+        assert!(DEVICES[..2].iter().all(Option::is_none));
+        assert!(DEVICES[2..].iter().all(Option::is_some));
     }
 }

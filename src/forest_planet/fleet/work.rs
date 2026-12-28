@@ -42,24 +42,54 @@ pub struct Controls {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Contact {
     pub dir: DVec3,
+    /// Ground area for a paid receipt, visual spread only for object hits.
     pub area: f64,
     pub front: bool,
     pub radius: f64,
+    /// Only confirmed object marks have an elevated absolute contact.
+    pub body: Option<DVec3>,
+    pub normal: Option<DVec3>,
 }
+
+/// Pose of one earned pulse. A frame can cross several cooldown boundaries.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Shot {
+    pub dir: DVec3,
+    pub heading: DVec3,
+    pub yaw: f64,
+    pub pitch: f64,
+}
+
 #[derive(Debug, Default)]
 pub struct Work {
     pub altitude_m: f64,
     pub carry: f64,
     pub lateral: f64,
-    pub reach: f64,
+    pub pitch: f64,
     pub mode: Mode,
     pub contacts: Vec<Contact>,
     pub last_m2: f64,
     pub active: bool,
+    pub aim_body: Option<DVec3>,
+    pub aim_normal: Option<DVec3>,
+    pub front_body: Option<DVec3>,
+    pub(super) pending: Vec<Shot>,
+    pub(super) tracker: target::Tracker,
 }
+
+pub(super) fn wrap_yaw(x: f64) -> f64 {
+    use std::f64::consts::{PI, TAU};
+    if x.abs() <= PI {
+        x
+    } else {
+        (x + PI).rem_euclid(TAU) - PI
+    }
+}
+
 impl Work {
     pub fn stop(&mut self) {
         self.contacts.clear();
+        self.pending.clear();
         self.carry = 0.;
         self.active = false;
         self.last_m2 = 0.;
@@ -67,46 +97,38 @@ impl Work {
     pub fn switch(&mut self, mode: Mode) {
         self.stop();
         self.mode = mode;
-        // A mode change releases the trigger, not the physical bearings.
-        // On the next update they slew back instead of snapping to zero.
+        self.tracker = default();
+        self.aim_body = None;
+        self.aim_normal = None;
+        self.front_body = None;
     }
-
-    /// Mounted directly in the bow. Manual aim and camera orbit only affect
-    /// the upper head. The existing front share caps this single contact.
     pub fn front_target(&self, p: &VehicleProfile, dir: DVec3, heading: DVec3) -> DVec3 {
         step_dir(dir, heading, p.front_lead_m - p.front_z_m)
     }
 
-    /// The aim starts at the projection of the pitch bearing, never at the
-    /// vehicle origin. All callers (frost, HUD, joints and VFX) use this spot.
+    /// The UFO stays vertical. With no picked point the parked roof head
+    /// rests above the lane ahead, and never inherits an old seat's target.
     pub fn target(&self, p: &VehicleProfile, dir: DVec3, heading: DVec3) -> DVec3 {
         if !p.can_heat() || p.aim_m == 0. {
             return dir;
+        }
+        if let Some(target) = self.aim_body {
+            return target.normalize();
         }
         let pivot = step_dir(dir, heading, -p.aux_z_m);
         let forward = tangent(heading, pivot);
         let (s, c) = self.lateral.sin_cos();
         let ray = forward * c + forward.cross(pivot) * s;
-        let far = p.aim_m + p.aux_z_m;
-        let max_tilt = p.aux_pitch_limit_deg.to_radians();
-        // Interpolate angles so a steady stick gives steady pitch even at
-        // short range. On the runway the belly lens points straight down.
-        let reach = if p.id == "cessna" {
-            let lift = (self.altitude_m / p.work_altitude_m).clamp(0., 1.);
-            let height = p.aux_y_m + self.altitude_m;
-            let ceiling = (far * lift).atan2(height).min(max_tilt);
-            height * (ceiling * (1. + self.reach)).tan()
+        let height = p.aux_y_m
+            + if p.id == "hovercraft" {
+                art::SKIRT_DEPTH
+            } else {
+                0.
+            };
+        let reach = if self.pitch < 0. {
+            (height / (-self.pitch).tan()).min(p.aim_m)
         } else {
-            let height = p.aux_y_m
-                + if p.id == "hovercraft" {
-                    art::SKIRT_DEPTH
-                } else {
-                    0.
-                };
-            let near = p.front_z_m.hypot(p.front_width_m / 2.) + p.wheel_base_m / 2.;
-            let shallow = height.atan2(far);
-            let steep = height.atan2(near).min(max_tilt).max(shallow);
-            height / (shallow - self.reach * (steep - shallow)).tan()
+            p.aim_m
         };
         step_dir(pivot, ray, reach)
     }
@@ -122,33 +144,52 @@ impl Work {
             return;
         }
         let slew = profile.manual_slew_rad_s * dt;
-        let yaw = p.aux_yaw_limit_deg.to_radians();
-        if self.mode == Mode::Manual {
-            self.lateral = (self.lateral + controls.lateral.clamp(-1., 1.) * slew).clamp(-yaw, yaw);
-            self.reach = (self.reach + controls.reach.clamp(-1., 1.) * slew).clamp(-1., 0.);
-        } else {
-            self.lateral -= self.lateral.clamp(-slew, slew);
-            self.reach = (self.reach + slew).min(0.);
+        match self.mode {
+            Mode::Manual => {
+                // Raw mouse displacement is already integrated over the input
+                // frame. Do not lose fast turns to a stick-rate clamp.
+                self.lateral = wrap_yaw(self.lateral + controls.lateral * slew);
+                self.pitch = (self.pitch + controls.reach * slew).clamp(
+                    -p.aux_pitch_limit_deg.to_radians(),
+                    p.aux_rise_limit_deg.to_radians(),
+                );
+            }
+            Mode::Auto => {
+                self.tracker
+                    .advance(&mut self.lateral, &mut self.pitch, profile, dt);
+            }
+            Mode::Off => {
+                self.lateral -= self.lateral.clamp(-slew, slew);
+                self.pitch -= self.pitch.clamp(-slew, slew);
+            }
         }
     }
+
     pub fn heating(&self, controls: Controls, altitude: f64, p: &VehicleProfile) -> bool {
         p.can_heat()
             && altitude <= p.work_altitude_m
             && (self.mode == Mode::Auto || self.mode == Mode::Manual && controls.manual)
     }
-    pub fn pulse(
+
+    pub(super) fn shot(&self, dir: DVec3, heading: DVec3) -> Shot {
+        Shot {
+            dir,
+            heading,
+            yaw: self.lateral,
+            pitch: self.pitch,
+        }
+    }
+
+    /// Consume one budget. Both outlets report their actual usage to the
+    /// same caller. Only a ground receipt enters the area / wallet ledger.
+    pub(super) fn pulse(
         &mut self,
         p: &VehicleProfile,
         dir: DVec3,
         heading: DVec3,
         seconds: f64,
-        frost: &mut FrostSurface,
-        economy: &mut ForestEconomy,
-        mut on_receipt: impl FnMut(&FrostSurface, &ThawDelta, &thaw::BeforeTiles),
-        mut dry_ground: impl FnMut(DVec3) -> bool,
+        mut emit: impl FnMut(bool, DVec3, f64, f64) -> Result<Option<Contact>, String>,
     ) -> Result<(), String> {
-        // A stale request for the old front heater cannot reach the
-        // spherical raster, receipt callback, contact FX or income path.
         if !p.can_heat() {
             self.switch(Mode::Off);
             return Ok(());
@@ -157,44 +198,62 @@ impl Work {
         {
             return Err("Ungültiger Fahrzeugimpuls".into());
         }
-        let target = self.target(p, dir, heading);
         self.contacts.clear();
         self.last_m2 = 0.;
         let budget = seconds * p.area_m2_s();
+        let mut left = budget;
         for front in [true, false] {
-            if front && p.front_share == 0. {
-                continue;
-            }
             let (at, radius, limit) = if front {
                 (
                     self.front_target(p, dir, heading),
-                    p.front_width_m / 2.,
+                    p.front_fan_m / 2.,
                     budget * p.front_share,
                 )
             } else {
-                (target, p.width_m / 2., (budget - self.last_m2).max(0.))
+                (self.target(p, dir, heading), p.width_m / 2., left)
             };
-            // A lake floor is not a snow target. Never mutate earth/water.
-            if !dry_ground(at) || limit <= 0. {
+            if limit <= 0. {
                 continue;
             }
-            let (delta, before) = frost.apply_budgeted_disc_with_before(at, radius, limit)?;
-            if delta.changed_cells == 0 {
-                continue;
+            if let Some(hit) = emit(front, at, radius, limit)? {
+                left = (left - hit.area).max(0.);
+                if hit.body.is_none() {
+                    self.last_m2 += hit.area;
+                }
+                self.contacts.push(hit);
             }
-            on_receipt(frost, &delta, &before);
-            let area = delta.newly_thawed_m2;
-            economy.record_area(area);
-            self.last_m2 += area;
-            self.contacts.push(Contact {
-                dir: at,
-                area,
-                front,
-                radius,
-            });
         }
         Ok(())
     }
+}
+
+/// One accepted disc with its pre-image, before the next disc can touch
+/// an overlapping tile. Both the story hook and render history see that order.
+pub(super) fn ground_disc(
+    frost: &mut FrostSurface,
+    economy: &mut ForestEconomy,
+    front: bool,
+    at: DVec3,
+    radius: f64,
+    limit: f64,
+) -> Result<Option<(Contact, ThawDelta, thaw::BeforeTiles)>, String> {
+    let (delta, before) = frost.apply_budgeted_disc_with_before(at, radius, limit)?;
+    if delta.changed_cells == 0 {
+        return Ok(None);
+    }
+    let area = delta.newly_thawed_m2;
+    economy.record_area(area);
+    Ok(Some((
+        Contact {
+            dir: at,
+            area,
+            front,
+            radius,
+            ..default()
+        },
+        delta,
+        before,
+    )))
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

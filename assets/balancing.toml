@@ -616,6 +616,8 @@ final_max_covered_m2 = 1.0     # tatsächliche Referenzeisfläche; nicht aus Res
 # aim_m begrenzt das manuelle Bodenziel. Das UFO wirkt ausschließlich senkrecht.
 # work_altitude_m und max_altitude_m beziehen sich auf das lokale Relief.
 # front_width_m und front_y/z_m beschreiben die Stoßstange (+Y oben, −Z vorwärts).
+# aux_clearance_deg = Betrag des Schwenkwinkels und maximal freie Absenkung in Grad.
+# Aus den drei Modellstufen mit tools/studio/fleet_front/cone.py ermittelt.
 # front_lead_m misst nur den Auftreffabstand vor der Stoßstange. Die Karosserie bleibt gleich groß.
 # wheel_base_m misst den Radstand, wheel_radius_m den Hauptradradius.
 # Fahrt und Heizung verbrauchen unabhängig kW. Ladepreis in Spielgeld je kWh.
@@ -629,10 +631,15 @@ entry_radius_m = 2.5          # Einstiegsabstand ab Karosserie
 station_recall_s = 8.0        # Wartezeit bei Rückholung mit leerem Akku
 min_flight_speed_m_s = 12.0   # Mindestflugtempo der Cessna
 manual_slew_rad_s = 2.6       # Schwenkgeschwindigkeit des Zusatzgeräts
+auto_slew_rad_s = 2.8         # maximale Winkelgeschwindigkeit der automatischen Ausrichtung in rad/s
+auto_scan_s = 0.20            # Abstand zwischen zwei automatischen Zielprüfungen in s
+manual_mouse_rad_px = 0.0040  # manueller Schwenk- und Neigewinkel je Pixel Mausweg in rad
 service_radius_m = 15.0       # Reichweite der Ladestation
 
 # aux_y_m und aux_z_m sind die Mitte des Neigelagers im Modell (vorne = −Z).
-# Schwenkwinkel je Seite. Neigung ab waagerecht nach unten, beim Bauchprisma ab Lot nach vorn.
+# Schwenkwinkel je Seite. Ab der Waagerechten begrenzt pitch die Senkung und rise die Hebung.
+# front_fan_m ist die Breite am Boden. front_width_m bleibt das unveränderte Karosseriemaß.
+# G-Klasse und Cessna dienen dem Transport. Bei der Cessna benennt work_altitude_m die Referenzflughöhe.
 [[waldflotte.tiers]]
 id = "g_klasse"
 name = "G-Klasse"
@@ -648,6 +655,7 @@ max_altitude_m = 0.0
 width_m = 0.0
 aim_m = 0.0
 front_share = 0.0
+front_fan_m = 0.0
 front_lead_m = 0.0
 capacity_kwh = 6.0
 drive_kw = 25.0
@@ -663,38 +671,43 @@ aux_y_m = 0.0
 aux_z_m = 0.0
 aux_yaw_limit_deg = 0.0
 aux_pitch_limit_deg = 0.0
+aux_rise_limit_deg = 0.0
+aux_clearance_deg = []
 wheel_base_m = 2.84
 wheel_radius_m = 0.48
 
 [[waldflotte.tiers]]
 id = "cessna"
 name = "Cessna"
-device = "Polarlicht-Prisma"
+device = "Transport"
 price = 8000.0
-work_speed_m_s = 16.0
+work_speed_m_s = 0.0
 travel_speed_m_s = 45.0
 turn_rad_s = 0.8
 acceleration_m_s2 = 9.0
 climb_m_s = 9.0
 work_altitude_m = 16.0
 max_altitude_m = 120.0
-width_m = 6.0
-aim_m = 24.0
-front_share = 0.12
+width_m = 0.0
+aim_m = 0.0
+front_share = 0.0
+front_fan_m = 0.0
 front_lead_m = 0.0
 capacity_kwh = 12.0
 drive_kw = 65.0
-heat_kw = 95.0
+heat_kw = 0.0
 charge_kw = 1800.0
 price_per_kwh = 18.0
 camera_m = 19.0
 front_width_m = 1.04
 front_y_m = 0.88
 front_z_m = -2.94
-aux_y_m = 0.46
-aux_z_m = -1.605
-aux_yaw_limit_deg = 120.0
-aux_pitch_limit_deg = 54.0
+aux_y_m = 0.0
+aux_z_m = 0.0
+aux_yaw_limit_deg = 0.0
+aux_pitch_limit_deg = 0.0
+aux_rise_limit_deg = 0.0
+aux_clearance_deg = []
 wheel_base_m = 2.67
 wheel_radius_m = 0.37
 
@@ -711,8 +724,9 @@ climb_m_s = 0.0
 work_altitude_m = 0.0
 max_altitude_m = 0.0
 width_m = 12.0
-aim_m = 16.0
-front_share = 0.16
+aim_m = 36.0
+front_share = 0.30
+front_fan_m = 4.8
 front_lead_m = 3.06
 capacity_kwh = 22.0
 drive_kw = 44.0
@@ -725,8 +739,10 @@ front_y_m = 1.045
 front_z_m = -3.25
 aux_y_m = 4.45
 aux_z_m = -1.15
-aux_yaw_limit_deg = 120.0
+aux_yaw_limit_deg = 180.0
 aux_pitch_limit_deg = 42.0
+aux_rise_limit_deg = 65.0
+aux_clearance_deg = [[0, 42], [18, 39], [69, 39], [82, 42], [108, 42], [114, 31], [148, 31], [156, 15], [180, 15]]
 wheel_base_m = 3.10
 wheel_radius_m = 0.70
 
@@ -743,8 +759,9 @@ climb_m_s = 0.0
 work_altitude_m = 0.0
 max_altitude_m = 0.0
 width_m = 18.0
-aim_m = 22.0
-front_share = 0.1
+aim_m = 43.0
+front_share = 0.22
+front_fan_m = 6.4
 front_lead_m = 3.55
 capacity_kwh = 32.0
 drive_kw = 85.0
@@ -757,8 +774,10 @@ front_y_m = 0.59
 front_z_m = -3.86
 aux_y_m = 3.97
 aux_z_m = -1.65
-aux_yaw_limit_deg = 120.0
+aux_yaw_limit_deg = 180.0
 aux_pitch_limit_deg = 42.0
+aux_rise_limit_deg = 65.0
+aux_clearance_deg = [[0, 35], [90, 35], [96, 25], [144, 25], [152, 1], [180, 1]]
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 
@@ -777,6 +796,7 @@ max_altitude_m = 90.0
 width_m = 40.0
 aim_m = 0.0
 front_share = 0.0
+front_fan_m = 0.0
 front_lead_m = 0.0
 capacity_kwh = 48.0
 drive_kw = 120.0
@@ -791,6 +811,8 @@ aux_y_m = 0.0
 aux_z_m = 0.0
 aux_yaw_limit_deg = 0.0
 aux_pitch_limit_deg = 0.0
+aux_rise_limit_deg = 0.0
+aux_clearance_deg = []
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 

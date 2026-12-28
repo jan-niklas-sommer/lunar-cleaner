@@ -9,7 +9,6 @@ from meshkit import X, Y, Z, fillet, rect
 
 SIDES = (-1, 1)
 FWD = (0, 0, -1)
-DOWN = (0, -1, 0)
 ZERO = (0, 0, 0)
 
 
@@ -65,7 +64,9 @@ def steam(m, parent):
         # Rigid branch within the yoke feeding the coaxial trunnion.
         m.tube("Copper", [(s*.221, .137, .114), (s*.437, .215, .22),
                           (s*.437, .984, .239), (s*.437, 1.18, .145)], .044, 12, .103)
-        m.disc("Trim", (s*.296, 1.18, 0), side, .194, .272, .026, 32)
+        # Extend the trunnion into the tapered chamber. Its outer shoulder
+        # stays at 568 mm, even where LOD reduction thins the inner shell.
+        m.disc("Trim", (s*.177, 1.18, 0), side, .194, .391, .026, 32)
         m.disc("Copper", (s*.557, 1.18, 0), side, .151, .048, .014, 32)
         m.disc("Cream", (s*.597, 1.18, 0), side, .102, .036, .013, 24)
         m.disc("Accent", (s*.625, 1.18, 0), side, .061, .031, .009, 6)
@@ -102,63 +103,6 @@ def steam(m, parent):
                         ((-.012, -.099), (.015, -.045), (-.015, .034), (.012, .099))],
                .016, 8, .03)
     m.node("Heat_Aux", "Joint_HeatPitch", (0, 0, -.928))
-
-
-def prism(m, parent):
-    # The belly has a shallow curved fairing; only its compact optical drum
-    # swings. The bridge and four staggered shoe pads stay on the fuselage.
-    z = -1.605
-    m.node("Feed_Belly", parent)
-    bow = [(-.56, .752), (-.465, .786), (.465, .786), (.56, .752),
-           (.472, .695), (.21, .684), (-.21, .684), (-.472, .695)]
-    m.extr("Paint", fillet(bow, .031, 5), z-.228, z+.254, bevel=.023)
-    for s in SIDES:
-        side = (s, 0, 0)
-        brace = [(.37, .702), (.483, .757), (.556, .834),
-                 (.612, .813), (.579, .726), (.507, .684)]
-        for dz in (-.136, .14):
-            m.extr("Copper", fillet([(s*x, y) for x, y in brace], .018, 4),
-                   z+dz-.029, z+dz+.029, bevel=.009)
-        m.box("Accent", (s*.464, .724, z), (.108, .088, .453), .037)
-        m.disc("Steel", (s*.504, .735, z), side, .032, .027, .006, 8)
-    m.disc("Trim", (0, .711, z), DOWN, .224, .035, .012, 36)
-    m.disc("Copper", (0, .682, z), DOWN, .202, .023, .009, 32)
-    m.disc("Dark", (0, .673, z), DOWN, .138, .046, .008, 32)
-    m.node("Joint_HeatYaw", "Ground", (0, .655, z))
-    m.disc("Cream", (0, -.006, 0), DOWN, .187, .031, .011, 32)
-    m.extr("Paint", rect(-.344, -.084, .344, .084, .056, 5), -.056, -.016,
-           ZERO, X, Z, Y, bevel=.014)
-    for s in SIDES:
-        side = (s, 0, 0)
-        shoe = [(-.075, -.027), (.066, -.027), (.102, -.165),
-                (.064, -.262), (-.026, -.281), (-.108, -.204)]
-        m.extr("Accent", fillet(shoe, .037, 5), .282, .348, ZERO, Z, Y, side, bevel=.019)
-        m.disc("Trim", (s*.232, -.195, 0), side, .089, .129, .013, 26)
-        m.disc("Cream", (s*.354, -.195, 0), side, .067, .022, .007, 24)
-        m.disc("Aurora", (s*.37, -.195, 0), side, .047, .026, .016, 20)
-        m.tube("Copper", [(s*.299, -.037, .04), (s*.305, -.091, .102),
-                          (s*.305, -.159, .097)], .013, 10, .032)
-
-    m.node("Joint_HeatPitch", "Joint_HeatYaw", (0, -.195, 0))
-    m.node("Aux_BellyPrism", "Joint_HeatPitch")
-
-    def course(w, d, h):
-        return [(w*cos(tau*i/16), h, d*sin(tau*i/16)) for i in range(16)]
-
-    m.loft("Trim", [course(.156, .063, .088), course(.239, .102, .062),
-                    course(.268, .111, .012), course(.261, .116, -.045)], 48)
-    m.loft("Cream", [course(.249, .115, -.026), course(.265, .13, -.05),
-                     course(.257, .13, -.079), course(.23, .113, -.085)], 51)
-    tones = ("Aurora", "Ice", "Screen", "Aurora")
-    m.loft(lambda k, i: tones[(i+2*k) % len(tones)],
-           [course(.234, .111, -.071), course(.224, .107, -.117),
-            course(.183, .087, -.147), course(.084, .043, -.165)], 8)
-    for s in SIDES:
-        m.tube("Copper", [(s*.129, -.054, -.109), (s*.157, -.11, -.081),
-                          (s*.185, -.139, -.04), (s*.189, -.145, .025),
-                          (s*.145, -.096, .084), (s*.125, -.055, .112)],
-               .011, 8, .03)
-    m.node("Heat_Aux", "Joint_HeatPitch", (0, -.168, 0))
 
 
 def vortices(m, parent):

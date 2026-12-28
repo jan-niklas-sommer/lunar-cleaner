@@ -1,5 +1,5 @@
 //! One seat plays at a time. The emitter follows the vehicle even on bare ground.
-//! Only a positive area reported by the frost ledger produces a contact sound.
+//! Fresh ground and confirmed building hits place one contact voice at the impact.
 use super::*;
 use bevy::audio::AddAudioSource;
 use std::sync::{Arc, Mutex};
@@ -61,12 +61,16 @@ fn device_gain(index: usize, active: bool) -> f32 {
     }
     // Transport never has a heat source, even with stale work state on a seat change.
     match index {
-        PLANE => 0.045,
         2 => 0.050,
         HOVER => 0.043,
         UFO => 0.068,
         _ => 0.,
     }
+}
+
+// Building impacts do not depend on credited ground area.
+fn confirmed_contact(area: f64, body: Option<DVec3>) -> bool {
+    area > 0. || body.is_some()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -113,8 +117,7 @@ pub(super) fn sound(
         let speed = (f.speed.abs() / p.travel_speed_m_s).clamp(0., 1.) as f32;
         mix.load += (speed - mix.load) * (1. - (-time.delta_secs() / 0.12).exp());
         let load = mix.load;
-        let perspective = |dir: DVec3, altitude: f64| {
-            let at = drive::surface(&world, &play.frost, dir) + dir * altitude;
+        let perspective = |at: DVec3| {
             Perspective::new(
                 &camera,
                 pilot.frame.body_to_local(at).as_vec3(),
@@ -122,11 +125,11 @@ pub(super) fn sound(
                 f.cockpit,
             )
         };
-        let seat = perspective(f.dir, f.altitude);
+        let seat = perspective(drive::surface(&world, &play.frost, f.dir) + f.dir * f.altitude);
         let layers = &mut target[i];
         layers[0] = seat.layer(0.085 * (1. - load).sqrt(), 0.96 + 0.11 * load);
         layers[1] = seat.layer(0.115 * load.sqrt(), 0.85 + 0.26 * load);
-        let gain = device_gain(i, f.work.active);
+        let gain = device_gain(i, p.can_heat() && f.work.active);
         if gain > 0. {
             layers[2] = seat.layer(gain, if i == UFO { 1. } else { 0.82 });
             // A pair of nozzles still shares a single bounded contact voice.
@@ -134,10 +137,13 @@ pub(super) fn sound(
                 .work
                 .contacts
                 .iter()
-                .filter(|h| h.area > 0.)
+                .filter(|h| confirmed_contact(h.area, h.body))
                 .max_by(|a, b| a.area.total_cmp(&b.area))
             {
-                layers[3] = perspective(hit.dir, 0.).layer(0.12, 0.95);
+                let impact = hit
+                    .body
+                    .unwrap_or_else(|| drive::surface(&world, &play.frost, hit.dir));
+                layers[3] = perspective(impact).layer(0.12, 0.95);
             }
         }
     }
@@ -156,9 +162,17 @@ pub(super) fn sound(
 mod tests {
     use super::*;
     #[test]
+    fn confirmed_building_impacts_need_no_ground_credit() {
+        assert!(confirmed_contact(0., Some(DVec3::Y)));
+        assert!(confirmed_contact(1., None));
+        assert!(!confirmed_contact(0., None));
+    }
+
+    #[test]
     fn only_working_devices_are_audible_over_dry_ground() {
         assert_eq!(device_gain(0, true), 0.);
-        for i in [PLANE, 2, HOVER, UFO] {
+        assert_eq!(device_gain(PLANE, true), 0.);
+        for i in [2, HOVER, UFO] {
             assert!(device_gain(i, true) > 0.);
             assert_eq!(device_gain(i, false), 0.);
         }

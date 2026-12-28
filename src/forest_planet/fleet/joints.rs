@@ -53,48 +53,24 @@ fn needle(fraction: f64) -> Quat {
     Quat::from_rotation_z(((0.5 - fraction.clamp(0., 1.)) * 0.75 * TAU) as f32)
 }
 
-/// Solve in the chassis frame, after suspension, flight bank and terrain
-/// alignment. The roof heads look down their local -Z axes. The belly head
-/// is built pointing down (-Y), so its elevation is measured from the nadir.
+/// Solve in the local chassis frame after suspension. Both roof pivots face
+/// local -Z. Positive angles are needed to follow eaves and high ridges.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Head {
     pub yaw: f32,
     pub pitch: f32,
 }
 impl Head {
-    pub(super) fn solve(
-        p: &VehicleProfile,
-        root: &Transform,
-        target: Vec3,
-        lateral: f64,
-        altitude: f64,
-    ) -> Self {
+    pub(super) fn solve(p: &VehicleProfile, root: &Transform, target: Vec3) -> Self {
         let local = root.rotation.inverse() * (target - root.translation) / root.scale;
         let delta = local - Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32);
-        let horizontal = delta.x.hypot(delta.z);
-        let pan_limit = p.aux_yaw_limit_deg.to_radians() as f32;
-        let tilt_limit = p.aux_pitch_limit_deg.to_radians() as f32;
-        let belly = p.id == "cessna";
-        // At the downward singularity use the driver's last heading. A
-        // submillimetre rounding error must not spin the mounting by 180°.
-        let vertical =
-            belly && (altitude <= 0. || horizontal <= delta.length() * f32::EPSILON.sqrt());
-        let yaw = if vertical {
-            -(lateral as f32)
-        } else {
-            (-delta.x).atan2(-delta.z)
-        };
-        let pitch = if vertical {
-            0.
-        } else if belly {
-            horizontal.atan2(-delta.y).clamp(0., tilt_limit)
-        } else {
-            delta.y.atan2(horizontal).clamp(-tilt_limit, 0.)
-        };
-        Self {
-            yaw: yaw.clamp(-pan_limit, pan_limit),
-            pitch,
-        }
+        let limit = p.aux_yaw_limit_deg.to_radians() as f32;
+        let yaw = (-delta.x).atan2(-delta.z).clamp(-limit, limit);
+        let pitch = delta.y.atan2(delta.x.hypot(delta.z)).clamp(
+            -p.depression_limit(yaw as f64) as f32,
+            p.aux_rise_limit_deg.to_radians() as f32,
+        );
+        Self { yaw, pitch }
     }
 }
 
@@ -141,9 +117,13 @@ pub(super) fn animate(
             let at = f.work.target(p, f.dir, f.heading);
             let target = pilot
                 .frame
-                .body_to_local(drive::surface(&world, &play.frost, at))
+                .body_to_local(
+                    f.work
+                        .aim_body
+                        .unwrap_or_else(|| drive::surface(&world, &play.frost, at)),
+                )
                 .as_vec3();
-            Head::solve(p, pose, target, f.work.lateral, f.altitude)
+            Head::solve(p, pose, target)
         } else {
             Head::default()
         };

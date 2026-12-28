@@ -18,6 +18,9 @@ pub struct FleetProfiles {
     pub station_recall_s: f64,
     pub min_flight_speed_m_s: f64,
     pub manual_slew_rad_s: f64,
+    pub auto_slew_rad_s: f64,
+    pub auto_scan_s: f64,
+    pub manual_mouse_rad_px: f64,
     pub service_radius_m: f64,
     #[serde(deserialize_with = "read_tiers")]
     pub tiers: [VehicleProfile; 5],
@@ -55,6 +58,8 @@ pub struct VehicleProfile {
     pub width_m: f64,
     pub aim_m: f64,
     pub front_share: f64,
+    /// Ground spread of the fixed heater, separate from the body width.
+    pub front_fan_m: f64,
     /// Ground lead ahead of the physical bumper, never collision geometry.
     pub front_lead_m: f64,
     pub capacity_kwh: f64,
@@ -70,6 +75,10 @@ pub struct VehicleProfile {
     pub aux_z_m: f64,
     pub aux_yaw_limit_deg: f64,
     pub aux_pitch_limit_deg: f64,
+    pub aux_rise_limit_deg: f64,
+    /// Authored radial clearance. Each knot gives |pan| and safe depression
+    /// in degrees for the actual stream aperture over the tank / rotor.
+    pub aux_clearance_deg: Vec<[f64; 2]>,
     pub wheel_base_m: f64,
     pub wheel_radius_m: f64,
 }
@@ -78,7 +87,21 @@ impl VehicleProfile {
     /// Equipment is granted by the stable catalog identity, not by whatever
     /// numbers a saved setting, old client or developer hotkey supplied.
     pub fn can_heat(&self) -> bool {
-        matches!(self.id.as_str(), "cessna" | "unimog" | "hovercraft" | "ufo")
+        matches!(self.id.as_str(), "unimog" | "hovercraft" | "ufo")
+    }
+    pub fn depression_limit(&self, yaw: f64) -> f64 {
+        let azimuth = yaw.to_degrees().abs().min(180.);
+        let Some([a, b]) = self
+            .aux_clearance_deg
+            .windows(2)
+            .find(|pair| azimuth <= pair[1][0])
+        else {
+            return 0.;
+        };
+        let t = (azimuth - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]))
+            .min(self.aux_pitch_limit_deg)
+            .to_radians()
     }
     pub fn motion_reference_m_s(&self) -> f64 {
         if self.can_heat() {
@@ -147,44 +170,70 @@ impl VehicleProfile {
         ] {
             required_if(&path, key, value, self.can_heat())?;
         }
-        for (key, value) in [("aim_m", self.aim_m), ("front_share", self.front_share)] {
-            required_if(&path, key, value, self.can_heat() && !ufo)?;
-        }
         let fixed_bow = matches!(id, "unimog" | "hovercraft");
-        required_if(&path, "front_lead_m", self.front_lead_m, fixed_bow)?;
+        for (key, value) in [
+            ("aim_m", self.aim_m),
+            ("front_share", self.front_share),
+            ("front_fan_m", self.front_fan_m),
+            ("front_lead_m", self.front_lead_m),
+        ] {
+            required_if(&path, key, value, fixed_bow)?;
+        }
         if fixed_bow && self.front_lead_m - self.front_z_m >= self.aim_m {
             return Err(format!(
                 "{path}.front_lead_m: feste Front muss vor dem Automatikziel auftreffen"
             ));
         }
         // Physical bumper dimensions remain useful for ground and collision
-        // samples even on the transport-only G-Klasse.
+        // samples even on the transport-only G-Klasse and Cessna.
         required_if(&path, "front_width_m", self.front_width_m, !ufo)?;
-        let movable = self.can_heat() && !ufo;
+        if fixed_bow && (self.front_fan_m <= self.front_width_m || self.front_fan_m > self.width_m)
+        {
+            return Err(format!(
+                "{path}.front_fan_m: größer als front_width_m und höchstens width_m erwartet"
+            ));
+        }
+        let movable = fixed_bow;
         required_if(&path, "aux_y_m", self.aux_y_m, movable)?;
         required_if(&path, "aux_z_m", -self.aux_z_m, movable)?;
         required_if(&path, "aux_yaw_limit_deg", self.aux_yaw_limit_deg, movable)?;
-        required_if(
-            &path,
-            "aux_pitch_limit_deg",
-            self.aux_pitch_limit_deg,
-            movable,
-        )?;
-        if self.aux_yaw_limit_deg >= 180. {
+        if self.aux_yaw_limit_deg > 180. {
             return Err(format!(
-                "{path}.aux_yaw_limit_deg: Schwenkbereich je Seite muss unter 180° liegen"
+                "{path}.aux_yaw_limit_deg: höchstens 180° je Seite zulässig"
             ));
         }
-        if self.aux_pitch_limit_deg >= 90. {
+        for (key, value) in [
+            ("aux_pitch_limit_deg", self.aux_pitch_limit_deg),
+            ("aux_rise_limit_deg", self.aux_rise_limit_deg),
+        ] {
+            required_if(&path, key, value, movable)?;
+            if value >= 90. {
+                return Err(format!("{path}.{key}: Neigeweg muss unter 90° liegen"));
+            }
+        }
+        let limits = &self.aux_clearance_deg;
+        if movable
+            && (limits.first().map(|a| a[0]) != Some(0.)
+                || limits.last().map(|a| a[0]) != Some(180.)
+                || limits.windows(2).any(|p| p[0][0] >= p[1][0])
+                || limits
+                    .iter()
+                    .any(|[a, t]| !a.is_finite() || !(0. ..90.).contains(t)))
+            || !movable && !limits.is_empty()
+        {
             return Err(format!(
-                "{path}.aux_pitch_limit_deg: Neigeweg muss unter 90° liegen"
+                "{path}.aux_clearance_deg: aufsteigende Winkel von 0 bis 180° und freie Neigungswinkel erwartet"
+            ));
+        }
+        if movable && self.aim_m > 60. {
+            return Err(format!(
+                "{path}.aim_m: höchstens 60 m für die gemeinsame Kontaktabfrage"
             ));
         }
         if movable && self.aim_m + self.aux_z_m <= 0. {
             return Err(format!("{path}.aim_m: Ziel muss vor dem Drehpunkt liegen"));
         }
         if movable
-            && !flying
             && (self.aim_m + self.aux_z_m) * self.aux_pitch_limit_deg.to_radians().tan()
                 <= self.aux_y_m
         {
@@ -216,9 +265,6 @@ impl VehicleProfile {
                 "{path}.front_share: Zusatzgerät braucht einen positiven Anteil"
             ));
         }
-        if self.can_heat() && self.front_width_m > self.width_m {
-            return Err(format!("{path}.front_width_m: größer als width_m"));
-        }
         if self.travel_speed_m_s < self.work_speed_m_s {
             return Err(format!(
                 "{path}.travel_speed_m_s: kleiner als work_speed_m_s"
@@ -231,9 +277,9 @@ impl VehicleProfile {
                 "{path}.work_altitude_m: außerhalb von clearance_m bis max_altitude_m"
             ));
         }
-        if id == "cessna" && fleet.min_flight_speed_m_s > self.work_speed_m_s {
+        if id == "cessna" && fleet.min_flight_speed_m_s > self.travel_speed_m_s {
             return Err(format!(
-                "waldflotte.min_flight_speed_m_s: größer als {path}.work_speed_m_s"
+                "waldflotte.min_flight_speed_m_s: größer als {path}.travel_speed_m_s"
             ));
         }
         if fleet.pulse_s * self.work_speed_m_s > self.width_m {
@@ -310,6 +356,9 @@ impl FleetProfiles {
             ("station_recall_s", self.station_recall_s),
             ("min_flight_speed_m_s", self.min_flight_speed_m_s),
             ("manual_slew_rad_s", self.manual_slew_rad_s),
+            ("auto_slew_rad_s", self.auto_slew_rad_s),
+            ("auto_scan_s", self.auto_scan_s),
+            ("manual_mouse_rad_px", self.manual_mouse_rad_px),
             ("service_radius_m", self.service_radius_m),
         ] {
             positive("waldflotte", key, value)?;
@@ -323,7 +372,7 @@ impl FleetProfiles {
                         "waldflotte.tiers.{id}.price: Kaufpreis muss steigen"
                     ));
                 }
-                if tier.area_m2_s() <= previous.area_m2_s() {
+                if tier.can_heat() && tier.area_m2_s() <= previous.area_m2_s() {
                     return Err(format!(
                         "waldflotte.tiers.{id}.width_m × work_speed_m_s: Leistung muss steigen"
                     ));
@@ -355,6 +404,39 @@ mod tests {
     }
 
     #[test]
+    fn both_transport_profiles_ignore_stale_equipment_and_use_travel_speed() {
+        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        for mut p in fleet.tiers[..2].iter().cloned() {
+            assert!(!p.can_heat());
+            assert_eq!(p.motion_reference_m_s(), p.travel_speed_m_s);
+            p.heat_kw = 1.;
+            p.work_speed_m_s = 1.;
+            p.width_m = 1.;
+            assert_eq!(p.area_m2_s(), 0.);
+            assert_eq!(p.energy_kwh(3600., true, true), p.drive_kw);
+            assert_eq!(p.energy_kwh(3600., false, true), 0.);
+        }
+        let plane = &fleet.tiers[1];
+        assert!(plane.work_altitude_m >= fleet.clearance_m);
+        assert!(plane.travel_speed_m_s >= fleet.min_flight_speed_m_s);
+        assert!(plane.climb_m_s > 0.);
+    }
+
+    #[test]
+    fn wider_fan_and_full_swivel_share_one_heat_budget() {
+        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        for p in &fleet.tiers[2..4] {
+            assert!(p.front_fan_m > p.front_width_m);
+            assert!(p.front_fan_m <= p.width_m);
+            assert_eq!(p.aux_yaw_limit_deg, 180.);
+            assert!(p.aux_rise_limit_deg > 0.);
+            let front = p.area_m2_s() * p.front_share;
+            let head = p.area_m2_s() * (1. - p.front_share);
+            assert!((front + head - p.width_m * p.work_speed_m_s).abs() < 1e-9);
+        }
+    }
+
+    #[test]
     fn rejects_missing_extra_or_impossible_stages() {
         assert!(
             FleetProfiles::from_toml("")
@@ -373,12 +455,30 @@ mod tests {
         bad("version", |f| f.version += 1);
         bad("face_resolution", |f| f.face_resolution = 32_769);
         bad("pulse_s", |f| f.pulse_s = f64::NAN);
+        bad("auto_scan_s", |f| f.auto_scan_s = 0.);
+        bad("auto_slew_rad_s", |f| f.auto_slew_rad_s = f64::INFINITY);
+        bad("manual_mouse_rad_px", |f| f.manual_mouse_rad_px = -0.5);
         bad("id", |f| f.tiers.swap(0, 1));
         bad("price", |f| f.tiers[2].price = f.tiers[1].price);
         bad("aim_m", |f| f.tiers[4].aim_m = 1.0);
         bad("front_share", |f| f.tiers[2].front_share = 1.0);
         bad("heat_kw", |f| f.tiers[3].heat_kw = 0.0);
         bad("heat_kw", |f| f.tiers[0].heat_kw = 1.);
+        bad("heat_kw", |f| f.tiers[1].heat_kw = 1.);
+        bad("width_m", |f| f.tiers[1].width_m = 1.);
+        bad("work_speed_m_s", |f| f.tiers[1].work_speed_m_s = 1.);
+        bad("front_fan_m", |f| f.tiers[1].front_fan_m = 2.);
+        bad("front_fan_m", |f| {
+            f.tiers[2].front_fan_m = f.tiers[2].front_width_m
+        });
+        bad("front_fan_m", |f| {
+            f.tiers[3].front_fan_m = f.tiers[3].width_m + 1.
+        });
+        bad("aux_yaw_limit_deg", |f| f.tiers[3].aux_yaw_limit_deg = 181.);
+        bad("aux_rise_limit_deg", |f| {
+            f.tiers[2].aux_rise_limit_deg = 90.
+        });
+        bad("aux_rise_limit_deg", |f| f.tiers[1].aux_rise_limit_deg = 5.);
         bad("width_m", |f| f.tiers[0].width_m = 1.);
         bad("work_speed_m_s", |f| f.tiers[0].work_speed_m_s = 1.);
         bad("aux_y_m", |f| f.tiers[0].aux_y_m = 1.);
