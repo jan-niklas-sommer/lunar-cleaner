@@ -1063,6 +1063,14 @@
       "text": "Final combined exact build source 69bd575aa4a231e35d12ec08abc1640f1e6a7be3 now building. showcase_on_foot called only new --gesamtprobe; real on-foot F6 body and first-person latest gloves, all fleet4 latest. Seated avatar not claimed unless separately implemented; package includes exact newest seated GLBs. No more source/asset changes until this single user launch; please keep GPU free.",
       "commit": "69bd575a",
       "at": "2026-12-28T21:48:35+00:00"
+    },
+    {
+      "id": "kernteam-18a899d740a4",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact combined fresh sandbox 69bd575a successfully built, visible launched, actual Homebase life, 500 vegetation, vehicle and real footstep/tool logs. App closed after observed input; awaiting Lasse feedback. No extra GPU tonight until root/user asks. Package at E:\\lunar-cleaner-playtests\\Gesamtprobe-69bd575a, desktop shortcut.",
+      "commit": "4c4d2dac",
+      "at": "2026-12-28T21:53:58+00:00"
     }
   ],
   "claims": [
@@ -1395,13 +1403,13 @@
     },
     {
       "task": "E247-UNIFIED-PLAYTEST-PACKAGE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E247-unified-playtest-package.md"
       ],
-      "note": "Owner final playable today: prepare clean exact E:-build/staging and launcher verification on final merged Main, all latest original nature/player/homebase/fleet/HUD, no launch until root single GPU",
-      "updated": "2026-12-28T21:40:33+00:00"
+      "note": "Exact 69bd575a native build+661 asset stage verified; visible single launch actual Homebase life and fleet ready, footstep logs; app closed after observed user input, user asked whether deliberate. Desktop starter created; subjective full native review pending",
+      "updated": "2026-12-28T21:53:56+00:00"
     }
   ],
   "acks": [
@@ -1479,5 +1487,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:48:36+00:00"
+  "reported_at": "2026-12-28T21:53:59+00:00"
 }
