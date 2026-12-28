@@ -762,13 +762,13 @@
     },
     {
       "task": "E247-MICRO-PROOF-HARNESS",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_micro_probe.py"
       ],
-      "note": "Verify exact visual contour, save/restore and real proof; improve failure reporting without GPU",
-      "updated": "2026-12-28T18:31:34+00:00"
+      "note": "f60dd24f 14/14 Python tests, real old proof passes mechanical but fails required bevel, new fixture GPU pending",
+      "updated": "2026-12-28T18:34:59+00:00"
     },
     {
       "task": "E244-DECOR-RUNTIME",
@@ -839,6 +839,16 @@
       ],
       "note": "Doti released example 4cb90913; wire real spherical movement, heat/economy and snow, preserve new materials/decor",
       "updated": "2026-12-28T18:31:32+00:00"
+    },
+    {
+      "task": "E247-EVENING-PACKAGE-CHECK",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/forest_evening_package_check.py"
+      ],
+      "note": "Independent manifest/source commit and actual exe hashes + verified save isolation check; no staging or local example edits",
+      "updated": "2026-12-28T18:35:00+00:00"
     }
   ],
   "acks": [
@@ -881,5 +891,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:31:38+00:00"
+  "reported_at": "2026-12-28T18:35:01+00:00"
 }
