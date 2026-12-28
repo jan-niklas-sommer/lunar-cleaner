@@ -8,6 +8,10 @@ use bevy::{
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use std::sync::OnceLock;
 
+#[path = "preview_building_data.rs"]
+mod building_data;
+use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
+
 // The main route sweeps between two hamlets instead of making a road grid.
 // Widths are half-widths in m; constants describe the authored preview map.
 const MAIN: &[(f32, f32)] = &[
@@ -92,7 +96,7 @@ pub fn path_width(x: f32, z: f32) -> f32 {
     nearest_path(x, z).1
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Building {
     model: &'static str,
     x: f32,
@@ -218,16 +222,298 @@ const BUILDINGS: &[Building] = &[
     },
 ];
 static BLOCKERS: OnceLock<Vec<(Vec2, f32)>> = OnceLock::new();
-/// Coarse exterior preview collision. Full per-wall/door/interior physics is not
-/// claimed by this slice. Trunks and fixed large props recorded at actual placement.
-pub fn blocked(x: f32, z: f32) -> bool {
-    BUILDINGS.iter().any(|b| b.overlaps(x, z, 0.38))
-        || BLOCKERS.get().is_some_and(|blocks| {
-            blocks
-                .iter()
-                .any(|(p, r)| (*p - Vec2::new(x, z)).length_squared() < (r + 0.35).powi(2))
-        })
+const BODY_RADIUS: f32 = 0.30;
+const BODY_HEIGHT: f32 = 1.74;
+const LOW_STEP: f32 = 0.20;
+
+fn cabin_data(model: &str) -> Option<&'static CabinData> {
+    CABIN_DATA.iter().find(|c| c.model == model)
 }
+fn is_support(b: &BoxData) -> bool {
+    b.name == "Boden"
+        || b.name == "Fluegel_Boden"
+        || b.name.starts_with("Veranda")
+        || b.name.starts_with("Stufe")
+        || b.name == "Kamin_Vorplatte"
+}
+fn in_rectangle(p: Vec2, bounds: [f32; 6]) -> bool {
+    p.x >= bounds[0] - 0.001
+        && p.x <= bounds[1] + 0.001
+        && p.y >= bounds[4] - 0.001
+        && p.y <= bounds[5] + 0.001
+}
+fn support_local(data: &CabinData, p: Vec2) -> Option<f32> {
+    data.boxes
+        .iter()
+        .filter(|b| is_support(b) && in_rectangle(p, b.bounds))
+        .map(|b| b.bounds[3])
+        .reduce(f32::max)
+}
+// Body circle vs exact model-space rectangle. Rounded corners, not a fully
+// padded rectangle; this preserves clear interior width at the real jambs.
+fn circle_rect(p: Vec2, x0: f32, x1: f32, z0: f32, z1: f32, radius: f32) -> bool {
+    let dx = (x0 - p.x).max(p.x - x1).max(0.);
+    let dz = (z0 - p.y).max(p.y - z1).max(0.);
+    dx * dx + dz * dz < radius * radius
+}
+fn door_blocks(door: &DoorData, p: Vec2, foot: f32) -> bool {
+    let h0 = door.hinge[1] + door.leaf[2];
+    let h1 = door.hinge[1] + door.leaf[3];
+    if h0 >= foot + BODY_HEIGHT || h1 <= foot + LOW_STEP {
+        return false;
+    }
+    let local = p - Vec2::new(door.hinge[0], door.hinge[2]);
+    let (sin, cos) = door.open_degrees.to_radians().sin_cos();
+    let q = Vec2::new(cos * local.x - sin * local.y, sin * local.x + cos * local.y);
+    circle_rect(
+        q,
+        door.leaf[0],
+        door.leaf[1],
+        door.depth[0],
+        door.depth[1],
+        BODY_RADIUS,
+    )
+}
+fn blocked_local(data: &CabinData, p: Vec2) -> bool {
+    let foot = support_local(data, p).unwrap_or(0.);
+    data.boxes.iter().any(|b| {
+        let a = b.bounds;
+        !is_support(b)
+            && a[2] < foot + BODY_HEIGHT
+            && a[3] > foot + LOW_STEP
+            && circle_rect(p, a[0], a[1], a[4], a[5], BODY_RADIUS)
+    }) || data.cylinders.iter().any(|c| {
+        let [x, z, r, y0, y1] = c.bounds;
+        y0 < foot + BODY_HEIGHT
+            && y1 > foot + LOW_STEP
+            && p.distance_squared(Vec2::new(x, z)) < (r + BODY_RADIUS).powi(2)
+    }) || data.doors.iter().any(|d| door_blocks(d, p, foot))
+}
+
+#[derive(Clone, Debug)]
+struct PlacedCabin {
+    building: Building,
+    data: &'static CabinData,
+    y: f32,
+    // These are actual visible adaptors bridging terrain to the authored first
+    // stair, not invisible collision ramps. Local x/z; absolute bottom/top y.
+    approach: Vec<[f32; 6]>,
+}
+static PLACED_CABINS: OnceLock<Vec<PlacedCabin>> = OnceLock::new();
+
+fn base_elevation(patch: &Patch, b: Building, data: &CabinData) -> f32 {
+    let mut y = patch.height(b.x, b.z);
+    // Preserve the original placement first, then raise only where sampled
+    // fixed-earth geometry would penetrate a walkable authored floor/step.
+    for dx in [-0.70, 0., 0.70] {
+        for dz in [-0.65, 0., 0.65] {
+            let p = b.world(dx * b.xmax.abs().min(b.xmin.abs()), dz * 2.7);
+            y = y.max(patch.height(p.x, p.y) - 0.18);
+        }
+    }
+    for bx in data.boxes.iter().filter(|a| is_support(a)) {
+        let a = bx.bounds;
+        let nx = ((a[1] - a[0]) * 2.).ceil().max(1.) as usize;
+        let nz = ((a[5] - a[4]) * 2.).ceil().max(1.) as usize;
+        for ix in 0..=nx {
+            for iz in 0..=nz {
+                let p = b.world(
+                    a[0] + (a[1] - a[0]) * ix as f32 / nx as f32,
+                    a[4] + (a[5] - a[4]) * iz as f32 / nz as f32,
+                );
+                y = y.max(patch.height(p.x, p.y) - a[3] + 0.03);
+            }
+        }
+    }
+    y
+}
+fn entry_footprint(data: &CabinData) -> [f32; 6] {
+    if let Some(step) = data.boxes.iter().find(|b| b.name == "Stufe") {
+        return step.bounds;
+    }
+    let floor = data
+        .boxes
+        .iter()
+        .find(|b| b.name == "Boden")
+        .expect("authored ground floor")
+        .bounds;
+    // Both outbuildings have a low ground floor but no separately-modelled
+    // entrance stair. Match the exact opening width rather than their entire façade.
+    let half = if data.doors.len() == 2 { 1.38 } else { 0.56 };
+    [-half, half, floor[2], floor[3], floor[4], floor[5]]
+}
+fn approach_steps(patch: &Patch, b: Building, data: &CabinData, y: f32) -> Vec<[f32; 6]> {
+    let f = entry_footprint(data);
+    let (x0, x1) = (f[0], f[1]);
+    let center = (x0 + x1) * 0.5;
+    let mut front = f[4];
+    let mut current_top = y + f[3];
+    let mut steps = Vec::new();
+    for _ in 0..10 {
+        let p = b.world(center, front - 0.085);
+        // If the player can climb the authored step directly, no adaptor.
+        if current_top - patch.height(p.x, p.y) <= 0.23 {
+            break;
+        }
+        let top = current_top - 0.18;
+        let new_front = front - 0.43;
+        let mut bottom = f32::INFINITY;
+        for x in [x0, center, x1] {
+            for z in [new_front, (new_front + front) * 0.5, front] {
+                let p = b.world(x, z);
+                bottom = bottom.min(patch.height(p.x, p.y));
+            }
+        }
+        // Each added step is buried enough across its actual support footprint.
+        // Do not generate any unsupported floating collision surface.
+        if top < bottom + 0.02 {
+            break;
+        }
+        steps.push([
+            x0,
+            x1,
+            (bottom - 0.06).min(top - 0.12),
+            top,
+            new_front,
+            front,
+        ]);
+        front = new_front;
+        current_top = top;
+    }
+    steps
+}
+fn place_cabin(patch: &Patch, b: Building, data: &'static CabinData) -> PlacedCabin {
+    let y = base_elevation(patch, b, data);
+    PlacedCabin {
+        building: b,
+        data,
+        y,
+        approach: approach_steps(patch, b, data, y),
+    }
+}
+impl PlacedCabin {
+    fn support_at(&self, p: Vec2) -> Option<f32> {
+        let mut y = support_local(self.data, p).map(|h| self.y + h);
+        for step in &self.approach {
+            if in_rectangle(p, *step) {
+                y = Some(y.map_or(step[3], |h| h.max(step[3])));
+            }
+        }
+        y
+    }
+}
+/// Exact ground-floor support sampled from the same world transform as GLB
+/// rendering and real visible grade-bridging stair pieces. No high balcony or
+/// model canopy can snap a walking player onto its roof.
+pub fn support_height(x: f32, z: f32, terrain_y: f32) -> f32 {
+    PLACED_CABINS.get().map_or(terrain_y, |cabins| {
+        cabins
+            .iter()
+            .filter_map(|c| c.support_at(c.building.local(x, z)))
+            .fold(terrain_y, f32::max)
+    })
+}
+/// Native proof/interaction reference using actual authored local entrance
+/// and interior navigation anchors. The outside endpoint is ahead of the
+/// first visible approach stair and the interior target is just past the door.
+pub fn cabin_route(model: &str) -> Option<(Vec2, Vec2)> {
+    let c = PLACED_CABINS
+        .get()?
+        .iter()
+        .find(|c| c.data.model == model)?;
+    Some(route_endpoints(c))
+}
+fn route_endpoints(c: &PlacedCabin) -> (Vec2, Vec2) {
+    let f = entry_footprint(c.data);
+    let inside = c
+        .data
+        .targets
+        .iter()
+        .find(|(name, _)| matches!(*name, "hinter_Haustuer" | "Tenne" | "innen"))
+        .map(|(_, xyz)| Vec2::new(xyz[0], xyz[2]))
+        .unwrap_or(Vec2::ZERO);
+    let front = c.approach.last().map_or(f[4], |a| a[4]);
+    let x = (f[0] + f[1]) * 0.5;
+    (
+        c.building.world(x, front - 0.42),
+        c.building.world(inside.x, inside.y),
+    )
+}
+
+/// Horizontal walking collision: authored cabin walls, furniture, real open
+/// rotating door leaves, and existing tree/large prop circles. Only the old
+/// special Homebase remains coarse until its separate integration package.
+pub fn blocked(x: f32, z: f32) -> bool {
+    BUILDINGS.iter().any(|b| {
+        if let Some(data) = cabin_data(b.model) {
+            blocked_local(data, b.local(x, z))
+        } else {
+            b.overlaps(x, z, 0.38)
+        }
+    }) || BLOCKERS.get().is_some_and(|blocks| {
+        blocks
+            .iter()
+            .any(|(p, r)| (*p - Vec2::new(x, z)).length_squared() < (r + BODY_RADIUS).powi(2))
+    })
+}
+
+#[derive(Component)]
+struct PreviewCabinArt {
+    model: &'static str,
+}
+#[derive(Component)]
+struct PreviewOpenDoor;
+#[derive(Component)]
+struct PreviewDoorsReady;
+/// Native local preview doors start open, at exactly the angle from the final
+/// authored animation metadata. The corresponding collision rotates by that
+/// same angle. The source GLB and material remain untouched.
+pub struct PreviewBuildingPlugin;
+impl Plugin for PreviewBuildingPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, open_cabin_doors);
+    }
+}
+fn open_cabin_doors(
+    mut commands: Commands,
+    roots: Query<(Entity, &PreviewCabinArt), Without<PreviewDoorsReady>>,
+    children: Query<&Children>,
+    mut doors: Query<(&Name, &mut Transform), Without<PreviewOpenDoor>>,
+    already: Query<&PreviewOpenDoor>,
+) {
+    for (root, art) in &roots {
+        let Some(data) = cabin_data(art.model) else {
+            continue;
+        };
+        let mut found = 0;
+        for e in children.iter_descendants(root) {
+            if already.get(e).is_ok() {
+                found += 1;
+                continue;
+            }
+            let Ok((name, mut tr)) = doors.get_mut(e) else {
+                continue;
+            };
+            let Some(d) = data.doors.iter().find(|d| d.name == name.as_str()) else {
+                continue;
+            };
+            if tr.translation.distance(Vec3::from_array(d.hinge)) > 0.005 {
+                continue;
+            }
+            tr.rotation = Quat::from_rotation_y(d.open_degrees.to_radians());
+            commands.entity(e).insert(PreviewOpenDoor);
+            found += 1;
+            info!(
+                "FOREST_CABIN_OPEN model={} door={} degrees={}",
+                art.model, d.name, d.open_degrees
+            );
+        }
+        if found == data.doors.len() {
+            commands.entity(root).insert(PreviewDoorsReady);
+        }
+    }
+}
+
 fn can_place(patch: &Patch, x: f32, z: f32, pad: f32) -> bool {
     patch.water_height(x, z).is_none()
         && !BUILDINGS.iter().any(|b| b.overlaps(x, z, pad))
@@ -261,12 +547,19 @@ fn spawn_pair(
     _z: f32,
     tr: Transform,
 ) {
-    commands.spawn((
-        Name::new(format!("Village {stem}")),
-        authored(assets, stem, lod, false),
-        tr,
-        Visibility::Inherited,
-    ));
+    let e = commands
+        .spawn((
+            Name::new(format!("Village {stem}")),
+            authored(assets, stem, lod, false),
+            tr,
+            Visibility::Inherited,
+        ))
+        .id();
+    if let Some(data) = cabin_data(stem) {
+        commands
+            .entity(e)
+            .insert(PreviewCabinArt { model: data.model });
+    }
     commands.spawn((
         Name::new(format!("Village frost {stem}")),
         authored(assets, stem, lod, true),
@@ -936,17 +1229,34 @@ pub fn spawn_layout(
         ..default()
     });
 
+    let mut placed_cabins = Vec::new();
+    let step_mesh = meshes.add(Cuboid::new(1., 1., 1.));
     for (i, b) in BUILDINGS.iter().copied().enumerate() {
-        let mut y = patch.height(b.x, b.z);
-        // Keep authored floor above fixed terrain; model foundations are buried.
-        // Small support piers span low corners, never shape/modify the earth.
-        if i > 0 {
-            for dx in [-0.70, 0., 0.70] {
-                for dz in [-0.65, 0., 0.65] {
-                    let p = b.world(dx * b.xmax.abs().min(b.xmin.abs()), dz * 2.7);
-                    y = y.max(patch.height(p.x, p.y) - 0.18);
-                }
+        let placement = cabin_data(b.model).map(|data| place_cabin(patch, b, data));
+        let y = placement
+            .as_ref()
+            .map_or_else(|| patch.height(b.x, b.z), |c| c.y);
+        if let Some(c) = placement {
+            for [x0, x1, y0, y1, z0, z1] in c.approach.iter().copied() {
+                let p = b.world((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+                commands.spawn((
+                    Name::new("Terraced cabin approach step"),
+                    Mesh3d(step_mesh.clone()),
+                    MeshMaterial3d(pier_mat.clone()),
+                    Transform::from_xyz(p.x, (y0 + y1) * 0.5, p.y)
+                        .with_rotation(Quat::from_rotation_y(b.yaw))
+                        .with_scale(Vec3::new(x1 - x0, y1 - y0, z1 - z0)),
+                    Visibility::Inherited,
+                ));
+                habitat_decor.push((p, Vec2::new((x1 - x0) * 0.5, (z1 - z0) * 0.5).length()));
             }
+            info!(
+                "FOREST_CABIN_PLACED model={} y={:.3} approach_steps={}",
+                b.model,
+                y,
+                c.approach.len()
+            );
+            placed_cabins.push(c);
         }
         let tr = yaw_transform(b.x, y, b.z, b.yaw, 1.);
         if i == 0 {
@@ -989,6 +1299,28 @@ pub fn spawn_layout(
             }
         }
     }
+
+    info!(
+        "FOREST_CABIN_COLLISION cabins={} boxes={} cylinders={} doors={} approach_steps={}",
+        placed_cabins.len(),
+        placed_cabins
+            .iter()
+            .map(|c| c.data.boxes.len())
+            .sum::<usize>(),
+        placed_cabins
+            .iter()
+            .map(|c| c.data.cylinders.len())
+            .sum::<usize>(),
+        placed_cabins
+            .iter()
+            .map(|c| c.data.doors.len())
+            .sum::<usize>(),
+        placed_cabins
+            .iter()
+            .map(|c| c.approach.len())
+            .sum::<usize>()
+    );
+    let _ = PLACED_CABINS.set(placed_cabins);
 
     // Existing authored supply and parked robots form a small homebase service
     // yard. These are currently visuals, not active automation or shop items.
@@ -1309,8 +1641,17 @@ mod tests {
             assert!(path_width(x, z) > 0.);
             assert!(!blocked(x, z), "road center obstructed at {x},{z}");
         }
-        for b in BUILDINGS {
-            assert!(blocked(b.x, b.z));
+        assert!(blocked(BUILDINGS[0].x, BUILDINGS[0].z));
+        for b in &BUILDINGS[1..] {
+            let c = cabin_data(b.model).unwrap();
+            let wall = c
+                .boxes
+                .iter()
+                .find(|x| x.name.starts_with("Wand_"))
+                .unwrap()
+                .bounds;
+            let w = b.world((wall[0] + wall[1]) * 0.5, (wall[4] + wall[5]) * 0.5);
+            assert!(blocked(w.x, w.y), "wall not blocked {}", b.model);
         }
     }
     #[test]
@@ -1367,6 +1708,125 @@ mod tests {
             plants.len()
         );
     }
+    #[test]
+    fn authored_cabin_entries_and_ground_floor_support_seed42() {
+        let patch = crate::Patch::new(crate::default_up());
+        let mut routes = 0;
+        let mut steps = 0;
+        for b in BUILDINGS.iter().skip(1).copied() {
+            let data = cabin_data(b.model).unwrap();
+            let c = place_cabin(&patch, b, data);
+            let (outside, inside) = route_endpoints(&c);
+            let a = b.local(outside.x, outside.y);
+            let goal = b.local(inside.x, inside.y);
+            let ground_floor = data
+                .boxes
+                .iter()
+                .find(|bx| bx.name == "Boden")
+                .unwrap()
+                .bounds;
+            assert_eq!(support_local(data, Vec2::ZERO), Some(ground_floor[3]));
+            assert!(c.support_at(Vec2::ZERO).unwrap() >= patch.height(b.x, b.z));
+            let wall = data
+                .boxes
+                .iter()
+                .find(|bx| bx.name.starts_with("Wand_"))
+                .unwrap()
+                .bounds;
+            assert!(blocked_local(
+                data,
+                Vec2::new((wall[0] + wall[1]) * 0.5, (wall[4] + wall[5]) * 0.5)
+            ));
+            assert!(
+                !blocked_local(data, goal),
+                "interior anchor blocked: {} {:?}",
+                b.model,
+                goal
+            );
+            // Prove open leaves still collide at their true rotated midpoint;
+            // no disappearing door or collision through an otherwise solid panel.
+            for d in data.doors {
+                let a = d.open_degrees.to_radians();
+                let x = (d.leaf[0] + d.leaf[1]) * 0.5;
+                let z = (d.depth[0] + d.depth[1]) * 0.5;
+                let p = Vec2::new(
+                    d.hinge[0] + a.cos() * x + a.sin() * z,
+                    d.hinge[2] - a.sin() * x + a.cos() * z,
+                );
+                assert!(door_blocks(d, p, 0.12), "open leaf {} {}", b.model, d.name);
+            }
+            // Small 0.10m CPU flood-fill on the actual local positions and earth
+            // height. The path must traverse the real entrance without walls,
+            // above-grade levitation, steep jumps, or crossing the lake.
+            let key = |p: Vec2| ((p.x * 10.).round() as i32, (p.y * 10.).round() as i32);
+            let coord = |(x, z): (i32, i32)| Vec2::new(x as f32 * 0.1, z as f32 * 0.1);
+            let feet = |p: Vec2| {
+                let w = b.world(p.x, p.y);
+                c.support_at(p)
+                    .map_or_else(|| patch.height(w.x, w.y), |y| y.max(patch.height(w.x, w.y)))
+            };
+            let start = key(a);
+            let goal_key = key(goal);
+            let mut queue = std::collections::VecDeque::from([start]);
+            let mut seen = std::collections::HashSet::from([start]);
+            let mut reached = false;
+            while let Some(k) = queue.pop_front() {
+                if k == goal_key {
+                    reached = true;
+                    break;
+                }
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let n = (k.0 + dx, k.1 + dz);
+                    if seen.contains(&n) {
+                        continue;
+                    }
+                    let p = coord(n);
+                    if p.x.abs() > 7. || p.y < -10. || p.y > 6. || blocked_local(data, p) {
+                        continue;
+                    }
+                    let w = b.world(p.x, p.y);
+                    if patch.water_height(w.x, w.y).is_some()
+                        || (feet(p) - feet(coord(k))).abs() > 0.28
+                    {
+                        continue;
+                    }
+                    seen.insert(n);
+                    queue.push_back(n);
+                }
+            }
+            assert!(
+                reached,
+                "authored cabin entrance inaccessible {} start={:?} goal={:?} visited={}",
+                b.model,
+                a,
+                goal,
+                seen.len()
+            );
+            for step in &c.approach {
+                assert!(step[3] > step[2]);
+                let p = Vec2::new((step[0] + step[1]) * 0.5, (step[4] + step[5]) * 0.5);
+                assert_eq!(c.support_at(p).unwrap().to_bits(), step[3].to_bits());
+                let w = b.world(p.x, p.y);
+                assert!(
+                    BUILDINGS
+                        .iter()
+                        .filter(|other| other.model != b.model)
+                        .all(|other| !other.overlaps(w.x, w.y, 0.05))
+                );
+            }
+            steps += c.approach.len();
+            routes += 1;
+            println!(
+                "FOREST_CABIN_ROUTE model={} route=true approach_steps={} visited={}",
+                b.model,
+                c.approach.len(),
+                seen.len()
+            );
+        }
+        assert_eq!(routes, CABIN_DATA.len());
+        println!("FOREST_CABIN_ROUTES_OK routes={routes} steps={steps}");
+    }
+
     #[test]
     fn positive_roads_and_meandering_corridors() {
         assert!(path_distance(-100., 100.) > path_width(-100., 100.));
