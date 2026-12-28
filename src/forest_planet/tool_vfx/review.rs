@@ -201,6 +201,17 @@ fn drive(
                 crate::preview_layout::cabin_route("villages/haeuser/huette_foerster").unwrap();
             let tangent = (inside - outside).normalize().perp();
             at = outside + tangent * 1.35;
+            if review.route == "beta" {
+                // Approach the actual cabin, respecting the production walking
+                // collision. A short reach can switch from free aim to contact.
+                for _ in 0..t.saturating_sub(31).min(11) {
+                    let next = at + (inside - outside).normalize() * 0.075;
+                    if crate::preview_layout::blocked(next.x, next.y) {
+                        break;
+                    }
+                    at = next;
+                }
+            }
             let position = Vec3::new(at.x, patch.support(at.x, at.y) + 1.4, at.y);
             let d = inside - outside;
             **eye = Transform::from_translation(position)
@@ -402,16 +413,22 @@ fn capture(
                 elapsed.as_secs_f64() * 1000.
             );
         } else if review.route == "beta" {
-            if matches!(t, 7 | 9 | 11 | 14 | 19 | 31 | 33 | 35 | 39 | 43) {
+            if (7..=43).contains(&t) {
                 println!(
-                    "VFX_BETA {name} {t} aim={:?} active={active} plane={} receipt={} hot={} revision={} ms={:.3}",
+                    "VFX_BETA {name} {t} aim={:?} active={active} plane={} receipt={} hot={} revision={} frame={} distance={:.4} ms={:.3}",
                     state.tool_aim,
                     f.surface.is_some(),
                     state.tool_receipt,
                     state.hot,
                     patch.revision,
+                    time.elapsed_secs_f64(),
+                    f.surface
+                        .map_or(-1., |(p, _)| p.distance(f.eye.translation)),
                     elapsed.as_secs_f64() * 1000.
                 );
+            }
+            if state.tool_receipt && !slots.is_empty() {
+                assert!(active > 0, "missing effect on {name} receipt");
             }
             if state.tool_aim == super::Aim::Blocked {
                 assert!(!state.hot && !state.tool_receipt);

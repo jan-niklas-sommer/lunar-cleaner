@@ -1,5 +1,11 @@
 # Werkzeugbilder des Waldplaneten
 
+## Laufende 3D-Fassung
+
+Die räumlichen Formen und der [Shader](paint.wesl) sind Eigenentwicklungen für Eisplanet. Es gelten die Nutzungsrechte des Projekts. [Atem und Feuerstein](../../src/forest_planet/tool_vfx/mist.rs), [Flammen](../../src/forest_planet/tool_vfx/flames.rs) und [Lava und Plasma](../../src/forest_planet/tool_vfx/molten.rs) erzeugen Querschnitte mit sRGB-Farbwerten und geradem Alpha. Der Shader berechnet die Helligkeit aus der Oberflächennormale und der Blickrichtung und mischt die Farben in linearem Licht mit vormultipliziertem Alpha. [Geometrie und Schmelzpartikel](../../src/forest_planet/tool_vfx/volume.rs) verwenden keine Bildkacheln. Der alte Atlas bleibt für die bestehende Paketliste und zur Reproduktion der älteren Belege erhalten.
+
+## Archiv der früheren Zeichnungen
+
 Die Grafiken entstanden für Eisplanet am 28.12.2026. Die drei Python-Quellen zeichnen jede Phase aus eigenen Kurven, Flächen und Farbschichten. Sie enthalten keine fremden Bildpixel. Die Zeilen laufen von oben nach unten, die Phasen von links nach rechts.
 
 | Zeile ab 0 | Varianten in Spielreihenfolge | Quelle und Nutzung |
@@ -27,4 +33,4 @@ python -B tools/tool_vfx/bake.py
 
 Der [Generator](../../tools/tool_vfx/bake.py) liest die Reihenfolge aus dem lokalen Spielkatalog. Er prüft zwölf verschiedene Einzelbilder pro Zeile und erzeugt [frames.png](frames.png) sowie die [animierte Übersicht](../../docs/abnahme/tool_vfx/loops.webp).
 
-Die PNG-Datei enthält sRGB-Farbwerte mit geradem Alpha. Jede 128 × 128 große Kachel speichert acht getrennt berechnete Stufen linksbündig untereinander, von 128 × 64 bis 1 × 1. Beim Verkleinern gewichtet der Generator die linearen Farbwerte mit Alpha. Die [Ladefunktion](../../src/forest_planet/tool_vfx/library.rs) wandelt sie einmalig für vormultiplizierte Überblendung um. Der Shader interpoliert zwei Phasen derselben Zeile in einem gemeinsamen Texturarray. Die 180 Ebenen einschließlich aller Mips belegen zusammen 7.864.560 Byte an Bilddaten.
+Die PNG-Datei enthält sRGB-Farbwerte mit geradem Alpha. Jede 128 × 128 große Kachel speichert acht getrennt berechnete Stufen linksbündig untereinander, von 128 × 64 bis 1 × 1. Beim Verkleinern gewichtet der Generator die linearen Farbwerte mit Alpha. Die damalige Ladefunktion und der frühere Shader im Stand `70490929` interpolierten zwei Phasen derselben Zeile. Die 180 Ebenen einschließlich aller Mips belegten zusammen 7.864.560 Byte an Bilddaten.

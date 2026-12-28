@@ -1,5 +1,9 @@
 # Werkzeug-Effekte im Waldplanet
 
+**Aktueller 3D-Stand vom 28.12.2026** · [Beta-Prüfung mit Wandkontakt und Funkenschlag](beta-3d.md) · [Werkzeugmatrix](beta-3d.tsv). Im lokalen Spiel erzeugen räumliche Dreiecksnetze die Effekte. Die Bilder, Videos und Atlasdaten unten dokumentieren die frühere Fassung. Die visuelle Bewertung der neuen Fassung übernimmt der Auftraggeber im Beta-Test.
+
+## Archiv der zweidimensionalen Fassung
+
 **Lokaler Stand vom 28.12.2026** · [Film mit Originalton und vier stummen Modellproben](spielmix.mp4) · [Vergleich](comparison.webp) · [Alle Formen in Bewegung](loops.webp)
 
 Zehn Werkzeuge treffen im [lokalen Waldplanet-Spiel](../../../examples/forest_planet_play.rs) mit der bestehenden E247-Steuerung. Vier weitere haben fertige Bilder und geprüfte Modellanker. Der [Spielkatalog](../../../src/forest_planet/preview_economy.rs) sperrt sie auch in der Sandbox, bis echte Projektilzustände vorliegen. Ihre Aufnahmen zeigen ausdrücklich Modellposen. Sie erzeugen weder Schüsse noch Treffer, Ton oder Geld.
