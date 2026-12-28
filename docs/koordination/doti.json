@@ -1096,22 +1096,6 @@
       "updated": "2026-12-28T19:48:41+00:00"
     },
     {
-      "task": "E273-FAHRZEUGE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "examples/forest_planet_fleet.rs",
-        "tools/forest_fleet_assets.py",
-        "assets/forest_fleet",
-        "docs/abnahme/E273.md",
-        "docs/abnahme/E273",
-        "tickets/E273.md"
-      ],
-      "note": "Freigegebene Integration aller vier Tickets in separatem Waldplanet-Build, aktive Fläche und Konto über ForestSurfaceV1. Kein Eingriff in die getestete Beta.",
-      "updated": "2026-12-28T19:48:42+00:00"
-    },
-    {
       "task": "E278-E279-E280",
       "slot": 6,
       "state": "working",
@@ -1163,6 +1147,24 @@
       ],
       "note": "Lasse beauftragt E276–281 explizit. Ein gemeinsames Paket für lokale Konturen, Kollision und Baumschnee in separaten Worktrees, keine neue Physik, laufende Beta bleibt unberührt. Freigabe Kernteam 2fd187cc für gemeinsame Mikro-/Kugelkontur und lokale Auflagen übernommen.",
       "updated": "2026-12-28T19:54:23+00:00"
+    },
+    {
+      "task": "E273-FAHRZEUGE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet",
+        "examples/forest_planet_fleet.rs",
+        "tools/forest_fleet_assets.py",
+        "assets/forest_fleet",
+        "docs/abnahme/E273.md",
+        "docs/abnahme/E273",
+        "tickets/E273.md",
+        "examples/forest_planet_global_play.rs",
+        "src/forest_planet/global_gameplay_runtime.rs"
+      ],
+      "note": "E272–275 Modelle und Integration autorisiert. Neue Geräte, Flotte, Shop und HUD in gemeinsamer Kugel-Spielschleife. Getrennter Build, laufende Beta unberührt.",
+      "updated": "2026-12-28T19:54:44+00:00"
     }
   ],
   "acks": [
@@ -1200,5 +1202,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:54:24+00:00"
+  "reported_at": "2026-12-28T19:54:44+00:00"
 }
