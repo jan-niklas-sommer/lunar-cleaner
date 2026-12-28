@@ -3,12 +3,18 @@
 mod global_checkpoint;
 #[path = "../src/forest_planet/global_coop_adapter.rs"]
 mod global_coop_adapter;
+#[path = "../src/forest_planet/global_decor_render.rs"]
+mod global_decor_render;
+#[path = "../src/forest_planet/global_decor_stream.rs"]
+mod global_decor_stream;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
 mod global_gameplay_runtime;
 #[path = "../src/forest_planet/global_heat.rs"]
 mod global_heat;
 #[path = "../src/forest_planet/global_movement.rs"]
 mod global_movement;
+#[path = "../src/forest_planet/global_object_frost.rs"]
+mod global_object_frost;
 #[path = "../src/forest_planet/global_peer_movement.rs"]
 mod global_peer_movement;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
@@ -19,12 +25,20 @@ mod global_session_bridge;
 mod global_story_adapter;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
+#[path = "../src/forest_planet/preview_aim.rs"]
+mod preview_aim;
 #[path = "../src/forest_planet/preview_coop.rs"]
 mod preview_coop;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
+#[path = "../src/forest_planet/preview_global_layout.rs"]
+mod preview_global_layout;
 #[path = "../src/forest_planet/preview_persistence.rs"]
 mod preview_persistence;
+#[path = "../src/forest_planet/preview_scene_contact.rs"]
+mod preview_scene_contact;
+#[path = "../src/forest_planet/preview_snow_coverage.rs"]
+mod preview_snow_coverage;
 #[path = "../src/forest_planet/preview_story.rs"]
 mod preview_story;
 #[path = "../src/forest_planet/preview_streaming_mesh.rs"]
@@ -327,6 +341,58 @@ mod global_session_tests {
             guest.area_m2().unwrap().to_bits()
         );
     }
+    // Persistence fixture from the real session's paid state, using a stable
+    // actually generated cabin id. The dedicated checkpoint CPU gate already
+    // reads real authored roof/tree geometry. This test proves session ownership
+    // and no loss across cold start and F5, not a second heat/contact pathway.
+    fn attach_checkpoint_fixture(
+        ctx: &SessionStart,
+        path: &Path,
+        expect: global_checkpoint::CheckpointExpectation,
+    ) -> global_object_frost::ObjectMarkSnapshot {
+        use global_object_frost::{GlobalObjectMarks, ObjectMarkEntry, ObjectMarkSnapshot};
+        let c = global_checkpoint::CheckpointContext {
+            profile: ctx.profile,
+            layout: ctx.layout,
+            story_settings: ctx.story_settings,
+            asset_root: ctx.asset_root,
+            sandbox: ctx.sandbox,
+        };
+        let old = global_checkpoint::load_global_checkpoint(path, &c, expect).unwrap();
+        let home = ctx
+            .layout
+            .villages()
+            .iter()
+            .find(|h| h.is_homebase)
+            .unwrap();
+        let roof = preview_world_placements::place_village(ctx.layout, ctx.terrain, home.id)
+            .unwrap()
+            .buildings
+            .into_iter()
+            .find(|b| b.model.contains("haeuser/huette_"))
+            .unwrap();
+        let snapshot = ObjectMarkSnapshot {
+            revision: 1,
+            entries: vec![ObjectMarkEntry {
+                id: global_decor_stream::DecorId::Building(roof.id),
+                point_m: bevy::math::Vec3::new(0.5, 2., 0.5),
+                radius_m: 0.2,
+            }],
+        };
+        let marks = GlobalObjectMarks::from_snapshot(snapshot.clone(), |_| true).unwrap();
+        let replica = old.authority.replica_snapshot();
+        let typed = global_checkpoint::capture_global_checkpoint_with_objects(
+            &c,
+            old.authority.surface(),
+            &old.economy,
+            &old.story,
+            replica.as_ref(),
+            &marks,
+        )
+        .unwrap();
+        global_checkpoint::write_global_checkpoint(path, &c, &typed).unwrap();
+        snapshot
+    }
     #[test]
     fn solo_earned_purchase_atomic_resume() {
         let temp = Temp::new();
@@ -355,9 +421,29 @@ mod global_session_tests {
         drop(solo);
         let restored = GlobalSessionBridge::resume_solo(&ctx, &path, seq).unwrap();
         assert_eq!(restored.capture_checkpoint(ctx.layout).unwrap(), checkpoint);
+        assert!(
+            restored
+                .object_marks()
+                .unwrap()
+                .snapshot()
+                .entries
+                .is_empty()
+        );
+        drop(restored);
+        let marks = attach_checkpoint_fixture(
+            &ctx,
+            &path,
+            global_checkpoint::CheckpointExpectation::solo(),
+        );
+        let restored = GlobalSessionBridge::resume_solo(&ctx, &path, seq).unwrap();
+        assert_eq!(restored.object_marks().unwrap().snapshot(), marks);
+        let marked = restored.capture_checkpoint(ctx.layout).unwrap();
+        assert_eq!(marked.object_marks(), Some(&marks));
+        assert!(marked.forest() == checkpoint.forest() && marked.story() == checkpoint.story());
+        restored.save_checkpoint(&path, ctx.layout).unwrap();
         assert_eq!(restored.economy().unwrap().selected_index(), 1);
         println!(
-            "SESSION_SOLO_CHECKPOINT seq={seq} bytes={} stable=true",
+            "SESSION_SOLO_CHECKPOINT seq={seq} bytes={} stable=true object_marks_exact=true",
             bytes.len()
         );
     }
@@ -374,6 +460,8 @@ mod global_session_tests {
         sync(&mut host, &mut guest, &hctx, &gctx, 1);
         earn(&mut host, &hctx);
         sync(&mut host, &mut guest, &hctx, &gctx, 1);
+        assert!(guest.object_marks().is_none());
+        assert!(host.object_marks().unwrap().snapshot().entries.is_empty());
         assert!(
             guest.economy().is_none()
                 && guest.story().is_none()
@@ -391,9 +479,16 @@ mod global_session_tests {
         guest.disconnect_guest().unwrap();
         assert!(guest.surface().is_none());
         drop(host);
+        let marks = attach_checkpoint_fixture(
+            &hctx,
+            &path,
+            global_checkpoint::CheckpointExpectation::host(Some(old_world), seq),
+        );
         let mut host =
             GlobalSessionBridge::resume_host(&hctx, &path, address, Some(old_world), seq).unwrap();
+        assert_eq!(host.object_marks().unwrap().snapshot(), marks);
         let cold = host.capture_checkpoint(hctx.layout).unwrap();
+        assert_eq!(cold.object_marks(), Some(&marks));
         assert!(cold.forest() == cp.forest(), "cold frost/wallet differ");
         assert!(cold.story() == cp.story(), "cold story differs");
         assert_eq!(cold.source_sequence(), seq);
@@ -413,9 +508,11 @@ mod global_session_tests {
         );
         assert!(restored.story() == cp.story(), "restored story differs");
         assert_eq!(restored.source_sequence(), seq);
+        assert_eq!(restored.object_marks(), Some(&marks));
+        assert!(guest.object_marks().is_none());
         host.save_checkpoint(&path, hctx.layout).unwrap();
         println!(
-            "SESSION_HOST_CHECKPOINT seq={seq} peer_session={:?} area={} exact=true",
+            "SESSION_HOST_CHECKPOINT seq={seq} peer_session={:?} area={} exact=true object_marks_exact=true guest_object_authority=false",
             guest.guest_session(),
             guest.area_m2().unwrap()
         );
