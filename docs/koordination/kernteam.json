@@ -548,13 +548,13 @@
     },
     {
       "task": "E249-PREVIEW-PERSISTENCE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_persistence.rs"
       ],
-      "note": "Independent adapter between native preview economy and versioned save, verified CPU contract, no actual user saves",
-      "updated": "2026-12-28T16:03:46+00:00"
+      "note": "26 real CPU tests including earned upgrade restore, next integration native",
+      "updated": "2026-12-28T16:10:20+00:00"
     },
     {
       "task": "E244-LOCAL-LAYOUT-ADAPTER",
@@ -605,6 +605,16 @@
       ],
       "note": "Independent deterministic authored cabin/prop placement on real E244 village anchors, clear paths and fixed earth, CPU",
       "updated": "2026-12-28T16:09:51+00:00"
+    },
+    {
+      "task": "E249-TRANSPORT-ADAPTER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs"
+      ],
+      "note": "Versioned bounded forest snapshot/delta/commands transport envelope for existing network integration, real loopback CPU tests, no separate legacy transport changes",
+      "updated": "2026-12-28T16:10:20+00:00"
     }
   ],
   "acks": [
@@ -637,5 +647,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:09:51+00:00"
+  "reported_at": "2026-12-28T16:10:21+00:00"
 }
