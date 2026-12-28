@@ -1,0 +1,1180 @@
+//! E248 region-accounting adapter. No new frost authority: consumes the exact
+//! accepted E243 scalar changes, using the pre-change values recorded by host.
+//! E244 village IDs and reference-sphere caps are stable, disjoint ownership
+//! by nearest eligible village (ID tie-break); everything else is Outside.
+//!
+//! Integer rounding is cumulative per disjoint bucket, NOT per cell/brush.
+//! Planet units are the exact sum of those bucket units. The physical-to-unit
+//! remainder normally <1 mm² per bucket (<2 mm² while the final unit is
+//! reserved until the last scalar step is removed). Summing separately rounded bucket capacities is
+//! deliberate: rounding the global sum independently can force a previously
+//! paid outside/region unit to move or disappear when another bucket crosses
+//! an integer boundary. Ownership, credited units and paid rewards never regress.
+use crate::layout::{FOREST_LAYOUT_VERSION, ForestLayout};
+use crate::progression::{
+    AreaUnits, ConfirmedThawReceipt, ProgressWorldId, VillageRegion, VillageThawDelta,
+};
+use crate::thaw::{FULL_FROST, FrostCell, FrostFace, FrostSurface, FrostTileState, ThawDelta};
+use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+
+pub const REGION_ACCOUNTING_VERSION: u16 = 1;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub enum RegionOwner {
+    Outside,
+    Village(u32),
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionTerritory {
+    pub id: u32,
+    pub direction: DVec3,
+    /// Total reference-sphere geodesic reach from this E244 village anchor.
+    pub radius_m: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RegionCapacity {
+    pub owner: RegionOwner,
+    pub area_m2: f64,
+    pub units: AreaUnits,
+    pub cell_count: u64,
+}
+impl RegionCapacity {
+    pub fn scalar_steps(self) -> u64 {
+        self.cell_count * u64::from(FULL_FROST)
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct Sum {
+    value: f64,
+    correction: f64,
+}
+impl Sum {
+    fn add(&mut self, value: f64) {
+        let y = value - self.correction;
+        let t = self.value + y;
+        self.correction = (t - self.value) - y;
+        self.value = t;
+    }
+}
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    id: u32,
+    dir: DVec3,
+    chord: f64,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum BlockOwner {
+    Uniform(RegionOwner),
+    Mixed,
+}
+#[derive(Clone, Copy, Debug, Default)]
+struct Measure {
+    sum: Sum,
+    cells: u64,
+}
+
+#[derive(Clone, Debug)]
+pub struct RegionPartition {
+    world: ProgressWorldId,
+    radius_m: f64,
+    resolution: u32,
+    anchors: Vec<Anchor>,
+    capacities: BTreeMap<RegionOwner, RegionCapacity>,
+    planet_units: AreaUnits,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum RegionError {
+    InvalidPartition(&'static str),
+    ForeignSurface,
+    InvalidDelta(&'static str),
+    MissingPrevious(FrostCell),
+    ScalarIncrease(FrostCell),
+    AreaMismatch { canonical: f64, partitioned: f64 },
+    ChangedCountMismatch { canonical: u64, partitioned: u64 },
+    ForeignPartition,
+    InvalidSequence,
+    SourceGap { expected: u64, received: u64 },
+    SourceConflict,
+    CapacityExceeded(RegionOwner),
+    InvalidSnapshot(&'static str),
+}
+impl fmt::Display for RegionError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+impl std::error::Error for RegionError {}
+
+fn unit(d: DVec3) -> Option<DVec3> {
+    if !d.is_finite() {
+        return None;
+    }
+    let max = d.abs().max_element();
+    (max > 0.).then(|| (d / max).normalize())
+}
+fn units(area: f64) -> Result<AreaUnits, RegionError> {
+    AreaUnits::from_cumulative_m2_floor(area)
+        .map_err(|_| RegionError::InvalidPartition("area not representable"))
+}
+fn close_area(a: f64, b: f64) -> bool {
+    // The full untouched tile shortcut sums one exact quadrilateral rather
+    // than ~256 tiny quadrilaterals; tolerate f64 reduction order, not a
+    // materially different area receipt. At fine resolution use additionally
+    // the canonical cell count error bound below when validating a delta.
+    (a - b).abs() <= 2e-8 + a.abs().max(b.abs()) * 1e-10
+}
+fn hash_word(hash: &mut u64, word: u64) {
+    for b in word.to_le_bytes() {
+        *hash ^= u64::from(b);
+        *hash = hash.wrapping_mul(0x100000001b3);
+    }
+}
+impl RegionPartition {
+    /// Includes every E244 anchor, including Homebase; callers may explicitly
+    /// use `from_territories` for a profile where selected anchors are omitted.
+    /// `extra_m` is frozen generation/balance config, not an animation radius.
+    pub fn from_layout(
+        layout: &ForestLayout,
+        surface: &FrostSurface,
+        extra_m: f64,
+    ) -> Result<Self, RegionError> {
+        if !extra_m.is_finite()
+            || extra_m < 0.
+            || layout.radius_m().to_bits() != surface.radius_m().to_bits()
+        {
+            return Err(RegionError::InvalidPartition(
+                "layout radius or extra region reach",
+            ));
+        }
+        let territories = layout
+            .villages()
+            .iter()
+            .map(|v| RegionTerritory {
+                id: v.id.0,
+                direction: v.direction,
+                radius_m: v.clearing_radius_m + extra_m,
+            })
+            .collect();
+        Self::from_territories(layout.seed(), FOREST_LAYOUT_VERSION, surface, territories)
+    }
+    pub fn from_territories(
+        seed: u64,
+        version: u32,
+        surface: &FrostSurface,
+        mut territories: Vec<RegionTerritory>,
+    ) -> Result<Self, RegionError> {
+        let radius_m = surface.radius_m();
+        let resolution = surface.face_resolution();
+        if version == 0 || territories.is_empty() {
+            return Err(RegionError::InvalidPartition(
+                "missing identity/territories",
+            ));
+        }
+        territories.sort_by_key(|t| t.id);
+        let mut anchors = Vec::with_capacity(territories.len());
+        let mut hash = 0xcbf29ce484222325u64;
+        for word in [
+            u64::from(REGION_ACCOUNTING_VERSION),
+            seed,
+            u64::from(version),
+            radius_m.to_bits(),
+            u64::from(resolution),
+            territories.len() as u64,
+        ] {
+            hash_word(&mut hash, word);
+        }
+        let mut previous = None;
+        for t in territories {
+            if previous == Some(t.id)
+                || !t.radius_m.is_finite()
+                || t.radius_m <= 0.
+                || t.radius_m > std::f64::consts::PI * radius_m
+            {
+                return Err(RegionError::InvalidPartition(
+                    "duplicate ID or invalid radius",
+                ));
+            }
+            previous = Some(t.id);
+            let dir = unit(t.direction)
+                .ok_or(RegionError::InvalidPartition("invalid anchor direction"))?;
+            let chord = 2. * (t.radius_m / radius_m * 0.5).sin();
+            hash_word(&mut hash, u64::from(t.id));
+            for v in dir.to_array() {
+                hash_word(&mut hash, v.to_bits());
+            }
+            hash_word(&mut hash, t.radius_m.to_bits());
+            anchors.push(Anchor {
+                id: t.id,
+                dir,
+                chord,
+            });
+        }
+        let world = ProgressWorldId {
+            seed,
+            layout_version: version,
+            layout_fingerprint: hash,
+        };
+        let mut p = Self {
+            world,
+            radius_m,
+            resolution,
+            anchors,
+            capacities: BTreeMap::new(),
+            planet_units: AreaUnits::ZERO,
+        };
+        let mut measures = BTreeMap::<RegionOwner, Measure>::new();
+        measures.insert(RegionOwner::Outside, Measure::default());
+        for a in &p.anchors {
+            measures.insert(RegionOwner::Village(a.id), Measure::default());
+        }
+        // Quadtree cap proof: aggregate full uniform regions analytically. No
+        // fine planetary grid allocation or scan; only ambiguous boundaries split.
+        for face in FrostFace::ALL {
+            p.measure_block(face, 0, 0, resolution, &mut measures);
+        }
+        let count = measures.values().map(|m| m.cells).sum::<u64>();
+        let canonical = 6 * u64::from(resolution) * u64::from(resolution);
+        if count != canonical {
+            return Err(RegionError::InvalidPartition("lost or duplicate cells"));
+        }
+        let mut area = Sum::default();
+        for m in measures.values() {
+            area.add(m.sum.value);
+        }
+        if !close_area(area.value, surface.total_area_m2()) {
+            return Err(RegionError::AreaMismatch {
+                canonical: surface.total_area_m2(),
+                partitioned: area.value,
+            });
+        }
+        // Complement of exact disjoint region sums gives canonical total area;
+        // independently measured Outside is checked above and its cell count
+        // remains exact. This merely removes floating reduction-order residue.
+        let mut village_sum = Sum::default();
+        for (owner, m) in &measures {
+            if matches!(owner, RegionOwner::Village(_)) {
+                village_sum.add(m.sum.value);
+            }
+        }
+        for (owner, m) in measures {
+            let area_m2 = if owner == RegionOwner::Outside {
+                (surface.total_area_m2() - village_sum.value).max(0.)
+            } else {
+                m.sum.value
+            };
+            let capacity = RegionCapacity {
+                owner,
+                area_m2,
+                units: units(area_m2)?,
+                cell_count: m.cells,
+            };
+            if matches!(owner, RegionOwner::Village(_))
+                && (capacity.cell_count == 0 || capacity.units == AreaUnits::ZERO)
+            {
+                return Err(RegionError::InvalidPartition(
+                    "empty or sub-unit village territory",
+                ));
+            }
+            if capacity.cell_count > 0 && capacity.units == AreaUnits::ZERO {
+                return Err(RegionError::InvalidPartition("nonempty sub-unit territory"));
+            }
+            if capacity.cell_count == 0 && capacity.units != AreaUnits::ZERO {
+                return Err(RegionError::InvalidPartition("empty region area"));
+            }
+            p.planet_units = AreaUnits(
+                p.planet_units
+                    .0
+                    .checked_add(capacity.units.0)
+                    .ok_or(RegionError::InvalidPartition("planet units overflow"))?,
+            );
+            p.capacities.insert(owner, capacity);
+        }
+        Ok(p)
+    }
+    pub fn world(&self) -> ProgressWorldId {
+        self.world
+    }
+    pub fn planet_total_units(&self) -> AreaUnits {
+        self.planet_units
+    }
+    pub fn capacities(&self) -> impl Iterator<Item = RegionCapacity> + '_ {
+        self.capacities.values().copied()
+    }
+    pub fn village_regions(&self) -> Vec<VillageRegion> {
+        self.capacities
+            .values()
+            .filter_map(|c| match c.owner {
+                RegionOwner::Village(id) => Some(VillageRegion {
+                    id,
+                    total_area: c.units,
+                }),
+                RegionOwner::Outside => None,
+            })
+            .collect()
+    }
+    pub fn capacity(&self, owner: RegionOwner) -> Option<RegionCapacity> {
+        self.capacities.get(&owner).copied()
+    }
+    fn profile_matches(&self, surface: &FrostSurface) -> bool {
+        self.radius_m.to_bits() == surface.radius_m().to_bits()
+            && self.resolution == surface.face_resolution()
+    }
+    fn grid_uv(&self, x: f64) -> f64 {
+        -1. + 2. * x / f64::from(self.resolution)
+    }
+    fn center(&self, face: FrostFace, x: u32, y: u32, size: u32) -> DVec3 {
+        face.direction(
+            self.grid_uv(f64::from(x) + f64::from(size) * 0.5),
+            self.grid_uv(f64::from(y) + f64::from(size) * 0.5),
+        )
+    }
+    pub fn owner_at(&self, dir: DVec3) -> Option<RegionOwner> {
+        let q = unit(dir)?;
+        Some(self.owner_unit(q))
+    }
+    fn owner_unit(&self, q: DVec3) -> RegionOwner {
+        self.anchors
+            .iter()
+            .filter_map(|a| {
+                let d = q.distance(a.dir);
+                (d <= a.chord).then_some((d, a.id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+            .map_or(RegionOwner::Outside, |(_, id)| RegionOwner::Village(id))
+    }
+    pub fn owner_cell(&self, cell: FrostCell) -> Option<RegionOwner> {
+        (cell.x < self.resolution && cell.y < self.resolution)
+            .then(|| self.owner_unit(self.center(cell.face, cell.x, cell.y, 1)))
+    }
+    fn block_owner(&self, face: FrostFace, x: u32, y: u32, size: u32) -> BlockOwner {
+        let middle = self.center(face, x, y, size);
+        if size == 1 {
+            return BlockOwner::Uniform(self.owner_unit(middle));
+        }
+        // Same conservative Lipschitz bound as E243's quadtree cap culling.
+        let bound = 2f64.sqrt() * f64::from(size) / f64::from(self.resolution);
+        let mut nearest = None::<(&Anchor, f64)>;
+        for a in &self.anchors {
+            let d = middle.distance(a.dir);
+            if d - bound > a.chord + 1e-14 {
+                continue;
+            }
+            if nearest.is_none_or(|(b, bd)| d.total_cmp(&bd).then_with(|| a.id.cmp(&b.id)).is_lt())
+            {
+                nearest = Some((a, d));
+            }
+        }
+        let Some((best, d)) = nearest else {
+            return BlockOwner::Uniform(RegionOwner::Outside);
+        };
+        if d + bound >= best.chord - 1e-14 {
+            return BlockOwner::Mixed;
+        }
+        // Every point in the block must both lie inside the best cap AND be
+        // strictly nearer than any other possibly eligible cap. Ambiguous
+        // shared edges subdivide to canonical cell centres; exact ties by ID.
+        for a in &self.anchors {
+            if a.id == best.id {
+                continue;
+            }
+            let other = middle.distance(a.dir);
+            if other - bound > a.chord + 1e-14 {
+                continue;
+            }
+            if a.dir == best.dir && best.id < a.id {
+                continue;
+            }
+            if d + bound >= other - bound - 1e-14 {
+                return BlockOwner::Mixed;
+            }
+        }
+        BlockOwner::Uniform(RegionOwner::Village(best.id))
+    }
+    /// The same exact projected-cube quadrilateral solid angle used by E243;
+    /// only for aggregating static region capacity (not a thaw receipt).
+    fn square_area(&self, x: u32, y: u32, size: u32) -> f64 {
+        let u0 = self.grid_uv(f64::from(x));
+        let u1 = self.grid_uv(f64::from(x + size));
+        let v0 = self.grid_uv(f64::from(y));
+        let v1 = self.grid_uv(f64::from(y + size));
+        let f = |u: f64, v: f64| (u * v).atan2((1. + u * u + v * v).sqrt());
+        (f(u1, v1) - f(u0, v1) - f(u1, v0) + f(u0, v0)) * self.radius_m * self.radius_m
+    }
+    fn measure_block(
+        &self,
+        face: FrostFace,
+        x: u32,
+        y: u32,
+        size: u32,
+        measures: &mut BTreeMap<RegionOwner, Measure>,
+    ) {
+        match self.block_owner(face, x, y, size) {
+            BlockOwner::Uniform(owner) => {
+                let m = measures.get_mut(&owner).unwrap();
+                m.sum.add(self.square_area(x, y, size));
+                m.cells += u64::from(size) * u64::from(size);
+            }
+            BlockOwner::Mixed => {
+                let n = size / 2;
+                for (dx, dy) in [(0, 0), (n, 0), (0, n), (n, n)] {
+                    self.measure_block(face, x + dx, y + dy, n, measures);
+                }
+            }
+        }
+    }
+
+    /// Authority delta lacks old scalar values. The host must provide exact
+    /// pre-mutation values of all cells in changed tiles (snapshot or a future
+    /// E243 callback hook); never reconstruct them from billboards/melt FX.
+    /// `after` must be the authoritative result of this very receipt, not a
+    /// later state or a guest merge. No mutation or new thaw occurs here.
+    pub fn partition_delta(
+        &self,
+        after: &FrostSurface,
+        delta: &ThawDelta,
+        mut previous_frost: impl FnMut(FrostCell) -> Option<u8>,
+    ) -> Result<RegionalDelta, RegionError> {
+        if !self.profile_matches(after)
+            || delta.radius_m.to_bits() != self.radius_m.to_bits()
+            || delta.face_resolution != self.resolution
+        {
+            return Err(RegionError::ForeignSurface);
+        }
+        if !delta.newly_thawed_m2.is_finite() || delta.newly_thawed_m2 < 0. {
+            return Err(RegionError::InvalidDelta("invalid canonical receipt area"));
+        }
+        let edge = after.tile_edge();
+        let tile_limit = self.resolution / edge;
+        let mut totals = BTreeMap::<RegionOwner, (Sum, u64)>::new();
+        let mut changed = 0u64;
+        let mut seen = BTreeSet::new();
+        for tile in &delta.changed_tiles {
+            if tile.key.x >= tile_limit || tile.key.y >= tile_limit || !seen.insert(tile.key) {
+                return Err(RegionError::InvalidDelta(
+                    "invalid or duplicate changed tile",
+                ));
+            }
+            if let FrostTileState::Mixed(v) = &tile.state {
+                if v.len() != (edge * edge) as usize {
+                    return Err(RegionError::InvalidDelta("invalid mixed tile length"));
+                }
+            }
+            let x0 = tile.key.x * edge;
+            let y0 = tile.key.y * edge;
+            let block = self.block_owner(tile.key.face, x0, y0, edge);
+            for y in 0..edge {
+                for x in 0..edge {
+                    let c = FrostCell {
+                        face: tile.key.face,
+                        x: x0 + x,
+                        y: y0 + y,
+                    };
+                    let next = match &tile.state {
+                        FrostTileState::Clear => 0,
+                        FrostTileState::Mixed(v) => v[(y * edge + x) as usize],
+                    };
+                    if after.frost_cell(c) != Some(next) {
+                        return Err(RegionError::InvalidDelta("not canonical post-receipt tile"));
+                    }
+                    let old = previous_frost(c).ok_or(RegionError::MissingPrevious(c))?;
+                    if old < next {
+                        return Err(RegionError::ScalarIncrease(c));
+                    }
+                    let steps = old - next;
+                    if steps == 0 {
+                        continue;
+                    }
+                    changed += 1;
+                    let owner = match block {
+                        BlockOwner::Uniform(r) => r,
+                        BlockOwner::Mixed => self.owner_cell(c).unwrap(),
+                    };
+                    let amount = after
+                        .cell_area_m2(c)
+                        .ok_or(RegionError::InvalidDelta("invalid canonical cell"))?
+                        * f64::from(steps)
+                        / f64::from(FULL_FROST);
+                    let entry = totals.entry(owner).or_default();
+                    entry.0.add(amount);
+                    entry.1 += u64::from(steps);
+                }
+            }
+        }
+        if changed != delta.changed_cells {
+            return Err(RegionError::ChangedCountMismatch {
+                canonical: delta.changed_cells,
+                partitioned: changed,
+            });
+        }
+        let mut sum = Sum::default();
+        for (m, _) in totals.values() {
+            sum.add(m.value);
+        }
+        // Cell areas are exact E243 floating quadrilaterals; full-tile shortcut
+        // differs by roundoff. Bound accumulated cancellation by number of
+        // changed cells and radius²*machine epsilon (not a percent allowance).
+        let epsilon = changed as f64 * self.radius_m * self.radius_m * f64::EPSILON * 8.;
+        if !close_area(sum.value, delta.newly_thawed_m2)
+            && (sum.value - delta.newly_thawed_m2).abs() > epsilon
+        {
+            return Err(RegionError::AreaMismatch {
+                canonical: delta.newly_thawed_m2,
+                partitioned: sum.value,
+            });
+        }
+        // A forged zero receipt cannot claim changed cells even if the numeric
+        // epsilon is comparable to an extremely tiny cell area.
+        if (changed == 0) != (delta.newly_thawed_m2 == 0.) {
+            return Err(RegionError::InvalidDelta("empty receipt/count mismatch"));
+        }
+        Ok(RegionalDelta {
+            world: self.world,
+            canonical_area_m2: delta.newly_thawed_m2,
+            changed_cells: changed,
+            buckets: totals
+                .into_iter()
+                .map(|(owner, (sum, scalar_steps))| BucketDelta {
+                    owner,
+                    area_m2: sum.value,
+                    scalar_steps,
+                })
+                .collect(),
+        })
+    }
+    pub fn partition_between(
+        &self,
+        before: &FrostSurface,
+        after: &FrostSurface,
+        delta: &ThawDelta,
+    ) -> Result<RegionalDelta, RegionError> {
+        if !self.profile_matches(before) {
+            return Err(RegionError::ForeignSurface);
+        }
+        self.partition_delta(after, delta, |c| before.frost_cell(c))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+struct BucketDelta {
+    owner: RegionOwner,
+    area_m2: f64,
+    scalar_steps: u64,
+}
+/// Constructed only from E243 authority comparison above. The accumulator
+/// does not accept a guessed village or a rendering-derived area.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegionalDelta {
+    world: ProgressWorldId,
+    canonical_area_m2: f64,
+    changed_cells: u64,
+    buckets: Vec<BucketDelta>,
+}
+impl RegionalDelta {
+    pub fn canonical_area_m2(&self) -> f64 {
+        self.canonical_area_m2
+    }
+    pub fn changed_cells(&self) -> u64 {
+        self.changed_cells
+    }
+    pub fn regional_areas(&self) -> impl Iterator<Item = (RegionOwner, f64, u64)> + '_ {
+        self.buckets
+            .iter()
+            .map(|b| (b.owner, b.area_m2, b.scalar_steps))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+struct BucketProgress {
+    sum: Sum,
+    scalar_steps: u64,
+    credited: AreaUnits,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RegionAccumulatorSnapshot {
+    version: u16,
+    world: ProgressWorldId,
+    last_source_sequence: u64,
+    last_progression_sequence: u64,
+    last_delta: Option<RegionalDelta>,
+    rows: Vec<(RegionOwner, BucketProgress)>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegionApplyOutcome {
+    pub replay: bool,
+    pub progression_receipt: Option<ConfirmedThawReceipt>,
+}
+/// Host-only income accounting. No per-cell frost state stored here; capacity
+/// and remaining scalar count prevent a tiny rounded-away sliver from winning.
+/// Source sequence is contiguous starting at one, including empty accepted
+/// commands if using E249 host command sequences. Alternatively the host can
+/// assign a separate contiguous source receipt sequence for positive mutations.
+pub struct RegionAccumulator {
+    partition: RegionPartition,
+    progress: BTreeMap<RegionOwner, BucketProgress>,
+    last_source_sequence: u64,
+    last_progression_sequence: u64,
+    last_delta: Option<RegionalDelta>,
+}
+fn credited_for(cap: RegionCapacity, p: BucketProgress) -> Result<AreaUnits, RegionError> {
+    if p.scalar_steps > cap.scalar_steps()
+        || !p.sum.value.is_finite()
+        || !p.sum.correction.is_finite()
+        || p.sum.value < 0.
+    {
+        return Err(RegionError::CapacityExceeded(cap.owner));
+    }
+    if (p.scalar_steps == 0) != (p.sum.value == 0.)
+        || p.sum.correction.abs() > (p.sum.value.abs() * f64::EPSILON * 4.).max(1e-15)
+    {
+        return Err(RegionError::CapacityExceeded(cap.owner));
+    }
+    if p.scalar_steps == cap.scalar_steps() {
+        if !close_area(p.sum.value, cap.area_m2) {
+            return Err(RegionError::CapacityExceeded(cap.owner));
+        }
+        return Ok(cap.units);
+    }
+    if p.sum.value > cap.area_m2 && !close_area(p.sum.value, cap.area_m2) {
+        return Err(RegionError::CapacityExceeded(cap.owner));
+    }
+    // Do not complete a nonempty bucket while any canonical scalar is still
+    // frozen, even when residual physical area is below one integer unit.
+    Ok(AreaUnits(
+        units(p.sum.value.min(cap.area_m2))?
+            .0
+            .min(cap.units.0.saturating_sub(1)),
+    ))
+}
+impl RegionAccumulator {
+    pub fn new(partition: RegionPartition) -> Self {
+        let progress = partition
+            .capacities
+            .keys()
+            .map(|&r| (r, BucketProgress::default()))
+            .collect();
+        Self {
+            partition,
+            progress,
+            last_source_sequence: 0,
+            last_progression_sequence: 0,
+            last_delta: None,
+        }
+    }
+    pub fn partition(&self) -> &RegionPartition {
+        &self.partition
+    }
+    pub fn last_source_sequence(&self) -> u64 {
+        self.last_source_sequence
+    }
+    pub fn last_progression_sequence(&self) -> u64 {
+        self.last_progression_sequence
+    }
+    pub fn credited_units(&self) -> AreaUnits {
+        AreaUnits(self.progress.values().map(|p| p.credited.0).sum())
+    }
+    pub fn region_credited(&self, owner: RegionOwner) -> Option<AreaUnits> {
+        self.progress.get(&owner).map(|p| p.credited)
+    }
+    fn validate_delta(&self, delta: &RegionalDelta) -> Result<(), RegionError> {
+        if delta.world != self.partition.world {
+            return Err(RegionError::ForeignPartition);
+        }
+        if !delta.canonical_area_m2.is_finite()
+            || delta.canonical_area_m2 < 0.
+            || (delta.changed_cells == 0) != (delta.canonical_area_m2 == 0.)
+        {
+            return Err(RegionError::InvalidDelta("invalid source receipt"));
+        }
+        let mut prior = None;
+        let mut sum = Sum::default();
+        let mut steps = 0u128;
+        for b in &delta.buckets {
+            if prior.is_some_and(|p| p >= b.owner)
+                || b.scalar_steps == 0
+                || !b.area_m2.is_finite()
+                || b.area_m2 <= 0.
+                || self.partition.capacity(b.owner).is_none()
+            {
+                return Err(RegionError::InvalidDelta("invalid regional rows"));
+            }
+            prior = Some(b.owner);
+            sum.add(b.area_m2);
+            steps += u128::from(b.scalar_steps);
+        }
+        if steps < u128::from(delta.changed_cells)
+            || steps > u128::from(delta.changed_cells) * u128::from(FULL_FROST)
+        {
+            return Err(RegionError::InvalidDelta("regional scalar count mismatch"));
+        }
+        let epsilon = delta.changed_cells as f64
+            * self.partition.radius_m
+            * self.partition.radius_m
+            * f64::EPSILON
+            * 8.;
+        if !close_area(sum.value, delta.canonical_area_m2)
+            && (sum.value - delta.canonical_area_m2).abs() > epsilon
+        {
+            return Err(RegionError::AreaMismatch {
+                canonical: delta.canonical_area_m2,
+                partitioned: sum.value,
+            });
+        }
+        Ok(())
+    }
+    pub fn apply(
+        &mut self,
+        sequence: u64,
+        delta: RegionalDelta,
+    ) -> Result<RegionApplyOutcome, RegionError> {
+        self.validate_delta(&delta)?;
+        if sequence == 0 {
+            return Err(RegionError::InvalidSequence);
+        }
+        if sequence <= self.last_source_sequence {
+            if sequence == self.last_source_sequence && self.last_delta.as_ref() != Some(&delta) {
+                return Err(RegionError::SourceConflict);
+            }
+            return Ok(RegionApplyOutcome {
+                replay: true,
+                progression_receipt: None,
+            });
+        }
+        let expected = self
+            .last_source_sequence
+            .checked_add(1)
+            .ok_or(RegionError::InvalidSequence)?;
+        if sequence != expected {
+            return Err(RegionError::SourceGap {
+                expected,
+                received: sequence,
+            });
+        }
+        let mut updated = Vec::with_capacity(delta.buckets.len());
+        let mut world_units = 0u64;
+        let mut villages = Vec::new();
+        let mut previous = None;
+        for b in &delta.buckets {
+            if previous.is_some_and(|p| p >= b.owner)
+                || b.scalar_steps == 0
+                || !b.area_m2.is_finite()
+                || b.area_m2 <= 0.
+            {
+                return Err(RegionError::InvalidDelta("invalid regional rows"));
+            }
+            previous = Some(b.owner);
+            let cap = self
+                .partition
+                .capacity(b.owner)
+                .ok_or(RegionError::InvalidDelta("unknown region"))?;
+            let mut next = self.progress[&b.owner];
+            next.scalar_steps = next
+                .scalar_steps
+                .checked_add(b.scalar_steps)
+                .ok_or(RegionError::CapacityExceeded(b.owner))?;
+            next.sum.add(b.area_m2);
+            let credited = credited_for(cap, next)?;
+            let add = credited
+                .0
+                .checked_sub(next.credited.0)
+                .ok_or(RegionError::CapacityExceeded(b.owner))?;
+            next.credited = credited;
+            world_units = world_units
+                .checked_add(add)
+                .ok_or(RegionError::InvalidDelta("world receipt overflow"))?;
+            if let RegionOwner::Village(id) = b.owner {
+                if add > 0 {
+                    villages.push(VillageThawDelta {
+                        id,
+                        newly_thawed: AreaUnits(add),
+                    });
+                }
+            }
+            updated.push((b.owner, next));
+        }
+        let seq = if world_units > 0 {
+            self.last_progression_sequence
+                .checked_add(1)
+                .ok_or(RegionError::InvalidSequence)?
+        } else {
+            self.last_progression_sequence
+        };
+        for (owner, p) in updated {
+            self.progress.insert(owner, p);
+        }
+        self.last_source_sequence = sequence;
+        self.last_progression_sequence = seq;
+        self.last_delta = Some(delta);
+        let progression_receipt = (world_units > 0).then(|| ConfirmedThawReceipt {
+            world: self.partition.world,
+            sequence: seq,
+            newly_thawed: AreaUnits(world_units),
+            villages,
+        });
+        Ok(RegionApplyOutcome {
+            replay: false,
+            progression_receipt,
+        })
+    }
+    pub fn snapshot(&self) -> RegionAccumulatorSnapshot {
+        RegionAccumulatorSnapshot {
+            version: REGION_ACCOUNTING_VERSION,
+            world: self.partition.world,
+            last_source_sequence: self.last_source_sequence,
+            last_progression_sequence: self.last_progression_sequence,
+            last_delta: self.last_delta.clone(),
+            rows: self
+                .progress
+                .iter()
+                .map(|(&owner, &p)| (owner, p))
+                .collect(),
+        }
+    }
+    pub fn restore(
+        partition: RegionPartition,
+        snapshot: RegionAccumulatorSnapshot,
+    ) -> Result<Self, RegionError> {
+        if snapshot.version != REGION_ACCOUNTING_VERSION || snapshot.world != partition.world {
+            return Err(RegionError::ForeignPartition);
+        }
+        if snapshot.last_progression_sequence > snapshot.last_source_sequence
+            || snapshot.rows.len() != partition.capacities.len()
+            || (snapshot.last_source_sequence == 0) != snapshot.last_delta.is_none()
+        {
+            return Err(RegionError::InvalidSnapshot(
+                "receipt frontier or row count",
+            ));
+        }
+        let mut state = Self::new(partition);
+        let mut prior = None;
+        for (owner, p) in snapshot.rows {
+            if prior.is_some_and(|o| o >= owner) {
+                return Err(RegionError::InvalidSnapshot("noncanonical regional rows"));
+            }
+            prior = Some(owner);
+            let cap = state
+                .partition
+                .capacity(owner)
+                .ok_or(RegionError::InvalidSnapshot("unknown region"))?;
+            if credited_for(cap, p)? != p.credited {
+                return Err(RegionError::InvalidSnapshot("invalid credited area"));
+            }
+            state.progress.insert(owner, p);
+        }
+        if state.credited_units().0 < snapshot.last_progression_sequence
+            || (state.credited_units().0 == 0) != (snapshot.last_progression_sequence == 0)
+        {
+            return Err(RegionError::InvalidSnapshot("progression units/frontier"));
+        }
+        if let Some(ref d) = snapshot.last_delta {
+            state.validate_delta(d)?;
+            for b in &d.buckets {
+                let p = state
+                    .progress
+                    .get(&b.owner)
+                    .ok_or(RegionError::InvalidSnapshot("unknown latest delta region"))?;
+                if b.scalar_steps > p.scalar_steps
+                    || !b.area_m2.is_finite()
+                    || b.area_m2 <= 0.
+                    || b.area_m2 > p.sum.value && !close_area(b.area_m2, p.sum.value)
+                {
+                    return Err(RegionError::InvalidSnapshot(
+                        "latest delta exceeds cumulative region",
+                    ));
+                }
+            }
+        } else if state.progress.values().any(|p| p.scalar_steps != 0) {
+            return Err(RegionError::InvalidSnapshot(
+                "progress without source receipt",
+            ));
+        }
+        state.last_source_sequence = snapshot.last_source_sequence;
+        state.last_progression_sequence = snapshot.last_progression_sequence;
+        state.last_delta = snapshot.last_delta;
+        Ok(state)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::ForestLayoutSettings;
+    use crate::progression::{Progression, ProgressionConfig, VillageMilestone, VillageStatus};
+    use crate::terrain::ForestTerrain;
+
+    fn caps(radius: f64) -> Vec<RegionTerritory> {
+        vec![
+            RegionTerritory {
+                id: 22,
+                direction: DVec3::new(1., 0.06, 1.),
+                radius_m: radius * 0.52,
+            },
+            RegionTerritory {
+                id: 4,
+                direction: DVec3::new(1., -0.18, 0.82),
+                radius_m: radius * 0.46,
+            },
+            RegionTerritory {
+                id: 8,
+                direction: DVec3::Y,
+                radius_m: radius * 0.33,
+            },
+        ]
+    }
+    fn config(p: &RegionPartition) -> ProgressionConfig {
+        ProgressionConfig {
+            world: p.world(),
+            planet_total_area: p.planet_total_units(),
+            villages: p.village_regions(),
+            village_milestones: vec![
+                VillageMilestone {
+                    id: 10,
+                    threshold_ppm: 500_000,
+                    status: VillageStatus::LightsOn,
+                    reward: 2,
+                },
+                VillageMilestone {
+                    id: 11,
+                    threshold_ppm: 1_000_000,
+                    status: VillageStatus::Restored,
+                    reward: 5,
+                },
+            ],
+            planet_completion_reward: 10,
+        }
+    }
+    #[test]
+    fn overlapping_seam_cap_partition_matches_brute_cell_ownership() {
+        let frost = FrostSurface::new(2000., 64).unwrap();
+        let p = RegionPartition::from_territories(42, 1, &frost, caps(2000.)).unwrap();
+        let mut reversed = caps(2000.);
+        reversed.reverse();
+        let same = RegionPartition::from_territories(42, 1, &frost, reversed).unwrap();
+        assert_eq!(p.world(), same.world());
+        assert_eq!(
+            p.capacities().collect::<Vec<_>>(),
+            same.capacities().collect::<Vec<_>>()
+        );
+        let mut counts = BTreeMap::<RegionOwner, u64>::new();
+        let mut areas = BTreeMap::<RegionOwner, Sum>::new();
+        for face in FrostFace::ALL {
+            for y in 0..64 {
+                for x in 0..64 {
+                    let cell = FrostCell { face, x, y };
+                    let owner = p.owner_cell(cell).unwrap();
+                    assert_eq!(p.owner_at(frost.cell_direction(cell).unwrap()), Some(owner));
+                    *counts.entry(owner).or_default() += 1;
+                    areas
+                        .entry(owner)
+                        .or_default()
+                        .add(frost.cell_area_m2(cell).unwrap());
+                }
+            }
+        }
+        for c in p.capacities() {
+            assert_eq!(c.cell_count, counts[&c.owner]);
+            assert!(close_area(c.area_m2, areas[&c.owner].value));
+        }
+        assert_eq!(counts.values().sum::<u64>(), 6 * 64 * 64);
+        assert_eq!(
+            p.planet_total_units().0,
+            p.capacities().map(|c| c.units.0).sum::<u64>()
+        );
+        let raw = units(frost.total_area_m2()).unwrap();
+        assert!(raw.0 >= p.planet_total_units().0 && raw.0 - p.planet_total_units().0 <= 4);
+        println!(
+            "REGION_BRUTE_OK cells={} buckets={} units={}",
+            6 * 64 * 64,
+            p.capacities().count(),
+            p.planet_total_units().0
+        );
+    }
+    #[test]
+    fn real_host_budget_overlap_replay_and_snapshot_conserve_units() {
+        let mut frost = FrostSurface::new(2000., 262144).unwrap();
+        let anchors = vec![
+            RegionTerritory {
+                id: 9,
+                direction: DVec3::new(1., 0., 0.0001),
+                radius_m: 1.6,
+            },
+            RegionTerritory {
+                id: 2,
+                direction: DVec3::new(1., 0., -0.0001),
+                radius_m: 1.6,
+            },
+        ];
+        let p = RegionPartition::from_territories(42, 1, &frost, anchors).unwrap();
+        let mut progression = Progression::new(config(&p)).unwrap();
+        let mut acc = RegionAccumulator::new(p.clone());
+        let mut physical = 0f64;
+        for seq in 1..=4 {
+            let before = frost.clone();
+            let delta = frost
+                .apply_budgeted_disc(
+                    DVec3::new(1., 0., if seq % 2 == 0 { 0.00005 } else { -0.00005 }),
+                    0.35,
+                    0.06,
+                )
+                .unwrap();
+            let local = p.partition_between(&before, &frost, &delta).unwrap();
+            assert!(close_area(
+                local.regional_areas().map(|(_, a, _)| a).sum(),
+                delta.newly_thawed_m2
+            ));
+            physical += delta.newly_thawed_m2;
+            let outcome = acc.apply(seq, local.clone()).unwrap();
+            if let Some(receipt) = outcome.progression_receipt {
+                assert_eq!(
+                    progression.apply(receipt).unwrap().disposition,
+                    crate::progression::ReceiptDisposition::Applied
+                );
+            }
+            assert!(acc.apply(seq, local).unwrap().replay);
+            assert_eq!(progression.planet_thawed(), acc.credited_units());
+        }
+        let raw = units(physical).unwrap();
+        assert!(raw.0.abs_diff(acc.credited_units().0) <= 3);
+        let bytes = postcard::to_stdvec(&acc.snapshot()).unwrap();
+        let restored =
+            RegionAccumulator::restore(p, postcard::from_bytes(&bytes).unwrap()).unwrap();
+        assert_eq!(postcard::to_stdvec(&restored.snapshot()).unwrap(), bytes);
+        assert_eq!(restored.credited_units(), acc.credited_units());
+        println!(
+            "REGION_FINE_RECEIPT_OK physical={physical:.9} units={} regions={} replay=true",
+            acc.credited_units().0,
+            acc.partition().village_regions().len()
+        );
+    }
+    #[test]
+    fn full_planet_clear_shortcut_exact_completion_including_outside() {
+        let mut frost = FrostSurface::new(20., 32).unwrap();
+        let p = RegionPartition::from_territories(42, 1, &frost, caps(20.)).unwrap();
+        let mut acc = RegionAccumulator::new(p.clone());
+        let mut progression = Progression::new(config(&p)).unwrap();
+        let before = frost.clone();
+        let first = frost
+            .apply_disc(DVec3::new(1., 0., 1.), 1.8, FULL_FROST)
+            .unwrap();
+        let delta = p.partition_between(&before, &frost, &first).unwrap();
+        if let Some(r) = acc.apply(1, delta).unwrap().progression_receipt {
+            progression.apply(r).unwrap();
+        }
+        assert!(!progression.planet_restored());
+        let before = frost.clone();
+        let last = frost
+            .apply_disc(DVec3::X, std::f64::consts::PI * 20., FULL_FROST)
+            .unwrap();
+        let delta = p.partition_between(&before, &frost, &last).unwrap();
+        let r = acc.apply(2, delta).unwrap().progression_receipt.unwrap();
+        let outcome = progression.apply(r).unwrap();
+        assert!(outcome.planet_restored_now);
+        assert_eq!(progression.planet_thawed(), p.planet_total_units());
+        for c in p.capacities() {
+            assert_eq!(acc.region_credited(c.owner), Some(c.units));
+        }
+        println!(
+            "REGION_FULL_PLANET_OK total_units={} outside_units={}",
+            p.planet_total_units().0,
+            p.capacity(RegionOwner::Outside).unwrap().units.0
+        );
+    }
+    #[test]
+    fn subunit_receipts_carry_residual_and_save_exactly() {
+        let mut frost = FrostSurface::new(0.025, 8).unwrap();
+        let p = RegionPartition::from_territories(7, 1, &frost, caps(0.025)).unwrap();
+        let mut acc = RegionAccumulator::new(p.clone());
+        let mut batch = RegionAccumulator::new(p.clone());
+        let start = frost.clone();
+        let center = frost
+            .cell_direction(frost.cell_at(DVec3::new(1., 0., 1.)).unwrap())
+            .unwrap();
+        let mut empty = 0;
+        for seq in 1..=18 {
+            let before = frost.clone();
+            let d = frost.apply_disc(center, 0.00001, 1).unwrap();
+            let local = p.partition_between(&before, &frost, &d).unwrap();
+            if acc.apply(seq, local).unwrap().progression_receipt.is_none() {
+                empty += 1;
+            }
+        }
+        let serialized = postcard::to_stdvec(&acc.snapshot()).unwrap();
+        let saved =
+            RegionAccumulator::restore(p.clone(), postcard::from_bytes(&serialized).unwrap())
+                .unwrap();
+        assert_eq!(saved.snapshot(), acc.snapshot());
+        let mut together = start.clone();
+        let d = together.apply_disc(center, 0.00001, 18).unwrap();
+        batch
+            .apply(1, p.partition_between(&start, &together, &d).unwrap())
+            .unwrap();
+        assert_eq!(acc.credited_units(), batch.credited_units());
+        assert!(empty > 0 && acc.credited_units().0 > 0);
+        println!(
+            "REGION_ROUNDING_OK source_receipts=18 subunit_noops={empty} units={}",
+            acc.credited_units().0
+        );
+    }
+    #[test]
+    fn invalid_source_receipt_is_not_reclassified_or_paid_twice() {
+        let mut frost = FrostSurface::new(20., 32).unwrap();
+        let p = RegionPartition::from_territories(42, 1, &frost, caps(20.)).unwrap();
+        let before = frost.clone();
+        let delta = frost.apply_disc(DVec3::X, 1., 1).unwrap();
+        assert!(matches!(
+            p.partition_delta(&frost, &delta, |_| None),
+            Err(RegionError::MissingPrevious(_))
+        ));
+        let mut wrong = delta.clone();
+        wrong.changed_cells += 1;
+        assert!(matches!(
+            p.partition_between(&before, &frost, &wrong),
+            Err(RegionError::ChangedCountMismatch { .. })
+        ));
+        let local = p.partition_between(&before, &frost, &delta).unwrap();
+        let mut acc = RegionAccumulator::new(p);
+        assert_eq!(
+            acc.apply(2, local.clone()),
+            Err(RegionError::SourceGap {
+                expected: 1,
+                received: 2
+            })
+        );
+        acc.apply(1, local.clone()).unwrap();
+        let snapshot = acc.snapshot();
+        assert!(acc.apply(1, local.clone()).unwrap().replay);
+        assert_eq!(snapshot, acc.snapshot());
+        let mut wrong = local;
+        wrong.canonical_area_m2 *= 2.;
+        assert!(acc.apply(1, wrong).is_err());
+        assert_eq!(snapshot, acc.snapshot());
+    }
+    #[test]
+    fn actual_e244_seed42_village_ids_and_fine_mask_capacities() {
+        let earth = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&earth, ForestLayoutSettings::default()).unwrap();
+        let frost = FrostSurface::new(2000., 262144).unwrap();
+        let p = RegionPartition::from_layout(&layout, &frost, 0.).unwrap();
+        assert_eq!(p.village_regions().len(), layout.villages().len());
+        for v in layout.villages() {
+            assert_eq!(p.owner_at(v.direction), Some(RegionOwner::Village(v.id.0)));
+            assert_eq!(
+                p.owner_cell(frost.cell_at(v.direction).unwrap()),
+                Some(RegionOwner::Village(v.id.0))
+            );
+            assert!(p.capacity(RegionOwner::Village(v.id.0)).unwrap().area_m2 > 0.);
+        }
+        assert_eq!(
+            p.capacities().map(|c| c.cell_count).sum::<u64>(),
+            6u64 * 262144 * 262144
+        );
+        println!(
+            "REGION_E244_LAYOUT_OK seed={} villages={} cells={}",
+            layout.seed(),
+            layout.villages().len(),
+            6u64 * 262144 * 262144
+        );
+    }
+}

@@ -3,7 +3,7 @@
 //! immutable earth beneath it. Earth vertices, normals, world support and
 //! the hydrostatic shoreline never move; the lakes retain their visual blend.
 use crate::{
-    HALF, Patch,
+    HALF, Patch, Player,
     preview_layout::{path_distance, path_width},
 };
 use bevy::{
@@ -1226,6 +1226,7 @@ pub struct GroundUpdate {
     elapsed: f32,
     animating: bool,
     micro: BTreeMap<MicroKey, MicroSnow>,
+    restore_pending: BTreeSet<MicroKey>,
 }
 
 /// Exact dirty bounds are supplied by the authoritative warmth action. If an
@@ -1245,24 +1246,69 @@ pub fn update_ground(
         &MeshMaterial3d<StandardMaterial>,
     )>,
     mut update: Local<GroundUpdate>,
+    player: Single<&Transform, With<Player>>,
 ) {
     let update = &mut *update;
     let revision_changed = update.last_revision != Some(patch.revision);
+    if update.last_revision.is_none() {
+        update.restore_pending.extend(
+            patch
+                .restored_fine
+                .iter()
+                .copied()
+                .flat_map(micro_candidates),
+        );
+    }
+    let at = player.translation.xz();
+    // Rehydrate sparse restored details near the actual local camera at a
+    // bounded rate. Far details stay pending until the player revisits them.
+    let chosen: Vec<_> = update
+        .restore_pending
+        .iter()
+        .copied()
+        .filter(|&key| (key_origin(key) + Vec2::splat(STEP_M * 0.5)).distance_squared(at) <= 144.)
+        .take(12)
+        .collect();
+    for key in &chosen {
+        update.restore_pending.remove(key);
+    }
+    let mut candidates: BTreeSet<_> = chosen.into_iter().collect();
     if revision_changed {
-        let bounds = if update
-            .last_revision
-            .is_some_and(|last| last.wrapping_add(1) == patch.revision)
+        candidates.extend(patch.fine_changed.into_iter().flat_map(micro_candidates));
+    }
+    if revision_changed || !candidates.is_empty() {
+        let bounds = if revision_changed
+            && update
+                .last_revision
+                .is_some_and(|last| last.wrapping_add(1) == patch.revision)
         {
             patch.changed
-        } else {
+        } else if revision_changed {
             None
+        } else {
+            Some(candidates.iter().fold(
+                (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
+                |(lo, hi), &key| {
+                    let p = key_origin(key);
+                    (lo.min(p), hi.max(p + Vec2::splat(STEP_M)))
+                },
+            ))
+        };
+        let bounds = if revision_changed && !candidates.is_empty() {
+            // A live heat edit may coincide with a distant queued restore.
+            // Include both so the picked cells are never silently dropped.
+            bounds.map(|(mut lo, mut hi)| {
+                for &key in &candidates {
+                    let p = key_origin(key);
+                    lo = lo.min(p);
+                    hi = hi.max(p + Vec2::splat(STEP_M));
+                }
+                (lo, hi)
+            })
+        } else {
+            bounds
         };
         update.last_revision = Some(patch.revision);
-        let candidates: Vec<_> = patch
-            .fine_changed
-            .into_iter()
-            .flat_map(micro_candidates)
-            .collect();
         let mut topology_changed = false;
         for (mut ground, mut visibility, material) in &mut grounds {
             if !intersects(ground.min, ground.max, bounds, STEP_M) {

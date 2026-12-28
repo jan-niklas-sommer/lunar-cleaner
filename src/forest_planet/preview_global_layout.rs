@@ -1,0 +1,621 @@
+//! E244 native-facing projection of the persistent spherical settlement recipe.
+//! No second placement recipe: villages, routes and plants carry the original
+//! stable IDs and are selected from ForestLayout. The local view may move
+//! across cube seams or poles, without inventing opposite-side anchors.
+
+use crate::layout::{
+    ForestLayout, ForestLayoutSettings, NodeId, RoadId, RoadKind, RoadProximity, RoadSegment,
+    VegetationAnchor, VillageAnchor, VillageId,
+};
+use crate::terrain::ForestTerrain;
+use bevy::math::{DVec2, DVec3};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PatchBasis {
+    pub up: DVec3,
+    pub east: DVec3,
+    pub south: DVec3,
+    pub radius_m: f64,
+}
+
+impl PatchBasis {
+    /// Exactly the native preview's tangent convention: x = east, z = south.
+    pub fn new(up: DVec3, radius_m: f64) -> Option<Self> {
+        if !radius_m.is_finite() || radius_m <= 0. {
+            return None;
+        }
+        let up = unit(up)?;
+        let east = if up.cross(DVec3::Z).length_squared() < 0.0001 {
+            up.cross(DVec3::Y).normalize()
+        } else {
+            up.cross(DVec3::Z).normalize()
+        };
+        let south = east.cross(up).normalize();
+        Some(Self {
+            up,
+            east,
+            south,
+            radius_m,
+        })
+    }
+
+    pub fn direction(self, xz: DVec2) -> Option<DVec3> {
+        if !xz.is_finite() {
+            return None;
+        }
+        unit(self.up * self.radius_m + self.east * xz.x + self.south * xz.y)
+    }
+
+    /// Inverse of native Patch::direction. The far hemisphere must NOT be
+    /// projected by a signed denominator: antipodes would masquerade as nearby.
+    pub fn project(self, direction: DVec3) -> Option<DVec2> {
+        let q = unit(direction)?;
+        let w = q.dot(self.up);
+        if w <= 0. {
+            return None;
+        }
+        let p = DVec2::new(q.dot(self.east), q.dot(self.south)) * (self.radius_m / w);
+        p.is_finite().then_some(p)
+    }
+
+    /// Native x/z are chart coordinates, while y is actual radial ground's
+    /// vertical projection relative to reference sphere (exact Patch::height).
+    pub fn ground_position(self, body_point: DVec3) -> Option<DVec3> {
+        let xz = self.project(body_point)?;
+        let y = body_point.dot(self.up) - self.radius_m;
+        y.is_finite().then_some(DVec3::new(xz.x, y, xz.y))
+    }
+
+    /// Project the differential of a body-space tangent heading into the
+    /// native chart, so orientation follows an anchor rather than the camera.
+    pub fn heading(self, direction: DVec3, tangent: DVec3) -> Option<DVec2> {
+        let q = unit(direction)?;
+        let w = q.dot(self.up);
+        if w <= 0. || !tangent.is_finite() {
+            return None;
+        }
+        let dw = tangent.dot(self.up);
+        let x = tangent.dot(self.east) * w - q.dot(self.east) * dw;
+        let z = tangent.dot(self.south) * w - q.dot(self.south) * dw;
+        DVec2::new(x, z).try_normalize()
+    }
+}
+
+fn unit(v: DVec3) -> Option<DVec3> {
+    if !v.is_finite() {
+        return None;
+    }
+    let scale = v.abs().max_element();
+    if scale == 0. {
+        return None;
+    }
+    (v / scale).try_normalize()
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PatchBounds {
+    pub min: DVec2,
+    pub max: DVec2,
+}
+
+impl PatchBounds {
+    pub fn new(min: DVec2, max: DVec2) -> Option<Self> {
+        (min.is_finite() && max.is_finite() && min.x < max.x && min.y < max.y)
+            .then_some(Self { min, max })
+    }
+
+    pub fn symmetric(half_width_m: f64) -> Option<Self> {
+        Self::new(DVec2::splat(-half_width_m), DVec2::splat(half_width_m))
+    }
+
+    pub fn contains(self, point: DVec2) -> bool {
+        point.x >= self.min.x
+            && point.x <= self.max.x
+            && point.y >= self.min.y
+            && point.y <= self.max.y
+    }
+
+    fn padded(self, pad: f64) -> Self {
+        Self {
+            min: self.min - DVec2::splat(pad),
+            max: self.max + DVec2::splat(pad),
+        }
+    }
+
+    fn corners(self) -> [DVec2; 4] {
+        [
+            self.min,
+            DVec2::new(self.max.x, self.min.y),
+            self.max,
+            DVec2::new(self.min.x, self.max.y),
+        ]
+    }
+
+    fn valid(self) -> bool {
+        Self::new(self.min, self.max).is_some()
+    }
+
+    // Upper-bound local gnomonic scale at chart corners plus modest padding.
+    // Road rendering may need its width even with centerline just outside.
+    fn scale_bound(self, radius: f64, width: f64) -> f64 {
+        let far = self
+            .corners()
+            .into_iter()
+            .map(|p| p.length())
+            .fold(0., f64::max);
+        let angle =
+            ((far / radius).atan() + width / radius).min(std::f64::consts::FRAC_PI_2 - 0.001);
+        1. / angle.cos().powi(2)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LocalVillage {
+    pub anchor: VillageAnchor,
+    pub position: DVec3,
+    pub access_heading: DVec2,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LocalRoad {
+    pub id: RoadId,
+    pub kind: RoadKind,
+    pub half_width_m: f64,
+    /// Clipped centreline sampled on actual earth; x/z in preview chart.
+    /// Small parts may lie outside the exact patch for visible road edges.
+    pub points: Vec<DVec3>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LocalVegetation {
+    pub anchor: VegetationAnchor,
+    pub position: DVec3,
+    pub heading: DVec2,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LocalLayout {
+    pub seed: u64,
+    pub settings: ForestLayoutSettings,
+    pub basis: PatchBasis,
+    pub bounds: PatchBounds,
+    pub villages: Vec<LocalVillage>,
+    pub roads: Vec<LocalRoad>,
+    pub vegetation: Vec<LocalVegetation>,
+    pub source_cells: Vec<NodeId>,
+}
+
+impl LocalLayout {
+    /// Exact spherical road edge distance, not nearest projected polyline
+    /// approximation. Use this for ground materials and path-width decisions.
+    pub fn road_near(
+        &self,
+        layout: &ForestLayout,
+        xz: DVec2,
+        extra_m: f64,
+    ) -> Option<RoadProximity> {
+        if layout.seed() != self.seed
+            || layout.settings() != self.settings
+            || layout.radius_m().to_bits() != self.basis.radius_m.to_bits()
+        {
+            return None;
+        }
+        layout.road_near(self.basis.direction(xz)?, extra_m)
+    }
+
+    pub fn village_near(
+        &self,
+        layout: &ForestLayout,
+        xz: DVec2,
+        extra_m: f64,
+    ) -> Option<VillageId> {
+        if layout.seed() != self.seed
+            || layout.settings() != self.settings
+            || layout.radius_m().to_bits() != self.basis.radius_m.to_bits()
+        {
+            return None;
+        }
+        layout.village_near(self.basis.direction(xz)?, extra_m)
+    }
+}
+
+/// Project stable world anchors for a local native patch. Must use the same
+/// saved terrain profile supplied to ForestLayout. No renderer/asset IO.
+pub fn project_patch(
+    layout: &ForestLayout,
+    terrain: &ForestTerrain,
+    basis: PatchBasis,
+    bounds: PatchBounds,
+) -> Result<LocalLayout, String> {
+    if !bounds.valid()
+        || PatchBasis::new(basis.up, basis.radius_m).is_none_or(|expected| {
+            expected.up.distance(basis.up) > 1e-10
+                || expected.east.distance(basis.east) > 1e-10
+                || expected.south.distance(basis.south) > 1e-10
+        })
+        || layout.seed() != terrain.seed()
+        || layout.radius_m().to_bits() != basis.radius_m.to_bits()
+        || layout.radius_m().to_bits() != terrain.radius_m().to_bits()
+    {
+        return Err("forest layout and terrain/basis/bounds mismatch".into());
+    }
+    // Guard accidental reconstruction with different terrain settings: even
+    // fixed existing village positions must agree with the earth sampler.
+    if layout.villages().iter().any(|v| {
+        terrain
+            .sample(v.direction)
+            .is_none_or(|s| s.ground_position().distance(v.ground_position) > 1e-7)
+    }) {
+        return Err("forest layout terrain profile mismatch".into());
+    }
+    let [a, b, c, d] = bounds.corners().map(|p| basis.direction(p));
+    let corners = [
+        a.ok_or("invalid patch corner")?,
+        b.ok_or("invalid patch corner")?,
+        c.ok_or("invalid patch corner")?,
+        d.ok_or("invalid patch corner")?,
+    ];
+
+    let mut villages = Vec::new();
+    for &anchor in layout.villages() {
+        let Some(position) = basis.ground_position(anchor.ground_position) else {
+            continue;
+        };
+        let distance = patch_distance(anchor.direction, basis, bounds, corners) * basis.radius_m;
+        if distance > anchor.clearing_radius_m {
+            continue;
+        }
+        let access_heading = basis
+            .heading(anchor.direction, anchor.access_heading)
+            .unwrap_or(DVec2::X);
+        villages.push(LocalVillage {
+            anchor,
+            position,
+            access_heading,
+        });
+    }
+    villages.sort_by_key(|v| v.anchor.id);
+
+    let mut roads = Vec::new();
+    for road in layout.roads() {
+        let padding = road.half_width_m * bounds.scale_bound(basis.radius_m, road.half_width_m);
+        let Some((a, b)) = clip_road(road, basis, bounds.padded(padding)) else {
+            continue;
+        };
+        let distance = a.distance(b);
+        let steps = ((distance / layout.settings().route_sample_step_m).ceil() as usize).max(1);
+        // Prevent accidental unbounded near-horizon chart rendering.
+        if steps > 100_000 {
+            return Err("local road sampling exceeds patch work bound".into());
+        }
+        let mut points = Vec::with_capacity(steps + 1);
+        for i in 0..=steps {
+            let p = a.lerp(b, i as f64 / steps as f64);
+            let dir = basis
+                .direction(p)
+                .ok_or("invalid projected road direction")?;
+            let ground = terrain
+                .sample(dir)
+                .ok_or("invalid road terrain sample")?
+                .ground_position();
+            points.push(
+                basis
+                    .ground_position(ground)
+                    .ok_or("invalid local road point")?,
+            );
+        }
+        roads.push(LocalRoad {
+            id: road.id,
+            kind: road.kind,
+            half_width_m: road.half_width_m,
+            points,
+        });
+    }
+    roads.sort_by_key(|r| r.id);
+
+    let source_cells = candidate_cells(layout, basis, bounds);
+    let mut vegetation = Vec::new();
+    for &cell in &source_cells {
+        for anchor in layout.vegetation_for_cell(terrain, cell) {
+            let Some(position) = basis.ground_position(anchor.ground_position) else {
+                continue;
+            };
+            if !bounds.contains(DVec2::new(position.x, position.z)) {
+                continue;
+            }
+            let tangent_basis = PatchBasis::new(anchor.direction, basis.radius_m).unwrap();
+            let tangent = tangent_basis.east * anchor.yaw_radians.cos()
+                + tangent_basis.south * anchor.yaw_radians.sin();
+            let heading = basis.heading(anchor.direction, tangent).unwrap_or(DVec2::X);
+            vegetation.push(LocalVegetation {
+                anchor,
+                position,
+                heading,
+            });
+        }
+    }
+    vegetation.sort_by_key(|a| a.anchor.id);
+    Ok(LocalLayout {
+        seed: layout.seed(),
+        settings: layout.settings(),
+        basis,
+        bounds,
+        villages,
+        roads,
+        vegetation,
+        source_cells,
+    })
+}
+
+/// All minor great-circle arcs become straight lines in the tangent chart.
+/// Clip the original homogeneous parameterization BEFORE division by w:
+/// one behind-horizon endpoint does not invalidate a visible near piece.
+fn clip_road(road: &RoadSegment, basis: PatchBasis, bounds: PatchBounds) -> Option<(DVec2, DVec2)> {
+    let a = unit(road.start)?;
+    let b = unit(road.end)?;
+    if a.dot(b) <= -1. + 1e-12 {
+        return None;
+    }
+    clip_arc(a, b, basis, bounds)
+}
+
+fn planes(basis: PatchBasis, bounds: PatchBounds) -> [DVec3; 5] {
+    [
+        basis.up,
+        (basis.east * basis.radius_m - basis.up * bounds.min.x).normalize(),
+        (basis.up * bounds.max.x - basis.east * basis.radius_m).normalize(),
+        (basis.south * basis.radius_m - basis.up * bounds.min.y).normalize(),
+        (basis.up * bounds.max.y - basis.south * basis.radius_m).normalize(),
+    ]
+}
+
+fn clip_arc(a: DVec3, b: DVec3, basis: PatchBasis, bounds: PatchBounds) -> Option<(DVec2, DVec2)> {
+    let mut lo = 0.0f64;
+    let mut hi = 1.0f64;
+    for normal in planes(basis, bounds) {
+        let f0 = normal.dot(a);
+        let f1 = normal.dot(b);
+        if f0 < 0. && f1 < 0. {
+            return None;
+        }
+        if f0 >= 0. && f1 >= 0. {
+            continue;
+        }
+        let t = f0 / (f0 - f1);
+        if f0 < 0. {
+            lo = lo.max(t);
+        } else {
+            hi = hi.min(t);
+        }
+        if lo > hi {
+            return None;
+        }
+    }
+    Some((basis.project(a.lerp(b, lo))?, basis.project(a.lerp(b, hi))?))
+}
+
+fn angle_between(a: DVec3, b: DVec3) -> f64 {
+    a.cross(b).length().atan2(a.dot(b))
+}
+
+fn patch_distance(q: DVec3, basis: PatchBasis, bounds: PatchBounds, corners: [DVec3; 4]) -> f64 {
+    if basis.project(q).is_some_and(|p| bounds.contains(p)) {
+        return 0.;
+    }
+    let mut distance = std::f64::consts::PI;
+    for i in 0..4 {
+        let a = corners[i];
+        let b = corners[(i + 1) % 4];
+        distance = distance.min(angle_between(q, a)).min(angle_between(q, b));
+        let Some(n) = a.cross(b).try_normalize() else {
+            continue;
+        };
+        let Some(p) = (q - n * q.dot(n)).try_normalize() else {
+            continue;
+        };
+        // Check the minor arc orientation, not its complete great circle.
+        if a.cross(p).dot(n) >= -1e-12 && p.cross(b).dot(n) >= -1e-12 {
+            distance = distance.min(angle_between(q, p));
+        }
+    }
+    distance
+}
+
+// Mirrors layout's cube-face chart only to conservatively discover candidate
+// cells. The authoritative NodeId still comes from layout.cell_for; actual
+// vegetation placement comes exclusively from layout.vegetation_for_cell.
+fn cube_raw(face: usize, u: f64, v: f64) -> DVec3 {
+    match face {
+        0 => DVec3::new(1., u, v),
+        1 => DVec3::new(-1., u, v),
+        2 => DVec3::new(u, 1., v),
+        3 => DVec3::new(u, -1., v),
+        4 => DVec3::new(u, v, 1.),
+        _ => DVec3::new(u, v, -1.),
+    }
+}
+
+fn candidate_cells(layout: &ForestLayout, basis: PatchBasis, bounds: PatchBounds) -> Vec<NodeId> {
+    let n = layout.settings().graph_face_side as usize;
+    let planes = planes(basis, bounds);
+    let uv = |index: usize| 2. * index as f64 / n as f64 - 1.;
+    let mut ids = BTreeSet::new();
+    // Only cheap half-space tests over coarse cells (not generating whole-world
+    // vegetation). If all 4 unnormalized corners lie outside any plane, every
+    // direction in that face-cell rectangle lies outside the patch.
+    for face in 0..6 {
+        for j in 0..n {
+            for i in 0..n {
+                let (u0, u1, v0, v1) = (uv(i), uv(i + 1), uv(j), uv(j + 1));
+                let corners = [
+                    cube_raw(face, u0, v0),
+                    cube_raw(face, u1, v0),
+                    cube_raw(face, u0, v1),
+                    cube_raw(face, u1, v1),
+                ];
+                if planes
+                    .iter()
+                    .any(|plane| corners.iter().all(|p| plane.dot(*p) < -1e-12))
+                {
+                    continue;
+                }
+                let center = cube_raw(face, (u0 + u1) * 0.5, (v0 + v1) * 0.5);
+                if let Some(id) = layout.cell_for(center) {
+                    ids.insert(id);
+                }
+            }
+        }
+    }
+    ids.into_iter().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_projection_exact_at_seams_poles_and_antipodes() {
+        for q in [
+            DVec3::X,
+            DVec3::Z,
+            DVec3::Y,
+            DVec3::NEG_Y,
+            DVec3::new(1., 1., 0.),
+            DVec3::new(1., -1., 1.),
+        ] {
+            let basis = PatchBasis::new(q, 2000.).unwrap();
+            for p in [
+                DVec2::ZERO,
+                DVec2::new(-140., 140.),
+                DVec2::new(139.9, -51.5),
+            ] {
+                let d = basis.direction(p).unwrap();
+                assert!(basis.project(d).unwrap().distance(p) < 1e-10);
+                assert!(basis.project(-d).is_none());
+                let ground = d * 2012.;
+                let local = basis.ground_position(ground).unwrap();
+                assert!((local.y - (2012. * d.dot(basis.up) - 2000.)).abs() < 1e-10);
+            }
+        }
+    }
+
+    #[test]
+    fn arc_clip_crosses_local_patch_and_rejects_far_side() {
+        let basis = PatchBasis::new(DVec3::Y, 2000.).unwrap();
+        let bounds = PatchBounds::symmetric(140.).unwrap();
+        let a = basis.direction(DVec2::new(-300., 0.)).unwrap();
+        let b = basis.direction(DVec2::new(300., 0.)).unwrap();
+        let (p0, p1) = clip_arc(a, b, basis, bounds).unwrap();
+        assert!((p0.x + 140.).abs() < 1e-10);
+        assert!((p1.x - 140.).abs() < 1e-10);
+        assert!(clip_arc(-a, -b, basis, bounds).is_none());
+        let far = basis.east - basis.up * 0.2;
+        assert!(clip_arc(a, far.normalize(), basis, bounds).is_some());
+    }
+
+    fn check_seed(seed: u64, seam: DVec3) {
+        let terrain = ForestTerrain::new(seed, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let bounds = PatchBounds::symmetric(140.).unwrap();
+        let basis = PatchBasis::new(home.direction, 2000.).unwrap();
+        let local = project_patch(&layout, &terrain, basis, bounds).unwrap();
+        let local_again = project_patch(&layout, &terrain, basis, bounds).unwrap();
+        assert_eq!(local, local_again);
+        let v = local
+            .villages
+            .iter()
+            .find(|v| v.anchor.id == home.id)
+            .unwrap();
+        assert!(DVec2::new(v.position.x, v.position.z).length() < 1e-8);
+        assert!(!local.roads.is_empty());
+        assert!(!local.vegetation.is_empty());
+        println!(
+            "seed {seed}: home {:?}, local roads={}, vegetation={}, cells={}",
+            home.id,
+            local.roads.len(),
+            local.vegetation.len(),
+            local.source_cells.len()
+        );
+        assert_eq!(local.village_near(&layout, DVec2::ZERO, 0.), Some(home.id));
+        for road in &local.roads {
+            assert!(
+                layout
+                    .roads()
+                    .iter()
+                    .any(|r| r.id == road.id && r.kind == road.kind)
+            );
+            for p in &road.points {
+                let xz = DVec2::new(p.x, p.z);
+                let d = basis.direction(xz).unwrap();
+                let g = terrain.sample(d).unwrap().ground_position();
+                assert!((p.y - (g.dot(basis.up) - basis.radius_m)).abs() < 1e-8);
+                assert!(local.road_near(&layout, xz, 0.01).is_some());
+            }
+        }
+        assert!(local.source_cells.len() < layout.coarse_cell_count() / 10);
+        let shifted =
+            PatchBasis::new(basis.direction(DVec2::new(35., 27.)).unwrap(), 2000.).unwrap();
+        let other = project_patch(&layout, &terrain, shifted, bounds).unwrap();
+        assert!(other.villages.iter().any(|v| v.anchor.id == home.id));
+        for a in &local.vegetation {
+            if shifted
+                .project(a.anchor.direction)
+                .is_some_and(|p| bounds.contains(p))
+            {
+                let b = other
+                    .vegetation
+                    .iter()
+                    .find(|b| b.anchor.id == a.anchor.id)
+                    .expect("same stable vegetation slot across overlapping patch");
+                assert_eq!(a.anchor, b.anchor);
+            }
+        }
+        let opposite = project_patch(
+            &layout,
+            &terrain,
+            PatchBasis::new(-home.direction, 2000.).unwrap(),
+            bounds,
+        )
+        .unwrap();
+        assert!(!opposite.villages.iter().any(|v| v.anchor.id == home.id));
+        let seam_basis = PatchBasis::new(seam, 2000.).unwrap();
+        let seam_local = project_patch(&layout, &terrain, seam_basis, bounds).unwrap();
+        for p in [
+            DVec2::ZERO,
+            DVec2::new(139., 139.),
+            DVec2::new(-139., -139.),
+            DVec2::new(139., -139.),
+        ] {
+            let id = layout.cell_for(seam_basis.direction(p).unwrap()).unwrap();
+            assert!(seam_local.source_cells.contains(&id));
+        }
+        for i in 0..=20 {
+            for j in 0..=20 {
+                let p = DVec2::new(-140. + 14. * i as f64, -140. + 14. * j as f64);
+                let id = layout.cell_for(seam_basis.direction(p).unwrap()).unwrap();
+                assert!(seam_local.source_cells.contains(&id));
+            }
+        }
+        // Every generated sample must belong to front chart; exact native y.
+        for anchor in &seam_local.vegetation {
+            assert!(anchor.anchor.direction.dot(seam_basis.up) > 0.);
+            let p = seam_basis.project(anchor.anchor.direction).unwrap();
+            assert!(bounds.contains(p));
+        }
+    }
+
+    #[test]
+    fn actual_seed42_cube_seam() {
+        check_seed(42, DVec3::new(1., 1., 0.));
+    }
+    #[test]
+    fn actual_seed95_north_pole() {
+        check_seed(95, DVec3::Y);
+    }
+    #[test]
+    fn actual_seed237_south_pole_corner() {
+        check_seed(237, DVec3::NEG_Y);
+    }
+}
