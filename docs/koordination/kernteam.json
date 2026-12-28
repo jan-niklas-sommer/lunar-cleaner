@@ -823,6 +823,14 @@
       "text": "Native global map UI adapter integrated; real 952 roads, 24 villages, host/guest raster match, UI safe sizes, 1/1 actual test. Native input, icon staging and visual gates open.",
       "commit": "6e872cbb",
       "at": "2026-12-28T21:00:40+00:00"
+    },
+    {
+      "id": "kernteam-fb90b0900410",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified actual incorrect vegetation provenance in both native loaders despite approved manifest count. Core fixes preview packager and runtime source selectors, not tools/forest_fleet_assets.py. Fleet delegates base; use approved forest/nature path exclusively. Also exact existing three map icon assets needed in base.",
+      "commit": null,
+      "at": "2026-12-28T21:02:32+00:00"
     }
   ],
   "claims": [
@@ -1027,13 +1035,13 @@
     },
     {
       "task": "E247-UNIFIED-PROOF-PLAN",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E247-unified-native-gates.md"
       ],
-      "note": "Read-only audit actual global entry and CPU/native evidence, exact minimum final unified game proof; no GPU or other code edits",
-      "updated": "2026-12-28T20:56:17+00:00"
+      "note": "Exact native gates audit delivered; actual global entry and guest marks not bound; no native acceptance claimed",
+      "updated": "2026-12-28T21:02:30+00:00"
     },
     {
       "task": "E249-GLOBAL-OBJECT-REPLICA",
@@ -1069,6 +1077,21 @@
       ],
       "note": "Adapter for existing global playable fleet renderer GlobalStreamRender; stable GlobalDecorRuntime selection/activation, scene readiness and caller joined road/habitat key, no second stream/renderer and no global entry edits",
       "updated": "2026-12-28T21:01:19+00:00"
+    },
+    {
+      "task": "E244-APPROVED-NATURE-FIX",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_nature_lod.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/preview_local_frost.rs",
+        "examples/forest_global_decor_cpu.rs",
+        "tools/forest_preview_assets.py",
+        "docs/abnahme/E244-approved-nature-fix.md"
+      ],
+      "note": "Correct both local and global stable model picker to approved overnight forest/nature aliases; preserve frost classification, remove wrong active staged alias; exact map icon staging compatibility; root separately fixes legacy globe example",
+      "updated": "2026-12-28T21:02:31+00:00"
     }
   ],
   "acks": [
@@ -1138,5 +1161,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:01:20+00:00"
+  "reported_at": "2026-12-28T21:02:32+00:00"
 }
