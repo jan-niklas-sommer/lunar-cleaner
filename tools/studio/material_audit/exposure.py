@@ -1,11 +1,14 @@
 """Geometric triage for the native E259 inventory. No source GLB is rewritten."""
+import argparse
 import csv
+from pathlib import Path
 import struct
 from collections import defaultdict
 
 import numpy as np
 
 from audit import ROOT, OUT, stage, values
+from global_trace import catalog, check_trace
 
 
 def matrix(node):
@@ -93,20 +96,52 @@ def first_hit(tri, look, size=384):
     return np.bincount(owner[owner >= 0], minlength=len(tri))
 
 
-def main():
+def select_targets(rows, global_requests=None):
+    """Default: local trace. With a global trace: only additional requested GLBs.
+
+    The two reports are disjoint by runtime path. The selection threshold
+    applies to material groups, not to an entire model or all of its LODs.
+    """
     targets = defaultdict(dict)
-    with (OUT/'materials.tsv').open(encoding='utf8') as f:
-        for row in csv.DictReader(f, delimiter='\t'):
+    seen = set()
+    local = set()
+    for row in rows:
+        path = stage.runtime_path(row['GLB'])
+        seen.add(path)
+        if row['status'] == 'trace':
+            local.add(path)
+        if global_requests is None:
             if row['status'] != 'trace':
                 continue
-            if '/robots/' in row['GLB'] and row['source'] == 'factor':
-                targets[row['GLB']][row['material']] = 'factor'
-            elif row['source'] == 'maps' and float(row['stretch4_pct']) > 3:
-                targets[row['GLB']][row['material']] = 'UV>4'
-    if not targets:
-        raise ValueError('No traced audit targets. Run audit.py with a native model log first.')
+        elif row['status'] == 'trace' or path not in global_requests:
+            continue
+        if '/robots/' in row['GLB'] and row['source'] == 'factor':
+            targets[row['GLB']][row['material']] = 'factor'
+        elif row['source'] == 'maps' and float(row['stretch4_pct']) > 3:
+            targets[row['GLB']][row['material']] = 'UV>4'
+    if not local:
+        raise ValueError('No local trace. Run audit.py with a native model log first.')
+    if global_requests is not None:
+        missing = set(global_requests) - seen
+        if missing:
+            raise ValueError(f'Global paths missing from material inventory: {sorted(missing)}')
+    return targets
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--global-log', type=Path, help=(
+        'Write exposure-global.tsv for global requests absent from the local trace. '
+        'Read together with exposure.tsv. Validate all uploads separately with global_trace.py.'))
+    args = parser.parse_args()
+    requests = None
+    if args.global_log:
+        requests = check_trace(args.global_log.read_text(encoding='utf-8-sig'), *catalog())
+    with (OUT/'materials.tsv').open(encoding='utf8') as f:
+        targets = select_targets(csv.DictReader(f, delimiter='\t'), requests)
+    output = OUT / ('exposure-global.tsv' if requests is not None else 'exposure.tsv')
     angles = [(0, .35, -1), (1, .35, 0), (0, .35, 1), (-1, .35, 0), (.1, 1, -.1)]
-    with (OUT/'exposure.tsv').open('w', encoding='utf8', newline='') as f:
+    with output.open('w', encoding='utf8', newline='') as f:
         out = csv.writer(f, delimiter='\t', lineterminator='\n')
         out.writerow('GLB material selection triangles m2 max_cm2 min_xyz_m max_xyz_m front_px right_px back_px left_px top_px max_pct node/primitive/triangle'.split())
         for path, groups in targets.items():
