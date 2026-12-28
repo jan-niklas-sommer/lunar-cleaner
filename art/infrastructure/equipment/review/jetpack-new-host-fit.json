@@ -1,0 +1,626 @@
+{
+  "baseline_host_sha256": "a844ed80e4d4027c90946460b3a4804be62a37cf737ed1c044ad827b0dad252e",
+  "counterpart_host_sha256": "b21ca3a7fa22f52774d50b9ac9d5137ab7f2ea2a0e62fac9ad20a406d7ebf2fb",
+  "candidate_pack_sha256": "4065481a6f03dd46146d659f6fb9568bd5bda8b785d58613eb4d745fae228273",
+  "method": "CPU triangle SAT at six canonical no-tool locomotion / decorative pivot samples. Body back mount pad contacts intentionally overlap. Source and candidate visible shape of pack unchanged. Does not certify unmeasured poses or Bevy gameplay.",
+  "samples": [
+    {
+      "stride_rad": -0.43,
+      "decorative_pivot_rad": 0.0,
+      "source": {
+        "potential_triangle_pairs_tested": 563,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 187
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "candidate": {
+        "potential_triangle_pairs_tested": 1034,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 298
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack soft panel inset",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "new_moving_or_helmet_intersections": []
+    },
+    {
+      "stride_rad": -0.215,
+      "decorative_pivot_rad": -0.12,
+      "source": {
+        "potential_triangle_pairs_tested": 563,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 187
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "candidate": {
+        "potential_triangle_pairs_tested": 1034,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 298
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack soft panel inset",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "new_moving_or_helmet_intersections": []
+    },
+    {
+      "stride_rad": 0.0,
+      "decorative_pivot_rad": 0.0,
+      "source": {
+        "potential_triangle_pairs_tested": 563,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 187
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "candidate": {
+        "potential_triangle_pairs_tested": 1034,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 298
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack soft panel inset",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "new_moving_or_helmet_intersections": []
+    },
+    {
+      "stride_rad": 0.0,
+      "decorative_pivot_rad": -0.24,
+      "source": {
+        "potential_triangle_pairs_tested": 563,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 187
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "candidate": {
+        "potential_triangle_pairs_tested": 1034,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 298
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack soft panel inset",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "new_moving_or_helmet_intersections": []
+    },
+    {
+      "stride_rad": 0.215,
+      "decorative_pivot_rad": -0.12,
+      "source": {
+        "potential_triangle_pairs_tested": 563,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 187
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "candidate": {
+        "potential_triangle_pairs_tested": 1034,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 298
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack soft panel inset",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "new_moving_or_helmet_intersections": []
+    },
+    {
+      "stride_rad": 0.43,
+      "decorative_pivot_rad": -0.24,
+      "source": {
+        "potential_triangle_pairs_tested": 563,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 187
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack inset panel",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "candidate": {
+        "potential_triangle_pairs_tested": 1034,
+        "intersection_pair_counts_by_body_category": {
+          "back_mount": 298
+        },
+        "intersecting_mesh_pairs": [
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Backpack panel",
+            "Padded back cradle"
+          ],
+          [
+            "back_mount",
+            "Backpack soft panel inset",
+            "Surrounding carrier"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Lower webbing R"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper L"
+          ],
+          [
+            "back_mount",
+            "Insulated backpack shell",
+            "Shoulder webbing upper R"
+          ]
+        ],
+        "moving_or_helmet_intersections": []
+      },
+      "new_moving_or_helmet_intersections": []
+    }
+  ]
+}

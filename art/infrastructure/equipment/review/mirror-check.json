@@ -1,0 +1,122 @@
+[
+  {
+    "tier": 0,
+    "pose_rad": null,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.12,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.28,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.4,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.46,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.52,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.56,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 0,
+    "pose_rad": 0.72,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": null,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.12,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.28,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.4,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.46,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.52,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.56,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 1,
+    "pose_rad": 0.72,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": null,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.12,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.28,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.4,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.46,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.52,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.56,
+    "reflected_bounds_error_m": 0.0
+  },
+  {
+    "tier": 2,
+    "pose_rad": 0.72,
+    "reflected_bounds_error_m": 0.0
+  }
+]

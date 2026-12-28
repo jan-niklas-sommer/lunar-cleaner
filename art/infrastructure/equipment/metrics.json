@@ -1,0 +1,1300 @@
+{
+  "hand_l": {
+    "0": {
+      "source_sha256": "c9b1bd40e12eca8c065c96fd5b9d017ce5078fefdf22e9fe6dfefa5530652687",
+      "sha256": "d01adf024b6be4b248b05fd0736999d3e3a8bfd4f1b7c828775de69557b7b7c2",
+      "triangles": 3288,
+      "node_count": 26,
+      "skin_count": 4,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          -0.1389999986588955,
+          -0.11499999865889549,
+          -0.08809311716109786
+        ],
+        [
+          -0.002282953817494309,
+          0.05900000043213367,
+          0.13249999836087228
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 0.16649736193961553,
+          "candidate_triangle_area": 0.16649736196497864,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.12,
+          "original_triangle_area": 0.1665100053995793,
+          "candidate_triangle_area": 0.1665100054249424,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.28,
+          "original_triangle_area": 0.1665145542348088,
+          "candidate_triangle_area": 0.16651455426017192,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.4,
+          "original_triangle_area": 0.16651408966790246,
+          "candidate_triangle_area": 0.1665140896932656,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.46,
+          "original_triangle_area": 0.16651264599801047,
+          "candidate_triangle_area": 0.1665126460233736,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.52,
+          "original_triangle_area": 0.16651041924055773,
+          "candidate_triangle_area": 0.16651041926592086,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.56,
+          "original_triangle_area": 0.1665085110143772,
+          "candidate_triangle_area": 0.16650851103974032,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.72,
+          "original_triangle_area": 0.16649766900782811,
+          "candidate_triangle_area": 0.16649766903319124,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Palm",
+          "area_source": 0.03711461240988802,
+          "area_candidate": 0.037114612488709856,
+          "triangles_surface_partition": 660,
+          "material_regions": 4
+        },
+        {
+          "mesh": "Thumb ball",
+          "area_source": 0.015364571415366287,
+          "area_candidate": 0.015364571415366287,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Cuff",
+          "area_source": 0.057816528620934504,
+          "area_candidate": 0.057816528549906626,
+          "triangles_surface_partition": 384,
+          "material_regions": 6
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Thumb",
+          "area_source": 0.007750880467496323,
+          "area_candidate": 0.007750880456813737,
+          "triangles_surface_partition": 284,
+          "material_regions": 2
+        }
+      ]
+    },
+    "1": {
+      "source_sha256": "c9b1bd40e12eca8c065c96fd5b9d017ce5078fefdf22e9fe6dfefa5530652687",
+      "sha256": "590d088be94cae0282c8316ced8edd5c1918116f8b4e681efa2282aa079542f7",
+      "triangles": 2170,
+      "node_count": 26,
+      "skin_count": 4,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          -0.1389999986588955,
+          -0.11499999865889549,
+          -0.08809311716109786
+        ],
+        [
+          -0.002282953817494309,
+          0.05900000043213367,
+          0.13249999836087228
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 0.16649736193961553,
+          "candidate_triangle_area": 0.1664973619185963,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.12,
+          "original_triangle_area": 0.1665100053995793,
+          "candidate_triangle_area": 0.16651000537856006,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.28,
+          "original_triangle_area": 0.1665145542348088,
+          "candidate_triangle_area": 0.16651455421378958,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.4,
+          "original_triangle_area": 0.16651408966790246,
+          "candidate_triangle_area": 0.16651408964688325,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.46,
+          "original_triangle_area": 0.16651264599801047,
+          "candidate_triangle_area": 0.16651264597699125,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.52,
+          "original_triangle_area": 0.16651041924055773,
+          "candidate_triangle_area": 0.16651041921953852,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.56,
+          "original_triangle_area": 0.1665085110143772,
+          "candidate_triangle_area": 0.16650851099335798,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.72,
+          "original_triangle_area": 0.16649766900782811,
+          "candidate_triangle_area": 0.16649766898680887,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Palm",
+          "area_source": 0.03711461240988802,
+          "area_candidate": 0.03711461250078821,
+          "triangles_surface_partition": 428,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Thumb ball",
+          "area_source": 0.015364571415366287,
+          "area_candidate": 0.015364571415366287,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Cuff",
+          "area_source": 0.057816528620934504,
+          "area_candidate": 0.05781652850485934,
+          "triangles_surface_partition": 158,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Thumb",
+          "area_source": 0.007750880467496323,
+          "area_candidate": 0.007750880467496323,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        }
+      ]
+    },
+    "2": {
+      "source_sha256": "c9b1bd40e12eca8c065c96fd5b9d017ce5078fefdf22e9fe6dfefa5530652687",
+      "sha256": "02e5a87b5d4890b4cf1c116103e67f056c80b637cec13d899a0301b143eccc5f",
+      "triangles": 1672,
+      "node_count": 26,
+      "skin_count": 4,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          -0.1389999986588955,
+          -0.11499999865889549,
+          -0.08809311716109786
+        ],
+        [
+          -0.002282953817494309,
+          0.05900000043213367,
+          0.13249999836087228
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 0.16649736193961553,
+          "candidate_triangle_area": 0.166497361930945,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.12,
+          "original_triangle_area": 0.1665100053995793,
+          "candidate_triangle_area": 0.16651000539090877,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.28,
+          "original_triangle_area": 0.1665145542348088,
+          "candidate_triangle_area": 0.16651455422613828,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.4,
+          "original_triangle_area": 0.16651408966790246,
+          "candidate_triangle_area": 0.16651408965923195,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.46,
+          "original_triangle_area": 0.16651264599801047,
+          "candidate_triangle_area": 0.16651264598933996,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.52,
+          "original_triangle_area": 0.16651041924055773,
+          "candidate_triangle_area": 0.1665104192318872,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.56,
+          "original_triangle_area": 0.1665085110143772,
+          "candidate_triangle_area": 0.16650851100570668,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.72,
+          "original_triangle_area": 0.16649766900782811,
+          "candidate_triangle_area": 0.16649766899915758,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Palm",
+          "area_source": 0.03711461240988802,
+          "area_candidate": 0.03711461240988802,
+          "triangles_surface_partition": 224,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Thumb ball",
+          "area_source": 0.015364571415366287,
+          "area_candidate": 0.015364571415366287,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Cuff",
+          "area_source": 0.057816528620934504,
+          "area_candidate": 0.057816528612263975,
+          "triangles_surface_partition": 88,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Thumb",
+          "area_source": 0.007750880467496323,
+          "area_candidate": 0.007750880467496323,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        }
+      ]
+    }
+  },
+  "hand_r": {
+    "0": {
+      "source_sha256": "77b1aea973f5ce1a5bd9c32e80543ed244db343ca817347ba1fd6012931f7fe1",
+      "sha256": "d013b9a24f46c14579bc88f15d6d7bdc9ccf147290781daa86f948a002595b21",
+      "triangles": 3288,
+      "node_count": 26,
+      "skin_count": 4,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          0.002282953817494309,
+          -0.11499999865889549,
+          -0.08809311716109786
+        ],
+        [
+          0.1389999986588955,
+          0.05900000043213367,
+          0.13249999836087228
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 0.16649736193961553,
+          "candidate_triangle_area": 0.16649736196497864,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.12,
+          "original_triangle_area": 0.1665100053995793,
+          "candidate_triangle_area": 0.1665100054249424,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.28,
+          "original_triangle_area": 0.1665145542348088,
+          "candidate_triangle_area": 0.16651455426017192,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.4,
+          "original_triangle_area": 0.16651408966790246,
+          "candidate_triangle_area": 0.1665140896932656,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.46,
+          "original_triangle_area": 0.16651264599801047,
+          "candidate_triangle_area": 0.1665126460233736,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.52,
+          "original_triangle_area": 0.16651041924055773,
+          "candidate_triangle_area": 0.16651041926592086,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.56,
+          "original_triangle_area": 0.16650851101437722,
+          "candidate_triangle_area": 0.16650851103974032,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.72,
+          "original_triangle_area": 0.16649766900782811,
+          "candidate_triangle_area": 0.16649766903319124,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Palm",
+          "area_source": 0.03711461240988802,
+          "area_candidate": 0.03711461248870985,
+          "triangles_surface_partition": 660,
+          "material_regions": 4
+        },
+        {
+          "mesh": "Thumb ball",
+          "area_source": 0.015364571415366287,
+          "area_candidate": 0.015364571415366287,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Cuff",
+          "area_source": 0.057816528620934504,
+          "area_candidate": 0.05781652854990662,
+          "triangles_surface_partition": 384,
+          "material_regions": 6
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381532199485,
+          "triangles_surface_partition": 224,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Thumb",
+          "area_source": 0.007750880467496323,
+          "area_candidate": 0.007750880456813737,
+          "triangles_surface_partition": 284,
+          "material_regions": 2
+        }
+      ]
+    },
+    "1": {
+      "source_sha256": "77b1aea973f5ce1a5bd9c32e80543ed244db343ca817347ba1fd6012931f7fe1",
+      "sha256": "4f896276ef44f512dd1d28a0f7335e7448515461f3ea904b6ec1c9bc97cf261a",
+      "triangles": 2170,
+      "node_count": 26,
+      "skin_count": 4,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          0.002282953817494309,
+          -0.11499999865889549,
+          -0.08809311716109786
+        ],
+        [
+          0.1389999986588955,
+          0.05900000043213367,
+          0.13249999836087228
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 0.16649736193961553,
+          "candidate_triangle_area": 0.1664973619185963,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.12,
+          "original_triangle_area": 0.1665100053995793,
+          "candidate_triangle_area": 0.16651000537856006,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.28,
+          "original_triangle_area": 0.1665145542348088,
+          "candidate_triangle_area": 0.16651455421378958,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.4,
+          "original_triangle_area": 0.16651408966790246,
+          "candidate_triangle_area": 0.16651408964688325,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.46,
+          "original_triangle_area": 0.16651264599801047,
+          "candidate_triangle_area": 0.16651264597699125,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.52,
+          "original_triangle_area": 0.16651041924055773,
+          "candidate_triangle_area": 0.16651041921953852,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.56,
+          "original_triangle_area": 0.16650851101437722,
+          "candidate_triangle_area": 0.16650851099335798,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.72,
+          "original_triangle_area": 0.16649766900782811,
+          "candidate_triangle_area": 0.16649766898680887,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Palm",
+          "area_source": 0.03711461240988802,
+          "area_candidate": 0.03711461250078823,
+          "triangles_surface_partition": 428,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Thumb ball",
+          "area_source": 0.015364571415366287,
+          "area_candidate": 0.015364571415366287,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Cuff",
+          "area_source": 0.057816528620934504,
+          "area_candidate": 0.05781652850485934,
+          "triangles_surface_partition": 158,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394422653251,
+          "triangles_surface_partition": 156,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Thumb",
+          "area_source": 0.007750880467496323,
+          "area_candidate": 0.007750880467496323,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        }
+      ]
+    },
+    "2": {
+      "source_sha256": "77b1aea973f5ce1a5bd9c32e80543ed244db343ca817347ba1fd6012931f7fe1",
+      "sha256": "d3d660585d9ad75b22426e0723b805b1ffd39015a7dc4d0edfe3346c4a60d361",
+      "triangles": 1672,
+      "node_count": 26,
+      "skin_count": 4,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          0.002282953817494309,
+          -0.11499999865889549,
+          -0.08809311716109786
+        ],
+        [
+          0.1389999986588955,
+          0.05900000043213367,
+          0.13249999836087228
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 0.16649736193961553,
+          "candidate_triangle_area": 0.166497361930945,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.12,
+          "original_triangle_area": 0.1665100053995793,
+          "candidate_triangle_area": 0.16651000539090877,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.28,
+          "original_triangle_area": 0.1665145542348088,
+          "candidate_triangle_area": 0.16651455422613828,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.4,
+          "original_triangle_area": 0.16651408966790246,
+          "candidate_triangle_area": 0.16651408965923195,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.46,
+          "original_triangle_area": 0.16651264599801047,
+          "candidate_triangle_area": 0.16651264598933996,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.52,
+          "original_triangle_area": 0.16651041924055773,
+          "candidate_triangle_area": 0.16651041923188722,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.56,
+          "original_triangle_area": 0.16650851101437722,
+          "candidate_triangle_area": 0.16650851100570668,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.72,
+          "original_triangle_area": 0.16649766900782811,
+          "candidate_triangle_area": 0.16649766899915758,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Palm",
+          "area_source": 0.03711461240988802,
+          "area_candidate": 0.03711461240988802,
+          "triangles_surface_partition": 224,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Thumb ball",
+          "area_source": 0.015364571415366287,
+          "area_candidate": 0.015364571415366287,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Cuff",
+          "area_source": 0.057816528620934504,
+          "area_candidate": 0.057816528612263975,
+          "triangles_surface_partition": 88,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger pad",
+          "area_source": 0.006607394421614306,
+          "area_candidate": 0.006607394421614306,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Finger tip",
+          "area_source": 0.0037493381471959343,
+          "area_candidate": 0.0037493381471959343,
+          "triangles_surface_partition": 100,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Thumb",
+          "area_source": 0.007750880467496323,
+          "area_candidate": 0.007750880467496323,
+          "triangles_surface_partition": 120,
+          "material_regions": 1
+        }
+      ]
+    }
+  },
+  "jetpack": {
+    "0": {
+      "source_sha256": "67c4a17e9be679240ce2488a1b3d6b8eb03c70a326b795523ae36961b7fe66c2",
+      "sha256": "4065481a6f03dd46146d659f6fb9568bd5bda8b785d58613eb4d745fae228273",
+      "triangles": 4896,
+      "node_count": 37,
+      "skin_count": 0,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          -0.383105249106884,
+          -0.24500000476837158,
+          -0.09456975070401887
+        ],
+        [
+          0.383105249106884,
+          0.3000000001490116,
+          0.31200000021606683
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.03321924160039,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.0,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.03321924160039,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.06,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.03321924160039,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.12,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.03321924160039,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.18,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.03321924160039,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.24,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.03321924160039,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Padded back cradle",
+          "area_source": 0.4076431388225389,
+          "area_candidate": 0.40764313882253983,
+          "triangles_surface_partition": 284,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Surrounding carrier",
+          "area_source": 0.5734182979035993,
+          "area_candidate": 0.5734182979036063,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Insulated expedition cover",
+          "area_source": 0.417909241242188,
+          "area_candidate": 0.4179092408906754,
+          "triangles_surface_partition": 388,
+          "material_regions": 6
+        },
+        {
+          "mesh": "Teal equipment badge",
+          "area_source": 0.05023917822806784,
+          "area_candidate": 0.05023917823215345,
+          "triangles_surface_partition": 220,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Upper padded handle",
+          "area_source": 0.07360698688629011,
+          "area_candidate": 0.07360698688629017,
+          "triangles_surface_partition": 228,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Shoulder webbing upper R",
+          "area_source": 0.0546041753989435,
+          "area_candidate": 0.05460417539894353,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Lower webbing R",
+          "area_source": 0.05194439565785107,
+          "area_candidate": 0.051944395657851146,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Webbing clasp R",
+          "area_source": 0.015082679631048191,
+          "area_candidate": 0.015082679631048345,
+          "triangles_surface_partition": 164,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Art pod R",
+          "area_source": 0.14115354030140317,
+          "area_candidate": 0.141153540278845,
+          "triangles_surface_partition": 576,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Protective face R",
+          "area_source": 0.06198562688630158,
+          "area_candidate": 0.061985626886301756,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Shoulder webbing upper L",
+          "area_source": 0.0546041753989435,
+          "area_candidate": 0.05460417539894353,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Lower webbing L",
+          "area_source": 0.05194439565785107,
+          "area_candidate": 0.051944395657851146,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Webbing clasp L",
+          "area_source": 0.015082679631048191,
+          "area_candidate": 0.015082679631048345,
+          "triangles_surface_partition": 164,
+          "material_regions": 2
+        },
+        {
+          "mesh": "Art pod L",
+          "area_source": 0.14115354030140317,
+          "area_candidate": 0.141153540278845,
+          "triangles_surface_partition": 576,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Protective face L",
+          "area_source": 0.06198562688630158,
+          "area_candidate": 0.061985626886301756,
+          "triangles_surface_partition": 188,
+          "material_regions": 3
+        }
+      ]
+    },
+    "1": {
+      "source_sha256": "67c4a17e9be679240ce2488a1b3d6b8eb03c70a326b795523ae36961b7fe66c2",
+      "sha256": "8eb25934f3a19022d725aa52c3380f4448c88815646ffc11107e954563a1c373",
+      "triangles": 3076,
+      "node_count": 37,
+      "skin_count": 0,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          -0.383105249106884,
+          -0.24500000476837158,
+          -0.09456975070401887
+        ],
+        [
+          0.383105249106884,
+          0.3000000001490116,
+          0.31200000021606683
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192415962953,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.0,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192415962953,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.06,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192415962953,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.12,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192415962953,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.18,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192415962953,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.24,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192415962953,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Insulated expedition cover",
+          "area_source": 0.417909241242188,
+          "area_candidate": 0.41790924089067527,
+          "triangles_surface_partition": 224,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Art pod R",
+          "area_source": 0.14115354030140317,
+          "area_candidate": 0.141153540278845,
+          "triangles_surface_partition": 576,
+          "material_regions": 3
+        },
+        {
+          "mesh": "Art pod L",
+          "area_source": 0.14115354030140317,
+          "area_candidate": 0.141153540278845,
+          "triangles_surface_partition": 576,
+          "material_regions": 3
+        }
+      ]
+    },
+    "2": {
+      "source_sha256": "67c4a17e9be679240ce2488a1b3d6b8eb03c70a326b795523ae36961b7fe66c2",
+      "sha256": "abc3c02a178148ec67b6d1435bda415d4d0d28288b8dbaf144e5280ca303664e",
+      "triangles": 2336,
+      "node_count": 37,
+      "skin_count": 0,
+      "finite": true,
+      "duplicate_triangles_per_node": 0,
+      "degenerate_triangles": 0,
+      "bounds": [
+        [
+          -0.383105249106884,
+          -0.24500000476837158,
+          -0.09456975070401887
+        ],
+        [
+          0.383105249106884,
+          0.3000000001490116,
+          0.31200000021606683
+        ]
+      ],
+      "exact_original_binary_prefix": true,
+      "exact_nodes_and_skins": true,
+      "pose_comparisons": [
+        {
+          "pose_rad": null,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192419929247,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": 0.0,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192419929247,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.06,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192419929247,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.12,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192419929247,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.18,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192419929247,
+          "max_surface_bounds_error_m": 0.0
+        },
+        {
+          "pose_rad": -0.24,
+          "original_triangle_area": 3.0332192419929247,
+          "candidate_triangle_area": 3.0332192419929247,
+          "max_surface_bounds_error_m": 0.0
+        }
+      ],
+      "surface_checks": [
+        {
+          "mesh": "Art pod R",
+          "area_source": 0.14115354030140317,
+          "area_candidate": 0.14115354030140317,
+          "triangles_surface_partition": 288,
+          "material_regions": 1
+        },
+        {
+          "mesh": "Art pod L",
+          "area_source": 0.14115354030140317,
+          "area_candidate": 0.14115354030140317,
+          "triangles_surface_partition": 288,
+          "material_regions": 1
+        }
+      ]
+    }
+  }
+}
