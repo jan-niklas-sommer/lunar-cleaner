@@ -39,3 +39,18 @@ Codex-Arbeit dort können daher nicht ausgeschlossen werden. Keine Assets,
 Laufzeitpfade, Pakete, Modelle oder Spielstände verändert. Keine erneute
 GPU-/Build-Arbeit. Klärung der konkret gemeinten Quelle erforderlich,
 bevor eine andere Variante als autorisiert ausgegeben wird.
+
+**Eigentümerentscheidung 28.12. 23:22:** „Die hochdetaillierten Bäume von
+18:23“ bestätigt. Separate native Version `20261228-playable-trees-0f0f728d`
+verwendet exakt `0f0f728d541ad001b0a14cc68d0cc58eb628e73f` für sämtliche
+13 Baumfamilien (39 LOD-Dateien; alle 13 mit Bildtexturen), inklusive 15
+Git-blob- und SHA256-geprüfter relativer Bildabhängigkeiten. Die übrigen 31
+Vegetationsfamilien, alle 622 bisherigen Nicht-Baum-Dateien und die EXE
+bleiben exakt unverändert. Manifest 676 Dateien, Katalog weiterhin 129
+Originale. `tools/forest_testfield_select_trees.py` erzeugt diese explizite
+Variante reproduzierbar aus dem bestehenden Paket. Native Instanz PID 24136
+reagiert; tatsächliche Logzeilen zeigen 44 Schneekappen, Birke A 8698 statt
+689 Schneeflächen-Quellfaces, Kiefer A 7062 statt 984, High-VFX bereit,
+keinen Fehler beim Laden. Dauerhafter Desktop-Starter auf diese Version
+umgestellt. Keine erneute Kompilierung erforderlich. Visuelle Nutzerabnahme
+weiterhin getrennt.
