@@ -635,6 +635,14 @@ if __name__ == "__main__":
     parser.add_argument("--radius-m", type=float, help="Nur für Bericht: Radius überschreiben")
     parser.add_argument("--hex-ziel-m2", type=float, help="Nur für Bericht: Zielfeldfläche überschreiben")
     parser.add_argument("--weltvergleich", action="store_true", help="Vier E90-Referenzfälle zusätzlich zeigen")
+    fleet = parser.add_argument_group("Waldflotte · Modellannahmen für eine Fahrt ab Station")
+    fleet.add_argument("--waldflotte", action="store_true", help="E275 Flächen-, Zeit- und Energievergleich")
+    fleet.add_argument("--anfahrt-m", type=float, default=200.0, help="Strecke je Richtung in m")
+    fleet.add_argument("--einsatz-s", type=float, default=90.0, help="Fahrzeit im Arbeitsgebiet in s")
+    fleet.add_argument("--altanteil", type=float, default=0.1, help="Anteil schon freier Fläche, 0 bis 1")
+    fleet.add_argument("--ueberlappung", type=float, default=0.25, help="Gemeinsamer Spurbereich im Duo, 0 bis 1")
+    fleet.add_argument("--manuell-anteil", type=float, default=0.8, help="Anteil der Zeit mit gedrücktem Auslöser")
+    fleet.add_argument("--rest-m2", type=float, help="Verbleibender Schnee für einen abschließenden Einsatz")
     parser.add_argument("--schichten", action="store_true", help="E93-Material- und Beispielsäulen-Rechnung statt Flächenreport")
     parser.add_argument("--volumen-balance", action="store_true", help="E111 ideale Wärme-, Material-, Kauf- und Bonusgrenzen")
     parser.add_argument("--datei", type=Path, default=DATEI, help="Alternative TOML nur für Vorschau (Spielwerte unverändert)")
@@ -661,7 +669,10 @@ if __name__ == "__main__":
             daten["welt"]["radius_m"] = args.radius_m
         if args.hex_ziel_m2 is not None:
             daten["welt"]["hex_ziel_m2"] = args.hex_ziel_m2
-        if args.expedition_check:
+        if args.waldflotte:
+            from simulation.waldflotte import bericht_waldflotte
+            bericht_waldflotte(daten, args)
+        elif args.expedition_check:
             if expedition_count is None:
                 print("Kein explizites Expeditionsprofil (Legacy).")
             else:
