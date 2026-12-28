@@ -15,6 +15,8 @@ mod global_heat;
 mod global_movement;
 #[path = "../src/forest_planet/global_object_frost.rs"]
 mod global_object_frost;
+#[path = "../src/forest_planet/global_object_heat.rs"]
+mod global_object_heat;
 #[path = "../src/forest_planet/global_peer_movement.rs"]
 mod global_peer_movement;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
@@ -80,7 +82,7 @@ mod global_session_tests {
         fs,
         net::{Ipv4Addr, SocketAddrV4},
         path::{Path, PathBuf},
-        sync::OnceLock,
+        sync::{Arc, OnceLock},
         thread,
         time::{Duration, Instant},
     };
@@ -126,14 +128,14 @@ mod global_session_tests {
         }
     }
     fn world() -> &'static (
-        ForestTerrain,
-        ForestLayout,
+        Arc<ForestTerrain>,
+        Arc<ForestLayout>,
         global_save_adapter::GlobalSaveProfile,
         StorySettings,
     ) {
         static W: OnceLock<(
-            ForestTerrain,
-            ForestLayout,
+            Arc<ForestTerrain>,
+            Arc<ForestLayout>,
             global_save_adapter::GlobalSaveProfile,
             StorySettings,
         )> = OnceLock::new();
@@ -165,7 +167,7 @@ mod global_session_tests {
                 ],
                 planet_completion_reward: 13,
             };
-            (t, l, p, story)
+            (Arc::new(t), Arc::new(l), p, story)
         })
     }
     fn start<'a>(asset: &'a Path, support: &'a WorldSupport, metres: f64) -> SessionStart<'a> {
@@ -341,6 +343,32 @@ mod global_session_tests {
             guest.area_m2().unwrap().to_bits()
         );
     }
+    fn sync_object(
+        host: &mut GlobalSessionBridge,
+        guest: &mut GlobalSessionBridge,
+        hctx: &SessionStart,
+        gctx: &SessionStart,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            frame(host, hctx, Default::default(), 0.);
+            frame(guest, gctx, Default::default(), 0.);
+            if guest.confirmed_object_snapshot().is_some()
+                && guest.confirmed_object_snapshot() == host.confirmed_object_snapshot()
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "object wire timeout: host {:?}, guest {:?}, error {:?}",
+                host.host_object_sent_frontier(),
+                guest.guest_object_generation(),
+                guest.object_wire_error()
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(guest.object_marks().is_none());
+    }
     // Persistence fixture from the real session's paid state, using a stable
     // actually generated cabin id. The dedicated checkpoint CPU gate already
     // reads real authored roof/tree geometry. This test proves session ownership
@@ -457,7 +485,17 @@ mod global_session_tests {
         let mut host = GlobalSessionBridge::fresh_host(&hctx, address).unwrap();
         let mut guest =
             GlobalSessionBridge::join_guest(&gctx, host.join_ticket().unwrap()).unwrap();
+        let (terrain_arc, layout_arc, _, _) = world();
+        guest
+            .enable_guest_object_replication(terrain_arc.clone(), layout_arc.clone())
+            .unwrap();
+        assert!(guest.confirmed_object_read().is_none());
         sync(&mut host, &mut guest, &hctx, &gctx, 1);
+        sync_object(&mut host, &mut guest, &hctx, &gctx);
+        let empty = guest.confirmed_object_snapshot().unwrap();
+        assert_eq!(empty.revision, 0);
+        assert!(empty.entries.is_empty());
+        let generation = guest.guest_object_generation().unwrap();
         assert!(host.enable_guest_pose_replication().is_err());
         guest.enable_guest_pose_replication().unwrap();
         assert!(guest.confirmed_guest_poses().is_none());
@@ -506,6 +544,7 @@ mod global_session_tests {
         assert!(GlobalSessionBridge::resume_solo(&hctx, &path, seq).is_err());
         guest.disconnect_guest().unwrap();
         assert!(guest.surface().is_none());
+        assert!(guest.confirmed_object_read().is_none());
         drop(host);
         let marks = attach_checkpoint_fixture(
             &hctx,
@@ -528,7 +567,13 @@ mod global_session_tests {
         let host_after = after.peers.iter().find(|p| p.peer == 1).unwrap();
         assert_eq!(host_after.session, host_before.session + 1);
         guest.reconnect_guest(host.join_ticket().unwrap()).unwrap();
+        assert!(guest.confirmed_object_snapshot().is_none());
         sync(&mut host, &mut guest, &hctx, &gctx, old_session + 1);
+        sync_object(&mut host, &mut guest, &hctx, &gctx);
+        assert_eq!(guest.confirmed_object_snapshot(), Some(marks.clone()));
+        assert!(guest.confirmed_object_read().is_some());
+        assert!(guest.guest_object_generation().unwrap() > generation);
+        assert_eq!(host.host_object_sent_frontier(), Some((0, marks.revision)));
         let restored = host.capture_checkpoint(hctx.layout).unwrap();
         assert!(
             restored.forest() == cp.forest(),
@@ -543,6 +588,573 @@ mod global_session_tests {
             "SESSION_HOST_CHECKPOINT seq={seq} peer_session={:?} area={} exact=true object_marks_exact=true guest_object_authority=false",
             guest.guest_session(),
             guest.area_m2().unwrap()
+        );
+    }
+}
+
+#[cfg(test)]
+mod real_scene_tests {
+    use super::*;
+    use bevy::{
+        app::TaskPoolPlugin,
+        asset::{AssetPlugin, RenderAssetUsages},
+        ecs::system::SystemState,
+        gltf::gltf,
+        math::DVec3,
+        mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
+        prelude::*,
+        world_serialization::WorldAsset,
+    };
+    use global_decor_render::{
+        DecorBaseSlot, DecorBodyPose, DecorCurrentLod, DecorFrostSlot, DecorMaterials, DecorScene,
+        GlobalDecorRender,
+    };
+    use global_decor_stream::{DecorAnchor, DecorDelta, DecorId, DecorLod, DecorResident};
+    use global_gameplay_runtime::{GlobalGameplayRuntime as Runtime, RuntimeInput, ShopAction};
+    use global_movement::{MovementInput, MovementSettings};
+    use global_object_frost::*;
+    use global_object_heat::*;
+    use global_save_adapter::global_save_profile;
+    use global_session_bridge::*;
+    use layout::{ForestLayout, ForestLayoutSettings};
+    use preview_economy::ForestEconomy;
+    use preview_scene_contact::{SceneContactQuery, SceneContactTag};
+    use preview_snow_coverage::SnowCoverageMode;
+    use preview_story::StorySettings;
+    use preview_streaming_mesh::LocalFrame;
+    use preview_world_placements::place_village;
+    use preview_world_support::WorldSupport;
+    use progression::{VillageMilestone, VillageStatus};
+    use std::{fs, path::PathBuf};
+    use terrain::ForestTerrain;
+    use thaw::{FINE_FACE_RESOLUTION, FrostSurface};
+    fn assets() -> PathBuf {
+        std::env::var_os("FOREST_ASSET_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("assets"))
+    }
+    fn runtime_settings() -> MovementSettings {
+        MovementSettings {
+            walk_speed_m_s: 3.5,
+            sprint_speed_m_s: 6.,
+            crouch_speed_m_s: 1.5,
+            stand_eye_m: 1.68,
+            crouch_eye_m: 0.43,
+            stand_body_m: 1.74,
+            crouch_body_m: 0.65,
+            gravity_m_s2: 9.81,
+            jump_speed_m_s: 4.5,
+            step_height_m: 0.25,
+            max_dt_s: 0.20,
+            max_substep_s: 0.025,
+            max_substep_distance_m: 0.10,
+            max_pitch_rad: 1.35,
+        }
+    }
+    fn root_global(world: &mut World, root: Entity, frame: LocalFrame) -> GlobalTransform {
+        let pose = *world.get::<DecorBodyPose>(root).unwrap();
+        let g = GlobalTransform::from(pose.transform(frame));
+        world
+            .entity_mut(root)
+            .insert((g, InheritedVisibility::VISIBLE));
+        g
+    }
+    fn install_actual_scene(
+        world: &mut World,
+        root: Entity,
+        lod: DecorLod,
+        frame: LocalFrame,
+        frost_shell: bool,
+    ) -> (Entity, Vec<Entity>, usize) {
+        let slot = world
+            .get::<Children>(root)
+            .unwrap()
+            .iter()
+            .find(|&e| {
+                if frost_shell {
+                    world.get::<DecorFrostSlot>(e).is_some()
+                } else {
+                    world.get::<DecorBaseSlot>(e).is_some()
+                }
+            })
+            .unwrap();
+        let scene = world
+            .get::<Children>(slot)
+            .unwrap()
+            .iter()
+            .find(|&e| world.get::<DecorScene>(e).is_some_and(|s| s.lod == lod))
+            .unwrap();
+        let path = world.get::<Name>(scene).unwrap().as_str().to_owned();
+        let data = gltf::Gltf::open(assets().join(&path)).unwrap();
+        let global = root_global(world, root, frame);
+        world.entity_mut(root).insert(DecorCurrentLod(lod));
+        world
+            .entity_mut(slot)
+            .insert((Visibility::Inherited, InheritedVisibility::VISIBLE));
+        world
+            .entity_mut(scene)
+            .insert((Visibility::Inherited, InheritedVisibility::VISIBLE));
+        let mut count = 0;
+        let mut entities = Vec::new();
+        for node in data.nodes() {
+            let Some(mesh) = node.mesh() else {
+                continue;
+            };
+            let parent_of = |child| {
+                data.nodes()
+                    .find(|n| n.children().any(|c| c.index() == child))
+            };
+            let mut mat = Mat4::from_cols_array_2d(&node.transform().matrix());
+            let mut ni = node.index();
+            while let Some(parent) = parent_of(ni) {
+                mat = Mat4::from_cols_array_2d(&parent.transform().matrix()) * mat;
+                ni = parent.index();
+            }
+            let tr = Transform::from_matrix(mat);
+            for primitive in mesh.primitives() {
+                if primitive.mode() != gltf::mesh::Mode::Triangles {
+                    continue;
+                };
+                let r = primitive.reader(|_| data.blob.as_deref());
+                let Some(pos) = r.read_positions().map(|p| p.collect::<Vec<_>>()) else {
+                    continue;
+                };
+                count += pos.len();
+                let indices = r
+                    .read_indices()
+                    .map(|i| i.into_u32().collect())
+                    .unwrap_or_else(|| (0..pos.len() as u32).collect());
+                let mut m = Mesh::new(
+                    PrimitiveTopology::TriangleList,
+                    RenderAssetUsages::MAIN_WORLD,
+                );
+                m.insert_attribute(Mesh::ATTRIBUTE_POSITION, pos);
+                m.insert_indices(Indices::U32(indices));
+                let handle = world.resource_mut::<Assets<Mesh>>().add(m);
+                let e = world
+                    .spawn((
+                        Mesh3d(handle),
+                        Name::new(node.name().unwrap_or("actual node").to_owned()),
+                        tr,
+                        global.mul_transform(tr),
+                        Visibility::Inherited,
+                        InheritedVisibility::VISIBLE,
+                        ChildOf(scene),
+                        SceneContactTag::SolidBlocker,
+                    ))
+                    .id();
+                if frost_shell {
+                    let tag = frost_contact_tag(world, e, SnowCoverageMode::Opaque)
+                        .unwrap()
+                        .unwrap();
+                    world.entity_mut(e).insert(tag);
+                }
+                entities.push(e);
+            }
+        }
+        println!(
+            "E278_ACTUAL_SCENE {path} vertices={count} primitives={}",
+            entities.len()
+        );
+        assert!(count > 100);
+        (scene, entities, count)
+    }
+    fn triangle_sites(world: &World, entities: &[Entity], frame: LocalFrame) -> Vec<DVec3> {
+        let mut result = Vec::new();
+        for &e in entities {
+            let g = world.get::<GlobalTransform>(e).unwrap();
+            let mesh = world
+                .resource::<Assets<Mesh>>()
+                .get(&world.get::<Mesh3d>(e).unwrap().0)
+                .unwrap();
+            let VertexAttributeValues::Float32x3(p) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+            else {
+                continue;
+            };
+            let indices = mesh.indices().unwrap().iter().collect::<Vec<_>>();
+            let stride = (indices.len() / 3 / 18).max(1);
+            for tri in indices.chunks_exact(3).step_by(stride).take(18) {
+                let a = Vec3::from_array(p[tri[0]]);
+                let b = Vec3::from_array(p[tri[1]]);
+                let c = Vec3::from_array(p[tri[2]]);
+                let q = g.transform_point((a + b + c) / 3.);
+                result.push(frame.local_to_body(q.as_dvec3()));
+            }
+        }
+        result
+    }
+    /// Search actual supported nearby standing camera poses, not an invented
+    /// airborne aim or caller-provided hit. Resolve actual shared first hit.
+    fn standing_target(
+        world: &mut World,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        frame: LocalFrame,
+        frost: &FrostSurface,
+        eco: &ForestEconomy,
+        id: DecorId,
+        sites: &[DVec3],
+    ) -> Runtime {
+        let mut state = SystemState::<SceneContactQuery>::new(world);
+        let scene = state.get(world).unwrap();
+        for &p in sites {
+            let radial = p.normalize();
+            let base = LocalFrame::from_radial(p, radial).unwrap();
+            let x = base.local_to_body(DVec3::X) - p;
+            let z = base.local_to_body(DVec3::Z) - p;
+            for d in [3., 5., 7.] {
+                for i in 0..8 {
+                    let angle = i as f64 * std::f64::consts::TAU / 8.;
+                    let tangent = x * angle.cos() + z * angle.sin();
+                    let q = (radial + tangent * d / 2000.).normalize();
+                    let Some(foot) = support.walkable_ground(terrain, q) else {
+                        continue;
+                    };
+                    if support.blocked(foot) {
+                        continue;
+                    }
+                    let eye = foot + q * 1.68;
+                    let forward = (p - eye).normalize();
+                    let pitch = forward.dot(q).asin();
+                    if pitch.abs() > 1.35 {
+                        continue;
+                    }
+                    let Some(heading) = (forward - q * forward.dot(q)).try_normalize() else {
+                        continue;
+                    };
+                    let Ok(r) = Runtime::new(
+                        terrain,
+                        support,
+                        q,
+                        heading,
+                        pitch,
+                        runtime_settings(),
+                        0.15,
+                    ) else {
+                        continue;
+                    };
+                    let camera = r.camera();
+                    let aim = BodyHeatAim {
+                        frame,
+                        origin: camera.origin_body,
+                        forward: camera.forward,
+                        eye_height_m: 0.,
+                    };
+                    if let Ok(HeatTarget::Object(hit)) = resolve_heat_target(
+                        world,
+                        &scene,
+                        terrain,
+                        frost,
+                        eco.selected(),
+                        aim,
+                        0.15,
+                    ) {
+                        if hit.site.id == id {
+                            return r;
+                        }
+                    }
+                }
+            }
+        }
+        panic!("no real reachable object camera for {id:?}");
+    }
+    fn scene_frame(
+        s: &mut GlobalSessionBridge,
+        w: &mut World,
+        frame: LocalFrame,
+        ctx: &SessionStart,
+        input: RuntimeInput,
+        dt: f64,
+    ) -> SessionSceneTick {
+        let mut state = SystemState::<SceneContactQuery>::new(w);
+        let query = state.get(w).unwrap();
+        let out = s
+            .tick_solo_scene(
+                w,
+                &query,
+                frame,
+                ctx.terrain,
+                ctx.support,
+                SessionFrameInput {
+                    local: input,
+                    ..Default::default()
+                },
+                dt,
+                |_, _| false,
+            )
+            .unwrap();
+        assert!(
+            out.session.authority_fault.is_none(),
+            "{:?}",
+            out.session.authority_fault
+        );
+        out
+    }
+    #[test]
+    fn real_solo_roof_scene_heat_and_ground_share_checkpoint_authority() {
+        let t = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap();
+        let profile = global_save_profile(&t, &layout, 0.15).unwrap();
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let village = place_village(&layout, &t, home.id).unwrap();
+        let mut support = WorldSupport::default();
+        support.load_for_layout(&t, &layout, &village).unwrap();
+        let b = village
+            .buildings
+            .iter()
+            .find(|b| b.model.contains("haeuser/huette_"))
+            .unwrap()
+            .clone();
+        let building = DecorResident {
+            anchor: DecorAnchor::Building(b),
+            lod: DecorLod::Lod0,
+        };
+        let id = building.id();
+        let frame = LocalFrame::from_radial(home.ground_position, home.direction).unwrap();
+        let mut app = App::new();
+        app.add_plugins((
+            TaskPoolPlugin::default(),
+            AssetPlugin {
+                file_path: assets().to_string_lossy().into_owned(),
+                ..default()
+            },
+        ));
+        app.init_asset::<WorldAsset>().init_asset::<Mesh>();
+        let mats = DecorMaterials {
+            cube: Handle::default(),
+            step: Handle::default(),
+        };
+        let mut render = GlobalDecorRender::default();
+        render
+            .apply(
+                app.world_mut(),
+                &DecorDelta {
+                    added: vec![building],
+                    ..default()
+                },
+                &support,
+                &t,
+                frame,
+                &mats,
+                |_, _, _| Err("roads".into()),
+            )
+            .unwrap();
+        let root = render.root(id).unwrap();
+        let _ = install_actual_scene(app.world_mut(), root, DecorLod::Lod0, frame, false);
+        let (_, roof_nodes, _) =
+            install_actual_scene(app.world_mut(), root, DecorLod::Lod0, frame, true);
+        let roof_nodes = roof_nodes
+            .into_iter()
+            .filter(|&e| {
+                app.world()
+                    .get::<Name>(e)
+                    .is_some_and(|n| n.as_str().starts_with("Frost_Dach"))
+            })
+            .collect::<Vec<_>>();
+        assert!(!roof_nodes.is_empty());
+        let sites = triangle_sites(app.world(), &roof_nodes, frame);
+        let asset_root = assets();
+        let mut catalog = ForestEconomy::load(&asset_root, true).unwrap();
+        catalog.purchase(8).unwrap();
+        catalog.select(8);
+        let fresh = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let candidate = standing_target(
+            app.world_mut(),
+            &t,
+            &support,
+            frame,
+            &fresh,
+            &catalog,
+            id,
+            &sites,
+        );
+        let m = candidate.movement();
+        let spawn = SessionSpawn {
+            direction: m.direction(),
+            heading: m.heading(),
+            pitch: m.pitch(),
+            movement_settings: runtime_settings(),
+        };
+        drop(catalog);
+        drop(fresh);
+        let story = StorySettings {
+            village_region_extra_m: 0.,
+            village_milestones: vec![
+                VillageMilestone {
+                    id: 8,
+                    threshold_ppm: 1,
+                    status: VillageStatus::LightsOn,
+                    reward: 3,
+                },
+                VillageMilestone {
+                    id: 9,
+                    threshold_ppm: 8,
+                    status: VillageStatus::Habitable,
+                    reward: 5,
+                },
+                VillageMilestone {
+                    id: 10,
+                    threshold_ppm: 1_000_000,
+                    status: VillageStatus::Restored,
+                    reward: 7,
+                },
+            ],
+            planet_completion_reward: 13,
+        };
+        let ctx = SessionStart {
+            profile: &profile,
+            terrain: &t,
+            layout: &layout,
+            support: &support,
+            spawn,
+            story_settings: &story,
+            asset_root: &asset_root,
+            sandbox: true,
+        };
+        let mut solo = GlobalSessionBridge::fresh_solo(&ctx).unwrap();
+        let buy = scene_frame(
+            &mut solo,
+            app.world_mut(),
+            frame,
+            &ctx,
+            RuntimeInput {
+                shop_open: true,
+                shop_allowed: true,
+                shop: Some(ShopAction::PurchaseAndSelect(8)),
+                ..Default::default()
+            },
+            0.,
+        );
+        assert!(
+            matches!(buy.session.authority,SessionFrameAuthority::Solo(r) if r.shop.as_ref().unwrap().as_ref().unwrap().purchased)
+        );
+        let before = solo.surface().unwrap().snapshot();
+        let wallet = solo.economy().unwrap().balance();
+        let mut consumed = 0;
+        let mut changed = 0;
+        let hold = RuntimeInput {
+            heat_held: true,
+            ..Default::default()
+        };
+        for _ in 0..7 {
+            let r = scene_frame(&mut solo, app.world_mut(), frame, &ctx, hold, 0.2);
+            assert!(r.session.story_outcomes.is_empty());
+            assert!(
+                matches!(r.session.authority,SessionFrameAuthority::Solo(ref s) if s.heat.receipts.is_empty() && s.heat.rejected.is_none())
+            );
+            consumed += r.consumed_pulses;
+            assert_eq!(r.consumed_pulses, r.object_outcomes.len());
+            for o in r.object_outcomes {
+                if let ObjectContactOutcome::Object(h) = o.outcome {
+                    assert_eq!(h.site.id, id);
+                }
+                if o.changed {
+                    changed += 1;
+                }
+            }
+        }
+        assert!(consumed >= 20 && changed > 0 && changed < consumed);
+        let marks = solo.confirmed_object_snapshot().unwrap();
+        assert_eq!(marks.revision, changed as u64);
+        assert_eq!(solo.surface().unwrap().snapshot(), before);
+        assert_eq!(solo.economy().unwrap().balance(), wallet);
+        assert_eq!(solo.area_m2(), Some(0.));
+        assert_eq!(solo.source_sequence(), Some(0));
+        let path = std::env::temp_dir().join(format!(
+            "E249-scene-solo-{}-{}.forest-globe-checkpoint",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        solo.save_checkpoint(&path, &layout).unwrap();
+        let saved = solo.capture_checkpoint(&layout).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        drop(solo);
+        let mut solo = GlobalSessionBridge::resume_solo(&ctx, &path, 0).unwrap();
+        assert_eq!(solo.capture_checkpoint(&layout).unwrap(), saved);
+        assert_eq!(solo.confirmed_object_snapshot(), Some(marks.clone()));
+        let repeat = scene_frame(&mut solo, app.world_mut(), frame, &ctx, hold, 0.2);
+        assert!(repeat.consumed_pulses > 0 && repeat.object_outcomes.iter().all(|o| !o.changed));
+        assert_eq!(solo.confirmed_object_snapshot(), Some(marks.clone()));
+        solo.save_checkpoint(&path, &layout).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        scene_frame(
+            &mut solo,
+            app.world_mut(),
+            frame,
+            &ctx,
+            RuntimeInput {
+                shop_open: true,
+                shop_allowed: true,
+                shop: Some(ShopAction::Select(0)),
+                ..Default::default()
+            },
+            0.,
+        );
+        // Move physically away from the same real roof, then point down. No
+        // standalone runtime/new wallet; the existing Solo session keeps both.
+        for _ in 0..6 {
+            let out = scene_frame(
+                &mut solo,
+                app.world_mut(),
+                frame,
+                &ctx,
+                RuntimeInput {
+                    movement: MovementInput {
+                        forward: -1.,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                0.2,
+            );
+            assert_eq!(out.consumed_pulses, 0);
+        }
+        let pitch = solo.runtime().movement().pitch();
+        let mut paid = 0.;
+        let mut observed = 0;
+        for i in 0..12 {
+            let out = scene_frame(
+                &mut solo,
+                app.world_mut(),
+                frame,
+                &ctx,
+                RuntimeInput {
+                    heat_held: true,
+                    movement: MovementInput {
+                        pitch_rad: if i == 0 { -1.30 - pitch } else { 0. },
+                        forward: -0.2,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                0.2,
+            );
+            observed += out.session.story_outcomes.len();
+            if let SessionFrameAuthority::Solo(r) = out.session.authority {
+                paid += r.heat.newly_thawed_m2();
+            } else {
+                panic!("not solo")
+            }
+        }
+        assert!(
+            paid >= 0.0099 && observed > 0,
+            "paid={paid} observed={observed}"
+        );
+        assert_eq!(solo.area_m2(), Some(paid));
+        assert_eq!(solo.source_sequence(), Some(observed as u64));
+        assert_eq!(solo.confirmed_object_snapshot(), Some(marks));
+        assert!(solo.economy().unwrap().balance() > wallet);
+        solo.save_checkpoint(&path, &layout).unwrap();
+        let cp = solo.capture_checkpoint(&layout).unwrap();
+        let restored = GlobalSessionBridge::resume_solo(&ctx, &path, observed as u64).unwrap();
+        assert_eq!(restored.capture_checkpoint(&layout).unwrap(), cp);
+        fs::remove_file(path).unwrap();
+        println!(
+            "E249_SOLO_REAL_SCENE object_consumed={consumed} changed={changed} object_paid=0 ground={paid:.9} story={observed} atomic_exact=true"
         );
     }
 }

@@ -14,19 +14,23 @@ use crate::{
     },
     global_coop_adapter::{
         GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GuestFrameResult, HostFrameInput,
-        HostFrameResult, HostView, TrustedGuestView,
+        HostFrameResult, HostView, TrustedGuestView, object_delta_to_wire, object_mark_from_wire,
+        object_snapshot_from_wire,
     },
     global_gameplay_runtime::{
         GlobalGameplayRuntime, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
         RuntimeTick, ShopAction, ShopOutcome,
     },
     global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
-    global_object_frost::{GlobalObjectMarks, GroundWitness, ObjectMarkResult},
+    global_object_frost::{
+        ConfirmedObjectFrostRead, GlobalObjectMarks, GroundWitness, ObjectMarkEntry,
+        ObjectMarkResult, ObjectMarkSnapshot,
+    },
     global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
     global_story_adapter::GlobalStoryAdapter,
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::JoinTicket,
+    preview_coop::{GuestEvent, HostEvent, JoinTicket},
     preview_economy::ForestEconomy,
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
@@ -35,18 +39,25 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+    transport::{ObjectHostPacket, SessionBinding},
 };
 use bevy::{
     math::DVec3,
     prelude::{Resource, World},
 };
 pub use object_heat_dispatch::HeatTarget as SessionHeatTarget;
+// Same existing validated guest replica source, available to standalone
+// session examples without requiring a second top-level module declaration.
+#[path = "global_object_replica.rs"]
+mod session_object_replica;
 use object_heat_dispatch::{
     BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
 };
+use session_object_replica::{GuestObjectReplica, ObjectMarkEdit, ObjectReplicaDelta};
 use std::{
     net::SocketAddrV4,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -181,6 +192,162 @@ pub struct SessionSceneTick {
     pub no_change_pulses: usize,
 }
 
+/// Cache only the exact last successfully enqueued object snapshot and
+/// authenticated binding. Never mutate marks or store a second paid authority.
+#[derive(Default)]
+struct HostObjectPublication {
+    binding: Option<SessionBinding>,
+    sent: Option<ObjectMarkSnapshot>,
+}
+impl HostObjectPublication {
+    fn publish(
+        &mut self,
+        host: &mut GlobalCoopHost,
+        marks: &GlobalObjectMarks,
+        frame: &HostFrameResult,
+    ) -> Result<(), String> {
+        for event in &frame.network_events {
+            match event {
+                HostEvent::Connected(binding) => {
+                    self.binding = Some(*binding);
+                    self.sent = None;
+                }
+                HostEvent::Disconnected(_) => {
+                    self.binding = None;
+                    self.sent = None;
+                }
+                _ => {}
+            }
+        }
+        if !host.object_replication_requested() {
+            self.sent = None;
+            return Ok(());
+        }
+        let binding = self
+            .binding
+            .ok_or("object publication has no authenticated host binding")?;
+        let frontier = host.object_sent_frontier();
+        match (&self.sent, frontier) {
+            (None, None) => {
+                let snapshot = marks.snapshot();
+                if host.publish_object_snapshot(binding, &snapshot)? {
+                    self.sent = Some(snapshot);
+                }
+                return Ok(());
+            }
+            (Some(old), Some((_, revision))) if old.revision == revision => {}
+            _ => return Err(
+                "host object publication frontier diverged from last enqueued canonical snapshot"
+                    .into(),
+            ),
+        }
+        let previous = self.sent.as_ref().unwrap();
+        if previous.revision == marks.revision() {
+            return Ok(());
+        }
+        let snapshot = marks.snapshot();
+        let delta = ObjectReplicaDelta::between(previous, &snapshot)
+            .map_err(|e| {
+                format!("object successor requires fresh session, not a truncated delta: {e:?}")
+            })?
+            .ok_or("changed object revision without canonical edits")?;
+        let wire = object_delta_to_wire(
+            delta.base_revision,
+            delta.revision,
+            delta.edits.into_iter().map(|edit| {
+                (
+                    edit.index,
+                    ObjectMarkEntry {
+                        id: edit.id,
+                        point_m: edit.point_m,
+                        radius_m: edit.radius_m,
+                    },
+                )
+            }),
+        )?;
+        if host.publish_object_delta(binding, wire)? {
+            self.sent = Some(snapshot);
+        }
+        Ok(())
+    }
+}
+struct GuestObjectState {
+    terrain: Arc<ForestTerrain>,
+    layout: Arc<ForestLayout>,
+    replica: Option<GuestObjectReplica>,
+}
+impl GuestObjectState {
+    fn bind(&mut self, binding: SessionBinding) -> Result<(), String> {
+        if let Some(replica) = &mut self.replica {
+            if replica.binding() != binding {
+                replica
+                    .begin_session(binding)
+                    .map_err(|e| format!("object replica session: {e:?}"))?;
+            }
+        } else {
+            self.replica = Some(
+                GuestObjectReplica::new(binding, self.terrain.clone(), self.layout.clone())
+                    .map_err(|e| format!("object replica binding: {e:?}"))?,
+            );
+        }
+        Ok(())
+    }
+    fn accept(&mut self, binding: SessionBinding, packet: &ObjectHostPacket) -> Result<(), String> {
+        let replica = self
+            .replica
+            .as_mut()
+            .ok_or("object packet before authenticated guest binding")?;
+        match packet {
+            ObjectHostPacket::Snapshot { sequence, snapshot } => replica.install_snapshot(
+                binding,
+                *sequence,
+                object_snapshot_from_wire(snapshot.clone()),
+            ),
+            ObjectHostPacket::Delta { sequence, delta } => {
+                let edits = delta
+                    .edits
+                    .iter()
+                    .map(|edit| {
+                        let row = object_mark_from_wire(edit.mark);
+                        ObjectMarkEdit {
+                            id: row.id,
+                            index: edit.index,
+                            point_m: row.point_m,
+                            radius_m: row.radius_m,
+                        }
+                    })
+                    .collect();
+                replica.apply_delta(
+                    binding,
+                    *sequence,
+                    ObjectReplicaDelta {
+                        base_revision: delta.base_revision,
+                        revision: delta.revision,
+                        edits,
+                    },
+                )
+            }
+        }
+        .map_err(|e| format!("canonical object replica rejected authenticated packet: {e:?}"))
+    }
+    fn current(
+        &self,
+        guest: &GlobalCoopGuest,
+        binding: Option<SessionBinding>,
+    ) -> Option<&GuestObjectReplica> {
+        guest.surface()?;
+        let replica = self.replica.as_ref()?;
+        let confirmed = replica.read()?;
+        if binding != Some(replica.binding())
+            || guest.object_received_frontier()
+                != Some((replica.accepted_sequence()?, confirmed.revision()))
+        {
+            return None;
+        }
+        Some(replica)
+    }
+}
+
 /// Bevy entry installs this ONE Resource and calls tick once in the existing
 /// simulation order. Do not separately schedule solo runtime heat, host poll,
 /// wallet mutation or story tick. F5 calls save_checkpoint *after* tick.
@@ -193,6 +360,10 @@ pub struct GlobalSessionBridge {
     runtime: GlobalGameplayRuntime,
     authority: SessionAuthority,
     fault: Option<String>,
+    host_objects: HostObjectPublication,
+    guest_binding: Option<SessionBinding>,
+    guest_objects: Option<GuestObjectState>,
+    object_wire_error: Option<String>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -208,6 +379,10 @@ impl GlobalSessionBridge {
             runtime,
             authority,
             fault: None,
+            host_objects: HostObjectPublication::default(),
+            guest_binding: None,
+            guest_objects: None,
+            object_wire_error: None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -383,8 +558,7 @@ impl GlobalSessionBridge {
             None
         }
     }
-    /// Only authority-owned marks are readable. Guests receive no fabricated
-    /// visual marks (the existing replica protocol carries ground only).
+    /// Legacy authority-only read. A guest never owns or mutates these marks.
     pub fn object_marks(&self) -> Option<&GlobalObjectMarks> {
         match &self.authority {
             SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
@@ -393,6 +567,89 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest { .. } => None,
         }
     }
+    /// Immutable current confirmed object presentation for every role. Guest
+    /// is hidden until authenticated v4 snapshot/delta passed canonical ID,
+    /// revision and sequence validation; no stale/default frozen substitute.
+    pub fn confirmed_object_read(&self) -> Option<&dyn ConfirmedObjectFrostRead> {
+        match &self.authority {
+            SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
+                Some(marks)
+            }
+            SessionAuthority::Guest { guest } => self
+                .guest_objects
+                .as_ref()?
+                .current(guest, self.guest_binding)?
+                .read(),
+        }
+    }
+    pub fn confirmed_object_snapshot(&self) -> Option<ObjectMarkSnapshot> {
+        match &self.authority {
+            SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
+                Some(marks.snapshot())
+            }
+            SessionAuthority::Guest { guest } => self
+                .guest_objects
+                .as_ref()?
+                .current(guest, self.guest_binding)?
+                .snapshot(),
+        }
+    }
+    pub fn guest_object_generation(&self) -> Option<u64> {
+        let SessionAuthority::Guest { guest } = &self.authority else {
+            return None;
+        };
+        Some(
+            self.guest_objects
+                .as_ref()?
+                .current(guest, self.guest_binding)?
+                .generation(),
+        )
+    }
+    pub fn host_object_sent_frontier(&self) -> Option<(u64, u64)> {
+        let SessionAuthority::Host { host, .. } = &self.authority else {
+            return None;
+        };
+        host.object_sent_frontier()
+    }
+    pub fn object_wire_error(&self) -> Option<&str> {
+        self.object_wire_error.as_deref()
+    }
+    /// Explicit native opt-in using the SAME existing immutable terrain/layout
+    /// Arcs (not copied/regenerated). Exact save-profile match required. Can
+    /// be called before Welcome; Ready/rejoin automatically re-enables v4.
+    pub fn enable_guest_object_replication(
+        &mut self,
+        terrain: Arc<ForestTerrain>,
+        layout: Arc<ForestLayout>,
+    ) -> Result<(), String> {
+        let SessionAuthority::Guest { guest } = &mut self.authority else {
+            return Err("only guest may opt into object replication".into());
+        };
+        if crate::global_save_adapter::global_save_profile(
+            &terrain,
+            &layout,
+            self.profile.identity().nominal_frost_thickness_m,
+        )? != self.profile
+        {
+            return Err("foreign object replica world profile".into());
+        }
+        if self.guest_objects.is_none() {
+            self.guest_objects = Some(GuestObjectState {
+                terrain,
+                layout,
+                replica: None,
+            });
+        }
+        if let Some(binding) = self.guest_binding {
+            let state = self.guest_objects.as_mut().unwrap();
+            state.bind(binding)?;
+            if guest.surface().is_some() && !guest.object_replication_enabled() {
+                guest.enable_object_replication()?;
+            }
+        }
+        Ok(())
+    }
+
     /// Confirm the actual currently visible object contact with the already
     /// consumed positive visual budget from the existing authority heat cadence.
     /// No new timer, receipt, payment, remote packet, or fabricated mark.
@@ -478,7 +735,10 @@ impl GlobalSessionBridge {
     }
     pub fn reconnect_guest(&mut self, ticket: JoinTicket) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
-            guest.reconnect(ticket)
+            guest.reconnect(ticket)?;
+            self.guest_binding = None;
+            self.object_wire_error = None;
+            Ok(())
         } else {
             Err("only guest reconnect is valid".into())
         }
@@ -486,6 +746,7 @@ impl GlobalSessionBridge {
     pub fn disconnect_guest(&mut self) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.disconnect();
+            self.guest_binding = None;
             Ok(())
         } else {
             Err("only guest disconnect is valid".into())
@@ -756,7 +1017,7 @@ impl GlobalSessionBridge {
                     authority_fault: fault.clone(),
                 }
             }
-            SessionAuthority::Host { host, story, .. } => {
+            SessionAuthority::Host { host, story, marks } => {
                 let enabled = input.local.controls_enabled && !input.local.shop_open;
                 let motion = if enabled {
                     input.local.movement
@@ -829,6 +1090,14 @@ impl GlobalSessionBridge {
                     fault =
                         Some("host story source frontier diverged from authority sequence".into());
                 }
+                // Only canonical stored host marks can publish. If a changed
+                // frontier cannot be sent, stop rather than truncate/replay.
+                if fault.is_none() {
+                    if let Err(e) = self.host_objects.publish(host, marks, &network) {
+                        self.object_wire_error = Some(e.clone());
+                        fault = Some(format!("object publication fault: {e}"));
+                    }
+                }
                 // No purchases after a broken story frontier; earlier paid
                 // receipts are returned, never falsely rolled back.
                 let shop = input.local.shop.map(|action| {
@@ -853,6 +1122,47 @@ impl GlobalSessionBridge {
             }
             SessionAuthority::Guest { guest } => {
                 let network = guest.poll();
+                let object_result = (|| -> Result<(), String> {
+                    for event in &network.events {
+                        match event {
+                            GuestEvent::Ready(binding) => {
+                                self.guest_binding = Some(*binding);
+                                if let Some(state) = &mut self.guest_objects {
+                                    state.bind(*binding)?;
+                                }
+                            }
+                            GuestEvent::Disconnected(_) => {
+                                self.guest_binding = None;
+                            }
+                            GuestEvent::ObjectPacket { binding, packet } => {
+                                if self.guest_binding != Some(*binding) {
+                                    return Err(
+                                        "object packet from noncurrent guest binding".into()
+                                    );
+                                }
+                                self.guest_objects
+                                    .as_mut()
+                                    .ok_or("unsolicited session object packet")?
+                                    .accept(*binding, packet)?;
+                            }
+                            _ => {}
+                        }
+                    }
+                    if self.guest_objects.is_some()
+                        && self.guest_binding.is_some()
+                        && guest.surface().is_some()
+                        && !guest.object_replication_enabled()
+                    {
+                        guest.enable_object_replication()?;
+                    }
+                    Ok(())
+                })();
+                if let Err(e) = object_result {
+                    guest.disconnect();
+                    self.guest_binding = None;
+                    self.object_wire_error = Some(e.clone());
+                    return Err(e);
+                }
                 let enabled = guest.surface().is_some()
                     && input.local.controls_enabled
                     && !input.local.shop_open;
