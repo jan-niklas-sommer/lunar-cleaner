@@ -4,10 +4,12 @@
 //! visible contact/pose/equipment. Guest requests never set those.
 use super::{
     preview_economy::ForestEconomy,
+    preview_persistence::{self, LoadedPreview},
     replica::{
         AuthorizedThaw, CommandId, FrostGuest, FrostHost, GuestResult, HostResult, ReplicaDelta,
         ReplicaError, ReplicaSnapshot, WorldIdentity,
     },
+    save::{ForestSave, ForestWallet, ForestWorldIdentity},
     thaw::FrostSurface,
     transport::{self, GuestHeatIntent, GuestRequest, HostHeatGrant, HostPacket, SessionBinding},
 };
@@ -606,6 +608,19 @@ pub enum GuestEvent {
     Error(String),
 }
 
+/// Durable counterpart to the ordinary `.forest-preview` save. It freezes the
+/// authenticated replica frontier *and* the exact saved wallet/config identity.
+/// Keep this private beside the same authoritative save, not in player UI.
+/// Neither a newer/older wallet with equal paid area nor a differently shaped
+/// mask with equal area may silently resume this network session.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PreviewCoopResume {
+    snapshot: ReplicaSnapshot,
+    save_world: ForestWorldIdentity,
+    wallet: ForestWallet,
+    economy_profile: u64,
+}
+
 #[derive(Resource)]
 pub struct PreviewCoopHost {
     link: Link,
@@ -672,6 +687,66 @@ impl PreviewCoopHost {
             true,
         )
     }
+    /// Capture both durable records from one immutable host tick. The caller
+    /// must persist them together or fail closed on a dangling/mismatched pair.
+    /// A valid solo save alone intentionally cannot restore a session frontier.
+    pub fn capture_resume(
+        &self,
+        save_world: &ForestWorldIdentity,
+        economy: &ForestEconomy,
+    ) -> Result<(ForestSave, PreviewCoopResume), String> {
+        self.assert_ledger(economy)?;
+        let saved = preview_persistence::capture_preview(save_world, self.surface(), economy)?;
+        let snapshot = self.snapshot();
+        if saved.frost != snapshot.frost
+            || saved.wallet.paid_area_m2.to_bits() != snapshot.authoritative_area_m2.to_bits()
+        {
+            return Err("Forest coop save does not match the exact authority frontier".into());
+        }
+        let resume = PreviewCoopResume {
+            snapshot,
+            save_world: saved.world.clone(),
+            wallet: saved.wallet.clone(),
+            economy_profile: self.profile,
+        };
+        Ok((saved, resume))
+    }
+
+    /// Accept a freshly validated loaded preview only if the complete frost,
+    /// wallet, config and network world match this captured resume witness.
+    /// Validation runs before any listener starts; on success both the owned
+    /// restored economy and host are returned without replaying receipts.
+    pub fn restore_resume(
+        address: SocketAddrV4,
+        expected_network_world: WorldIdentity,
+        expected_save_world: &ForestWorldIdentity,
+        resume: PreviewCoopResume,
+        loaded: LoadedPreview,
+    ) -> Result<(Self, ForestEconomy), String> {
+        if resume.snapshot.world != expected_network_world
+            || &resume.save_world != expected_save_world
+        {
+            return Err("Forest coop resume world identity mismatch".into());
+        }
+        let saved = preview_persistence::capture_preview(
+            expected_save_world,
+            &loaded.frost,
+            &loaded.economy,
+        )?;
+        if resume.wallet != saved.wallet
+            || resume.economy_profile != economy_profile(&loaded.economy)
+            || resume.snapshot.frost != saved.frost
+            || resume.snapshot.authoritative_area_m2.to_bits() != loaded.paid_area_m2.to_bits()
+            || resume.wallet.paid_area_m2.to_bits() != loaded.paid_area_m2.to_bits()
+        {
+            return Err(
+                "Forest coop resume frost/wallet/config does not match saved checkpoint".into(),
+            );
+        }
+        let host = Self::restore(address, resume.snapshot, &loaded.economy)?;
+        Ok((host, loaded.economy))
+    }
+
     fn start(
         address: SocketAddrV4,
         world: WorldIdentity,
@@ -1255,6 +1330,8 @@ mod tests {
     impl Drop for TempBalance {
         fn drop(&mut self) {
             let _ = fs::remove_file(self.0.join("balancing.toml"));
+            let _ = fs::remove_file(self.0.join("coop.forest-preview"));
+            let _ = fs::remove_file(self.0.join("coop-resume.bin"));
             let _ = fs::remove_dir(&self.0);
         }
     }
@@ -1489,6 +1566,165 @@ mod tests {
             money.area()
         );
     }
+    #[test]
+    fn persisted_exact_coop_checkpoint_rejects_mismatches_and_overlap_after_rejoin() {
+        use super::super::{preview_persistence, save, terrain::ForestTerrain};
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, false).unwrap();
+        let mut host = host(&money);
+        let mut guest = PreviewCoopGuest::connect(host.join_ticket()).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.binding().is_some()
+        });
+
+        // The seam touches two cube faces, so equal receipt totals alone are
+        // not proof of replicated geometry. Both independent player gates
+        // can act; the second fresh command on the same cap must earn zero.
+        let direction = DVec3::new(1.0, 1.0, 0.0).normalize();
+        let partial = (direction + DVec3::Z * (0.035 / 2000.0)).normalize();
+        host.set_peer_aim(HOST_PEER, Some(aim(direction, 0.4, 0)))
+            .unwrap();
+        let first = host.submit_local(&mut money, direction).unwrap();
+        assert!((0.0099..=0.01).contains(&first.credited_m2));
+        let paid_first = money.area();
+        let mask_first = host.surface().snapshot();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 1 && g.sequence() == Some(1)
+        });
+        host.set_peer_aim(GUEST_PEER, Some(aim(direction, 0.4, 0)))
+            .unwrap();
+        assert_eq!(guest.send_heat(direction).unwrap(), 1);
+        let mut zero_received = false;
+        pump(&mut host, &mut guest, &mut money, |h, g, events, _| {
+            zero_received |= events.iter().any(|e| matches!(e, HostEvent::Heat(action) if action.denial.is_none() && action.credited_m2 == 0.0));
+            h.sequence() == 2 && g.sequence() == Some(2)
+        });
+        assert!(zero_received);
+        assert_eq!(money.area().to_bits(), paid_first.to_bits());
+        assert_eq!(host.surface().snapshot(), mask_first);
+        assert_eq!(guest.surface().unwrap().snapshot(), mask_first);
+
+        // With the full configured breath cadence elapsed, a shifted, partly
+        // overlapping cap legitimately pays only its remaining frozen area.
+        let (_, cadence) = money.server_pulse_profile(0).unwrap();
+        host.poll(cadence, &mut money);
+        host.set_peer_aim(GUEST_PEER, Some(aim(partial, 0.4, 0)))
+            .unwrap();
+        guest.send_heat(partial).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 3 && g.sequence() == Some(3)
+        });
+        let total = money.area();
+        assert!(total > paid_first && total - paid_first < paid_first);
+        let canonical = host.surface().snapshot();
+        assert_eq!(guest.surface().unwrap().snapshot(), canonical);
+        assert_eq!(guest.area_m2().unwrap().to_bits(), total.to_bits());
+
+        // Serialize the actual normal preview save and its separate resume
+        // witness, then throw away the original host and wallet. No synthetic
+        // balance or in-memory host state survives this restore.
+        let earth = ForestTerrain::new(42, 2000.0).unwrap();
+        let save_world =
+            preview_persistence::preview_world_identity(&earth, DVec3::Y, 140.0, 0.15).unwrap();
+        let (save_record, resume) = host.capture_resume(&save_world, &money).unwrap();
+        let save_path = assets.0.join("coop.forest-preview");
+        let resume_path = assets.0.join("coop-resume.bin");
+        save::write_atomic(&save_path, &save_record).unwrap();
+        fs::write(&resume_path, postcard::to_stdvec(&resume).unwrap()).unwrap();
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+        let load = || {
+            preview_persistence::load_preview(&save_path, &save_world, &assets.0, false).unwrap()
+        };
+        let read_resume = || -> PreviewCoopResume {
+            postcard::from_bytes(&fs::read(&resume_path).unwrap()).unwrap()
+        };
+        assert_eq!(read_resume(), resume);
+        let mut wrong_profile = read_resume();
+        wrong_profile.economy_profile ^= 1;
+        assert!(
+            PreviewCoopHost::restore_resume(address, world(), &save_world, wrong_profile, load())
+                .is_err()
+        );
+        let mut wrong_wallet = read_resume();
+        wrong_wallet.wallet.selected_tool = "feuerstock".into();
+        assert!(
+            PreviewCoopHost::restore_resume(address, world(), &save_world, wrong_wallet, load())
+                .is_err()
+        );
+        let mut wrong_mask = read_resume();
+        // Opposite faces have the same cell solid angles at equal x/y. A
+        // geometrically valid different mask with exactly the same area must
+        // not resume against this save, even though replica validation alone
+        // accepts it (and its scalar matches the wallet).
+        use super::super::thaw::FrostFace;
+        for tile in &mut wrong_mask.snapshot.frost.tiles {
+            tile.key.face = match tile.key.face {
+                FrostFace::PosX => FrostFace::NegX,
+                FrostFace::NegX => FrostFace::PosX,
+                FrostFace::PosY => FrostFace::NegY,
+                FrostFace::NegY => FrostFace::PosY,
+                FrostFace::PosZ => FrostFace::NegZ,
+                FrostFace::NegZ => FrostFace::PosZ,
+            };
+        }
+        wrong_mask.snapshot.frost.tiles.sort_by_key(|tile| tile.key);
+        assert_ne!(wrong_mask.snapshot.frost, canonical);
+        let different_valid_replica = FrostHost::restore(wrong_mask.snapshot.clone()).unwrap();
+        assert_eq!(different_valid_replica.area_m2().to_bits(), total.to_bits());
+        assert!(
+            PreviewCoopHost::restore_resume(address, world(), &save_world, wrong_mask, load())
+                .is_err()
+        );
+        assert!(
+            PreviewCoopHost::restore_resume(
+                address,
+                WorldIdentity {
+                    epoch: 99,
+                    ..world()
+                },
+                &save_world,
+                read_resume(),
+                load()
+            )
+            .is_err()
+        );
+        let balance = money.balance();
+        guest.disconnect();
+        drop(host);
+        drop(money);
+        let (mut host, mut money) =
+            PreviewCoopHost::restore_resume(address, world(), &save_world, read_resume(), load())
+                .unwrap();
+        assert_eq!(money.area().to_bits(), total.to_bits());
+        assert_eq!(money.balance().to_bits(), balance.to_bits());
+        assert_eq!(host.surface().snapshot(), canonical);
+        guest.reconnect(host.join_ticket()).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.active_binding().is_some_and(|x| x.session == 2)
+                && g.binding().is_some_and(|x| x.session == 2)
+        });
+        assert_eq!(guest.sequence(), Some(3));
+        assert_eq!(guest.surface().unwrap().snapshot(), canonical);
+        host.poll(cadence, &mut money);
+        host.set_peer_aim(GUEST_PEER, Some(aim(partial, 0.4, 0)))
+            .unwrap();
+        assert_eq!(guest.send_heat(partial).unwrap(), 1);
+        let mut restored_zero = false;
+        pump(&mut host, &mut guest, &mut money, |h, g, events, _| {
+            restored_zero |= events.iter().any(|e| matches!(e, HostEvent::Heat(action) if action.denial.is_none() && action.credited_m2 == 0.0));
+            h.sequence() == 4 && g.sequence() == Some(4)
+        });
+        assert!(restored_zero);
+        assert_eq!(money.area().to_bits(), total.to_bits());
+        assert_eq!(money.balance().to_bits(), balance.to_bits());
+        assert_eq!(host.surface().snapshot(), canonical);
+        assert_eq!(guest.surface().unwrap().snapshot(), canonical);
+        println!(
+            "FOREST_PREVIEW_COOP_DISK_REJOIN first={paid_first:.9} partial={:.9} total={total:.9} overlap=0 restored_overlap=0 exact_mask=true resume_mismatches_rejected=4",
+            total - paid_first
+        );
+    }
+
     #[test]
     fn private_ticket_and_same_world_restore_guard() {
         let assets = TempBalance::new();
