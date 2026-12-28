@@ -541,13 +541,13 @@
     },
     {
       "task": "E244-GLOBAL-LAYOUT",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/layout.rs"
       ],
-      "note": "Native-independent deterministic spherical village/path graph, dry corridors, stable ids; E247 dependency",
-      "updated": "2026-12-28T15:43:07+00:00"
+      "note": "CPU source and 9 isolated tests, root integration running",
+      "updated": "2026-12-28T16:00:00+00:00"
     },
     {
       "task": "E247-CABIN-COLLISION",
@@ -584,23 +584,23 @@
     },
     {
       "task": "E247-TOOL-PROOF",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_tool_budget_cpu.rs"
       ],
-      "note": "Independent actual balancing and fine area regression across early and wide thermal tools",
-      "updated": "2026-12-28T15:54:41+00:00"
+      "note": "15 CPU tests, real tracked balancing; wide cost remains open",
+      "updated": "2026-12-28T16:00:01+00:00"
     },
     {
       "task": "E247-PROOF-HARNESS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_e247_probe.py"
       ],
-      "note": "Repeatable native proof log and screenshot verifier; no extra GPU run",
-      "updated": "2026-12-28T15:54:42+00:00"
+      "note": "8 synthetic and actual real native proof pass",
+      "updated": "2026-12-28T16:00:02+00:00"
     },
     {
       "task": "E248-PROGRESSION-PREP",
@@ -624,13 +624,33 @@
     },
     {
       "task": "E249-REPLICA-PREP",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/replica.rs"
       ],
-      "note": "Independent authoritative fine-frost delta and rejoin CPU contract prep, no actual network",
-      "updated": "2026-12-28T15:54:44+00:00"
+      "note": "13 CPU tests, actual socket and save integration open",
+      "updated": "2026-12-28T16:00:02+00:00"
+    },
+    {
+      "task": "E244-STREAMING-PREP",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/streaming.rs"
+      ],
+      "note": "Independent bounded spherical chunk residency/LOD and deterministic identity CPU contract",
+      "updated": "2026-12-28T16:00:03+00:00"
+    },
+    {
+      "task": "E247-TARGET-PREP",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_aim.rs"
+      ],
+      "note": "Independent preview hit/range and local surface targeting CPU contract, fictional non-combat thaw tools",
+      "updated": "2026-12-28T16:00:04+00:00"
     }
   ],
   "acks": [
@@ -657,9 +677,10 @@
     "doti-002d99041844",
     "doti-85831bfb3545",
     "doti-11f87a9ce825",
-    "doti-8c5f98a3b47f"
+    "doti-8c5f98a3b47f",
+    "doti-58ef3b1b67b0"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:54:44+00:00"
+  "reported_at": "2026-12-28T16:00:04+00:00"
 }
