@@ -24,44 +24,53 @@ mod tests {
     fn latest_real_glbs_and_accepted_pose() {
         let assets =
             PathBuf::from(std::env::var_os("FOREST_ASSET_ROOT").expect("verified staged package"));
-        let source =
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("art/claude-cozy/infrastructure");
+        let source = std::env::var_os("FOREST_PLAYER_ALIAS_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| {
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/models/player")
+            });
         let paths = [
             (
                 global_player_avatar::HOST_BODY_ASSET,
-                "player/host_lod0.glb",
+                "host.glb",
                 "Ground",
-                10,
+                vec![6, 6, 12],
                 16,
+                5_932_592,
             ),
             (
-                "forest/claude/infrastructure/equipment/hand_r_lod0.glb",
-                "equipment/hand_r_lod0.glb",
+                "models/player/hand_r.glb",
+                "hand_r.glb",
                 "Grip_R",
-                4,
+                vec![6],
                 8,
+                2_294_880,
             ),
             (
-                "forest/claude/infrastructure/equipment/hand_l_lod0.glb",
-                "equipment/hand_l_lod0.glb",
+                "models/player/hand_l.glb",
+                "hand_l.glb",
                 "Grip_L",
-                4,
+                vec![6],
                 8,
+                2_294_696,
             ),
         ];
-        for (path, authored, marker, skins, fingers) in paths {
+        for (path, alias, marker, skins, fingers, bytes) in paths {
             let p = assets.join(path);
             let a = fs::read(&p).unwrap();
+            assert_eq!(a.len(), bytes, "latest winter asset size {path}");
             assert_eq!(
                 a,
-                fs::read(source.join(authored)).unwrap(),
-                "exact authored {path}"
+                fs::read(source.join(alias)).unwrap(),
+                "exact production alias {path}"
             );
             let glb = gltf::Gltf::open(&p).unwrap();
             let marker = glb.nodes().find(|n| n.name() == Some(marker)).unwrap();
             assert_eq!(marker.transform().decomposed().0, [0.; 3]);
-            assert_eq!(glb.skins().count(), skins);
-            assert!(glb.skins().all(|s| s.joints().count() == 2));
+            assert_eq!(
+                glb.skins().map(|s| s.joints().count()).collect::<Vec<_>>(),
+                skins
+            );
             assert_eq!(
                 glb.nodes()
                     .filter(|n| n.name().is_some_and(|s| s.starts_with("Joint_Finger_")))
@@ -69,9 +78,34 @@ mod tests {
                 fingers
             );
             assert!(glb.meshes().count() > 0);
+            let images = glb.images().count();
+            if fingers == 16 {
+                assert_eq!(images, 12);
+                for image in glb.images() {
+                    let gltf::image::Source::Uri { uri, .. } = image.source() else {
+                        panic!("expected external winter body texture")
+                    };
+                    let filename = uri
+                        .strip_prefix("texturen/")
+                        .expect("production alias texture URI");
+                    let actual = fs::read(p.parent().unwrap().join(uri)).unwrap();
+                    assert_eq!(
+                        actual,
+                        fs::read(source.join("texturen").join(filename)).unwrap()
+                    );
+                    assert_eq!(&actual[..8], b"\x89PNG\r\n\x1a\n");
+                }
+            } else {
+                assert_eq!(images, 6);
+                assert!(
+                    glb.images()
+                        .all(|i| matches!(i.source(), gltf::image::Source::View { .. }))
+                );
+            }
             println!(
-                "E240_PLAYER_GLTF {path} bytes={} skins={skins} fingers={fingers} exact_source=true",
-                a.len()
+                "E240_WINTER_PLAYER_GLTF {path} bytes={} skins={:?} fingers={fingers} textures={images} exact_alias=true",
+                a.len(),
+                skins
             );
         }
         // Real GLB handle and entity selection/pose: no native renderer needed.

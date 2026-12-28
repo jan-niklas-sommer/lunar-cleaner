@@ -8,7 +8,7 @@ use bevy::{
     world_serialization::{WorldAssetRoot, WorldInstanceReady},
 };
 
-pub const HOST_BODY_ASSET: &str = "forest/claude/infrastructure/player/host_lod0.glb";
+pub const HOST_BODY_ASSET: &str = "models/player/host.glb";
 
 #[derive(Component)]
 struct BodyReady;

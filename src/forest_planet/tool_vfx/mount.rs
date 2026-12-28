@@ -22,7 +22,8 @@ pub(super) struct Pool {
 pub(super) struct Rig {
     grips: [Option<Vec3>; 2],
     tips: [Option<Vec3>; 2],
-    fingers: Vec<(Entity, f32)>,
+    /// Joint, share of the curl, separate trigger finger.
+    fingers: Vec<(Entity, f32, bool)>,
     strike: Option<Entity>,
     dial: Option<Entity>,
 }
@@ -50,14 +51,8 @@ pub(super) fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         .iter()
         .map(|&id| (id, slot(id, format!("models/e226/{id}_lod0.glb"))))
         .collect();
-    // E240 latest authored cozy gloves. Keep the existing rig/skin binding;
-    // do not silently substitute the historical models/player assets.
-    let hands = ["hand_r", "hand_l"].map(|id| {
-        slot(
-            id,
-            format!("forest/claude/infrastructure/equipment/{id}_lod0.glb"),
-        )
-    });
+    // Author's latest winter-figure production aliases from 1e0cb67b.
+    let hands = ["hand_r", "hand_l"].map(|id| slot(id, format!("models/player/{id}.glb")));
     commands.insert_resource(Pool { tools, hands });
     commands.init_resource::<Outlets>();
 }
@@ -102,8 +97,11 @@ fn bind(
                 continue;
             }
             key if key.starts_with("Joint_Finger_") => {
-                rig.fingers
-                    .push((entity, if key.ends_with("_Tip") { 0.76 } else { 1. }));
+                rig.fingers.push((
+                    entity,
+                    if key.ends_with("_Tip") { 0.76 } else { 1. },
+                    key.starts_with("Joint_Finger_1"),
+                ));
                 continue;
             }
             _ => continue,
@@ -202,9 +200,7 @@ pub(super) fn pose(
 ) {
     for failure in failures.read() {
         let path = failure.path.path();
-        if path.starts_with("models/e226")
-            || path.starts_with("forest/claude/infrastructure/equipment")
-        {
+        if path.starts_with("models/e226") || path.starts_with("models/player") {
             error!("E226: failed loading {}: {}", failure.path, failure.error);
         }
     }
@@ -297,43 +293,50 @@ pub(super) fn pose(
         };
         let side = if i == 0 { 1. } else { -1. };
         let stone = stock && i == 1;
+        let lighter = matches!(frame.id, "feuerzeug" | "sturmfeuerzeug");
+        // The glove closes around a vertical bar at (-side * 0.039, y, 0.008)
+        // in its own space. Wide blocks rest against the leather palm instead.
         let pad = if stone {
-            Vec3::new(-0.042, -0.042, 0.008)
-        } else if frame.id == "doppel_unkrautbrenner" && i == 1 {
-            Vec3::new(-0.010, -0.046, 0.012)
+            Vec3::new(-0.066, -0.016, -0.026)
+        } else if stock {
+            Vec3::new(0.057 + travel, 0.006, -0.026)
+        } else if lighter {
+            Vec3::new(0.047, -0.020, -0.012)
+        } else if i == 0 {
+            Vec3::new(0.039, -0.062, 0.010)
         } else {
-            let radius = match frame.id {
-                "feuerstock" => 0.038,
-                "feuerzeug" | "sturmfeuerzeug" => 0.028,
-                _ => 0.009,
-            };
-            Vec3::new(
-                side * radius + if i == 0 { travel } else { 0. },
-                if i == 0 { -0.036 } else { -0.060 },
-                0.016,
-            )
+            Vec3::new(-0.039, -0.056, -0.008)
         };
         let mut hand = mount;
-        // Preserve the actual authored glove grip origin (zero in the
-        // current GLBs), rather than moving the skinned mesh independently.
+        // Preserve the actual authored glove grip origin (zero in current
+        // winter GLBs); keep the whole skinned hierarchy intact.
         hand.translation = mount.transform_point(grip + pad - glove.grips[i].unwrap());
         *transforms.get_mut(pool.hands[i]).unwrap() = hand;
-        let curl = if stone {
-            0.28 + 0.12 * pressure
-        } else if matches!(frame.id, "feuerstock" | "feuerzeug" | "sturmfeuerzeug") {
-            0.46 + 0.10 * pressure
+        let curl = if stone || stock {
+            0.30 + 0.06 * pressure
+        } else if lighter {
+            0.44
         } else {
-            0.52
+            0.62
         };
-        // Settle from a slightly open grip into the authored closed pose.
-        let curl = if frame.active && !frame.reduced && !stock {
-            curl - 0.06 * (1. - frame.age / 0.12).max(0.)
-        } else {
+        // Only the right index finger works a trigger; the pocket for the
+        // other three fingers keeps holding the handle.
+        let trigger = if stock || lighter || i == 1 {
             curl
+        } else if frame.active {
+            let squeeze = if frame.reduced {
+                1.
+            } else {
+                (frame.age / 0.09).clamp(0., 1.)
+            };
+            0.36 + 0.26 * squeeze
+        } else {
+            0.36
         };
-        for &(joint, factor) in &glove.fingers {
+        for &(joint, factor, index) in &glove.fingers {
             if let Ok(mut finger) = transforms.get_mut(joint) {
-                finger.rotation = Quat::from_rotation_y(-side * curl * factor);
+                let angle = if index { trigger } else { curl };
+                finger.rotation = Quat::from_rotation_y(side * angle * factor);
             }
         }
     }
