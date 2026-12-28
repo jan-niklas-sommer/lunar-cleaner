@@ -44,6 +44,7 @@ mod tests {
     use bevy::{
         animation::AnimationPlugin,
         asset::AssetPlugin,
+        ecs::system::SystemState,
         gltf::GltfPlugin,
         image::ImagePlugin,
         math::DVec3,
@@ -60,7 +61,8 @@ mod tests {
     use global_object_frost::*;
     use global_vegetation_caps::GlobalVegetationCaps;
     use layout::{ForestLayout, ForestLayoutSettings};
-    use preview_scene_contact::SceneContactTag;
+    use preview_aim::AimRay;
+    use preview_scene_contact::{SceneContactQuery, SceneContactTag};
     use preview_streaming_mesh::LocalFrame;
     use std::{path::PathBuf, time::Duration};
     use terrain::ForestTerrain;
@@ -259,6 +261,118 @@ mod tests {
         assert!(normal_error < 2e-5 && tangent_error < 2e-5);
         (clear, frozen, normal_error, tangent_error)
     }
+    fn actual_contact(
+        w: &mut World,
+        frame: LocalFrame,
+        ray: AimRay,
+    ) -> Result<ObjectContactOutcome, ObjectFrostError> {
+        let mut state = SystemState::<SceneContactQuery>::new(w);
+        let q = state.get(w).unwrap();
+        resolve_object_contact(w, &q, frame, ray, GroundWitness::Miss)
+    }
+    fn object(out: Result<ObjectContactOutcome, ObjectFrostError>) -> ObjectFrostContact {
+        let ObjectContactOutcome::Object(hit) = out.expect("actual object query") else {
+            panic!("actual frost surface not hit");
+        };
+        hit
+    }
+    fn actual_mark(
+        w: &mut World,
+        marks: &mut GlobalObjectMarks,
+        frame: LocalFrame,
+        ray: AimRay,
+    ) -> ObjectFrostContact {
+        let mut state = SystemState::<SceneContactQuery>::new(w);
+        let q = state.get(w).unwrap();
+        let r = marks
+            .confirm_reachable(w, &q, frame, ray, GroundWitness::Miss, 0.35, 0.04)
+            .unwrap();
+        assert!(r.changed);
+        object(Ok(r.outcome))
+    }
+    fn actual_ray_for_mesh(w: &mut World, frame: LocalFrame, e: Entity, ice: bool) -> AimRay {
+        let h = w.get::<Mesh3d>(e).unwrap().0.clone();
+        let m = w.resource::<Assets<Mesh>>().get(&h).unwrap();
+        let p = mesh_positions(w, e);
+        let indices = m
+            .indices()
+            .map_or_else(|| (0..p.len()).collect::<Vec<_>>(), |i| i.iter().collect());
+        let tr = *w.get::<GlobalTransform>(e).unwrap();
+        let axis = (tr.transform_point(Vec3::Y) - tr.translation()).normalize();
+        let mut candidates = indices
+            .chunks_exact(3)
+            .filter_map(|t| {
+                let a = Vec3::from_array(p[t[0]]);
+                let b = Vec3::from_array(p[t[1]]);
+                let c = Vec3::from_array(p[t[2]]);
+                if (b - a).cross(c - a).length_squared() < 1e-10 {
+                    return None;
+                }
+                let center = (a + b + c) / 3.;
+                if !ice && (center.x.abs() > 1.5 || center.z.abs() > 1.) {
+                    return None;
+                }
+                if ice && center.y > -0.5 {
+                    return None;
+                }
+                Some(center)
+            })
+            .collect::<Vec<_>>();
+        candidates.sort_by(|a, b| {
+            if ice {
+                a.y.total_cmp(&b.y)
+            } else {
+                b.y.total_cmp(&a.y)
+            }
+        });
+        for center in candidates {
+            let target = tr.transform_point(center);
+            let dir = if ice { axis } else { -axis };
+            let ray = AimRay::new(target - dir * 0.4, dir, 1.0).unwrap();
+            if matches!(actual_contact(w,frame,ray),Ok(ObjectContactOutcome::Object(hit)) if hit.geometry.mesh==e)
+            {
+                return ray;
+            }
+        }
+        panic!("no actual reachable authored ray");
+    }
+    fn shifted_ray(ray: AimRay, old: LocalFrame, new: LocalFrame) -> AimRay {
+        let origin = new
+            .body_to_local(old.local_to_body(ray.origin().as_dvec3()))
+            .as_vec3();
+        let body = old.local_to_body(ray.direction().as_dvec3()) - old.origin_body();
+        AimRay::new(origin, new.vector_to_local(body).as_vec3(), ray.reach_m()).unwrap()
+    }
+    fn verify_stable_hit(
+        first: ObjectFrostContact,
+        after: ObjectFrostContact,
+        ray: AimRay,
+        frame: LocalFrame,
+        min_shift: f64,
+    ) -> (f64, f64) {
+        let canonical_error = first.site.body_point.distance(after.site.body_point);
+        let shift = first.live_body_point.distance(after.live_body_point);
+        assert!(
+            canonical_error < 0.0005,
+            "canonical rest drift {canonical_error}"
+        );
+        assert!(
+            first
+                .site
+                .object_point_m
+                .distance(after.site.object_point_m)
+                < 0.0005
+        );
+        assert!(shift > min_shift, "live geometry did not move: {shift}");
+        assert!(
+            after
+                .live_body_point
+                .distance(frame.local_to_body(ray.point_at(after.distance_m).as_dvec3()))
+                < 0.001
+        );
+        assert!(after.live_body_point.distance(after.site.body_point) > min_shift);
+        (canonical_error, shift)
+    }
     #[test]
     fn actual_roof_snow_shrinks_locally_and_icicle_retracts_without_shared_asset_changes() {
         let assets = std::env::var_os("FOREST_DECOR_ASSET_ROOT")
@@ -360,6 +474,139 @@ mod tests {
             })
             .unwrap()
             .geometry;
+        // Repeated ACTUAL same ray on partially shrunken roof and ice.
+        // Old behavior would write the live point as the next mark center.
+        let roof_ray = actual_ray_for_mesh(app.world_mut(), frame, roof.mesh, false);
+        let ice_ray = actual_ray_for_mesh(app.world_mut(), frame, ice.mesh, true);
+        let roof_before = actual_mark(app.world_mut(), &mut marks, frame, roof_ray);
+        let ice_before = actual_mark(app.world_mut(), &mut marks, frame, ice_ray);
+        let initial_marks = marks.snapshot();
+        assert_eq!(initial_marks.entries.len(), 2);
+        let read = sync_frost_scene(
+            app.world_mut(),
+            &decor,
+            &mut caps,
+            &marks,
+            input,
+            &snow,
+            |id, e, rev| deform.wants_source_read(id, e, rev),
+            opaque_building_coverage,
+        )
+        .unwrap();
+        deform.sync(
+            app.world_mut(),
+            &decor,
+            &marks,
+            frame,
+            &read.building_reads,
+            0.1,
+        );
+        let roof_after = object(actual_contact(app.world_mut(), frame, roof_ray));
+        let ice_after = object(actual_contact(app.world_mut(), frame, ice_ray));
+        let (roof_error, roof_shift) =
+            verify_stable_hit(roof_before, roof_after, roof_ray, frame, 0.01);
+        let (ice_error, ice_shift) =
+            verify_stable_hit(ice_before, ice_after, ice_ray, frame, 0.005);
+        let roof_rehit = actual_mark(app.world_mut(), &mut marks, frame, roof_ray);
+        let ice_rehit = actual_mark(app.world_mut(), &mut marks, frame, ice_ray);
+        assert_eq!(roof_rehit.site, roof_after.site);
+        assert_eq!(ice_rehit.site, ice_after.site);
+        let repeated = marks.snapshot();
+        assert_eq!(
+            repeated.entries.len(),
+            2,
+            "must grow existing marks, not append at shrunk coordinates"
+        );
+        assert!(
+            repeated
+                .entries
+                .iter()
+                .zip(&initial_marks.entries)
+                .all(|(a, b)| a.id == b.id
+                    && a.point_m.distance(b.point_m) < 0.0005
+                    && a.radius_m > b.radius_m)
+        );
+        let map = app
+            .world()
+            .get::<DeformedObjectRestMap>(roof.mesh)
+            .unwrap()
+            .clone();
+        app.world_mut()
+            .entity_mut(roof.mesh)
+            .remove::<DeformedObjectRestMap>();
+        assert!(matches!(
+            actual_contact(app.world_mut(), frame, roof_ray),
+            Err(ObjectFrostError::AuthorityChanged)
+        ));
+        let wrong = app
+            .world()
+            .get::<DeformedObjectRestMap>(ice.mesh)
+            .unwrap()
+            .clone();
+        app.world_mut().entity_mut(roof.mesh).insert(wrong);
+        assert!(matches!(
+            actual_contact(app.world_mut(), frame, roof_ray),
+            Err(ObjectFrostError::AuthorityChanged)
+        ));
+        app.world_mut().entity_mut(roof.mesh).insert(map);
+        // Actual render-origin offset and stale-root rejection.
+        let shifted = frame
+            .with_origin(frame.origin_body() + DVec3::new(17., 8., 12.))
+            .unwrap();
+        let shifted_roof = shifted_ray(roof_ray, frame, shifted);
+        assert!(actual_contact(app.world_mut(), shifted, roof_ray).is_err());
+        decor
+            .tick(app.world_mut(), &layout, &t, home.direction, shifted, &mats)
+            .unwrap();
+        app.update();
+        visible_roots(app.world_mut(), &decor);
+        let rebase_hit = object(actual_contact(app.world_mut(), shifted, shifted_roof));
+        assert!(
+            rebase_hit
+                .site
+                .body_point
+                .distance(roof_after.site.body_point)
+                < 0.0005
+        );
+        assert!(
+            rebase_hit
+                .live_body_point
+                .distance(roof_after.live_body_point)
+                < 0.0005
+        );
+        println!(
+            "GLOBAL_DEFORMED_REHIT roof_live_shift_m={roof_shift:.8} roof_rest_error_m={roof_error:.8} ice_live_shift_m={ice_shift:.8} ice_rest_error_m={ice_error:.8} marks=2 repeat_grows=true stale_rejected=true rebase_same=true"
+        );
+
+        // Return same actual original world/source for the full-settlement and
+        // real LOD replacement contract below.
+        deform.clear(app.world_mut());
+        marks = GlobalObjectMarks::default();
+        caps.invalidate_marks();
+        decor
+            .tick(app.world_mut(), &layout, &t, home.direction, frame, &mats)
+            .unwrap();
+        app.update();
+        visible_roots(app.world_mut(), &decor);
+        let cold = sync_frost_scene(
+            app.world_mut(),
+            &decor,
+            &mut caps,
+            &marks,
+            input,
+            &snow,
+            |id, e, rev| deform.wants_source_read(id, e, rev),
+            opaque_building_coverage,
+        )
+        .unwrap();
+        deform.sync(
+            app.world_mut(),
+            &decor,
+            &marks,
+            frame,
+            &cold.building_reads,
+            0.,
+        );
         let roof_handle = app.world().get::<Mesh3d>(roof.mesh).unwrap().0.clone();
         let ice_handle = app.world().get::<Mesh3d>(ice.mesh).unwrap().0.clone();
         let ice_initial_visibility = app.world().get::<Visibility>(ice.mesh).copied();
@@ -411,7 +658,9 @@ mod tests {
         let before_frost = frost.snapshot();
         // One persisted authoritative small local roof mark, one partial ice
         // mark centered above tip (not a synthetic player contact).
-        marks = GlobalObjectMarks::from_snapshot(
+        marks = restore_object_marks_for_layout(
+            &layout,
+            &t,
             ObjectMarkSnapshot {
                 revision: 2,
                 entries: vec![
@@ -427,9 +676,38 @@ mod tests {
                     },
                 ],
             },
-            |id| decor.presence(id).is_some(),
         )
         .unwrap();
+        assert!(
+            restore_object_marks_for_layout(
+                &layout,
+                &t,
+                ObjectMarkSnapshot {
+                    revision: 0,
+                    entries: vec![]
+                }
+            )
+            .is_ok()
+        );
+        assert!(
+            restore_object_marks_for_layout(
+                &layout,
+                &t,
+                ObjectMarkSnapshot {
+                    revision: 1,
+                    entries: vec![]
+                }
+            )
+            .is_err()
+        );
+        let foreign = ForestTerrain::new(95, 2000.).unwrap();
+        assert!(restore_object_marks_for_layout(&layout, &foreign, marks.snapshot()).is_err());
+        let mut rejected = marks.snapshot();
+        if let global_decor_stream::DecorId::Building(mut id) = rejected.entries[0].id {
+            id.seed += 1;
+            rejected.entries[0].id = global_decor_stream::DecorId::Building(id);
+        }
+        assert!(restore_object_marks_for_layout(&layout, &t, rejected).is_err());
         let authority = marks.snapshot();
         let mut updated = BuildingDeformStats::default();
         let mut refinement = 0;
@@ -596,6 +874,11 @@ mod tests {
         // Actual native LOD replacement in the same persistent village:
         // the old derived mesh must be released, new source receives the
         // same historical confirmed region without a thaw replay.
+        let old_map = app
+            .world()
+            .get::<DeformedObjectRestMap>(roof.mesh)
+            .unwrap()
+            .clone();
         let old_lod = decor.presence(roof.id).unwrap().visible.unwrap();
         let ang = 70. / t.radius_m();
         let far = (home.direction * ang.cos() + home.access_heading * ang.sin()).normalize();
@@ -664,6 +947,24 @@ mod tests {
         );
         let (lod_clear, lod_frozen, _, _) = check_actual_mesh(app.world(), &deform, fresh_roof);
         assert!(lod_clear > 0 && lod_frozen > 0);
+        let lod_ray = actual_ray_for_mesh(app.world_mut(), far_frame, fresh_roof, false);
+        let lod_hit = object(actual_contact(app.world_mut(), far_frame, lod_ray));
+        assert_eq!(lod_hit.geometry.mesh, fresh_roof);
+        let lod_map = app
+            .world()
+            .get::<DeformedObjectRestMap>(fresh_roof)
+            .unwrap()
+            .clone();
+        app.world_mut().entity_mut(fresh_roof).insert(old_map);
+        assert!(matches!(
+            actual_contact(app.world_mut(), far_frame, lod_ray),
+            Err(ObjectFrostError::AuthorityChanged)
+        ));
+        app.world_mut().entity_mut(fresh_roof).insert(lod_map);
+        assert_eq!(
+            object(actual_contact(app.world_mut(), far_frame, lod_ray)).site,
+            lod_hit.site
+        );
         println!(
             "GLOBAL_BUILDING_LOD old={old_lod:?} new={new_lod:?} clear={lod_clear} frozen={lod_frozen} settled_dt0=true old_instance_released=true"
         );

@@ -5,6 +5,7 @@
 use crate::preview_aim::{AimRay, SceneHit, SceneKind};
 use crate::preview_snow_coverage::{CoverageError, SnowCoverageMode, nearest_visible_after_hit};
 use bevy::{
+    asset::AssetId,
     camera::primitives::{Aabb, MeshAabb},
     ecs::system::SystemParam,
     math::Affine3A,
@@ -96,9 +97,18 @@ pub struct SceneContactQuery<'w, 's> {
 
 /// Geometry belongs to the same triangle which passed the coverage test.
 /// It is never consulted for picking, tie-breaking or authorizing thaw.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TriangleWitness {
+    pub index: usize,
+    pub barycentric: Vec3,
+    pub world_vertices: [Vec3; 3],
+}
 pub(crate) struct SurfaceHit {
     pub hit: SceneHit,
     pub surface: Option<(Vec3, Vec3)>,
+    pub entity: Entity,
+    pub mesh: AssetId<Mesh>,
+    pub triangle: Option<TriangleWitness>,
 }
 
 impl SceneContactQuery<'_, '_> {
@@ -180,7 +190,7 @@ impl SceneContactQuery<'_, '_> {
             } else {
                 tag.coverage_mode()
             };
-            if let Some((distance_m, surface, triangle)) =
+            if let Some((distance_m, surface, triangle, witness)) =
                 mesh_contact(aim, ray, mesh, &transform, coverage, &mut budget).map_err(
                     |e| match e {
                         MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
@@ -197,6 +207,9 @@ impl SceneContactQuery<'_, '_> {
                 hits.push(SurfaceHit {
                     hit: SceneHit { distance_m, kind },
                     surface,
+                    entity,
+                    mesh: mesh3d.0.id(),
+                    triangle: witness,
                 });
             }
         }
@@ -243,7 +256,7 @@ fn mesh_contact(
     affine: &Affine3A,
     coverage_mode: SnowCoverageMode,
     budget: &mut usize,
-) -> Result<Option<(f32, Option<(Vec3, Vec3)>, usize)>, MeshContactError> {
+) -> Result<Option<(f32, Option<(Vec3, Vec3)>, usize, Option<TriangleWitness>)>, MeshContactError> {
     if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
         return Err(MeshContactError::Malformed);
     }
@@ -337,7 +350,20 @@ fn mesh_contact(
             let n = (b - a).cross(c - a).try_normalize()?;
             Some((hit.point, if n.dot(aim.direction()) > 0. { -n } else { n }))
         });
-        Some((distance, surface, hit.triangle_index.unwrap_or(usize::MAX)))
+        let witness = hit
+            .triangle_index
+            .zip(hit.triangle)
+            .map(|(index, world_vertices)| TriangleWitness {
+                index,
+                world_vertices,
+                barycentric: hit.barycentric_coords,
+            });
+        Some((
+            distance,
+            surface,
+            hit.triangle_index.unwrap_or(usize::MAX),
+            witness,
+        ))
     }))
 }
 

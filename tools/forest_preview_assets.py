@@ -195,18 +195,50 @@ def glb_dependencies(blob, source):
         yield dep
 
 
-def nature_family_report(files, dependencies, layout, global_picker, local_picker):
+SHARED_TREE_CATALOG = "src/forest_planet/vegetation_icicle_anchors.rs"
+TREE_CATALOG_IMPORT = re.compile(
+    r'^\s*#\[path\s*=\s*"vegetation_icicle_anchors\.rs"\]\s*'
+    r'mod\s+(?P<module>[A-Za-z_][A-Za-z0-9_]*)\s*;', re.M)
+
+
+def tree_catalog_text(layout, read_source):
+    """Resolve the tree table from the *same* tracked revision as the layout.
+
+    Historic entries may keep their actual local constant. Current layout
+    must import and use the exact audited shared source; no working-file or
+    guessed fallback is ever eligible.
+    """
+    old = re.search(r"\bconst TREES\s*:", layout)
+    imports = list(TREE_CATALOG_IMPORT.finditer(layout))
+    if old:
+        if imports:
+            raise ValueError("Ambiguous local and shared Rust tree catalog")
+        return layout
+    if len(imports) != 1:
+        raise ValueError("Missing exact shared Rust tree catalog import")
+    module = re.escape(imports[0].group("module"))
+    if (not re.search(r"^\s*use\s+" + module + r"::TREES\s*;", layout, re.M)
+            or not re.search(r"\bTREES\s*\[", layout)):
+        raise ValueError("Local entry does not use imported shared TREES")
+    if read_source is None:
+        raise ValueError("Revision-aware shared Rust tree source unavailable")
+    return read_source(SHARED_TREE_CATALOG)
+
+
+def nature_family_report(files, dependencies, layout, global_picker, local_picker, read_source=None):
     """Prove the source, complete LOD chain and actual layout path selection.
 
     This is not a second catalog: the names are extracted from the three Rust
-    placement constants. Every family must use the exact user-approved
+    placement constants at the requested revision. Every family must use the exact user-approved
     art/vegetation pack, not Claude's rematerialized variation or the older
     assets/nature/models runtime set.
     """
     choices = {}
+    trees = tree_catalog_text(layout, read_source)
     for constant, source in (("TREES", "approved"), ("UNDERSTORY_ACCENTS", "approved"),
                              ("UNDERSTORY_APPROVED", "approved")):
-        match = re.search(r"const " + constant + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", layout, re.S)
+        text = trees if constant == "TREES" else layout
+        match = re.search(r"const " + constant + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", text, re.S)
         if match is None:
             raise ValueError(f"Missing Rust vegetation catalog: {constant}")
         for stem in re.findall(r'"([^"\n]+)"', match.group(1)):
@@ -318,6 +350,7 @@ def stage(repo, commit, out, verify_only=False):
         read_source("src/forest_planet/preview_layout.rs"),
         read_source("src/forest_planet/global_decor_render.rs"),
         read_source("src/forest_planet/preview_nature_lod.rs"),
+        read_source=read_source,
     )
     nature_sources = Counter(family["selected_source"] for family in selected_nature.values())
     nature_sources.setdefault("claude", 0)

@@ -6,6 +6,8 @@
 mod fleet;
 #[path = "../src/forest_planet/fleet_profiles.rs"]
 mod fleet_profiles;
+#[path = "../src/forest_planet/global_building_frost_deform.rs"]
+mod global_building_frost_deform;
 #[path = "../src/forest_planet/global_decor_bridge.rs"]
 mod global_decor_bridge;
 #[path = "../src/forest_planet/global_decor_render.rs"]
@@ -16,6 +18,8 @@ mod global_decor_runtime;
 mod global_decor_stream;
 #[path = "../src/forest_planet/global_frost_render.rs"]
 mod global_frost_render;
+#[path = "../src/forest_planet/global_frost_scene.rs"]
+mod global_frost_scene;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
 mod global_gameplay_runtime;
 #[path = "../src/forest_planet/global_heat.rs"]
@@ -28,12 +32,20 @@ mod global_material_review;
 mod global_materials;
 #[path = "../src/forest_planet/global_movement.rs"]
 mod global_movement;
+#[path = "../src/forest_planet/global_object_frost.rs"]
+mod global_object_frost;
+#[path = "../src/forest_planet/global_object_heat.rs"]
+mod global_object_heat;
 #[path = "../src/forest_planet/global_preview_audio.rs"]
 mod global_preview_audio;
 #[path = "../src/forest_planet/global_streaming_render.rs"]
 mod global_streaming_render;
 #[path = "../src/forest_planet/global_tool_presentation.rs"]
 mod global_tool_presentation;
+#[path = "../src/forest_planet/global_vegetation_caps.rs"]
+mod global_vegetation_caps;
+#[path = "../src/forest_planet/global_vegetation_icicles.rs"]
+mod global_vegetation_icicles;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
 #[path = "../src/audio/pcm.rs"]
@@ -87,8 +99,15 @@ use global_decor_render::{DecorApproachStep, DecorMaterials, DecorScene};
 use global_decor_runtime::DecorPresentationKey;
 use global_decor_stream::DecorSettings;
 use global_frost_render::{DirtyFrostTiles, GlobalFrostShell, refine_exact};
-use global_gameplay_runtime::{GlobalGameplayRuntime, RuntimeInput, ShopAction};
+use global_gameplay_runtime::{
+    GlobalGameplayRuntime, RuntimeHeatAim, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
+    ShopAction,
+};
 use global_movement::{CameraPose, MovementInput, MovementSettings};
+use global_object_frost::{GlobalObjectMarks, ObjectContactOutcome, ObjectFrostContact};
+use global_object_heat::{
+    BodyHeatAim, HeatTarget, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
+};
 use global_preview_audio::{
     GlobalAudioConfig, GlobalAudioCues, GlobalAudioFrame, GlobalPreviewAudio, GlobalToolAudioInput,
 };
@@ -99,6 +118,7 @@ use global_streaming_render::{
 use global_tool_presentation::{
     GlobalToolFrame, Present as ToolPresent, ToolContact, ToolFrameInput, ToolView,
 };
+use global_vegetation_caps::GlobalVegetationCaps;
 use layout::{ForestLayout, ForestLayoutSettings, VegetationKind, VillageId};
 use preview_aim::AimRay;
 use preview_economy::{ForestEconomy, ToolUse};
@@ -128,6 +148,15 @@ struct GlobePlay {
     runtime: GlobalGameplayRuntime,
     frost: FrostSurface,
     economy: ForestEconomy,
+    // Sole current active object mark authority. Future session owners must move
+    // this field, not register a second mutable marks resource.
+    object_marks: GlobalObjectMarks,
+    // Last fresh exact host-local witness; never a persisted or replayable ledger.
+    last_vehicle_witness: Option<(ThawDelta, thaw::BeforeTiles)>,
+    queued_foot: Option<QueuedFoot>,
+    object_scene_frame: Option<LocalFrame>,
+    visual_change_sequence: u64,
+    exposed_ground_frames: u64,
     dirty: Option<DirtyFrostTiles>,
     // Large vehicle tracks retain only touched render chunks, never the whole tile history.
     coverage: Option<BTreeSet<ChunkId>>,
@@ -150,6 +179,90 @@ struct GlobePlay {
     root: PathBuf,
 }
 impl GlobePlay {
+    /// Call synchronously after each actual vehicle frost operation, before any
+    /// later operation can mutate the touched tiles. No new heat or payment.
+    /// A later story owner must consume each witness here, not replay the last one.
+    fn notice_vehicle_delta(
+        &mut self,
+        delta: &ThawDelta,
+        before: &thaw::BeforeTiles,
+        stream: &GlobalStreamRender,
+    ) -> Result<(), String> {
+        let surface = &self.frost;
+        let version = if surface.face_resolution() > 8192 {
+            thaw::FINE_FROST_VERSION
+        } else {
+            thaw::FROST_VERSION
+        };
+        if delta.version != version
+            || delta.radius_m.to_bits() != surface.radius_m().to_bits()
+            || delta.face_resolution != surface.face_resolution()
+            || !delta.newly_thawed_m2.is_finite()
+            || delta.newly_thawed_m2 < 0.
+            || before.len() != delta.changed_tiles.len()
+            || (delta.changed_cells == 0) != (delta.newly_thawed_m2 == 0.)
+        {
+            return Err("foreign or malformed vehicle frost witness".into());
+        }
+        let edge = surface.tile_edge();
+        let limit = surface.face_resolution() / edge;
+        let mut keys = BTreeSet::new();
+        let mut changed = 0u64;
+        let mut area = 0f64;
+        let mut correction = 0f64;
+        for tile in &delta.changed_tiles {
+            if tile.key.x >= limit || tile.key.y >= limit || !keys.insert(tile.key) {
+                return Err("foreign or repeated vehicle frost tile".into());
+            }
+            if let thaw::FrostTileState::Mixed(v) = &tile.state {
+                if v.len() != (edge * edge) as usize {
+                    return Err("vehicle frost tile shape".into());
+                }
+            }
+            let start = changed;
+            for y in 0..edge {
+                for x in 0..edge {
+                    let c = thaw::FrostCell {
+                        face: tile.key.face,
+                        x: tile.key.x * edge + x,
+                        y: tile.key.y * edge + y,
+                    };
+                    let next = match &tile.state {
+                        thaw::FrostTileState::Clear => 0,
+                        thaw::FrostTileState::Mixed(v) => v[(y * edge + x) as usize],
+                    };
+                    let old = before
+                        .frost_cell(c)
+                        .ok_or("vehicle frost witness missing cell")?;
+                    if surface.frost_cell(c) != Some(next) || old < next {
+                        return Err("vehicle frost witness stale or not monotone".into());
+                    }
+                    if old > next {
+                        changed += 1;
+                        let amount = surface.cell_area_m2(c).ok_or("vehicle frost cell area")?
+                            * f64::from(old - next)
+                            / f64::from(thaw::FULL_FROST);
+                        let compensated = amount - correction;
+                        let updated = area + compensated;
+                        correction = (updated - area) - compensated;
+                        area = updated;
+                    }
+                }
+            }
+            if changed == start {
+                return Err("vehicle frost witness unchanged tile".into());
+            }
+        }
+        let tolerance = (2e-8 + area.abs().max(delta.newly_thawed_m2.abs()) * 1e-10)
+            .max(changed as f64 * surface.radius_m().powi(2) * f64::EPSILON * 8.);
+        if changed != delta.changed_cells || (area - delta.newly_thawed_m2).abs() > tolerance {
+            return Err("vehicle frost witness count or area mismatch".into());
+        }
+        self.notice_delta(delta, stream)?;
+        self.last_vehicle_witness = Some((delta.clone(), before.clone()));
+        Ok(())
+    }
+
     fn notice_delta(
         &mut self,
         delta: &ThawDelta,
@@ -207,6 +320,7 @@ struct GameplayProof {
     at_phase: f64,
     first_area: f64,
     zero_at_first: u64,
+    exposed_at_first: u64,
     first_direction: DVec3,
     first_ground: DVec3,
     route_previous: DVec3,
@@ -255,6 +369,21 @@ struct ViewMaterials {
 }
 // Caller-owned joined road mesh. Stable world chart follows rebase only;
 // GlobalDecorBridge owns GLB roots and authored steps, never this geometry.
+#[derive(Clone, Copy)]
+struct QueuedFoot {
+    input: RuntimeInput,
+    dt_s: f64,
+    proof: bool,
+}
+#[derive(Resource)]
+struct NativeObjectVisuals {
+    caps: global_vegetation_caps::GlobalVegetationCaps,
+    buildings: global_building_frost_deform::GlobalBuildingFrostDeform,
+    icicles: global_vegetation_icicles::GlobalVegetationIcicles,
+    snow_material: Handle<StandardMaterial>,
+    last_error: Option<String>,
+    last_counts: (usize, usize, usize, usize),
+}
 #[derive(Resource, Default)]
 struct NativeDecorRoad {
     applied: Option<DecorPresentationKey>,
@@ -399,6 +528,12 @@ fn main() -> AppExit {
             runtime,
             frost: FrostSurface::new(RADIUS, resolution).expect("canonical globe frost"),
             economy,
+            object_marks: GlobalObjectMarks::default(),
+            last_vehicle_witness: None,
+            queued_foot: None,
+            object_scene_frame: None,
+            visual_change_sequence: 0,
+            exposed_ground_frames: 0,
             dirty: None,
             coverage: None,
             pending: BTreeSet::new(),
@@ -436,6 +571,7 @@ fn main() -> AppExit {
                 at_phase: 0.,
                 first_area: 0.,
                 zero_at_first: 0,
+                exposed_at_first: 0,
                 first_direction: start,
                 first_ground: first,
                 route_previous: home.direction,
@@ -519,7 +655,19 @@ fn main() -> AppExit {
         // Real gameplay, including fleet beta and explicit gameplay proof:
         // the existing single stream still runs once after accepted movement.
         app.add_systems(PostStartup, install_native_decor)
-            .add_systems(Update, pilot_control.before(GlobalStreamingRenderSet))
+            .add_systems(
+                Update,
+                (pilot_control, native_foot_dispatch)
+                    .chain()
+                    .before(GlobalStreamingRenderSet),
+            )
+            .add_systems(
+                PostUpdate,
+                native_object_scene
+                    .after(bevy::transform::TransformSystems::Propagate)
+                    .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+                    .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
+            )
             .add_systems(
                 Update,
                 native_decor_tick
@@ -551,7 +699,9 @@ fn main() -> AppExit {
             .add_systems(PostStartup, close_global_tool_view)
             .add_systems(
                 Update,
-                globe_tool_view.after(pilot_control).before(ToolPresent),
+                globe_tool_view
+                    .after(native_foot_dispatch)
+                    .before(ToolPresent),
             );
     }
     app.run()
@@ -885,6 +1035,65 @@ fn install_native_road_patch(
     })
 }
 
+/// After actual transform/visibility propagation, sample canonical marks on
+/// the same active stable decor scene. The tree cap, tree icicle and building
+/// deformation presenters own only their real render geometry and derived cache.
+fn native_object_scene(world: &mut World) {
+    if !world.contains_resource::<NativeObjectVisuals>()
+        || !world.contains_resource::<GlobalDecorBridge>()
+        || !world.contains_resource::<GlobePlay>()
+    {
+        return;
+    }
+    let frame = world.resource::<Pilot>().frame;
+    let dt_s = world.resource::<Time>().delta_secs();
+    world.resource_scope(|world,bridge:Mut<GlobalDecorBridge>|{
+        world.resource_scope(|world,mut play:Mut<GlobePlay>|{
+            world.resource_scope(|world,mut visuals:Mut<NativeObjectVisuals>|{
+                play.object_scene_frame=None;
+                let material=visuals.snow_material.clone();
+                let NativeObjectVisuals{caps,buildings,icicles,last_error,last_counts,..}=&mut *visuals;
+                let result=global_frost_scene::sync_frost_scene(world,bridge.decor(),caps,&play.object_marks,
+                    global_frost_scene::FrostSceneInput{frame,observer_body:frame.origin_body(),dt_s,building_vertex_budget:global_object_frost::MAX_OBJECT_VERTEX_SAMPLES},
+                    &material,
+                    |id,mesh,rev|buildings.wants_source_read(id,mesh,rev),
+                    global_frost_scene::opaque_building_coverage);
+                match result{
+                    Ok(tick)=>{
+                        let b=buildings.sync(world,bridge.decor(),&play.object_marks,frame,&tick.building_reads,dt_s);
+                        // Scene tag preparation above is conservative even for
+                        // unregistered/deferred/unsupported authored primitives.
+                        // A primitive can receive heat only once the actual
+                        // deformation owner has an immutable source witness.
+                        let unregistered:Vec<Entity>=world.query::<(Entity,&SceneContactTag)>().iter(world)
+                            .filter(|(e,tag)|matches!(tag,SceneContactTag::SnowSurface(_)|SceneContactTag::ShaderVertexAlpha(_))
+                                && global_object_frost::active_geometry(world,*e).is_ok_and(|g|g.surface==global_object_frost::ObjectSurface::BuildingShell)
+                                && buildings.vertex_witness(*e,0).is_none())
+                            .map(|(e,_)|e).collect();
+                        for e in unregistered { world.entity_mut(e).insert(SceneContactTag::SolidBlocker); }
+                        let i=icicles.sync(world,frame,&play.object_marks,frame.origin_body(),dt_s);
+                        play.object_scene_frame=Some(frame);
+                        let counts=(tick.caps.resident,b.roofs,b.icicles,i.resident);
+                        if *last_counts!=counts{
+                            println!("E245_NATIVE_OBJECT_SCENE caps={} cap_vertices={} marks_revision={} building_reads={} roofs={} roof_icicles={} tree_icicles={} deform_deferred={} unsupported={}",tick.caps.resident,tick.caps.vertices,tick.marks_revision,tick.building_reads.len(),b.roofs,b.icicles,i.resident,b.deferred,b.unsupported);
+                            *last_counts=counts;
+                        }
+                        *last_error=None;
+                    }
+                    Err(e)=>{
+                        // The scene adapter already removed stale caps. Do
+                        // not use a stale icicle frame or advance heat while
+                        // this scene is unavailable. Canonical marks retained.
+                        icicles.clear(world);
+                        let text=format!("{e:?}");
+                        if last_error.as_ref()!=Some(&text){eprintln!("E245_NATIVE_OBJECT_WAIT {text}");*last_error=Some(text);}
+                    }
+                }
+            });
+        });
+    });
+}
+
 fn native_decor_tick(world: &mut World) {
     let (observer, frame) = {
         let p = world.resource::<Pilot>();
@@ -948,7 +1157,6 @@ fn pilot_control(
     mut camera: Single<&mut Transform, With<GlobalCamera>>,
     gameplay: Option<ResMut<GlobePlay>>,
     game_proof: Option<Res<GameplayProof>>,
-    scene: SceneContactQuery,
     mut fleet: Option<ResMut<fleet::Fleet>>,
     pads: Query<&Gamepad>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -958,6 +1166,7 @@ fn pilot_control(
         play.foot_controls = false;
         play.foot_held = false;
         play.foot_receipt = None;
+        play.queued_foot = None;
         if let Some(f) = fleet.as_deref_mut()
             && f.control(
                 &mut play,
@@ -1065,145 +1274,20 @@ fn pilot_control(
                 input.shop = Some(ShopAction::PurchaseAndSelect(1));
             }
         }
-        input.heat_held &= play.snow_ready && !play.fatal_visual && window.focused;
+        let object_scene_current = play.object_scene_frame == Some(pilot.frame);
+        input.heat_held &=
+            play.snow_ready && object_scene_current && !play.fatal_visual && window.focused;
         play.foot_controls = input.controls_enabled
             && !input.shop_open
             && window.focused
             && play.snow_ready
+            && object_scene_current
             && !play.fatal_visual;
         play.foot_held = play.foot_controls && input.heat_held;
-        let frame = pilot.frame;
-        let mut ground_hit = None;
-        let mut fresh_contact = None;
-        let GloboParts {
-            runtime,
-            frost,
-            economy,
-        } = split_play(&mut play);
-        let tick = runtime.tick(
-            &world.terrain,
-            &world.support,
-            frost,
-            economy,
+        play.queued_foot = Some(QueuedFoot {
             input,
-            time.delta_secs_f64(),
-            |foot, _body| world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55),
-            |pose, range| sphere_blocker(&scene, frame, pose, range),
-            |_, _| {},
-        );
-        match tick {
-            Ok(result) => {
-                if let Some(shop) = result.shop {
-                    play.status = match shop {
-                        Ok(_) => "Werkzeug ausgerüstet".into(),
-                        Err(e) => e,
-                    };
-                }
-                play.grounded_distance += result.grounded_distance_m;
-                ground_hit = result.heat.contact;
-                play.valid_contact = input.heat_held
-                    && input.controls_enabled
-                    && !input.shop_open
-                    && result.heat.contact.is_some()
-                    && result.heat.rejected.is_none();
-                if let Some(e) = result.heat.rejected.or(result.movement_rejected) {
-                    play.status = e;
-                }
-                for receipt in result.heat.receipts {
-                    if receipt.delta.changed_cells > 0 {
-                        play.total_receipts += 1;
-                        if game_proof.is_some() && play.total_receipts == 1 {
-                            println!(
-                                "E247_GLOBE_BREATH_RECEIPT newly_thawed_m2={:.9} budget_m2={:.9} distance_m={:.9}",
-                                receipt.delta.newly_thawed_m2,
-                                receipt.pulse.budget_m2,
-                                receipt.contact.distance_m
-                            );
-                        }
-                        if let Err(e) = play.notice_delta(&receipt.delta, &stream) {
-                            play.status = e;
-                            play.fatal_visual = true;
-                        } else if receipt.delta.newly_thawed_m2 > 0.0 {
-                            fresh_contact = Some(receipt.contact);
-                            play.foot_receipt = Some(play.revision);
-                        }
-                    } else {
-                        play.zero_receipts += 1;
-                    }
-                }
-            }
-            Err(e) => {
-                play.status = e;
-                play.valid_contact = false;
-            }
-        }
-        let m = play.runtime.movement();
-        // Presentation frame stays at immutable ground/floor support; actual
-        // camera elevation and crouch are taken from the body-space runtime.
-        pilot.dir = m.direction();
-        pilot.heading = m.heading();
-        pilot.pitch = m.pitch();
-        pilot.distance = m.distance_m();
-        let foot = world
-            .support
-            .support_radius(&world.terrain, pilot.dir)
-            .map(|r| pilot.dir * r)
-            .unwrap_or(m.foot_body());
-        pilot.frame = LocalFrame::from_radial(foot, pilot.dir).unwrap();
-        stream.set_frame(pilot.frame);
-        stream.set_observers(&[pilot.dir]).expect("globe observer");
-        let pose_body = play.runtime.camera();
-        let pose = play.runtime.camera_in_frame(pilot.frame);
-        **camera = Transform::from_translation(pose.position.as_vec3())
-            .looking_to(pose.forward.as_vec3(), pose.up.as_vec3());
-        let tool = play.economy.selected();
-        let index = play.economy.selected_index();
-        let interval = tool.pulse_s;
-        let base = f64::from(tool.reach_m);
-        let eye_height = play
-            .runtime
-            .standing_ground_eye_height(&world.terrain, &world.support, |foot, _body| {
-                world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55)
-            })
-            .unwrap_or(0.0);
-        let clearance =
-            ((pose_body.origin_body.length() - foot.length()) as f32 - SNOW_M as f32).max(0.0);
-        let fresh = match (ground_hit, fresh_contact) {
-            (Some(current), Some(confirmed)) => current.point.distance(confirmed.point) < 0.025,
-            _ => false,
-        };
-        let contact = if let Some(hit) = ground_hit {
-            ToolContact::Ground {
-                contact: hit,
-                normal: world
-                    .terrain
-                    .sample(hit.direction)
-                    .map(|s| s.normal)
-                    .unwrap_or(hit.direction),
-                snow_present: fresh || play.frost.frost_at(hit.direction).is_some_and(|v| v > 0),
-            }
-        } else if play.foot_held {
-            globe_tool_scene_contact(&scene, frame, pose_body, base)
-        } else {
-            ToolContact::Unavailable
-        };
-        let held = play.foot_held;
-        play.foot_use
-            .advance(index, held, time.delta_secs_f64(), interval, fresh);
-        play.foot_tool = Some(ToolFrameInput {
-            frame: pilot.frame,
-            eye: pose_body.origin_body,
-            forward: pose_body.forward,
-            up: pose_body.up,
-            eye_height_m: eye_height,
-            clearance_m: clearance,
-            controls_enabled: play.foot_controls,
-            shop_open: play.shop,
-            driving: false,
-            held,
-            trigger: play.foot_use.trigger,
-            fresh_pulse: fresh,
-            contact,
+            dt_s: time.delta_secs_f64(),
+            proof: game_proof.is_some(),
         });
         return;
     }
@@ -1253,6 +1337,508 @@ fn pilot_control(
         .as_vec3();
     **camera = Transform::from_xyz(0., 1.68, 0.).looking_to(forward, Vec3::Y);
 }
+fn body_heat_aim(aim: RuntimeHeatAim, frame: LocalFrame) -> BodyHeatAim {
+    BodyHeatAim {
+        frame,
+        origin: aim.camera.origin_body,
+        forward: aim.camera.forward,
+        eye_height_m: aim.floor_eye_height_m(),
+    }
+}
+/// Exactly one queued foot simulation per native input frame. Fleet handled its
+/// existing control branch and returned before queueing. World geometry is read
+/// in the previous propagated presentation frame, while the actual post-movement
+/// body camera from tick_dispatched is transformed into that same frame.
+fn native_foot_dispatch(
+    world: &mut World,
+    contacts: &mut bevy::ecs::system::SystemState<SceneContactQuery>,
+) {
+    if !world.contains_resource::<GlobePlay>() {
+        return;
+    }
+    world.resource_scope(|world, mut play: Mut<GlobePlay>| {
+        let Some(queued) = play.queued_foot.take() else {
+            return;
+        };
+        world.resource_scope(|world, mut pilot: Mut<Pilot>| {
+            world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+                let camera_transform = {
+                    let scene = contacts.get(world).expect("native scene contact query");
+                    let view = world.resource::<WorldView>();
+                    native_foot_step(
+                        world,
+                        &scene,
+                        view,
+                        &mut play,
+                        &mut pilot,
+                        &mut stream,
+                        queued,
+                    )
+                };
+                let mut cameras = world.query_filtered::<&mut Transform, With<GlobalCamera>>();
+                if let Ok(mut camera) = cameras.single_mut(world) {
+                    *camera = camera_transform;
+                }
+            });
+        });
+    });
+}
+
+fn native_foot_step(
+    ecs: &World,
+    scene: &SceneContactQuery,
+    world: &WorldView,
+    play: &mut GlobePlay,
+    pilot: &mut Pilot,
+    stream: &mut GlobalStreamRender,
+    queued: QueuedFoot,
+) -> Transform {
+    let input = queued.input;
+    let dt_s = queued.dt_s;
+    let frame = pilot.frame;
+    let mut ground_hit = None;
+    let mut fresh_contact = None;
+    let mut target = None;
+    let mut fresh_object: Option<ObjectFrostContact> = None;
+    let GlobePlay {
+        runtime,
+        frost,
+        economy,
+        object_marks,
+        ..
+    } = play;
+    let tick = runtime.tick_dispatched(
+        &world.terrain,
+        &world.support,
+        frost,
+        economy,
+        input,
+        dt_s,
+        |foot, _| world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55),
+        |frost, economy, aim| {
+            let picked = resolve_heat_target(
+                ecs,
+                scene,
+                &world.terrain,
+                frost,
+                economy.selected(),
+                body_heat_aim(aim, frame),
+                aim.snow_depth_m,
+            )
+            .map_err(|e| format!("Objektkontakt: {e:?}"))?;
+            Ok(RuntimeResolvedTarget {
+                target: picked,
+                eligible: picked.eligible(),
+                ground_contact: match picked {
+                    HeatTarget::Ground(g) | HeatTarget::ExposedGround(g) => Some(g),
+                    _ => None,
+                },
+            })
+        },
+        |frost, economy, aim, pulse| match dispatch_consumed_pulse(
+            ecs,
+            scene,
+            &world.terrain,
+            frost,
+            economy,
+            object_marks,
+            body_heat_aim(aim, frame),
+            aim.snow_depth_m,
+            pulse,
+        )
+        .map_err(|e| format!("Auftauimpuls: {e:?}"))?
+        {
+            PulseOutcome::Ground(r) => Ok(RuntimeRoutedPulse::Ground(r)),
+            PulseOutcome::Object(r) => Ok(RuntimeRoutedPulse::Object(r)),
+            PulseOutcome::NoChange(t) => Ok(RuntimeRoutedPulse::NoChange(t)),
+        },
+        |_, _| {},
+    );
+    match tick {
+        Ok(result) => {
+            let global_gameplay_runtime::DispatchedRuntimeTick {
+                runtime: result,
+                target: picked,
+                object_outcomes,
+                ..
+            } = result;
+            target = picked;
+            for o in object_outcomes {
+                if o.changed {
+                    if let ObjectContactOutcome::Object(hit) = o.outcome {
+                        fresh_object = Some(hit);
+                    }
+                }
+            }
+            if play.foot_held && matches!(target, Some(HeatTarget::ExposedGround(_))) {
+                play.exposed_ground_frames = play.exposed_ground_frames.saturating_add(1);
+            }
+            if let Some(shop) = result.shop {
+                play.status = match shop {
+                    Ok(_) => "Werkzeug ausgerüstet".into(),
+                    Err(e) => e,
+                };
+            }
+            play.grounded_distance += result.grounded_distance_m;
+            ground_hit = result.heat.contact;
+            play.valid_contact = input.heat_held
+                && input.controls_enabled
+                && !input.shop_open
+                && target.is_some_and(|t| t.eligible())
+                && result.heat.rejected.is_none();
+            if let Some(e) = result.heat.rejected.or(result.movement_rejected) {
+                play.status = e;
+            }
+            for receipt in result.heat.receipts {
+                if receipt.delta.changed_cells > 0 {
+                    play.total_receipts += 1;
+                    if queued.proof && play.total_receipts == 1 {
+                        println!(
+                            "E247_GLOBE_BREATH_RECEIPT newly_thawed_m2={:.9} budget_m2={:.9} distance_m={:.9}",
+                            receipt.delta.newly_thawed_m2,
+                            receipt.pulse.budget_m2,
+                            receipt.contact.distance_m
+                        );
+                    }
+                    if let Err(e) = play.notice_delta(&receipt.delta, &stream) {
+                        play.status = e;
+                        play.fatal_visual = true;
+                    } else if receipt.delta.newly_thawed_m2 > 0.0 {
+                        fresh_contact = Some(receipt.contact);
+                    }
+                } else {
+                    play.zero_receipts += 1;
+                }
+            }
+        }
+        Err(e) => {
+            play.status = e;
+            play.valid_contact = false;
+        }
+    }
+    let m = play.runtime.movement();
+    // Presentation frame stays at immutable ground/floor support; actual
+    // camera elevation and crouch are taken from the body-space runtime.
+    pilot.dir = m.direction();
+    pilot.heading = m.heading();
+    pilot.pitch = m.pitch();
+    pilot.distance = m.distance_m();
+    let foot = world
+        .support
+        .support_radius(&world.terrain, pilot.dir)
+        .map(|r| pilot.dir * r)
+        .unwrap_or(m.foot_body());
+    pilot.frame = LocalFrame::from_radial(foot, pilot.dir).unwrap();
+    stream.set_frame(pilot.frame);
+    stream.set_observers(&[pilot.dir]).expect("globe observer");
+    let pose_body = play.runtime.camera();
+    let pose = play.runtime.camera_in_frame(pilot.frame);
+    let camera_transform = Transform::from_translation(pose.position.as_vec3())
+        .looking_to(pose.forward.as_vec3(), pose.up.as_vec3());
+    let tool = play.economy.selected();
+    let index = play.economy.selected_index();
+    let interval = tool.pulse_s;
+    let base = f64::from(tool.reach_m);
+    let eye_height = play
+        .runtime
+        .standing_ground_eye_height(&world.terrain, &world.support, |foot, _body| {
+            world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55)
+        })
+        .unwrap_or(0.0);
+    let clearance =
+        ((pose_body.origin_body.length() - foot.length()) as f32 - SNOW_M as f32).max(0.0);
+    // Ground geometry sinks after the acknowledged pulse. Match radial address, not
+    // the vertical before/after snow height; do not suppress a real accepted cue.
+    let current_ground = match target {
+        Some(HeatTarget::Ground(hit) | HeatTarget::ExposedGround(hit)) => Some(hit),
+        _ => ground_hit,
+    };
+    let fresh_ground = matches!((current_ground,fresh_contact),(Some(current),Some(confirmed)) if arc(current.direction,confirmed.direction)<0.05);
+    let fresh_object = matches!((target,fresh_object),(Some(HeatTarget::Object(current)),Some(confirmed)) if current.site.id==confirmed.site.id && current.site.object_point_m.distance(confirmed.site.object_point_m)<0.025);
+    let fresh = fresh_ground || fresh_object;
+    if fresh {
+        // Presentation cue sequence only: never a ground receipt, payout
+        // or object mark revision. Cues remain monotone across both routes.
+        play.visual_change_sequence = play.visual_change_sequence.saturating_add(1);
+        play.foot_receipt = Some(play.visual_change_sequence);
+    }
+    let contact = match target {
+        Some(HeatTarget::Ground(hit) | HeatTarget::ExposedGround(hit)) => ToolContact::Ground {
+            contact: hit,
+            normal: world
+                .terrain
+                .sample(hit.direction)
+                .map(|s| s.normal)
+                .unwrap_or(hit.direction),
+            snow_present: fresh_ground || play.frost.frost_at(hit.direction).is_some_and(|v| v > 0),
+        },
+        Some(HeatTarget::Object(hit)) => ToolContact::Object {
+            point: hit.site.body_point,
+            normal: hit.body_normal,
+            confirmed: fresh_object
+                || play
+                    .object_marks
+                    .coverage_at(&hit.site)
+                    .is_some_and(|v| v > 0.),
+        },
+        Some(HeatTarget::Blocked { .. }) => {
+            // Only a presentation surface query, never authorizes heat.
+            match globe_tool_scene_contact(scene, frame, pose_body, base) {
+                ToolContact::Blocked { surface } => ToolContact::Blocked { surface },
+                _ => ToolContact::Blocked { surface: None },
+            }
+        }
+        Some(HeatTarget::Miss) => ToolContact::Miss,
+        None => ToolContact::Unavailable,
+    };
+    let held = play.foot_held;
+    play.foot_use.advance(index, held, dt_s, interval, fresh);
+    play.foot_tool = Some(ToolFrameInput {
+        frame: pilot.frame,
+        eye: pose_body.origin_body,
+        forward: pose_body.forward,
+        up: pose_body.up,
+        eye_height_m: eye_height,
+        clearance_m: clearance,
+        controls_enabled: play.foot_controls,
+        shop_open: play.shop,
+        driving: false,
+        held,
+        trigger: play.foot_use.trigger,
+        fresh_pulse: fresh,
+        contact,
+    });
+    camera_transform
+}
+
+/// Actual native exclusive queue consumer, with real canonical terrain and a
+/// real ECS triangle blocker. No GPU, no authored-contact fixture fabricated;
+/// the dedicated object/roof/cap CPU gates cover their real GLB contacts.
+#[test]
+fn native_foot_dispatch_consumes_queue_once_and_respects_blocker() {
+    let terrain = Arc::new(ForestTerrain::new(42, RADIUS).unwrap());
+    let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+    let home = *layout.villages().iter().find(|h| h.is_homebase).unwrap();
+    let endpoint = layout
+        .roads()
+        .iter()
+        .find_map(|r| {
+            if r.from == home.node {
+                Some(r.end)
+            } else if r.to == home.node {
+                Some(r.start)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let heading = tangent(endpoint, home.direction);
+    let direction = step_dir(home.direction, heading, 10.);
+    let frame =
+        LocalFrame::from_radial(terrain.ground_position(direction).unwrap(), direction).unwrap();
+    let heading = tangent(endpoint, direction);
+    let runtime = GlobalGameplayRuntime::new(
+        &terrain,
+        &WorldSupport::default(),
+        direction,
+        heading,
+        -1.35,
+        movement_settings(),
+        SNOW_M,
+    )
+    .unwrap();
+    let root = std::env::var_os("FOREST_ASSET_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+    let economy = ForestEconomy::load(&root, false).unwrap();
+    let mut stream = GlobalStreamRender::new(
+        1,
+        Arc::clone(&terrain),
+        streaming::StreamingSettings::default(),
+        frame,
+        GlobalStreamMaterials {
+            earth: Handle::default(),
+            water: Handle::default(),
+        },
+        GlobalStreamBudget::default(),
+    )
+    .unwrap();
+    stream.set_observers(&[direction]).unwrap();
+    let mut app = App::new();
+    app.insert_resource(Assets::<Mesh>::default())
+        .insert_resource(stream)
+        .insert_resource(WorldView {
+            terrain,
+            layout,
+            support: WorldSupport::default(),
+            center: Some(direction),
+            entities: vec![],
+            villages: vec![],
+            woody: vec![],
+        })
+        .insert_resource(Pilot {
+            dir: direction,
+            heading,
+            pitch: -1.35,
+            captured: true,
+            frame,
+            distance: 0.,
+        })
+        .insert_resource(GlobePlay {
+            runtime,
+            frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap(),
+            economy,
+            object_marks: GlobalObjectMarks::default(),
+            last_vehicle_witness: None,
+            queued_foot: None,
+            object_scene_frame: Some(frame),
+            visual_change_sequence: 0,
+            exposed_ground_frames: 0,
+            dirty: None,
+            coverage: None,
+            pending: BTreeSet::new(),
+            snow_ready: true,
+            revision: 0,
+            total_receipts: 0,
+            zero_receipts: 0,
+            grounded_distance: 0.,
+            valid_contact: false,
+            foot_tool: None,
+            foot_use: ToolUse::default(),
+            foot_controls: true,
+            foot_held: false,
+            foot_receipt: None,
+            shop: false,
+            shop_cursor: 0,
+            status: String::new(),
+            fatal_visual: false,
+            root,
+        })
+        .add_systems(Update, native_foot_dispatch);
+    app.world_mut().spawn((GlobalCamera, Transform::default()));
+    let queue = |app: &mut App, heat: bool| {
+        let mut p = app.world_mut().resource_mut::<GlobePlay>();
+        p.foot_controls = true;
+        p.foot_held = heat;
+        p.foot_receipt = None;
+        p.queued_foot = Some(QueuedFoot {
+            input: RuntimeInput {
+                movement: MovementInput {
+                    crouch: true,
+                    ..default()
+                },
+                heat_held: heat,
+                ..default()
+            },
+            dt_s: 0.2,
+            proof: false,
+        });
+    };
+    queue(&mut app, false);
+    app.update();
+    let frame = app.world().resource::<Pilot>().frame;
+    let camera = app.world().resource::<GlobePlay>().runtime.camera();
+    let at = frame
+        .body_to_local(camera.origin_body + camera.forward * 0.12)
+        .as_vec3();
+    let tr = Transform::from_translation(at);
+    let mesh = app
+        .world_mut()
+        .resource_mut::<Assets<Mesh>>()
+        .add(Mesh::from(Cuboid::new(0.10, 0.10, 0.10)));
+    let blocker = app
+        .world_mut()
+        .spawn((
+            Mesh3d(mesh),
+            tr,
+            GlobalTransform::from(tr),
+            InheritedVisibility::VISIBLE,
+            Visibility::Visible,
+            SceneContactTag::SolidBlocker,
+        ))
+        .id();
+    queue(&mut app, true);
+    app.update();
+    {
+        let p = app.world().resource::<GlobePlay>();
+        assert!(p.queued_foot.is_none());
+        assert_eq!(p.economy.area(), 0.);
+        assert!(p.object_marks.snapshot().entries.is_empty());
+        assert!(matches!(
+            p.foot_tool.unwrap().contact,
+            ToolContact::Blocked { .. }
+        ));
+    }
+    app.world_mut().despawn(blocker);
+    for _ in 0..15 {
+        queue(&mut app, true);
+        app.update();
+        let p = app.world().resource::<GlobePlay>();
+        if p.economy.area() > 0. {
+            break;
+        }
+    }
+    let area = app.world().resource::<GlobePlay>().economy.area();
+    assert!(area > 0.009, "actual ground pulse expected: {area}");
+    let seq = app.world().resource::<GlobePlay>().visual_change_sequence;
+    assert!(seq > 0);
+    // No queue means no movement, cadence consumption or ground/object update.
+    app.update();
+    assert_eq!(
+        app.world().resource::<GlobePlay>().economy.area().to_bits(),
+        area.to_bits()
+    );
+    assert_eq!(
+        app.world().resource::<GlobePlay>().visual_change_sequence,
+        seq
+    );
+    for _ in 0..12 {
+        queue(&mut app, true);
+        app.update();
+    }
+    let p = app.world().resource::<GlobePlay>();
+    assert_eq!(p.economy.area().to_bits(), area.to_bits());
+    assert!(p.zero_receipts > 0 || p.exposed_ground_frames > 0);
+    assert!(p.object_marks.snapshot().entries.is_empty());
+    assert!(!p.fatal_visual);
+    println!(
+        "E245_NATIVE_FOOT_DISPATCH paid_m2={area:.9} visual_seq={seq} blocker=true queue_once=true repeat_no_pay=true object_marks=0"
+    );
+    // Real vehicle-style disc witness, synchronous render notice; no extra pay.
+    app.world_mut()
+        .resource_scope(|ecs, stream: Mut<GlobalStreamRender>| {
+            let mut p = ecs.resource_mut::<GlobePlay>();
+            let direction = -p.runtime.movement().direction();
+            let (delta, before) = p
+                .frost
+                .apply_budgeted_disc_with_before(direction, 0.4, 0.08)
+                .unwrap();
+            assert!(delta.changed_cells > 0);
+            let revision = p.revision;
+            let mut corrupt = delta.clone();
+            corrupt.changed_cells += 1;
+            assert!(p.notice_vehicle_delta(&corrupt, &before, &stream).is_err());
+            assert_eq!(p.revision, revision);
+            assert!(p.last_vehicle_witness.is_none());
+            p.notice_vehicle_delta(&delta, &before, &stream).unwrap();
+            assert_eq!(p.revision, revision + 1);
+            let (exact, old) = p.last_vehicle_witness.as_ref().unwrap();
+            assert_eq!(exact, &delta);
+            let key = delta.changed_tiles[0].key;
+            let edge = p.frost.tile_edge();
+            let c = thaw::FrostCell {
+                face: key.face,
+                x: key.x * edge,
+                y: key.y * edge,
+            };
+            assert_eq!(old.frost_cell(c), before.frost_cell(c));
+            assert_eq!(p.economy.area().to_bits(), area.to_bits());
+            println!(
+                "E245_NATIVE_VEHICLE_WITNESS fresh=true malformed_rejected=true no_extra_pay=true"
+            );
+        });
+}
+
 struct GloboParts<'a> {
     runtime: &'a mut GlobalGameplayRuntime,
     frost: &'a mut FrostSurface,
@@ -1666,6 +2252,7 @@ fn open_doors(
 }
 fn setup_globe_gameplay(
     mut commands: Commands,
+    assets: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut clips: ResMut<Assets<pcm::PcmClip>>,
     mut play: ResMut<GlobePlay>,
@@ -1679,6 +2266,14 @@ fn setup_globe_gameplay(
             ..default()
         }),
         resident: BTreeMap::new(),
+    });
+    commands.insert_resource(NativeObjectVisuals {
+        caps: GlobalVegetationCaps::default(),
+        buildings: Default::default(),
+        icicles: Default::default(),
+        snow_material: global_vegetation_caps::snow_material(&assets, &mut materials),
+        last_error: None,
+        last_counts: (0, 0, 0, 0),
     });
     match GlobalAudioCues::load_originals(&play.root, &mut clips) {
         Ok(cues) => commands.insert_resource(cues),
@@ -2330,6 +2925,7 @@ fn globe_gameplay_proof(
     } else if proof.phase == 2 && now - proof.at_phase > 2. && play.economy.area() > 0.009 {
         proof.first_area = play.economy.area();
         proof.zero_at_first = play.zero_receipts;
+        proof.exposed_at_first = play.exposed_ground_frames;
         proof.first_direction = play.runtime.movement().direction();
         proof.first_ground = world
             .terrain
@@ -2358,11 +2954,13 @@ fn globe_gameplay_proof(
         proof.at_phase = now;
     } else if proof.phase == 3
         && now - proof.at_phase > 1.6
-        && play.zero_receipts > proof.zero_at_first
+        && (play.zero_receipts > proof.zero_at_first
+            || play.exposed_ground_frames > proof.exposed_at_first)
     {
         assert!(
-            play.zero_receipts > proof.zero_at_first,
-            "same stationary input produced no confirmed duplicate receipt"
+            play.zero_receipts > proof.zero_at_first
+                || play.exposed_ground_frames > proof.exposed_at_first,
+            "same stationary input produced neither zero receipt nor exposed-ground rejection"
         );
         assert_eq!(
             play.economy.area().to_bits(),
@@ -2378,10 +2976,11 @@ fn globe_gameplay_proof(
             "stationary repeat restored an opaque snow occluder over confirmed clear earth"
         );
         println!(
-            "E247_GLOBE_DUPLICATE area_before={:.9} area_after={:.9} zero_receipts={} new_area=0 ledger_unchanged=true",
+            "E247_GLOBE_DUPLICATE area_before={:.9} area_after={:.9} zero_receipts={} exposed_ground_frames={} new_area=0 ledger_unchanged=true",
             proof.first_area,
             play.economy.area(),
-            play.zero_receipts - proof.zero_at_first
+            play.zero_receipts - proof.zero_at_first,
+            play.exposed_ground_frames - proof.exposed_at_first
         );
         proof.phase = 4;
         proof.at_phase = now;
@@ -2505,6 +3104,12 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
             runtime,
             frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap(),
             economy,
+            object_marks: GlobalObjectMarks::default(),
+            last_vehicle_witness: None,
+            queued_foot: None,
+            object_scene_frame: None,
+            visual_change_sequence: 0,
+            exposed_ground_frames: 0,
             dirty: None,
             coverage: None,
             pending: BTreeSet::new(),
