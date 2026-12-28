@@ -1233,7 +1233,24 @@ fn plan_contour(
     geometry: ContourMesh,
 ) -> Result<ContourPlan, ContourError> {
     let mut leaves = Vec::new();
-    let xy = |i: u32| Vec2::from_array(geometry.uv[i as usize]) * 4.;
+    let min = key_origin(cell.key);
+    let max = min + Vec2::splat(STEP_M);
+    let xy = |i: u32| {
+        let mut p = Vec2::from_array(geometry.uv[i as usize]) * 4.;
+        // Projective clipping can leave a tiny nonzero F64 residue at the
+        // chart origin before UV conversion. Snap only the support-plane
+        // quantization envelope to its exact, globally shared grid line.
+        for axis in 0..2 {
+            let eps = (p[axis].abs() * f32::EPSILON * 2.).max(2e-7);
+            if (p[axis] - min[axis]).abs() <= eps {
+                p[axis] = min[axis];
+            }
+            if (p[axis] - max[axis]).abs() <= eps {
+                p[axis] = max[axis];
+            }
+        }
+        p
+    };
     let surface_normal = |p: Vec2| {
         weighted_vec3(cell.corners.map(|c| c.normal), contour_weights(cell.key, p))
             .normalize_or_zero()
@@ -2247,6 +2264,84 @@ mod tests {
             })
             .sum()
     }
+    fn assert_conformed_depth(geometry: &ContourMesh) -> (usize, f32) {
+        let points: Vec<_> = geometry
+            .uv
+            .iter()
+            .map(|uv| Vec2::from_array(*uv) * 4.)
+            .collect();
+        let locations: BTreeMap<_, _> = points
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| (point_key(p), i))
+            .collect();
+        // Every chart location is welded to a unique height and normal.
+        assert_eq!(locations.len(), points.len());
+        let index = ConformIndex::new(points.iter().copied());
+        let mut probes = 0;
+        let mut hanging = 0;
+        let mut max_gap = 0f32;
+        for tri in geometry.indices.chunks_exact(3) {
+            for i in 0..3 {
+                let a = tri[i] as usize;
+                let b = tri[(i + 1) % 3] as usize;
+                let d = points[b] - points[a];
+                let len = d.length_squared();
+                if len <= 1e-14 {
+                    continue;
+                }
+                for p in index
+                    .edge_points(points[a], points[b], &mut probes)
+                    .unwrap()
+                    .into_iter()
+                    .skip(1)
+                {
+                    let j = locations[&point_key(p)];
+                    let t = (p - points[a]).dot(d) / len;
+                    let expected = Vec3::from_array(geometry.positions[a])
+                        .lerp(Vec3::from_array(geometry.positions[b]), t);
+                    let gap = expected.distance(Vec3::from_array(geometry.positions[j]));
+                    max_gap = max_gap.max(gap);
+                    hanging += 1;
+                }
+            }
+        }
+        assert!(
+            max_gap <= 20e-6,
+            "unexpected snow surface crack {max_gap} m ({hanging} points)"
+        );
+        (hanging, max_gap)
+    }
+    #[test]
+    fn exact_contour_conforming_regression_flat_and_sloped() {
+        for slope in [0., 0.2] {
+            let mut patch = Patch::new(DVec3::Y);
+            let key = (140, 140);
+            patch
+                .mask
+                .apply_budgeted_disc(
+                    patch.direction(0.5, 0.5),
+                    (0.01 / std::f64::consts::PI).sqrt(),
+                    0.01,
+                )
+                .unwrap();
+            let corners = [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE].map(|p| MicroCorner {
+                base: Vec3::new(p.x, p.x * slope, p.y),
+                normal: Vec3::new(-slope, 1., 0.).normalize(),
+                winter: Vec4::ONE,
+            });
+            let mut cells = BTreeMap::new();
+            cells.insert(key, test_exact_micro(key, &patch, corners));
+            let field = BevelField::new(&patch, &cells);
+            let geometry = cells[&key].build(&patch, &field).unwrap();
+            assert!((uv_triangle_area(&geometry) - geometry.covered_planar_m2).abs() < 2e-6);
+            let (hanging, gap) = assert_conformed_depth(&geometry);
+            println!(
+                "FOREST_LOCAL_CONFORM slope={slope:.3} hanging={hanging} max_gap_m={gap:.9} covered={:.8}",
+                geometry.covered_planar_m2
+            );
+        }
+    }
     #[test]
     fn exact_contour_bevel_preserves_area_slope_and_submerged_alpha() {
         let mut patch = Patch::new(DVec3::Y);
@@ -2314,10 +2409,13 @@ mod tests {
         let mut cells = BTreeMap::new();
         for key in keys {
             let origin = key_origin(key);
-            let corners = test_corners().map(|mut c| {
-                c.base.x += origin.x;
-                c.base.z += origin.y;
-                c
+            let corners = [Vec2::ZERO, Vec2::X, Vec2::Y, Vec2::ONE].map(|q| {
+                let p = origin + q;
+                MicroCorner {
+                    base: Vec3::new(p.x, 0.2 * p.x - 0.1 * p.y, p.y),
+                    normal: Vec3::new(-0.2, 1., 0.1).normalize(),
+                    winter: Vec4::ONE,
+                }
             });
             cells.insert(key, test_exact_micro(key, &patch, corners));
         }
@@ -2329,12 +2427,84 @@ mod tests {
         let field = BevelField::new(&patch, &cells);
         let mut clear = 0.;
         let mut total = 0.;
+        let mut borders = ContourBorders::default();
+        let mut plans = Vec::new();
         for cell in cells.values() {
-            let geometry = cell.build(&patch, &field).unwrap();
+            let plan = cell.prepare(&patch, &field).unwrap();
+            borders.include(cell.key, &plan);
+            plans.push((cell, plan));
+        }
+        borders.dedup();
+        let mut sides = Vec::new();
+        for (cell, plan) in plans {
+            let geometry = bevel_contour(cell, &patch, &field, plan, &borders).unwrap();
             clear += geometry.clear_planar_m2;
             total += uv_triangle_area(&geometry);
             assert!((uv_triangle_area(&geometry) - geometry.covered_planar_m2).abs() < 2e-6);
+            assert_conformed_depth(&geometry);
+            // Collect the actual rendered seam segments, not only vertex IDs:
+            // one side legitimately contains no edge across certified-clear
+            // intervals; F32 near-equal endpoints may also differ in bits.
+            let mut seam = Vec::<(f32, Vec3, f32, Vec3)>::new();
+            for tri in geometry.indices.chunks_exact(3) {
+                for i in 0..3 {
+                    let a = tri[i] as usize;
+                    let b = tri[(i + 1) % 3] as usize;
+                    let pa = Vec2::from_array(geometry.uv[a]) * 4.;
+                    let pb = Vec2::from_array(geometry.uv[b]) * 4.;
+                    if pa.x.abs() < 1e-7 && pb.x.abs() < 1e-7 && (pa.y - pb.y).abs() > 1e-8 {
+                        seam.push((
+                            pa.y,
+                            Vec3::from_array(geometry.positions[a]),
+                            pb.y,
+                            Vec3::from_array(geometry.positions[b]),
+                        ));
+                    }
+                }
+            }
+            sides.push(seam);
         }
+        let mut matched = 0;
+        let mut maxgap = 0f32;
+        let mut clear_edge = 0;
+        for i in 0..2 {
+            for &(z0, p0, z1, p1) in &sides[i] {
+                for (z, p) in [(z0, p0), (z1, p1), ((z0 + z1) * 0.5, (p0 + p1) * 0.5)] {
+                    let other = sides[1 - i]
+                        .iter()
+                        .filter_map(|&(a, pa, b, pb)| {
+                            if z >= a.min(b) - 2e-7 && z <= a.max(b) + 2e-7 {
+                                Some(pa.lerp(pb, ((z - a) / (b - a)).clamp(0., 1.)))
+                            } else {
+                                None
+                            }
+                        })
+                        .min_by(|a, b| a.distance(p).total_cmp(&b.distance(p)));
+                    if let Some(other) = other {
+                        matched += 1;
+                        maxgap = maxgap.max(p.distance(other));
+                    } else {
+                        // A seam can have snow on only one side exactly along
+                        // a clear canonical boundary; then the covered edge
+                        // tapers all the way to its unchanged earth support.
+                        let base = Vec3::new(0., -0.1 * z, z);
+                        assert!(
+                            p.distance(base) < 20e-6,
+                            "unmatched snowy seam at z={z} h={} m",
+                            p.distance(base)
+                        );
+                        clear_edge += 1;
+                    }
+                }
+            }
+        }
+        println!(
+            "FOREST_LOCAL_CONFORM_SEAM matched={matched} clear_edge={clear_edge} max_gap_m={maxgap:.9}"
+        );
+        assert!(
+            matched > 3 && maxgap < 20e-6,
+            "shared seam crack {maxgap} m"
+        );
         assert!(clear > 0.005 && clear < 0.011);
         assert!((clear + total - 2.).abs() < 4e-6);
         let zero = field.cells.iter().find(|c| c.depth == 0.).unwrap();
