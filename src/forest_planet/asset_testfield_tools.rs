@@ -49,6 +49,7 @@ struct Projectile {
 }
 #[derive(Clone, Copy)]
 struct Hit {
+    entity: Entity,
     point: Vec3,
     normal: Vec3,
     distance: f32,
@@ -242,6 +243,7 @@ fn cast(
         return None;
     }
     Some(Hit {
+        entity: *e,
         point: h.point,
         normal: h.normal.try_normalize()?,
         distance: h.distance,
@@ -268,7 +270,11 @@ fn drive(
     }
     if input.cycle != 0 && input.equipped {
         state.cycle(input.cycle);
-        info!("E286 TOOL_SELECTED {} index={}",state.selected().id,state.selected);
+        info!(
+            "E286 TOOL_SELECTED {} index={}",
+            state.selected().id,
+            state.selected
+        );
     }
     let selected = state.selected;
     let profile = state.selected().clone();
@@ -283,18 +289,31 @@ fn drive(
         0.
     };
     let held = input.equipped && input.held && !input.reset;
+    // Ground-only standing allowance for the short test devices; the camera
+    // is at head height, not the held tool. Never extend a house hit.
+    let nominal = profile.reach_m;
+    let standing = if nominal < 1.68 && dir.y < 0. && input.eye.translation.y <= 1.9 {
+        let rise = (input.eye.translation.y.min(1.68) - 0.43).max(0.);
+        (nominal + rise).hypot(rise)
+    } else {
+        nominal
+    };
     let hit = input
         .equipped
-        .then(|| {
-            cast(
-                &mut ray,
-                input.eye.translation,
-                dir,
-                profile.reach_m,
-                &flags,
-            )
-        })
-        .flatten();
+        .then(|| cast(&mut ray, input.eye.translation, dir, standing, &flags))
+        .flatten()
+        .filter(|h| {
+            h.distance <= nominal
+                || names.get(h.entity).is_ok_and(|n| {
+                    n.as_str() == "Testfeld: schmelzender Schnee"
+                        || n.as_str() == "Testfeld: schmelzendes Seeeis"
+                })
+        });
+    let reach = if hit.is_some_and(|h| h.distance > nominal) {
+        standing
+    } else {
+        nominal
+    };
     let frost = hit.is_some_and(|h| h.frost);
     state
         .activation
@@ -307,7 +326,7 @@ fn drive(
         reset: input.reset,
         radius_m: radius,
         dt_s: 0.,
-        reach_m: profile.reach_m,
+        reach_m: reach,
         contact: None,
     };
     if input.reset || !input.equipped {
@@ -404,7 +423,7 @@ fn drive(
         eye: input.eye,
         equipped: input.equipped,
         pulse: false,
-        reach: profile.reach_m,
+        reach,
         width: profile.width_m,
         interval: profile.pulse_s,
         clearance: input.eye.translation.y.max(0.),
@@ -437,7 +456,7 @@ fn drive(
             } else {
                 "Kein Ziel in Reichweite".into()
             },
-            detail: format!("R {:.2} m · Reichw. {:.1} m", radius, profile.reach_m),
+            detail: format!("R {:.2} m · Reichw. {:.1} m", radius, reach),
             icon: frost.then(|| "studio/cozy/icons/status/raster/ice-snow-48.png".into()),
         }),
         notice: None,
