@@ -517,6 +517,70 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E247-FINE-AUTH",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/thaw.rs"
+      ],
+      "note": "Budgeted sparse fine spherical frost, Atem <=0.01m2, no duplicate, snapshot/delta invariants",
+      "updated": "2026-12-28T15:43:06+00:00"
+    },
+    {
+      "task": "E247-FINE-RENDER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs",
+        "src/forest_planet/preview_micro_ground.rs"
+      ],
+      "note": "Actual local fine-resolution opaque snow thickness, no global dense mesh, coarse triangle replacement at small brush",
+      "updated": "2026-12-28T15:43:07+00:00"
+    },
+    {
+      "task": "E244-GLOBAL-LAYOUT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs"
+      ],
+      "note": "Native-independent deterministic spherical village/path graph, dry corridors, stable ids; E247 dependency",
+      "updated": "2026-12-28T15:43:07+00:00"
+    },
+    {
+      "task": "E247-CABIN-COLLISION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs",
+        "src/forest_planet/preview_building_data.rs",
+        "tools/forest_preview_building_data.py"
+      ],
+      "note": "Final E246 authored collisions, doors, floor/stair support and exterior/interior navigation",
+      "updated": "2026-12-28T15:43:08+00:00"
+    },
+    {
+      "task": "E247-TOOL-ECONOMY",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_economy.rs",
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Read original balancing, finite pulse budget and area income, unlock/purchase, sandbox flag",
+      "updated": "2026-12-28T15:43:09+00:00"
+    },
+    {
+      "task": "E247-SHOP-HUD",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_shop.rs"
+      ],
+      "note": "Native functional preview shop and tool/wallet HUD, reuse approved Cozy resources, actual purchases",
+      "updated": "2026-12-28T15:43:09+00:00"
     }
   ],
   "acks": [
@@ -547,5 +611,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:38:58+00:00"
+  "reported_at": "2026-12-28T15:43:10+00:00"
 }
