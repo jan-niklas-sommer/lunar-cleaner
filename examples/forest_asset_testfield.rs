@@ -13,11 +13,11 @@ mod preview_snow_coverage;
 
 use asset_testfield_shell::{TestShellBaseRoot, TestShellRoot};
 use asset_testfield_snow::TestFieldSnowConfig;
-#[path = "../src/forest_planet/asset_testfield_fleet.rs"]
-mod asset_testfield_fleet;
 #[path = "../src/forest_planet/asset_testfield_collision.rs"]
 mod asset_testfield_collision;
-use asset_testfield_collision::{TestFieldCollision,TestFieldSolidRoot};
+#[path = "../src/forest_planet/asset_testfield_fleet.rs"]
+mod asset_testfield_fleet;
+use asset_testfield_collision::{TestFieldCollision, TestFieldSolidRoot};
 #[path = "../src/forest_planet/asset_testfield_tools.rs"]
 mod asset_testfield_tools;
 #[path = "../src/studio/cozy_hud/mod.rs"]
@@ -302,7 +302,9 @@ fn setup(
                 transform,
                 ChildOf(parent),
             ));
-            if solid_building(&e.path) { base.insert(TestFieldSolidRoot); }
+            if solid_building(&e.path) {
+                base.insert(TestFieldSolidRoot);
+            }
             if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
                 base.insert(vehicle);
             }
@@ -328,7 +330,9 @@ fn setup(
                 glb(&assets, &e.path),
                 transform,
             ));
-            if solid_building(&e.path) { base.insert(TestFieldSolidRoot); }
+            if solid_building(&e.path) {
+                base.insert(TestFieldSolidRoot);
+            }
             if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
                 base.insert(vehicle);
             }
@@ -369,10 +373,24 @@ Tab: Abschnitt · Pos1/Ende: Start/See · T: Fahrzeuge zurücksetzen · Esc: Mau
 }
 
 fn scroll_step(delta: f32) -> i32 {
-    if !delta.is_finite() || delta.abs() < 0.01 { 0 } else if delta > 0. { 1 } else { -1 }
+    if !delta.is_finite() || delta.abs() < 0.01 {
+        0
+    } else if delta > 0. {
+        1
+    } else {
+        -1
+    }
 }
-fn solid_building(path:&str)->bool {
-    ["forest/claude/villages/haeuser/", "forest/claude/villages/nebengebaeude/", "forest/claude/infrastructure/base/", "forest/claude/infrastructure/hangar/", "forest/claude/infrastructure/workshop/"].iter().any(|prefix|path.starts_with(prefix))
+fn solid_building(path: &str) -> bool {
+    [
+        "forest/claude/villages/haeuser/",
+        "forest/claude/villages/nebengebaeude/",
+        "forest/claude/infrastructure/base/",
+        "forest/claude/infrastructure/hangar/",
+        "forest/claude/infrastructure/workshop/",
+    ]
+    .iter()
+    .any(|prefix| path.starts_with(prefix))
 }
 fn controls(
     time: Res<Time>,
@@ -407,7 +425,7 @@ fn controls(
     if window.focused && !fleet.active() && keys.just_pressed(KeyCode::KeyF) {
         inspector.flying = !inspector.flying;
         if !inspector.flying {
-            camera.translation.y = EYE_M;
+            camera.translation.y = camera.translation.y.max(EYE_M);
         }
     }
     const DIGITS: [KeyCode; 9] = [
@@ -476,8 +494,12 @@ fn controls(
         inspector.yaw = 0.;
         inspector.pitch = -0.07;
     }
-    let jumped = teleport.is_some() || (window.focused && keys.just_pressed(KeyCode::Home)) || vehicle_frame.exited;
-    if jumped { camera.translation = collision.safe_teleport(last_eye,camera.translation); }
+    let jumped = teleport.is_some()
+        || (window.focused && keys.just_pressed(KeyCode::Home))
+        || vehicle_frame.exited;
+    if jumped {
+        camera.translation = collision.safe_teleport(last_eye, camera.translation);
+    }
     let walk_from = camera.translation;
     if !vehicle_frame.camera_owned && inspector.captured && window.focused {
         inspector.yaw -= motion.delta.x * 0.0025;
@@ -507,13 +529,18 @@ fn controls(
     if !vehicle_frame.camera_owned {
         camera.translation.x = camera.translation.x.clamp(xmin + 0.6, xmax - 0.6);
         camera.translation.z = camera.translation.z.clamp(zmin + 0.6, zmax - 0.6);
-        camera.translation.y = if inspector.flying {
-            camera.translation.y.clamp(0.35, 48.)
+        camera.translation.y = camera
+            .translation
+            .y
+            .clamp(if inspector.flying { 0.35 } else { EYE_M }, 48.);
+    }
+    if !vehicle_frame.camera_owned {
+        camera.translation = if inspector.flying {
+            collision.resolve(walk_from, camera.translation)
         } else {
-            EYE_M
+            collision.resolve_walk(walk_from, camera.translation)
         };
     }
-    if !vehicle_frame.camera_owned { camera.translation=collision.resolve(walk_from,camera.translation); }
     let pos = camera.translation;
     if let Some((i, _)) = catalog.zones.iter().enumerate().min_by(|(_, a), (_, b)| {
         let d = |z: &Zone| Vec2::new(pos.x - z.center[0], pos.z - z.center[2]).length_squared();
@@ -601,8 +628,12 @@ mod input_regression {
     use super::*;
     #[test]
     fn no_mouse_event_never_cycles_tools() {
-        for _ in 0..10_000 { assert_eq!(scroll_step(0.), 0); assert_eq!(scroll_step(-0.), 0); }
+        for _ in 0..10_000 {
+            assert_eq!(scroll_step(0.), 0);
+            assert_eq!(scroll_step(-0.), 0);
+        }
         assert_eq!(scroll_step(f32::NAN), 0);
-        assert_eq!(scroll_step(1.), 1); assert_eq!(scroll_step(-1.), -1);
+        assert_eq!(scroll_step(1.), 1);
+        assert_eq!(scroll_step(-1.), -1);
     }
 }
