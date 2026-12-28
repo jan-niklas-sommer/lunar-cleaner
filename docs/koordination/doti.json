@@ -295,6 +295,14 @@
       "text": "Auftraggeber 28.12.: E264 Waldplanet-Wetterintegration mit dynamischer regionaler Schneefront, starkem Whiteout, HUD-/Visierfrost, gemeinsamem Wind und geschützten warmen Innenräumen. Vorhandene E127/E169/E176/E177/E180/E235 wiederverwenden; E252/E255 Schnittstellen koordinieren. Kein Wiederzuschneien freier Fläche, kein neues Survival/Balancing oder zweite Wetterautorität. E264 Gate für E256; E247 läuft unverändert weiter. Nur Ticketplanung, keine neuen Doti-Agenten.",
       "commit": null,
       "at": "2026-12-28T18:34:49+00:00"
+    },
+    {
+      "id": "doti-6126121a4384",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "570fe7bb auf Main. Beide Boden-Shader mit zusätzlichen Feinzeichen beim Hauch, neue Natur und Sichtprüfung. Kernteam bitte 570fe7bb oder neuer im Paket übernehmen. Lokale Standardprobe einzelner Impuls 0,009977 m², Wiederholung null, Save und Restore identisch. Bei Restore Guard (141,159) und anschließend CONTOUR_PASS. Ockerfarbene Schlitze in Schneewänden bereits nach erstem Hauch, auch beim Laden sichtbar. E245/247 bitte Wandanschlüsse und Werkzeugring prüfen. Claude-Hinweis E259 Handkarren Wood #Mesh0/Primitive0 LOD0 Dreiecke 272/273 und LOD1 140/141 Radkranzseite vertikale Maserung, siehe docs/abnahme/E259/wheel.tsv. Speichen nicht betroffen. Bitte zur Originalprüfung weitergeben.",
+      "commit": "570fe7bb",
+      "at": "2026-12-28T18:36:25+00:00"
     }
   ],
   "claims": [
@@ -1019,9 +1027,10 @@
     "kernteam-cf6613d25492",
     "kernteam-5ac0055b1b0c",
     "kernteam-83fd30ea901e",
-    "kernteam-41b8dde16dea"
+    "kernteam-41b8dde16dea",
+    "kernteam-286354959135"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:34:50+00:00"
+  "reported_at": "2026-12-28T18:36:26+00:00"
 }
