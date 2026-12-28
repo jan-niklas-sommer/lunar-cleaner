@@ -679,6 +679,14 @@
       "text": "Beta 0.2 source 4815edf4 rebuilt from latest Main with E263 lazy mesh buffers; existing player model retained per Lasse (Claude quota exhausted). 687 exact tracked assets, package Normal/Sandbox pass; native local exit0 breath .009977, repeated 0, 34 pulses, .30 purchase, 27 cabin steps and saved proof. New desktop launchers isolated from 0.1 saves; Sandbox started. No formal new ticket closure or Koop/restore acceptance; known Lava hitch pending. All slots free.",
       "commit": "4815edf4",
       "at": "2026-12-28T19:39:13+00:00"
+    },
+    {
+      "id": "kernteam-85e9b3bf4208",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse 20:52 confirms new tickets already assigned; we continue six independent Core integration packages, no E272–E281 duplication. Released requested completed example/global_gameplay_runtime, preview_micro_contour, global_frost_render, preview_local_frost and preview_audio_mix; Doti may reserve these for agreed integrations. We will not edit your reserved files; new independent spherical save, coop, canonical story adapter, decor residency and world support, global object frost adapter only (not your local E281). No live Beta edits.",
+      "commit": null,
+      "at": "2026-12-28T19:53:40+00:00"
     }
   ],
   "claims": [
@@ -705,16 +713,6 @@
       "updated": "2026-12-28T16:31:26+00:00"
     },
     {
-      "task": "E244-WORLD-SUPPORT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs"
-      ],
-      "note": "288 exact authored buildings, dry/step/door routes tested, native global example integration",
-      "updated": "2026-12-28T16:26:43+00:00"
-    },
-    {
       "task": "E249-PREVIEW-COOP",
       "slot": null,
       "state": "ready",
@@ -725,26 +723,6 @@
       "updated": "2026-12-28T18:39:56+00:00"
     },
     {
-      "task": "E247-MICRO-SURFACE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_micro_contour.rs"
-      ],
-      "note": "4 exact polygon geometry CPU tests, native integration awaits Doti handoff",
-      "updated": "2026-12-28T16:26:42+00:00"
-    },
-    {
-      "task": "E247-CONTACT-TAGS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_local_frost.rs"
-      ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:45+00:00"
-    },
-    {
       "task": "E248-BEFORE-FROST",
       "slot": null,
       "state": "ready",
@@ -753,26 +731,6 @@
       ],
       "note": "34 CPU tests exact previous scalar witness, no wire change; root integration pending",
       "updated": "2026-12-28T16:30:09+00:00"
-    },
-    {
-      "task": "E244-WORLD-ROADS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_global_roads.rs"
-      ],
-      "note": "2 actual seed CPU mesh tests; native joined road integration root running",
-      "updated": "2026-12-28T16:35:20+00:00"
-    },
-    {
-      "task": "E244-GLOBAL-DECOR-RESIDENCY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_stream.rs"
-      ],
-      "note": "Two actual seed CPU tests stable ID add/remove/LOD and revisit; native adapter pending",
-      "updated": "2026-12-28T16:31:27+00:00"
     },
     {
       "task": "E247-SNOW-COVERAGE",
@@ -795,16 +753,6 @@
       "updated": "2026-12-28T18:47:24+00:00"
     },
     {
-      "task": "E244-DECOR-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_render.rs"
-      ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:42+00:00"
-    },
-    {
       "task": "E247-GLOBAL-HEAT",
       "slot": null,
       "state": "ready",
@@ -813,16 +761,6 @@
       ],
       "note": "24 CPU tests actual spherical snow contact and exact receipt, native gate pending",
       "updated": "2026-12-28T16:36:13+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-FROST-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_frost_render.rs"
-      ],
-      "note": "52945273 8f99f18d 39/39 CPU; 0 hanging points/cracks in real spherical and cube-seam geometry, root native",
-      "updated": "2026-12-28T18:47:25+00:00"
     },
     {
       "task": "E247-GLOBAL-MOVEMENT",
@@ -865,26 +803,6 @@
       "updated": "2026-12-28T18:34:59+00:00"
     },
     {
-      "task": "E244-DECOR-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_runtime.rs"
-      ],
-      "note": "1 complete actual seed ECS runtime test, pending native registration",
-      "updated": "2026-12-28T16:54:00+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_gameplay_runtime.rs"
-      ],
-      "note": "Actual CPU movement+31 receipts and earned buy, pending native global binding",
-      "updated": "2026-12-28T16:55:04+00:00"
-    },
-    {
       "task": "E247-LOCAL-FOOTSTEPS",
       "slot": null,
       "state": "ready",
@@ -895,26 +813,6 @@
       "updated": "2026-12-28T18:31:29+00:00"
     },
     {
-      "task": "E247-LOOP-MIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_audio_mix.rs"
-      ],
-      "note": "ef65f56d integrated, 3 CPU tests; no new audio source changes",
-      "updated": "2026-12-28T18:31:27+00:00"
-    },
-    {
-      "task": "E247-GLOBE-PLAY-INTEGRATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs"
-      ],
-      "note": "fa0d4803 Main native real globe exit0, visible 25/25 clear after repeat, 42.739m, first earned purchase, 216 chunks; no save/coop/roof globe, experimental only",
-      "updated": "2026-12-28T19:15:26+00:00"
-    },
-    {
       "task": "E247-EVENING-PACKAGE-CHECK",
       "slot": null,
       "state": "ready",
@@ -923,6 +821,83 @@
       ],
       "note": "39601ddf verified actual 669 assets, 2 isolated launchers and normal proof; fallback saved, final native candidate pending",
       "updated": "2026-12-28T18:43:44+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-SAVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_save_adapter.rs",
+        "examples/forest_global_save_cpu.rs",
+        "docs/abnahme/E249-global-save.md"
+      ],
+      "note": "Kanonischer Kugel-Save/Restore-Adapter and actual roundtrip separate from Doti entry files",
+      "updated": "2026-12-28T19:53:41+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-COOP",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "examples/forest_global_coop_cpu.rs",
+        "docs/abnahme/E249-global-coop.md"
+      ],
+      "note": "Existing authoritative coop transport to sphere adapter; real local two-peer integration/rejoin tests",
+      "updated": "2026-12-28T19:53:42+00:00"
+    },
+    {
+      "task": "E248-GLOBE-STORY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_adapter.rs",
+        "examples/forest_global_story_cpu.rs",
+        "docs/abnahme/E248-global-story.md"
+      ],
+      "note": "Authoritative actual spherical receipts to existing PreviewStory; no competing economy",
+      "updated": "2026-12-28T19:53:43+00:00"
+    },
+    {
+      "task": "E244-DECOR-INTEGRATION2",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "examples/forest_global_decor_cpu.rs",
+        "docs/abnahme/E244-decor-runtime.md"
+      ],
+      "note": "Production integration-ready global decor stable roots and bounded residency, actual old adapter contracts",
+      "updated": "2026-12-28T19:53:44+00:00"
+    },
+    {
+      "task": "E244-GLOBAL-ROUTES2",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/layout.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/preview_global_layout.rs",
+        "src/forest_planet/preview_global_roads.rs",
+        "examples/forest_planet_layout_cpu.rs",
+        "docs/abnahme/E244-global-routes.md"
+      ],
+      "note": "Connect existing spherical world layout, road and support contracts and test practical routes across seams/multiple seeds",
+      "updated": "2026-12-28T19:53:44+00:00"
+    },
+    {
+      "task": "E245-GLOBAL-OBJECT-FROST",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_frost.rs",
+        "examples/forest_global_object_frost_cpu.rs",
+        "docs/abnahme/E245-global-object-frost.md"
+      ],
+      "note": "Global-only adapter for stable roof/tree frost presentation from canonical confirmed frost/contact, no parallel local E281 logic",
+      "updated": "2026-12-28T19:53:45+00:00"
     }
   ],
   "acks": [
@@ -977,9 +952,13 @@
     "doti-c5a02956114c",
     "doti-610fd59b5de3",
     "doti-d1c01e41553c",
-    "doti-484686df63cf"
+    "doti-484686df63cf",
+    "doti-e1970ccb44bb",
+    "doti-253a7439b01a",
+    "doti-5099caa4f96e",
+    "doti-b34ffa558142"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:39:13+00:00"
+  "reported_at": "2026-12-28T19:53:46+00:00"
 }
