@@ -11,7 +11,8 @@ use bevy::{asset::AssetId, audio::Volume, math::DVec3, prelude::*};
 use std::path::Path;
 
 pub const ORIGINAL_WIND: &str = "audio/ice_layers/forest_wind.wav";
-pub const ORIGINAL_SNOW_STEP: &str = "audio/ice_layers/step_schnee.wav";
+// E225 round 3 #19: the explicitly approved snow stomp/crunch.
+pub const ORIGINAL_SNOW_STEP: &str = "audio/world/step_ice.wav";
 pub const ORIGINAL_GROUND_STEP: &str = "audio/world/step_ground.wav";
 
 #[derive(Resource, Clone)]
@@ -393,7 +394,9 @@ mod tests {
     fn actual_original_pcm_and_ecs_voices_are_bounded() {
         let mut world = World::new();
         let mut clips = Assets::<PcmClip>::default();
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let root = std::env::var_os("FOREST_ASSET_ROOT")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"));
         let cues = GlobalAudioCues::load_originals(&root, &mut clips).unwrap();
         assert!(clips.get(&cues.wind).unwrap().seconds() > 2.);
         assert!(clips.get(&cues.snow).unwrap().seconds() > 0.2);
