@@ -630,13 +630,13 @@
     },
     {
       "task": "E249-PREVIEW-COOP",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "Host/guest real loopback CPU validation of authoritative frost and save/rejoin, no global example changes",
-      "updated": "2026-12-28T18:31:37+00:00"
+      "note": "7799fc98, actual 88/88 CPU integration, persisted host guest exact mask wallet, no duplicate; native host/guest binding still open",
+      "updated": "2026-12-28T18:39:56+00:00"
     },
     {
       "task": "E247-MICRO-SURFACE",
@@ -700,13 +700,13 @@
     },
     {
       "task": "E244-GLOBAL-VIDEO-PROBE",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "tools/forest_global_probe.py"
       ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:41+00:00"
+      "note": "Add independently fail-closed gameplay proof verifier for real sphere first heat, earned upgrade, 3 native screenshots; no source or GPU",
+      "updated": "2026-12-28T18:39:57+00:00"
     },
     {
       "task": "E244-DECOR-RENDER",
@@ -896,9 +896,10 @@
     "doti-0d9116c9e83c",
     "doti-3c5e31b17985",
     "doti-6ece9f932b1e",
-    "doti-b5ac0f164d92"
+    "doti-b5ac0f164d92",
+    "doti-6126121a4384"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:37:23+00:00"
+  "reported_at": "2026-12-28T18:39:58+00:00"
 }
