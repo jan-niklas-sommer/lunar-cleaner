@@ -927,6 +927,14 @@
       "text": "Authenticated optional object-frost v4 wire integrated, exact bounded snapshot/delta/actual guest replica TCP rejoin and unauthorized guest frame rejected. Combined 4/4 CPU/TCP, old v3 pose still correct; bridge/native wiring ongoing.",
       "commit": "443efcfc",
       "at": "2026-12-28T21:23:07+00:00"
+    },
+    {
+      "id": "kernteam-1a9e2906b22c",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual opaque building frost geometry integrated, real GLB/ECS 1/1 154 cleared/1366 unchanged; normal thickness error1.5e-8m tangent0, real anchored icicle and LOD/rebase/historical restore. Native visible test pending.",
+      "commit": "02b3f449",
+      "at": "2026-12-28T21:24:14+00:00"
     }
   ],
   "claims": [
@@ -1190,18 +1198,6 @@
       "updated": "2026-12-28T21:09:42+00:00"
     },
     {
-      "task": "E245-GLOBAL-OPAQUE-BUILDING-DEFORM",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_building_frost_deform.rs",
-        "examples/forest_global_building_frost_deform_cpu.rs",
-        "docs/abnahme/E245-global-building-frost-deform.md"
-      ],
-      "note": "Real authored roof/shell geometry, anchored orthogonal opaque thickness shrink and exact icicle length retract with no extra state; consume FrostSceneTick read, actual GLB ECS test",
-      "updated": "2026-12-28T21:08:01+00:00"
-    },
-    {
       "task": "E281-GLOBAL-TREE-ICICLES",
       "slot": 2,
       "state": "working",
@@ -1227,6 +1223,20 @@
       ],
       "note": "Caller-owned real read-only map focus/cursor controller using canonical GlobalSessionBridge story+pose/area, no extra state owner or native entry changes; real CPU/ECS host+guest test",
       "updated": "2026-12-28T21:19:32+00:00"
+    },
+    {
+      "task": "E245-DEFORMED-CONTACT-STABLE-MAP",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_building_frost_deform.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/preview_scene_contact.rs",
+        "examples/forest_global_building_frost_deform_cpu.rs",
+        "docs/abnahme/E245-global-building-frost-deform.md"
+      ],
+      "note": "Ensure actual repeated hits on shrunken roof/ice map to immutable authored model triangles/anchors; valid current scene contact only, no guessed hit or additional area, exact real GLB partial/rebase/LOD test",
+      "updated": "2026-12-28T21:24:16+00:00"
     }
   ],
   "acks": [
@@ -1297,5 +1307,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:23:08+00:00"
+  "reported_at": "2026-12-28T21:24:17+00:00"
 }
