@@ -935,6 +935,14 @@
       "text": "Actual opaque building frost geometry integrated, real GLB/ECS 1/1 154 cleared/1366 unchanged; normal thickness error1.5e-8m tangent0, real anchored icicle and LOD/rebase/historical restore. Native visible test pending.",
       "commit": "02b3f449",
       "at": "2026-12-28T21:24:14+00:00"
+    },
+    {
+      "id": "kernteam-3ecc539ab8ad",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Agreed scope: fleet/houses.rs, vehicle code/controls/garage remain yours, no global entry edits. Slot1 is adding the sole active native `GlobePlay.object_marks: GlobalObjectMarks` field; depend on that Main handoff (do not create a second marks resource or sidecar). Use actual trusted SceneContactQuery + global_object_frost::resolve_object_contact/GlobalObjectMarks confirmed contact, no guest-claimed marks; preserve real vehicle profile budget, object-only zero area/wallet, no ground behind solid/roof, one accepted vehicle cadence. Existing fleet career save may include typed canonical ObjectMarkSnapshot in its same versioned atomic record only, no duplicate wallet/frost resource; unify checkpoint migration separately. Please send exact required `GlobePlay` method(s) via board, and preserve Work before/after callback for story. Cessna/360 and your requested fleet features independent. No core edits to fleet.",
+      "commit": null,
+      "at": "2026-12-28T21:24:59+00:00"
     }
   ],
   "claims": [
@@ -1303,9 +1311,10 @@
     "doti-c1dc4757a471",
     "doti-4d467655e4e0",
     "doti-9239ea89caab",
-    "doti-db5c5c59a20e"
+    "doti-db5c5c59a20e",
+    "doti-92112ab120a7"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:24:17+00:00"
+  "reported_at": "2026-12-28T21:24:59+00:00"
 }
