@@ -203,6 +203,7 @@ fn localize_overlay_materials(
     parents: Query<&ChildOf>,
     names: Query<&Name>,
     globals: Query<&GlobalTransform>,
+    named_globals: Query<(Entity, &Name, &GlobalTransform)>,
     meshes: Res<Assets<Mesh>>,
     original: Res<Assets<StandardMaterial>>,
     mut materials: ResMut<Assets<LocalFrostMaterial>>,
@@ -217,6 +218,7 @@ fn localize_overlay_materials(
         let mut tint = false;
         let mut icicle = false;
         let mut support_node: Option<(String, Entity)> = None;
+        let mut paired_root: Option<(String, Entity)> = None;
         // GLTF scenes may be loaded asynchronously, so walk the current
         // ancestor chain instead of assuming all descendants exist at startup.
         for _ in 0..24 {
@@ -236,7 +238,8 @@ fn localize_overlay_materials(
                     tint = true;
                     break;
                 }
-                if name.starts_with("Village frost ") {
+                if let Some(stem) = name.strip_prefix("Village frost ") {
+                    paired_root = Some((format!("Village {stem}"), current));
                     overlay = true;
                     break;
                 }
@@ -299,7 +302,26 @@ fn localize_overlay_materials(
             commands.entity(entity).insert(ClassifiedFrostMesh);
             continue;
         };
+        let base_root = if label.contains("Dach") {
+            paired_root.and_then(|(name, root)| {
+                let origin = globals.get(root).ok()?.translation();
+                named_globals
+                    .iter()
+                    .filter(|(_, tag, tr)| {
+                        tag.as_str() == name && tr.translation().distance_squared(origin) < 0.01
+                    })
+                    .min_by(|(_, _, a), (_, _, b)| {
+                        a.translation()
+                            .distance_squared(origin)
+                            .total_cmp(&b.translation().distance_squared(origin))
+                    })
+                    .map(|(e, _, _)| e)
+            })
+        } else {
+            None
+        };
         let normal_snow = LocalSnowMesh {
+            base_root,
             label,
             source: mesh_handle.0.clone(),
             support_from_mesh,
@@ -343,6 +365,7 @@ fn localize_overlay_materials(
 // assets are never edited, so this cannot change physics or the source GLB.
 #[derive(Component)]
 struct LocalSnowMesh {
+    base_root: Option<Entity>,
     label: String,
     source: Handle<Mesh>,
     support_from_mesh: Affine3A,
@@ -383,6 +406,7 @@ struct AnimatedSnow {
     handle: Handle<Mesh>,
     rest: Vec<SnowVertex>,
     anchors: Vec<Vec2>,
+    support_y: Vec<f32>,
     shown: Vec<f32>,
     target: Vec<f32>,
     active: bool,
@@ -536,6 +560,166 @@ fn bilinear_mask(bytes: &[u8], world: Vec2) -> f32 {
     let d = bytes[z1 * MASK_SIDE + x1] as f32;
     ((a + (b - a) * fx) * (1. - fz) + (c + (d - c) * fx) * fz) / 255.
 }
+
+// A support ray is orthogonal to the authored roof plane; it intersects the
+// actual paired, unmodified GLB mesh. A local grid eliminates full mesh scans
+// per vertex. Only candidate faces within the actual snow shell's vertical
+// extent are considered, preventing distant roof/ground/chimney hits.
+const SUPPORT_CELL: f32 = 0.30;
+fn support_cell(p: Vec2) -> (i32, i32) {
+    (
+        (p.x / SUPPORT_CELL).floor() as i32,
+        (p.y / SUPPORT_CELL).floor() as i32,
+    )
+}
+fn support_intersection(tri: [Vec3; 3], p: Vec2) -> Option<f32> {
+    let a = tri[0];
+    let ab = tri[1] - a;
+    let ac = tri[2] - a;
+    let d = p - a.xz();
+    let det = ab.x * ac.z - ab.z * ac.x;
+    if det.abs() < 1e-8 {
+        return None;
+    }
+    let u = (d.x * ac.z - d.y * ac.x) / det;
+    let v = (ab.x * d.y - ab.z * d.x) / det;
+    (u >= -0.00001 && v >= -0.00001 && u + v <= 1.00001).then_some(a.y + u * ab.y + v * ac.y)
+}
+fn roof_support_heights(
+    rest: &[SnowVertex],
+    s: &LocalSnowMesh,
+    children: &Query<&Children>,
+    base_meshes: &Query<(&Mesh3d, &GlobalTransform), Without<LocalSnowMesh>>,
+    meshes: &Assets<Mesh>,
+) -> Vec<f32> {
+    let Some(root) = s.base_root else {
+        warn!(
+            "FOREST_NORMAL_SNOW roof_support_missing_pair plane={}",
+            s.label
+        );
+        return vec![0.; rest.len()];
+    };
+    let local: Vec<_> = rest
+        .iter()
+        .map(|v| s.support_from_mesh.transform_point3(v.p))
+        .collect();
+    let mut lo = Vec3::splat(f32::INFINITY);
+    let mut hi = Vec3::splat(f32::NEG_INFINITY);
+    for &p in &local {
+        lo = lo.min(p);
+        hi = hi.max(p);
+    }
+    // The exported roof surface extends to its authored embedded underside.
+    // Allow a small band below that underside for the supporting roof board;
+    // above the upper shell only a tiny numerical margin is accepted.
+    let ylo = lo.y - 0.06;
+    let yhi = hi.y + 0.02;
+    let support_from_world = s.world_from_support.inverse();
+    let mut triangles = Vec::new();
+    let mut bins: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    for entity in std::iter::once(root).chain(children.iter_descendants(root)) {
+        let Ok((handle, global)) = base_meshes.get(entity) else {
+            continue;
+        };
+        let Some(mesh) = meshes.get(&handle.0) else {
+            continue;
+        };
+        if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
+            continue;
+        }
+        let Some(VertexAttributeValues::Float32x3(src)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+        else {
+            continue;
+        };
+        let to_support = support_from_world * global.affine();
+        let pts: Vec<_> = src
+            .iter()
+            .map(|v| to_support.transform_point3(Vec3::from_array(*v)))
+            .collect();
+        let indices: Vec<_> = mesh
+            .indices()
+            .map_or_else(|| (0..pts.len()).collect(), |idx| idx.iter().collect());
+        for ii in indices.chunks_exact(3) {
+            let tri = [pts[ii[0]], pts[ii[1]], pts[ii[2]]];
+            let a = tri[0].min(tri[1]).min(tri[2]);
+            let b = tri[0].max(tri[1]).max(tri[2]);
+            if a.x > hi.x || b.x < lo.x || a.z > hi.z || b.z < lo.z || a.y > yhi || b.y < ylo {
+                continue;
+            }
+            // Top/bottom shingle facets are approximately parallel to the
+            // support plane; exclude near-vertical walls/edge-on triangles.
+            let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero();
+            if n.y.abs() < 0.35 {
+                continue;
+            }
+            let idx = triangles.len();
+            triangles.push(tri);
+            let (x0, z0) = support_cell(a.xz().max(lo.xz()));
+            let (x1, z1) = support_cell(b.xz().min(hi.xz()));
+            for z in z0..=z1 {
+                for x in x0..=x1 {
+                    bins.entry((x, z)).or_default().push(idx);
+                }
+            }
+        }
+    }
+    let mut hit = 0;
+    let mut support_min = f32::INFINITY;
+    let mut support_max = f32::NEG_INFINITY;
+    let mut sum = 0.;
+    let y = local
+        .iter()
+        .map(|p| {
+            let found = bins.get(&support_cell(p.xz())).and_then(|list| {
+                list.iter()
+                    .filter_map(|&i| support_intersection(triangles[i], p.xz()))
+                    .filter(|v| *v >= ylo && *v <= yhi)
+                    .max_by(f32::total_cmp)
+            });
+            if let Some(h) = found {
+                hit += 1;
+                support_min = support_min.min(h);
+                support_max = support_max.max(h);
+                sum += h;
+                h
+            } else {
+                0.
+            }
+        })
+        .collect::<Vec<_>>();
+    if hit > 0 {
+        info!(
+            "FOREST_NORMAL_SNOW roof_support plane={} actual_hits={hit}/{} candidate_triangles={} min_m={support_min:.3} max_m={support_max:.3} mean_m={:.3} authored_datum_fallback={}",
+            s.label,
+            rest.len(),
+            triangles.len(),
+            sum / hit as f32,
+            rest.len() - hit
+        );
+    } else {
+        warn!("FOREST_NORMAL_SNOW roof_support_no_hit plane={}", s.label);
+    }
+    y
+}
+fn shrink_toward_support(
+    p: Vec3,
+    amount: f32,
+    support_y: f32,
+    support_from_mesh: Affine3A,
+    mesh_from_support: Affine3A,
+) -> Vec3 {
+    // At 100% retain exact authored position, including tiny embedded edges;
+    // at 0% approach the actual supporting tile surface at this same x/z.
+    // No tint, texture, rim or tangent-plane motion is used for melting.
+    let amount = amount.clamp(0., 1.);
+    if amount == 1. {
+        return p;
+    }
+    let mut q = support_from_mesh.transform_point3(p);
+    q.y = support_y + (q.y - support_y) * amount;
+    mesh_from_support.transform_point3(q)
+}
+#[cfg(test)]
 fn shrink_point(
     p: Vec3,
     amount: f32,
@@ -554,7 +738,9 @@ fn update_normal_snow(
     atlas: Res<LocalFrostMask>,
     images: Res<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut snow: Query<(&mut Mesh3d, &mut LocalSnowMesh)>,
+    mut snow: Query<(&mut Mesh3d, &mut LocalSnowMesh), With<LocalSnowMesh>>,
+    children: Query<&Children>,
+    base_meshes: Query<(&Mesh3d, &GlobalTransform), Without<LocalSnowMesh>>,
 ) {
     let Some(bytes) = images.get(&atlas.handle).and_then(|i| i.data.as_ref()) else {
         return;
@@ -596,6 +782,11 @@ fn update_normal_snow(
                     if targets.iter().all(|&a| a >= 0.99999) {
                         continue;
                     }
+                    let support_y = if s.label.contains("Dach") {
+                        roof_support_heights(&rest, &s, &children, &base_meshes, &meshes)
+                    } else {
+                        vec![0.; rest.len()]
+                    };
                     let h = meshes.add(make_snow_mesh(&rest));
                     mesh3d.0 = h.clone();
                     let count = rest.len();
@@ -603,6 +794,7 @@ fn update_normal_snow(
                         handle: h,
                         rest,
                         anchors,
+                        support_y,
                         shown: vec![1.; count],
                         target: targets,
                         active: true,
@@ -654,7 +846,10 @@ fn update_normal_snow(
             .rest
             .iter()
             .zip(&a.shown)
-            .map(|(v, &amount)| shrink_point(v.p, amount, plane, from_plane))
+            .zip(&a.support_y)
+            .map(|((v, &amount), &support)| {
+                shrink_toward_support(v.p, amount, support, plane, from_plane)
+            })
             .collect();
         // Re-orient the original smooth normals and tangents with each
         // deformed triangle's geometric normal. Original UV coordinates and
@@ -690,14 +885,14 @@ fn update_normal_snow(
             let mut max_before = 0.0f32;
             let mut max_after = 0.0f32;
             let mut tangential_error = 0.0f32;
-            for (v, &p) in a.rest.iter().zip(&pos) {
+            for ((v, &p), &support) in a.rest.iter().zip(&pos).zip(&a.support_y) {
                 let before = plane.transform_point3(v.p);
                 let after = plane.transform_point3(p);
-                max_before = max_before.max(before.y.abs());
-                max_after = max_after.max(after.y.abs());
+                max_before = max_before.max((before.y - support).abs());
+                max_after = max_after.max((after.y - support).abs());
                 tangential_error = tangential_error.max((before.xz() - after.xz()).length());
-                if before.y.abs() > 0.012 {
-                    let r = (after.y / before.y).abs();
+                if (before.y - support).abs() > 0.012 {
+                    let r = ((after.y - support) / (before.y - support)).abs();
                     min_ratio = min_ratio.min(r);
                     max_ratio = max_ratio.max(r);
                 }
@@ -801,6 +996,22 @@ mod tests {
             assert!((displacement.dot(normal) - want).abs() < 0.00001);
             assert!((displacement - normal * want).length() < 0.00001);
         }
+        // The exact E246 roof has shingle relief above the original datum.
+        // Verify a measured support at +.12m: halfway between .30 and .12
+        // is .21 (never passes through the shingle), with no tangential move.
+        for (f, want) in [(1., 0.30), (0.5, 0.21), (0., 0.12)] {
+            let result = shrink_toward_support(snow, f, 0.12, support_from_mesh, transform);
+            let displacement = result - world_base;
+            assert!((displacement.dot(normal) - want).abs() < 0.00001);
+            assert!((displacement - normal * want).length() < 0.00001);
+        }
+        let tile = [
+            Vec3::new(0., 0.12, 0.),
+            Vec3::new(1., 0.22, 0.),
+            Vec3::new(0., 0.12, 1.),
+        ];
+        assert!((support_intersection(tile, Vec2::new(0.5, 0.2)).unwrap() - 0.17).abs() < 0.00001);
+        assert!(support_intersection(tile, Vec2::new(0.8, 0.8)).is_none());
         let v = |p| SnowVertex {
             p,
             n: Vec3::Y,
