@@ -182,7 +182,8 @@ fn draw(
     let t = time.elapsed_secs() * if detail.reduced { 0.42 } else { 1. };
     for (outlet, handle, mut visibility, mut bounds) in &mut slots {
         let front = outlet.front;
-        if (front && p.front_share <= 0.)
+        if (front
+            && (p.front_share <= 0. || (f.work.mode == Mode::Auto && !f.work.tracker.ground_ready)))
             || (!front
                 && f.work.mode == Mode::Auto
                 // Keep a fresh contact visible through its receipt interval

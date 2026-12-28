@@ -221,6 +221,33 @@ fn vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment() {
                     std::iter::once(cap),
                 )
             };
+            // Start with untouched open ground. A cap entering the next
+            // scan must preempt even a valid, partly completed ground pass.
+            let mut tracker = Tracker::default();
+            scene.seek(
+                &play,
+                &profiles,
+                p,
+                &mut tracker,
+                head,
+                shot,
+                std::iter::empty(),
+            );
+            let prior = tracker.goal.expect("fresh terrain");
+            assert!(tracker.ground_ready && tracker.site.is_none());
+            tracker.scan_in = 0.;
+            scene.seek(
+                &play,
+                &profiles,
+                p,
+                &mut tracker,
+                head,
+                shot,
+                std::iter::once(cap),
+            );
+            assert_ne!(tracker.goal, Some(prior));
+            assert_eq!(tracker.site.unwrap().id, id);
+            assert!(!tracker.ground_ready && !tracker.building);
             let goal = scan(&play).unwrap_or_else(|| panic!("no tree goal for {}", p.id));
             assert_eq!(goal.geometry.mesh, cap);
             assert!(play.object_marks.snapshot().entries.is_empty());
@@ -259,6 +286,27 @@ fn vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment() {
             // Even before animation has hidden the dry cap, neither a rescan
             // nor another pulse on the same ray may spend heat on it again.
             assert!(scan(&play).is_none());
+            scene.seek(
+                &play,
+                &profiles,
+                p,
+                &mut tracker,
+                head,
+                shot,
+                std::iter::once(cap),
+            );
+            assert!(!tracker.ground_ready && tracker.goal.is_none());
+            tracker.scan_in = 0.;
+            scene.seek(
+                &play,
+                &profiles,
+                p,
+                &mut tracker,
+                head,
+                shot,
+                std::iter::once(cap),
+            );
+            assert!(tracker.ground_ready && tracker.site.is_none() && tracker.goal.is_some());
             let retry = trace(&play);
             assert!(emit(&mut play, retry).is_none());
             assert_eq!(play.object_marks.snapshot(), saved);

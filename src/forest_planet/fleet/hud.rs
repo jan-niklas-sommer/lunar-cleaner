@@ -606,6 +606,7 @@ pub(super) fn paint(
                 let action=match (f.work.mode,i==UFO) {
                     (Mode::Off,_)=>key("M Automatik starten","Y Automatik starten"),
                     (Mode::Auto,false) if f.work.tracker.building=>key("Haus im Fokus  ·  M manuell","Haus im Fokus  ·  Y manuell"),
+                    (Mode::Auto,false) if f.work.tracker.site.is_some()=>key("Baum im Fokus  ·  M manuell","Baum im Fokus  ·  Y manuell"),
                     (Mode::Auto,false) if f.work.tracker.sweeping=>key("Rundumsuche  ·  M manuell","Rundumsuche  ·  Y manuell"),
                     (Mode::Auto,_)=>key("M zu Manuell","Y zu Manuell"),
                     (Mode::Manual,true)=>key("Linke Maustaste halten zum Heizen","RT halten zum Heizen"),

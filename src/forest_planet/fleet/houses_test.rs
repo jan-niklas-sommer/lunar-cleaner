@@ -275,7 +275,7 @@ fn village_roof(saucer: bool) {
                 .trace(&play, pivot, (goal - pivot).normalize(), p.aim_m)
                 .unwrap()
                 .hit;
-            let Hit::Building(h) = hit else {
+            let Hit::Object(h) = hit else {
                 panic!("no actual roof contact")
             };
             assert_eq!(h.site.id, id);
@@ -286,9 +286,18 @@ fn village_roof(saucer: bool) {
                 held.select(Some(goal), Some(h.site), head, turning);
                 for _ in 0..180 {
                     held.advance(&mut turning.yaw, &mut turning.pitch, &profiles, 1. / 60.);
-                    scene.seek(&play, &profiles, p, &mut held, head, turning);
+                    scene.seek(
+                        &play,
+                        &profiles,
+                        p,
+                        &mut held,
+                        head,
+                        turning,
+                        std::iter::empty(),
+                    );
                     assert_eq!(held.goal, Some(goal));
-                    assert_eq!(held.preferred_house, Some(id));
+                    assert_eq!(held.preferred_object, Some(id));
+                    assert!(held.building && !held.ground_ready);
                 }
                 assert!(held.can_emit(turning, &profiles));
             }
@@ -339,7 +348,7 @@ fn village_roof(saucer: bool) {
                 assert!(
                     roofs
                         .iter()
-                        .any(|q| matches!(q.hit,Hit::Building(h) if h.site.id==id))
+                        .any(|q| matches!(q.hit,Hit::Object(h) if h.site.id==id))
                 );
             }
             scene
@@ -407,7 +416,7 @@ fn village_roof(saucer: bool) {
         assert!(
             roofs
                 .iter()
-                .any(|q| matches!(q.hit, Hit::Building(h) if h.site.id == id))
+                .any(|q| matches!(q.hit, Hit::Object(h) if h.site.id == id))
         );
         for pick in &roofs {
             let beam = frame.vector_to_local(-beside.normalize()).as_vec3();
@@ -488,7 +497,7 @@ fn village_roof(saucer: bool) {
             assert!(play.object_marks.snapshot().entries.is_empty());
             assert_eq!(play.visual_change_sequence, 0);
         } else {
-            let Hit::Building(h) = pick.hit else {
+            let Hit::Object(h) = pick.hit else {
                 panic!("roof no longer visible")
             };
             let contact = emit(&mut play).expect("fresh roof mark");
