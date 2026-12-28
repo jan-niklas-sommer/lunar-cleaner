@@ -6,6 +6,8 @@ pub mod catalog;
 pub mod strata;
 #[path = "forest_planet/fleet_profiles.rs"]
 pub mod fleet_profiles;
+#[path = "forest_planet/global_story_settings.rs"]
+pub mod global_story_settings;
 
 use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
@@ -288,6 +290,10 @@ impl Balancing {
             // Versioned at the TOML boundary. Do not change positional save or wire fields.
             #[serde(default)]
             waldflotte: Option<fleet_profiles::FleetProfiles>,
+            // Legacy files may omit the separate visual-story profile. The
+            // native forest entry requires it, while old positional DTOs stay exact.
+            #[serde(default)]
+            waldgeschichte: Option<global_story_settings::StoryProfile>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -306,6 +312,9 @@ impl Balancing {
             settings.validate(f64::from(values.welt.radius_m))?;
         }
         if let Some(settings) = &bundle.waldflotte {
+            settings.validate()?;
+        }
+        if let Some(settings) = &bundle.waldgeschichte {
             settings.validate()?;
         }
         Ok(campaign::CampaignBundle {
