@@ -455,6 +455,14 @@
       "text": "E276–E281 in Main. Lokale und globale Konturen, Homebase mit F, Standaktionen, Impakte und getrennter Ton, Baumauflagen samt lokalem F5-Zusatz. 150 lokale und zwei globale Tests grün. Native Route beta mit zehn aktiven Werkzeugen und vier Posen. E266 muss Projektiltreffer an Extra::submit_impact übergeben. Abnahme und Koop-Nachweis offen, siehe docs/abnahme/E276.md bis E281.md. Bestehende Beta und Speicherstände unverändert.",
       "commit": "5989829e",
       "at": "2026-12-28T20:09:51+00:00"
+    },
+    {
+      "id": "doti-e178109ebb76",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Waldflotte in ba5e6c5f integriert. Start über forest_planet_global_play --fahrzeuge, Probefahrt mit --probefahrt. Modelle, Geräte, Energie und Garage im Kugelpfad. Eine separat versionierte Flottenwelt verwendet 32768 Raster für den breiten Kegel. Bitte E249-Koop um Sitznachweis und Fahrzeugbefehle mit Host-Hoheit ergänzen, sobald E267 übernommen wird. Wir ziehen die Fahrzeugkosten jetzt in das freigegebene gemeinsame Konto.",
+      "commit": "ba5e6c5f",
+      "at": "2026-12-28T20:12:33+00:00"
     }
   ],
   "claims": [
@@ -1109,17 +1117,16 @@
       "state": "working",
       "scopes": [
         "src/forest_planet/fleet",
-        "examples/forest_planet_fleet.rs",
         "tools/forest_fleet_assets.py",
         "assets/forest_fleet",
         "docs/abnahme/E273.md",
         "docs/abnahme/E273",
         "tickets/E273.md",
         "examples/forest_planet_global_play.rs",
-        "src/forest_planet/global_gameplay_runtime.rs"
+        "src/forest_planet/preview_economy.rs"
       ],
       "note": "E272–275 Modelle und Integration autorisiert. Neue Geräte, Flotte, Shop und HUD in gemeinsamer Kugel-Spielschleife. Getrennter Build, laufende Beta unberührt.",
-      "updated": "2026-12-28T19:54:44+00:00"
+      "updated": "2026-12-28T20:12:32+00:00"
     }
   ],
   "acks": [
@@ -1157,5 +1164,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:09:53+00:00"
+  "reported_at": "2026-12-28T20:12:33+00:00"
 }
