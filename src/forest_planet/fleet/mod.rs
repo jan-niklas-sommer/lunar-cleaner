@@ -7,6 +7,7 @@ mod audio;
 mod drive;
 mod hud;
 mod joints;
+mod ready;
 mod save;
 mod snow;
 #[cfg(test)]
@@ -19,6 +20,7 @@ use work::*;
 #[derive(Resource)]
 pub(super) struct Fleet {
     profiles: FleetProfiles,
+    ready: bool,
     garage: Garage,
     work: Work,
     home: DVec3,
@@ -52,6 +54,7 @@ pub(super) struct Fleet {
 impl Fleet {
     pub fn new(profiles: FleetProfiles, home: DVec3, heading: DVec3, sandbox: bool) -> Self {
         Self {
+            ready: false,
             garage: Garage::new(&profiles, sandbox),
             profiles,
             work: Work::default(),
@@ -92,6 +95,7 @@ impl Fleet {
         save::restore(self, play)
     }
     pub fn install(app: &mut App) {
+        ready::install(app);
         app.add_plugins(bevy_lunex::prelude::UiLunexPlugins)
             .add_systems(Startup, (hud::setup, art::setup))
             .add_systems(
@@ -215,7 +219,7 @@ impl Fleet {
         let r = pad.map(Gamepad::right_stick).unwrap_or_default();
         if self.demo.is_some() {
             pilot.captured = true;
-            if stream.observers_ready() && world.center.is_some() && play.snow_ready {
+            if self.ready && stream.observers_ready() && world.center.is_some() && play.snow_ready {
                 self.demo_time += dt;
                 let i = self.index.unwrap();
                 if self.demo_time > 0.85 && self.work.mode == Mode::Off {
@@ -275,6 +279,12 @@ impl Fleet {
             self.work.stop();
             self.speed = 0.;
             return self.driven;
+        }
+        if !self.ready {
+            if self.driven {
+                self.camera(world, pilot, stream, camera, play)
+            }
+            return true;
         }
         if play.shop {
             return false;

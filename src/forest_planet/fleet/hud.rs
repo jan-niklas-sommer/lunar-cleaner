@@ -482,7 +482,7 @@ pub(super) fn paint(
         &f,
         &play,
         &pilot,
-        stream.observers_ready() && play.snow_ready,
+        f.ready && stream.observers_ready() && play.snow_ready,
     );
     for (d, mut node, mut vis, mut transform) in &mut cards {
         let show = !play.shop
