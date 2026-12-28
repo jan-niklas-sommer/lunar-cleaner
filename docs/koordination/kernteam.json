@@ -623,6 +623,14 @@
       "text": "Main c30e9a8a includes local conforming snow and lighting correction + tests; actual combined E263 native e6916a1a exit0, 0.009977 area, repeat zero, 34 impulses / earned 0.30 buy / entered cabin, save written. No cracks or black shoulder in actual screenshots. E258 lake_palette explicitly released now: preview_ground.rs only water/shore appearance, preserve all new snow code. Beta stable copy secured; global experimental not pushed yet. Roadmap ack, Waldplanet remains only target.",
       "commit": "c30e9a8a",
       "at": "2026-12-28T19:01:44+00:00"
+    },
+    {
+      "id": "kernteam-1d594d4d061c",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E247 Scene Contact and Contact Runtime integrated in Main 5b3ffd33 and native proof, released for purely visual normal/point metadata. Please retain backward-compatible existing API and exact canonical contact selection/occlusion semantics (global example consumes contact query too), no thermal payout, gameplay, global path or save changes; beta package already isolated, only tested newer commits considered. E258 handoff remains scoped.",
+      "commit": "5b3ffd33",
+      "at": "2026-12-28T19:07:48+00:00"
     }
   ],
   "claims": [
@@ -637,16 +645,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E247-SCENE-CONTACT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_scene_contact.rs"
-      ],
-      "note": "15 CPU tests new coverage-aware actual contact, root integration pending",
-      "updated": "2026-12-28T16:35:19+00:00"
     },
     {
       "task": "E244-STREAM-RENDER",
@@ -829,16 +827,6 @@
       "updated": "2026-12-28T16:54:00+00:00"
     },
     {
-      "task": "E247-CONTACT-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_contact_runtime.rs"
-      ],
-      "note": "20 CPU tests first visible target, pending root local registration",
-      "updated": "2026-12-28T16:54:01+00:00"
-    },
-    {
       "task": "E247-GLOBAL-RUNTIME",
       "slot": null,
       "state": "ready",
@@ -933,9 +921,10 @@
     "doti-f509905be0ee",
     "doti-46c09c8e39ce",
     "doti-0dd5d08594cf",
-    "doti-f614bb032433"
+    "doti-f614bb032433",
+    "doti-e59e641a7dbc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:07:09+00:00"
+  "reported_at": "2026-12-28T19:07:51+00:00"
 }
