@@ -485,6 +485,47 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E247-GROUND",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs"
+      ],
+      "note": "Native local forest terrain/frost surface/water/path visual module, independent playable prototype",
+      "updated": "2026-12-28T14:37:38+00:00"
+    },
+    {
+      "task": "E247-LAYOUT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs"
+      ],
+      "note": "Native scene placement, reference asset instances and frost overlay animation",
+      "updated": "2026-12-28T14:37:39+00:00"
+    },
+    {
+      "task": "E247-ASSETS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Stage exact approved and Claude original GLB/texture files runtime tree, validate dependency closure",
+      "updated": "2026-12-28T14:37:39+00:00"
+    },
+    {
+      "task": "E247-ENTRY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "docs/abnahme/E247.md"
+      ],
+      "note": "Native interactive local prototype player and warmth controls, integrated start and proof; no production acceptance",
+      "updated": "2026-12-28T14:37:40+00:00"
     }
   ],
   "acks": [
@@ -514,5 +555,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T13:39:28+00:00"
+  "reported_at": "2026-12-28T14:37:40+00:00"
 }
