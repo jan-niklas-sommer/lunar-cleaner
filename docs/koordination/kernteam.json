@@ -558,13 +558,13 @@
     },
     {
       "task": "E244-LOCAL-LAYOUT-ADAPTER",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_global_layout.rs"
       ],
-      "note": "Prepare bridge from global stable E244 village and road anchors to native local patch generation; CPU-only",
-      "updated": "2026-12-28T16:04:56+00:00"
+      "note": "5 tested CPU adapter, actual local scene placement integration pending",
+      "updated": "2026-12-28T16:09:50+00:00"
     },
     {
       "task": "E247-WIDE-HEAT",
@@ -595,6 +595,16 @@
       ],
       "note": "Independent static spherical terrain chunk geometry and actual mixed-LOD seam stitching; CPU native-facing mesh adapter",
       "updated": "2026-12-28T16:09:29+00:00"
+    },
+    {
+      "task": "E244-WORLD-PLACEMENTS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_placements.rs"
+      ],
+      "note": "Independent deterministic authored cabin/prop placement on real E244 village anchors, clear paths and fixed earth, CPU",
+      "updated": "2026-12-28T16:09:51+00:00"
     }
   ],
   "acks": [
@@ -622,9 +632,10 @@
     "doti-85831bfb3545",
     "doti-11f87a9ce825",
     "doti-8c5f98a3b47f",
-    "doti-58ef3b1b67b0"
+    "doti-58ef3b1b67b0",
+    "doti-12525613d261"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:09:29+00:00"
+  "reported_at": "2026-12-28T16:09:51+00:00"
 }
