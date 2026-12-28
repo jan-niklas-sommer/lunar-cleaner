@@ -86,4 +86,5 @@ fn observe(
             - 0.15,
     });
     view.set_surface(state.tool_surface);
+    view.set_trigger(state.use_cycle.trigger);
 }

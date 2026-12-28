@@ -300,6 +300,7 @@ struct PreviewSaveSlot(Option<PathBuf>);
 fn save_on_key(
     keys: Res<ButtonInput<KeyCode>>,
     slot: Res<PreviewSaveSlot>,
+    trees: Res<preview_vegetation_snow::TreeMelt>,
     patch: Res<Patch>,
     economy: Res<ForestEconomy>,
 ) {
@@ -314,12 +315,17 @@ fn save_on_key(
         .save_world()
         .and_then(|world| preview_persistence::save_preview(path, &world, &patch.mask, &economy))
     {
-        Ok(()) => println!(
-            "FOREST_SAVE_OK area={:.9} balance={:.9} selected={}",
-            economy.area(),
-            economy.balance(),
-            economy.selected().id
-        ),
+        Ok(()) => {
+            if let Err(e) = preview_persistence::save_tree_marks(path, trees.marks()) {
+                warn!("FOREST_CROWN_SAVE_FAILED {e}");
+            }
+            println!(
+                "FOREST_SAVE_OK area={:.9} balance={:.9} selected={}",
+                economy.area(),
+                economy.balance(),
+                economy.selected().id
+            )
+        }
         Err(e) => warn!("FOREST_SAVE_REJECTED {e}"),
     }
 }
@@ -360,6 +366,7 @@ fn main() -> AppExit {
     let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1");
     let mut economy =
         ForestEconomy::load(&PathBuf::from(&asset_root), sandbox).expect("forest balancing");
+    let mut trees = preview_vegetation_snow::TreeMelt::default();
     let save_path = std::env::var_os("FOREST_SAVE_PATH").map(PathBuf::from);
     if std::env::var("FOREST_LOAD").as_deref() == Ok("1") {
         let path = save_path
@@ -378,6 +385,10 @@ fn main() -> AppExit {
             "incompatible native fine grid"
         );
         economy = patch.restore(loaded);
+        match preview_persistence::load_tree_marks(path) {
+            Ok(marks) => trees.restore(marks),
+            Err(e) => warn!("FOREST_CROWN_LOAD_SKIPPED {e}"),
+        }
         println!(
             "FOREST_LOAD_OK area={:.9} balance={:.9} selected={} fine_cells={}",
             economy.area(),
@@ -393,6 +404,7 @@ fn main() -> AppExit {
     App::new()
         .insert_resource(PreviewAssetRoot(PathBuf::from(&asset_root)))
         .insert_resource(PreviewSaveSlot(save_path))
+        .insert_resource(trees)
         .insert_resource(patch)
         .insert_resource(economy)
         .insert_resource(Control::default())
@@ -701,6 +713,9 @@ fn control(
     player.eye_height += (desired - player.eye_height) * (dt * 14.).min(1.0);
     if state.capture {
         if state.delay <= 0.0 {
+            if keys.just_pressed(KeyCode::KeyF) {
+                preview_layout::toggle_door(tr.translation.x, tr.translation.z);
+            }
             player.yaw -= motion.delta.x * 0.0025;
             player.pitch = (player.pitch - motion.delta.y * 0.0025).clamp(-1.43, 1.30);
         }
@@ -728,23 +743,28 @@ fn control(
             } else {
                 5.0
             };
-        let x = tr.translation.x + d.x;
-        let z = tr.translation.z + d.z;
-        if patch.passable(x, tr.translation.z)
-            && (patch.support(x, tr.translation.z)
-                - patch.support(tr.translation.x, tr.translation.z))
-            .abs()
-                <= 0.28
-        {
-            tr.translation.x = x;
-        }
-        if patch.passable(tr.translation.x, z)
-            && (patch.support(tr.translation.x, z)
-                - patch.support(tr.translation.x, tr.translation.z))
-            .abs()
-                <= 0.28
-        {
-            tr.translation.z = z;
+        // Keep sprint collision samples closer than the player's radius, even at low fps.
+        let steps = (d.length() / 0.12).ceil().max(1.) as usize;
+        let d = d / steps as f32;
+        for _ in 0..steps {
+            let x = tr.translation.x + d.x;
+            let z = tr.translation.z + d.z;
+            if patch.passable(x, tr.translation.z)
+                && (patch.support(x, tr.translation.z)
+                    - patch.support(tr.translation.x, tr.translation.z))
+                .abs()
+                    <= 0.28
+            {
+                tr.translation.x = x;
+            }
+            if patch.passable(tr.translation.x, z)
+                && (patch.support(tr.translation.x, z)
+                    - patch.support(tr.translation.x, tr.translation.z))
+                .abs()
+                    <= 0.28
+            {
+                tr.translation.z = z;
+            }
         }
         if keys.just_pressed(KeyCode::Space) && player.altitude <= 0.01 {
             player.velocity = 4.5;
@@ -801,6 +821,7 @@ fn warm(
     shop: Res<preview_shop::ShopState>,
     proof_mode: Res<Proof>,
     scene: preview_scene_contact::SceneContactQuery,
+    mut trees: ResMut<preview_vegetation_snow::TreeMelt>,
     review: Option<Res<tool_vfx::review::Review>>,
     player: Single<(&Transform, &Player)>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<HeatMarker>, Without<Player>)>,
@@ -883,6 +904,17 @@ fn warm(
         } else {
             (outcome, surface)
         };
+        // The bare branch remains an occluder. Its silhouette and normal survive
+        // removal of the local deposit, even over previously paid ground.
+        let outcome = if outcome.target().is_some_and(|t| {
+            matches!(t.surface,
+            preview_contact_runtime::ThawSurface::Local(id) if preview_vegetation_snow::is_tree(id)
+                && !trees.can_heat(id, t.point, state.radius))
+        }) {
+            ContactOutcome::BareTerrain
+        } else {
+            outcome
+        };
         state.tool_surface = surface.map(|(p, n)| {
             if !ground_hit || patch.water_height(p.x, p.z).is_some() {
                 return (p, n);
@@ -940,10 +972,17 @@ fn warm(
                 // Ground and elevated mesh targets share the single E243
                 // reference-sphere area ledger. A visible local hit supplies
                 // the actual constrained center/ID; it is never paid twice.
-                // Current preview projects the local footprint in XZ; fully
-                // independent stacked-height frost remains a later gate.
+                let tree = state
+                    .local_surface
+                    .filter(|&id| preview_vegetation_snow::is_tree(id));
+                if tree.is_some_and(|id| !trees.can_heat(id, target.point, pulse.radius_m)) {
+                    break;
+                }
                 let area = patch.heat_budget(point, pulse.radius_m, pulse.budget_m2);
                 state.tool_receipt |= area > 0.;
+                if let Some(id) = tree {
+                    state.tool_receipt |= trees.confirm(id, target.point, pulse.radius_m, area);
+                }
                 economy.record_area(area);
                 if area > 0.
                     && let Some(id) = state.local_surface
@@ -1000,8 +1039,9 @@ fn update_hud(
             }
             _ => "WASD zum Gehen",
         };
-        let text =
-            format!("{prompt}   •   LMB Wärme   •   Strg Bücken   •   B Laden   •   Shift Sprint");
+        let text = format!(
+            "{prompt}   •   LMB Wärme   •   Strg Bücken   •   F Tür   •   B Laden   •   Shift Sprint"
+        );
         if help.0 != text {
             help.0 = text;
         }
