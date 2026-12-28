@@ -50,7 +50,14 @@ pub(super) fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         .iter()
         .map(|&id| (id, slot(id, format!("models/e226/{id}_lod0.glb"))))
         .collect();
-    let hands = ["hand_r", "hand_l"].map(|id| slot(id, format!("models/player/{id}.glb")));
+    // E240 latest authored cozy gloves. Keep the existing rig/skin binding;
+    // do not silently substitute the historical models/player assets.
+    let hands = ["hand_r", "hand_l"].map(|id| {
+        slot(
+            id,
+            format!("forest/claude/infrastructure/equipment/{id}_lod0.glb"),
+        )
+    });
     commands.insert_resource(Pool { tools, hands });
     commands.init_resource::<Outlets>();
 }
@@ -195,7 +202,9 @@ pub(super) fn pose(
 ) {
     for failure in failures.read() {
         let path = failure.path.path();
-        if path.starts_with("models/e226") || path.starts_with("models/player") {
+        if path.starts_with("models/e226")
+            || path.starts_with("forest/claude/infrastructure/equipment")
+        {
             error!("E226: failed loading {}: {}", failure.path, failure.error);
         }
     }
@@ -305,7 +314,9 @@ pub(super) fn pose(
             )
         };
         let mut hand = mount;
-        hand.translation = mount.transform_point(grip + pad);
+        // Preserve the actual authored glove grip origin (zero in the
+        // current GLBs), rather than moving the skinned mesh independently.
+        hand.translation = mount.transform_point(grip + pad - glove.grips[i].unwrap());
         *transforms.get_mut(pool.hands[i]).unwrap() = hand;
         let curl = if stone {
             0.28 + 0.12 * pressure
