@@ -1,0 +1,1006 @@
+{
+  "host": {
+    "source_sha256": "a844ed80e4d4027c90946460b3a4804be62a37cf737ed1c044ad827b0dad252e",
+    "source_bounds": [
+      [
+        -0.5033397486982308,
+        -0.022999999940395366,
+        -0.25400000178813936
+      ],
+      [
+        0.5033397486982308,
+        1.9019999986886977,
+        0.33250000089406967
+      ]
+    ],
+    "rig_nodes": 31,
+    "skin_count": 10,
+    "hash": "81253a0e11c2053512787a584cdf4f19664b1165da25dbebe18af9e39acee119",
+    "lods": [
+      {
+        "triangles": 20388,
+        "vertices": 58716,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "b21ca3a7fa22f52774d50b9ac9d5137ab7f2ea2a0e62fac9ad20a406d7ebf2fb",
+        "bounds": [
+          [
+            -0.5033397486982308,
+            -0.022999999940395366,
+            -0.25400000178813936
+          ],
+          [
+            0.5033397486982308,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 2160,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 5544,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 11604,
+        "vertices": 32364,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "7784cdce9029b1385db24c75e40e8ac2e74d9e11412bd44f0bcc4204410be8dd",
+        "bounds": [
+          [
+            -0.5033397486982308,
+            -0.022999999940395366,
+            -0.25400000178813936
+          ],
+          [
+            0.5033397486982308,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 1008,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 2760,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 9340,
+        "vertices": 25572,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "c369618185391b8d2a3c1af3dd2860cb1414006991af0e58897dcfa3ad00d088",
+        "bounds": [
+          [
+            -0.5033397486982308,
+            -0.022999999940395366,
+            -0.25400000178813936
+          ],
+          [
+            0.5033397486982308,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 1824,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      }
+    ],
+    "poses": {
+      "walk": {
+        "source_bounds": [
+          [
+            -0.4967855291194523,
+            -0.01667828379989722,
+            -0.589438300948038
+          ],
+          [
+            0.49566054371410495,
+            1.8981183966817883,
+            0.5379620487274892
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.4967855291194523,
+            -0.01667828379989722,
+            -0.589438300948038
+          ],
+          [
+            0.49566054371410495,
+            1.8978531210628111,
+            0.5379620487274892
+          ]
+        ]
+      },
+      "two-hand tool": {
+        "source_bounds": [
+          [
+            -0.48911246805189135,
+            -0.022999999940395366,
+            -0.5614882199852013
+          ],
+          [
+            0.47544043513184103,
+            1.8991189954566199,
+            0.33250000089406967
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.48911246805189135,
+            -0.022999999940395366,
+            -0.5614882199852013
+          ],
+          [
+            0.47544043513184103,
+            1.899258604598206,
+            0.3424999998062849
+          ]
+        ]
+      },
+      "deep elbow": {
+        "source_bounds": [
+          [
+            -0.4891559462214776,
+            -0.022999999940395366,
+            -0.358744202226696
+          ],
+          [
+            0.4891559462214776,
+            1.9019999986886977,
+            0.33250000089406967
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.4891559462214776,
+            -0.022999999940395366,
+            -0.358744202226696
+          ],
+          [
+            0.4891559462214776,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ]
+      }
+    }
+  },
+  "guest": {
+    "source_sha256": "9e3f1e4eb09a70faf1cebd636a5e8a2650cd7d4612d93575aaa8eb57bd36c392",
+    "source_bounds": [
+      [
+        -0.5033397486982308,
+        -0.022999999940395366,
+        -0.25400000178813936
+      ],
+      [
+        0.5033397486982308,
+        1.9019999986886977,
+        0.33250000089406967
+      ]
+    ],
+    "rig_nodes": 31,
+    "skin_count": 10,
+    "hash": "ed499f0cbf525f55c5ddcbc4b141c7fed7e2ffc39df8b48ebdf992a5a70ea473",
+    "lods": [
+      {
+        "triangles": 20388,
+        "vertices": 58716,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "e8273dddb88246e24de8e75a7b81185edf22b92ce0467edd1eb4177ab6283225",
+        "bounds": [
+          [
+            -0.5033397486982308,
+            -0.022999999940395366,
+            -0.25400000178813936
+          ],
+          [
+            0.5033397486982308,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 2160,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 5544,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 11604,
+        "vertices": 32364,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "4307a8b7711ff973acb6ef1b2ec735f9e247e140f40e9e992e42618f5c21d5d0",
+        "bounds": [
+          [
+            -0.5033397486982308,
+            -0.022999999940395366,
+            -0.25400000178813936
+          ],
+          [
+            0.5033397486982308,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 1008,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 2760,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 9340,
+        "vertices": 25572,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "0e3ad83a1cf3841dc52be33dae05939a56dd3de29b8affba0221b5874268ac49",
+        "bounds": [
+          [
+            -0.5033397486982308,
+            -0.022999999940395366,
+            -0.25400000178813936
+          ],
+          [
+            0.5033397486982308,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 1824,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      }
+    ],
+    "poses": {
+      "walk": {
+        "source_bounds": [
+          [
+            -0.4967855291194523,
+            -0.01667828379989722,
+            -0.589438300948038
+          ],
+          [
+            0.49566054371410495,
+            1.8981183966817883,
+            0.5379620487274892
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.4967855291194523,
+            -0.01667828379989722,
+            -0.589438300948038
+          ],
+          [
+            0.49566054371410495,
+            1.8978531210628111,
+            0.5379620487274892
+          ]
+        ]
+      },
+      "two-hand tool": {
+        "source_bounds": [
+          [
+            -0.48911246805189135,
+            -0.022999999940395366,
+            -0.5614882199852013
+          ],
+          [
+            0.47544043513184103,
+            1.8991189954566199,
+            0.33250000089406967
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.48911246805189135,
+            -0.022999999940395366,
+            -0.5614882199852013
+          ],
+          [
+            0.47544043513184103,
+            1.899258604598206,
+            0.3424999998062849
+          ]
+        ]
+      },
+      "deep elbow": {
+        "source_bounds": [
+          [
+            -0.4891559462214776,
+            -0.022999999940395366,
+            -0.358744202226696
+          ],
+          [
+            0.4891559462214776,
+            1.9019999986886977,
+            0.33250000089406967
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.4891559462214776,
+            -0.022999999940395366,
+            -0.358744202226696
+          ],
+          [
+            0.4891559462214776,
+            1.9019999986886977,
+            0.3424999998062849
+          ]
+        ]
+      }
+    }
+  },
+  "host_seated": {
+    "source_sha256": "decb33674d5a3e8c06c63980be8152fec3321489d639cd3ffa1142e2851a6013",
+    "source_bounds": [
+      [
+        -0.4102673846927547,
+        -0.5780427246971966,
+        -0.6794862152199597
+      ],
+      [
+        0.4102673846927547,
+        0.9819999986886978,
+        0.33250000089406967
+      ]
+    ],
+    "rig_nodes": 31,
+    "skin_count": 10,
+    "hash": "a78e11414011485e1c0a024c4f29050b977f597eb091da87cc720c48ba860f04",
+    "lods": [
+      {
+        "triangles": 20388,
+        "vertices": 58716,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "11870f7807c3b558b059101bdddc297cbee7b3a42b3fa859d3dea27f93a2bc5d",
+        "bounds": [
+          [
+            -0.41223162408051084,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.41223162408051084,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 2160,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 5544,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 11604,
+        "vertices": 32364,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "124a308d0c11f668e2c63f1e2662503adf7c4b52d09301e0a28943ad11de0ec2",
+        "bounds": [
+          [
+            -0.4102673846927547,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.4102673846927547,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 1008,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 2760,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 9340,
+        "vertices": 25572,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "68b829840fe9c9aeb7f3cdbf3dee0622243fbf1c1f765faba6655213733840a8",
+        "bounds": [
+          [
+            -0.41146555349532576,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.41146555349532576,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 1824,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      }
+    ],
+    "poses": {
+      "deep elbow": {
+        "source_bounds": [
+          [
+            -0.4102673846927547,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.4102673846927547,
+            0.9819999986886978,
+            0.33250000089406967
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.41223162408051084,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.41223162408051084,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ]
+      }
+    }
+  },
+  "guest_seated": {
+    "source_sha256": "9a1fe2f1eabde5cf1e789d27546b9429442cd6196ea81580d7e90b06b8aa5493",
+    "source_bounds": [
+      [
+        -0.4102673846927547,
+        -0.5780427246971966,
+        -0.6794862152199597
+      ],
+      [
+        0.4102673846927547,
+        0.9819999986886978,
+        0.33250000089406967
+      ]
+    ],
+    "rig_nodes": 31,
+    "skin_count": 10,
+    "hash": "cf425c86db189717b03d3a89b9562ab77a7e1a66b4b4bbea33824af67e8416e9",
+    "lods": [
+      {
+        "triangles": 20388,
+        "vertices": 58716,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "87b33963fbba161d303de834935b586493a0f99ca75688c0907f7d70e3a6b766",
+        "bounds": [
+          [
+            -0.41223162408051084,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.41223162408051084,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 2160,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 5544,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 1512,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 1248,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 11604,
+        "vertices": 32364,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "cb96e2ba580b3416fe26bd385df5f6887e272b0668924ec3a1bb9a66ec7ec09a",
+        "bounds": [
+          [
+            -0.4102673846927547,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.4102673846927547,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 1008,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 2760,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      },
+      {
+        "triangles": 9340,
+        "vertices": 25572,
+        "skins": 10,
+        "degenerate_faces": 0,
+        "duplicate_mesh_faces": 0,
+        "invalid_weights": 0,
+        "sha256": "b8ed61560dc113835f3fec17a4bb541460bcf58186d7b31849c8a9e2c680e1ab",
+        "bounds": [
+          [
+            -0.41146555349532576,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.41146555349532576,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ],
+        "rig_identical": true,
+        "skin_attributes_and_inverse_binds_identical": true,
+        "max_bounds_delta_m": 0.009999998912215258,
+        "closed_shared_material_shells": {
+          "/Continuous insulated parka /Continuous insulated parka / ": {
+            "edges": 576,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Head/Continuous helmet /Continuous helmet / ": {
+            "edges": 1824,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_L/Joint_Elbow_L/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_L/Joint_Knee_L/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Padded shoulder cap /Padded shoulder cap / ": {
+            "edges": 420,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Shoulder_R/Joint_Elbow_R/Warm forearm sleeve /Warm forearm sleeve / ": {
+            "edges": 360,
+            "open_or_nonmanifold": 0
+          },
+          "/Joint_Hip_R/Joint_Knee_R/Continuous bevel sole /Continuous bevel sole / ": {
+            "edges": 90,
+            "open_or_nonmanifold": 0
+          }
+        },
+        "global_duplicate_faces": 0
+      }
+    ],
+    "poses": {
+      "deep elbow": {
+        "source_bounds": [
+          [
+            -0.4102673846927547,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.4102673846927547,
+            0.9819999986886978,
+            0.33250000089406967
+          ]
+        ],
+        "candidate_bounds": [
+          [
+            -0.41223162408051084,
+            -0.5780427246971966,
+            -0.6794862152199597
+          ],
+          [
+            0.41223162408051084,
+            0.9819999986886978,
+            0.3424999998062849
+          ]
+        ]
+      }
+    }
+  }
+}
