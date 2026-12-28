@@ -1467,14 +1467,14 @@
     },
     {
       "task": "E286-TESTFIELD-SNOW",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_snow.rs",
         "docs/abnahme/E286-snow.md"
       ],
-      "note": "User playtest: full visible snow across testfield and reliable R-reset, bounded mesh updates",
-      "updated": "2026-12-28T22:27:59+00:00"
+      "note": "User fix: actual native 35716.43m2, 204 ground chunks+lake, fine N patch, CPU3/3 including localized 5.64cm Atem radius and exact R reset; native responding PID46120",
+      "updated": "2026-12-28T22:40:05+00:00"
     },
     {
       "task": "E286-TESTFIELD-SHELL",
@@ -1540,13 +1540,13 @@
     },
     {
       "task": "E286-HOUSE-COLLIDERS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_collision.rs"
       ],
-      "note": "Actual house mesh collisions in isolated playable field; walk/fly movement",
-      "updated": "2026-12-28T22:27:46+00:00"
+      "note": "CPU2/2 actual triangle capsule wall/door/ramp/sliding/roof; 15 true static meshes registered native PID46120; user interaction review pending",
+      "updated": "2026-12-28T22:40:06+00:00"
     }
   ],
   "acks": [
@@ -1628,5 +1628,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:28:00+00:00"
+  "reported_at": "2026-12-28T22:40:07+00:00"
 }
