@@ -1079,6 +1079,14 @@
       "text": "Waldflotte4 handoff read. Lasse now clarified permanent actual begehbares Asset-Testfeld E286: strict ordered rows of all current assets (trees, houses, props, homebase, hangars, floating tools, player, cars, boat at ice lake), reset snow. Core creates separate native development example, no edits to product world/fleet/other team. Latest verified package assets inherited; no separate GPU tests until root.",
       "commit": null,
       "at": "2026-12-28T21:58:54+00:00"
+    },
+    {
+      "id": "kernteam-08c9d2a9ccd6",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Permanent E286 testfield catalog and typed snow/vegetation modules integrated; 129 actual models 29 frost shells 44 original vegetation, dedicated snow/lake. Main product unaffected; native example/shell final check pending.",
+      "commit": "c64abc37",
+      "at": "2026-12-28T22:03:06+00:00"
     }
   ],
   "claims": [
@@ -1432,14 +1440,14 @@
     },
     {
       "task": "E286-TESTFIELD-CATALOG",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_testfield_catalog.py",
         "docs/abnahme/E286-catalog.md"
       ],
-      "note": "Exact latest verified stage manifest, select one canonical LOD0 all current asset families grouped rows, real model bounds and spacing, avoid old duplicates, produce JSON",
-      "updated": "2026-12-28T21:58:18+00:00"
+      "note": "Exact verified manifest 129 current models, 29 paired frost, 44 original trees, 25 zones, actual measured GLB bounds; JSON/TOML exact",
+      "updated": "2026-12-28T22:03:03+00:00"
     },
     {
       "task": "E286-TESTFIELD-SNOW",
@@ -1465,14 +1473,14 @@
     },
     {
       "task": "E286-TESTFIELD-VEGETATION",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_vegetation.rs",
         "docs/abnahme/E286-vegetation.md"
       ],
-      "note": "Reuse actual vegetation cap geometry on arranged current original trees, local shrink and exact reset, no old assets or production edits",
-      "updated": "2026-12-28T21:58:21+00:00"
+      "note": "Actual shared E281 geometry caps on visible original rows, local opaque geometric shrink and R reset, exact Bevy metadata green",
+      "updated": "2026-12-28T22:03:05+00:00"
     },
     {
       "task": "E286-TESTFIELD-PACKAGE",
@@ -1561,5 +1569,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:58:55+00:00"
+  "reported_at": "2026-12-28T22:03:06+00:00"
 }
