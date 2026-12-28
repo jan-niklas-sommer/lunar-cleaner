@@ -604,23 +604,23 @@
     },
     {
       "task": "E248-PROGRESSION-PREP",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/progression.rs"
       ],
-      "note": "Independent deterministic milestone/reward CPU contract preparation, E248 status not closed before E247",
-      "updated": "2026-12-28T15:54:42+00:00"
+      "note": "Six real CPU tests passed; actual world partition and native gates remain",
+      "updated": "2026-12-28T16:03:44+00:00"
     },
     {
       "task": "E249-SAVE-PREP",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/save.rs"
       ],
-      "note": "Independent versioned forest save envelope CPU prep, no runtime/legacy changes",
-      "updated": "2026-12-28T15:54:43+00:00"
+      "note": "16 combined CPU tests; atomic fine/coarse save proof, not integrated in native yet",
+      "updated": "2026-12-28T16:03:45+00:00"
     },
     {
       "task": "E249-REPLICA-PREP",
@@ -661,6 +661,26 @@
       ],
       "note": "Public gameplay assets and actual staged WAV/decoder validation; no GPU and no subjective listening claim",
       "updated": "2026-12-28T16:00:53+00:00"
+    },
+    {
+      "task": "E248-REGION-ADAPTER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/receipt_regions.rs"
+      ],
+      "note": "Independent geographic receipt-to-region area accounting, CPU only, cumulative exact partition",
+      "updated": "2026-12-28T16:03:46+00:00"
+    },
+    {
+      "task": "E249-PREVIEW-PERSISTENCE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_persistence.rs"
+      ],
+      "note": "Independent adapter between native preview economy and versioned save, verified CPU contract, no actual user saves",
+      "updated": "2026-12-28T16:03:46+00:00"
     }
   ],
   "acks": [
@@ -692,5 +712,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:00:53+00:00"
+  "reported_at": "2026-12-28T16:03:47+00:00"
 }
