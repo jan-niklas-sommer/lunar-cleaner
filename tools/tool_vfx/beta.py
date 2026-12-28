@@ -28,11 +28,13 @@ def verify(path):
         t = int(tick)
         require(t not in records[name], f"Duplicate frame {name} {t}")
         records[name][t] = info
-        if int(info["active"]) > 0 and info["receipt"] == "true":
+        if int(info["active"]) > 0 and info["aim"] != "Idle":
             visible.add((name, info["revision"], info["frame"]))
     cues = re.findall(r"TOOL_CUE_FRAME tool=(\w+) revision=(\d+) frame=([\d.]+)", err)
     require({c[0] for c in cues} == set(TOOLS), "Unexpected or absent tool cue")
-    require(len(cues) == len(set(cues)) and set(cues) <= visible, "Cue without a fresh visible hit")
+    require(len(cues) == len(set(cues)) and set(cues) <= visible, "Cue outside visible tool use")
+    melts = {int(i) for i in re.findall(r"FOREST_MELT_CUE tool=(\d+)", err)}
+    require(melts == set(range(len(TOOLS))), "Missing or unexpected snow cue")
     print("tool\tmode\toutlets_max\tcues_on_frame\twall_frames\tfirst_eye_m\tlast_eye_m")
     for name in names:
         frames = records[name]
@@ -44,7 +46,11 @@ def verify(path):
                         for f in frames.values()), f"Pose modified gameplay for {name}")
             print(name, "pose", peak, 0, 0, "-", "-", sep="\t")
             continue
+        require(any(f["receipt"] == "true" and f["hot"] == "true" for f in frames.values()),
+                f"Missing confirmed snow change for {name}")
         approach = [frames[t] for t in range(31, 43)]
+        require(any((name, f["revision"], f["frame"]) in cues for f in approach),
+                f"Tool inaudible without snow for {name}")
         require(all(f["hot"] == f["receipt"] == "false" and f["revision"] == frames[30]["revision"]
                     for f in approach), f"Unexpected heat at cabin wall for {name}")
         hits = [f for f in approach if f["aim"] == "Blocked"]

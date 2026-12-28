@@ -6,7 +6,13 @@ use bevy::{
     gltf::GltfAssetLabel, light::NotShadowCaster, prelude::*, world_serialization::WorldAssetRoot,
 };
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicU32, Ordering},
+};
+
+#[path = "preview_homebase.rs"]
+mod homebase;
 
 #[path = "preview_building_data.rs"]
 mod building_data;
@@ -133,7 +139,7 @@ impl Building {
 }
 const BUILDINGS: &[Building] = &[
     Building {
-        model: "infrastructure/base/models/homebase",
+        model: homebase::MODEL,
         x: -20.,
         z: 18.,
         yaw: 0.,
@@ -223,13 +229,81 @@ const BUILDINGS: &[Building] = &[
         zmax: 1.55,
     },
 ];
+// Fixed E246 footprints from villages/details.py. Keep the larger vegetation
+// spacing radii for layout generation, then replace them for walking only.
+static SOLID_PROPS: OnceLock<Vec<Building>> = OnceLock::new();
+const GATE: &str = "villages/details/gartentor";
+fn solid_prop(name: &str, x: f32, z: f32, yaw: f32) -> Option<Building> {
+    let (model, xmin, xmax, zmin, zmax) = match name {
+        "zaun" => ("zaun", -1.06, 1., -0.07, 0.10),
+        "zaun_pfosten" => ("zaun_pfosten", -0.09, 0.09, -0.05, 0.14),
+        "gartentor" => (GATE, -0.88, 0.88, -0.10, 0.10),
+        "bank" => ("bank", -0.80, 0.80, -0.26, 0.34),
+        "hochbeet" => ("hochbeet", -0.92, 0.92, -0.50, 0.50),
+        "holzlager" => ("holzlager", -1.20, 1.20, -0.42, 0.42),
+        "handkarren" => ("handkarren", -0.70, 0.70, -0.84, 1.44),
+        _ => return None,
+    };
+    Some(Building {
+        model,
+        x,
+        z,
+        yaw,
+        xmin,
+        xmax,
+        zmin,
+        zmax,
+    })
+}
+fn solid_prop_blocks(b: &Building, x: f32, z: f32) -> bool {
+    let p = b.local(x, z);
+    if b.model == GATE {
+        circle_rect(
+            Vec2::new(p.x.abs(), p.y),
+            0.68,
+            0.88,
+            -0.10,
+            0.10,
+            BODY_RADIUS,
+        ) || blocked_local(cabin_data(GATE).unwrap(), p)
+    } else {
+        circle_rect(p, b.xmin, b.xmax, b.zmin, b.zmax, BODY_RADIUS)
+    }
+}
 static BLOCKERS: OnceLock<Vec<(Vec2, f32)>> = OnceLock::new();
 const BODY_RADIUS: f32 = 0.30;
 const BODY_HEIGHT: f32 = 1.74;
 const LOW_STEP: f32 = 0.20;
 
 fn cabin_data(model: &str) -> Option<&'static CabinData> {
-    CABIN_DATA.iter().find(|c| c.model == model)
+    static HOME: CabinData = CabinData {
+        model: homebase::MODEL,
+        boxes: &[],
+        cylinders: &[],
+        doors: homebase::DOORS,
+        targets: &[("hinter_Haustuer", [0., homebase::DECK, -3.30])],
+    };
+    static GARDEN: CabinData = CabinData {
+        model: GATE,
+        boxes: &[],
+        cylinders: &[],
+        targets: &[],
+        doors: &[DoorData {
+            name: "Tor",
+            hinge: [-0.61, 0.10, -0.02],
+            closed_degrees: 0.,
+            open_degrees: -86.,
+            leaf: [0., 1.28, 0., 0.95],
+            depth: [-0.095, 0.070],
+        }],
+    };
+    if model == GATE {
+        Some(&GARDEN)
+    } else if model == homebase::MODEL {
+        Some(&HOME)
+    } else {
+        CABIN_DATA.iter().find(|c| c.model == model)
+    }
 }
 fn is_support(b: &BoxData) -> bool {
     b.name == "Boden"
@@ -245,6 +319,9 @@ fn in_rectangle(p: Vec2, bounds: [f32; 6]) -> bool {
         && p.y <= bounds[5] + 0.001
 }
 fn support_local(data: &CabinData, p: Vec2) -> Option<f32> {
+    if data.model == homebase::MODEL {
+        return homebase::support(p);
+    }
     data.boxes
         .iter()
         .filter(|b| is_support(b) && in_rectangle(p, b.bounds))
@@ -258,14 +335,38 @@ fn circle_rect(p: Vec2, x0: f32, x1: f32, z0: f32, z1: f32, radius: f32) -> bool
     let dz = (z0 - p.y).max(p.y - z1).max(0.);
     dx * dx + dz * dz < radius * radius
 }
-fn door_blocks(door: &DoorData, p: Vec2, foot: f32) -> bool {
+// The preview has one fixed instance per building. Paired leaves share
+// one bit, with a separate bit for the bedroom. Both model and collision
+// sample the same pose, including when a GLB finishes loading late.
+static CLOSED: AtomicU32 = AtomicU32::new(0);
+fn door_bit(model: &str, door: &DoorData) -> u32 {
+    let i = if model == GATE {
+        BUILDINGS.len() + 1
+    } else if door.name == "Schlafzimmertuer" {
+        BUILDINGS.len()
+    } else {
+        BUILDINGS
+            .iter()
+            .position(|b| b.model == model)
+            .expect("placed door")
+    };
+    1 << i
+}
+fn degrees(door: &DoorData, bit: u32) -> f32 {
+    if CLOSED.load(Ordering::Relaxed) & bit == 0 {
+        door.open_degrees
+    } else {
+        door.closed_degrees
+    }
+}
+fn door_blocks_at(door: &DoorData, p: Vec2, foot: f32, angle: f32) -> bool {
     let h0 = door.hinge[1] + door.leaf[2];
     let h1 = door.hinge[1] + door.leaf[3];
     if h0 >= foot + BODY_HEIGHT || h1 <= foot + LOW_STEP {
         return false;
     }
     let local = p - Vec2::new(door.hinge[0], door.hinge[2]);
-    let (sin, cos) = door.open_degrees.to_radians().sin_cos();
+    let (sin, cos) = angle.to_radians().sin_cos();
     let q = Vec2::new(cos * local.x - sin * local.y, sin * local.x + cos * local.y);
     circle_rect(
         q,
@@ -276,7 +377,68 @@ fn door_blocks(door: &DoorData, p: Vec2, foot: f32) -> bool {
         BODY_RADIUS,
     )
 }
+fn sweep_blocked(door: &DoorData, p: Vec2, foot: f32) -> bool {
+    // At most a quarter of a body radius between successive leaf tips.
+    let turn = door.open_degrees - door.closed_degrees;
+    let radius = door.leaf[0].abs().max(door.leaf[1].abs());
+    let samples = ((turn.to_radians().abs() * radius) / (BODY_RADIUS * 0.25))
+        .ceil()
+        .max(1.) as usize;
+    (0..=samples).any(|i| {
+        door_blocks_at(
+            door,
+            p,
+            foot,
+            door.closed_degrees + turn * i as f32 / samples as f32,
+        )
+    })
+}
+
+pub fn toggle_door(x: f32, z: f32) -> bool {
+    let gates = SOLID_PROPS
+        .get()
+        .into_iter()
+        .flatten()
+        .filter(|b| b.model == GATE);
+    for b in BUILDINGS.iter().chain(gates) {
+        if !b.overlaps(x, z, BODY_HEIGHT) {
+            continue;
+        }
+        let Some(data) = cabin_data(b.model) else {
+            continue;
+        };
+        let p = b.local(x, z);
+        let foot = support_local(data, p).unwrap_or(0.);
+        for d in data.doors {
+            let (s, c) = d.closed_degrees.to_radians().sin_cos();
+            let center = Vec2::new(d.hinge[0], d.hinge[2])
+                + Vec2::new(c, -s) * ((d.leaf[0] + d.leaf[1]) * 0.5);
+            if p.distance_squared(center) > BODY_HEIGHT.powi(2) {
+                continue;
+            }
+            let bit = door_bit(b.model, d);
+            if data
+                .doors
+                .iter()
+                .any(|other| door_bit(b.model, other) == bit && sweep_blocked(other, p, foot))
+            {
+                return false;
+            }
+            let was_closed = CLOSED.fetch_xor(bit, Ordering::Relaxed) & bit != 0;
+            info!(
+                "FOREST_DOOR model={} leaf={} open={}",
+                b.model, d.name, was_closed
+            );
+            return true;
+        }
+    }
+    false
+}
+
 fn blocked_local(data: &CabinData, p: Vec2) -> bool {
+    if data.model == homebase::MODEL && homebase::blocked(p) {
+        return true;
+    }
     let foot = support_local(data, p).unwrap_or(0.);
     data.boxes.iter().any(|b| {
         let a = b.bounds;
@@ -289,7 +451,10 @@ fn blocked_local(data: &CabinData, p: Vec2) -> bool {
         y0 < foot + BODY_HEIGHT
             && y1 > foot + LOW_STEP
             && p.distance_squared(Vec2::new(x, z)) < (r + BODY_RADIUS).powi(2)
-    }) || data.doors.iter().any(|d| door_blocks(d, p, foot))
+    }) || data
+        .doors
+        .iter()
+        .any(|d| door_blocks_at(d, p, foot, degrees(d, door_bit(data.model, d))))
 }
 
 #[derive(Clone, Debug)]
@@ -305,6 +470,11 @@ static PLACED_CABINS: OnceLock<Vec<PlacedCabin>> = OnceLock::new();
 
 fn base_elevation(patch: &Patch, b: Building, data: &CabinData) -> f32 {
     let mut y = patch.height(b.x, b.z);
+    // The stone base and inclined planks are one rigid original. Retain the
+    // old anchor, bridging to the ramp toe with real steps if necessary.
+    if data.model == homebase::MODEL {
+        return y;
+    }
     // Preserve the original placement first, then raise only where sampled
     // fixed-earth geometry would penetrate a walkable authored floor/step.
     for dx in [-0.70, 0., 0.70] {
@@ -330,6 +500,9 @@ fn base_elevation(patch: &Patch, b: Building, data: &CabinData) -> f32 {
     y
 }
 fn entry_footprint(data: &CabinData) -> [f32; 6] {
+    if data.model == homebase::MODEL {
+        return homebase::ENTRY;
+    }
     if let Some(step) = data.boxes.iter().find(|b| b.name == "Stufe") {
         return step.bounds;
     }
@@ -443,20 +616,28 @@ fn route_endpoints(c: &PlacedCabin) -> (Vec2, Vec2) {
 }
 
 /// Horizontal walking collision: authored cabin walls, furniture, real open
-/// rotating door leaves, and existing tree/large prop circles. Only the old
-/// special Homebase remains coarse until its separate integration package.
+/// rotating door leaves, the original homebase and solid outdoor props.
 pub fn blocked(x: f32, z: f32) -> bool {
     BUILDINGS.iter().any(|b| {
-        if let Some(data) = cabin_data(b.model) {
-            blocked_local(data, b.local(x, z))
+        let p = b.local(x, z);
+        let front = if b.model == homebase::MODEL {
+            homebase::TOE - BODY_RADIUS
         } else {
-            b.overlaps(x, z, 0.38)
-        }
-    }) || BLOCKERS.get().is_some_and(|blocks| {
-        blocks
-            .iter()
-            .any(|(p, r)| (*p - Vec2::new(x, z)).length_squared() < (r + 0.35).powi(2))
-    })
+            b.zmin - BODY_HEIGHT
+        };
+        p.x >= b.xmin - BODY_RADIUS
+            && p.x <= b.xmax + BODY_RADIUS
+            && p.y >= front - BODY_RADIUS
+            && p.y <= b.zmax + BODY_RADIUS
+            && cabin_data(b.model).is_some_and(|data| blocked_local(data, p))
+    }) || SOLID_PROPS
+        .get()
+        .is_some_and(|props| props.iter().any(|b| solid_prop_blocks(b, x, z)))
+        || BLOCKERS.get().is_some_and(|blocks| {
+            blocks
+                .iter()
+                .any(|(p, r)| (*p - Vec2::new(x, z)).length_squared() < (r + BODY_RADIUS).powi(2))
+        })
 }
 
 #[derive(Component)]
@@ -464,7 +645,18 @@ struct PreviewCabinArt {
     model: &'static str,
 }
 #[derive(Component)]
-struct PreviewOpenDoor;
+struct PreviewOpenDoor {
+    leaf: &'static DoorData,
+    bit: u32,
+}
+fn sync_door_poses(mut doors: Query<(&PreviewOpenDoor, &mut Transform)>) {
+    for (door, mut tr) in &mut doors {
+        let rotation = Quat::from_rotation_y(degrees(door.leaf, door.bit).to_radians());
+        if tr.rotation != rotation {
+            tr.rotation = rotation;
+        }
+    }
+}
 #[derive(Component)]
 struct PreviewDoorsReady;
 /// Native local preview doors start open, at exactly the angle from the final
@@ -474,7 +666,11 @@ pub struct PreviewBuildingPlugin;
 impl Plugin for PreviewBuildingPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(nature_lod::NatureLodPlugin)
-            .add_systems(Update, open_cabin_doors);
+            .add_systems(Update, open_cabin_doors)
+            .add_systems(
+                PostUpdate,
+                sync_door_poses.before(bevy::transform::TransformSystems::Propagate),
+            );
     }
 }
 fn open_cabin_doors(
@@ -503,12 +699,15 @@ fn open_cabin_doors(
             if tr.translation.distance(Vec3::from_array(d.hinge)) > 0.005 {
                 continue;
             }
-            tr.rotation = Quat::from_rotation_y(d.open_degrees.to_radians());
-            commands.entity(e).insert(PreviewOpenDoor);
+            let bit = door_bit(data.model, d);
+            tr.rotation = Quat::from_rotation_y(degrees(d, bit).to_radians());
+            commands.entity(e).insert(PreviewOpenDoor { leaf: d, bit });
             found += 1;
             info!(
                 "FOREST_CABIN_OPEN model={} door={} degrees={}",
-                art.model, d.name, d.open_degrees
+                art.model,
+                d.name,
+                degrees(d, bit)
             );
         }
         if found == data.doors.len() {
@@ -1275,6 +1474,7 @@ pub fn spawn_layout(
         if i == 0 {
             commands.spawn((
                 Name::new("Original Claude Homebase"),
+                PreviewCabinArt { model: b.model },
                 authored(assets, b.model, 0, false),
                 tr,
                 Visibility::Inherited,
@@ -1415,6 +1615,8 @@ pub fn spawn_layout(
         ("veranda_modul", 18., -72., PI, 0.65),
     ];
     let mut detail_count = 0;
+    let mut solid_props = Vec::new();
+    let mut spacing_only = Vec::new();
     for &(name, x, z, yaw, radius) in details {
         if !can_place(patch, x, z, 0.15) {
             continue;
@@ -1430,6 +1632,12 @@ pub fn spawn_layout(
             z,
             tr,
         );
+        if let Some(prop) = solid_prop(name, x, z, yaw) {
+            solid_props.push(prop);
+            if radius > 0. {
+                spacing_only.push(blocks.len());
+            }
+        }
         if radius > 0. {
             blocks.push((Vec2::new(x, z), radius));
         }
@@ -1598,13 +1806,18 @@ pub fn spawn_layout(
             max_grass = max_grass.max(species.height * scale);
             grass_noncolliding += 1;
         }
-        // Retain coarse large-rock collisions; grass and all soft plants never
-        // enter the player collision vector, so a meadow stays walkable.
-        if species.stem.contains("stone_tall")
-            || species.stem.contains("basalt_spire")
-            || species.stem.contains("boulder")
-        {
-            blocks.push((p, radius.min(0.38)));
+        // Ground-space LOD0 short-axis radii, scaled just like the GLB.
+        // Clusters, soft vegetation and stones below step height stay clear.
+        let rock = match species.stem {
+            "rocks-deadwood/stone_a" => 0.49,
+            "rocks-deadwood/stone_b" => 0.59,
+            "rocks-deadwood/stone_tall" => 0.46,
+            "rocks-deadwood/basalt_spire" => 0.63,
+            "rocks-deadwood/mossy_glacial_boulder" => 0.81,
+            _ => continue,
+        };
+        if species.height * scale > LOW_STEP {
+            blocks.push((p, rock * scale));
         }
     }
     info!(
@@ -1623,6 +1836,10 @@ pub fn spawn_layout(
         habitat_counts[1],
         under
     );
+    for i in spacing_only.into_iter().rev() {
+        blocks.swap_remove(i);
+    }
+    let _ = SOLID_PROPS.set(solid_props);
     let _ = BLOCKERS.set(blocks);
     info!(
         "FOREST_LAYOUT_SPAWNED buildings={} village_details={} shoreline_props={} trees={} understory={}",
@@ -1645,6 +1862,65 @@ pub fn spawn_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn original_homebase_toe_through_front_doors_and_back() {
+        let patch = crate::Patch::new(crate::default_up());
+        let b = BUILDINGS[0];
+        let c = place_cabin(&patch, b, cabin_data(b.model).unwrap());
+        let (outside, inside) = route_endpoints(&c);
+        let steps = (inside.distance(outside) / 0.10).ceil() as usize;
+        let mut previous = patch.height(outside.x, outside.y);
+        for i in (0..=steps).chain((0..steps).rev()) {
+            let w = outside.lerp(inside, i as f32 / steps as f32);
+            let p = b.local(w.x, w.y);
+            let y = c
+                .support_at(p)
+                .unwrap_or(f32::NEG_INFINITY)
+                .max(patch.height(w.x, w.y));
+            assert!(patch.water_height(w.x, w.y).is_none());
+            assert!(!blocked(w.x, w.y), "homebase obstruction at {w:?}");
+            assert!(
+                (y - previous).abs() <= 0.28,
+                "step at {w:?} from {previous} to {y}"
+            );
+            previous = y;
+        }
+    }
+
+    #[test]
+    fn original_hinges_block_closed_open_and_swept_positions() {
+        for (model, entry, safe) in [
+            (homebase::MODEL, Vec2::new(0., -5.20), Vec2::new(0., -6.1)),
+            (
+                "villages/haeuser/huette_foerster",
+                Vec2::new(-0.95, -2.255),
+                Vec2::new(-0.95, -3.35),
+            ),
+            (GATE, Vec2::new(0., -0.02), Vec2::new(0., -0.9)),
+        ] {
+            let data = cabin_data(model).unwrap();
+            let foot = support_local(data, entry).unwrap_or(0.);
+            let d = &data.doors[0];
+            assert!(door_blocks_at(d, entry, foot, d.closed_degrees));
+            assert!(!door_blocks_at(d, entry, foot, d.open_degrees));
+            assert!(sweep_blocked(d, entry, foot));
+            assert!(!sweep_blocked(d, safe, foot));
+            let (s, c) = d.open_degrees.to_radians().sin_cos();
+            let edge = Vec2::new(d.hinge[0], d.hinge[2]) + Vec2::new(c, -s) * d.leaf[1];
+            assert!(door_blocks_at(d, edge, foot, d.open_degrees));
+        }
+    }
+
+    #[test]
+    fn rotated_bench_corners_and_gate_posts() {
+        let bench = solid_prop("bank", 1., 2., FRAC_PI_2).unwrap();
+        assert!(solid_prop_blocks(&bench, 1., 1.14));
+        assert!(!solid_prop_blocks(&bench, 1.68, 2.));
+        let gate = solid_prop("gartentor", 0., 0., FRAC_PI_2).unwrap();
+        assert!(!solid_prop_blocks(&gate, 0., 0.));
+        assert!(solid_prop_blocks(&gate, 0., 0.78));
+    }
 
     #[test]
     fn dock_ropes_and_deck_meet_on_projected_water() {
@@ -1706,7 +1982,8 @@ mod tests {
             assert!(path_width(x, z) > 0.);
             assert!(!blocked(x, z), "road center obstructed at {x},{z}");
         }
-        assert!(blocked(BUILDINGS[0].x, BUILDINGS[0].z));
+        assert!(blocked(BUILDINGS[0].x, BUILDINGS[0].z - 1.25)); // globe
+        assert!(!blocked(-20., 14.7)); // behind the main doors
         for b in &BUILDINGS[1..] {
             let c = cabin_data(b.model).unwrap();
             let wall = c
@@ -1818,7 +2095,12 @@ mod tests {
                     d.hinge[0] + a.cos() * x + a.sin() * z,
                     d.hinge[2] - a.sin() * x + a.cos() * z,
                 );
-                assert!(door_blocks(d, p, 0.12), "open leaf {} {}", b.model, d.name);
+                assert!(
+                    door_blocks_at(d, p, 0.12, d.open_degrees),
+                    "open leaf {} {}",
+                    b.model,
+                    d.name
+                );
             }
             // Small 0.10m CPU flood-fill on the actual local positions and earth
             // height. The path must traverse the real entrance without walls,

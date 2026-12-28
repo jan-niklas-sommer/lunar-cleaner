@@ -76,6 +76,7 @@ pub(super) struct Frame {
     pub(super) splash: Option<(Vec3, f32)>,
     pub(super) surface: Option<(Vec3, Vec3)>,
     pub(super) hot: bool,
+    pub(super) flash: f32,
     previous: Aim,
 }
 
@@ -144,17 +145,23 @@ impl Plugin for ToolPresentation {
 /// One local view for this frame, in the same render-origin space as the
 /// camera. A missing submission (e.g. a disconnect) cancels stale effects.
 #[derive(Resource, Default)]
-pub struct ToolView(Option<Sample>, Option<(Vec3, Vec3)>);
+pub struct ToolView(Option<Sample>, Option<(Vec3, Vec3)>, Option<bool>);
 
 impl ToolView {
     pub fn submit(&mut self, sample: Sample) {
         self.1 = None;
+        self.2 = None;
         if !IDS.contains(&sample.id) {
             error!("E263 unknown tool ID {:?}", sample.id);
             self.0 = None;
             return;
         }
         self.0 = Some(sample);
+    }
+
+    /// Accepted local activation. Global callers can still use their own pulse clock.
+    pub fn set_trigger(&mut self, trigger: bool) {
+        self.2 = Some(trigger);
     }
 
     /// Optional first visible plane from this sample's existing contact query.
@@ -189,7 +196,7 @@ pub struct Sample {
 
 fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>, time: Res<Time>) {
     if let Some(sample) = view.0.take() {
-        frame.step_with_surface(sample, time.delta_secs(), view.1.take());
+        frame.step_with_action(sample, time.delta_secs(), view.1.take(), view.2.take());
     } else if !frame.id.is_empty() {
         *frame = Frame {
             reduced: frame.reduced,
@@ -206,7 +213,18 @@ impl Frame {
         self.step_with_surface(s, dt, None)
     }
 
+    #[cfg(test)]
     fn step_with_surface(&mut self, s: Sample, dt: f32, surface: Option<(Vec3, Vec3)>) {
+        self.step_with_action(s, dt, surface, None)
+    }
+
+    fn step_with_action(
+        &mut self,
+        s: Sample,
+        dt: f32,
+        surface: Option<(Vec3, Vec3)>,
+        trigger: Option<bool>,
+    ) {
         if self.id != s.id || !s.equipped || !dt.is_finite() || dt < 0. {
             *self = Self {
                 reduced: self.reduced,
@@ -231,7 +249,6 @@ impl Frame {
         }
         if s.aim != Aim::Idle {
             self.surface = surface;
-            self.hot = matches!(s.aim, Aim::Contact(_)) && (s.pulse || (self.hot && self.active));
         } else if let Some((point, normal)) = self.surface {
             let delta = s.eye.rotation * self.eye.rotation.inverse();
             self.surface = Some((
@@ -255,6 +272,7 @@ impl Frame {
             self.active = false;
             self.surface = None;
             self.hot = false;
+            self.flash = 0.;
             self.previous = Aim::Idle;
             return;
         }
@@ -264,29 +282,29 @@ impl Frame {
         let new_free = free && self.previous == Aim::Idle;
         let touch = matches!(s.aim, Aim::Contact(_));
         self.age += dt;
-        self.splash = self
-            .splash
-            .and_then(|(p, t)| (t + dt < 0.32).then_some((p, t + dt)));
-        if touch
-            && s.pulse
-            && s.id == "lava_gun"
-            && self.splash.is_none()
-            && let Aim::Contact(point) = s.aim
-        {
-            self.splash = Some((point, 0.));
-        }
-        // Free exhalations and sparks are only decorative. On a hit, an
-        // impulse starts on the same receipt as the original audio cue.
-        let start = if impulse {
-            new_free || (free && self.age >= s.interval) || (touch && s.pulse)
-        } else {
-            new_free || (touch && s.pulse && !self.active)
+        // A short world-space accent belongs only to a confirmed change.
+        // Moving to a wall, another branch, bare ground or air cancels it.
+        self.splash = match s.aim {
+            Aim::Contact(point) if s.pulse => Some((point, 0.)),
+            Aim::Contact(point) => self.splash.and_then(|(p, t)| {
+                (t + dt < 0.32 && p.distance_squared(point) <= 0.25 * 0.25).then_some((p, t + dt))
+            }),
+            Aim::Idle => self
+                .splash
+                .and_then(|(p, t)| (t + dt < 0.32).then_some((p, t + dt))),
+            _ => None,
+        };
+        self.hot = touch && self.splash.is_some();
+        self.flash = self.splash.map_or(0., |(_, t)| 1. - t / 0.32);
+        let start = match trigger {
+            Some(fired) if impulse => fired,
+            Some(_) => !self.active && (free || touch),
+            None if impulse => new_free || (free && self.age >= s.interval) || (touch && s.pulse),
+            None => new_free || (touch && s.pulse && !self.active),
         };
         if start {
             self.age = 0.;
         }
-        // A held tool first touching fresh snow lights on its receipt,
-        // never one fixed economy step before the corresponding cue.
         if free || (touch && (start || self.active)) {
             if !impulse || start || self.active {
                 self.end = match s.aim {
@@ -320,6 +338,7 @@ impl Frame {
             self.end = None;
             self.surface = None;
             self.hot = false;
+            self.flash = 0.;
         }
     }
 }
@@ -338,6 +357,24 @@ mod tests {
             reach: 1.,
             interval: 1.,
             clearance: 1.5,
+        }
+    }
+
+    #[test]
+    fn use_starts_before_snow_changes_but_dry_contacts_do_not_repeat_impacts() {
+        for &id in &IDS[..10] {
+            let p = Vec3::NEG_Z;
+            let surface = Some((p, Vec3::Z));
+            let mut f = Frame::default();
+            let hit = Aim::Contact(p);
+            f.step_with_action(sample(id, hit, false), 0.03, surface, Some(true));
+            assert!(f.active && !f.hot && f.flash == 0.);
+            f.step_with_action(sample(id, hit, true), 0.03, surface, Some(false));
+            assert!(f.hot && f.flash == 1.);
+            f.step_with_action(sample(id, hit, false), 0.05, surface, Some(false));
+            assert!(f.hot && f.flash > 0. && f.flash < 1.);
+            f.step_with_action(sample(id, Aim::Blocked, false), 0.03, surface, Some(false));
+            assert!(f.active && !f.hot && f.flash == 0. && f.splash.is_none());
         }
     }
 

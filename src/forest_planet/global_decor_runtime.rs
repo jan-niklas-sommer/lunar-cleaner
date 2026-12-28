@@ -1,11 +1,15 @@
 //! E244 native orchestration for stable decor, exact building support and road
 //! residency. No world/terrain/art ownership: the joined road renderer remains
 //! a caller, and the same body-space layout supplies all resident identities.
-use crate::global_decor_render::{DecorMaterials, GlobalDecorRender, nonroad_delta};
+use crate::global_decor_render::{
+    DecorMaterials, DecorPresence, DecorScene, DecorStepGeometry, DecorStepVisual,
+    GlobalDecorRender, nonroad_delta,
+};
 use crate::global_decor_stream::{
     DecorAnchor, DecorDelta, DecorId, DecorResident, DecorSettings, GlobalDecorStream,
 };
 use crate::layout::{ForestLayout, ForestLayoutSettings, RoadSegment, VegetationKind, VillageId};
+use crate::preview_global_layout::{LocalLayout, PatchBasis, PatchBounds, project_patch};
 use crate::preview_streaming_mesh::LocalFrame;
 use crate::preview_world_support::WorldSupport;
 use crate::terrain::{ForestTerrain, ForestTerrainSettings};
@@ -21,15 +25,31 @@ struct Profile {
 }
 impl Profile {
     fn new(layout: &ForestLayout, terrain: &ForestTerrain) -> Option<Self> {
-        (layout.seed() == terrain.seed()
-            && layout.radius_m().to_bits() == terrain.radius_m().to_bits())
-        .then(|| Self {
+        layout.matches_terrain(terrain).then(|| Self {
             seed: layout.seed(),
             radius: layout.radius_m().to_bits(),
             layout: layout.settings(),
             terrain: terrain.settings(),
         })
     }
+}
+/// Stable body-space chart and revision keys for the existing joined road and
+/// habitat painter. A render origin shift or model LOD replacement never
+/// changes these. Consumer advances its own applied revision only after the
+/// new mesh/material is ready; old joined mesh can stay visible on failure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecorPresentationKey {
+    pub anchor: DVec3,
+    pub half_width_m: f64,
+    pub road_revision: u64,
+    pub habitat_revision: u64,
+}
+/// Exact projected subset of the published selection. No duplicate world
+/// generator or road meshes: caller keeps its established material/mesh owner.
+pub struct DecorPresentationPatch {
+    pub key: DecorPresentationKey,
+    pub layout: LocalLayout,
+    pub frame: LocalFrame,
 }
 /// A published selection transition, not a second model or simulation owner.
 /// Road changes refer to whole E244 arc IDs; caller rebuilds its joined mesh
@@ -40,6 +60,12 @@ pub struct DecorRuntimeTick {
     pub activated_scenes: usize,
     pub resident_roots: usize,
     pub pending_scenes: usize,
+    pub visible_roots: usize,
+    pub presentation: Option<DecorPresentationKey>,
+    /// Rebuild the caller's joined road mesh only on this actual revision.
+    pub road_patch_changed: bool,
+    /// Re-stamp the caller's existing habitat material on this revision.
+    pub habitat_patch_changed: bool,
     /// A failed transaction was retried before evaluating any new selection.
     pub retried: bool,
 }
@@ -79,6 +105,7 @@ pub struct GlobalDecorRuntime {
     villages: BTreeSet<VillageId>,
     pending: Option<DecorDelta>,
     applied_direction: Option<DVec3>,
+    presentation: Option<DecorPresentationKey>,
 }
 impl GlobalDecorRuntime {
     pub fn new(
@@ -96,6 +123,7 @@ impl GlobalDecorRuntime {
             villages: BTreeSet::new(),
             pending: None,
             applied_direction: None,
+            presentation: None,
         })
     }
     pub fn support(&self) -> &WorldSupport {
@@ -106,6 +134,154 @@ impl GlobalDecorRuntime {
     }
     pub fn frost_slot(&self, id: DecorId) -> Option<Entity> {
         self.render.frost_slot(id)
+    }
+    pub fn presence(&self, id: DecorId) -> Option<DecorPresence> {
+        self.render.presence(id)
+    }
+    pub fn visible_roots(&self) -> usize {
+        self.render.visible_count()
+    }
+    pub fn presentation_key(&self) -> Option<DecorPresentationKey> {
+        self.presentation
+    }
+    /// Gate movement/heat near initial asynchronously loading authored solids.
+    /// Old visible LOD remains valid during a pending replacement. Caller
+    /// chooses radius including reach/body/authoring bounds (e.g. 20m plus tool
+    /// reach), never guesses visibility from a logical resident alone.
+    pub fn ready_within(&self, observer: DVec3, radius_m: f64) -> bool {
+        let Some(observer) = observer.try_normalize().filter(|d| d.is_finite()) else {
+            return false;
+        };
+        if self.applied_direction.is_none()
+            || self.pending.is_some()
+            || !radius_m.is_finite()
+            || radius_m < 0.
+        {
+            return false;
+        }
+        let planet_radius = f64::from_bits(self.profile.radius);
+        let selected = self.applied_direction.expect("checked published observer");
+        if observer
+            .cross(selected)
+            .length()
+            .atan2(observer.dot(selected))
+            * planet_radius
+            > self.settings.refresh_distance_m + 1e-8
+        {
+            return false;
+        }
+        self.published.values().all(|r| {
+            let anchor = match &r.anchor {
+                DecorAnchor::Vegetation(a) => a.direction,
+                DecorAnchor::Building(a) => a.direction,
+                DecorAnchor::Road(_) => return true,
+            };
+            observer.cross(anchor).length().atan2(observer.dot(anchor)) * planet_radius > radius_m
+                || self
+                    .render
+                    .presence(r.id())
+                    .is_some_and(|p| p.visible.is_some())
+        })
+    }
+    /// Produce the one real joined-road and habitat patch for current published
+    /// IDs. The chart remains anchored through LOD swaps and small travel;
+    /// old world-space mesh needs only a transform rebase between revisions.
+    pub fn project_presentation(
+        &self,
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+    ) -> Result<Option<DecorPresentationPatch>, String> {
+        self.verify_profile(layout, terrain)?;
+        let Some(key) = self.presentation else {
+            return Ok(None);
+        };
+        let basis = PatchBasis::new(key.anchor, layout.radius_m())
+            .ok_or("invalid decor presentation anchor")?;
+        let bounds =
+            PatchBounds::symmetric(key.half_width_m).ok_or("invalid decor presentation bounds")?;
+        let mut local = project_patch(layout, terrain, basis, bounds)?;
+        if !local.matches_layout(layout) {
+            return Err("foreign decor presentation layout".into());
+        }
+        local.vegetation.retain(|v| {
+            self.published
+                .contains_key(&DecorId::Vegetation(v.anchor.id))
+        });
+        local
+            .roads
+            .retain(|r| self.published.contains_key(&DecorId::Road(r.id)));
+        local
+            .villages
+            .retain(|v| self.villages.contains(&v.anchor.id));
+        let expected_plants = self
+            .published
+            .values()
+            .filter(|r| matches!(r.id(), DecorId::Vegetation(_)))
+            .count();
+        if local.vegetation.len() != expected_plants
+            || local.roads.len() != self.roads().count()
+            || local.villages.len() != self.villages.len()
+        {
+            return Err(format!(
+                "decor presentation missing published anchors: plants {}/{expected_plants}, roads {}/{}, villages {}/{}",
+                local.vegetation.len(),
+                local.roads.len(),
+                self.roads().count(),
+                local.villages.len(),
+                self.villages.len()
+            ));
+        }
+        let body = terrain
+            .ground_position(key.anchor)
+            .ok_or("decor presentation ground")?;
+        let frame = LocalFrame::from_radial(body, key.anchor).map_err(str::to_owned)?;
+        Ok(Some(DecorPresentationPatch {
+            key,
+            layout: local,
+            frame,
+        }))
+    }
+    fn update_presentation(&mut self, observer: DVec3, delta: &DecorDelta) -> (bool, bool) {
+        let radius = f64::from_bits(self.profile.radius);
+        let recenter = self.presentation.is_none_or(|p| {
+            p.anchor
+                .cross(observer)
+                .length()
+                .atan2(p.anchor.dot(observer))
+                * radius
+                > self.settings.presentation_margin_m()
+        });
+        let road = recenter
+            || delta
+                .added
+                .iter()
+                .any(|r| matches!(r.id(), DecorId::Road(_)))
+            || delta
+                .removed
+                .iter()
+                .any(|id| matches!(id, DecorId::Road(_)));
+        let habitat = recenter
+            || delta
+                .added
+                .iter()
+                .any(|r| !matches!(r.id(), DecorId::Road(_)))
+            || delta
+                .removed
+                .iter()
+                .any(|id| !matches!(id, DecorId::Road(_)));
+        let previous = self.presentation.unwrap_or(DecorPresentationKey {
+            anchor: observer,
+            half_width_m: self.settings.presentation_extent_m(radius),
+            road_revision: 0,
+            habitat_revision: 0,
+        });
+        self.presentation = Some(DecorPresentationKey {
+            anchor: if recenter { observer } else { previous.anchor },
+            half_width_m: previous.half_width_m,
+            road_revision: previous.road_revision.saturating_add(u64::from(road)),
+            habitat_revision: previous.habitat_revision.saturating_add(u64::from(habitat)),
+        });
+        (road, habitat)
     }
     pub fn residents(&self) -> impl Iterator<Item = &DecorResident> {
         self.published.values()
@@ -180,6 +356,31 @@ impl GlobalDecorRuntime {
         frame: LocalFrame,
         materials: &DecorMaterials,
     ) -> Result<DecorRuntimeTick, String> {
+        self.tick_with(
+            world,
+            layout,
+            terrain,
+            body_direction,
+            frame,
+            materials,
+            |_, g| Ok(DecorStepVisual::unit_cube(materials.cube.clone(), g)),
+            |_, _, _| true,
+        )
+    }
+    /// Integration path: use the existing authored step mesh factory and a
+    /// read-only gate after caller prepares hidden real instance materials,
+    /// snow caps and contact tags. This is the only selection/scene owner.
+    pub fn tick_with(
+        &mut self,
+        world: &mut World,
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+        body_direction: DVec3,
+        frame: LocalFrame,
+        materials: &DecorMaterials,
+        mut step: impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
+        visual_gate: impl Fn(&World, Entity, &DecorScene) -> bool,
+    ) -> Result<DecorRuntimeTick, String> {
         self.verify_profile(layout, terrain)?;
         if !body_direction.is_finite() || body_direction.try_normalize().is_none() {
             return Err("invalid decor observer".into());
@@ -195,38 +396,59 @@ impl GlobalDecorRuntime {
         }
         let mut published = DecorDelta::default();
         if let Some(delta) = self.pending.take() {
-            match self.publish(world, terrain, frame, materials, &delta) {
+            match self.publish(world, layout, terrain, frame, materials, &delta, &mut step) {
                 Ok(()) => {
                     published = delta;
                     self.applied_direction = self.stream.last_direction();
                 }
                 Err(error) => {
                     self.pending = Some(delta);
+                    // Existing published roots still follow the real render
+                    // frame while the failed logical/support change waits.
+                    self.render.rebase(world, frame);
                     return Err(error);
                 }
             }
         }
         self.render.rebase(world, frame);
-        let activated_scenes = self.render.activate_ready(world);
+        let activated_scenes = self.render.activate_ready_with(world, visual_gate);
+        // Presentation revisions only follow successfully published state.
+        let (road_patch_changed, habitat_patch_changed) = self.update_presentation(
+            self.applied_direction.expect("successful selection"),
+            &published,
+        );
         Ok(DecorRuntimeTick {
             delta: published,
             activated_scenes,
             resident_roots: self.render.active_count(),
             pending_scenes: self.render.pending_count(),
+            visible_roots: self.render.visible_count(),
+            presentation: self.presentation,
+            road_patch_changed,
+            habitat_patch_changed,
             retried,
         })
     }
     fn publish(
         &mut self,
         world: &mut World,
+        layout: &ForestLayout,
         terrain: &ForestTerrain,
         frame: LocalFrame,
         materials: &DecorMaterials,
         delta: &DecorDelta,
+        step: &mut impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
     ) -> Result<(), String> {
         // Preflight logical diff independently of graphics. New village support
         // is installed temporarily and rolled back on any recoverable error;
         // previous support remains until all new roots can be published.
+        for r in delta.added.iter().chain(&delta.lod_changed) {
+            if let DecorAnchor::Road(a) = &r.anchor
+                && layout.road_by_id(a.id) != Some(a)
+            {
+                return Err("foreign stable decor road".into());
+            }
+        }
         let mut ids = BTreeSet::new();
         for id in &delta.removed {
             if !ids.insert(*id) || !self.published.contains_key(id) {
@@ -268,7 +490,7 @@ impl GlobalDecorRuntime {
         let render_delta = nonroad_delta(delta);
         let mut staged = Vec::new();
         for v in &delta.loaded_villages {
-            if let Err(e) = self.support.load(terrain, v) {
+            if let Err(e) = self.support.load_for_layout(terrain, layout, v) {
                 for id in staged {
                     self.support.unload(id);
                 }
@@ -280,12 +502,14 @@ impl GlobalDecorRuntime {
         // render meshes here. Only exact building GLB/frost/stairs and approved
         // nature roots flow through GlobalDecorRender.
         if !render_delta.is_empty() {
-            if let Err(e) = self.render.apply(
+            if let Err(e) = self.render.apply_with_step(
                 world,
                 &render_delta,
                 &self.support,
+                terrain,
                 frame,
                 materials,
+                step,
                 |_, _, _| Err("roads are caller-owned".into()),
             ) {
                 for id in staged {

@@ -292,6 +292,7 @@ fn emit(
     p: &[DVec2],
     first: bool,
     depth: u8,
+    geometry: bool,
 ) -> Result<(), ContourError> {
     let area = signed_area(p).abs();
     if area <= EPS {
@@ -311,6 +312,19 @@ fn emit(
         return Ok(());
     }
     mesh.covered_planar_m2 += area;
+    if !geometry {
+        // The native rounder needs the same area proof and guard as the
+        // exact reference, but not a second set of top and skirt vertices.
+        for &q in p {
+            if coarse_edge(s, q) {
+                let (base, _, _, top) = sample(s, q, first, depth);
+                if (top - base).length() <= 1e-6 {
+                    return Err(ContourError::NeedRefinedNeighbor);
+                }
+            }
+        }
+        return Ok(());
+    }
     let mut ids = Vec::with_capacity(p.len());
     let mut values = Vec::with_capacity(p.len());
     for &q in p {
@@ -353,7 +367,28 @@ pub fn build_micro_contour(
     surface: &FrostSurface,
     chart: ContourChart,
     support: &ContourSupport,
+    shown: impl FnMut(FrostCell, u8) -> u8,
+) -> Result<ContourMesh, ContourError> {
+    visit(surface, chart, support, shown, true)
+}
+
+/// Collect canonical cells, clipping and neighbour validation only. The local
+/// opaque shell reconstructs its rounded silhouette directly on the support.
+pub fn inspect_micro_contour(
+    surface: &FrostSurface,
+    chart: ContourChart,
+    support: &ContourSupport,
+    shown: impl FnMut(FrostCell, u8) -> u8,
+) -> Result<ContourMesh, ContourError> {
+    visit(surface, chart, support, shown, false)
+}
+
+fn visit(
+    surface: &FrostSurface,
+    chart: ContourChart,
+    support: &ContourSupport,
     mut shown: impl FnMut(FrostCell, u8) -> u8,
+    geometry: bool,
 ) -> Result<ContourMesh, ContourError> {
     if !(support.side.is_finite()
         && support.side > 0.
@@ -387,8 +422,8 @@ pub fn build_micro_contour(
             let diagonal = |q: DVec2| support.side - (q - support.min).element_sum();
             let first = clip(&p, diagonal);
             let second = clip(&p, |q| -diagonal(q));
-            emit(&mut mesh, support, &first, true, r.depth)?;
-            emit(&mut mesh, support, &second, false, r.depth)?;
+            emit(&mut mesh, support, &first, true, r.depth, geometry)?;
+            emit(&mut mesh, support, &second, false, r.depth, geometry)?;
         }
     }
     let total = mesh.clear_planar_m2 + mesh.covered_planar_m2;

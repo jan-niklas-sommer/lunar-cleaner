@@ -10,7 +10,7 @@ use super::{
         ReplicaError, ReplicaSnapshot, WorldIdentity,
     },
     save::{ForestSave, ForestWallet, ForestWorldIdentity},
-    thaw::FrostSurface,
+    thaw::{BeforeTiles, FrostSurface},
     transport::{self, GuestHeatIntent, GuestRequest, HostHeatGrant, HostPacket, SessionBinding},
 };
 use bevy::{math::DVec3, prelude::Resource};
@@ -882,6 +882,53 @@ impl PreviewCoopHost {
         economy: &mut ForestEconomy,
         hint: DVec3,
     ) -> Result<HostAction, String> {
+        self.submit_local_inner(economy, hint, &mut None)
+    }
+
+    /// Observes exactly the accepted new authoritative operation, with its
+    /// pre-operation changed tiles and same-sequence post-operation surface.
+    /// Observer is presentation/progression-only; the existing ledger remains
+    /// the sole area-credit owner. Keep errors outside the authority callback.
+    pub fn submit_local_observed(
+        &mut self,
+        economy: &mut ForestEconomy,
+        hint: DVec3,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Result<HostAction, String> {
+        self.submit_local_inner(economy, hint, &mut Some(&mut observe))
+    }
+
+    fn apply_command(
+        &mut self,
+        command: AuthorizedThaw,
+        with_witness: bool,
+    ) -> Result<(HostResult, Option<BeforeTiles>), ReplicaError> {
+        if with_witness {
+            self.replica.apply_with_before(command)
+        } else {
+            self.replica.apply(command).map(|result| (result, None))
+        }
+    }
+
+    fn observe_accepted(
+        &self,
+        action: &HostAction,
+        before: Option<BeforeTiles>,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+    ) {
+        // Observe after the authoritative wallet credit, not before. The next
+        // operation cannot mutate the surface until this callback returns.
+        if let (Some(observer), Some(before), Some(delta)) = (observe, before, &action.delta) {
+            observer(self.replica.surface(), delta, &before);
+        }
+    }
+
+    fn submit_local_inner(
+        &mut self,
+        economy: &mut ForestEconomy,
+        hint: DVec3,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+    ) -> Result<HostAction, String> {
         self.assert_ledger(economy)?;
         let grant = gate_grant(
             &self.local_gate,
@@ -913,13 +960,16 @@ impl PreviewCoopHost {
             radius_m: grant.heat.radius_m,
             budget_m2: grant.heat.budget_m2,
         };
-        let HostResult::Accepted { delta, receipt } =
-            self.replica.apply(command).map_err(replica_error)?
-        else {
+        let (result, before) = self
+            .apply_command(command, observe.is_some())
+            .map_err(replica_error)?;
+        let HostResult::Accepted { delta, receipt } = result else {
             return Err("Forest local command unexpectedly duplicated".into());
         };
         self.local_sequence = sequence;
-        self.finish_accepted(delta, receipt, &grant, economy, HOST_PEER)
+        let action = self.finish_accepted(delta, receipt, &grant, economy, HOST_PEER)?;
+        self.observe_accepted(&action, before, observe);
+        Ok(action)
     }
     fn connected(&mut self, id: u64) -> Result<SessionBinding, String> {
         if let Some((old, _)) = self.active.take() {
@@ -945,6 +995,7 @@ impl PreviewCoopHost {
         id: u64,
         bytes: &[u8],
         economy: &mut ForestEconomy,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
     ) -> Result<Option<HostEvent>, String> {
         let Some((active, binding)) = self.active else {
             return Ok(None);
@@ -977,10 +1028,16 @@ impl PreviewCoopHost {
                 let command = request
                     .authorize_heat(|_, _| Ok(grant.heat))
                     .map_err(error)?;
-                match self.replica.apply(command).map_err(replica_error)? {
-                    HostResult::Accepted { delta, receipt } => Ok(Some(HostEvent::Heat(
-                        self.finish_accepted(delta, receipt, &grant, economy, GUEST_PEER)?,
-                    ))),
+                let (result, before) = self
+                    .apply_command(command, observe.is_some())
+                    .map_err(replica_error)?;
+                match result {
+                    HostResult::Accepted { delta, receipt } => {
+                        let action =
+                            self.finish_accepted(delta, receipt, &grant, economy, GUEST_PEER)?;
+                        self.observe_accepted(&action, before, observe);
+                        Ok(Some(HostEvent::Heat(action)))
+                    }
                     HostResult::Duplicate { accepted_through } => {
                         let packet = HostPacket::Ack {
                             accepted_through,
@@ -997,6 +1054,28 @@ impl PreviewCoopHost {
     /// and bytes per tick (one large bounded snapshot/recovery is indivisible
     /// until streaming is implemented). Server time is trusted local dt only.
     pub fn poll(&mut self, dt_s: f64, economy: &mut ForestEconomy) -> Vec<HostEvent> {
+        self.poll_inner(dt_s, economy, &mut None)
+    }
+
+    /// In a batched socket poll this observer runs synchronously for each
+    /// accepted command before processing the next one. A later overlapping
+    /// command therefore cannot replace the post-operation evidence. Recovery,
+    /// replay, rejects and duplicate acknowledgements never trigger it.
+    pub fn poll_observed(
+        &mut self,
+        dt_s: f64,
+        economy: &mut ForestEconomy,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Vec<HostEvent> {
+        self.poll_inner(dt_s, economy, &mut Some(&mut observe))
+    }
+
+    fn poll_inner(
+        &mut self,
+        dt_s: f64,
+        economy: &mut ForestEconomy,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+    ) -> Vec<HostEvent> {
         let mut events = Vec::new();
         if !dt_s.is_finite() || dt_s < 0.0 || !(self.clock_s + dt_s).is_finite() {
             events.push(HostEvent::Error("invalid Forest server time".into()));
@@ -1026,7 +1105,7 @@ impl PreviewCoopHost {
                 },
                 NetEvent::Packet(id, frame) => {
                     bytes += frame.size;
-                    match self.incoming(id, &frame.bytes, economy) {
+                    match self.incoming(id, &frame.bytes, economy, observe) {
                         Ok(Some(event)) => events.push(event),
                         Ok(None) => {}
                         Err(e) => {
@@ -1389,6 +1468,112 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
     }
+    #[test]
+    fn actual_socket_observer_is_once_per_authority_sequence_not_recovery() {
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, false).unwrap();
+        let mut host = host(&money);
+        let ticket = host.join_ticket();
+        let mut guest = PreviewCoopGuest::connect(ticket).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.binding().is_some()
+        });
+        let mut observed = Vec::new();
+        // Missing trusted aim produces a real accepted zero-area sequence.
+        guest.send_heat(DVec3::X).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while guest.sequence() != Some(1) {
+            for event in host.poll_observed(0.0, &mut money, |after, delta, before| {
+                assert_eq!(before.len(), delta.frost.changed_tiles.len());
+                assert_eq!(after.snapshot().tiles.len(), 0);
+                observed.push((delta.sequence, delta.frost.newly_thawed_m2));
+            }) {
+                assert!(!matches!(event, HostEvent::Error(_)));
+            }
+            for event in guest.poll() {
+                assert!(!matches!(event, GuestEvent::Error(_)));
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(observed, vec![(1, 0.0)]);
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::X, 0.4, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::X).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while guest.sequence() != Some(2) {
+            for event in host.poll_observed(0.0, &mut money, |after, delta, before| {
+                assert_eq!(before.len(), delta.frost.changed_tiles.len());
+                assert!(!before.is_empty());
+                assert!(!after.snapshot().tiles.is_empty());
+                observed.push((delta.sequence, delta.frost.newly_thawed_m2));
+            }) {
+                assert!(!matches!(event, HostEvent::Error(_)));
+            }
+            guest.poll();
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(observed.len(), 2);
+        assert_eq!(observed[1].0, 2);
+        assert!((0.0099..=0.01).contains(&observed[1].1));
+        let paid = money.area();
+        guest.retry_last_heat().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            host.poll_observed(0.0, &mut money, |_, _, _| panic!("duplicate observed"));
+            if guest.poll().iter().any(|e| {
+                matches!(
+                    e,
+                    GuestEvent::Acknowledged {
+                        accepted_through: 2
+                    }
+                )
+            }) {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(money.area(), paid);
+        host.set_peer_aim(HOST_PEER, Some(aim(DVec3::Z, 0.4, 0)))
+            .unwrap();
+        let local = host
+            .submit_local_observed(&mut money, DVec3::Z, |after, delta, before| {
+                assert_eq!(before.len(), delta.frost.changed_tiles.len());
+                assert!(!after.snapshot().tiles.is_empty());
+                observed.push((delta.sequence, delta.frost.newly_thawed_m2));
+            })
+            .unwrap();
+        assert_eq!(observed.len(), 3);
+        assert_eq!(observed[2].0, 3);
+        assert_eq!(observed[2].1, local.credited_m2);
+        assert!((money.area() - observed.iter().map(|(_, area)| area).sum::<f64>()).abs() < 1e-10);
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 3 && g.sequence() == Some(3)
+        });
+        assert_eq!(
+            guest.surface().unwrap().snapshot(),
+            host.surface().snapshot()
+        );
+        guest.disconnect();
+        pump(&mut host, &mut guest, &mut money, |h, _, _, _| {
+            h.active_binding().is_none()
+        });
+        guest.reconnect(ticket).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while guest.sequence() != Some(3) || guest.binding().is_none() {
+            host.poll_observed(0.0, &mut money, |_, _, _| panic!("recovery observed"));
+            guest.poll();
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            guest.surface().unwrap().snapshot(),
+            host.surface().snapshot()
+        );
+    }
+
     #[test]
     fn real_host_guest_sessions_use_trusted_contact_profile_cadence_and_receipts() {
         let assets = TempBalance::new();

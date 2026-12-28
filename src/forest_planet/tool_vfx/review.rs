@@ -261,12 +261,17 @@ fn drive(
     }
     let focus = Vec3::new(at.x, base + 0.15, at.y);
     let depth = tool.reach_m.min(6.) * 0.78;
-    let h = if id < 4 {
+    let standing = id < 2 && review.route == "beta";
+    let h = if standing {
+        crate::EYE
+    } else if id < 4 {
         0.43
     } else {
         (depth * 0.67).min(1.68)
     };
-    let start = if id == 0 {
+    let start = if standing {
+        Vec3::new(at.x, base + h, at.y + 1.)
+    } else if id == 0 {
         Vec3::new(at.x + 0.17, base + h, at.y + 0.18)
     } else {
         Vec3::new(at.x, base + h, at.y + depth * 0.82)

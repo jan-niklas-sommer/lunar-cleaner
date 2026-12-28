@@ -41,7 +41,7 @@ def motion(path, cells, columns, ticks=TICKS, durations=None):
 def check_depth(on, off, out):
     for run in (on, off):
         log, err = trace(run)
-        if "TOOL_CUE_FRAME" in err or "VFX_DONE area=0.000000000000" not in log:
+        if "FOREST_MELT_CUE" in err or "VFX_DONE area=0.000000000000" not in log:
             raise ValueError("A pose generated a sound or thaw")
     if (on / "frost.bin").read_bytes() != (off / "frost.bin").read_bytes():
         raise ValueError("Depth sample mutated frost")
@@ -84,7 +84,7 @@ def main():
     args.out.mkdir(parents=True, exist_ok=True)
     check_depth(args.depth, args.off, args.out)
     wall, err = trace(args.wall)
-    if "TOOL_CUE_FRAME" in err or "VFX_DONE area=0.000000000000" not in wall:
+    if "FOREST_MELT_CUE" in err or "VFX_DONE area=0.000000000000" not in wall:
         raise ValueError("Wall registered a hit")
     ids = (0, 2, 6, 8, 9)
     for i in ids[2:]:

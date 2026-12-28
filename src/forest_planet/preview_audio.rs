@@ -4,8 +4,9 @@
 //! The delivered short Atem/Feuerstock clips are shorter than their respective
 //! pulse intervals. The delivered longer direct-heat clips exceed the 50-ms
 //! numerical heat step; replaying them per revision stacked up to 26 voices.
-//! Reuse each actual original cue, play short impulses once per receipt, and
-//! sustain long cues as a single held loop until contact is released/lost.
+//! The local caller supplies ToolUse serials for tool playback, and confirmed
+//! surface changes only for the separate one-shot melt channel. A world
+//! adapter can instead supply its own authority sequence to the same mixer.
 //! Runtime mix/loop-seam listening remains a separate verification gate.
 
 use crate::pcm::PcmClip;
@@ -50,9 +51,8 @@ pub struct HeatAudioDecision {
     pub play: Option<HeatPlayback>,
 }
 
-/// Pure deterministic state machine. An observed new frost revision is a
-/// receipt for one sound onset, not a backlog of many sounds. The authority
-/// already retains gameplay pulse cadence outside this module.
+/// Pure deterministic state machine. One increasing input event serial per
+/// source. Multiple missed events are coalesced, never replayed as a backlog.
 #[derive(Default, Debug)]
 pub struct HeatCadence {
     observed_revision: Option<u64>,
@@ -160,6 +160,9 @@ impl PreviewHeatAudio {
     /// second clock. The global start guard and single-voice replacement
     /// still apply. A plain revision observation retains the full guard.
     pub fn confirm_local_pulse(&mut self, revision: u64) {
+        // The first input after loading is already an action, never an old
+        // saved receipt. Only the local action source primes this baseline.
+        self.cadence.observed_revision.get_or_insert(0);
         if self
             .cadence
             .observed_revision
@@ -234,6 +237,55 @@ impl PreviewHeatAudio {
             );
         }
         decision
+    }
+}
+
+/// One independent, bounded hiss voice for actual changes only. The original
+/// PCM envelope is allowed to decay naturally, with no loop on dry ground.
+#[derive(Default)]
+pub struct MeltVoice {
+    voice: Option<Entity>,
+    tool: Option<usize>,
+    remaining: f32,
+}
+impl MeltVoice {
+    pub fn tick(
+        &mut self,
+        commands: &mut Commands,
+        enabled: bool,
+        index: usize,
+        changed: bool,
+        dt: f32,
+        clip: &Handle<PcmClip>,
+        duration: f32,
+        gain: f32,
+    ) {
+        if !enabled || self.tool != Some(index) || !dt.is_finite() {
+            if let Some(old) = self.voice.take() {
+                commands.entity(old).try_despawn();
+            }
+            self.remaining = 0.;
+            self.tool = enabled.then_some(index);
+        }
+        if !enabled || !dt.is_finite() || duration <= 0. || !duration.is_finite() {
+            return;
+        }
+        self.remaining = (self.remaining - dt.max(0.)).max(0.);
+        if changed && self.remaining <= 0. {
+            if let Some(old) = self.voice.take() {
+                commands.entity(old).try_despawn();
+            }
+            self.voice = Some(
+                commands
+                    .spawn((
+                        AudioPlayer(clip.clone()),
+                        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)),
+                    ))
+                    .id(),
+            );
+            self.remaining = duration;
+            info!("FOREST_MELT_CUE tool={index}");
+        }
     }
 }
 
