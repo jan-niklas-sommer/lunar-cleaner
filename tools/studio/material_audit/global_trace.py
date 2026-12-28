@@ -18,7 +18,7 @@ def catalog():
         raise ValueError('Missing global placement catalog')
     pairs = {f'forest/claude/{stem}_lod0.glb': f'forest/claude/{stem}_frost_lod0.glb'
              for stem in buildings}
-    nature = {f'forest/nature/{stem}_lod{lod}.glb' for stem in stems for lod in range(3)}
+    nature = {f'forest/claude/nature/{stem}_lod{lod}.glb' for stem in stems for lod in range(3)}
     return set(pairs) | set(pairs.values()) | nature, pairs
 
 

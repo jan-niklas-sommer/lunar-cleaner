@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 
-ROOTS = {"art/claude-cozy/": "forest/claude/", "art/vegetation/": "forest/nature/"}
+ROOTS = {"art/claude-cozy/": "forest/claude/"}
 EXTRA_ROOTS = (
     "assets/balancing.toml",
     "assets/audio/tools/",
@@ -87,9 +87,9 @@ def runtime_path(source):
 
 def selected(path):
     extension = PurePosixPath(path).suffix.lower()
-    # Owner explicitly chose the overnight approved original nature package,
-    # not Claude's rematerialization. Do not stage a second nature variant:
-    # native playtests therefore cannot accidentally load that overlay.
+    # Owner chose the volumetric cozy nature pack on 28.12.2026. It replaces the
+    # art/vegetation originals and never mixes with the older rematerialized
+    # overlay, so native playtests cannot accidentally load a second variant.
     if path.startswith("art/claude-cozy/vegetation/"):
         return False
     if path.startswith(tuple(ROOTS)):
@@ -176,7 +176,7 @@ def nature_family_report(files, dependencies, layout):
 
     This is not a second catalog: the names are extracted from the three Rust
     placement constants. Every family must use the exact user-approved
-    art/vegetation pack, not Claude's rematerialized variation or the older
+    art/claude-cozy/nature pack, not the rematerialized variation or the older
     assets/nature/models runtime set.
     """
     choices = {}
@@ -189,7 +189,7 @@ def nature_family_report(files, dependencies, layout):
             if stem in choices:
                 raise ValueError(f"Duplicate vegetation family: {stem}")
             choices[stem] = source
-    source_prefixes = {"claude": "art/claude-cozy/vegetation/", "approved": "art/vegetation/"}
+    source_prefixes = {"claude": "art/claude-cozy/vegetation/", "approved": "art/claude-cozy/nature/"}
     delivered = {kind: set() for kind in source_prefixes}
     for path in files:
         for kind, prefix in source_prefixes.items():
