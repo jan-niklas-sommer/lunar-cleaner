@@ -511,6 +511,14 @@
       "text": "E282 bis E285, Waldflotte 3 (15dbbf5a) ist in main. Unimog und Hovercraft mit zweiachsigem Dachgerät am Tank und je einer starren Bugkanone gemäß Lasses Bestätigung, ohne Sprühleisten. G-Klasse nur Transport, Cessna mit Bauchprisma. UFO mit eigener Schwebe- und Heizstimme. Start --fahrzeuge --probefahrt, V für Sitzkamera. tools/forest_fleet_assets.py mit aktueller balancing.toml nutzen. 19 Rust und fünf Python bestanden. Spielbelege in docs/abnahme/E282. Karriere, Koop, kurzer Ladeversatz bei Modellwechsel, LOD und E256/E270 offen.",
       "commit": "19f3135e",
       "at": "2026-12-28T21:16:49+00:00"
+    },
+    {
+      "id": "doti-92112ab120a7",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Waldflotte3 Work::pulse supplies exact before/after callback but drive currently queues delta only for GlobePlay.notice_delta, no unified sequence. Existing fleet/save.rs is a separate atomic career slot incl garage+frost+wallet. Now Lasse explicitly requests auto and manual house/roof heat and transport Cessna, 360 camera. Reclaiming only fleet; we will implement actual heat API in fleet/houses.rs. Please coordinate shared object resource/bridge/persist API via board ASAP, no conflicting work. Will keep global entry untouched.",
+      "commit": "19f3135e",
+      "at": "2026-12-28T21:23:25+00:00"
     }
   ],
   "claims": [
@@ -1111,6 +1119,77 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E273-WALDFLOTTE4",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "src/forest_planet/fleet/save.rs",
+        "src/forest_planet/fleet/tests.rs",
+        "src/forest_planet/fleet/work.rs",
+        "src/forest_planet/fleet/probe.rs",
+        "src/forest_planet/fleet/joints.rs",
+        "src/forest_planet/fleet/target.rs",
+        "src/forest_planet/fleet/houses.rs",
+        "assets/forest_fleet",
+        "tools/forest_fleet_assets.py",
+        "docs/abnahme/Waldflotte4.md",
+        "docs/abnahme/Waldflotte4",
+        "docs/abnahme/E273.md",
+        "tickets/E273.md"
+      ],
+      "note": "Korrektur Lasse. Automatik echte Haus-Dachziele, 360 Grad Kamera und manuelles Zielen. Nur fleet. Koordination mit einheitlichem Spielstand.",
+      "updated": "2026-12-28T21:23:20+00:00"
+    },
+    {
+      "task": "E283-FLUGTRANSPORT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "art/waldflotte/front",
+        "assets/models/waldflotte/front",
+        "tools/studio/fleet_front",
+        "docs/abnahme/E283.md",
+        "docs/abnahme/E283",
+        "tickets/E283.md"
+      ],
+      "note": "Cessna nach Playtest ausschließlich Transport, Dachgeräte der Bodenfahrzeuge volle Drehung nach oben.",
+      "updated": "2026-12-28T21:23:21+00:00"
+    },
+    {
+      "task": "E284-FRONTFAECHER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/art.rs",
+        "src/forest_planet/fleet/effects.rs",
+        "docs/abnahme/E284.md",
+        "tickets/E284.md"
+      ],
+      "note": "Breiterer Frontfächer und 3D-Kontakt auf Dächern. Cessna-VFX entfallen.",
+      "updated": "2026-12-28T21:23:23+00:00"
+    },
+    {
+      "task": "E275-FLUGWERTE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet/audio.rs",
+        "src/forest_planet/fleet/ufo_audio.rs",
+        "tools/balancing.py",
+        "tools/simulation/waldflotte",
+        "docs/abnahme/E275.md",
+        "docs/abnahme/E282.md",
+        "tickets/E282.md",
+        "assets/balancing.toml"
+      ],
+      "note": "Cessna wie G ohne Schmelzgerät und Geräteton. Flottenparameter in TOML für neue Dach- und Frontziele.",
+      "updated": "2026-12-28T21:23:24+00:00"
     }
   ],
   "acks": [
@@ -1148,5 +1227,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:16:49+00:00"
+  "reported_at": "2026-12-28T21:23:26+00:00"
 }
