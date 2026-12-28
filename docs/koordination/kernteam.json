@@ -767,6 +767,14 @@
       "text": "Main 7c39a39c/session and ca3ce41b: 109/109 real authenticated network movement + checkpoint compatible session profile, 2/2 session owner actual paid tool/save/host cold rejoin; 56/56 global shared existing 3D tool presenter and true standing E278 receipt, 42/42 global audio lifecycle exact 15 WAVs. Root native binding and fleet shared checkpoint still open.",
       "commit": "ca3ce41b",
       "at": "2026-12-28T20:32:13+00:00"
+    },
+    {
+      "id": "kernteam-6878c64f299f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 407ba7ac: root actually bound shared 3D foot models/VFX and E280 activation/contact audio in the existing fleet-capable global example, exact latest cargo check green, native play validation next. 109694d2 includes stable terrain/decor entry 49 actual CPU/ECS (real GLBs/PNG), typed story settings 42/42, story only 20/60/98% zero bonus, no fleet profile changes. Assets/balancing.toml released now; external/Doti E282–285 can modify only relevant fleet section preserving [waldgeschichte]. Lasse allocated four vehicle tickets externally, core no overlap.",
+      "commit": "407ba7ac",
+      "at": "2026-12-28T20:38:01+00:00"
     }
   ],
   "claims": [
@@ -864,20 +872,6 @@
       "updated": "2026-12-28T20:23:39+00:00"
     },
     {
-      "task": "E248-GLOBAL-STORY-BALANCE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_story_settings.rs",
-        "src/balancing.rs",
-        "assets/balancing.toml",
-        "examples/forest_global_story_settings_cpu.rs",
-        "docs/abnahme/E248-global-story-balance.md"
-      ],
-      "note": "Typed actual production StorySettings from sole balancing.toml; existing explicit thresholds, no invented bonus payments; no fleet profile changes",
-      "updated": "2026-12-28T20:26:14+00:00"
-    },
-    {
       "task": "E267-FINE-FROST-EXTERNAL",
       "slot": null,
       "state": "ready",
@@ -926,20 +920,6 @@
       "updated": "2026-12-28T20:32:22+00:00"
     },
     {
-      "task": "E244-STREAM-RENDER-INTEGRATION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_decor_entry.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "examples/forest_global_streaming_cpu.rs",
-        "docs/abnahme/E244-global-streaming-integration.md"
-      ],
-      "note": "Active same agent, scope expanded for real dependency readiness failure; no restart",
-      "updated": "2026-12-28T20:32:23+00:00"
-    },
-    {
       "task": "E245-GLOBAL-VEGETATION-CAPS",
       "slot": 6,
       "state": "working",
@@ -952,6 +932,32 @@
       ],
       "note": "Reuse released approved local E281 cap geometry for actual global plant roots and typed marks, no parallel renderer or payout",
       "updated": "2026-12-28T20:32:24+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-PEER-SUPPORT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_support.rs",
+        "examples/forest_global_peer_support_cpu.rs",
+        "docs/abnahme/E249-global-peer-support.md"
+      ],
+      "note": "One immutable layout and true WorldSupport per remote authenticated observer, bounded residency; no duplicate renderer or client pose",
+      "updated": "2026-12-28T20:38:08+00:00"
+    },
+    {
+      "task": "E278-GLOBAL-STANDING-RUNTIME",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "examples/forest_global_runtime_movement_cpu.rs",
+        "examples/forest_global_tool_cpu.rs",
+        "docs/abnahme/E263-global-tools.md"
+      ],
+      "note": "Bind exact standing ground-only heat scan to shared runtime and preserve smooth view animation across continuous render rebases",
+      "updated": "2026-12-28T20:38:10+00:00"
     }
   ],
   "acks": [
@@ -1020,5 +1026,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:32:25+00:00"
+  "reported_at": "2026-12-28T20:38:11+00:00"
 }
