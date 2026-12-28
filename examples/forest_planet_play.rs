@@ -701,61 +701,59 @@ fn proof(
     };
     let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
     let elapsed = time.elapsed_secs_f64() - start;
-    if proof.phase == 0 && elapsed >= 14. {
-        let (tr, _) = &mut *player;
-        let origin = Vec3::new(0., 0., 20.);
-        let birch = tree_roots
+    // Locate the actual authored rotated snow anchor on the heated side of the
+    // forester cottage. This camera shows its normal thickness edge-on.
+    let roof_view = |tr: &mut Transform| {
+        let target = Vec2::new(-6., -42.);
+        let roof = tree_roots
             .iter()
-            .filter(|(n, _)| n.as_str().starts_with("Woodland trees/birch_a"))
+            .filter(|(n, _)| {
+                n.as_str().starts_with("Frost_Dach_00") || n.as_str().starts_with("Frost_Dach_01")
+            })
             .min_by(|(_, a), (_, b)| {
                 a.translation()
                     .xz()
-                    .distance_squared(origin.xz())
-                    .total_cmp(&b.translation().xz().distance_squared(origin.xz()))
+                    .distance_squared(target)
+                    .total_cmp(&b.translation().xz().distance_squared(target))
             })
-            .expect("approved birch in preview")
-            .1
-            .translation();
-        let eye = birch + Vec3::new(3.2, 2.1, 3.8);
-        **tr = Transform::from_translation(eye).looking_at(birch + Vec3::new(0., 3.0, 0.), Vec3::Y);
-        println!("FOREST_APPROVED_BIRCH_PROOF location={birch:?}");
+            .expect("authored roof frost anchor")
+            .1;
+        let eye = roof.transform_point(Vec3::new(5.1, 1.10, 3.8));
+        let aim = roof.transform_point(Vec3::new(0.0, 0.14, 0.0));
+        *tr = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
+        println!(
+            "FOREST_THICKNESS_CAMERA anchor={:?} eye={eye:?} aim={aim:?} normal={:?}",
+            roof.translation(),
+            roof.affine().transform_vector3(Vec3::Y).normalize()
+        );
+    };
+    if proof.phase == 0 && elapsed >= 14. {
+        let (tr, _) = &mut *player;
+        roof_view(tr);
         proof.phase = 1;
     } else if proof.phase == 1 && elapsed >= 18. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("01-birke-freigegeben.png")));
+            .observe(save_to_disk(path.join("01-roof-full.png")));
         proof.phase = 2;
-    } else if proof.phase == 2 && elapsed >= 19. {
-        let (tr, _) = &mut *player;
-        let y = patch.height(1., -31.) + 8.5;
-        **tr = Transform::from_xyz(1., y, -31.).looking_at(
-            Vec3::new(-10., patch.height(-10., -42.) + 2.7, -42.),
-            Vec3::Y,
-        );
-        proof.phase = 3;
-    } else if proof.phase == 3 && elapsed >= 21. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("02-haus-vorher.png")));
-        proof.phase = 4;
-    } else if proof.phase == 4 && elapsed >= 23. {
+    } else if proof.phase == 2 && elapsed >= 20. {
         let near = Vec2::new(-6., -42.);
         let far = Vec2::new(-13., -42.);
         patch.heat(Vec2::new(-2., -42.), WARM_RADIUS, 128);
         assert!(patch.frost(near.x, near.y) > 0.45 && patch.frost(near.x, near.y) < 0.55);
         assert_eq!(patch.frost(far.x, far.y), 1.);
         println!(
-            "FOREST_PARTIAL_FROST_PROOF near={:.3} opposite={:.3}",
+            "FOREST_THICKNESS_HALF near={:.3} opposite={:.3}",
             patch.frost(near.x, near.y),
             patch.frost(far.x, far.y)
         );
-        proof.phase = 5;
-    } else if proof.phase == 5 && elapsed >= 24.0 {
+        proof.phase = 3;
+    } else if proof.phase == 3 && elapsed >= 23. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("03-haus-teilweise.png")));
-        proof.phase = 6;
-    } else if proof.phase == 6 && elapsed >= 26. {
+            .observe(save_to_disk(path.join("02-roof-half.png")));
+        proof.phase = 4;
+    } else if proof.phase == 4 && elapsed >= 25. {
         let near = Vec2::new(-6., -42.);
         let far = Vec2::new(-13., -42.);
         let h = patch.height(near.x, near.y);
@@ -764,16 +762,28 @@ fn proof(
         assert_eq!(patch.frost(near.x, near.y), 0.);
         assert_eq!(patch.frost(far.x, far.y), 1.);
         println!(
-            "FOREST_COMPLETE_LOCAL_PROOF near=0 opposite=1 immutable_height=true area={:.3}",
+            "FOREST_THICKNESS_ZERO near=0 opposite=1 immutable_height=true area={:.3}",
             patch.area
         );
-        proof.phase = 7;
-    } else if proof.phase == 7 && elapsed >= 29. {
+        proof.phase = 5;
+    } else if proof.phase == 5 && elapsed >= 28. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("04-haus-nachher.png")));
+            .observe(save_to_disk(path.join("03-roof-zero.png")));
+        proof.phase = 6;
+    } else if proof.phase == 6 && elapsed >= 29. {
+        let (tr, _) = &mut *player;
+        **tr = Transform::from_xyz(1., patch.height(1., -31.) + 8.5, -31.).looking_at(
+            Vec3::new(-10., patch.height(-10., -42.) + 2.7, -42.),
+            Vec3::Y,
+        );
+        proof.phase = 7;
+    } else if proof.phase == 7 && elapsed >= 32. {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("04-roof-local-wide.png")));
         proof.phase = 8;
-    } else if proof.phase == 8 && elapsed >= 31. {
+    } else if proof.phase == 8 && elapsed >= 34. {
         println!(
             "FOREST_PROOF_COMPLETE area={:.3} revision={}",
             patch.area, patch.revision
