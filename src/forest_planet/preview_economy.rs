@@ -261,6 +261,67 @@ impl ForestEconomy {
         self.owned.get(index).copied().unwrap_or(false)
     }
 
+    /// Immutable balance terms and already booked spending for the isolated
+    /// versioned preview save. No action or receipt is generated here.
+    pub fn persistence_terms(&self) -> (f64, f64, f64) {
+        (self.startgeld, self.money_per_m2, self.spent)
+    }
+
+    /// Apply a fully validated isolated save ledger. Validate again locally
+    /// before changing the real economy, and do not replay money or purchases.
+    pub(crate) fn restore_persisted_state(
+        &mut self,
+        paid_area_m2: f64,
+        spent: f64,
+        owned_indices: &[usize],
+        selected_index: usize,
+    ) -> Result<(), String> {
+        if !paid_area_m2.is_finite() || paid_area_m2 < 0. || !spent.is_finite() || spent < 0. {
+            return Err("Ungültiger gespeicherter Wirtschaftsstand".into());
+        }
+        let mut owned = vec![false; self.tools.len()];
+        let mut expected_spent = 0.;
+        for &idx in owned_indices {
+            let tool = self
+                .tools
+                .get(idx)
+                .ok_or("Unbekanntes gespeichertes Werkzeug")?;
+            if !tool.supported || owned[idx] {
+                return Err("Ungültiges gespeichertes Werkzeug".into());
+            }
+            owned[idx] = true;
+            if !self.sandbox {
+                expected_spent += tool.price;
+            }
+        }
+        if !owned[0] || !owned.get(selected_index).copied().unwrap_or(false) {
+            return Err("Gespeicherte Ausrüstung nicht vorhanden".into());
+        }
+        let income = self.startgeld + paid_area_m2 * self.money_per_m2;
+        let tolerance = 64. * f64::EPSILON * spent.abs().max(expected_spent.abs()).max(1.);
+        if !expected_spent.is_finite()
+            || !income.is_finite()
+            || (expected_spent - spent).abs() > tolerance
+            || spent > income + tolerance
+        {
+            return Err("Gespeicherte Kaufbilanz stimmt nicht".into());
+        }
+        self.owned = owned;
+        self.selected = selected_index;
+        self.spent = spent;
+        self.area = paid_area_m2;
+        self.clock_s = 0.;
+        self.continuous_carry_s = 0.;
+        // Restart conservatively at a full interval: loading cannot reset
+        // a running cooldown to ready or mint a banked continuous pulse.
+        self.next_ready = self
+            .tools
+            .iter()
+            .map(|t| t.interval.unwrap_or(0.))
+            .collect();
+        Ok(())
+    }
+
     /// Shop purchase is idempotent and only direct thermal tools may be
     /// acquired. `Ok(false)` is an already completed purchase; no rebooking.
     pub fn purchase(&mut self, index: usize) -> Result<bool, String> {
@@ -510,6 +571,46 @@ mod tests {
         assert!(!sandbox.is_owned(999));
         near(sandbox.balance(), 0.01);
     }
+    #[test]
+    fn persisted_economy_restores_only_valid_booked_state_and_no_free_pulse() {
+        let mut e = new(false);
+        e.record_area(0.35);
+        e.purchase(1).unwrap();
+        e.select(1);
+        let old = e.persistence_terms();
+        let mut loaded = new(false);
+        assert!(
+            loaded
+                .restore_persisted_state(0.35, 0., &[0, 1], 1)
+                .is_err()
+        );
+        assert!(
+            loaded
+                .restore_persisted_state(0.35, old.2, &[0, 1, 1], 1)
+                .is_err()
+        );
+        assert!(
+            loaded
+                .restore_persisted_state(0.35, old.2, &[1], 1)
+                .is_err()
+        );
+        assert!(
+            loaded
+                .restore_persisted_state(0.35, old.2, &[0, 1], 9)
+                .is_err()
+        );
+        near(loaded.balance(), 0.);
+        loaded
+            .restore_persisted_state(0.35, old.2, &[0, 1], 1)
+            .unwrap();
+        near(loaded.balance(), e.balance());
+        near(loaded.area(), e.area());
+        assert!(loaded.is_owned(1));
+        assert_eq!(loaded.purchase(1), Ok(false));
+        assert!(loaded.tick_heat(0.24, true, true).is_empty());
+        assert_eq!(loaded.tick_heat(0.02, true, true).len(), 1);
+    }
+
     #[test]
     fn invalid_config_reports_named_value() {
         for (s, key) in [
