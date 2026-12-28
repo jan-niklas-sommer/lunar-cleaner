@@ -417,7 +417,11 @@ fn lake_palette(x: f32, z: f32) -> Palette {
     let tint = grain(x + 32.0, z - 90.0, 11.0) * 0.72 + grain(x, z, 2.1) * 0.28;
     Palette {
         xy: Vec2::new(x, z),
-        summer: mix(rgb(52, 127, 141), rgb(101, 182, 183), tint),
+        summer: {
+            let mut c = mix(rgb(52, 127, 141), rgb(101, 182, 183), tint);
+            c[3] = 0.36;
+            c
+        },
         winter: mix(rgb(139, 191, 212), rgb(203, 231, 234), tint),
     }
 }
@@ -524,10 +528,82 @@ fn clipped_water_triangle(tri: [Sample; 3]) -> Vec<Vec3> {
     poly
 }
 
+#[path = "shore_material.rs"]
+mod shore_material;
+
+use bevy::{
+    pbr::{ExtendedMaterial, MaterialExtension},
+    render::render_resource::AsBindGroup,
+    shader::ShaderRef,
+};
+
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct GroundDetail {
+    #[texture(100, dimension = "2d_array")]
+    #[sampler(101)]
+    detail: Handle<Image>,
+}
+impl MaterialExtension for GroundDetail {
+    fn fragment_shader() -> ShaderRef {
+        "forest_preview/ground.wesl".into()
+    }
+}
+pub type GroundMaterial = ExtendedMaterial<StandardMaterial, GroundDetail>;
+
+fn detail_array() -> Image {
+    const SIDE: usize = 512;
+    const LAYERS: usize = 10;
+    const SOURCE: &[u8; SIDE * SIDE * 4 * LAYERS] =
+        include_bytes!("../../assets/studio/ground/detail.bin");
+    // Layer-major upload. All four channels are linear scalar fields.
+    let mut bytes = Vec::with_capacity(SOURCE.len() * 4 / 3);
+    for layer in SOURCE.chunks_exact(SIDE * SIDE * 4) {
+        bytes.extend_from_slice(layer);
+        let mut side = SIDE;
+        while side > 1 {
+            let start = bytes.len() - side * side * 4;
+            for y in (0..side).step_by(2) {
+                for x in (0..side).step_by(2) {
+                    for c in 0..4 {
+                        let i = start + (y * side + x) * 4 + c;
+                        let j = i + side * 4;
+                        let sum = bytes[i] as u16
+                            + bytes[i + 4] as u16
+                            + bytes[j] as u16
+                            + bytes[j + 4] as u16;
+                        bytes.push(((sum + 2) / 4) as u8);
+                    }
+                }
+            }
+            side /= 2;
+        }
+    }
+    let mut image = Image::new_uninit(
+        Extent3d {
+            width: SIDE as u32,
+            height: SIDE as u32,
+            depth_or_array_layers: LAYERS as u32,
+        },
+        TextureDimension::D2,
+        TextureFormat::Rgba8Unorm,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.data = Some(bytes);
+    image.texture_descriptor.mip_level_count = SIDE.ilog2() + 1;
+    let mut sampler = ImageSamplerDescriptor::linear();
+    sampler.address_mode_u = ImageAddressMode::Repeat;
+    sampler.address_mode_v = ImageAddressMode::Repeat;
+    sampler.anisotropy_clamp = 4;
+    image.sampler = ImageSampler::Descriptor(sampler);
+    image
+}
+
 pub fn spawn_ground(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    images: &mut Assets<Image>,
+    ground: &mut Assets<GroundMaterial>,
     assets: &AssetServer,
     patch: &Patch,
 ) {
@@ -542,28 +618,15 @@ pub fn spawn_ground(
                 });
         })
         .load("forest/claude/texturen/schnee_basecolor.png");
-    let ground_mat = materials.add(StandardMaterial {
-        // The grass/path palette is independent from the snow texture and
-        // does not change while heat is applied.
-        base_color: Color::WHITE,
-        perceptual_roughness: 0.94,
-        metallic: 0.0,
-        reflectance: 0.16,
-        ..default()
-    });
-    // No spawn API change: enqueue the one generated Image into the world's
-    // asset collection during the same startup pass, before any render frame.
-    let texture_material = ground_mat.clone();
-    commands.queue(move |world: &mut World| {
-        let texture = world
-            .resource_mut::<Assets<Image>>()
-            .add(bake_earth_texture());
-        if let Some(mut material) = world
-            .resource_mut::<Assets<StandardMaterial>>()
-            .get_mut(&texture_material)
-        {
-            material.base_color_texture = Some(texture);
-        }
+    let ground_mat = ground.add(ExtendedMaterial {
+        base: StandardMaterial {
+            base_color_texture: Some(images.add(bake_earth_texture())),
+            reflectance: 0.16,
+            ..default()
+        },
+        extension: GroundDetail {
+            detail: images.add(detail_array()),
+        },
     });
     let snow_mat = materials.add(StandardMaterial {
         base_color_texture: Some(snow_texture),
@@ -575,6 +638,7 @@ pub fn spawn_ground(
         ..default()
     });
     let lake_mat = materials.add(StandardMaterial {
+        alpha_mode: AlphaMode::Blend,
         base_color: Color::WHITE,
         perceptual_roughness: 0.28,
         metallic: 0.05,
@@ -649,6 +713,7 @@ pub fn spawn_ground(
             let mut normals = Vec::with_capacity(n * n);
             let mut uv = Vec::with_capacity(n * n);
             let mut palette = Vec::with_capacity(n * n);
+            let mut earth_colour = Vec::with_capacity(n * n);
             let mut indices = Vec::with_capacity(STEPS * STEPS * 6);
             for dz in 0..=STEPS {
                 for dx in 0..=STEPS {
@@ -658,6 +723,7 @@ pub fn spawn_ground(
                     normals.push(global_normals[k]);
                     uv.push([p.x * 0.25, p.z * 0.25]);
                     palette.push(global_palette[k]);
+                    earth_colour.push(shore_material::weights(&field, k));
                 }
             }
             let mut water_positions = Vec::new();
@@ -690,9 +756,6 @@ pub fn spawn_ground(
                     }
                 }
             }
-            // Earth has its own unique world-space texture, so vertex colours
-            // stay neutral. The snow mesh still uses the authored repeat UV.
-            let earth_colour = vec![[1., 1., 1., 1.]; positions.len()];
             let base_uv = positions.iter().map(|p| earth_uv(p[0], p[2])).collect();
             let earth_handle = meshes.add(mesh(
                 positions.clone(),
