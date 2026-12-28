@@ -1,5 +1,7 @@
 # Eisplanet · Game-Design-Spec
 
+> **Bindende Entscheidung 28.12.2026:** Der volumetrische/Voxel-Ausbau ist pausiert; neue Entwicklung folgt [Waldplanet-E241–E250](docs/waldplanet.md). Feste Erd-Hügel, dünne einheitliche Schneedecke, sichtbare Wälder/Wege/Dörfer und flächiges Auftauen. Alte Regeln gelten nur für die unveränderte Legacy-Volume-Welt; keine Fortsetzung alter Voxel-Tickets ohne neue ausdrückliche Freigabe. Erstes neues Entwicklungsziel E247.
+
 **Ziel** · Gemeinsam einen vollständig vereisten Planeten auftauen. Jeder freigelegte Quadratmeter bringt Geld. Jedes abgeschlossene Hexagon bringt zusätzlich einen Bonus, der mit jedem weiteren Abschluss wächst.
 
 **Priorität** · Online-Koop für zwei Personen von Anfang an. Die gleichen Regeln sollen auch solo funktionieren. „Eisplanet“ ist eine Projektbezeichnung. Geschichte, endgültiger Titel und Look bleiben offen.

@@ -1,5 +1,7 @@
 # Zwei Teams nach E155
 
+> **Prioritätswechsel 28.12.2026:** [Waldplanet E241–E250](waldplanet.md) ist die neue Richtung des Auftraggebers. Voxel-/Volume-spezifische Arbeiten und alte Restabnahmen pausieren; keine Neuvergabe für E112/E203/E227/E229. Kein Quellcode, Nachweis, Save oder fremder Worktree wird gelöscht. Kernteam übernimmt feste Erdoberfläche, Frostmaske, Layout, Integration/Koop; Claude E246 (Blockhüttendörfer/Originalassets), Doti weiterhin Studio-/UI-Bereiche. Neue Pakete ausschließlich nach Koordinationsboard. Erstes Ziel E247.
+
 Die Ticketnummer bestimmt den Besitzer. Beide Teams arbeiten auf demselben origin/main. Die lokale Worktree-Liste zeigt fremde Rechner nicht an. Deshalb gilt diese Zuteilung auch dann, wenn das Ticketwerkzeug einen Auftrag als bereit meldet.
 
 | Zuständig | Aufgaben | Dateien |

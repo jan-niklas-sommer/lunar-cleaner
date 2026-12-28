@@ -1,5 +1,23 @@
 # Eisplanet · Aufträge für parallele Entwicklung
 
+## Neue Entwicklungsrichtung: Waldplanet (28.12.2026)
+
+Voxel-/Volumenarbeit pausiert. Die [bindende Spezifikation](../docs/waldplanet.md) hat vor widersprüchlichen Altregeln Vorrang. Alte Tickets/Belege behalten ihre historischen Ergebnisse; E112, E203, E227 und E229 werden nicht automatisch fortgesetzt. Neuer erster Zielpfad `python tools/tickets.py --ziel E247`; Gesamtziel E250.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E241 · Neue Richtung und Voxel-Pause verbindlich festhalten](E241.md) | - |
+| [E242 · Fester Erdplanet: deterministisches Relief und Oberflächenvertrag](E242.md) | E241 |
+| [E243 · Flächiger Schneezustand und echte freigelegte Fläche](E243.md) | E241 |
+| [E244 · Wald, Dörfer, Feldwege und Gewässer auf festem Relief](E244.md) | E242 |
+| [E245 · Schnee, Frost und Eiszapfen sichtbar abschmelzen lassen](E245.md) | E242 E243 |
+| [E246 · Claude: bewohnbares Blockhüttendorf im Cozy-Artstyle](E246.md) | E241 |
+| [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 |
+| [E248 · Story, Siedlungs-Erwachen und flächenbasierte Progression](E248.md) | E247 |
+| [E249 · Versioniertes Waldplanet-Save, Host-Deltas und Rejoin](E249.md) | E247 E248 |
+| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 |
+
+
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
 ## Gemeinsame Endabnahme · E238

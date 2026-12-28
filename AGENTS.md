@@ -1,5 +1,7 @@
 # Arbeitsweise für Eisplanet
 
+> **Bindende Entscheidung 28.12.2026:** Der volumetrische/Voxel-Ausbau ist pausiert; neue Entwicklung folgt [Waldplanet-E241–E250](docs/waldplanet.md). Feste Erd-Hügel, dünne einheitliche Schneedecke, sichtbare Wälder/Wege/Dörfer und flächiges Auftauen. Alte Regeln gelten nur für die unveränderte Legacy-Volume-Welt; keine Fortsetzung alter Voxel-Tickets ohne neue ausdrückliche Freigabe. Erstes neues Entwicklungsziel E247.
+
 **Spielqualität hat Vorrang vor Durchsatz.** Der Prototyp ist integriert. Jetzt zählt, was Spieler tatsächlich sehen, hören, verstehen und steuern können. Parallelisierung spart Zeit, Abkürzungen bei Gestaltung und Abnahme sind tabu. Reine Planungsaufträge bleiben in den Dokumenten.
 
 ## Orientierung
@@ -7,7 +9,7 @@
 - [Game-Design-Spec](GAME_DESIGN.md) für Spielregeln, Geld und Fortschritt.
 - [Ausrüstung](docs/ausruestung.md) für die Leistungskurve, Werkzeuge, Fahrzeuge und Versorgung.
 - [Koop-Plan](docs/koop-test.md) für die erste gemeinsame Runde und die spätere Abnahme.
-- [Ticketplan](tickets/README.md) für parallele Aufträge. Bei Ticketarbeit mit `python tools/tickets.py --ziel E88` die nächste Arbeit für die erste spielbare Qualitätsprobe auswählen. Für den gesamten Ausbau E89 verwenden.
+- [Ticketplan](tickets/README.md) für parallele Aufträge. Neue Waldplanet-Arbeit mit `python tools/tickets.py --ziel E247` auswählen; Gesamtausbau E250. E88/E89 und E112 sind historische Ziele der alten Richtung, keine automatische Fortsetzung.
 - Rust und Bevy wie in `Cargo.toml` verwenden. Bestehende Systeme im laufenden Spiel prüfen und gezielt verbessern.
 
 ## Sofort anfangen und sinnvoll parallel arbeiten

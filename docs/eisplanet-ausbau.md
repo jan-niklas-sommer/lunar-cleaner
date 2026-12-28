@@ -1,5 +1,7 @@
 # Unter dem Eis · Technik und Spielregeln für E91–E112
 
+> **Bindende Entscheidung 28.12.2026:** Der volumetrische/Voxel-Ausbau ist pausiert; neue Entwicklung folgt [Waldplanet-E241–E250](waldplanet.md). Feste Erd-Hügel, dünne einheitliche Schneedecke, sichtbare Wälder/Wege/Dörfer und flächiges Auftauen. Alte Regeln gelten nur für die unveränderte Legacy-Volume-Welt; keine Fortsetzung alter Voxel-Tickets ohne neue ausdrückliche Freigabe. Erstes neues Entwicklungsziel E247.
+
 Planungsstand auf Basis von 9f55341. Die laufende Qualitätsrunde bleibt unabhängig. Die folgenden Entscheidungen sind Vorschläge für den ersten Playtest. Keine Bibliothek wurde bislang ins Spiel eingebaut oder darin gemessen.
 
 ## Was wir übernehmen
