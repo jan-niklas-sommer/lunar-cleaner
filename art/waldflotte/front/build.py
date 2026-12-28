@@ -97,13 +97,18 @@ LOCKS = """
                 if (Math.abs(P[3*i]) >= maxX) locks[i]|=1;
         }
         if (name==='Front_Heat' && vehicle!=='buschflugzeug.glb') {
+            // Keep the rear plate seated in the bumper at long distance.
+            if (budget===3000 && flags.includes('Prune'))
+                flags.splice(flags.indexOf('Prune'),1);
             // Fixed central lens. Retain the convex pole and the nearby
             // compass points instead of relying on the outer bumper width.
             const truck = vehicle==='unimog.glb';
             const cy = truck ? 1.045 : .59;
             for (let i=0;i<locks.length;i++) {
                 const x=P[3*i], y=P[3*i+1]-cy;
-                if (P[3*i+2] < (truck ? -3.289 : -3.896) && Math.abs(x*y)<.00001)
+                if (budget===3000 && Math.abs(x)>.25 && Math.abs(y)<.025)
+                    locks[i]|=1;
+                if (P[3*i+2] < (truck ? -3.266 : -3.871) && Math.abs(x*y)<.00001)
                     locks[i]|=1;
             }
         }

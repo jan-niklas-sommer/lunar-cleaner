@@ -120,24 +120,36 @@ def check_model(name):
             assert not any(key.startswith(("Heat_", "Front_", "Aux_", "Nozzle", "Effect", "Feed_", "Joint_Heat"))
                            for key in nodes)
             continue
-        _, (w, y, z), middle, _ = modules.FLEET[name]
+        _, middle, _ = modules.FLEET[name]
         graph = source[0]["nodes"]
         ground = next(n for n in graph if n["name"] == "Ground")
         attached = {graph[i]["name"] for i in ground["children"]}
-        for key, expected in {
-            "Heat_Front": (0, y, middle), "Heat_Front_L": (-w, y, z),
-            "Heat_Front_R": (w, y, z),
-        }.items():
-            assert key in attached and nodes[key] == expected, key
+        expected = {"Heat_Front": middle}
+        if name == "buschflugzeug":
+            w, y, z = modules.PLANE_TIP
+            expected.update(Heat_Front_L=(-w, y, z), Heat_Front_R=(w, y, z))
+        assert {k for k in nodes if k.startswith("Heat_Front")} == set(expected)
+        for key, at in expected.items():
+            n = next(n for n in graph if n["name"] == key)
+            assert key in attached and nodes[key] == at, key
+            assert not {"matrix", "rotation", "scale"} & n.keys(), key
         front = clouds["Front_Heat"]
         device = rig_clearance(name, graph, nodes, clouds)
-        # Boiler insulation belongs on the tank behind the cab.
-        fit = [v for key, cloud in clouds.items() if key.startswith("Front_")
-               for v in cloud if v[2] < 0.]
+        fit = [v for key, cloud in clouds.items() if key.startswith("Front_") for v in cloud]
         width = [v[0] for v in front]
-        assert math.isclose(max(width), w, abs_tol=1e-6)
-        assert math.isclose(min(width), -w, abs_tol=1e-6)
-        assert max(abs(p[0]) for p in fit) <= w + 1e-6
+        if name == "buschflugzeug":
+            assert math.isclose(max(width), w, abs_tol=1e-6)
+            assert math.isclose(min(width), -w, abs_tol=1e-6)
+            assert max(abs(p[0]) for p in fit) <= w + 1e-6
+        else:
+            # One central glazing, narrower than the tow eyes and set back
+            # from the leading edge of the bumper hardware or rubber apron.
+            assert len(front) == len(fit) and max(map(abs, width)) < .28
+            assert min(math.dist(middle, p) for p in front) < .045
+            assert min(p[2] for p in front) > middle[2]
+            assert max(p[2] for p in front if p[1] < .74 or name == "unimog") > (
+                -3.21 if name == "unimog" else -3.80)
+            assert min(p[1] for p in front) > (.9 if name == "unimog" else .4)
         bottom, aft = min(p[1] for p in fit), max(p[2] for p in fit)
         floor = min(v[1] for points in clouds.values() for v in points)
         assert bottom > 0 and abs(round(floor - (-.39 if name == "hovercraft" else 0.), 6)) <= .005
