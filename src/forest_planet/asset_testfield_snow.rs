@@ -20,7 +20,8 @@ pub struct TestFieldHeatInput {
 impl TestFieldHeatInput {
     pub fn hit_limit(&self) -> f32 {
         let reach = self.reach_m.max(0.);
-        self.contact.map_or(reach, |p| reach.min(self.origin.distance(p) + 0.12))
+        self.contact
+            .map_or(reach, |p| reach.min(self.origin.distance(p) + 0.12))
     }
 }
 impl Default for TestFieldHeatInput {
@@ -40,19 +41,23 @@ impl Default for TestFieldHeatInput {
 #[derive(Resource, Clone, Copy, Debug)]
 pub struct TestFieldSnowConfig {
     pub ground_center: Vec2,
+    /// [xmin,xmax,zmin,zmax] of the actual catalog field.
+    pub ground_bounds: [f32; 4],
     pub lake_center: Vec2,
 }
 impl Default for TestFieldSnowConfig {
     fn default() -> Self {
         Self {
             ground_center: Vec2::new(-8., 12.),
+            ground_bounds: [-55., 55., -160., 160.],
             lake_center: Vec2::new(8., 12.),
         }
     }
 }
 /// Exact isolated planar scalar field: each shared node has one depth. It
 /// shrinks only along the underlying plane's +Y normal, never by alpha.
-const STEP: f32 = 0.125;
+const STEP: f32 = 0.25;
+const CHUNK_M: f32 = 16.;
 const MAX_DT: f32 = 0.15;
 const MELT_RATE: f32 = 1.5;
 const BASE_Y: f32 = 0.025;
@@ -74,8 +79,8 @@ struct Pad {
 }
 impl Pad {
     fn new(center: Vec2, size: Vec2, kind: PadKind) -> Self {
-        let nx = (size.x / STEP).round() as usize;
-        let nz = (size.y / STEP).round() as usize;
+        let nx = (size.x / STEP).ceil().max(1.) as usize;
+        let nz = (size.y / STEP).ceil().max(1.) as usize;
         Self {
             center,
             size,
@@ -84,9 +89,9 @@ impl Pad {
             base_y: if kind == PadKind::Lake {
                 BASE_Y + 0.006
             } else {
-                BASE_Y
+                0.
             },
-            depth: if kind == PadKind::Lake { 0.14 } else { 0.18 },
+            depth: if kind == PadKind::Lake { 0.14 } else { 0.11 },
             kind,
             frost: vec![1.; (nx + 1) * (nz + 1)],
             mesh: Handle::default(),
@@ -96,7 +101,46 @@ impl Pad {
         z * (self.nx + 1) + x
     }
     fn point(&self, x: usize, z: usize) -> Vec2 {
-        self.center - self.size * 0.5 + Vec2::new(x as f32, z as f32) * STEP
+        self.center - self.size * 0.5
+            + self.size * Vec2::new(x as f32 / self.nx as f32, z as f32 / self.nz as f32)
+    }
+    fn grid(&self, q: Vec2) -> Option<Vec2> {
+        let v = (q - (self.center - self.size * 0.5)) / self.size
+            * Vec2::new(self.nx as f32, self.nz as f32);
+        (v.x >= -0.001
+            && v.y >= -0.001
+            && v.x <= self.nx as f32 + 0.001
+            && v.y <= self.nz as f32 + 0.001)
+            .then(|| v.clamp(Vec2::ZERO, Vec2::new(self.nx as f32, self.nz as f32)))
+    }
+    fn height(&self, q: Vec2) -> Option<f32> {
+        let v = self.grid(q)?;
+        let x = (v.x.floor() as usize).min(self.nx - 1);
+        let z = (v.y.floor() as usize).min(self.nz - 1);
+        let fx = v.x - x as f32;
+        let fz = v.y - z as f32;
+        let h = |i: usize| {
+            let a = self.frost[i];
+            if a == 0. {
+                self.base_y - 0.001
+            } else {
+                self.base_y + self.depth * a
+            }
+        };
+        let a = h(self.idx(x, z));
+        let b = h(self.idx(x + 1, z));
+        let d = h(self.idx(x, z + 1));
+        let e = h(self.idx(x + 1, z + 1));
+        Some(if fx + fz <= 1. {
+            a + (b - a) * fx + (d - a) * fz
+        } else {
+            e + (d - e) * (1. - fx) + (b - e) * (1. - fz)
+        })
+    }
+    fn overlaps(&self, q: Vec2, r: f32) -> bool {
+        let half = self.size * 0.5;
+        let nearest = q.clamp(self.center - half, self.center + half);
+        nearest.distance_squared(q) <= r * r
     }
     fn reset(&mut self) -> bool {
         let changed = self.frost.iter().any(|&a| a < 1.);
@@ -120,14 +164,7 @@ impl Pad {
             }
             let p = input.origin + d * t;
             let q = Vec2::new(p.x, p.z);
-            let local = (q - (self.center - self.size * 0.5)) / STEP;
-            if local.x < 0. || local.y < 0. || local.x > self.nx as f32 || local.y > self.nz as f32
-            {
-                return None;
-            }
-            let x = (local.x.round() as usize).min(self.nx);
-            let z = (local.y.round() as usize).min(self.nz);
-            y = self.base_y + self.depth * self.frost[self.idx(x, z)];
+            y = self.height(q)?;
             result = Some(q);
         }
         result
@@ -211,6 +248,10 @@ impl Pad {
         // Close only the outer rim of the opaque layer. Interior triangles
         // share a single connected lattice and need no false vertical walls.
         let mut rim = Vec::new();
+        // Catalog chunks must share the same top surface with no internal skirts.
+        if self.kind == PadKind::Snow {
+            return (p, n, c, indices);
+        }
         for x in 0..self.nx {
             rim.push((self.idx(x, 0), self.idx(x + 1, 0), Vec3::NEG_Z));
             rim.push((self.idx(x + 1, self.nz), self.idx(x, self.nz), Vec3::Z));
@@ -263,6 +304,57 @@ pub fn install(app: &mut App) {
         .add_systems(Startup, spawn)
         .add_systems(Update, update.in_set(TestFieldSnowUpdate));
 }
+/// Split along the lake's exact authored rectangle first, then into bounded
+/// chunks; no ground snow triangle can cover the separate water/ice surface.
+fn ground_pads(bounds: [f32; 4], lake: Vec2) -> Vec<Pad> {
+    let [xmin, xmax, zmin, zmax] = bounds;
+    if bounds.iter().any(|v| !v.is_finite())
+        || xmax <= xmin
+        || zmax <= zmin
+        || xmax - xmin > 512.
+        || zmax - zmin > 512.
+    {
+        return Vec::new();
+    }
+    let lmin = lake - Vec2::new(6., 5.);
+    let lmax = lake + Vec2::new(6., 5.);
+    fn split(lo: f32, hi: f32, a: f32, b: f32) -> Vec<f32> {
+        let mut cuts = vec![lo, hi];
+        for p in [a, b] {
+            if p > lo && p < hi {
+                cuts.push(p);
+            }
+        }
+        cuts.sort_by(f32::total_cmp);
+        let mut out = vec![lo];
+        for pair in cuts.windows(2) {
+            let n = ((pair[1] - pair[0]) / CHUNK_M).ceil().max(1.) as usize;
+            for i in 1..=n {
+                out.push(if i == n {
+                    pair[1]
+                } else {
+                    pair[0] + (pair[1] - pair[0]) * i as f32 / n as f32
+                });
+            }
+        }
+        out
+    }
+    let xs = split(xmin, xmax, lmin.x, lmax.x);
+    let zs = split(zmin, zmax, lmin.y, lmax.y);
+    let mut pads = Vec::new();
+    for x in xs.windows(2) {
+        for z in zs.windows(2) {
+            let lo = Vec2::new(x[0], z[0]);
+            let hi = Vec2::new(x[1], z[1]);
+            let center = (lo + hi) * 0.5;
+            if center.x > lmin.x && center.x < lmax.x && center.y > lmin.y && center.y < lmax.y {
+                continue;
+            }
+            pads.push(Pad::new(center, hi - lo, PadKind::Snow));
+        }
+    }
+    pads
+}
 fn spawn(
     mut commands: Commands,
     config: Res<TestFieldSnowConfig>,
@@ -270,97 +362,161 @@ fn spawn(
     mut mats: ResMut<Assets<StandardMaterial>>,
     mut pads: ResMut<Pads>,
 ) {
-    for (center, size, kind) in [
-        (config.ground_center, Vec2::new(8., 8.), PadKind::Snow),
-        (config.lake_center, Vec2::new(12., 10.), PadKind::Lake),
-    ] {
-        if !center.is_finite() {
-            continue;
-        }
-        let mut pad = Pad::new(center, size, kind);
-        let base = mats.add(StandardMaterial {
-            base_color: if kind == PadKind::Snow {
-                Color::srgb(0.30, 0.45, 0.19)
-            } else {
-                Color::srgb(0.12, 0.43, 0.58)
-            },
-            perceptual_roughness: if kind == PadKind::Snow { 0.95 } else { 0.20 },
-            metallic: if kind == PadKind::Lake { 0.13 } else { 0. },
-            ..default()
-        });
-        // Water top remains fixed below opaque ice; same boat stays at its real
-        // scene placement. Ground/ice use equivalent geometry, no water alpha.
+    let snow = mats.add(StandardMaterial {
+        base_color: Color::srgb(0.96, 0.97, 0.94),
+        perceptual_roughness: 0.88,
+        alpha_mode: AlphaMode::Opaque,
+        ..default()
+    });
+    let ice = mats.add(StandardMaterial {
+        base_color: Color::srgb(0.72, 0.87, 0.94),
+        perceptual_roughness: 0.36,
+        alpha_mode: AlphaMode::Opaque,
+        ..default()
+    });
+    let water = mats.add(StandardMaterial {
+        base_color: Color::srgb(0.12, 0.43, 0.58),
+        perceptual_roughness: 0.20,
+        metallic: 0.13,
+        ..default()
+    });
+    let mut planned = ground_pads(config.ground_bounds, config.lake_center);
+    let coverage: f32 = planned.iter().map(|p| p.size.x * p.size.y).sum();
+    let chunks = planned.len();
+    if config.lake_center.is_finite() {
+        let lake = Pad::new(config.lake_center, Vec2::new(12., 10.), PadKind::Lake);
         commands.spawn((
-            Name::new(if kind == PadKind::Lake {
-                "Testfeld: ruhiger See"
-            } else {
-                "Testfeld: Erde unter Schnee"
-            }),
-            Mesh3d(meshes.add(Cuboid::new(size.x, 0.025, size.y))),
-            MeshMaterial3d(base),
-            Transform::from_xyz(center.x, pad.base_y - 0.0125, center.y),
+            Name::new("Testfeld: ruhiger See"),
+            Mesh3d(meshes.add(Cuboid::new(lake.size.x, 0.025, lake.size.y))),
+            MeshMaterial3d(water),
+            Transform::from_xyz(lake.center.x, lake.base_y - 0.0125, lake.center.y),
         ));
-        let snow = mats.add(StandardMaterial {
-            base_color: if kind == PadKind::Snow {
-                Color::srgb(0.96, 0.97, 0.94)
-            } else {
-                Color::srgb(0.72, 0.87, 0.94)
-            },
-            perceptual_roughness: if kind == PadKind::Snow { 0.88 } else { 0.36 },
-            alpha_mode: AlphaMode::Opaque,
-            ..default()
-        });
+        planned.push(lake);
+    }
+    for mut pad in planned {
         pad.mesh = meshes.add(pad.make_mesh());
         commands.spawn((
-            Name::new(if kind == PadKind::Lake {
+            Name::new(if pad.kind == PadKind::Lake {
                 "Testfeld: schmelzendes Seeeis"
             } else {
                 "Testfeld: schmelzender Schnee"
             }),
             Mesh3d(pad.mesh.clone()),
-            MeshMaterial3d(snow),
+            MeshMaterial3d(if pad.kind == PadKind::Lake {
+                ice.clone()
+            } else {
+                snow.clone()
+            }),
             Transform::IDENTITY,
         ));
         pads.0.push(pad);
     }
+    println!(
+        "E286_GROUND_SNOW bounds={:?} coverage_m2={:.2} chunks={} mesh_count={}",
+        config.ground_bounds,
+        coverage,
+        chunks,
+        pads.0.len()
+    );
 }
 fn update(
     input: Res<TestFieldHeatInput>,
     mut pads: ResMut<Pads>,
     mut meshes: ResMut<Assets<Mesh>>,
+    mut first_heat: Local<bool>,
 ) {
     let frame = *input;
-    // The PreUpdate input writer owns the one-frame reset pulse; all
-    // snow, shell and vegetation consumers must see the same value.
+    // Actual nearest geometry contact from the tool is authoritative. A branch,
+    // roof or bare ground cannot heat a snow chunk through another surface.
     let nearest = if frame.held && !frame.reset {
-        let from = Vec2::new(frame.origin.x, frame.origin.z);
-        pads.0
-            .iter()
-            .enumerate()
-            .filter_map(|(i, p)| p.ray_hit(&frame).map(|h| (i, h, from.distance_squared(h))))
-            .min_by(|a, b| a.2.total_cmp(&b.2))
-            .map(|(i, h, _)| (i, h))
+        if let Some(contact) = frame.contact.filter(|p| p.is_finite()) {
+            let q = Vec2::new(contact.x, contact.z);
+            pads.0
+                .iter()
+                .filter_map(|p| p.height(q).map(|h| (p.kind, q, (h - contact.y).abs())))
+                .filter(|v| v.2 < 0.035)
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|(kind, q, _)| (kind, q))
+        } else {
+            let from = Vec2::new(frame.origin.x, frame.origin.z);
+            pads.0
+                .iter()
+                .filter_map(|p| {
+                    p.ray_hit(&frame)
+                        .map(|q| (p.kind, q, from.distance_squared(q)))
+                })
+                .min_by(|a, b| a.2.total_cmp(&b.2))
+                .map(|(kind, q, _)| (kind, q))
+        }
     } else {
         None
     };
-    for (i, pad) in pads.0.iter_mut().enumerate() {
+    // Every chunk touched by the same pulse uses the identical world-space
+    // centre/rate. Boundary lattice values remain equal, no seams or global melt.
+    let mut changed_chunks = 0usize;
+    let mut restored_samples = 0usize;
+    for pad in &mut pads.0 {
         let changed = if frame.reset {
+            restored_samples += pad.frost.iter().filter(|v| **v < 1.).count();
             pad.reset()
-        } else if let Some((index, hit)) = nearest {
-            index == i && pad.melt(hit, frame.radius_m, frame.dt_s)
+        } else if let Some((kind, hit)) = nearest {
+            kind == pad.kind
+                && pad.overlaps(hit, frame.radius_m)
+                && pad.melt(hit, frame.radius_m, frame.dt_s)
         } else {
             false
         };
         if changed {
+            changed_chunks += 1;
             if let Some(mut mesh) = meshes.get_mut(&pad.mesh) {
                 *mesh = pad.make_mesh();
             }
         }
     }
+    if frame.reset {
+        println!(
+            "E286_SNOW_RESET restored_samples={} restored_chunks={}",
+            restored_samples, changed_chunks
+        );
+        *first_heat = false;
+    } else if changed_chunks > 0 && !*first_heat {
+        println!(
+            "E286_SNOW_FIRST_HEAT contact={:?} chunks={} radius_m={:.3}",
+            frame.contact, changed_chunks, frame.radius_m
+        );
+        *first_heat = true;
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn complete_field_lake_exclusion_and_seam() {
+        let mut pads = ground_pads([-55., 55., -160., 160.], Vec2::ZERO);
+        let area: f32 = pads.iter().map(|p| p.size.x * p.size.y).sum();
+        assert!((area - (110. * 320. - 120.)).abs() < 0.1);
+        assert!(pads.len() < 400);
+        let a = pads
+            .iter()
+            .position(|p| p.center.x < -6. && p.center.y < -5.)
+            .unwrap();
+        let seam = pads[a].center + Vec2::new(pads[a].size.x * 0.5, 0.);
+        let hit_count = pads.iter().filter(|p| p.grid(seam).is_some()).count();
+        assert!(hit_count >= 2);
+        for p in &mut pads {
+            if p.overlaps(seam, 1.) {
+                p.melt(seam, 1., 0.15);
+            }
+        }
+        let heights: Vec<_> = pads.iter().filter_map(|p| p.height(seam)).collect();
+        assert!(heights.windows(2).all(|w| (w[0] - w[1]).abs() < 0.00001));
+        assert!(pads.iter().all(|p| p.grid(Vec2::ZERO).is_none()));
+        assert!(pads.iter().any(|p| p.grid(Vec2::new(0., -50.)).is_some()));
+        for p in &mut pads {
+            p.reset();
+            assert!(p.frost.iter().all(|v| *v == 1.));
+        }
+    }
     #[test]
     fn repeatable_local_opaque_orthogonal_shrink_and_lake_reset() {
         for kind in [PadKind::Snow, PadKind::Lake] {
