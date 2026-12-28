@@ -30,12 +30,72 @@ def geometry(source):
     return nodes, clouds
 
 
-OUTLETS = {
-    "buschflugzeug": {"Heat_Aux": (0, .44, -1.68)},
-    "unimog": {"Heat_Aux": (0, 4.08, -1.05)},
-    "hovercraft": {"Heat_Aux": (0, 2.25, -.36), "Heat_Aux_L": (-1.57, 2.25, -.36),
-                   "Heat_Aux_R": (1.57, 2.25, -.36)},
+# These are the authored attachment dimensions in metres. Runtime actuation
+# limits and the effect footprint are separate from this construction check.
+RIGS = {
+    "buschflugzeug": ((0, .655, -1.605), -.195, (0, -.168, 0), 54),
+    "unimog": ((0, 3.27, -1.15), 1.18, (0, 0, -.928), -42),
+    "hovercraft": ((0, 2.85, -1.65), 1.12, (0, 0, -.73), -42),
 }
+
+
+def rig_clearance(name, graph, nodes, clouds):
+    by_name = {n["name"]: n for n in graph}
+    yaw, tilt_y, socket, stop = RIGS[name]
+
+    def child(parent, label, offset):
+        n = by_name[label]
+        assert label in {graph[i]["name"] for i in by_name[parent]["children"]}
+        assert tuple(n["translation"]) == offset, label
+        assert not {"matrix", "rotation", "scale"} & n.keys(), label
+
+    child("Ground", "Joint_HeatYaw", yaw)
+    child("Joint_HeatYaw", "Joint_HeatPitch", (0, tilt_y, 0))
+    sockets = {"Heat_Aux": socket}
+    if name == "hovercraft":
+        sockets.update(Heat_Aux_L=(-.61, 0, -.73), Heat_Aux_R=(.61, 0, -.73))
+    assert {k for k in nodes if k.startswith("Heat_Aux")} == set(sockets)
+    head, = [k for k in clouds if k.startswith("Aux_")]
+    assert head in {graph[i]["name"] for i in by_name["Joint_HeatPitch"]["children"]}
+    for key, outlet in sockets.items():
+        child("Joint_HeatPitch", key, outlet)
+        if name != "hovercraft" or key != "Heat_Aux":
+            assert min(math.dist(nodes[key], p) for p in clouds[head]) < .24, (name, key)
+    # Bound the entire yaw sweep by a circular envelope. Pitch is sampled at
+    # one-degree steps, adding the possible travel to the nearest sample.
+    pivot = nodes["Joint_HeatPitch"]
+    moving = clouds[head] + clouds.get("Joint_HeatPitch", [])
+    local = [(x, y-pivot[1], z-pivot[2]) for x, y, z in moving]
+    bound = max(math.hypot(y, z) for x, y, z in local)*math.radians(.5)
+    low, high, radius = float("inf"), -float("inf"), 0.
+    for angle in range(min(stop, 0), max(0, stop)+1):
+        a = math.radians(angle)
+        c, s = math.cos(a), math.sin(a)
+        for x, y, z in local:
+            h, d = pivot[1]+y*c-z*s, z*c+y*s
+            low, high = min(low, h), max(high, h)
+            radius = max(radius, math.hypot(x, d))
+    low, high, radius = low-bound, high+bound, radius+bound
+    carrier = clouds["Joint_HeatYaw"]
+    if name == "buschflugzeug":
+        # The underside of the cradle runs at Y=.599. No part of the tilted
+        # optic can enter the sole, move back into the luggage pod, or cross
+        # the entire swept volume of the steerable nose gear.
+        radius = max(radius, max(math.hypot(x, z-pivot[2]) for x, y, z in carrier))
+        assert low > .274 and high < .599, (low, high)
+        assert pivot[2] + radius < -1.12
+        for key in ("Joint_Wheel_N", "Joint_Steer_N"):
+            axle = nodes[key][2]
+            r = max(math.hypot(x, z-axle) for x, y, z in clouds[key])
+            assert pivot[2] - radius > axle + r
+    else:
+        assert low > (3.4 if name == "unimog" else 3.1), low
+        # The return lines are attached to the fixed base, never the head.
+        line, = [k for k in clouds if k.startswith("Feed_")]
+        assert max(y for x, y, z in clouds[line]) < low
+        assert pivot[2]+radius < 1.0
+    print(f"  pitch {stop:+} deg, swept head height [{low:.3f}, {high:.3f}] m, radius {radius:.3f} m")
+    return moving
 
 
 def check_model(name):
@@ -57,7 +117,7 @@ def check_model(name):
             elif key not in ("Nozzle", "Effect", "NozzlePivot", "Seat_Helper"):
                 assert nodes[key] == original, key
         if name == "gelaendewagen":
-            assert not any(key.startswith(("Heat_", "Front_", "Aux_", "Nozzle", "Effect"))
+            assert not any(key.startswith(("Heat_", "Front_", "Aux_", "Nozzle", "Effect", "Feed_", "Joint_Heat"))
                            for key in nodes)
             continue
         _, (w, y, z), middle, _ = modules.FLEET[name]
@@ -66,29 +126,14 @@ def check_model(name):
         attached = {graph[i]["name"] for i in ground["children"]}
         for key, expected in {
             "Heat_Front": (0, y, middle), "Heat_Front_L": (-w, y, z),
-            "Heat_Front_R": (w, y, z), **OUTLETS[name],
+            "Heat_Front_R": (w, y, z),
         }.items():
             assert key in attached and nodes[key] == expected, key
         front = clouds["Front_Heat"]
-        device, = [points for key, points in clouds.items() if key.startswith("Aux_")]
-        # Each active outlet sits inside the lip of an actual attachment.
-        # The hovercraft's centre is only a target-tracking midpoint.
-        for key, outlet in OUTLETS[name].items():
-            if name == "hovercraft" and key == "Heat_Aux":
-                continue
-            assert min(math.dist(outlet, p) for p in device) < .24, (path, outlet)
+        device = rig_clearance(name, graph, nodes, clouds)
         # Boiler insulation belongs on the tank behind the cab.
         fit = [v for key, cloud in clouds.items() if key.startswith("Front_")
                for v in cloud if v[2] < 0.]
-        low = min(p[1] for p in device)
-        if name == "buschflugzeug":
-            assert low >= .43 and max(p[2] for p in device) < -1.13
-        elif name == "unimog":
-            assert min(p[1] for p in device if p[2] < -.5) > 3.40
-        else:
-            assert min(abs(p[0]) for p in device) > 1.10
-            assert max(p[2] for p in device) < 1.20
-        print(f"  device floor {low:.3f} m")
         width = [v[0] for v in front]
         assert math.isclose(max(width), w, abs_tol=1e-6)
         assert math.isclose(min(width), -w, abs_tol=1e-6)
