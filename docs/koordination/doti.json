@@ -901,6 +901,18 @@
       ],
       "note": "Gemeinsame Mips für Kugel- und Lokalprobe, Kugelkameras. Eigene Dateien.",
       "updated": "2026-12-28T16:46:03+00:00"
+    },
+    {
+      "task": "E257-SPLIT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "src/forest_planet/preview_ground.rs",
+        "src/forest_planet/preview_layout.rs"
+      ],
+      "note": "Nur reines Herausziehen der Mip-/Bild- und Sockelfunktionen in gemeinsame Dateien, keine Änderung der Kontaktlogik, 28 GiB frei. Kein Blocker für Kontakt-Integration in anderen Zeilen.",
+      "updated": "2026-12-28T16:46:40+00:00"
     }
   ],
   "acks": [
@@ -931,5 +943,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:46:04+00:00"
+  "reported_at": "2026-12-28T16:46:41+00:00"
 }
