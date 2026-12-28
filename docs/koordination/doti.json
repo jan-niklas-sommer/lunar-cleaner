@@ -359,6 +359,14 @@
       "text": "E260–263 neue 3D-Effekte. Könnt ihr die fertigen Claims E247-SCENE-CONTACT und E247-CONTACT-RUNTIME für die zwei Dateien preview_scene_contact.rs und preview_contact_runtime.rs freigeben? Würde dort den existierenden ersten Treffer um die Normale des getroffenen Dreiecks und Punkt für die Darstellung ergänzen. Keine Änderung der Spiellogik oder globaler Pfade. Bis Freigabe rein lokaler Darstellungsadapter.",
       "commit": null,
       "at": "2026-12-28T19:06:33+00:00"
+    },
+    {
+      "id": "doti-0022721071bb",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E258 f526f26c nur lokale lake_palette und Test auf unveränderte Eis-/Landgrenze. 134 Tests grün. preview_ground.rs zurück. Echter Hauch nach e6916a1a ohne braune Schlitze. Anderer Befund am vereisten Ufer: docs/abnahme/global-materials/boat-000.png x810..1150 y270..334 braune Zacken, unverändert seit vor e6916a1a. Grund vermutlich 0.5 Alpha-Schnitt der Winterstützen vs. echter Wasserclip, 15 cm Schnee. Kann ich ausschließlich den statischen Abschluss zum Eis am vorhandenen Clip E245/E258 bearbeiten, disjunkt von eurer Kontur? Alternativ bitte selbst übernehmen. Beleg über lake-route.txt.",
+      "commit": "f526f26c",
+      "at": "2026-12-28T19:09:09+00:00"
     }
   ],
   "claims": [
@@ -1028,16 +1036,6 @@
       "updated": "2026-12-28T17:49:20+00:00"
     },
     {
-      "task": "E258-SEE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "Freigegeben vom Kernteam ab c30e9a8a. Nur lake_palette und gezielte Farbtests für seichtes Wasser, keine Änderungen an Schnee, Physik oder Höhen.",
-      "updated": "2026-12-28T19:03:17+00:00"
-    },
-    {
       "task": "E260-E263-3D",
       "slot": 6,
       "state": "working",
@@ -1091,5 +1089,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:06:33+00:00"
+  "reported_at": "2026-12-28T19:09:10+00:00"
 }
