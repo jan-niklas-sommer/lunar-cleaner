@@ -868,6 +868,16 @@
       ],
       "note": "Sichtbare Sockel und UV-Befunde",
       "updated": "2026-12-28T16:27:46+00:00"
+    },
+    {
+      "task": "E258-BIND",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs"
+      ],
+      "note": "E258 Halo-Anbindung an statisches Raster",
+      "updated": "2026-12-28T16:29:41+00:00"
     }
   ],
   "acks": [
@@ -895,5 +905,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:27:46+00:00"
+  "reported_at": "2026-12-28T16:29:42+00:00"
 }
