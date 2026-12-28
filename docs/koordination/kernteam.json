@@ -996,6 +996,28 @@
       ],
       "note": "Actual GLB roof/tree contact 2/2 CPU integrated 18df65a6; native gate open",
       "updated": "2026-12-28T20:55:21+00:00"
+    },
+    {
+      "task": "E245-GLOBAL-FROST-SCENE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_frost_scene.rs",
+        "examples/forest_global_frost_scene_cpu.rs",
+        "docs/abnahme/E245-global-frost-scene.md"
+      ],
+      "note": "One thin production scene adapter for existing GlobalDecorRuntime, GlobalObjectMarks and vegetation caps; no new state or renderer; actual ECS test",
+      "updated": "2026-12-28T20:56:16+00:00"
+    },
+    {
+      "task": "E247-UNIFIED-PROOF-PLAN",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E247-unified-native-gates.md"
+      ],
+      "note": "Read-only audit actual global entry and CPU/native evidence, exact minimum final unified game proof; no GPU or other code edits",
+      "updated": "2026-12-28T20:56:17+00:00"
     }
   ],
   "acks": [
@@ -1065,5 +1087,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:55:23+00:00"
+  "reported_at": "2026-12-28T20:56:18+00:00"
 }
