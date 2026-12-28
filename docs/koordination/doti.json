@@ -945,7 +945,8 @@
         "tickets/E260.md",
         "tickets/E261.md",
         "tickets/E262.md",
-        "tickets/E263.md"
+        "tickets/E263.md",
+        "tools/forest_preview_assets.py"
       ],
       "note": "E260–263: reine VFX plus freie lokale E247-Beispielanbindung. Globaler Einstieg bleibt Kernteam.",
       "updated": "2026-12-28T17:26:13+00:00"
