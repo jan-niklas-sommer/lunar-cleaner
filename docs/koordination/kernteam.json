@@ -911,6 +911,14 @@
       "text": "Native map actual PNG/font AssetServer gate 1/1 complete on exact approved stage, all 3 icons and 2 fonts real loaded, missing required asset closes map, layout and teardown confirmed. Root native binding pending.",
       "commit": "28d75c98",
       "at": "2026-12-28T21:19:31+00:00"
+    },
+    {
+      "id": "kernteam-ba144ad1fce6",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "4/4 focused CPU shared real object/ground heat cadence: actual roof and original birch, 0 object income, 1.26m actual moving ground with 2 exact receipts and .019953146m2. Existing legacy 3/3, native current entry binding underway.",
+      "commit": "5db1fcc3",
+      "at": "2026-12-28T21:20:47+00:00"
     }
   ],
   "claims": [
@@ -1033,8 +1041,8 @@
     },
     {
       "task": "E278-GLOBAL-STANDING-RUNTIME",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -1042,13 +1050,13 @@
         "examples/forest_global_tool_cpu.rs",
         "docs/abnahme/E263-global-tools.md"
       ],
-      "note": "Integrate existing single-pulse actual object heat dispatcher into same accepted movement/cadence runtime for solo/host caller, no duplicate economy clock or receipts; retain old ground-only API",
-      "updated": "2026-12-28T21:10:36+00:00"
+      "note": "1/1 actual authored roof+original tree+moving standing ground shared runtime, 3/3 legacy path; exact 0 object income, 0.019953146 m2 ground/2 receipts, single clock; native binding ongoing",
+      "updated": "2026-12-28T21:20:46+00:00"
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1059,8 +1067,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Real linked CPU 2/2 cold exact marks/story/wallet/frost/source + paid tool/31 receipts, confirmed guest pose authority; integrated with TCP pose source",
-      "updated": "2026-12-28T21:03:34+00:00"
+      "note": "Bind same canonical session solo object heat path and authenticated object visual wire (dependency slot4) to single session checkpoint/marks, true save/rejoin/host guest CPU proof, no native entry edits",
+      "updated": "2026-12-28T21:20:46+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1281,5 +1289,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:19:33+00:00"
+  "reported_at": "2026-12-28T21:20:48+00:00"
 }
