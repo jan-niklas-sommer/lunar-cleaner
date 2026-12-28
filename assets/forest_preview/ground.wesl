@@ -33,7 +33,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let herb = mix(mix(brush(uv,0),brush(uv,2),moss),brush(uv,1),leaves);
     let gravel = brush(uv,5);
     let soil = mix(brush(uv,3),brush(uv,4),smoothstep(-0.65,0.5,shade));
-    let path = mix(soil,gravel,0.15+0.48*smoothstep(0.25,0.91,-shade));
+    let path = mix(soil,gravel,0.32+0.50*smoothstep(0.25,0.91,-shade));
     let rock = smoothstep(0.05,0.27,1.0-in.world_normal.y);
     let dry = mix(mix(herb,path,road),brush(uv,6),rock);
     let bank = in.color;
@@ -41,12 +41,12 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let paint = dry*land + gravel*bank.x + brush(uv,7)*bank.y
         + brush(uv,8)*bank.z + brush(uv,9)*bank.w;
     let ground = mix(base,vec3<f32>(0.28,0.25,0.19),rock*0.65);
-    let pigment = ground*land + vec3<f32>(0.35,0.30,0.22)*bank.x
-        + vec3<f32>(0.54,0.40,0.22)*bank.y + vec3<f32>(0.144,0.106,0.079)*bank.z
+    let pigment = ground*land + vec3<f32>(0.29,0.26,0.23)*bank.x
+        + vec3<f32>(0.54,0.40,0.22)*bank.y + vec3<f32>(0.092,0.072,0.056)*bank.z
         + vec3<f32>(0.17,0.14,0.055)*bank.w;
-    let tone = (paint.g*1.992-1.0)*vec3<f32>(0.55,0.03,-0.52);
+    let tone = (paint.g*1.992-1.0)*vec3<f32>(0.85,0.03,-0.76);
     let ao = 1.0-min(0.13,max(0.0,0.5-paint.b)*0.45);
-    input.material.base_color = vec4<f32>(pigment*(paint.r*1.992+tone)*ao,1.0);
+    input.material.base_color = vec4<f32>(pigment*(clamp(1.0+(paint.r*1.992-1.0)*2.65,0.39,1.8)+tone)*ao,1.0);
     input.material.perceptual_roughness = paint.a;
     // Surface gradient from mip-filtered height, attenuated at grazing angles.
     let dx = dpdx(in.world_position.xyz);
@@ -55,7 +55,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let v = cross(input.N,dx);
     let det = dot(dx,u);
     let grad = dpdx(paint.b)*u + dpdy(paint.b)*v;
-    input.N = normalize(input.N - sign(det)*0.003*grad/max(abs(det),0.00001));
+    input.N = normalize(input.N - sign(det)*0.005*grad/max(abs(det),0.00001));
     apply_decals(&input);
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(input,apply_pbr_lighting(input));

@@ -939,6 +939,30 @@ fn proof(
             "service",
             "foundation",
         ];
+        if (8..56).contains(&shot) {
+            let frame = shot - 8;
+            let x = (frame % 24) as f32 / 23.;
+            let bank = (0..100)
+                .map(|i| Vec2::new(-15. - i as f32, -90.))
+                .find(|v| patch.water_height(v.x, v.y).is_some())
+                .unwrap();
+            let eye = if frame < 24 {
+                Vec2::new(1.1 + x * 1.9, 21. - x)
+            } else {
+                bank + Vec2::new(1.8 - x, 2. - x)
+            };
+            let ground = patch.height(eye.x, eye.y);
+            **tr = Transform::from_xyz(eye.x, ground + 1.05, eye.y)
+                .looking_at(Vec3::new(eye.x - 0.6, ground, eye.y - 1.), Vec3::Y);
+            if proof.phase % 2 == 1 {
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(path.join(format!("move-{frame:02}.png"))));
+            }
+            proof.phase += 1;
+            proof.next_pulse = elapsed + 0.05;
+            return;
+        }
         if shot as usize >= names.len() {
             exit.write(AppExit::Success);
             return;
@@ -958,16 +982,30 @@ fn proof(
                 })
                 .expect("shore plants");
             let dir = (Vec2::new(-70., -90.) - reed).normalize();
+            // Find the actual first wet mesh vertex, independent of plant placement.
+            let bank = (0..100)
+                .map(|i| Vec2::new(-15. - i as f32, -90.))
+                .find(|v| patch.water_height(v.x, v.y).is_some())
+                .expect("seed 42 lake");
+            let pier = roots
+                .iter()
+                .filter(|(n, _)| {
+                    n.as_str() == "Masonry foundation support"
+                        || n.as_str() == "Terraced cabin approach step"
+                })
+                .map(|(_, t)| t.translation().xz())
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .expect("village masonry");
             let (eye, h, focus, offset) = match shot {
                 0 => (Vec2::new(0., 24.), 2.6, Vec2::new(0., -13.), 0.7),
                 1 => (Vec2::new(0., 21.), 0.8, Vec2::new(0., 19.8), 0.),
                 2 => (Vec2::new(2., 21.), 0.75, Vec2::new(3., 19.9), 0.),
                 3 => (reed - dir * 4.8, 2.5, reed + dir * 5., 0.4),
-                4 | 5 => (reed + dir * 1.5, 1.8, reed + dir * 3., 0.),
-                6 => (Vec2::new(-31., 14.), 2., Vec2::new(-31., 7.), 1.),
-                _ => (Vec2::new(-31., 11.), 0.65, Vec2::new(-31., 7.), 0.2),
+                4 | 5 => (bank + Vec2::new(1.7, 2.1), 1.65, bank, 0.),
+                6 => (Vec2::new(-24., 16.), 4., Vec2::new(-31., 7.), 1.),
+                _ => (pier + Vec2::new(1.1, 2.1), 0.72, pier, 0.22),
             };
-            if shot == 0 || shot == 3 || shot == 6 {
+            if !matches!(shot, 1 | 2 | 5) {
                 patch.begin_heat_batch();
                 if shot == 0 {
                     for z in [20., 10., 0., -10., -20.] {
@@ -982,7 +1020,15 @@ fn proof(
             } else {
                 Color::srgb(1., 0.91, 0.77)
             };
-            let point = |v: Vec2| Vec3::new(v.x, patch.support(v.x, v.y), v.y);
+            let point = |v: Vec2| {
+                Vec3::new(
+                    v.x,
+                    patch
+                        .water_height(v.x, v.y)
+                        .unwrap_or_else(|| patch.height(v.x, v.y)),
+                    v.y,
+                )
+            };
             **tr = Transform::from_translation(point(eye) + Vec3::Y * h).looking_at(
                 Vec3::new(
                     focus.x,

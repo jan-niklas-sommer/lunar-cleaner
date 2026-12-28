@@ -1516,6 +1516,32 @@ mod tests {
     }
 
     #[test]
+    fn detail_mips_preserve_layer_order_and_linear_channels() {
+        let image = detail_array();
+        let data = image.data.unwrap();
+        let stride = 4 * (0..10).map(|i| (512usize >> i).pow(2)).sum::<usize>();
+        assert_eq!(data.len(), stride * 10);
+        assert_eq!(image.texture_descriptor.mip_level_count, 10);
+        assert_eq!(image.texture_descriptor.format, TextureFormat::Rgba8Unorm);
+        let source = include_bytes!("../../assets/studio/ground/detail.bin");
+        for (layer, original) in data
+            .chunks_exact(stride)
+            .zip(source.chunks_exact(512 * 512 * 4))
+        {
+            assert_eq!(&layer[..original.len()], original);
+            for c in 0..4 {
+                let average = original[c..]
+                    .iter()
+                    .step_by(4)
+                    .map(|v| *v as f32)
+                    .sum::<f32>()
+                    / (512. * 512.);
+                assert!((layer[stride - 4 + c] as f32 - average).abs() < 4.);
+            }
+        }
+    }
+
+    #[test]
     fn earth_mips_keep_opaque_linear_light_average() {
         let mut source = [
             0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255,
