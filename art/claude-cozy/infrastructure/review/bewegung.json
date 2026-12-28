@@ -210,6 +210,26 @@
   }
  },
  "base/homebase": {
+  "Leben Kaminfeuer_Flamme_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Kaminfeuer_Flamme_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Kaminfeuer_Flamme_2": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Kaminfeuer_Flamme_3": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Kaminfeuer_Flamme_4": {
+   "posen": 10,
+   "fehler": []
+  },
   "Leben Laterne_0": {
    "posen": 10,
    "fehler": []
@@ -230,6 +250,18 @@
    "posen": 10,
    "fehler": []
   },
+  "Leben Topfdampf_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Topfdampf_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Topfdampf_2": {
+   "posen": 10,
+   "fehler": []
+  },
   "Leben Weltkugel": {
    "posen": 10,
    "fehler": []
@@ -242,14 +274,6 @@
    "posen": 10,
    "fehler": []
   },
-  "Leben Wimpel_2_0": {
-   "posen": 10,
-   "fehler": []
-  },
-  "Leben Wimpel_3_0": {
-   "posen": 10,
-   "fehler": []
-  },
   "Leben Zahnrad_L": {
    "posen": 10,
    "fehler": []
@@ -259,7 +283,7 @@
    "fehler": []
   },
   "Freizonen": {
-   "posen": 2,
+   "posen": 11,
    "fehler": []
   }
  }

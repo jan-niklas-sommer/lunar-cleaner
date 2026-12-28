@@ -21,7 +21,7 @@ python -B belege.py [filter]      # Bilder
 python -B katalog.py              # Manifest und Katalog
 ```
 
-Gemeinsame Bausteine: `cozykit.py` (Material, Export, LOD), `bau.py` (Gebäude und Bewegungen), `figur.py` (Spieler, Hände).
+Gemeinsame Bausteine: `cozykit.py` (Material, Export, LOD), `bau.py` (Gebäude und Bewegungen), `haus.py` (Blockhaus und Möbel), `figur.py` (Spieler, Hände).
 
 ## Eigentum
 

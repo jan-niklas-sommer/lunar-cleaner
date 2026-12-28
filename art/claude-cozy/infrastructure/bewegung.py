@@ -57,7 +57,9 @@ def zonen(k):
         if 'Lift' in n or 'Parking' in n: lo[1] = 2.80
         if k.startswith('hangar'): lo[1] = .0 if False else lo[1]
         Z.append((n[:-4], lo+e, hi-e))
-    if k == 'base/homebase': Z = [('Mittelgang Deck', np.array([-1.5, 2.812, -7.]), np.array([1.5, 5.2, 6.4])), ('Rampe Kopfraum', np.array([-1.95, 2.9, -17.]), np.array([1.95, 5.0, -7.]))]
+    if k == 'base/homebase': Z = [*[(n, np.array(a), np.array(b)) for n, a, b in (('Portal', [-1.1, 2.84, -7.], [1.1, 5.1, -3.2]), ('Umlauf links', [-2.85, 2.84, -4.6], [-1.75, 4.9, 2.6]), ('Umlauf rechts', [1.75, 2.84, -4.6], [2.85, 4.9, 2.6]),
+        ('Startplaetze', [-1.65, 2.84, 1.5], [1.65, 4.75, 2.5]), ('Startplatz Mitte', [-.45, 2.84, 2.55], [.45, 4.75, 3.45]), ('Weg zur Kueche', [-3.3, 2.84, 2.5], [-2.35, 4.95, 5.0]), ('Werkbank', [-5.3, 2.84, 3.1], [-3.4, 4.75, 4.0]), ('Schlafzimmertuer', [2.05, 2.84, 2.4], [2.75, 4.85, 3.7]),
+        ('Seitentuer links', [-5.4, 2.84, -3.8], [-2.9, 4.9, -2.1]), ('Seitentuer rechts', [2.9, 2.84, -3.8], [5.4, 4.9, -2.1]))], ('Rampe Kopfraum', np.array([-1.95, 2.9, -17.]), np.array([1.95, 5.0, -7.]))]
     for n, lo, hi in Z:
         for p, m, t in welt(g):
             if m.startswith('collider') or 'Workbench' in n: continue

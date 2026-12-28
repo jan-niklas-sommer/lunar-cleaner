@@ -5,42 +5,48 @@
  "modelle": {
   "base/homebase": {
    "status": "geprueft",
-   "modell_sha256": "c3761c404c10189dd2edf6085b048b9e37d1ed861acb2e37a82df542982f3da9",
+   "modell_sha256": "8bd77c44e149e41169459ca5258447bd5d86828fedfdf96d8f67cb79d7964f6e",
    "generator": "art/claude-cozy/infrastructure/base/build.py",
    "fehler": [],
    "bewegungen": {
+    "Leben Kaminfeuer_Flamme_0": 10,
+    "Leben Kaminfeuer_Flamme_1": 10,
+    "Leben Kaminfeuer_Flamme_2": 10,
+    "Leben Kaminfeuer_Flamme_3": 10,
+    "Leben Kaminfeuer_Flamme_4": 10,
     "Leben Laterne_0": 10,
     "Leben Laterne_1": 10,
     "Leben Laterne_2": 10,
     "Leben Laterne_3": 10,
     "Leben Tischglobus": 10,
+    "Leben Topfdampf_0": 10,
+    "Leben Topfdampf_1": 10,
+    "Leben Topfdampf_2": 10,
     "Leben Weltkugel": 10,
     "Leben Wimpel_0_0": 10,
     "Leben Wimpel_1_0": 10,
-    "Leben Wimpel_2_0": 10,
-    "Leben Wimpel_3_0": 10,
     "Leben Zahnrad_L": 10,
     "Leben Zahnrad_R": 10,
-    "Freizonen": 2
+    "Freizonen": 11
    },
    "dateien": {
     "lod0": {
      "pfad": "art/claude-cozy/infrastructure/base/models/homebase_lod0.glb",
-     "sha256": "d0380e017367dc044f9e637993088ce6171c4733edd5ccca91f2a8958e2417c0",
+     "sha256": "0205cadf0edce614da79de0b438e89ee71c43fa1b2ad92cecb28c0daa442cd90",
      "original_sha256": "200844f50d9100665df4783d97bbe3ae91931833b99aff30b088841bbe444ae3",
-     "dreiecke": 110140,
+     "dreiecke": 222264,
      "original_dreiecke": 19080,
-     "kb": 3307,
+     "kb": 6704,
      "huelle": [
       [
-       -6.613,
-       -0.301,
+       -7.315,
+       -0.32,
        -17.07
       ],
       [
-       7.1,
-       12.293,
-       7.62
+       7.2,
+       13.471,
+       8.262
       ]
      ],
      "huelle_original": [
@@ -62,31 +68,31 @@
       "netze": 0,
       "clips": 0
      },
-     "offene_kanten": 244,
-     "knoten": 284,
-     "materialien": 32,
+     "offene_kanten": 52,
+     "knoten": 307,
+     "materialien": 40,
      "clips": [
-      "Fortschritt",
-      "Leben"
+      "Leben",
+      "Fortschritt"
      ]
     },
     "lod1": {
      "pfad": "art/claude-cozy/infrastructure/base/models/homebase_lod1.glb",
-     "sha256": "07cec14ce4e9f9d54906bc05d40a0af12fddaadf7e77db958ee0b03357e691f3",
+     "sha256": "5ce45894003721983594ff2157741bc508b6b92189f3d08532da5878a2882add",
      "original_sha256": "a3e3d19106e8f9e88026b153ee0ddf1d5e4e365076f92809e7e708bd94e17de4",
-     "dreiecke": 49310,
+     "dreiecke": 121330,
      "original_dreiecke": 14504,
-     "kb": 1699,
+     "kb": 3600,
      "huelle": [
       [
-       -6.613,
-       -0.301,
+       -7.283,
+       -0.32,
        -17.07
       ],
       [
-       7.1,
-       12.292,
-       7.613
+       7.2,
+       13.471,
+       8.254
       ]
      ],
      "huelle_original": [
@@ -108,31 +114,31 @@
       "netze": 0,
       "clips": 0
      },
-     "offene_kanten": 236,
-     "knoten": 284,
-     "materialien": 31,
+     "offene_kanten": 44,
+     "knoten": 307,
+     "materialien": 40,
      "clips": [
-      "Fortschritt",
-      "Leben"
+      "Leben",
+      "Fortschritt"
      ]
     },
     "lod2": {
      "pfad": "art/claude-cozy/infrastructure/base/models/homebase_lod2.glb",
-     "sha256": "3c83a5a41ef0d9f9b52192168494742a0207cbe80828c3a78abfbf0a8c5d272a",
+     "sha256": "3d016e63ab910e1586b33897a65e50cfda7ee315f51ad7b65214abb28fdbb677",
      "original_sha256": "ae2f926dad3853a8c60e373a3d7333325aa51720f7b5838a91b9c0a9c622b260",
-     "dreiecke": 22592,
+     "dreiecke": 57510,
      "original_dreiecke": 12088,
-     "kb": 1066,
+     "kb": 2244,
      "huelle": [
       [
-       -6.613,
-       -0.301,
+       -7.283,
+       -0.32,
        -17.055
       ],
       [
-       7.1,
-       12.292,
-       7.613
+       7.2,
+       13.471,
+       8.254
       ]
      ],
      "huelle_original": [
@@ -154,12 +160,12 @@
       "netze": 0,
       "clips": 0
      },
-     "offene_kanten": 236,
-     "knoten": 284,
-     "materialien": 31,
+     "offene_kanten": 44,
+     "knoten": 307,
+     "materialien": 40,
      "clips": [
-      "Fortschritt",
-      "Leben"
+      "Leben",
+      "Fortschritt"
      ]
     }
    }
