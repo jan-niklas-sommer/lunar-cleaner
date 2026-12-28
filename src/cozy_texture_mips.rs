@@ -1,0 +1,253 @@
+//! Complete filtered mip chains for the delivered Cozy PBR texture set.
+//!
+//! PNGs remain byte-identical in the asset package. The glTF loader assigns
+//! colorspace and addressing from the authored material; this plugin adds only
+//! the missing in-memory mip levels and trilinear/anisotropic filtering.
+use bevy::{
+    asset::AssetEvent,
+    image::ImageFilterMode,
+    prelude::*,
+    render::render_resource::{TextureDimension, TextureFormat},
+};
+use std::path::Path;
+
+pub struct CozyTextureMipsPlugin;
+impl Plugin for CozyTextureMipsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, prepare);
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Usage {
+    Color,
+    Normal,
+    Orm,
+}
+
+fn usage(path: &Path) -> Option<Usage> {
+    if path.parent()? != Path::new("claude_cozy/textures") {
+        return None;
+    }
+    let name = path.file_name()?.to_str()?;
+    if name.ends_with("_basecolor.png") || name.ends_with("_emissive.png") {
+        Some(Usage::Color)
+    } else if name.ends_with("_normal.png") {
+        Some(Usage::Normal)
+    } else if name.ends_with("_orm.png") {
+        Some(Usage::Orm)
+    } else {
+        None
+    }
+}
+
+fn srgb_to_lin(x: f32) -> f32 {
+    if x <= 0.04045 {
+        x / 12.92
+    } else {
+        ((x + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+fn lin_to_srgb(x: f32) -> f32 {
+    if x <= 0.0031308 {
+        x * 12.92
+    } else {
+        1.055 * x.powf(1. / 2.4) - 0.055
+    }
+}
+
+fn pixel(x: f32) -> u8 {
+    (x.clamp(0., 1.) * 255.).round() as u8
+}
+
+fn filter(p: [[u8; 4]; 4], kind: Usage, linear: &[f32; 256]) -> [u8; 4] {
+    let alpha: u32 = p.iter().map(|s| s[3] as u32).sum();
+    let mut out = [0, 0, 0, ((alpha + 2) / 4) as u8];
+    match kind {
+        Usage::Color => {
+            for c in 0..3 {
+                // Keep unassociated RGB under transparent pixels. In a partially
+                // covered block, only visible samples contribute to the color.
+                let v = if alpha == 0 {
+                    p.iter().map(|s| linear[s[c] as usize]).sum::<f32>() * 0.25
+                } else {
+                    p.iter()
+                        .map(|s| linear[s[c] as usize] * s[3] as f32)
+                        .sum::<f32>()
+                        / alpha as f32
+                };
+                out[c] = pixel(lin_to_srgb(v));
+            }
+        }
+        Usage::Normal => {
+            let sum = p.iter().fold(Vec3::ZERO, |acc, s| {
+                acc + Vec3::new(
+                    s[0] as f32 * 2. - 255.,
+                    s[1] as f32 * 2. - 255.,
+                    s[2] as f32 * 2. - 255.,
+                )
+            });
+            let n = sum.try_normalize().unwrap_or(Vec3::Z) * 0.5 + Vec3::splat(0.5);
+            [out[0], out[1], out[2]] = [pixel(n.x), pixel(n.y), pixel(n.z)];
+        }
+        Usage::Orm => {
+            for c in 0..3 {
+                out[c] = ((p.iter().map(|s| s[c] as u32).sum::<u32>() + 2) / 4) as u8;
+            }
+        }
+    }
+    out
+}
+
+/// The Bevy/DDS image data layout is sequential mip-major for one 2D layer.
+/// Keep mip zero untouched and append every square level down to 1x1.
+fn add_levels(data: &mut Vec<u8>, size: usize, kind: Usage) -> u32 {
+    debug_assert!(size.is_power_of_two() && data.len() == size * size * 4);
+    let linear = std::array::from_fn(|i| srgb_to_lin(i as f32 / 255.));
+    let mut w = size;
+    let mut start = 0usize;
+    let mut levels = 1u32;
+    // Bound fully by the geometric series: < 1/3 of the original pixel data.
+    data.reserve(size * size * 4 / 3);
+    while w > 1 {
+        let next_start = data.len();
+        for y in (0..w).step_by(2) {
+            for x in (0..w).step_by(2) {
+                let at = start + (y * w + x) * 4;
+                let block = [at, at + 4, at + w * 4, at + w * 4 + 4]
+                    .map(|i| data[i..i + 4].try_into().unwrap());
+                data.extend_from_slice(&filter(block, kind, &linear));
+            }
+        }
+        start = next_start;
+        w /= 2;
+        levels += 1;
+    }
+    levels
+}
+
+fn eligible(image: &Image, kind: Usage) -> bool {
+    let desc = &image.texture_descriptor;
+    let size = desc.size.width;
+    let expected = match kind {
+        Usage::Color => TextureFormat::Rgba8UnormSrgb,
+        Usage::Normal | Usage::Orm => TextureFormat::Rgba8Unorm,
+    };
+    desc.dimension == TextureDimension::D2
+        && desc.mip_level_count == 1
+        && desc.size.height == size
+        && desc.size.depth_or_array_layers == 1
+        && matches!(size, 512 | 1024)
+        && desc.format == expected
+        && image
+            .data
+            .as_ref()
+            .is_some_and(|d| d.len() == size as usize * size as usize * 4)
+}
+
+fn prepare(
+    mut changed: MessageReader<AssetEvent<Image>>,
+    server: Res<AssetServer>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for ev in changed.read() {
+        let id = match *ev {
+            AssetEvent::Added { id } | AssetEvent::Modified { id } => id,
+            _ => continue,
+        };
+        let Some(path) = server.get_path(id) else {
+            continue;
+        };
+        let Some(kind) = usage(path.path()) else {
+            continue;
+        };
+        // Assets::get_mut emits Modified even when the caller doesn't mutate.
+        // Check the completed chain (and every other guard) immutably first.
+        // Never generate another event for our own already processed assets.
+        if !images.get(id).is_some_and(|img| eligible(img, kind)) {
+            continue;
+        }
+        let Some(img) = images.get_mut(id) else {
+            continue;
+        };
+        let size = img.texture_descriptor.size.width as usize;
+        let levels = add_levels(img.data.as_mut().unwrap(), size, kind);
+        img.texture_descriptor.mip_level_count = levels;
+        // The glTF loader has already created a descriptor using the original
+        // wrap/clamp modes. Mutate filters only; never replace the descriptor.
+        let sampler = img.sampler.get_or_init_descriptor();
+        sampler.set_filter(ImageFilterMode::Linear);
+        sampler.lod_max_clamp = (levels - 1) as f32;
+        // All three filters are now linear, satisfying the sampler constraint.
+        // 4x keeps the cost bounded even for the dense landscape.
+        if sampler.compare.is_none() {
+            sampler.anisotropy_clamp = 4;
+        }
+        info!("COZY_TEXTURE_MIPS {path}: {levels} levels ({size}..1), {kind:?}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_delivery_pbr_paths_are_selected() {
+        for (name, expected) in [
+            ("holz_basecolor.png", Usage::Color),
+            ("fenster_emissive.png", Usage::Color),
+            ("holz_normal.png", Usage::Normal),
+            ("birkenlaub_orm.png", Usage::Orm),
+        ] {
+            assert_eq!(
+                usage(&Path::new("claude_cozy/textures").join(name)),
+                Some(expected)
+            );
+        }
+        assert_eq!(usage(Path::new("materials/trims/station/normal.png")), None);
+        assert_eq!(usage(Path::new("claude_cozy/textures/unknown.png")), None);
+        assert_eq!(usage(Path::new("claude_fx/holz_basecolor.png")), None);
+    }
+
+    #[test]
+    fn filters_work_in_correct_spaces() {
+        let lut = std::array::from_fn(|i| srgb_to_lin(i as f32 / 255.));
+        let block = [
+            [0, 0, 0, 255],
+            [255, 255, 255, 255],
+            [0, 0, 0, 255],
+            [255, 255, 255, 255],
+        ];
+        assert_eq!(filter(block, Usage::Color, &lut), [188, 188, 188, 255]);
+        assert_eq!(filter(block, Usage::Orm, &lut), [128, 128, 128, 255]);
+        let edge = [
+            [255, 40, 0, 255],
+            [0, 0, 255, 0],
+            [0, 0, 255, 0],
+            [0, 0, 255, 0],
+        ];
+        assert_eq!(filter(edge, Usage::Color, &lut), [255, 40, 0, 64]);
+        let normals = [
+            [255, 128, 128, 255],
+            [0, 128, 128, 255],
+            [127, 127, 255, 255],
+            [128, 127, 255, 255],
+        ];
+        let n = filter(normals, Usage::Normal, &lut);
+        assert!(n[2] >= 254 && (126..=129).contains(&n[0]));
+    }
+
+    #[test]
+    fn mip_zero_unchanged_and_full_chain_through_single_pixel() {
+        for size in [512usize, 1024] {
+            let base = [50u8, 100, 150, 255].repeat(size * size);
+            let mut data = base.clone();
+            let levels = add_levels(&mut data, size, Usage::Orm);
+            assert_eq!(levels, size.ilog2() + 1);
+            assert_eq!(data.len(), (size * size * 4 - 1) / 3 * 4);
+            assert_eq!(&data[..base.len()], &base);
+            assert_eq!(&data[data.len() - 4..], &[50, 100, 150, 255]);
+        }
+    }
+}
