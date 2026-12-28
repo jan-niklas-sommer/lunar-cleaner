@@ -34,6 +34,19 @@ pub(super) fn allowed(
     }
     !world.support.blocked(s.ground_position())
 }
+impl Work {
+    /// Steering changes vehicle-relative bearings, not a held world direction.
+    /// Rotate both ends of a tracked slew together, including across +/-pi.
+    pub(super) fn compensate_turn(&mut self, yaw: f64) {
+        if self.mode == Mode::Auto && self.tracker.goal.is_some() {
+            self.tracker.yaw = wrap_yaw(self.tracker.yaw - yaw);
+        } else if self.mode != Mode::Manual {
+            return;
+        }
+        self.lateral = wrap_yaw(self.lateral - yaw);
+    }
+}
+
 impl Fleet {
     pub(super) fn step(
         &mut self,
@@ -130,9 +143,8 @@ impl Fleet {
                 (self.speed / movement_settings().walk_speed_m_s).clamp(-1., 1.)
             };
             let yaw = input.steer * p.turn_rad_s * h * authority;
-            if p.aim_m > 0. && self.work.mode == Mode::Manual {
-                // Hold world azimuth while driving around a building.
-                self.work.lateral = wrap_yaw(self.work.lateral - yaw);
+            if p.aim_m > 0. && yaw != 0. {
+                self.work.compensate_turn(yaw);
             }
             self.heading = tangent(
                 self.heading * yaw.cos() + self.heading.cross(self.dir) * yaw.sin(),
@@ -192,13 +204,6 @@ impl Fleet {
                     .push(self.work.shot(self.dir, self.heading));
             }
         }
-        // Ease the chase view out to keep the actual outlet and footprint
-        // together. The original UFO camera and axis stay independent.
-        let working = matches!(i, 2 | HOVER)
-            && self.work.mode == Mode::Auto
-            && self.altitude <= p.work_altitude_m;
-        self.framing += (f64::from(working as u8) - self.framing)
-            * (1. - (-dt * self.profiles.manual_slew_rad_s * 3.).exp());
         if self.work.active {
             self.elapsed += dt;
         } else {
@@ -344,8 +349,6 @@ impl Fleet {
         camera: &mut Transform,
         play: &GlobePlay,
     ) {
-        let i = self.index.unwrap();
-        let p = &self.profiles.tiers[i];
         pilot.dir = self.dir;
         pilot.heading = self.heading;
         pilot.frame =
@@ -355,55 +358,51 @@ impl Fleet {
         stream
             .set_observers(&[pilot.dir])
             .expect("vehicle observer");
-        if self.manual_roof() {
-            *camera = self.gun_view(world, pilot.frame, &play.frost);
-            return;
-        }
-        let (s, c) = self.orbit.sin_cos();
-        let back = -self.heading * c - self.heading.cross(self.dir) * s;
+        *camera = if self.manual_roof() {
+            self.gun_view(world, pilot.frame, &play.frost)
+        } else {
+            self.chase_view(pilot.frame, |at| surface(world, &play.frost, at))
+        };
+    }
+
+    /// Keep the driver's view independent of search, target and pulse state.
+    pub(super) fn chase_view(
+        &self,
+        frame: LocalFrame,
+        ground_at: impl Fn(DVec3) -> DVec3,
+    ) -> Transform {
+        let i = self.index.unwrap();
+        let p = &self.profiles.tiers[i];
+        let back = -target::bearing(self.dir, self.heading, self.orbit);
         let pitch = (if i == UFO { 0.34 } else { 0.40 } + self.tilt).clamp(0.08, 1.34);
-        let base = surface(world, &play.frost, self.dir);
-        let mut focus = DVec3::ZERO;
-        let mut widen = 0.;
-        if self.framing > 0. && i != UFO {
-            let at = self.work.target(p, self.dir, self.heading);
-            let delta = self
-                .work
-                .aim_body
-                .unwrap_or_else(|| surface(world, &play.frost, at))
-                - base
-                - self.dir * self.altitude;
-            // Automatic mode keeps the cab and the selected roof in frame.
-            focus = (delta.reject_from_normalized(self.dir) * 0.43
-                + self.dir * delta.dot(self.dir) * 0.34)
-                .clamp_length_max(p.camera_m * 0.54)
-                * self.framing;
-            widen = (delta.length() * 0.57 + p.width_m * 0.17 - p.camera_m)
-                .clamp(0., p.camera_m * 0.72)
-                * self.framing;
-        }
+        let base = ground_at(self.dir);
         let distance = if i == UFO {
             p.camera_m + self.altitude.min(p.work_altitude_m) * 0.78
         } else {
-            p.camera_m + widen
+            p.camera_m
         };
         let mut eye = base
-            + focus
             + back * distance * pitch.cos()
             + self.dir * (self.altitude + distance * pitch.sin());
-        let local_ground = surface(world, &play.frost, eye.normalize());
+        let local_ground = ground_at(eye.normalize());
         if eye.length() < local_ground.length() + self.profiles.clearance_m {
             eye = local_ground + eye.normalize() * self.profiles.clearance_m;
         }
         let look = if i == UFO {
             base + self.dir * self.altitude * 0.60
         } else {
-            base + focus
-                + self.dir * (self.altitude * (0.78 + 0.12 * self.framing) + p.camera_m * 0.11)
-                - back * p.camera_m * (0.31 - 0.18 * self.framing)
+            base + self.dir * (self.altitude * 0.78 + p.camera_m * 0.11) - back * p.camera_m * 0.31
         };
-        *camera = Transform::from_translation(pilot.frame.body_to_local(eye).as_vec3())
-            .looking_at(pilot.frame.body_to_local(look).as_vec3(), Vec3::Y);
+        Transform::from_translation(frame.body_to_local(eye).as_vec3())
+            .looking_at(frame.body_to_local(look).as_vec3(), Vec3::Y)
+    }
+
+    pub(super) fn seat_view(&self, seat: Transform) -> Transform {
+        Transform::from_translation(seat.translation).with_rotation(
+            seat.rotation
+                * Quat::from_rotation_y(-self.orbit as f32)
+                * Quat::from_rotation_x(-self.tilt as f32 - 0.18),
+        )
     }
 }
 
@@ -421,12 +420,18 @@ pub(super) fn driver_view(
     mut original: Local<Option<f32>>,
 ) {
     let inside = f.driven && f.cockpit && !f.menu;
-    if let Projection::Perspective(lens) = &mut **lens {
-        if inside {
-            original.get_or_insert(lens.fov);
-            lens.fov = std::f32::consts::FRAC_PI_3;
-        } else if let Some(old) = original.take() {
-            lens.fov = old;
+    if let Projection::Perspective(current) = &**lens {
+        let fov = if inside {
+            original.get_or_insert(current.fov);
+            std::f32::consts::FRAC_PI_3
+        } else {
+            original.take().unwrap_or(current.fov)
+        };
+        // Do not flag the projection as changed every frame in the seat.
+        if current.fov != fov
+            && let Projection::Perspective(next) = &mut **lens
+        {
+            next.fov = fov;
         }
     }
     if !inside || f.manual_roof() {
@@ -436,7 +441,7 @@ pub(super) fn driver_view(
         return;
     };
     let anchor = cached
-        .filter(|(e, _)| *e == root)
+        .filter(|(e, anchor)| *e == root && nodes.contains(*anchor))
         .map(|(_, a)| a)
         .or_else(|| {
             children
@@ -453,15 +458,12 @@ pub(super) fn driver_view(
     let mut at = parent.parent();
     while at != root {
         let Ok((_, joint, parent)) = nodes.get(at) else {
-            break;
+            // A partially loaded parent chain is not a valid seat pose.
+            *cached = None;
+            return;
         };
         local = joint.mul_transform(local);
         at = parent.parent();
     }
-    let seat = pose.mul_transform(local);
-    **camera = Transform::from_translation(seat.translation).with_rotation(
-        seat.rotation
-            * Quat::from_rotation_y(-f.orbit as f32)
-            * Quat::from_rotation_x(-f.tilt as f32 - 0.18),
-    );
+    **camera = f.seat_view(pose.mul_transform(local));
 }
