@@ -727,6 +727,34 @@ fn make_snow_mesh(rest: &[SnowVertex]) -> Mesh {
     mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1., 1., 1., 1.]; rest.len()]);
     mesh
 }
+// Install the private animated shell and its coverage-aware contact tag in
+// the same system step. Untouched source assets do not use the generated
+// shader coverage channel, and unrelated caps/icicles never call this helper.
+fn install_animated_snow_mesh(
+    meshes: &mut Assets<Mesh>,
+    mesh3d: &mut Mesh3d,
+    contact: Option<&mut SceneContactTag>,
+    rest: &[SnowVertex],
+) -> Handle<Mesh> {
+    let mesh = make_snow_mesh(rest);
+    let coverage_populated = matches!(
+        mesh.attribute(Mesh::ATTRIBUTE_COLOR),
+        Some(VertexAttributeValues::Float32x4(colors))
+            if !colors.is_empty() && colors.len() == rest.len()
+    );
+    let handle = meshes.add(mesh);
+    mesh3d.0 = handle.clone();
+    if coverage_populated {
+        if let Some(tag) = contact {
+            // Preserve the verified direct surface identity. An untagged or
+            // solid mesh is not made thawable by animation alone.
+            if let SceneContactTag::SnowSurface(id) = *tag {
+                *tag = SceneContactTag::ShaderVertexAlpha(id);
+            }
+        }
+    }
+    handle
+}
 fn bilinear_mask(bytes: &[u8], world: Vec2) -> f32 {
     if world.x < -HALF || world.x >= HALF || world.y < -HALF || world.y >= HALF {
         return 1.;
@@ -925,7 +953,14 @@ fn update_normal_snow(
     atlas: Res<LocalFrostMask>,
     images: Res<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut snow: Query<(&mut Mesh3d, &mut LocalSnowMesh), With<LocalSnowMesh>>,
+    mut snow: Query<
+        (
+            &mut Mesh3d,
+            &mut LocalSnowMesh,
+            Option<&mut SceneContactTag>,
+        ),
+        With<LocalSnowMesh>,
+    >,
     children: Query<&Children>,
     base_meshes: Query<(&Mesh3d, &GlobalTransform), Without<LocalSnowMesh>>,
 ) {
@@ -934,7 +969,7 @@ fn update_normal_snow(
     };
     let mut touched = 0;
     let mut vertices = 0;
-    for (mut mesh3d, mut s) in &mut snow {
+    for (mut mesh3d, mut s, mut contact) in &mut snow {
         let (plane, from_plane) = (s.support_from_mesh, s.mesh_from_support);
         if s.revision != patch.revision {
             let dirty = if patch.revision == s.revision + 1 {
@@ -974,8 +1009,12 @@ fn update_normal_snow(
                     } else {
                         vec![0.; rest.len()]
                     };
-                    let h = meshes.add(make_snow_mesh(&rest));
-                    mesh3d.0 = h.clone();
+                    let h = install_animated_snow_mesh(
+                        &mut meshes,
+                        &mut mesh3d,
+                        contact.as_deref_mut(),
+                        &rest,
+                    );
                     let count = rest.len();
                     s.animated = Some(AnimatedSnow {
                         handle: h,
@@ -1335,6 +1374,56 @@ mod tests {
             ),
             Some(SceneContactTag::SolidBlocker)
         );
+    }
+    #[test]
+    fn actual_generated_snow_asset_promotes_only_existing_snow_tag() {
+        let rest = [Vec3::ZERO, Vec3::X, Vec3::Z].map(|p| SnowVertex {
+            p,
+            n: Vec3::Y,
+            uv: Vec2::ZERO,
+            tangent: Vec4::new(1., 0., 0., 1.),
+        });
+        let mut meshes = Assets::<Mesh>::default();
+        let mut authored = make_snow_mesh(&rest);
+        authored.remove_attribute(Mesh::ATTRIBUTE_COLOR);
+        let source = meshes.add(authored);
+        let mut mesh3d = Mesh3d(source.clone());
+        let mut contact = SceneContactTag::SnowSurface(42);
+        assert!(
+            meshes
+                .get(&source)
+                .unwrap()
+                .attribute(Mesh::ATTRIBUTE_COLOR)
+                .is_none()
+        );
+        assert_eq!(contact, SceneContactTag::SnowSurface(42));
+        let animated =
+            install_animated_snow_mesh(&mut meshes, &mut mesh3d, Some(&mut contact), &rest);
+        assert_eq!(mesh3d.0, animated);
+        assert_ne!(animated, source);
+        assert_eq!(contact, SceneContactTag::ShaderVertexAlpha(42));
+        assert!(
+            matches!(meshes.get(&animated).unwrap().attribute(Mesh::ATTRIBUTE_COLOR),
+            Some(VertexAttributeValues::Float32x4(colors)) if colors.len()==3 && colors.iter().all(|c|c[3]==1.))
+        );
+        assert!(
+            meshes
+                .get(&source)
+                .unwrap()
+                .attribute(Mesh::ATTRIBUTE_COLOR)
+                .is_none()
+        );
+        // Subsequent installation preserves identity; opaque non-snow tags
+        // never become local snow just because a mesh happens to have colors.
+        install_animated_snow_mesh(&mut meshes, &mut mesh3d, Some(&mut contact), &rest);
+        assert_eq!(contact, SceneContactTag::ShaderVertexAlpha(42));
+        let mut blocker = SceneContactTag::SolidBlocker;
+        install_animated_snow_mesh(&mut meshes, &mut mesh3d, Some(&mut blocker), &rest);
+        assert_eq!(blocker, SceneContactTag::SolidBlocker);
+        install_animated_snow_mesh(&mut meshes, &mut mesh3d, None, &rest);
+        let mut untouched = SceneContactTag::SnowSurface(13);
+        install_animated_snow_mesh(&mut meshes, &mut mesh3d, Some(&mut untouched), &[]);
+        assert_eq!(untouched, SceneContactTag::SnowSurface(13));
     }
     #[test]
     fn tilted_surface_shrinks_only_along_support_normal() {
