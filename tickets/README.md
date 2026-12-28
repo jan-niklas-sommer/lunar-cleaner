@@ -46,11 +46,22 @@ E247 bleibt der Vertical Slice. Nach den vorhandenen Systemverträgen folgen geb
 | --- | --- |
 | [E265 · Waldplanet: Einziger produktiver Spielstart, Menü, HUD und Eingabe](E265.md) | E247 |
 | [E266 · Waldplanet: Alle 14 Werkzeuge im flächenbasierten Hauptspiel anbinden](E266.md) | E247 |
-| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 |
+| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 E272 E273 E274 |
 | [E268 · Waldplanet: Wald-Automation, Homebase-Infrastruktur und Versorgung](E268.md) | E247 E267 |
 | [E269 · Waldplanet: Flächenwirtschaft, Forschung und vollständiger Incremental-Fortschritt](E269.md) | E248 E266 E268 |
 | [E270 · Waldplanet: vollständiger Spiel-, Fahrzeug- und UI-Klang](E270.md) | E247 E267 E268 |
-| [E271 · Waldplanet: Produktiver Waldplanet-Build, Versionsgrenzen und Release-Sicherheit](E271.md) | E265 E269 E270 E249 E256 |
+| [E271 · Waldplanet: Produktiver Waldplanet-Build, Versionsgrenzen und Release-Sicherheit](E271.md) | E265 E269 E270 E249 E256 E275 |
+
+### Waldplanet · neues Fahrzeug-Schmelzkonzept (Auftraggeber 28.12.2026)
+
+Bündige Frontheizer, einzigartige fiktive Schnee-Wärmegeräte je Fahrzeug, Auto/Manuell/Aus und UFO als finale fünfte Stufe. E267 integriert, E275 ist zusätzlicher Abschlussgate für E271.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E272 · Waldplanet: Kompakte Front-Heizmodule und Fahrzeugfreiheit](E272.md) | E241 |
+| [E273 · Waldplanet: Fahrzeuge: individuelle Schneeschmelzgeräte mit Automatik und Spielersteuerung](E273.md) | E247 |
+| [E274 · Waldplanet: UFO als finale Fahrzeugstufe statt bisherigem Raumschiff](E274.md) | E247 |
+| [E275 · Waldplanet: Fahrzeug-Tiers, Arbeitsleistung und befriedigende Late-Game-Skalierung](E275.md) | E267 E269 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.

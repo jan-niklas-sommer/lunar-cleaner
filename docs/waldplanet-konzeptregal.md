@@ -9,7 +9,7 @@
 | Incremental-Herzstück | Vom 0,01-m²-Hauch über ersten Kauf, stärkere Werkzeuge zu immer größeren sichtbaren Fortschritten. Nur neuer Anteil zahlt; feine UI zeigt auch erste Zentimeter. Regionale 98-%-Regel/Bonus bewusst auf Waldflächen prüfen. | E247, E248, E266, E269 |
 | Karte & Wiederherstellung | Restflächen finden, Partnerpings, zusammenhängende Wege, Dorfmeilensteine, warme Fenster, Album/Zeitraffer und befriedigender Sieg. | E244, E248, E265, E269 |
 | Alle Originalwerkzeuge | 14 Stufen, Modelle/Hände/Anker, echte Verwendung, ansprechende VFX und hochwertiger Sound. Stabile IDs, keine bloßen Prototypstrahlen. | E260–E263, E266, E270 |
-| Mobilität | Jetpack, fünf ursprüngliche Fahrzeuge, eigene Cockpits, Fahrgefühl und hochwertige Firing Order-Motoren, sinnvolle Arbeit/Transport, Mitfahrt/Bergung. | E267, E270 |
+| Mobilität | Jetpack, fünf Fahrzeugstufen (das frühere Raumschiff wird zum UFO), eigene Cockpits, Fahrgefühl und hochwertige Firing Order-Motoren, sinnvolle Arbeit/Transport, Mitfahrt/Bergung. | E267, E270 |
 | Homebase, Werkstatt & Forschung | Belohnende Freischaltungen, Garagen, Lager, Upgrades, erkennbare neue Funktionen und Forschung nach echtem Flächennutzen. | E268, E269 |
 | Logistik & Helfer | Erreichbare und sinnvoll platzierte Anlagen, Gas/Solar/Akku mit echten Ressourcen, automatisierte Restschneeflächen, keine doppelte Bilanz. | E268 |
 | Solo/Koop | Gemeinsames Konto und Welt, Sitz/Anlagen/Käufe, Rejoin, sichere versionsgebundene Saves, Hostautorität; kein weitergepflegter Voxelmodus. | E249, E265, E267–E269 |
