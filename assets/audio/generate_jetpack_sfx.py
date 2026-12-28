@@ -1,7 +1,7 @@
-"""Original jetpack SFX. Run python assets/audio/generate_jetpack_sfx.py with NumPy."""
+"""Foley jetpack from a gas-torch light, nozzle and pressure response."""
 import numpy as np
 
-from world.generate_motion_sfx import SR, TAU, band, save
+from world.foley_dsp import SR, TAU, add, band, bed, clip, save
 
 
 def pulse(t, onset, attack, decay):
@@ -9,35 +9,39 @@ def pulse(t, onset, attack, decay):
     return -np.expm1(-age / attack) * np.exp(-age / decay)
 
 
-def plume(rng, t):
-    # Independent Fourier textures for chamber turbulence, the mixing layer
-    # and hot gas tearing at the nozzle lip. Pressure fluctuations break up
-    # the broadband hiss in short correlated bursts.
-    n = len(t)
-    chamber = band(rng, n, 88, .61) + .64 * band(rng, n, 196, .56)
-    shear = band(rng, n, 524, .89) + .60 * band(rng, n, 1140, .66)
-    rip = band(rng, n, 2520, .67) + .54 * band(rng, n, 4860, .51)
-    pressure = .62 * band(rng, n, 62, .68) + .38 * band(rng, n, 216, .5)
-    return chamber, shear, rip * (.73 + .59 * np.maximum(pressure, 0.))
+def exhaust(rng, n, start, rate):
+    """Two turbulent nozzles, pressure fluctuations and the hot mixing layer."""
+    fire = bed("blow", n, 69, 6200, rate=rate, start=start, tilt=.86)
+    chamber = band(rng, n, 84, .60) + .42 * band(rng, n, 166, .57)
+    shear = band(rng, n, 661, .86) + .54 * band(rng, n, 1500, .54)
+    pressure = .68 * band(rng, n, 49, .60) + .32 * band(rng, n, 172, .57)
+    rip = band(rng, n, 2900, .62) + .54 * band(rng, n, 4930, .48)
+    return fire, chamber, shear, rip * (.65 + .52 * np.maximum(pressure, 0.))
 
 
 def ignite():
-    # The mixer ramps up sustained thrust over the first few tenths of a
-    # second. Start with a compressive front followed by rapid rarefaction,
-    # then open the exhaust into a dense, widening roar above that loop.
+    # Tighten the valve-to-flame delay for the input cue. A pressure wave
+    # reaches the player before the full roar overlaps the thrust loop.
     rng = np.random.default_rng(141)
     n = round(.32 * SR)
     t = np.arange(n) / SR
-    chamber, shear, rip = plume(rng, t)
+    fire, chamber, shear, rip = exhaust(rng, n, .03, .76)
+    onset = clip("flame", 66, 10400, rate=1.27)
+    # Locate the rise from gas flow to combustion in this particular take.
+    frame = 192
+    level = np.std(onset[:len(onset)//frame*frame].reshape(-1, frame), axis=1)
+    start = max(0, np.argmax(level > .67 * level.max()) * frame - round(.012 * SR))
+    y = np.zeros(n)
+    add(y, onset[start:], gain=.80)
     age = np.maximum(0., t - .008)
-    front = -np.expm1(-age / .00036) * (1. - age / .0033) * np.exp(-age / .0033)
-    y = 2.8 * front + .26 * rip * pulse(t, 0., .001, .011)
-    y += 1.11 * chamber * pulse(t, .008, .004, .173)
-    y += .75 * band(rng, n, 69, .43) * pulse(t, .014, .014, .091)
-    y += .75 * shear * pulse(t, .009, .019, .222)
-    y += .66 * rip * pulse(t, .014, .034, .198)
-    y += .62 * band(rng, n, 315, .76) * pulse(t, .046, .034, .166)
-    y *= np.clip((.32 - t) / .046, 0., 1.)
+    wavefront = (1 - age / .0038) * np.exp(-age / .0038)
+    y += 4.1 * wavefront * -np.expm1(-age / .00036)
+    y += 1.46 * chamber * pulse(t, .008, .004, .218)
+    y += .41 * band(rng, n, 212, .76) * pulse(t, .008, .004, .068)
+    y += .87 * fire * pulse(t, .010, .013, .18)
+    y += .68 * shear * pulse(t, .018, .029, .146)
+    y += .54 * rip * pulse(t, .022, .021, .162)
+    y *= np.clip((.32 - t) / .088, 0., 1.)
     save("jetpack_ignite", y, False, .72, .15941)
 
 
@@ -45,32 +49,34 @@ def thrust():
     rng = np.random.default_rng(147)
     n = round(1.4 * SR)
     p = TAU * np.arange(n) / n
-    # Integer cycles at the loop boundary. The two nozzle beds pulse
-    # independently above a common low chamber rumble.
-    pressure = 1. + .066*np.sin(5*p) + .038*np.sin(17*p)
-    chamber = .83*band(rng,n,158,.43) + .39*np.sin(126*p+.33*np.sin(6*p))
-    left = (.64+.09*np.cos(23*p))*band(rng,n,625,1.05)
-    right = (.48+.08*np.cos(29*p))*band(rng,n,1760,.94)
-    air = .24*band(rng,n,4800,.6)
-    save("jetpack_thrust", pressure*(chamber+left+right)+air, True, .72, .17697)
+    fire, chamber, shear, rip = exhaust(rng, n, .27, .93)
+    # One chamber shared by the two jets, separate pressure fluctuations.
+    left = (.66 + .11 * np.cos(23 * p)) * fire
+    right = (.49 + .08 * np.cos(29 * p)) * shear
+    y = (.64 + .06 * np.sin(5 * p)) * chamber + left + right + .32 * rip
+    save("jetpack_thrust", y, True, .72, .17697)
 
 
 def cool():
-    # The existing thrust loop retires with a 43 ms time constant. Let the
-    # flame collapse on top of it. The bright edge goes first, leaving only
-    # residual chamber turbulence and no second ignition or latch.
+    # The mixer releases thrust with a 43 ms time constant. Hot exhaust
+    # disappears rapidly, then the pressure in the chamber settles.
     rng = np.random.default_rng(149)
     n = round(.175 * SR)
     t = np.arange(n) / SR
-    chamber, shear, rip = plume(rng, t)
-    y = .78 * rip * pulse(t, 0., .003, .031)
-    y += .88 * shear * pulse(t, 0., .004, .048)
-    y += .55 * chamber * pulse(t, 0., .004, .062)
+    fire, chamber, shear, rip = exhaust(rng, n, .82, .62)
+    y = .88 * rip * pulse(t, 0., .003, .027)
+    y += .61 * shear * pulse(t, 0., .004, .039)
+    y += .62 * fire * pulse(t, 0., .002, .047)
+    y += .45 * chamber * pulse(t, 0., .005, .051)
     y *= np.clip((.175 - t) / .052, 0., 1.)
     save("jetpack_cool", y, False, .56, .108)
 
 
-if __name__ == "__main__":
+def main():
     ignite()
     thrust()
     cool()
+
+
+if __name__ == "__main__":
+    main()

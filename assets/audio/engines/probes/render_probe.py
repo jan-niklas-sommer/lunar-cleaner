@@ -1,5 +1,5 @@
-"""Offline-Mischhorprobe aus den ORIGINAL-Firing-Order-WAVs.
-Kein Mitschnitt des laufenden Spiels, keine Menschliche Hörabnahme.
+"""Offline-Mischhörprobe aus Firing Order und der bearbeiteten Motorbank.
+Simulierte Fahrt mit vorgegebenem Drehzahlverlauf.
 python assets/audio/engines/probes/render_probe.py [--source /pfad/engines]
 Die gleichen Last-/Schub-/Kabinenebenen und ein definierter Laufweg;
 lineare Interpolation und ähnliche Pegelbudgets, keine exakte Bevy-Laufzeit. Standardbibliothek.

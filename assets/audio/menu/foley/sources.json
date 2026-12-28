@@ -1,0 +1,82 @@
+{
+  "trigger": {
+    "title": "Trigger switch",
+    "author": "Breviceps",
+    "source": "https://freesound.org/people/Breviceps/sounds/457036/",
+    "via": "https://cdn.freesound.org/previews/457/457036_9159316-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 0,
+    "frames": 6624,
+    "sha256": "ef9d458d703f3cca0f8b072c9f328e09ba72687af40e2078fbc8d2bae4bf82ba"
+  },
+  "toggle": {
+    "title": "Push Toggle Switch 1",
+    "author": "cookies+policy",
+    "source": "https://freesound.org/people/cookies%2Bpolicy/sounds/556630/",
+    "via": "https://cdn.freesound.org/previews/556/556630_10713160-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 16512,
+    "frames": 5280,
+    "sha256": "cdecbcd90c28b10e74c7e90aa0c4d282cdfd3b83d140f3ee3d3bd40030042349"
+  },
+  "latch": {
+    "title": "Boombox cassette buttons",
+    "author": "DSAron",
+    "source": "https://freesound.org/people/DSAron/sounds/796610/",
+    "via": "https://cdn.freesound.org/previews/796/796610_5334486-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 49824,
+    "frames": 10176,
+    "sha256": "deaa4a1720232ce7b0f5f0ebb3fdfb2815e3d04a077b7b74650ab50733486bd7"
+  },
+  "reset": {
+    "title": "Boombox cassette buttons",
+    "author": "DSAron",
+    "source": "https://freesound.org/people/DSAron/sounds/796610/",
+    "via": "https://cdn.freesound.org/previews/796/796610_5334486-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 69312,
+    "frames": 4896,
+    "sha256": "bcec1dd3352b1bd90570eea9a9804443155f3d545696ea81299caae08b58e594"
+  },
+  "eject": {
+    "title": "Boombox cassette buttons",
+    "author": "DSAron",
+    "source": "https://freesound.org/people/DSAron/sounds/796610/",
+    "via": "https://cdn.freesound.org/previews/796/796610_5334486-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 163440,
+    "frames": 8304,
+    "sha256": "73ff858cb200eff1a3a3dccee6ff8218e4a58fb8b6bcd282d2d2ba8a1f20b6c1"
+  },
+  "relay": {
+    "title": "Boombox cassette buttons",
+    "author": "DSAron",
+    "source": "https://freesound.org/people/DSAron/sounds/796610/",
+    "via": "https://cdn.freesound.org/previews/796/796610_5334486-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 203760,
+    "frames": 7440,
+    "sha256": "55bd98102747445e0c2d9ba5ac5ec7bf84e6ccf0588c78d98dc5afb6d0e46fe1"
+  },
+  "coin": {
+    "title": "Coin_Drop_With_Coins",
+    "author": "Mediasaur",
+    "source": "https://freesound.org/people/Mediasaur/sounds/788073/",
+    "via": "https://cdn.freesound.org/previews/788/788073_10164671-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 0,
+    "frames": 8160,
+    "sha256": "3f0babd2a698df87f3526c218af21930c88cc83cd592d7923a10de07bd4ae197"
+  },
+  "tick": {
+    "title": "ice sounds 10.wav",
+    "author": "creeeeak",
+    "source": "https://freesound.org/people/creeeeak/sounds/437324/",
+    "via": "https://cdn.freesound.org/previews/437/437324_3160531-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 3600,
+    "frames": 2640,
+    "sha256": "73173b1af25c0f15b476e13889664f733aaa5057e8a6eeba9bb01876de94f213"
+  }
+}

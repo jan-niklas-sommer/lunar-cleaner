@@ -1,0 +1,182 @@
+{
+  "breath": {
+    "title": "Exhale",
+    "author": "SoundsAreGr8",
+    "source": "https://freesound.org/s/340985/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z73NB4EVF8RFBQ9T4G1Z79",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 2160,
+    "frames": 19200,
+    "sha256": "582b1c331f0b1b7b8244dff08b1834a0cd96a206888000cc84167d7b4727eb13"
+  },
+  "blow": {
+    "title": "Blowing out candle",
+    "author": "Reitanna",
+    "source": "https://freesound.org/s/242867/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z760EMF8DBH1A3TAFNW194",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 9840,
+    "frames": 16656,
+    "sha256": "5eee923ab8e3af6fda3a80581284e03147f4ef100f70e528506e5e25dd632818"
+  },
+  "chert": {
+    "title": "Tiny Hammer on Stone",
+    "author": "meggiepie",
+    "source": "https://freesound.org/s/389692/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7AFDHES491XHV70G9CC79",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 71040,
+    "frames": 7200,
+    "sha256": "740e7db85b0584e9b14139dd599c7c1195fb8b8dd36b4b0daa9aad80a6ede66b"
+  },
+  "steel": {
+    "title": "Steel On Steel Impacts Many",
+    "author": "mickyman5000",
+    "source": "https://freesound.org/s/340493/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7MB41E3H9KSK1ZGYQY7PK",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 37920,
+    "frames": 11040,
+    "sha256": "ae3209e482d08a49aa0d37e2533cdc43130b1c3411d76fa5fbaa86f81b1dc685"
+  },
+  "striker": {
+    "title": "Torch - Ignition tool scratch",
+    "author": "ldezem",
+    "source": "https://freesound.org/s/386381/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7MN78FQYSTP25MJD2S6J8",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 240,
+    "frames": 11856,
+    "sha256": "217d6c24fe9df142b9562a47a29fa633acf48ced1df14c663675dfb22d840d15"
+  },
+  "lighter": {
+    "title": "Lighter",
+    "author": "Kodack",
+    "source": "https://freesound.org/s/256308/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NTSKEE6VQ5A4DCGE7WQ8",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 15648,
+    "frames": 32640,
+    "sha256": "cfe39cedbd76c124c5ccf9609baef2306adcab7342d5c95dd5fd14d25a216aee"
+  },
+  "catch": {
+    "title": "Start a fire",
+    "author": "lifehappenedtome",
+    "source": "https://freesound.org/s/434537/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NV17FJ5REXN9Z6JNE0ZA",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 17760,
+    "frames": 64800,
+    "sha256": "45c86ff3914e412159eb290f8ab752c0f202909db58e45278437b5284b51129a"
+  },
+  "gas": {
+    "title": "Gas stove",
+    "author": "derjuli",
+    "source": "https://freesound.org/s/426225/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NTRKE38A1EWRMT9GH0H3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 188160,
+    "frames": 117600,
+    "sha256": "cc151d854c981766a8d3cc30ff420c6e7a9523f159e6630881cb4d3aae298a4f"
+  },
+  "burn": {
+    "title": "Gas Torch Burn",
+    "author": "SyntaxSeed (OfItAll)",
+    "source": "https://freesound.org/s/244230/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NWVDF4GVV3P0B3V67TBP",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 152640,
+    "frames": 216000,
+    "sha256": "3cac29540ec8303c14dc7b8765326751c408567e03bdb0218372c667d344a10a"
+  },
+  "torch": {
+    "title": "Gas Torch Light",
+    "author": "SyntaxSeed (OfItAll)",
+    "source": "https://freesound.org/s/244229/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NWSQFKGBTRT0CZ84N16G",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 405120,
+    "frames": 199200,
+    "sha256": "6765112a7281a8ce58f8d6663ad7f4e33abfbd38feb4527649c849c42e0a63fa"
+  },
+  "flare": {
+    "title": "Gas Torch Light",
+    "author": "SyntaxSeed (OfItAll)",
+    "source": "https://freesound.org/s/244229/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NWSQFKGBTRT0CZ84N16G",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 206400,
+    "frames": 25440,
+    "sha256": "d798af2a9896a4021c7f096a48134ffbb5ddfbd3070a63072fcdb333ffdbd8f7"
+  },
+  "wood": {
+    "title": "Fire Wood Crackle Dry",
+    "author": "29chaza",
+    "source": "https://freesound.org/s/418274/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6NWA2EYJACXG3NKKWSH5X",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 440160,
+    "frames": 144000,
+    "sha256": "77659d86995325845a97681e520de239a1af179336b23a5a39869c2748fa4a93"
+  },
+  "boiling": {
+    "title": "Boiling water",
+    "author": "xenognosis",
+    "source": "https://freesound.org/s/137229/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6ATTAF47SJTE09H1GPY27",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 172800,
+    "frames": 163200,
+    "sha256": "1b093dd5c98341e5bf930adce2f16b4b06d1492caf86967bb3c9b0045d93e622"
+  },
+  "bubbles": {
+    "title": "bubbles.wav",
+    "author": "kultkat",
+    "source": "https://freesound.org/people/kultkat/sounds/184802/",
+    "via": "https://cdn.freesound.org/previews/184/184802_168486-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 14880,
+    "frames": 117600,
+    "sha256": "b36bee5a72d357a40413aaafbd342ba9554952bf92af0ca4b857e223fb85a06b"
+  },
+  "coil": {
+    "title": "Electricity 1",
+    "author": "PureAudioNinja",
+    "source": "https://freesound.org/s/341609/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7G0GCFH9VWXF6EV7H0P0P",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 87456,
+    "frames": 63360,
+    "sha256": "820c80798a824dbfda266970455a59a7fe05f3a4f0945d9b86f21b5da9f09ac4"
+  },
+  "arc": {
+    "title": "Welding Electric Sparks",
+    "author": "weaveofkev",
+    "source": "https://freesound.org/s/396240/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7MF89EEP9XMNZTG3ZDY8Z",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 34080,
+    "frames": 81120,
+    "sha256": "0b09279dde9543d8474fba2346cf0819bf018d26df7045192b59c1ddd8c78f52"
+  },
+  "melt": {
+    "title": "Melting Ice.wav",
+    "author": "cgero88",
+    "source": "https://freesound.org/people/cgero88/sounds/108239/",
+    "via": "https://cdn.freesound.org/previews/108/108239_555193-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 63840,
+    "frames": 60000,
+    "sha256": "ba8bc76ee63e57bf208ec8fe684b74a2623ee5633f5edfd388874aac0552872f"
+  },
+  "steam": {
+    "title": "Water sizzling_1-2.aif",
+    "author": "domrodrig",
+    "source": "https://freesound.org/people/domrodrig/sounds/119116/",
+    "via": "https://cdn.freesound.org/previews/119/119116_1550701-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 33120,
+    "frames": 100800,
+    "sha256": "65380741d88a3f9204444d019e22655919b2d867cbb2546d53dc09ad0698b28f"
+  }
+}

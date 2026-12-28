@@ -1,31 +1,21 @@
 # E180 · Klangquellen und Rechte
 
-Die vier WAVs in diesem Ordner sind vollständig projekt-eigene,
-nichtmusikalische, deterministisch prozedural gestaltete Klangwirkungen
-(CC0-1.0, soweit eigene Rechte an der generierten Ausgabe bestehen).
-Erzeugung: `tools/studio/ambience/generate.py`; Seed/Filter/Loop-Design
-im bearbeitbaren Quellcode, SHA-256 und PCM-Metadaten in `manifest.json`.
-Kein externer Download, keine Musik, keine fremden Aufnahmen oder Samples.
+Vier lange Endlosschleifen aus Feldaufnahmen, räumlichen Reflexionen und Fourier-geformten Luftgeräuschen. `tools/studio/ambience/generate.py` erzeugt die WAVs. Das Manifest enthält PCM-Daten, Prüfsummen und die fünf abhängigen Spielklänge.
 
-- `ice_wind.wav` bearbeitet eine kleine Texturschicht des eigenen
-  `audio/world/wind.wav` zusätzlich zu neuen originalen Rauschbändern;
-  Quelle/Lizenz: [world/CREDITS.md](../../audio/world/CREDITS.md).
-- `released_forest.wav` enthält die zirkulär spektral bearbeitete
-  E110-Projektquelle `audio/ice_layers/forest_wind.wav`, zusätzlich
-  neuem eigenem Wind, Blatt- und Zweigrauschen; [E110 README](../../audio/ice_layers/README.md).
-- `hangar_air.wav` und `ice_storm.wav` sind von Grund auf originale
-  nichtmusikalische Rauschgestaltungen, keine imitierte Aufnahme.
-- Unveränderte E110 `forest_call_0..2.wav` werden im nativen Prüfstand
-  direkt aus ihrem bestehenden Pfad genutzt (CC0-1.0).
-- Der native Prüfstand und die separat dokumentierte Offline-Hörprobe
-  nutzen ausschließlich vorhandene Firing-Order-Motor-WAVs
-  (G-Klasse, 1900 rpm Last, Außen/Kabine, eigene Projektausgabe mit
-  gepinntem MIT-Simulator Meenic; siehe [Engine-Credits](../../audio/engines/CREDITS.md))
-  und die ursprüngliche `audio/world/motion_reserve.wav` des Projekts.
-  Die Vorlage des vorhandenen Motor-Simulators und sein MIT-Hinweis
-  verbleiben unter `tools/firing_order/upstream/LICENSE`.
-- Keine Vervielfältigung der Engine-, Alarm- oder E110-Ruf-Dateien
-  als neue Laufzeit-Assets. Der vollständige native WAV-Beleg und die
-  getrennte Offline-Referenz sind ausschließlich Prüfaufnahmen.
+- Eiswind und Sturm verbinden Böen mit tieferem Druckrauschen. Eiswind nutzt zusätzlich den [Wind der Spielwelt](../../audio/world/CREDITS.md).
+- Im Hangar ist der Ventilator über die Rückwürfe der geschlossenen Halle hörbar.
+- Der Wald mischt die Äste und das obere Laub mit dem [Waldwind](../../audio/ice_layers/README.md). Vogelrufe bleiben separate Spielereignisse.
+- Die Studio-Hörprobe nutzt auch G-Klasse und Warnung. [Motorquellen](../../audio/engines/CREDITS.md) und MIT-Hinweis in `tools/firing_order/upstream/LICENSE` gelten weiterhin. Die Generatoren und Rohschnitte werden nur zur Produktion benötigt.
 
-Keine Lizenz für externe Assets impliziert oder angenommen.
+## Verwendete Aufnahmen
+
+Alle Einträge stehen unter [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Die Titel verweisen auf Freesound. Die Schnittgrenzen sind in Sekunden ab Beginn der jeweils verlinkten Vorschau angegeben. Im Quellprojekt enthält `foley/sources.json` die exakten Framepositionen und SHA-256-Werte der Mono-Ausschnitte mit 48 kHz und 16 Bit.
+
+| Schnitt | Urheber | Aufnahme | Bereich in s |
+| --- | --- | --- | --- |
+| `gust` | crashoverride61088 | [Wind Gust](https://freesound.org/s/146932/) · [Vorschau](https://sample.cloud/sounds/ast_01M8Z7R0Y6F69SMXTEMTHG6T9E) | 0.410–7.070 |
+| `wind` | thearxx08 | [Sound Of Strong Wind](https://freesound.org/s/344887/) · [Vorschau](https://sample.cloud/sounds/ast_01M8Z7QZD8E79VYR8RM36T5J68) | 1.650–13.250 |
+| `howl` | Kodack | [Howling Wind](https://freesound.org/s/256862/) · [Vorschau](https://sample.cloud/sounds/ast_01M8Z6CVW8F769P06GMXHNM3AK) | 8.300–15.800 |
+| `vent` | amy2018 | [Exhaust Fan](https://freesound.org/s/415925/) · [Vorschau](https://sample.cloud/sounds/ast_01M8Z7VGGVET7B6R252E0MCDED) | 0.770–6.700 |
+| `trees` | Anya_Media | [Forest, close up of trees rustling in the wind.wav](https://freesound.org/people/Anya_Media/sounds/523389/) · [Vorschau](https://cdn.freesound.org/previews/523/523389_2010973-hq.mp3) | 17.400–29.640 |
+| `leaves` | SamuelGremaud | [WIND AND LEAVES - 2](https://freesound.org/people/SamuelGremaud/sounds/546527/) · [Vorschau](https://cdn.freesound.org/previews/546/546527_8031303-hq.mp3) | 22.670–30.770 |

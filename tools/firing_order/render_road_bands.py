@@ -1,5 +1,5 @@
 """E86: render true simulated drivetrain operating points, original game SFX.
-Pinned upstream remains untouched. Standard-library Python; MinGW g++ on PATH.
+Pinned upstream remains untouched. NumPy and MinGW g++ on PATH.
 """
 from pathlib import Path
 import math
@@ -9,17 +9,17 @@ import subprocess
 import tempfile
 import wave
 import json
+from foley import bake
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC = Path(__file__).resolve().parent
-DEST = ROOT / "assets/audio/engines/road"
 SR = 48000
 # Nominal asset reference points, not a second driving/gear model.
 BANDS = {"g_klasse": ([750,1200,1900,2800,4100,5800], .70),
          "unimog": ([650,900,1250,1700,2200,2600], .78)}
 
 
-def shift_sample(key, cabin):
+def shift_sample(key, cabin, dest):
     # One short, non-musical mechanical gear-selector impulse. Diesel linkage
     # is slightly heavier/slower; cabin has a muted transmitted body contact.
     heavy = key == "unimog"
@@ -50,7 +50,7 @@ def shift_sample(key, cabin):
     peak=max(abs(s) for s in out)
     target=.44 if cabin else .52
     result=[round(s/peak*target*32767) for s in out]
-    path=DEST / f"{key}_shift_{'cabin' if cabin else 'outside'}.wav"
+    path=dest / f"{key}_shift_{'cabin' if cabin else 'outside'}.wav"
     with wave.open(str(path),"wb") as w:
         w.setparams((1,2,SR,0,"NONE","not compressed"))
         w.writeframes(struct.pack(f"<{n}h",*result))
@@ -63,6 +63,9 @@ def shift_sample(key, cabin):
 
 def main():
     with tempfile.TemporaryDirectory(prefix="lunex-e86-bench-") as build:
+        bench=Path(build)/"sim"
+        dest=bench/"road"
+        dest.mkdir(parents=True)
         exe=Path(build)/"lunex-render.exe"
         subprocess.run(["g++","-O3","-std=c++17","-static",str(SRC/"lunex_render.cpp"),
             "-o",str(exe),"-lwinmm","-luser32"],check=True)
@@ -70,11 +73,13 @@ def main():
             for rpm in rpms:
                 for kind,gas in (("coast",.025),("load",gas_high)):
                     for mic in ("outside","cabin"):
-                        path=DEST/f"{key}_rpm{rpm}_{kind}_{mic}.wav"
+                        path=dest/f"{key}_rpm{rpm}_{kind}_{mic}.wav"
                         subprocess.run([str(exe),key,"band_"+kind,mic,str(path),str(rpm),str(gas)],check=True)
             for cabin in (False,True):
-                shift_sample(key,cabin)
-    print("E86: 48 Firing Order working-point loops plus four original shift cues")
+                shift_sample(key,cabin,dest)
+        if bake(bench)!=52:
+            raise ValueError("Incomplete road bank")
+    print("E86: 48 Firing Order working-point loops plus four column shifter cues")
 
 
 if __name__=="__main__":

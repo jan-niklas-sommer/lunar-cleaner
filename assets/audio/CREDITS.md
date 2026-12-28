@@ -1,16 +1,28 @@
-# Lunex · Klangquellen und Lizenzen
+# Eisplanet · Geräusche und Quellen
 
-Die Klangpakete menu/, tools/, world/ und rewards/ bestehen ausschließlich aus
-selbst für dieses Projekt prozedural erzeugten, nichtmusikalischen
-Klangwirkungen. Der reproduzierbare Generator ist generate_sfx.py (Python
-NumPy, deterministische Zufallskeime). Keine Samples, Aufnahmen,
-Musikstücke, fremde Spielsounds oder Stimmen wurden verwendet. Die erzeugten
-PCM16-WAVs dürfen im Projekt genutzt, angepasst und weitergegeben werden
-(CC0-1.0, soweit eigene Rechte an der generierten Ausgabe bestehen).
+Die vierte Hörfassung kombiniert eigene Fourier-Synthese, echte Geräuschaufnahmen und den Firing-Order-Prüfstand. Die 61 verschiedenen Feldaufnahmen sind unter [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) veröffentlicht. Die eigenen erzeugten Spielgeräusche stehen unter CC0 1.0, soweit eigene Rechte daran bestehen. Die Rechte der Programme sind separat dokumentiert. Die Generatoren enthalten keine Musik.
 
-Die mechanischen Motorquellen in engines/ sind separat dokumentiert; siehe
-engines/CREDITS.md und den gepinnten MIT-Firing-Order-Prüfstand im Projekt.
-Die Mischhörproben engines/probes/ nutzen ausschließlich diese Projekt-WAVs.
+| Paket | Umfang | Dokumentation |
+| --- | ---: | --- |
+| Heizen, Schießen und Treffer | 19 | [Werkzeuge](tools/CREDITS.md) |
+| Bewegung, Antrieb, Versorgung und Warnungen | 20 | [Welt](world/CREDITS.md) |
+| Schalter und Rückmeldungen | 6 | [Menü](menu/CREDITS.md) |
+| Abschlüsse | 3 | [Belohnungen](rewards/CREDITS.md) |
+| Eis, Schritte und Wald | 44 | [Material](ice_layers/README.md) |
+| Motoren und Gangwechsel | 108 | [Fahrzeuge](engines/CREDITS.md) |
+| Simulierte Fahrproben | 6 | [Fahrzeuge](engines/CREDITS.md) |
+| Eiswind, Hangar, Wald und Sturm | 4 | [Umgebungen](../studio/ambience/CREDITS.md) |
+
+## Offline neu erzeugen
+
+Die folgenden Befehle laufen vom Projektstamm aus. Python mit NumPy erzeugt die Audiobanken. Der Motorprüfstand benötigt zusätzlich MinGW g++ und PowerShell unter Windows. Die vier langen Umgebungen verwenden die fertigen kürzeren Windaufnahmen. Die mitgelieferten Quellausschnitte sind nur für die Produktion erforderlich.
+
+```powershell
+python -B assets/audio/generate_sfx.py
+python -B assets/audio/ice_layers/generate_ice_layers.py
+python -B tools/studio/ambience/generate.py
+./tools/firing_order/render.ps1
+```
 
 ## Lokale Schnittstelle E48–E51/E55/E67
 
@@ -36,11 +48,3 @@ Die Mischhörproben engines/probes/ nutzen ausschließlich diese Projekt-WAVs.
   nicht im Audiocallback. Gameparameter editierbar in engines/mix.toml.
   Keine Audiopakete im Netz; Snapshot-/RoundSetup-Reset verhindert alte
   Impulse und Quellen.
-
-## Jetpack (E84)
-
-Drei weitere vollständig selbst synthetisierte, nichtmusikalische WAVs unter
-world/jetpack_*.wav, reproduzierbar mit generate_jetpack_sfx.py; CC0-1.0 wie
-die übrigen originalen SFX. Start, Leerlaufschub und Abkühlung sind keine
-Musik. Pegel und Ortung folgen bestätigter Spielerleistung im Tools-Bus.
-Keine fremden Aufnahmen oder Samples.
