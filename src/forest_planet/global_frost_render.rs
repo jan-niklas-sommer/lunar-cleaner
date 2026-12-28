@@ -20,6 +20,9 @@ use bevy::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "preview_round_contour.rs"]
+mod round;
+
 const MAX_VISIBLE_CHUNKS: usize = 1024;
 const MAX_DIRTY_KEYS: usize = 400_000;
 const MAX_CLEAR_PROBES_PER_CHUNK: usize = 131_072;
@@ -587,10 +590,9 @@ pub enum RefinementError {
     NeedRefinedNeighbor,
 }
 /// A complete replacement top surface for one selected coarse triangle.
-/// Every zero canonical rectangle is omitted exactly. Nonzero polygons keep
-/// their exact footprint; display-only shoulder height tapers toward nearby
-/// lower cells along the immutable support normal. Adjacent equal-depth cells
-/// are merged first, then split only where this shoulder affects them.
+/// The fine profile clips the opaque top on its shared spherical melt level.
+/// Partial coverage determines the shoulder along the immutable base normal.
+/// Equal-depth rectangles are split only near changes.
 /// Projected area is a geometric witness in cube-cell units, not paid m².
 /// No transparency or additional holes. Boundary policy prevents cracks
 /// against unrefined coarse neighbors.
@@ -734,6 +736,7 @@ struct BevelField {
     n: u32,
     radius_m: f64,
     lowers: Vec<BevelRegion>,
+    shoulder: round::Shoulder,
     checks: usize,
 }
 impl BevelField {
@@ -744,30 +747,11 @@ impl BevelField {
         }
         Ok(())
     }
-    fn displayed_depth(&mut self, dir: DVec3, canonical: u8) -> Result<f64, RefinementError> {
-        if canonical == 0 {
-            return Ok(0.);
-        }
-        self.spend(self.lowers.len())?;
-        let mut depth = f64::from(canonical);
-        for &low in &self.lowers {
-            if f64::from(low.rect.depth) >= depth {
-                continue;
-            }
-            let t = (low.distance_m(dir, self.n, self.radius_m) / self.width_m).clamp(0., 1.);
-            let smooth = t * t * (3. - 2. * t);
-            // Fixed upper envelope (not canonical depth) makes the displayed
-            // height continuous even where three different scalar cells meet.
-            let d = f64::from(low.rect.depth);
-            depth = depth.min(d + (f64::from(FULL_FROST) - d) * smooth);
-        }
-        Ok(depth)
-    }
     /// Conservative spherical bound: a rectangle's corner chord distances
     /// bound the entire minor-arc rectangle as it lies in a single cube face.
     fn affects(&mut self, face: FrostFace, rect: DepthRect) -> Result<bool, RefinementError> {
         self.spend(self.lowers.len())?;
-        if self.lowers.is_empty() || rect.depth == 0 {
+        if self.lowers.is_empty() {
             return Ok(false);
         }
         let corners = rect_corners(rect).map(|p| direction_at(face, p, self.n));
@@ -786,9 +770,10 @@ impl BevelField {
             .fold(0., f64::max)
             * 2.0
             + self.width_m;
-        Ok(self.lowers.iter().any(|&low| {
-            low.rect.depth < rect.depth && low.distance_m(center, self.n, self.radius_m) <= reach
-        }))
+        Ok(self
+            .lowers
+            .iter()
+            .any(|&low| low.distance_m(center, self.n, self.radius_m) <= reach))
     }
 }
 
@@ -796,7 +781,8 @@ fn bevel_search_rects(t: &RefinementTriangle) -> Result<Vec<FrostCellRect>, Refi
     // Derivative of the gnomonic projection is bounded on and immediately
     // beyond its chart. Use a generous 4x margin, in cells, for the 15cm
     // physical width and search up to all six charts for exact cube seams.
-    let padding = (4.0 * t.nominal_thickness_m * f64::from(t.face_resolution) / (2.0 * t.radius_m))
+    let padding = (4.0 * t.nominal_thickness_m.max(round::R) * f64::from(t.face_resolution)
+        / (2.0 * t.radius_m))
         .ceil() as u32
         + 2;
     if padding > MAX_BEVEL_PADDING {
@@ -919,28 +905,74 @@ fn emit_rect(
     // A fan anchored at the *interior* retains every collinear stitched
     // boundary segment. A boundary-anchored fan would silently skip those
     // segments and reintroduce a long edge. Clear polygons need no geometry.
-    let stitched = field.is_some() && rect.depth != 0;
-    let use_center = influenced || stitched;
-    let center = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
-    let mut points = if stitched {
-        stitched_boundary(&poly)?
-    } else {
-        poly
-    };
-    let polygon_len = points.len();
-    if use_center {
-        // A cell enclosed in clear neighbours can also have zero height at
-        // every corner; a centre sample retains its nonzero interior coating.
-        points.push(center);
+    if let Some(f) = field {
+        let boundary = stitched_boundary(&poly)?;
+        let center = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+        let sample = |p| {
+            let d = direction_at(triangle.cell_rect.face, p, f.n);
+            f.shoulder.at(d * f.radius_m)
+        };
+        let center_value = sample(center);
+        let mut covered = 0.;
+        let mut previous = *boundary.last().ok_or(RefinementError::InvalidInput)?;
+        let mut prior = sample(previous);
+        for next in boundary {
+            let value = sample(next);
+            // Even fully removed samples must retain the neighbour guard.
+            triangle.refined_vertex(next, rect.depth, value.depth * 255., preserve)?;
+            let mut cut = [(DVec2::ZERO, 0.); 4];
+            let mut count = 0;
+            round::clip(
+                [previous, next, center],
+                [prior, value, center_value],
+                |a, b, t| a.lerp(b, t),
+                |p, h| {
+                    cut[count] = (p, h);
+                    count += 1;
+                },
+            );
+            previous = next;
+            prior = value;
+            if count < 3 {
+                continue;
+            }
+            if out.mesh.vertices.len() + count > MAX_REFINED_VERTICES
+                || out.mesh.indices.len() + 6 > MAX_REFINED_INDICES
+            {
+                return Err(RefinementError::WorkLimit);
+            }
+            let first = out.mesh.vertices.len() as u32;
+            for &(p, h) in &cut[..count] {
+                let mut v = triangle.refined_vertex(p, rect.depth, h * 255., preserve)?;
+                if h > 0. && h < 1. {
+                    let slope = sample(p).slope;
+                    let tangent = slope - v.body_normal * slope.dot(v.body_normal);
+                    let tilt =
+                        (tangent * (0.38 * triangle.nominal_thickness_m)).clamp_length_max(0.30);
+                    v.body_normal = (v.body_normal - tilt).normalize_or(v.body_normal);
+                }
+                out.mesh.vertices.push(v);
+            }
+            for i in 2..count {
+                let piece = 0.5 * cross(cut[i - 1].0 - cut[0].0, cut[i].0 - cut[0].0).abs();
+                if piece <= EPS {
+                    continue;
+                }
+                covered += piece;
+                out.mesh
+                    .indices
+                    .extend([first, first + i as u32 - 1, first + i as u32]);
+            }
+        }
+        out.covered_projected_cells2 += covered;
+        out.clear_projected_cells2 += (area - covered).max(0.);
+        return Ok(());
     }
+    let points = poly;
+    let polygon_len = points.len();
     let mut verts = Vec::with_capacity(points.len());
     for &p in &points {
-        let dir = direction_at(triangle.cell_rect.face, p, triangle.face_resolution);
-        let depth = match field.as_mut() {
-            Some(f) => f.displayed_depth(dir, rect.depth)?,
-            None => f64::from(rect.depth),
-        };
-        verts.push(triangle.refined_vertex(p, rect.depth, depth, preserve)?);
+        verts.push(triangle.refined_vertex(p, rect.depth, f64::from(rect.depth), preserve)?);
     }
     // Validate preserved coarse edges even for clear rectangles before omit.
     if rect.depth == 0 {
@@ -948,11 +980,7 @@ fn emit_rect(
         return Ok(());
     }
     out.covered_projected_cells2 += area;
-    let triangle_count = if use_center {
-        polygon_len
-    } else {
-        polygon_len - 2
-    };
+    let triangle_count = polygon_len - 2;
     if out.mesh.vertices.len() + verts.len() > MAX_REFINED_VERTICES
         || out.mesh.indices.len() + triangle_count * 3 > MAX_REFINED_INDICES
     {
@@ -960,17 +988,7 @@ fn emit_rect(
     }
     let first = out.mesh.vertices.len() as u32;
     out.mesh.vertices.extend(verts);
-    if use_center {
-        let c = polygon_len;
-        for i in 0..polygon_len {
-            let j = (i + 1) % polygon_len;
-            if cross(points[j] - points[i], points[c] - points[i]).abs() > EPS {
-                out.mesh
-                    .indices
-                    .extend([first + i as u32, first + j as u32, first + c as u32]);
-            }
-        }
-    } else {
+    {
         for i in 1..polygon_len - 1 {
             if cross(points[i] - points[0], points[i + 1] - points[0]).abs() > EPS {
                 out.mesh
@@ -1013,7 +1031,8 @@ pub fn refine_exact(
     }
     let mut rects = Vec::new();
     let mut field = BevelField {
-        width_m: triangle.nominal_thickness_m,
+        width_m: round::R,
+        shoulder: round::Shoulder::default(),
         n: triangle.face_resolution,
         radius_m: triangle.radius_m,
         lowers: Vec::new(),
@@ -1026,6 +1045,19 @@ pub fn refine_exact(
                 if rect.depth < FULL_FROST {
                     if field.lowers.len() == MAX_BEVEL_REGIONS {
                         return Err(RefinementError::WorkLimit);
+                    }
+                    for y in rect.y0..rect.y1 {
+                        for x in rect.x0..rect.x1 {
+                            field.shoulder.add(
+                                frost,
+                                FrostCell {
+                                    face: search_rect.face,
+                                    x,
+                                    y,
+                                },
+                                rect.depth,
+                            );
+                        }
                     }
                     field
                         .lowers

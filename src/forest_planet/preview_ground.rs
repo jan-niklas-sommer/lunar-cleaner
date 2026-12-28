@@ -6,7 +6,8 @@ use crate::{
     HALF, Patch, Player,
     preview_layout::{path_distance, path_width},
     preview_micro_contour::{
-        ContourChart, ContourCorner, ContourError, ContourMesh, ContourSupport, build_micro_contour,
+        ContourChart, ContourCorner, ContourError, ContourMesh, ContourSupport,
+        inspect_micro_contour,
     },
     thaw::FrostCell,
 };
@@ -1024,51 +1025,17 @@ fn contour_support(
         nominal_depth: SNOW_DEPTH_M,
     }
 }
-// The contour helper deliberately emits opaque vertex colour. Preserve the
-// existing hydrostatic lakebed/shore mask from the exact same fixed triangle;
-// otherwise a refined submerged earth quad would become an opaque white cap.
-fn restore_contour_alpha(key: MicroKey, corners: &[MicroCorner; 4], mesh: &mut ContourMesh) {
-    for (colour, uv) in mesh.colours.iter_mut().zip(&mesh.uv) {
-        let w = contour_weights(key, Vec2::from_array(*uv) * 4.);
-        colour[3] = weighted_vec4(corners.map(|c| c.winter), w).w.clamp(0., 1.);
-    }
-}
-// Smooth *height* in still-covered polygons, never their certified-clear
-// footprint. Low canonical cells influence nearby opaque tops only; exact
-// zero polygons remain omitted. This replaces the helper's vertical 15cm
-// skirts by a short continuous bevel with matching cross-cell depth.
-const BEVEL_WIDTH: f32 = SNOW_DEPTH_M;
-const BEVEL_MAX_EDGE: f32 = 0.045;
-struct BevelCell {
-    quad: [Vec2; 4],
-    depth: f32,
-}
+#[path = "preview_round_contour.rs"]
+mod round;
+
+const BLOCKS: i32 = 16;
+const DETAIL: i32 = 8;
+const BLOCK: f32 = STEP_M / BLOCKS as f32;
 #[derive(Default)]
 struct BevelField {
-    cells: Vec<BevelCell>,
-    bins: BTreeMap<(i32, i32), Vec<usize>>,
-    // One point field for every refined triangle, including shared edges.
-    shown: BTreeMap<FrostCell, u8>,
-}
-fn bevel_bin(p: Vec2) -> (i32, i32) {
-    let q = (p / BEVEL_WIDTH).floor().as_ivec2();
-    (q.x, q.y)
-}
-fn quad_distance(p: Vec2, q: &[Vec2; 4]) -> f32 {
-    let mut positive = true;
-    let mut negative = true;
-    let mut distance = f32::INFINITY;
-    for i in 0..4 {
-        let a = q[i];
-        let b = q[(i + 1) % 4];
-        let d = b - a;
-        let side = d.perp_dot(p - a);
-        positive &= side >= -1e-8;
-        negative &= side <= 1e-8;
-        let t = ((p - a).dot(d) / d.length_squared().max(1e-20)).clamp(0., 1.);
-        distance = distance.min(p.distance(a + d * t));
-    }
-    if positive || negative { 0. } else { distance }
+    shoulder: round::Shoulder,
+    // Grid addresses are absolute across all coarse supports.
+    fine: std::collections::HashSet<IVec2>,
 }
 impl BevelField {
     fn new(patch: &Patch, cells: &BTreeMap<MicroKey, MicroSnow>) -> Self {
@@ -1090,6 +1057,7 @@ impl BevelField {
             if depth == 255 {
                 continue;
             }
+            result.shoulder.add(&patch.mask, id, depth);
             // A uniform interior low cell has no boundary needing a bevel.
             // Face edges stay included so cube seam samples share one field.
             let interior = id.x > 0
@@ -1127,69 +1095,28 @@ impl BevelField {
                     (d.dot(chart.south) * f) as f32,
                 )
             });
-            let lo = quad
-                .iter()
-                .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p))
-                - Vec2::splat(BEVEL_WIDTH);
-            let hi = quad
-                .iter()
-                .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p))
-                + Vec2::splat(BEVEL_WIDTH);
-            let (x0, y0) = bevel_bin(lo);
-            let (x1, y1) = bevel_bin(hi);
-            let i = result.cells.len();
-            result.cells.push(BevelCell {
-                quad,
-                depth: depth as f32 / 255.,
-            });
-            for y in y0..=y1 {
-                for x in x0..=x1 {
-                    result.bins.entry((x, y)).or_default().push(i);
+            // Refine only the boundary band, never an entire thawed region.
+            let pad = Vec2::splat(0.070);
+            let lo = (quad.into_iter().reduce(Vec2::min).unwrap() - pad) / BLOCK;
+            let hi = (quad.into_iter().reduce(Vec2::max).unwrap() + pad) / BLOCK;
+            for y in lo.y.floor() as i32..=hi.y.floor() as i32 {
+                for x in lo.x.floor() as i32..=hi.x.floor() as i32 {
+                    result.fine.insert(IVec2::new(x, y));
                 }
             }
         }
-        result.shown = shown;
         result
     }
-    fn point_height(&self, patch: &Patch, p: Vec2) -> f32 {
-        let d = patch.direction(p.x, p.y);
-        let nominal = patch.mask.cell_at(d).map_or(255, |id| {
-            self.shown
-                .get(&id)
-                .copied()
-                .unwrap_or_else(|| patch.mask.frost_cell(id).unwrap_or(255))
-        }) as f32
-            / 255.;
-        self.height(p, nominal)
-    }
-    fn height(&self, p: Vec2, nominal: f32) -> f32 {
-        let mut height = nominal;
-        for &i in self.bins.get(&bevel_bin(p)).into_iter().flatten() {
-            let c = &self.cells[i];
-            if c.depth >= height {
-                continue;
-            }
-            let d = quad_distance(p, &c.quad);
-            let t = smooth(0., BEVEL_WIDTH, d);
-            height = height.min(c.depth + (1. - c.depth) * t);
-        }
-        height
-    }
 }
-// Two-pass exact contour publication. Independent longest-edge refinement is
-// deliberately only a *density* decision: all resulting polygon edges are
-// subsequently conformed against every collinear emitted point, so one side
-// cannot sample a nonlinear shell height while its neighbour spans the chord.
+#[cfg(test)]
 const CONFORM_BIN: f32 = 0.05;
-const CONFORM_MAX_LEAVES: usize = 65_536;
+#[cfg(test)]
 const CONFORM_MAX_PROBES: usize = 8_000_000;
-type EdgeKey = (usize, usize, usize); // axis, global grid line, segment
-#[derive(Default)]
-struct ContourBorders(BTreeMap<EdgeKey, Vec<Vec2>>);
 struct ContourPlan {
     metadata: ContourMesh,
     leaves: Vec<[Vec2; 3]>,
 }
+#[cfg(test)]
 fn contour_bin(p: Vec2) -> (i32, i32) {
     let q = (p / CONFORM_BIN).floor().as_ivec2();
     (q.x, q.y)
@@ -1202,137 +1129,64 @@ fn point_key(p: Vec2) -> (u32, u32) {
 fn orient(a: Vec2, b: Vec2, c: Vec2) -> f64 {
     (b.as_dvec2() - a.as_dvec2()).perp_dot(c.as_dvec2() - a.as_dvec2())
 }
-fn support_borders(key: MicroKey, p: Vec2) -> impl Iterator<Item = EdgeKey> {
-    let q = p - key_origin(key);
-    [
-        (q.x.abs() < 1e-5, (0, key.0, key.1)),
-        ((q.x - STEP_M).abs() < 1e-5, (0, key.0 + 1, key.1)),
-        (q.y.abs() < 1e-5, (1, key.1, key.0)),
-        ((q.y - STEP_M).abs() < 1e-5, (1, key.1 + 1, key.0)),
-    ]
-    .into_iter()
-    .filter_map(|(on, edge)| on.then_some(edge))
-}
-impl ContourBorders {
-    fn include(&mut self, key: MicroKey, plan: &ContourPlan) {
-        for p in plan.leaves.iter().flatten().copied() {
-            for edge in support_borders(key, p) {
-                self.0.entry(edge).or_default().push(p);
-            }
-        }
-    }
-    fn dedup(&mut self) {
-        for points in self.0.values_mut() {
-            points.sort_unstable_by_key(|&p| point_key(p));
-            points.dedup_by_key(|p| point_key(*p));
-        }
-    }
-    fn for_cell(&self, key: MicroKey) -> impl Iterator<Item = Vec2> + '_ {
-        [
-            (0, key.0, key.1),
-            (0, key.0 + 1, key.1),
-            (1, key.1, key.0),
-            (1, key.1 + 1, key.0),
-        ]
-        .into_iter()
-        .flat_map(|edge| self.0.get(&edge).into_iter().flatten().copied())
-    }
-}
-fn plan_contour(
-    cell: &MicroSnow,
-    field: &BevelField,
-    geometry: ContourMesh,
-) -> Result<ContourPlan, ContourError> {
+// Keep the helper's exact guard certification and source diagnostics.
+// Resample on a dyadic lattice instead of repeatedly splitting long thin
+// raster rectangles. Both sides of any shared edge read the same fine set.
+// A coarse block adjoining fine detail fans to every fine edge point.
+fn plan_contour(cell: &MicroSnow, field: &BevelField, geometry: ContourMesh) -> ContourPlan {
+    let origin = (key_origin(cell.key) / BLOCK).round().as_ivec2();
     let mut leaves = Vec::new();
-    let min = key_origin(cell.key);
-    let max = min + Vec2::splat(STEP_M);
-    let xy = |i: u32| {
-        let mut p = Vec2::from_array(geometry.uv[i as usize]) * 4.;
-        // Projective clipping can leave a tiny nonzero F64 residue at the
-        // chart origin before UV conversion. Snap only the support-plane
-        // quantization envelope to its exact, globally shared grid line.
-        for axis in 0..2 {
-            let eps = (p[axis].abs() * f32::EPSILON * 2.).max(2e-7);
-            if (p[axis] - min[axis]).abs() <= eps {
-                p[axis] = min[axis];
+    let square = |a: Vec2, w: f32| [a, a + Vec2::Y * w, a + Vec2::splat(w), a + Vec2::X * w];
+    for y in 0..BLOCKS {
+        for x in 0..BLOCKS {
+            let key = origin + IVec2::new(x, y);
+            let base = key.as_vec2() * BLOCK;
+            let detail = field.fine.contains(&key);
+            if !detail {
+                let neighbours = [IVec2::NEG_X, IVec2::Y, IVec2::X, IVec2::NEG_Y]
+                    .map(|dir| field.fine.contains(&(key + dir)));
+                if neighbours.contains(&true) {
+                    let ps = square(base, BLOCK);
+                    let center = base + Vec2::splat(BLOCK * 0.5);
+                    for i in 0..4 {
+                        let n = if neighbours[i] { DETAIL } else { 1 };
+                        let edge = |k| ps[i].lerp(ps[(i + 1) % 4], k as f32 / n as f32);
+                        for j in 0..n {
+                            leaves.push([center, edge(j), edge(j + 1)]);
+                        }
+                    }
+                    continue;
+                }
             }
-            if (p[axis] - max[axis]).abs() <= eps {
-                p[axis] = max[axis];
+            let n = if detail { DETAIL } else { 1 };
+            let step = BLOCK / n as f32;
+            for j in 0..n {
+                for i in 0..n {
+                    let [a, b, c, d] = square(base + Vec2::new(i as f32, j as f32) * step, step);
+                    // The b-d diagonal is the one used by the immutable earth.
+                    leaves.push([a, b, d]);
+                    leaves.push([d, b, c]);
+                }
             }
-        }
-        p
-    };
-    let surface_normal = |p: Vec2| {
-        weighted_vec3(cell.corners.map(|c| c.normal), contour_weights(cell.key, p))
-            .normalize_or_zero()
-    };
-    let influenced = |points: [Vec2; 3]| {
-        let lo = points
-            .iter()
-            .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p));
-        let hi = points
-            .iter()
-            .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p));
-        let (x0, y0) = bevel_bin(lo);
-        let (x1, y1) = bevel_bin(hi);
-        (y0..=y1).any(|y| (x0..=x1).any(|x| field.bins.contains_key(&(x, y))))
-    };
-    for tri in geometry.indices.chunks_exact(3) {
-        let ps = [xy(tri[0]), xy(tri[1]), xy(tri[2])];
-        // Drop the exact helper's perpendicular skirts only; retain all
-        // nonzero top polygons, including very small clipped triangles.
-        if tri.iter().any(|&i| {
-            Vec3::from_array(geometry.normals[i as usize]).dot(surface_normal(xy(i))) < 0.7
-        }) {
-            continue;
-        }
-        let mut stack = vec![(ps, 0u8)];
-        while let Some((p, level)) = stack.pop() {
-            if leaves.len() + stack.len() >= CONFORM_MAX_LEAVES {
-                return Err(ContourError::WorkLimit);
-            }
-            // F32 UV conversion can collapse a zero-area polygon at a chart
-            // seam. Do not publish degenerate triangles.
-            if orient(p[0], p[1], p[2]).abs() < 1e-12 {
-                continue;
-            }
-            let lengths = [
-                p[0].distance_squared(p[1]),
-                p[1].distance_squared(p[2]),
-                p[2].distance_squared(p[0]),
-            ];
-            let j = (0..3)
-                .max_by(|&a, &b| lengths[a].total_cmp(&lengths[b]))
-                .unwrap();
-            if lengths[j] <= BEVEL_MAX_EDGE * BEVEL_MAX_EDGE || level >= 14 || !influenced(p) {
-                leaves.push(p);
-                continue;
-            }
-            let (a, b, c) = (j, (j + 1) % 3, (j + 2) % 3);
-            let m = (p[a] + p[b]) * 0.5;
-            if m == p[a] || m == p[b] {
-                leaves.push(p);
-                continue;
-            }
-            stack.push(([p[a], m, p[c]], level + 1));
-            stack.push(([m, p[b], p[c]], level + 1));
         }
     }
-    Ok(ContourPlan {
+    ContourPlan {
         metadata: ContourMesh {
-            clear_planar_m2: geometry.clear_planar_m2,
-            covered_planar_m2: geometry.covered_planar_m2,
             scanned_cells: geometry.scanned_cells,
             rectangles: geometry.rectangles,
             ..Default::default()
         },
         leaves,
-    })
+    }
 }
+
+// Independent geometric seam witness retained for regression tests.
+#[cfg(test)]
 #[derive(Default)]
 struct ConformIndex {
     bins: BTreeMap<(i32, i32), Vec<Vec2>>,
 }
+#[cfg(test)]
 impl ConformIndex {
     fn new(points: impl Iterator<Item = Vec2>) -> Self {
         let mut result = Self::default();
@@ -1394,7 +1248,6 @@ fn bevel_contour(
     patch: &Patch,
     field: &BevelField,
     plan: ContourPlan,
-    borders: &ContourBorders,
 ) -> Result<ContourMesh, ContourError> {
     let ContourPlan {
         metadata: mut out,
@@ -1403,13 +1256,6 @@ fn bevel_contour(
     if leaves.is_empty() {
         return Ok(out);
     }
-    let index = ConformIndex::new(
-        leaves
-            .iter()
-            .flatten()
-            .copied()
-            .chain(borders.for_cell(cell.key)),
-    );
     let min = key_origin(cell.key);
     let max = min + Vec2::splat(STEP_M);
     let surface_normal = |p: Vec2| {
@@ -1423,7 +1269,7 @@ fn bevel_contour(
             || (cell.edges[2] && q.y.abs() < 1e-5)
             || (cell.edges[3] && (q.y - STEP_M).abs() < 1e-5)
     };
-    let position_at = |p: Vec2| {
+    let position_at = |p: Vec2, depth: f32| {
         let p = p.clamp(min, max);
         let w = contour_weights(cell.key, p);
         if coarse_edge(p) {
@@ -1437,28 +1283,19 @@ fn bevel_contour(
             )
         } else {
             let base = weighted_vec3(cell.corners.map(|c| c.base), w);
-            base + surface_normal(p) * (SNOW_DEPTH_M * field.point_height(patch, p))
+            base + surface_normal(p) * (SNOW_DEPTH_M * depth)
         }
     };
-    let lighting_normal = |p: Vec2| {
+    let lighting_normal = |p: Vec2, value: round::Sample| {
         let base = surface_normal(p);
         if coarse_edge(p) {
             return base;
         }
-        // Snow diffuses directional light strongly. Shade the unchanged,
-        // exact opaque shell with a wider point-height derivative on the
-        // *shared* canonical field, not the steep individual bevel faces.
-        // This is only a cosmetic normal: position_at and the covered/clear
-        // topology are untouched. Sampling on both sides of a refined seam
-        // gives identical gradients instead of a one-sided tile derivative.
-        let e = 0.018;
-        let dh = |axis: Vec2| {
-            SNOW_DEPTH_M
-                * (field.point_height(patch, p + axis * e)
-                    - field.point_height(patch, p - axis * e))
-                / (2. * e)
-        };
-        let gradient = Vec3::new(dh(Vec2::X), 0., dh(Vec2::Y));
+        let gradient = Vec3::new(
+            value.slope.dot(patch.east) as f32,
+            0.,
+            value.slope.dot(patch.south) as f32,
+        ) * SNOW_DEPTH_M;
         let tangent = gradient - base * gradient.dot(base);
         // Fade only the shading gradient into the unrefined coarse border,
         // where the actual vertex normal must match the untouched shell.
@@ -1483,56 +1320,53 @@ fn bevel_contour(
     };
     // Weld identical chart positions inside a cell: one exact height,
     // position, and smooth lighting normal shared by every incident face.
-    let mut vertices = BTreeMap::<(u32, u32), u32>::new();
-    let mut emit = |points: [Vec2; 3]| -> Result<(), ContourError> {
-        if orient(points[0], points[1], points[2]).abs() < 1e-12 {
-            return Ok(());
-        }
-        if out.indices.len() > 786_429 {
-            return Err(ContourError::WorkLimit);
-        }
-        for p in points {
-            let k = point_key(p);
-            let id = if let Some(&v) = vertices.get(&k) {
-                v
-            } else {
-                if out.positions.len() >= 262_144 {
-                    return Err(ContourError::WorkLimit);
-                }
-                let v = out.positions.len() as u32;
-                let w = contour_weights(cell.key, p);
-                out.positions.push(position_at(p).to_array());
-                out.normals.push(lighting_normal(p).to_array());
-                out.colours
-                    .push(weighted_vec4(cell.corners.map(|c| c.winter), w).to_array());
-                out.uv.push((p * 0.25).to_array());
-                vertices.insert(k, v);
-                v
-            };
-            out.indices.push(id);
-        }
-        Ok(())
+    let mut vertices = std::collections::HashMap::<(u32, u32), u32>::new();
+    let mut samples = std::collections::HashMap::new();
+    let mut sample = |p: Vec2| {
+        *samples.entry(point_key(p)).or_insert_with(|| {
+            field
+                .shoulder
+                .at(patch.direction(p.x, p.y) * patch.mask.radius_m())
+        })
     };
-    let mut probes = 0;
+    let mut covered = 0.;
     for tri in leaves {
-        let mut boundary = Vec::new();
-        for i in 0..3 {
-            boundary.extend(index.edge_points(tri[i], tri[(i + 1) % 3], &mut probes)?);
-        }
-        if boundary.len() == 3 {
-            emit(tri)?;
-            continue;
-        }
-        // Fan to an interior point, preserving every shared boundary segment
-        // and original triangle winding/footprint. No new clear polygon.
-        let center = (tri[0] + tri[1] + tri[2]) / 3.;
-        for i in 0..boundary.len() {
-            let p = [center, boundary[i], boundary[(i + 1) % boundary.len()]];
-            if orient(p[0], p[1], p[2]) * orient(tri[0], tri[1], tri[2]) > 0. {
-                emit(p)?;
+        let values = tri.map(&mut sample);
+        let mut polygon = [(Vec2::ZERO, 0.); 4];
+        let mut count = 0;
+        round::clip(
+            tri,
+            values,
+            |a, b, t| a.as_dvec2().lerp(b.as_dvec2(), t).as_vec2(),
+            |p, h| {
+                polygon[count] = (p, h);
+                count += 1;
+            },
+        );
+        for i in 2..count {
+            let pts = [polygon[0], polygon[i - 1], polygon[i]];
+            let area = orient(pts[0].0, pts[1].0, pts[2].0).abs() * 0.5;
+            if area <= 1e-12 {
+                continue;
+            }
+            covered += area;
+            for (p, h) in pts {
+                let id = *vertices.entry(point_key(p)).or_insert_with(|| {
+                    let v = out.positions.len() as u32;
+                    let w = contour_weights(cell.key, p);
+                    out.positions.push(position_at(p, h as f32).to_array());
+                    out.normals.push(lighting_normal(p, sample(p)).to_array());
+                    out.colours
+                        .push(weighted_vec4(cell.corners.map(|c| c.winter), w).to_array());
+                    out.uv.push((p * 0.25).to_array());
+                    v
+                });
+                out.indices.push(id);
             }
         }
     }
+    out.covered_planar_m2 = covered;
+    out.clear_planar_m2 = (f64::from(STEP_M).powi(2) - covered).max(0.);
     Ok(out)
 }
 
@@ -1606,10 +1440,9 @@ impl MicroSnow {
         let mut animating = false;
         let mut first = None;
         let mut uniform = true;
-        // The helper enumerates exact canonical cells once; its returned
-        // provisional mesh is discarded. Actual publication uses current depth
-        // and real coarse-edge compatibility below.
-        build_micro_contour(&patch.mask, chart, &support, |id, canonical| {
+        // Enumerate the exact cells without building temporary skirt meshes.
+        // Publication checks current depth and coarse-edge compatibility.
+        inspect_micro_contour(&patch.mask, chart, &support, |id, canonical| {
             if let Some(old) = first {
                 uniform &= old == canonical;
             } else {
@@ -1693,18 +1526,17 @@ impl MicroSnow {
     fn prepare(&self, patch: &Patch, field: &BevelField) -> Result<ContourPlan, ContourError> {
         let chart = contour_chart(patch);
         let support = contour_support(self.key, &self.corners, &self.coarse, self.edges);
-        let mut geometry = build_micro_contour(&patch.mask, chart, &support, |id, canonical| {
+        let geometry = inspect_micro_contour(&patch.mask, chart, &support, |id, canonical| {
             self.frost
                 .get(&id)
                 .map_or(255, |v| v.uploaded.max(canonical))
         })?;
-        restore_contour_alpha(self.key, &self.corners, &mut geometry);
-        plan_contour(self, field, geometry)
+        Ok(plan_contour(self, field, geometry))
     }
     #[cfg(test)]
     fn build(&self, patch: &Patch, field: &BevelField) -> Result<ContourMesh, ContourError> {
         let plan = self.prepare(patch, field)?;
-        bevel_contour(self, patch, field, plan, &ContourBorders::default())
+        bevel_contour(self, patch, field, plan)
     }
     fn publish(
         &mut self,
@@ -1827,14 +1659,12 @@ fn publish_micro_batch(
     let field = BevelField::new(patch, &update.micro);
     let mut planned = Vec::new();
     let mut failed = false;
-    let mut borders = ContourBorders::default();
     for (&key, cell) in &update.micro {
         if !cell.dirty {
             continue;
         }
         match cell.prepare(patch, &field) {
             Ok(plan) => {
-                borders.include(key, &plan);
                 planned.push((key, plan));
             }
             Err(e) => {
@@ -1857,12 +1687,9 @@ fn publish_micro_batch(
     if failed {
         return false;
     }
-    // Dirty neighbours participate in the same border union before any old
-    // mesh is replaced, giving both sides identical edge vertices.
-    borders.dedup();
     let mut ready = Vec::new();
     for (key, plan) in planned {
-        match bevel_contour(&update.micro[&key], patch, &field, plan, &borders) {
+        match bevel_contour(&update.micro[&key], patch, &field, plan) {
             Ok(geometry) => ready.push((key, geometry)),
             Err(e) => {
                 if !update.contour_warned {
@@ -2349,6 +2176,60 @@ mod tests {
         (hanging, max_gap)
     }
     #[test]
+    fn rounded_breath_and_union_follow_actual_mass_without_changing_receipts() {
+        let mut patch = Patch::new(DVec3::Y);
+        let key = (140, 140);
+        let center = Vec2::new(0.457, 0.493);
+        let mut last = 0.;
+        for offset in [0., 0.073] {
+            let at = patch.direction(center.x + offset, center.y);
+            patch
+                .mask
+                .apply_budgeted_disc(at, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+                .unwrap();
+            let witness = patch.mask.snapshot();
+            let cells = BTreeMap::from([(key, test_exact_micro(key, &patch, test_corners()))]);
+            let field = BevelField::new(&patch, &cells);
+            let mesh = cells[&key].build(&patch, &field).unwrap();
+            assert!(mesh.clear_planar_m2 > last);
+            assert!(mesh.clear_planar_m2 <= patch.mask.thawed_area_m2() + 1e-6);
+            assert_eq!(patch.mask.snapshot(), witness);
+            if offset == 0. {
+                // Inspect actual exterior edges rather than a radial fit to
+                // the height samples. Exclude the support's outer perimeter.
+                let mut counts = BTreeMap::new();
+                for tri in mesh.indices.chunks_exact(3) {
+                    for i in 0..3 {
+                        let mut e = [tri[i], tri[(i + 1) % 3]];
+                        e.sort();
+                        *counts.entry(e).or_insert(0usize) += 1;
+                    }
+                }
+                let mut radii = Vec::new();
+                for ([a, b], n) in counts {
+                    if n != 1 {
+                        continue;
+                    }
+                    let p = Vec2::from_array(mesh.uv[a as usize]) * 4.;
+                    let q = Vec2::from_array(mesh.uv[b as usize]) * 4.;
+                    if p.distance(center) < 0.2 {
+                        radii.extend([p.distance(center), ((p + q) * 0.5).distance(center)]);
+                    }
+                }
+                assert!(radii.len() > 64);
+                let lo = radii.iter().copied().fold(f32::INFINITY, f32::min);
+                let hi = radii.iter().copied().fold(0., f32::max);
+                println!(
+                    "FOREST_ROUND_BREATH min={lo:.6} max={hi:.6} samples={}",
+                    radii.len()
+                );
+                assert!(lo > 0.045 && hi < 0.057 && hi - lo < 0.004);
+            }
+            last = mesh.clear_planar_m2;
+        }
+    }
+
+    #[test]
     fn exact_contour_conforming_regression_flat_and_sloped() {
         for slope in [0., 0.2] {
             let mut patch = Patch::new(DVec3::Y);
@@ -2473,17 +2354,14 @@ mod tests {
         let field = BevelField::new(&patch, &cells);
         let mut clear = 0.;
         let mut total = 0.;
-        let mut borders = ContourBorders::default();
         let mut plans = Vec::new();
         for cell in cells.values() {
             let plan = cell.prepare(&patch, &field).unwrap();
-            borders.include(cell.key, &plan);
             plans.push((cell, plan));
         }
-        borders.dedup();
         let mut sides = Vec::new();
         for (cell, plan) in plans {
-            let geometry = bevel_contour(cell, &patch, &field, plan, &borders).unwrap();
+            let geometry = bevel_contour(cell, &patch, &field, plan).unwrap();
             clear += geometry.clear_planar_m2;
             total += uv_triangle_area(&geometry);
             assert!((uv_triangle_area(&geometry) - geometry.covered_planar_m2).abs() < 2e-6);
@@ -2553,10 +2431,13 @@ mod tests {
         );
         assert!(clear > 0.005 && clear < 0.011);
         assert!((clear + total - 2.).abs() < 4e-6);
-        let zero = field.cells.iter().find(|c| c.depth == 0.).unwrap();
-        let center = zero.quad.iter().copied().sum::<Vec2>() / 4.;
-        assert!(field.height(center, 1.) < 0.01);
-        assert!(field.height(Vec2::new(0., 0.75), 1.) > 0.99);
+        let at = |z| {
+            field
+                .shoulder
+                .at(patch.direction(0., z) * patch.mask.radius_m())
+        };
+        assert!(at(0.5).depth < 0.01);
+        assert!(at(0.75).depth > 0.99);
     }
 
     #[test]
