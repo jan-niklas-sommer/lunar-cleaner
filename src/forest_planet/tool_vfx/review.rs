@@ -50,7 +50,7 @@ pub(super) fn install(app: &mut App) {
     );
     let sequence = match route.as_str() {
         "style" => vec![0, 2, 8, 9, 13],
-        "day" | "dusk" => (0..IDS.len()).collect(),
+        "beta" | "day" | "dusk" => (0..IDS.len()).collect(),
         "listen" | "film" | "bench_hit" | "switch" => (0..10).collect(),
         "tap" => vec![0, 1],
         "shade" => (0..4).collect(),
@@ -196,7 +196,7 @@ fn drive(
         }
         "shade" => at = Vec2::new(-1.3, 18.),
         "slope" => at = Vec2::new(-91., -15.),
-        "wall" | "depth" => {
+        "wall" | "depth" | "beta" if review.route != "beta" || (id < 10 && t >= 26) => {
             let (outside, inside) =
                 crate::preview_layout::cabin_route("villages/haeuser/huette_foerster").unwrap();
             let tangent = (inside - outside).normalize().perp();
@@ -401,6 +401,24 @@ fn capture(
                 review.tick,
                 elapsed.as_secs_f64() * 1000.
             );
+        } else if review.route == "beta" {
+            if matches!(t, 7 | 9 | 11 | 14 | 19 | 31 | 33 | 35 | 39 | 43) {
+                println!(
+                    "VFX_BETA {name} {t} aim={:?} active={active} plane={} receipt={} hot={} revision={} ms={:.3}",
+                    state.tool_aim,
+                    f.surface.is_some(),
+                    state.tool_receipt,
+                    state.hot,
+                    patch.revision,
+                    elapsed.as_secs_f64() * 1000.
+                );
+            }
+            if state.tool_aim == super::Aim::Blocked {
+                assert!(!state.hot && !state.tool_receipt);
+                if f.surface.is_some() && id >= 2 && !slots.is_empty() {
+                    assert!(active > 0, "missing reflection at {name}");
+                }
+            }
         } else if matches!(review.route.as_str(), "listen" | "film" | "tap") {
             info!(
                 "TOOL_MIX_FRAME tool={name} revision={} frame={} active={active} tick={t} aim={:?}",

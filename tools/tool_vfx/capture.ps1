@@ -4,7 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Proof,
-    [Parameter(Mandatory)][ValidateSet("day","dusk","style","shade","shore","slope","wall","depth","poses","switch","bench","bench_pair","bench_hit","listen","film","tap")][string]$Route,
+    [Parameter(Mandatory)][ValidateSet("beta","day","dusk","style","shade","shore","slope","wall","depth","poses","switch","bench","bench_pair","bench_hit","listen","film","tap")][string]$Route,
     [ValidateSet("off","low","medium","high")][string]$Quality = "high",
     [string]$Assets = "runtime-assets",
     [switch]$Reduced

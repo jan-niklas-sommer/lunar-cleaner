@@ -72,11 +72,29 @@ pub struct SceneContactQuery<'w, 's> {
     >,
 }
 
+/// Geometry belongs to the same triangle which passed the coverage test.
+/// It is never consulted for picking, tie-breaking or authorizing thaw.
+pub(crate) struct SurfaceHit {
+    pub hit: SceneHit,
+    pub surface: Option<(Vec3, Vec3)>,
+}
+
 impl SceneContactQuery<'_, '_> {
     /// Returns actual triangle hits within configured reach. On Err, suppress
     /// thaw for this frame; missing/unsupported visible geometry must not
     /// silently allow a contact behind a wall.
     pub fn collect(&self, aim: AimRay) -> Result<Vec<SceneHit>, SceneContactError> {
+        Ok(self
+            .collect_with_surfaces(aim)?
+            .into_iter()
+            .map(|h| h.hit)
+            .collect())
+    }
+
+    pub(crate) fn collect_with_surfaces(
+        &self,
+        aim: AimRay,
+    ) -> Result<Vec<SurfaceHit>, SceneContactError> {
         let ray = Ray3d::new(
             aim.origin(),
             Dir3::new(aim.direction()).expect("validated AimRay"),
@@ -132,7 +150,7 @@ impl SceneContactQuery<'_, '_> {
                 continue;
             }
             let mesh = current_mesh.ok_or(SceneContactError::MissingMesh(entity))?;
-            if let Some(distance_m) =
+            if let Some((distance_m, surface)) =
                 mesh_contact(aim, ray, mesh, &transform, tag.coverage_mode(), &mut budget).map_err(
                     |e| match e {
                         MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
@@ -140,12 +158,16 @@ impl SceneContactQuery<'_, '_> {
                     },
                 )?
             {
-                hits.push(SceneHit { distance_m, kind });
+                hits.push(SurfaceHit {
+                    hit: SceneHit { distance_m, kind },
+                    surface,
+                });
             }
         }
         // Stable ordering, including coincident blocker/snow contacts. The
         // final ground/scene priority remains in preview_aim::first_contact.
         hits.sort_by(|a, b| {
+            let (a, b) = (a.hit, b.hit);
             a.distance_m
                 .total_cmp(&b.distance_m)
                 .then_with(|| kind_key(a.kind).cmp(&kind_key(b.kind)))
@@ -185,7 +207,7 @@ fn mesh_contact(
     affine: &Affine3A,
     coverage_mode: SnowCoverageMode,
     budget: &mut usize,
-) -> Result<Option<f32>, MeshContactError> {
+) -> Result<Option<(f32, Option<(Vec3, Vec3)>)>, MeshContactError> {
     if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
         return Err(MeshContactError::Malformed);
     }
@@ -271,7 +293,16 @@ fn mesh_contact(
             CoverageError::WorkLimit => MeshContactError::WorkLimit,
             _ => MeshContactError::Malformed,
         })?;
-    Ok(visible.as_ref().and_then(metric))
+    Ok(visible.and_then(|hit| {
+        let distance = metric(&hit)?;
+        // Bevy returns world-space vertices. Using their cross product
+        // also handles nonuniform scale and a back-facing winding.
+        let surface = hit.triangle.and_then(|[a, b, c]| {
+            let n = (b - a).cross(c - a).try_normalize()?;
+            Some((hit.point, if n.dot(aim.direction()) > 0. { -n } else { n }))
+        });
+        Some((distance, surface))
+    }))
 }
 
 #[cfg(test)]
