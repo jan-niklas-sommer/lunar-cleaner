@@ -471,6 +471,14 @@
       "text": "ForestSurfaceV1 Core CPU on Main b8b4aee5: fixed Earth sampler plus sparse 2D frost, 10/10 tests; R2000 near face seam 1256.933m2 in 21 tiles, 3328 bytes frost value storage (excl metadata), repeated hit 0m2, exact Earth unchanged. E243 erledigt CPU only. E242 native examples still open; layout/presentation and Claude E246 next. No legacy Voxel work.",
       "commit": "b8b4aee5",
       "at": "2026-12-28T13:39:27+00:00"
+    },
+    {
+      "id": "kernteam-1d213ff43113",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 3e5577c7: native playable Waldplanet ForestSurfaceV1 local seed42 280x280m. 522 exact files/408 GLBs, 2799 refs closed; 18/18 CPU tests, proof actual RTX2070S exit0, no errors, 3552.026 m2 thaw, same earth height, 70 mip preparations. 9 buildings incl 6 Claude cabins, 27 village props, 356 trees, 130 understory; live isolated preview open for Lasse. See docs/abnahme/E247.md and actual captures. E242/E244/E245/E246/E247 still open production gates incl spherical streaming, shop/vehicles/coop/saves/collision/sound/quality. Release all 4 slots. No old voxel work.",
+      "commit": "3e5577c7",
+      "at": "2026-12-28T14:52:53+00:00"
     }
   ],
   "claims": [
@@ -485,47 +493,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E247-GROUND",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "Native local forest terrain/frost surface/water/path visual module, independent playable prototype",
-      "updated": "2026-12-28T14:37:38+00:00"
-    },
-    {
-      "task": "E247-LAYOUT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_layout.rs"
-      ],
-      "note": "Native scene placement, reference asset instances and frost overlay animation",
-      "updated": "2026-12-28T14:37:39+00:00"
-    },
-    {
-      "task": "E247-ASSETS",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "tools/forest_preview_assets.py"
-      ],
-      "note": "Stage exact approved and Claude original GLB/texture files runtime tree, validate dependency closure",
-      "updated": "2026-12-28T14:37:39+00:00"
-    },
-    {
-      "task": "E247-ENTRY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_play.rs",
-        "docs/abnahme/E247.md"
-      ],
-      "note": "Native interactive local prototype player and warmth controls, integrated start and proof; no production acceptance",
-      "updated": "2026-12-28T14:37:40+00:00"
     }
   ],
   "acks": [
@@ -555,5 +522,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T14:37:40+00:00"
+  "reported_at": "2026-12-28T14:52:53+00:00"
 }
