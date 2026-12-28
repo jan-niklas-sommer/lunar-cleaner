@@ -10,4 +10,6 @@ mod save;
 mod terrain;
 #[path = "../src/forest_planet/thaw.rs"]
 mod thaw;
+#[path = "../src/forest_planet/preview_aim.rs"]
+mod preview_aim;
 fn main() {}
