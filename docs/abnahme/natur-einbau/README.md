@@ -15,7 +15,7 @@ Seed 42, RTX 2070 SUPER, 1920 × 1080, `dev`-Profil. [Vorher und nachher bei gle
 
 Im ersten Durchlauf stammten die Kappen aller Stufen aus LOD2 und schwebten nah als weiße Platten über den Zweigen. Deshalb folgen sie jetzt der sichtbaren Stufe.
 
-Tests: 115 in der lokalen Spielprobe und 51 in der Kugelprobe bestanden, darunter neue für Stufenwahl, Schneetausch neben aufgetauten Nachbarn und verdeckte Flächen.
+Tests nach dem Zusammenführen mit `main`: 116 in der lokalen Spielprobe und 52 in der Kugelprobe bestanden, darunter neue für Stufenwahl, Schneetausch neben aufgetauten Nachbarn und verdeckte Flächen.
 
 ## Leistung
 
