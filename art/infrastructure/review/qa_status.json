@@ -1,0 +1,152 @@
+{
+  "base/homebase": {
+    "status": "approved",
+    "hash": "dfc7dea9dfae5f1cebaeca69cfddecdf31dd82b9f03a27081c4419cd952210d5",
+    "note": "E81-Visualisierung aus realen nominellen R2000-Maßen; exakt gleiche LOD-Außenmaße, freie Deck-/Unterdeck-/Rampenwege. Bestehende prozedurale Krümmung und Collider bleiben autoritativ; native Sicht-/Laufprüfung offen.",
+    "review": "candidate-only"
+  },
+  "equipment/hand_l": {
+    "status": "approved",
+    "hash": "069e37506897476535d4364ec6f3719bce7942d04358cbfb55843a4e9ad885f6",
+    "note": "Originale Skin- und Griffanker, echte Öffnungs-/Schließposen sowie gemeinsamer neuer Host und Jetpack in sechs Bewegungssamples mit CPU geprüft. Native Ego-/Werkzeugkontakt-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "equipment/hand_r": {
+    "status": "approved",
+    "hash": "56fbadd839712db001f48ae33fdf72c3ea66ca4d973b96504a25466b1816abc0",
+    "note": "Originale Skin- und Griffanker, echte Öffnungs-/Schließposen sowie gemeinsamer neuer Host und Jetpack in sechs Bewegungssamples mit CPU geprüft. Native Ego-/Werkzeugkontakt-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "equipment/jetpack": {
+    "status": "approved",
+    "hash": "f0dc95421926feca6fd242938f784cacd8bddca78771fdc32e26f13751a5b06a",
+    "note": "Originale Skin- und Griffanker, echte Öffnungs-/Schließposen sowie gemeinsamer neuer Host und Jetpack in sechs Bewegungssamples mit CPU geprüft. Native Ego-/Werkzeugkontakt-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "hangar/hangar_left": {
+    "status": "approved",
+    "hash": "01419d54d464c2a2919e65b743937055306da97e471be9beecdbbd2f8b42a98f",
+    "note": "61 exakte Marker, 9 echte geschlossene Collider je LOD, 5 freie Korridore; 18 Türkanäle in 12 Posen kontrolliert. Echte LODs und geöffnete/geschlossene Tore geprüft. Native E109-/Koop- und LOD-Umschaltung offen.",
+    "review": "candidate-only"
+  },
+  "hangar/hangar_rear_left": {
+    "status": "approved",
+    "hash": "69387a46c4fc394084d844510e889efb4b625d3c9c0fce01937fa23e6ae072e1",
+    "note": "61 exakte Marker, 9 echte geschlossene Collider je LOD, 5 freie Korridore; 18 Türkanäle in 12 Posen kontrolliert. Echte LODs und geöffnete/geschlossene Tore geprüft. Native E109-/Koop- und LOD-Umschaltung offen.",
+    "review": "candidate-only"
+  },
+  "hangar/hangar_rear_right": {
+    "status": "approved",
+    "hash": "7d3819407fdb40788dd646630797c4f00905897cd71a00555bb70f3a51743dce",
+    "note": "61 exakte Marker, 9 echte geschlossene Collider je LOD, 5 freie Korridore; 18 Türkanäle in 12 Posen kontrolliert. Echte LODs und geöffnete/geschlossene Tore geprüft. Native E109-/Koop- und LOD-Umschaltung offen.",
+    "review": "candidate-only"
+  },
+  "hangar/hangar_right": {
+    "status": "approved",
+    "hash": "7fb48aebfe64d2ba55fb749a85bcdc5085c853158fe8a34786acc3a3ab2d6f02",
+    "note": "61 exakte Marker, 9 echte geschlossene Collider je LOD, 5 freie Korridore; 18 Türkanäle in 12 Posen kontrolliert. Echte LODs und geöffnete/geschlossene Tore geprüft. Native E109-/Koop- und LOD-Umschaltung offen.",
+    "review": "candidate-only"
+  },
+  "player/guest": {
+    "status": "approved",
+    "hash": "ed499f0cbf525f55c5ddcbc4b141c7fed7e2ffc39df8b48ebdf992a5a70ea473",
+    "note": "Vier echte Varianten in drei LODs, unveränderte Rig-Anker und Skin-Daten. Drei Blickrichtungen und echte gewichtete Posen geprüft. Native Sitz-/Griff-/Koop-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "player/guest_seated": {
+    "status": "approved",
+    "hash": "cf425c86db189717b03d3a89b9562ab77a7e1a66b4b4bbea33824af67e8416e9",
+    "note": "Vier echte Varianten in drei LODs, unveränderte Rig-Anker und Skin-Daten. Drei Blickrichtungen und echte gewichtete Posen geprüft. Native Sitz-/Griff-/Koop-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "player/host": {
+    "status": "approved",
+    "hash": "81253a0e11c2053512787a584cdf4f19664b1165da25dbebe18af9e39acee119",
+    "note": "Vier echte Varianten in drei LODs, unveränderte Rig-Anker und Skin-Daten. Drei Blickrichtungen und echte gewichtete Posen geprüft. Native Sitz-/Griff-/Koop-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "player/host_seated": {
+    "status": "approved",
+    "hash": "a78e11414011485e1c0a024c4f29050b977f597eb091da87cc720c48ba860f04",
+    "note": "Vier echte Varianten in drei LODs, unveränderte Rig-Anker und Skin-Daten. Drei Blickrichtungen und echte gewichtete Posen geprüft. Native Sitz-/Griff-/Koop-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "robots/grosser_roboter": {
+    "status": "approved",
+    "hash": "cd8d1ff58227bd2a3512038b2453520ce0df9e189ca7112a01b119e995e2c164",
+    "note": "Drei echte Blickrichtungen und LOD-/Bewegungsansichten geprüft; Originalanker, Laufwerk-/Düsenfreiräume und tatsächliche Helfer-Skins kontrolliert. Native Bevy/Koop/LOD/Schneekontakt-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "robots/helper": {
+    "status": "approved",
+    "hash": "f83cd5ae6450eed8461e1c15a6131fc7958371429e7ea91ea084e25614e2a92d",
+    "note": "Drei echte Blickrichtungen und LOD-/Bewegungsansichten geprüft; Originalanker, Laufwerk-/Düsenfreiräume und tatsächliche Helfer-Skins kontrolliert. Native Bevy/Koop/LOD/Schneekontakt-Prüfung offen. Helfer nur LOD0, um alle zehn gewichteten Original-Skins zu erhalten; keine unechte LOD-Kopie.",
+    "review": "candidate-only"
+  },
+  "robots/kleiner_roboter": {
+    "status": "approved",
+    "hash": "2bea0d14044f2d1ae88a6473e6589f825a1d5132956040a91c77d4a5e0a4c6dc",
+    "note": "Drei echte Blickrichtungen und LOD-/Bewegungsansichten geprüft; Originalanker, Laufwerk-/Düsenfreiräume und tatsächliche Helfer-Skins kontrolliert. Native Bevy/Koop/LOD/Schneekontakt-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "supply/coupling": {
+    "status": "approved",
+    "hash": "217ff3958d3f9cf4345f5adbc2f35da5b850bf97592d15312dc814999783df25",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/gasanschluss": {
+    "status": "approved",
+    "hash": "eeadd0fd39874e584ed58e601a9c56a87f1841c7cfd73ac2af839274ce0c68f7",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/gasfeld": {
+    "status": "approved",
+    "hash": "1915bd094f10204735892164e1d3a21b640891a71dc1d290cb032cb41ea22a90",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/pipe": {
+    "status": "approved",
+    "hash": "70be3069175f169569001d484eff7b2a0cd5cf2760454befd7a0c71d93a43eb4",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/pipe_support": {
+    "status": "approved",
+    "hash": "c71164f3af96a8f0839845acbfb3eb799801b83f8a251edc18d76a32efc53bbb",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/pipeline": {
+    "status": "approved",
+    "hash": "6d733726d24f329bdafea515c2885fa6116d35614f5bb9dc75756748a79e22da",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/solarzelle": {
+    "status": "approved",
+    "hash": "d24e03ca4f67723edda27ec1846f0d64b57e3bdd7dde347e1ff4a4d16dacec28",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "supply/speicher": {
+    "status": "approved",
+    "hash": "784f235163d97e3f356e90f9b0f6bc72bef5b78dfc479fb3a560e8a59558d676",
+    "note": "Alle drei LODs, Anschlussanker, tatsächlich exportierte Rohr-/Muffen-/Auflagergeometrie und Laufzeit-Anzeigefreiraum mit CPU geprüft. Native Platzierung, gekrümmte Leitungsübergänge und Koop offen.",
+    "review": "candidate-only"
+  },
+  "workshop/workshop_left": {
+    "status": "approved",
+    "hash": "f082a990623cab30ed93ea05095ce4b7bd55d9ed246a3879bb40a0c8a2700b20",
+    "note": "38 vermessene Marker und 8 echte geschlossene Collider je LOD. 37 Bewegungsstellungen pro GLB; Deck-/Rampennaht nachgearbeitet. Native Bevel-/Sicht-/E109-Fahrweg- und Koop-Prüfung offen.",
+    "review": "candidate-only"
+  },
+  "workshop/workshop_right": {
+    "status": "approved",
+    "hash": "b6023dd3208ffa5f0d7d521eca4f2e169fe89af6a99da26bdeec03b7e3825235",
+    "note": "38 vermessene Marker und 8 echte geschlossene Collider je LOD. 37 Bewegungsstellungen pro GLB; Deck-/Rampennaht nachgearbeitet. Native Bevel-/Sicht-/E109-Fahrweg- und Koop-Prüfung offen.",
+    "review": "candidate-only"
+  }
+}

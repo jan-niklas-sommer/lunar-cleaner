@@ -1,0 +1,2027 @@
+{
+  "robots/kleiner_roboter": {
+    "hash": "2bea0d14044f2d1ae88a6473e6589f825a1d5132956040a91c77d4a5e0a4c6dc",
+    "paths": {
+      "0": "art/infrastructure/robots/kleiner_roboter_lod0.glb",
+      "1": "art/infrastructure/robots/kleiner_roboter_lod1.glb",
+      "2": "art/infrastructure/robots/kleiner_roboter_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 8688,
+        "vertices": 26064,
+        "mesh_nodes": 98,
+        "bounds_min_m": [
+          -0.5359999996125698,
+          0.012999998480081557,
+          -0.8499999988079071
+        ],
+        "bounds_max_m": [
+          0.5359999996125698,
+          0.6075000007301569,
+          0.46000000834465027
+        ],
+        "height_m": 0.5945000022500753,
+        "radius_m": 0.8517775519116828,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 104
+      },
+      "1": {
+        "triangles": 5696,
+        "vertices": 17088,
+        "mesh_nodes": 81,
+        "bounds_min_m": [
+          -0.5359999996125698,
+          0.012999998480081557,
+          -0.8499999988079071
+        ],
+        "bounds_max_m": [
+          0.5359999996125698,
+          0.6075000007301569,
+          0.46000000834465027
+        ],
+        "height_m": 0.5945000022500753,
+        "radius_m": 0.8517775519116828,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 87
+      },
+      "2": {
+        "triangles": 3312,
+        "vertices": 9936,
+        "mesh_nodes": 59,
+        "bounds_min_m": [
+          -0.5359999996125698,
+          0.012999998480081557,
+          -0.8499999988079071
+        ],
+        "bounds_max_m": [
+          0.5359999996125698,
+          0.6075000007301569,
+          0.46000000834465027
+        ],
+        "height_m": 0.5945000022500753,
+        "radius_m": 0.8517775519116828,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 65
+      }
+    },
+    "problems": [],
+    "notes": [
+      "4 named anchor candidates compared"
+    ]
+  },
+  "robots/grosser_roboter": {
+    "hash": "cd8d1ff58227bd2a3512038b2453520ce0df9e189ca7112a01b119e995e2c164",
+    "paths": {
+      "0": "art/infrastructure/robots/grosser_roboter_lod0.glb",
+      "1": "art/infrastructure/robots/grosser_roboter_lod1.glb",
+      "2": "art/infrastructure/robots/grosser_roboter_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 11500,
+        "vertices": 34500,
+        "mesh_nodes": 125,
+        "bounds_min_m": [
+          -1.6080000007003543,
+          0.03899999916553498,
+          -2.550000026226044
+        ],
+        "bounds_max_m": [
+          1.6080000007003543,
+          1.8224999966025353,
+          1.3799999952316284
+        ],
+        "height_m": 1.7834999974370003,
+        "radius_m": 2.7264858602983604,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 129
+      },
+      "1": {
+        "triangles": 7324,
+        "vertices": 21972,
+        "mesh_nodes": 106,
+        "bounds_min_m": [
+          -1.6080000007003543,
+          0.03899999916553498,
+          -2.550000026226044
+        ],
+        "bounds_max_m": [
+          1.6080000007003543,
+          1.8224999966025353,
+          1.3799999952316284
+        ],
+        "height_m": 1.7834999974370003,
+        "radius_m": 2.7264858602983604,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 110
+      },
+      "2": {
+        "triangles": 4084,
+        "vertices": 12252,
+        "mesh_nodes": 78,
+        "bounds_min_m": [
+          -1.6080000007003543,
+          0.03899999916553498,
+          -2.550000026226044
+        ],
+        "bounds_max_m": [
+          1.6080000007003543,
+          1.8224999966025353,
+          1.3799999952316284
+        ],
+        "height_m": 1.7834999974370003,
+        "radius_m": 2.7264858602983604,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 82
+      }
+    },
+    "problems": [],
+    "notes": [
+      "6 named anchor candidates compared"
+    ]
+  },
+  "robots/helper": {
+    "hash": "f83cd5ae6450eed8461e1c15a6131fc7958371429e7ea91ea084e25614e2a92d",
+    "paths": {
+      "0": "art/infrastructure/robots/helper_lod0.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 10216,
+        "vertices": 28200,
+        "mesh_nodes": 73,
+        "bounds_min_m": [
+          -0.4082929261246569,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.4082929261246569,
+          0.9819999986886978,
+          0.3315000007301569
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 104
+      }
+    },
+    "problems": [],
+    "notes": [
+      "20 named anchor candidates compared"
+    ]
+  },
+  "supply/gasfeld": {
+    "hash": "1915bd094f10204735892164e1d3a21b640891a71dc1d290cb032cb41ea22a90",
+    "paths": {
+      "0": "art/infrastructure/supply/gasfeld_lod0.glb",
+      "1": "art/infrastructure/supply/gasfeld_lod1.glb",
+      "2": "art/infrastructure/supply/gasfeld_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 1432,
+        "vertices": 4296,
+        "mesh_nodes": 24,
+        "bounds_min_m": [
+          -3.562605619430542,
+          -0.2750000059604645,
+          -3.403428077697754
+        ],
+        "bounds_max_m": [
+          3.4603374004364014,
+          0.6995786428451538,
+          3.262289047241211
+        ],
+        "height_m": 0.9745786488056183,
+        "radius_m": 3.9880330835663065,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 25
+      },
+      "1": {
+        "triangles": 1104,
+        "vertices": 3312,
+        "mesh_nodes": 24,
+        "bounds_min_m": [
+          -3.613309860229492,
+          -0.2750000059604645,
+          -3.4292454719543457
+        ],
+        "bounds_max_m": [
+          3.4096298217773438,
+          0.6993908286094666,
+          3.2478082180023193
+        ],
+        "height_m": 0.974390834569931,
+        "radius_m": 4.001038130765022,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 25
+      },
+      "2": {
+        "triangles": 632,
+        "vertices": 1896,
+        "mesh_nodes": 20,
+        "bounds_min_m": [
+          -3.6541459560394287,
+          -0.2750000059604645,
+          -3.314476251602173
+        ],
+        "bounds_max_m": [
+          3.376107692718506,
+          0.6993908286094666,
+          3.2176995277404785
+        ],
+        "height_m": 0.974390834569931,
+        "radius_m": 3.9774907868026763,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 21
+      }
+    },
+    "problems": [],
+    "notes": [
+      "1 named anchor candidates compared"
+    ]
+  },
+  "supply/gasanschluss": {
+    "hash": "eeadd0fd39874e584ed58e601a9c56a87f1841c7cfd73ac2af839274ce0c68f7",
+    "paths": {
+      "0": "art/infrastructure/supply/gasanschluss_lod0.glb",
+      "1": "art/infrastructure/supply/gasanschluss_lod1.glb",
+      "2": "art/infrastructure/supply/gasanschluss_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 2784,
+        "vertices": 8352,
+        "mesh_nodes": 25,
+        "bounds_min_m": [
+          -0.75,
+          -0.049999996721744544,
+          -0.7250000238418579
+        ],
+        "bounds_max_m": [
+          0.75,
+          2.980000004172325,
+          0.7250000238418579
+        ],
+        "height_m": 3.0300000008940695,
+        "radius_m": 1.0108635174273777,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 28
+      },
+      "1": {
+        "triangles": 1808,
+        "vertices": 5424,
+        "mesh_nodes": 21,
+        "bounds_min_m": [
+          -0.75,
+          -0.049999996721744544,
+          -0.7250000238418579
+        ],
+        "bounds_max_m": [
+          0.75,
+          2.980000004172325,
+          0.7250000238418579
+        ],
+        "height_m": 3.0300000008940695,
+        "radius_m": 1.0108635174273777,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 24
+      },
+      "2": {
+        "triangles": 1080,
+        "vertices": 3240,
+        "mesh_nodes": 15,
+        "bounds_min_m": [
+          -0.75,
+          -0.049999996721744544,
+          -0.7250000238418579
+        ],
+        "bounds_max_m": [
+          0.75,
+          2.980000004172325,
+          0.7250000238418579
+        ],
+        "height_m": 3.0300000008940695,
+        "radius_m": 1.0108635174273777,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 18
+      }
+    },
+    "problems": [],
+    "notes": [
+      "3 named anchor candidates compared"
+    ]
+  },
+  "supply/pipe": {
+    "hash": "70be3069175f169569001d484eff7b2a0cd5cf2760454befd7a0c71d93a43eb4",
+    "paths": {
+      "0": "art/infrastructure/supply/pipe_lod0.glb",
+      "1": "art/infrastructure/supply/pipe_lod1.glb",
+      "2": "art/infrastructure/supply/pipe_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 640,
+        "vertices": 1920,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -1.0,
+          -0.5,
+          -1.0
+        ],
+        "bounds_max_m": [
+          1.0,
+          0.5,
+          1.0
+        ],
+        "height_m": 1.0,
+        "radius_m": 1.0,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 4
+      },
+      "1": {
+        "triangles": 400,
+        "vertices": 1200,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -1.0,
+          -0.5,
+          -1.0
+        ],
+        "bounds_max_m": [
+          1.0,
+          0.5,
+          1.0
+        ],
+        "height_m": 1.0,
+        "radius_m": 1.0000000250926921,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 4
+      },
+      "2": {
+        "triangles": 240,
+        "vertices": 720,
+        "mesh_nodes": 3,
+        "bounds_min_m": [
+          -1.0,
+          -0.5,
+          -1.0
+        ],
+        "bounds_max_m": [
+          1.0,
+          0.5,
+          1.0
+        ],
+        "height_m": 1.0,
+        "radius_m": 1.0,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 4
+      }
+    },
+    "problems": [],
+    "notes": [
+      "1 named anchor candidates compared"
+    ]
+  },
+  "supply/coupling": {
+    "hash": "217ff3958d3f9cf4345f5adbc2f35da5b850bf97592d15312dc814999783df25",
+    "paths": {
+      "0": "art/infrastructure/supply/coupling_lod0.glb",
+      "1": "art/infrastructure/supply/coupling_lod1.glb",
+      "2": "art/infrastructure/supply/coupling_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 768,
+        "vertices": 2304,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -1.1799999475479126,
+          -0.5,
+          -1.1799999475479126
+        ],
+        "bounds_max_m": [
+          1.1799999475479126,
+          0.5,
+          1.1799999475479126
+        ],
+        "height_m": 1.0,
+        "radius_m": 1.1800000447210872,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 5
+      },
+      "1": {
+        "triangles": 480,
+        "vertices": 1440,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -1.1799999475479126,
+          -0.5,
+          -1.1799999475479126
+        ],
+        "bounds_max_m": [
+          1.1799999475479126,
+          0.5,
+          1.1799999475479126
+        ],
+        "height_m": 1.0,
+        "radius_m": 1.180000051576194,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 5
+      },
+      "2": {
+        "triangles": 384,
+        "vertices": 1152,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -1.1799999475479126,
+          -0.5,
+          -1.1799999475479126
+        ],
+        "bounds_max_m": [
+          1.1799999475479126,
+          0.5,
+          1.1799999475479126
+        ],
+        "height_m": 1.0,
+        "radius_m": 1.1800000447210872,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 5
+      }
+    },
+    "problems": [],
+    "notes": [
+      "1 named anchor candidates compared"
+    ]
+  },
+  "supply/pipe_support": {
+    "hash": "c71164f3af96a8f0839845acbfb3eb799801b83f8a251edc18d76a32efc53bbb",
+    "paths": {
+      "0": "art/infrastructure/supply/pipe_support_lod0.glb",
+      "1": "art/infrastructure/supply/pipe_support_lod1.glb",
+      "2": "art/infrastructure/supply/pipe_support_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 364,
+        "vertices": 1092,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.33500000834465027,
+          -0.03500000029802322,
+          -0.1899999976158142
+        ],
+        "bounds_max_m": [
+          0.33500000834465027,
+          0.33091193437576294,
+          0.1899999976158142
+        ],
+        "height_m": 0.36591193467378613,
+        "radius_m": 0.3706039069619223,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 7
+      },
+      "1": {
+        "triangles": 284,
+        "vertices": 852,
+        "mesh_nodes": 6,
+        "bounds_min_m": [
+          -0.33500000834465027,
+          -0.03500000029802322,
+          -0.1899999976158142
+        ],
+        "bounds_max_m": [
+          0.33500000834465027,
+          0.33091193437576294,
+          0.1899999976158142
+        ],
+        "height_m": 0.36591193467378613,
+        "radius_m": 0.3706039069619223,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 7
+      },
+      "2": {
+        "triangles": 204,
+        "vertices": 612,
+        "mesh_nodes": 4,
+        "bounds_min_m": [
+          -0.33500000834465027,
+          -0.03500000029802322,
+          -0.1899999976158142
+        ],
+        "bounds_max_m": [
+          0.33500000834465027,
+          0.33091193437576294,
+          0.1899999976158142
+        ],
+        "height_m": 0.36591193467378613,
+        "radius_m": 0.3706039069619223,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 5
+      }
+    },
+    "problems": [],
+    "notes": [
+      "1 named anchor candidates compared"
+    ]
+  },
+  "supply/pipeline": {
+    "hash": "6d733726d24f329bdafea515c2885fa6116d35614f5bb9dc75756748a79e22da",
+    "paths": {
+      "0": "art/infrastructure/supply/pipeline_lod0.glb",
+      "1": "art/infrastructure/supply/pipeline_lod1.glb",
+      "2": "art/infrastructure/supply/pipeline_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 1160,
+        "vertices": 3480,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -0.550000011920929,
+          -0.019999996721744545,
+          -0.550000011920929
+        ],
+        "bounds_max_m": [
+          0.550000011920929,
+          0.625,
+          0.550000011920929
+        ],
+        "height_m": 0.6449999967217446,
+        "radius_m": 0.7451560608330664,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 16
+      },
+      "1": {
+        "triangles": 808,
+        "vertices": 2424,
+        "mesh_nodes": 12,
+        "bounds_min_m": [
+          -0.550000011920929,
+          -0.019999996721744545,
+          -0.550000011920929
+        ],
+        "bounds_max_m": [
+          0.550000011920929,
+          0.6249999988079071,
+          0.550000011920929
+        ],
+        "height_m": 0.6449999955296517,
+        "radius_m": 0.7451560608330664,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 14
+      },
+      "2": {
+        "triangles": 552,
+        "vertices": 1656,
+        "mesh_nodes": 8,
+        "bounds_min_m": [
+          -0.550000011920929,
+          -0.019999996721744545,
+          -0.550000011920929
+        ],
+        "bounds_max_m": [
+          0.550000011920929,
+          0.6249999988079071,
+          0.550000011920929
+        ],
+        "height_m": 0.6449999955296517,
+        "radius_m": 0.7451560608330664,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 10
+      }
+    },
+    "problems": [],
+    "notes": [
+      "2 named anchor candidates compared"
+    ]
+  },
+  "supply/solarzelle": {
+    "hash": "d24e03ca4f67723edda27ec1846f0d64b57e3bdd7dde347e1ff4a4d16dacec28",
+    "paths": {
+      "0": "art/infrastructure/supply/solarzelle_lod0.glb",
+      "1": "art/infrastructure/supply/solarzelle_lod1.glb",
+      "2": "art/infrastructure/supply/solarzelle_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 2932,
+        "vertices": 8796,
+        "mesh_nodes": 43,
+        "bounds_min_m": [
+          -1.5,
+          -0.019999996721744545,
+          -0.8947220256956006
+        ],
+        "bounds_max_m": [
+          1.5,
+          1.8824451936857574,
+          0.8947220256956006
+        ],
+        "height_m": 1.902445190407502,
+        "radius_m": 1.7335664447192125,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 46
+      },
+      "1": {
+        "triangles": 1548,
+        "vertices": 4644,
+        "mesh_nodes": 25,
+        "bounds_min_m": [
+          -1.5,
+          -0.019999996721744545,
+          -0.8947220256956006
+        ],
+        "bounds_max_m": [
+          1.5,
+          1.8824451936857574,
+          0.8947220256956006
+        ],
+        "height_m": 1.902445190407502,
+        "radius_m": 1.7335664447192125,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 28
+      },
+      "2": {
+        "triangles": 840,
+        "vertices": 2520,
+        "mesh_nodes": 14,
+        "bounds_min_m": [
+          -1.5,
+          -0.019999996721744545,
+          -0.8947220256956006
+        ],
+        "bounds_max_m": [
+          1.5,
+          1.8824451936857574,
+          0.8947220256956006
+        ],
+        "height_m": 1.902445190407502,
+        "radius_m": 1.7335664447192125,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 17
+      }
+    },
+    "problems": [],
+    "notes": [
+      "3 named anchor candidates compared"
+    ]
+  },
+  "supply/speicher": {
+    "hash": "784f235163d97e3f356e90f9b0f6bc72bef5b78dfc479fb3a560e8a59558d676",
+    "paths": {
+      "0": "art/infrastructure/supply/speicher_lod0.glb",
+      "1": "art/infrastructure/supply/speicher_lod1.glb",
+      "2": "art/infrastructure/supply/speicher_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 3076,
+        "vertices": 9228,
+        "mesh_nodes": 39,
+        "bounds_min_m": [
+          -1.524999976158142,
+          -0.02499999672174455,
+          -1.090000033378601
+        ],
+        "bounds_max_m": [
+          1.524999976158142,
+          2.015000002980232,
+          1.0149999856948853
+        ],
+        "height_m": 2.0399999997019767,
+        "radius_m": 1.8061464543887709,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 42
+      },
+      "1": {
+        "triangles": 2148,
+        "vertices": 6444,
+        "mesh_nodes": 31,
+        "bounds_min_m": [
+          -1.524999976158142,
+          -0.02499999672174455,
+          -1.090000033378601
+        ],
+        "bounds_max_m": [
+          1.524999976158142,
+          2.015000002980232,
+          1.0149999856948853
+        ],
+        "height_m": 2.0399999997019767,
+        "radius_m": 1.8061464543887709,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 34
+      },
+      "2": {
+        "triangles": 1524,
+        "vertices": 4572,
+        "mesh_nodes": 23,
+        "bounds_min_m": [
+          -1.524999976158142,
+          -0.02499999672174455,
+          -1.090000033378601
+        ],
+        "bounds_max_m": [
+          1.524999976158142,
+          2.015000002980232,
+          1.0149999856948853
+        ],
+        "height_m": 2.0399999997019767,
+        "radius_m": 1.8061464543887709,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 26
+      }
+    },
+    "problems": [],
+    "notes": [
+      "3 named anchor candidates compared"
+    ]
+  },
+  "player/host": {
+    "hash": "81253a0e11c2053512787a584cdf4f19664b1165da25dbebe18af9e39acee119",
+    "paths": {
+      "0": "art/infrastructure/player/models/host_lod0.glb",
+      "1": "art/infrastructure/player/models/host_lod1.glb",
+      "2": "art/infrastructure/player/models/host_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 20388,
+        "vertices": 58716,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.5033397486982308,
+          -0.022999999940395366,
+          -0.25400000178813936
+        ],
+        "bounds_max_m": [
+          0.5033397486982308,
+          1.9019999986886977,
+          0.3424999998062849
+        ],
+        "height_m": 1.924999998629093,
+        "radius_m": 0.5039339720698109,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "1": {
+        "triangles": 11604,
+        "vertices": 32364,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.5033397486982308,
+          -0.022999999940395366,
+          -0.25400000178813936
+        ],
+        "bounds_max_m": [
+          0.5033397486982308,
+          1.9019999986886977,
+          0.3424999998062849
+        ],
+        "height_m": 1.924999998629093,
+        "radius_m": 0.5039339720698109,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "2": {
+        "triangles": 9340,
+        "vertices": 25572,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.5033397486982308,
+          -0.022999999940395366,
+          -0.25400000178813936
+        ],
+        "bounds_max_m": [
+          0.5033397486982308,
+          1.9019999986886977,
+          0.3424999998062849
+        ],
+        "height_m": 1.924999998629093,
+        "radius_m": 0.5039339720698109,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      }
+    },
+    "problems": [],
+    "notes": [
+      "22 named anchor candidates compared"
+    ]
+  },
+  "player/guest": {
+    "hash": "ed499f0cbf525f55c5ddcbc4b141c7fed7e2ffc39df8b48ebdf992a5a70ea473",
+    "paths": {
+      "0": "art/infrastructure/player/models/guest_lod0.glb",
+      "1": "art/infrastructure/player/models/guest_lod1.glb",
+      "2": "art/infrastructure/player/models/guest_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 20388,
+        "vertices": 58716,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.5033397486982308,
+          -0.022999999940395366,
+          -0.25400000178813936
+        ],
+        "bounds_max_m": [
+          0.5033397486982308,
+          1.9019999986886977,
+          0.3424999998062849
+        ],
+        "height_m": 1.924999998629093,
+        "radius_m": 0.5039339720698109,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "1": {
+        "triangles": 11604,
+        "vertices": 32364,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.5033397486982308,
+          -0.022999999940395366,
+          -0.25400000178813936
+        ],
+        "bounds_max_m": [
+          0.5033397486982308,
+          1.9019999986886977,
+          0.3424999998062849
+        ],
+        "height_m": 1.924999998629093,
+        "radius_m": 0.5039339720698109,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "2": {
+        "triangles": 9340,
+        "vertices": 25572,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.5033397486982308,
+          -0.022999999940395366,
+          -0.25400000178813936
+        ],
+        "bounds_max_m": [
+          0.5033397486982308,
+          1.9019999986886977,
+          0.3424999998062849
+        ],
+        "height_m": 1.924999998629093,
+        "radius_m": 0.5039339720698109,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      }
+    },
+    "problems": [],
+    "notes": [
+      "22 named anchor candidates compared"
+    ]
+  },
+  "player/host_seated": {
+    "hash": "a78e11414011485e1c0a024c4f29050b977f597eb091da87cc720c48ba860f04",
+    "paths": {
+      "0": "art/infrastructure/player/models/host_seated_lod0.glb",
+      "1": "art/infrastructure/player/models/host_seated_lod1.glb",
+      "2": "art/infrastructure/player/models/host_seated_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 20388,
+        "vertices": 58716,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.41223162408051084,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.41223162408051084,
+          0.9819999986886978,
+          0.3424999998062849
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "1": {
+        "triangles": 11604,
+        "vertices": 32364,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.4102673846927547,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.4102673846927547,
+          0.9819999986886978,
+          0.3424999998062849
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "2": {
+        "triangles": 9340,
+        "vertices": 25572,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.41146555349532576,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.41146555349532576,
+          0.9819999986886978,
+          0.3424999998062849
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      }
+    },
+    "problems": [],
+    "notes": [
+      "20 named anchor candidates compared"
+    ]
+  },
+  "player/guest_seated": {
+    "hash": "cf425c86db189717b03d3a89b9562ab77a7e1a66b4b4bbea33824af67e8416e9",
+    "paths": {
+      "0": "art/infrastructure/player/models/guest_seated_lod0.glb",
+      "1": "art/infrastructure/player/models/guest_seated_lod1.glb",
+      "2": "art/infrastructure/player/models/guest_seated_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 20388,
+        "vertices": 58716,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.41223162408051084,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.41223162408051084,
+          0.9819999986886978,
+          0.3424999998062849
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "1": {
+        "triangles": 11604,
+        "vertices": 32364,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.4102673846927547,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.4102673846927547,
+          0.9819999986886978,
+          0.3424999998062849
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      },
+      "2": {
+        "triangles": 9340,
+        "vertices": 25572,
+        "mesh_nodes": 94,
+        "bounds_min_m": [
+          -0.41146555349532576,
+          -0.5780427246971969,
+          -0.6794862152199598
+        ],
+        "bounds_max_m": [
+          0.41146555349532576,
+          0.9819999986886978,
+          0.3424999998062849
+        ],
+        "height_m": 1.5600427233858947,
+        "radius_m": 0.7173974027542657,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 10,
+        "node_count": 125
+      }
+    },
+    "problems": [],
+    "notes": [
+      "20 named anchor candidates compared"
+    ]
+  },
+  "equipment/hand_l": {
+    "hash": "069e37506897476535d4364ec6f3719bce7942d04358cbfb55843a4e9ad885f6",
+    "paths": {
+      "0": "art/infrastructure/equipment/hand_l_lod0.glb",
+      "1": "art/infrastructure/equipment/hand_l_lod1.glb",
+      "2": "art/infrastructure/equipment/hand_l_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 3288,
+        "vertices": 9104,
+        "mesh_nodes": 33,
+        "bounds_min_m": [
+          -0.1389999986588955,
+          -0.11499999865889549,
+          -0.08809311716109784
+        ],
+        "bounds_max_m": [
+          -0.002282953817494316,
+          0.05900000043213367,
+          0.13249999836087228
+        ],
+        "height_m": 0.17399999909102914,
+        "radius_m": 0.17656377154132952,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 4,
+        "node_count": 26
+      },
+      "1": {
+        "triangles": 2170,
+        "vertices": 5750,
+        "mesh_nodes": 23,
+        "bounds_min_m": [
+          -0.1389999986588955,
+          -0.11499999865889549,
+          -0.08809311716109784
+        ],
+        "bounds_max_m": [
+          -0.002282953817494316,
+          0.05900000043213367,
+          0.13249999836087228
+        ],
+        "height_m": 0.17399999909102914,
+        "radius_m": 0.17656377154132952,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 4,
+        "node_count": 26
+      },
+      "2": {
+        "triangles": 1672,
+        "vertices": 4256,
+        "mesh_nodes": 17,
+        "bounds_min_m": [
+          -0.1389999986588955,
+          -0.11499999865889549,
+          -0.08809311716109784
+        ],
+        "bounds_max_m": [
+          -0.002282953817494316,
+          0.05900000043213367,
+          0.13249999836087228
+        ],
+        "height_m": 0.17399999909102914,
+        "radius_m": 0.17656377154132952,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 4,
+        "node_count": 26
+      }
+    },
+    "problems": [],
+    "notes": [
+      "10 named anchor candidates compared"
+    ]
+  },
+  "equipment/hand_r": {
+    "hash": "56fbadd839712db001f48ae33fdf72c3ea66ca4d973b96504a25466b1816abc0",
+    "paths": {
+      "0": "art/infrastructure/equipment/hand_r_lod0.glb",
+      "1": "art/infrastructure/equipment/hand_r_lod1.glb",
+      "2": "art/infrastructure/equipment/hand_r_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 3288,
+        "vertices": 9104,
+        "mesh_nodes": 33,
+        "bounds_min_m": [
+          0.002282953817494316,
+          -0.11499999865889549,
+          -0.08809311716109784
+        ],
+        "bounds_max_m": [
+          0.1389999986588955,
+          0.05900000043213367,
+          0.13249999836087228
+        ],
+        "height_m": 0.17399999909102914,
+        "radius_m": 0.17656377154132952,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 4,
+        "node_count": 26
+      },
+      "1": {
+        "triangles": 2170,
+        "vertices": 5750,
+        "mesh_nodes": 23,
+        "bounds_min_m": [
+          0.002282953817494316,
+          -0.11499999865889549,
+          -0.08809311716109784
+        ],
+        "bounds_max_m": [
+          0.1389999986588955,
+          0.05900000043213367,
+          0.13249999836087228
+        ],
+        "height_m": 0.17399999909102914,
+        "radius_m": 0.17656377154132952,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 4,
+        "node_count": 26
+      },
+      "2": {
+        "triangles": 1672,
+        "vertices": 4256,
+        "mesh_nodes": 17,
+        "bounds_min_m": [
+          0.002282953817494316,
+          -0.11499999865889549,
+          -0.08809311716109784
+        ],
+        "bounds_max_m": [
+          0.1389999986588955,
+          0.05900000043213367,
+          0.13249999836087228
+        ],
+        "height_m": 0.17399999909102914,
+        "radius_m": 0.17656377154132952,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 4,
+        "node_count": 26
+      }
+    },
+    "problems": [],
+    "notes": [
+      "10 named anchor candidates compared"
+    ]
+  },
+  "equipment/jetpack": {
+    "hash": "f0dc95421926feca6fd242938f784cacd8bddca78771fdc32e26f13751a5b06a",
+    "paths": {
+      "0": "art/infrastructure/equipment/jetpack_lod0.glb",
+      "1": "art/infrastructure/equipment/jetpack_lod1.glb",
+      "2": "art/infrastructure/equipment/jetpack_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 4896,
+        "vertices": 14688,
+        "mesh_nodes": 60,
+        "bounds_min_m": [
+          -0.383105249106884,
+          -0.24500000476837158,
+          -0.09456975070401887
+        ],
+        "bounds_max_m": [
+          0.383105249106884,
+          0.3000000001490116,
+          0.31200000021606683
+        ],
+        "height_m": 0.5450000049173832,
+        "radius_m": 0.4597459520457911,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 37
+      },
+      "1": {
+        "triangles": 3076,
+        "vertices": 9228,
+        "mesh_nodes": 36,
+        "bounds_min_m": [
+          -0.383105249106884,
+          -0.24500000476837158,
+          -0.09456975070401887
+        ],
+        "bounds_max_m": [
+          0.383105249106884,
+          0.3000000001490116,
+          0.31200000021606683
+        ],
+        "height_m": 0.5450000049173832,
+        "radius_m": 0.4597459520457911,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 37
+      },
+      "2": {
+        "triangles": 2336,
+        "vertices": 7008,
+        "mesh_nodes": 30,
+        "bounds_min_m": [
+          -0.383105249106884,
+          -0.24500000476837158,
+          -0.09456975070401887
+        ],
+        "bounds_max_m": [
+          0.383105249106884,
+          0.3000000001490116,
+          0.31200000021606683
+        ],
+        "height_m": 0.5450000049173832,
+        "radius_m": 0.4597459520457911,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 37
+      }
+    },
+    "problems": [],
+    "notes": [
+      "6 named anchor candidates compared"
+    ]
+  },
+  "workshop/workshop_left": {
+    "hash": "f082a990623cab30ed93ea05095ce4b7bd55d9ed246a3879bb40a0c8a2700b20",
+    "paths": {
+      "0": "art/infrastructure/workshop/workshop_left_lod0.glb",
+      "1": "art/infrastructure/workshop/workshop_left_lod1.glb",
+      "2": "art/infrastructure/workshop/workshop_left_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 10532,
+        "vertices": 31596,
+        "mesh_nodes": 203,
+        "bounds_min_m": [
+          -26.25,
+          -0.6180241107940674,
+          -7.0
+        ],
+        "bounds_max_m": [
+          -6.699999809265137,
+          9.57500000140071,
+          23.300260543823242
+        ],
+        "height_m": 10.193024112194777,
+        "radius_m": 35.09935386029273,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 252
+      },
+      "1": {
+        "triangles": 5252,
+        "vertices": 15756,
+        "mesh_nodes": 181,
+        "bounds_min_m": [
+          -26.25,
+          -0.6180241107940674,
+          -7.0
+        ],
+        "bounds_max_m": [
+          -6.699999809265137,
+          9.57500000140071,
+          23.300260543823242
+        ],
+        "height_m": 10.193024112194777,
+        "radius_m": 35.09935386029273,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 230
+      },
+      "2": {
+        "triangles": 2948,
+        "vertices": 8844,
+        "mesh_nodes": 167,
+        "bounds_min_m": [
+          -26.25,
+          -0.6180241107940674,
+          -7.0
+        ],
+        "bounds_max_m": [
+          -6.699999809265137,
+          9.57500000140071,
+          23.300260543823242
+        ],
+        "height_m": 10.193024112194777,
+        "radius_m": 35.09935386029273,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 216
+      }
+    },
+    "problems": [],
+    "notes": [
+      "38 measured markers and 8 actual collider bodies compared"
+    ]
+  },
+  "workshop/workshop_right": {
+    "hash": "b6023dd3208ffa5f0d7d521eca4f2e169fe89af6a99da26bdeec03b7e3825235",
+    "paths": {
+      "0": "art/infrastructure/workshop/workshop_right_lod0.glb",
+      "1": "art/infrastructure/workshop/workshop_right_lod1.glb",
+      "2": "art/infrastructure/workshop/workshop_right_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 10532,
+        "vertices": 31596,
+        "mesh_nodes": 202,
+        "bounds_min_m": [
+          6.699999809265137,
+          -0.6180241107940674,
+          -7.0
+        ],
+        "bounds_max_m": [
+          26.25,
+          9.57500000140071,
+          23.300260543823242
+        ],
+        "height_m": 10.193024112194777,
+        "radius_m": 35.09935386029273,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 251
+      },
+      "1": {
+        "triangles": 5252,
+        "vertices": 15756,
+        "mesh_nodes": 180,
+        "bounds_min_m": [
+          6.699999809265137,
+          -0.6180241107940674,
+          -7.0
+        ],
+        "bounds_max_m": [
+          26.25,
+          9.57500000140071,
+          23.300260543823242
+        ],
+        "height_m": 10.193024112194777,
+        "radius_m": 35.09935386029273,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 229
+      },
+      "2": {
+        "triangles": 2948,
+        "vertices": 8844,
+        "mesh_nodes": 166,
+        "bounds_min_m": [
+          6.699999809265137,
+          -0.6180241107940674,
+          -7.0
+        ],
+        "bounds_max_m": [
+          26.25,
+          9.57500000140071,
+          23.300260543823242
+        ],
+        "height_m": 10.193024112194777,
+        "radius_m": 35.09935386029273,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 215
+      }
+    },
+    "problems": [],
+    "notes": [
+      "38 measured markers and 8 actual collider bodies compared"
+    ]
+  },
+  "hangar/hangar_left": {
+    "hash": "01419d54d464c2a2919e65b743937055306da97e471be9beecdbbd2f8b42a98f",
+    "paths": {
+      "0": "art/infrastructure/hangar/hangar_left.glb",
+      "1": "art/infrastructure/hangar/hangar_left_lod1.glb",
+      "2": "art/infrastructure/hangar/hangar_left_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 14836,
+        "vertices": 44508,
+        "mesh_nodes": 251,
+        "bounds_min_m": [
+          -35.31787973726493,
+          -0.37865478536391495,
+          -11.26236947047955
+        ],
+        "bounds_max_m": [
+          -6.69999986971122,
+          4.6659999904632565,
+          6.751500000186264
+        ],
+        "height_m": 5.044654775827172,
+        "radius_m": 35.87066668679633,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "1": {
+        "triangles": 5160,
+        "vertices": 13440,
+        "mesh_nodes": 222,
+        "bounds_min_m": [
+          -35.31787973726493,
+          -0.37865478536391495,
+          -11.26236947047955
+        ],
+        "bounds_max_m": [
+          -6.69999986971122,
+          4.6659999904632565,
+          6.751500000186264
+        ],
+        "height_m": 5.044654775827172,
+        "radius_m": 35.87362151259427,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "2": {
+        "triangles": 2268,
+        "vertices": 4536,
+        "mesh_nodes": 189,
+        "bounds_min_m": [
+          -35.31787973726493,
+          -0.37865478536391495,
+          -11.26236947047955
+        ],
+        "bounds_max_m": [
+          -6.69999986971122,
+          4.6659999904632565,
+          6.751500000186264
+        ],
+        "height_m": 5.044654775827172,
+        "radius_m": 35.873621627262835,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      }
+    },
+    "problems": [],
+    "notes": [
+      "61 measured markers and 9 actual collider bodies compared"
+    ]
+  },
+  "hangar/hangar_right": {
+    "hash": "7fb48aebfe64d2ba55fb749a85bcdc5085c853158fe8a34786acc3a3ab2d6f02",
+    "paths": {
+      "0": "art/infrastructure/hangar/hangar_right.glb",
+      "1": "art/infrastructure/hangar/hangar_right_lod1.glb",
+      "2": "art/infrastructure/hangar/hangar_right_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 14836,
+        "vertices": 44508,
+        "mesh_nodes": 251,
+        "bounds_min_m": [
+          6.69999986971122,
+          -0.37865478536391495,
+          -11.26236947047955
+        ],
+        "bounds_max_m": [
+          35.31787973726493,
+          4.6659999904632565,
+          6.751500000186264
+        ],
+        "height_m": 5.044654775827172,
+        "radius_m": 35.87066668679633,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "1": {
+        "triangles": 5160,
+        "vertices": 13440,
+        "mesh_nodes": 222,
+        "bounds_min_m": [
+          6.69999986971122,
+          -0.37865478536391495,
+          -11.26236947047955
+        ],
+        "bounds_max_m": [
+          35.31787973726493,
+          4.6659999904632565,
+          6.751500000186264
+        ],
+        "height_m": 5.044654775827172,
+        "radius_m": 35.87362151259427,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "2": {
+        "triangles": 2268,
+        "vertices": 4536,
+        "mesh_nodes": 189,
+        "bounds_min_m": [
+          6.69999986971122,
+          -0.37865478536391495,
+          -11.26236947047955
+        ],
+        "bounds_max_m": [
+          35.31787973726493,
+          4.6659999904632565,
+          6.751500000186264
+        ],
+        "height_m": 5.044654775827172,
+        "radius_m": 35.873621627262835,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      }
+    },
+    "problems": [],
+    "notes": [
+      "61 measured markers and 9 actual collider bodies compared"
+    ]
+  },
+  "hangar/hangar_rear_left": {
+    "hash": "69387a46c4fc394084d844510e889efb4b625d3c9c0fce01937fa23e6ae072e1",
+    "paths": {
+      "0": "art/infrastructure/hangar/hangar_rear_left.glb",
+      "1": "art/infrastructure/hangar/hangar_rear_left_lod1.glb",
+      "2": "art/infrastructure/hangar/hangar_rear_left_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 14836,
+        "vertices": 44508,
+        "mesh_nodes": 251,
+        "bounds_min_m": [
+          -29.31787973726493,
+          -0.3740296012171257,
+          2.7276305295204475
+        ],
+        "bounds_max_m": [
+          -0.6999998697112186,
+          4.6659999904632565,
+          20.741500000186264
+        ],
+        "height_m": 5.040029591680383,
+        "radius_m": 35.63891572440366,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "1": {
+        "triangles": 5160,
+        "vertices": 13440,
+        "mesh_nodes": 222,
+        "bounds_min_m": [
+          -29.31787973726493,
+          -0.3740296012171257,
+          2.7276305295204475
+        ],
+        "bounds_max_m": [
+          -0.6999998697112186,
+          4.6659999904632565,
+          20.741500000186264
+        ],
+        "height_m": 5.040029591680383,
+        "radius_m": 35.648512805450956,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "2": {
+        "triangles": 2268,
+        "vertices": 4536,
+        "mesh_nodes": 189,
+        "bounds_min_m": [
+          -29.31787973726493,
+          -0.3740296012171257,
+          2.7276305295204475
+        ],
+        "bounds_max_m": [
+          -0.6999998697112186,
+          4.6659999904632565,
+          20.741500000186264
+        ],
+        "height_m": 5.040029591680383,
+        "radius_m": 35.64851288260828,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      }
+    },
+    "problems": [],
+    "notes": [
+      "61 measured markers and 9 actual collider bodies compared"
+    ]
+  },
+  "hangar/hangar_rear_right": {
+    "hash": "7d3819407fdb40788dd646630797c4f00905897cd71a00555bb70f3a51743dce",
+    "paths": {
+      "0": "art/infrastructure/hangar/hangar_rear_right.glb",
+      "1": "art/infrastructure/hangar/hangar_rear_right_lod1.glb",
+      "2": "art/infrastructure/hangar/hangar_rear_right_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 14836,
+        "vertices": 44508,
+        "mesh_nodes": 251,
+        "bounds_min_m": [
+          0.6999998697112186,
+          -0.3740296012171257,
+          2.7276305295204475
+        ],
+        "bounds_max_m": [
+          29.31787973726493,
+          4.6659999904632565,
+          20.741500000186264
+        ],
+        "height_m": 5.040029591680383,
+        "radius_m": 35.63891572440366,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "1": {
+        "triangles": 5160,
+        "vertices": 13440,
+        "mesh_nodes": 222,
+        "bounds_min_m": [
+          0.6999998697112186,
+          -0.3740296012171257,
+          2.7276305295204475
+        ],
+        "bounds_max_m": [
+          29.31787973726493,
+          4.6659999904632565,
+          20.741500000186264
+        ],
+        "height_m": 5.040029591680383,
+        "radius_m": 35.648512805450956,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      },
+      "2": {
+        "triangles": 2268,
+        "vertices": 4536,
+        "mesh_nodes": 189,
+        "bounds_min_m": [
+          0.6999998697112186,
+          -0.3740296012171257,
+          2.7276305295204475
+        ],
+        "bounds_max_m": [
+          29.31787973726493,
+          4.6659999904632565,
+          20.741500000186264
+        ],
+        "height_m": 5.040029591680383,
+        "radius_m": 35.64851288260828,
+        "ground_named": false,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 324
+      }
+    },
+    "problems": [],
+    "notes": [
+      "61 measured markers and 9 actual collider bodies compared"
+    ]
+  },
+  "base/homebase": {
+    "hash": "dfc7dea9dfae5f1cebaeca69cfddecdf31dd82b9f03a27081c4419cd952210d5",
+    "paths": {
+      "0": "art/infrastructure/base/models/homebase_lod0.glb",
+      "1": "art/infrastructure/base/models/homebase_lod1.glb",
+      "2": "art/infrastructure/base/models/homebase_lod2.glb"
+    },
+    "metrics": {
+      "0": {
+        "triangles": 19080,
+        "vertices": 57240,
+        "mesh_nodes": 278,
+        "bounds_min_m": [
+          -6.070000000298023,
+          -0.3532513380050659,
+          -17.070000000298023
+        ],
+        "bounds_max_m": [
+          6.070000000298023,
+          5.449999809265137,
+          7.070000000298023
+        ],
+        "height_m": 5.803251147270203,
+        "radius_m": 17.206746496646335,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 284
+      },
+      "1": {
+        "triangles": 14504,
+        "vertices": 43512,
+        "mesh_nodes": 258,
+        "bounds_min_m": [
+          -6.070000000298023,
+          -0.3532513380050659,
+          -17.070000000298023
+        ],
+        "bounds_max_m": [
+          6.070000000298023,
+          5.449999809265137,
+          7.070000000298023
+        ],
+        "height_m": 5.803251147270203,
+        "radius_m": 17.206746496646335,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 264
+      },
+      "2": {
+        "triangles": 12088,
+        "vertices": 36264,
+        "mesh_nodes": 258,
+        "bounds_min_m": [
+          -6.070000000298023,
+          -0.3532513380050659,
+          -17.070000000298023
+        ],
+        "bounds_max_m": [
+          6.070000000298023,
+          5.449999809265137,
+          7.070000000298023
+        ],
+        "height_m": 5.803251147270203,
+        "radius_m": 17.207376325618846,
+        "ground_named": true,
+        "finite": true,
+        "degenerate_faces": 0,
+        "coincident_triangles": 0,
+        "skin_count": 0,
+        "node_count": 264
+      }
+    },
+    "problems": [],
+    "notes": []
+  }
+}
