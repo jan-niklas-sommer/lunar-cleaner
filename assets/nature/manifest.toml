@@ -1,4 +1,5 @@
 # E92 Nature: visual assets only, placement/density belongs to game systems.
+# Runtime hashes for the 15 textured families refer to URI-rebased Claude GLBs; approved_lod_set_sha256 and source_id retain the previous owner-approved geometry provenance (visual texture acceptance separate).
 schema_version = 1
 texture_pipeline = "RGBA8 KTX2 Zstandard full mip chains / Bevy 0.20.1"
 unique_texture_gpu_bytes = 34952516
@@ -168,9 +169,9 @@ lod1_triangles = 1354
 lod2_triangles = 886
 source_id = "cozy-original-conifers"
 source_node = "Ground"
-sha256 = "d2459733ffe5ff8d21ac6c34010776996c7f8779ea20653c9e41736b39073572"
-lod1_sha256 = "225ad4d59d4c0626d6c40284c313c339d829d4e08a7c1de0a009bfa928c7f92d"
-lod2_sha256 = "78f5aa541cca628b8ae666b5ef8f1f413b955b5d955dae88f43015c580a95d99"
+sha256 = "8ef60975e561fd23f676602e0b836971b95d6ea50998d4ebd14f17308000a5c0"
+lod1_sha256 = "bace8617d939079bd9b6abf9ee5affd23f72dfa088612a6b4e1badb39b1854ee"
+lod2_sha256 = "421e48095898c8ca45b27ecf356a54963e9b66bfd8fc4864aaa16c987dbac5e7"
 approved_lod_set_sha256 = "86192b267a1836a303042da3bd2216c54a1cf1354644eb311bda0e387ec704ed"
 
 [[models]]
@@ -193,9 +194,9 @@ lod1_triangles = 6126
 lod2_triangles = 2272
 source_id = "cozy-original-conifers"
 source_node = "Ground"
-sha256 = "301860328a0ab71fd147a96bd22d16e4b67c656a2d284abd8cba730ab38281e4"
-lod1_sha256 = "001660813d248a0d9a09995577bf14f43f5ae12070b730266745307152dee4f5"
-lod2_sha256 = "abd6ef2bc6839da87f6be315907d7ece17a3da89cae95e3872b15f462cc6424f"
+sha256 = "d4b90a79e1c46c52cf609b3cab1efc4b3aa38332e4491a3171f1f43e3b07fb1f"
+lod1_sha256 = "8a1e8829bcd680030190a1a068dadb23ae92054f068d6411057f9a381716a7f5"
+lod2_sha256 = "c208420752014cb23d2fc3125c72b7877c4348580b34413ac94a473f315cfec9"
 approved_lod_set_sha256 = "e73e765cca4650167279a446505101cddcc14018a4659c9b7c45a4a6b33cf680"
 legacy_mask_triangles = 2128
 
@@ -219,9 +220,9 @@ lod1_triangles = 6280
 lod2_triangles = 2316
 source_id = "cozy-original-conifers"
 source_node = "Ground"
-sha256 = "fbb8c412de491962a9125a08e371d89eaca98e534fe3b8bcafca48f94879689c"
-lod1_sha256 = "30d5226b49980ba9b5e999c48c3f839e261ac073890dc68186da8b8d948b0c9e"
-lod2_sha256 = "0d50a965a0130e874b35965d6ada5746441822d7d69d1ffd5eae559b93c675b8"
+sha256 = "26ddc2be526a730c82f1fc98167c314da99124ad273b1caf47b032f7b46f098c"
+lod1_sha256 = "42082d7a5cddda2a455dcfa36adeba1cd0124d288d290adbb25b292740245510"
+lod2_sha256 = "72a287085f851a8ff7626f4d8450fdc4e4d48ddf28459521831c763664649798"
 approved_lod_set_sha256 = "dd170b40c190b4c463d1deec14bedd7eab88a9ffcaa60924c03ccd646227d4f2"
 legacy_mask_triangles = 2716
 
@@ -245,9 +246,9 @@ lod1_triangles = 5664
 lod2_triangles = 2140
 source_id = "cozy-original-conifers"
 source_node = "Ground"
-sha256 = "4ee4e066c5110242c7b620c8fc0bde64a608548c25b5f49f38f9764b94928ff4"
-lod1_sha256 = "3672a0f679075fd3594265dd015465059ee5b3d3c5914bf0c4ec5e224e6aa98c"
-lod2_sha256 = "f41fb4fbc1700afde9430e275f16d94990f469b389c4aa3c8cfc3cca193307be"
+sha256 = "0616a1e21d088ca529c771b7b744ada7e0073a79f0247e6a510c763b2668042f"
+lod1_sha256 = "2004bee73d432740acf8b13f3996fe20bcf4b00ae4f152e6271ed9ba7ed7ec74"
+lod2_sha256 = "6281792089dfff82e2a6fdb549c1700ff926aa91196aa254c8b1e78083f90932"
 approved_lod_set_sha256 = "22224859691b0e182f5c041a7b4c6eb8c95e618b982722c350be470fa5e7e9c8"
 legacy_mask_triangles = 1998
 
@@ -271,9 +272,9 @@ lod1_triangles = 3492
 lod2_triangles = 1342
 source_id = "cozy-original-conifers"
 source_node = "Ground"
-sha256 = "f1f7dfac87d94eb34a9e63453bd5a7445a9ecb8e7eeb256bf2a27ab54960abc1"
-lod1_sha256 = "2e61a0e0dd2a2a4ec3ad98f9e5f4873e0c923decc0b5205524d1ad2a09c6c2dc"
-lod2_sha256 = "0d9c95c1b1cdccd892ce1ab8b4d346d30b09062a63089eda32cec4f500cc7fc2"
+sha256 = "556d003964b4a967886240fd9e55b962da996b8e951b24593842585b643d612d"
+lod1_sha256 = "13195ff08b8717ef221ec1101552a5ccb50127ba6b00e78e648fd10cfc39b8cd"
+lod2_sha256 = "4ca088f4d3d7b61709082e0a0681f3c235ff856507198d1b8622306fdcb11967"
 approved_lod_set_sha256 = "7bf11169b0b4f3277e48c03eebb7fe14e45fd13c203ea6659091cff3f2f2c4cc"
 legacy_mask_triangles = 838
 
@@ -297,9 +298,9 @@ lod1_triangles = 2406
 lod2_triangles = 1446
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "579b7b61780ef9ca43b6c99c6404a39215e253bb157176da5ea7af57301dcde1"
-lod1_sha256 = "1d922c565d610264d2f3944823ef315106ebaf45b84fc7f4db796aaf1b6b045b"
-lod2_sha256 = "0368f6255ff6112ac92a308ed1503d7c59b0d1e99ad18beeddcf4d40c9215793"
+sha256 = "6ce0c059c7a2fafbb9e27cd09aeee2ef6a5ab1230bd71a2a475c14effb98c3a1"
+lod1_sha256 = "6cef74303fcbd5eee51d5210dbbdd213c7e064330516eb503d152127989b2aca"
+lod2_sha256 = "c92f95b1b84463137fada23a11a26f8eeef441503fee77752b7e31868323b04b"
 approved_lod_set_sha256 = "100cc7b2e7ce4b53b08216c8f41517e8aad396cdfbf33bd07f7194d951bebc45"
 legacy_mask_triangles = 3562
 
@@ -323,9 +324,9 @@ lod1_triangles = 3738
 lod2_triangles = 2266
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "ef9e595367176369fe4b60e49302f1589c01b947a6dc0de390cc8e80ca3b96f6"
-lod1_sha256 = "f12d612ef3e8a4f2ccd997fdab0738051cabf01692e1dd5e78966177b4a3e0ee"
-lod2_sha256 = "3f4a50d912571b45db156740a589081ac2e2de059882b4edfb2d4ef416f116dc"
+sha256 = "7bec1ec334cdc24c10a65c8c8946a8025ef347f4ee4f1b9f53514ed6a3851c2c"
+lod1_sha256 = "203386aa1c081ee7eb4da95028cfb88b7dd5fa0be5ac2d7b5b2b31e6f833cd43"
+lod2_sha256 = "acdd207ba0e0a96d1087a20610f1f2c8954cd767a2353b62d65919c8de3c9cad"
 approved_lod_set_sha256 = "b78803718c5a0f8a12c726a2daa2ec5d8a8c6cc864ea3ffd1f7fbd2e5e46a181"
 legacy_mask_triangles = 4520
 
@@ -349,9 +350,9 @@ lod1_triangles = 4350
 lod2_triangles = 2662
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "6087b95fe91771d681a36fe4b8107ec1a4379bb25312ed34de785b233a78ba0b"
-lod1_sha256 = "79744bddce490de302668aec8a0f267b09212cfa6fb80a05058b9ea2f27da16d"
-lod2_sha256 = "74dba075f24a94298ab4c497decb5529549bf0245a113862e1e5dd707970b470"
+sha256 = "4cc6f81f4134ca3fb40789078aad90f5bd8fe71e50a872d06f882953a34158c6"
+lod1_sha256 = "74fca8628d9ec67a0d29780d596147fadbcbf659926b5f37e908cef55154fb46"
+lod2_sha256 = "ba9c6e87610f4760164aa63b49b6739910919d158ed32d0e536b6bb99d565820"
 approved_lod_set_sha256 = "392949d5765bf97bcdf0cf4e22bf98306f74217f417a780836d75d1662b9ded4"
 
 [[models]]
@@ -374,9 +375,9 @@ lod1_triangles = 690
 lod2_triangles = 442
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "e0b9b25fd865ac890dd065240c19b0490225ff9cd9a97cd749e81d1768f0e570"
-lod1_sha256 = "d594193e50cf776000698c3a6380c8f8421448719b5a688f41267902bbb81ddb"
-lod2_sha256 = "9f8819ea54f2d1fd131fb94a6d5bf077d5a1b6adac2018ce566859357276258d"
+sha256 = "743b39f687971071e98a050c47d74c84bee038d879df0ebb6d0a48620b3ae618"
+lod1_sha256 = "4da71b538e855082f796d35eb1a9020e8aa9f17bfb10dc9770e9cb7074c2b830"
+lod2_sha256 = "e9876bfb1dfecbd3a79ce1a0f72d3b965dfe74b5ea9c6090ea8ac5e905f20fa4"
 approved_lod_set_sha256 = "f2a94e1d49471f3de4c083f85eab143ece2cdf8e30aa01558fba996dc83c351d"
 
 [[models]]
@@ -399,9 +400,9 @@ lod1_triangles = 2484
 lod2_triangles = 1432
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "f9d93b753a257dea7afaeffdaf529c416d8d98f4d2fd95e3773ae9d3cd58560c"
-lod1_sha256 = "cabc1411454f656fb11e64d6a7621536765e2c9cfae3fde4430942b891629d0b"
-lod2_sha256 = "b3a53b24ffdabd72025887a4a7c60e2ccc2edff4e9228bcb9a1ec4b3390b6119"
+sha256 = "af4bb214398cdfa0b096cb5c3ba1e69ab8f98c5577737b6528419128f2e78447"
+lod1_sha256 = "acd08bf07925d5475a39ece4ba34f44b401b64322eec11dfd4d9555170cedc7c"
+lod2_sha256 = "4ea37e9dc76a3dd866e190f5e81baf431919932155d3e5f560496128046030ed"
 approved_lod_set_sha256 = "43d1b8082fbd51e83374268c892f0df0ef06d32080f612f10afb558afede0f1c"
 
 [[models]]
@@ -424,9 +425,9 @@ lod1_triangles = 3194
 lod2_triangles = 1842
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "70ac8e042392560fe37ec61f59fce620b63ba0224a37e60467b8d9fee68a6ddd"
-lod1_sha256 = "83fce9d459e88e946e82e90cde3a8a8dbb6e2f53a7cbd744fbc80a0668b6dc0c"
-lod2_sha256 = "d68a92a75d8f34ed8d05cb5cdbb149f5d335943356a8ca057ef9cb16ad4a49c5"
+sha256 = "b9423ff59fcbe0db685aaaed31f3480b5eea16dba69d456277422a5c2e14228f"
+lod1_sha256 = "8d47c89c4c8785877dd569ceb95edb97cfca84115509103d2fdf190a2d14bd5d"
+lod2_sha256 = "ba444e27c3a399e5b985e2e7bfc09b7787b82cc49a9661c5685fd96874374d64"
 approved_lod_set_sha256 = "9a4b72ea4b442fb7e3df80ad4d8d61e0c8597b952df17941441d1dcf1c8d0c31"
 
 [[models]]
@@ -449,9 +450,9 @@ lod1_triangles = 3904
 lod2_triangles = 2252
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "d7d436ff25ef41dde44e89749e9531d95072805ba562b646e263bcd0ec59e11b"
-lod1_sha256 = "209c57e5a300f480f1e8548417db47f867f11573095c143b7daf0097d3e91f44"
-lod2_sha256 = "a75030f4a2bc34f77d9d9908835f9c231285c2278d1206a11f12b18aefe0b975"
+sha256 = "a827a00d7602486612d69d259ac4cc731b3763857c16ae8a74e0079759a864b3"
+lod1_sha256 = "877c16799ee4c1f73e4b31186acb0f217a804b0e9df86926cd280ede018cb260"
+lod2_sha256 = "d53c277c0f787e8c3cc1be1ed4ba62445db1297a6b6094f5ef574f251931ef90"
 approved_lod_set_sha256 = "7e2b25f7262e75228ed40eedc086ab12f692a8585ad41a5ab8b41bdb77b36950"
 
 [[models]]
@@ -474,9 +475,9 @@ lod1_triangles = 3306
 lod2_triangles = 2030
 source_id = "cozy-original-trees"
 source_node = "Ground"
-sha256 = "705ec6baaff41307144d5a57821327865ea80cc42a7797500421c098d87ea46d"
-lod1_sha256 = "323ab778313b75dce0455cd6c2e6eb0bac9fd11f409586b645ae70821dd997db"
-lod2_sha256 = "d2b9557a48e964c3b57e6cc8f985fd360d45a271c4cf7d2c7611adedf84d5a12"
+sha256 = "70a531bc866ec9fd90c96301bda77167efaa0f0a8951559bbc1efae8e4269823"
+lod1_sha256 = "4d904600dbf70ef131c654197e2a110259d3bc0bc7f88bce12b70cb78c3d2d45"
+lod2_sha256 = "ad8c6ee8cbbec08e8691e930bae6e112a509db42ff1d2b8e5565b15505dc9754"
 approved_lod_set_sha256 = "9386ebcf3ea0a1fbef109a6dc031b052a1a814066b51f64823f9f105aed0465c"
 
 [[models]]
@@ -1087,9 +1088,9 @@ lod1_triangles = 312
 lod2_triangles = 128
 source_id = "cozy-original-rocks-deadwood"
 source_node = "Ground"
-sha256 = "171c633ff5da8a1c651e873dcc75936b896aeabadf18dfb36af12368f355fd24"
-lod1_sha256 = "ced7807b500108b56513e7e8fa2f8c2d2cee7843408a7a01514b195b3c356056"
-lod2_sha256 = "6b5bbbfa5808dbea0a067cf03d68d8d78e66a9b9042f306ede49f5587319b51e"
+sha256 = "67706fb52b0d89b1b765b0f4f7e37a3e48b6cfc47b4c6da098375d291524e9a8"
+lod1_sha256 = "bc9ab04a606178c5c219811985c03b40b20a0e6d4602ebe0150ad76a851f9c9a"
+lod2_sha256 = "4e23cb7246af3040ddb3b467fd29744ff97d11bb42b4b671d288cdcd2edbc511"
 approved_lod_set_sha256 = "0989528c8b649b5a789f0d41366a94964c03db2fab4343855f1804f4748f83f3"
 
 [[models]]
@@ -1137,9 +1138,9 @@ lod1_triangles = 192
 lod2_triangles = 96
 source_id = "cozy-original-rocks-deadwood"
 source_node = "Ground"
-sha256 = "0ee3061a7ddf9e2b2c1ef81a603272a267a4f46039be50923e9260c4d9864307"
-lod1_sha256 = "3e1bc3dc56ee4c51a0180f660f2e677adf7e48886742eac6fc57782cfd4c9285"
-lod2_sha256 = "493287989cc3863e43509c299b49cda7a4bc5c0855793c01f98d8a85b8151b08"
+sha256 = "f1a6e1d5737cdd5e1d46267a613a75c57bdc498275d1fd5d13e59b0cde0a09c3"
+lod1_sha256 = "f826f745466403c2e8f0ea3ba4110752b5ad5db1f338decd414d377e9fe6311b"
+lod2_sha256 = "c781120987d839789954ca8c90341af5868fcc974e4d26c905410b11d8b330f4"
 approved_lod_set_sha256 = "23d20b2e38f923d3fb1c52fb6adf9c129021d847d8e8acf64eb18d8b1a95d737"
 
 [[models]]

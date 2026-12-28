@@ -39,7 +39,7 @@ matches its manifest. Validation at this point concerns authoring source and
 catalog consistency; runtime load, visual and production acceptance remain
 separate integration gates.
 
-## Shot-texture audit
+## Historical shot-texture audit (superseded by v2 delivery)
 
 The E240 manifest explicitly describes original procedural geometry without
 textures. Its entire infrastructure deliverable contains 75 GLBs, none of
@@ -49,3 +49,26 @@ whose usage is "Schnellansicht: python shot.py ziel.jpg ...". No new projectile,
 muzzle or shot-animation texture is delivered by this Claude package, so no
 such texture should be invented or treated as integrated. Existing UI catalog
 icons are not effect textures either.
+
+## Textured Claude delivery v2 (3eb63519)
+
+The 28 Dec follow-up changes 90 GLB stages (15 nature tree/deadwood families,
+7 building families, 8 supply families). Their original authored files and
+70 unique PNG images are verified against `art/claude-cozy/texturen/manifest.json`.
+Every canonical GLB differs from its authored source only in its JSON image
+URIs; all other decoded JSON values and its complete binary chunk are identical.
+All shared maps resolve to `assets/claude_cozy/textures/`, copied byte-for-byte;
+no duplicate image directory is required. `source-map.json` preserves the old
+source mapping, new source SHA-256, canonical SHA-256, and relative texture
+URIs for these 30 affected entries. Gallery paths/framing stay unchanged.
+The 45 nature runtime-stage hashes change; original owner-approved geometry
+provenance, deterministic keys, physical footprint, LOD triangle metadata,
+and legacy masks remain untouched. The previous native import proof and
+owner approval refer to the untextured models, not the new image appearance.
+The existing nature manifest texture inventory refers to its legacy KTX2
+catalog; this independent v2 PNG inventory is recorded by the Claude manifest.
+
+Reproduce: `python -B docs/review/cozy-live/catalog/import_textured_v2.py`.
+Separate from the 70 PBR maps, Claude now supplied 21 effect atlases under
+`art/claude-cozy/effekte/` (atlas.json); actual effect registration/appearance
+and final building route/collision/mipmap checks are separate runtime gates.
