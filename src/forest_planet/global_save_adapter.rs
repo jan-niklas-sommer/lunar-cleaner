@@ -102,10 +102,12 @@ pub fn global_save_profile(
     settings
         .validate(terrain.radius_m())
         .map_err(|e| format!("invalid globe layout: {e}"))?;
-    if layout.seed() != terrain.seed()
-        || layout.radius_m().to_bits() != terrain.radius_m().to_bits()
-    {
-        return Err("globe layout/terrain seed or reference radius mismatch".into());
+    // Checking only seed/radius and village support positions misses, for
+    // example, a changed moisture field or normal probe at identical heights.
+    // Use the layout's exact frozen sampler contract before hashing anything.
+    // This is validation only: valid profiles retain all existing digest inputs.
+    if !layout.matches_terrain(terrain) {
+        return Err("globe layout/terrain frozen profile mismatch".into());
     }
     let mut homes = layout.villages().iter().filter(|v| v.is_homebase);
     let home = homes.next().ok_or("global layout has no home anchor")?;
