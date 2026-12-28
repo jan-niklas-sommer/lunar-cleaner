@@ -1,0 +1,2 @@
+FOREST_LOAD_OK area=0.339189521 balance=0.039189521 selected=feuerstock fine_cells=14
+E249_NATIVE_RESTORE area=0.339189521 balance=0.039189521 selected=feuerstock duplicate_m2=0 identical_mask=true

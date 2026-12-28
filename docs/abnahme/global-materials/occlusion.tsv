@@ -1,0 +1,8 @@
+shot	family	lod	center_px	affected_px	unstable_px
+family-02-2	conifers/pine_b	2	0	0	1087
+family-10-0	fungi/fungus_spire	0	14677	264203	124290
+family-13-2	groundcover/models/dry_tuft	2	0	0	0
+family-13-1	groundcover/models/dry_tuft	1	0	0	0
+family-13-0	groundcover/models/dry_tuft	0	7340	25857	0
+family-14-2	groundcover/models/grass_a	2	0	0	0
+family-35-0	shrub-flower/plant_flowering	0	12644	154157	0
