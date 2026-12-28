@@ -774,6 +774,20 @@ fn ground_target(patch: &Patch, origin: Vec3, forward: Vec3, reach: f32) -> Opti
     }
     None
 }
+// Only the two close-up gestures may reach down from a standing pose.
+// Preserve the camera ray, including every obstruction. The height gained
+// from standing gives a reach envelope towards the floor, never a longer
+// reach at walls, foliage or roofs. Jumping adds no extra distance.
+fn ground_gesture_range(id: &str, reach: f32, eye_height: f32, down: f32) -> f32 {
+    if !matches!(id, "atem" | "feuerstock") || down <= 0. {
+        return reach;
+    }
+    let rise = (eye_height.min(EYE) - CROUCH_EYE).max(0.);
+    // The leg of the triangle along the ground grows with stance height.
+    // The other leg is vertical. At full crouch the original ray is exact.
+    (reach + rise).hypot(rise)
+}
+
 fn warm(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -785,12 +799,13 @@ fn warm(
     proof_mode: Res<Proof>,
     scene: preview_scene_contact::SceneContactQuery,
     review: Option<Res<tool_vfx::review::Review>>,
-    player: Single<&Transform, With<Player>>,
+    player: Single<(&Transform, &Player)>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<HeatMarker>, Without<Player>)>,
 ) {
     if proof_mode.directory.is_some() && review.is_none() {
         return;
     }
+    let (player, body) = *player;
     state.tool_aim = tool_vfx::Aim::Idle;
     state.tool_surface = None;
     state.tool_receipt = false;
@@ -829,11 +844,15 @@ fn warm(
         })
     } else if held {
         use preview_contact_runtime::ContactOutcome;
+        let eye_height = body
+            .eye_height
+            .min(player.translation.y - patch.support(player.translation.x, player.translation.z));
+        let ground_reach = ground_gesture_range(&t.id, reach, eye_height, -player.forward().y);
         let (outcome, surface) = preview_contact_runtime::resolve_contact_with_surface(
             &scene,
             player.translation,
             *player.forward(),
-            reach,
+            ground_reach,
             |xz| {
                 if xz.x.abs() >= HALF || xz.y.abs() >= HALF {
                     return None;
@@ -846,12 +865,23 @@ fn warm(
                 })
             },
         );
+        let ground_hit = matches!(outcome, ContactOutcome::BareTerrain)
+            || outcome
+                .target()
+                .is_some_and(|t| matches!(t.surface, preview_contact_runtime::ThawSurface::Ground));
+        // A mesh lying between the normal and floor limits still occludes
+        // the floor. Never turn this additional scan into a distant hit.
+        let too_far = !ground_hit
+            && ground_reach > reach
+            && (surface.is_some_and(|(p, _)| p.distance(player.translation) > reach)
+                || outcome.target().is_some_and(|t| t.distance_m > reach));
+        let (outcome, surface) = if too_far {
+            (ContactOutcome::Miss, None)
+        } else {
+            (outcome, surface)
+        };
         state.tool_surface = surface.map(|(p, n)| {
-            let ground = matches!(outcome, ContactOutcome::BareTerrain)
-                || outcome.target().is_some_and(|t| {
-                    matches!(t.surface, preview_contact_runtime::ThawSurface::Ground)
-                });
-            if !ground || patch.water_height(p.x, p.z).is_some() {
+            if !ground_hit || patch.water_height(p.x, p.z).is_some() {
                 return (p, n);
             }
             // Gradient of the same visible surface, independent of the heat radius.
@@ -934,6 +964,7 @@ fn warm(
 fn update_hud(
     state: Res<Control>,
     patch: Res<Patch>,
+    economy: Res<ForestEconomy>,
     mut progress: Single<&mut Text, With<ProgressReadout>>,
     mut help: Single<&mut Text, (With<HelpReadout>, Without<ProgressReadout>)>,
 ) {
@@ -944,13 +975,25 @@ fn update_hud(
             100. * patch.area / (4. * HALF as f64 * HALF as f64)
         );
     }
-    if state.is_changed() {
-        help.0 = if state.capture {
-            "WASD: Gehen   •   Strg: Bücken   •   LMB: Wärme   •   B: Dorfladen   •   Shift: Sprint"
-                .into()
-        } else {
-            "Klicken zum Spielen   •   WASD   •   Maus   •   Strg: Bücken   •   LMB: Wärme   •   B: Shop".into()
+    if state.is_changed() || economy.is_changed() {
+        let prompt = match state.tool_aim {
+            _ if !state.capture => "Klicken zum Spielen",
+            tool_vfx::Aim::Contact(_) => "Schnee im Ziel",
+            tool_vfx::Aim::Exposed => "Schon frei",
+            tool_vfx::Aim::Blocked => "Hindernis",
+            tool_vfx::Aim::Free => "Außer Reichweite",
+            tool_vfx::Aim::Idle
+                if matches!(economy.selected().id.as_str(), "atem" | "feuerstock") =>
+            {
+                "Auf nahen Schnee hinunterblicken"
+            }
+            _ => "WASD zum Gehen",
         };
+        let text =
+            format!("{prompt}   •   LMB Wärme   •   Strg Bücken   •   B Laden   •   Shift Sprint");
+        if help.0 != text {
+            help.0 = text;
+        }
     }
 }
 fn sound(
@@ -1679,6 +1722,20 @@ fn proof(
 #[cfg(test)]
 mod play_tests {
     use super::*;
+    #[test]
+    fn standing_gestures_reach_nearby_ground_but_do_not_extend_horizontal_aim() {
+        for (id, radius) in [("atem", 0.5), ("feuerstock", 0.7)] {
+            let down = 52_f32.to_radians().sin();
+            let limit = ground_gesture_range(id, radius, EYE, down);
+            assert!(limit * down > EYE);
+            assert_eq!(ground_gesture_range(id, radius, EYE, 0.), radius);
+            assert_eq!(ground_gesture_range(id, radius, EYE, -0.5), radius);
+            assert_eq!(ground_gesture_range(id, radius, CROUCH_EYE, down), radius);
+            assert_eq!(ground_gesture_range(id, radius, EYE + 1., down), limit);
+        }
+        assert_eq!(ground_gesture_range("feuerzeug", 0.8, EYE, 1.), 0.8);
+    }
+
     #[test]
     fn steam_uses_the_contact_scale_from_its_first_frame() {
         let p = MeltParticle {
