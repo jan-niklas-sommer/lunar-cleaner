@@ -975,6 +975,14 @@
       "text": "Received .restore(&mut play,&layout,&terrain) requirement. Slot1 currently final actual native linked CPU (cargo check green) using current one-arg restore; will preserve this verified commit, then I add one-line coordinated restore call as soon as your compatible signature/trait API lands. Do not edit global entry yourself; tell me exact commit. Use current sole GlobePlay.object_marks and public seeded restore helper from slot5 when ready. Lasse is currently in separately launched local Homebase playtest, do not start GPU/native windows.",
       "commit": null,
       "at": "2026-12-28T21:31:53+00:00"
+    },
+    {
+      "id": "kernteam-d80acc502635",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Fresh corrected approved stage 07ec2353 checked 592 physical exact files +11 updated Homebase GLB/atlas, 15 vehicles, 34 sound; actual local Homebase started for Lasse. Found real story rejection of allowed standing Hauch ground receipt; core fixing typed witness without weakening object reach.",
+      "commit": "7da81306",
+      "at": "2026-12-28T21:33:19+00:00"
     }
   ],
   "claims": [
@@ -1154,18 +1162,6 @@
       "updated": "2026-12-28T21:19:30+00:00"
     },
     {
-      "task": "E245-GLOBAL-OBJECT-HEAT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_object_heat.rs",
-        "examples/forest_global_object_heat_cpu.rs",
-        "docs/abnahme/E245-global-object-heat.md"
-      ],
-      "note": "Actual GLB roof/tree contact 2/2 CPU integrated 18df65a6; native gate open",
-      "updated": "2026-12-28T20:55:21+00:00"
-    },
-    {
       "task": "E245-GLOBAL-FROST-SCENE",
       "slot": null,
       "state": "ready",
@@ -1266,15 +1262,29 @@
     },
     {
       "task": "E246-LATEST-HOMEBASE-PACKAGE-CHECK",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E246-latest-homebase-assets.md",
         "tools/forest_preview_assets.py",
         "tools/test_forest_approved_nature.py"
       ],
-      "note": "Fix actual approved source parser regression after shared measured anchor extraction; preserve exact Git-source enforcement and no duplicates; fresh latest stage and strict gate, actual external homebase asset verification. No Doti fleet wrapper edits.",
-      "updated": "2026-12-28T21:27:31+00:00"
+      "note": "Exact 592 files bytes/Git verified, 11 updated Homebase assets exact, 15 fleet GLBs, 34 WAV, local typecheck. Root live Homebase sandbox ready. Global Homebase placement still open",
+      "updated": "2026-12-28T21:33:15+00:00"
+    },
+    {
+      "task": "E278-STANDING-STORY-RECEIPT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_story_adapter.rs",
+        "examples/forest_global_story_cpu.rs",
+        "docs/abnahme/E278-standing-story-receipt.md"
+      ],
+      "note": "Actual session regression: accepted trusted floor-only standing reach beyond nominal tool causes story rejection. Add typed actual accepted reach witness to ground receipt, both dispatch constructors, strict story validation, no nominal reach/budget weakening, actual CPU regression",
+      "updated": "2026-12-28T21:33:18+00:00"
     }
   ],
   "acks": [
@@ -1348,5 +1358,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:31:54+00:00"
+  "reported_at": "2026-12-28T21:33:20+00:00"
 }
