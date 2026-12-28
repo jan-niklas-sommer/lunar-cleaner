@@ -178,6 +178,10 @@ struct Strip {
 const AMBER: Vec3 = Vec3::new(1.0, 0.32, 0.045);
 const ICE: Vec3 = Vec3::new(0.13, 0.86, 1.0);
 const GOLD: Vec3 = Vec3::new(1.0, 0.72, 0.24);
+fn confirmed(hit: &Contact) -> bool {
+    !hit.front && hit.area.is_finite() && hit.area > 0. && hit.radius.is_finite() && hit.radius > 0.
+}
+
 impl Strip {
     fn mesh(self) -> Mesh {
         let n = self.v.len();
@@ -248,6 +252,87 @@ impl Strip {
                 0.85,
                 0.,
                 j > 0,
+            );
+        }
+    }
+
+    // All receipts share one lens. Only the central ray can shorten the
+    // column. A side contact can never tilt it or change its working width.
+    fn saucer(
+        &mut self,
+        lens: Vec3,
+        below: Vec3,
+        radius: f32,
+        t: f32,
+        frame: LocalFrame,
+        contacts: &[Contact],
+    ) -> Option<(Vec3, f32)> {
+        if !contacts.iter().any(confirmed) {
+            return None;
+        }
+        let foot = Vec3::new(lens.x, below.y, lens.z);
+        if foot.y < lens.y {
+            self.beam(lens, foot, radius, t);
+        }
+        // Keep the existing single point light. Prefer the actual building
+        // contact closest to the axis, never the projected floor beneath it.
+        let mut closest = f32::INFINITY;
+        let mut lamp = None;
+        for hit in contacts.iter().filter(|h| confirmed(h)) {
+            let Some(body) = hit.body else { continue };
+            let point = frame.body_to_local(body).as_vec3();
+            let mut n = hit
+                .normal
+                .map(|v| frame.vector_to_local(v).as_vec3())
+                .and_then(Vec3::try_normalize)
+                .unwrap_or(Vec3::Y);
+            if n.y < 0. {
+                n = -n;
+            }
+            let r = ((hit.area as f32 / std::f32::consts::PI).sqrt()).min(hit.radius as f32);
+            self.roof_contact(point, n, r, t);
+            let d = foot.distance_squared(point);
+            if d < closest {
+                closest = d;
+                lamp = Some((point + n * (r * 0.28), r));
+            }
+        }
+        lamp
+    }
+
+    fn roof_contact(&mut self, point: Vec3, n: Vec3, r: f32, t: f32) {
+        let side = n.any_orthonormal_vector();
+        let other = n.cross(side);
+        let at = point + n * (0.024 * r.min(1.));
+        let ray = |a: f32| side * a.cos() + other * a.sin();
+        // An apricot edge on the local roof plane, with short, curling
+        // blue-white wisps. Never project these through an eave to terrain.
+        for j in 0..=32 {
+            let a = TAU * j as f32 / 32.;
+            let lobe = (5. * a - t * 5.).sin();
+            let edge = ray(a) * r * (0.85 + 0.09 * lobe);
+            self.pair(
+                at + edge * 0.66,
+                at + edge,
+                GOLD,
+                ICE,
+                0.47 + 0.10 * lobe,
+                0.,
+                j > 0,
+            );
+        }
+        for j in 0..10 {
+            let a = j as f32 * 2.39996 + t * 0.27;
+            let u = (j as f32 * 0.618 + t * 0.86).fract();
+            let life = (std::f32::consts::PI * u).sin();
+            let start = at + ray(a) * (r * (0.29 + 0.38 * u)) + n * (r * (0.10 + 0.36 * u * u));
+            let end = start + (n * 0.21 + ray(a + 0.7) * (0.11 * u)) * r;
+            self.strand(
+                start,
+                end,
+                r * 0.10 * life,
+                GOLD.lerp(ICE, u).lerp(Vec3::ONE, 0.52),
+                0.72 * life,
             );
         }
     }
@@ -343,7 +428,7 @@ pub(super) fn effects(
         }
     };
     if f.work.mode == Mode::Manual && f.altitude <= p.work_altitude_m {
-        if let Some(aim) = f.work.aim_body.filter(|_| has_devices(i)) {
+        if let Some(aim) = f.work.aim_body {
             let origin = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
             fx.aim_marker(
                 origin,
@@ -366,12 +451,32 @@ pub(super) fn effects(
     }
     // The device volumes have their own bounded, premultiplied mesh.
     // Keep the accepted saucer column, rim and drift on the additive sheet.
-    for hit in f.work.contacts.iter().filter(|hit| i == UFO && !hit.front) {
+    let saucer = i == UFO && f.work.active;
+    let mut lamp = None;
+    if saucer {
+        let lens = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
+        let below = f
+            .work
+            .aim_body
+            .map(|v| pilot.frame.body_to_local(v).as_vec3())
+            .unwrap_or_else(|| ground(f.dir));
+        lamp = fx.saucer(
+            lens,
+            below,
+            p.width_m as f32 * 0.5,
+            t,
+            pilot.frame,
+            &f.work.contacts,
+        );
+    }
+    for hit in f
+        .work
+        .contacts
+        .iter()
+        .filter(|hit| saucer && hit.body.is_none() && confirmed(hit))
+    {
         let r = hit.radius as f32;
         let end = ground(hit.dir) + Vec3::Y * 0.09;
-        let src = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
-        let below = ground(f.dir);
-        fx.beam(src, Vec3::new(src.x, below.y, src.z), r, t);
         let tint = GOLD;
         ring(&mut fx, hit.dir, r, r.min(0.14 + r * 0.075), tint, 0.58);
         let spread = (hit.area as f32 / std::f32::consts::PI).sqrt().min(r);
@@ -392,9 +497,14 @@ pub(super) fn effects(
                 0.47 * (1. - u),
             );
         }
+        if lamp.is_none() || f.work.aim_body.is_none() {
+            lamp = Some((end + Vec3::Y * r * 0.28, r));
+        }
+    }
+    if let Some((point, r)) = lamp {
         light.range = r * 1.25 + 1.;
         light.intensity = 620. * r * r;
-        location.translation = end + Vec3::Y * r * 0.28;
+        location.translation = point;
     }
     if fx.v.is_empty() {
         return;
@@ -407,6 +517,62 @@ pub(super) fn effects(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ufo_shares_one_vertical_column_and_keeps_side_impacts_on_roofs() {
+        let frame = LocalFrame::from_radial(DVec3::Y * 2000., DVec3::Y).unwrap();
+        let lens = Vec3::new(1., 24., -3.);
+        let aim = Vec3::new(1.02, 7., -3.03);
+        let side = Vec3::new(9., 5., -4.);
+        let hit = |point: Vec3| Contact {
+            area: 4.,
+            radius: 1.,
+            body: Some(frame.local_to_body(point.as_dvec3())),
+            normal: Some(DVec3::Y),
+            ..default()
+        };
+        let ground = Contact {
+            area: 20.,
+            radius: 20.,
+            ..default()
+        };
+        let mut reference = Strip::default();
+        reference.beam(lens, Vec3::new(lens.x, aim.y, lens.z), 20., 0.6);
+        for mixed in [false, true] {
+            let mut hits = vec![hit(side), hit(aim)];
+            if mixed {
+                hits.push(ground);
+            }
+            let mut fx = Strip::default();
+            let (light, _) = fx.saucer(lens, aim, 20., 0.6, frame, &hits).unwrap();
+            assert!(light.distance(aim) < 0.5);
+            let (beam, feedback) = fx.v.split_at(reference.v.len());
+            assert_eq!(beam, reference.v.as_slice());
+            let near = |p: Vec3| {
+                feedback
+                    .iter()
+                    .any(|&v| Vec3::from_array(v).distance(p) < 1.)
+            };
+            assert!(near(aim) && near(side));
+            assert!(feedback.iter().all(|&v| {
+                let p = Vec3::from_array(v);
+                p.distance(aim).min(p.distance(side)) < 1.2
+            }));
+        }
+        let mut dry = Strip::default();
+        let contacts = [
+            Contact {
+                area: 0.,
+                ..hit(aim)
+            },
+            Contact {
+                front: true,
+                ..ground
+            },
+        ];
+        assert!(dry.saucer(lens, aim, 20., 0.6, frame, &contacts).is_none());
+        assert!(dry.v.is_empty());
+    }
 
     #[test]
     fn wall_ring_and_air_marker_stay_at_the_raised_aim() {
