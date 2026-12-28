@@ -1,0 +1,268 @@
+//! Read-only presentation. The owner resolves the first visible surface and
+//! advances the economy and audio once. No raycasts or gameplay messages here.
+mod library;
+mod mount;
+pub(crate) mod review;
+pub mod strokes;
+
+use crate::{
+    Control, Patch, Player, PreviewAssetRoot, preview_economy::ForestEconomy,
+    preview_shop::ShopState,
+};
+use bevy::prelude::*;
+
+pub const IDS: [&str; 14] = [
+    "atem",
+    "feuerstock",
+    "feuerzeug",
+    "sturmfeuerzeug",
+    "bunsenbrenner",
+    "unkrautbrenner",
+    "doppel_unkrautbrenner",
+    "flammenwerfer",
+    "grosser_flammenwerfer",
+    "lava_gun",
+    "lavawerfer",
+    "plasmapistole",
+    "plasmagewehr",
+    "plasmawerfer",
+];
+
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+pub enum Aim {
+    #[default]
+    Idle,
+    Free,
+    Blocked,
+    Contact(Vec3),
+}
+
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+enum Quality {
+    Off,
+    Low,
+    Medium,
+    High,
+}
+
+#[derive(Resource, Default)]
+struct Frame {
+    id: &'static str,
+    eye: Transform,
+    end: Option<Vec3>,
+    equipped: bool,
+    reduced: bool,
+    active: bool,
+    clearance: f32,
+    age: f32,
+    opacity: f32,
+    width: Option<f32>,
+    splash: Option<(Vec3, f32)>,
+    previous: Aim,
+}
+
+/// Submit clipped partner strokes and existing projectile poses before this set.
+#[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+pub struct Present;
+
+pub struct ToolVfx;
+impl Plugin for ToolVfx {
+    fn build(&self, app: &mut App) {
+        let quality = match std::env::var("FOREST_TOOL_VFX").as_deref() {
+            Ok("off") => Quality::Off,
+            Ok("low") => Quality::Low,
+            Ok("medium") => Quality::Medium,
+            Ok("high") | Err(_) => Quality::High,
+            _ => panic!("FOREST_TOOL_VFX: expected off, low, medium or high"),
+        };
+        let reduced = std::env::var("FOREST_TOOL_REDUCED").as_deref() == Ok("1");
+        app.insert_resource(quality)
+            .insert_resource(Frame {
+                reduced,
+                ..default()
+            })
+            .init_resource::<strokes::Extra>()
+            .add_plugins(MaterialPlugin::<library::Paint>::default())
+            .add_systems(Startup, (mount::setup, strokes::setup))
+            .add_systems(
+                Update,
+                (observe, review::samples, mount::pose, strokes::draw)
+                    .chain()
+                    .after(crate::sound)
+                    .in_set(Present),
+            );
+        review::install(app);
+    }
+}
+
+struct Sample {
+    id: &'static str,
+    aim: Aim,
+    eye: Transform,
+    equipped: bool,
+    pulse: bool,
+    reach: f32,
+    width: Option<f32>,
+    interval: f32,
+}
+
+// The only clock here animates existing paint. Switching, losing visibility
+// or invalidating the scene must invalidate every previous source immediately.
+impl Frame {
+    fn step(&mut self, s: Sample, dt: f32) {
+        if self.id != s.id || !s.equipped || !dt.is_finite() || dt < 0. {
+            *self = Self {
+                reduced: self.reduced,
+                ..default()
+            };
+        }
+        if s.aim == Aim::Idle
+            && let Some(p) = self.end
+        {
+            // A releasing flame stays on the moving outlet. Never sweep the
+            // old world point back through the camera during the fade.
+            let local = self.eye.rotation.inverse() * (p - self.eye.translation);
+            self.end = Some(s.eye.transform_point(local));
+        }
+        self.id = s.id;
+        self.eye = s.eye;
+        self.equipped = s.equipped;
+        self.width = s.width;
+        if !s.equipped || s.aim == Aim::Blocked || !dt.is_finite() || dt < 0. {
+            self.end = None;
+            self.opacity = 0.;
+            self.splash = None;
+            self.active = false;
+            self.previous = Aim::Idle;
+            return;
+        }
+
+        let impulse = matches!(s.id, "atem" | "feuerstock");
+        let free = s.aim == Aim::Free;
+        let new_free = free && self.previous == Aim::Idle;
+        let touch = matches!(s.aim, Aim::Contact(_));
+        self.age += dt;
+        self.splash = self
+            .splash
+            .and_then(|(p, t)| (t + dt < 0.32).then_some((p, t + dt)));
+        if touch
+            && s.pulse
+            && s.id == "lava_gun"
+            && self.splash.is_none()
+            && let Aim::Contact(point) = s.aim
+        {
+            self.splash = Some((point, 0.));
+        }
+        // Free exhalations and sparks are only decorative. On a hit, an
+        // impulse starts on the same receipt as the original audio cue.
+        let start = if impulse {
+            new_free || (free && self.age >= s.interval) || (touch && s.pulse)
+        } else {
+            new_free || (touch && (!self.active || self.previous == Aim::Free))
+        };
+        if start {
+            self.age = 0.;
+        }
+        if free || touch {
+            if !impulse || start || self.active {
+                self.end = match s.aim {
+                    Aim::Free => Some(s.eye.translation + s.eye.forward() * s.reach),
+                    Aim::Contact(p) => Some(p),
+                    _ => None,
+                };
+            }
+            self.active = !impulse || start || (self.active && self.age < s.interval.min(0.64));
+        } else {
+            self.active = false;
+        }
+        self.previous = s.aim;
+        let envelope = if self.active {
+            if impulse {
+                ((s.interval.min(0.64) - self.age) / 0.15).clamp(0., 1.)
+            } else {
+                1.
+            }
+        } else {
+            0.
+        };
+        let speed = if envelope > self.opacity { 18. } else { 8. };
+        self.opacity += (envelope - self.opacity).clamp(-dt * speed, dt * speed);
+        if self.opacity <= 0. && !self.active {
+            self.end = None;
+        }
+    }
+}
+
+fn observe(
+    state: Res<Control>,
+    shop: Res<ShopState>,
+    patch: Res<Patch>,
+    economy: Res<ForestEconomy>,
+    player: Single<&Transform, With<Player>>,
+    time: Res<Time>,
+    mut frame: ResMut<Frame>,
+    mut last: Local<Option<u64>>,
+) {
+    let tool = economy.selected();
+    let pulse = last
+        .replace(patch.revision)
+        .is_some_and(|v| patch.revision > v);
+    let id = IDS[economy.selected_index()];
+    debug_assert_eq!(id, tool.id);
+    frame.step(
+        Sample {
+            id,
+            aim: state.tool_aim,
+            equipped: !shop.open && state.capture && tool.supported,
+            eye: **player,
+            pulse,
+            reach: tool.reach_m,
+            width: tool.width_m,
+            interval: tool.pulse_s,
+        },
+        time.delta_secs(),
+    );
+    // Bound the view model even between pulses when looking down while
+    // crouched. Only the presentation moves. No extra contact query.
+    frame.clearance =
+        player.translation.y - patch.support(player.translation.x, player.translation.z) - 0.15;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample(id: &'static str, aim: Aim, pulse: bool) -> Sample {
+        Sample {
+            id,
+            aim,
+            pulse,
+            eye: Transform::IDENTITY,
+            equipped: true,
+            width: Some(0.2),
+            reach: 1.,
+            interval: 1.,
+        }
+    }
+    #[test]
+    fn miss_block_stop_switch_and_receipts() {
+        let mut f = Frame::default();
+        let target = Aim::Contact(-Vec3::Z);
+        f.step(sample("atem", target, false), 0.1);
+        assert!(f.end.is_none());
+        f.step(sample("atem", target, true), 0.1);
+        assert!(f.active);
+        f.step(sample("feuerstock", target, false), 0.1);
+        assert!(!f.active && f.end.is_none());
+        f.step(sample("lava_gun", Aim::Free, true), 0.1);
+        assert!(f.active && f.splash.is_none());
+        f.step(sample("lava_gun", target, true), 0.1);
+        assert!(f.splash.is_some());
+        f.step(sample("lava_gun", Aim::Blocked, false), 0.01);
+        assert!(f.splash.is_none() && f.end.is_none());
+        f.step(sample("bunsenbrenner", target, true), 0.1);
+        f.step(sample("bunsenbrenner", Aim::Idle, false), 0.04);
+        assert!(!f.active && f.opacity > 0. && f.opacity < 1.);
+        f.step(sample("bunsenbrenner", Aim::Idle, false), 0.2);
+        assert!(f.end.is_none());
+    }
+}

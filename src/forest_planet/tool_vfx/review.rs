@@ -1,0 +1,289 @@
+//! Opt-in native proof. The first ten stages go through warm() and sound().
+//! The last four are pose samples only, with no synthetic gameplay or cues.
+use super::{
+    Frame, IDS,
+    mount::Outlets,
+    strokes::{Extra, Slot, Stroke},
+};
+use crate::{Control, Patch, Player, Proof, preview_economy::ForestEconomy};
+use bevy::{
+    diagnostic::DiagnosticsStore,
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    time::TimeUpdateStrategy,
+};
+use std::time::{Duration, Instant};
+
+#[path = "../../studio/metrics/render_timer.rs"]
+mod timer;
+
+#[derive(Resource)]
+pub(crate) struct Review {
+    pub holding: bool,
+    route: String,
+    sequence: Vec<usize>,
+    tick: usize,
+    last_gpu: Option<bevy::platform::time::Instant>,
+    last_frame: Instant,
+}
+const WARMUP: usize = 96;
+const SPAN: usize = 48;
+
+impl Review {
+    fn shot(&self) -> Option<(usize, usize)> {
+        let n = self.tick.checked_sub(WARMUP)?;
+        self.sequence.get(n / SPAN).map(|&id| (id, n % SPAN))
+    }
+}
+
+pub(super) fn install(app: &mut App) {
+    let Ok(route) = std::env::var("FOREST_TOOL_REVIEW") else {
+        return;
+    };
+    assert!(
+        std::env::var_os("FOREST_PROOF").is_some()
+            && std::env::var("FOREST_SANDBOX").as_deref() == Ok("1")
+            && std::env::var_os("FOREST_SAVE_PATH").is_none()
+            && std::env::var_os("FOREST_REVIEW_ROUTE").is_none()
+            && std::env::var_os("FOREST_MATERIAL_PROOF").is_none(),
+        "Tool review requires isolated FOREST_PROOF, sandbox and no save/other route"
+    );
+    let sequence = match route.as_str() {
+        "style" => vec![0, 2, 8, 9, 13],
+        "day" | "dusk" => (0..IDS.len()).collect(),
+        "listen" => (0..10).collect(),
+        "bench" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
+        "shore" | "slope" | "wall" => vec![0, 2, 6, 8, 9],
+        _ => panic!("Unknown FOREST_TOOL_REVIEW {route}"),
+    };
+    if route == "bench" {
+        app.add_plugins(timer::MetricsGpuTimer);
+    }
+    if route != "listen" {
+        app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
+            1. / 30.,
+        )));
+    }
+    app.insert_resource(Review {
+        holding: false,
+        route,
+        sequence,
+        tick: 0,
+        last_gpu: None,
+        last_frame: Instant::now(),
+    })
+    .add_systems(Update, drive.after(crate::control).before(crate::warm))
+    .add_systems(Last, capture);
+}
+
+fn drive(
+    mut review: ResMut<Review>,
+    mut control: ResMut<Control>,
+    mut economy: ResMut<ForestEconomy>,
+    patch: Res<Patch>,
+    mut eye: Single<&mut Transform, With<Player>>,
+    mut light: Single<&mut DirectionalLight>,
+    mut ambient: ResMut<GlobalAmbientLight>,
+) {
+    review.holding = false;
+    let Some((id, t)) = review.shot() else {
+        return;
+    };
+    if t == 0 && economy.tools()[id].supported {
+        economy.purchase(id).unwrap();
+        assert!(economy.select(id));
+    }
+    let tool = &economy.tools()[id];
+    control.capture = true;
+    control.delay = 0.;
+    let bench = review.route == "bench";
+    let miss = (31..43).contains(&t) || bench;
+    review.holding = tool.supported && ((7..23).contains(&t) || miss);
+    let mut at = Vec2::new(0., 20.);
+    match review.route.as_str() {
+        "dusk" => {
+            light.color = Color::srgb(1., 0.52, 0.27);
+            light.illuminance = 1200.;
+            ambient.brightness = 125.;
+        }
+        "shore" => {
+            let wet = (15..115)
+                .map(|n| Vec2::new(-(n as f32), -90.))
+                .find(|p| patch.water_height(p.x, p.y).is_some())
+                .unwrap();
+            at = wet + Vec2::X * 2.;
+        }
+        "slope" => at = Vec2::new(-31., 7.),
+        "wall" => {
+            let (outside, inside) =
+                crate::preview_layout::cabin_route("villages/haeuser/huette_foerster").unwrap();
+            let tangent = (inside - outside).normalize().perp();
+            at = outside + tangent * 1.35;
+            let position = Vec3::new(at.x, patch.support(at.x, at.y) + 1.4, at.y);
+            let d = inside - outside;
+            **eye = Transform::from_translation(position)
+                .looking_at(position + Vec3::new(d.x, 0., d.y), Vec3::Y);
+            return;
+        }
+        _ => (),
+    }
+    // Distinct untouched points for successive shots; no resetting the mask.
+    if !bench {
+        at.x += match id {
+            0 => 0.,
+            1 => -0.7,
+            2 => 0.7,
+            3 => -1.6,
+            4 => 1.6,
+            5 => -3.,
+            6 => 3.,
+            7 => -6.,
+            8 => 7.,
+            _ => 0.,
+        };
+    }
+    if miss || !tool.supported {
+        at = Vec2::new(0., 20.);
+    } else if (4..=8).contains(&id) && matches!(review.route.as_str(), "day" | "dusk" | "style") {
+        // Sweep across clean snow so a held action can continue after the
+        // first patch clears. Do not synthesize receipts or edit the mask.
+        let stride = if id >= 7 { 0.36 } else { 0.09 };
+        at.y += (t.clamp(7, 22) - 7) as f32 * stride;
+    }
+    let base = patch.height(at.x, at.y);
+    let focus = Vec3::new(at.x, base + 0.15, at.y);
+    let depth = tool.reach_m.min(6.) * 0.78;
+    let h = if id < 4 {
+        0.43
+    } else {
+        (depth * 0.67).min(1.68)
+    };
+    let start = if id == 0 {
+        Vec3::new(at.x + 0.17, base + h, at.y + 0.18)
+    } else {
+        Vec3::new(at.x, base + h, at.y + depth * 0.82)
+    };
+    **eye = if miss || !tool.supported {
+        Transform::from_xyz(at.x, base + 1.68, at.y).looking_to(
+            Vec3::new(0., if tool.supported { 0.24 } else { -0.14 }, -1.),
+            Vec3::Y,
+        )
+    } else {
+        Transform::from_translation(start).looking_at(focus, Vec3::Y)
+    };
+}
+
+// Explicit visual fixtures for the four locked stages. No purchase,
+// contact, audio start, trajectory integration or frost write is made.
+pub(super) fn samples(
+    review: Option<Res<Review>>,
+    mut frame: ResMut<Frame>,
+    mut extra: ResMut<Extra>,
+) {
+    let Some((id, t)) = review.as_ref().and_then(|r| r.shot()) else {
+        return;
+    };
+    if id < 10 {
+        return;
+    }
+    frame.id = IDS[id];
+    frame.end = None;
+    frame.splash = None;
+    frame.equipped = true;
+    frame.active = (7..32).contains(&t);
+    frame.age = t.saturating_sub(7) as f32 / 30.;
+    let f = frame.age * if frame.reduced { 0.55 } else { 1. };
+    let alpha = ((t as f32 - 6.) / 4.).clamp(0., 1.) * ((38. - t as f32) / 8.).clamp(0., 1.);
+    let start = frame.eye.transform_point(Vec3::new(0.54, -0.10, -2.4));
+    let end = frame.eye.transform_point(Vec3::new(-0.74, 0.26, -2.4));
+    extra.submit(Stroke {
+        id: IDS[id],
+        start,
+        end,
+        width: 0.66,
+        phase: f * 1.7,
+        opacity: alpha,
+    });
+}
+
+fn capture(
+    mut commands: Commands,
+    mut review: ResMut<Review>,
+    proof: Res<Proof>,
+    state: Res<Control>,
+    f: Res<Frame>,
+    tips: Res<Outlets>,
+    slots: Query<&Visibility, With<Slot>>,
+    economy: Res<ForestEconomy>,
+    patch: Res<Patch>,
+    time: Res<Time>,
+    diagnostics: Res<DiagnosticsStore>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let now = Instant::now();
+    let elapsed = now.duration_since(review.last_frame);
+    review.last_frame = now;
+    if let Some((id, t)) = review.shot() {
+        let active = slots.iter().filter(|v| **v != Visibility::Hidden).count();
+        let name = IDS[id];
+        if review.route == "bench" {
+            let gpu = diagnostics
+                .iter()
+                .find(|d| d.path().as_str() == "render/e172_render_graph/elapsed_gpu")
+                .and_then(|d| d.measurement())
+                .filter(|m| Some(m.time) != review.last_gpu)
+                .map(|m| {
+                    review.last_gpu = Some(m.time);
+                    m.value
+                })
+                .unwrap_or(-1.);
+            println!(
+                "VFX_PERF {} {name} {t} {active} {:.4} {gpu:.4}",
+                review.tick,
+                elapsed.as_secs_f64() * 1000.
+            );
+        } else if review.route == "listen" {
+            info!(
+                "TOOL_MIX_FRAME tool={name} revision={} frame={} active={active} tick={t} aim={:?}",
+                patch.revision,
+                time.elapsed_secs_f64(),
+                state.tool_aim
+            );
+        } else if (review.route == "style" && t % 2 == 0)
+            || matches!(
+                t,
+                4 | 7 | 9 | 12 | 15 | 19 | 22 | 24 | 28 | 32 | 36 | 41 | 46
+            )
+        {
+            let dir = proof.directory.as_ref().unwrap();
+            println!(
+                "VFX_VIEW {name} {t} aim={:?} active={active} outlets={} opacity={:.3} revision={} area={:.9} balance={:.9}",
+                state.tool_aim,
+                tips.0.iter().flatten().count(),
+                f.opacity,
+                patch.revision,
+                economy.area(),
+                economy.balance()
+            );
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(dir.join(format!("{id:02}-{name}-{t:02}.png"))));
+        }
+    }
+    if review.tick == WARMUP + SPAN * review.sequence.len() + 16 {
+        let snapshot = postcard::to_allocvec(&patch.mask.snapshot()).unwrap();
+        std::fs::write(
+            proof.directory.as_ref().unwrap().join("frost.bin"),
+            snapshot,
+        )
+        .unwrap();
+        println!(
+            "VFX_DONE area={:.12} balance={:.12} revision={}",
+            economy.area(),
+            economy.balance(),
+            patch.revision
+        );
+        exit.write(AppExit::Success);
+    }
+    review.tick += 1;
+}

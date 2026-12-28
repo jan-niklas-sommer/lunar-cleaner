@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 #[path = "../src/audio/pcm.rs"]
 mod pcm;
+#[path = "../src/forest_planet/tool_vfx/mod.rs"]
+mod tool_vfx;
 #[path = "../src/forest_planet/preview_aim.rs"]
 mod preview_aim;
 #[path = "../src/forest_planet/preview_audio.rs"]
@@ -256,6 +258,7 @@ struct MeltParticle {
 }
 #[derive(Resource, Default)]
 struct Control {
+    tool_aim: tool_vfx::Aim,
     capture: bool,
     delay: f32,
     warm_elapsed: f32,
@@ -437,6 +440,7 @@ fn main() -> AppExit {
             preview_vegetation_snow::VegetationSnowPlugin,
             preview_layout::PreviewBuildingPlugin,
             preview_shop::PreviewShopPlugin,
+            tool_vfx::ToolVfx,
         ))
         .add_audio_source::<pcm::PcmClip>()
         .add_systems(Startup, setup)
@@ -757,12 +761,14 @@ fn warm(
     shop: Res<preview_shop::ShopState>,
     proof_mode: Res<Proof>,
     scene: preview_scene_contact::SceneContactQuery,
+    review: Option<Res<tool_vfx::review::Review>>,
     player: Single<&Transform, With<Player>>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<HeatMarker>, Without<Player>)>,
 ) {
-    if proof_mode.directory.is_some() {
+    if proof_mode.directory.is_some() && review.is_none() {
         return;
     }
+    state.tool_aim = tool_vfx::Aim::Idle;
     let t = economy.selected();
     let reach = t.reach_m;
     let pulse_budget = t.area_per_s * t.pulse_s as f64;
@@ -770,8 +776,13 @@ fn warm(
     state.radius = t
         .width_m
         .map_or(visual_radius, |w| visual_radius.max(w * 0.5));
-    let held = state.capture && state.delay <= 0. && !shop.open && mouse.pressed(MouseButton::Left);
-    let debug = state.capture && !shop.open && economy.sandbox() && keys.pressed(KeyCode::KeyE);
+    let held = state.capture && state.delay <= 0. && !shop.open
+        && review.as_ref().map_or_else(|| mouse.pressed(MouseButton::Left), |r| r.holding);
+    let debug = review.is_none()
+        && state.capture
+        && !shop.open
+        && economy.sandbox()
+        && keys.pressed(KeyCode::KeyE);
     // Actual nearest visible terrain or tagged roof/tree snow, never the
     // old walking-support proxy behind a solid wall. The sandbox radius is
     // intentionally a separate debug action, not a bypass for normal tools.
@@ -788,7 +799,8 @@ fn warm(
             surface: preview_contact_runtime::ThawSurface::Ground,
         })
     } else if held {
-        preview_contact_runtime::resolve_contact(
+        use preview_contact_runtime::ContactOutcome;
+        let outcome = preview_contact_runtime::resolve_contact(
             &scene,
             player.translation,
             *player.forward(),
@@ -804,8 +816,15 @@ fn warm(
                     snow_present: water.is_none() && frost > 0.,
                 })
             },
-        )
-        .target()
+        );
+        state.tool_aim = match outcome {
+            ContactOutcome::Target(t) => tool_vfx::Aim::Contact(t.point),
+            // Both misses and bare earth can show the outlet, never a
+            // new impact. The depth test clips paint at opaque ground.
+            ContactOutcome::Miss | ContactOutcome::BareTerrain => tool_vfx::Aim::Free,
+            _ => tool_vfx::Aim::Blocked,
+        };
+        outcome.target()
     } else {
         None
     };
@@ -856,7 +875,7 @@ fn warm(
             }
         }
         mt.translation = target.point + Vec3::Y * 0.012;
-        if state.hot {
+        if state.hot && debug {
             **vis = Visibility::Visible;
             mt.scale = Vec3::splat((state.radius / 0.25).clamp(0.15, 3.0));
         }
@@ -928,7 +947,7 @@ fn sound(
     let tool = economy.selected();
     let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
-    heat.tick(
+    let cue_decision = heat.tick(
         &mut commands,
         time.delta_secs(),
         state.hot && tool.supported,
@@ -938,6 +957,9 @@ fn sound(
         cue,
         0.12,
     );
+    if cue_decision.play.is_some() {
+        info!("TOOL_CUE_FRAME tool={} revision={} frame={}", tool.id,patch.revision,time.elapsed_secs_f64());
+    }
 }
 fn melt_frames(
     assets: &AssetServer,
@@ -990,7 +1012,7 @@ fn melt_fx(
     mut seen: Local<u64>,
     mut gizmos: Gizmos,
 ) {
-    if state.hot {
+    if state.hot && state.tool_aim == tool_vfx::Aim::Idle {
         if let Some(center) = state.target {
             let points = (0..=56).map(|i| {
                 let a = i as f32 / 56.0 * std::f32::consts::TAU;
@@ -1010,7 +1032,7 @@ fn melt_fx(
     }
     if let Some((lo, hi)) = patch.changed {
         let center = (lo + hi) * 0.5;
-        if patch.revision != *seen && particles.iter().len() < 32 {
+        if patch.revision != *seen && particles.iter().len() + 3 <= 32 {
             info!("FOREST_MELT_FX revision={}", patch.revision);
             for i in 0..3 {
                 let a = (patch.revision as f32 * 2.399 + i as f32 * 2.094) % std::f32::consts::TAU;
@@ -1132,7 +1154,10 @@ fn proof(
     mut player: Single<(&mut Transform, &mut Player)>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if proof.directory.is_some() && std::env::var_os("FOREST_REVIEW_ROUTE").is_some() {
+    if proof.directory.is_some()
+        && (std::env::var_os("FOREST_REVIEW_ROUTE").is_some()
+            || std::env::var_os("FOREST_TOOL_REVIEW").is_some())
+    {
         return;
     }
     if keys.just_pressed(KeyCode::F12) {
