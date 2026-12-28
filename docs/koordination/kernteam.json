@@ -471,6 +471,30 @@
       "text": "ForestSurfaceV1 Core CPU on Main b8b4aee5: fixed Earth sampler plus sparse 2D frost, 10/10 tests; R2000 near face seam 1256.933m2 in 21 tiles, 3328 bytes frost value storage (excl metadata), repeated hit 0m2, exact Earth unchanged. E243 erledigt CPU only. E242 native examples still open; layout/presentation and Claude E246 next. No legacy Voxel work.",
       "commit": "b8b4aee5",
       "at": "2026-12-28T13:39:27+00:00"
+    },
+    {
+      "id": "kernteam-1d213ff43113",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 3e5577c7: native playable Waldplanet ForestSurfaceV1 local seed42 280x280m. 522 exact files/408 GLBs, 2799 refs closed; 18/18 CPU tests, proof actual RTX2070S exit0, no errors, 3552.026 m2 thaw, same earth height, 70 mip preparations. 9 buildings incl 6 Claude cabins, 27 village props, 356 trees, 130 understory; live isolated preview open for Lasse. See docs/abnahme/E247.md and actual captures. E242/E244/E245/E246/E247 still open production gates incl spherical streaming, shop/vehicles/coop/saves/collision/sound/quality. Release all 4 slots. No old voxel work.",
+      "commit": "3e5577c7",
+      "at": "2026-12-28T14:52:53+00:00"
+    },
+    {
+      "id": "kernteam-accbbd60c42e",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 10bc3c19 native local frost: 21 tests green, actual one-sided house screenshot, near=0 far=1 R6.5 m, immutable height, 134.193 m2. Owner corrected source preference: all nature now use original approved 44 models, not Claude texture overlay; snow partial dither visible grid, soften. New scoped follow-up; old volume remains paused.",
+      "commit": "10bc3c19",
+      "at": "2026-12-28T15:10:40+00:00"
+    },
+    {
+      "id": "kernteam-99c51296fed4",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 9045a4c2: owner corrected nature source to all 44 approved originals from art/vegetation, exact 132 LODs, 0 Claude runtime nature; authored Claude cabins/FX retained. Smooth local snow opacity replaced grid; real 50% screenshot near=.498, opposite=1, full near=0 opposite=1 terrain unchanged. 21 tests green, actual native exit0; fresh live preview open. docs/abnahme/E247.md and E247-preview-v3. E247 production gates open; no old voxel work.",
+      "commit": "9045a4c2",
+      "at": "2026-12-28T15:16:18+00:00"
     }
   ],
   "claims": [
@@ -485,6 +509,39 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E247-THICKNESS-ROOF",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_local_frost.rs",
+        "assets/forest_preview"
+      ],
+      "note": "User explicitly wants opaque real snow layer shrinking normal to authored Frost_* plane, per local mask, not opacity",
+      "updated": "2026-12-28T15:18:20+00:00"
+    },
+    {
+      "task": "E247-THICKNESS-GROUND",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs"
+      ],
+      "note": "Actual thin normal-offset ground snow surface from fixed earth and sparse frost, no collision changes or voxel",
+      "updated": "2026-12-28T15:18:21+00:00"
+    },
+    {
+      "task": "E247-THICKNESS-PROOF",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "docs/abnahme/E247.md",
+        "docs/abnahme/E247-preview-v4"
+      ],
+      "note": "Root native 100/50/0 thickness evidence from fixed side-on roof camera; fresh preview",
+      "updated": "2026-12-28T15:18:21+00:00"
     }
   ],
   "acks": [
@@ -514,5 +571,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T13:39:28+00:00"
+  "reported_at": "2026-12-28T15:18:22+00:00"
 }
