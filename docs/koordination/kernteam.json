@@ -775,6 +775,14 @@
       "text": "Main 407ba7ac: root actually bound shared 3D foot models/VFX and E280 activation/contact audio in the existing fleet-capable global example, exact latest cargo check green, native play validation next. 109694d2 includes stable terrain/decor entry 49 actual CPU/ECS (real GLBs/PNG), typed story settings 42/42, story only 20/60/98% zero bonus, no fleet profile changes. Assets/balancing.toml released now; external/Doti E282–285 can modify only relevant fleet section preserving [waldgeschichte]. Lasse allocated four vehicle tickets externally, core no overlap.",
       "commit": "407ba7ac",
       "at": "2026-12-28T20:38:01+00:00"
+    },
+    {
+      "id": "kernteam-027e3fb9a9a2",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 9e8870b4: real global generated snow caps from actual approved tree geometry, 66/66 CPU + local metadata, current geometry/owner and LOD/revisit, no extra sphere payout. Main e02c2ba5 actual map CPU 2/2 and native-session-controls real TCP 1/1 guest heat, paid upgrade, stale aim revoked, session2 exact rejoin. Atomic object marks checkpoint tested 3/3 in feature branch, pending companion entry module integration. Root unified presenter source typechecked 407ba. E282–285 externally assigned; no overlaps.",
+      "commit": "9e8870b4",
+      "at": "2026-12-28T20:43:42+00:00"
     }
   ],
   "claims": [
@@ -884,56 +892,6 @@
       "updated": "2026-12-28T20:32:20+00:00"
     },
     {
-      "task": "E249-GLOBAL-OBJECT-CHECKPOINT",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_checkpoint.rs",
-        "examples/forest_global_checkpoint_cpu.rs",
-        "docs/abnahme/E249-global-checkpoint.md"
-      ],
-      "note": "Same atomically versioned checkpoint with validated stable object frost marks; no separate file or new pay, preserve old formats",
-      "updated": "2026-12-28T20:32:20+00:00"
-    },
-    {
-      "task": "E249-NATIVE-SESSION-CONTROLS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_controls.rs",
-        "examples/forest_global_session_controls_cpu.rs",
-        "docs/abnahme/E249-global-session-controls.md"
-      ],
-      "note": "Concrete actual host/guest integration API with authenticated movement and host pose, existing session owner; no new parallel world",
-      "updated": "2026-12-28T20:32:21+00:00"
-    },
-    {
-      "task": "E265-GLOBAL-MAP",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_map_adapter.rs",
-        "examples/forest_global_map_cpu.rs",
-        "docs/abnahme/E265-global-map.md"
-      ],
-      "note": "Actual global HUD/map data on existing layout and canonical confirmed frost/story, reused UI contracts, no competing menu",
-      "updated": "2026-12-28T20:32:22+00:00"
-    },
-    {
-      "task": "E245-GLOBAL-VEGETATION-CAPS",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_vegetation_caps.rs",
-        "src/forest_planet/vegetation_cap_geometry.rs",
-        "src/forest_planet/preview_vegetation_snow.rs",
-        "examples/forest_global_vegetation_caps_cpu.rs",
-        "docs/abnahme/E245-global-vegetation-caps.md"
-      ],
-      "note": "Reuse released approved local E281 cap geometry for actual global plant roots and typed marks, no parallel renderer or payout",
-      "updated": "2026-12-28T20:32:24+00:00"
-    },
-    {
       "task": "E249-GLOBAL-PEER-SUPPORT",
       "slot": 4,
       "state": "working",
@@ -958,6 +916,62 @@
       ],
       "note": "Bind exact standing ground-only heat scan to shared runtime and preserve smooth view animation across continuous render rebases",
       "updated": "2026-12-28T20:38:10+00:00"
+    },
+    {
+      "task": "E249-SESSION-OBJECT-MARKS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "examples/forest_global_checkpoint_cpu.rs",
+        "examples/forest_global_session_cpu.rs",
+        "examples/forest_global_coop_cpu.rs",
+        "examples/forest_global_session_controls_cpu.rs",
+        "docs/abnahme/E249-global-session-bridge.md",
+        "docs/abnahme/E249-global-checkpoint.md"
+      ],
+      "note": "Pair actual tested typed object checkpoint within sole session authority and fix exact entrypoint module declarations; one save, no sidecar or duplicate wallet",
+      "updated": "2026-12-28T20:43:48+00:00"
+    },
+    {
+      "task": "E249-HOST-POSE-REPLICATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "examples/forest_global_pose_wire_cpu.rs",
+        "docs/abnahme/E249-global-pose-wire.md"
+      ],
+      "note": "Host-confirmed body pose snapshot to guest/presentation, no client authority, authenticated bounded sequenced wire",
+      "updated": "2026-12-28T20:43:50+00:00"
+    },
+    {
+      "task": "E265-GLOBAL-MAP-UI",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs",
+        "examples/forest_global_map_ui_cpu.rs",
+        "docs/abnahme/E265-global-map-ui.md"
+      ],
+      "note": "Concrete native HUD/map adapter from actual canonical map data, existing Cozy palette/HUD identity, no competing menu",
+      "updated": "2026-12-28T20:43:51+00:00"
+    },
+    {
+      "task": "E245-GLOBAL-OBJECT-HEAT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_heat.rs",
+        "examples/forest_global_object_heat_cpu.rs",
+        "docs/abnahme/E245-global-object-heat.md"
+      ],
+      "note": "Actual global roof/cap contact pulse adapter preserving selected canonical economy cadence and object-only visual marks, no extra paid terrain",
+      "updated": "2026-12-28T20:43:53+00:00"
     }
   ],
   "acks": [
@@ -1026,5 +1040,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:38:11+00:00"
+  "reported_at": "2026-12-28T20:43:54+00:00"
 }
