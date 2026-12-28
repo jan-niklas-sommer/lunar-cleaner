@@ -45,3 +45,27 @@ Exitcode **1**, 15 Befunde (5 Quellpfad-/Filterfehler und je 5 historische Paket
 ## Unabhängige Nachprüfung des Korrektur-Feature-Branches
 
 `python tools/test_forest_approved_nature.py --rev 7c7ffabe --stage E:\lc-stage-approved-nature-fix-5f482755`: Der tatsächliche neue Paket-Commit ist `7c7ffabe5ecf891cb3a51937dd245189f0122a24` (Ordnername ist kein Source-Commit). 44/44 Owner-Ketten, **132/132 tatsächliche freigegebene GLBs bytegenau bestätigt, 0 konkurrierende Claude-Dateien**, `forest/nature` local/global jeweils 132/132, beide Packager-Präfixe ausgeschlossen, Frost-Classifier korrekt. Nur zwei erwartete Befunde: der alte direkte 9-Familien-Prototyp liegt in diesem Feature-Branch noch auf dem entfallenen Alias (0/27). Seine separate Korrektur `5928e5ab` ist bereits auf `origin/main` (bei Prüfung `e6165a5a`); sie enthält tatsächlich `forest/nature` als Loader. Agent6-Commit 7c7ffabe war zu diesem Prüfzeitpunkt noch nicht in `origin/main`, daher kombinierte Quelle und frisches kombiniertes Paket noch nicht als Endabnahme behauptet. Auf dem korrigierten Feature-Paket nur diese zwei Legacy-Befunde, keine Quellen-/Staging-Byte-Abweichung.
+
+## Kombinierte Main- und aktuelle Fleet-Pakete: bestanden
+
+Nach Integration der korrigierten globalen, lokalen, direkten Legacy-Pfade und des Packager/Classifier-Guards sind zwei frische **getrennte** Fleet-Pakete auf E: erstellt worden. Kein älterer Stage überschrieben. Das zweite Paket enthält die neueren neun tatsächlichen Fahrzeug-LOD-GLBs (Buschflugzeug, Hovercraft, Unimog; jeweils 0–2) aus Doti-Integration e3a6e410.
+
+| Paket | Exakt gestagter Git-Commit | Dateien | Bytes | Packager Stage / Verify-only | Unabhängiger strikter Gate |
+|---|---|---:|---:|---|---|
+| `E:\lc-stage-approved-main-64182ea9` | 64182ea998d363216856e9417eb2bfa5d507b490 | 585 | 272254790 | OK / OK | OK, Fehler 0 |
+| `E:\lc-stage-approved-main-51eaa38f` | 51eaa38fe7cef2b322e5f59d101b480f3d1a2fab | 585 | 272316441 | OK / OK | OK, Fehler 0 |
+
+Beide Original-Packager-Läufe bestätigen 44 Familien, `approved:44,claude:0`, 132/132 LODs, 3105 externe GLB-Referenzen mit 49 eindeutigen Abhängigkeiten. Unabhängiger Gate bestätigt je Paket tatsächliche on-disk Owner-GLBs 132/132, lokale/globale Auswahl jeweils 132/132, direkter Legacy-Prototyp 27/27. Null Claude-Natur-GLBs im Manifest und auf der Festplatte; alte Alias-Verzeichnisse nicht angelegt. Owner-Freigabeketten und Review-Git-Commit unverändert 44/44, drei aktiven Loader zeigen auf `forest/nature`; beide Ausschlüsse und kanonischer Frost-Classifier erkannt. Die historische Fehlprüfung bleibt daneben absichtlich rot.
+
+Zusatzgate `--fleet` bestätigt in **beiden** neuen Paketen unabhängig 15/15 tatsächliche Fahrzeug-GLBs (fünf Familien × drei LODs), 3/3 vorhandene 48×48-Karten-Status-PNGs (`nav-map`, `nav-homebase`, `ice-snow`), 15/15 explizit erforderliche Fleet-Motor-/Tool-WAVs und die gesamte tatsächlich manifestierte WAV-Bank 34/34 (einschließlich zweier Studio-Ambience-Dateien) per exaktem Git-Blob, SHA-256, Größe und Dateiformat. Keine künstliche WAV-Erzeugung oder Hörtest behauptet. Alle Pakete bleiben für Root-Kandidatenbuilds unverändert erhalten.
+
+Reproduzierbar je Revision, mit **exaktem** Source-Commit (nicht beweglichem Main-Zeiger):
+
+```powershell
+python tools/forest_fleet_assets.py --rev 64182ea9 --out E:\lc-stage-approved-main-64182ea9
+python tools/forest_fleet_assets.py --rev 64182ea9 --out E:\lc-stage-approved-main-64182ea9 --verify-only
+python tools/test_forest_approved_nature.py --rev 64182ea9 --stage E:\lc-stage-approved-main-64182ea9 --fleet
+# Analog 51eaa38f, mit E:\lc-stage-approved-main-51eaa38f.
+```
+
+Dieser **Quellen-/Dateibyte- und Auswahl-Gate** ist bestanden. Native Sichtqualität, tatsächliche GLB-Instanzierung/LOD-Kontakt, Eiszapfen-Anker der abweichenden Owner-Geometrie, echte GPU-Abnahme sowie Hören des Laufzeitmixes bleiben getrennte Aufgaben. Keine visuelle Abnahme aus Hashgleichheit abgeleitet.
