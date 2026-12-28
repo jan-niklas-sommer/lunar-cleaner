@@ -8,7 +8,7 @@ pub(super) fn install(app: &mut App) {
     devices::install(app);
 }
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{RenderAssetUsages, UntypedAssetLoadFailedEvent},
     camera::visibility::NoFrustumCulling,
     light::NotShadowCaster,
     mesh::{Indices, PrimitiveTopology},
@@ -34,11 +34,28 @@ pub(super) struct LightSheet;
 #[derive(Component)]
 pub(super) struct Glow;
 
+// Root handles keep the complete labelled GLB scenes and their dependencies
+// resident. No hidden rigs or duplicate seat/heat anchors are spawned.
+#[derive(Resource, Default)]
+pub(super) struct PreviewModels(Vec<WorldAssetRoot>);
+
+fn model_path(i: usize, lod: u8) -> String {
+    format!("models/waldflotte/{}_lod{lod}.glb", NAMES[i])
+}
+
 pub(super) fn setup(
     mut commands: Commands,
+    assets: Res<AssetServer>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
+    let mut models = PreviewModels::default();
+    if std::env::args().any(|arg| arg == "--probefahrt") {
+        models
+            .0
+            .extend((0..NAMES.len()).map(|i| scene(&assets, model_path(i, 0))));
+    }
+    commands.insert_resource(models);
     commands.spawn((
         Name::new("Wärme • Licht und Wasserdampf"),
         LightSheet,
@@ -77,8 +94,22 @@ pub(super) fn present(
     world: Res<WorldView>,
     time: Res<Time>,
     mut rigs: Query<(Entity, &Rig, &mut Transform)>,
+    models: Res<PreviewModels>,
+    mut pending: Local<Option<(usize, u8, WorldAssetRoot)>>,
+    mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
 ) {
-    let Some(i) = f.index else { return };
+    for failure in failures.read() {
+        if failure.path.path().starts_with("models/waldflotte") {
+            error!("WALDFLOTTE Ladefehler {} • {}", failure.path, failure.error);
+        }
+    }
+    let Some(i) = f.index else {
+        *pending = None;
+        for (entity, _, _) in &mut rigs {
+            commands.entity(entity).try_despawn();
+        }
+        return;
+    };
     let d = arc(f.dir, pilot.dir);
     let lod = if d < DECOR_RECENTER {
         0
@@ -88,26 +119,54 @@ pub(super) fn present(
         2
     };
     let pose = f.pose(&world, pilot.frame, &play.frost, time.elapsed_secs());
+    let mut previous_lod = None;
     for (e, rig, mut t) in &mut rigs {
-        if rig.0 == i && rig.1 == lod {
-            *t = pose;
+        if rig.0 != i {
+            // Different vehicle: none of its old anchors can remain active.
+            commands.entity(e).try_despawn();
+            continue;
+        }
+        *t = pose;
+        if rig.1 == lod {
+            *pending = None;
             return;
         }
-        commands.entity(e).try_despawn();
+        previous_lod = Some(e);
     }
-    let path = format!("models/waldflotte/{}_lod{lod}.glb", NAMES[i]);
+    if !matches!(pending.as_ref(), Some((tier, level, _)) if *tier == i && *level == lod) {
+        let root = models
+            .0
+            .get(i)
+            .filter(|_| lod == 0)
+            .cloned()
+            .unwrap_or_else(|| scene(&assets, model_path(i, lod)));
+        *pending = Some((i, lod, root));
+    }
+    let Some((_, _, model)) = pending.as_ref() else {
+        return;
+    };
+    if let Some(old) = previous_lod {
+        // Keep this vehicle moving with its old LOD during asynchronous I/O.
+        if !assets.is_loaded_with_dependencies(model.0.id()) {
+            return;
+        }
+        commands.entity(old).try_despawn();
+    }
     info!(
         "WALDFLOTTE {} lod{} • {}",
-        f.profiles.tiers[i].id, lod, path
+        f.profiles.tiers[i].id,
+        lod,
+        model_path(i, lod)
     );
     commands.spawn((
         Name::new(f.profiles.tiers[i].name.clone()),
         Rig(i, lod),
         SolidSceneRoot,
-        scene(&assets, path),
+        model.clone(),
         pose,
         Visibility::Inherited,
     ));
+    *pending = None;
 }
 
 #[derive(Default)]
