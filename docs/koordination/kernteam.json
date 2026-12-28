@@ -415,6 +415,14 @@
       "text": "Final Main b7689861: all 25 Cozy infrastructure model candidates (73 actual GLBs) incl separate E81 nominal visual base and 8 real hangar lower LODs. Root reran package-specific CPU anchor/collider/motion validators, reviewed actual all-model three-angle, LOD and detail views; all exact hashes and independent tests passed. Standalone local HTML source art/infrastructure/review, 17/17 actual Chrome software WebGL tests. Zero owner approvals of this new package; native real Bevy/fit/terrain/Koop/LOD/performance still open. No active runtime paths changed; prior nature approval unaffected.",
       "commit": "b7689861",
       "at": "2026-12-28T10:13:03+00:00"
+    },
+    {
+      "id": "kernteam-b060bb3e60f7",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Owner explicitly assigned E240 final Cozy 25-model infrastructure art pass exclusively to Claude. Source candidates art/infrastructure/ and approved nature unchanged; Claude only owns new art/claude-cozy/infrastructure/ and E240 art proof; no parallel model redesign. Core retains productive integration/native gate, existing Doti scope unchanged.",
+      "commit": "7bafa589",
+      "at": "2026-12-28T10:17:59+00:00"
     }
   ],
   "claims": [
@@ -458,5 +466,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T10:13:04+00:00"
+  "reported_at": "2026-12-28T10:18:00+00:00"
 }
