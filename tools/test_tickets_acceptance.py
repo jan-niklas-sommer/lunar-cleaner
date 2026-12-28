@@ -61,5 +61,72 @@ class AcceptanceTests(unittest.TestCase):
         _, _, states = tickets.load()
         self.assertTrue(all(s == "erledigt" for s in states.values()))
 
+    def test_wald_collection_is_distinct_from_legacy(self):
+        self.deferred()
+        self.card("E238", "offen")
+        self.card("E241", "erledigt")
+        self.card("E250", "offen", "E241")
+        self.card("E251", "abnahmebereit", "E241",
+                  "- **Sammelabnahme** E250\n- **Featurebeleg** new local proof\n- **Restnachweis** real joint trial\n")
+        _, needs, states = tickets.load()
+        self.assertEqual(needs["E238"], ["E01"])
+        self.assertEqual(needs["E250"], ["E241", "E251"])
+        self.assertEqual(tickets.dependency_scope("E250", needs), {"E241","E250","E251"})
+
+    def test_wald_cannot_depend_on_archived_ticket(self):
+        self.card("E01", "erledigt")
+        self.card("E241", "offen", "E01")
+        with self.assertRaises(SystemExit):
+            tickets.load()
+
+    def test_archived_file_does_not_block_active_owner(self):
+        self.card("E01", "offen")
+        self.card("E241", "offen")
+        p = self.root / "tickets/E241.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("E241.rs","E01.rs"), encoding="utf-8")
+        tickets.load()
+        self.card("E242", "offen")
+        p = self.root / "tickets/E242.md"
+        p.write_text(p.read_text(encoding="utf-8").replace("E242.rs","E01.rs"), encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            tickets.load()
+
+    def cli(self, *args):
+        import io
+        from contextlib import redirect_stdout
+        self.card("E01", "offen")
+        self.card("E241", "offen")
+        self.card("E250", "offen", "E241")
+        buf = io.StringIO()
+        with patch.object(tickets.sys, "argv", ["tickets.py", *args]), patch.object(tickets,"active_worktrees",return_value=set()), redirect_stdout(buf):
+            tickets.main()
+        return buf.getvalue()
+
+    def test_default_and_all_are_active_only(self):
+        msg=self.cli()
+        self.assertIn("Ziel E250",msg)
+        self.assertIn("E241",msg)
+        self.assertNotIn("E01",msg)
+        msg=self.cli("--alle")
+        self.assertIn("E250",msg)
+        self.assertNotIn("E01",msg)
+
+    def test_historical_target_and_single_lookup(self):
+        msg=self.cli("--historisch")
+        self.assertIn("KEINE ZUTEILUNG",msg)
+        self.assertIn("E01",msg)
+        self.assertNotIn("E241",msg)
+        self.assertNotIn("bereit",msg)
+        self.assertIn("HISTORISCH",self.cli("--ziel","E01"))
+        self.assertIn("HISTORISCH",self.cli("E01"))
+        self.assertIn("bereit",self.cli("E241"))
+
+    def test_new_abnahmebereit_cannot_use_legacy_collection(self):
+        self.card("E238","offen")
+        self.card("E250","offen")
+        self.deferred("E241")
+        with self.assertRaises(SystemExit):
+            tickets.load()
+
 if __name__ == "__main__":
     unittest.main()

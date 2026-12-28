@@ -9,7 +9,18 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 FEATURE_COMPLETE = {"erledigt", "abnahmebereit"}
-COLLECTION = "E238"
+COLLECTION = "E238"  # historical proof only
+ACTIVE_COLLECTION = "E250"
+DEFAULT_GOAL = "E250"
+ACTIVE_FROM = 241
+
+
+def is_historical(key):
+    return int(key[1:]) < ACTIVE_FROM
+
+
+def collection_for(key):
+    return COLLECTION if is_historical(key) else ACTIVE_COLLECTION
 
 
 def load():
@@ -26,23 +37,27 @@ def load():
         states[key] = fields["Status"]
         needs[key] = [] if fields["Braucht"] == "-" else fields["Braucht"].split()
         if states[key] == "abnahmebereit":
-            if key == COLLECTION or fields.get("Sammelabnahme") != COLLECTION:
-                raise SystemExit(f"{path.name} - abnahmebereit braucht Sammelabnahme {COLLECTION}")
+            collection = collection_for(key)
+            if key == collection or fields.get("Sammelabnahme") != collection:
+                raise SystemExit(f"{path.name} - abnahmebereit braucht Sammelabnahme {collection}")
             if not fields.get("Restnachweis") or not fields.get("Featurebeleg"):
                 raise SystemExit(f"{path.name} - Featurebeleg und konkreter Restnachweis erforderlich")
-            deferred[key] = COLLECTION
+            deferred[key] = collection
         if states[key] == "offen":
             for name in re.findall(r"`([^`]+)`", fields["Dateien"]):
-                if name in owners:
-                    raise SystemExit(f"{name} ist doppelt vergeben an {owners[name]} und {key}")
-                owners[name] = key
-    if deferred:
-        if COLLECTION not in cards or states[COLLECTION] == "erledigt":
-            raise SystemExit(f"{COLLECTION} muss fuer delegierte Pflichtnachweise offen bleiben")
-        needs[COLLECTION] = sorted(set(needs[COLLECTION]) | deferred.keys())
+                owner_key = (is_historical(key), name)
+                if owner_key in owners:
+                    raise SystemExit(f"{name} ist doppelt vergeben an {owners[owner_key]} und {key}")
+                owners[owner_key] = key
+    for collection in set(deferred.values()):
+        if collection not in cards or states[collection] == "erledigt":
+            raise SystemExit(f"{collection} muss fuer delegierte Pflichtnachweise offen bleiben")
+        needs[collection] = sorted(set(needs[collection]) | {key for key, c in deferred.items() if c == collection})
     for key, deps in needs.items():
         if missing := set(deps) - cards.keys():
             raise SystemExit(f"{key} – unbekannte Abhängigkeiten {sorted(missing)}")
+        if not is_historical(key) and any(is_historical(dep) for dep in deps):
+            raise SystemExit(f"{key} – Waldplanet darf keine historischen Abhängigkeiten haben: {deps}")
     TopologicalSorter(needs).prepare()
     return cards, needs, states
 
@@ -57,39 +72,66 @@ def active_worktrees():
     )}
 
 
+def dependency_scope(goal, needs):
+    scope = {goal}
+    for key in reversed(list(TopologicalSorter(needs).static_order())):
+        if key in scope:
+            scope.update(needs[key])
+    return scope
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("id", nargs="?", help="Einzelauftrag ausgeben, etwa E06")
+    mode.add_argument("id", nargs="?", help="Einzelauftrag ausgeben (E01–E240 nur historisch)")
     mode.add_argument("--ziel", type=str.upper, help="Nur dieses Ziel und seine Vorgänger")
-    parser.add_argument("--alle", action="store_true", help="Auch wartende und erledigte Tickets")
+    parser.add_argument("--alle", action="store_true", help="Auch wartende und erledigte Tickets im aktiven Ziel E250")
+    parser.add_argument("--historisch", "--archiv", action="store_true", help="Archiv E01–E240, keine Arbeitsaufträge")
     args = parser.parse_args()
     cards, needs, states = load()
+
+    if args.id:
+        key = args.id.upper()
+        if key not in cards:
+            parser.error(f"Unbekanntes Ticket {args.id}")
+        if is_historical(key):
+            print(f"HISTORISCH / KEINE ZUTEILUNG · {states[key]}\n\n{cards[key]}")
+            return
+        if args.historisch:
+            parser.error("--historisch gilt nur für historische Tickets")
+        scope = {key}
+        goal = None
+    else:
+        goal = args.ziel or (None if args.historisch else DEFAULT_GOAL)
+        if goal and goal not in cards:
+            parser.error(f"Unbekanntes Ziel {goal}")
+        if args.historisch and goal and not is_historical(goal):
+            parser.error("--historisch gilt nur für historische Ziele")
+        if args.historisch or (goal and is_historical(goal)):
+            scope = dependency_scope(goal, needs) if goal else {key for key in cards if is_historical(key)}
+            print("HISTORISCH / KEINE ZUTEILUNG · Aktives Hauptspiel: E250")
+            counts = {state: sum(states[key] == state for key in scope) for state in sorted(set(states.values()))}
+            print(f"Archiv {'Ziel '+goal if goal else 'E01–E240'} · {len(scope)} Tickets · "+", ".join(f"{n} {state}" for state, n in counts.items()))
+            for key, body in cards.items():
+                if key in scope:
+                    print(f"{body.splitlines()[0][2:]:60}  historisch · {states[key]}")
+            return
+        scope = dependency_scope(goal, needs)
+
     active = active_worktrees()
-    scope = set(cards)
-    if args.ziel:
-        if args.ziel not in cards:
-            parser.error(f"Unbekanntes Ziel {args.ziel}")
-        scope = {args.ziel}
-        for key in reversed(list(TopologicalSorter(needs).static_order())):
-            if key in scope:
-                scope.update(needs[key])
+    if goal:
         done = sum(states[key] == "erledigt" for key in scope)
         deferred = sum(states[key] == "abnahmebereit" for key in scope)
-        print(f"Ziel {args.ziel} · {done} von {len(scope)} Tickets erledigt; "
+        print(f"Ziel {goal} · {done} von {len(scope)} Tickets erledigt; "
               f"{deferred} feature-complete mit Sammelabnahme; {len(scope)-done-deferred} sonstige")
-    if args.alle and not args.ziel:
-        done = sum(state == "erledigt" for state in states.values())
-        deferred = sum(state == "abnahmebereit" for state in states.values())
-        print(f"Gesamt: {len(states)}; voll abgenommen: {done}; feature-complete: {deferred}; sonstige: {len(states)-done-deferred}")
     shown = 0
-    for key, text in cards.items():
+    for key, body in cards.items():
         if key not in scope:
             continue
         pending = [dep for dep in needs[key] if states[dep] not in FEATURE_COMPLETE]
         status = states[key]
         if status == "abnahmebereit":
-            status = f"feature-complete; {COLLECTION} offen"
+            status = f"feature-complete; {collection_for(key)} offen"
         if status == "offen":
             if key in active:
                 status = "in Arbeit"
@@ -98,19 +140,16 @@ def main():
             else:
                 status = "bereit"
         if args.id:
-            if key == args.id.upper():
-                print(f"{status} · feature/{key.lower()}\n\n{text}")
-                return
-        elif args.alle or status in {"bereit", "in Arbeit"}:
-            print(f"{text.splitlines()[0][2:]:60}  {status}")
+            print(f"{status} · feature/{key.lower()}\n\n{body}")
+            return
+        if args.alle or status in {"bereit", "in Arbeit"}:
+            print(f"{body.splitlines()[0][2:]:60}  {status}")
             shown += 1
-    if args.id:
-        parser.error(f"Unbekanntes Ticket {args.id}")
     if not shown:
-        print("Keine aktiven oder freien Tickets. Details mit --alle.")
+        print("Keine aktiven oder freien Waldplanet-Tickets. Details mit --alle.")
 
 
 if __name__ == "__main__":
-    if sys.platform == "win32" and not sys.stdout.isatty():
+    if hasattr(sys.stdout, "reconfigure") and not sys.stdout.isatty():
         sys.stdout.reconfigure(encoding="utf-8")
     main()
