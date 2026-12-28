@@ -815,6 +815,14 @@
       "text": "Native global play accepted floor stance typecheck exact, remote host support actual CPU 3/3 (two distant villages, real raised floors and portals, rejoin/unload); native actual shared session binding pending.",
       "commit": "901ccdf7",
       "at": "2026-12-28T20:59:56+00:00"
+    },
+    {
+      "id": "kernteam-e716b4d8025e",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native global map UI adapter integrated; real 952 roads, 24 villages, host/guest raster match, UI safe sizes, 1/1 actual test. Native input, icon staging and visual gates open.",
+      "commit": "6e872cbb",
+      "at": "2026-12-28T21:00:40+00:00"
     }
   ],
   "claims": [
@@ -983,15 +991,15 @@
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_ui.rs",
         "examples/forest_global_map_ui_cpu.rs",
         "docs/abnahme/E265-global-map-ui.md"
       ],
-      "note": "Concrete native HUD/map adapter from actual canonical map data, existing Cozy palette/HUD identity, no competing menu",
-      "updated": "2026-12-28T20:43:51+00:00"
+      "note": "Actual CPU/ECS 1/1 map 952 roads, 24 markers, exact host/guest bitmap, stable UI selection, native wiring/visual/actual icon stage open",
+      "updated": "2026-12-28T21:00:39+00:00"
     },
     {
       "task": "E245-GLOBAL-OBJECT-HEAT",
@@ -1038,6 +1046,17 @@
       ],
       "note": "Pure bounded read-only guest object marks snapshot/delta adapter using canonical stable IDs and exact typed marks; no transport/session changes or duplicate authority",
       "updated": "2026-12-28T20:59:58+00:00"
+    },
+    {
+      "task": "E244-APPROVED-NATURE-PROVENANCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/test_forest_approved_nature.py",
+        "docs/abnahme/E244-approved-nature-provenance.md"
+      ],
+      "note": "Read-only provenance audit and CPU/Python verification of actual selected overnight-approved trees/vegetation vs staged alias GLB bytes, no art or shared staging edits",
+      "updated": "2026-12-28T21:00:41+00:00"
     }
   ],
   "acks": [
@@ -1107,5 +1126,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:59:58+00:00"
+  "reported_at": "2026-12-28T21:00:42+00:00"
 }
