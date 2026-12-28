@@ -860,6 +860,17 @@
       ],
       "note": "Direktauftrag Audit und Sockelmaterial, keine Originaländerungen",
       "updated": "2026-12-28T16:11:58+00:00"
+    },
+    {
+      "task": "E257-BIND",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "assets/forest_preview/ground.wesl"
+      ],
+      "note": "E257 Plugin und WESL statt WGSL, E258 angebunden",
+      "updated": "2026-12-28T16:14:34+00:00"
     }
   ],
   "acks": [
@@ -887,5 +898,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:11:59+00:00"
+  "reported_at": "2026-12-28T16:14:34+00:00"
 }
