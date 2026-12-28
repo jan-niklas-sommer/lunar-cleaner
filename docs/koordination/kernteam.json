@@ -447,6 +447,14 @@
       "text": "User playtest: exact E240/no-UV and nature/no-image asset gaps diagnosed. Isolated review branch 55e072bd contains canonical Doti six station maps and interim CC0 bark normal adapter, native build/direct sandbox startup passed. Claude asked for actual authored UV/PBR and building collision/doors; revealed forest visual gate open, Main production assets untouched.",
       "commit": "55e072bd",
       "at": "2026-12-28T12:21:48+00:00"
+    },
+    {
+      "id": "kernteam-60ecdc4cccc5",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Claude 3eb63519 integrated in isolated playable review branch e0738666: 90 mapped GLB stages, 70 verified maps, 98/98 native LOD0 whole-catalog sweep; 21 FX atlases registered, 16 wired, real Solo Sandbox blockhouse 290 meshes/176 collision bodies/authored open doors/main portal route passed. Native initial 46 full mip preparations. Remaining production E81, E129/E130, dynamic doors, old ceiling/rails, actual effect pixel and Coop gates still open; Doti-owned source untouched.",
+      "commit": "e0738666",
+      "at": "2026-12-28T13:19:43+00:00"
     }
   ],
   "claims": [
@@ -461,55 +469,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "LIVE-TEXTURE-MIPS-V2",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/cozy_texture_mips.rs"
-      ],
-      "note": "Isolated review runtime texture mipmap/anisotropic preparation only",
-      "updated": "2026-12-28T13:04:02+00:00"
-    },
-    {
-      "task": "LIVE-TEXTURE-FX-V2",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/cozy_tool_fx.rs",
-        "assets/claude_fx"
-      ],
-      "note": "Isolated gameplay visual-only effect atlases, existing events/physics unchanged",
-      "updated": "2026-12-28T13:04:03+00:00"
-    },
-    {
-      "task": "LIVE-TEXTURE-BASE-V2",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/cozy_blockhouse.rs",
-        "assets/claude_blockhouse"
-      ],
-      "note": "Isolated marked local sandbox-only native blockhouse with provided collision data; no Doti-owned modifications or production bypass",
-      "updated": "2026-12-28T13:04:04+00:00"
-    },
-    {
-      "task": "LIVE-TEXTURE-ASSET-V2",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "assets/nature/models",
-        "assets/nature/manifest.toml",
-        "assets/models/home_base",
-        "assets/models/supply",
-        "assets/models/automation",
-        "assets/claude_cozy",
-        "docs/review/cozy-live/catalog",
-        "src/cozy_asset_catalog.rs"
-      ],
-      "note": "User requested isolated new Claude delivery import; canonical copies with correct relative texture paths, nature runtime SHA only, no source changes",
-      "updated": "2026-12-28T13:05:46+00:00"
     }
   ],
   "acks": [
@@ -539,5 +498,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T13:05:46+00:00"
+  "reported_at": "2026-12-28T13:19:45+00:00"
 }
