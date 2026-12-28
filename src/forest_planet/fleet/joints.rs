@@ -28,7 +28,7 @@ impl Motion {
         }
         self.last_m = f.spin;
         if f.driven && f.garage.battery[i] > 0. {
-            let load = f.speed.abs() / p.work_speed_m_s;
+            let load = f.speed.abs() / p.motion_reference_m_s();
             let angular = match i {
                 PLANE | HOVER => -TAU * p.turn_rad_s * (1. + load),
                 UFO => p.turn_rad_s * (1. + load),
@@ -43,7 +43,7 @@ fn steering(p: &VehicleProfile, steer: f64, speed: f64, x: f32) -> Quat {
     // Ackermann geometry. Body clearance of the authored wheel arches is
     // checked through ±0.42 rad by art/pruefen.py. This limit only restricts
     // the visual joint, never the driving model.
-    let curvature = steer * p.turn_rad_s / speed.abs().max(p.work_speed_m_s);
+    let curvature = steer * p.turn_rad_s / speed.abs().max(p.motion_reference_m_s());
     let angle = (p.wheel_base_m * curvature).atan2(1. - x as f64 * curvature);
     Quat::from_rotation_y(-angle.clamp(-0.42, 0.42) as f32)
 }
@@ -53,11 +53,60 @@ fn needle(fraction: f64) -> Quat {
     Quat::from_rotation_z(((0.5 - fraction.clamp(0., 1.)) * 0.75 * TAU) as f32)
 }
 
+/// Solve in the chassis frame, after suspension, flight bank and terrain
+/// alignment. The roof heads look down their local -Z axes. The belly head
+/// is built pointing down (-Y), so its elevation is measured from the nadir.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Head {
+    pub yaw: f32,
+    pub pitch: f32,
+}
+impl Head {
+    pub(super) fn solve(
+        p: &VehicleProfile,
+        root: &Transform,
+        target: Vec3,
+        lateral: f64,
+        altitude: f64,
+    ) -> Self {
+        let local = root.rotation.inverse() * (target - root.translation) / root.scale;
+        let delta = local - Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32);
+        let horizontal = delta.x.hypot(delta.z);
+        let pan_limit = p.aux_yaw_limit_deg.to_radians() as f32;
+        let tilt_limit = p.aux_pitch_limit_deg.to_radians() as f32;
+        let belly = p.id == "cessna";
+        // At the downward singularity use the driver's last heading. A
+        // submillimetre rounding error must not spin the mounting by 180°.
+        let vertical =
+            belly && (altitude <= 0. || horizontal <= delta.length() * f32::EPSILON.sqrt());
+        let yaw = if vertical {
+            -(lateral as f32)
+        } else {
+            (-delta.x).atan2(-delta.z)
+        };
+        let pitch = if vertical {
+            0.
+        } else if belly {
+            horizontal.atan2(-delta.y).clamp(0., tilt_limit)
+        } else {
+            delta.y.atan2(horizontal).clamp(-tilt_limit, 0.)
+        };
+        Self {
+            yaw: yaw.clamp(-pan_limit, pan_limit),
+            pitch,
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) fn animate(
     f: Res<Fleet>,
     time: Res<Time>,
     mut motion: Local<Motion>,
-    roots: Query<Entity, With<Rig>>,
+    pilot: Res<Pilot>,
+    world: Res<WorldView>,
+    play: Res<GlobePlay>,
+    roots: Query<(Entity, &Transform), With<Rig>>,
     children: Query<&Children>,
     mut joints: Query<(&Name, &mut Transform), Without<Rig>>,
 ) {
@@ -87,7 +136,17 @@ pub(super) fn animate(
     };
     // Only traverse the active rig. Other imported scenes can contain joints
     // with the exact same names, and the rig itself owns terrain alignment.
-    for root in &roots {
+    for (root, pose) in &roots {
+        let head = if p.can_heat() && p.aim_m > 0. {
+            let at = f.work.target(p, f.dir, f.heading);
+            let target = pilot
+                .frame
+                .body_to_local(drive::surface(&world, &play.frost, at))
+                .as_vec3();
+            Head::solve(p, pose, target, f.work.lateral, f.altitude)
+        } else {
+            Head::default()
+        };
         let nose_radius = if i == PLANE {
             children.iter_descendants(root).find_map(|e| {
                 let (name, tr) = joints.get(e).ok()?;
@@ -117,6 +176,8 @@ pub(super) fn animate(
                     }
                     Quat::from_rotation_x((-motion.ground_m / radius % TAU) as f32)
                 }
+                "Joint_HeatYaw" => Quat::from_rotation_y(head.yaw),
+                "Joint_HeatPitch" => Quat::from_rotation_x(head.pitch),
                 "Joint_Propeller" => Quat::from_rotation_z(motion.rotor as f32),
                 "Joint_Halo" => Quat::from_rotation_y(motion.rotor as f32),
                 "Joint_Control" => {

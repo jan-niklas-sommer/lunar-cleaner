@@ -1,4 +1,5 @@
-"""blender -b --factory-startup --python-exit-code 1 --python tools/studio/fleet_front/review.py -- [vorher|nachher]"""
+"""blender -b --factory-startup --python-exit-code 1 --python tools/studio/fleet_front/review.py -- [vorher|nachher|geraete|details|linsen|schwenk ffmpeg]"""
+import math
 import sys
 from pathlib import Path
 
@@ -7,8 +8,10 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[3]
 stage = sys.argv[sys.argv.index("--") + 1]
-source = ROOT / "assets/models" / {"vorher": "e226", "nachher": "waldflotte/front"}[stage]
-dest = ROOT / "docs/abnahme/E272"
+if stage not in ("vorher", "nachher", "geraete", "details", "linsen", "schwenk"):
+    raise ValueError(stage)
+source = ROOT / "assets/models" / ("e226" if stage == "vorher" else "waldflotte/front")
+dest = ROOT / "docs/abnahme" / ("E272" if stage == "vorher" else "E283")
 dest.mkdir(parents=True, exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -36,26 +39,127 @@ scene.camera.data.ortho_scale = 12
 
 # Identical view angles and cells before/after. Fit each silhouette independently
 # to the cell. Build copies from world transforms (never edit or save the GLBs).
-views = [(-.54, 1, .32), (0, 1, 0), (-1, 0, 0), (0, .66, -1)]
-for row, name in enumerate(("gelaendewagen", "buschflugzeug", "unimog", "hovercraft")):
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(source / f"{name}_lod0.glb"))
-    bpy.context.view_layer.update()
-    loaded = set(bpy.data.objects) - before
-    for col, eye in enumerate(views):
-        view = (-Vector(eye)).to_track_quat("-Z", "Y").inverted().to_matrix().to_4x4()
-        transforms = {o: view @ o.matrix_world for o in loaded if o.type == "MESH"}
-        points = [tr @ v.co for obj, tr in transforms.items() for v in obj.data.vertices]
-        low, high = (Vector([op(p[k] for p in points) for k in range(3)]) for op in (min, max))
-        size = high - low
-        scale = min(2.91 / size.x, 1.9 / size.y)
-        center = Matrix.Translation(Vector((col * 3 - 4.5, 3 - row * 2, 0)))
-        place = center @ Matrix.Scale(scale, 4) @ Matrix.Translation(-(high + low) / 2)
-        for obj, tr in transforms.items():
-            copy = bpy.data.objects.new(obj.name, obj.data)
-            scene.collection.objects.link(copy)
-            copy.matrix_world = place @ tr
-    for obj in loaded:
-        bpy.data.objects.remove(obj, do_unlink=True)
-scene.render.filepath = str(dest / (stage + ".jpg"))
-bpy.ops.render.render(write_still=True)
+crops = {
+    # Focus (Blender XYZ), view direction and width in metres.
+    "gelaendewagen": ((0, 2.19, .94), (-.50, 1, .30), 3.04),
+    "buschflugzeug": ((0, 1.605, .56), (-.64, .25, -.31), 1.72),
+    "unimog": ((0, .66, 3.79), (-1, .64, .53), 3.87),
+    "hovercraft": ((0, 1.04, 3.26), (.78, .97, .68), 4.12),
+}
+# Render the real imported hierarchy, then join the three synchronized crops.
+# No copied animation data or baked socket transforms enter the game files.
+def motion():
+    import subprocess
+    from tempfile import TemporaryDirectory
+    ffmpeg = sys.argv[sys.argv.index("--") + 2]
+    frames, fps = 40, 12
+    scene.render.resolution_x = 480
+    scene.render.resolution_y = 360
+    scene.cycles.samples = 2
+    scene.cycles.max_bounces = 2
+    scene.render.use_persistent_data = True
+    models = ("unimog", "hovercraft", "buschflugzeug")
+    with TemporaryDirectory(prefix="E283-", dir=dest) as tmp:
+        ff_args = []
+        for model in models:
+            before = set(bpy.data.objects)
+            bpy.ops.import_scene.gltf(filepath=str(source / f"{model}_lod0.glb"))
+            loaded = set(bpy.data.objects) - before
+            target, focus, span = crops[model]
+            if model == "hovercraft":
+                focus = (.67, .69, .50)
+            if model == "buschflugzeug":
+                focus = (-.59, -.32, -.62)
+            camera = scene.camera
+            camera.location = Vector(target) + Vector(focus).normalized()*12
+            camera.rotation_euler = (-Vector(focus)).to_track_quat("-Z", "Y").to_euler()
+            camera.data.ortho_scale = span
+            yaw = next(o for o in loaded if o.name == "Joint_HeatYaw")
+            pitch = next(o for o in loaded if o.name == "Joint_HeatPitch")
+            yaw.rotation_mode = pitch.rotation_mode = "XYZ"
+            for frame in range(frames):
+                angle = math.tau*frame/frames
+                yaw.rotation_euler.z = math.radians(120)*math.sin(angle)
+                tilt = 54 if model == "buschflugzeug" else -42
+                pitch.rotation_euler.x = math.radians(tilt)*math.sin(angle)**2
+                bpy.context.view_layer.update()
+                scene.render.filepath = str(Path(tmp) / f"{model}-{frame:03}.jpg")
+                bpy.ops.render.render(write_still=True)
+            ff_args.extend(["-framerate", str(fps), "-i", str(Path(tmp) / (model + "-%03d.jpg"))])
+            for obj in loaded:
+                bpy.data.objects.remove(obj, do_unlink=True)
+        subprocess.run([ffmpeg, "-y", "-loglevel", "error", *ff_args,
+                        "-filter_complex", "hstack=inputs=3", "-an", "-pix_fmt", "yuv420p",
+                        "-c:v", "libx264", "-crf", "16", "-movflags", "+faststart",
+                        str(dest / "schwenk.mp4")], check=True)
+
+
+
+def stills():
+    views = [(-.54, 1, .32), (0, 1, 0), (-1, 0, 0), (0, .66, -1)]
+    if stage in ("details", "linsen"):
+        scene.render.resolution_x = 1100
+        scene.render.resolution_y = 825
+        scene.cycles.samples = 6
+    for row, name in enumerate(crops):
+        if stage == "linsen" and name not in ("unimog", "hovercraft"):
+            continue
+        if stage == "details" and name == "gelaendewagen":
+            continue
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=str(source / f"{name}_lod0.glb"))
+        bpy.context.view_layer.update()
+        loaded = set(bpy.data.objects) - before
+        target, focus, span = crops[name]
+        if stage == "linsen":
+            target = (0, 3.18, 1.18) if name == "unimog" else (0, 3.83, .665)
+            focus = (-.405, 1, .213)
+            span = 2.45 if name == "unimog" else 2.00
+        if name != "gelaendewagen" and stage in ("details", "geraete"):
+            # Import maps Y-up to Blender Z-up. The local pitch axis remains +X.
+            yaw = next(o for o in loaded if o.name == "Joint_HeatYaw")
+            pitch = next(o for o in loaded if o.name == "Joint_HeatPitch")
+            tilt = 27 if name == "buschflugzeug" else -19
+            angle = {"unimog": 21, "buschflugzeug": 24, "hovercraft": -21}[name]
+            yaw.rotation_mode = pitch.rotation_mode = "XYZ"
+            yaw.rotation_euler.z = math.radians(angle if stage == "details" else 0)
+            pitch.rotation_euler.x = math.radians(tilt)
+            bpy.context.view_layer.update()
+        if stage == "geraete" and name == "buschflugzeug":
+            views[3] = (-.43, .64, -.55)
+        elif stage == "geraete":
+            views[3] = (-.54, .74, .57)
+        copies = []
+        for col, eye in enumerate([focus] if stage in ("details", "linsen") else views):
+            view = (-Vector(eye)).to_track_quat("-Z", "Y").inverted().to_matrix().to_4x4()
+            transforms = {o: view @ o.matrix_world for o in loaded if o.type == "MESH"}
+            points = [tr @ v.co for obj, tr in transforms.items() for v in obj.data.vertices]
+            low, high = (Vector([op(p[k] for p in points) for k in range(3)]) for op in (min, max))
+            size = high - low
+            scale = min(2.91 / size.x, 1.9 / size.y)
+            center = Matrix.Translation(Vector((col * 3 - 4.5, 3 - row * 2, 0)))
+            place = center @ Matrix.Scale(scale, 4) @ Matrix.Translation(-(high + low) / 2)
+            if stage in ("details", "linsen"):
+                place = Matrix.Scale(12/span, 4) @ Matrix.Translation(-(view @ Vector(target)))
+            for obj, tr in transforms.items():
+                copy = bpy.data.objects.new(obj.name, obj.data)
+                scene.collection.objects.link(copy)
+                copy.matrix_world = place @ tr
+                copies.append(copy)
+        for obj in loaded:
+            bpy.data.objects.remove(obj, do_unlink=True)
+        if stage in ("details", "linsen"):
+            suffix = "-front" if stage == "linsen" else ""
+            scene.render.filepath = str(dest / (name + suffix + ".jpg"))
+            bpy.ops.render.render(write_still=True)
+            for obj in copies:
+                bpy.data.objects.remove(obj, do_unlink=True)
+    if stage not in ("details", "linsen"):
+        scene.render.filepath = str(dest / (stage + ".jpg"))
+        bpy.ops.render.render(write_still=True)
+
+
+if stage == "schwenk":
+    motion()
+else:
+    stills()

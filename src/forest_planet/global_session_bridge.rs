@@ -15,11 +15,14 @@ use crate::{
         GlobalGameplayRuntime, RuntimeInput, RuntimeTick, ShopAction, ShopOutcome,
     },
     global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
+    global_object_frost::{GlobalObjectMarks, GroundWitness, ObjectMarkResult},
     global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
     global_story_adapter::GlobalStoryAdapter,
     layout::ForestLayout,
+    preview_aim::AimRay,
     preview_coop::JoinTicket,
     preview_economy::ForestEconomy,
+    preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
     preview_world_support::WorldSupport,
@@ -27,7 +30,10 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
 };
-use bevy::{math::DVec3, prelude::Resource};
+use bevy::{
+    math::DVec3,
+    prelude::{Resource, World},
+};
 use std::{
     net::SocketAddrV4,
     path::{Path, PathBuf},
@@ -104,10 +110,12 @@ enum SessionAuthority {
         frost: FrostSurface,
         economy: ForestEconomy,
         story: GlobalStoryAdapter,
+        marks: GlobalObjectMarks,
     },
     Host {
         host: GlobalCoopHost,
         story: GlobalStoryAdapter,
+        marks: GlobalObjectMarks,
     },
     Guest {
         guest: GlobalCoopGuest,
@@ -190,6 +198,7 @@ impl GlobalSessionBridge {
                 frost,
                 economy,
                 story,
+                marks: GlobalObjectMarks::default(),
             },
         ))
     }
@@ -209,7 +218,11 @@ impl GlobalSessionBridge {
         Ok(Self::new(
             start,
             runtime,
-            SessionAuthority::Host { host, story },
+            SessionAuthority::Host {
+                host,
+                story,
+                marks: GlobalObjectMarks::default(),
+            },
         ))
     }
     pub fn join_guest(start: &SessionStart<'_>, ticket: JoinTicket) -> Result<Self, String> {
@@ -251,6 +264,7 @@ impl GlobalSessionBridge {
                 frost,
                 economy: loaded.economy,
                 story: loaded.story,
+                marks: loaded.object_marks,
             },
         ))
     }
@@ -293,6 +307,7 @@ impl GlobalSessionBridge {
             SessionAuthority::Host {
                 host,
                 story: loaded.story,
+                marks: loaded.object_marks,
             },
         ))
     }
@@ -345,6 +360,52 @@ impl GlobalSessionBridge {
         } else {
             None
         }
+    }
+    /// Only authority-owned marks are readable. Guests receive no fabricated
+    /// visual marks (the existing replica protocol carries ground only).
+    pub fn object_marks(&self) -> Option<&GlobalObjectMarks> {
+        match &self.authority {
+            SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => {
+                Some(marks)
+            }
+            SessionAuthority::Guest { .. } => None,
+        }
+    }
+    /// Confirm the actual currently visible object contact with the already
+    /// consumed positive visual budget from the existing authority heat cadence.
+    /// No new timer, receipt, payment, remote packet, or fabricated mark.
+    /// The caller must pass a budget consumed on this authoritative action;
+    /// never forward a client-provided budget or reuse a ground-paid pulse.
+    pub fn confirm_object_reachable(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        ray: AimRay,
+        ground: GroundWitness,
+        radius_m: f32,
+        consumed_visual_budget_m2: f64,
+    ) -> Result<ObjectMarkResult, String> {
+        if self.fault.is_some() {
+            return Err("object contact blocked after authority fault".into());
+        }
+        let marks = match &mut self.authority {
+            SessionAuthority::Solo { marks, .. } | SessionAuthority::Host { marks, .. } => marks,
+            SessionAuthority::Guest { .. } => {
+                return Err("guest cannot mutate authoritative object marks".into());
+            }
+        };
+        marks
+            .confirm_reachable(
+                world,
+                scene,
+                frame,
+                ray,
+                ground,
+                radius_m,
+                consumed_visual_budget_m2,
+            )
+            .map_err(|e| format!("{e:?}"))
     }
     pub fn story(&self) -> Option<&GlobalStoryAdapter> {
         match &self.authority {
@@ -427,6 +488,39 @@ impl GlobalSessionBridge {
             Err("only guest may retry peer movement".into())
         }
     }
+    /// Publish only the already simulated host/peer body poses. The existing
+    /// network adapter validates session/host tick and sends a confirmed
+    /// snapshot; this has no frost or economy authority.
+    pub fn publish_host_pose(
+        &mut self,
+        host_tick: u64,
+        host_pose: crate::transport::BodyPose,
+        guest_pose: crate::global_peer_movement::PeerPoseSnapshot,
+    ) -> Result<bool, String> {
+        if self.fault.is_some() {
+            return Err("pose publication blocked after authority fault".into());
+        }
+        match &mut self.authority {
+            SessionAuthority::Host { host, .. } => {
+                host.publish_pose(host_tick, host_pose, guest_pose)
+            }
+            _ => Err("only host may publish confirmed poses".into()),
+        }
+    }
+    /// Native guests opt into authenticated pose updates; fixture/old adapter
+    /// clients that never opt in retain the existing legacy CPU behavior.
+    pub fn enable_guest_pose_replication(&mut self) -> Result<(), String> {
+        match &mut self.authority {
+            SessionAuthority::Guest { guest } => guest.enable_pose_replication(),
+            _ => Err("only guest may enable received pose replication".into()),
+        }
+    }
+    pub fn confirmed_guest_poses(&self) -> Option<&crate::transport::HostPoseSnapshot> {
+        match &self.authority {
+            SessionAuthority::Guest { guest } => guest.confirmed_pose(),
+            _ => None,
+        }
+    }
     pub fn retry_guest_intent(&self) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &self.authority {
             guest.retry_last_heat()
@@ -469,6 +563,7 @@ impl GlobalSessionBridge {
                 frost,
                 economy,
                 story,
+                ..
             } => {
                 let mut paid = economy.area();
                 let runtime = self.runtime.tick(
@@ -509,7 +604,7 @@ impl GlobalSessionBridge {
                     authority_fault: fault.clone(),
                 }
             }
-            SessionAuthority::Host { host, story } => {
+            SessionAuthority::Host { host, story, .. } => {
                 let enabled = input.local.controls_enabled && !input.local.shop_open;
                 let motion = if enabled {
                     input.local.movement
@@ -627,13 +722,24 @@ impl GlobalSessionBridge {
                 let movement = evidence.movement;
                 let camera = evidence.camera;
                 let grounded_distance = evidence.grounded_distance_m;
+                // Prediction can still be presented smoothly. A native guest
+                // opted into confirmed poses must never heat from predicted or
+                // stale local coordinates; wait for its current-session witness.
+                let heat_camera = if guest.pose_replication_enabled() {
+                    guest
+                        .confirmed_pose()
+                        .map(|p| crate::global_coop_adapter::body_pose_camera(&p.guest))
+                } else {
+                    Some(camera)
+                };
                 let heat_request = input
                     .guest_intent_display_reach_m
-                    .filter(|_| enabled && input.local.heat_held)
+                    .filter(|_| enabled && input.local.heat_held && heat_camera.is_some())
                     .map(|reach| {
                         if !reach.is_finite() || reach <= 0. {
                             return Err("invalid guest display reach".into());
                         }
+                        let camera = heat_camera.ok_or("confirmed guest pose unavailable")?;
                         guest.request_visible_heat(
                             terrain,
                             HostView {
@@ -685,16 +791,20 @@ impl GlobalSessionBridge {
                 frost,
                 economy,
                 story,
-            } => {
-                global_checkpoint::capture_global_checkpoint(&context, frost, economy, story, None)
-            }
-            SessionAuthority::Host { host, story } => global_checkpoint::capture_global_checkpoint(
-                &context,
-                host.surface(),
-                host.economy(),
-                story,
-                Some(&host.snapshot()),
+                marks,
+            } => global_checkpoint::capture_global_checkpoint_with_objects(
+                &context, frost, economy, story, None, marks,
             ),
+            SessionAuthority::Host { host, story, marks } => {
+                global_checkpoint::capture_global_checkpoint_with_objects(
+                    &context,
+                    host.surface(),
+                    host.economy(),
+                    story,
+                    Some(&host.snapshot()),
+                    marks,
+                )
+            }
             SessionAuthority::Guest { .. } => {
                 Err("read-only guest cannot capture host checkpoint".into())
             }

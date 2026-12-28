@@ -4,11 +4,16 @@
 //! payout stream. Solo .forest-globe and historic local/Volume saves stay
 //! untouched and require their original loaders.
 use crate::{
+    global_decor_stream::DecorId,
+    global_object_frost::{
+        GlobalObjectMarks, MAX_OBJECT_MARKS, ObjectMarkEntry, ObjectMarkSnapshot,
+    },
     global_save_adapter::{self, GlobalSaveProfile},
     global_story_adapter::GlobalStoryAdapter,
-    layout::ForestLayout,
+    layout::{ForestLayout, NodeId, VegetationId, VillageId},
     preview_economy::ForestEconomy,
     preview_story::{StorySettings, StorySnapshot},
+    preview_world_placements::{PlacementId, place_village},
     receipt_regions::{RegionAccumulator, RegionOwner, RegionPartition},
     replica::{FrostHost, PeerFrontier, REPLICA_VERSION, ReplicaSnapshot, WorldIdentity},
     save::{self, ForestSave},
@@ -17,6 +22,7 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -27,13 +33,20 @@ use std::{
 pub const GLOBAL_CHECKPOINT_EXTENSION: &str = "forest-globe-checkpoint";
 pub const GLOBAL_CHECKPOINT_MAGIC: [u8; 8] = *b"FRGLBCP1";
 pub const GLOBAL_CHECKPOINT_SCHEMA: u16 = 1;
+pub const GLOBAL_CHECKPOINT_OBJECT_SCHEMA: u16 = 2;
 const HEADER_LEN: usize = 26;
 const CHUNK_HEADER_LEN: usize = 40; // profile, source frontier, 3 lengths
+const OBJECT_CHUNK_HEADER_LEN: usize = 48;
+const OBJECT_RECORD_LEN: usize = 30; // kind + seed/id + village + slot + xyz + radius
+const MAX_OBJECT_BYTES: usize = 12 + MAX_OBJECT_MARKS * OBJECT_RECORD_LEN;
 const MAX_FOREST_BYTES: usize = save::MAX_SAVE_PAYLOAD_BYTES + 26;
 const MAX_STORY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_NETWORK_BYTES: usize = 64 * 1024;
-const MAX_PAYLOAD_BYTES: usize =
-    CHUNK_HEADER_LEN + MAX_FOREST_BYTES + MAX_STORY_BYTES + MAX_NETWORK_BYTES;
+const MAX_PAYLOAD_BYTES: usize = OBJECT_CHUNK_HEADER_LEN
+    + MAX_FOREST_BYTES
+    + MAX_STORY_BYTES
+    + MAX_NETWORK_BYTES
+    + MAX_OBJECT_BYTES;
 const MAX_FILE_BYTES: usize = HEADER_LEN + MAX_PAYLOAD_BYTES;
 const MAX_PEERS: usize = 64;
 
@@ -127,6 +140,7 @@ pub struct GlobalCheckpoint {
     source_sequence: u64,
     authority_profile: u64,
     network: Option<NetworkFrontier>,
+    object_marks: Option<ObjectMarkSnapshot>,
 }
 impl GlobalCheckpoint {
     pub fn forest(&self) -> &ForestSave {
@@ -143,6 +157,9 @@ impl GlobalCheckpoint {
     }
     pub fn network(&self) -> Option<&NetworkFrontier> {
         self.network.as_ref()
+    }
+    pub fn object_marks(&self) -> Option<&ObjectMarkSnapshot> {
+        self.object_marks.as_ref()
     }
     fn expectation(&self) -> CheckpointExpectation {
         CheckpointExpectation {
@@ -185,6 +202,7 @@ pub struct LoadedGlobalCheckpoint {
     pub story: GlobalStoryAdapter,
     pub source_sequence: u64,
     pub authority_profile: u64,
+    pub object_marks: GlobalObjectMarks,
 }
 
 fn checksum(bytes: &[u8]) -> u64 {
@@ -321,6 +339,34 @@ pub fn capture_global_checkpoint(
     story: &GlobalStoryAdapter,
     replica: Option<&ReplicaSnapshot>,
 ) -> Result<GlobalCheckpoint, String> {
+    capture_global_checkpoint_inner(context, frost, economy, story, replica, None)
+}
+
+/// Same authoritative snapshot, with accumulated visual-only object coating.
+pub fn capture_global_checkpoint_with_objects(
+    context: &CheckpointContext<'_>,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+    story: &GlobalStoryAdapter,
+    replica: Option<&ReplicaSnapshot>,
+    objects: &GlobalObjectMarks,
+) -> Result<GlobalCheckpoint, String> {
+    let marks = objects.snapshot();
+    let objects = if marks.entries.is_empty() && marks.revision == 0 {
+        None
+    } else {
+        Some(marks)
+    };
+    capture_global_checkpoint_inner(context, frost, economy, story, replica, objects)
+}
+fn capture_global_checkpoint_inner(
+    context: &CheckpointContext<'_>,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+    story: &GlobalStoryAdapter,
+    replica: Option<&ReplicaSnapshot>,
+    object_marks: Option<ObjectMarkSnapshot>,
+) -> Result<GlobalCheckpoint, String> {
     if context.sandbox != economy.sandbox() {
         return Err("checkpoint sandbox/normal role mismatch".into());
     }
@@ -340,6 +386,7 @@ pub fn capture_global_checkpoint(
         source_sequence: story_sequence,
         authority_profile: profile,
         network,
+        object_marks,
     };
     // Prove the captured combination really can be restored using the frozen
     // expected settings and actual balancing, before returning it to writer.
@@ -405,6 +452,7 @@ pub fn restore_global_checkpoint(
         &checkpoint.story,
         &loaded.frost,
     )?;
+    let object_marks = restore_objects(context.layout, &terrain, checkpoint.object_marks.as_ref())?;
     let authority = if let Some(n) = &checkpoint.network {
         if n.version != REPLICA_VERSION
             || n.world.epoch == 0
@@ -432,7 +480,122 @@ pub fn restore_global_checkpoint(
         story,
         source_sequence: checkpoint.source_sequence,
         authority_profile: actual_profile,
+        object_marks,
     })
+}
+
+// Validate stable IDs by actual deterministic placement, not current residency
+// or merely an in-range bit pattern. Cache only touched coarse cells/villages.
+fn restore_objects(
+    layout: &ForestLayout,
+    terrain: &ForestTerrain,
+    snapshot: Option<&ObjectMarkSnapshot>,
+) -> Result<GlobalObjectMarks, String> {
+    let Some(snapshot) = snapshot else {
+        return Ok(GlobalObjectMarks::default());
+    };
+    if snapshot.entries.is_empty() {
+        return Err("noncanonical empty object checkpoint".into());
+    }
+    let mut vegetation = BTreeMap::<NodeId, BTreeSet<VegetationId>>::new();
+    let mut buildings = BTreeMap::<VillageId, BTreeSet<PlacementId>>::new();
+    GlobalObjectMarks::from_snapshot(snapshot.clone(), |id| match id {
+        DecorId::Vegetation(id) => {
+            let raw = id.0 >> 16;
+            let Ok(cell) = u32::try_from(raw) else {
+                return false;
+            };
+            if cell as usize >= layout.coarse_cell_count() {
+                return false;
+            }
+            vegetation
+                .entry(NodeId(cell))
+                .or_insert_with(|| {
+                    layout
+                        .vegetation_for_cell(terrain, NodeId(cell))
+                        .into_iter()
+                        .map(|a| a.id)
+                        .collect()
+                })
+                .contains(&id)
+        }
+        DecorId::Building(id) => {
+            if id.seed != layout.seed() {
+                return false;
+            }
+            buildings
+                .entry(id.village)
+                .or_insert_with(|| {
+                    place_village(layout, terrain, id.village)
+                        .map(|v| v.buildings.into_iter().map(|b| b.id).collect())
+                        .unwrap_or_default()
+                })
+                .contains(&id)
+        }
+        DecorId::Road(_) => false,
+    })
+    .map_err(|e| format!("checkpoint invalid object marks: {e:?}"))
+}
+fn pack_objects(snapshot: &ObjectMarkSnapshot) -> Result<Vec<u8>, String> {
+    let count = snapshot.entries.len();
+    if count == 0 || count > MAX_OBJECT_MARKS {
+        return Err("invalid object checkpoint mark count".into());
+    }
+    let mut bytes = Vec::with_capacity(12 + count * OBJECT_RECORD_LEN);
+    bytes.extend(snapshot.revision.to_le_bytes());
+    bytes.extend((count as u32).to_le_bytes());
+    for entry in &snapshot.entries {
+        let (tag, id, village, slot) = match entry.id {
+            DecorId::Vegetation(id) => (0, id.0, 0, 0),
+            DecorId::Building(id) => (1, id.seed, id.village.0, id.slot),
+            DecorId::Road(_) => return Err("road cannot hold object frost mark".into()),
+        };
+        bytes.push(tag);
+        bytes.extend(id.to_le_bytes());
+        bytes.extend(village.to_le_bytes());
+        bytes.push(slot);
+        for value in [
+            entry.point_m.x,
+            entry.point_m.y,
+            entry.point_m.z,
+            entry.radius_m,
+        ] {
+            bytes.extend(value.to_bits().to_le_bytes())
+        }
+    }
+    Ok(bytes)
+}
+fn unpack_objects(bytes: &[u8]) -> Result<ObjectMarkSnapshot, String> {
+    if bytes.len() < 12 || bytes.len() > MAX_OBJECT_BYTES {
+        return Err("object checkpoint byte bounds".into());
+    }
+    let revision = u64_at(bytes, 0);
+    let count = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    if count == 0 || count > MAX_OBJECT_MARKS || 12 + count * OBJECT_RECORD_LEN != bytes.len() {
+        return Err("invalid object checkpoint record count/length".into());
+    }
+    let mut entries = Vec::with_capacity(count);
+    for row in bytes[12..].chunks_exact(OBJECT_RECORD_LEN) {
+        let key = u64_at(row, 1);
+        let village = u32::from_le_bytes(row[9..13].try_into().unwrap());
+        let slot = row[13];
+        let id = match row[0] {
+            0 if village == 0 && slot == 0 => DecorId::Vegetation(VegetationId(key)),
+            1 => DecorId::Building(PlacementId {
+                seed: key,
+                village: VillageId(village),
+                slot,
+            }),
+            _ => return Err("unknown/noncanonical object checkpoint kind".into()),
+        };
+        let f = |i: usize| f32::from_bits(u32::from_le_bytes(row[i..i + 4].try_into().unwrap()));
+        entries.push(ObjectMarkEntry {
+            id,
+            point_m: bevy::math::Vec3::new(f(14), f(18), f(22)),
+            radius_m: f(26),
+        });
+    }
+    Ok(ObjectMarkSnapshot { revision, entries })
 }
 
 fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
@@ -445,6 +608,22 @@ fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
         }
         None => Vec::new(),
     };
+    let objects = checkpoint
+        .object_marks
+        .as_ref()
+        .map(pack_objects)
+        .transpose()?
+        .unwrap_or_default();
+    let schema = if objects.is_empty() {
+        GLOBAL_CHECKPOINT_SCHEMA
+    } else {
+        GLOBAL_CHECKPOINT_OBJECT_SCHEMA
+    };
+    let chunk = if schema == GLOBAL_CHECKPOINT_SCHEMA {
+        CHUNK_HEADER_LEN
+    } else {
+        OBJECT_CHUNK_HEADER_LEN
+    };
     if forest.len() > MAX_FOREST_BYTES
         || story.len() > MAX_STORY_BYTES
         || network.len() > MAX_NETWORK_BYTES
@@ -452,7 +631,7 @@ fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
         return Err("checkpoint section exceeds codec bounds".into());
     }
     let mut payload =
-        Vec::with_capacity(CHUNK_HEADER_LEN + forest.len() + story.len() + network.len());
+        Vec::with_capacity(chunk + forest.len() + story.len() + network.len() + objects.len());
     for n in [
         checkpoint.authority_profile,
         checkpoint.source_sequence,
@@ -462,12 +641,16 @@ fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
     ] {
         payload.extend(n.to_le_bytes());
     }
+    if schema == GLOBAL_CHECKPOINT_OBJECT_SCHEMA {
+        payload.extend((objects.len() as u64).to_le_bytes())
+    }
     payload.extend(forest);
     payload.extend(story);
     payload.extend(network);
+    payload.extend(objects);
     let mut bytes = Vec::with_capacity(HEADER_LEN + payload.len());
     bytes.extend(GLOBAL_CHECKPOINT_MAGIC);
-    bytes.extend(GLOBAL_CHECKPOINT_SCHEMA.to_le_bytes());
+    bytes.extend(schema.to_le_bytes());
     bytes.extend((payload.len() as u64).to_le_bytes());
     bytes.extend(checksum(&payload).to_le_bytes());
     bytes.extend(payload);
@@ -486,8 +669,14 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
     if bytes[..8] != GLOBAL_CHECKPOINT_MAGIC {
         return Err("not a global authority checkpoint; legacy/solo formats untouched".into());
     }
-    if u16::from_le_bytes(bytes[8..10].try_into().unwrap()) != GLOBAL_CHECKPOINT_SCHEMA {
-        return Err("unsupported global checkpoint schema".into());
+    let schema = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+    let chunk = match schema {
+        GLOBAL_CHECKPOINT_SCHEMA => CHUNK_HEADER_LEN,
+        GLOBAL_CHECKPOINT_OBJECT_SCHEMA => OBJECT_CHUNK_HEADER_LEN,
+        _ => return Err("unsupported global checkpoint schema".into()),
+    };
+    if bytes.len() < HEADER_LEN + chunk {
+        return Err("truncated object checkpoint header".into());
     }
     let payload = &bytes[HEADER_LEN..];
     if u64_at(bytes, 10) != payload.len() as u64 || payload.len() > MAX_PAYLOAD_BYTES {
@@ -501,22 +690,31 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
     let f = u64_at(payload, 16);
     let s = u64_at(payload, 24);
     let n = u64_at(payload, 32);
+    let o = if schema == GLOBAL_CHECKPOINT_OBJECT_SCHEMA {
+        u64_at(payload, 40)
+    } else {
+        0
+    };
     if f < 26
         || f > MAX_FOREST_BYTES as u64
         || s == 0
         || s > MAX_STORY_BYTES as u64
         || n > MAX_NETWORK_BYTES as u64
-        || (CHUNK_HEADER_LEN as u64)
+        || (schema == GLOBAL_CHECKPOINT_OBJECT_SCHEMA
+            && (o < 12 + OBJECT_RECORD_LEN as u64 || o > MAX_OBJECT_BYTES as u64))
+        || (chunk as u64)
             .checked_add(f)
             .and_then(|v| v.checked_add(s))
             .and_then(|v| v.checked_add(n))
+            .and_then(|v| v.checked_add(o))
             != Some(payload.len() as u64)
     {
         return Err("checkpoint section lengths invalid".into());
     }
-    let a = CHUNK_HEADER_LEN;
+    let a = chunk;
     let b = a + f as usize;
     let c = b + s as usize;
+    let d = c + n as usize;
     let forest = save::decode(&payload[a..b])?;
     let (story, rest) = postcard::take_from_bytes::<StorySnapshot>(&payload[b..c])
         .map_err(|e| format!("checkpoint story decode: {e}"))?;
@@ -526,12 +724,17 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
     let network = if n == 0 {
         None
     } else {
-        let (v, rest) = postcard::take_from_bytes::<NetworkFrontier>(&payload[c..])
+        let (v, rest) = postcard::take_from_bytes::<NetworkFrontier>(&payload[c..d])
             .map_err(|e| format!("checkpoint network decode: {e}"))?;
         if !rest.is_empty() || v.peers.len() > MAX_PEERS {
             return Err("invalid/trailing network checkpoint metadata".into());
         }
         Some(v)
+    };
+    let object_marks = if o == 0 {
+        None
+    } else {
+        Some(unpack_objects(&payload[d..])?)
     };
     Ok(GlobalCheckpoint {
         forest,
@@ -539,6 +742,7 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
         source_sequence: seq,
         authority_profile: profile,
         network,
+        object_marks,
     })
 }
 pub fn decode_global_checkpoint(
@@ -654,6 +858,7 @@ fn validate_successor(old: &GlobalCheckpoint, new: &GlobalCheckpoint) -> Result<
     {
         return Err("refusing checkpoint story/milestone rollback".into());
     }
+    validate_object_successor(old.object_marks.as_ref(), new.object_marks.as_ref())?;
     match (&old.network, &new.network) {
         (None, None) => {}
         (Some(a), Some(b)) if a.world == b.world && a.sequence <= b.sequence => {
@@ -670,6 +875,58 @@ fn validate_successor(old: &GlobalCheckpoint, new: &GlobalCheckpoint) -> Result<
             }
         }
         _ => return Err("refusing checkpoint network mode/world/epoch/frontier rollback".into()),
+    }
+    Ok(())
+}
+fn validate_object_successor(
+    old: Option<&ObjectMarkSnapshot>,
+    new: Option<&ObjectMarkSnapshot>,
+) -> Result<(), String> {
+    let Some(old) = old else { return Ok(()) };
+    let Some(new) = new else {
+        return Err("refusing object frost checkpoint downgrade".into());
+    };
+    if new.revision < old.revision {
+        return Err("refusing object mark revision rollback".into());
+    }
+    let mut new_index = 0;
+    let mut grown = 0u64;
+    let mut old_index = 0;
+    while old_index < old.entries.len() {
+        let id = old.entries[old_index].id;
+        while new_index < new.entries.len() && new.entries[new_index].id < id {
+            new_index += 1
+        }
+        while old_index < old.entries.len() && old.entries[old_index].id == id {
+            let a = &old.entries[old_index];
+            let b = new
+                .entries
+                .get(new_index)
+                .ok_or("lost stored object mark")?;
+            if b.id != a.id
+                || a.point_m.to_array().map(f32::to_bits) != b.point_m.to_array().map(f32::to_bits)
+                || b.radius_m < a.radius_m
+            {
+                return Err("refusing lost, moved, reordered or shrunk object mark".into());
+            }
+            grown += u64::from(b.radius_m > a.radius_m);
+            old_index += 1;
+            new_index += 1;
+        }
+        while new_index < new.entries.len() && new.entries[new_index].id == id {
+            new_index += 1
+        }
+    }
+    let appended = new
+        .entries
+        .len()
+        .checked_sub(old.entries.len())
+        .ok_or("lost stored object marks")? as u64;
+    let minimum = grown
+        .checked_add(appended)
+        .ok_or("object revision overflow")?;
+    if new.revision - old.revision < minimum || (minimum == 0 && new.revision != old.revision) {
+        return Err("object revision inconsistent with monotone marks".into());
     }
     Ok(())
 }
@@ -1253,6 +1510,228 @@ mod tests {
         assert!(decode_global_checkpoint(&bytes, &ctx, expect).is_err());
         println!(
             "E249_CHECKPOINT_FAIL_CLOSED equal_area_different_region=true wrong_epoch_profile_sequence_peer=true legacy_refused=true malformed_bounds_crc=true standalone_solo=true"
+        );
+    }
+    #[test]
+    fn actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier() {
+        use crate::{
+            global_decor_render::{building_paths, nature_path, nature_species},
+            global_decor_stream::DecorLod,
+            global_object_frost::{ObjectFrostSite, ObjectSurface},
+            layout::VegetationKind,
+        };
+        use bevy::{gltf::gltf, math::Vec3, prelude::Mat4};
+        let assets = assets();
+        let geometry = std::env::var_os("FOREST_OBJECT_MARK_ASSET_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| assets.clone());
+        let ctx = context(&assets);
+        let terrain = ForestTerrain::new(42, R).unwrap();
+        let h = home();
+        let building = place_village(ctx.layout, &terrain, h.id)
+            .unwrap()
+            .buildings
+            .into_iter()
+            .find(|b| b.model.contains("haeuser/huette_"))
+            .unwrap();
+        let right = h.direction.cross(h.access_heading).normalize();
+        let tree = [-0.08, -0.04, 0., 0.04, 0.08]
+            .into_iter()
+            .flat_map(|x| {
+                [-0.08, -0.04, 0., 0.04, 0.08]
+                    .into_iter()
+                    .map(move |y| (h.direction + h.access_heading * x + right * y).normalize())
+            })
+            .find_map(|q| {
+                ctx.layout
+                    .vegetation_for_cell(&terrain, ctx.layout.cell_for(q).unwrap())
+                    .into_iter()
+                    .find(|v| {
+                        matches!(
+                            v.kind,
+                            VegetationKind::Conifer
+                                | VegetationKind::Broadleaf
+                                | VegetationKind::Birch
+                        )
+                    })
+            })
+            .unwrap();
+        // These are actual authored surface points of actual seeded stable ids,
+        // not arbitrary entity ids. Marks here are a checkpoint fixture, not a
+        // new heat/contact action: the E245 contact gate already owns that test.
+        let model_point = |path: PathBuf, roof: bool| {
+            let glb = gltf::Gltf::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            let node = glb
+                .nodes()
+                .find(|n| {
+                    n.mesh().is_some()
+                        && n.name().is_some_and(|s| {
+                            if roof {
+                                s.starts_with("Frost_Dach_")
+                            } else {
+                                s.contains("Laub") || s.contains("Nadel")
+                            }
+                        })
+                })
+                .expect("authored roof or crown node");
+            let mat = Mat4::from_cols_array_2d(&node.transform().matrix());
+            let mesh = node.mesh().unwrap();
+            let position = mesh
+                .primitives()
+                .next()
+                .unwrap()
+                .reader(|_| glb.blob.as_deref())
+                .read_positions()
+                .unwrap()
+                .next()
+                .unwrap();
+            mat.transform_point3(Vec3::from_array(position))
+        };
+        let roof = model_point(
+            geometry.join(building_paths(building.model, DecorLod::Lod0).1),
+            true,
+        );
+        let crown = model_point(geometry.join(nature_path(&tree, DecorLod::Lod0)), false);
+        let tree_id = DecorId::Vegetation(tree.id);
+        let roof_id = DecorId::Building(building.id);
+        let entries = vec![
+            ObjectMarkEntry {
+                id: tree_id,
+                point_m: crown * (tree.scale_hint as f32).min(nature_species(&tree).scale_cap),
+                radius_m: 0.2,
+            },
+            ObjectMarkEntry {
+                id: roof_id,
+                point_m: roof,
+                radius_m: 0.3,
+            },
+        ];
+        let snapshot = ObjectMarkSnapshot {
+            revision: 2,
+            entries,
+        };
+        let marks = restore_objects(ctx.layout, &terrain, Some(&snapshot)).unwrap();
+        let (mut host, mut eco, mut story, identity) = new_host(&ctx, 883);
+        let cmd = command(&mut eco, identity, 1, 1, 1, h.direction);
+        assert!(apply(&mut host, &mut eco, &mut story, cmd) > 0.);
+        let capture = |objects: &GlobalObjectMarks| {
+            capture_global_checkpoint_with_objects(
+                &ctx,
+                host.surface(),
+                &eco,
+                &story,
+                Some(&host.snapshot()),
+                objects,
+            )
+            .unwrap()
+        };
+        let v1 =
+            capture_global_checkpoint(&ctx, host.surface(), &eco, &story, Some(&host.snapshot()))
+                .unwrap();
+        let oldbytes = frame(&v1).unwrap();
+        assert_eq!(u16::from_le_bytes(oldbytes[8..10].try_into().unwrap()), 1);
+        assert_eq!(
+            frame(&capture(&GlobalObjectMarks::default())).unwrap(),
+            oldbytes
+        );
+        let expectation = CheckpointExpectation::host(Some(identity), 1);
+        let loaded = decode_global_checkpoint(&oldbytes, &ctx, expectation).unwrap();
+        assert_eq!(loaded.object_marks.snapshot().revision, 0);
+        assert!(loaded.object_marks.snapshot().entries.is_empty());
+        let v2 = capture(&marks);
+        let bytes = frame(&v2).unwrap();
+        assert_eq!(u16::from_le_bytes(bytes[8..10].try_into().unwrap()), 2);
+        assert_eq!(parse(&bytes).unwrap(), v2);
+        let loaded = decode_global_checkpoint(&bytes, &ctx, expectation).unwrap();
+        assert_eq!(loaded.object_marks.snapshot(), snapshot);
+        assert_eq!(
+            loaded.authority.replica_snapshot().unwrap(),
+            host.snapshot()
+        );
+        assert_eq!(loaded.economy.area().to_bits(), eco.area().to_bits());
+        assert_eq!(
+            loaded
+                .story
+                .checkpoint(loaded.authority.surface(), loaded.economy.area())
+                .unwrap(),
+            *v1.story()
+        );
+        for entry in &snapshot.entries {
+            let site = ObjectFrostSite {
+                id: entry.id,
+                surface: if entry.id == roof_id {
+                    ObjectSurface::BuildingShell
+                } else {
+                    ObjectSurface::VegetationSnow
+                },
+                model_point: entry.point_m.as_dvec3(),
+                object_point_m: entry.point_m,
+                body_point: DVec3::ZERO,
+            };
+            assert_eq!(loaded.object_marks.coverage_at(&site), Some(0.));
+            assert_eq!(
+                loaded.object_marks.coverage_at(&ObjectFrostSite {
+                    object_point_m: entry.point_m + Vec3::Y,
+                    ..site
+                }),
+                Some(1.)
+            );
+        }
+        let root = TempRoot::new();
+        let path = root.slot();
+        write_global_checkpoint(&path, &ctx, &v1).unwrap();
+        write_global_checkpoint(&path, &ctx, &v2).unwrap();
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        let mut grown = snapshot.clone();
+        grown.revision += 1;
+        grown.entries[1].radius_m += 0.1;
+        let next = capture(&restore_objects(ctx.layout, &terrain, Some(&grown)).unwrap());
+        write_global_checkpoint(&path, &ctx, &next).unwrap();
+        assert_eq!(
+            load_global_checkpoint_successor(&path, &ctx, &v2)
+                .unwrap()
+                .object_marks
+                .snapshot(),
+            grown
+        );
+        let retained = fs::read(&path).unwrap();
+        assert!(write_global_checkpoint(&path, &ctx, &v2).is_err());
+        assert!(write_global_checkpoint(&path, &ctx, &v1).is_err());
+        let mut moved = next.clone();
+        moved.object_marks.as_mut().unwrap().revision += 1;
+        moved.object_marks.as_mut().unwrap().entries[0].point_m.x += 0.1;
+        assert!(write_global_checkpoint(&path, &ctx, &moved).is_err());
+        assert_eq!(fs::read(&path).unwrap(), retained);
+        let mut invalid = v2.clone();
+        invalid.object_marks.as_mut().unwrap().entries[0].id =
+            DecorId::Vegetation(VegetationId(u64::MAX));
+        assert!(decode_global_checkpoint(&frame(&invalid).unwrap(), &ctx, expectation).is_err());
+        let mut invalid = v2.clone();
+        invalid.object_marks.as_mut().unwrap().entries[1].id = DecorId::Building(PlacementId {
+            slot: 255,
+            ..building.id
+        });
+        assert!(decode_global_checkpoint(&frame(&invalid).unwrap(), &ctx, expectation).is_err());
+        let mut invalid = v2.clone();
+        invalid.object_marks.as_mut().unwrap().entries[0].radius_m = f32::NAN;
+        assert!(decode_global_checkpoint(&frame(&invalid).unwrap(), &ctx, expectation).is_err());
+        let mut invalid = v2.clone();
+        invalid.object_marks.as_mut().unwrap().revision = 1;
+        assert!(decode_global_checkpoint(&frame(&invalid).unwrap(), &ctx, expectation).is_err());
+        let mut invalid = v2.clone();
+        invalid.object_marks.as_mut().unwrap().entries.reverse();
+        assert!(decode_global_checkpoint(&frame(&invalid).unwrap(), &ctx, expectation).is_err());
+        let mut malformed = bytes.clone();
+        let object_offset = malformed.len() - (12 + 2 * OBJECT_RECORD_LEN);
+        malformed[object_offset + 8..object_offset + 12].copy_from_slice(&u32::MAX.to_le_bytes());
+        let sum = checksum(&malformed[HEADER_LEN..]);
+        malformed[18..26].copy_from_slice(&sum.to_le_bytes());
+        assert!(decode_global_checkpoint(&malformed, &ctx, expectation).is_err());
+        println!(
+            "E249_OBJECT_CHECKPOINT v1={} v2={} roof={roof_id:?} tree={tree_id:?} source={} exact=true rollback_refused=true",
+            oldbytes.len(),
+            bytes.len(),
+            v2.source_sequence()
         );
     }
 }

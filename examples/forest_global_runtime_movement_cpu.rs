@@ -367,6 +367,75 @@ mod tests {
     }
 
     #[test]
+    fn actual_world_support_witness_uses_accepted_stance_and_native_envelope() {
+        let t = ForestTerrain::new(42, R).unwrap();
+        let l = ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap();
+        let home = l.villages().iter().find(|v| v.is_homebase).unwrap();
+        let mut s = WorldSupport::default();
+        let village = place_village(&l, &t, home.id).unwrap();
+        s.load_for_layout(&t, &l, &village).unwrap();
+        let b = s
+            .buildings()
+            .find(|b| b.model.starts_with("villages/haeuser/"))
+            .unwrap();
+        let q = b.route[0];
+        let h = tangent(b.route[1], q);
+        let mut p = Pair::new(&t, &s, q, h);
+        let standing = p
+            .session
+            .standing_ground_eye_height(&t, &s, |_, _| false)
+            .unwrap();
+        assert!((standing - 1.68).abs() < 1e-8);
+        assert!(
+            p.session
+                .standing_ground_eye_height(&t, &s, |_, _| true)
+                .is_none()
+        );
+        let crouch = p.step(
+            &t,
+            &s,
+            MovementInput {
+                crouch: true,
+                ..Default::default()
+            },
+            0.1,
+            |_, _| false,
+        );
+        assert!(
+            (crouch
+                .camera
+                .origin_body
+                .distance(p.session.movement().foot_body())
+                - 0.43)
+                .abs()
+                < 1e-8
+        );
+        assert!(
+            p.session
+                .standing_ground_eye_height(&t, &s, |_, _| false)
+                .is_none()
+        );
+        p.step(&t, &s, MovementInput::default(), 0.1, |_, _| false);
+        assert!(
+            p.session
+                .standing_ground_eye_height(&t, &s, |_, _| false)
+                .is_some()
+        );
+        // Authored support is bound to the exact world profile; no stand reach
+        // witness for a different terrain using this actual layout.
+        let foreign = ForestTerrain::new(95, R).unwrap();
+        assert!(
+            p.session
+                .standing_ground_eye_height(&foreign, &s, |_, _| false)
+                .is_none()
+        );
+        println!(
+            "GLOBAL_RUNTIME_SUPPORT seed=42 model={} stand={standing:.6} crouch_denied=true blocked_denied=true foreign_denied=true",
+            b.model
+        );
+    }
+
+    #[test]
     fn invalid_inputs_fail_without_pose_mutation() {
         let t = ForestTerrain::new(237, R).unwrap();
         let l = ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap();

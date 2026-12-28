@@ -23,6 +23,9 @@ pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
 pub const MOVEMENT_WIRE_VERSION: u32 = 2;
+/// Version 3 is an opt-in pose lane, not a save or frost protocol change.
+pub const POSE_WIRE_VERSION: u32 = 3;
+const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
 /// Includes this header; not a claim that the final whole-world snapshot fits.
 pub const MAX_FOREST_WIRE_BYTES: usize = 64 << 20;
@@ -100,8 +103,59 @@ pub enum GuestRequest {
         after_sequence: u64,
     },
     Movement(GuestMovementIntent),
+    EnablePoseReplication,
 }
 
+/// Host-authored body/camera evidence. All vectors are body-space f64,
+/// suitable for rebasing by the renderer; no authority or payout fields.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BodyPose {
+    pub foot_body: [f64; 3],
+    pub heading: [f64; 3],
+    pub camera_origin: [f64; 3],
+    pub camera_forward: [f64; 3],
+    pub camera_up: [f64; 3],
+    pub camera_right: [f64; 3],
+    pub grounded: bool,
+    pub crouched: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct HostPoseSnapshot {
+    pub sequence: u64,
+    pub host_tick: u64,
+    pub guest_accepted_through: u64,
+    pub guest_simulated_through: u64,
+    pub host: BodyPose,
+    pub guest: BodyPose,
+}
+fn valid_body_pose(p: BodyPose) -> bool {
+    let foot = DVec3::from_array(p.foot_body);
+    let eye = DVec3::from_array(p.camera_origin);
+    let heading = DVec3::from_array(p.heading);
+    let forward = DVec3::from_array(p.camera_forward);
+    let up = DVec3::from_array(p.camera_up);
+    let right = DVec3::from_array(p.camera_right);
+    if !foot.is_finite()
+        || !eye.is_finite()
+        || !(1.0..=1.0e12).contains(&foot.length())
+        || !unit_direction(heading)
+        || !unit_direction(forward)
+        || !unit_direction(up)
+        || !unit_direction(right)
+    {
+        return false;
+    }
+    let delta = eye - foot;
+    delta.length() <= 10.
+        && delta.dot(up) > 0.
+        && (delta - up * delta.dot(up)).length() <= 1e-5
+        && (foot.normalize() - up).length() <= 1e-6
+        && heading.dot(up).abs() <= 1e-6
+        && right.dot(up).abs() <= 1e-6
+        && forward.dot(right).abs() <= 1e-6
+        && (heading.cross(up) - right).length() <= 1e-6
+        && forward.dot(heading) >= 0.
+}
 /// Every payload is addressed to the header's current guest session, even a
 /// Delta for a different peer's host-authorized command. Ack only acknowledges
 /// a duplicate frontier; it cannot be converted into a fresh AreaReceipt.
@@ -122,6 +176,7 @@ pub enum HostPacket {
     MovementAck {
         accepted_through: u64,
     },
+    PoseSnapshot(HostPoseSnapshot),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -174,6 +229,7 @@ fn validate_guest(request: &GuestRequest) -> Result<(), WireError> {
                 return Err(malformed("invalid guest movement input sequence/axes/look"));
             }
         }
+        GuestRequest::EnablePoseReplication => {}
         GuestRequest::Resume { .. } => {} // Future/missing sequence checked by FrostHost::replay_after.
     }
     Ok(())
@@ -354,6 +410,16 @@ fn verify_host(packet: &HostPacket, binding: SessionBinding) -> Result<(), WireE
                 return Err(malformed("invalid duplicate acknowledgement frontier"));
             }
         }
+        HostPacket::PoseSnapshot(p) => {
+            if p.sequence == 0
+                || p.host_tick == 0
+                || p.guest_simulated_through > p.guest_accepted_through
+                || !valid_body_pose(p.host)
+                || !valid_body_pose(p.guest)
+            {
+                return Err(malformed("invalid host pose snapshot"));
+            }
+        }
         HostPacket::MovementAck { accepted_through } => {
             if *accepted_through == 0 {
                 return Err(malformed("invalid movement ACK"));
@@ -413,7 +479,10 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         return Err(WireError::ForeignProtocol);
     }
     let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
-    if version != FOREST_WIRE_VERSION && version != MOVEMENT_WIRE_VERSION {
+    if version != FOREST_WIRE_VERSION
+        && version != MOVEMENT_WIRE_VERSION
+        && version != POSE_WIRE_VERSION
+    {
         return Err(WireError::WrongVersion { received: version });
     }
     if bytes[12] != role {
@@ -450,9 +519,12 @@ fn body_decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, WireEr
 pub fn encode_guest(binding: SessionBinding, request: &GuestRequest) -> Result<Vec<u8>, WireError> {
     validate_guest(request)?;
     let mut bytes = frame(binding, GUEST_ROLE, request)?;
-    if matches!(request, GuestRequest::Movement(_)) {
-        bytes[8..12].copy_from_slice(&MOVEMENT_WIRE_VERSION.to_le_bytes());
-    }
+    let version = match request {
+        GuestRequest::Movement(_) => MOVEMENT_WIRE_VERSION,
+        GuestRequest::EnablePoseReplication => POSE_WIRE_VERSION,
+        _ => FOREST_WIRE_VERSION,
+    };
+    bytes[8..12].copy_from_slice(&version.to_le_bytes());
     Ok(bytes)
 }
 pub fn decode_guest(
@@ -464,10 +536,13 @@ pub fn decode_guest(
     binding.ensure_expected(expected)?;
     let request = body_decode(body)?;
     validate_guest(&request)?;
-    if (u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == MOVEMENT_WIRE_VERSION)
-        != matches!(request, GuestRequest::Movement(_))
-    {
-        return Err(malformed("movement request version mismatch"));
+    let version = match request {
+        GuestRequest::Movement(_) => MOVEMENT_WIRE_VERSION,
+        GuestRequest::EnablePoseReplication => POSE_WIRE_VERSION,
+        _ => FOREST_WIRE_VERSION,
+    };
+    if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) != version {
+        return Err(malformed("guest request version mismatch"));
     }
     Ok(VerifiedGuestRequest { binding, request })
 }
@@ -475,20 +550,34 @@ pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u
     binding.validate()?;
     verify_host(packet, binding)?;
     let mut bytes = frame(binding, HOST_ROLE, packet)?;
-    if matches!(packet, HostPacket::MovementAck { .. }) {
-        bytes[8..12].copy_from_slice(&MOVEMENT_WIRE_VERSION.to_le_bytes());
+    let version = match packet {
+        HostPacket::MovementAck { .. } => MOVEMENT_WIRE_VERSION,
+        HostPacket::PoseSnapshot(_) => POSE_WIRE_VERSION,
+        _ => FOREST_WIRE_VERSION,
+    };
+    if version == POSE_WIRE_VERSION && bytes.len() > MAX_POSE_WIRE_BYTES {
+        return Err(WireError::Oversize);
     }
+    bytes[8..12].copy_from_slice(&version.to_le_bytes());
     Ok(bytes)
 }
 pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket, WireError> {
     let (binding, body) = parse_header(bytes, HOST_ROLE)?;
     binding.ensure_expected(expected)?;
+    if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == POSE_WIRE_VERSION
+        && bytes.len() > MAX_POSE_WIRE_BYTES
+    {
+        return Err(WireError::Oversize);
+    }
     let packet = body_decode(body)?;
     verify_host(&packet, binding)?;
-    if (u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == MOVEMENT_WIRE_VERSION)
-        != matches!(packet, HostPacket::MovementAck { .. })
-    {
-        return Err(malformed("movement packet version mismatch"));
+    let version = match packet {
+        HostPacket::MovementAck { .. } => MOVEMENT_WIRE_VERSION,
+        HostPacket::PoseSnapshot(_) => POSE_WIRE_VERSION,
+        _ => FOREST_WIRE_VERSION,
+    };
+    if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) != version {
+        return Err(malformed("host packet version mismatch"));
     }
     Ok(packet)
 }

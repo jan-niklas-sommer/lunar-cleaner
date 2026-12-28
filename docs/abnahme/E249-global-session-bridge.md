@@ -65,3 +65,57 @@ Checkpoint, identische Wiederholung und Restore. Host: 31 Receipts,
 Peer-Sitzung, die neue Gastsitzung 2 erhält dieselben Frost-/Area-Daten.
 Story, Frost und Wallet stimmen exakt, kein zusätzlicher Fortschritt; Gast
 kann keine Datei erzeugen. Native GPU-/Zwei-Rechner-Probe ausstehend.
+
+## Stabile Objektmarken im selben Spielzustand
+
+Solo und Host besitzen je **eine** GlobalObjectMarks-Instanz in ihrer bestehenden
+SessionAuthority. Fresh startet leer. Resume installiert ausschliesslich den
+vollstaendig validierten `LoadedGlobalCheckpoint.object_marks`-Zustand. F5 und
+read-after-tick-Capture verwenden `capture_global_checkpoint_with_objects` mit
+demselben live Frost-/Wallet-/Story-/Host-Frontier; Schema 1 bleibt fuer leere
+Marks exakt, Schema 2 speichert den typisierten Markabschnitt atomar.
+
+`object_marks() -> Option<&GlobalObjectMarks>` ist die rein lesende
+Renderer-Schnittstelle. Guest liefert None, auch nach Rejoin: kein lokal
+erratener/alter autoritativer Objektzustand. `confirm_object_reachable` ist
+nur fuer Solo/Host zugaenglich und verweigert bei einem Session-Fault. Uebergeben
+werden tatsaechliche World-/Scene-Query, Frame, AimRay, GroundWitness, Radius
+und bereits vom **bestehenden autoritativen Heat-Takt konsumiertes positives
+visuelles Budget**. Es wird kein zweiter Heat-Takt, kein Ground-Pulse-Replay,
+keine Wallet-Aenderung und keine Area-/Story-Fortschreibung erzeugt. Die native
+Aufrufstelle muss den Budgetverbrauch und die exklusive Objekt-/Ground-Wahl
+vorher korrekt binden; der Bridge selbst startet keine separaten Pulse.
+
+Session-Lifecycle-Fixture erweitert den echten Upgrade-/Solo-/Host-Rejoin-Test
+um den typisierten Markzustand eines real erzeugten Cabin-IDs. Dieser wird aus
+dem echten bereits bezahlten Checkpoint als kontrollierte Persistenzfixture
+gebildet, nicht als vorgetaeuschter live Heat-Hit. Das separate E249-Checkpoint-
+Gate 3793641d prueft echte GLB-Dach-/Baumkoordinaten, monotone Nachfolger und
+malformed/foreign rejection. Installierte Marks muessen aus der Session gelesen
+und nach Resume neu gerendert werden; Gast-Mark-Replikation bleibt ausstehend.
+Aktueller Nachweis: rustc --test --emit metadata fuer die drei betroffenen
+Beispiel-Einstiege forest_global_session_cpu, forest_global_coop_cpu und
+forest_global_session_controls_cpu: 3/3 Exit 0. Vollstaendiger erneuter Link/
+Lauf der erweiterten Session-Tests wegen freiem Datentraegerplatz zurueckgestellt;
+keine native Aufnahme und keine vorgetaeuschte CPU-Laufabnahme.
+## Authentifizierte Pose-Weiterleitung (separater Anschluss)
+
+Host-Adapter und Controls liefern die tatsaechlich simulierten BodyPose/
+PeerPoseSnapshot-Daten an `publish_host_pose` (nur Host, kein Wallet-Zugriff).
+Native Gast-Session aktiviert `enable_guest_pose_replication`; lesen erfolgt
+ueber `confirmed_guest_poses`. Der bestehende Gast-Heat-Intent benutzt bei
+Opt-in ausschliesslich die bestaetigte aktuelle Gastkamera. Vor erster oder
+nach verlorener bestaetigter Pose wird kein Heat-Intent ausgegeben; lokale
+Bewegungsvorhersage bleibt rein visuell. Legacy-Fixtures ohne Opt-in behalten
+ihre bisherige CPU-Verhaltensweise. Dieser Anschluss setzt die getrennten
+Transport-/Coop-Aenderungen voraus; metadata/link nach gemeinsamer
+Cache-Verlagerung und Integration erneut pruefen.
+Gekoppelter CPU-Lauf nach Cache-Verlagerung (E:\lunar-cleaner-cache\target-run;
+Coop-Adapter/Transport 3c47ddc0, Session-Bridge 982e5a10): **2/2 bestanden,
+45,41 s**. Solo: 31 echte Receipts, bezahlter Feuerstock, 24225-Byte-v1-Slot,
+exakte Marken nach v2-Restore/F5. Host: Gast-Opt-in ohne bestaetigte Pose erzeugt
+keinen Heat-Intent, Source bleibt 0; danach 31 echte Host-Receipts,
+0,3092618592618052 m2, Feuerstock 0,3 bezahlt, Cold-Resume mit Marken exakt,
+Peer-Sitzung 2, identischer Frost/Story/Wallet/Source; Gast hat keine lokale
+Objekt-Autoritaet. Kein GPU-Lauf. Die real empfangenen bestaetigten Host-/Gast-
+Posen/Expiry-Rejoin sind im separaten Coop-Pose-Wire-Test zu belegen.

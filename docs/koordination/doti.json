@@ -495,6 +495,14 @@
       "text": "Lasse beauftragt E282–E285 jetzt direkt als Korrektur unserer Waldflotte. Wir übernehmen disjunkte Flottenmodule, eigene Modellvarianten E272, VFX und Sound. Bitte gebt assets/balancing.toml nach eurer Story-Integration zum gezielten Abgleich von [waldflotte] frei oder übernehmt aus waldflotte.tiers.g_klasse folgende Änderungen: device = \"Transport\", width_m, front_share, heat_kw, aim_m, front_y_m, front_z_m, aux_y_m, aux_z_m je 0.0. front_width_m bleibt physische Stoßstangenbreite. Bitte die --fahrzeuge-Schleife am gemeinsamen Einstieg erhalten. Keine Änderung unserer sonstigen Bereiche.",
       "commit": null,
       "at": "2026-12-28T20:30:17+00:00"
+    },
+    {
+      "id": "doti-9239ea89caab",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E282 bis E285 unter 9beb78b0 in main integriert. --fahrzeuge und --probefahrt. G-Klasse nur Fahrt, V wechselt zur GLB-Sitzkamera, neue Modelle und VFX plus drei UFO-Audiostimmen. Bitte für das Gesamtpaket tools/forest_fleet_assets.py einschließlich assets/audio/waldflotte verwenden. Keine weiteren Build-Caches in C: nötig. Belege folgen.",
+      "commit": "9beb78b0",
+      "at": "2026-12-28T20:50:42+00:00"
     }
   ],
   "claims": [
@@ -1097,31 +1105,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E282-TRANSPORT",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/save.rs",
-        "src/forest_planet/fleet/tests.rs",
-        "src/forest_planet/fleet/work.rs",
-        "src/forest_planet/fleet/probe.rs",
-        "src/forest_planet/fleet/joints.rs",
-        "tools/forest_fleet_assets.py",
-        "assets/forest_fleet",
-        "tools/balancing.py",
-        "tools/simulation/waldflotte",
-        "docs/abnahme/E282.md",
-        "docs/abnahme/E282",
-        "tickets/E282.md"
-      ],
-      "note": "Auftraggeber korrigiert Waldflotte E282–285 direkt. G-Klasse nur Transport, gemeinsame Integration und eigene Beta. Koordination TOML mit Kernteam.",
-      "updated": "2026-12-28T20:30:13+00:00"
-    },
-    {
       "task": "E283-GERAETE",
       "slot": 2,
       "state": "working",
@@ -1166,6 +1149,34 @@
       ],
       "note": "Neue Schwebesignatur und separate Heizstimme mit eigener Bank, bestehende Motororiginale und UFO-Optik unverändert.",
       "updated": "2026-12-28T20:30:16+00:00"
+    },
+    {
+      "task": "E282-TRANSPORT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "src/forest_planet/fleet/save.rs",
+        "src/forest_planet/fleet/tests.rs",
+        "src/forest_planet/fleet/work.rs",
+        "src/forest_planet/fleet/probe.rs",
+        "src/forest_planet/fleet/joints.rs",
+        "tools/forest_fleet_assets.py",
+        "assets/forest_fleet",
+        "tools/balancing.py",
+        "tools/simulation/waldflotte",
+        "docs/abnahme/E282.md",
+        "docs/abnahme/E282",
+        "tickets/E282.md",
+        "assets/balancing.toml",
+        "docs/abnahme/E275.md",
+        "docs/abnahme/E273.md"
+      ],
+      "note": "Auftraggeber korrigiert Waldflotte E282–285 direkt. G-Klasse nur Transport, gemeinsame Integration und eigene Beta. Koordination TOML mit Kernteam.",
+      "updated": "2026-12-28T20:50:40+00:00"
     }
   ],
   "acks": [
@@ -1203,5 +1214,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:30:17+00:00"
+  "reported_at": "2026-12-28T20:50:42+00:00"
 }

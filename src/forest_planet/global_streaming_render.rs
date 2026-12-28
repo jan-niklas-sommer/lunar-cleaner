@@ -240,6 +240,43 @@ impl GlobalStreamRender {
                 .is_some_and(|id| self.active.contains_key(&id))
         })
     }
+    /// Actual current ECS earth part rather than a logical reservation. Old
+    /// compatible visible LOD remains usable while a replacement stages.
+    pub fn visible_earth_at(&self, world: &World, direction: DVec3) -> bool {
+        self.state
+            .grid()
+            .cell_for(direction)
+            .and_then(|id| self.active.get(&id))
+            .is_some_and(|p| {
+                world
+                    .get::<GlobalStreamChunkPart>(p.earth.entity)
+                    .is_some_and(|mark| {
+                        !mark.staged
+                            && mark.request == p.request
+                            && mark.layer == StreamSurfaceLayer::Earth
+                    })
+                    && world.get::<Visibility>(p.earth.entity) == Some(&Visibility::Visible)
+                    && world
+                        .get::<Mesh3d>(p.earth.entity)
+                        .is_some_and(|mesh| mesh.0 == p.earth.mesh)
+                    && world
+                        .get_resource::<Assets<Mesh>>()
+                        .is_some_and(|meshes| meshes.get(&p.earth.mesh).is_some())
+            })
+    }
+    /// Exclusive entry driver using the existing renderer and stats. Do not
+    /// simultaneously install the standalone resource/plugin for this world.
+    pub fn tick_exclusive(&mut self, world: &mut World) -> Result<(), String> {
+        if let Err(error) = self.tick(world) {
+            self.stats.error(error);
+            self.refresh_stats();
+            return Err(error.into());
+        }
+        if let Some(error) = &self.stats.last_error {
+            return Err(error.clone());
+        }
+        Ok(())
+    }
     pub fn active_request(&self, id: ChunkId) -> Option<ChunkMeshRequest> {
         self.active.get(&id).map(|p| p.request)
     }
@@ -768,6 +805,10 @@ fn spawn_part(
 
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GlobalStreamingRenderSet;
+/// Claimed by a unified entry with an embedded renderer. A later accidental
+/// standalone resource must not tick or evict the entry's owned mesh parts.
+#[derive(Resource)]
+pub(crate) struct GlobalStreamExclusiveClaim;
 #[derive(Default)]
 pub struct GlobalStreamingRenderPlugin;
 impl Plugin for GlobalStreamingRenderPlugin {
@@ -781,7 +822,9 @@ impl Plugin for GlobalStreamingRenderPlugin {
 /// Exclusive main-world system, safe to order after camera movement/rebase.
 /// Callers may also explicitly schedule this system instead of the plugin.
 pub fn global_stream_render_tick(world: &mut World) {
-    if !world.contains_resource::<GlobalStreamRender>() {
+    if world.contains_resource::<GlobalStreamExclusiveClaim>()
+        || !world.contains_resource::<GlobalStreamRender>()
+    {
         return;
     }
     world.resource_scope(|world, mut renderer: Mut<GlobalStreamRender>| {

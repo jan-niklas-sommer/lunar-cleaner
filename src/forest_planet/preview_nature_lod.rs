@@ -75,7 +75,7 @@ fn bind_tree(
 }
 
 pub fn path(stem: &str, lod: usize) -> String {
-    format!("forest/claude/nature/{stem}_lod{lod}.glb")
+    format!("forest/nature/{stem}_lod{lod}.glb")
 }
 
 fn wanted(distance: f32, range: [f32; 2], current: usize) -> usize {
@@ -239,6 +239,22 @@ impl Plugin for NatureLodPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn approved_original_lod_path_never_uses_claude_alias() {
+        for stem in [
+            "trees/birch_a",
+            "conifers/pine_b",
+            "groundcover/models/grass_a",
+        ] {
+            for lod in 0..3 {
+                assert_eq!(
+                    path(stem, lod),
+                    format!("forest/nature/{stem}_lod{lod}.glb")
+                );
+            }
+        }
+    }
+
     #[test]
     fn tree_key_is_placement_based_for_both_families() {
         let p = Vec3::new(-8., 3., 5.);

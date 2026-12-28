@@ -228,6 +228,58 @@ mod globe_tool_tests {
         assert!((e.area() - frost.thawed_area_m2()).abs() < 1e-10);
     }
     #[test]
+    fn moving_radial_view_submissions_preserve_current_body_contact_and_only_fresh_pulse() {
+        let t = ForestTerrain::new(42, 2000.).unwrap();
+        let e = ForestEconomy::load(&assets(), false).unwrap();
+        let mut tracking = GlobalToolFrame::default();
+        let mut view = ToolView::default();
+        // Keep a true ray-to-surface geometry while walking a sequence of
+        // rotating radial frames. Each input only has one authority pulse.
+        let mut worst: f64 = 0.;
+        for i in 0..120 {
+            let a = i as f64 * 0.025 / 2000.;
+            let d = DVec3::new(a.sin(), a.cos(), 0.);
+            let earth = t.ground_position(d).unwrap();
+            let eye = earth + d * 1.68;
+            let point = earth + d * 0.15;
+            let frame = LocalFrame::from_radial(earth, d).unwrap();
+            let input = ToolFrameInput {
+                frame,
+                eye,
+                forward: -d,
+                up: DVec3::Z,
+                eye_height_m: 1.68,
+                clearance_m: 1.53,
+                controls_enabled: true,
+                shop_open: false,
+                driving: false,
+                held: true,
+                trigger: i == 0,
+                fresh_pulse: i == 0,
+                contact: ToolContact::Ground {
+                    contact: GroundContact {
+                        point,
+                        direction: d,
+                        distance_m: eye.distance(point),
+                    },
+                    normal: t.sample(d).unwrap().normal,
+                    snow_present: true,
+                },
+            };
+            let s = prepare_tool_view(&e, input).unwrap();
+            assert_eq!(s.trigger, i == 0);
+            assert_eq!(s.sample.pulse, i == 0);
+            let Aim::Contact(local) = s.sample.aim else {
+                panic!("moving valid contact lost");
+            };
+            worst = worst.max(frame.local_to_body(local.as_dvec3()).distance(point));
+            assert!(submit_tool_view(&mut tracking, &mut view, &e, input));
+        }
+        assert!(worst < 1e-5);
+        println!("GLOBAL_TOOL_MOVING_SUBMISSIONS frames=120 max_body_error_m={worst:.9} pulses=1");
+    }
+
+    #[test]
     fn actual_selected_feuerstock_asset_and_shared_hand_rig_exist_with_authored_markers() {
         let base = assets();
         let mut e = ForestEconomy::load(&base, true).unwrap();

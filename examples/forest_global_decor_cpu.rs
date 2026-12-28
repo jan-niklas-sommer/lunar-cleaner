@@ -291,11 +291,29 @@ mod integration {
         assert_eq!(species.len(), 44);
         for s in &species {
             for lod in 0..3 {
-                // Preserve the actual already-running global path AND verify the
-                // separate approved original remains staged. No model source switch.
-                verify(&format!("forest/claude/nature/{}_lod{lod}.glb", s.stem));
+                // Actual global and local source is the one approved original,
+                // not either stale Claude alias.
                 verify(&format!("forest/nature/{}_lod{lod}.glb", s.stem));
+                assert!(manifest.contains(&format!("\"art/vegetation/{}_lod{lod}.glb\"", s.stem)));
+                for prefix in ["forest/claude/nature/", "forest/claude/vegetation/"] {
+                    let old = format!("{prefix}{}_lod{lod}.glb", s.stem);
+                    assert!(
+                        !root.join(&old).exists(),
+                        "stale alternate vegetation bank: {old}"
+                    );
+                    assert!(!manifest.contains(&format!("\"path\": \"{old}\"")));
+                }
             }
+        }
+        assert!(!root.join("forest/claude/nature").exists());
+        assert!(!root.join("forest/claude/vegetation").exists());
+        for name in ["nav-map-48", "nav-homebase-48", "ice-snow-48"] {
+            let path = format!("studio/cozy/icons/status/raster/{name}.png");
+            assert_eq!(
+                &std::fs::read(root.join(&path)).unwrap()[..8],
+                b"\x89PNG\r\n\x1a\n"
+            );
+            assert!(manifest.contains(&format!("\"path\": \"{path}\"")));
         }
         let terrain = ForestTerrain::new(42, R).unwrap();
         let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
@@ -349,7 +367,7 @@ mod integration {
         }
         assert!(groundcovers > 0 && trees > 0);
         println!(
-            "E244_DECOR_STAGE current_nature=132 approved_originals=132 building_models={} building_lods={} actual_slope_clumps={groundcovers} radial_trees={trees}",
+            "E244_DECOR_STAGE current_nature=132 approved_originals=132 claude_aliases=0 map_icons=3 building_models={} building_lods={} actual_slope_clumps={groundcovers} radial_trees={trees}",
             models.len(),
             models.len() * 6
         );

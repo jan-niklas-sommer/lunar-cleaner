@@ -332,7 +332,7 @@ fn contact_asset(path: &AssetPath<'_>) -> ContactAsset {
             ContactAsset::Solid
         };
     }
-    if let Some(stem) = stem.strip_prefix("forest/claude/nature/") {
+    if let Some(stem) = stem.strip_prefix("forest/nature/") {
         return if matches!(
             stem,
             "conifers/pine_a"
@@ -1319,15 +1319,23 @@ mod tests {
             ContactAsset::VillageFrost
         );
         assert_eq!(
-            classify("forest/claude/nature/trees/birch_a_lod2.glb#Scene0"),
+            classify("forest/nature/trees/birch_a_lod2.glb#Scene0"),
             ContactAsset::NatureSolid
         );
+        // Stale Claude vegetation paths are not trusted as original contacts.
+        for prefix in ["forest/claude/nature/", "forest/claude/vegetation/"] {
+            let old = format!("{prefix}trees/birch_a_lod2.glb#Scene0");
+            assert_eq!(
+                contact_asset(&AssetPath::parse(old.as_str())),
+                ContactAsset::Other
+            );
+        }
         assert_eq!(
             classify("forest/claude/infrastructure/base/models/homebase_lod0.glb#Scene0"),
             ContactAsset::Solid
         );
         assert_eq!(
-            classify("forest/claude/nature/groundcover/models/grass_a_lod0.glb#Scene0"),
+            classify("forest/nature/groundcover/models/grass_a_lod0.glb#Scene0"),
             ContactAsset::Other
         );
         assert_eq!(
@@ -1335,7 +1343,7 @@ mod tests {
             ContactAsset::Other
         );
         assert_eq!(
-            classify("forest/claude/nature/trees/birch_a_lod0.glb#Mesh0"),
+            classify("forest/nature/trees/birch_a_lod0.glb#Mesh0"),
             ContactAsset::Other
         );
         assert_eq!(
