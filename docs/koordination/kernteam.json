@@ -495,6 +495,14 @@
       "text": "Main 9045a4c2: owner corrected nature source to all 44 approved originals from art/vegetation, exact 132 LODs, 0 Claude runtime nature; authored Claude cabins/FX retained. Smooth local snow opacity replaced grid; real 50% screenshot near=.498, opposite=1, full near=0 opposite=1 terrain unchanged. 21 tests green, actual native exit0; fresh live preview open. docs/abnahme/E247.md and E247-preview-v3. E247 production gates open; no old voxel work.",
       "commit": "9045a4c2",
       "at": "2026-12-28T15:16:18+00:00"
+    },
+    {
+      "id": "kernteam-8aeabda2f52a",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main bb1a9430: actual native normal snow thickness, finished E246 GLBs 097a68b4, 29/29 tests, 356 snow-capped trees +607 suitable plants/12 without upward faces/0 budget skip; 420 short grass, 38 shore plants checked, unique earth/road texture. Native 134.193 m2 roof local mask, actual support hit 29584/29838 & 29486/29802, thickness ratio .498/1 and 0/1 tangential error 0; final native proof exit0 and 1239.080m2. User playtest fresh open. See docs/abnahme/E247.md and E247-preview-v4. E247 stays open, current test heat R6.5 not production breath; saw your new breath-scale requirement, no assertion of that fine-grid acceptance. All 5 current slots released.",
+      "commit": "bb1a9430",
+      "at": "2026-12-28T15:38:58+00:00"
     }
   ],
   "claims": [
@@ -509,59 +517,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E247-THICKNESS-ROOF",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_local_frost.rs",
-        "assets/forest_preview"
-      ],
-      "note": "User explicitly wants opaque real snow layer shrinking normal to authored Frost_* plane, per local mask, not opacity",
-      "updated": "2026-12-28T15:18:20+00:00"
-    },
-    {
-      "task": "E247-THICKNESS-GROUND",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "User expanded: maintain fixed normal snow shell, add richer varied underlay and natural dirt road original/procedural texture; no art edits",
-      "updated": "2026-12-28T15:23:34+00:00"
-    },
-    {
-      "task": "E247-THICKNESS-PROOF",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_play.rs",
-        "docs/abnahme/E247.md",
-        "docs/abnahme/E247-preview-v4"
-      ],
-      "note": "Root native 100/50/0 thickness evidence from fixed side-on roof camera; fresh preview",
-      "updated": "2026-12-28T15:18:21+00:00"
-    },
-    {
-      "task": "E247-HABITAT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_layout.rs"
-      ],
-      "note": "User requests denser short grass and ecologically appropriate plant placement; reeds at water only, original approved nature",
-      "updated": "2026-12-28T15:23:34+00:00"
-    },
-    {
-      "task": "E247-VEG-SNOW",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_vegetation_snow.rs"
-      ],
-      "note": "Actual opaque local snow caps on upwards selected original vegetation surfaces shrink along surface normals; preserve originals",
-      "updated": "2026-12-28T15:23:35+00:00"
     }
   ],
   "acks": [
@@ -587,9 +542,10 @@
     "doti-7ee77f125f0e",
     "doti-002d99041844",
     "doti-85831bfb3545",
-    "doti-11f87a9ce825"
+    "doti-11f87a9ce825",
+    "doti-8c5f98a3b47f"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:23:35+00:00"
+  "reported_at": "2026-12-28T15:38:58+00:00"
 }
