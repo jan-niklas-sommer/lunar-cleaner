@@ -13,9 +13,10 @@ use crate::{
         LoadedAuthority,
     },
     global_coop_adapter::{
-        GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GuestFrameResult, HostFrameInput,
-        HostFrameResult, HostView, TrustedGuestView, object_delta_to_wire, object_mark_from_wire,
-        object_snapshot_from_wire,
+        GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
+        HostFrameInput, HostFrameResult, HostRouteQuery, HostView, RoutedGuestView,
+        RoutedHeatContact, RoutedHostFrameInput, RoutedHostView, TrustedGuestView,
+        object_delta_to_wire, object_mark_from_wire, object_snapshot_from_wire,
     },
     global_gameplay_runtime::{
         GlobalGameplayRuntime, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
@@ -23,15 +24,16 @@ use crate::{
     },
     global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
     global_object_frost::{
-        ConfirmedObjectFrostRead, GlobalObjectMarks, GroundWitness, ObjectMarkEntry,
-        ObjectMarkResult, ObjectMarkSnapshot,
+        ConfirmedObjectFrostRead, GlobalObjectMarks, GroundWitness, ObjectContactOutcome,
+        ObjectFrostContact, ObjectMarkEntry, ObjectMarkResult, ObjectMarkSnapshot,
+        resolve_object_contact,
     },
     global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
     global_story_adapter::GlobalStoryAdapter,
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::{GuestEvent, HostEvent, JoinTicket},
-    preview_economy::ForestEconomy,
+    preview_coop::{AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket},
+    preview_economy::{ForestEconomy, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
@@ -194,6 +196,104 @@ pub struct SessionSceneTick {
 
 /// Cache only the exact last successfully enqueued object snapshot and
 /// authenticated binding. Never mutate marks or store a second paid authority.
+// Host transport has already accepted the sole canonical pulse. The
+// session owns the one writable mark set; scene resolution is from actual
+// trusted cameras and canonical frost, never a guest direction or object ID.
+struct SessionHostRouter<'a, 'w, 's> {
+    world: &'a World,
+    scene: &'a SceneContactQuery<'w, 's>,
+    frame: LocalFrame,
+    terrain: &'a ForestTerrain,
+    thickness: f64,
+    marks: &'a mut GlobalObjectMarks,
+}
+impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
+    fn resolve(
+        &mut self,
+        q: HostRouteQuery,
+        frost: &FrostSurface,
+        tool: &ForestTool,
+    ) -> Result<Option<RoutedHeatContact>, String> {
+        let aim = BodyHeatAim {
+            frame: self.frame,
+            origin: q.view.view.camera.origin_body,
+            forward: q.view.view.camera.forward,
+            eye_height_m: q.view.eye_height_m,
+        };
+        let target = resolve_heat_target(
+            self.world,
+            self.scene,
+            self.terrain,
+            frost,
+            tool,
+            aim,
+            self.thickness,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        Ok(match target {
+            SessionHeatTarget::Ground(g) => Some(RoutedHeatContact::Ground(g)),
+            SessionHeatTarget::Object(h) => Some(RoutedHeatContact::Object(h)),
+            _ => None,
+        })
+    }
+    fn commit_object(
+        &mut self,
+        q: HostRouteQuery,
+        accepted: AcceptedObjectPulse,
+        contact: ObjectFrostContact,
+        frost: &FrostSurface,
+    ) -> Result<bool, String> {
+        if q.binding != accepted.binding() || q.tool_index != accepted.aim().tool_index {
+            return Err("foreign accepted object witness".into());
+        }
+        let pulse = accepted.pulse();
+        let camera = q.view.view.camera;
+        // Strict nominal object reach; floor extension never applies here.
+        let base = f64::from(pulse.reach_m);
+        let ray = AimRay::new(
+            self.frame.body_to_local(camera.origin_body).as_vec3(),
+            self.frame.vector_to_local(camera.forward).as_vec3(),
+            pulse.reach_m,
+        )
+        .ok_or("invalid accepted object ray")?;
+        let ground = crate::global_heat::first_ground_contact(
+            self.terrain,
+            frost,
+            self.thickness,
+            camera.origin_body,
+            camera.forward,
+            base,
+            None,
+        )
+        .map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
+            distance_m: g.distance_m,
+            body_point: g.point,
+        });
+        let current = resolve_object_contact(self.world, self.scene, self.frame, ray, ground)
+            .map_err(|e| format!("{e:?}"))?;
+        if !matches!(current,ObjectContactOutcome::Object(h) if h.site==contact.site && h.live_body_point.distance(contact.live_body_point)<=1e-6)
+        {
+            return Err("accepted object no longer matches live first contact".into());
+        }
+        let result = self
+            .marks
+            .confirm_reachable(
+                self.world,
+                self.scene,
+                self.frame,
+                ray,
+                ground,
+                pulse.radius_m,
+                pulse.budget_m2,
+            )
+            .map_err(|e| format!("{e:?}"))?;
+        if !matches!(result.outcome,ObjectContactOutcome::Object(h) if h.site==contact.site) {
+            return Err("confirmed object changed unexpectedly".into());
+        }
+        Ok(result.changed)
+    }
+}
+
 #[derive(Default)]
 struct HostObjectPublication {
     binding: Option<SessionBinding>,
@@ -965,8 +1065,55 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<SessionTick, String> {
+        self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None)
+    }
+    /// Real host scene path with current authenticated remote witness supplied
+    /// by the existing host movement authority. Old ground-only tick remains
+    /// compatible. The sole canonical network cadence and wallet are reused.
+    pub fn tick_host_scene(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        guest: Option<RoutedGuestView>,
+    ) -> Result<SessionTick, String> {
+        if self.role() != SessionRole::Host || input.trusted_guest.is_some() {
+            return Err(
+                "host scene route requires host role and only current routed guest witness".into(),
+            );
+        }
+        self.tick_inner(
+            terrain,
+            support,
+            input,
+            dt_s,
+            obstacle,
+            |_, _| None,
+            Some((world, scene, frame, guest)),
+        )
+    }
+    fn tick_inner(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
         mut obstacle: impl FnMut(DVec3, f64) -> bool,
         mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+        host_scene: Option<(
+            &World,
+            &SceneContactQuery<'_, '_>,
+            LocalFrame,
+            Option<RoutedGuestView>,
+        )>,
     ) -> Result<SessionTick, String> {
         self.validate_frame(terrain, dt_s)?;
         let mut outcomes = Vec::new();
@@ -1051,11 +1198,10 @@ impl GlobalSessionBridge {
                     host_heat_held: enabled && input.local.heat_held,
                 };
                 let prior_sequence = host.sequence();
-                let network_result = host.tick_observed(
-                    terrain,
-                    host_input,
-                    movement.simulated_dt_s,
-                    |after, delta, before| {
+                let mut observe =
+                    |after: &FrostSurface,
+                     delta: &crate::replica::ReplicaDelta,
+                     before: &crate::thaw::BeforeTiles| {
                         if fault.is_some() {
                             return;
                         }
@@ -1066,11 +1212,44 @@ impl GlobalSessionBridge {
                             before,
                             delta.authoritative_area_m2,
                         ) {
-                            Ok(outcome) => outcomes.push(outcome),
+                            Ok(o) => outcomes.push(o),
                             Err(e) => fault = Some(e.to_string()),
                         }
-                    },
-                );
+                    };
+                let network_result = if let Some((world, scene, frame, guest)) = host_scene {
+                    let eye_height_m = if enabled {
+                        self.runtime
+                            .standing_ground_eye_height(terrain, support, &mut obstacle)
+                            .unwrap_or(0.)
+                    } else {
+                        0.
+                    };
+                    let mut owner = SessionHostRouter {
+                        world,
+                        scene,
+                        frame,
+                        terrain,
+                        thickness: self.runtime.snow_depth_m(),
+                        marks,
+                    };
+                    host.tick_routed_observed(
+                        terrain,
+                        RoutedHostFrameInput {
+                            host: Some(RoutedHostView {
+                                view: host_input.host.unwrap(),
+                                eye_height_m,
+                            }),
+                            guest,
+                            host_heat_held: host_input.host_heat_held,
+                        },
+                        movement.simulated_dt_s,
+                        &mut owner,
+                        &mut observe,
+                    )
+                } else {
+                    host.tick_observed(terrain, host_input, movement.simulated_dt_s, &mut observe)
+                };
+                drop(observe);
                 let network = match network_result {
                     Ok(value) => value,
                     Err(e) => {
