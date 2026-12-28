@@ -720,6 +720,7 @@ mod tests {
         let road = layout.roads()[0];
         let frame = LocalFrame::from_radial(home.ground_position, home.direction).unwrap();
         let mut world = World::new();
+        let baseline = world.query::<Entity>().iter(&world).count();
         let mut state = GlobalDecorRender::default();
         let mats = DecorMaterials {
             cube: Handle::default(),
@@ -860,7 +861,14 @@ mod tests {
             )
             .unwrap();
         assert_eq!(state.active_count(), 0);
-        assert_eq!(world.query::<Entity>().iter(&world).count(), 0);
+        let live = world
+            .query::<(Entity, Option<&Name>)>()
+            .iter(&world)
+            .map(|(e, n)| (e, n.map(|n| n.as_str().to_owned())))
+            .collect::<Vec<_>>();
+        assert_eq!(live.len(), baseline, "remaining entities {live:?}");
+        assert!(roots.iter().all(|e| world.get_entity(*e).is_err()));
+        assert!(world.get_entity(frost).is_err());
         assert_eq!(road_calls, 2);
         assert_eq!(paths.len(), 6);
         assert!(
