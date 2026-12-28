@@ -1,0 +1,701 @@
+//! E249 CPU preparation: one authoritative frost owner and read-only replicas.
+//! Transport must authenticate the peer, authorize the reach/radius/budget from the
+//! host's equipped profile, and route host packets on a trusted channel. This
+//! module deliberately does not implement transport, prediction or economy payout.
+
+use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::Arc;
+
+use super::thaw::{FrostSnapshot, FrostSurface, FrostTileState, ThawDelta};
+
+pub const REPLICA_VERSION: u16 = 1;
+const MAX_PEERS: usize = 64;
+const HISTORY_PACKETS: usize = 64;
+const HISTORY_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct WorldIdentity {
+    pub epoch: u64,
+    /// Host-defined token for the exact world/economy configuration.
+    pub profile: u64,
+}
+
+impl WorldIdentity {
+    fn valid(self) -> bool {
+        self.epoch != 0 && self.profile != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct CommandId {
+    pub peer: u64,
+    pub session: u64,
+    pub sequence: u64,
+}
+
+/// Internal host command, not a wire request. Caller already authorized reach
+/// and budget from host equipment/profile. Never deserialize from a guest.
+#[derive(Clone, Copy, Debug)]
+pub struct AuthorizedThaw {
+    pub world: WorldIdentity,
+    pub id: CommandId,
+    pub center: DVec3,
+    pub radius_m: f64,
+    pub budget_m2: f64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PeerFrontier {
+    pub peer: u64,
+    pub session: u64,
+    pub sequence: u64,
+}
+
+/// Persist alongside the authoritative economy save. The last accepted command
+/// of each peer survives restart; do not restore an older economy save alone.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplicaSnapshot {
+    pub version: u16,
+    pub world: WorldIdentity,
+    pub sequence: u64,
+    pub authoritative_area_m2: f64,
+    pub peers: Vec<PeerFrontier>,
+    pub frost: FrostSnapshot,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplicaDelta {
+    pub version: u16,
+    pub world: WorldIdentity,
+    pub sequence: u64,
+    pub accepted: CommandId,
+    pub authoritative_area_m2: f64,
+    pub frost: ThawDelta,
+}
+
+/// Only produced by a new host operation, never from a guest packet, snapshot,
+/// history or duplicate. Not Clone or serializable: consume once at payout.
+#[derive(Debug)]
+#[must_use]
+pub struct AreaReceipt {
+    world: WorldIdentity,
+    sequence: u64,
+    id: CommandId,
+    area_m2: f64,
+}
+
+impl AreaReceipt {
+    pub fn world(&self) -> WorldIdentity {
+        self.world
+    }
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+    pub fn id(&self) -> CommandId {
+        self.id
+    }
+    pub fn into_area_m2(self) -> f64 {
+        self.area_m2
+    }
+}
+
+#[derive(Debug)]
+pub enum HostResult {
+    Accepted {
+        delta: Arc<ReplicaDelta>,
+        receipt: Option<AreaReceipt>,
+    },
+    /// A replay receives ACK, but never a second receipt. Use history/snapshot
+    /// if its previous authoritative packet was lost.
+    Duplicate { accepted_through: u64 },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ReplicaError {
+    ForeignWorld,
+    InvalidIdentity,
+    UnknownPeer,
+    StaleSession,
+    InvalidCommand,
+    Exhausted,
+    PeerCapacity,
+    CommandGap { expected: u64, received: u64 },
+    DeltaGap { expected: u64, received: u64 },
+    Malformed(String),
+    StaleSnapshot,
+    FutureSequence,
+}
+
+#[derive(Debug)]
+pub enum Replay {
+    Deltas(Vec<Arc<ReplicaDelta>>),
+    SnapshotRequired,
+}
+
+pub struct FrostHost {
+    world: WorldIdentity,
+    surface: FrostSurface,
+    sequence: u64,
+    area_m2: f64,
+    peers: BTreeMap<u64, PeerFrontier>,
+    history: VecDeque<(usize, Arc<ReplicaDelta>)>,
+    history_bytes: usize,
+}
+
+impl FrostHost {
+    pub fn new(world: WorldIdentity, surface: FrostSurface) -> Result<Self, ReplicaError> {
+        if !world.valid() {
+            return Err(ReplicaError::InvalidIdentity);
+        }
+        let area_m2 = surface.thawed_area_m2();
+        Ok(Self {
+            world,
+            surface,
+            sequence: 0,
+            area_m2,
+            peers: BTreeMap::new(),
+            history: VecDeque::new(),
+            history_bytes: 0,
+        })
+    }
+
+    /// Called only by trusted host connection/session handling. Session
+    /// numbers increase for the same stable peer, preventing old posts even
+    /// after reconnect. Peer IDs persist for the epoch: never evict a frontier.
+    pub fn authorize_session(&mut self, peer: u64, session: u64) -> Result<(), ReplicaError> {
+        if peer == 0 || session == 0 {
+            return Err(ReplicaError::InvalidIdentity);
+        }
+        if let Some(old) = self.peers.get(&peer) {
+            if old.session > session {
+                return Err(ReplicaError::StaleSession);
+            }
+            if old.session == session {
+                return Ok(());
+            }
+        } else if self.peers.len() == MAX_PEERS {
+            return Err(ReplicaError::PeerCapacity);
+        }
+        self.peers.insert(
+            peer,
+            PeerFrontier {
+                peer,
+                session,
+                sequence: 0,
+            },
+        );
+        Ok(())
+    }
+
+    pub fn surface(&self) -> &FrostSurface {
+        &self.surface
+    }
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+    pub fn area_m2(&self) -> f64 {
+        self.area_m2
+    }
+
+    pub fn apply(&mut self, command: AuthorizedThaw) -> Result<HostResult, ReplicaError> {
+        if command.world != self.world {
+            return Err(ReplicaError::ForeignWorld);
+        }
+        let id = command.id;
+        let frontier = self.peers.get(&id.peer).ok_or(ReplicaError::UnknownPeer)?;
+        if id.session != frontier.session {
+            return Err(ReplicaError::StaleSession);
+        }
+        if id.sequence == 0 {
+            return Err(ReplicaError::InvalidCommand);
+        }
+        if id.sequence <= frontier.sequence {
+            return Ok(HostResult::Duplicate {
+                accepted_through: frontier.sequence,
+            });
+        }
+        let expected = frontier
+            .sequence
+            .checked_add(1)
+            .ok_or(ReplicaError::Exhausted)?;
+        if id.sequence != expected {
+            return Err(ReplicaError::CommandGap {
+                expected,
+                received: id.sequence,
+            });
+        }
+        let sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or(ReplicaError::Exhausted)?;
+        if !command.center.is_finite()
+            || command.center == DVec3::ZERO
+            || !command.radius_m.is_finite()
+            || command.radius_m < 0.
+            || !command.budget_m2.is_finite()
+            || command.budget_m2 < 0.
+        {
+            return Err(ReplicaError::InvalidCommand);
+        }
+        // Thaw validates all geometry/work caps before changing any tile.
+        let frost = self
+            .surface
+            .apply_budgeted_disc(command.center, command.radius_m, command.budget_m2)
+            .map_err(ReplicaError::Malformed)?;
+        let new_area = frost.newly_thawed_m2;
+        self.sequence = sequence;
+        self.area_m2 += new_area;
+        self.peers.get_mut(&id.peer).unwrap().sequence = id.sequence;
+        let delta = Arc::new(ReplicaDelta {
+            version: REPLICA_VERSION,
+            world: self.world,
+            sequence,
+            accepted: id,
+            authoritative_area_m2: self.area_m2,
+            frost,
+        });
+        self.remember(delta.clone());
+        let receipt = (new_area > 0.).then_some(AreaReceipt {
+            world: self.world,
+            sequence,
+            id,
+            area_m2: new_area,
+        });
+        Ok(HostResult::Accepted { delta, receipt })
+    }
+
+    fn remember(&mut self, packet: Arc<ReplicaDelta>) {
+        // Approximate heap bytes conservatively (tile metadata + Mixed values).
+        // One oversized packet is sent once but deliberately not retained.
+        let bytes = packet.frost.changed_tiles.iter().fold(256usize, |n, t| {
+            n.saturating_add(
+                64 + match &t.state {
+                    FrostTileState::Clear => 0,
+                    FrostTileState::Mixed(v) => v.len(),
+                },
+            )
+        });
+        if bytes > HISTORY_BYTES {
+            self.history.clear();
+            self.history_bytes = 0;
+            return;
+        }
+        while self.history.len() >= HISTORY_PACKETS || self.history_bytes > HISTORY_BYTES - bytes {
+            self.history_bytes -= self.history.pop_front().unwrap().0;
+        }
+        self.history_bytes += bytes;
+        self.history.push_back((bytes, packet));
+    }
+
+    pub fn replay_after(&self, sequence: u64) -> Result<Replay, ReplicaError> {
+        if sequence > self.sequence {
+            return Err(ReplicaError::FutureSequence);
+        }
+        if sequence == self.sequence {
+            return Ok(Replay::Deltas(Vec::new()));
+        }
+        if self
+            .history
+            .front()
+            .is_none_or(|(_, p)| p.sequence > sequence + 1)
+        {
+            return Ok(Replay::SnapshotRequired);
+        }
+        Ok(Replay::Deltas(
+            self.history
+                .iter()
+                .filter(|(_, p)| p.sequence > sequence)
+                .map(|(_, p)| p.clone())
+                .collect(),
+        ))
+    }
+
+    pub fn snapshot(&self) -> ReplicaSnapshot {
+        ReplicaSnapshot {
+            version: REPLICA_VERSION,
+            world: self.world,
+            sequence: self.sequence,
+            authoritative_area_m2: self.area_m2,
+            peers: self.peers.values().copied().collect(),
+            frost: self.surface.snapshot(),
+        }
+    }
+
+    /// Host restart: no historical receipts are re-issued.
+    pub fn restore(snapshot: ReplicaSnapshot) -> Result<Self, ReplicaError> {
+        let surface = validate_snapshot(&snapshot)?;
+        Ok(Self {
+            world: snapshot.world,
+            surface,
+            sequence: snapshot.sequence,
+            area_m2: snapshot.authoritative_area_m2,
+            peers: snapshot.peers.into_iter().map(|p| (p.peer, p)).collect(),
+            history: VecDeque::new(),
+            history_bytes: 0,
+        })
+    }
+}
+
+/// Read-only in the public API; no thaw or payout method exists here.
+pub struct FrostGuest {
+    world: WorldIdentity,
+    surface: FrostSurface,
+    sequence: u64,
+    area_m2: f64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GuestResult {
+    Applied,
+    Duplicate,
+}
+
+impl FrostGuest {
+    pub fn join(snapshot: ReplicaSnapshot) -> Result<Self, ReplicaError> {
+        let surface = validate_snapshot(&snapshot)?;
+        Ok(Self {
+            world: snapshot.world,
+            surface,
+            sequence: snapshot.sequence,
+            area_m2: snapshot.authoritative_area_m2,
+        })
+    }
+
+    pub fn surface(&self) -> &FrostSurface {
+        &self.surface
+    }
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+    pub fn area_m2(&self) -> f64 {
+        self.area_m2
+    }
+
+    /// Accept only the next host packet. Lower sequences are duplicates; a
+    /// missing packet or foreign epoch requires explicit recovery, not guessing.
+    pub fn apply(&mut self, delta: &ReplicaDelta) -> Result<GuestResult, ReplicaError> {
+        if delta.version != REPLICA_VERSION || delta.world != self.world {
+            return Err(ReplicaError::ForeignWorld);
+        }
+        if delta.sequence == 0
+            || delta.accepted.peer == 0
+            || delta.accepted.session == 0
+            || delta.accepted.sequence == 0
+        {
+            return Err(ReplicaError::Malformed("invalid delta identity".into()));
+        }
+        // Validate frost profile even on an already-seen packet.
+        let version = if self.surface.face_resolution() > 8192 {
+            super::thaw::FINE_FROST_VERSION
+        } else {
+            super::thaw::FROST_VERSION
+        };
+        if delta.frost.version != version
+            || delta.frost.radius_m.to_bits() != self.surface.radius_m().to_bits()
+            || delta.frost.face_resolution != self.surface.face_resolution()
+        {
+            return Err(ReplicaError::ForeignWorld);
+        }
+        if delta.sequence <= self.sequence {
+            return Ok(GuestResult::Duplicate);
+        }
+        let expected = self
+            .sequence
+            .checked_add(1)
+            .ok_or(ReplicaError::Exhausted)?;
+        if delta.sequence != expected {
+            return Err(ReplicaError::DeltaGap {
+                expected,
+                received: delta.sequence,
+            });
+        }
+        let increase = delta.frost.newly_thawed_m2;
+        if !increase.is_finite()
+            || increase < 0.
+            || !delta.authoritative_area_m2.is_finite()
+            || delta.authoritative_area_m2.to_bits() != (self.area_m2 + increase).to_bits()
+            || delta.authoritative_area_m2 > self.surface.total_area_m2() * (1. + 1e-8)
+            || (increase == 0.) != delta.frost.changed_tiles.is_empty()
+        {
+            return Err(ReplicaError::Malformed(
+                "inconsistent authoritative area".into(),
+            ));
+        }
+        self.surface
+            .merge_delta(&delta.frost)
+            .map_err(ReplicaError::Malformed)?;
+        self.sequence = delta.sequence;
+        self.area_m2 = delta.authoritative_area_m2;
+        Ok(GuestResult::Applied)
+    }
+
+    /// Same-world resync or late join; never allow an old snapshot to undo
+    /// previously applied host updates. To join a new epoch create a new guest.
+    pub fn resync(&mut self, snapshot: ReplicaSnapshot) -> Result<(), ReplicaError> {
+        if snapshot.world != self.world
+            || snapshot.frost.radius_m.to_bits() != self.surface.radius_m().to_bits()
+            || snapshot.frost.face_resolution != self.surface.face_resolution()
+        {
+            return Err(ReplicaError::ForeignWorld);
+        }
+        if snapshot.sequence < self.sequence || snapshot.authoritative_area_m2 < self.area_m2 {
+            return Err(ReplicaError::StaleSnapshot);
+        }
+        let next = Self::join(snapshot)?;
+        if next.sequence == self.sequence && next.surface.snapshot() != self.surface.snapshot() {
+            return Err(ReplicaError::Malformed(
+                "same sequence, different frost".into(),
+            ));
+        }
+        *self = next;
+        Ok(())
+    }
+}
+
+fn validate_snapshot(snapshot: &ReplicaSnapshot) -> Result<FrostSurface, ReplicaError> {
+    if snapshot.version != REPLICA_VERSION || !snapshot.world.valid() {
+        return Err(ReplicaError::ForeignWorld);
+    }
+    if snapshot.peers.len() > MAX_PEERS {
+        return Err(ReplicaError::PeerCapacity);
+    }
+    let mut prev = 0;
+    let mut sum = 0u64;
+    for p in &snapshot.peers {
+        if p.peer <= prev || p.session == 0 || p.sequence > snapshot.sequence {
+            return Err(ReplicaError::Malformed("invalid peer frontier".into()));
+        }
+        prev = p.peer;
+        sum = sum.checked_add(p.sequence).ok_or(ReplicaError::Exhausted)?;
+    }
+    if sum > snapshot.sequence {
+        return Err(ReplicaError::Malformed(
+            "frontiers exceed global sequence".into(),
+        ));
+    }
+    let surface =
+        FrostSurface::from_snapshot(snapshot.frost.clone()).map_err(ReplicaError::Malformed)?;
+    let measured = surface.thawed_area_m2();
+    let area = snapshot.authoritative_area_m2;
+    if !area.is_finite()
+        || area < 0.
+        || (area - measured).abs() > 1e-8 * area.abs().max(measured.abs()).max(1.)
+    {
+        return Err(ReplicaError::Malformed(
+            "snapshot area disagrees with frost".into(),
+        ));
+    }
+    Ok(surface)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::thaw::{FINE_FACE_RESOLUTION, FINE_FROST_VERSION};
+    use super::*;
+
+    const WORLD: WorldIdentity = WorldIdentity {
+        epoch: 1,
+        profile: 77,
+    };
+
+    fn host() -> FrostHost {
+        let mut h = FrostHost::new(
+            WORLD,
+            FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap(),
+        )
+        .unwrap();
+        h.authorize_session(1, 1).unwrap();
+        h.authorize_session(2, 1).unwrap();
+        h
+    }
+
+    fn command(peer: u64, sequence: u64, center: DVec3) -> AuthorizedThaw {
+        AuthorizedThaw {
+            world: WORLD,
+            id: CommandId {
+                peer,
+                session: 1,
+                sequence,
+            },
+            center,
+            radius_m: 0.1,
+            budget_m2: 0.015,
+        }
+    }
+
+    fn accepted(host: &mut FrostHost, command: AuthorizedThaw) -> (Arc<ReplicaDelta>, f64) {
+        let HostResult::Accepted { delta, receipt } = host.apply(command).unwrap() else {
+            panic!("expected accepted command")
+        };
+        (delta, receipt.map_or(0., AreaReceipt::into_area_m2))
+    }
+
+    #[test]
+    fn concurrent_peers_overlap_and_retry_never_double_credit() {
+        let mut h = host();
+        let mut g = FrostGuest::join(h.snapshot()).unwrap();
+        let a = command(1, 1, DVec3::X);
+        let b = command(2, 1, DVec3::X);
+        let c = command(1, 2, DVec3::Y);
+        let mut credited = 0.;
+        for input in [a, b, c] {
+            let (delta, area) = accepted(&mut h, input);
+            assert!(area <= input.budget_m2);
+            credited += area;
+            assert_eq!(g.apply(&delta).unwrap(), GuestResult::Applied);
+            assert_eq!(g.apply(&delta).unwrap(), GuestResult::Duplicate);
+            assert!(matches!(h.apply(input), Ok(HostResult::Duplicate { .. })));
+        }
+        assert!(credited > 0.);
+        assert_eq!(credited.to_bits(), h.area_m2().to_bits());
+        assert_eq!(h.surface().snapshot(), g.surface().snapshot());
+        assert_eq!(h.area_m2(), g.area_m2());
+    }
+
+    #[test]
+    fn gap_recovery_and_stale_epoch_rejected() {
+        let mut h = host();
+        let mut g = FrostGuest::join(h.snapshot()).unwrap();
+        assert!(matches!(
+            h.apply(command(1, 2, DVec3::X)),
+            Err(ReplicaError::CommandGap {
+                expected: 1,
+                received: 2
+            })
+        ));
+        let (a, _) = accepted(&mut h, command(1, 1, DVec3::X));
+        let (b, _) = accepted(&mut h, command(2, 1, DVec3::Y));
+        assert_eq!(
+            g.apply(&b),
+            Err(ReplicaError::DeltaGap {
+                expected: 1,
+                received: 2
+            })
+        );
+        assert_eq!(g.sequence(), 0);
+        let Replay::Deltas(packets) = h.replay_after(0).unwrap() else {
+            panic!("expected history")
+        };
+        assert_eq!(packets.len(), 2);
+        for p in packets {
+            g.apply(&p).unwrap();
+        }
+        let mut foreign = (*a).clone();
+        foreign.world.epoch += 1;
+        assert_eq!(g.apply(&foreign), Err(ReplicaError::ForeignWorld));
+        let mut input = command(1, 2, DVec3::Z);
+        input.world.epoch -= 1;
+        assert!(matches!(h.apply(input), Err(ReplicaError::ForeignWorld)));
+        assert_eq!(g.surface().snapshot(), h.surface().snapshot());
+    }
+
+    #[test]
+    fn fine_v2_save_restore_frontier_resync_no_receipts() {
+        let mut h = host();
+        let old = h.snapshot();
+        let mut g = FrostGuest::join(old.clone()).unwrap();
+        let a = command(1, 1, DVec3::X);
+        let (_, area) = accepted(&mut h, a);
+        h.authorize_session(2, 2).unwrap();
+        let snapshot = h.snapshot();
+        assert_eq!(snapshot.frost.version, FINE_FROST_VERSION);
+        let encoded = postcard::to_stdvec(&snapshot).unwrap();
+        let decoded: ReplicaSnapshot = postcard::from_bytes(&encoded).unwrap();
+        assert_eq!(snapshot, decoded);
+        let mut restored = FrostHost::restore(decoded.clone()).unwrap();
+        assert!(matches!(
+            restored.apply(a),
+            Ok(HostResult::Duplicate { .. })
+        ));
+        assert!(matches!(
+            restored.apply(command(2, 1, DVec3::X)),
+            Err(ReplicaError::StaleSession)
+        ));
+        assert_eq!(restored.area_m2(), area);
+        assert!(matches!(
+            restored.replay_after(0),
+            Ok(Replay::SnapshotRequired)
+        ));
+        g.resync(decoded).unwrap();
+        assert_eq!(g.surface().snapshot(), restored.surface().snapshot());
+        assert_eq!(g.resync(old), Err(ReplicaError::StaleSnapshot));
+    }
+
+    #[test]
+    fn bounded_history_does_not_forget_old_receipts() {
+        let mut h = host();
+        let first = command(1, 1, DVec3::X);
+        accepted(&mut h, first);
+        for seq in 2..=(HISTORY_PACKETS as u64 + 2) {
+            let mut input = command(1, seq, DVec3::X);
+            input.budget_m2 = 0.;
+            let (_, area) = accepted(&mut h, input);
+            assert_eq!(area, 0.);
+        }
+        assert!(matches!(h.replay_after(0), Ok(Replay::SnapshotRequired)));
+        assert!(matches!(h.apply(first), Ok(HostResult::Duplicate { .. })));
+        assert_eq!(h.history.len(), HISTORY_PACKETS);
+    }
+
+    #[test]
+    fn invalid_commands_leave_frontiers_retryable() {
+        let mut h = host();
+        let initial = h.snapshot();
+        let mut a = command(1, 1, DVec3::X);
+        a.budget_m2 = f64::NAN;
+        assert!(matches!(h.apply(a), Err(ReplicaError::InvalidCommand)));
+        assert_eq!(h.snapshot(), initial);
+        assert!(matches!(
+            h.apply(command(99, 1, DVec3::X)),
+            Err(ReplicaError::UnknownPeer)
+        ));
+        h.authorize_session(1, 2).unwrap();
+        assert!(matches!(
+            h.apply(command(1, 1, DVec3::X)),
+            Err(ReplicaError::StaleSession)
+        ));
+        let mut next = command(1, 1, DVec3::X);
+        next.id.session = 2;
+        let HostResult::Accepted {
+            delta,
+            receipt: Some(receipt),
+        } = h.apply(next).unwrap()
+        else {
+            panic!("expected receipt")
+        };
+        assert_eq!(receipt.world(), WORLD);
+        assert_eq!(receipt.id(), next.id);
+        assert_eq!(receipt.sequence(), h.sequence());
+        assert_eq!(delta.sequence, receipt.sequence());
+        assert!(receipt.into_area_m2() > 0.);
+        assert!(matches!(
+            h.apply(next),
+            Ok(HostResult::Duplicate {
+                accepted_through: 1
+            })
+        ));
+    }
+    #[test]
+    fn malformed_packet_or_snapshot_never_mutates_guest() {
+        let mut h = host();
+        let initial = h.snapshot();
+        let mut g = FrostGuest::join(initial.clone()).unwrap();
+        let (d, _) = accepted(&mut h, command(1, 1, DVec3::X));
+        let mut bad = (*d).clone();
+        bad.authoritative_area_m2 += 1.;
+        assert!(matches!(g.apply(&bad), Err(ReplicaError::Malformed(_))));
+        assert_eq!(g.surface().snapshot(), initial.frost);
+        bad = (*d).clone();
+        bad.frost.face_resolution /= 2;
+        assert_eq!(g.apply(&bad), Err(ReplicaError::ForeignWorld));
+        let mut bad_snapshot = h.snapshot();
+        bad_snapshot.authoritative_area_m2 += 1.;
+        assert!(matches!(
+            g.resync(bad_snapshot),
+            Err(ReplicaError::Malformed(_))
+        ));
+        assert_eq!(g.sequence(), 0);
+    }
+}
