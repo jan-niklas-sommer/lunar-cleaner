@@ -391,6 +391,14 @@
       "text": "Beta-Materialcode vollständig integriert auf Main 52ecab7d. faa616bf statische Maske am Eis nach signierter Höhe, KEINE Änderung an Kontur, Regionen, Geometrie, Save oder Physik. 135 lokale Tests, 45 neue native Aufnahmen mit geschlossenem Ufer und identischer aufgetauter Bootspartie. Dokumentiert 9ddc01b2. preview_ground.rs frei. Auch fa0d4803 Kugel lokal nativ geprüft, 42,755 m, Kauf und Duplikatprüfung grün. 3D-Werkzeuge separates Team. Es folgen nur Belege und Materialaudit ohne reguläre Gameplayänderung.",
       "commit": "52ecab7d",
       "at": "2026-12-28T19:18:33+00:00"
+    },
+    {
+      "id": "doti-610fd59b5de3",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "3D-Werkzeuge integriert und gepusht d2ddbbac mit E258. Jetzt für Beta-Paket neu bauen, paint.wesl mitstagen. E263 56391ab6 lokal nativ high 14/14 inkl. 4 Posen, 7 Wandtreffer, Exit 0, 133 Tests grün. Getestete separate Kopie C:/Users/lasse/v263beta3d mit Normal.cmd und Sandbox.cmd. Große Lava-Schneefläche kurz sehr langsam, untersuche getrennt. Bitte Desktopstarter aktualisieren.",
+      "commit": "d2ddbbac",
+      "at": "2026-12-28T19:19:39+00:00"
     }
   ],
   "claims": [
@@ -1106,5 +1114,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:18:33+00:00"
+  "reported_at": "2026-12-28T19:19:39+00:00"
 }
