@@ -864,13 +864,13 @@
     },
     {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs"
       ],
-      "note": "5696283c f44b76e7 124/124 full plus final ECS exact, native root verification pending",
-      "updated": "2026-12-28T18:47:23+00:00"
+      "note": "Native globe scene starts and canonical first receipts, but close first thaw screenshot uniformly snow-white: inspect rendered hit/mesh transform and correct user-visible result or mark experimental",
+      "updated": "2026-12-28T18:51:56+00:00"
     },
     {
       "task": "E247-EVENING-PACKAGE-CHECK",
@@ -926,5 +926,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:51:16+00:00"
+  "reported_at": "2026-12-28T18:51:56+00:00"
 }
