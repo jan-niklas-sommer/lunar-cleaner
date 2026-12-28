@@ -21,7 +21,9 @@ pub(super) struct Mount {
 impl Mount {
     pub fn new(f: &Fleet, view: &WorldView, frame: LocalFrame, frost: &FrostSurface) -> Self {
         let p = &f.profiles.tiers[f.index.unwrap()];
-        let root = f.pose(view, frame, frost, 0.);
+        Self::from_pose(p, frame, f.pose(view, frame, frost, 0.))
+    }
+    pub fn from_pose(p: &VehicleProfile, frame: LocalFrame, root: Transform) -> Self {
         let at = |y: f64, z: f64| {
             frame.local_to_body(
                 root.transform_point(Vec3::new(0., y as f32, z as f32))
@@ -85,12 +87,14 @@ pub(super) struct Tracker {
     pub camera_clearance: Option<f64>,
     pub goal: Option<DVec3>,
     pub building: bool,
+    pub site: Option<crate::global_object_frost::ObjectFrostSite>,
+    pub preferred_house: Option<crate::global_decor_stream::DecorId>,
     pub scan_in: f64,
     pub yaw: f64,
     pub pitch: f64,
     pub sweeping: bool,
-    pub cursor: usize,
     pub house_cursor: usize,
+    velocity: bevy::math::DVec2,
     // Points occluded by a nearer wall, roof edge or tree are reconsidered
     // after moving. They must not starve nearby exposed patches.
     rejected: Vec<DVec3>,
@@ -98,15 +102,53 @@ pub(super) struct Tracker {
 }
 
 impl Tracker {
+    fn error(&self, yaw: f64, pitch: f64) -> bevy::math::DVec2 {
+        bevy::math::DVec2::new(wrap_yaw(self.yaw - yaw), self.pitch - pitch)
+    }
+
     pub fn advance(&mut self, yaw: &mut f64, pitch: &mut f64, cfg: &FleetProfiles, dt: f64) {
-        self.scan_in -= dt;
-        let slew = cfg.auto_slew_rad_s * dt;
-        if self.sweeping {
-            self.yaw = wrap_yaw(self.yaw + slew);
+        if dt <= 0. {
+            return;
         }
-        let delta = wrap_yaw(self.yaw - *yaw);
-        *yaw = wrap_yaw(*yaw + delta.clamp(-slew, slew));
-        *pitch += (self.pitch - *pitch).clamp(-slew, slew);
+        self.scan_in -= dt;
+        // Exact critically damped step in the two-axis error plane. Limit the
+        // spring's extension (rather than clipping each angle independently)
+        // so diagonals, small corrections and the +/-pi seam feel identical.
+        let omega = 2. / cfg.auto_smooth_s;
+        let decay = (-omega * dt).exp();
+        if self.goal.is_none() {
+            // A lost target must not pull the head any further. Coast only
+            // as far as the existing angular momentum takes it, then park.
+            let step = self.velocity * ((1. - decay) / omega);
+            self.velocity *= decay;
+            *yaw = wrap_yaw(*yaw + step.x);
+            *pitch += step.y;
+            self.yaw = *yaw;
+            self.pitch = *pitch;
+            return;
+        }
+        let mut delta = self.error(*yaw, *pitch);
+        if delta.x * self.velocity.x < 0.
+            && delta.x.abs()
+                > std::f64::consts::PI
+                    - (self.velocity.x.abs() / omega).min(std::f64::consts::FRAC_PI_2)
+        {
+            // An almost directly aft target can straddle the seam as we drive.
+            // Keep the ongoing turn until reversing really is the shorter way.
+            delta.x -= TAU * delta.x.signum();
+        }
+        let offset = delta.clamp_length_max(2. * cfg.auto_slew_rad_s / omega);
+        let change = (self.velocity - omega * offset) * dt;
+        let step = (offset + (change - offset) * decay).clamp_length_max(cfg.auto_slew_rad_s * dt);
+        self.velocity =
+            ((self.velocity - omega * change) * decay).clamp_length_max(cfg.auto_slew_rad_s);
+        *yaw = wrap_yaw(*yaw + step.x);
+        *pitch += step.y;
+    }
+
+    pub fn can_emit(&self, shot: Shot, cfg: &FleetProfiles) -> bool {
+        self.goal.is_some()
+            && self.error(shot.yaw, shot.pitch).length() <= cfg.auto_spray_deg.to_radians()
     }
     pub fn follow(&mut self, head: Mount, at: DVec3, heading: DVec3) {
         if let Some(point) = self.goal {
@@ -115,13 +157,21 @@ impl Tracker {
             self.pitch = v.dot(at).atan2(v.reject_from_normalized(at).length());
         }
     }
-    pub fn reject(&mut self) {
-        if let Some(goal) = self.goal.take() {
+    pub fn finish(&mut self, cfg: &FleetProfiles) {
+        self.goal = None;
+        self.site = None;
+        self.building = false;
+        self.scan_in = cfg.auto_dwell_s;
+        // Keep the last commanded direction. The spring brakes naturally
+        // while the sensor scans, with no unsolicited return or idle spin.
+    }
+    pub fn reject(&mut self, cfg: &FleetProfiles) {
+        if let Some(goal) = self.goal {
             if self.rejected.len() == 64 {
                 self.rejected.remove(0);
             }
             self.rejected.push(goal);
-            self.scan_in = 0.;
+            self.finish(cfg);
         }
     }
     pub fn skip(&self, point: DVec3, p: &VehicleProfile) -> bool {
@@ -143,46 +193,63 @@ impl Tracker {
     pub fn select(
         &mut self,
         goal: Option<DVec3>,
-        building: bool,
+        site: Option<crate::global_object_frost::ObjectFrostSite>,
         head: Mount,
         shot: Shot,
-        p: &VehicleProfile,
     ) {
         self.goal = goal;
-        self.building = building;
-        if goal.is_none() {
-            if !self.sweeping {
-                self.yaw = shot.yaw;
-            }
-            self.pitch = rest_pitch(p);
+        self.site = site;
+        self.building = site.is_some();
+        if let Some(site) = site {
+            self.preferred_house = Some(site.id);
         }
         self.sweeping = goal.is_none();
+        if self.sweeping {
+            self.yaw = shot.yaw;
+            self.pitch = shot.pitch;
+        }
         self.follow(head, shot.dir, shot.heading);
     }
     pub fn aligned(&self, shot: Shot) -> bool {
-        // Round-off tolerance is well below the angular footprint of a pixel.
-        wrap_yaw(self.yaw - shot.yaw).abs() < 0.001 && (self.pitch - shot.pitch).abs() < 0.001
+        // Only reject a blocked line once the sight actually settled on it.
+        self.goal.is_some() && self.error(shot.yaw, shot.pitch).length() < 0.001
     }
-    /// Prefer the open travel lane, then advance sector by sector around
-    /// the vehicle. Radial and angular sampling both follow the real swath.
+    /// Prefer the open travel lane. Otherwise expand alternately to the
+    /// nearest left and right sectors from the *current* head orientation.
     pub fn ground(
-        &mut self,
+        &self,
         p: &VehicleProfile,
         head: Mount,
         shot: Shot,
         mut snowy: impl FnMut(DVec3) -> Option<DVec3>,
     ) -> Option<DVec3> {
         let r = p.width_m * 0.5;
-        let n = (TAU * p.aim_m / r).ceil().clamp(4., 96.) as usize;
+        let n = (TAU * p.aim_m / r).ceil().clamp(4., 96.) as i32;
         let start = (-p.front_z_m + p.front_lead_m + r * 0.5).min(p.aim_m);
         let steps = ((p.aim_m - start) / r).ceil().min(64.) as usize;
-        for sweep in 0..n {
+        let sector = TAU / f64::from(n);
+        let nearest = (shot.yaw / sector).round() as i32;
+        let side = if shot.yaw >= f64::from(nearest) * sector {
+            1
+        } else {
+            -1
+        };
+        for sweep in 0..=n {
             let k = if sweep == 0 {
                 0
             } else {
-                1 + (self.cursor + sweep - 1) % (n - 1)
+                let offset = if sweep % 2 == 0 {
+                    sweep / 2
+                } else {
+                    -(sweep / 2)
+                };
+                let k = (nearest + side * offset).rem_euclid(n);
+                if k == 0 {
+                    continue;
+                }
+                k
             };
-            let angle = wrap_yaw(TAU * k as f64 / n as f64);
+            let angle = wrap_yaw(sector * f64::from(k));
             let dir = bearing(shot.dir, shot.heading, angle);
             for j in 0..=steps {
                 let d = (start + j as f64 * r).min(p.aim_m);
@@ -193,9 +260,6 @@ impl Tracker {
                 );
                 let Some(q) = snowy(along) else { continue };
                 if !self.skip(q, p) && head.within(p, q) {
-                    if k != 0 {
-                        self.cursor = k - 1;
-                    }
                     return Some(q);
                 }
             }
@@ -209,10 +273,13 @@ mod tests {
     use super::*;
     use std::f64::consts::PI;
 
+    fn profiles() -> FleetProfiles {
+        FleetProfiles::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")).unwrap()
+    }
+
     #[test]
-    fn auto_prefers_snow_ahead_then_surroundings_and_keeps_turning_when_clear() {
-        let cfg =
-            FleetProfiles::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")).unwrap();
+    fn auto_prefers_the_lane_then_nearby_sides_and_parks_when_clear() {
+        let cfg = profiles();
         for p in &cfg.tiers[2..=HOVER] {
             let at = DVec3::Y;
             let forward = DVec3::NEG_Z;
@@ -222,7 +289,7 @@ mod tests {
                 forward,
                 up: at,
             };
-            let shot = Shot {
+            let mut shot = Shot {
                 dir: at,
                 heading: forward,
                 yaw: 0.,
@@ -234,39 +301,115 @@ mod tests {
                 .expect("Spur voraus");
             assert!(first.z < 0. && first.x.abs() < 1e-8);
             for side in [-1., 1.] {
+                shot.yaw = side * 0.72;
                 let found = t
                     .ground(p, head, shot, |d| {
-                        (side * d.x > 0. && d.z.abs() < d.x.abs() * 0.25).then_some(d * RADIUS)
+                        (d.z.abs() < d.x.abs() * 0.25).then_some(d * RADIUS)
                     })
                     .expect("seitlich erreichbarer Schnee");
-                t.select(Some(found), false, head, shot, p);
+                t.select(Some(found), None, head, shot);
                 assert!(side * t.yaw > 1.3);
-                let mut yaw = 0.;
-                let mut pitch = 0.;
-                t.advance(&mut yaw, &mut pitch, &cfg, PI / cfg.auto_slew_rad_s);
-                assert!((yaw - t.yaw).abs() < 1e-8 && pitch < 0.);
+                assert!(!t.can_emit(shot, &cfg));
+                for _ in 0..240 {
+                    t.advance(&mut shot.yaw, &mut shot.pitch, &cfg, 1. / 60.);
+                }
+                assert!(t.can_emit(shot, &cfg));
+                assert!(t.aligned(shot) && shot.pitch < 0.);
             }
+            t.finish(&cfg);
+            assert!(!t.can_emit(shot, &cfg));
+            assert_eq!(t.scan_in, cfg.auto_dwell_s);
             assert!(t.ground(p, head, shot, |_| None).is_none());
-            t.select(None, false, head, shot, p);
+            t.select(None, None, head, shot);
+            let start = shot.yaw;
+            for _ in 0..600 {
+                t.advance(&mut shot.yaw, &mut shot.pitch, &cfg, 1. / 60.);
+            }
+            assert!(wrap_yaw(shot.yaw - start).abs() < 0.001);
+        }
+    }
+
+    #[test]
+    fn long_slew_eases_at_both_ends_and_crosses_the_seam_by_the_short_arc() {
+        let cfg = profiles();
+        for hz in [30, 60, 144] {
+            let mut t = Tracker::default();
+            t.goal = Some(DVec3::Y);
+            t.yaw = 155_f64.to_radians();
+            t.pitch = 47_f64.to_radians();
             let mut yaw = 0.;
             let mut pitch = 0.;
-            let mut distance = 0.;
-            for _ in 0..80 {
-                let start = yaw;
-                t.advance(
-                    &mut yaw,
-                    &mut pitch,
-                    &cfg,
-                    TAU / (80. * cfg.auto_slew_rad_s),
-                );
-                distance += wrap_yaw(yaw - start);
+            let dt = 1. / f64::from(hz);
+            let mut peak = 0_f64;
+            let mut initial = 0.;
+            let mut final_speed = 0.;
+            for k in 0..(hz * 5) {
+                let (y0, p0) = (yaw, pitch);
+                t.advance(&mut yaw, &mut pitch, &cfg, dt);
+                let speed = wrap_yaw(yaw - y0).hypot(pitch - p0) / dt;
+                if k == 0 {
+                    initial = speed;
+                }
+                final_speed = speed;
+                peak = peak.max(speed);
+                assert!(yaw >= y0 - 1e-10 && pitch >= p0 - 1e-10);
+                assert!(yaw <= t.yaw + 1e-9 && pitch <= t.pitch + 1e-9);
+                assert!(speed <= cfg.auto_slew_rad_s + 1e-8);
             }
-            assert!((distance - TAU).abs() < 1e-8);
+            assert!(peak > cfg.auto_slew_rad_s * 0.8 && initial < peak * 0.25);
+            assert!(final_speed < peak * 0.001);
+            assert!((yaw - t.yaw).abs() < 0.001);
+            let mut t = Tracker::default();
+            t.goal = Some(DVec3::Y);
             t.yaw = (-179_f64).to_radians();
-            t.sweeping = false;
             yaw = 179_f64.to_radians();
-            t.advance(&mut yaw, &mut pitch, &cfg, 0.02);
-            assert!((t.yaw - yaw).abs() < 1e-8);
+            pitch = 0.;
+            let mut travelled = 0.;
+            for _ in 0..(hz * 2) {
+                let before = yaw;
+                t.advance(&mut yaw, &mut pitch, &cfg, dt);
+                travelled += wrap_yaw(yaw - before).abs();
+            }
+            assert!((travelled - PI / 90.).abs() < 1e-5);
         }
+    }
+
+    #[test]
+    fn losing_a_distant_target_brakes_instead_of_finishing_a_blind_turn() {
+        let cfg = profiles();
+        let mut t = Tracker::default();
+        t.goal = Some(DVec3::Y);
+        t.yaw = 2.8;
+        let (mut yaw, mut pitch) = (0., 0.);
+        for _ in 0..30 {
+            t.advance(&mut yaw, &mut pitch, &cfg, 1. / 60.);
+        }
+        let start = yaw;
+        t.finish(&cfg);
+        for _ in 0..240 {
+            t.advance(&mut yaw, &mut pitch, &cfg, 1. / 60.);
+        }
+        assert!(yaw > start && yaw - start <= cfg.auto_slew_rad_s * cfg.auto_smooth_s / 2. + 1e-8);
+        assert!(t.velocity.length() < 1e-8);
+    }
+
+    #[test]
+    fn changing_goal_does_not_reverse_the_turret_in_one_frame() {
+        let cfg = profiles();
+        let mut t = Tracker::default();
+        t.goal = Some(DVec3::Y);
+        t.yaw = 2.2;
+        let (mut yaw, mut pitch) = (0., 0.);
+        for _ in 0..42 {
+            t.advance(&mut yaw, &mut pitch, &cfg, 1. / 60.);
+        }
+        let start = yaw;
+        t.yaw = -1.;
+        t.advance(&mut yaw, &mut pitch, &cfg, 1. / 60.);
+        assert!(yaw > start);
+        for _ in 0..180 {
+            t.advance(&mut yaw, &mut pitch, &cfg, 1. / 60.);
+        }
+        assert!((yaw - t.yaw).abs() < 0.001);
     }
 }

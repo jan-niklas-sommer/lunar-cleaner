@@ -24,8 +24,11 @@ def validate(data):
         raise ValueError("waldflotte.face_resolution muss eine Zweierpotenz von 16384 bis 262144 sein")
     pulse = number(fleet, "pulse_s", "waldflotte")
     for field in ("manual_slew_rad_s", "auto_slew_rad_s", "auto_scan_s", "manual_mouse_rad_px",
+                  "auto_smooth_s", "auto_dwell_s", "auto_spray_deg",
                   "min_flight_speed_m_s", "clearance_m"):
         number(fleet, field, "waldflotte")
+    if fleet["auto_spray_deg"] >= 90:
+        raise ValueError("waldflotte.auto_spray_deg muss kleiner als 90° sein")
     tiers = fleet.get("tiers")
     if not isinstance(tiers, list) or len(tiers) != len(IDS):
         raise ValueError("waldflotte.tiers braucht fünf Fahrzeuge")
@@ -192,7 +195,8 @@ def bericht_waldflotte(data, args):
     print("G-Klasse und Cessna nur Transport. Im Duo unterstützt die vorige Arbeitsstufe, "
           "beim Unimog das Handgerät.")
     print(f"Automatik alle {fleet['auto_scan_s']:g} s bei {fleet['auto_slew_rad_s']:g} rad/s · "
-          f"Maus {fleet['manual_mouse_rad_px']:g} rad/px")
+          f"Dämpfung {fleet['auto_smooth_s']:g} s · Halten {fleet['auto_dwell_s']:g} s · "
+          f"Dachfreigabe bis {fleet['auto_spray_deg']:g}° · Maus {fleet['manual_mouse_rad_px']:g} rad/px")
     for tier in tiers:
         if tier["front_fan_m"]:
             front, head = split_rate(tier)

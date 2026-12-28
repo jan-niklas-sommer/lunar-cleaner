@@ -185,6 +185,9 @@ fn draw(
         if (front && p.front_share <= 0.)
             || (!front
                 && f.work.mode == Mode::Auto
+                // Keep a fresh contact visible through its receipt interval
+                // even when that very pulse completed the selected patch.
+                && !f.work.contacts.iter().any(|h| !h.front && h.area > 0.)
                 && !f
                     .work
                     .tracker

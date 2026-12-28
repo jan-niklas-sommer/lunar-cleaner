@@ -1,4 +1,4 @@
-//! The camera, joint and visible shot share one sight. Auto suggestions
+//! Manual camera, joint and visible shot share one sight. Auto suggestions
 //! are never contacts. A consumed pulse is always ray-tested in the real
 //! propagated scene against the same object and ground authorities as on foot.
 use super::target::{Mount, Tracker};
@@ -12,6 +12,9 @@ use crate::{
     },
 };
 use bevy::{ecs::system::SystemState, mesh::VertexAttributeValues};
+
+#[path = "ufo_roofs.rs"]
+mod ufo_roofs;
 
 pub(super) fn install(app: &mut App) {
     // Movement advances the floating origin before the next scene propagation.
@@ -153,7 +156,7 @@ impl Scene<'_, '_, '_> {
         tracker: &mut Tracker,
         head: Mount,
         shot: Shot,
-    ) -> Option<DVec3> {
+    ) -> Option<ObjectFrostContact> {
         let decor = self.world.get_resource::<GlobalDecorBridge>()?.decor();
         let sources = decor.residents().filter_map(|r| {
             let id = r.id();
@@ -174,7 +177,7 @@ impl Scene<'_, '_, '_> {
         head: Mount,
         shot: Shot,
         sources: impl Iterator<Item = (DecorId, Entity, Entity)>,
-    ) -> Option<DVec3> {
+    ) -> Option<ObjectFrostContact> {
         let meshes = self.world.resource::<Assets<Mesh>>();
         let mut candidates = Vec::new();
         let mut nodes = Vec::new();
@@ -253,19 +256,30 @@ impl Scene<'_, '_, '_> {
                         .dot(shot.heading.cross(shot.dir))
                         .atan2(delta.dot(shot.heading));
                     let turn = wrap_yaw(yaw - shot.yaw).abs();
-                    let cost = delta.length() / p.aim_m + turn / std::f64::consts::PI
-                        - coord.y / p.aux_y_m;
-                    candidates.push((cost, point));
+                    // Finish the same house in adjacent passes, with a bias
+                    // towards high surfaces. Distance is a secondary cost.
+                    let other = tracker.preferred_house.is_some_and(|old| old != id);
+                    let rise = delta
+                        .dot(shot.dir)
+                        .atan2(delta.reject_from_normalized(shot.dir).length());
+                    let band = (p.width_m * 0.5).atan2(p.aim_m);
+                    let cost = turn - rise + band * (delta.length() / p.aim_m);
+                    candidates.push((other, cost, point));
                 }
             }
         }
-        candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        candidates.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.2.x.total_cmp(&b.2.x))
+                .then_with(|| a.2.z.total_cmp(&b.2.z))
+        });
         // Resume past a blocked cluster on the next scan. A chimney, tree
         // or ridge can occlude all early samples of the highest roof.
         let start = std::mem::take(&mut tracker.house_cursor);
         let start = if start < candidates.len() { start } else { 0 };
         let mut tested = Vec::<DVec3>::new();
-        for (index, (_, q)) in candidates.into_iter().enumerate().skip(start) {
+        for (index, (_, _, q)) in candidates.into_iter().enumerate().skip(start) {
             if tested
                 .iter()
                 .any(|a| a.distance_squared(q) < p.front_y_m.powi(2))
@@ -278,7 +292,7 @@ impl Scene<'_, '_, '_> {
             }
             tested.push(q);
             let d = q - head.pivot;
-            let Ok(pick) = self.trace(play, head.pivot, d.normalize(), p.aim_m) else {
+            let Ok(pick) = self.trace(play, head.pivot, d.normalize(), d.length() + SNOW_M) else {
                 continue;
             };
             if let Hit::Building(h) = pick.hit
@@ -288,10 +302,21 @@ impl Scene<'_, '_, '_> {
                     .is_some_and(|v| v > 0.)
                 && !tracker.skip(h.live_body_point, p)
             {
-                return Some(h.live_body_point);
+                return Some(h);
             }
         }
         None
+    }
+
+    fn fresh_goal(play: &GlobePlay, tracker: &Tracker) -> bool {
+        if let Some(site) = tracker.site {
+            play.object_marks.coverage_at(&site).is_some_and(|v| v > 0.)
+        } else {
+            tracker
+                .goal
+                .and_then(|q| play.frost.frost_at(q.normalize()))
+                .is_some_and(|f| f > 0)
+        }
     }
 
     fn seek(
@@ -303,23 +328,50 @@ impl Scene<'_, '_, '_> {
         head: Mount,
         shot: Shot,
     ) {
-        if tracker.scan_in <= 0. {
-            tracker.begin(head, p, profiles);
-            let house = self.building(play, p, tracker, head, shot);
-            let goal = house.or_else(|| {
-                tracker.ground(p, head, shot, |dir| {
-                    if play.frost.frost_at(dir)? == 0 {
-                        return None;
-                    }
-                    let s = self.view.terrain.sample(dir)?;
-                    (s.water != terrain::WaterKind::Lake)
-                        .then(|| drive::surface(self.view, &play.frost, dir))
-                })
-            });
-            tracker.select(goal, house.is_some(), head, shot, p);
-        } else {
+        // Lock onto a patch in world space. A higher score elsewhere is never
+        // a reason to interrupt an ongoing slew or a still productive contact.
+        if let Some(q) = tracker.goal {
+            if !head.within(p, q) || !Self::fresh_goal(play, tracker) {
+                tracker.finish(profiles);
+                return;
+            }
             tracker.follow(head, shot.dir, shot.heading);
+            if tracker.scan_in > 0. {
+                return;
+            }
+            tracker.begin(head, p, profiles);
+            // The real pulse tests occlusion once the gun has turned. While
+            // travelling check the held house is still visible and resident.
+            if let Some(site) = tracker.site {
+                if tracker.can_emit(shot, profiles) {
+                    return;
+                }
+                let d = q - head.pivot;
+                if !matches!(
+                    self.trace(play, head.pivot, d.normalize(), d.length() + SNOW_M),
+                    Ok(Pick {hit:Hit::Building(h),..}) if h.site.id == site.id
+                ) {
+                    tracker.reject(profiles);
+                }
+            }
+            return;
         }
+        if tracker.scan_in > 0. {
+            return;
+        }
+        tracker.begin(head, p, profiles);
+        let house = self.building(play, p, tracker, head, shot);
+        let goal = house.map(|h| h.live_body_point).or_else(|| {
+            tracker.ground(p, head, shot, |dir| {
+                if play.frost.frost_at(dir)? == 0 {
+                    return None;
+                }
+                let s = self.view.terrain.sample(dir)?;
+                (s.water != terrain::WaterKind::Lake)
+                    .then(|| drive::surface(self.view, &play.frost, dir))
+            })
+        });
+        tracker.select(goal, house.map(|h| h.site), head, shot);
     }
 
     fn emit(
@@ -397,6 +449,81 @@ impl Scene<'_, '_, '_> {
         self.trace(play, head.front, d.normalize(), d.length() + SNOW_M)
     }
 
+    /// One pulse for the entire footprint. The central column can spend a
+    /// ground share only if it actually reaches terrain. A side roof is a
+    /// separate vertical line, never a second money or energy transaction.
+    fn saucer_pulse(
+        &self,
+        play: &mut GlobePlay,
+        stream: &GlobalStreamRender,
+        work: &mut Work,
+        profiles: &FleetProfiles,
+        at: Shot,
+        lens: DVec3,
+        mut roofs: Vec<Pick>,
+    ) -> Result<(), String> {
+        let p = &profiles.tiers[UFO];
+        let ground = drive::surface(self.view, &play.frost, at.dir);
+        let reach = lens.distance(ground) + SNOW_M;
+        let axis = self.trace(play, lens, -at.dir, reach)?;
+        work.aim_body = match axis.hit {
+            Hit::Building(h) => Some(h.live_body_point),
+            Hit::End(point) if point.distance(lens) < ground.distance(lens) => Some(point),
+            _ => None,
+        };
+        work.aim_normal = axis.hit.normal();
+        let snowy = |h: &ObjectFrostContact| {
+            play.object_marks
+                .coverage_at(&h.site)
+                .is_some_and(|x| x > 0.)
+        };
+        roofs.retain(|q| matches!(q.hit, Hit::Building(h) if snowy(&h)));
+        // A direct hit wins over the lateral sample of the same building.
+        // On the next pass a different, still covered part can be selected.
+        if let Hit::Building(h) = axis.hit
+            && snowy(&h)
+        {
+            roofs.retain(|q| !matches!(q.hit,Hit::Building(k) if k.site.id == h.site.id));
+            roofs.push(axis);
+        }
+        let terrain = matches!(axis.hit, Hit::Ground(..));
+        let shares = roofs.len() + usize::from(terrain);
+        let mut elevated = Vec::with_capacity(roofs.len());
+        work.pulse(
+            p,
+            at.dir,
+            at.heading,
+            profiles.pulse_s,
+            |_, _, radius, budget| {
+                if shares == 0 {
+                    return Ok(None);
+                }
+                let share = budget / shares as f64;
+                for &pick in &roofs {
+                    // Clip a peripheral patch to the column's outer rim. Contact
+                    // growth uses the same canonical object mark as hand tools.
+                    let offset = (pick.hit.point() - lens)
+                        .reject_from_normalized(at.dir)
+                        .length();
+                    let spread = radius - offset;
+                    if spread > 0. {
+                        let area = share.min(std::f64::consts::PI * spread * spread);
+                        if let Some(hit) = self.emit(play, stream, pick, false, spread, area)? {
+                            elevated.push(hit);
+                        }
+                    }
+                }
+                if terrain {
+                    self.emit(play, stream, axis, false, radius, share)
+                } else {
+                    Ok(None)
+                }
+            },
+        )?;
+        work.contacts.extend(elevated);
+        Ok(())
+    }
+
     fn update(
         &self,
         f: &mut Fleet,
@@ -407,73 +534,99 @@ impl Scene<'_, '_, '_> {
         let i = f.index.unwrap();
         let p = &f.profiles.tiers[i];
         let shot = f.work.shot(f.dir, f.heading);
-        let head = Mount::new(f, self.view, frame, &play.frost);
+        let head = if i == UFO {
+            let time = self.world.resource::<Time>().elapsed_secs();
+            Mount::from_pose(p, frame, f.pose(self.view, frame, &play.frost, time))
+        } else {
+            Mount::new(f, self.view, frame, &play.frost)
+        };
         if i != UFO && f.work.mode == Mode::Auto {
             self.seek(play, &f.profiles, p, &mut f.work.tracker, head, shot);
         }
         let mut current = None;
+        let mut fixed = None;
         let mut pending = std::mem::take(&mut f.work.pending);
         for at in pending.drain(..) {
             let mount = head.at(at, f.dir, f.heading);
-            let mut fired = false;
-            f.work.pulse(
-                p,
-                at.dir,
-                at.heading,
-                f.profiles.pulse_s,
-                |front, dir, radius, limit| {
-                    if i == UFO {
-                        if self
-                            .view
-                            .terrain
-                            .sample(dir)
-                            .is_none_or(|s| s.water == terrain::WaterKind::Lake)
-                        {
+            if i == UFO {
+                let lens = mount.pivot;
+                let roofs = self.ufo_roofs(play, lens, p.width_m * 0.5);
+                self.saucer_pulse(play, stream, &mut f.work, &f.profiles, at, lens, roofs)?;
+            } else {
+                let auto = f.work.mode == Mode::Auto;
+                let allowed = !auto || f.work.tracker.can_emit(at, &f.profiles);
+                let mut fired = false;
+                f.work.pulse(
+                    p,
+                    at.dir,
+                    at.heading,
+                    f.profiles.pulse_s,
+                    |front, _, radius, limit| {
+                        if !front && !allowed {
                             return Ok(None);
                         }
-                        return ground(play, stream, false, dir, radius, limit);
+                        let pick = if front {
+                            self.front(play, p, mount, at)?
+                        } else {
+                            self.roof(play, p, mount, at)?
+                        };
+                        if at.dir == shot.dir && at.heading == shot.heading {
+                            if front {
+                                fixed = Some(pick.hit.point());
+                            } else if at.yaw == shot.yaw && at.pitch == shot.pitch {
+                                current = Some(pick.hit);
+                            }
+                        }
+                        let result = self.emit(play, stream, pick, front, radius, limit)?;
+                        if !front {
+                            fired = result.is_some();
+                        }
+                        Ok(result)
+                    },
+                )?;
+                if auto && allowed {
+                    if !Self::fresh_goal(play, &f.work.tracker) {
+                        f.work.tracker.finish(&f.profiles);
+                    } else if !fired && f.work.tracker.aligned(at) {
+                        f.work.tracker.reject(&f.profiles);
                     }
-                    let pick = if front {
-                        self.front(play, p, mount, at)?
-                    } else {
-                        self.roof(play, p, mount, at)?
-                    };
-                    if !front && at.dir == shot.dir && at.yaw == shot.yaw && at.pitch == shot.pitch
-                    {
-                        current = Some(pick.hit);
-                    }
-                    let result = self.emit(play, stream, pick, front, radius, limit)?;
-                    if !front {
-                        fired = result.is_some();
-                    }
-                    Ok(result)
-                },
-            )?;
+                }
+            }
             if f.work.contacts.is_empty() {
                 play.zero_receipts += 1;
             }
             f.measured += f.work.last_m2;
-            if f.work.mode == Mode::Auto && f.work.tracker.aligned(at) {
-                if !fired {
-                    f.work.tracker.reject();
-                } else if f.work.tracker.building {
-                    f.work.tracker.scan_in = 0.;
-                }
-            }
         }
         f.work.pending = pending;
         if i == UFO {
+            if !f.work.active {
+                f.work.aim_body = None;
+                f.work.aim_normal = None;
+            } else if let Some(foot) = f.work.aim_body {
+                f.work.aim_body = Some(shot.dir * foot.length());
+            }
             f.finish_receipts();
             return Ok(());
         }
         let hit = match current {
             Some(hit) => hit,
+            // No invisible ray tests during a long turn. The joint follows
+            // the damped axis. A fresh ray is mandatory before every pulse.
+            None if f.work.mode == Mode::Auto
+                && !f.work.tracker.can_emit(shot, &f.profiles)
+                && !f.work.contacts.iter().any(|h| !h.front && h.area > 0.) =>
+            {
+                Hit::End(head.pivot + head.axis(p, shot) * p.aim_m)
+            }
             None => self.roof(play, p, head, shot)?.hit,
         };
         f.work.aim_body = Some(hit.point());
         f.work.aim_normal = hit.normal();
         f.work.front_body = if f.work.active {
-            Some(self.front(play, p, head, shot)?.hit.point())
+            Some(match fixed {
+                Some(point) => point,
+                None => self.front(play, p, head, shot)?.hit.point(),
+            })
         } else {
             None
         };
