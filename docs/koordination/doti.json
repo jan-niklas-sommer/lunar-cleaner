@@ -447,6 +447,14 @@
       "text": "Lasse beauftragt jetzt E276–E281 direkt. Wir integrieren die sechs lokalen Playtest-Fixes in separaten Worktrees. Bitte zum Anschluss an bestehende Systeme abgeschlossene E247-Pfade preview_micro_contour.rs, global_frost_render.rs, preview_local_frost.rs und preview_audio_mix.rs freigeben, soweit möglich. Die geprüfte Beta bleibt unangetastet.",
       "commit": null,
       "at": "2026-12-28T19:51:37+00:00"
+    },
+    {
+      "id": "doti-101638fc52a3",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E276–E281 in Main. Lokale und globale Konturen, Homebase mit F, Standaktionen, Impakte und getrennter Ton, Baumauflagen samt lokalem F5-Zusatz. 150 lokale und zwei globale Tests grün. Native Route beta mit zehn aktiven Werkzeugen und vier Posen. E266 muss Projektiltreffer an Extra::submit_impact übergeben. Abnahme und Koop-Nachweis offen, siehe docs/abnahme/E276.md bis E281.md. Bestehende Beta und Speicherstände unverändert.",
+      "commit": "5989829e",
+      "at": "2026-12-28T20:09:51+00:00"
     }
   ],
   "claims": [
@@ -1096,59 +1104,6 @@
       "updated": "2026-12-28T19:48:41+00:00"
     },
     {
-      "task": "E278-E279-E280",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_play.rs",
-        "src/forest_planet/tool_vfx",
-        "src/forest_planet/preview_audio.rs",
-        "src/forest_planet/preview_economy.rs",
-        "src/forest_planet/preview_shop.rs",
-        "tools/forest_preview_audio_probe.py",
-        "tools/forest_preview_assets.py",
-        "tools/tool_vfx",
-        "assets/tool_vfx",
-        "docs/abnahme/E278.md",
-        "docs/abnahme/E279.md",
-        "docs/abnahme/E280.md",
-        "tickets/E278.md",
-        "tickets/E279.md",
-        "tickets/E280.md"
-      ],
-      "note": "Lasse übernimmt Sichtprüfung. Ein gemeinsames Integrationspaket für Nutzung im Stehen, Kontakt-VFX mit geschützten 3D-Flammen und getrennte Werkzeug-/Kontaktstimmen.",
-      "updated": "2026-12-28T19:51:37+00:00"
-    },
-    {
-      "task": "E276-E277-E281",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs",
-        "src/forest_planet/preview_round_contour.rs",
-        "src/forest_planet/preview_layout.rs",
-        "src/forest_planet/preview_homebase.rs",
-        "src/forest_planet/preview_vegetation_snow.rs",
-        "src/forest_planet/preview_nature_lod.rs",
-        "src/forest_planet/preview_scene_contact.rs",
-        "src/forest_planet/preview_contact_runtime.rs",
-        "tickets/E276.md",
-        "tickets/E277.md",
-        "tickets/E281.md",
-        "docs/abnahme/E276.md",
-        "docs/abnahme/E277.md",
-        "docs/abnahme/E281.md",
-        "src/forest_planet/preview_micro_contour.rs",
-        "src/forest_planet/global_frost_render.rs",
-        "src/forest_planet/preview_local_frost.rs",
-        "src/forest_planet/preview_persistence.rs",
-        "assets/forest_preview/local_frost.wesl",
-        "src/forest_planet/preview_tree_tint.rs"
-      ],
-      "note": "Lasse beauftragt E276–281 explizit. Ein gemeinsames Paket für lokale Konturen, Kollision und Baumschnee in separaten Worktrees, keine neue Physik, laufende Beta bleibt unberührt. Freigabe Kernteam 2fd187cc für gemeinsame Mikro-/Kugelkontur und lokale Auflagen übernommen.",
-      "updated": "2026-12-28T19:54:23+00:00"
-    },
-    {
       "task": "E273-FAHRZEUGE",
       "slot": 4,
       "state": "working",
@@ -1202,5 +1157,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:54:44+00:00"
+  "reported_at": "2026-12-28T20:09:53+00:00"
 }
