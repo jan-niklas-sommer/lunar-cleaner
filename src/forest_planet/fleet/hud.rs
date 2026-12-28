@@ -1,0 +1,602 @@
+//! Read-only fleet instruments. Lunex supplies the safe rectangle for every card.
+use super::*;
+use bevy_lunex::prelude::{Ab, Dimension, Rl, UiLayout, UiLayoutRoot};
+
+const INK: Color = Color::srgb_u8(25, 62, 65);
+const PAPER: Color = Color::srgb_u8(255, 242, 207);
+const GOLD: Color = Color::srgb_u8(249, 194, 115);
+const MINT: Color = Color::srgb_u8(168, 229, 199);
+const RUST: Color = Color::srgb_u8(131, 64, 35);
+
+#[derive(Component)]
+pub(super) struct Viewport;
+#[derive(Component)]
+pub(super) struct Safe;
+#[derive(Component, Clone, Copy)]
+pub(super) enum Dock {
+    Wallet,
+    Instrument,
+    Guide,
+    Message,
+    Garage,
+}
+impl Dock {
+    fn size(self) -> Vec2 {
+        match self {
+            Self::Wallet => Vec2::new(252., 109.),
+            Self::Instrument => Vec2::new(344., 108.),
+            Self::Guide => Vec2::new(880., 69.),
+            Self::Message => Vec2::new(634., 46.),
+            Self::Garage => Vec2::new(884., 542.),
+        }
+    }
+}
+#[derive(Component)]
+pub(super) enum Label {
+    Wallet,
+    Area,
+    Speed,
+    Name,
+    Meter,
+    Guide,
+    Keys,
+    Message,
+    Account,
+    Action,
+    Selection,
+    Status(usize),
+}
+#[derive(Component)]
+pub(super) enum Tint {
+    Battery,
+    Tier(usize),
+}
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> Node {
+    Node {
+        position_type: PositionType::Absolute,
+        left: px(x),
+        top: px(y),
+        width: px(w),
+        height: px(h),
+        ..default()
+    }
+}
+
+fn panel(c: &mut Commands, dock: Dock, color: Color) -> Entity {
+    let v = dock.size();
+    c.spawn((
+        dock,
+        Pickable::IGNORE,
+        Visibility::Hidden,
+        GlobalZIndex(10),
+        BackgroundColor(color),
+        Node {
+            border_radius: BorderRadius::all(px(20.)),
+            ..rect(0., 0., v.x, v.y)
+        },
+    ))
+    .id()
+}
+
+fn swatch(c: &mut Commands, p: Entity, box_: [f32; 4], color: Color) -> Entity {
+    let [x, y, w, h] = box_;
+    c.spawn((
+        ChildOf(p),
+        Pickable::IGNORE,
+        BackgroundColor(color),
+        Node {
+            border_radius: BorderRadius::all(px(11.)),
+            ..rect(x, y, w, h)
+        },
+    ))
+    .id()
+}
+struct Fonts {
+    bold: Handle<Font>,
+    regular: Handle<Font>,
+}
+impl Fonts {
+    #[allow(clippy::too_many_arguments)]
+    fn line(
+        &self,
+        c: &mut Commands,
+        p: Entity,
+        label: Option<Label>,
+        value: &str,
+        bounds: [f32; 3],
+        size: f32,
+        bold: bool,
+        color: Color,
+    ) {
+        let [x, y, w] = bounds;
+        let face = if bold { &self.bold } else { &self.regular };
+        let mut line = c.spawn((
+            ChildOf(p),
+            Pickable::IGNORE,
+            Text::new(value),
+            TextLayout::no_wrap(),
+            TextFont {
+                font: face.clone().into(),
+                ..TextFont::from_font_size(size)
+            },
+            TextColor(color),
+            Node {
+                overflow: Overflow::clip(),
+                ..rect(x, y, w, size * 1.5)
+            },
+        ));
+        if let Some(key) = label {
+            line.insert(key);
+        }
+    }
+}
+
+pub(super) fn setup(mut c: Commands, assets: Res<AssetServer>, f: Res<Fleet>) {
+    c.spawn((
+        Viewport,
+        UiLayoutRoot::new_2d(),
+        Dimension::from((1280., 720.)),
+        Pickable::IGNORE,
+    ))
+    .with_child((
+        Safe,
+        UiLayout::boundary()
+            .pos1(Ab(16.))
+            .pos2(Rl(100.) - Ab(16.))
+            .pack(),
+        Pickable::IGNORE,
+    ));
+    let font = Fonts {
+        bold: assets.load("fonts/FiraSans-Bold.ttf"),
+        regular: assets.load("fonts/FiraSans-Regular.ttf"),
+    };
+    let art = |c: &mut Commands, p: Entity, key: &str, node: Node| {
+        c.spawn((
+            ChildOf(p),
+            Pickable::IGNORE,
+            node,
+            ImageNode::new(assets.load(format!("studio/cozy/hud/{key}.png"))),
+        ));
+    };
+    let p = panel(&mut c, Dock::Wallet, Color::NONE);
+    art(&mut c, p, "price", rect(7., 73., 235., 34.));
+    art(&mut c, p, "pouch", rect(0., 0., 252., 78.));
+    font.line(
+        &mut c,
+        p,
+        None,
+        "WALDPLANET    /    KONTO",
+        [78., 15., 156.],
+        12.,
+        true,
+        INK,
+    );
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Wallet),
+        "",
+        [77., 31., 163.],
+        22.,
+        true,
+        INK,
+    );
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Area),
+        "",
+        [35., 81., 205.],
+        14.,
+        true,
+        RUST,
+    );
+    let p = panel(&mut c, Dock::Instrument, Color::NONE);
+    art(&mut c, p, "instrument", rect(0., 0., 344., 108.));
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Speed),
+        "",
+        [29., 35., 60.],
+        21.,
+        true,
+        INK,
+    );
+    font.line(&mut c, p, None, "km/h", [31., 60., 57.], 13., true, RUST);
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Name),
+        "",
+        [107., 18., 222.],
+        18.,
+        true,
+        PAPER,
+    );
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Meter),
+        "",
+        [107., 45., 222.],
+        15.,
+        true,
+        MINT,
+    );
+    let bar = swatch(&mut c, p, [109., 74., 187., 8.], MINT);
+    c.entity(bar).insert(Tint::Battery);
+    let p = panel(&mut c, Dock::Guide, INK);
+    swatch(&mut c, p, [13., 12., 5., 45.], GOLD);
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Guide),
+        "",
+        [33., 10., 832.],
+        17.,
+        true,
+        PAPER,
+    );
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Keys),
+        "",
+        [33., 37., 832.],
+        15.,
+        false,
+        MINT,
+    );
+    let p = panel(&mut c, Dock::Message, PAPER);
+    swatch(&mut c, p, [12., 10., 6., 26.], GOLD);
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Message),
+        "",
+        [31., 12., 591.],
+        17.,
+        true,
+        RUST,
+    );
+
+    let p = panel(&mut c, Dock::Garage, INK);
+    font.line(
+        &mut c,
+        p,
+        None,
+        "Fahrzeughalle",
+        [29., 19., 342.],
+        30.,
+        true,
+        PAPER,
+    );
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Account),
+        "",
+        [545., 29., 313.],
+        19.,
+        true,
+        GOLD,
+    );
+    for (x, w, s) in [
+        (31., 232., "STUFE   /   FAHRZEUG"),
+        (309., 96., "SPUR"),
+        (412., 114., "MAX. FLÄCHE"),
+        (553., 114., "PREIS"),
+        (696., 154., "GARAGE"),
+    ] {
+        font.line(&mut c, p, None, s, [x, 74., w], 13., true, MINT);
+    }
+    for (i, tier) in f.profiles.tiers.iter().enumerate() {
+        let row = swatch(&mut c, p, [16., 99. + i as f32 * 64., 852., 59.], PAPER);
+        c.entity(row).insert(Tint::Tier(i));
+        swatch(&mut c, row, [12., 11., 36., 36.], INK);
+        font.line(
+            &mut c,
+            row,
+            None,
+            &(i + 1).to_string(),
+            [25., 17., 20.],
+            19.,
+            true,
+            PAPER,
+        );
+        font.line(
+            &mut c,
+            row,
+            None,
+            &tier.name,
+            [62., 6., 221.],
+            20.,
+            true,
+            INK,
+        );
+        font.line(
+            &mut c,
+            row,
+            None,
+            &tier.device,
+            [63., 31., 226.],
+            14.,
+            false,
+            RUST,
+        );
+        font.line(
+            &mut c,
+            row,
+            None,
+            &format!("{:.1} m", tier.width_m).replace('.', ","),
+            [293., 17., 93.],
+            18.,
+            true,
+            INK,
+        );
+        font.line(
+            &mut c,
+            row,
+            None,
+            &format!("{:.0} m²/s", tier.area_m2_s()),
+            [396., 17., 135.],
+            18.,
+            true,
+            INK,
+        );
+        font.line(
+            &mut c,
+            row,
+            None,
+            &format!("{:.0} €", tier.price),
+            [537., 17., 133.],
+            18.,
+            true,
+            INK,
+        );
+        font.line(
+            &mut c,
+            row,
+            Some(Label::Status(i)),
+            "",
+            [680., 17., 157.],
+            17.,
+            true,
+            RUST,
+        );
+    }
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Selection),
+        "",
+        [31., 435., 823.],
+        17.,
+        true,
+        PAPER,
+    );
+    swatch(&mut c, p, [27., 472., 831., 49.], GOLD);
+    font.line(
+        &mut c,
+        p,
+        Some(Label::Action),
+        "",
+        [45., 485., 798.],
+        17.,
+        true,
+        INK,
+    );
+}
+
+fn notice(f: &Fleet, play: &GlobePlay, pilot: &Pilot, ready: bool) -> String {
+    if play.fatal_visual {
+        return play.status.clone();
+    }
+    if !ready {
+        return "Wald und Schneedecke werden geladen …".into();
+    }
+    if f.recall > 0. {
+        return format!(
+            "Rückkehr zur Basis   ·   {:.0} %",
+            100. * f.recall / f.profiles.station_recall_s
+        );
+    }
+    if !f.msg.is_empty() {
+        if f.gamepad {
+            return f
+                .msg
+                .replace("R halten", "Select halten")
+                .replace("R zur Basis", "Select zur Basis")
+                .replace("L zum Laden", "Steuerkreuz hoch zum Laden")
+                .replace("Strg", "LB")
+                .replace("R für Rückholung", "Select für Rückholung");
+        }
+        return f.msg.clone();
+    }
+    if !pilot.captured && !f.menu {
+        return if f.gamepad {
+            "Linken Stick bewegen, um fortzufahren"
+        } else {
+            "Ins Spiel klicken, um fortzufahren"
+        }
+        .into();
+    }
+    if f.driven && !f.menu {
+        let t = &f.profiles.tiers[f.index.unwrap_or(f.choice)];
+        if f.altitude > t.work_altitude_m && f.work.mode != Mode::Off {
+            return format!("Zum Heizen auf höchstens {:.1} m sinken", t.work_altitude_m)
+                .replace('.', ",");
+        }
+    } else if !f.menu {
+        return play.status.clone();
+    }
+    String::new()
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub(super) fn paint(
+    f: Res<Fleet>,
+    play: Res<GlobePlay>,
+    pilot: Res<Pilot>,
+    stream: Res<GlobalStreamRender>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    scale: Res<UiScale>,
+    mut viewport: Single<&mut Dimension, (With<Viewport>, Without<Safe>)>,
+    safe: Single<&Dimension, With<Safe>>,
+    old: Query<&ChildOf, With<GlobalHud>>,
+    mut original: Query<&mut Node, (Without<Dock>, Without<Tint>)>,
+    mut cards: Query<(&Dock, &mut Node, &mut Visibility, &mut UiTransform), Without<Tint>>,
+    mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor), Without<Dock>>,
+    mut lines: Query<(&Label, &mut Text)>,
+) {
+    for parent in &old {
+        if let Ok(mut n) = original.get_mut(parent.parent()) {
+            let display = if play.shop {
+                Display::Flex
+            } else {
+                Display::None
+            };
+            if n.display != display {
+                n.display = display;
+            }
+        }
+    }
+    let size = Vec2::new(window.width(), window.height()) / scale.0.max(0.01);
+    if size.min_element() <= 0. {
+        return;
+    }
+    if ***viewport != size {
+        ***viewport = size;
+    }
+    let extent = Vec2::new(safe.x, safe.y);
+    let margin = if extent.min_element() > 0. {
+        ((size - extent) * 0.5).clamp(Vec2::ZERO, Vec2::splat(32.))
+    } else {
+        Vec2::splat(16.)
+    };
+    let usable = size - 2. * margin;
+    let zoom = (usable.x / 884.).min(usable.y / 665.).clamp(0.1, 1.65);
+    let msg = notice(
+        &f,
+        &play,
+        &pilot,
+        stream.observers_ready() && play.snow_ready,
+    );
+    for (d, mut node, mut vis, mut transform) in &mut cards {
+        let show = !play.shop
+            && match d {
+                Dock::Garage => f.menu,
+                Dock::Instrument => !f.menu && f.driven,
+                Dock::Message => !f.menu && !msg.is_empty(),
+                _ => !f.menu,
+            };
+        vis.set_if_neq(if show {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+        if !show {
+            continue;
+        }
+        let unscaled = d.size();
+        let card = unscaled * zoom;
+        let pos = match d {
+            Dock::Wallet => margin,
+            Dock::Instrument => Vec2::new(size.x - margin.x - card.x, margin.y),
+            Dock::Garage => (size - card) * 0.5,
+            Dock::Guide => Vec2::new((size.x - card.x) * 0.5, size.y - margin.y - card.y),
+            Dock::Message => Vec2::new((size.x - card.x) * 0.5, margin.y + 115. * zoom),
+        } + (card - unscaled) * 0.5;
+        let xy = (px(pos.x.round()), px(pos.y.round()));
+        if (node.left, node.top) != xy {
+            (node.left, node.top) = xy;
+        }
+        transform.set_if_neq(UiTransform::from_scale(Vec2::splat(zoom)));
+    }
+    if play.shop {
+        return;
+    }
+    let i = f.index.unwrap_or(f.choice);
+    let t = &f.profiles.tiers[i];
+    let choice = &f.profiles.tiers[f.choice];
+    let fraction = (f.garage.battery[i] / t.capacity_kwh).clamp(0., 1.);
+    for (k, mut node, mut bg) in &mut tints {
+        let color = match k {
+            Tint::Tier(j) => {
+                if *j == f.choice {
+                    GOLD
+                } else {
+                    PAPER
+                }
+            }
+            Tint::Battery => {
+                let width = px(187. * fraction as f32);
+                if node.width != width {
+                    node.width = width;
+                }
+                if f.work.active { GOLD } else { MINT }
+            }
+        };
+        if bg.0 != color {
+            bg.0 = color;
+        }
+    }
+    let key = |kb: &'static str, pad: &'static str| if f.gamepad { pad } else { kb };
+    let wallet = if play.economy.sandbox() {
+        "Freies Spiel".into()
+    } else {
+        format!("{:.2} €", f.funds(&play.economy)).replace('.', ",")
+    };
+    for (k, mut text) in &mut lines {
+        let garage = matches!(
+            k,
+            Label::Status(_) | Label::Selection | Label::Action | Label::Account
+        );
+        if garage != f.menu {
+            continue;
+        }
+        let value=match k {
+            Label::Wallet=>wallet.clone(),
+            Label::Area=>format!("{:.1} m² schneefrei",play.economy.area()).replace('.',","),
+            Label::Account=>format!("Spielkonto     {wallet}"),
+            Label::Speed=>format!("{:.0}",f.speed.abs()*3.6),
+            Label::Name=>format!("{} · {}",t.name,if f.charging{"Lädt"}else{f.work.mode.name()}),
+            Label::Meter=>format!("Akku {:.0} %   ·   {:.1} m²/s",100.*fraction,if f.work.active {f.rate}else{0.}).replace('.',","),
+            Label::Message=>msg.clone(),
+            Label::Status(j)=>if f.driven&&f.index==Some(*j){"Im Einsatz"}
+                else if f.garage.owned[*j]{"Startklar"}
+                else if *j>0&&!f.garage.owned[*j-1]{"Gesperrt"}else{"Zum Kauf"}.into(),
+            Label::Selection if !msg.is_empty()=>msg.clone(),
+            Label::Selection=>format!("{}    ·    Arbeitstempo {:.0} km/h    ·    Akku {:.1} kWh    ·    Heizung {:.0} kW",
+                choice.name,choice.work_speed_m_s*3.6,choice.capacity_kwh,choice.heat_kw).replace('.',","),
+            Label::Action=>format!("{}   wählen        {}   {}        {}   schließen",
+                key("1–5 oder Pfeiltasten","Steuerkreuz"),key("Enter","A"),
+                if f.garage.owned[f.choice]{"einsteigen"}else{"kaufen und einsteigen"},key("Esc","B")),
+            Label::Guide if !f.driven=>format!("{}     ·     {} Garage     ·     {} einsteigen     ·     {} halten für Rückkehr",
+                play.economy.selected().name,key("G","Start"),key("F","X"),key("R","Select")),
+            Label::Keys if !f.driven=>key(
+                "WASD laufen     ·     Linke Maustaste heizen     ·     B Werkzeuge     ·     Esc Maus lösen",
+                "Start öffnet die Fahrzeughalle     ·     Steuerkreuz wählen     ·     A einsteigen").into(),
+            Label::Guide=>{
+                let action=match (f.work.mode,i==UFO) {
+                    (Mode::Off,_)=>key("M Automatik starten","Y Automatik starten"),
+                    (Mode::Auto,_)=>key("M zu Manuell","Y zu Manuell"),
+                    (Mode::Manual,true)=>key("Linke Maustaste halten zum Heizen","RT halten zum Heizen"),
+                    (Mode::Manual,false)=>key("Maus zielen, links halten","Rechter Stick zielen, RT halten"),
+                };
+                let altitude=if t.climb_m_s>0. {format!("    ·    {:.1} m Höhe",f.altitude).replace('.',",")}else{String::new()};
+                format!("{}    ·    {}    ·    {} aus{}",t.device,action,key("X","Kreuz runter"),altitude)
+            }
+            Label::Keys=>{
+                let climb=if t.climb_m_s>0.{key("  ·  Leertaste/Strg Höhe","  ·  RB/LB Höhe")}else{""};
+                format!("{}{}  ·  {} Modus  ·  {} laden  ·  {} aussteigen  ·  {} Garage  ·  {} halten zur Basis",
+                    key("WASD","L-Stick"),climb,key("M","Y"),key("L","Kreuz hoch"),key("F","X"),key("G","Start"),key("R","Select"))
+            }
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+}

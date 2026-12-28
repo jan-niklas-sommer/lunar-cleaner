@@ -1,0 +1,474 @@
+//! Optional native vehicle seat inside the spherical game. The foot controller,
+//! streamer, economy and frost surface live for the whole session.
+use super::*;
+use crate::fleet_profiles::{FleetProfiles, VehicleProfile};
+mod art;
+mod audio;
+mod drive;
+mod hud;
+mod joints;
+mod save;
+mod snow;
+mod work;
+pub(super) use art::Rig;
+pub(super) use snow::mask;
+use work::*;
+
+#[derive(Resource)]
+pub(super) struct Fleet {
+    profiles: FleetProfiles,
+    garage: Garage,
+    work: Work,
+    home: DVec3,
+    home_heading: DVec3,
+    dir: DVec3,
+    heading: DVec3,
+    index: Option<usize>,
+    driven: bool,
+    speed: f64,
+    steer: f64,
+    spin: f64,
+    altitude: f64,
+    menu: bool,
+    choice: usize,
+    recall: f64,
+    orbit: f64,
+    tilt: f64,
+    charging: bool,
+    msg: String,
+    gamepad: bool,
+    travel: f64,
+    demo: Option<PathBuf>,
+    demo_time: f64,
+    demo_shot: bool,
+    saved_at: f64,
+    dirty: bool,
+    elapsed: f64,
+    measured: f64,
+    rate: f64,
+}
+impl Fleet {
+    pub fn new(profiles: FleetProfiles, home: DVec3, heading: DVec3, sandbox: bool) -> Self {
+        Self {
+            garage: Garage::new(&profiles, sandbox),
+            profiles,
+            work: Work::default(),
+            demo: if sandbox {
+                std::env::var_os("FOREST_FLEET_PROOF").map(PathBuf::from)
+            } else {
+                None
+            },
+            demo_time: 0.,
+            demo_shot: false,
+            home,
+            home_heading: heading,
+            dir: home,
+            heading,
+            index: sandbox.then_some(0),
+            driven: sandbox,
+            speed: 0.,
+            steer: 0.,
+            spin: 0.,
+            altitude: 0.,
+            menu: false,
+            choice: 0,
+            recall: 0.,
+            orbit: 0.,
+            tilt: 0.,
+            charging: false,
+            msg: String::new(),
+            gamepad: false,
+            travel: 0.,
+            saved_at: 0.,
+            dirty: false,
+            elapsed: 0.,
+            measured: 0.,
+            rate: 0.,
+        }
+    }
+    pub fn funds(&self, e: &ForestEconomy) -> f64 {
+        self.garage.available(e)
+    }
+    pub fn restore(&mut self, play: &mut GlobePlay) -> Result<(), String> {
+        save::restore(self, play)
+    }
+    pub fn install(app: &mut App) {
+        app.add_plugins(bevy_lunex::prelude::UiLunexPlugins)
+            .add_systems(Startup, (hud::setup, art::setup))
+            .add_systems(
+                Update,
+                (
+                    art::present,
+                    joints::animate,
+                    art::effects,
+                    audio::sound,
+                    hud::paint,
+                    save::checkpoint,
+                    proof,
+                )
+                    .chain()
+                    .after(globe_hud),
+            );
+    }
+    fn near(&self, pos: DVec3) -> bool {
+        arc(self.home, pos) <= self.profiles.service_radius_m
+    }
+    fn station(&self, pos: DVec3, play: &GlobePlay) -> bool {
+        play.economy.sandbox() || self.near(pos)
+    }
+    fn board(&mut self, i: usize, pilot: &Pilot, play: &GlobePlay) -> Result<(), String> {
+        if !self.station(pilot.dir, play) {
+            return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
+        }
+        self.garage.buy(&self.profiles, &play.economy, i)?;
+        if self.index != Some(i) || !self.driven {
+            self.dir = pilot.dir;
+            self.heading = pilot.heading;
+            if self.near(pilot.dir) {
+                self.dir = self.home;
+                self.heading = self.home_heading
+            }
+            self.altitude = if i == UFO || i == PLANE && play.economy.sandbox() {
+                self.profiles.tiers[i].work_altitude_m
+            } else {
+                0.
+            };
+        }
+        self.menu = false;
+        self.choice = i;
+        self.driven = true;
+        self.index = Some(i);
+        self.reset();
+        self.dirty = true;
+        Ok(())
+    }
+    fn reset(&mut self) {
+        self.speed = 0.;
+        self.steer = 0.;
+        self.work.switch(Mode::Off);
+        self.charging = false;
+        self.orbit = 0.;
+        self.tilt = 0.;
+        self.recall = 0.;
+        self.msg.clear();
+        self.rate = 0.;
+        self.measured = 0.;
+        self.elapsed = 0.;
+    }
+    fn dismount(&mut self, world: &WorldView, play: &mut GlobePlay) -> Result<(), String> {
+        let i = self.index.unwrap();
+        if self.altitude > self.profiles.clearance_m {
+            return Err("Erst mit Strg landen • R zur Basis".into());
+        }
+        if self.speed.abs() > movement_settings().walk_speed_m_s {
+            return Err("Erst abbremsen".into());
+        }
+        let right = self.heading.cross(self.dir);
+        for side in [-right, right, -self.heading, self.heading] {
+            let at = step_dir(self.dir, side, self.profiles.entry_radius_m);
+            if world.support.walkable_ground(&world.terrain, at).is_none()
+                || world.woody.iter().any(|q| arc(*q, at) < 0.55)
+            {
+                continue;
+            }
+            play.runtime = GlobalGameplayRuntime::new(
+                &world.terrain,
+                &world.support,
+                at,
+                tangent(self.dir, at),
+                -0.07,
+                movement_settings(),
+                SNOW_M,
+            )?;
+            self.driven = false;
+            self.reset();
+            self.choice = i;
+            self.dirty = true;
+            return Ok(());
+        }
+        Err("Ausgang versperrt • R für Rückholung halten".into())
+    }
+
+    /// Return true while the seat owns the input. Foot tools cannot heat in
+    /// that frame, including a garage change or station recall.
+    #[allow(clippy::too_many_arguments)]
+    pub fn control(
+        &mut self,
+        play: &mut GlobePlay,
+        pilot: &mut Pilot,
+        world: &WorldView,
+        stream: &mut GlobalStreamRender,
+        camera: &mut Transform,
+        keys: &ButtonInput<KeyCode>,
+        mouse: &ButtonInput<MouseButton>,
+        motion: Vec2,
+        pad: Option<&Gamepad>,
+        cursor: &mut CursorOptions,
+        dt: f64,
+        focused: bool,
+    ) -> bool {
+        use GamepadButton as B;
+        use KeyCode::*;
+        let dt = dt.min(movement_settings().max_dt_s);
+        let hit = |k, b| keys.just_pressed(k) || pad.is_some_and(|p| p.just_pressed(b));
+        let button = |b| pad.is_some_and(|p| p.pressed(b));
+        let l = pad.map(Gamepad::left_stick).unwrap_or_default();
+        let r = pad.map(Gamepad::right_stick).unwrap_or_default();
+        if self.demo.is_some() {
+            pilot.captured = true;
+            if stream.observers_ready() && world.center.is_some() && play.snow_ready {
+                self.demo_time += dt;
+                let i = self.index.unwrap();
+                if self.demo_time > 0.85 && self.work.mode == Mode::Off {
+                    self.work.switch(Mode::Auto)
+                }
+                let drive = if self.demo_time > 0.85 { 1. } else { 0. };
+                self.orbit = if i == UFO { -0.4 } else { 1.04 };
+                self.step(play, world, stream, Controls { drive, ..default() }, dt)
+                    .expect("fleet work");
+            }
+            self.camera(world, pilot, stream, camera, play);
+            return true;
+        }
+        if !focused {
+            pilot.captured = false;
+            cursor.visible = true;
+            cursor.grab_mode = CursorGrabMode::None;
+            self.menu = false;
+            self.work.stop();
+            self.speed = 0.;
+            return self.driven;
+        }
+        if keys.get_just_pressed().next().is_some() || mouse.just_pressed(MouseButton::Left) {
+            self.gamepad = false
+        }
+        if l != Vec2::ZERO
+            || r != Vec2::ZERO
+            || pad.is_some_and(|p| p.get_just_pressed().next().is_some())
+        {
+            self.gamepad = true
+        }
+        let digit = [Digit1, Digit2, Digit3, Digit4, Digit5]
+            .iter()
+            .position(|k| keys.just_pressed(*k));
+        if !play.shop
+            && (keys.just_pressed(KeyW)
+                || keys.just_pressed(KeyM)
+                || self.gamepad
+                || mouse.just_pressed(MouseButton::Left)
+                || digit.is_some()
+                || keys.just_pressed(KeyG)
+                || keys.just_pressed(KeyF))
+        {
+            pilot.captured = true;
+            cursor.visible = false;
+            cursor.grab_mode = CursorGrabMode::Locked;
+        }
+        if keys.just_pressed(Escape) || pad.is_some_and(|p| p.just_pressed(B::East)) {
+            if self.menu {
+                self.menu = false;
+                self.msg.clear()
+            } else {
+                pilot.captured = false;
+                cursor.visible = true;
+                cursor.grab_mode = CursorGrabMode::None
+            }
+            self.work.stop();
+            self.speed = 0.;
+            return self.driven;
+        }
+        if play.shop {
+            return false;
+        }
+        let ready = world.center.is_some()
+            && stream.observers_ready()
+            && play.snow_ready
+            && !play.fatal_visual;
+        if hit(KeyG, B::Start) {
+            self.menu = !self.menu;
+            self.msg.clear();
+            self.work.stop();
+            self.speed = 0.;
+            self.choice = self.index.unwrap_or(0);
+        }
+        if let Some(i) = digit {
+            self.choice = i;
+            if play.economy.sandbox() && !self.menu {
+                if let Err(e) = self.board(i, pilot, play) {
+                    self.msg = e
+                }
+            } else {
+                self.menu = true
+            }
+        }
+        if self.menu {
+            self.work.stop();
+            self.speed = 0.;
+            if hit(ArrowUp, B::DPadUp) {
+                self.choice = (self.choice + 4) % 5;
+                self.msg.clear()
+            }
+            if hit(ArrowDown, B::DPadDown) {
+                self.choice = (self.choice + 1) % 5;
+                self.msg.clear()
+            }
+            if hit(Enter, B::South) {
+                if let Err(e) = self.board(self.choice, pilot, play) {
+                    self.msg = e
+                }
+            }
+            if self.menu {
+                return true;
+            }
+        } else if hit(KeyF, B::West) {
+            if self.driven {
+                if let Err(e) = self.dismount(world, play) {
+                    self.msg = e
+                }
+            } else if self.index.is_some()
+                && arc(self.dir, pilot.dir)
+                    <= self.profiles.entry_radius_m + movement_settings().max_substep_distance_m
+            {
+                self.reset();
+                self.driven = true;
+            } else {
+                self.menu = true;
+                return true;
+            }
+        }
+        if pilot.captured && (keys.pressed(KeyR) || button(B::Select)) {
+            self.work.stop();
+            self.speed = 0.;
+            self.recall += dt;
+            if self.recall >= self.profiles.station_recall_s {
+                self.dir = self.home;
+                self.heading = self.home_heading;
+                self.altitude = 0.;
+                self.reset();
+                if self.index.is_some() {
+                    self.driven = true
+                } else if let Ok(rt) = GlobalGameplayRuntime::new(
+                    &world.terrain,
+                    &world.support,
+                    self.home,
+                    self.heading,
+                    -0.07,
+                    movement_settings(),
+                    SNOW_M,
+                ) {
+                    play.runtime = rt
+                }
+            }
+            if self.recall > 0. {
+                return true;
+            }
+        } else {
+            self.recall = 0.
+        }
+        if !self.driven {
+            return false;
+        }
+        play.valid_contact = false;
+        let i = self.index.unwrap();
+        if hit(KeyM, B::North) {
+            self.work.switch(self.work.mode.next());
+            self.msg.clear()
+        }
+        if hit(KeyX, B::DPadDown) {
+            self.work.switch(Mode::Off);
+            self.msg.clear()
+        }
+        if hit(KeyL, B::DPadUp) {
+            self.charging = !self.charging && self.station(self.dir, play);
+            self.msg = if self.station(self.dir, play) {
+                String::new()
+            } else {
+                "Laden an der Basis • R halten".into()
+            };
+            self.work.switch(Mode::Off);
+        }
+        let axis = |a, b| f64::from(keys.pressed(a) as i32 - keys.pressed(b) as i32);
+        let view = mouse.pressed(MouseButton::Right)
+            || button(B::RightThumb)
+            || self.work.mode != Mode::Manual
+            || i == UFO;
+        let mouse_delta = motion.as_dvec2() * 0.0025;
+        let slew = self.profiles.manual_slew_rad_s * dt;
+        if pilot.captured && view {
+            self.orbit += mouse_delta.x + r.x as f64 * slew;
+            self.tilt = (self.tilt + mouse_delta.y - r.y as f64 * slew).clamp(-0.25, 0.82);
+        }
+        if hit(KeyC, B::LeftThumb) {
+            self.orbit = 0.;
+            self.tilt = 0.
+        }
+        let mut input = Controls {
+            drive: (axis(KeyW, KeyS) + l.y as f64).clamp(-1., 1.),
+            steer: (axis(KeyD, KeyA) + l.x as f64).clamp(-1., 1.),
+            climb: (axis(Space, ControlLeft)
+                + f64::from(button(B::RightTrigger) as i32 - button(B::LeftTrigger) as i32))
+            .clamp(-1., 1.),
+            manual: mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left)
+                || button(B::RightTrigger2),
+            lateral: axis(ArrowRight, ArrowLeft),
+            reach: axis(ArrowUp, ArrowDown),
+        };
+        if !view && slew > 0. {
+            input.lateral += mouse_delta.x / slew + r.x as f64;
+            input.reach += -mouse_delta.y / slew + r.y as f64;
+        }
+        let enabled = pilot.captured && ready;
+        if !enabled {
+            self.work.stop();
+            self.speed = 0.;
+            self.steer = 0.;
+            self.rate = 0.;
+        } else if let Err(e) = self.step(play, world, stream, input, dt) {
+            self.work.switch(Mode::Off);
+            self.msg = e;
+            self.speed = 0.;
+        }
+        play.economy.tick_heat(dt, false, false);
+        self.camera(world, pilot, stream, camera, play);
+        true
+    }
+}
+fn proof(
+    mut c: Commands,
+    mut f: ResMut<Fleet>,
+    play: Res<GlobePlay>,
+    pilot: Res<Pilot>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let Some(out) = f.demo.clone() else { return };
+    let i = f.index.unwrap();
+    if f.demo_time > 0.62 && f.demo_time < 0.85 && !f.demo_shot {
+        std::fs::create_dir_all(&out).unwrap();
+        c.spawn(Screenshot::primary_window())
+            .observe(save_to_disk(out.join(format!("{}-vorher.png", i + 1))));
+        f.demo_shot = true;
+    }
+    if f.demo_time > 1.82 && f.demo_time < 2.1 && f.demo_shot {
+        c.spawn(Screenshot::primary_window())
+            .observe(save_to_disk(out.join(format!("{}-arbeit.png", i + 1))));
+        println!(
+            "FLEET_PROBE id={} area_m2={:.6} rate={:.3} kwh={:.6} contacts={} status={}",
+            f.profiles.tiers[i].id,
+            play.economy.area(),
+            f.rate,
+            f.garage.battery[i],
+            f.work.contacts.len(),
+            play.status
+        );
+        f.demo_shot = false;
+    }
+    if f.demo_time > 2.65 {
+        if i == UFO {
+            exit.write(AppExit::Success);
+            return;
+        }
+        f.board(i + 1, &pilot, &play).unwrap();
+        f.demo_time = 0.;
+        f.demo_shot = false;
+    }
+}

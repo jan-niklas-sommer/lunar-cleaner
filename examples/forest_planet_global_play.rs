@@ -2,6 +2,10 @@
 //! Legacy E244 material/proof routes remain explicit, non-gameplay modes.
 //! Standalone globe sessions do not yet persist or join the local preview.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/fleet/mod.rs"]
+mod fleet;
+#[path = "../src/forest_planet/fleet_profiles.rs"]
+mod fleet_profiles;
 #[path = "../src/forest_planet/global_frost_render.rs"]
 mod global_frost_render;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
@@ -324,6 +328,8 @@ fn main() -> AppExit {
         "choose one proof mode"
     );
     let mut app = App::new();
+    let vehicles =
+        std::env::args().any(|a| a == "--fahrzeuge") && proof.is_none() && game_proof.is_none();
     if proof.is_none() {
         let runtime = GlobalGameplayRuntime::new(
             &terrain,
@@ -335,12 +341,26 @@ fn main() -> AppExit {
             SNOW_M,
         )
         .expect("actual dry globe spawn");
-        let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1");
+        let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1")
+            || vehicles && std::env::args().any(|a| a == "--probefahrt");
         let asset_root = PathBuf::from(&root);
         let economy = ForestEconomy::load(&asset_root, sandbox).expect("forest balancing");
-        app.insert_resource(GlobePlay {
+        let resolution = if vehicles {
+            let profiles = fleet_profiles::FleetProfiles::load(&asset_root).expect("Waldflotte");
+            let resolution = profiles.face_resolution;
+            app.insert_resource(fleet::Fleet::new(
+                profiles,
+                start,
+                tangent(endpoint, start),
+                sandbox,
+            ));
+            resolution
+        } else {
+            FINE_FACE_RESOLUTION
+        };
+        let mut play = GlobePlay {
             runtime,
-            frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).expect("canonical globe frost"),
+            frost: FrostSurface::new(RADIUS, resolution).expect("canonical globe frost"),
             economy,
             dirty: None,
             pending: BTreeSet::new(),
@@ -355,7 +375,14 @@ fn main() -> AppExit {
             status: String::new(),
             fatal_visual: false,
             root: asset_root,
-        });
+        };
+        if vehicles {
+            app.world_mut()
+                .resource_mut::<fleet::Fleet>()
+                .restore(&mut play)
+                .expect("Fahrstand konnte nicht geladen werden – Original bleibt unverändert");
+        }
+        app.insert_resource(play);
         if let Some(out) = game_proof {
             std::fs::create_dir_all(&out).expect("globe gameplay proof folder");
             app.insert_resource(GameplayProof {
@@ -424,7 +451,11 @@ fn main() -> AppExit {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Eisplanet – Waldplanet / Kugel-Streamingprobe (E244)".into(),
+                    title: if vehicles {
+                        "Eisplanet   ·   Waldflotte".into()
+                    } else {
+                        "Eisplanet – Waldplanet / Kugel-Streamingprobe (E244)".into()
+                    },
                     resolution: (1280, 800).into(),
                     present_mode: PresentMode::AutoVsync,
                     ..default()
@@ -451,8 +482,11 @@ fn main() -> AppExit {
         )
             .chain()
             .before(GlobalStreamingRenderSet),
-    )
-    .run()
+    );
+    if vehicles {
+        fleet::Fleet::install(&mut app);
+    }
+    app.run()
 }
 fn setup(
     mut commands: Commands,
@@ -534,8 +568,30 @@ fn pilot_control(
     gameplay: Option<ResMut<GlobePlay>>,
     game_proof: Option<Res<GameplayProof>>,
     scene: SceneContactQuery,
+    mut fleet: Option<ResMut<fleet::Fleet>>,
+    pads: Query<&Gamepad>,
+    window: Single<&Window, With<PrimaryWindow>>,
 ) {
     if let Some(mut play) = gameplay {
+        if let Some(f) = fleet.as_deref_mut()
+            && f.control(
+                &mut play,
+                &mut pilot,
+                &world,
+                &mut stream,
+                &mut camera,
+                &keys,
+                &mouse,
+                motion.delta,
+                pads.iter().next(),
+                &mut cursor,
+                time.delta_secs_f64(),
+                window.focused,
+            )
+        {
+            play.valid_contact = false;
+            return;
+        }
         if game_proof.is_none() {
             if mouse.just_pressed(MouseButton::Left) && !play.shop {
                 pilot.captured = true;
@@ -566,7 +622,15 @@ fn pilot_control(
                 play.shop_cursor = (play.shop_cursor + count - 1) % count;
             }
             if keys.just_pressed(KeyCode::Enter) {
-                action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
+                if let Some(f) = fleet.as_ref()
+                    && !play.economy.sandbox()
+                    && !play.economy.is_owned(play.shop_cursor)
+                    && f.funds(&play.economy) < play.economy.tools()[play.shop_cursor].price
+                {
+                    play.status = "Guthaben reicht nicht".into()
+                } else {
+                    action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
+                }
             }
         }
         let ready = stream.observers_ready() && world.center.is_some();
@@ -1171,6 +1235,9 @@ fn sync_snow(
     mut play: ResMut<GlobePlay>,
     mut snow: ResMut<GlobeSnow>,
     active: Query<(Entity, &GlobalStreamChunkPart)>,
+    fleet: Option<Res<fleet::Fleet>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let grid = stream.state().grid();
     let wanted = active
@@ -1224,6 +1291,7 @@ fn sync_snow(
                 false
             };
             let mut order = (0..geometry.earth.indices.len() / 3).collect::<Vec<_>>();
+            let dirty = dirty && fleet.is_none();
             if dirty {
                 let prior = snow
                     .resident
@@ -1399,12 +1467,31 @@ fn sync_snow(
             Ok((mesh, refined_original)) => {
                 let refined = refined_original.len();
                 let part = mesh.map(|mesh| {
+                    let mut mesh = mesh;
+                    let snow_mat = if fleet.is_some()
+                        && play
+                            .dirty
+                            .as_ref()
+                            .is_some_and(|h| h.intersects_chunk(grid, id).unwrap_or(false))
+                    {
+                        fleet::mask(
+                            &mut mesh,
+                            &mut images,
+                            &mut materials,
+                            &play.frost,
+                            grid,
+                            id,
+                            &world.terrain,
+                        )
+                    } else {
+                        snow.material.clone()
+                    };
                     let handle = meshes.add(mesh);
                     let entity = commands
                         .spawn((
                             Name::new("Canonical opaque globe snow"),
                             Mesh3d(handle.clone()),
-                            MeshMaterial3d(snow.material.clone()),
+                            MeshMaterial3d(snow_mat),
                             Transform::IDENTITY,
                             ChildOf(parent),
                             SceneContactTag::Ignore,
@@ -1482,11 +1569,17 @@ fn globe_hud(
     play: Res<GlobePlay>,
     snow: Res<GlobeSnow>,
     mut hud: Single<&mut Text, With<GlobalHud>>,
+    fleet: Option<Res<fleet::Fleet>>,
 ) {
     let balance = if play.economy.sandbox() {
         "Sandbox".into()
     } else {
-        format!("{:.2} €", play.economy.balance())
+        format!(
+            "{:.2} €",
+            fleet
+                .as_ref()
+                .map_or_else(|| play.economy.balance(), |f| f.funds(&play.economy))
+        )
     };
     let loading = if !stream.observers_ready() || !play.snow_ready {
         " | lädt Terrain/Schnee"

@@ -1,0 +1,326 @@
+use super::*;
+
+pub(super) fn surface(world: &WorldView, frost: &FrostSurface, dir: DVec3) -> DVec3 {
+    let s = world.terrain.sample(dir).expect("unit vehicle direction");
+    let depth = SNOW_M * f64::from(frost.frost_at(dir).unwrap_or_default()) / 255.;
+    dir * (s.ground_radius_m + depth).max(s.water_surface_radius_m.unwrap_or(0.))
+}
+fn allowed(
+    world: &WorldView,
+    q: DVec3,
+    alt: f64,
+    i: usize,
+    p: &VehicleProfile,
+    cfg: &FleetProfiles,
+) -> bool {
+    let Some(s) = world.terrain.sample(q) else {
+        return false;
+    };
+    if alt > cfg.clearance_m {
+        return true;
+    }
+    if i != HOVER
+        && (s.water == terrain::WaterKind::Lake || s.slope_radians().tan() > cfg.max_grade)
+    {
+        return false;
+    }
+    let half = p.front_width_m / 2.;
+    if world
+        .woody
+        .iter()
+        .any(|tree| tree.distance_squared(q) * RADIUS.powi(2) < half.powi(2))
+    {
+        return false;
+    }
+    !world.support.blocked(s.ground_position())
+}
+impl Fleet {
+    pub(super) fn step(
+        &mut self,
+        play: &mut GlobePlay,
+        world: &WorldView,
+        stream: &GlobalStreamRender,
+        input: Controls,
+        dt: f64,
+    ) -> Result<(), String> {
+        let i = self.index.ok_or("Kein Fahrzeug im Sitz")?;
+        let p = &self.profiles.tiers[i];
+        if !self.garage.owned[i] {
+            return Err("Fahrzeug fehlt in der Garage".into());
+        }
+        let mut receipts = Vec::new();
+        if self.charging {
+            if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
+                self.charging = false;
+            } else if self.station(self.dir, play) {
+                self.speed = 0.;
+                self.work.stop();
+                self.dirty = true;
+                if let Err(e) = self.garage.charge(&self.profiles, &play.economy, i, dt) {
+                    self.charging = false;
+                    return Err(e);
+                }
+                self.charging = self.garage.battery[i] < p.capacity_kwh;
+                if !self.charging {
+                    self.msg = "Voll geladen".into()
+                }
+                return Ok(());
+            } else {
+                self.charging = false
+            }
+        }
+        let count = (dt / movement_settings().max_substep_s.min(self.profiles.pulse_s))
+            .ceil()
+            .max(1.) as usize;
+        let h = dt / count as f64;
+        for _ in 0..count {
+            let heating = self.work.heating(input, self.altitude, p);
+            let cap = if heating {
+                p.work_speed_m_s
+            } else {
+                p.travel_speed_m_s
+            };
+            let desired = input.drive * cap;
+            let continuing = self.speed.abs() > f64::EPSILON;
+            let moving = continuing
+                || input.drive != 0.
+                || input.climb != 0. && p.climb_m_s > 0.
+                || self.altitude > 0.
+                || input.steer != 0.;
+            let cost = p.energy_kwh(h, moving, heating);
+            if cost > self.garage.battery[i] {
+                self.speed = 0.;
+                self.work.switch(Mode::Off);
+                self.altitude = (self.altitude - p.climb_m_s * h).max(0.);
+                self.msg = "Akku leer • R zur Basis halten, dann L zum Laden".into();
+                continue;
+            }
+            self.garage.battery[i] -= cost;
+            self.dirty |= cost > 0.;
+            let accel = p.acceleration_m_s2 * h;
+            self.speed += (desired - self.speed).clamp(-accel, accel);
+            if p.climb_m_s > 0. {
+                let climb = if i == PLANE
+                    && self.speed < self.profiles.min_flight_speed_m_s
+                    && input.drive <= 0.
+                {
+                    -1.
+                } else if i == PLANE && self.speed < self.profiles.min_flight_speed_m_s {
+                    input.climb.min(0.)
+                } else {
+                    input.climb
+                };
+                let mut next =
+                    (self.altitude + climb * p.climb_m_s * h).clamp(0., p.max_altitude_m);
+                if (self.altitude - p.work_altitude_m) * (next - p.work_altitude_m) < 0. {
+                    next = p.work_altitude_m
+                }
+                if next >= self.altitude || allowed(world, self.dir, next, i, p, &self.profiles) {
+                    self.altitude = next
+                }
+            }
+            self.steer = input.steer;
+            let authority = if i == HOVER || i == UFO || self.altitude > 0. {
+                1.
+            } else {
+                (self.speed / movement_settings().walk_speed_m_s).clamp(-1., 1.)
+            };
+            let yaw = input.steer * p.turn_rad_s * h * authority;
+            self.heading = tangent(
+                self.heading * yaw.cos() + self.heading.cross(self.dir) * yaw.sin(),
+                self.dir,
+            );
+            let length = self.speed * h;
+            if length != 0. {
+                let next = step_dir(self.dir, self.heading, length);
+                // Sweep the body at substep resolution. The front heaters have
+                // no independent collider or downward ray that can snag a ramp.
+                let leading = if self.speed > 0. {
+                    -p.front_z_m
+                } else {
+                    -p.wheel_base_m / 2.
+                };
+                if allowed(world, next, self.altitude, i, p, &self.profiles)
+                    && allowed(
+                        world,
+                        step_dir(next, self.heading, leading),
+                        self.altitude,
+                        i,
+                        p,
+                        &self.profiles,
+                    )
+                {
+                    self.dir = next;
+                    self.heading = tangent(self.heading, self.dir);
+                    self.travel += length.abs();
+                    self.spin += length;
+                    self.msg.clear();
+                } else {
+                    self.speed = 0.;
+                    self.msg = "Hindernis • zurücksetzen oder abdrehen".into()
+                }
+            }
+            self.work.aim(&self.profiles, input, h);
+            if !heating || !self.work.heating(input, self.altitude, p) {
+                self.work.stop();
+                continue;
+            }
+            self.work.active = true;
+            self.work.carry += h;
+            if self.work.carry + f64::EPSILON >= self.profiles.pulse_s {
+                self.work.carry = (self.work.carry - self.profiles.pulse_s).max(0.);
+                let result = self.work.pulse(
+                    p,
+                    self.dir,
+                    self.heading,
+                    self.profiles.pulse_s,
+                    &mut play.frost,
+                    &mut play.economy,
+                    |_, d, _| receipts.push(d.clone()),
+                    |q| {
+                        world
+                            .terrain
+                            .sample(q)
+                            .is_some_and(|s| s.water != terrain::WaterKind::Lake)
+                    },
+                );
+                if result.is_err() {
+                    for d in receipts.drain(..) {
+                        play.notice_delta(&d, stream)?
+                    }
+                    result?;
+                }
+                if self.work.contacts.is_empty() {
+                    play.zero_receipts += 1;
+                }
+            }
+        }
+        for d in receipts {
+            self.measured += d.newly_thawed_m2;
+            play.total_receipts += 1;
+            if let Err(e) = play.notice_delta(&d, stream) {
+                play.fatal_visual = true;
+                return Err(e);
+            }
+        }
+        self.elapsed += dt;
+        if self.elapsed >= 1. {
+            self.rate = self.measured / self.elapsed;
+            self.elapsed = 0.;
+            self.measured = 0.
+        }
+        Ok(())
+    }
+    pub(super) fn pose(
+        &self,
+        world: &WorldView,
+        frame: LocalFrame,
+        frost: &FrostSurface,
+        now: f32,
+    ) -> Transform {
+        let i = self.index.unwrap();
+        let p = &self.profiles.tiers[i];
+        let f = self.heading;
+        let right = f.cross(self.dir);
+        let mut ground = surface(world, frost, self.dir);
+        let mut up = self.dir;
+        if self.altitude <= 0. && i != UFO {
+            // Chassis follows the wheel/support plane across a crest. Sample
+            // both tracks, then raise only by the largest real penetration.
+            let span = if p.wheel_base_m > 0. {
+                p.wheel_base_m / 2.
+            } else {
+                p.front_width_m / 2.
+            };
+            let half = p.front_width_m / 2.;
+            let at = |x: f64, z: f64| {
+                surface(world, frost, step_dir(step_dir(self.dir, f, z), right, x))
+            };
+            let (fl, fr, rl, rr) = (
+                at(-half, span),
+                at(half, span),
+                at(-half, -span),
+                at(half, -span),
+            );
+            up = (fr + rr - fl - rl)
+                .cross(fl + fr - rl - rr)
+                .try_normalize()
+                .unwrap_or(up);
+            if up.dot(self.dir) < 0. {
+                up = -up
+            }
+            let mut rise = [fl, fr, rl, rr]
+                .iter()
+                .map(|pos| (*pos - ground).dot(up))
+                .fold(f64::NEG_INFINITY, f64::max);
+            for x in [-half, 0., half] {
+                rise = rise.max(
+                    (at(x, -p.front_z_m) - ground).dot(up) - p.front_y_m + p.wheel_radius_m / 2.,
+                );
+            }
+            ground += up * rise;
+            if i == HOVER {
+                ground += up * art::SKIRT_DEPTH
+            }
+        }
+        let mut t = Transform::from_translation(
+            frame
+                .body_to_local(ground + self.dir * self.altitude)
+                .as_vec3(),
+        )
+        .looking_to(
+            frame.vector_to_local(tangent(f, up)).as_vec3(),
+            frame.vector_to_local(up).as_vec3(),
+        );
+        if i == UFO && self.driven {
+            t.translation.y += (now * 1.7).sin() * 0.10 + 0.12;
+        }
+        if i == PLANE && self.altitude > self.profiles.clearance_m {
+            t.rotate_local_z(-self.steer as f32 * 0.18)
+        }
+        t
+    }
+    pub(super) fn camera(
+        &self,
+        world: &WorldView,
+        pilot: &mut Pilot,
+        stream: &mut GlobalStreamRender,
+        camera: &mut Transform,
+        play: &GlobePlay,
+    ) {
+        let i = self.index.unwrap();
+        let p = &self.profiles.tiers[i];
+        pilot.dir = self.dir;
+        pilot.heading = self.heading;
+        pilot.frame =
+            LocalFrame::from_radial(world.terrain.ground_position(self.dir).unwrap(), self.dir)
+                .unwrap();
+        stream.set_frame(pilot.frame);
+        stream
+            .set_observers(&[pilot.dir])
+            .expect("vehicle observer");
+        let (s, c) = self.orbit.sin_cos();
+        let back = -self.heading * c - self.heading.cross(self.dir) * s;
+        let pitch = (if i == UFO { 0.34 } else { 0.40 } + self.tilt).clamp(0.08, 1.34);
+        let distance = if i == UFO {
+            p.camera_m + self.altitude.min(p.work_altitude_m) * 0.78
+        } else {
+            p.camera_m
+        };
+        let base = surface(world, &play.frost, self.dir);
+        let mut eye = base
+            + back * distance * pitch.cos()
+            + self.dir * (self.altitude + distance * pitch.sin());
+        let local_ground = surface(world, &play.frost, eye.normalize());
+        if eye.length() < local_ground.length() + self.profiles.clearance_m {
+            eye = local_ground + eye.normalize() * self.profiles.clearance_m;
+        }
+        let look = if i == UFO {
+            base + self.dir * self.altitude * 0.60
+        } else {
+            base + self.dir * (self.altitude * 0.78 + distance * 0.11) - back * distance * 0.31
+        };
+        *camera = Transform::from_translation(pilot.frame.body_to_local(eye).as_vec3())
+            .looking_at(pilot.frame.body_to_local(look).as_vec3(), Vec3::Y);
+    }
+}
