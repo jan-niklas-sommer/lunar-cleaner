@@ -65,9 +65,12 @@ pub fn water_tint(terrain: &ForestTerrain, body: DVec3) -> [f32; 4] {
 /// Fast path for SurfaceVertex, which already carries its support elevation.
 pub fn water_tint_at_elevation(terrain: &ForestTerrain, elevation_m: f64) -> [f32; 4] {
     let depth = terrain.settings().lake_level_m - elevation_m;
-    let t = smooth(0., 2.8, depth) as f32;
-    let alpha = (0.04 + 0.60 * smooth(0., 1.15, depth)) as f32;
-    [0.13 - 0.10 * t, 0.47 - 0.28 * t, 0.44 - 0.17 * t, alpha]
+    // Keep a clear mineral tint in a shallow pool, not just in deep lakes.
+    // Zero alpha at the *clipped* line, then a soft knee before the first
+    // full metre. The bed stays visible in both lighting conditions.
+    let t = smooth(0., 2.15, depth) as f32;
+    let alpha = (0.42 * smooth(0., 0.32, depth) + 0.30 * smooth(0., 1.65, depth)) as f32;
+    [0.045 - 0.026 * t, 0.40 - 0.23 * t, 0.41 - 0.16 * t, alpha]
 }
 
 #[cfg(test)]
@@ -77,6 +80,23 @@ mod tests {
         preview_streaming_mesh::{ChunkMeshSpec, LocalFrame, build_chunk_mesh},
         streaming::{ChunkEdge, ChunkGrid, ChunkId, ChunkLod},
     };
+
+    #[test]
+    fn lake_tint_starts_clear_and_retains_bed_visibility() {
+        let t = ForestTerrain::new(42, 2000.).unwrap();
+        let level = t.settings().lake_level_m;
+        let at = |depth| water_tint_at_elevation(&t, level - depth);
+        assert_eq!(at(-0.2)[3], 0.);
+        assert_eq!(at(0.)[3], 0.);
+        assert!(at(0.20)[3] > 0.20 && at(0.20)[3] < 0.40);
+        let mut prev = at(0.);
+        for i in 1..=600 {
+            let tint = at(i as f64 / 100.);
+            assert!(tint[3] >= prev[3] && tint[3] < 0.75);
+            assert!(tint[0] <= prev[0] && tint[2] <= prev[2]);
+            prev = tint;
+        }
+    }
 
     #[test]
     fn stitched_cube_edge_keeps_bed_and_water_across_lods() {
