@@ -35,7 +35,8 @@ const SPECS: [(&str, f64, f64, u32); COUNT] = [
     ("stone_tall", 1.9434, 0.5676, 456),
 ];
 /// Exact selected source key and authored dimensions, not a kind approximation.
-/// A changed model with other bounds/triangles fails closed until regenerated.
+/// Cozy GLBs record the exact original mask-proxy triangle count explicitly.
+/// The baked legacy discovery atlas is frozen; visual LODs do not change it.
 pub(crate) fn model_slot(model: &NatureModel) -> Option<u8> {
     let i = SPECS
         .binary_search_by_key(&model.key.as_str(), |v| v.0)
@@ -48,7 +49,7 @@ pub(crate) fn model_slot(model: &NatureModel) -> Option<u8> {
         == Some(key)
         && model.height_m.to_bits() == height.to_bits()
         && model.footprint_radius_m.to_bits() == radius.to_bits()
-        && model.triangles == triangles)
+        && model.legacy_mask_triangles.unwrap_or(model.triangles) == triangles)
         .then_some(i as u8)
 }
 /// Use spare upper bits of the existing exact f32 kind word. Kind remains
@@ -76,13 +77,22 @@ mod tests {
     fn e227_actual_nature_alpha_height_atlas_all_selected_model_keys_and_bounds() {
         let manifest =
             NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
-        assert_eq!(manifest.models().count(), COUNT);
+        assert_eq!(
+            manifest
+                .models()
+                .filter(|m| model_slot(m).is_some())
+                .count(),
+            COUNT
+        );
         let mut words = vec![0x1234_5678];
         append_words(&mut words);
         assert_eq!(words.len(), 1 + WORDS);
         assert_eq!(words[0], 0x1234_5678);
         for model in manifest.models() {
-            let slot = model_slot(model).expect("must match original exact source");
+            let Some(slot) = model_slot(model) else {
+                assert!(model.legacy_mask_triangles.is_none());
+                continue;
+            };
             let base = usize::from(slot) * BANDS * SIDE * SIDE;
             let mut covered = 0;
             for i in 0..BANDS * SIDE * SIDE {
@@ -102,7 +112,8 @@ mod tests {
             }
             assert!(covered > 0);
             let mut wrong = model.clone();
-            wrong.triangles += 1;
+            wrong.legacy_mask_triangles =
+                Some(model.legacy_mask_triangles.unwrap_or(model.triangles) + 1);
             assert!(model_slot(&wrong).is_none());
         }
         let tree = manifest.by_key("birch_a").unwrap();

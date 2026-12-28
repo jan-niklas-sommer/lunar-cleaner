@@ -30,7 +30,7 @@ use crate::{
 #[path = "nature_masks.rs"]
 pub(super) mod nature_masks;
 use bevy::{
-    gltf::{Gltf, GltfMaterial, GltfMesh},
+    gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode},
     math::DVec3,
     pbr::gltf::standard_material_from_gltf_material,
     prelude::*,
@@ -128,6 +128,8 @@ struct FieldJob {
 struct Shown {
     entity: Entity,
     record: CandidateView,
+    lod: u8,
+    parts: Vec<Entity>,
 }
 struct GroupView {
     root: Entity,
@@ -430,7 +432,11 @@ fn nearby_fields(grid: &PlanetGrid, direction: DVec3, distance_m: f64) -> BTreeS
     inside
 }
 
-pub(crate) fn build_protected(buildings: &Buildings, values: &Balancing, radius_m: f64) -> Vec<ExclusionZone> {
+pub(crate) fn build_protected(
+    buildings: &Buildings,
+    values: &Balancing,
+    radius_m: f64,
+) -> Vec<ExclusionZone> {
     let mut out = Vec::new();
     // Same physical placement clearance as supply system; include continuous
     // pipeline/cable routes, not just endpoint towers.
@@ -691,7 +697,10 @@ fn refresh_fields(
     players: Option<Res<Players>>,
     fleet: Option<Res<Fleet>>,
     buildings: Option<Res<Buildings>>,
-    (discoveries, strategy): (Option<Res<super::discoveries::DiscoveryLayout>>, Option<Res<super::strategy_camera_runtime::StrategyCameraRuntime>>),
+    (discoveries, strategy): (
+        Option<Res<super::discoveries::DiscoveryLayout>>,
+        Option<Res<super::strategy_camera_runtime::StrategyCameraRuntime>>,
+    ),
     values: Res<Balancing>,
     epoch: Option<Res<SnapshotEpoch>>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -739,7 +748,9 @@ fn refresh_fields(
         local.as_deref().map_or(PlayerId::HOST, |p| p.0),
         players.as_deref(),
         fleet.as_deref(),
-        120., stream_epoch, strategy.as_deref(),
+        120.,
+        stream_epoch,
+        strategy.as_deref(),
     );
     let demand_changed = cache
         .stream
@@ -764,20 +775,26 @@ fn refresh_fields(
     // Static protected areas only rebuild when their input could change.
     // Replicated identical buildings must not restart the candidate jobs.
     let gap = values.versorgung.bauabstand_m;
-    let discovery_world=discoveries.as_ref().filter(|l|l.same_world(volume,&grid)).map(|l|l.world);
+    let discovery_world = discoveries
+        .as_ref()
+        .filter(|l| l.same_world(volume, &grid))
+        .map(|l| l.world);
     if cache.protected_gap != Some(gap)
-        || cache.discovery_world!=discovery_world
+        || cache.discovery_world != discovery_world
         || buildings.as_ref().is_some_and(|b| b.is_changed())
         || (buildings.is_none() && discovery_world.is_none() && !cache.zones.protected.is_empty())
     {
         let mut next = buildings
             .as_deref()
             .map_or_else(Vec::new, |b| build_protected(b, &values, grid.radius()));
-        if let Some(layout)=discoveries.as_ref().filter(|l|Some(l.world)==discovery_world){
+        if let Some(layout) = discoveries
+            .as_ref()
+            .filter(|l| Some(l.world) == discovery_world)
+        {
             next.extend(layout.nature_exclusions());
         }
         cache.protected_gap = Some(gap);
-        cache.discovery_world=discovery_world;
+        cache.discovery_world = discovery_world;
         let old = &cache.zones.protected;
         if old.len() != next.len()
             || !old
@@ -904,26 +921,27 @@ fn candidate_transform(g: &ReleasedGrowth, anchor: DVec3) -> Transform {
 
 fn ensure_art(
     art: &mut NatureArt,
-    model: &NatureModel,
+    path: &str,
     server: &AssetServer,
     gltfs: &Assets<Gltf>,
     gltf_meshes: &Assets<GltfMesh>,
+    gltf_nodes: &Assets<GltfNode>,
     gltf_materials: &Assets<GltfMaterial>,
     materials: &mut Assets<StandardMaterial>,
 ) -> Option<Vec<PrimitiveView>> {
     // A pending model may take several frames to finish loading. Do not
     // clone its path on each retry; the key is owned only on first request.
-    if !art.by_path.contains_key(&model.path) {
+    if !art.by_path.contains_key(path) {
         art.by_path.insert(
-            model.path.clone(),
+            path.to_owned(),
             Art {
-                gltf: server.load(model.path.clone()),
+                gltf: server.load(path.to_owned()),
                 parts: None,
                 failed: false,
             },
         );
     }
-    let entry = art.by_path.get_mut(&model.path).unwrap();
+    let entry = art.by_path.get_mut(path).unwrap();
     if entry.failed {
         return None;
     }
@@ -934,38 +952,95 @@ fn ensure_art(
         return None;
     }
     let gltf = gltfs.get(&entry.gltf)?;
-    // E92/E107 model contract: one baked meter-space mesh at Ground.
-    // No implicit root/node transformations are dropped from arbitrary GLBs.
-    if gltf.meshes.len() != 1 {
-        error!(
-            "Naturmodell {} verletzt den gebackenen Ground-Mesh-Vertrag",
-            model.path
-        );
+    // All approved Cozy meshes are authored in baked metre-space, exactly one
+    // node per mesh; reject unknown transformed/instanced geometry instead of
+    // silently losing node transforms. Multiple identity meshes are supported.
+    let mut node_meshes = BTreeSet::new();
+    for handle in &gltf.nodes {
+        let node = gltf_nodes.get(handle)?;
+        if node.transform != Transform::IDENTITY
+            || node
+                .mesh
+                .as_ref()
+                .is_some_and(|m| !node_meshes.insert(m.id()))
+        {
+            error!("Naturmodell {path} verletzt den gebackenen Ground-Mesh-Vertrag");
+            entry.failed = true;
+            return None;
+        }
+    }
+    if node_meshes.len() != gltf.meshes.len() || gltf.meshes.is_empty() {
+        error!("Naturmodell {path} hat nicht verwendete oder fehlende Meshes");
         entry.failed = true;
         return None;
     }
-    let mesh = gltf_meshes.get(&gltf.meshes[0])?;
-    if mesh.primitives.iter().any(|p| {
-        p.material
-            .as_ref()
-            .and_then(|m| gltf_materials.get(m))
-            .is_none()
-    }) {
-        return None;
-    }
-    let mut parts = Vec::with_capacity(mesh.primitives.len());
-    for primitive in &mesh.primitives {
-        let material = gltf_materials
-            .get(primitive.material.as_ref().unwrap())
-            .unwrap();
-        parts.push(PrimitiveView {
-            mesh: primitive.mesh.clone(),
-            material: materials.add(standard_material_from_gltf_material(material)),
-        });
+    let mut parts = Vec::new();
+    for handle in &gltf.meshes {
+        let mesh = gltf_meshes.get(handle)?;
+        if mesh.primitives.iter().any(|p| {
+            p.material
+                .as_ref()
+                .and_then(|m| gltf_materials.get(m))
+                .is_none()
+        }) {
+            return None;
+        }
+        for primitive in &mesh.primitives {
+            let material = gltf_materials
+                .get(primitive.material.as_ref().unwrap())
+                .unwrap();
+            parts.push(PrimitiveView {
+                mesh: primitive.mesh.clone(),
+                material: materials.add(standard_material_from_gltf_material(material)),
+            });
+        }
     }
     entry.parts = Some(parts.clone());
     art.ready += 1;
     Some(parts)
+}
+
+/// Visual-only distance tiers, with a 10% hysteresis band. The chosen model
+/// key, physical footprint, candidate ID and release data never change.
+fn nature_lod(model: &NatureModel, record: &CandidateView, eye: DVec3, previous: Option<u8>) -> u8 {
+    if model.lod1_path.is_none() {
+        return 0;
+    }
+    let (near, far) = if record.growth.kind.upright() {
+        (35., 110.)
+    } else {
+        (12., 35.)
+    };
+    let d = record.growth.ground_pos.distance(eye);
+    match previous {
+        Some(0) if d <= near * 1.1 => 0,
+        Some(1) if d >= near * 0.9 && d <= far * 1.1 => 1,
+        Some(2) if d >= far * 0.9 => 2,
+        _ if d < near => 0,
+        _ if d < far => 1,
+        _ => 2,
+    }
+}
+
+fn spawn_nature_parts(
+    commands: &mut Commands,
+    parent: Entity,
+    parts: Vec<PrimitiveView>,
+) -> Vec<Entity> {
+    parts
+        .into_iter()
+        .map(|p| {
+            commands
+                .spawn((
+                    ChildOf(parent),
+                    Mesh3d(p.mesh),
+                    MeshMaterial3d(p.material),
+                    Transform::IDENTITY,
+                    Visibility::Inherited,
+                ))
+                .id()
+        })
+        .collect()
 }
 
 fn select_candidates(cache: &Cache, eye: DVec3) -> Desired {
@@ -1098,6 +1173,7 @@ fn reconcile(
     server: Res<AssetServer>,
     gltfs: Res<Assets<Gltf>>,
     gltf_meshes: Res<Assets<GltfMesh>>,
+    gltf_nodes: Res<Assets<GltfNode>>,
     gltf_materials: Res<Assets<GltfMaterial>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     camera: Query<&Transform, With<MainCamera>>,
@@ -1115,6 +1191,44 @@ fn reconcile(
     }
     if let Some(desired) = select_if_needed(cache, eye) {
         install_selection(cache, desired, &mut commands);
+    }
+    // Keep an already visible object until its target LOD has loaded. Only
+    // bounded changes are installed per frame, no physical simulation touched.
+    let mut swapped = 0;
+    for group in cache.groups.values_mut() {
+        for shown in group.children.values_mut() {
+            if swapped >= SPAWNS_PER_FRAME {
+                break;
+            }
+            let Some(model) = manifest.by_key(&shown.record.key) else {
+                continue;
+            };
+            let lod = nature_lod(model, &shown.record, eye, Some(shown.lod));
+            if lod == shown.lod {
+                continue;
+            }
+            let Some(parts) = ensure_art(
+                &mut art,
+                model.path_for_lod(lod),
+                &server,
+                &gltfs,
+                &gltf_meshes,
+                &gltf_nodes,
+                &gltf_materials,
+                &mut materials,
+            ) else {
+                continue;
+            };
+            for part in shown.parts.drain(..) {
+                commands.entity(part).try_despawn();
+            }
+            shown.parts = spawn_nature_parts(&mut commands, shown.entity, parts);
+            shown.lod = lod;
+            swapped += 1;
+        }
+        if swapped >= SPAWNS_PER_FRAME {
+            break;
+        }
     }
     if cache.pending_spawn.is_empty() {
         return;
@@ -1160,12 +1274,14 @@ fn reconcile(
             let Some(model) = manifest.by_key(&record.key) else {
                 return true;
             };
+            let lod = nature_lod(model, record, eye, None);
             let Some(parts) = ensure_art(
                 &mut art,
-                model,
+                model.path_for_lod(lod),
                 &server,
                 &gltfs,
                 &gltf_meshes,
+                &gltf_nodes,
                 &gltf_materials,
                 &mut materials,
             ) else {
@@ -1181,20 +1297,14 @@ fn reconcile(
                     Visibility::Inherited,
                 ))
                 .id();
-            for p in parts {
-                commands.spawn((
-                    ChildOf(child),
-                    Mesh3d(p.mesh),
-                    MeshMaterial3d(p.material),
-                    Transform::IDENTITY,
-                    Visibility::Inherited,
-                ));
-            }
+            let parts = spawn_nature_parts(&mut commands, child, parts);
             root.insert_shown(
                 *id,
                 Shown {
                     entity: child,
                     record: record.clone(),
+                    lod,
+                    parts,
                 },
                 counts,
             );
@@ -1362,33 +1472,72 @@ mod tests {
         let grid = PlanetGrid::new(profile.radius_m, profile.hex_ziel_m2);
         let home = HomeBase::preview(&grid, &values.homebase);
         let volume = VolumeRound::new(profile.clone(), &grid, &home).unwrap();
-        let sampler = RegrowthSampler::new(profile.seed.decoration(), grid.radius(), profile.strata.bewuchs.clone()).unwrap();
+        let sampler = RegrowthSampler::new(
+            profile.seed.decoration(),
+            grid.radius(),
+            profile.strata.bewuchs.clone(),
+        )
+        .unwrap();
         let evaluator = RegrowthEvaluator::new(&grid, &volume, Some(&home), &sampler);
-        let manifest = NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
+        let manifest =
+            NatureManifest::parse(include_str!("../../assets/nature/manifest.toml")).unwrap();
         for (hex, x, y, biome, key, slot, expected_kind, archived_h, archived_rest) in [
-            (HexId(899), 1030, 822, Biome::Conifer, "birch_a", 2, GrowthKind::Tree, 5.024173, 5.389),
-            (HexId(881), 1032, 824, Biome::Mountain, "stone_cluster", 21, GrowthKind::Rock, 1.895275, 2.311),
+            (
+                HexId(899),
+                1030,
+                822,
+                Biome::Conifer,
+                "birch_a",
+                2,
+                GrowthKind::Tree,
+                5.024173,
+                5.389,
+            ),
+            (
+                HexId(881),
+                1032,
+                824,
+                Biome::Mountain,
+                "stone_cluster",
+                21,
+                GrowthKind::Rock,
+                1.895275,
+                2.311,
+            ),
         ] {
             let id = CandidateId { face: 2, x, y };
-            let c = sampler.candidates(&grid, hex).unwrap().into_iter().find(|c|c.id == id).unwrap();
+            let c = sampler
+                .candidates(&grid, hex)
+                .unwrap()
+                .into_iter()
+                .find(|c| c.id == id)
+                .unwrap();
             let relief = volume.relief.sample(c.direction).unwrap();
             let weights = volume.biome.weights(&relief);
             let region = weights.choose(c.selector);
             assert_eq!(region, biome);
-            let hw=volume.biome.habitat(&weights);
-            let variant=|k|manifest.variant(k,region,c.selector);
-            let habitat=Habitat{weights:hw.kinds,density:hw.density,clear_radius_m:std::array::from_fn(|i|variant(i).footprint_radius_m),heights_m:std::array::from_fn(|i|variant(i).height_m)};
-            let site=evaluator.review_site(c,habitat,&ExclusionZones::default()).unwrap().unwrap();
-            assert_eq!(site.kind,expected_kind);
-            assert!((site.model_height_m-archived_h).abs()<2e-6);
-            let selected=variant(site.kind.index());
-            assert_eq!(selected.key,key);
-            assert_eq!(nature_masks::model_slot(selected),Some(slot));
+            let hw = volume.biome.habitat(&weights);
+            let variant = |k| manifest.variant(k, region, c.selector);
+            let habitat = Habitat {
+                weights: hw.kinds,
+                density: hw.density,
+                clear_radius_m: std::array::from_fn(|i| variant(i).footprint_radius_m),
+                heights_m: std::array::from_fn(|i| variant(i).height_m),
+            };
+            let site = evaluator
+                .review_site(c, habitat, &ExclusionZones::default())
+                .unwrap()
+                .unwrap();
+            assert_eq!(site.kind, expected_kind);
+            assert!((site.model_height_m - archived_h).abs() < 2e-6);
+            let selected = variant(site.kind.index());
+            assert_eq!(selected.key, key);
+            assert_eq!(nature_masks::model_slot(selected), Some(slot));
             // Actual unedited seeded cover is not eligible. The archived
             // R30b measured residuals are inside exactly the old true cap.
-            let cap=site.model_height_m+(site.model_height_m*0.30).min(0.8);
-            assert!(volume.sample(&grid,c.direction).unwrap().remaining_m>=cap);
-            assert!(archived_rest>site.model_height_m && archived_rest<cap);
+            let cap = site.model_height_m + (site.model_height_m * 0.30).min(0.8);
+            assert!(volume.sample(&grid, c.direction).unwrap().remaining_m >= cap);
+            assert!(archived_rest > site.model_height_m && archived_rest < cap);
         }
     }
     fn test_record(n: u32, kind: GrowthKind, stage: GrowthStage, offset: f64) -> CandidateView {
@@ -1568,6 +1717,8 @@ mod tests {
                 Shown {
                     entity: child,
                     record: record.clone(),
+                    lod: 0,
+                    parts: Vec::new(),
                 },
                 counts,
             );

@@ -414,7 +414,24 @@ pub struct NatureModel {
     pub height_m: f64,
     pub footprint_radius_m: f64,
     pub triangles: u32,
+    #[serde(default)]
+    pub lod1_path: Option<String>,
+    #[serde(default)]
+    pub lod2_path: Option<String>,
+    /// Original discovery atlas proxy geometry; collision dimensions stay frozen.
+    #[serde(default)]
+    pub legacy_mask_triangles: Option<u32>,
 }
+impl NatureModel {
+    pub fn path_for_lod(&self, lod: u8) -> &str {
+        match lod {
+            2 => self.lod2_path.as_deref().unwrap_or(&self.path),
+            1 => self.lod1_path.as_deref().unwrap_or(&self.path),
+            _ => &self.path,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct ManifestDocument {
     schema_version: u32,
@@ -452,6 +469,14 @@ impl NatureManifest {
                 || !m.footprint_radius_m.is_finite()
                 || m.footprint_radius_m <= 0.
                 || m.triangles == 0
+                || m.lod1_path
+                    .as_ref()
+                    .is_some_and(|p| p != &format!("nature/models/{}_lod1.glb", m.key))
+                || m.lod2_path
+                    .as_ref()
+                    .is_some_and(|p| p != &format!("nature/models/{}_lod2.glb", m.key))
+                || m.lod1_path.is_some() != m.lod2_path.is_some()
+                || m.legacy_mask_triangles == Some(0)
             {
                 return Err(format!(
                     "Naturmanifest: ungültige Geometrie, Pfad oder Anker für {}",
