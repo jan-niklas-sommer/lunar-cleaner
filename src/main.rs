@@ -6,6 +6,8 @@
 mod audio;
 mod automation;
 mod balancing;
+mod cozy_asset_catalog;
+mod cozy_asset_preview;
 #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
 mod dev;
 mod e226_sky_preview;
@@ -33,6 +35,9 @@ mod save;
 mod session;
 mod shop;
 mod starfield;
+#[cfg(test)]
+#[path = "../tools/station_authoring/export.rs"]
+mod station_authoring_export;
 mod stats;
 mod studio;
 mod studio_core;
@@ -46,9 +51,6 @@ mod vehicles;
 mod victory;
 mod volume_machine_review;
 mod world_origin;
-#[cfg(test)]
-#[path="../tools/station_authoring/export.rs"]
-mod station_authoring_export;
 
 use balancing::Balancing;
 use bevy::{prelude::*, window::PresentMode};
@@ -127,6 +129,7 @@ fn main() {
         .add_plugins(planet::strategy_camera_runtime::StrategyCameraPlugin)
         .add_plugins(stats::ProductionStatsPlugin)
         .add_plugins(models::ModelsPlugin)
+        .add_plugins(cozy_asset_preview::CozyAssetPreviewPlugin)
         .add_plugins(menu::MenuPlugin)
         .add_plugins(studio::StudioPlugin {
             gpu_diagnostics: std::env::var_os("EISPLANET_STUDIO_GPU").is_some(),
@@ -158,6 +161,12 @@ fn main() {
     review_midgame::install(&mut app);
     #[cfg(all(debug_assertions, feature = "dev-tools"))]
     dev::install(&mut app);
+    if context.mode() == test_world::Mode::Sandbox
+        && std::env::var("EISPLANET_COZY_REVIEW").as_deref() == Ok("1")
+        && std::env::var("EISPLANET_COZY_REVIEW_SWEEP").as_deref() != Ok("1")
+    {
+        app.add_systems(Update, start_cozy_asset_sandbox);
+    }
     app.run();
 }
 
@@ -173,4 +182,37 @@ fn use_font_with_umlauts(app: &mut App) {
 fn setup(mut commands: Commands, values: Res<Balancing>) {
     let radius = values.welt.radius_m;
     fly_camera::spawn_camera(&mut commands, Vec3::Z * (3.0 * radius), Vec3::ZERO);
+}
+
+/// Explicit local marked sandbox only. Uses the real existing mode and
+/// sandbox authority to unlock all tools and free purchases; no fake ledger
+/// or official progress, no changes to regular CLI or existing saves.
+#[derive(Resource)]
+struct CozyAssetSandboxStartAttempted;
+
+fn start_cozy_asset_sandbox(world: &mut World) {
+    if world.contains_resource::<CozyAssetSandboxStartAttempted>()
+        || world
+            .get_resource::<State<session::GameState>>()
+            .map(|s| *s.get())
+            != Some(session::GameState::Menu)
+        || !matches!(
+            world.get_resource::<NextState<session::GameState>>(),
+            Some(NextState::Unchanged)
+        )
+    {
+        return;
+    }
+    let ctx = test_world::for_world(world).clone();
+    if ctx.mode() != test_world::Mode::Sandbox || !ctx.is_isolated() {
+        return;
+    }
+    world.insert_resource(CozyAssetSandboxStartAttempted);
+    let result =
+        session::LocalRoundPlan::prepare_standard_mode(42, session::mode::WorldMode::Sandbox, &ctx)
+            .and_then(|plan| plan.install(world, session::Role::Solo));
+    match result {
+        Ok(()) => info!("COZY_SANDBOX_ROUND_STARTED seed=42 mode=sandbox"),
+        Err(error) => error!("COZY_SANDBOX_ROUND_FAILED {error}"),
+    }
 }
