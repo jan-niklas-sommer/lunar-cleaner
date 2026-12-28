@@ -169,6 +169,18 @@ impl PreviewHeatAudio {
         }
     }
 
+    /// On release, let a confirmed single shot decay via DESPAWN. In
+    /// particular the opening of a breath is quiet and a one-frame tap
+    /// would otherwise cut it off. This cannot produce another onset:
+    /// the selected tool and revision must still match exactly.
+    pub fn finishing_local_impulse(&self, tool_id: &str, revision: u64) -> bool {
+        self.cadence.mode == Some(HeatPlayback::Impulse)
+            && self.cadence.voice_started
+            && self.cadence.tool_id.as_deref() == Some(tool_id)
+            && self.cadence.observed_revision == Some(revision)
+            && self.cadence.impulse_wait_s > TIME_EPS
+    }
+
     /// Pass the loaded original PCM handle and its actual `seconds()`.
     /// `None` is a safe stop if the clip is missing; a caller may select the
     /// pre-existing burner fallback before invoking this method.
@@ -270,6 +282,33 @@ mod tests {
             continuous(&mut s, 0.05, true, 401).play,
             Some(HeatPlayback::ContinuousLoop)
         );
+    }
+
+    #[test]
+    fn tap_keeps_only_the_confirmed_short_clip_without_retrigger_or_switch_bleed() {
+        let mut a = PreviewHeatAudio::default();
+        for (id, interval, duration) in [("atem", 1., 0.52), ("feuerstock", 0.25, 0.19)] {
+            a.cadence.tick(0.1, false, 0, id, interval, duration);
+            assert!(!a.finishing_local_impulse(id, 0));
+            let hit = a.cadence.tick(0.1, true, 1, id, interval, duration);
+            assert_eq!(hit.play, Some(HeatPlayback::Impulse));
+            assert!(!a.finishing_local_impulse("feuerzeug", 1));
+            assert!(!a.finishing_local_impulse(id, 0));
+            assert!(!a.finishing_local_impulse(id, 2));
+            for _ in 0..3 {
+                let tail = a.finishing_local_impulse(id, 1);
+                assert!(tail);
+                assert_eq!(
+                    a.cadence.tick(0.05, tail, 1, id, interval, duration),
+                    HeatAudioDecision::default()
+                );
+            }
+            a.cadence.tick(interval, true, 1, id, interval, duration);
+            assert!(!a.finishing_local_impulse(id, 1));
+        }
+        continuous(&mut a.cadence, 0.1, true, 2);
+        assert!(!a.finishing_local_impulse("bunsenbrenner", 2));
+        assert!(continuous(&mut a.cadence, 0.01, false, 2).stop);
     }
 
     #[test]

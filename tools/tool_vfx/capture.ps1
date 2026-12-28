@@ -4,7 +4,7 @@
 param(
     [Parameter(Mandatory)][string]$Exe,
     [Parameter(Mandatory)][string]$Proof,
-    [Parameter(Mandatory)][ValidateSet("day","dusk","style","shade","shore","slope","wall","depth","poses","switch","bench","bench_pair","bench_hit","listen","film")][string]$Route,
+    [Parameter(Mandatory)][ValidateSet("day","dusk","style","shade","shore","slope","wall","depth","poses","switch","bench","bench_pair","bench_hit","listen","film","tap")][string]$Route,
     [ValidateSet("off","low","medium","high")][string]$Quality = "high",
     [string]$Assets = "runtime-assets",
     [switch]$Reduced
@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 $binary = (Resolve-Path -LiteralPath $Exe).ProviderPath
 $root = (Resolve-Path -LiteralPath $Assets).ProviderPath
 $folder = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Proof)
-$record = $Route -in @("listen","film")
+$record = $Route -in @("listen","film","tap")
 if ($record -and [IO.Path]::GetFileName($binary) -ine "eisplanet.exe") {
     throw 'The existing process audio recorder requires a copy of the example named eisplanet.exe.'
 }

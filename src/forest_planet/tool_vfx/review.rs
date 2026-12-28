@@ -52,6 +52,7 @@ pub(super) fn install(app: &mut App) {
         "style" => vec![0, 2, 8, 9, 13],
         "day" | "dusk" => (0..IDS.len()).collect(),
         "listen" | "film" | "bench_hit" | "switch" => (0..10).collect(),
+        "tap" => vec![0, 1],
         "shade" => (0..4).collect(),
         "depth" | "poses" => (10..14).collect(),
         "bench" | "bench_pair" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
@@ -61,7 +62,7 @@ pub(super) fn install(app: &mut App) {
     if route.starts_with("bench") {
         app.add_plugins(timer::MetricsGpuTimer);
     }
-    if !matches!(route.as_str(), "listen" | "film") {
+    if !matches!(route.as_str(), "listen" | "film" | "tap") {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1. / 30.,
         )));
@@ -174,7 +175,11 @@ fn drive(
         } else {
             (31..43).contains(&t)
         };
-    review.holding = tool.supported && (switching || (7..23).contains(&t) || miss);
+    review.holding = if review.route == "tap" {
+        t == 7 // release on the very next frame, before the clip's peak
+    } else {
+        tool.supported && (switching || (7..23).contains(&t) || miss)
+    };
     let mut at = Vec2::new(0., 20.);
     match review.route.as_str() {
         "dusk" => {
@@ -396,7 +401,7 @@ fn capture(
                 review.tick,
                 elapsed.as_secs_f64() * 1000.
             );
-        } else if matches!(review.route.as_str(), "listen" | "film") {
+        } else if matches!(review.route.as_str(), "listen" | "film" | "tap") {
             info!(
                 "TOOL_MIX_FRAME tool={name} revision={} frame={} active={active} tick={t} aim={:?}",
                 patch.revision,

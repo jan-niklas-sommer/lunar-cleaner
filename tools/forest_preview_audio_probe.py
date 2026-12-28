@@ -358,12 +358,19 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
             "only existing matching loop can advance")
     literal(sound_body, "mutcontact:Local<tool_vfx::LoopContact>", "persistent loop contact")
     literal(sound_body, "letindex=economy.selected_index();"
-                        "letvalid=contact.valid(state.hot,state.tool_aim,index,patch.revision);",
+                        "letvalid=contact.valid(state.hot,state.tool_aim,index,patch.revision)||"
+                        "(state.capture&&!shop.open&&heat.finishing_local_impulse(&tool.id,patch.revision));",
             "loop contact/receipt forwarding")
     literal(src, "letarea=patch.heat_budget(point,pulse.radius_m,pulse.budget_m2);"
                  "state.tool_receipt|=area>0.;economy.record_area(area);", "accepted local pulse only")
     literal(sound_body, "ifstate.tool_receipt{heat.confirm_local_pulse(patch.revision);}",
             "confirmed pulse does not run a second cadence clock")
+    literal(adapter, "pubfnfinishing_local_impulse(&self,tool_id:&str,revision:u64)->bool{"
+                     "self.cadence.mode==Some(HeatPlayback::Impulse)&&self.cadence.voice_started"
+                     "&&self.cadence.tool_id.as_deref()==Some(tool_id)"
+                     "&&self.cadence.observed_revision==Some(revision)"
+                     "&&self.cadence.impulse_wait_s>TIME_EPS}",
+            "finish only the current confirmed short impulse")
     literal(adapter, "pubfnconfirm_local_pulse(&mutself,revision:u64){"
                      "ifself.cadence.observed_revision.is_some_and(|last|revision>last){"
                      "self.cadence.impulse_wait_s=0.;}}", "only fresh local impulses may bypass the duplicate wait")
@@ -651,6 +658,13 @@ fn scheduler_tick() {
  }
 }
 pub struct PreviewHeatAudio {cadence:HeatCadence, voice:Option<Entity>,}
+pub fn finishing_local_impulse(&self, tool_id: &str, revision: u64) -> bool {
+        self.cadence.mode == Some(HeatPlayback::Impulse)
+            && self.cadence.voice_started
+            && self.cadence.tool_id.as_deref() == Some(tool_id)
+            && self.cadence.observed_revision == Some(revision)
+            && self.cadence.impulse_wait_s > TIME_EPS
+    }
 fn adapter_tick() {
  let usable = cue.is_some() && gain.is_finite() && gain > 0.0 && gain <= 1.0;
  let duration = cue.map_or(0.0, |(_,seconds)|seconds);
@@ -752,6 +766,8 @@ class AudioProbeSelfTests(unittest.TestCase):
         check_wiring(*sources.values())
         for old, new, error in (
             ("revision > last", "true", "only fresh local impulses"),
+            ("self.cadence.observed_revision == Some(revision)", "true", "current confirmed short impulse"),
+            ("mode == Some(HeatPlayback::Impulse)", "mode.is_some()", "current confirmed short impulse"),
             ("try_despawn()", "do_nothing()", "stop old voice"),
             ("ContinuousLoop=>PlaybackSettings::LOOP", "ContinuousLoop=>PlaybackSettings::DESPAWN", "single loop"),
             ("ContinuousLoop if self.voice_started", "ContinuousLoop if false", "does not retrigger"),

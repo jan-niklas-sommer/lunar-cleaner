@@ -185,6 +185,7 @@ impl Frame {
         if self.previous == Aim::Idle && s.aim != Aim::Idle {
             // Pressing again during release must not paint the previous
             // world target while waiting for the new tool receipt.
+            self.active = false;
             self.end = None;
             self.opacity = 0.;
             self.splash = None;
@@ -249,7 +250,9 @@ impl Frame {
             }
             self.active = !impulse || start || (self.active && self.age < s.interval.min(0.64));
         } else {
-            self.active = false;
+            // Complete the visible puff or strike on a one-frame tap. A
+            // release can never start another pulse or prolong a held loop.
+            self.active = impulse && self.active && self.age < s.interval.min(0.64);
         }
         self.previous = s.aim;
         let envelope = if self.active {
@@ -316,6 +319,31 @@ mod tests {
         view.submit(sample("atem", Aim::Free, false));
         view.submit(sample("unregistered", Aim::Free, false));
         assert!(view.0.is_none());
+    }
+
+    #[test]
+    fn one_frame_tap_finishes_one_visual_impulse_but_never_replays_the_old_hit() {
+        for (id, interval) in [("atem", 1.), ("feuerstock", 0.25)] {
+            let input = |aim, pulse| Sample {
+                interval,
+                ..sample(id, aim, pulse)
+            };
+            for fps in [15., 30., 60., 144.] {
+                let mut f = Frame::default();
+                let dt = 1. / fps;
+                let hit = Aim::Contact(Vec3::NEG_Z);
+                f.step(input(hit, true), dt);
+                f.step(input(Aim::Idle, false), dt);
+                assert!(f.active && f.end.is_some());
+                f.step(input(hit, false), dt);
+                assert!(!f.active && f.end.is_none());
+                f.step(input(hit, true), dt);
+                for _ in 0..fps as usize {
+                    f.step(input(Aim::Idle, false), dt);
+                }
+                assert!(!f.active && f.end.is_none() && f.opacity == 0.);
+            }
+        }
     }
 
     #[test]

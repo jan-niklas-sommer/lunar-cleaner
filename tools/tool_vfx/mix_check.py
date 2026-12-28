@@ -25,7 +25,9 @@ def match(mix, hz, start, reference):
     target = np.interp(np.arange(count)*rate/hz, np.arange(len(src)), src)
     target -= target.mean()
     left = round((start-.15)*hz)
-    segment = mix[left:round((start+.32)*hz)+count]
+    # Consider the accepted sync window only. Searching farther ahead
+    # can select the next, louder fire-steel strike for the previous one.
+    segment = mix[left:round((start+.15)*hz)+count]
     n = len(segment)+count-1
     size = 1 << (n-1).bit_length()
     fft = np.fft.rfft
@@ -128,8 +130,11 @@ def main():
     parser.add_argument("start", type=dt.datetime.fromisoformat, help="GAME_CAPTURE START utc value")
     parser.add_argument("--strip", type=Path)
     parser.add_argument("--film", type=Path, help="requires film captures, Pillow, imageio-ffmpeg and --strip")
+    parser.add_argument("--tap", action="store_true", help="two one-frame press-and-release probes only")
     parser.add_argument("--poses", type=Path, help="append the four silent 30 Hz 'poses' sequences to --film")
     args = parser.parse_args()
+    if args.tap and args.film:
+        parser.error("--tap is a separate audio test")
     if args.poses and not args.film:
         parser.error("--poses requires --film")
     if args.film and not args.strip:
@@ -143,6 +148,7 @@ def main():
         r"TOOL_MIX_FRAME tool=(\w+) revision=(\d+) frame=([\d.]+) active=(\d+)", log)}
     clips = {}
     starts = {}
+    last_sample = -1
     print("tool\trevision\tgame_time_s\tactive_slots\tcommand_s\tmatch_ms\tcorrelation")
     for line in log.splitlines():
         match_line = re.search(r"TOOL_CUE_FRAME tool=(\w+) revision=(\d+) frame=([\d.]+)", line)
@@ -155,10 +161,19 @@ def main():
         sample = "feuerzeug_ignite" if name == "feuerzeug" else name
         lag, score = match(mix, hz, onset, root/"assets/audio/tools"/(sample+".wav"))
         assert score > .4 and abs(lag) < .15, f"{key}: inspect weak or late match {score=}, {lag=}"
+        detected = round((onset+lag)*hz)
+        assert detected > last_sample, f"{key}: repeated or out-of-order audio match"
+        last_sample = detected
         print(*key, frames[key], f"{onset:.6f}", f"{lag*1000:.2f}", f"{score:.3f}", sep="\t")
         starts.setdefault(name, onset)
         clips.setdefault(name, mix[round((onset-.2)*hz):round((onset+1.4)*hz)].copy())
-    assert len(clips) == 10
+    if args.tap:
+        assert list(clips) == ["atem", "feuerstock"] and log.count("TOOL_CUE_FRAME") == 2
+        for name in clips:
+            aim = re.findall(rf"TOOL_MIX_FRAME tool={name} .*?tick=(\d+) aim=(\w+)", log)
+            assert len(aim) == 48 and [(t, a) for t, a in aim if a != "Idle"] == [("7", "Contact")]
+    else:
+        assert len(clips) == 10
     if args.strip:
         # Fixed gain for all tools, brief fades only at the edit boundaries.
         fade = np.linspace(0, 1, round(hz*.01))

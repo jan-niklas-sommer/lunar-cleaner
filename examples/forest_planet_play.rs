@@ -975,7 +975,8 @@ fn sound(
     let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
     let index = economy.selected_index();
-    let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision);
+    let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision)
+        || (state.capture && !shop.open && heat.finishing_local_impulse(&tool.id, patch.revision));
     if state.tool_receipt {
         heat.confirm_local_pulse(patch.revision);
     }
