@@ -413,6 +413,30 @@ mod tests {
     }
 
     #[test]
+    fn approach_shortens_both_jets_without_authorizing_heat_or_reusing_a_stale_wall() {
+        let mut frame = Frame::default();
+        let mut view = ToolView::default();
+        let id = "doppel_unkrautbrenner";
+        for d in [0.98, 0.62, 0.35, 0.19] {
+            let contact = Vec3::NEG_Z * d;
+            view.submit(sample(id, Aim::Blocked, false));
+            view.set_surface(Some((contact, Vec3::NEG_Z)));
+            frame.step_with_surface(view.0.take().unwrap(), 1. / 60., view.1.take());
+            assert!(frame.active && !frame.hot && frame.splash.is_none());
+            assert_eq!(frame.end, Some(contact));
+            assert_eq!(frame.surface, Some((contact, Vec3::Z)));
+        }
+        view.submit(sample(id, Aim::Blocked, false));
+        view.set_surface(Some((Vec3::NEG_Z, Vec3::ZERO)));
+        frame.step_with_surface(view.0.take().unwrap(), 1. / 60., view.1.take());
+        assert!(!frame.active && frame.end.is_none());
+        view.submit(sample(id, Aim::Blocked, false));
+        view.set_surface(Some((Vec3::NEG_Z, Vec3::Z)));
+        view.submit(sample(id, Aim::Free, false));
+        assert!(view.1.is_none());
+    }
+
+    #[test]
     fn miss_block_stop_switch_and_receipts() {
         let mut f = Frame::default();
         let target = Aim::Contact(-Vec3::Z);

@@ -279,11 +279,54 @@ mod tests {
     }
 
     #[test]
+    fn flame_contact_adds_outward_curls_displaced_along_the_surface() {
+        let mut m = Sculpt::default();
+        for row in 2..=8 {
+            let j = Jet {
+                normal: None,
+                quality: 1,
+                ..specimen(row)
+            };
+            flames::emit(&mut m, &j);
+            let free_count = m.positions.len();
+            // The narrow blue storm flame has half the mantle width of
+            // other burners. Compare each contact to its own unimpeded tip.
+            let free_tip = m
+                .positions
+                .iter()
+                .copied()
+                .map(Vec3::from_array)
+                .filter(|p| p.z <= j.radius)
+                .map(|p| p.xy().length())
+                .fold(0., f32::max);
+            m.reset(Some((j.end, Vec3::Z)));
+            flames::emit(
+                &mut m,
+                &Jet {
+                    normal: Some(Vec3::Z),
+                    ..j
+                },
+            );
+            let curls = &m.positions[free_count..];
+            assert!(curls.len() > 90);
+            assert!(
+                curls.iter().any(|&p| {
+                    let v = Vec3::from_array(p);
+                    v.xy().length() > free_tip && v.z > j.radius * 0.2 && v.z < j.radius
+                }),
+                "no lateral rebound for {}",
+                IDS[row]
+            );
+            m.reset(None);
+        }
+    }
+
+    #[test]
     fn flint_emits_only_short_chips_at_the_strike() {
         let mut m = Sculpt::default();
         let mut j = specimen(1);
         mist::emit(&mut m, &j);
-        assert!(m.positions.len() > 0);
+        assert!(!m.positions.is_empty());
         assert!(
             m.positions
                 .iter()

@@ -40,6 +40,15 @@ class ToolRuntimeTests(unittest.TestCase):
                          {'Wood': (0, 4), 'rubber': (8, 8), 'ivory': (0, 1)})
         self.assertEqual({r['category'] for r in data}, {'shared_hand', 'gameplay', 'pose_only'})
 
+    def test_inspection_is_explicit_and_must_also_cover_the_cuffs(self):
+        prefix = 'GLB_INSPECTION tool_review vertical_fov_deg=96\n'
+        self.assertEqual(audit.check_inspection(prefix + self.full, self.labels), self.labels)
+        with self.assertRaisesRegex(ValueError, 'field of view'):
+            audit.check_inspection(self.full, self.labels)
+        with self.assertRaisesRegex(ValueError, 'Inspection missed'):
+            audit.check_inspection(prefix + self.full.replace(
+                'GLB_CANDIDATE models/player/hand_r.glb#Mesh2/Primitive0\n', ''), self.labels)
+
     def test_gpu_roles_dimensions_and_mips(self):
         for before, after in [('128 64 180 8', '128 64 179 8'), ('180 8', '180 1'),
                               ('Rgba8UnormSrgb', 'Rgba8Unorm'), ('52 52', '52 53'),

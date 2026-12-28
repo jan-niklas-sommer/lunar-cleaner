@@ -1,0 +1,598 @@
+GLB_MESH models/player/hand_r.glb#Mesh5/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh8/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh11/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh14/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh5/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh8/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh11/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh14/Primitive0
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive2
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive3
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive4
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive5
+GLB_MESH models/e226/feuerstock_lod0.glb#Mesh1/Primitive6
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh1/Primitive2
+GLB_MESH models/e226/feuerzeug_lod0.glb#Mesh1/Primitive3
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive11
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive12
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/sturmfeuerzeug_lod0.glb#Mesh2/Primitive1
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/bunsenbrenner_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/unkrautbrenner_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/doppel_unkrautbrenner_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive11
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive12
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive13
+GLB_MESH models/e226/flammenwerfer_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive11
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive12
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive13
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive14
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/grosser_flammenwerfer_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh0/Primitive11
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/lava_gun_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh1/Primitive2
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh1/Primitive3
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh1/Primitive4
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh3/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh3/Primitive1
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh3/Primitive2
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh4/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh5/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/lavawerfer_lod0.glb#Mesh2/Primitive1
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/plasmapistole_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive9
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive10
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive11
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh3/Primitive0
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh4/Primitive0
+GLB_MESH models/e226/plasmagewehr_lod0.glb#Mesh5/Primitive0
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive0
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive1
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive2
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive3
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive4
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive5
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive6
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive7
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive8
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh1/Primitive0
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh1/Primitive1
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh2/Primitive0
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh3/Primitive0
+GLB_MESH models/e226/plasmawerfer_lod0.glb#Mesh4/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh0/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh1/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh2/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh3/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh6/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh9/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh12/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh15/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh4/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh7/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh10/Primitive0
+GLB_MESH models/player/hand_r.glb#Mesh13/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh0/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh1/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh2/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh3/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh6/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh9/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh12/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh15/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh4/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh7/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh10/Primitive0
+GLB_MESH models/player/hand_l.glb#Mesh13/Primitive0
+GPU_AUX anonymous_r8 R8Unorm 1024 1024 1 1
+GPU_AUX reticle Rgba8UnormSrgb 52 52 1 1
+VFX_BETA atem 7 aim=Contact(Vec3(-1.385808e-6, 5.179718, 19.999998)) active=1 plane=true receipt=true hot=true revision=1 ms=57.085
+VFX_BETA atem 9 aim=Contact(Vec3(-0.03825301, 5.1167154, 19.959497)) active=1 plane=true receipt=false hot=true revision=1 ms=26.176
+VFX_BETA atem 11 aim=Contact(Vec3(-0.03825301, 5.1167154, 19.959497)) active=1 plane=true receipt=false hot=true revision=1 ms=25.334
+VFX_BETA atem 14 aim=Contact(Vec3(-0.03825301, 5.1167154, 19.959497)) active=1 plane=true receipt=false hot=true revision=1 ms=64.580
+VFX_BETA atem 19 aim=Contact(Vec3(-0.03825301, 5.1167154, 19.959497)) active=1 plane=true receipt=false hot=true revision=1 ms=20.074
+VFX_BETA atem 31 aim=Free active=1 plane=false receipt=false hot=false revision=1 ms=23.330
+VFX_BETA atem 33 aim=Free active=1 plane=false receipt=false hot=false revision=1 ms=32.172
+VFX_BETA atem 35 aim=Free active=1 plane=false receipt=false hot=false revision=1 ms=29.601
+VFX_BETA atem 39 aim=Free active=1 plane=false receipt=false hot=false revision=1 ms=30.734
+VFX_BETA atem 43 aim=Idle active=1 plane=false receipt=false hot=false revision=1 ms=29.780
+GLB_CANDIDATE models/player/hand_l.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh3/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh4/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh6/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh7/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh9/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh10/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh12/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh13/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh15/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh11/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh5/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh14/Primitive0
+GLB_CANDIDATE models/player/hand_l.glb#Mesh8/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh8/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh14/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh5/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh11/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh15/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh13/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh10/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh9/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh7/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh6/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh4/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh3/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/player/hand_r.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive6
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive5
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive4
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive3
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive2
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/feuerstock_lod0.glb#Mesh0/Primitive0
+VFX_BETA feuerstock 7 aim=Contact(Vec3(-0.7, 5.1930566, 19.999996)) active=1 plane=true receipt=true hot=true revision=2 ms=56.943
+VFX_BETA feuerstock 9 aim=Contact(Vec3(-0.7, 5.152565, 19.93525)) active=1 plane=true receipt=false hot=true revision=2 ms=13.405
+VFX_BETA feuerstock 11 aim=Contact(Vec3(-0.7, 5.152565, 19.93525)) active=1 plane=true receipt=false hot=true revision=2 ms=18.015
+VFX_BETA feuerstock 14 aim=Contact(Vec3(-0.7, 5.152565, 19.93525)) active=1 plane=true receipt=true hot=true revision=3 ms=112.466
+VFX_BETA feuerstock 19 aim=Contact(Vec3(-0.7, 5.103318, 19.856504)) active=1 plane=true receipt=false hot=true revision=3 ms=12.050
+VFX_BETA feuerstock 31 aim=Free active=1 plane=false receipt=false hot=false revision=4 ms=20.931
+VFX_BETA feuerstock 33 aim=Free active=1 plane=false receipt=false hot=false revision=4 ms=28.871
+VFX_BETA feuerstock 35 aim=Free active=1 plane=false receipt=false hot=false revision=4 ms=24.064
+VFX_BETA feuerstock 39 aim=Free active=1 plane=false receipt=false hot=false revision=4 ms=30.832
+VFX_BETA feuerstock 43 aim=Idle active=1 plane=false receipt=false hot=false revision=4 ms=24.241
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh1/Primitive2
+GLB_CANDIDATE models/e226/feuerzeug_lod0.glb#Mesh1/Primitive3
+VFX_BETA feuerzeug 7 aim=Contact(Vec3(0.7, 5.171006, 19.999992)) active=0 plane=false receipt=false hot=true revision=4 ms=46.511
+VFX_BETA feuerzeug 9 aim=Contact(Vec3(0.7, 5.142761, 19.948376)) active=1 plane=true receipt=false hot=true revision=5 ms=120.766
+VFX_BETA feuerzeug 11 aim=Contact(Vec3(0.7, 5.105846, 19.880915)) active=1 plane=true receipt=true hot=true revision=7 ms=150.525
+VFX_BETA feuerzeug 14 aim=Free active=1 plane=false receipt=false hot=false revision=8 ms=11.168
+VFX_BETA feuerzeug 19 aim=Free active=1 plane=false receipt=false hot=false revision=8 ms=82.958
+VFX_BETA feuerzeug 31 aim=Free active=1 plane=false receipt=false hot=false revision=8 ms=56.747
+VFX_BETA feuerzeug 33 aim=Free active=1 plane=false receipt=false hot=false revision=8 ms=47.917
+VFX_BETA feuerzeug 35 aim=Free active=1 plane=false receipt=false hot=false revision=8 ms=46.791
+VFX_BETA feuerzeug 39 aim=Free active=1 plane=false receipt=false hot=false revision=8 ms=50.507
+VFX_BETA feuerzeug 43 aim=Idle active=1 plane=false receipt=false hot=false revision=8 ms=26.076
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh0/Primitive11
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/sturmfeuerzeug_lod0.glb#Mesh2/Primitive1
+VFX_BETA sturmfeuerzeug 7 aim=Contact(Vec3(-1.6, 5.2176957, 19.999992)) active=0 plane=false receipt=false hot=true revision=8 ms=74.526
+VFX_BETA sturmfeuerzeug 9 aim=Contact(Vec3(-1.6, 5.1874213, 19.917006)) active=1 plane=true receipt=false hot=true revision=9 ms=100.896
+VFX_BETA sturmfeuerzeug 11 aim=Contact(Vec3(-1.6, 5.150472, 19.815723)) active=1 plane=true receipt=true hot=true revision=11 ms=204.633
+VFX_BETA sturmfeuerzeug 14 aim=Free active=1 plane=false receipt=false hot=false revision=12 ms=26.271
+VFX_BETA sturmfeuerzeug 19 aim=Free active=1 plane=false receipt=false hot=false revision=12 ms=250.825
+VFX_BETA sturmfeuerzeug 31 aim=Blocked active=1 plane=true receipt=false hot=false revision=12 ms=59.276
+VFX_BETA sturmfeuerzeug 33 aim=Blocked active=1 plane=true receipt=false hot=false revision=12 ms=47.248
+VFX_BETA sturmfeuerzeug 35 aim=Blocked active=1 plane=true receipt=false hot=false revision=12 ms=61.171
+VFX_BETA sturmfeuerzeug 39 aim=Blocked active=1 plane=true receipt=false hot=false revision=12 ms=62.789
+VFX_BETA sturmfeuerzeug 43 aim=Idle active=1 plane=true receipt=false hot=false revision=12 ms=41.331
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/bunsenbrenner_lod0.glb#Mesh0/Primitive0
+VFX_BETA bunsenbrenner 7 aim=Contact(Vec3(1.6, 5.16667, 19.999994)) active=0 plane=false receipt=false hot=true revision=12 ms=55.456
+VFX_BETA bunsenbrenner 9 aim=Contact(Vec3(1.6, 5.080167, 19.876387)) active=1 plane=true receipt=false hot=true revision=13 ms=76.740
+VFX_BETA bunsenbrenner 11 aim=Exposed active=1 plane=true receipt=false hot=false revision=14 ms=182.700
+VFX_BETA bunsenbrenner 14 aim=Exposed active=1 plane=true receipt=false hot=false revision=14 ms=15.130
+VFX_BETA bunsenbrenner 19 aim=Exposed active=1 plane=true receipt=false hot=false revision=14 ms=102.626
+VFX_BETA bunsenbrenner 31 aim=Blocked active=1 plane=true receipt=false hot=false revision=14 ms=37.532
+VFX_BETA bunsenbrenner 33 aim=Blocked active=1 plane=true receipt=false hot=false revision=14 ms=30.857
+VFX_BETA bunsenbrenner 35 aim=Blocked active=1 plane=true receipt=false hot=false revision=14 ms=28.167
+VFX_BETA bunsenbrenner 39 aim=Blocked active=1 plane=true receipt=false hot=false revision=14 ms=39.756
+VFX_BETA bunsenbrenner 43 aim=Idle active=1 plane=true receipt=false hot=false revision=14 ms=30.181
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/unkrautbrenner_lod0.glb#Mesh0/Primitive0
+VFX_BETA unkrautbrenner 7 aim=Contact(Vec3(-3.0, 5.2683964, 20.000002)) active=0 plane=false receipt=false hot=true revision=14 ms=58.788
+VFX_BETA unkrautbrenner 9 aim=Contact(Vec3(-3.0, 5.1252165, 19.802038)) active=1 plane=true receipt=false hot=true revision=15 ms=114.234
+VFX_BETA unkrautbrenner 11 aim=Exposed active=1 plane=true receipt=false hot=false revision=16 ms=511.820
+VFX_BETA unkrautbrenner 14 aim=Exposed active=1 plane=true receipt=false hot=false revision=16 ms=18.372
+VFX_BETA unkrautbrenner 19 aim=Exposed active=1 plane=true receipt=false hot=false revision=16 ms=120.592
+VFX_BETA unkrautbrenner 31 aim=Blocked active=1 plane=true receipt=false hot=false revision=16 ms=32.084
+VFX_BETA unkrautbrenner 33 aim=Blocked active=1 plane=true receipt=false hot=false revision=16 ms=30.052
+VFX_BETA unkrautbrenner 35 aim=Blocked active=1 plane=true receipt=false hot=false revision=16 ms=31.149
+VFX_BETA unkrautbrenner 39 aim=Blocked active=1 plane=true receipt=false hot=false revision=16 ms=23.647
+VFX_BETA unkrautbrenner 43 aim=Idle active=1 plane=true receipt=false hot=false revision=16 ms=35.387
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/doppel_unkrautbrenner_lod0.glb#Mesh1/Primitive0
+VFX_BETA doppel_unkrautbrenner 7 aim=Contact(Vec3(3.0, 5.1764708, 19.999992)) active=0 plane=false receipt=false hot=true revision=16 ms=39.895
+VFX_BETA doppel_unkrautbrenner 9 aim=Exposed active=2 plane=true receipt=false hot=false revision=17 ms=96.169
+VFX_BETA doppel_unkrautbrenner 11 aim=Exposed active=2 plane=true receipt=false hot=false revision=17 ms=106.705
+VFX_BETA doppel_unkrautbrenner 14 aim=Exposed active=2 plane=true receipt=false hot=false revision=17 ms=23.747
+VFX_BETA doppel_unkrautbrenner 19 aim=Exposed active=2 plane=true receipt=false hot=false revision=17 ms=125.861
+VFX_BETA doppel_unkrautbrenner 31 aim=Blocked active=2 plane=true receipt=false hot=false revision=17 ms=30.720
+VFX_BETA doppel_unkrautbrenner 33 aim=Blocked active=2 plane=true receipt=false hot=false revision=17 ms=33.441
+VFX_BETA doppel_unkrautbrenner 35 aim=Blocked active=2 plane=true receipt=false hot=false revision=17 ms=22.629
+VFX_BETA doppel_unkrautbrenner 39 aim=Blocked active=2 plane=true receipt=false hot=false revision=17 ms=28.654
+VFX_BETA doppel_unkrautbrenner 43 aim=Idle active=2 plane=true receipt=false hot=false revision=17 ms=33.617
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive13
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive11
+GLB_CANDIDATE models/e226/flammenwerfer_lod0.glb#Mesh0/Primitive12
+VFX_BETA flammenwerfer 7 aim=Contact(Vec3(-6.0, 5.416504, 19.99998)) active=0 plane=false receipt=false hot=true revision=17 ms=51.529
+VFX_BETA flammenwerfer 9 aim=Contact(Vec3(-6.0, 5.2587094, 19.604193)) active=1 plane=true receipt=false hot=true revision=18 ms=72.572
+VFX_BETA flammenwerfer 11 aim=Exposed active=1 plane=true receipt=false hot=false revision=19 ms=65.183
+VFX_BETA flammenwerfer 14 aim=Exposed active=1 plane=true receipt=false hot=false revision=19 ms=39.444
+VFX_BETA flammenwerfer 19 aim=Exposed active=1 plane=true receipt=false hot=false revision=19 ms=37.193
+VFX_BETA flammenwerfer 31 aim=Blocked active=1 plane=true receipt=false hot=false revision=19 ms=29.960
+VFX_BETA flammenwerfer 33 aim=Blocked active=1 plane=true receipt=false hot=false revision=19 ms=26.485
+VFX_BETA flammenwerfer 35 aim=Blocked active=1 plane=true receipt=false hot=false revision=19 ms=40.226
+VFX_BETA flammenwerfer 39 aim=Blocked active=1 plane=true receipt=false hot=false revision=19 ms=45.792
+VFX_BETA flammenwerfer 43 aim=Idle active=1 plane=true receipt=false hot=false revision=19 ms=37.493
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive11
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive12
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive13
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh0/Primitive14
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/grosser_flammenwerfer_lod0.glb#Mesh2/Primitive0
+VFX_BETA grosser_flammenwerfer 7 aim=Contact(Vec3(7.0, 5.325673, 19.99999)) active=0 plane=false receipt=false hot=true revision=19 ms=57.071
+VFX_BETA grosser_flammenwerfer 9 aim=Exposed active=1 plane=true receipt=false hot=false revision=20 ms=74.256
+VFX_BETA grosser_flammenwerfer 11 aim=Exposed active=1 plane=true receipt=false hot=false revision=20 ms=50.187
+VFX_BETA grosser_flammenwerfer 14 aim=Exposed active=1 plane=true receipt=false hot=false revision=20 ms=48.223
+VFX_BETA grosser_flammenwerfer 19 aim=Exposed active=1 plane=true receipt=false hot=false revision=20 ms=41.568
+VFX_BETA grosser_flammenwerfer 31 aim=Blocked active=1 plane=true receipt=false hot=false revision=20 ms=37.630
+VFX_BETA grosser_flammenwerfer 33 aim=Blocked active=1 plane=true receipt=false hot=false revision=20 ms=17.405
+VFX_BETA grosser_flammenwerfer 35 aim=Blocked active=1 plane=true receipt=false hot=false revision=20 ms=24.717
+VFX_BETA grosser_flammenwerfer 39 aim=Blocked active=1 plane=true receipt=false hot=false revision=20 ms=25.913
+VFX_BETA grosser_flammenwerfer 43 aim=Idle active=1 plane=true receipt=false hot=false revision=20 ms=15.502
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive11
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/lava_gun_lod0.glb#Mesh0/Primitive4
+VFX_BETA lava_gun 7 aim=Contact(Vec3(-1.0, 5.1999702, 19.99999)) active=0 plane=false receipt=false hot=true revision=20 ms=48.862
+VFX_BETA lava_gun 9 aim=Exposed active=1 plane=true receipt=false hot=false revision=21 ms=2795.775
+VFX_BETA lava_gun 11 aim=Exposed active=1 plane=true receipt=false hot=false revision=21 ms=2615.204
+VFX_BETA lava_gun 14 aim=Exposed active=1 plane=true receipt=false hot=false revision=21 ms=21.871
+VFX_BETA lava_gun 19 aim=Exposed active=1 plane=true receipt=false hot=false revision=21 ms=395.260
+VFX_BETA lava_gun 31 aim=Blocked active=1 plane=true receipt=false hot=false revision=21 ms=22.778
+VFX_BETA lava_gun 33 aim=Blocked active=1 plane=true receipt=false hot=false revision=21 ms=40.422
+VFX_BETA lava_gun 35 aim=Blocked active=1 plane=true receipt=false hot=false revision=21 ms=33.961
+VFX_BETA lava_gun 39 aim=Blocked active=1 plane=true receipt=false hot=false revision=21 ms=25.437
+VFX_BETA lava_gun 43 aim=Idle active=1 plane=true receipt=false hot=false revision=21 ms=30.477
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive0
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh1/Primitive2
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh1/Primitive3
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh1/Primitive4
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh2/Primitive1
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh3/Primitive0
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh5/Primitive0
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh4/Primitive0
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh3/Primitive2
+GLB_CANDIDATE models/e226/lavawerfer_lod0.glb#Mesh3/Primitive1
+VFX_BETA lavawerfer 7 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=50.968
+VFX_BETA lavawerfer 9 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=51.116
+VFX_BETA lavawerfer 11 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=54.112
+VFX_BETA lavawerfer 14 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=44.609
+VFX_BETA lavawerfer 19 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=60.446
+VFX_BETA lavawerfer 31 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=41.444
+VFX_BETA lavawerfer 33 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=27.067
+VFX_BETA lavawerfer 35 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=36.104
+VFX_BETA lavawerfer 39 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=42.064
+VFX_BETA lavawerfer 43 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=48.231
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/plasmapistole_lod0.glb#Mesh0/Primitive0
+VFX_BETA plasmapistole 7 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=40.047
+VFX_BETA plasmapistole 9 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=39.613
+VFX_BETA plasmapistole 11 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=41.213
+VFX_BETA plasmapistole 14 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=40.454
+VFX_BETA plasmapistole 19 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=35.841
+VFX_BETA plasmapistole 31 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=35.060
+VFX_BETA plasmapistole 33 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=41.058
+VFX_BETA plasmapistole 35 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=35.208
+VFX_BETA plasmapistole 39 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=42.494
+VFX_BETA plasmapistole 43 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=43.418
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh5/Primitive0
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh4/Primitive0
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh3/Primitive0
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive11
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive10
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive9
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/plasmagewehr_lod0.glb#Mesh0/Primitive0
+VFX_BETA plasmagewehr 7 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=38.924
+VFX_BETA plasmagewehr 9 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=45.014
+VFX_BETA plasmagewehr 11 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=42.282
+VFX_BETA plasmagewehr 14 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=31.525
+VFX_BETA plasmagewehr 19 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=47.632
+VFX_BETA plasmagewehr 31 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=38.354
+VFX_BETA plasmagewehr 33 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=43.133
+VFX_BETA plasmagewehr 35 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=35.670
+VFX_BETA plasmagewehr 39 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=36.299
+VFX_BETA plasmagewehr 43 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=36.034
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh4/Primitive0
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh3/Primitive0
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh2/Primitive0
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh1/Primitive1
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh1/Primitive0
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive8
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive7
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive6
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive5
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive4
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive3
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive2
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive1
+GLB_CANDIDATE models/e226/plasmawerfer_lod0.glb#Mesh0/Primitive0
+VFX_BETA plasmawerfer 7 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=42.925
+VFX_BETA plasmawerfer 9 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=38.435
+VFX_BETA plasmawerfer 11 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=39.367
+VFX_BETA plasmawerfer 14 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=39.380
+VFX_BETA plasmawerfer 19 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=40.147
+VFX_BETA plasmawerfer 31 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=38.293
+VFX_BETA plasmawerfer 33 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=40.468
+VFX_BETA plasmawerfer 35 aim=Idle active=1 plane=false receipt=false hot=false revision=21 ms=37.700
+VFX_BETA plasmawerfer 39 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=39.760
+VFX_BETA plasmawerfer 43 aim=Idle active=0 plane=false receipt=false hot=false revision=21 ms=37.347
+VFX_DONE area=4.398936490854 balance=4.408936490854 revision=21

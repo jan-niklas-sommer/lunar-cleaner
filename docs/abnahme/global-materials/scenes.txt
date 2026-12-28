@@ -14,3 +14,7 @@ idlebase GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=674 instances=4202 standa
 idlebase GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=453 instances=4036 standard_materials=173 cpu_images=26
 idlefine GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=680 instances=4202 standard_materials=312 cpu_images=65
 idlefine GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=452 instances=4036 standard_materials=171 cpu_images=31
+betabase GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=674 instances=4202 standard_materials=314 cpu_images=63
+betabase GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=453 instances=4036 standard_materials=173 cpu_images=26
+betafine GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=680 instances=4202 standard_materials=312 cpu_images=65
+betafine GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=452 instances=4036 standard_materials=171 cpu_images=31
