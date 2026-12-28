@@ -919,6 +919,14 @@
       "text": "4/4 focused CPU shared real object/ground heat cadence: actual roof and original birch, 0 object income, 1.26m actual moving ground with 2 exact receipts and .019953146m2. Existing legacy 3/3, native current entry binding underway.",
       "commit": "5db1fcc3",
       "at": "2026-12-28T21:20:47+00:00"
+    },
+    {
+      "id": "kernteam-83e6609b3674",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Authenticated optional object-frost v4 wire integrated, exact bounded snapshot/delta/actual guest replica TCP rejoin and unauthorized guest frame rejected. Combined 4/4 CPU/TCP, old v3 pose still correct; bridge/native wiring ongoing.",
+      "commit": "443efcfc",
+      "at": "2026-12-28T21:23:07+00:00"
     }
   ],
   "claims": [
@@ -1082,8 +1090,8 @@
         "examples/forest_global_pose_wire_cpu.rs",
         "docs/abnahme/E249-global-pose-wire.md"
       ],
-      "note": "Extend authenticated opt-in transport with bounded canonical object snapshot/delta lane using tested read-only guest adapter; old pose and ground protocols preserve compatibility; actual TCP tests",
-      "updated": "2026-12-28T21:08:03+00:00"
+      "note": "Opt-in v4 object lane verified 4/4 TCP+codec, integrated. Next precise existing host accepted-pulse routing for authoritative host/guest actual scene object heat, one cadence, no duplicate wallet/marks; native session bridge separate slot6",
+      "updated": "2026-12-28T21:23:06+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
@@ -1289,5 +1297,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:20:48+00:00"
+  "reported_at": "2026-12-28T21:23:08+00:00"
 }
