@@ -458,6 +458,34 @@ mod global_session_tests {
         let mut guest =
             GlobalSessionBridge::join_guest(&gctx, host.join_ticket().unwrap()).unwrap();
         sync(&mut host, &mut guest, &hctx, &gctx, 1);
+        assert!(host.enable_guest_pose_replication().is_err());
+        guest.enable_guest_pose_replication().unwrap();
+        assert!(guest.confirmed_guest_poses().is_none());
+        let before_pose = frame(
+            &mut guest,
+            &gctx,
+            SessionFrameInput {
+                local: RuntimeInput {
+                    movement: MovementInput {
+                        crouch: true,
+                        ..Default::default()
+                    },
+                    heat_held: true,
+                    ..Default::default()
+                },
+                guest_intent_display_reach_m: Some(0.5),
+                ..Default::default()
+            },
+            0.2,
+        );
+        assert!(matches!(
+            before_pose.authority,
+            SessionFrameAuthority::Guest {
+                heat_request: None,
+                ..
+            }
+        ));
+        assert_eq!(host.source_sequence(), Some(0));
         earn(&mut host, &hctx);
         sync(&mut host, &mut guest, &hctx, &gctx, 1);
         assert!(guest.object_marks().is_none());
