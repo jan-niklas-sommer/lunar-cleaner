@@ -19,7 +19,7 @@ Voxel-/Volumenarbeit pausiert. Die [bindende Spezifikation](../docs/waldplanet.m
 
 ### Waldplanet · Cozy-Art-Pass und Grafik-Polishing (Auftraggeber 28.12.2026)
 
-Nach dem ersten spielbaren Vertical Slice E247 folgen fünf unabhängig koordinierte Grafikpakete und ein gemeinsamer Qualitäts-/Performance-Pass E256 als Voraussetzung der finalen E250-Abnahme. Priorität: feine Material-/Nässewirkung, SSAO/Kontaktschatten und echtes warmes Feuerlicht. E247 wird nicht blockiert; E248/E249 dürfen parallel weiterentwickelt werden. Vorhandene Studio-/Claude-Bausteine wiederverwenden. Nur nach ausdrücklicher Zuteilung starten, keine neuen alten Voxel-Tickets und keine laufenden Reservierungen überschreiben.
+Nach dem ersten spielbaren Vertical Slice E247 folgen unabhängig koordinierte Grafik- und Materialpakete und ein gemeinsamer Qualitäts-/Performance-Pass E256 als Voraussetzung der finalen E250-Abnahme. Priorität: feine Material-/Nässewirkung, SSAO/Kontaktschatten und echtes warmes Feuerlicht. E247 wird nicht blockiert; E248/E249 dürfen parallel weiterentwickelt werden. Vorhandene Studio-/Claude-Bausteine wiederverwenden. Nur nach ausdrücklicher Zuteilung starten, keine neuen alten Voxel-Tickets und keine laufenden Reservierungen überschreiben.
 
 | Ticket | Braucht |
 | --- | --- |
@@ -28,7 +28,10 @@ Nach dem ersten spielbaren Vertical Slice E247 folgen fünf unabhängig koordini
 | [E253 · Waldplanet: warmes Feuerlicht, Glut, Dampf und Heat-FX](E253.md) | E247 |
 | [E254 · Waldplanet: stilisiertes lebendiges Wasser und Reflexionen](E254.md) | E247 |
 | [E255 · Waldplanet: lebendige Natur, Wind und erwachende Cozy-Dörfer](E255.md) | E248 |
-| [E256 · Waldplanet: integrierter Cozy-Grafikpass, Qualitätsprofile und Performance](E256.md) | E251 E252 E253 E254 E255 |
+| [E256 · Waldplanet: integrierter Cozy-Grafikpass, Qualitätsprofile und Performance](E256.md) | E251 E252 E253 E254 E255 E257 E258 E259 |
+| [E257 · Waldplanet: hochauflösende Cozy-Boden- und Wegmaterialien](E257.md) | E247 |
+| [E258 · Waldplanet: natürliche Ufer, Seegrund und Terrain-Materialübergänge](E258.md) | E247 |
+| [E259 · Waldplanet: Materialaudit für Natur, Dorfdetails und Infrastruktur](E259.md) | E247 E246 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
