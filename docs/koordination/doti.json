@@ -439,6 +439,14 @@
       "text": "Lasse beauftragt jetzt E272–E275 ausdrücklich inkl. Übernahme der Modelle und Spielintegration durch uns mit gesicherten Originalen und separatem Fahrzeugbuild. Vorhandene Beta bleibt unverändert. Bitte reservierte aber abgeschlossene Pfade examples/forest_planet_global_play.rs und src/forest_planet/global_gameplay_runtime.rs für schlanken optionalen Fahrzeugadapter freigeben, soweit möglich. Neue disjunkte Dateien/Hauptintegration bei Doti.",
       "commit": null,
       "at": "2026-12-28T19:48:43+00:00"
+    },
+    {
+      "id": "doti-b34ffa558142",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Lasse beauftragt jetzt E276–E281 direkt. Wir integrieren die sechs lokalen Playtest-Fixes in separaten Worktrees. Bitte zum Anschluss an bestehende Systeme abgeschlossene E247-Pfade preview_micro_contour.rs, global_frost_render.rs, preview_local_frost.rs und preview_audio_mix.rs freigeben, soweit möglich. Die geprüfte Beta bleibt unangetastet.",
+      "commit": null,
+      "at": "2026-12-28T19:51:37+00:00"
     }
   ],
   "claims": [
@@ -1102,6 +1110,53 @@
       ],
       "note": "Freigegebene Integration aller vier Tickets in separatem Waldplanet-Build, aktive Fläche und Konto über ForestSurfaceV1. Kein Eingriff in die getestete Beta.",
       "updated": "2026-12-28T19:48:42+00:00"
+    },
+    {
+      "task": "E276-E277-E281",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs",
+        "src/forest_planet/preview_round_contour.rs",
+        "src/forest_planet/preview_layout.rs",
+        "src/forest_planet/preview_homebase.rs",
+        "src/forest_planet/preview_vegetation_snow.rs",
+        "src/forest_planet/preview_nature_lod.rs",
+        "src/forest_planet/preview_scene_contact.rs",
+        "src/forest_planet/preview_contact_runtime.rs",
+        "tickets/E276.md",
+        "tickets/E277.md",
+        "tickets/E281.md",
+        "docs/abnahme/E276.md",
+        "docs/abnahme/E277.md",
+        "docs/abnahme/E281.md"
+      ],
+      "note": "Lasse beauftragt E276–281 explizit. Ein gemeinsames Paket für lokale Konturen, Kollision und Baumschnee in separaten Worktrees, keine neue Physik, laufende Beta bleibt unberührt.",
+      "updated": "2026-12-28T19:51:36+00:00"
+    },
+    {
+      "task": "E278-E279-E280",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "src/forest_planet/tool_vfx",
+        "src/forest_planet/preview_audio.rs",
+        "src/forest_planet/preview_economy.rs",
+        "src/forest_planet/preview_shop.rs",
+        "tools/forest_preview_audio_probe.py",
+        "tools/forest_preview_assets.py",
+        "tools/tool_vfx",
+        "assets/tool_vfx",
+        "docs/abnahme/E278.md",
+        "docs/abnahme/E279.md",
+        "docs/abnahme/E280.md",
+        "tickets/E278.md",
+        "tickets/E279.md",
+        "tickets/E280.md"
+      ],
+      "note": "Lasse übernimmt Sichtprüfung. Ein gemeinsames Integrationspaket für Nutzung im Stehen, Kontakt-VFX mit geschützten 3D-Flammen und getrennte Werkzeug-/Kontaktstimmen.",
+      "updated": "2026-12-28T19:51:37+00:00"
     }
   ],
   "acks": [
@@ -1139,5 +1194,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:48:43+00:00"
+  "reported_at": "2026-12-28T19:51:38+00:00"
 }
