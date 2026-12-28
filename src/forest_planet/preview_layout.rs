@@ -1282,13 +1282,19 @@ fn foundation_material(assets: &AssetServer) -> StandardMaterial {
     }
 }
 
+/// Actual habitat anchors for the earth material. No second placement pass.
+pub struct GroundCover {
+    pub trees: Vec<Vec2>,
+    pub moss: Vec<Vec2>,
+}
+
 pub fn spawn_layout(
     commands: &mut Commands,
     assets: &AssetServer,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     patch: &Patch,
-) {
+) -> GroundCover {
     let mut blocks = Vec::new();
     let mut habitat_decor = Vec::new();
     let mut tree_sites = Vec::new();
@@ -1697,6 +1703,14 @@ pub fn spawn_layout(
         understory_lods[1],
         understory_lods[2]
     );
+    GroundCover {
+        trees: tree_sites,
+        moss: plants
+            .iter()
+            .filter(|s| s.species.habitat == Habitat::Moss)
+            .map(|s| s.p)
+            .collect(),
+    }
 }
 
 #[cfg(test)]

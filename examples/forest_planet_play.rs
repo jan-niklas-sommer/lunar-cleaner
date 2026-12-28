@@ -301,7 +301,17 @@ fn save_on_key(
         Err(e) => warn!("FOREST_SAVE_REJECTED {e}"),
     }
 }
+#[path = "../src/forest_planet/material_review.rs"]
+mod material_review;
 fn main() -> AppExit {
+    let review = std::env::var_os("FOREST_REVIEW_ROUTE").is_some();
+    if review {
+        assert!(
+            std::env::var_os("FOREST_PROOF").is_some()
+                && std::env::var_os("FOREST_SAVE_PATH").is_none(),
+            "review requires isolated FOREST_PROOF"
+        );
+    }
     let asset_root = std::env::var("FOREST_ASSET_ROOT").unwrap_or_else(|_| {
         std::env::current_dir()
             .unwrap()
@@ -389,8 +399,17 @@ fn main() -> AppExit {
                 .set(WindowPlugin {
                     primary_window: Some(Window {
                         title: "Eisplanet • Ein Frühling für den Waldplaneten — Spielprobe".into(),
-                        resolution: (1440, 900).into(),
-                        present_mode: PresentMode::AutoVsync,
+                        resolution: if review {
+                            bevy::window::WindowResolution::new(1920, 1080)
+                                .with_scale_factor_override(1.)
+                        } else {
+                            (1440, 900).into()
+                        },
+                        present_mode: if review {
+                            PresentMode::AutoNoVsync
+                        } else {
+                            PresentMode::AutoVsync
+                        },
                         ..default()
                     }),
                     ..default()
@@ -398,6 +417,7 @@ fn main() -> AppExit {
         )
         .add_plugins((
             bevy::pbr::MaterialPlugin::<preview_ground::GroundMaterial>::default(),
+            material_review::Review,
             preview_mips::CozyTextureMipsPlugin,
             preview_local_frost::LocalFrostPlugin,
             preview_vegetation_snow::VegetationSnowPlugin,
@@ -442,7 +462,10 @@ fn setup(
     mut clips: ResMut<Assets<pcm::PcmClip>>,
     economy: Res<ForestEconomy>,
 ) {
+    let cover =
+        preview_layout::spawn_layout(&mut commands, &assets, &mut meshes, &mut materials, &patch);
     preview_ground::spawn_ground(
+        &cover,
         &mut commands,
         &mut meshes,
         &mut materials,
@@ -451,7 +474,7 @@ fn setup(
         &assets,
         &patch,
     );
-    preview_layout::spawn_layout(&mut commands, &assets, &mut meshes, &mut materials, &patch);
+
     commands.insert_resource(melt_frames(&assets, &mut meshes, &mut materials));
     commands.spawn((
         Camera3d::default(),
@@ -1033,6 +1056,9 @@ fn proof(
     mut player: Single<(&mut Transform, &mut Player)>,
     mut exit: MessageWriter<AppExit>,
 ) {
+    if proof.directory.is_some() && std::env::var_os("FOREST_REVIEW_ROUTE").is_some() {
+        return;
+    }
     if keys.just_pressed(KeyCode::F12) {
         let name = format!(
             "forest-{}.png",
@@ -1658,6 +1684,9 @@ mod preview_mips {
             // 4x keeps the cost bounded even for the dense landscape.
             if sampler.compare.is_none() {
                 sampler.anisotropy_clamp = 4;
+            }
+            if std::env::var_os("FOREST_REVIEW_ROUTE").is_some() {
+                println!("PREPARED {path} {levels} {size} {kind:?}");
             }
             info!("COZY_TEXTURE_MIPS {path}: {levels} levels ({size}..1), {kind:?}");
         }
