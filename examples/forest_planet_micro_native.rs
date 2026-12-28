@@ -597,14 +597,31 @@ fn conforming_bevel_contour(
     geometry: ContourMesh,
 ) -> Result<ContourMesh, ContourError> {
     let field = BevelField::new(mask, site.chart, shown);
+    let plan = plan_contour(site, &field, geometry)?;
+    publish_conforming_plan(mask, site, shown, &field, plan, &[])
+}
+fn publish_conforming_plan(
+    mask: &FrostSurface,
+    site: &Site,
+    shown: &BTreeMap<FrostCell, u8>,
+    field: &BevelField,
+    plan: ContourPlan,
+    borders: &[Vec2],
+) -> Result<ContourMesh, ContourError> {
     let ContourPlan {
         metadata: mut out,
         leaves,
-    } = plan_contour(site, &field, geometry)?;
+    } = plan;
     if leaves.is_empty() {
         return Ok(out);
     }
-    let index = ConformIndex::new(leaves.iter().flatten().copied());
+    let index = ConformIndex::new(
+        leaves
+            .iter()
+            .flatten()
+            .copied()
+            .chain(borders.iter().copied()),
+    );
     let s = &site.support;
     let min = s.min.as_vec2();
     let side = s.side as f32;
@@ -706,7 +723,11 @@ fn conforming_bevel_contour(
     }
     Ok(out)
 }
-fn contour_impl(mask: &FrostSurface, site: &Site, halfway: bool, legacy: bool) -> ContourMesh {
+fn exact_geometry(
+    mask: &FrostSurface,
+    site: &Site,
+    halfway: bool,
+) -> (BTreeMap<FrostCell, u8>, ContourMesh) {
     let mut shown = BTreeMap::new();
     let g = build_micro_contour(mask, site.chart, &site.support, |id, canonical| {
         let depth = if halfway {
@@ -718,6 +739,10 @@ fn contour_impl(mask: &FrostSurface, site: &Site, halfway: bool, legacy: bool) -
         depth
     })
     .expect("actual exact micro contour geometry");
+    (shown, g)
+}
+fn contour_impl(mask: &FrostSurface, site: &Site, halfway: bool, legacy: bool) -> ContourMesh {
+    let (shown, g) = exact_geometry(mask, site, halfway);
     if legacy {
         legacy_bevel_contour(mask, site, &shown, g)
     } else {
@@ -1482,6 +1507,108 @@ mod tests {
                 "expected known legacy crack witness, got {m:?}"
             );
         }
+    }
+    #[test]
+    fn actual_neighbor_supports_share_conforming_boundary_after_second_heat() {
+        let terrain = ForestTerrain::new(42, RADIUS).unwrap();
+        let [mut left, _] = find_sites(&terrain);
+        left.support.coarse_edges[1] = false;
+        let min = MIN + DVec2::X;
+        // Construct the neighboring real Earth support in exactly the *same*
+        // chart/elevation; shared corner samples must be bit-identical.
+        let corners = [min, min + DVec2::X, min + DVec2::Y, min + DVec2::ONE].map(|p| {
+            let g = terrain.sample(ray(left.chart, p)).unwrap();
+            assert_eq!(g.water, WaterKind::Dry);
+            let base = Vec3::new(
+                p.x as f32,
+                (g.ground_position().dot(left.chart.up) - left.elevation) as f32,
+                p.y as f32,
+            );
+            let normal = local_normal(left.chart, g.normal);
+            ContourCorner {
+                base,
+                normal,
+                colour: Vec4::ONE,
+                coarse_top: base + normal * DEPTH,
+            }
+        });
+        let support = ContourSupport {
+            min,
+            side: 1.,
+            corners,
+            coarse_edges: [false, true, true, true],
+            nominal_depth: DEPTH,
+        };
+        assert_eq!(left.support.corners[1].base, support.corners[0].base);
+        assert_eq!(left.support.corners[3].base, support.corners[2].base);
+        let mut right = Site {
+            label: "adjacent",
+            chart: left.chart,
+            elevation: left.elevation,
+            slope: left.slope,
+            earth_hash: earth_hash(&support),
+            support,
+            camera: left.camera,
+        };
+        // Real starting Atem quota and reach, now positioned beside the seam.
+        left.camera.translation += Vec3::X * 0.5;
+        right.camera.translation += Vec3::X * 0.5;
+        let mut economy = ForestEconomy::load(&asset_root(), false).unwrap();
+        let mut mask = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        let mut prior_clear = 0.;
+        for (stage, x) in [0.5, 0.56].into_iter().enumerate() {
+            pulse(
+                &mut mask,
+                &mut economy,
+                if x <= 0.5 { &left } else { &right },
+                DVec2::new(x, 0.),
+            );
+            let (mut shown, ga) = exact_geometry(&mask, &left, false);
+            let (b, gb) = exact_geometry(&mask, &right, false);
+            for (id, v) in b {
+                if let Some(old) = shown.insert(id, v) {
+                    assert_eq!(old, v);
+                }
+            }
+            let field = BevelField::new(&mask, left.chart, &shown);
+            let a = plan_contour(&left, &field, ga).unwrap();
+            let b = plan_contour(&right, &field, gb).unwrap();
+            // Same shared edge union as ContourBorders, for the one common x=0.5 line.
+            let border: Vec<_> = a
+                .leaves
+                .iter()
+                .chain(&b.leaves)
+                .flatten()
+                .copied()
+                .filter(|p| (p.x - 0.5).abs() < 1e-5)
+                .collect();
+            assert!(border.len() > 4);
+            let mut ga = publish_conforming_plan(&mask, &left, &shown, &field, a, &border).unwrap();
+            let gb = publish_conforming_plan(&mask, &right, &shown, &field, b, &border).unwrap();
+            let area = ga.clear_planar_m2 + gb.clear_planar_m2;
+            assert!(area > prior_clear);
+            prior_clear = area;
+            let offset = ga.positions.len() as u32;
+            ga.positions.extend(gb.positions);
+            ga.uv.extend(gb.uv);
+            ga.indices
+                .extend(gb.indices.into_iter().map(|i| i + offset));
+            let junction = tjunction_metrics(&ga);
+            println!(
+                "MICRO_NATIVE_SHARED stage={stage} border_vertices={} clear_m2={area:.9} cracked_edges={} endpoint_mismatches={} max_gap_m={:.9}",
+                border.len(),
+                junction.cracked_edges,
+                junction.endpoint_mismatches,
+                junction.max_gap_m
+            );
+            assert!(
+                junction.cracked_edges == 0
+                    && junction.endpoint_mismatches == 0
+                    && junction.max_gap_m <= CRACK_TOL_M,
+                "cross-support gap {junction:?}"
+            );
+        }
+        assert!((economy.area() - mask.thawed_area_m2()).abs() < 1e-8);
     }
     #[test]
     fn actual_seed_balance_contour_and_return() {
