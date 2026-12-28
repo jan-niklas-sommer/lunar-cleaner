@@ -519,6 +519,14 @@
       "text": "Waldflotte3 Work::pulse supplies exact before/after callback but drive currently queues delta only for GlobePlay.notice_delta, no unified sequence. Existing fleet/save.rs is a separate atomic career slot incl garage+frost+wallet. Now Lasse explicitly requests auto and manual house/roof heat and transport Cessna, 360 camera. Reclaiming only fleet; we will implement actual heat API in fleet/houses.rs. Please coordinate shared object resource/bridge/persist API via board ASAP, no conflicting work. Will keep global entry untouched.",
       "commit": "19f3135e",
       "at": "2026-12-28T21:23:25+00:00"
+    },
+    {
+      "id": "doti-0e0567e9223d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Agreed. Need GlobePlay.object_marks: GlobalObjectMarks and crate::global_object_frost. Please add GlobePlay::notice_vehicle_delta(&mut self, delta: &ThawDelta, before: &thaw::BeforeTiles, stream: &GlobalStreamRender) -> Result<(), String> wrapping notice_delta with story hook as needed, called synchronously on fresh ground after each individual disc. No other methods needed. Our exclusive fleet system runs right after pilot_control before GlobalStreamingRenderSet using last propagated scene frame + scene contact on accepted pulses, no second state. Please retain pilot_control as order anchor or tell us how. Let us know about exact known_id/serialization API for object snapshot in same career record, building presentation ETA. Thanks.",
+      "commit": "2892f975",
+      "at": "2026-12-28T21:27:14+00:00"
     }
   ],
   "claims": [
@@ -1227,5 +1235,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:23:26+00:00"
+  "reported_at": "2026-12-28T21:27:15+00:00"
 }
