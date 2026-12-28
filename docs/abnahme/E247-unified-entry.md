@@ -156,3 +156,16 @@ Das Testfixture verwendet echte FrostSurface, ForestEconomy, Terrain und
 ECS-Blocker; die tatsächliche Vehicle-Disc-Witness-Bilanz wird ohne zusätzliche
 Auszahlung bestätigt und ein manipuliertes Delta vor Render-Notice verworfen.
 Dies ersetzt keine live GPU-/Objekt-Playtest-Abnahme.
+
+### Native Live-Kontakt nach Gebäude-Deformation
+
+Der native `ToolContact::Object` übernimmt `hit.live_body_point` (tatsächlicher
+gerenderter Schnittpunkt) und die Live-Normale. VFX-Endpunkte bleiben deshalb
+beim Schrumpfen auf dem sichtbaren Mesh; `hit.site` bleibt für stabile lokale
+Marks, Coverage und Bestätigung in den unveränderlichen Restkoordinaten.
+Blocker-Feedback liest bereits die echte SceneContact-Oberfläche. Das globale
+Audio verwendet unverändert die bestätigte Cue-Sequenz (kein eigener
+Restkoordinaten-Endpunkt). Kein zusätzlicher Kontakt-/Payout-Pfad und keine
+Änderung am alten Fleet-Restore-API vor der abgestimmten Übergabe.
+
+Exakter Native-Check auf a432ad66: `cargo check --locked --offline --example forest_planet_global_play -j1` Exit 0 (1m 35s inkl. Cache-Lock). Nur zwei bereits bestehende Importwarnungen, kein GPU-Lauf.

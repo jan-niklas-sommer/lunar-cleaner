@@ -1573,7 +1573,9 @@ fn native_foot_step(
             snow_present: fresh_ground || play.frost.frost_at(hit.direction).is_some_and(|v| v > 0),
         },
         Some(HeatTarget::Object(hit)) => ToolContact::Object {
-            point: hit.site.body_point,
+            // VFX/audio endpoint is the actual deformed surface, never the
+            // immutable reference-space mark site used above for authority.
+            point: hit.live_body_point,
             normal: hit.body_normal,
             confirmed: fresh_object
                 || play
