@@ -756,23 +756,23 @@
     },
     {
       "task": "E244-DECOR-RUNTIME",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_runtime.rs"
       ],
-      "note": "Native-facing stable decor controller applying actual registry/residency deltas and occupancy, independent from Doti global example",
-      "updated": "2026-12-28T16:49:24+00:00"
+      "note": "1 complete actual seed ECS runtime test, pending native registration",
+      "updated": "2026-12-28T16:54:00+00:00"
     },
     {
       "task": "E247-CONTACT-RUNTIME",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_contact_runtime.rs"
       ],
-      "note": "Thin actual scene first-contact-to-local-thaw target bridge, no Doti source edits",
-      "updated": "2026-12-28T16:49:25+00:00"
+      "note": "20 CPU tests first visible target, pending root local registration",
+      "updated": "2026-12-28T16:54:01+00:00"
     },
     {
       "task": "E247-GLOBAL-RUNTIME",
@@ -783,6 +783,26 @@
       ],
       "note": "Native-facing one authoritative global player/heat/economy/story receipt adapter, no global example edit",
       "updated": "2026-12-28T16:49:26+00:00"
+    },
+    {
+      "task": "E247-LOCAL-FOOTSTEPS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_local_footsteps.rs"
+      ],
+      "note": "User feedback sound wanky; measured actual walking distance/material cadence and no steps into obstacle, existing WAVs only",
+      "updated": "2026-12-28T16:54:02+00:00"
+    },
+    {
+      "task": "E247-LOOP-MIX",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_audio_mix.rs"
+      ],
+      "note": "User feedback sound wanky; reversible original cue loop crossfade/level consistency helper, no asset/music changes or subjective claim",
+      "updated": "2026-12-28T16:54:03+00:00"
     }
   ],
   "acks": [
@@ -818,5 +838,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:49:26+00:00"
+  "reported_at": "2026-12-28T16:54:03+00:00"
 }
