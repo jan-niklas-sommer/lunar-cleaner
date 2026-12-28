@@ -1176,17 +1176,6 @@
       "updated": "2026-12-28T21:07:58+00:00"
     },
     {
-      "task": "E244-APPROVED-NATURE-PROVENANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/test_forest_approved_nature.py",
-        "docs/abnahme/E244-approved-nature-provenance.md"
-      ],
-      "note": "Exact combined 64182ea9 and 51eaa38f fresh fleet stages, strict 0 errors, 132 owner original GLBs, 0 Claude, 15 fleet GLBs, 3 map PNGs, 34 WAVs verified",
-      "updated": "2026-12-28T21:13:58+00:00"
-    },
-    {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
       "slot": null,
       "state": "ready",
@@ -1197,21 +1186,6 @@
       ],
       "note": "1/1 actual CPU/ECS 16 real GLB roots, 7 steps, 77 chunks, joined road/habitat and exact rebase; global entry binding next",
       "updated": "2026-12-28T21:08:55+00:00"
-    },
-    {
-      "task": "E244-APPROVED-NATURE-FIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_nature_lod.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/preview_local_frost.rs",
-        "examples/forest_global_decor_cpu.rs",
-        "tools/forest_preview_assets.py",
-        "docs/abnahme/E244-approved-nature-fix.md"
-      ],
-      "note": "Exact approved 132 GLBs, 0 Claude, 3 map icons and 2/2 actual global CPU tests; native final combined asset gate pending",
-      "updated": "2026-12-28T21:09:42+00:00"
     },
     {
       "task": "E281-GLOBAL-TREE-ICICLES",
@@ -1255,16 +1229,6 @@
       "updated": "2026-12-28T21:24:16+00:00"
     },
     {
-      "task": "E246-LATEST-HOMEBASE-PACKAGE-CHECK",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E246-latest-homebase-assets.md"
-      ],
-      "note": "Read-only latest external Homebase cat/fireplace actual asset and packager compatibility; fresh exact E: fleet stage, strict proof and CPU/source contract without editing other work",
-      "updated": "2026-12-28T21:26:02+00:00"
-    },
-    {
       "task": "E249-GLOBAL-STORY-WIRE-CODEC",
       "slot": 3,
       "state": "working",
@@ -1275,6 +1239,18 @@
       ],
       "note": "Pure bounded typed host story snapshot encoding and immutable guest view validation against actual confirmed FrostSurface/profile; no transport or session edits, real CPU test rejoin/sequence/malformed",
       "updated": "2026-12-28T21:26:04+00:00"
+    },
+    {
+      "task": "E246-LATEST-HOMEBASE-PACKAGE-CHECK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E246-latest-homebase-assets.md",
+        "tools/forest_preview_assets.py",
+        "tools/test_forest_approved_nature.py"
+      ],
+      "note": "Fix actual approved source parser regression after shared measured anchor extraction; preserve exact Git-source enforcement and no duplicates; fresh latest stage and strict gate, actual external homebase asset verification. No Doti fleet wrapper edits.",
+      "updated": "2026-12-28T21:27:31+00:00"
     }
   ],
   "acks": [
@@ -1346,5 +1322,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:26:05+00:00"
+  "reported_at": "2026-12-28T21:27:32+00:00"
 }
