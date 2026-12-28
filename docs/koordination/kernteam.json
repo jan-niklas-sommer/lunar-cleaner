@@ -1340,16 +1340,16 @@
     },
     {
       "task": "E240-LATEST-PLAYER-NATIVE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/tool_vfx/mount.rs",
         "src/forest_planet/global_player_avatar.rs",
         "examples/forest_global_player_avatar_cpu.rs",
         "docs/abnahme/E240-latest-player-native.md"
       ],
-      "note": "Owner urgent unified playtest: exact newest authored GLB gloves/standing host avatar from verified Main, actual grip/rig markers, real visible third-person toggle caller API; no art asset edit/fleet overlap",
-      "updated": "2026-12-28T21:38:18+00:00"
+      "note": "Exact latest 1e0cb67b winter figure, runtime alias 5.93MB body+2.29MB hands, actual CPU 1/1 latest plus prior proof; native entry binding next",
+      "updated": "2026-12-28T21:45:31+00:00"
     },
     {
       "task": "E246-GLOBAL-HOMEBASE-PLAYABLE",
@@ -1366,16 +1366,16 @@
     },
     {
       "task": "E265-FULL-COZY-HUD-NATIVE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_cozy_hud.rs",
         "tools/forest_preview_assets.py",
         "examples/forest_global_cozy_hud_cpu.rs",
         "docs/abnahme/E265-full-cozy-hud-native.md"
       ],
-      "note": "Owner urgent final unified playable: bind approved existing FieldHudPlugin genuine HUD snapshot to actual wallet/progress/tool/scan/goal/status; stage exact approved 48px equipment icons, no generated placeholder/Studio or fleet edits, real CPU gate",
-      "updated": "2026-12-28T21:39:42+00:00"
+      "note": "Actual CPU 1/1 14 approved tool icons decoded, 8 HUD panels, 2 fonts, real live data and fleet suppression; all exact player assets/textures staged through fixed packager; final combined stage pending",
+      "updated": "2026-12-28T21:45:32+00:00"
     },
     {
       "task": "E247-UNIFIED-PLAYTEST-PACKAGE",
@@ -1462,5 +1462,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:43:59+00:00"
+  "reported_at": "2026-12-28T21:45:33+00:00"
 }
