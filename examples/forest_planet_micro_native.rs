@@ -20,15 +20,18 @@ use bevy::{
     mesh::{Indices, PrimitiveTopology},
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
-    window::{PresentMode, PrimaryWindow},
+    window::PresentMode,
 };
 use preview_economy::ForestEconomy;
 use preview_micro_contour::{
     ContourChart, ContourCorner, ContourMesh, ContourSupport, build_micro_contour,
 };
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 use terrain::{ForestTerrain, WaterKind};
-use thaw::{FINE_FACE_RESOLUTION, FrostSurface, FrostTileSnapshot};
+use thaw::{FINE_FACE_RESOLUTION, FrostCell, FrostSurface, FrostTileSnapshot};
 
 const RADIUS: f64 = 2000.;
 const DEPTH: f32 = 0.15;
@@ -202,15 +205,265 @@ fn validate_earth(terrain: &ForestTerrain, site: &Site) -> bool {
             && s.camera == site.camera
     })
 }
+// Fixture counterpart of the production bevel in preview_ground.rs (8a46465a).
+// Replicate the same 15cm smooth distance field and 4.5cm adaptive top-edge
+// subdivision on this isolated actual-seed patch. No production game adapter
+// is claimed here; the native fixture proves geometry/receipt invariants while
+// the playable entry point remains a separate visual acceptance gate.
+const BEVEL_WIDTH: f32 = DEPTH;
+const BEVEL_MAX_EDGE: f32 = 0.045;
+struct BevelCell {
+    quad: [Vec2; 4],
+    depth: f32,
+}
+#[derive(Default)]
+struct BevelField {
+    cells: Vec<BevelCell>,
+    bins: BTreeMap<(i32, i32), Vec<usize>>,
+}
+fn bevel_bin(p: Vec2) -> (i32, i32) {
+    let q = (p / BEVEL_WIDTH).floor().as_ivec2();
+    (q.x, q.y)
+}
+fn quad_distance(p: Vec2, q: &[Vec2; 4]) -> f32 {
+    let mut positive = true;
+    let mut negative = true;
+    let mut distance = f32::INFINITY;
+    for i in 0..4 {
+        let a = q[i];
+        let d = q[(i + 1) % 4] - a;
+        let side = d.perp_dot(p - a);
+        positive &= side >= -1e-8;
+        negative &= side <= 1e-8;
+        let t = ((p - a).dot(d) / d.length_squared().max(1e-20)).clamp(0., 1.);
+        distance = distance.min(p.distance(a + d * t));
+    }
+    if positive || negative { 0. } else { distance }
+}
+impl BevelField {
+    fn new(mask: &FrostSurface, chart: ContourChart, shown: &BTreeMap<FrostCell, u8>) -> Self {
+        let mut result = Self::default();
+        let n = mask.face_resolution();
+        let uv = |x: u32| -1. + 2. * x as f64 / n as f64;
+        for (&id, &depth) in shown {
+            if depth == 255 {
+                continue;
+            }
+            // Exactly as the production field, only a low cell with a boundary
+            // (including chart edges) influences a bevel outside its own top.
+            let interior = id.x > 0
+                && id.y > 0
+                && id.x + 1 < n
+                && id.y + 1 < n
+                && [
+                    (id.x - 1, id.y),
+                    (id.x + 1, id.y),
+                    (id.x, id.y - 1),
+                    (id.x, id.y + 1),
+                ]
+                .into_iter()
+                .all(|(x, y)| {
+                    shown.get(&FrostCell {
+                        face: id.face,
+                        x,
+                        y,
+                    }) == Some(&depth)
+                });
+            if interior {
+                continue;
+            }
+            let quad = [
+                (id.x, id.y),
+                (id.x + 1, id.y),
+                (id.x + 1, id.y + 1),
+                (id.x, id.y + 1),
+            ]
+            .map(|(x, y)| {
+                let d = id.face.direction(uv(x), uv(y));
+                let f = chart.radius / d.dot(chart.up);
+                Vec2::new(
+                    (d.dot(chart.east) * f) as f32,
+                    (d.dot(chart.south) * f) as f32,
+                )
+            });
+            let lo = quad
+                .iter()
+                .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p))
+                - Vec2::splat(BEVEL_WIDTH);
+            let hi = quad
+                .iter()
+                .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p))
+                + Vec2::splat(BEVEL_WIDTH);
+            let (x0, y0) = bevel_bin(lo);
+            let (x1, y1) = bevel_bin(hi);
+            let i = result.cells.len();
+            result.cells.push(BevelCell {
+                quad,
+                depth: depth as f32 / 255.,
+            });
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    result.bins.entry((x, y)).or_default().push(i);
+                }
+            }
+        }
+        result
+    }
+    fn influenced(&self, points: [Vec2; 3]) -> bool {
+        let lo = points
+            .iter()
+            .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p));
+        let hi = points
+            .iter()
+            .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p));
+        let (x0, y0) = bevel_bin(lo);
+        let (x1, y1) = bevel_bin(hi);
+        (y0..=y1).any(|y| (x0..=x1).any(|x| self.bins.contains_key(&(x, y))))
+    }
+    fn height(&self, p: Vec2, nominal: f32) -> f32 {
+        let mut height = nominal;
+        for &i in self.bins.get(&bevel_bin(p)).into_iter().flatten() {
+            let c = &self.cells[i];
+            if c.depth >= height {
+                continue;
+            }
+            let d = quad_distance(p, &c.quad);
+            let t = (d / BEVEL_WIDTH).clamp(0., 1.);
+            let t = t * t * (3. - 2. * t);
+            height = height.min(c.depth + (1. - c.depth) * t);
+        }
+        height
+    }
+}
+fn support_weights(s: &ContourSupport, p: Vec2) -> [f32; 4] {
+    let q = ((p - s.min.as_vec2()) / s.side as f32).clamp(Vec2::ZERO, Vec2::ONE);
+    if q.x + q.y <= 1. {
+        [1. - q.x - q.y, q.x, q.y, 0.]
+    } else {
+        [0., 1. - q.y, 1. - q.x, q.x + q.y - 1.]
+    }
+}
+fn bevel_contour(
+    mask: &FrostSurface,
+    site: &Site,
+    shown: &BTreeMap<FrostCell, u8>,
+    geometry: ContourMesh,
+) -> ContourMesh {
+    if geometry.indices.is_empty() {
+        return geometry;
+    }
+    let field = BevelField::new(mask, site.chart, shown);
+    let mut out = ContourMesh {
+        clear_planar_m2: geometry.clear_planar_m2,
+        covered_planar_m2: geometry.covered_planar_m2,
+        scanned_cells: geometry.scanned_cells,
+        rectangles: geometry.rectangles,
+        ..Default::default()
+    };
+    let s = &site.support;
+    let min = s.min.as_vec2();
+    let side = s.side as f32;
+    let xy = |i: u32| Vec2::from_array(geometry.uv[i as usize]) * 4.;
+    let surface_normal = |p: Vec2| support_at(s, p.as_dvec2()).1;
+    let coarse_edge = |p: Vec2| {
+        let q = p - min;
+        (s.coarse_edges[0] && q.x.abs() < 1e-5)
+            || (s.coarse_edges[1] && (q.x - side).abs() < 1e-5)
+            || (s.coarse_edges[2] && q.y.abs() < 1e-5)
+            || (s.coarse_edges[3] && (q.y - side).abs() < 1e-5)
+    };
+    let mut emit = |points: [Vec2; 3], depth: f32| {
+        // Exact clip/subdivide coordinates may collapse below float precision.
+        // A zero-area top never renders; do not emit its degenerate vertices.
+        let pp = points.map(|p| p.as_dvec2());
+        if (pp[1] - pp[0]).perp_dot(pp[2] - pp[0]).abs() * 0.5 <= 1e-12 {
+            return;
+        }
+        assert!(out.positions.len() <= 262_141, "bounded bevel work");
+        let first = out.positions.len() as u32;
+        let mut xyz = [Vec3::ZERO; 3];
+        let mut base_normals = [Vec3::ZERO; 3];
+        for (i, p) in points.into_iter().enumerate() {
+            let w = support_weights(s, p);
+            let (base, normal) = support_at(s, p.as_dvec2());
+            base_normals[i] = normal;
+            let pos = if coarse_edge(p) {
+                s.corners.iter().zip(w).map(|(c, w)| c.coarse_top * w).sum()
+            } else {
+                base + normal * (DEPTH * field.height(p, depth))
+            };
+            xyz[i] = pos;
+            out.positions.push(pos.to_array());
+            out.colours.push(
+                s.corners
+                    .iter()
+                    .zip(w)
+                    .map(|(c, w)| c.colour * w)
+                    .sum::<Vec4>()
+                    .to_array(),
+            );
+            out.uv.push((p * 0.25).to_array());
+        }
+        let face = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]).normalize_or_zero();
+        for n in base_normals {
+            out.normals.push((n + face).normalize_or_zero().to_array());
+        }
+        out.indices.extend([first, first + 1, first + 2]);
+    };
+    for tri in geometry.indices.chunks_exact(3) {
+        let ps = [xy(tri[0]), xy(tri[1]), xy(tri[2])];
+        // Never render the helper's vertical walls; only its exact certified
+        // still-covered top polygons survive. The underlying earth is fixed.
+        if tri.iter().any(|&i| {
+            Vec3::from_array(geometry.normals[i as usize]).dot(surface_normal(xy(i))) < 0.7
+        }) {
+            continue;
+        }
+        let center = (ps[0] + ps[1] + ps[2]) / 3.;
+        let id = mask.cell_at(ray(site.chart, center.as_dvec2())).unwrap();
+        let depth = shown
+            .get(&id)
+            .copied()
+            .unwrap_or_else(|| mask.frost_cell(id).unwrap_or(255)) as f32
+            / 255.;
+        let mut stack = vec![(ps, 0u8)];
+        while let Some((p, level)) = stack.pop() {
+            let lengths = [
+                p[0].distance_squared(p[1]),
+                p[1].distance_squared(p[2]),
+                p[2].distance_squared(p[0]),
+            ];
+            let j = (0..3)
+                .max_by(|&a, &b| lengths[a].total_cmp(&lengths[b]))
+                .unwrap();
+            if lengths[j] <= BEVEL_MAX_EDGE * BEVEL_MAX_EDGE || level >= 14 || !field.influenced(p)
+            {
+                emit(p, depth);
+                continue;
+            }
+            let a = j;
+            let b = (j + 1) % 3;
+            let c = (j + 2) % 3;
+            let m = (p[a] + p[b]) * 0.5;
+            stack.push(([p[a], m, p[c]], level + 1));
+            stack.push(([m, p[b], p[c]], level + 1));
+        }
+    }
+    out
+}
 fn contour(mask: &FrostSurface, site: &Site, halfway: bool) -> ContourMesh {
-    build_micro_contour(mask, site.chart, &site.support, |_, canonical| {
-        if halfway {
+    let mut shown = BTreeMap::new();
+    let g = build_micro_contour(mask, site.chart, &site.support, |id, canonical| {
+        let depth = if halfway {
             ((canonical as u16 + 256) / 2) as u8
         } else {
             canonical
-        }
+        };
+        shown.insert(id, depth);
+        depth
     })
-    .expect("actual exact micro contour geometry")
+    .expect("actual exact micro contour geometry");
+    bevel_contour(mask, site, &shown, g)
 }
 #[derive(Debug)]
 struct GeometryMetrics {
@@ -218,6 +471,7 @@ struct GeometryMetrics {
     max_depth: f32,
     max_tangent: f32,
     partial_vertices: usize,
+    full_vertices: usize,
     opaque: bool,
 }
 fn measures(g: &ContourMesh, s: &ContourSupport) -> GeometryMetrics {
@@ -226,30 +480,30 @@ fn measures(g: &ContourMesh, s: &ContourSupport) -> GeometryMetrics {
         max_depth: 0.,
         max_tangent: 0.,
         partial_vertices: 0,
-        opaque: g.colours.iter().all(|c| c[3] == 1.),
+        full_vertices: 0,
+        opaque: g.colours.iter().all(|c| (c[3] - 1.).abs() <= 0.000001),
     };
     for (i, &pos) in g.positions.iter().enumerate() {
-        // Contour UV stores original undisplaced support coordinates. Wall
-        // vertices carry side normals; measure only the actual snow tops.
+        // Contour UV stores the original undisplaced support coordinates.
+        // All final vertices are tops; bevel shading normals may legitimately
+        // turn away from the support normal, so measure every vertex.
         let uv = g.uv[i];
         let p = DVec2::new(uv[0] as f64 * 4., uv[1] as f64 * 4.);
         let (base, n) = support_at(s, p);
-        let vn = Vec3::from_array(g.normals[i]);
-        if vn.dot(n) < 0.99 {
-            continue;
-        }
         let delta = Vec3::from_array(pos) - base;
         let d = delta.dot(n);
         m.min_depth = m.min_depth.min(d);
         m.max_depth = m.max_depth.max(d);
         m.max_tangent = m.max_tangent.max((delta - n * d).length());
-        if d > 0.00001 && d < DEPTH - 0.0002 {
+        if d >= 0.00001 && d < DEPTH - 0.0002 {
             m.partial_vertices += 1;
+        } else if d >= DEPTH - 0.0002 {
+            m.full_vertices += 1;
         }
     }
     assert!(
         m.min_depth.is_finite()
-            && m.min_depth > 0.
+            && m.min_depth >= -0.000003
             && m.max_depth <= DEPTH + 0.000003
             && m.max_tangent <= 0.00002
             && m.opaque
@@ -348,6 +602,47 @@ fn report_breath(terrain: &ForestTerrain, site: &Site, r: Receipt, g: &ContourMe
         m.partial_vertices,
         unchanged,
         m.opaque
+    );
+    report_bevel(terrain, site, g);
+}
+fn report_bevel(terrain: &ForestTerrain, site: &Site, g: &ContourMesh) {
+    let m = measures(g, &site.support);
+    let mut top_triangles = 0usize;
+    let mut skirt_triangles = 0usize;
+    let mut projected_m2 = 0.0f64;
+    for tri in g.indices.chunks_exact(3) {
+        let points = [tri[0], tri[1], tri[2]].map(|i| {
+            let uv = g.uv[i as usize];
+            DVec2::new(uv[0] as f64, uv[1] as f64) * 4.
+        });
+        let area = (points[1] - points[0])
+            .perp_dot(points[2] - points[0])
+            .abs()
+            * 0.5;
+        if area <= 1e-12 {
+            skirt_triangles += 1;
+        } else {
+            top_triangles += 1;
+            projected_m2 += area;
+        }
+    }
+    let unchanged = validate_earth(terrain, site);
+    assert!(
+        top_triangles > 0
+            && skirt_triangles == 0
+            && m.partial_vertices > 0
+            && m.full_vertices > 0
+            && unchanged,
+        "top={top_triangles} skirt={skirt_triangles} metrics={m:?} unchanged={unchanged}"
+    );
+    assert!(
+        (projected_m2 - g.covered_planar_m2).abs() < 0.000003,
+        "rendered bevel top area {projected_m2} differs from exact certificate {}",
+        g.covered_planar_m2
+    );
+    println!(
+        "MICRO_NATIVE_BEVEL site={} top_triangles={top_triangles} skirt_triangles={skirt_triangles} tapered_vertices={} full_vertices={} clear_m2={:.9} max_tangent_m={:.9} opaque={} earth_unchanged={unchanged}",
+        site.label, m.partial_vertices, m.full_vertices, g.clear_planar_m2, m.max_tangent, m.opaque
     );
 }
 fn report_partial(terrain: &ForestTerrain, site: &Site, g: &ContourMesh) {
