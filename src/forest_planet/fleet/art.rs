@@ -23,6 +23,10 @@ const NAMES: [&str; 5] = [
     "front/hovercraft",
     "ufo/ufo",
 ];
+fn has_devices(i: usize) -> bool {
+    matches!(i, 2 | HOVER)
+}
+
 #[derive(Component)]
 pub(crate) struct Rig(usize, u8);
 #[derive(Component)]
@@ -157,6 +161,38 @@ impl Strip {
             }
         }
     }
+    // A real surface supports an aiming ring, independent of the last
+    // thaw receipt. In the air only show a small, soft point at the ray end.
+    fn aim_marker(&mut self, origin: Vec3, end: Vec3, normal: Option<Vec3>, radius: f32) {
+        let towards = origin - end;
+        let surface = normal.and_then(|n| n.try_normalize());
+        let mut n = surface.unwrap_or_else(|| towards.normalize_or(Vec3::Z));
+        if n.dot(towards) < 0. {
+            n = -n;
+        }
+        let side = n.any_orthonormal_vector();
+        let other = n.cross(side);
+        let (outer, inner, steps) = if surface.is_some() {
+            (radius, (radius - 0.16).max(0.), 72)
+        } else {
+            (towards.length() * 0.003, 0., 16)
+        };
+        let center = end + n * if surface.is_some() { 0.045 } else { 0.01 };
+        for j in 0..=steps {
+            let (s, c) = (TAU * j as f32 / steps as f32).sin_cos();
+            let ray = side * c + other * s;
+            self.pair(
+                center + ray * inner,
+                center + ray * outer,
+                ICE,
+                ICE,
+                0.85,
+                0.,
+                j > 0,
+            );
+        }
+    }
+
     fn beam(&mut self, source: Vec3, foot: Vec3, r: f32, t: f32) {
         // Concentric translucent frusta with a narrow apricot core, a pale
         // aurora skirt and streaming flutes down the lens. Rim softens to zero.
@@ -210,7 +246,10 @@ pub(super) fn effects(
     light.intensity = 0.;
     let (handle, vis) = &mut *layer;
     **vis = Visibility::Hidden;
-    let Some(i) = f.index.filter(|&i| i != 0 && f.driven && !f.menu) else {
+    let Some(i) = f
+        .index
+        .filter(|&i| (has_devices(i) || i == UFO) && f.driven && !f.menu)
+    else {
         return;
     };
     let Some((_, body)) = rig.iter().find(|(rig, _)| rig.0 == i) else {
@@ -245,14 +284,26 @@ pub(super) fn effects(
         }
     };
     if f.work.mode == Mode::Manual && f.altitude <= p.work_altitude_m {
-        ring(
-            &mut fx,
-            f.work.target(p, f.dir, f.heading),
-            p.width_m as f32 / 2.,
-            0.16,
-            ICE,
-            0.85,
-        );
+        if let Some(aim) = f.work.aim_body.filter(|_| has_devices(i)) {
+            let origin = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
+            fx.aim_marker(
+                origin,
+                pilot.frame.body_to_local(aim).as_vec3(),
+                f.work
+                    .aim_normal
+                    .map(|n| pilot.frame.vector_to_local(n).as_vec3()),
+                p.width_m as f32 * 0.5,
+            );
+        } else {
+            ring(
+                &mut fx,
+                f.work.target(p, f.dir, f.heading),
+                p.width_m as f32 / 2.,
+                0.16,
+                ICE,
+                0.85,
+            );
+        }
     }
     // The device volumes have their own bounded, premultiplied mesh.
     // Keep the accepted saucer column, rim and drift on the additive sheet.
@@ -292,5 +343,27 @@ pub(super) fn effects(
     if let Some(mut mesh) = meshes.get_mut(&handle.0) {
         *mesh = fx.mesh();
         **vis = Visibility::Inherited
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wall_ring_and_air_marker_stay_at_the_raised_aim() {
+        let eye = Vec3::new(0., 3., 12.);
+        let aim = Vec3::new(0., 8., 1.);
+        let mut wall = Strip::default();
+        wall.aim_marker(eye, aim, Some(Vec3::Z), 3.);
+        assert!(wall.v.iter().all(|v| (v[2] - 1.045).abs() < 0.001));
+        assert!(wall.v.iter().any(|v| v[1] > 10.9));
+        let mut air = Strip::default();
+        air.aim_marker(eye, aim, None, 3.);
+        assert!(!air.v.is_empty());
+        assert!(
+            air.v
+                .iter()
+                .all(|&v| Vec3::from_array(v).distance(aim) < 0.05)
+        );
     }
 }
