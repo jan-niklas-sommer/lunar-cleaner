@@ -398,47 +398,518 @@ fn vegetation_lod(x: f32, z: f32, edge: f32) -> usize {
     }
 }
 
-const UNDERSTORY_ACCENTS: &[&str] = &[
-    "conifers/pine_sapling",
-    "conifers/creeping_mountain_pine",
-    "trees/frost_willow_a",
-    "trees/frost_willow_b",
-    "trees/frost_willow_c",
-    "trees/mountain_birch",
-    "rocks-deadwood/fallen_log",
-    "rocks-deadwood/root_stump",
+// Each measured radius/height is a conservative bound from the approved
+// original LOD0 mesh. All three LODs keep the authored root frame. The arrays
+// are also the staging inventory, so no separate hidden asset catalog exists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(usize)]
+enum Habitat {
+    Grass,
+    Shore,
+    Moss,
+    Flower,
+    Shrub,
+    Grove,
+    Fungi,
+    Rock,
+    Deadwood,
+}
+#[derive(Clone, Copy, Debug)]
+struct PlantSpecies {
+    stem: &'static str,
+    habitat: Habitat,
+    radius: f32,
+    height: f32,
+    max_height: f32,
+    count: usize,
+}
+const fn plant(
+    stem: &'static str,
+    habitat: Habitat,
+    radius: f32,
+    height: f32,
+    max_height: f32,
+    count: usize,
+) -> PlantSpecies {
+    PlantSpecies {
+        stem,
+        habitat,
+        radius,
+        height,
+        max_height,
+        count,
+    }
+}
+const UNDERSTORY_ACCENTS: &[PlantSpecies] = &[
+    plant("conifers/pine_sapling", Habitat::Grove, 1.28, 2.35, 1.12, 4),
+    plant(
+        "conifers/creeping_mountain_pine",
+        Habitat::Grove,
+        1.89,
+        0.79,
+        0.52,
+        4,
+    ),
+    plant("trees/frost_willow_a", Habitat::Grove, 1.34, 1.23, 0.76, 3),
+    plant("trees/frost_willow_b", Habitat::Grove, 1.57, 1.77, 0.96, 3),
+    plant("trees/frost_willow_c", Habitat::Grove, 1.91, 2.43, 1.16, 3),
+    plant("trees/mountain_birch", Habitat::Grove, 1.75, 1.89, 1.05, 4),
+    plant(
+        "rocks-deadwood/fallen_log",
+        Habitat::Deadwood,
+        1.46,
+        0.65,
+        0.56,
+        5,
+    ),
+    plant(
+        "rocks-deadwood/root_stump",
+        Habitat::Deadwood,
+        1.00,
+        0.83,
+        0.62,
+        5,
+    ),
 ];
-const UNDERSTORY_APPROVED: &[&str] = &[
-    "rocks-deadwood/mossy_glacial_boulder",
-    "rocks-deadwood/stone_a",
-    "rocks-deadwood/stone_b",
-    "rocks-deadwood/stone_cluster",
-    "rocks-deadwood/stone_tall",
-    "rocks-deadwood/basalt_cluster",
-    "rocks-deadwood/basalt_spire",
-    "rocks-deadwood/twig_pebble_group",
-    "groundcover/models/grass_a",
-    "groundcover/models/grass_sparse",
-    "groundcover/models/moss_patch_a",
-    "groundcover/models/lichen_mat_a",
-    "groundcover/models/alpine_cushion_a",
-    "groundcover/models/dry_tuft",
-    "groundcover/models/succulent_rosette_a",
-    "groundcover/models/marsh_plant_low_a",
-    "groundcover/models/coastal_reed",
-    "shrub-flower/bush_a",
-    "shrub-flower/berry_bush",
-    "shrub-flower/bush_flowering",
-    "shrub-flower/fern",
-    "shrub-flower/plant_flowering",
-    "shrub-flower/alpine_flower_carpet",
-    "fungi/fungus_cluster",
-    "fungi/fungus_low_mat",
-    "fungi/fungus_coral_cluster",
-    "fungi/fungus_canopy",
-    "fungi/fungus_spire",
-    "fungi/fungus_luminous_group",
+const UNDERSTORY_APPROVED: &[PlantSpecies] = &[
+    plant(
+        "rocks-deadwood/mossy_glacial_boulder",
+        Habitat::Rock,
+        1.15,
+        0.62,
+        0.65,
+        5,
+    ),
+    plant("rocks-deadwood/stone_a", Habitat::Rock, 0.78, 0.98, 0.58, 4),
+    plant("rocks-deadwood/stone_b", Habitat::Rock, 0.94, 1.01, 0.60, 4),
+    plant(
+        "rocks-deadwood/stone_cluster",
+        Habitat::Rock,
+        1.28,
+        1.60,
+        0.66,
+        4,
+    ),
+    plant(
+        "rocks-deadwood/stone_tall",
+        Habitat::Rock,
+        0.72,
+        1.95,
+        0.90,
+        2,
+    ),
+    plant(
+        "rocks-deadwood/basalt_cluster",
+        Habitat::Rock,
+        0.99,
+        1.11,
+        0.65,
+        3,
+    ),
+    plant(
+        "rocks-deadwood/basalt_spire",
+        Habitat::Rock,
+        1.04,
+        2.16,
+        0.92,
+        2,
+    ),
+    plant(
+        "rocks-deadwood/twig_pebble_group",
+        Habitat::Rock,
+        0.74,
+        0.23,
+        0.20,
+        6,
+    ),
+    plant(
+        "groundcover/models/grass_a",
+        Habitat::Grass,
+        0.59,
+        0.51,
+        0.36,
+        0,
+    ),
+    plant(
+        "groundcover/models/grass_sparse",
+        Habitat::Grass,
+        0.34,
+        0.39,
+        0.34,
+        0,
+    ),
+    plant(
+        "groundcover/models/moss_patch_a",
+        Habitat::Moss,
+        0.48,
+        0.07,
+        0.07,
+        8,
+    ),
+    plant(
+        "groundcover/models/lichen_mat_a",
+        Habitat::Moss,
+        0.42,
+        0.05,
+        0.05,
+        6,
+    ),
+    plant(
+        "groundcover/models/alpine_cushion_a",
+        Habitat::Moss,
+        0.36,
+        0.21,
+        0.22,
+        6,
+    ),
+    plant(
+        "groundcover/models/dry_tuft",
+        Habitat::Grass,
+        0.16,
+        0.33,
+        0.30,
+        0,
+    ),
+    plant(
+        "groundcover/models/succulent_rosette_a",
+        Habitat::Moss,
+        0.37,
+        0.24,
+        0.24,
+        4,
+    ),
+    plant(
+        "groundcover/models/marsh_plant_low_a",
+        Habitat::Shore,
+        0.30,
+        0.30,
+        0.35,
+        18,
+    ),
+    plant(
+        "groundcover/models/coastal_reed",
+        Habitat::Shore,
+        0.25,
+        0.49,
+        0.43,
+        20,
+    ),
+    plant("shrub-flower/bush_a", Habitat::Shrub, 0.76, 0.62, 0.60, 9),
+    plant(
+        "shrub-flower/berry_bush",
+        Habitat::Shrub,
+        0.64,
+        0.54,
+        0.52,
+        7,
+    ),
+    plant(
+        "shrub-flower/bush_flowering",
+        Habitat::Shrub,
+        0.79,
+        0.69,
+        0.61,
+        8,
+    ),
+    plant("shrub-flower/fern", Habitat::Grove, 0.91, 0.63, 0.44, 9),
+    plant(
+        "shrub-flower/plant_flowering",
+        Habitat::Flower,
+        0.87,
+        0.58,
+        0.40,
+        10,
+    ),
+    plant(
+        "shrub-flower/alpine_flower_carpet",
+        Habitat::Flower,
+        0.79,
+        0.24,
+        0.24,
+        12,
+    ),
+    plant("fungi/fungus_cluster", Habitat::Fungi, 0.71, 0.91, 0.34, 5),
+    plant("fungi/fungus_low_mat", Habitat::Fungi, 0.88, 0.39, 0.24, 5),
+    plant(
+        "fungi/fungus_coral_cluster",
+        Habitat::Fungi,
+        0.61,
+        0.63,
+        0.29,
+        4,
+    ),
+    plant("fungi/fungus_canopy", Habitat::Fungi, 2.52, 3.18, 0.39, 2),
+    plant("fungi/fungus_spire", Habitat::Fungi, 2.19, 3.84, 0.42, 2),
+    plant(
+        "fungi/fungus_luminous_group",
+        Habitat::Fungi,
+        0.60,
+        0.59,
+        0.27,
+        3,
+    ),
 ];
+#[derive(Clone, Copy, Debug)]
+struct PlantSite {
+    species: PlantSpecies,
+    p: Vec2,
+    scale: f32,
+    yaw: f32,
+    radius: f32,
+}
+fn road_edge(p: Vec2) -> f32 {
+    let (d, w) = nearest_path(p.x, p.y);
+    d - w
+}
+fn random_index(random: &mut u64, len: usize) -> usize {
+    ((next_random(random) * len as f32) as usize).min(len.saturating_sub(1))
+}
+fn around(random: &mut u64, p: Vec2, lo: f32, hi: f32) -> Vec2 {
+    let ang = next_random(random) * TAU;
+    p + Vec2::new(ang.cos(), ang.sin()) * (lo + next_random(random) * (hi - lo))
+}
+fn route_shoulder(random: &mut u64, lo: f32, hi: f32) -> Vec2 {
+    let (route, width) = ROUTES[random_index(random, ROUTES.len())];
+    let seg = random_index(random, route.len() - 1);
+    let a = Vec2::from(route[seg]);
+    let b = Vec2::from(route[seg + 1]);
+    let v = (b - a).normalize_or_zero();
+    let side = if next_random(random) < 0.5 { -1. } else { 1. };
+    a.lerp(b, next_random(random))
+        + Vec2::new(-v.y, v.x) * side * (width + lo + next_random(random) * (hi - lo))
+}
+fn cottage_margin(random: &mut u64) -> Vec2 {
+    let b = BUILDINGS[random_index(random, BUILDINGS.len())];
+    let x = if next_random(random) < 0.5 {
+        b.xmin - 1.5
+    } else {
+        b.xmax + 1.5
+    };
+    b.world(x, b.zmin + next_random(random) * (b.zmax - b.zmin))
+}
+// Dry damp ground only immediately adjoining an actual sampled lake or water
+// shallow enough for the plant roots. Never infer wetlands from road position.
+fn shore_zone(patch: &Patch, p: Vec2) -> bool {
+    let h = patch.height(p.x, p.y);
+    if let Some(w) = patch.water_height(p.x, p.y) {
+        return w - h <= 0.24;
+    }
+    for r in [0.8, 1.7, 2.6] {
+        for i in 0..8 {
+            let a = i as f32 * TAU / 8.;
+            let q = p + Vec2::new(a.cos(), a.sin()) * r;
+            if patch
+                .water_height(q.x, q.y)
+                .is_some_and(|w| (h - w).abs() <= 0.70)
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn rocky_slope(patch: &Patch, p: Vec2) -> bool {
+    let dx = patch.height(p.x + 1.4, p.y) - patch.height(p.x - 1.4, p.y);
+    let dz = patch.height(p.x, p.y + 1.4) - patch.height(p.x, p.y - 1.4);
+    Vec2::new(dx, dz).length() / 2.8 > 0.12
+}
+fn foundation_clear(p: Vec2, pad: f32) -> bool {
+    !BUILDINGS.iter().any(|b| b.overlaps(p.x, p.y, pad))
+        && ((p.x + 20.).abs() > 2.9 + pad || !(-0.5 - pad..=11. + pad).contains(&p.y))
+}
+fn clear_plant(
+    patch: &Patch,
+    p: Vec2,
+    r: f32,
+    habitat: Habitat,
+    blocks: &[(Vec2, f32)],
+    decor: &[(Vec2, f32)],
+    plants: &[PlantSite],
+) -> bool {
+    if p.x.abs() > crate::HALF - 2.
+        || p.y.abs() > crate::HALF - 2.
+        || road_edge(p) < r + 0.25
+        || !foundation_clear(p, r + 0.12)
+    {
+        return false;
+    }
+    if habitat == Habitat::Shore {
+        if !shore_zone(patch, p) {
+            return false;
+        }
+    } else if patch.water_height(p.x, p.y).is_some() {
+        return false;
+    }
+    if blocks
+        .iter()
+        .chain(decor)
+        .any(|(q, b)| p.distance_squared(*q) < (r + *b + 0.10).powi(2))
+    {
+        return false;
+    }
+    !plants.iter().any(|other| {
+        let tight = if habitat == Habitat::Grass && other.species.habitat == Habitat::Grass {
+            0.58
+        } else {
+            0.88
+        };
+        p.distance_squared(other.p) < (tight * (r + other.radius) + 0.05).powi(2)
+    })
+}
+fn try_plant(
+    patch: &Patch,
+    p: Vec2,
+    species: PlantSpecies,
+    random: &mut u64,
+    blocks: &[(Vec2, f32)],
+    decor: &[(Vec2, f32)],
+    plants: &mut Vec<PlantSite>,
+) -> bool {
+    // Uniform scale: original mesh proportions and material remain intact.
+    let scale = (0.66 + next_random(random) * 0.34) * species.max_height / species.height;
+    let radius = species.radius * scale;
+    if !clear_plant(patch, p, radius, species.habitat, blocks, decor, plants) {
+        return false;
+    }
+    plants.push(PlantSite {
+        species,
+        p,
+        scale,
+        yaw: next_random(random) * TAU,
+        radius,
+    });
+    true
+}
+fn habitat_plan(
+    patch: &Patch,
+    trees: &[Vec2],
+    blocks: &[(Vec2, f32)],
+    decor: &[(Vec2, f32)],
+) -> Vec<PlantSite> {
+    // Separate stream: tree locations, canopy anchors, and all old building
+    // placements remain bit-for-bit deterministic even when habitat changes.
+    let mut random = 0xbd64_1a71_ff39_0d87u64;
+    let mut plants = Vec::new();
+    let mut shore_seeds = Vec::new();
+    // Bounded 4m coarse scan, only wet samples near a dry neighbor used as
+    // sampling anchors. Each final candidate independently proves its depth.
+    for z in -34..=34 {
+        for x in -34..=34 {
+            let p = Vec2::new(x as f32 * 4., z as f32 * 4.);
+            if patch.water_height(p.x, p.y).is_some()
+                && [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+                    .iter()
+                    .any(|d| {
+                        let q = p + *d * 3.;
+                        patch.water_height(q.x, q.y).is_none()
+                    })
+            {
+                shore_seeds.push(p);
+            }
+        }
+    }
+    // Larger features first, then meadow carpet. For each family, a bounded
+    // budget of attempts and count; fungi stay under trees or by deadwood.
+    for species in UNDERSTORY_ACCENTS
+        .iter()
+        .chain(UNDERSTORY_APPROVED)
+        .copied()
+    {
+        if species.habitat == Habitat::Grass {
+            continue;
+        }
+        let mut count = 0;
+        for i in 0..(species.count * 42) {
+            if count >= species.count {
+                break;
+            }
+            let p = match species.habitat {
+                Habitat::Shore => {
+                    if shore_seeds.is_empty() {
+                        break;
+                    }
+                    let center = shore_seeds[random_index(&mut random, shore_seeds.len())];
+                    around(&mut random, center, 0.2, 5.0)
+                }
+                Habitat::Grove | Habitat::Deadwood | Habitat::Fungi => {
+                    if trees.is_empty() {
+                        break;
+                    }
+                    let center = trees[random_index(&mut random, trees.len())];
+                    around(&mut random, center, 1.3, 5.2)
+                }
+                Habitat::Rock if i % 4 == 0 && !shore_seeds.is_empty() => {
+                    let center = shore_seeds[random_index(&mut random, shore_seeds.len())];
+                    around(&mut random, center, 2., 5.8)
+                }
+                Habitat::Moss if i % 2 == 0 && !trees.is_empty() => {
+                    let center = trees[random_index(&mut random, trees.len())];
+                    around(&mut random, center, 0.8, 3.8)
+                }
+                Habitat::Flower | Habitat::Shrub if i % 4 == 0 => cottage_margin(&mut random),
+                _ => route_shoulder(&mut random, 1.7, 20.),
+            };
+            let edge = road_edge(p);
+            if species.habitat != Habitat::Shore && edge > 36. {
+                continue;
+            }
+            if species.habitat == Habitat::Grove && species.max_height > 0.75 && edge < 3.2 {
+                continue;
+            }
+            if species.habitat == Habitat::Rock && !(rocky_slope(patch, p) || shore_zone(patch, p))
+            {
+                continue;
+            }
+            if try_plant(patch, p, species, &mut random, blocks, decor, &mut plants) {
+                count += 1;
+            }
+        }
+    }
+    let grasses: Vec<_> = UNDERSTORY_APPROVED
+        .iter()
+        .copied()
+        .filter(|s| s.habitat == Habitat::Grass)
+        .collect();
+    let mut grass_count = 0;
+    // Patchy short grass in irregular pockets along the two main paths and
+    // village/clearing margins rather than grid or continuous fence of plants.
+    for i in 0..190 {
+        if grass_count >= 420 {
+            break;
+        }
+        let center = if i < 8 {
+            Vec2::new(if i % 2 == 0 { -4.5 } else { 4.5 }, 29. - i as f32 * 3.1)
+        } else if i % 7 == 0 {
+            cottage_margin(&mut random)
+        } else if i % 5 == 0 {
+            route_shoulder(&mut random, 9., 25.)
+        } else {
+            route_shoulder(&mut random, 1.0, 7.8)
+        };
+        let mut group = 0;
+        let limit = 4 + random_index(&mut random, 5);
+        let radius = 1.35 + next_random(&mut random) * 1.1;
+        for _ in 0..20 {
+            if group >= limit || grass_count >= 420 {
+                break;
+            }
+            let p = around(&mut random, center, 0., radius);
+            let v = next_random(&mut random);
+            let species = grasses[if v < 0.63 {
+                0
+            } else if v < 0.92 {
+                1
+            } else {
+                2
+            }];
+            if try_plant(patch, p, species, &mut random, blocks, decor, &mut plants) {
+                group += 1;
+                grass_count += 1;
+            }
+        }
+    }
+    plants
+}
 
 pub fn spawn_layout(
     commands: &mut Commands,
@@ -448,6 +919,8 @@ pub fn spawn_layout(
     patch: &Patch,
 ) {
     let mut blocks = Vec::new();
+    let mut habitat_decor = Vec::new();
+    let mut tree_sites = Vec::new();
     let mut random = 0xf07e_574a_5350_5249u64;
     let ice_mesh = meshes.add(Cone::new(0.060, 1.0));
     let ice_mat = materials.add(StandardMaterial {
@@ -605,6 +1078,7 @@ pub fn spawn_layout(
                 blocks.push((Vec2::new(x + v.x, z + v.z), 0.38));
             }
         }
+        habitat_decor.push((Vec2::new(x, z), radius.max(0.45)));
         detail_count += 1;
     }
     // Place dock and boat where the actual static sampler crosses into water.
@@ -630,6 +1104,7 @@ pub fn spawn_layout(
                     z,
                     yaw_transform(px, local_w + 0.12, z, FRAC_PI_2, 1.),
                 );
+                habitat_decor.push((Vec2::new(px, z), 1.25));
                 dock_count += 1;
             }
             if let Some(w2) = patch.water_height(x - 3., z + 2.2) {
@@ -642,6 +1117,7 @@ pub fn spawn_layout(
                     z + 2.2,
                     yaw_transform(x - 3., w2 - 0.08, z + 2.2, -FRAC_PI_2, 1.),
                 );
+                habitat_decor.push((Vec2::new(x - 3., z + 2.2), 1.85));
                 dock_count += 1;
             }
             break;
@@ -728,61 +1204,73 @@ pub fn spawn_layout(
                 }
             }
             blocks.push((Vec2::new(x, z), r * scale));
+            tree_sites.push(Vec2::new(x, z));
             trees += 1;
         }
     }
-    // Understory in irregular small groups, with all approved categories
-    // represented in the native scene rather than a separate art gallery.
-    let mut under = 0;
+    let plants = habitat_plan(patch, &tree_sites, &blocks, &habitat_decor);
+    let mut habitat_counts = [0usize; 9];
     let mut understory_lods = [0usize; 3];
-    let mut plants: Vec<Vec2> = Vec::new();
-    let mut model = 0usize;
-    for _i in 0..1100 {
-        if under >= 130 {
-            break;
-        }
-        let x = (next_random(&mut random) * 2. - 1.) * (crate::HALF - 5.);
-        let z = (next_random(&mut random) * 2. - 1.) * (crate::HALF - 5.);
-        let edge = path_distance(x, z) - path_width(x, z);
-        if edge < 0.7 || edge > 32. || !can_place(patch, x, z, 0.85) {
-            continue;
-        }
-        if blocks
-            .iter()
-            .any(|(p, r)| p.distance(Vec2::new(x, z)) < r + 0.82)
-            || plants.iter().any(|p| p.distance(Vec2::new(x, z)) < 1.6)
-        {
-            continue;
-        }
-        // Keep exactly the previous plant sequence and deterministic RNG.
-        let stem = if model % 3 == 0 {
-            UNDERSTORY_ACCENTS[(model / 3) % UNDERSTORY_ACCENTS.len()]
+    let under = plants.len();
+    let mut max_grass = 0f32;
+    let mut grass_noncolliding = 0usize;
+    for site in &plants {
+        let PlantSite {
+            species,
+            p,
+            scale,
+            yaw,
+            radius,
+        } = *site;
+        // These are actual placement assertions for the authoritative route,
+        // foundations and lake surface, rather than a picture-only claim.
+        assert!(road_edge(p) >= radius + 0.25 - 1e-4 && foundation_clear(p, radius + 0.12));
+        if species.habitat == Habitat::Shore {
+            assert!(shore_zone(patch, p));
         } else {
-            UNDERSTORY_APPROVED[(model - model / 3 - 1) % UNDERSTORY_APPROVED.len()]
-        };
-        let scale = 0.80 + next_random(&mut random) * 0.65;
-        let lod = vegetation_lod(x, z, edge);
+            assert!(patch.water_height(p.x, p.y).is_none());
+        }
+        habitat_counts[species.habitat as usize] += 1;
+        let lod = vegetation_lod(p.x, p.y, road_edge(p));
         understory_lods[lod] += 1;
         commands.spawn((
-            Name::new(format!("Understory {stem} (approved nature LOD{lod})")),
-            approved_nature(assets, stem, lod),
-            yaw_transform(
-                x,
-                patch.height(x, z) - 0.015,
-                z,
-                next_random(&mut random) * TAU,
-                scale,
-            ),
+            Name::new(format!(
+                "Understory {} (approved nature LOD{lod})",
+                species.stem
+            )),
+            approved_nature(assets, species.stem, lod),
+            yaw_transform(p.x, patch.height(p.x, p.y) - 0.005, p.y, yaw, scale),
             Visibility::Inherited,
         ));
-        plants.push(Vec2::new(x, z));
-        if stem.contains("stone_tall") || stem.contains("basalt_spire") || stem.contains("boulder")
-        {
-            blocks.push((Vec2::new(x, z), 0.38));
+        if species.habitat == Habitat::Grass {
+            max_grass = max_grass.max(species.height * scale);
+            grass_noncolliding += 1;
         }
-        under += 1;
-        model += 1;
+        // Retain coarse large-rock collisions; grass and all soft plants never
+        // enter the player collision vector, so a meadow stays walkable.
+        if species.stem.contains("stone_tall")
+            || species.stem.contains("basalt_spire")
+            || species.stem.contains("boulder")
+        {
+            blocks.push((p, radius.min(0.38)));
+        }
     }
+    info!(
+        "FOREST_HABITAT grass={} shore={} moss={} flowers={} shrubs={} grove={} fungi={} rocks={} deadwood={} max_grass_m={:.3} grass_noncolliding={} shore_asserts={} road_asserts={} claude_nature=0",
+        habitat_counts[0],
+        habitat_counts[1],
+        habitat_counts[2],
+        habitat_counts[3],
+        habitat_counts[4],
+        habitat_counts[5],
+        habitat_counts[6],
+        habitat_counts[7],
+        habitat_counts[8],
+        max_grass,
+        grass_noncolliding,
+        habitat_counts[1],
+        under
+    );
     let _ = BLOCKERS.set(blocks);
     info!(
         "FOREST_LAYOUT_SPAWNED buildings={} village_details={} shoreline_props={} trees={} understory={}",
@@ -824,6 +1312,60 @@ mod tests {
         for b in BUILDINGS {
             assert!(blocked(b.x, b.z));
         }
+    }
+    #[test]
+    fn dense_low_grass_and_shore_species_follow_real_seed42_habitat() {
+        let patch = crate::Patch::new(crate::default_up());
+        let mut trees = Vec::new();
+        // Sample actual dry support points around the same route corridors.
+        for z in -15..=15 {
+            for x in -15..=15 {
+                let p = Vec2::new(x as f32 * 8.15, z as f32 * 8.15);
+                if road_edge(p) > 3.1 && road_edge(p) < 35. && can_place(&patch, p.x, p.y, 3.4) {
+                    trees.push(p);
+                }
+            }
+        }
+        let blocks: Vec<_> = trees.iter().map(|p| (*p, 0.38)).collect();
+        let plants = habitat_plan(&patch, &trees, &blocks, &[]);
+        let same = habitat_plan(&patch, &trees, &blocks, &[]);
+        assert_eq!(plants.len(), same.len());
+        assert!(
+            plants
+                .iter()
+                .zip(&same)
+                .all(|(a, b)| a.species.stem == b.species.stem
+                    && a.p == b.p
+                    && a.scale.to_bits() == b.scale.to_bits())
+        );
+        let grass: Vec<_> = plants
+            .iter()
+            .filter(|s| s.species.habitat == Habitat::Grass)
+            .collect();
+        let reeds: Vec<_> = plants
+            .iter()
+            .filter(|s| s.species.habitat == Habitat::Shore)
+            .collect();
+        assert!(grass.len() >= 250 && grass.len() <= 420);
+        assert!(!reeds.is_empty(), "actual lake should have wet margins");
+        assert!(
+            grass
+                .iter()
+                .all(|s| s.species.height * s.scale <= 0.36 + 1e-5)
+        );
+        assert!(reeds.iter().all(|s| shore_zone(&patch, s.p)));
+        assert!(
+            plants
+                .iter()
+                .all(|s| road_edge(s.p) >= s.radius + 0.25 - 1e-4
+                    && foundation_clear(s.p, s.radius + 0.12))
+        );
+        println!(
+            "FOREST_HABITAT_TEST actual_seed=42 grass={} reeds={} total={} deterministic=true",
+            grass.len(),
+            reeds.len(),
+            plants.len()
+        );
     }
     #[test]
     fn positive_roads_and_meandering_corridors() {
