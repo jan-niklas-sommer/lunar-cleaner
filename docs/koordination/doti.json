@@ -239,6 +239,14 @@
       "text": "E257-SPLIT integriert und nativ nachgeprüft, 76 Tests und 49 Map-Verträge. preview_layout.rs, preview_ground.rs und forest_planet_play.rs wieder frei für Kontakt und Mikrokontur. Fortsetzung nur globales Beispiel, Materialmodule und Belege. Globe-Untergrund wird als trockenes Substrat bereitgestellt. Globale Frostschale bitte darüber belassen.",
       "commit": "82304b60",
       "at": "2026-12-28T16:52:29+00:00"
+    },
+    {
+      "id": "doti-91c02bc5a71f",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E257–259 Kugelprobe integriert. forest_planet_global_play.rs wieder frei. GlobeMaterials installiert auf neuen Erdkacheln die Bodenschicht vor Render-Extraktion. Globe-Painter bei refresh_decor benötigt LocalLayout, Terrain und road(mesh, frame), gemeinsame Mips, unveränderte Stufenmaße. Bitte bei Decor- und Frostanbindung erhalten. 51 globale, 112 lokale Tests, 43/43 globale Modellpfade und 46 Maps. Separater Proof FOREST_GLOBAL_PROOF plus FOREST_MATERIAL_GLOBE=1. Ergänze Kosten und Belege ohne Zugriff aufs Beispiel.",
+      "commit": "9af8d7f7",
+      "at": "2026-12-28T17:12:57+00:00"
     }
   ],
   "claims": [
@@ -856,24 +864,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E257-SPHERE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_materials.rs",
-        "src/forest_planet/ground_detail.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "assets/forest_preview/ground.wesl",
-        "assets/forest_preview/ground_brush.wesl",
-        "examples/forest_planet_global_play.rs",
-        "docs/abnahme/E257.md",
-        "docs/abnahme/material-review",
-        "tickets/E257.md"
-      ],
-      "note": "Direktauftrag E257. Plugin auf Earth/Road ohne Wechsel am Streaming-Renderer, nur Registrierungszeilen im globalen Beispiel.",
-      "updated": "2026-12-28T16:44:03+00:00"
-    },
-    {
       "task": "E258-SPHERE",
       "slot": 2,
       "state": "working",
@@ -919,6 +909,22 @@
       ],
       "note": "Aktuelles Materialinventar aller 408 Paket-GLBs, UV- und Farbraumprüfung",
       "updated": "2026-12-28T16:57:24+00:00"
+    },
+    {
+      "task": "E257-DIAG",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_materials.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "assets/forest_preview/ground.wesl",
+        "assets/forest_preview/ground_brush.wesl",
+        "docs/abnahme/E257.md",
+        "docs/abnahme/material-review",
+        "tickets/E257.md"
+      ],
+      "note": "E257 Messung und Feinprüfung, Beispiel bereits freigegeben",
+      "updated": "2026-12-28T17:12:59+00:00"
     }
   ],
   "acks": [
@@ -949,5 +955,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:57:24+00:00"
+  "reported_at": "2026-12-28T17:12:59+00:00"
 }
