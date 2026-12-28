@@ -101,6 +101,19 @@ def check_run(log, labels):
     return spawned, candidates
 
 
+def check_inspection(text, labels):
+    """Keep the wider field of view out of both gameplay columns."""
+    header = 'GLB_INSPECTION tool_review vertical_fov_deg=96'
+    lines = text.splitlines()
+    if lines.count(header) != 1:
+        raise ValueError('Missing or ambiguous GLB_INSPECTION field of view')
+    lines.remove(header)
+    _, candidates = check_run('\n'.join(lines) + '\n', labels)
+    if labels - candidates:
+        raise ValueError(f'Inspection missed {sorted(labels - candidates)}')
+    return candidates
+
+
 def material_index():
     with tool_groups.OUT.open(encoding='utf8') as stream:
         groups = list(csv.DictReader(stream, delimiter='\t'))
@@ -170,7 +183,10 @@ def report(proof_dir, out):
         counts = Counter((index[k][0]['runtime'], index[k][0]['material_index']) for k in candidates)
         print(mode, 'views=182', f'spawned={len(spawned)} candidates={len(candidates)}',
               f'groups_with_candidate={len(counts)} missing={sorted(spawned-candidates)}')
-    rows = list(coverage(index, runs))
+    wide = check_inspection((proof_dir / 'tools-wide.txt').read_text(encoding='utf-8-sig'),
+                            index.keys())
+    print(f'Inspection only: 96 degrees, candidates={len(wide)}')
+    rows = [dict(row, inspection_96_candidate=1) for row in coverage(index, runs)]
     with out.open('w', encoding='utf8', newline='') as stream:
         writer = csv.DictWriter(stream, fieldnames=list(rows[0]), delimiter='\t', lineterminator='\n')
         writer.writeheader()

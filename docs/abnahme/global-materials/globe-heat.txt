@@ -1,0 +1,9 @@
+E244_NATIVE_DECOR villages=1 homes_and_outbuildings=4 vegetation=500 roads=14 source_cells=53
+E247_GLOBE_VISUAL_RAY stage=before clear_rays=0 earth=Some(0.43999614062296355) snow=Some(0.2870293034801557) scalar=Some(255)
+E247_GLOBE_BREATH_RECEIPT newly_thawed_m2=0.009976494 budget_m2=0.010000000 distance_m=0.284904785
+E247_GLOBE_FIRST area=0.013673264 receipts=2 refined_triangles=4
+E247_GLOBE_VISUAL_RAY stage=after clear_rays=25 earth=Some(0.43999614062296355) snow=None scalar=Some(0)
+E247_GLOBE_VISUAL_RAY stage=stationary_repeat clear_rays=25 earth=Some(0.43999614062296355) snow=None scalar=Some(0)
+E247_GLOBE_DUPLICATE area_before=0.013673264 area_after=0.013673264 zero_receipts=2 new_area=0 ledger_unchanged=true
+E247_GLOBE_ROAD_NEXT target=DVec3(0.728444325759869, -0.29382581389585083, -0.6188984208710592)
+E247_GLOBE_PLAY area=0.302980321 cash=0.002980321 tool=feuerstock distance=42.755 receipts=31 snow_chunks=216 earth_unchanged=true
