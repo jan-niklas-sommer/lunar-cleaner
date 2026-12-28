@@ -1,0 +1,17 @@
+Vor dem Umbau
+E247_BREATH_PROOF budget_m2=0.010000 changed_m2=0.009977 radius_m=0.056419 reach_m=0.3810 unchanged_earth=true
+E247_BREATH_REPEAT new_area=0.00000000
+E247_NORM_PROGRESSION pulses=34 area=0.339190 balance=0.339190
+E247_NATIVE_SHOP_PROOF owned=feuerstock selected=feuerstock balance=0.039190
+E247_NATIVE_CABIN_ROUTE steps=28 outside=Vec2(-4.62, -42.45) inside=Vec2(-8.65, -42.95)
+E247_NATIVE_CABIN_ENTERED steps=27 verified=true
+FOREST_PROOF_COMPLETE area=0.339190 balance=0.039190 revision=34
+
+Waldplanet mit integrierter Werkzeugbibliothek, isolierte E247-Route
+E247_BREATH_PROOF budget_m2=0.010000 changed_m2=0.009977 radius_m=0.056419 reach_m=0.3810 unchanged_earth=true
+E247_BREATH_REPEAT new_area=0.00000000
+E247_NORM_PROGRESSION pulses=34 area=0.339190 balance=0.339190
+E247_NATIVE_SHOP_PROOF owned=feuerstock selected=feuerstock balance=0.039190
+E247_NATIVE_CABIN_ROUTE steps=28 outside=Vec2(-4.62, -42.45) inside=Vec2(-8.65, -42.95)
+E247_NATIVE_CABIN_ENTERED steps=27 verified=true
+FOREST_PROOF_COMPLETE area=0.339190 balance=0.039190 revision=34
