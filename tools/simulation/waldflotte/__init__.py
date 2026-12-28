@@ -74,6 +74,17 @@ def validate(data):
         z = tier.get("aux_z_m")
         if type(z) not in (int, float) or not math.isfinite(z) or (z >= 0 if fixed_bow else z != 0):
             raise ValueError(f"{path}.aux_z_m ungültig")
+        limits = tier.get("aux_clearance_deg")
+        if (not isinstance(limits, list)
+                or any(not isinstance(row, list) or len(row) != 2 or
+                       any(type(v) not in (int, float) or not math.isfinite(v) for v in row)
+                       or not 0 <= row[1] < 90 for row in limits)
+                or fixed_bow and (not limits or limits[0][0] != 0 or limits[-1][0] != 180
+                                  or any(a[0] >= b[0] for a, b in zip(limits, limits[1:])))
+                or not fixed_bow and limits):
+            raise ValueError(f"{path}.aux_clearance_deg außerhalb des mechanischen Bereichs")
+        if aim > 60:
+            raise ValueError(f"{path}.aim_m überschreitet die Reichweite der Kontaktabfrage")
         if required_if("aux_yaw_limit_deg", fixed_bow) > 180:
             raise ValueError(f"{path}.aux_yaw_limit_deg außerhalb des Schwenkbereichs")
         for field in ("aux_pitch_limit_deg", "aux_rise_limit_deg"):

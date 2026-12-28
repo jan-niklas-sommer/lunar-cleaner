@@ -73,6 +73,8 @@ class Routes(unittest.TestCase):
             (fleet, "manual_mouse_rad_px", -1), (self.plane, "aux_yaw_limit_deg", 1),
             (self.plane, "aux_rise_limit_deg", 1), (self.plane, "front_fan_m", 1),
             (self.truck, "aux_yaw_limit_deg", 181), (self.hover, "aux_rise_limit_deg", 90),
+            (self.truck, "aux_clearance_deg", [[0, 30], [0, 15], [180, 15]]),
+            (self.hover, "aux_clearance_deg", []), (self.truck, "aim_m", 61),
             (self.ufo, "front_fan_m", 1),
         ):
             with self.subTest(field=field, tier=table.get("id")):

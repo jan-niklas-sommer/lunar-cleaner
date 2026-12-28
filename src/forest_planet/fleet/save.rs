@@ -7,10 +7,12 @@ use crate::{
         ConfirmedObjectFrostRead, GlobalObjectMarks, MAX_OBJECT_MARKS, ObjectMarkEntry,
         ObjectMarkSnapshot,
     },
-    layout::{FOREST_LAYOUT_VERSION, NodeId, VegetationId},
-    preview_world_placements::{PlacementId, place_village},
+    layout::{FOREST_LAYOUT_VERSION, VegetationId},
+    preview_world_placements::PlacementId,
     terrain::FOREST_TERRAIN_VERSION,
 };
+#[cfg(test)]
+use crate::{layout::NodeId, preview_world_placements::place_village};
 use bevy::{app::AppExit, window::WindowCloseRequested};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -200,47 +202,12 @@ fn decode(
         });
     }
 
-    // Only touched villages and cells need placement. Residency and entity
-    // IDs are deliberately irrelevant when reloading at the home station.
-    let mut vegetation = BTreeMap::<NodeId, BTreeSet<VegetationId>>::new();
-    let mut buildings = BTreeMap::<VillageId, BTreeSet<PlacementId>>::new();
     let snapshot = ObjectMarkSnapshot {
         revision: header.revision,
         entries,
     };
-    let marks = GlobalObjectMarks::from_snapshot(snapshot, |id| match id {
-        DecorId::Vegetation(id) => {
-            let Ok(cell) = u32::try_from(id.0 >> 16) else {
-                return false;
-            };
-            if cell as usize >= layout.coarse_cell_count() {
-                return false;
-            }
-            vegetation
-                .entry(NodeId(cell))
-                .or_insert_with(|| {
-                    layout
-                        .vegetation_for_cell(terrain, NodeId(cell))
-                        .into_iter()
-                        .map(|anchor| anchor.id)
-                        .collect()
-                })
-                .contains(&id)
-        }
-        DecorId::Building(id) => {
-            id.seed == layout.seed()
-                && buildings
-                    .entry(id.village)
-                    .or_insert_with(|| {
-                        place_village(layout, terrain, id.village)
-                            .map(|v| v.buildings.into_iter().map(|b| b.id).collect())
-                            .unwrap_or_default()
-                    })
-                    .contains(&id)
-        }
-        DecorId::Road(_) => false,
-    })
-    .map_err(|e| format!("Ungültige Objektmarken im Fahrstand: {e:?}"))?;
+    let marks =
+        crate::global_object_frost::restore_object_marks_for_layout(layout, terrain, snapshot)?;
     Ok((save, marks))
 }
 

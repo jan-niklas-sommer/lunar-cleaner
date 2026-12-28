@@ -195,7 +195,10 @@ fn draw(
         // target is an absolute body position, never a radial ground sample.
         let local = |point| pilot.frame.body_to_local(point).as_vec3();
         let target = if front {
-            ground(f.work.front_target(p, f.dir, f.heading))
+            f.work
+                .front_body
+                .map(local)
+                .unwrap_or_else(|| ground(f.work.front_target(p, f.dir, f.heading)))
         } else {
             f.work
                 .aim_body

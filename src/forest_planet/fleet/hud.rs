@@ -567,6 +567,7 @@ pub(super) fn paint(
         }
         let value=match k {
             Label::Wallet=>wallet.clone(),
+            Label::Area if f.driven && i==PLANE=>format!("{:.0} m geflogen", f.travel),
             Label::Area if f.driven && !t.can_heat()=>format!("{:.0} m gefahren", f.travel),
             Label::Area=>format!("{:.1} m² schneefrei",play.economy.area()).replace('.',","),
             Label::Account=>format!("Spielkonto     {wallet}"),
@@ -591,6 +592,11 @@ pub(super) fn paint(
             Label::Keys if !f.driven=>key(
                 "WASD laufen     ·     Linke Maustaste heizen     ·     B Werkzeuge     ·     Esc Maus lösen",
                 "Start öffnet die Fahrzeughalle     ·     Steuerkreuz wählen     ·     A einsteigen").into(),
+            Label::Guide if i==PLANE=>format!("Transportflug   ·   {:.1} m Höhe   ·   {} Höhe   ·   {} {}",
+                f.altitude,key("Leertaste/Strg","RB/LB"),key("V","Kreuz rechts"),if f.cockpit{"Außenansicht"}else{"Cockpit"}).replace('.',","),
+            Label::Keys if i==PLANE=>key(
+                "WASD fliegen   ·   F aussteigen   ·   L laden   ·   G Garage   ·   R halten zur Basis",
+                "L-Stick fliegen   ·   X aussteigen   ·   Kreuz hoch laden   ·   Start Garage   ·   Select zur Basis").into(),
             Label::Guide if !t.can_heat()=>format!("Nur Transport    ·    {} fahren    ·    {} {}    ·    {} aussteigen",
                 key("WASD","L-Stick"),key("V","Kreuz rechts"),if f.cockpit{"Außenansicht"}else{"Cockpit"},key("F","X")),
             Label::Keys if !t.can_heat()=>key(
@@ -599,14 +605,19 @@ pub(super) fn paint(
             Label::Guide=>{
                 let action=match (f.work.mode,i==UFO) {
                     (Mode::Off,_)=>key("M Automatik starten","Y Automatik starten"),
+                    (Mode::Auto,false) if f.work.tracker.building=>key("Haus im Fokus  ·  M manuell","Haus im Fokus  ·  Y manuell"),
+                    (Mode::Auto,false) if f.work.tracker.sweeping=>key("Rundumsuche  ·  M manuell","Rundumsuche  ·  Y manuell"),
                     (Mode::Auto,_)=>key("M zu Manuell","Y zu Manuell"),
                     (Mode::Manual,true)=>key("Linke Maustaste halten zum Heizen","RT halten zum Heizen"),
-                    (Mode::Manual,false)=>key("Maus zielt, links heizen","R-Stick ausrichten, RT heizen"),
+                    (Mode::Manual,false)=>key("Maus 360°  ·  links heizen","R-Stick 360°  ·  RT heizen"),
                 };
                 let altitude=if t.climb_m_s>0. {format!("    ·    {:.1} m Höhe",f.altitude).replace('.',",")}else{String::new()};
                 let prefix = if t.front_lead_m>0. {"Front + "}else{""};
                 format!("{prefix}{}    ·    {}    ·    {} aus{}",t.device,action,key("X","Kreuz runter"),altitude)
             }
+            Label::Keys if f.manual_roof()=>key(
+                "WASD fahren   ·   C nach vorn   ·   V Zieloptik   ·   M Modus   ·   F aussteigen   ·   G Garage",
+                "L-Stick fahren   ·   L3 nach vorn   ·   Kreuz rechts Sicht   ·   Y Modus   ·   X aussteigen").into(),
             Label::Keys=>{
                 let climb=if t.climb_m_s>0.{key("  ·  Leertaste/Strg Höhe","  ·  RB/LB Höhe")}else{""};
                 format!("{}{}  ·  {} Sicht  ·  {} laden  ·  {} aussteigen  ·  {} Garage  ·  {} zur Basis",

@@ -76,6 +76,9 @@ pub struct VehicleProfile {
     pub aux_yaw_limit_deg: f64,
     pub aux_pitch_limit_deg: f64,
     pub aux_rise_limit_deg: f64,
+    /// Authored radial clearance. Each knot gives |pan| and safe depression
+    /// in degrees for the actual stream aperture over the tank / rotor.
+    pub aux_clearance_deg: Vec<[f64; 2]>,
     pub wheel_base_m: f64,
     pub wheel_radius_m: f64,
 }
@@ -85,6 +88,20 @@ impl VehicleProfile {
     /// numbers a saved setting, old client or developer hotkey supplied.
     pub fn can_heat(&self) -> bool {
         matches!(self.id.as_str(), "unimog" | "hovercraft" | "ufo")
+    }
+    pub fn depression_limit(&self, yaw: f64) -> f64 {
+        let azimuth = yaw.to_degrees().abs().min(180.);
+        let Some([a, b]) = self
+            .aux_clearance_deg
+            .windows(2)
+            .find(|pair| azimuth <= pair[1][0])
+        else {
+            return 0.;
+        };
+        let t = (azimuth - a[0]) / (b[0] - a[0]);
+        (a[1] + t * (b[1] - a[1]))
+            .min(self.aux_pitch_limit_deg)
+            .to_radians()
     }
     pub fn motion_reference_m_s(&self) -> f64 {
         if self.can_heat() {
@@ -193,6 +210,25 @@ impl VehicleProfile {
             if value >= 90. {
                 return Err(format!("{path}.{key}: Neigeweg muss unter 90° liegen"));
             }
+        }
+        let limits = &self.aux_clearance_deg;
+        if movable
+            && (limits.first().map(|a| a[0]) != Some(0.)
+                || limits.last().map(|a| a[0]) != Some(180.)
+                || limits.windows(2).any(|p| p[0][0] >= p[1][0])
+                || limits
+                    .iter()
+                    .any(|[a, t]| !a.is_finite() || !(0. ..90.).contains(t)))
+            || !movable && !limits.is_empty()
+        {
+            return Err(format!(
+                "{path}.aux_clearance_deg: aufsteigende Winkel von 0 bis 180° und freie Neigungswinkel erwartet"
+            ));
+        }
+        if movable && self.aim_m > 60. {
+            return Err(format!(
+                "{path}.aim_m: höchstens 60 m für die gemeinsame Kontaktabfrage"
+            ));
         }
         if movable && self.aim_m + self.aux_z_m <= 0. {
             return Err(format!("{path}.aim_m: Ziel muss vor dem Drehpunkt liegen"));
