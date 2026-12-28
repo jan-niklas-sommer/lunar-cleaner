@@ -572,13 +572,13 @@
     },
     {
       "task": "E244-WORLD-SUPPORT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_support.rs"
       ],
-      "note": "Actual authored dynamic global settlement support and collision adapter on immutable sphere, CPU",
-      "updated": "2026-12-28T16:19:54+00:00"
+      "note": "288 exact authored buildings, dry/step/door routes tested, native global example integration",
+      "updated": "2026-12-28T16:26:43+00:00"
     },
     {
       "task": "E249-PREVIEW-COOP",
@@ -592,13 +592,13 @@
     },
     {
       "task": "E247-MICRO-SURFACE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_micro_contour.rs"
       ],
-      "note": "Independent geometric helper for smoother small thaw reveal; no edits to Doti-claimed preview_ground",
-      "updated": "2026-12-28T16:20:42+00:00"
+      "note": "4 exact polygon geometry CPU tests, native integration awaits Doti handoff",
+      "updated": "2026-12-28T16:26:42+00:00"
     },
     {
       "task": "E247-CONTACT-TAGS",
@@ -619,6 +619,26 @@
       ],
       "note": "Exact pre-change sparse tile witnesses for delta region/story, no full snapshot or wire-format changes",
       "updated": "2026-12-28T16:24:04+00:00"
+    },
+    {
+      "task": "E244-WORLD-ROADS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_global_roads.rs"
+      ],
+      "note": "Actual spherical road ribbon geometry, joined edges and sampler-aligned support, native-facing; no Doti soil/road materials",
+      "updated": "2026-12-28T16:26:43+00:00"
+    },
+    {
+      "task": "E244-GLOBAL-DECOR-RESIDENCY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_stream.rs"
+      ],
+      "note": "Stable ID bounded native-facing resident vegetation/building selection and local rebase deltas, no asset edits",
+      "updated": "2026-12-28T16:26:44+00:00"
     }
   ],
   "acks": [
@@ -651,5 +671,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:24:05+00:00"
+  "reported_at": "2026-12-28T16:26:44+00:00"
 }
