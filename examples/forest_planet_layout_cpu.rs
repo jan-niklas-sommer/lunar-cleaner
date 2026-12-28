@@ -1,6 +1,12 @@
 //! CPU acceptance of deterministic world-scale woodland layout.
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
+#[path = "../src/forest_planet/preview_global_layout.rs"]
+mod preview_global_layout;
+#[path = "../src/forest_planet/preview_world_placements.rs"]
+mod preview_world_placements;
+#[path = "../src/forest_planet/streaming.rs"]
+mod streaming;
 #[path = "../src/forest_planet/terrain.rs"]
 mod terrain;
 fn main() {

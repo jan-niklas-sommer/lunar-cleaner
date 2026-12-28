@@ -3,6 +3,8 @@
 #[allow(dead_code)]
 #[path = "../src/audio/pcm.rs"]
 mod pcm;
+#[path = "../src/forest_planet/preview_audio.rs"]
+mod preview_audio;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
 #[path = "../src/forest_planet/preview_ground.rs"]
@@ -11,10 +13,15 @@ mod preview_ground;
 mod preview_layout;
 #[path = "../src/forest_planet/preview_local_frost.rs"]
 mod preview_local_frost;
+#[path = "../src/forest_planet/preview_persistence.rs"]
+mod preview_persistence;
 #[path = "../src/forest_planet/preview_shop.rs"]
 mod preview_shop;
 #[path = "../src/forest_planet/preview_vegetation_snow.rs"]
 mod preview_vegetation_snow;
+#[allow(dead_code)]
+#[path = "../src/forest_planet/save.rs"]
+mod save;
 #[allow(dead_code)]
 #[path = "../src/forest_planet/terrain.rs"]
 mod terrain;
@@ -52,6 +59,7 @@ pub struct Patch {
     pub revision: u64,
     pub changed: Option<(Vec2, Vec2)>,
     pub fine_changed: Option<(Vec2, Vec2)>,
+    pub restored_fine: Vec<(Vec2, Vec2)>,
     last_radius: f32,
     area: f64,
 }
@@ -73,6 +81,7 @@ impl Patch {
             revision: 0,
             changed: None,
             fine_changed: None,
+            restored_fine: Vec::new(),
             last_radius: 0.0564,
             area: 0.0,
         }
@@ -135,6 +144,65 @@ impl Patch {
             self.mark_changed(p, radius, delta.newly_thawed_m2, radius <= 0.65);
         }
         delta.newly_thawed_m2
+    }
+    fn save_world(&self) -> Result<save::ForestWorldIdentity, String> {
+        preview_persistence::preview_world_identity(&self.earth, self.up, HALF as f64, 0.15)
+    }
+    fn restore(&mut self, loaded: preview_persistence::LoadedPreview) -> ForestEconomy {
+        // Recreate only visible fine-cell bounds from the canonical sparse
+        // authority, rather than persisting a second renderer state. 16x16
+        // is the versioned E243 wire tile shape; project all four corners.
+        let snapshot = loaded.frost.snapshot();
+        let mut keys = std::collections::BTreeSet::new();
+        let r = snapshot.face_resolution as f64;
+        if snapshot.version == thaw::FINE_FROST_VERSION {
+            for tile in snapshot.tiles {
+                let mut lo = Vec2::splat(f32::INFINITY);
+                let mut hi = Vec2::splat(f32::NEG_INFINITY);
+                let mut visible = true;
+                for dx in [0., 16.] {
+                    for dy in [0., 16.] {
+                        let u = (tile.key.x as f64 * 16. + dx) * 2. / r - 1.;
+                        let v = (tile.key.y as f64 * 16. + dy) * 2. / r - 1.;
+                        let q = tile.key.face.direction(u, v);
+                        let w = q.dot(self.up);
+                        if w <= 0. {
+                            visible = false;
+                            break;
+                        }
+                        let p = Vec2::new(
+                            (q.dot(self.east) * RADIUS / w) as f32,
+                            (q.dot(self.south) * RADIUS / w) as f32,
+                        );
+                        lo = lo.min(p);
+                        hi = hi.max(p);
+                    }
+                }
+                if !visible || hi.min_element() < -HALF || lo.max_element() > HALF {
+                    continue;
+                }
+                let lo = (lo.max(Vec2::splat(-HALF)) + Vec2::splat(HALF)).floor();
+                let hi = (hi.min(Vec2::splat(HALF - 0.001)) + Vec2::splat(HALF)).floor();
+                for z in lo.y as i32..=hi.y as i32 {
+                    for x in lo.x as i32..=hi.x as i32 {
+                        keys.insert((x, z));
+                    }
+                }
+            }
+        }
+        self.restored_fine = keys
+            .into_iter()
+            .map(|(x, z)| {
+                let lo = Vec2::new(x as f32 - HALF, z as f32 - HALF);
+                (lo + Vec2::splat(0.001), lo + Vec2::splat(0.999))
+            })
+            .collect();
+        self.mask = loaded.frost;
+        self.area = loaded.paid_area_m2;
+        self.revision = self.revision.wrapping_add(1);
+        self.changed = None;
+        self.fine_changed = None;
+        loaded.economy
     }
     fn support(&self, x: f32, z: f32) -> f32 {
         preview_layout::support_height(x, z, self.height(x, z))
@@ -204,6 +272,35 @@ struct PreviewAudio {
 }
 #[derive(Resource)]
 struct PreviewAssetRoot(PathBuf);
+#[derive(Resource)]
+struct PreviewSaveSlot(Option<PathBuf>);
+
+fn save_on_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    slot: Res<PreviewSaveSlot>,
+    patch: Res<Patch>,
+    economy: Res<ForestEconomy>,
+) {
+    if !keys.just_pressed(KeyCode::F5) {
+        return;
+    }
+    let Some(path) = &slot.0 else {
+        info!("FOREST_SAVE_UNAVAILABLE explicit FOREST_SAVE_PATH required");
+        return;
+    };
+    match patch
+        .save_world()
+        .and_then(|world| preview_persistence::save_preview(path, &world, &patch.mask, &economy))
+    {
+        Ok(()) => println!(
+            "FOREST_SAVE_OK area={:.9} balance={:.9} selected={}",
+            economy.area(),
+            economy.balance(),
+            economy.selected().id
+        ),
+        Err(e) => warn!("FOREST_SAVE_REJECTED {e}"),
+    }
+}
 fn main() -> AppExit {
     let asset_root = std::env::var("FOREST_ASSET_ROOT").unwrap_or_else(|_| {
         std::env::current_dir()
@@ -227,16 +324,43 @@ fn main() -> AppExit {
             }
         })
         .unwrap_or_else(default_up);
-    let patch = Patch::new(up);
+    let mut patch = Patch::new(up);
     let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1");
-    let economy =
+    let mut economy =
         ForestEconomy::load(&PathBuf::from(&asset_root), sandbox).expect("forest balancing");
+    let save_path = std::env::var_os("FOREST_SAVE_PATH").map(PathBuf::from);
+    if std::env::var("FOREST_LOAD").as_deref() == Ok("1") {
+        let path = save_path
+            .as_ref()
+            .expect("explicit FOREST_SAVE_PATH required");
+        let loaded = preview_persistence::load_preview(
+            path,
+            &patch.save_world().expect("save identity"),
+            &PathBuf::from(&asset_root),
+            sandbox,
+        )
+        .expect("explicit forest save load");
+        assert_eq!(
+            loaded.frost.snapshot().face_resolution,
+            FINE_RESOLUTION,
+            "incompatible native fine grid"
+        );
+        economy = patch.restore(loaded);
+        println!(
+            "FOREST_LOAD_OK area={:.9} balance={:.9} selected={} fine_cells={}",
+            economy.area(),
+            economy.balance(),
+            economy.selected().id,
+            patch.restored_fine.len()
+        );
+    }
     println!(
         "FOREST_PREVIEW_START seed=42 radius=2000 up={:?} asset_root={asset_root} immutable_earth=true",
         patch.up
     );
     App::new()
         .insert_resource(PreviewAssetRoot(PathBuf::from(&asset_root)))
+        .insert_resource(PreviewSaveSlot(save_path))
         .insert_resource(patch)
         .insert_resource(economy)
         .insert_resource(Control::default())
@@ -290,6 +414,7 @@ fn main() -> AppExit {
                 update_hud,
                 sound,
                 melt_fx,
+                save_on_key,
                 proof,
             )
                 .chain()
@@ -674,7 +799,8 @@ fn sound(
     player: Single<&Transform, With<Player>>,
     mut commands: Commands,
     mut step: Local<f32>,
-    mut heat: Local<u64>,
+    mut heat: Local<preview_audio::PreviewHeatAudio>,
+    clips: Res<Assets<pcm::PcmClip>>,
 ) {
     let moving = state.capture
         && [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD]
@@ -701,19 +827,19 @@ fn sound(
             PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.20)),
         ));
     }
-    if state.hot && patch.revision != *heat {
-        *heat = patch.revision;
-        commands.spawn((
-            AudioPlayer(
-                audio
-                    .tool_cues
-                    .get(&economy.selected().id)
-                    .cloned()
-                    .unwrap_or_else(|| audio.heat.clone()),
-            ),
-            PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.12)),
-        ));
-    }
+    let tool = economy.selected();
+    let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
+    let cue = clips.get(handle).map(|c| (handle, c.seconds()));
+    heat.tick(
+        &mut commands,
+        time.delta_secs(),
+        state.hot && tool.supported,
+        patch.revision,
+        &tool.id,
+        tool.pulse_s,
+        cue,
+        0.12,
+    );
 }
 fn melt_frames(
     assets: &AssetServer,
@@ -886,6 +1012,7 @@ fn proof(
     keys: Res<ButtonInput<KeyCode>>,
     mut commands: Commands,
     mut proof: ResMut<Proof>,
+    slot: Res<PreviewSaveSlot>,
     mut patch: ResMut<Patch>,
     mut economy: ResMut<ForestEconomy>,
     mut shop: ResMut<preview_shop::ShopState>,
@@ -908,6 +1035,49 @@ fn proof(
     let Some(path) = proof.directory.clone() else {
         return;
     };
+    if std::env::var("FOREST_LOAD").as_deref() == Ok("1") {
+        let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
+        let elapsed = time.elapsed_secs_f64() - start;
+        if proof.phase == 0 && elapsed >= 12. {
+            let initial = Patch::new(patch.up);
+            let p = Vec2::new(0., 20.);
+            let h = initial.support(p.x, p.y);
+            let tr = Transform::from_xyz(p.x + 0.17, h + 0.43, p.y + 0.18)
+                .looking_at(Vec3::new(p.x, h + 0.15, p.y), Vec3::Y);
+            let (target, _) = ground_target(&initial, tr.translation, *tr.forward(), 0.5)
+                .expect("original breath point");
+            let before = economy.balance();
+            let area = economy.area();
+            let old = patch.mask.snapshot();
+            let a = patch.heat_budget(
+                target,
+                (0.01_f64 / std::f64::consts::PI).sqrt() as f32,
+                0.01,
+            );
+            assert_eq!(a, 0.);
+            economy.record_area(a);
+            assert_eq!(before.to_bits(), economy.balance().to_bits());
+            assert_eq!(area.to_bits(), economy.area().to_bits());
+            assert_eq!(old, patch.mask.snapshot());
+            assert!(economy.selected().id == "feuerstock");
+            let (camera, _) = &mut *player;
+            **camera = tr;
+            println!(
+                "E249_NATIVE_RESTORE area={area:.9} balance={before:.9} selected={} duplicate_m2={a} identical_mask=true",
+                economy.selected().id
+            );
+            proof.phase = 1;
+        } else if proof.phase == 1 && elapsed >= 15. {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(path.join("06-save-restored.png")));
+            proof.phase = 2;
+        } else if proof.phase == 2 && elapsed >= 17. {
+            exit.write(AppExit::Success);
+            proof.phase = 3;
+        }
+        return;
+    }
     let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
     let elapsed = time.elapsed_secs_f64() - start;
     let eye_for = |patch: &Patch, p: Vec2| {
@@ -1038,6 +1208,17 @@ fn proof(
             .position(|t| t.id == "feuerstock")
             .unwrap();
         assert!(economy.is_owned(idx), "native shop path did not purchase");
+        if let Some(path) = &slot.0 {
+            let world = patch.save_world().expect("native proof save identity");
+            preview_persistence::save_preview(path, &world, &patch.mask, &economy)
+                .expect("native isolated proof save");
+            println!(
+                "E249_NATIVE_SAVE area={:.9} balance={:.9} selected={}",
+                economy.area(),
+                economy.balance(),
+                economy.selected().id
+            );
+        }
         println!(
             "E247_NATIVE_SHOP_PROOF owned={} selected={} balance={:.6}",
             economy.tools()[idx].id,
