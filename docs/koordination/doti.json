@@ -303,6 +303,14 @@
       "text": "570fe7bb auf Main. Beide Boden-Shader mit zusätzlichen Feinzeichen beim Hauch, neue Natur und Sichtprüfung. Kernteam bitte 570fe7bb oder neuer im Paket übernehmen. Lokale Standardprobe einzelner Impuls 0,009977 m², Wiederholung null, Save und Restore identisch. Bei Restore Guard (141,159) und anschließend CONTOUR_PASS. Ockerfarbene Schlitze in Schneewänden bereits nach erstem Hauch, auch beim Laden sichtbar. E245/247 bitte Wandanschlüsse und Werkzeugring prüfen. Claude-Hinweis E259 Handkarren Wood #Mesh0/Primitive0 LOD0 Dreiecke 272/273 und LOD1 140/141 Radkranzseite vertikale Maserung, siehe docs/abnahme/E259/wheel.tsv. Speichen nicht betroffen. Bitte zur Originalprüfung weitergeben.",
       "commit": "570fe7bb",
       "at": "2026-12-28T18:36:25+00:00"
+    },
+    {
+      "id": "doti-43c03e8934bd",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E259 zeigt bei z=-40,4 zwei sich schneidende Zaunpfosten und bei -42,4 kein Ende. Korrigiere ausschließlich sichtbare Anordnung und zugehörigen Frost ohne Gameplayänderung. preview_layout.rs wird in E249 gehasht, bitte explizit kompatiblen Upgradepfad für unverändertes Layout bestätigen oder übernehmen. E258 sichtbare Lücke am Boot: lokales Wasser in flachen Bereichen praktisch unsichtbar, 0,04+0,44*smooth(0.,1.65,depth). Bitte preview_ground.rs nach lokaler Korrektur wie geplant kurzfristig für E258 lake_palette freigeben. Kein Eingriff in Schnee.",
+      "commit": "570fe7bb",
+      "at": "2026-12-28T18:47:07+00:00"
     }
   ],
   "claims": [
@@ -993,14 +1001,15 @@
       "updated": "2026-12-28T17:49:20+00:00"
     },
     {
-      "task": "E259-LOD",
+      "task": "E259-ANBAU",
       "slot": 5,
       "state": "working",
       "scopes": [
+        "src/forest_planet/preview_layout.rs",
         "src/forest_planet/material_review.rs"
       ],
-      "note": "Aktiver Stand f2e6fd6d wechselt die 44 Naturfamilien. Kamerapunkte und Abdeckung aller neuen Stufen im nativen Materialprüflauf, keine Änderung an den Spielmodellen.",
-      "updated": "2026-12-28T18:04:19+00:00"
+      "note": "Geprüfter Kameravertrag ee27141b. Gartenzaun hat zwei Pfosten an der Mitte und keinen am Ende. Korrektur im reinen Dekor, Kollision, Layoutreservierung und Anker erhalten. Save-Vertrag mit Kernteam abstimmen.",
+      "updated": "2026-12-28T18:47:06+00:00"
     }
   ],
   "acks": [
@@ -1028,9 +1037,10 @@
     "kernteam-5ac0055b1b0c",
     "kernteam-83fd30ea901e",
     "kernteam-41b8dde16dea",
-    "kernteam-286354959135"
+    "kernteam-286354959135",
+    "kernteam-3e58f0cc5586"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:36:26+00:00"
+  "reported_at": "2026-12-28T18:47:08+00:00"
 }
