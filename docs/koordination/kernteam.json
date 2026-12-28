@@ -1502,33 +1502,33 @@
     },
     {
       "task": "E286-PLAYABLE-FLEET",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_fleet.rs"
       ],
-      "note": "Reuse actual existing fleet driving/flight in flat E286 asset test field, no art or production fleet edits",
-      "updated": "2026-12-28T22:13:00+00:00"
+      "note": "1/1 actual core CPU all five GLB profile paths, Cessna/UFO takeoff, exact reset; native package PID2992 responding, interactive visual gate open",
+      "updated": "2026-12-28T22:21:59+00:00"
     },
     {
       "task": "E286-PLAYABLE-TOOLS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/asset_testfield_tools.rs"
       ],
-      "note": "Existing fictional heat tool/hand/VFX and tool selection plus actual HUD adapter for flat E286, no production edits",
-      "updated": "2026-12-28T22:13:01+00:00"
+      "note": "1/1 true CPU fourteen configured tools, raycast occlusion and reset; native high tool VFX ready PID2992; actual visual gate open",
+      "updated": "2026-12-28T22:22:00+00:00"
     },
     {
       "task": "E286-TREE-PROVENANCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "blocked",
       "scopes": [
         "docs/abnahme/E286-tree-provenance.md"
       ],
-      "note": "Audit real latest user approved high poly volumetric ChatGPT trees against actual staged bytes and rendered model/LOD provenance; read-only assets",
-      "updated": "2026-12-28T22:13:02+00:00"
+      "note": "44/44 staged original ChatGPT vegetation GLBs have no texture images; only git high-poly textured bank explicitly Claude 0f0f728d; owner asked to confirm source; no unauthorised substitution",
+      "updated": "2026-12-28T22:22:01+00:00"
     }
   ],
   "acks": [
@@ -1608,5 +1608,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:13:03+00:00"
+  "reported_at": "2026-12-28T22:22:01+00:00"
 }
