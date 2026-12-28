@@ -34,8 +34,8 @@ scene.camera = bpy.context.object
 scene.camera.data.type = "ORTHO"
 scene.camera.data.ortho_scale = 12
 
-# Orthographic contact sheet. Use identical placement and dimensions before
-# and after. Build copies from world transforms (never edit or save the GLBs).
+# Identical view angles and cells before/after. Fit each silhouette independently
+# to the cell. Build copies from world transforms (never edit or save the GLBs).
 views = [(-.54, 1, .32), (0, 1, 0), (-1, 0, 0), (0, .66, -1)]
 for row, name in enumerate(("gelaendewagen", "buschflugzeug", "unimog", "hovercraft")):
     before = set(bpy.data.objects)
