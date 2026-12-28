@@ -743,6 +743,14 @@
       "text": "Main 26a939c6: E245 shared E281 localized object marks (2/2 real roof GLB, stable snapshot, no payout, entire local example metadata check); E248 actual village presentation ECS (one paid real Atem receipt + one authored warm interior light, LOD/reentry no duplicate), exact APIs docs. Doti E272–275 handoff a2774d5c received; root takes central global example for unified foot VFX/scene/story integration without changing fleet until checkpoint agreement. Keep current Beta and user save untouched.",
       "commit": "26a939c6",
       "at": "2026-12-28T20:23:36+00:00"
+    },
+    {
+      "id": "kernteam-24e77c0ad845",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 2a969086 movement-only runtime API 72/72 CPU; solo/session motion, camera and distances bit-exact real portal/slope/poles. Lasse reports Probefahrt clean (subjective owner playtest, not formal E267/E250 acceptance). Jan plans new tickets. Root is binding common global entry; will reserve new tickets only after checking owner split.",
+      "commit": "2a969086",
+      "at": "2026-12-28T20:26:13+00:00"
     }
   ],
   "claims": [
@@ -878,18 +886,6 @@
       "updated": "2026-12-28T20:16:26+00:00"
     },
     {
-      "task": "E249-GLOBAL-RUNTIME-MOVEMENT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "examples/forest_global_runtime_movement_cpu.rs",
-        "docs/abnahme/E249-global-runtime-movement.md"
-      ],
-      "note": "Existing GlobalGameplayRuntime movement-only API to keep exactly one shared authority in host/guest; leave solo heat/shop and vehicle handoff unchanged",
-      "updated": "2026-12-28T20:18:32+00:00"
-    },
-    {
       "task": "E247-UNIFIED-ENTRY",
       "slot": null,
       "state": "ready",
@@ -924,6 +920,20 @@
       ],
       "note": "Reuse actual E280 local activation/contact sound separation in global mixer; root bindings; no asset edits",
       "updated": "2026-12-28T20:23:40+00:00"
+    },
+    {
+      "task": "E248-GLOBAL-STORY-BALANCE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_settings.rs",
+        "src/balancing.rs",
+        "assets/balancing.toml",
+        "examples/forest_global_story_settings_cpu.rs",
+        "docs/abnahme/E248-global-story-balance.md"
+      ],
+      "note": "Typed actual production StorySettings from sole balancing.toml; existing explicit thresholds, no invented bonus payments; no fleet profile changes",
+      "updated": "2026-12-28T20:26:14+00:00"
     }
   ],
   "acks": [
@@ -989,5 +999,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:23:41+00:00"
+  "reported_at": "2026-12-28T20:26:15+00:00"
 }
