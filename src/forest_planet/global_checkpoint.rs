@@ -7,10 +7,11 @@ use crate::{
     global_decor_stream::DecorId,
     global_object_frost::{
         GlobalObjectMarks, MAX_OBJECT_MARKS, ObjectMarkEntry, ObjectMarkSnapshot,
+        restore_object_marks_for_layout,
     },
     global_save_adapter::{self, GlobalSaveProfile},
     global_story_adapter::GlobalStoryAdapter,
-    layout::{ForestLayout, NodeId, VegetationId, VillageId},
+    layout::{ForestLayout, VegetationId, VillageId},
     preview_economy::ForestEconomy,
     preview_story::{StorySettings, StorySnapshot},
     preview_world_placements::{PlacementId, place_village},
@@ -22,7 +23,6 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, BTreeSet},
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
@@ -497,44 +497,7 @@ fn restore_objects(
     if snapshot.entries.is_empty() {
         return Err("noncanonical empty object checkpoint".into());
     }
-    let mut vegetation = BTreeMap::<NodeId, BTreeSet<VegetationId>>::new();
-    let mut buildings = BTreeMap::<VillageId, BTreeSet<PlacementId>>::new();
-    GlobalObjectMarks::from_snapshot(snapshot.clone(), |id| match id {
-        DecorId::Vegetation(id) => {
-            let raw = id.0 >> 16;
-            let Ok(cell) = u32::try_from(raw) else {
-                return false;
-            };
-            if cell as usize >= layout.coarse_cell_count() {
-                return false;
-            }
-            vegetation
-                .entry(NodeId(cell))
-                .or_insert_with(|| {
-                    layout
-                        .vegetation_for_cell(terrain, NodeId(cell))
-                        .into_iter()
-                        .map(|a| a.id)
-                        .collect()
-                })
-                .contains(&id)
-        }
-        DecorId::Building(id) => {
-            if id.seed != layout.seed() {
-                return false;
-            }
-            buildings
-                .entry(id.village)
-                .or_insert_with(|| {
-                    place_village(layout, terrain, id.village)
-                        .map(|v| v.buildings.into_iter().map(|b| b.id).collect())
-                        .unwrap_or_default()
-                })
-                .contains(&id)
-        }
-        DecorId::Road(_) => false,
-    })
-    .map_err(|e| format!("checkpoint invalid object marks: {e:?}"))
+    restore_object_marks_for_layout(layout, terrain, snapshot.clone())
 }
 fn pack_objects(snapshot: &ObjectMarkSnapshot) -> Result<Vec<u8>, String> {
     let count = snapshot.entries.len();
