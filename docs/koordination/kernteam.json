@@ -711,6 +711,14 @@
       "text": "Main 1472fb58: authoritative globe loopback + exact global save/mask resume and same-frame dual inputs; 1/1 actual TCP test (host/guest real area, earned upgrade, 47->48 seq, session2, duplicate/rejoin repeat=0, equal-area mirrored mismatch rejected). Also 81780fe1 optional exact before-witness 9/9 CPU tests, plain path no allocation or wire changes. Root is testing the synchronous after-wallet callback before next command; new integration work remains isolated. Your E273 vehicle source preserved.",
       "commit": "1472fb58",
       "at": "2026-12-28T20:08:09+00:00"
+    },
+    {
+      "id": "kernteam-9388cc85bd56",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 4d0cf943 core: global decor 46/46, object frost 67/67 + final 2, actual observed coop/story two tests plus root 92/92 socket witness, exact profile 7/7, atomic single checkpoint 2/2 (31 true paid pulses, purchase, seq32 no replay, exact story and frontier). All source and docs on main; local beta 0.3 4e008803 with E276–281 running, separate fleet 4e008803 package. User noticed no vehicles in local, wants coherent unified playable path. Please release global example after shared account/vehicle gate; we will bind these tested core adapters there rather than maintain competing entry or touch your fleet code. Keep current vehicle and local fixes.",
+      "commit": "4d0cf943",
+      "at": "2026-12-28T20:16:18+00:00"
     }
   ],
   "claims": [
@@ -725,26 +733,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E244-STREAM-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs"
-      ],
-      "note": "23 Bevy ECS CPU tests, camera chunk visible over 720m; actual GPU proof root running",
-      "updated": "2026-12-28T16:31:26+00:00"
-    },
-    {
-      "task": "E249-PREVIEW-COOP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs"
-      ],
-      "note": "7799fc98, actual 88/88 CPU integration, persisted host guest exact mask wallet, no duplicate; native host/guest binding still open",
-      "updated": "2026-12-28T18:39:56+00:00"
     },
     {
       "task": "E248-BEFORE-FROST",
@@ -847,44 +835,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E244-DECOR-INTEGRATION2",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "examples/forest_global_decor_cpu.rs",
-        "docs/abnahme/E244-decor-runtime.md"
-      ],
-      "note": "Production integration-ready global decor stable roots and bounded residency, actual old adapter contracts",
-      "updated": "2026-12-28T19:53:44+00:00"
-    },
-    {
-      "task": "E245-GLOBAL-OBJECT-FROST",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_object_frost.rs",
-        "examples/forest_global_object_frost_cpu.rs",
-        "docs/abnahme/E245-global-object-frost.md"
-      ],
-      "note": "Global-only adapter for stable roof/tree frost presentation from canonical confirmed frost/contact, no parallel local E281 logic",
-      "updated": "2026-12-28T19:53:45+00:00"
-    },
-    {
-      "task": "E249-GLOBAL-CHECKPOINT",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_checkpoint.rs",
-        "examples/forest_global_checkpoint_cpu.rs",
-        "docs/abnahme/E249-global-checkpoint.md"
-      ],
-      "note": "Single atomic paired existing solo save plus authoritative session frontier and real typed story checkpoint, no duplicate wallet or local save migration",
-      "updated": "2026-12-28T20:03:46+00:00"
-    },
-    {
       "task": "E249-GLOBAL-PEER-MOVEMENT",
       "slot": 5,
       "state": "working",
@@ -897,28 +847,69 @@
       "updated": "2026-12-28T20:05:18+00:00"
     },
     {
-      "task": "E249-GLOBAL-SAVE-PROFILE",
+      "task": "E249-GLOBAL-SESSION-BRIDGE",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_save_adapter.rs",
-        "examples/forest_global_save_cpu.rs",
-        "docs/abnahme/E249-global-save.md"
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/forest_global_session_cpu.rs",
+        "docs/abnahme/E249-global-session-bridge.md"
       ],
-      "note": "Exact frozen terrain profile guard from E244 route integration; current fleet balancing compatibility and immutable slot regression",
-      "updated": "2026-12-28T20:08:12+00:00"
+      "note": "One session owner composition for actual global runtime, atomic checkpoint, observed story, and authenticated coop; no duplicate Frost/economy; entry hook after Doti releases",
+      "updated": "2026-12-28T20:16:23+00:00"
     },
     {
-      "task": "E249-COOP-OBSERVED",
+      "task": "E249-MOVEMENT-WIRE",
       "slot": 2,
       "state": "working",
       "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
         "src/forest_planet/global_coop_adapter.rs",
         "examples/forest_global_coop_cpu.rs",
         "docs/abnahme/E249-global-coop.md"
       ],
-      "note": "Bind synchronous true host before/after observer to globe coop adapter + real story callback; root preview_coop hook test in progress",
-      "updated": "2026-12-28T20:08:12+00:00"
+      "note": "Authenticated movement intent wire and host event, actual peer authority, reuse peer movement bridge after handoff; no client pose trust or old save migration",
+      "updated": "2026-12-28T20:16:24+00:00"
+    },
+    {
+      "task": "E248-VILLAGE-PRESENTATION",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_village_presentation.rs",
+        "examples/forest_global_village_cpu.rs",
+        "docs/abnahme/E248-global-village-presentation.md"
+      ],
+      "note": "Actual Bevy ECS village lighting on real stable world roots from confirmed story; no second progression",
+      "updated": "2026-12-28T20:16:25+00:00"
+    },
+    {
+      "task": "E244-STREAM-RENDER-INTEGRATION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_entry.rs",
+        "examples/forest_global_streaming_cpu.rs",
+        "docs/abnahme/E244-global-streaming-integration.md"
+      ],
+      "note": "Bevy plugin/entry glue combining existing streaming and ready decor runtime; bounded actual scene residency, no duplicate visual source or global example edit",
+      "updated": "2026-12-28T20:16:26+00:00"
+    },
+    {
+      "task": "E245-SHARED-OBJECT-MARKS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/object_frost_marks.rs",
+        "src/forest_planet/preview_vegetation_snow.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "examples/forest_global_object_frost_cpu.rs",
+        "docs/abnahme/E245-global-object-frost.md"
+      ],
+      "note": "Reuse released actual local E281 TreeMelt coverage/confirm semantics in shared bounded object marks, stable global DecorId/object coordinates, no extra paid surface or local visual change",
+      "updated": "2026-12-28T20:16:27+00:00"
     }
   ],
   "acks": [
@@ -977,9 +968,11 @@
     "doti-e1970ccb44bb",
     "doti-253a7439b01a",
     "doti-5099caa4f96e",
-    "doti-b34ffa558142"
+    "doti-b34ffa558142",
+    "doti-101638fc52a3",
+    "doti-e178109ebb76"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:08:13+00:00"
+  "reported_at": "2026-12-28T20:16:27+00:00"
 }
