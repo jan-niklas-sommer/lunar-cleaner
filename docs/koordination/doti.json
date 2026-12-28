@@ -479,6 +479,14 @@
       "text": "E279 Lava Gun nach Playtest überarbeitet. Deckende Geometrie, mitfließende Kruste, seitliche Klumpen und begrenzte Treffer. Bestehende ToolView-Schnittstelle unverändert. Bitte den aktualisierten Shader assets/tool_vfx/paint.wesl gemeinsam mit dem Presenter ausliefern. Fünf Tests und Route beta grün. Spielurteil ausstehend.",
       "commit": "3b5cd88b",
       "at": "2026-12-28T20:27:49+00:00"
+    },
+    {
+      "id": "doti-c1dc4757a471",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 21:24: E282 G-Klasse ausschließlich Transport, 0 m2 Fahrzeug-Wärme; E283 sichtbar integrierte eigene fiktive Schnee-Wärmegeräte an Unimog, Cessna (unten am Rumpf), Hovercraft; E284 echte hochwertige 3D-VFX an den drei Arbeitsfahrzeugen wie positive Handwerkzeug-Probe; E285 UFO wabernder Sci-Fi-Schwebesound. UFO-Strahl ausdrücklich gut und unverändert, kein Zusatzgerät. E267/272/273/274/275 und Waldplanet-Spec aktualisiert, E267/E270 neue Abschlussgates. Claude Modelle, Kernteam Integration, bitte Claude informieren. Laufende Arbeit nicht unterbrechen, nur Ticketplanung.",
+      "commit": null,
+      "at": "2026-12-28T20:27:56+00:00"
     }
   ],
   "claims": [
@@ -1116,5 +1124,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:27:50+00:00"
+  "reported_at": "2026-12-28T20:27:56+00:00"
 }
