@@ -4,7 +4,7 @@
 //! colorspace and addressing from the authored material; this plugin adds only
 //! the missing in-memory mip levels and trilinear/anisotropic filtering.
 use bevy::{
-    asset::AssetEvent,
+    asset::{AssetEvent, AssetEventSystems},
     image::ImageFilterMode,
     prelude::*,
     render::render_resource::{TextureDimension, TextureFormat},
@@ -14,7 +14,105 @@ use std::path::Path;
 pub struct CozyTextureMipsPlugin;
 impl Plugin for CozyTextureMipsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, prepare);
+        // AssetEventSystems publishes additions in PostUpdate. Finish the
+        // chain in that same frame, before extraction can send mip 0 alone.
+        app.add_systems(PostUpdate, prepare.after(AssetEventSystems));
+        if std::env::var_os("FOREST_MATERIAL_AUDIT").is_some()
+            && (std::env::var_os("FOREST_REVIEW_ROUTE").is_some()
+                || std::env::var_os("FOREST_GLOBAL_PROOF").is_some())
+        {
+            audit::install(app);
+        }
+    }
+}
+
+// Proof only. A scene request, a camera culling result and a resident GPU
+// texture are different observations. Never pin an asset to collect them.
+mod audit {
+    use super::*;
+    use bevy::{
+        camera::visibility::VisibleEntities,
+        render::{Render, RenderApp, RenderSystems, render_asset::RenderAssets, texture::GpuImage},
+    };
+    use std::{any::TypeId, collections::HashSet};
+
+    pub(super) fn install(app: &mut App) {
+        app.add_systems(Last, instances);
+        app.sub_app_mut(RenderApp)
+            .add_systems(Render, uploaded.after(RenderSystems::PrepareAssets));
+    }
+
+    #[derive(Default)]
+    struct Visited {
+        spawned: HashSet<AssetId<Mesh>>,
+        in_view: HashSet<AssetId<Mesh>>,
+    }
+
+    fn instances(
+        mut visited: Local<Visited>,
+        server: Res<AssetServer>,
+        added: Query<&Mesh3d, Added<Mesh3d>>,
+        cameras: Query<&VisibleEntities, With<Camera3d>>,
+        meshes: Query<&Mesh3d>,
+    ) {
+        let report = |event: &str, id| {
+            if let Some(path) = server.get_path(id)
+                && path.path().extension().is_some_and(|ext| ext == "glb")
+            {
+                println!("GLB_{event} {path}");
+            }
+        };
+        for mesh in &added {
+            if visited.spawned.insert(mesh.id()) {
+                report("MESH", mesh.id());
+            }
+        }
+        // A camera's candidate list excludes shadow-only visibility. It does
+        // not promise a visible pixel behind opaque foreground geometry.
+        for camera in &cameras {
+            for &entity in camera.iter(TypeId::of::<Mesh3d>()) {
+                if let Ok(mesh) = meshes.get(entity)
+                    && visited.in_view.insert(mesh.id())
+                {
+                    report("CANDIDATE", mesh.id());
+                }
+            }
+        }
+    }
+
+    fn uploaded(
+        textures: Res<RenderAssets<GpuImage>>,
+        server: Res<AssetServer>,
+        mut seen: Local<HashSet<(AssetId<Image>, u32)>>,
+    ) {
+        for (id, gpu) in textures.iter() {
+            let levels = gpu.texture.mip_level_count();
+            if !gpu.had_data || !seen.insert((id, levels)) {
+                continue;
+            }
+            let size = gpu.texture.size();
+            let layers = size.depth_or_array_layers;
+            let path = server.get_path(id);
+            let asset = match path {
+                Some(ref p) if p.path().starts_with("forest") => p.to_string(),
+                None if (size.width, size.height, layers, levels) == (512, 512, 10, 10) => {
+                    "brushes".to_string()
+                }
+                None if (size.width, size.height, layers, levels) == (2048, 2048, 1, 12) => {
+                    "macro".to_string()
+                }
+                None if gpu.texture_descriptor.label == Some("E257_habitat") => {
+                    "habitat".to_string()
+                }
+                _ => continue,
+            };
+            println!(
+                "GPU_TEXTURE {asset} {:?} {} {} {layers} {levels}",
+                gpu.texture.format(),
+                size.width,
+                size.height
+            );
+        }
     }
 }
 
@@ -162,15 +260,14 @@ fn prepare(
         let Some(kind) = usage(path.path()) else {
             continue;
         };
-        // Check the completed chain (and every other guard) immutably first.
-        // AssetMut reports mutable access; do not generate another event for
-        // our own already processed assets.
-        if !images.get(id).is_some_and(|img| eligible(img, kind)) {
-            continue;
-        }
-        let Some(mut img) = images.get_mut(id) else {
+        // This asset is already marked for extraction by the original event.
+        // Queuing Modified here would re-upload every texture next frame.
+        let Some(img) = images.get_mut_untracked(id) else {
             continue;
         };
+        if !eligible(img, kind) {
+            continue;
+        }
         let size = img.texture_descriptor.size.width as usize;
         let levels = add_levels(img.data.as_mut().unwrap(), size, kind);
         img.texture_descriptor.mip_level_count = levels;

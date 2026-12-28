@@ -37,25 +37,32 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let span = max(length(dpdx(t)),length(dpdy(t)));
     let detail = 1.0-smoothstep(0.13,0.40,span);
     let fine = 1.0-smoothstep(0.05,0.18,span);
-    let broad = field(t*0.217);
-    let clumps = field(t*0.96 + 1.74*broad);
+    let broad = mix(0.5,field(t*0.217),1.0-smoothstep(1.7,6.0,span));
+    let mid = 1.0-smoothstep(0.38,1.9,span);
+    let clumps = mix(0.5,field(t*0.96 + 1.74*broad),mid);
     let tussock = mix(0.5,field(t*4.67 + 2.1*clumps),detail);
     let fleck = mix(0.5,field(t*12.23),fine);
-    let moisture = field(t.zyx*0.47+2.7);
+    let moisture = mix(0.5,field(t.zyx*0.47+2.7),1.0-smoothstep(0.84,3.8,span));
     let moss = max(smoothstep(0.06,0.66,anchor.g),smoothstep(0.40,0.81,moisture)*0.78);
     let leaves = max(smoothstep(0.01,0.68,anchor.r),smoothstep(0.61,0.86,clumps)*0.46)*(1.0-0.64*moss);
     let rock = smoothstep(0.05,0.27,-1.0-in.uv_b.y);
-    let edge = 0.14+(clumps-0.5)*0.21+(tussock-0.5)*0.18+(fleck-0.5)*0.09;
-    let road = smoothstep(0.004,max(0.075,edge*2.0),in.uv_b.y);
-    let tracks = 1.0-smoothstep(0.035,0.225,abs(in.uv_b.y-0.46+0.07*(clumps-0.5)));
+    let edge = 0.20+(clumps-0.5)*0.22+(tussock-0.5)*0.19+(fleck-0.5)*0.085;
+    let road = smoothstep(0.008,max(0.19,edge*1.95),in.uv_b.y);
+    let tracks = 1.0-smoothstep(0.041,0.20,abs(in.uv_b.y-0.46+0.08*(clumps-0.5)));
     let ridge = smoothstep(0.72,0.95,in.uv_b.y)*smoothstep(0.39,0.76,clumps);
     let gravel = 0.14+0.48*smoothstep(0.36,0.81,tussock);
     let clay = smoothstep(0.18,0.72,broad*0.65+clumps*0.35);
 
     // Keep an irregular bank even across large distant triangles. Redistribute
     // sediment at reed roots, without moving the clipped lake surface.
-    let fringe = dot(in.color,vec4<f32>(1.0));
-    let bank = mix(in.color,vec4<f32>(0.04,0.04,0.26,0.66)*fringe,anchor.a*0.84)
+    let depth = lake_radius-length(p);
+    let coverage = dot(in.color,vec4<f32>(1.0));
+    // On large triangles linear interpolation can import dry grass from
+    // a corner several metres inland. Below water keep the interpolated
+    // mineral proportions but restore coverage from the radial depth.
+    let fringe = max(coverage,smoothstep(-0.02,0.075,depth));
+    let sediment = in.color * (fringe/max(0.00001,coverage));
+    let bank = mix(sediment,vec4<f32>(0.04,0.04,0.26,0.66)*fringe,anchor.a*0.84)
         * (1.0+(tussock-0.5)*(1.0-fringe)*1.12);
     let land = max(0.0,1.0-dot(bank,vec4<f32>(1.0)));
     let dry = land*(1.0-rock);
@@ -88,7 +95,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let humus = mix(green,vec3<f32>(0.195,0.112,0.042),leaves);
     let ochre = mix(vec3<f32>(0.232,0.114,0.04),vec3<f32>(0.485,0.288,0.113),
         0.63*broad+0.37*clumps);
-    let packed = mix(ochre,vec3<f32>(0.15,0.079,0.031),tracks*(0.29+0.27*moisture));
+    let packed = mix(ochre,vec3<f32>(0.155,0.089,0.035),tracks*(0.37+0.25*moisture));
     let stones = smoothstep(0.72,0.94,fleck)*smoothstep(0.48,0.87,tussock)*0.36;
     let trail = mix(mix(packed,vec3<f32>(0.67,0.52,0.31),stones*0.57),green,ridge*0.46);
     let ground = mix(humus,trail,road)*(0.88+0.24*fleck);
@@ -97,7 +104,6 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         + vec3<f32>(0.074,0.050,0.039)*bank.z + vec3<f32>(0.105,0.085,0.032)*bank.w;
     // Static silt, minerals and organic deposits follow the actual bed.
     // No water surface displacement, extra shoreline or gameplay wetness.
-    let depth = lake_radius-length(p);
     let margin = min(1.0,fringe*1.6);
     let silt = margin*(1.0-smoothstep(0.012,0.19,abs(depth+0.035*clumps)));
     let shallow = margin*smoothstep(-0.02,0.17,depth);

@@ -3,7 +3,9 @@
 use crate::{
     GlobalHud, GlobalProof, Pilot, WorldView,
     global_streaming_render::{GlobalStreamRender, GlobalStreamingRenderSet},
-    pilot_control, step_dir, tangent, try_move,
+    pilot_control, step_dir,
+    streaming::{ChunkId, ChunkLod},
+    tangent, try_move,
 };
 use bevy::{
     app::AppExit,
@@ -58,6 +60,12 @@ impl Plugin for MaterialReview {
         }
         app.init_resource::<Route>()
             .add_systems(Update, pose.before(pilot_control))
+            .add_systems(
+                Update,
+                observer
+                    .after(pilot_control)
+                    .before(GlobalStreamingRenderSet),
+            )
             .add_systems(Update, capture.after(GlobalStreamingRenderSet));
     }
 }
@@ -139,6 +147,7 @@ struct Shot {
     warm: bool,
     stride: f64,
     lateral: Option<DVec3>,
+    lod: Option<(f64, [ChunkLod; 2])>,
     frames: u32,
 }
 impl Shot {
@@ -151,6 +160,7 @@ impl Shot {
             warm: false,
             stride: 0.,
             lateral: None,
+            lod: None,
             frames: 1,
         }
     }
@@ -163,8 +173,27 @@ impl Shot {
         self.stride = metres;
         self
     }
+    fn observer(mut self, metres: f64, expected: [ChunkLod; 2]) -> Self {
+        self.lod = Some((metres, expected));
+        self
+    }
 }
+
+// Keep the lens, light and decoration at the face crossing and move only the
+// streaming observer. This stresses even the coarsest mesh in a close view.
+// The ordinary walk and its collision checks always use the real observer.
+fn observer(r: Res<Route>, mut stream: ResMut<GlobalStreamRender>) {
+    if let Some(s) = r.shots.get(r.index)
+        && let Some((metres, _)) = s.lod
+    {
+        stream
+            .set_observers(&[step_dir(s.dir, s.aim, metres)])
+            .unwrap();
+    }
+}
+
 fn route(proof: &GlobalProof) -> Vec<Shot> {
+    use ChunkLod::{Far, Mid, Near};
     let towards = tangent(proof.route_end, proof.home);
     let at = |s| step_dir(proof.home, towards, s);
     let bay = DVec3::new(1446.9017256407262, -10.703113103643707, -1380.8840731273206).normalize();
@@ -190,9 +219,12 @@ fn route(proof: &GlobalProof) -> Vec<Shot> {
         -0.7250247855947856,
         -0.20200525097395036,
     ));
+    let join = step_dir(dry, seam.lateral.unwrap(), 2.5);
+    let compare = |name| Shot::new(name, join, shallows, -0.58);
     vec![
         Shot::new("village", at(10.), proof.home, -0.07),
         Shot::new("crossing", at(10.), proof.home, -0.54),
+        Shot::new("junction", at(6.), proof.home, -0.62),
         Shot::new("road", at(30.), proof.route_end, -0.07),
         Shot::new("path", at(30.), proof.route_end, -0.73),
         Shot::new("walk", at(30.), proof.route_end, -0.38).walk(32, 0.16),
@@ -202,7 +234,7 @@ fn route(proof: &GlobalProof) -> Vec<Shot> {
         Shot::new("amber", cove, across, -0.36).warm(),
         Shot::new("sand", step_dir(bay, across, -1.2), across, -0.85),
         Shot::new("cove", step_dir(deep, water, -3.1), water, -0.33),
-        Shot::new("bed", step_dir(deep, water, -0.5), water, -0.84).warm(),
+        Shot::new("bed", step_dir(deep, water, -0.12), water, -0.84).warm(),
         // The reed belt itself is classified as Wetland. A stationary camera
         // may inspect it, while the walk uses a separate dry shore.
         Shot::new("wetland", shore, lake, -0.5),
@@ -210,6 +242,11 @@ fn route(proof: &GlobalProof) -> Vec<Shot> {
         Shot::new("pebbles", step_dir(dry, shallows, -1.2), shallows, -0.86),
         Shot::new("gold", dry, shallows, -0.58).warm(),
         seam,
+        compare("near").observer(0., [Near, Near]),
+        compare("mixed").observer(-117., [Mid, Near]),
+        compare("medium").observer(-130., [Mid, Mid]),
+        compare("distant").observer(-222., [Far, Far]),
+        compare("restored").observer(0., [Near, Near]),
         Shot::new(
             "wood",
             DVec3::new(0.4444153851225295, -0.6008656533963794, 0.6644211255182485),
@@ -237,6 +274,7 @@ fn pose(
     proof: Res<GlobalProof>,
     mut pilot: ResMut<Pilot>,
     world: Res<WorldView>,
+    models: Query<(&crate::BodyPose, &WorldAssetRoot)>,
     meter: Option<Res<Meter>>,
     hud: Query<&ChildOf, With<GlobalHud>>,
     mut sun: Single<(&mut DirectionalLight, &mut Transform)>,
@@ -276,6 +314,10 @@ fn pose(
                         let camera = Shot::new(name, dir, b.direction, 0.02);
                         let end = r.shots.len() - 1;
                         r.shots.insert(end, camera);
+                        if name == "huette_ausguck" {
+                            r.shots
+                                .insert(end + 1, Shot::new("tower", dir, b.direction, 0.21));
+                        }
                     }
                 }
             }
@@ -286,6 +328,11 @@ fn pose(
         }
     }
     if meter.is_none() && r.index == 0 && r.ticks == 1 {
+        // The middle grass LOD exists at the initial village but is
+        // outside the lens on the way to the pond. Turn to the actual clump.
+        let grass = grass_target(&models, pilot.dir, "grass_a_lod1.glb");
+        r.shots
+            .insert(1, Shot::new("meadow", pilot.dir, grass, -0.08));
         let b = world
             .support
             .buildings()
@@ -296,6 +343,12 @@ fn pose(
         let eye = target + b.frame.right * 1.6 - b.frame.back * 2.7;
         r.shots
             .insert(2, Shot::new("steps", eye.normalize(), target, -0.38));
+    }
+    if meter.is_none() && r.ticks == 1 && r.shots.get(r.index).is_some_and(|s| s.name == "fern") {
+        let grass = grass_target(&models, pilot.dir, "grass_a_lod0.glb");
+        let near = step_dir(grass, pilot.dir, 1.75);
+        let next = r.index + 1;
+        r.shots.insert(next, Shot::new("grass", near, grass, -0.71));
     }
     let Some(s) = r.shots.get(r.index).copied() else {
         return;
@@ -322,12 +375,27 @@ fn pose(
         r.travel = false;
     }
 }
+fn grass_target(
+    models: &Query<(&crate::BodyPose, &WorldAssetRoot)>,
+    dir: DVec3,
+    file: &str,
+) -> DVec3 {
+    models
+        .iter()
+        .filter(|(_, root)| root.0.path().is_some_and(|p| p.path().ends_with(file)))
+        .map(|(pose, _)| pose.origin.normalize())
+        .max_by(|a, b| dir.dot(*a).total_cmp(&dir.dot(*b)))
+        .expect("placed E244 meadow anchor")
+}
 fn capture(
     mut commands: Commands,
     mut r: ResMut<Route>,
     proof: Res<GlobalProof>,
     pilot: Res<Pilot>,
     stream: Res<GlobalStreamRender>,
+    models: Query<(&crate::BodyPose, &WorldAssetRoot, &GlobalTransform)>,
+    geometry: Query<(&Mesh3d, &GlobalTransform)>,
+    meshes: Res<Assets<Mesh>>,
     meter: Option<ResMut<Meter>>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -383,11 +451,54 @@ fn capture(
         meter.frame = Some((s.name, r.frame));
     } else {
         let grid = stream.state().grid();
+        let target = match s.name {
+            "grass" => Some("grass_a_lod0.glb"),
+            "sand" | "cove" => Some("coastal_reed_lod0.glb"),
+            _ => None,
+        };
+        if let Some(file) = target {
+            let (plant, _, transform) = models
+                .iter()
+                .filter(|(_, asset, _)| asset.0.path().is_some_and(|p| p.path().ends_with(file)))
+                .min_by(|a, b| {
+                    let distance =
+                        |p: &crate::BodyPose| crate::arc(p.origin.normalize(), pilot.dir);
+                    distance(a.0).total_cmp(&distance(b.0))
+                })
+                .expect("placed groundcover");
+            let cell = grid.cell_for(plant.origin.normalize()).unwrap();
+            let (earth, _) = stream.active_entities(cell).unwrap();
+            let (surface, ground) = geometry.get(earth).unwrap();
+            let (height, slope) = support_plane(meshes.get(&surface.0).unwrap(), ground, transform);
+            println!(
+                "GLOBE_ROOT {} {file} cell={} scale={:.6} gap_mm={:.3} dx={:.6} dz={:.6}",
+                s.name,
+                cell.0,
+                plant.scale.x,
+                -height * plant.scale.x * 1000.,
+                slope.x,
+                slope.y
+            );
+        }
         let id = grid.cell_for(pilot.dir).unwrap();
         let reference = grid
             .cell_for(r.shots.iter().find(|v| v.name == "path").unwrap().dir)
             .unwrap();
         let lod = stream.active_request(reference).map(|p| p.spec.lod);
+        if let Some((metres, wanted)) = s.lod {
+            let actual = [5152, 11424].map(|id| {
+                stream
+                    .active_request(ChunkId(id))
+                    .expect("resident shore chunk")
+                    .spec
+                    .lod
+            });
+            println!(
+                "GLOBE_BANK {} observer={metres} 5152={:?} 11424={:?}",
+                s.name, actual[0], actual[1]
+            );
+            assert_eq!(actual, wanted, "unexpected shore LOD pair at {}", s.name);
+        }
         println!(
             "GLOBE_SHOT {} {:03} cell={} active={} staged={} reference={} lod={lod:?} builds={} released={} rebases={} walk={:.3} dir={:?}",
             s.name,
@@ -417,4 +528,33 @@ fn capture(
     } else {
         r.travel = true;
     }
+}
+
+// Intersect the actual rendered triangle under the original model pivot.
+// In model coordinates the support plane is y = height + slope.dot(xz).
+// Diagnostic only. Neither the asset anchor nor collision uses this mesh.
+fn support_plane(mesh: &Mesh, ground: &GlobalTransform, plant: &GlobalTransform) -> (f32, Vec2) {
+    let Some(bevy::mesh::VertexAttributeValues::Float32x3(vertices)) =
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        unreachable!()
+    };
+    let local = plant.affine().inverse() * ground.affine();
+    let v = |i| local.transform_point3(Vec3::from_array(vertices[i]));
+    let mut indices = mesh.indices().unwrap().iter();
+    while let (Some(a), Some(b), Some(c)) = (indices.next(), indices.next(), indices.next()) {
+        let [a, b, c] = [v(a), v(b), v(c)];
+        let edges = [
+            a.xz().perp_dot(b.xz()),
+            b.xz().perp_dot(c.xz()),
+            c.xz().perp_dot(a.xz()),
+        ];
+        if edges.iter().all(|w| *w >= 0.) || edges.iter().all(|w| *w <= 0.) {
+            let n = (b - a).cross(c - a);
+            if n.y.abs() > 1e-8 {
+                return (n.dot(a) / n.y, -n.xz() / n.y);
+            }
+        }
+    }
+    panic!("plant pivot outside its active earth triangles")
 }
