@@ -1,0 +1,17 @@
+{
+ "ordner": "details",
+ "beschreibung": "Endpfosten fuer Zaunreihen",
+ "kaesten": {
+  "Pfosten": [
+   -0.09,
+   0.09,
+   0,
+   1.1,
+   -0.05,
+   0.14
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

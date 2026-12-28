@@ -1,0 +1,17 @@
+{
+ "ordner": "details",
+ "beschreibung": "ueberdachter Brennholzstapel",
+ "kaesten": {
+  "Holzlager": [
+   -1.2,
+   1.2,
+   0,
+   1.7,
+   -0.42,
+   0.42
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

@@ -1,0 +1,17 @@
+{
+ "ordner": "details",
+ "beschreibung": "Dorfbank mit Lehne, blickt nach -Z",
+ "kaesten": {
+  "Bank": [
+   -0.8,
+   0.8,
+   0,
+   0.48,
+   -0.26,
+   0.34
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

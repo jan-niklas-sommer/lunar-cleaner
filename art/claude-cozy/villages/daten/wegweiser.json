@@ -1,0 +1,16 @@
+{
+ "ordner": "details",
+ "beschreibung": "Wegweiser mit drei Pfeilbrettern; Schriftflaechen als Anker Schrift_0..2",
+ "kaesten": {},
+ "zylinder": {
+  "Pfahl": [
+   0,
+   0,
+   0.22,
+   0,
+   2.5
+  ]
+ },
+ "tueren": {},
+ "ziele": {}
+}

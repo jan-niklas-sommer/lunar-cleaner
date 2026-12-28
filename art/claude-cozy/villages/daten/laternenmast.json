@@ -1,0 +1,16 @@
+{
+ "ordner": "details",
+ "beschreibung": "Wegelaterne",
+ "kaesten": {},
+ "zylinder": {
+  "Mast": [
+   0,
+   0,
+   0.28,
+   -0.2,
+   2.8
+  ]
+ },
+ "tueren": {},
+ "ziele": {}
+}

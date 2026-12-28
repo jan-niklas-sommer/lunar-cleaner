@@ -1,0 +1,25 @@
+{
+ "ordner": "details",
+ "beschreibung": "Ortseingang mit Schild und Laternen, lichte Breite 4,0 m; Schriftflaeche als Anker Schrift_0 und Schrift_1",
+ "kaesten": {
+  "Pfeiler": [
+   -2.7,
+   -1.9,
+   -0.6,
+   3.4,
+   -0.4,
+   0.4
+  ],
+  "Pfeiler_": [
+   1.9,
+   2.7,
+   -0.6,
+   3.4,
+   -0.4,
+   0.4
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

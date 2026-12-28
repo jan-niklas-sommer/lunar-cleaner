@@ -1,0 +1,23 @@
+{
+ "ordner": "details",
+ "beschreibung": "Waescheleine mit Tuch, Decke und Socken; Stoffe wehen im Clip Leben",
+ "kaesten": {},
+ "zylinder": {
+  "Pfosten": [
+   -1.6,
+   0,
+   0.1,
+   0,
+   2.0
+  ],
+  "Pfosten_": [
+   1.6,
+   0,
+   0.1,
+   0,
+   2.0
+  ]
+ },
+ "tueren": {},
+ "ziele": {}
+}

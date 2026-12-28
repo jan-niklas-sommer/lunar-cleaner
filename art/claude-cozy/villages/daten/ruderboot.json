@@ -1,0 +1,17 @@
+{
+ "ordner": "details",
+ "beschreibung": "Ruderboot der Fischerhuette, Bug nach -Z",
+ "kaesten": {
+  "Boot": [
+   -0.58,
+   0.58,
+   0,
+   0.55,
+   -1.5,
+   1.2
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

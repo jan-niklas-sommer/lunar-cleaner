@@ -1,0 +1,17 @@
+{
+ "ordner": "details",
+ "beschreibung": "Hochbeet mit Kohl und Blumen",
+ "kaesten": {
+  "Beet": [
+   -0.92,
+   0.92,
+   0,
+   0.55,
+   -0.5,
+   0.5
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

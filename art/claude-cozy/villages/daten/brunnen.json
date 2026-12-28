@@ -1,0 +1,16 @@
+{
+ "ordner": "details",
+ "beschreibung": "Dorfbrunnen mit Schindeldach, Winde und Eimer",
+ "kaesten": {},
+ "zylinder": {
+  "Brunnen": [
+   0,
+   0,
+   1.06,
+   -0.5,
+   0.9
+  ]
+ },
+ "tueren": {},
+ "ziele": {}
+}

@@ -1,0 +1,996 @@
+{
+ "bank": {
+  "ordner": "details",
+  "dreiecke": [
+   828,
+   540,
+   108
+  ],
+  "dreiecke_frost": [
+   420,
+   280,
+   96
+  ],
+  "huelle": [
+   [
+    -0.78,
+    -0.12,
+    -0.243
+   ],
+   [
+    0.78,
+    0.964,
+    0.344
+   ]
+  ],
+  "anker": 4,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "briefkasten": {
+  "ordner": "details",
+  "dreiecke": [
+   412,
+   344,
+   248
+  ],
+  "dreiecke_frost": [
+   130,
+   90,
+   90
+  ],
+  "huelle": [
+   [
+    -0.16,
+    -0.5,
+    -0.296
+   ],
+   [
+    0.185,
+    1.44,
+    0.26
+   ]
+  ],
+  "anker": 1,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "brunnen": {
+  "ordner": "details",
+  "dreiecke": [
+   7680,
+   4230,
+   1894
+  ],
+  "dreiecke_frost": [
+   2236,
+   1500,
+   804
+  ],
+  "huelle": [
+   [
+    -1.43,
+    -0.5,
+    -1.147
+   ],
+   [
+    1.43,
+    3.422,
+    1.147
+   ]
+  ],
+  "anker": 17,
+  "eiszapfen": 12,
+  "ohne_collider": 0.0046,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "dorfbogen": {
+  "ordner": "details",
+  "dreiecke": [
+   8384,
+   3776,
+   1452
+  ],
+  "dreiecke_frost": [
+   4186,
+   2850,
+   1536
+  ],
+  "huelle": [
+   [
+    -3.162,
+    -0.6,
+    -0.789
+   ],
+   [
+    3.162,
+    5.142,
+    0.789
+   ]
+  ],
+  "anker": 38,
+  "eiszapfen": 27,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "gartentor": {
+  "ordner": "details",
+  "dreiecke": [
+   1352,
+   1028,
+   548
+  ],
+  "dreiecke_frost": [
+   710,
+   490,
+   248
+  ],
+  "huelle": [
+   [
+    -1.066,
+    -0.55,
+    -0.113
+   ],
+   [
+    1.066,
+    2.22,
+    0.1
+   ]
+  ],
+  "anker": 8,
+  "eiszapfen": 5,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "hackklotz": {
+  "ordner": "details",
+  "dreiecke": [
+   792,
+   384,
+   384
+  ],
+  "dreiecke_frost": [
+   260,
+   180,
+   180
+  ],
+  "huelle": [
+   [
+    -0.847,
+    -0.089,
+    -0.625
+   ],
+   [
+    0.846,
+    0.997,
+    0.463
+   ]
+  ],
+  "anker": 2,
+  "eiszapfen": 0,
+  "ohne_collider": 0.1144,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "handkarren": {
+  "ordner": "details",
+  "dreiecke": [
+   3078,
+   1972,
+   1144
+  ],
+  "dreiecke_frost": [
+   570,
+   390,
+   318
+  ],
+  "huelle": [
+   [
+    -0.68,
+    -0.005,
+    -0.82
+   ],
+   [
+    0.68,
+    1.095,
+    1.432
+   ]
+  ],
+  "anker": 4,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "hochbeet": {
+  "ordner": "details",
+  "dreiecke": [
+   3762,
+   3314,
+   1116
+  ],
+  "dreiecke_frost": [
+   720,
+   500,
+   408
+  ],
+  "huelle": [
+   [
+    -0.895,
+    -0.3,
+    -0.475
+   ],
+   [
+    0.895,
+    0.632,
+    0.475
+   ]
+  ],
+  "anker": 5,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "holzlager": {
+  "ordner": "details",
+  "dreiecke": [
+   11776,
+   4852,
+   1588
+  ],
+  "dreiecke_frost": [
+   1084,
+   720,
+   380
+  ],
+  "huelle": [
+   [
+    -1.36,
+    -0.4,
+    -0.665
+   ],
+   [
+    1.36,
+    1.904,
+    0.589
+   ]
+  ],
+  "anker": 9,
+  "eiszapfen": 8,
+  "ohne_collider": 0.028,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "huette_ausguck": {
+  "ordner": "haeuser",
+  "dreiecke": [
+   72632,
+   37746,
+   16296
+  ],
+  "dreiecke_frost": [
+   10428,
+   7088,
+   4052
+  ],
+  "huelle": [
+   [
+    -3.67,
+    -0.95,
+    -4.46
+   ],
+   [
+    3.248,
+    10.115,
+    3.4
+   ]
+  ],
+  "anker": 82,
+  "eiszapfen": 50,
+  "ohne_collider": 0.0,
+  "wege": {
+   "vor_Haustuer": true,
+   "hinter_Haustuer": true,
+   "Kaminplatz": true,
+   "Bett": true
+  },
+  "flimmern": [
+   [
+    "Mustard",
+    "StoneDark",
+    -3.1,
+    4.8,
+    -0.3,
+    64.8,
+    1.94
+   ],
+   [
+    "Holz2",
+    "WoodDark",
+    -0.3,
+    1.6,
+    2.1,
+    56.5,
+    3.54
+   ],
+   [
+    "Holz2",
+    "WoodDark",
+    0.6,
+    1.0,
+    2.1,
+    56.5,
+    3.54
+   ],
+   [
+    "Mustard",
+    "StoneDark",
+    -3.1,
+    4.8,
+    0.4,
+    49.4,
+    1.94
+   ],
+   [
+    "Mustard",
+    "StoneDark",
+    -3.1,
+    4.8,
+    0.3,
+    23.6,
+    1.94
+   ],
+   [
+    "Himmel",
+    "Putz_Hirnholz",
+    -2.2,
+    1.8,
+    -2.6,
+    22.3,
+    1.0
+   ],
+   [
+    "Holz2",
+    "WoodDark",
+    0.6,
+    1.9,
+    2.1,
+    21.9,
+    3.54
+   ],
+   [
+    "Holz2",
+    "WoodDark",
+    -0.3,
+    0.7,
+    2.1,
+    21.9,
+    3.54
+   ]
+  ],
+  "schwebend": [],
+  "fehler": [
+   "Z-Fighting 8 Stellen"
+  ]
+ },
+ "huette_baecker": {
+  "ordner": "haeuser",
+  "dreiecke": [
+   76768,
+   40380,
+   16214
+  ],
+  "dreiecke_frost": [
+   11648,
+   7780,
+   4394
+  ],
+  "huelle": [
+   [
+    -5.798,
+    -0.95,
+    -4.763
+   ],
+   [
+    4.61,
+    7.142,
+    3.213
+   ]
+  ],
+  "anker": 89,
+  "eiszapfen": 51,
+  "ohne_collider": 0.0,
+  "wege": {
+   "vor_Haustuer": true,
+   "hinter_Haustuer": true,
+   "Kaminplatz": true,
+   "Bett": true
+  },
+  "flimmern": [
+   [
+    "Holz2",
+    "WoodDark",
+    -3.3,
+    1.0,
+    -0.4,
+    54.9,
+    3.54
+   ],
+   [
+    "Fels",
+    "StoneDark",
+    -4.2,
+    -0.1,
+    -2.3,
+    33.4,
+    2.72
+   ],
+   [
+    "Stone",
+    "StoneDark",
+    -5.7,
+    0.3,
+    -2.3,
+    28.6,
+    1.66
+   ],
+   [
+    "Holz2",
+    "WoodDark",
+    -3.3,
+    1.8,
+    -0.4,
+    21.3,
+    3.54
+   ],
+   [
+    "Putz",
+    "Wood",
+    -2.8,
+    0.3,
+    -2.4,
+    21.0,
+    3.0
+   ]
+  ],
+  "schwebend": [],
+  "fehler": [
+   "Z-Fighting 5 Stellen"
+  ]
+ },
+ "huette_fischer": {
+  "ordner": "haeuser",
+  "dreiecke": [
+   62710,
+   32826,
+   14104
+  ],
+  "dreiecke_frost": [
+   9656,
+   6424,
+   3392
+  ],
+  "huelle": [
+   [
+    -3.246,
+    -0.95,
+    -4.97
+   ],
+   [
+    4.516,
+    6.892,
+    3.71
+   ]
+  ],
+  "anker": 72,
+  "eiszapfen": 44,
+  "ohne_collider": 0.0067,
+  "wege": {
+   "vor_Haustuer": true,
+   "hinter_Haustuer": true,
+   "Kaminplatz": true,
+   "Bett": true,
+   "Seitendeck": true
+  },
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "huette_foerster": {
+  "ordner": "haeuser",
+  "dreiecke": [
+   64086,
+   32060,
+   13280
+  ],
+  "dreiecke_frost": [
+   8532,
+   5804,
+   3220
+  ],
+  "huelle": [
+   [
+    -3.309,
+    -0.95,
+    -5.1
+   ],
+   [
+    3.61,
+    7.042,
+    3.57
+   ]
+  ],
+  "anker": 69,
+  "eiszapfen": 46,
+  "ohne_collider": 0.0,
+  "wege": {
+   "vor_Haustuer": true,
+   "hinter_Haustuer": true,
+   "Kaminplatz": true,
+   "Bett": true
+  },
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "huette_kraeuter": {
+  "ordner": "haeuser",
+  "dreiecke": [
+   54650,
+   33758,
+   12712
+  ],
+  "dreiecke_frost": [
+   8068,
+   5376,
+   2954
+  ],
+  "huelle": [
+   [
+    -3.81,
+    -0.95,
+    -4.61
+   ],
+   [
+    3.599,
+    6.242,
+    3.16
+   ]
+  ],
+  "anker": 63,
+  "eiszapfen": 39,
+  "ohne_collider": 0.0034,
+  "wege": {
+   "vor_Haustuer": true,
+   "hinter_Haustuer": true,
+   "Kaminplatz": true,
+   "Bett": true
+  },
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "huette_weber": {
+  "ordner": "haeuser",
+  "dreiecke": [
+   71712,
+   37218,
+   16768
+  ],
+  "dreiecke_frost": [
+   9638,
+   6482,
+   3492
+  ],
+  "huelle": [
+   [
+    -4.27,
+    -0.95,
+    -5.4
+   ],
+   [
+    4.41,
+    7.002,
+    3.113
+   ]
+  ],
+  "anker": 75,
+  "eiszapfen": 47,
+  "ohne_collider": 0.0026,
+  "wege": {
+   "vor_Haustuer": true,
+   "hinter_Haustuer": true,
+   "Kaminplatz": true,
+   "Bett": true,
+   "Fluegel_Webstuhl": true
+  },
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "laternenmast": {
+  "ordner": "details",
+  "dreiecke": [
+   1126,
+   788,
+   324
+  ],
+  "dreiecke_frost": [
+   420,
+   300,
+   228
+  ],
+  "huelle": [
+   [
+    -0.262,
+    -0.55,
+    -0.285
+   ],
+   [
+    0.762,
+    2.9,
+    0.285
+   ]
+  ],
+  "anker": 4,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "ruderboot": {
+  "ordner": "details",
+  "dreiecke": [
+   888,
+   720,
+   480
+  ],
+  "dreiecke_frost": [
+   540,
+   360,
+   252
+  ],
+  "huelle": [
+   [
+    -0.575,
+    0.025,
+    -1.468
+   ],
+   [
+    0.575,
+    0.565,
+    1.18
+   ]
+  ],
+  "anker": 3,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "scheune": {
+  "ordner": "nebengebaeude",
+  "dreiecke": [
+   44366,
+   19644,
+   6288
+  ],
+  "dreiecke_frost": [
+   8764,
+   5680,
+   2868
+  ],
+  "huelle": [
+   [
+    -4.572,
+    -0.95,
+    -6.034
+   ],
+   [
+    4.571,
+    7.71,
+    5.55
+   ]
+  ],
+  "anker": 62,
+  "eiszapfen": 48,
+  "ohne_collider": 0.0,
+  "wege": {
+   "vor_Tor": true,
+   "Tenne": true,
+   "hinten": true
+  },
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "schuppen": {
+  "ordner": "nebengebaeude",
+  "dreiecke": [
+   27980,
+   12802,
+   3600
+  ],
+  "dreiecke_frost": [
+   3208,
+   2100,
+   1060
+  ],
+  "huelle": [
+   [
+    -2.021,
+    -0.95,
+    -2.685
+   ],
+   [
+    3.291,
+    4.362,
+    1.96
+   ]
+  ],
+  "anker": 24,
+  "eiszapfen": 16,
+  "ohne_collider": 0.0,
+  "wege": {
+   "vor_Tuer": true,
+   "innen": true
+  },
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "steg": {
+  "ordner": "details",
+  "dreiecke": [
+   1328,
+   828,
+   348
+  ],
+  "dreiecke_frost": [
+   1716,
+   1180,
+   708
+  ],
+  "huelle": [
+   [
+    -1.054,
+    -1.409,
+    -1.002
+   ],
+   [
+    1.054,
+    1.029,
+    1.002
+   ]
+  ],
+  "anker": 15,
+  "eiszapfen": 12,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "veranda_modul": {
+  "ordner": "details",
+  "dreiecke": [
+   7036,
+   3696,
+   1284
+  ],
+  "dreiecke_frost": [
+   2266,
+   1550,
+   640
+  ],
+  "huelle": [
+   [
+    -1.73,
+    -0.95,
+    -1.41
+   ],
+   [
+    1.73,
+    3.479,
+    0.999
+   ]
+  ],
+  "anker": 16,
+  "eiszapfen": 7,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "vogelhaus": {
+  "ordner": "details",
+  "dreiecke": [
+   1296,
+   688,
+   208
+  ],
+  "dreiecke_frost": [
+   320,
+   240,
+   96
+  ],
+  "huelle": [
+   [
+    -0.348,
+    -0.5,
+    -0.32
+   ],
+   [
+    0.348,
+    2.041,
+    0.32
+   ]
+  ],
+  "anker": 2,
+  "eiszapfen": 0,
+  "ohne_collider": 0.3138,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "waescheleine": {
+  "ordner": "details",
+  "dreiecke": [
+   1768,
+   1348,
+   772
+  ],
+  "dreiecke_frost": [
+   1436,
+   1020,
+   660
+  ],
+  "huelle": [
+   [
+    -1.66,
+    -0.55,
+    -0.36
+   ],
+   [
+    1.66,
+    1.95,
+    0.36
+   ]
+  ],
+  "anker": 14,
+  "eiszapfen": 12,
+  "ohne_collider": 0.7942,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "wegweiser": {
+  "ordner": "details",
+  "dreiecke": [
+   696,
+   536,
+   296
+  ],
+  "dreiecke_frost": [
+   670,
+   450,
+   234
+  ],
+  "huelle": [
+   [
+    -0.827,
+    -0.55,
+    -0.251
+   ],
+   [
+    0.827,
+    2.62,
+    0.25
+   ]
+  ],
+  "anker": 7,
+  "eiszapfen": 0,
+  "ohne_collider": 0.2346,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "zaun": {
+  "ordner": "details",
+  "dreiecke": [
+   618,
+   496,
+   352
+  ],
+  "dreiecke_frost": [
+   770,
+   570,
+   282
+  ],
+  "huelle": [
+   [
+    -1.084,
+    -0.55,
+    -0.04
+   ],
+   [
+    1.0,
+    1.205,
+    0.125
+   ]
+  ],
+  "anker": 5,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ },
+ "zaun_pfosten": {
+  "ordner": "details",
+  "dreiecke": [
+   182,
+   124,
+   76
+  ],
+  "dreiecke_frost": [
+   130,
+   90,
+   90
+  ],
+  "huelle": [
+   [
+    -0.084,
+    -0.55,
+    -0.04
+   ],
+   [
+    0.084,
+    1.205,
+    0.125
+   ]
+  ],
+  "anker": 1,
+  "eiszapfen": 0,
+  "ohne_collider": 0.0,
+  "wege": {},
+  "flimmern": [],
+  "schwebend": [],
+  "fehler": []
+ }
+}

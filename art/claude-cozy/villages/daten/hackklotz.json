@@ -1,0 +1,16 @@
+{
+ "ordner": "details",
+ "beschreibung": "Hackklotz mit Beil und Scheiten",
+ "kaesten": {},
+ "zylinder": {
+  "Klotz": [
+   0,
+   0,
+   0.32,
+   0,
+   0.5
+  ]
+ },
+ "tueren": {},
+ "ziele": {}
+}

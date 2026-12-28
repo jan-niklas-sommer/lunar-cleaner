@@ -1,0 +1,16 @@
+{
+ "ordner": "details",
+ "beschreibung": "Futterhaus auf Pfahl",
+ "kaesten": {},
+ "zylinder": {
+  "Pfahl": [
+   0,
+   0,
+   0.12,
+   0,
+   1.9
+  ]
+ },
+ "tueren": {},
+ "ziele": {}
+}

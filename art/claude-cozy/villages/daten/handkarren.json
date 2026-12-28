@@ -1,0 +1,17 @@
+{
+ "ordner": "details",
+ "beschreibung": "Handkarren mit Milchkannen",
+ "kaesten": {
+  "Karren": [
+   -0.7,
+   0.7,
+   0,
+   1.0,
+   -0.84,
+   1.44
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}

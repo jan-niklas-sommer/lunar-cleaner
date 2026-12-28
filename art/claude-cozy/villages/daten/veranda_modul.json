@@ -1,0 +1,73 @@
+{
+ "ordner": "details",
+ "beschreibung": "freies Verandamodul 3,0 x 1,9 m mit Pultdach zum Anbau an eine Wand bei z=+0,95; Stufe vorn, Modulraster 3,0 m entlang X",
+ "kaesten": {
+  "Veranda": [
+   -1.55,
+   1.55,
+   -0.9,
+   0.36,
+   -1.0,
+   0.95
+  ],
+  "Pfosten": [
+   -1.52,
+   -1.24,
+   0.36,
+   2.38,
+   -0.93,
+   -0.65
+  ],
+  "Gelaender": [
+   -1.44,
+   -1.32,
+   0.36,
+   1.38,
+   -0.71,
+   0.95
+  ],
+  "Pfosten_": [
+   1.24,
+   1.52,
+   0.36,
+   2.38,
+   -0.93,
+   -0.65
+  ],
+  "Gelaender_": [
+   1.32,
+   1.44,
+   0.36,
+   1.38,
+   -0.71,
+   0.95
+  ],
+  "Gelaender__": [
+   -1.31,
+   -0.79,
+   0.36,
+   1.38,
+   -0.85,
+   -0.73
+  ],
+  "Gelaender___": [
+   0.79,
+   1.31,
+   0.36,
+   1.38,
+   -0.85,
+   -0.73
+  ],
+  "Stufe": [
+   -0.75,
+   0.75,
+   -0.4,
+   0.18,
+   -1.41,
+   -1.0
+  ]
+ },
+ "zylinder": {},
+ "tueren": {},
+ "ziele": {}
+}
