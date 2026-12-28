@@ -141,6 +141,34 @@ pub fn first_ground_contact(
     None
 }
 
+/// E278 parity: only close gestures can lean toward the ground from standing.
+/// The trusted stance height is capped at standing height; jumping adds no
+/// reach. The caller must scan scene occluders through this entire envelope,
+/// but no object contact may use the extended distance.
+pub fn standing_ground_reach(
+    id: &str,
+    reach: f64,
+    eye_height_m: f64,
+    origin: DVec3,
+    forward: DVec3,
+) -> f64 {
+    if !matches!(id, "atem" | "feuerstock")
+        || !eye_height_m.is_finite()
+        || !reach.is_finite()
+        || reach <= 0.
+    {
+        return reach;
+    }
+    let (Some(up), Some(ray)) = (unit(origin), unit(forward)) else {
+        return reach;
+    };
+    if -up.dot(ray) <= 0. {
+        return reach;
+    }
+    let rise = (eye_height_m.min(1.68) - 0.43).max(0.);
+    (reach + rise).hypot(rise)
+}
+
 /// Call only from the host's accepted simulation/input step. Reach, cadence,
 /// ownership, sandbox purchasing, footprint and budget all come from its
 /// existing ForestEconomy, not an incoming command. A miss still advances
@@ -187,6 +215,69 @@ pub fn tick_global_heat_with_receipt(
     origin: DVec3,
     forward: DVec3,
     scene_blocker_m: Option<f64>,
+    on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+) -> Result<GlobalHeatTick, String> {
+    tick_global_heat_at_reach(
+        terrain,
+        frost,
+        economy,
+        thickness_m,
+        dt_s,
+        holding,
+        origin,
+        forward,
+        scene_blocker_m,
+        None,
+        on_receipt,
+    )
+}
+
+/// Opt-in local E278 parity. The trusted scene query MUST have scanned the
+/// entire output of `standing_ground_reach`, not merely the catalog reach.
+/// This is ground-only: the caller still rejects distant object contacts.
+/// Pulse is unchanged (catalog reach/radius/budget/cooldown stay exact).
+pub fn tick_global_heat_with_standing_receipt(
+    terrain: &ForestTerrain,
+    frost: &mut FrostSurface,
+    economy: &mut ForestEconomy,
+    thickness_m: f64,
+    dt_s: f64,
+    holding: bool,
+    origin: DVec3,
+    forward: DVec3,
+    scene_blocker_m: Option<f64>,
+    eye_height_m: f64,
+    on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
+) -> Result<GlobalHeatTick, String> {
+    if !eye_height_m.is_finite() || eye_height_m < 0. {
+        return Err("invalid trusted eye height".into());
+    }
+    tick_global_heat_at_reach(
+        terrain,
+        frost,
+        economy,
+        thickness_m,
+        dt_s,
+        holding,
+        origin,
+        forward,
+        scene_blocker_m,
+        Some(eye_height_m),
+        on_receipt,
+    )
+}
+
+fn tick_global_heat_at_reach(
+    terrain: &ForestTerrain,
+    frost: &mut FrostSurface,
+    economy: &mut ForestEconomy,
+    thickness_m: f64,
+    dt_s: f64,
+    holding: bool,
+    origin: DVec3,
+    forward: DVec3,
+    scene_blocker_m: Option<f64>,
+    eye_height_m: Option<f64>,
     mut on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
 ) -> Result<GlobalHeatTick, String> {
     if terrain.radius_m().to_bits() != frost.radius_m().to_bits() {
@@ -195,13 +286,26 @@ pub fn tick_global_heat_with_receipt(
     if !thickness_m.is_finite() || thickness_m < 0. {
         return Err("invalid nominal snow thickness".into());
     }
+    // Keep the existing per-substep path allocation-free. Only these two
+    // exact catalog IDs have a stance envelope.
+    let selected_id = match economy.selected().id.as_str() {
+        "atem" => "atem",
+        "feuerstock" => "feuerstock",
+        _ => "",
+    };
+    let reach = |base: f64| {
+        eye_height_m.map_or(base, |height| {
+            standing_ground_reach(selected_id, base, height, origin, forward)
+        })
+    };
+    let selected_reach = reach(f64::from(economy.selected().reach_m));
     let contact = first_ground_contact(
         terrain,
         frost,
         thickness_m,
         origin,
         forward,
-        f64::from(economy.selected().reach_m),
+        selected_reach,
         scene_blocker_m,
     );
     let offers = economy.tick_heat(dt_s, holding, contact.is_some());
@@ -213,6 +317,7 @@ pub fn tick_global_heat_with_receipt(
         return Ok(out);
     }
     for (i, pulse) in offers.into_iter().enumerate() {
+        let pulse_reach = reach(f64::from(pulse.reach_m));
         // Snow may retreat past reach or reveal another point on an angled ray.
         let current = if i == 0 {
             contact
@@ -223,13 +328,13 @@ pub fn tick_global_heat_with_receipt(
                 thickness_m,
                 origin,
                 forward,
-                f64::from(pulse.reach_m),
+                pulse_reach,
                 scene_blocker_m,
             )
         };
         let Some(contact) = current else { continue };
         // Defensive consistency; normally selected reach is identical.
-        if contact.distance_m > f64::from(pulse.reach_m) {
+        if contact.distance_m > pulse_reach {
             continue;
         }
         match frost.apply_budgeted_disc_with_before(
