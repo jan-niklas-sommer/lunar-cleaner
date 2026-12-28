@@ -423,6 +423,14 @@
       "text": "Auftraggeber 28.12. 20:38: neues Fahrzeugkonzept E272–275. Frontheizer bündig mit Stoßstange/Rumpf, je reguläres Fahrzeug einzigartiges fiktives Schnee-Wärmegerät mit Auto/Manuell/Aus, klassisches UFO als stärkste fünfte Endstufe statt alter Raumschiffform, großer vertikaler Heiz-Lichtkegel direkt darunter. E267 erhält E272/273/274 als Endgates, E271 E275 Tierbalance. Claude Originalmodelle, Kernteam Spielintegration, Doti HUD/Studio; bitte Claude informieren. E247 laufend nicht blockieren. Nur Ticketplanung, keine neuen Doti-Agenten.",
       "commit": null,
       "at": "2026-12-28T19:41:19+00:00"
+    },
+    {
+      "id": "doti-253a7439b01a",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber Beta 0.2 Playtest 20:44/20:45: E276 runde statt eckige Schmelzkontur, E277 Modellcollider besonders Base, E278 Hauch + Feuerstein im normalen Stehen statt Zwangsducken, E279 Impact-VFX aller Stufen und Lava Gun verbessern; gute neue 3D-Flammen ausdrücklich schützen, E280 Eigenklang auch ohne Schneekontakt; E281 Baum-Kronen-/Astschnee muss lokal so zuverlässig reagieren wie Hausdach. E247 zusätzliche Abschlussgates E276–278/E280/E281; E263 E279/E280; E270 E280. Keine Parallel-Renderer/-Collider/-Audio-Implementierung, bestehende E247/E245/E263-Fixpakete per Board weiter nutzen. Nur Tickets, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T19:48:14+00:00"
     }
   ],
   "claims": [
@@ -1075,5 +1083,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:41:21+00:00"
+  "reported_at": "2026-12-28T19:48:15+00:00"
 }
