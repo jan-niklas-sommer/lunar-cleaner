@@ -32,6 +32,23 @@ def validate(data):
             for field in ("aim_m", "aux_y_m", "aux_z_m"):
                 if number(tier, field, path, zero=True):
                     raise ValueError(f"{path}.{field} muss beim Transportfahrzeug 0 sein")
+        fixed_bow = key in ("unimog", "hovercraft")
+        lead = number(tier, "front_lead_m", path, zero=not fixed_bow)
+        if (not fixed_bow and lead != 0) or (fixed_bow and lead - tier["front_z_m"] >= tier["aim_m"]):
+            raise ValueError(f"{path}.front_lead_m unpassend für das Fahrzeug")
+        movable = key not in ("g_klasse", "ufo")
+        for field, end in (("aux_yaw_limit_deg", 180), ("aux_pitch_limit_deg", 90)):
+            angle = number(tier, field, path, zero=not movable)
+            if angle >= end or (not movable and angle != 0):
+                raise ValueError(f"{path}.{field} außerhalb des Schwenkbereichs")
+        if movable:
+            pivot = number(tier, "aux_y_m", path)
+            z = tier.get("aux_z_m")
+            if type(z) not in (int, float) or not math.isfinite(z) or z >= 0:
+                raise ValueError(f"{path}.aux_z_m muss vor der Fahrzeugmitte liegen")
+            throw = number(tier, "aim_m", path) + z
+            if throw <= 0 or (key != "cessna" and throw * math.tan(math.radians(tier["aux_pitch_limit_deg"])) <= pivot):
+                raise ValueError(f"{path}.aim_m und aux_pitch_limit_deg erreichen die Spur nicht")
         share = number(tier, "front_share", path, zero=True)
         if share >= 1 or (share == 0) != (key in ("g_klasse", "ufo")):
             raise ValueError(f"{path}.front_share ungültig")

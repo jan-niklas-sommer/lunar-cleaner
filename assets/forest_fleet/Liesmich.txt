@@ -7,8 +7,8 @@ schaltet alle Fahrzeuge frei und schreibt keinen Spielstand.
 
 1  G-Klasse für Fahrten ohne Schmelzgerät. Mit F aussteigen und zu Fuß arbeiten.
 2  Cessna mit Polarlicht-Prisma unter dem Rumpf
-3  Unimog mit Dampfglocke auf dem Dach
-4  Hovercraft mit zwei Wärmegebläsen
+3  Unimog mit drehbarer Dampfglocke auf dem Kabinendach
+4  Hovercraft mit zwei Wärmegebläsen auf einem gemeinsamen Dachlager
 5  UFO mit senkrechtem Heizstrahl
 
 W und S fahren vorwärts und rückwärts. A und D lenken.
@@ -16,7 +16,13 @@ Leertaste und linke Strg-Taste steuern die Flughöhe.
 Die Cessna braucht zum Abheben Anlauf. Bei wenig Tempo sinkt sie.
 Bei den Fahrzeugen 2 bis 5 schaltet M von Aus auf Auto, weiter auf Manuell und zurück auf Aus.
 X schaltet die Wärme direkt aus. Zum manuellen Heizen die linke
-Maustaste halten. Bei den Fahrzeugen 2 bis 4 mit der Maus zielen.
+Maustaste halten. Bei den Fahrzeugen 2 bis 4 die Maus seitwärts bewegen,
+um den Kopf zu schwenken. Auf und ab verändert die Neigung. Alternativ
+mit den Pfeiltasten zielen. Die Köpfe drehen bereits vor dem Heizen mit.
+Bei der Cessna öffnet sich der Zielbereich erst im Flug.
+Unimog und Hovercraft haben zusätzlich je eine fest eingelassene
+Frontkanone. Sie heizt gemeinsam mit dem Dachgerät und bleibt beim
+Schwenken geradeaus gerichtet. Mit X schaltest du beide Geräte aus.
 Beim UFO bestimmt allein die Flugposition den Mittelpunkt.
 Mit gehaltener rechter Maustaste umsehen. C setzt die Kamera zurück.
 V oder Steuerkreuz rechts wechselt zwischen Außenansicht und Cockpit.

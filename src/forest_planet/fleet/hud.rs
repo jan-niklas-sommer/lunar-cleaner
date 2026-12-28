@@ -601,10 +601,11 @@ pub(super) fn paint(
                     (Mode::Off,_)=>key("M Automatik starten","Y Automatik starten"),
                     (Mode::Auto,_)=>key("M zu Manuell","Y zu Manuell"),
                     (Mode::Manual,true)=>key("Linke Maustaste halten zum Heizen","RT halten zum Heizen"),
-                    (Mode::Manual,false)=>key("Maus zielen, links halten","Rechter Stick zielen, RT halten"),
+                    (Mode::Manual,false)=>key("Maus zielt, links heizen","R-Stick ausrichten, RT heizen"),
                 };
                 let altitude=if t.climb_m_s>0. {format!("    ·    {:.1} m Höhe",f.altitude).replace('.',",")}else{String::new()};
-                format!("{}    ·    {}    ·    {} aus{}",t.device,action,key("X","Kreuz runter"),altitude)
+                let prefix = if t.front_lead_m>0. {"Front + "}else{""};
+                format!("{prefix}{}    ·    {}    ·    {} aus{}",t.device,action,key("X","Kreuz runter"),altitude)
             }
             Label::Keys=>{
                 let climb=if t.climb_m_s>0.{key("  ·  Leertaste/Strg Höhe","  ·  RB/LB Höhe")}else{""};
