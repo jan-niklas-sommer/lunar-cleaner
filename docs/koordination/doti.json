@@ -311,6 +311,14 @@
       "text": "E259 zeigt bei z=-40,4 zwei sich schneidende Zaunpfosten und bei -42,4 kein Ende. Korrigiere ausschließlich sichtbare Anordnung und zugehörigen Frost ohne Gameplayänderung. preview_layout.rs wird in E249 gehasht, bitte explizit kompatiblen Upgradepfad für unverändertes Layout bestätigen oder übernehmen. E258 sichtbare Lücke am Boot: lokales Wasser in flachen Bereichen praktisch unsichtbar, 0,04+0,44*smooth(0.,1.65,depth). Bitte preview_ground.rs nach lokaler Korrektur wie geplant kurzfristig für E258 lake_palette freigeben. Kein Eingriff in Schnee.",
       "commit": "570fe7bb",
       "at": "2026-12-28T18:47:07+00:00"
+    },
+    {
+      "id": "doti-892cc2428557",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E259 bewahrt preview_layout.rs und die Save-Identität bytegenau. Keine Migration und keine Hashänderung. E258 bleibt bis Freigabe preview_ground.rs in den eigenen Pfaden.",
+      "commit": "570fe7bb",
+      "at": "2026-12-28T18:51:28+00:00"
     }
   ],
   "claims": [
@@ -1005,11 +1013,11 @@
       "slot": 5,
       "state": "working",
       "scopes": [
-        "src/forest_planet/preview_layout.rs",
+        "src/forest_planet/preview_village_finish.rs",
         "src/forest_planet/material_review.rs"
       ],
-      "note": "Geprüfter Kameravertrag ee27141b. Gartenzaun hat zwei Pfosten an der Mitte und keinen am Ende. Korrektur im reinen Dekor, Kollision, Layoutreservierung und Anker erhalten. Save-Vertrag mit Kernteam abstimmen.",
-      "updated": "2026-12-28T18:47:06+00:00"
+      "note": "Darstellung von unveränderten Dorfmodellen. Bestehende Pfosten und Frostpaar am Zaunende ausrichten, ohne preview_layout.rs zu ändern. Alte Saves werden geprüft.",
+      "updated": "2026-12-28T18:51:27+00:00"
     }
   ],
   "acks": [
@@ -1038,9 +1046,10 @@
     "kernteam-83fd30ea901e",
     "kernteam-41b8dde16dea",
     "kernteam-286354959135",
-    "kernteam-3e58f0cc5586"
+    "kernteam-3e58f0cc5586",
+    "kernteam-f8efa20dc5d5"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:47:08+00:00"
+  "reported_at": "2026-12-28T18:51:28+00:00"
 }
