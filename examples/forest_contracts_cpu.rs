@@ -8,6 +8,8 @@ mod preview_aim;
 mod preview_economy;
 #[path = "../src/forest_planet/preview_persistence.rs"]
 mod preview_persistence;
+#[path = "../src/forest_planet/preview_story.rs"]
+mod preview_story;
 #[path = "../src/forest_planet/progression.rs"]
 mod progression;
 #[path = "../src/forest_planet/receipt_regions.rs"]
@@ -20,4 +22,6 @@ mod save;
 mod terrain;
 #[path = "../src/forest_planet/thaw.rs"]
 mod thaw;
+#[path = "../src/forest_planet/transport.rs"]
+mod transport;
 fn main() {}
