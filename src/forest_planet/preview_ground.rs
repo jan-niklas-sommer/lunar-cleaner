@@ -492,6 +492,18 @@ struct Sample {
     water: Option<f32>,
 }
 
+// The winter mask is evaluated on the *raised* snow surface. Classifying
+// wet vertices as zero would cut every mixed edge in half, independently
+// of the actual intersection with the ice, exposing wedges of bare soil.
+// Interpolate the signed separation around the material's 0.5 cutoff.
+fn bank_snow_mask(sample: Sample, normal: Vec3) -> f32 {
+    let Some(water) = sample.water else {
+        return 1.;
+    };
+    let clearance = (sample.p.y - water) + SNOW_DEPTH_M * normal.y - WATER_BIAS;
+    (0.5 + clearance / (2. * SNOW_DEPTH_M)).clamp(0., 1.)
+}
+
 /// Clip a single positively wound earth triangle at the hydrostatic shoreline.
 /// The dry endpoints extrapolate the neighbouring water surface along the
 /// same spherical reference. The <=1m interpolation is just rendering, and
@@ -688,11 +700,7 @@ pub fn spawn_ground(
                 || (iz > 0 && field[k - stride].water.is_some())
                 || (iz < CELLS && field[k + stride].water.is_some());
             let mut palette = earth_palette(s.p.x, s.p.z, normal, shoreline);
-            // Ice is on the lake surface. A second snow shell on the submerged
-            // bed otherwise appears as a hard white polygon under clear water.
-            if s.water.is_some() {
-                palette.winter[3] = 0.;
-            }
+            palette.winter[3] = bank_snow_mask(s, normal);
             global_palette.push(palette);
         }
     }
@@ -2659,9 +2667,38 @@ mod tests {
             );
         }
         let mut bed = earth_palette(0., 0., Vec3::Y, true);
-        bed.winter[3] = 0.;
+        let submerged = Sample {
+            p: Vec3::new(0., -2., 0.),
+            water: Some(0.),
+        };
+        bed.winter[3] = bank_snow_mask(submerged, Vec3::Y);
         assert_eq!(snow_colour(bed, 255)[3], 0.);
         assert_eq!(lake_palette(0., 0., 2.).colour(255)[3], 1.);
+    }
+
+    #[test]
+    fn frozen_bank_meets_the_ice_instead_of_cutting_each_edge_in_half() {
+        let mut p = earth_palette(0., 0., Vec3::Y, true);
+        for normal in [Vec3::Y, Vec3::new(0.6, 0.8, 0.)] {
+            let mut last = 1.;
+            for step in 0..=500 {
+                let depth = step as f32 * 0.001;
+                let s = Sample {
+                    p: Vec3::new(0., -depth, 0.),
+                    water: Some(0.),
+                };
+                let mask = bank_snow_mask(s, normal);
+                assert!(mask <= last);
+                last = mask;
+                let roof = snow_position(s.p.to_array(), normal.to_array(), 255)[1];
+                if (roof - WATER_BIAS).abs() > 1e-6 {
+                    assert_eq!(mask >= 0.5, roof > WATER_BIAS);
+                }
+                p.winter[3] = mask;
+                assert_eq!(snow_colour(p, 0)[3], 0.);
+                assert_eq!(bank_snow_mask(Sample { water: None, ..s }, normal), 1.);
+            }
+        }
     }
 
     #[test]
