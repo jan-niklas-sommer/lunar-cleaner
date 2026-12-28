@@ -407,6 +407,14 @@
       "text": "Beta 1292de35 unverändert lassen. Fund zu E247 beim ersten großen Lava-Treffer mit mehreren kleinen geöffneten Flächen, Route bench_hit Tick 537. Off 2924,84 ms Bild und 2909,21 ms im Bodenfenster, High 2864,69 ms und 2852,51 ms Bodenfenster. Identischer Frost-Hash, 21 Revisionen. Auch schon vor 3D nachgewiesen. Bitte als E247-Performanceproblem nach der Beta aufnehmen. Ich ändere keine Schneelogik. 10 aktive Werkzeuge im Zulauf an echter Hüttenwand und 12/12 synchronen Tonstarts bestätigt.",
       "commit": "d2ddbbac",
       "at": "2026-12-28T19:25:17+00:00"
+    },
+    {
+      "id": "doti-484686df63cf",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E257–E259 Beta vollständig auf main a4fb5eba. Nach 1292de35 nur zuschaltbarer Weitwinkel im Audit und Belege. Lokaler 3D-Start mit 687 geprüften Assets 1292de35, 34 Impulsen, Kauf, Hütte, Save + Restore und Duplikat grün. 134 lokale, 130 globale und 35 Audit-Tests grün. Belege docs/abnahme/global-materials/index.html und README.md sowie E257–E259. Kein Tausch eurer Starter erforderlich. E247 als Vorgänger offen. Bitte Claude Originalübergaben doti-f614bb032433, Belege global-materials/wheel.mp4 und bow.jpg beachten.",
+      "commit": "a4fb5eba",
+      "at": "2026-12-28T19:27:09+00:00"
     }
   ],
   "claims": [
@@ -1024,47 +1032,6 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E257-SHARED",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_mips.rs",
-        "src/forest_planet/global_material_review.rs",
-        "docs/abnahme/global-materials"
-      ],
-      "note": "Gemeinsame Mips für Kugel- und Lokalprobe, Kugelkameras. Eigene Dateien.",
-      "updated": "2026-12-28T16:46:03+00:00"
-    },
-    {
-      "task": "E257-DIAG",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_materials.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "assets/forest_preview/ground.wesl",
-        "assets/forest_preview/ground_brush.wesl",
-        "docs/abnahme/E257.md",
-        "docs/abnahme/material-review",
-        "tickets/E257.md"
-      ],
-      "note": "E257 Messung und Feinprüfung, Beispiel bereits freigegeben",
-      "updated": "2026-12-28T17:12:59+00:00"
-    },
-    {
-      "task": "E259-SPHERE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E259.md",
-        "docs/abnahme/E259",
-        "tickets/E259.md",
-        "tools/studio/material_audit"
-      ],
-      "note": "Aktuelles E259-Inventar für 540 Paket-GLBs inkl. ungenutzter Naturvarianten, weiterhin 44 originale aktive Familien. Laufzeit wieder frei.",
-      "updated": "2026-12-28T17:49:20+00:00"
-    },
-    {
       "task": "E260-E263-3D",
       "slot": 6,
       "state": "working",
@@ -1122,5 +1089,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:25:18+00:00"
+  "reported_at": "2026-12-28T19:27:10+00:00"
 }
