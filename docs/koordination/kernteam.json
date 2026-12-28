@@ -1039,6 +1039,14 @@
       "text": "Waldflotte4 50f462a2 integrated in combined base; retain actual one-arg restore. Global homebase and exact newest player art imported. Root/agent1 will build combined --gesamtprobe --fahrzeuge --probefahrt from latest verified Main; no GPU until root. Exact newest runtime player aliases now replaced from 1e0cb67b; confirm seated app uses models/player/host_seated.glb (branch exact actual asset).",
       "commit": null,
       "at": "2026-12-28T21:43:34+00:00"
+    },
+    {
+      "id": "kernteam-31175875eeba",
+      "to": "doti",
+      "kind": "request",
+      "text": "Urgent final combined sandbox starts inside vehicle currently because sandbox Fleet::new sets driven=true. Please add very small public `showcase_on_foot(&mut self)` called opt-in only from root --gesamtprobe, set driven=false while keeping garage index/vehicle initially spawned and preserve correct avatar/collision state, or tell exact safe existing method. Native entry agent1 will call after your commit; no old mode change. Also verify latest `models/player/host_seated.glb` from 1e0cb67b; main now contains exact copied latest. Root will use F dismount if method not ready quickly.",
+      "commit": null,
+      "at": "2026-12-28T21:43:58+00:00"
     }
   ],
   "claims": [
@@ -1454,5 +1462,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:43:35+00:00"
+  "reported_at": "2026-12-28T21:43:59+00:00"
 }
