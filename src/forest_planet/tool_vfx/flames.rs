@@ -270,7 +270,7 @@ fn deflect(m: &mut Sculpt, j: &Jet, n: Vec3, r: f32, phase: f32, q: usize) {
                 pigment(j, 0.25 + 0.75 * t, false, 0.81),
             )
         });
-        if j.hot && !j.reduced && q > 1 {
+        if j.hot && j.flash > 0. && !j.reduced && q > 1 {
             let t = (phase * 0.19 + a * 0.64).fract();
             let life = (t * PI).sin();
             if life > 0.09 {
@@ -281,9 +281,82 @@ fn deflect(m: &mut Sculpt, j: &Jet, n: Vec3, r: f32, phase: f32, q: usize) {
                     flight(t),
                     flight(t + 0.08 * life),
                     r * 0.059 * life,
-                    pigment(j, 0.32 + t * 0.68, true, life),
+                    pigment(j, 0.32 + t * 0.68, true, life * j.flash),
                 );
             }
         }
+    }
+
+    // A dry wall only redirects the existing tongues. Fresh snow receives
+    // short crescents around the point of contact and a few wisps above it.
+    if !j.hot || j.flash <= 0. {
+        return;
+    }
+    let lift = (n + Vec3::Y.reject_from_normalized(n)).normalize_or(n);
+    let strength = j.alpha * j.flash * if j.reduced { 0.52 } else { 1. };
+    let age = 1. - j.flash;
+    let pitch = TAU / count as f32;
+    for i in 0..count {
+        let seed = i as f32;
+        let angle = seed * pitch + 0.36 + 0.12 * (phase * 0.51 + seed).sin();
+        let extent = r * (0.74 + 0.31 * age + 0.08 * (seed * 2.9).cos());
+        let edge = |t: f32| {
+            let (s, c) = (angle + pitch * (0.11 + 0.60 * t)).sin_cos();
+            let crest = (PI * t).sin();
+            j.end
+                + (axis * c + cross * s) * (extent * (1. + 0.19 * crest))
+                + n * (r * (0.055 + 0.038 * crest))
+        };
+        let tangent = n.cross(edge(0.5) - j.end).normalize_or(cross);
+        m.loft(8 + q * 2, 6, |t| {
+            let crest = (PI * t).sin().max(0.);
+            let width = r * (0.007 + 0.083 * crest);
+            section(
+                edge,
+                t,
+                tangent,
+                width,
+                0.60,
+                [
+                    1.,
+                    0.44 + 0.40 * crest,
+                    0.12 + 0.33 * crest,
+                    0.89 * strength * crest,
+                ],
+            )
+        });
+        if i >= q || (i != 0 && (j.reduced || j.row < 4)) {
+            continue;
+        }
+        let cycle = (phase * 0.102 + 0.39 * seed + 0.19).fract();
+        let fade = (cycle * PI).sin().max(0.);
+        let (s, c) = (angle + 0.40 * pitch).sin_cos();
+        let outward = axis * c + cross * s;
+        let bend = n.cross(outward);
+        let rise = if j.reduced { 0.46 } else { 1. };
+        let wisp = |t: f32| {
+            let scroll = t * 5.7 - 3.2 * cycle + seed;
+            let drift =
+                outward * (0.92 + 0.28 * t + 0.26 * cycle) + bend * (0.17 * t * scroll.sin());
+            let height = 0.08 + rise * (0.69 * cycle + t * (0.76 + 0.36 * fade));
+            j.end + (drift + lift * height) * r
+        };
+        m.loft(9 + q * 2, 7, |t| {
+            let taper = (PI * t).sin().max(0.);
+            let width = r * (0.005 + (0.079 + 0.17 * t) * taper);
+            section(
+                wisp,
+                t,
+                lift,
+                width,
+                0.76,
+                [
+                    0.79 + 0.18 * t,
+                    0.88 + 0.10 * t,
+                    1.,
+                    strength * fade * taper * 0.47,
+                ],
+            )
+        });
     }
 }
