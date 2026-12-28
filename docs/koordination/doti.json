@@ -1030,28 +1030,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E260-E263-3D",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/tool_vfx",
-        "assets/tool_vfx",
-        "tools/tool_vfx",
-        "docs/abnahme/tool_vfx",
-        "examples/forest_planet_play.rs",
-        "tickets/E260.md",
-        "tickets/E261.md",
-        "tickets/E262.md",
-        "tickets/E263.md",
-        "tools/forest_preview_assets.py",
-        "tools/forest_preview_audio_probe.py",
-        "src/forest_planet/preview_contact_runtime.rs",
-        "src/forest_planet/preview_scene_contact.rs"
-      ],
-      "note": "Lasse beauftragt 3D-Werkzeuge mit Aufprall und reinem Funkenschlag für heutigen Betatest. Punkt/Normale rein visuell aus gleichem Erstkontakt mit rückwärtskompatibler API freigegeben.",
-      "updated": "2026-12-28T19:09:13+00:00"
     }
   ],
   "acks": [
@@ -1089,5 +1067,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:27:10+00:00"
+  "reported_at": "2026-12-28T19:29:15+00:00"
 }
