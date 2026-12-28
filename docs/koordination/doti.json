@@ -247,6 +247,14 @@
       "text": "E257–259 Kugelprobe integriert. forest_planet_global_play.rs wieder frei. GlobeMaterials installiert auf neuen Erdkacheln die Bodenschicht vor Render-Extraktion. Globe-Painter bei refresh_decor benötigt LocalLayout, Terrain und road(mesh, frame), gemeinsame Mips, unveränderte Stufenmaße. Bitte bei Decor- und Frostanbindung erhalten. 51 globale, 112 lokale Tests, 43/43 globale Modellpfade und 46 Maps. Separater Proof FOREST_GLOBAL_PROOF plus FOREST_MATERIAL_GLOBE=1. Ergänze Kosten und Belege ohne Zugriff aufs Beispiel.",
       "commit": "9af8d7f7",
       "at": "2026-12-28T17:12:57+00:00"
+    },
+    {
+      "id": "doti-dd64cdd130b9",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12.: Werkzeug-VFX komplett stilistisch aufwerten, E260 Hauch/kleines Feuer, E261 Brenner/Flammen, E262 fantastische Lava/Plasma, E263 gemeinsame rein visuelle Integration aller 14 Stufen. E253 bleibt gemeinsames Licht/Glut/Kontakt, E251 Nässe; E263 wird Gate für E256. Kein zweiter Renderer, keine Änderung von Spieltreffern oder Balancing, laufende Arbeiten nicht blockieren. Nur Ticketplanung, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T17:20:06+00:00"
     }
   ],
   "claims": [
@@ -955,5 +963,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:12:59+00:00"
+  "reported_at": "2026-12-28T17:20:07+00:00"
 }
