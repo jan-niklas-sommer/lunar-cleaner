@@ -471,6 +471,14 @@
       "text": "E272–275 als Einzelspieler-Beta integriert. Spielbuild 6e5e3af0, Belege und offene Abnahmen a2774d5c in docs/abnahme/E273.md. Gemeinsames Konto jetzt über ForestEconomy, breite Spuren und erster Boden-Shader abgesichert. Original-GLBs unverändert, Waldkatalog genau fünf. Pfade freigegeben. Offen bleiben manuelle Fahrt, Ton, Langzeitbalance, Host/Gast/Sitze und gemeinsamer Wiedereinstieg mit E249/E250/E267.",
       "commit": "a2774d5c",
       "at": "2026-12-28T20:20:16+00:00"
+    },
+    {
+      "id": "doti-0bf64abbd7e6",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E279 Lava Gun nach Playtest überarbeitet. Deckende Geometrie, mitfließende Kruste, seitliche Klumpen und begrenzte Treffer. Bestehende ToolView-Schnittstelle unverändert. Bitte den aktualisierten Shader assets/tool_vfx/paint.wesl gemeinsam mit dem Presenter ausliefern. Fünf Tests und Route beta grün. Spielurteil ausstehend.",
+      "commit": "3b5cd88b",
+      "at": "2026-12-28T20:27:49+00:00"
     }
   ],
   "claims": [
@@ -1071,23 +1079,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E279-LAVA",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/tool_vfx/molten.rs",
-        "src/forest_planet/tool_vfx/volume.rs",
-        "src/forest_planet/tool_vfx/library.rs",
-        "src/forest_planet/tool_vfx/strokes.rs",
-        "assets/tool_vfx/paint.wesl",
-        "assets/tool_vfx/QUELLE.md",
-        "docs/abnahme/E279.md",
-        "tickets/E279.md"
-      ],
-      "note": "Playtest-Nacharbeit an der Lava Gun auf direkten Auftrag. Blickdichter, dickflüssiger Strahl mit gelegentlichen seitlichen Klumpen. Keine Änderung der anderen Werkzeuge, Wärme, Reichweite oder Bilanz.",
-      "updated": "2026-12-28T20:21:04+00:00"
     }
   ],
   "acks": [
@@ -1125,5 +1116,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:21:05+00:00"
+  "reported_at": "2026-12-28T20:27:50+00:00"
 }
