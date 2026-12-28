@@ -26,6 +26,15 @@ MAP_ICONS = {
     f"assets/studio/cozy/icons/status/raster/{name}.png"
     for name in ("nav-map-48", "nav-homebase-48", "ice-snow-48")
 }
+# Existing approved 48px HUD icon semantics used by the native FieldHudPlugin.
+HUD_EQUIPMENT_ICONS = {
+    f"assets/studio/cozy/icons/equipment/raster/{name}-48.png"
+    for name in ("atem", "feuerstock", "feuerzeug", "sturmfeuerzeug", "bunsenbrenner",
+                 "unkrautbrenner", "doppel_unkrautbrenner", "flammenwerfer",
+                 "grosser_flammenwerfer", "lava_gun", "lavawerfer", "plasmapistole",
+                 "plasmagewehr", "plasmawerfer", "cessna", "g_klasse", "hovercraft",
+                 "raumschiff", "unimog")
+}
 # E263 uses the original named grip and emitter nodes, even on Low.
 TOOL_MODELS = {
     f"assets/models/e226/{tool}_lod0.glb" for tool in (
@@ -40,7 +49,7 @@ TOOL_ASSETS = TOOL_MODELS | {
     "assets/tool_vfx/frames.png", "assets/tool_vfx/paint.wesl",
 }
 EXTRA_ROOTS = (
-    *sorted(TOOL_ASSETS | MAP_ICONS),
+    *sorted(TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS),
     "assets/balancing.toml",
     "assets/audio/tools/",
     "assets/fonts/",
@@ -51,7 +60,7 @@ EXTRA_ROOTS = (
     "assets/studio/cozy/hud/",
     "assets/forest_preview/",
 )
-EXTRA_FILES = TOOL_ASSETS | MAP_ICONS | {
+EXTRA_FILES = TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | {
     "assets/balancing.toml",
     "assets/audio/tools/atem.wav",
     "assets/audio/tools/ice_hiss.wav",
