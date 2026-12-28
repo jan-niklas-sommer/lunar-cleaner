@@ -2,7 +2,7 @@
 
 ## Neue Entwicklungsrichtung: Waldplanet (28.12.2026)
 
-Voxel-/Volumenarbeit pausiert. Die [bindende Spezifikation](../docs/waldplanet.md) hat vor widersprüchlichen Altregeln Vorrang. Alte Tickets/Belege behalten ihre historischen Ergebnisse; E112, E203, E227 und E229 werden nicht automatisch fortgesetzt. Neuer erster Zielpfad `python tools/tickets.py --ziel E247`; Gesamtziel E250.
+Voxel-/Volumenwelt als Produkt verworfen; nur historische Referenz, kein zweiter Spielmodus. Die [bindende Spezifikation](../docs/waldplanet.md) hat vor widersprüchlichen Altregeln Vorrang. Alte Tickets/Belege behalten ihre historischen Ergebnisse; E112, E203, E227 und E229 werden nicht automatisch fortgesetzt. Erster Zielpfad `python tools/tickets.py --ziel E247`; einziges aktives Gesamtziel E250. Standardaufruf zeigt nur das Hauptspiel. [Zuordnung aller 240 Alttickets](../docs/waldplanet-ticketmigration.md), [Konzeptregal](../docs/waldplanet-konzeptregal.md).
 
 | Ticket | Braucht |
 | --- | --- |
@@ -15,7 +15,7 @@ Voxel-/Volumenarbeit pausiert. Die [bindende Spezifikation](../docs/waldplanet.m
 | [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 |
 | [E248 · Story, Siedlungs-Erwachen und flächenbasierte Progression](E248.md) | E247 |
 | [E249 · Versioniertes Waldplanet-Save, Host-Deltas und Rejoin](E249.md) | E247 E248 |
-| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 |
+| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 E271 |
 
 ### Waldplanet · Cozy-Art-Pass und Grafik-Polishing (Auftraggeber 28.12.2026)
 
@@ -35,13 +35,31 @@ Nach dem ersten spielbaren Vertical Slice E247 folgen unabhängig koordinierte G
 | [E260 · Waldplanet: liebevolle Hauch-, Feuerstock- und Feuerzeug-VFX](E260.md) | E247 |
 | [E261 · Waldplanet: stilisierte Brenner- und Flammen-VFX](E261.md) | E247 |
 | [E262 · Waldplanet: eigenständige fantastische Lava- und Plasma-VFX](E262.md) | E247 |
-| [E263 · Waldplanet: gemeinsame Werkzeug-VFX-Integration und Qualitätsabnahme](E263.md) | E260 E261 E262 E253 E251 |
+| [E263 · Waldplanet: gemeinsame Werkzeug-VFX-Integration und Qualitätsabnahme](E263.md) | E260 E261 E262 E253 E251 E266 |
 | [E264 · Waldplanet: dynamisches Wetter, Blizzard-Whiteout und Schutz in Hütten](E264.md) | E247 |
+
+### Waldplanet · Produktmigration und vollständiger Incremental-Ausbau
+
+E247 bleibt der Vertical Slice. Nach den vorhandenen Systemverträgen folgen gebündelte Migrationen, keine Wiederaufnahme des alten Ticketgraphen. E250 ist alleiniger Vollspiel-Abnahmepunkt.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E265 · Waldplanet: Einziger produktiver Spielstart, Menü, HUD und Eingabe](E265.md) | E247 |
+| [E266 · Waldplanet: Alle 14 Werkzeuge im flächenbasierten Hauptspiel anbinden](E266.md) | E247 |
+| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 |
+| [E268 · Waldplanet: Wald-Automation, Homebase-Infrastruktur und Versorgung](E268.md) | E247 E267 |
+| [E269 · Waldplanet: Flächenwirtschaft, Forschung und vollständiger Incremental-Fortschritt](E269.md) | E248 E266 E268 |
+| [E270 · Waldplanet: vollständiger Spiel-, Fahrzeug- und UI-Klang](E270.md) | E247 E267 E268 |
+| [E271 · Waldplanet: Produktiver Waldplanet-Build, Versionsgrenzen und Release-Sicherheit](E271.md) | E265 E269 E270 E249 E256 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
 
-## Gemeinsame Endabnahme · E238
+## Historischer Ticketindex E01–E240 (nur Referenz, keine Zuteilung)
+
+**Alle folgenden Ziele und Arbeitsanweisungen sind archiviert.** Historische Status und Abnahmebelege bleiben unverändert, aber keine alten Aufgaben starten. Alle Übernahmen stehen im neuen aktiven Graphen oben. Für Altbestand ausdrücklich `python tools/tickets.py --historisch` benutzen.
+
+## Gemeinsame historische Endabnahme · E238
 
 | Ticket | Braucht |
 | --- | --- |
@@ -382,11 +400,12 @@ Der Hauptagent führt diese Befehle im aktualisierten Hauptverzeichnis auf `main
 
 | Befehl | Ergebnis |
 | --- | --- |
-| `python tools/tickets.py` | Welche Tickets sind bereit oder lokal in Arbeit? |
-| `python tools/tickets.py --ziel E13` | Nur die für die erste gemeinsame Runde nötigen Aufträge und der Fortschritt bis dahin |
-| `python tools/tickets.py --ziel E29` | Freie Arbeit bis zum vollständigen Funktionsumfang |
-| `python tools/tickets.py --alle` | Was ist fertig und welche Vorgänger fehlen noch? |
-| `python tools/tickets.py E06` | Vollständiger Auftrag für einen einzelnen Agenten |
+| `python tools/tickets.py` | Welche Waldplanet-Tickets sind bereit oder lokal in Arbeit? |
+| `python tools/tickets.py --ziel E13` | Historischer Zielgraph, nur als Referenz |
+| `python tools/tickets.py --ziel E29` | Historischer Zielgraph, keine Zuteilung |
+| `python tools/tickets.py --alle` | Was ist im aktiven E250-Ziel fertig oder fehlt noch? |
+| `python tools/tickets.py --historisch` | Gesamter archivierter Altbestand ohne Freigabe zur Arbeit |
+| `python tools/tickets.py E06` | Historischen Einzelauftrag als Referenz lesen |
 
 1. Ein Hauptagent teilt die Arbeit zu. Wähle nur bereite Tickets innerhalb des vereinbarten Ziels. Ein Auftrag pro Agent. Die Kennung bestimmt den Branch, etwa `feature/e06`.
 2. Der Hauptagent legt für jedes Ticket ein eigenes Arbeitsverzeichnis an, auch für seinen eigenen Beitrag. Beispiel nach dem Fetch mit aktuellem `origin/main` — `git worktree add --no-track -b feature/e06 ../eisplanet-e06 origin/main`. Existiert der Branch bereits, zuerst den bisherigen Arbeitsstand prüfen und fortsetzen.

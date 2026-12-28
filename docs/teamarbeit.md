@@ -1,8 +1,10 @@
 # Zwei Teams nach E155
 
-> **Prioritätswechsel 28.12.2026:** [Waldplanet E241–E250](waldplanet.md) ist die neue Richtung des Auftraggebers. Voxel-/Volume-spezifische Arbeiten und alte Restabnahmen pausieren; keine Neuvergabe für E112/E203/E227/E229. Kein Quellcode, Nachweis, Save oder fremder Worktree wird gelöscht. Kernteam übernimmt feste Erdoberfläche, Frostmaske, Layout, Integration/Koop; Claude E246 (Blockhüttendörfer/Originalassets), Doti weiterhin Studio-/UI-Bereiche. Neue Pakete ausschließlich nach Koordinationsboard. Erstes Ziel E247.
+> **Prioritätswechsel 28.12.2026:** [Waldplanet](waldplanet.md) ist ausschließlich das Hauptspiel, Legacy-Volume ist als Produkt verworfen. Der aktive Zielgraph ist E250 (zuerst E247); E01–E240 sind historische Referenzen, keine Neuvergabe. [Migration](waldplanet-ticketmigration.md), [Konzeptregal](waldplanet-konzeptregal.md). Kein Quellcode, Nachweis, Save oder fremder Worktree wird durch diese Planung gelöscht. Bestehende aktive E247–E264-Pakete laufen unverändert. Neue E265–E271 nur mit disjunkter Reservierung. Kernteam produktive Laufzeit, Doti Studio/UI, Claude Originalassets gemäß Teamgrenzen.
 
-Die Ticketnummer bestimmt den Besitzer. Beide Teams arbeiten auf demselben origin/main. Die lokale Worktree-Liste zeigt fremde Rechner nicht an. Deshalb gilt diese Zuteilung auch dann, wenn das Ticketwerkzeug einen Auftrag als bereit meldet.
+## Historische Teamaufteilung und Übergaben (E01–E240, nicht automatisch starten)
+
+Die Ticketnummer bestimmte den Besitzer. Beide Teams arbeiten auf demselben origin/main. Die lokale Worktree-Liste zeigt fremde Rechner nicht an. Deshalb gilt diese Zuteilung auch dann, wenn das Ticketwerkzeug einen Auftrag als bereit meldet.
 
 | Zuständig | Aufgaben | Dateien |
 | --- | --- | --- |
@@ -30,11 +32,11 @@ Vor Beginn jedes Tickets den Stand auf origin/main prüfen. Bereits vorhandene P
 - Keine neue gemeinsame Abhängigkeit ohne Koordination. Standalone-Werkzeuge isolieren. Fehlende Cargo- oder Spielanschlüsse im eigenen Ticket melden. Die Hauptagenten prüfen bei jedem Pull die neu integrierten Tickets des anderen Teams.
 - Vor jeder Integration origin/main aktualisieren, Konflikte fachlich lösen, betroffene Prüfungen wiederholen und normal pushen. Bei konkurrierendem Push zuerst den neuen Stand integrieren. Kein Force-Push. Keine parallelen Änderungen am Ticketindex für Statusmeldungen.
 
-## Prompt für Dot
+## Historischer Prompt für Dot (E190, nicht starten)
 
 Arbeite in C:\dev\lunar-cleaner nach AGENTS.md und docs/teamarbeit.md mit sechs Astra 6.2 Ultra Agenten. Hole origin/main, prüfe laufende Worktrees und führe E145–E155 ohne Neustart laufender Tickets zu Ende. Nach bestätigtem E155 wechsle selbstständig zu python tools/tickets.py --ziel E190. Starte E167 bis E172 parallel mit je einem Agenten. Besetze freie Plätze nach Abhängigkeiten neu. Bearbeite ausschließlich deine Ticketbereiche. Nutze eigene Worktrees, Bevy-Proben und Belege. Integriere als Hauptagent laufend geprüfte Änderungen und pushe auf main. Melde bei E190 die Übergabe an das Kernteam und stoppe vor E191.
 
-## Prompt für das Kernteam
+## Historischer Prompt für das Kernteam (nicht starten)
 
 Hole origin/main im bestehenden Projekt lunar-cleaner und lies AGENTS.md sowie docs/teamarbeit.md. Setze laufende Arbeit ohne Neustart bis zu deinem bisherigen Ziel fort. E145–E155 und E167–E190 gehören Dot. Lass seine Dateien unverändert. Bleibe für die produktive Integration zuständig. Prüfe bei passenden Aufträgen die bereits gelieferten Studio-Tickets und nutze ihre Assets und Module über Adapter. Halte die bestehende Spiellogik und Standardschnittstellen funktionsfähig. Warte bei fehlender Übergabe nicht mit unabhängigen Arbeiten. Sobald E190 integriert ist, übernimm E191, prüfe im echten Koop, behebe Überschneidungen und pushe nach AGENTS.md. Ist E190 bei Ende deines Auftrags offen, melde E191 ausdrücklich als ausstehend.
 

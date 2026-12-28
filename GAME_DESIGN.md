@@ -1,6 +1,10 @@
 # Eisplanet · Game-Design-Spec
 
-> **Bindende Entscheidung 28.12.2026:** Der volumetrische/Voxel-Ausbau ist pausiert; neue Entwicklung folgt [Waldplanet-E241–E250](docs/waldplanet.md). Feste Erd-Hügel, dünne einheitliche Schneedecke, sichtbare Wälder/Wege/Dörfer und flächiges Auftauen. Alte Regeln gelten nur für die unveränderte Legacy-Volume-Welt; keine Fortsetzung alter Voxel-Tickets ohne neue ausdrückliche Freigabe. Erstes neues Entwicklungsziel E247.
+> **Bindende Entscheidung 28.12.2026:** [Waldplanet (ForestSurfaceV1)](docs/waldplanet.md) ist das einzige Hauptspiel. Voxel-/Volume-Architektur als Produkt verworfen und ausschließlich historisch archiviert, kein zweiter Modus. [Altticket-Zuordnung](docs/waldplanet-ticketmigration.md), [Konzeptregal](docs/waldplanet-konzeptregal.md). Einziger aktiver Zielgraph E250, erstes Ziel E247. Keine alten Aufträge/Reste neu starten.
+
+## Historische ursprüngliche Spielregeln (nur Konzeptquelle)
+
+Bei Widerspruch gelten die Wald-Spezifikation und E241+. Die folgende Originalbeschreibung bleibt als Konzept- und Entwicklungshistorie erhalten; weder ehemalige Eisdicke noch frühere Abnahmeziele werden erneut beauftragt.
 
 **Ziel** · Gemeinsam einen vollständig vereisten Planeten auftauen. Jeder freigelegte Quadratmeter bringt Geld. Jedes abgeschlossene Hexagon bringt zusätzlich einen Bonus, der mit jedem weiteren Abschluss wächst.
 
