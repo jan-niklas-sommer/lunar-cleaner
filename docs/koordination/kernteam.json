@@ -1170,10 +1170,11 @@
         "src/forest_planet/vegetation_icicle_anchors.rs",
         "src/forest_planet/preview_layout.rs",
         "examples/forest_global_vegetation_icicles_cpu.rs",
+        "tools/test_forest_tree_anchors.py",
         "docs/abnahme/E281-global-tree-icicles.md"
       ],
-      "note": "Reuse actual measured original tree anchors in local and global; native stable decor generated icicles shrink along exact base, confirmed marks only, no duplicate snow authority or terrain payout",
-      "updated": "2026-12-28T21:15:15+00:00"
+      "note": "Reuse actual measured original tree anchors in local and global; native stable decor generated icicles shrink along exact base, confirmed marks only, no duplicate snow authority or terrain payout. Pure update existing geometry test to shared table source, preserve strict actual GLB measurements.",
+      "updated": "2026-12-28T21:17:56+00:00"
     }
   ],
   "acks": [
@@ -1243,5 +1244,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:15:16+00:00"
+  "reported_at": "2026-12-28T21:17:57+00:00"
 }
