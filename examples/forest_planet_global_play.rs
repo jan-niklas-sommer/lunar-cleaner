@@ -542,15 +542,15 @@ fn refresh_decor(
         pose.z = z;
         pose.scale = Vec3::splat(a.scale_hint as f32);
         let distance = arc(dir, pilot.dir);
-        let lod = if distance < 25. {
+        let lod = if distance < 16. {
             0
-        } else if distance < 65. {
+        } else if distance < 45. {
             1
         } else {
             2
         };
         let path = format!(
-            "forest/nature/{}_lod{lod}.glb",
+            "forest/claude/nature/{}_lod{lod}.glb",
             vegetation_stem(a.kind, a.id.0)
         );
         let tr = pose.transform(pilot.frame);

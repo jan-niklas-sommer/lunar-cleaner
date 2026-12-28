@@ -11,6 +11,8 @@ use std::sync::OnceLock;
 #[path = "preview_building_data.rs"]
 mod building_data;
 use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
+#[path = "preview_nature_lod.rs"]
+pub mod nature_lod;
 
 // The main route sweeps between two hamlets instead of making a road grid.
 // Widths are half-widths in m; constants describe the authored preview map.
@@ -471,7 +473,8 @@ struct PreviewDoorsReady;
 pub struct PreviewBuildingPlugin;
 impl Plugin for PreviewBuildingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, open_cabin_doors);
+        app.add_plugins(nature_lod::NatureLodPlugin)
+            .add_systems(Update, open_cabin_doors);
     }
 }
 fn open_cabin_doors(
@@ -550,10 +553,6 @@ fn authored(assets: &AssetServer, stem: &str, lod: usize, frost: bool) -> WorldA
     let path = format!("{prefix}/{stem}{suffix}_lod{lod}.glb");
     model_root(assets, path)
 }
-fn approved_nature(assets: &AssetServer, stem: &str, lod: usize) -> WorldAssetRoot {
-    let path = format!("forest/nature/{stem}_lod{lod}.glb");
-    model_root(assets, path)
-}
 fn spawn_pair(
     commands: &mut Commands,
     assets: &AssetServer,
@@ -595,120 +594,69 @@ fn next_random(state: &mut u64) -> f32 {
     ((*state >> 40) as f32) / (1u32 << 24) as f32
 }
 
-// LOD1 canopy vertices measured directly from the approved original GLBs (same root frame).
-// Ice bases meet the canopy rather than hover around arbitrary primitive crowns.
+// Trunk radius for collision and lower canopy points measured on the LOD0 meshes
+// (art/claude-cozy/nature/manifest.json, same root frame). Ice bases meet the
+// canopy rather than hover around arbitrary primitive crowns.
 const TREES: &[(&str, f32, &[[f32; 3]])] = &[
     (
         "conifers/pine_a",
         0.24,
         &[
-            [1.183, 1.238, 0.254],
-            [-0.699, 1.012, 1.0],
-            [-0.447, 1.485, -1.128],
+            [1.56, 0.998, 0.496],
+            [-1.005, 1.046, 1.251],
+            [-0.578, 0.961, -1.511],
         ],
     ),
     (
         "conifers/pine_b",
         0.31,
         &[
-            [1.099, 2.299, 0.745],
-            [-0.929, 2.149, 0.952],
-            [-0.563, 2.228, -1.222],
+            [1.832, 1.524, 0.321],
+            [-0.961, 1.695, 1.491],
+            [-1.036, 1.549, -1.428],
         ],
     ),
     (
         "conifers/pine_sparse",
         0.24,
         &[
-            [1.008, 2.003, 0.596],
-            [-0.616, 1.318, 0.998],
-            [-0.38, 2.42, -1.112],
+            [1.556, 1.027, 0.217],
+            [-1.11, 1.11, 1.131],
+            [-0.549, 1.039, -1.59],
         ],
     ),
     (
         "trees/birch_a",
         0.22,
         &[
-            [0.761, 3.011, 0.344],
-            [-0.728, 2.45, 0.619],
-            [-0.633, 2.65, -0.684],
+            [1.041, 2.927, -0.017],
+            [-1.128, 2.437, 0.648],
+            [-0.68, 2.577, -0.514],
         ],
     ),
     (
         "trees/birch_b",
         0.27,
         &[
-            [1.155, 2.608, 0.739],
-            [-0.962, 3.167, 0.989],
-            [0.117, 4.014, -1.373],
+            [1.732, 3.161, 0.705],
+            [-1.791, 2.983, 1.051],
+            [0.239, 3.705, -1.834],
         ],
     ),
     (
         "trees/broadleaf_canopy",
         0.38,
         &[
-            [1.618, 1.737, 0.891],
-            [-1.545, 3.376, 1.437],
-            [-0.229, 3.046, -2.069],
+            [2.691, 2.584, 0.676],
+            [-1.665, 2.751, 1.713],
+            [-0.07, 3.062, -2.504],
         ],
     ),
     ("trees/dead_tree", 0.31, &[]),
 ];
-// These are measured points from the corresponding approved LOD0 foliage
-// meshes (nearest authored vertex to the LOD1 attachment). The full-detail
-// crowns use their own positions rather than inheriting the coarse anchors.
-const TREE_ANCHORS_LOD0: &[&[[f32; 3]]] = &[
-    &[
-        [1.286, 1.143, 0.206],
-        [-0.604, 1.051, 1.006],
-        [-0.456, 1.493, -1.126],
-    ],
-    &[
-        [1.099, 2.281, 0.644],
-        [-0.811, 2.138, 0.912],
-        [-0.573, 2.261, -1.158],
-    ],
-    &[
-        [0.975, 2.054, 0.592],
-        [-0.530, 1.329, 0.972],
-        [-0.386, 2.415, -1.107],
-    ],
-    &[
-        [0.738, 3.007, 0.303],
-        [-0.678, 2.500, 0.635],
-        [-0.607, 2.596, -0.624],
-    ],
-    &[
-        [1.234, 2.701, 0.760],
-        [-1.072, 3.200, 0.948],
-        [0.037, 4.025, -1.400],
-    ],
-    &[
-        [1.562, 1.857, 0.735],
-        [-1.544, 3.385, 1.512],
-        [-0.299, 3.028, -2.002],
-    ],
-    &[],
-];
-
-// Full detail in the accessible path and village corridor; medium-detail
-// beyond and distant detail in the outer forest. Static placement remains
-// deterministic: changing LOD must not change forest IDs or the random stream.
-fn vegetation_lod(x: f32, z: f32, edge: f32) -> usize {
-    let distance = Vec2::new(x, z + 27.).length();
-    let village =
-        Vec2::new(x, z + 51.).length() < 24. || Vec2::new(x - 63., z + 25.).length() < 24.;
-    if distance < 43. || edge < 13.5 || village {
-        0
-    } else if distance < 83. || edge < 22. {
-        1
-    } else {
-        2
-    }
-}
 
 // Each measured radius/height is a conservative bound from the approved
-// original LOD0 mesh. All three LODs keep the authored root frame. The arrays
+// original LOD0 mesh; the cozy models stay inside it. All LODs share the root frame. The arrays
 // are also the staging inventory, so no separate hidden asset catalog exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(usize)]
@@ -1519,7 +1467,6 @@ pub fn spawn_layout(
     // open areas around both villages. Every tree uses the approved original GLB,
     // LOD0 along the visible path, LOD1/2 away from the core play corridor.
     let mut trees = 0;
-    let mut tree_lods = [0usize; 3];
     for iz in -16..=16 {
         for ix in -16..=16 {
             let x = ix as f32 * 8.15 + (next_random(&mut random) - 0.5) * 5.5;
@@ -1553,22 +1500,9 @@ pub fn spawn_layout(
             let scale = 0.90 + next_random(&mut random) * 0.60;
             let yaw = next_random(&mut random) * TAU;
             let near = (Vec2::new(x, z + 27.)).length() < 83. || edge < 12.;
-            let lod = vegetation_lod(x, z, edge);
-            tree_lods[lod] += 1;
-            let anchors = if lod == 0 {
-                TREE_ANCHORS_LOD0[idx]
-            } else {
-                anchors
-            };
             let tr = yaw_transform(x, patch.height(x, z) - 0.025, z, yaw, scale);
-            let e = commands
-                .spawn((
-                    Name::new(format!("Woodland {stem} (approved nature LOD{lod})")),
-                    approved_nature(assets, stem, lod),
-                    tr,
-                    Visibility::Inherited,
-                ))
-                .id();
+            let name = format!("Woodland {stem} (cozy nature)");
+            let e = nature_lod::spawn(commands, assets, name, stem, true, tr);
             // Retain the prior random decisions and exact deterministic placement.
             if near && edge < 16. {
                 for a in anchors {
@@ -1576,7 +1510,7 @@ pub fn spawn_layout(
                     let anchor = commands
                         .spawn((
                             Name::new("Canopy icicle anchor"),
-                            Transform::from_translation(Vec3::from_array(*a) + Vec3::Y * 0.015),
+                            Transform::from_translation(Vec3::from_array(*a) + Vec3::Y * 0.03),
                             Visibility::Inherited,
                             ChildOf(e),
                         ))
@@ -1601,7 +1535,6 @@ pub fn spawn_layout(
     }
     let plants = habitat_plan(patch, &tree_sites, &blocks, &habitat_decor);
     let mut habitat_counts = [0usize; 9];
-    let mut understory_lods = [0usize; 3];
     let under = plants.len();
     let mut max_grass = 0f32;
     let mut grass_noncolliding = 0usize;
@@ -1622,17 +1555,14 @@ pub fn spawn_layout(
             assert!(patch.water_height(p.x, p.y).is_none());
         }
         habitat_counts[species.habitat as usize] += 1;
-        let lod = vegetation_lod(p.x, p.y, road_edge(p));
-        understory_lods[lod] += 1;
-        commands.spawn((
-            Name::new(format!(
-                "Understory {} (approved nature LOD{lod})",
-                species.stem
-            )),
-            approved_nature(assets, species.stem, lod),
+        nature_lod::spawn(
+            commands,
+            assets,
+            format!("Understory {} (cozy nature)", species.stem),
+            species.stem,
+            false,
             yaw_transform(p.x, patch.height(p.x, p.y) - 0.005, p.y, yaw, scale),
-            Visibility::Inherited,
-        ));
+        );
         if species.habitat == Habitat::Grass {
             max_grass = max_grass.max(species.height * scale);
             grass_noncolliding += 1;
@@ -1647,7 +1577,7 @@ pub fn spawn_layout(
         }
     }
     info!(
-        "FOREST_HABITAT grass={} shore={} moss={} flowers={} shrubs={} grove={} fungi={} rocks={} deadwood={} max_grass_m={:.3} grass_noncolliding={} shore_asserts={} road_asserts={} claude_nature=0",
+        "FOREST_HABITAT grass={} shore={} moss={} flowers={} shrubs={} grove={} fungi={} rocks={} deadwood={} max_grass_m={:.3} grass_noncolliding={} shore_asserts={} road_asserts={}",
         habitat_counts[0],
         habitat_counts[1],
         habitat_counts[2],
@@ -1670,16 +1600,6 @@ pub fn spawn_layout(
         dock_count,
         trees,
         under
-    );
-    info!(
-        "FOREST_NATURE_LODS trees_approved_lod0={} lod1={} lod2={} understory_approved={} lod0={} lod1={} lod2={} claude_nature=0",
-        tree_lods[0],
-        tree_lods[1],
-        tree_lods[2],
-        under,
-        understory_lods[0],
-        understory_lods[1],
-        understory_lods[2]
     );
     GroundCover {
         trees: tree_sites,
