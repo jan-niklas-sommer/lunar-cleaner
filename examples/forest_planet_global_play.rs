@@ -164,6 +164,10 @@ struct SnowResident {
     parent: Entity,
     part: Option<(Entity, Handle<Mesh>)>,
     refined: usize,
+    // Original triangle indices of the actual static request. Keeping these
+    // first in the bounded exact build prevents later overlapping receipts
+    // from evicting an already installed clear contour.
+    refined_original: Vec<usize>,
 }
 #[derive(Resource)]
 struct GameplayProof {
@@ -1210,14 +1214,73 @@ fn sync_snow(
     });
     for (id, parent, request) in jobs.into_iter().take(SNOW_BUILDS_PER_FRAME) {
         let terrain = stream.terrain();
-        let result = (|| -> Result<(Option<Mesh>, usize), String> {
-            let geometry = build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
+        let result = (|| -> Result<(Option<Mesh>, Vec<usize>), String> {
+            let mut geometry =
+                build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
             let history = play.dirty.as_ref();
             let dirty = if let Some(h) = history {
                 h.intersects_chunk(grid, id)?
             } else {
                 false
             };
+            let mut order = (0..geometry.earth.indices.len() / 3).collect::<Vec<_>>();
+            if dirty {
+                let prior = snow
+                    .resident
+                    .get(&id)
+                    .filter(|r| r.request == request)
+                    .map(|r| r.refined_original.as_slice())
+                    .unwrap_or_default();
+                // Select the real currently aimed base triangle (if any),
+                // without mutating frost/contact or payout. Near the immutable
+                // support, its radial intersection is the canonical visual
+                // address; this is purely a mesh-build priority.
+                let camera = play.runtime.camera();
+                let target = global_heat::first_ground_contact(
+                    terrain,
+                    &play.frost,
+                    SNOW_M,
+                    camera.origin_body,
+                    camera.forward,
+                    f64::from(play.economy.selected().reach_m),
+                    None,
+                )
+                .map(|hit| hit.direction);
+                let vertices = &geometry.earth.vertices;
+                let indices = &geometry.earth.indices;
+                let key = |i: usize| {
+                    let t = &indices[i * 3..i * 3 + 3];
+                    let a = vertices[t[0] as usize].direction;
+                    let b = vertices[t[1] as usize].direction;
+                    let c = vertices[t[2] as usize].direction;
+                    // The actual spherical triangle's oriented half-spaces.
+                    let target_hit = target.is_some_and(|q| {
+                        let ab = a.cross(b);
+                        let bc = b.cross(c);
+                        let ca = c.cross(a);
+                        [
+                            ab.dot(q) * ab.dot(c),
+                            bc.dot(q) * bc.dot(a),
+                            ca.dot(q) * ca.dot(b),
+                        ]
+                        .iter()
+                        .all(|x| *x >= -1e-18)
+                    });
+                    let old = prior.iter().position(|&n| n == i);
+                    match (old, target_hit) {
+                        (Some(n), true) => (0, n),
+                        (Some(n), false) => (1, n),
+                        (None, true) => (2, i),
+                        (None, false) => (3, i),
+                    }
+                };
+                order.sort_by_key(|&i| key(i));
+                let sorted = order
+                    .iter()
+                    .flat_map(|&i| indices[i * 3..i * 3 + 3].iter().copied())
+                    .collect();
+                geometry.earth.indices = sorted;
+            }
             let mut shell = if dirty {
                 // A dirty tile can touch two actual adjacent triangles. Select
                 // both through canonical tile intersection. At outer chunk
@@ -1310,10 +1373,31 @@ fn sync_snow(
                     .collect::<Vec<_>>();
                 mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, tint);
             }
-            Ok((mesh, shell.stats.refined_triangles))
+            let refined_original = shell
+                .refined_triangles
+                .iter()
+                .map(|&i| order[i])
+                .collect::<Vec<_>>();
+            if dirty && let Some(previous) = snow.resident.get(&id).filter(|r| r.request == request)
+            {
+                if previous
+                    .refined_original
+                    .iter()
+                    .any(|i| !refined_original.contains(i))
+                {
+                    return Err(format!(
+                        "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {}",
+                        previous.refined_original,
+                        refined_original,
+                        shell.stats.deferred_refinements
+                    ));
+                }
+            }
+            Ok((mesh, refined_original))
         })();
         match result {
-            Ok((mesh, refined)) => {
+            Ok((mesh, refined_original)) => {
+                let refined = refined_original.len();
                 let part = mesh.map(|mesh| {
                     let handle = meshes.add(mesh);
                     let entity = commands
@@ -1335,6 +1419,7 @@ fn sync_snow(
                         parent,
                         part,
                         refined,
+                        refined_original,
                     },
                 ) {
                     drop_snow(&mut commands, &mut meshes, old);
@@ -1685,6 +1770,14 @@ fn globe_gameplay_proof(
             proof.first_area.to_bits(),
             "stationary duplicate paid again"
         );
+        let (clear, e, s, d) = globe_visible_rays(&stream, &play, &snow, &meshes, &earth_mesh);
+        println!(
+            "E247_GLOBE_VISUAL_RAY stage=stationary_repeat clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
+        assert!(
+            clear > 0,
+            "stationary repeat restored an opaque snow occluder over confirmed clear earth"
+        );
         println!(
             "E247_GLOBE_DUPLICATE area_before={:.9} area_after={:.9} zero_receipts={} new_area=0 ledger_unchanged=true",
             proof.first_area,
@@ -1772,18 +1865,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
     let economy = ForestEconomy::load(&root, false).expect("actual balancing");
     let mut mats = Assets::<StandardMaterial>::default();
     let material = mats.add(StandardMaterial::default());
-    let settings = streaming::StreamingSettings {
-        near_m: 30.,
-        mid_m: 60.,
-        far_m: 95.,
-        lod_hysteresis_m: 4.,
-        retain_hysteresis_m: 8.,
-        max_resident_chunks: 40,
-        max_query_chunks: 200,
-        max_loads_per_update: 6,
-        max_lod_updates_per_update: 6,
-        ..default()
-    };
+    let settings = streaming::StreamingSettings::default();
     let mut stream = GlobalStreamRender::new(
         1,
         Arc::clone(&terrain),
@@ -1843,12 +1925,24 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
         })
         .add_plugins(GlobalStreamingRenderPlugin)
         .add_systems(Update, sync_snow.after(GlobalStreamingRenderSet));
-    for _ in 0..16 {
+    for _ in 0..130 {
         app.update();
-        if app.world().resource::<GlobePlay>().snow_ready {
+        let stream = app.world().resource::<GlobalStreamRender>();
+        if stream.active_count() >= 195
+            && stream.staged_count() == 0
+            && app.world().resource::<GlobeSnow>().resident.len() == stream.active_count()
+        {
             break;
         }
     }
+    let stream = app.world().resource::<GlobalStreamRender>();
+    println!(
+        "GLOBE_CPU_SETTLED active={} staged={} snow={}",
+        stream.active_count(),
+        stream.staged_count(),
+        app.world().resource::<GlobeSnow>().resident.len()
+    );
+    assert!(stream.active_count() >= 195 && stream.staged_count() == 0);
     assert!(app.world().resource::<GlobePlay>().snow_ready);
     let before = app
         .world()
@@ -1948,21 +2042,97 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
                 .is_none()
         );
     }
-    use bevy::ecs::system::RunSystemOnce;
-    let (clear, e, s, d) = app
-        .world_mut()
-        .run_system_once(
-            |stream: Res<GlobalStreamRender>,
-             play: Res<GlobePlay>,
-             snow: Res<GlobeSnow>,
-             meshes: Res<Assets<Mesh>>,
-             earth: Query<&Mesh3d>| {
-                globe_visible_rays(&stream, &play, &snow, &meshes, &earth)
-            },
-        )
-        .unwrap();
-    println!("GLOBE_CPU_ACTUAL_VISUAL clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}");
-    assert!(clear > 0, "no actual clear-terrain ray close to reticle");
+    fn check_visual(app: &mut App, label: &str) -> usize {
+        use bevy::ecs::system::RunSystemOnce;
+        let (clear, e, s, d) = app
+            .world_mut()
+            .run_system_once(
+                |stream: Res<GlobalStreamRender>,
+                 play: Res<GlobePlay>,
+                 snow: Res<GlobeSnow>,
+                 meshes: Res<Assets<Mesh>>,
+                 earth: Query<&Mesh3d>| {
+                    globe_visible_rays(&stream, &play, &snow, &meshes, &earth)
+                },
+            )
+            .unwrap();
+        println!(
+            "GLOBE_CPU_ACTUAL_VISUAL {label} clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
+        let stream = app.world().resource::<GlobalStreamRender>();
+        let play = app.world().resource::<GlobePlay>();
+        let snow = app.world().resource::<GlobeSnow>();
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        let pose = play.runtime.camera();
+        let grid = stream.state().grid();
+        for (&id, r) in &snow.resident {
+            let bounds = grid.bounds(id).unwrap();
+            if bounds.lower_distance_m(pose.origin_body.normalize(), RADIUS) > 2. {
+                continue;
+            }
+            let origin = stream.terrain().ground_position(bounds.center).unwrap();
+            let d = r
+                .part
+                .as_ref()
+                .and_then(|(_, h)| meshes.get(h))
+                .and_then(|m| rendered_ray_distance(m, origin, pose.origin_body, pose.forward));
+            println!(
+                "GLOBE_CPU_NEAR id={id:?} request={:?} refined={} snow_distance={d:?}",
+                r.request.spec, r.refined
+            );
+        }
+        clear
+    }
+    let first = check_visual(&mut app, "first");
+    for _ in 0..12 {
+        app.world_mut()
+            .resource_scope(|world, mut play: Mut<GlobePlay>| {
+                let stream = world.resource::<GlobalStreamRender>();
+                let view = world.resource::<WorldView>();
+                let GloboParts {
+                    runtime,
+                    frost,
+                    economy,
+                } = split_play(&mut play);
+                let out = runtime
+                    .tick(
+                        &view.terrain,
+                        &view.support,
+                        frost,
+                        economy,
+                        RuntimeInput {
+                            movement: MovementInput {
+                                crouch: true,
+                                ..default()
+                            },
+                            heat_held: true,
+                            ..default()
+                        },
+                        0.20,
+                        |_, _| false,
+                        |_, _| None,
+                        |_, _| {},
+                    )
+                    .expect("repeat actual breath");
+                for r in out.heat.receipts {
+                    if r.delta.changed_cells > 0 {
+                        println!(
+                            "GLOBE_CPU_REPEAT changed={} area={}",
+                            r.delta.changed_cells, r.delta.newly_thawed_m2
+                        );
+                        play.notice_delta(&r.delta, stream).unwrap();
+                    }
+                }
+            });
+        app.update();
+    }
+    let after = check_visual(&mut app, "settled");
+    let play = app.world().resource::<GlobePlay>();
+    assert!(!play.fatal_visual, "{}", play.status);
+    assert!(
+        first > 0 && after > 0,
+        "no actual clear-terrain ray close to reticle after settled native stream"
+    );
 }
 
 fn proof_tick(
