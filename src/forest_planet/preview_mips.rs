@@ -39,8 +39,24 @@ mod audit {
 
     pub(super) fn install(app: &mut App) {
         app.add_systems(Last, instances);
+        // The normal framing crops the near cuff and bottom of the lighter.
+        // Use a separate diagnostic take. Never count it as a gameplay view.
+        if std::env::var_os("FOREST_TOOL_REVIEW").is_some()
+            && std::env::var_os("FOREST_MATERIAL_WIDE").is_some()
+        {
+            app.add_systems(PostStartup, inspect_cuffs);
+        }
         app.sub_app_mut(RenderApp)
             .add_systems(Render, uploaded.after(RenderSystems::PrepareAssets));
+    }
+
+    fn inspect_cuffs(mut cameras: Query<&mut Projection, With<Camera3d>>) {
+        for mut projection in &mut cameras {
+            if let Projection::Perspective(lens) = &mut *projection {
+                lens.fov = 96_f32.to_radians();
+                println!("GLB_INSPECTION tool_review vertical_fov_deg=96");
+            }
+        }
     }
 
     #[derive(Default)]
