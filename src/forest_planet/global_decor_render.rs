@@ -116,7 +116,7 @@ fn lod_num(lod: DecorLod) -> u8 {
 }
 pub fn nature_path(v: &VegetationAnchor, lod: DecorLod) -> String {
     format!(
-        "forest/nature/{}_lod{}.glb",
+        "forest/claude/nature/{}_lod{}.glb",
         nature_species(v).stem,
         lod_num(lod)
     )
@@ -874,14 +874,13 @@ mod tests {
         assert!(
             paths
                 .iter()
-                .filter(|p| p.starts_with("forest/nature/"))
+                .filter(|p| p.starts_with("forest/claude/nature/"))
                 .count()
                 == 2
         );
         assert!(
-            paths.iter().all(
-                |p| p.starts_with("forest/nature/") || p.starts_with("forest/claude/villages/")
-            )
+            paths.iter().all(|p| p.starts_with("forest/claude/nature/")
+                || p.starts_with("forest/claude/villages/"))
         );
         println!("DECOR_ECS_OK stable_roots=3 asset_children=6 road_builds=2 cleanup=0");
     }

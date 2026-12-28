@@ -1,23 +1,32 @@
 //! Snow on the actual approved native vegetation meshes. Snow caps are derived
 //! from exposed, upward-facing source triangles, never detached proxy spheres.
 //! World-root batched tiles are presentation-only: no new collision or frost state.
-use crate::Patch;
+use crate::{
+    Patch,
+    preview_layout::nature_lod::{NaturePlant, SnowDerived},
+};
 use bevy::{
     asset::RenderAssetUsages,
     camera::primitives::Aabb,
     image::{ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor},
     light::NotShadowCaster,
+    math::Affine3A,
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
     transform::TransformSystems,
 };
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 const TILE_M: f32 = 24.0;
-const ROOTS_PER_FRAME: usize = 16;
-const MAX_VERTICES: usize = 560_000;
+/// Work per frame in units of a distant plant. Near levels carry far more faces.
+const WORK_PER_FRAME: usize = 16;
+const LOD_WORK: [usize; 3] = [8, 3, 1];
+const MAX_VERTICES: usize = 900_000;
 // Keep the last 40k vertices available for small deposits on late-loaded roots.
-const DETAIL_BUDGET: usize = 520_000;
+const DETAIL_BUDGET: usize = 860_000;
 const RATE: f32 = 1.0 / 30.0;
 const THAW_SECONDS: f32 = 0.34;
 
@@ -63,8 +72,6 @@ fn setup(
     })));
 }
 
-#[derive(Component)]
-struct Scanned;
 #[derive(Clone, Copy)]
 struct Face {
     p: [Vec3; 3],
@@ -95,50 +102,51 @@ struct SnowStyle {
     cap: usize,
     depth: f32,
 }
-fn style(name: &str) -> Option<SnowStyle> {
-    let tree = name.starts_with("Woodland ");
-    if !tree && !name.starts_with("Understory ") {
-        return None;
-    }
-    let lod = if name.contains("LOD0") {
-        0
-    } else if name.contains("LOD1") {
-        1
-    } else {
-        2
-    };
-    let short = name.contains("grass")
-        || name.contains("tuft")
-        || name.contains("lichen")
-        || name.contains("moss_patch");
-    let wood =
-        name.contains("dead_tree") || name.contains("fallen_log") || name.contains("root_stump");
-    let stone = name.contains("stone") || name.contains("boulder") || name.contains("basalt");
-    Some(if tree {
+/// Caps get finer with the level: a cushion per leaf near the camera, closed
+/// deposits on the large faces far away.
+fn style(stem: &str, tree: bool, lod: usize) -> SnowStyle {
+    let short = ["grass", "tuft", "lichen", "moss_patch"]
+        .iter()
+        .any(|k| stem.contains(k));
+    let hard = [
+        "dead_tree",
+        "fallen_log",
+        "root_stump",
+        "stone",
+        "boulder",
+        "basalt",
+    ]
+    .iter()
+    .any(|k| stem.contains(k));
+    if tree {
         SnowStyle {
             tree,
             grid: 0.32,
-            cap: [320, 205, 76][lod],
-            depth: if wood { 0.064 } else { 0.082 },
+            cap: [4400, 1100, 170][lod],
+            depth: if hard {
+                [0.05, 0.055, 0.06][lod]
+            } else {
+                [0.030, 0.042, 0.07][lod]
+            },
         }
     } else {
         SnowStyle {
             tree,
             grid: if short { 0.075 } else { 0.13 },
             cap: if short {
-                [18, 14, 8][lod]
+                [220, 60, 14][lod]
             } else {
-                [84, 55, 22][lod]
+                [1400, 320, 40][lod]
             },
             depth: if short {
-                0.027
-            } else if wood || stone {
-                0.055
+                [0.010, 0.014, 0.022][lod]
+            } else if hard {
+                [0.045, 0.05, 0.055][lod]
             } else {
-                0.042
+                [0.016, 0.024, 0.04][lod]
             },
         }
-    })
+    }
 }
 fn cell(p: Vec3, origin: Vec3, step: f32) -> (i32, i32) {
     (
@@ -153,32 +161,47 @@ fn drift(p: Vec3) -> f32 {
         + (p.x * 0.43 + p.z * 0.83 - p.y * 5.7).sin() * 0.20)
         .clamp(-1., 1.)
 }
-fn choose_faces(faces: Vec<Face>, origin: Vec3, style: SnowStyle) -> Vec<Face> {
+/// Upward faces of one level in plant space, without those buried in the crown.
+/// Plants only turn around Y and scale evenly, so every instance shares them.
+/// The second value is how far the face lies below the local crown surface.
+fn exposed_faces(faces: Vec<Face>, style: SnowStyle) -> Vec<(Face, f32)> {
     // A height field of actual upward source triangle samples rejects internal
     // faces inside dense crowns. It is local to each plant and never world voxels.
     let mut ceiling = HashMap::<(i32, i32), f32>::new();
     for f in &faces {
         for p in f.p.into_iter().chain([f.centre()]) {
             ceiling
-                .entry(cell(p, origin, style.grid))
+                .entry(cell(p, Vec3::ZERO, style.grid))
                 .and_modify(|h| *h = h.max(p.y))
                 .or_insert(p.y);
         }
     }
-    let mut exposed: Vec<(f32, Face)> = faces
+    let tolerance = if style.tree { 0.46 } else { 0.19 };
+    faces
         .into_iter()
         .filter_map(|f| {
             let p = f.centre();
-            let top = *ceiling.get(&cell(p, origin, style.grid)).unwrap_or(&p.y);
-            let tolerance = if style.tree { 0.46 } else { 0.19 };
-            if top - p.y > tolerance || drift(p) < -0.48 {
+            let top = *ceiling
+                .get(&cell(p, Vec3::ZERO, style.grid))
+                .unwrap_or(&p.y);
+            (top - p.y <= tolerance).then_some((f, top - p.y))
+        })
+        .collect()
+}
+fn choose_faces(shared: &[(Face, f32)], at: &GlobalTransform, style: SnowStyle) -> Vec<Face> {
+    let mut exposed: Vec<(f32, Face)> = shared
+        .iter()
+        .filter_map(|(f, below)| {
+            let d = drift(at.transform_point(f.centre()));
+            if d < -0.48 {
                 return None;
             }
+            let f = Face::new(f.p.map(|p| at.transform_point(p)))?;
             // Coherent snowdrift preference + actual slope/exposure. Tiny birch
             // triangles are retained; selecting connected deposits matters more than
             // an arbitrary min-size threshold.
-            let score = drift(p) * 0.52 + f.normal.y * 0.48 + (f.area.sqrt().min(0.5)) * 0.16
-                - (top - p.y) * 0.42;
+            let score =
+                d * 0.52 + f.normal.y * 0.48 + (f.area.sqrt().min(0.5)) * 0.16 - below * 0.42;
             Some((score, f))
         })
         .collect();
@@ -187,13 +210,7 @@ fn choose_faces(faces: Vec<Face>, origin: Vec3, style: SnowStyle) -> Vec<Face> {
     exposed.into_iter().map(|(_, f)| f).collect()
 }
 
-fn extract(
-    mesh: &Mesh,
-    transform: &GlobalTransform,
-    origin: Vec3,
-    style: SnowStyle,
-    result: &mut Vec<Face>,
-) {
+fn extract(mesh: &Mesh, transform: &Affine3A, style: SnowStyle, result: &mut Vec<Face>) {
     if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
         return;
     }
@@ -202,10 +219,10 @@ fn extract(
     else {
         return;
     };
-    // Transform each shared source vertex only once.
+    // Transform each shared source vertex only once, into plant space.
     let world: Vec<_> = positions
         .iter()
-        .map(|p| transform.transform_point(Vec3::from_array(*p)))
+        .map(|p| transform.transform_point3(Vec3::from_array(*p)))
         .collect();
     let indices: Vec<_> = mesh
         .indices()
@@ -219,7 +236,7 @@ fn extract(
         };
         let p = f.centre();
         if f.normal.y >= if style.tree { 0.36 } else { 0.25 }
-            && p.y - origin.y >= if style.tree { 0.26 } else { 0.025 }
+            && p.y >= if style.tree { 0.26 } else { 0.025 }
             && f.area >= 0.000006
         {
             result.push(f);
@@ -342,6 +359,8 @@ fn surface(faces: &[Face], depth: f32, frost: impl Fn(f32, f32) -> f32 + Copy) -
 
 #[derive(Default)]
 struct Tile {
+    /// Caps per plant, so a detail switch replaces only its own snow.
+    plants: BTreeMap<Entity, Surface>,
     anchors: Vec<Anchor>,
     indices: Vec<u32>,
     handle: Option<Handle<Mesh>>,
@@ -352,20 +371,27 @@ struct Tile {
     rebuild: bool,
 }
 impl Tile {
-    fn append(&mut self, s: Surface) {
-        let offset = self.anchors.len() as u32;
-        if offset == 0 {
-            self.min = Vec2::splat(f32::INFINITY);
-            self.max = Vec2::splat(f32::NEG_INFINITY);
+    fn compose(&mut self, frost: impl Fn(f32, f32) -> f32) {
+        self.anchors.clear();
+        self.indices.clear();
+        self.min = Vec2::splat(f32::INFINITY);
+        self.max = Vec2::splat(f32::NEG_INFINITY);
+        for s in self.plants.values() {
+            let offset = self.anchors.len() as u32;
+            for a in &s.anchors {
+                self.min = self.min.min(a.base.xz());
+                self.max = self.max.max(a.base.xz());
+            }
+            self.anchors.extend(&s.anchors);
+            self.indices.extend(s.indices.iter().map(|i| i + offset));
         }
-        for a in &s.anchors {
-            self.min = self.min.min(a.base.xz());
-            self.max = self.max.max(a.base.xz());
+        // Neighbours may have melted since their caps were derived.
+        for a in &mut self.anchors {
+            a.target = frost(a.base.x, a.base.z).clamp(0., 1.);
+            a.shown = a.target;
         }
-        self.anchors.extend(s.anchors);
-        self.indices
-            .extend(s.indices.into_iter().map(|i| i + offset));
-        self.rebuild = true;
+        self.animating = false;
+        self.rebuild = false;
     }
     fn make_mesh(&self) -> Mesh {
         Mesh::new(
@@ -400,88 +426,75 @@ impl Tile {
         .with_inserted_indices(Indices::U32(self.indices.clone()))
     }
 }
+type SharedFaces = Arc<Vec<(Face, f32)>>;
 #[derive(Resource, Default)]
 struct SnowTiles {
     tiles: BTreeMap<(i32, i32), Tile>,
+    faces: HashMap<(&'static str, usize), SharedFaces>,
     vertices: usize,
-    triangles: usize,
-    trees: usize,
-    plants: usize,
     revision: u64,
     elapsed: f32,
-    reported: usize,
-    ineligible_trees: usize,
-    ineligible_plants: usize,
-    budget_skipped: usize,
+    settled: bool,
+    bare: usize,
     budget_reduced: usize,
 }
 
 fn collect_snow(
     mut commands: Commands,
     patch: Res<Patch>,
-    roots: Query<(Entity, &Name, &GlobalTransform), Without<Scanned>>,
+    plants: Query<(Entity, &GlobalTransform, &NaturePlant), Without<SnowDerived>>,
     children: Query<&Children>,
-    names: Query<&Name>,
     source: Query<(&Mesh3d, &GlobalTransform)>,
     meshes: Res<Assets<Mesh>>,
     mut snow: ResMut<SnowTiles>,
 ) {
-    let mut completed = 0;
-    for (root, name, global) in &roots {
-        let Some(st) = style(name.as_str()) else {
-            continue;
-        };
-        if completed >= ROOTS_PER_FRAME {
+    let snow = &mut *snow;
+    let mut work = 0;
+    for (root, global, plant) in &plants {
+        let (lod, scene) = plant.active;
+        if work >= WORK_PER_FRAME {
             break;
         }
-        let mut stack = vec![root];
-        let mut found = false;
-        let mut pending = false;
-        let mut faces = Vec::new();
-        let origin = global.translation();
-        while let Some(e) = stack.pop() {
-            if names
-                .get(e)
-                .is_ok_and(|n| n.as_str().starts_with("Canopy icicle"))
-            {
-                continue;
-            }
-            if let Ok((handle, g)) = source.get(e) {
-                found = true;
-                if let Some(mesh) = meshes.get(&handle.0) {
-                    extract(mesh, g, origin, st, &mut faces)
-                } else {
-                    pending = true;
-                    break;
+        let st = style(plant.stem, plant.tree, lod);
+        let shared = if let Some(shared) = snow.faces.get(&(plant.stem, lod)) {
+            shared.clone()
+        } else {
+            let from_world = global.affine().inverse();
+            let mut found = false;
+            let mut faces = Vec::new();
+            let mut pending = false;
+            for e in children.iter_descendants(scene) {
+                if let Ok((handle, g)) = source.get(e) {
+                    found = true;
+                    let Some(mesh) = meshes.get(&handle.0) else {
+                        pending = true;
+                        break;
+                    };
+                    extract(mesh, &(from_world * g.affine()), st, &mut faces);
                 }
             }
-            if let Ok(c) = children.get(e) {
-                stack.extend(c.iter())
+            if pending || !found {
+                continue;
             }
+            let shared = Arc::new(exposed_faces(faces, st));
+            snow.faces.insert((plant.stem, lod), shared.clone());
+            shared
+        };
+        work += LOD_WORK[lod];
+        snow.settled = false;
+        commands.entity(root).insert(SnowDerived);
+        let origin = global.translation();
+        let key = (
+            (origin.x / TILE_M).floor() as i32,
+            (origin.z / TILE_M).floor() as i32,
+        );
+        let tile = snow.tiles.entry(key).or_default();
+        if let Some(old) = tile.plants.remove(&root) {
+            snow.vertices -= old.anchors.len();
         }
-        if pending || !found {
-            continue;
-        }
-        completed += 1;
-        commands.entity(root).insert(Scanned);
-        let faces = choose_faces(faces, origin, st);
-        if faces.is_empty() {
-            if st.tree {
-                snow.ineligible_trees += 1
-            } else {
-                snow.ineligible_plants += 1
-            }
-            continue;
-        }
+        tile.rebuild = true;
+        let faces = choose_faces(&shared, global, st);
         let mut s = surface(&faces, st.depth, |x, z| patch.frost(x, z));
-        if s.anchors.is_empty() {
-            if st.tree {
-                snow.ineligible_trees += 1
-            } else {
-                snow.ineligible_plants += 1
-            }
-            continue;
-        }
         // Detail allowance can fill quickly when many near assets arrive first.
         // Fall back to a small actual supported snow patch rather than deprive
         // later eligible trees/plants of snow. Never fabricate a proxy surface.
@@ -490,47 +503,24 @@ fn collect_snow(
             let fit = ((MAX_VERTICES.saturating_sub(snow.vertices)) / 15)
                 .min(3)
                 .min(faces.len());
-            if fit == 0 {
-                snow.budget_skipped += 1;
-                continue;
-            }
             s = surface(&faces[..fit], st.depth, |x, z| patch.frost(x, z));
         }
-        if s.anchors.is_empty() || snow.vertices + s.anchors.len() > MAX_VERTICES {
-            snow.budget_skipped += 1;
+        if s.anchors.is_empty() {
+            snow.bare += 1;
             continue;
         }
         snow.vertices += s.anchors.len();
-        snow.triangles += s.indices.len() / 3;
-        if st.tree {
-            snow.trees += 1
-        } else {
-            snow.plants += 1
-        }
-        let key = (
-            (origin.x / TILE_M).floor() as i32,
-            (origin.z / TILE_M).floor() as i32,
-        );
-        snow.tiles.entry(key).or_default().append(s);
+        tile.plants.insert(root, s);
     }
-    let scanned = snow.trees
-        + snow.plants
-        + snow.ineligible_trees
-        + snow.ineligible_plants
-        + snow.budget_skipped;
-    if scanned >= snow.reported + 100 || (completed == 0 && snow.reported != scanned) {
-        snow.reported = scanned;
+    if work == 0 && !snow.settled {
+        snow.settled = true;
         info!(
-            "FOREST_VEGETATION_SNOW trees={} plants={} vertices={} triangles={} batches={} no_exposed_trees={} no_exposed_plants={} budget_reduced={} budget_skipped={} max_vertices={MAX_VERTICES}",
-            snow.trees,
-            snow.plants,
+            "FOREST_VEGETATION_SNOW plants={} vertices={} batches={} without_exposed_faces={} budget_reduced={} max_vertices={MAX_VERTICES}",
+            snow.tiles.values().map(|t| t.plants.len()).sum::<usize>(),
             snow.vertices,
-            snow.triangles,
             snow.tiles.len(),
-            snow.ineligible_trees,
-            snow.ineligible_plants,
-            snow.budget_reduced,
-            snow.budget_skipped
+            snow.bare,
+            snow.budget_reduced
         );
     }
 }
@@ -586,6 +576,13 @@ fn update_snow(
             tile.animating = active;
         }
         if tile.rebuild {
+            tile.compose(|x, z| patch.frost(x, z));
+            if tile.anchors.is_empty() {
+                if let Some(e) = tile.entity {
+                    commands.entity(e).insert(Visibility::Hidden);
+                }
+                continue;
+            }
             let mesh = tile.make_mesh();
             let mut min = Vec3::splat(f32::INFINITY);
             let mut max = Vec3::splat(f32::NEG_INFINITY);
@@ -623,7 +620,6 @@ fn update_snow(
                 tile.handle = Some(handle);
                 tile.entity = Some(entity);
             }
-            tile.rebuild = false;
         } else if changed {
             if let Some(mut mesh) = tile.handle.as_ref().and_then(|h| meshes.get_mut(h)) {
                 mesh.insert_attribute(
@@ -677,6 +673,54 @@ mod tests {
         assert_eq!(a.rgba()[3], 0.);
         let far = anchor(p + Vec3::X * 7., n, n, 0.08, |_, _| 1.);
         assert_eq!(far.shown, 1.);
+    }
+    #[test]
+    fn replacing_one_plant_keeps_melted_neighbours_bare() {
+        let face = |x: f32| {
+            Face::new([
+                Vec3::new(x, 1., 0.),
+                Vec3::new(x, 1., 1.),
+                Vec3::new(x + 1., 1., 0.),
+            ])
+            .unwrap()
+        };
+        let mut world = World::new();
+        let (left, right) = (world.spawn_empty().id(), world.spawn_empty().id());
+        let mut tile = Tile::default();
+        for (e, x) in [(left, 0.), (right, 10.)] {
+            tile.plants.insert(e, surface(&[face(x)], 0.08, |_, _| 1.));
+        }
+        tile.compose(|_, _| 1.);
+        let full = (tile.anchors.len(), tile.indices.len());
+        assert!(tile.anchors.iter().all(|a| a.shown == 1.));
+        // The left plant melts, then the right one changes its detail level.
+        tile.plants
+            .insert(right, surface(&[face(10.)], 0.03, |_, _| 1.));
+        tile.compose(|x, _| if x < 5. { 0. } else { 1. });
+        assert_eq!((tile.anchors.len(), tile.indices.len()), full);
+        assert!(
+            tile.anchors
+                .iter()
+                .all(|a| a.shown == if a.base.x < 5. { 0. } else { 1. })
+        );
+    }
+    #[test]
+    fn faces_buried_in_the_crown_carry_no_snow() {
+        let at = |y: f32| {
+            Face::new([
+                Vec3::new(0.05, y, 0.05),
+                Vec3::new(0.05, y, 0.25),
+                Vec3::new(0.25, y, 0.05),
+            ])
+            .unwrap()
+        };
+        let st = style("trees/birch_a", true, 0);
+        let kept = exposed_faces(vec![at(1.), at(2.9), at(3.)], st);
+        assert_eq!(kept.len(), 2);
+        assert!(
+            kept.iter()
+                .all(|(f, below)| f.centre().y > 2.8 && *below < 0.11)
+        );
     }
     #[test]
     fn connected_faces_weld_and_bound_skirts() {

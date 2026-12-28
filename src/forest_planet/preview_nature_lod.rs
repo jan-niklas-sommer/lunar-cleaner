@@ -1,0 +1,199 @@
+//! Camera-driven detail levels for the 44 cozy nature families.
+//!
+//! A plant is one stable root carrying name, placement and icicles. Its GLB
+//! scene hangs below it as a child, so changing detail never touches layout,
+//! collision or the deterministic random stream. The next level is loaded and
+//! classified while hidden and only then swapped in, without an empty frame.
+use bevy::{prelude::*, world_serialization::WorldAssetRoot};
+
+/// Small and quick to load, so the whole forest stands before detail arrives.
+const FIRST_LOD: usize = 2;
+/// Farthest camera distance in metres for LOD0 and LOD1 at plant size 1.
+const TREE_RANGE: [f32; 2] = [15., 42.];
+const PLANT_RANGE: [f32; 2] = [8., 24.];
+/// A level is kept until the camera is this much farther than its range.
+const HYSTERESIS: f32 = 1.12;
+const SWITCHES_PER_FRAME: usize = 6;
+
+/// Set by the snow collector once the caps sit on the active level and removed
+/// on every switch, so snow always follows the leaves actually on screen.
+#[derive(Component)]
+pub struct SnowDerived;
+
+#[derive(Component)]
+pub struct NaturePlant {
+    pub stem: &'static str,
+    pub tree: bool,
+    /// Level on screen and its scene entity.
+    pub active: (usize, Entity),
+    pending: Option<(usize, Entity)>,
+}
+#[derive(Component)]
+struct NatureScene;
+
+pub fn path(stem: &str, lod: usize) -> String {
+    format!("forest/claude/nature/{stem}_lod{lod}.glb")
+}
+
+fn wanted(distance: f32, range: [f32; 2], current: usize) -> usize {
+    let limit = |lod: usize| range[lod] * if current <= lod { HYSTERESIS } else { 1. };
+    (0..2).find(|&lod| distance <= limit(lod)).unwrap_or(2)
+}
+
+fn scene(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    root: Entity,
+    stem: &str,
+    lod: usize,
+    visibility: Visibility,
+) -> Entity {
+    commands
+        .spawn((
+            Name::new(format!("Nature scene LOD{lod}")),
+            NatureScene,
+            super::model_root(assets, path(stem, lod)),
+            Transform::IDENTITY,
+            visibility,
+            ChildOf(root),
+        ))
+        .id()
+}
+
+pub fn spawn(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    name: String,
+    stem: &'static str,
+    tree: bool,
+    transform: Transform,
+) -> Entity {
+    let root = commands
+        .spawn((Name::new(name), transform, Visibility::Inherited))
+        .id();
+    let first = scene(
+        commands,
+        assets,
+        root,
+        stem,
+        FIRST_LOD,
+        Visibility::Inherited,
+    );
+    commands.entity(root).insert(NaturePlant {
+        stem,
+        tree,
+        active: (FIRST_LOD, first),
+        pending: None,
+    });
+    root
+}
+
+/// The level is on screen only after its meshes exist and carry the local
+/// frost material; a plain StandardMaterial would flash up unfrosted.
+fn ready(
+    scene: Entity,
+    children: &Query<&Children>,
+    meshes: &Query<Has<MeshMaterial3d<StandardMaterial>>, With<Mesh3d>>,
+) -> bool {
+    let mut any = false;
+    for e in children.iter_descendants(scene) {
+        match meshes.get(e) {
+            Ok(true) => return false,
+            Ok(false) => any = true,
+            Err(_) => {}
+        }
+    }
+    any
+}
+
+fn select(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    camera: Query<&GlobalTransform, With<Camera3d>>,
+    mut plants: Query<(Entity, &GlobalTransform, &mut NaturePlant), With<SnowDerived>>,
+    children: Query<&Children>,
+    meshes: Query<Has<MeshMaterial3d<StandardMaterial>>, With<Mesh3d>>,
+    mut visible: Query<&mut Visibility, With<NatureScene>>,
+) {
+    let Some(eye) = camera.iter().next().map(GlobalTransform::translation) else {
+        return;
+    };
+    let mut started = 0;
+    for (root, at, mut plant) in &mut plants {
+        let size = at.scale().x.max(0.01);
+        let distance = at.translation().distance(eye) / size;
+        let range = if plant.tree { TREE_RANGE } else { PLANT_RANGE };
+        let lod = wanted(distance, range, plant.active.0);
+        if let Some((next, entity)) = plant.pending {
+            if next != lod {
+                // The camera turned back before the level was needed.
+                commands.entity(entity).despawn();
+                plant.pending = None;
+            } else if ready(entity, &children, &meshes) {
+                if let Ok(mut v) = visible.get_mut(entity) {
+                    *v = Visibility::Inherited;
+                }
+                commands.entity(plant.active.1).despawn();
+                commands.entity(root).remove::<SnowDerived>();
+                plant.active = (next, entity);
+                plant.pending = None;
+            }
+        } else if lod != plant.active.0 && started < SWITCHES_PER_FRAME {
+            started += 1;
+            let entity = scene(
+                &mut commands,
+                &assets,
+                root,
+                plant.stem,
+                lod,
+                Visibility::Hidden,
+            );
+            plant.pending = Some((lod, entity));
+        }
+    }
+}
+
+/// One line whenever the distribution settles, as evidence for proof runs.
+fn report(plants: Query<&NaturePlant>, mut last: Local<[usize; 3]>, mut quiet: Local<bool>) {
+    let mut counts = [0usize; 3];
+    for p in &plants {
+        if p.pending.is_some() {
+            *quiet = false;
+            return;
+        }
+        counts[p.active.0] += 1;
+    }
+    if !*quiet && counts != *last && counts.iter().sum::<usize>() > 0 {
+        info!(
+            "FOREST_NATURE_LODS active_lod0={} lod1={} lod2={}",
+            counts[0], counts[1], counts[2]
+        );
+        *last = counts;
+    }
+    *quiet = true;
+}
+
+pub struct NatureLodPlugin;
+impl Plugin for NatureLodPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, (select, report).chain());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn detail_follows_distance_with_hysteresis() {
+        assert_eq!(wanted(3., TREE_RANGE, 2), 0);
+        assert_eq!(wanted(30., TREE_RANGE, 2), 1);
+        assert_eq!(wanted(90., TREE_RANGE, 0), 2);
+        // Just outside the range: approaching stays coarse, leaving stays fine.
+        assert_eq!(wanted(15.5, TREE_RANGE, 1), 1);
+        assert_eq!(wanted(15.5, TREE_RANGE, 0), 0);
+        assert_eq!(wanted(43., TREE_RANGE, 2), 2);
+        assert_eq!(wanted(43., TREE_RANGE, 1), 1);
+        // A jump from full detail past both limits lands on the coarse level.
+        assert_eq!(wanted(200., PLANT_RANGE, 0), 2);
+    }
+}
