@@ -1207,8 +1207,8 @@
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1219,8 +1219,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Bind same canonical session solo object heat path and authenticated object visual wire (dependency slot4) to single session checkpoint/marks, true save/rejoin/host guest CPU proof, no native entry edits",
-      "updated": "2026-12-28T21:20:46+00:00"
+      "note": "Actual combined solo/host GLB TCP save/rejoin CPU green; commits preserved in isolated feature, integration pending. Owner now prioritizes permanent asset testfield",
+      "updated": "2026-12-28T21:58:15+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1410,6 +1410,71 @@
       ],
       "note": "Exact 69bd575a native build+661 asset stage verified; visible single launch actual Homebase life and fleet ready, footstep logs; app closed after observed user input, user asked whether deliberate. Desktop starter created; subjective full native review pending",
       "updated": "2026-12-28T21:53:56+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-ENTRY",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_asset_testfield.rs",
+        "docs/abnahme/E286.md"
+      ],
+      "note": "Native actual begehbar organized asset rows, labels, simple WASD and flight/teleport, use shared catalog+snow/shell/cap modules, no production world edits",
+      "updated": "2026-12-28T21:58:17+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-CATALOG",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_testfield_catalog.py",
+        "docs/abnahme/E286-catalog.md"
+      ],
+      "note": "Exact latest verified stage manifest, select one canonical LOD0 all current asset families grouped rows, real model bounds and spacing, avoid old duplicates, produce JSON",
+      "updated": "2026-12-28T21:58:18+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-SNOW",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/asset_testfield_snow.rs",
+        "docs/abnahme/E286-snow.md"
+      ],
+      "note": "Small repeatable native snow and ice lake test using existing canonical FrostSurface/real opaque contour and melt/reset; shared actual input",
+      "updated": "2026-12-28T21:58:19+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-SHELL",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/asset_testfield_shell.rs",
+        "docs/abnahme/E286-shell.md"
+      ],
+      "note": "Paired actual authored frost model shells on house/prop rows with opaque local shrink retrieve actual visible geometry, reset, no world ledger",
+      "updated": "2026-12-28T21:58:20+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-VEGETATION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/asset_testfield_vegetation.rs",
+        "docs/abnahme/E286-vegetation.md"
+      ],
+      "note": "Reuse actual vegetation cap geometry on arranged current original trees, local shrink and exact reset, no old assets or production edits",
+      "updated": "2026-12-28T21:58:21+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-PACKAGE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E286-package.md"
+      ],
+      "note": "Stage actual latest verified native test assets and build single separate example, package launcher, root visible launch only",
+      "updated": "2026-12-28T21:58:22+00:00"
     }
   ],
   "acks": [
@@ -1487,5 +1552,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:53:59+00:00"
+  "reported_at": "2026-12-28T21:58:23+00:00"
 }
