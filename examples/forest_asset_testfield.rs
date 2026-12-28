@@ -13,24 +13,27 @@ mod preview_snow_coverage;
 
 use asset_testfield_shell::{TestShellBaseRoot, TestShellRoot};
 use asset_testfield_snow::TestFieldSnowConfig;
-#[path = "../src/forest_planet/asset_testfield_tools.rs"]
-mod asset_testfield_tools;
 #[path = "../src/forest_planet/asset_testfield_fleet.rs"]
 mod asset_testfield_fleet;
+#[path = "../src/forest_planet/asset_testfield_tools.rs"]
+mod asset_testfield_tools;
+#[path = "../src/studio/cozy_hud/mod.rs"]
+mod cozy_hud;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
 #[path = "../src/forest_planet/tool_vfx/runtime.rs"]
 mod tool_vfx;
-#[path = "../src/studio/cozy_hud/mod.rs"]
-mod cozy_hud;
-use asset_testfield_fleet::{TestFieldFleet, TestFieldVehicle, FleetInput};
-use asset_testfield_tools::{TestFieldToolCollider,TestFieldToolInput};
+use asset_testfield_fleet::{FleetInput, TestFieldFleet, TestFieldVehicle};
+use asset_testfield_tools::{TestFieldToolCollider, TestFieldToolInput};
 use asset_testfield_vegetation::TestVegetationRoot;
 use bevy::{
     app::AppExit,
     asset::AssetPlugin,
     gltf::GltfAssetLabel,
-    input::{InputSystems, mouse::{AccumulatedMouseMotion,AccumulatedMouseScroll}},
+    input::{
+        InputSystems,
+        mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
+    },
     prelude::*,
     window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow},
     world_serialization::{WorldAssetRoot, WorldInstance, WorldInstanceSpawner},
@@ -218,8 +221,10 @@ fn main() -> AppExit {
     asset_testfield_snow::install(&mut app);
     asset_testfield_shell::install(&mut app);
     asset_testfield_vegetation::install(&mut app);
-    asset_testfield_fleet::install(&mut app, &root,bounds).expect("aktuelle Fahrzeugprofile und Gelenke");
-    asset_testfield_tools::install(&mut app, root.clone()).expect("original equipment, hands and HUD");
+    asset_testfield_fleet::install(&mut app, &root, bounds)
+        .expect("aktuelle Fahrzeugprofile und Gelenke");
+    asset_testfield_tools::install(&mut app, root.clone())
+        .expect("original equipment, hands and HUD");
     app.run()
 }
 fn glb(assets: &AssetServer, path: &str) -> WorldAssetRoot {
@@ -292,7 +297,9 @@ fn setup(
                 transform,
                 ChildOf(parent),
             ));
-            if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) { base.insert(vehicle); }
+            if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
+                base.insert(vehicle);
+            }
             if e.vegetation {
                 base.insert(TestVegetationRoot {
                     path: e.path.clone(),
@@ -315,7 +322,9 @@ fn setup(
                 glb(&assets, &e.path),
                 transform,
             ));
-            if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) { base.insert(vehicle); }
+            if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
+                base.insert(vehicle);
+            }
             if e.vegetation {
                 base.insert(TestVegetationRoot {
                     path: e.path.clone(),
@@ -365,7 +374,7 @@ fn controls(
     mut camera: Single<&mut Transform, With<FieldCamera>>,
     mut tool: ResMut<TestFieldToolInput>,
     mut fleet: ResMut<TestFieldFleet>,
-    mut vehicles: Query<(Entity,&mut Transform,&mut TestFieldVehicle),Without<FieldCamera>>,
+    mut vehicles: Query<(Entity, &mut Transform, &mut TestFieldVehicle), Without<FieldCamera>>,
 ) {
     let dt = time.delta_secs().clamp(0., 0.1);
     let captured_click =
@@ -416,17 +425,30 @@ fn controls(
             });
         }
     }
-    let axis = |positive, negative| (keys.pressed(positive) as i32 - keys.pressed(negative) as i32) as f32;
-    let vehicle_frame = asset_testfield_fleet::tick(&mut fleet,&mut vehicles,&mut camera,FleetInput {
-        dt_s:dt, enabled:inspector.captured && window.focused,
-        interact: window.focused && keys.just_pressed(KeyCode::KeyE),
-        drive:axis(KeyCode::KeyW,KeyCode::KeyS), steer:axis(KeyCode::KeyD,KeyCode::KeyA),
-        climb:axis(KeyCode::Space,KeyCode::ControlLeft), camera_delta:motion.delta,
-        leave_for_teleport:teleport.is_some() || keys.just_pressed(KeyCode::Home),
-        return_home:window.focused && keys.just_pressed(KeyCode::KeyT),
-        ..default()
-    });
-    if vehicle_frame.exited { inspector.yaw=0.; inspector.pitch=-0.07; inspector.flying=false; }
+    let axis =
+        |positive, negative| (keys.pressed(positive) as i32 - keys.pressed(negative) as i32) as f32;
+    let vehicle_frame = asset_testfield_fleet::tick(
+        &mut fleet,
+        &mut vehicles,
+        &mut camera,
+        FleetInput {
+            dt_s: dt,
+            enabled: inspector.captured && window.focused,
+            interact: window.focused && keys.just_pressed(KeyCode::KeyE),
+            drive: axis(KeyCode::KeyW, KeyCode::KeyS),
+            steer: axis(KeyCode::KeyD, KeyCode::KeyA),
+            climb: axis(KeyCode::Space, KeyCode::ControlLeft),
+            camera_delta: motion.delta,
+            leave_for_teleport: teleport.is_some() || keys.just_pressed(KeyCode::Home),
+            return_home: window.focused && keys.just_pressed(KeyCode::KeyT),
+            ..default()
+        },
+    );
+    if vehicle_frame.exited {
+        inspector.yaw = 0.;
+        inspector.pitch = -0.07;
+        inspector.flying = false;
+    }
     if let Some(i) = teleport {
         inspector.zone = i;
         camera.translation = Vec3::from_array(catalog.zones[i].center);
@@ -465,13 +487,13 @@ fn controls(
     }
     let [xmin, xmax, zmin, zmax] = catalog.ground_bounds;
     if !vehicle_frame.camera_owned {
-    camera.translation.x = camera.translation.x.clamp(xmin + 0.6, xmax - 0.6);
-    camera.translation.z = camera.translation.z.clamp(zmin + 0.6, zmax - 0.6);
-    camera.translation.y = if inspector.flying {
-        camera.translation.y.clamp(0.35, 48.)
-    } else {
-        EYE_M
-    };
+        camera.translation.x = camera.translation.x.clamp(xmin + 0.6, xmax - 0.6);
+        camera.translation.z = camera.translation.z.clamp(zmin + 0.6, zmax - 0.6);
+        camera.translation.y = if inspector.flying {
+            camera.translation.y.clamp(0.35, 48.)
+        } else {
+            EYE_M
+        };
     }
     let pos = camera.translation;
     if let Some((i, _)) = catalog.zones.iter().enumerate().min_by(|(_, a), (_, b)| {
@@ -485,15 +507,25 @@ fn controls(
         inspector.pitch.sin(),
         inspector.yaw.cos() * inspector.pitch.cos(),
     );
-    if !vehicle_frame.camera_owned { camera.rotation = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation; }
+    if !vehicle_frame.camera_owned {
+        camera.rotation = Transform::IDENTITY.looking_to(direction, Vec3::Y).rotation;
+    }
     *tool = TestFieldToolInput {
-        eye: *camera,
+        eye: **camera,
         equipped: inspector.captured && window.focused && !vehicle_frame.camera_owned,
-        held: inspector.captured && window.focused && mouse.pressed(MouseButton::Left) && !captured_click && !vehicle_frame.camera_owned,
+        held: inspector.captured
+            && window.focused
+            && mouse.pressed(MouseButton::Left)
+            && !captured_click
+            && !vehicle_frame.camera_owned,
         reset: window.focused && keys.just_pressed(KeyCode::KeyR),
-        cycle: if window.focused && !vehicle_frame.camera_owned { scroll.delta.y.signum() as i32 } else { 0 },
+        cycle: if window.focused && !vehicle_frame.camera_owned {
+            scroll.delta.y.signum() as i32
+        } else {
+            0
+        },
         dt_s: dt,
-        viewport: Vec2::new(window.width(),window.height()),
+        viewport: Vec2::new(window.width(), window.height()),
         ..default()
     };
 }
@@ -535,7 +567,9 @@ fn hud(
         catalog.zones.len(),
         live,
         catalog.expected_roots(),
-        if fleet.active() { fleet.status() } else if inspector.flying {
+        if fleet.active() {
+            fleet.status()
+        } else if inspector.flying {
             "Inspektionsflug".into()
         } else {
             "Zu Fuß".into()
