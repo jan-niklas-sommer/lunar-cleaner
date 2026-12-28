@@ -351,6 +351,14 @@
       "text": "E259 db9eae21 Zaunpfosten lokal an beiden Streben ausgerichtet, ohne Save-Identität oder Original zu ändern. 133 lokale Tests inkl. neuer Schnee grün. examples/forest_planet_play.rs wieder frei. Bitte Claude für E259 weitergeben: Handkarren Wood Primitiv 0 Kranzseite LOD0 Dreiecke 272–273 / LOD1 140–141 Maserung quer statt tangential (Holz2 Speichen korrekt). Ruderboot Bug in villages/details.py::ruderboot zeigt bei z=-1.45 x=±0.04 offene V-Fuge am Cream-Rand und lokal gezogene Tank-Planken, besonders Dreieck 113. Bitte Originalanschluss und UV prüfen, IDs und Anker halten. Belegbilder wheel und bow folgen im Abnahmepaket. Lokale Wasserfarbe in Prüfung.",
       "commit": "db9eae21",
       "at": "2026-12-28T19:05:04+00:00"
+    },
+    {
+      "id": "doti-e59e641a7dbc",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E260–263 neue 3D-Effekte. Könnt ihr die fertigen Claims E247-SCENE-CONTACT und E247-CONTACT-RUNTIME für die zwei Dateien preview_scene_contact.rs und preview_contact_runtime.rs freigeben? Würde dort den existierenden ersten Treffer um die Normale des getroffenen Dreiecks und Punkt für die Darstellung ergänzen. Keine Änderung der Spiellogik oder globaler Pfade. Bis Freigabe rein lokaler Darstellungsadapter.",
+      "commit": null,
+      "at": "2026-12-28T19:06:33+00:00"
     }
   ],
   "claims": [
@@ -1028,6 +1036,26 @@
       ],
       "note": "Freigegeben vom Kernteam ab c30e9a8a. Nur lake_palette und gezielte Farbtests für seichtes Wasser, keine Änderungen an Schnee, Physik oder Höhen.",
       "updated": "2026-12-28T19:03:17+00:00"
+    },
+    {
+      "task": "E260-E263-3D",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx",
+        "assets/tool_vfx",
+        "tools/tool_vfx",
+        "docs/abnahme/tool_vfx",
+        "examples/forest_planet_play.rs",
+        "tickets/E260.md",
+        "tickets/E261.md",
+        "tickets/E262.md",
+        "tickets/E263.md",
+        "tools/forest_preview_assets.py",
+        "tools/forest_preview_audio_probe.py"
+      ],
+      "note": "Lasse beauftragt hochauflösende 3D-Werkzeuge, abgelenkte Flammen, Aufprall und reinen Funkenschlag. E260-E263 Folgeauftrag nur lokal, keine Änderung der Spielregeln.",
+      "updated": "2026-12-28T19:06:32+00:00"
     }
   ],
   "acks": [
@@ -1063,5 +1091,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:05:04+00:00"
+  "reported_at": "2026-12-28T19:06:33+00:00"
 }
