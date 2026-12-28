@@ -1,0 +1,142 @@
+{
+  "v8": {
+    "title": "Big Block V8 Rev",
+    "author": "Henaway",
+    "source": "https://freesound.org/s/127980/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7N7Z8EC7VKRVJETSMY33T",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 3168,
+    "frames": 84960,
+    "sha256": "e4c14abf9ec3fdc290ce05c60470e1142c9a71796b85842c93d9897cba4ac920"
+  },
+  "rev": {
+    "title": "Engine revving starter side",
+    "author": "soundman9826",
+    "source": "https://freesound.org/s/410143/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7N6VDE72SHZ63VX9CSHQQ",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 114720,
+    "frames": 84000,
+    "sha256": "e0efbb9f27a8b851f02cf1e786802197bf4f25dea4df124c06c7a49b4c7225cb"
+  },
+  "start": {
+    "title": "Car start starter side",
+    "author": "soundman9826",
+    "source": "https://freesound.org/s/410139/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z769TSE39SYNKE3NGMHNKS",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 100560,
+    "frames": 76800,
+    "sha256": "23eafee105fd4ef8f00e5ce59d4b8804faea9660e33230be1858f889fd42f6cb"
+  },
+  "crank": {
+    "title": "Diesel engine start",
+    "author": "ElGeorgia",
+    "source": "https://freesound.org/s/241756/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z68FT4FN0SJSNKB5V2NCHJ",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 10368,
+    "frames": 100800,
+    "sha256": "bb38071eb700c42d5b5f3c912640ba184d22919bd29dbe6e95b6c308a0ac2f8f"
+  },
+  "tick": {
+    "title": "Engine idle loop 2",
+    "author": "RichieMcMullen",
+    "source": "https://freesound.org/s/386792/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z76GFQEQZARSP7RDFCQRER",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 80688,
+    "frames": 223200,
+    "sha256": "d4c57307fd8d475312d4a1f5bcf6ec0f786817ec97775e80ad109aa8c2d59451"
+  },
+  "diesel": {
+    "title": "Diesel engine 1",
+    "author": "Sandermotions",
+    "source": "https://freesound.org/s/328615/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7JN3RFPZBW2XTRTDNWDNN",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 70080,
+    "frames": 249600,
+    "sha256": "22528752a2ea4d11bcc7c17789a083685028b702e462d9999afc8e32b5088cfd"
+  },
+  "shift": {
+    "title": "Column Gear Select Down (mono)",
+    "author": "E-Audio",
+    "source": "https://freesound.org/s/118242/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z76DZSEDJV48N8DFCG2ECG",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 144,
+    "frames": 17760,
+    "sha256": "f06a3668e3ec7938203c0504df200dd826c3cae4574acbcd8fe9b225f02e1a35"
+  },
+  "lever": {
+    "title": "Column Gear Select Up (mono)",
+    "author": "E-Audio",
+    "source": "https://freesound.org/s/118243/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z76E0JF3PVZDSE6D05GCK9",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 576,
+    "frames": 32640,
+    "sha256": "fec40889043adf8763d40b82f86f42a9aea32f9a5627d428c9782a0f29a4f58d"
+  },
+  "prop": {
+    "title": "A small propeller plane",
+    "author": "straget",
+    "source": "https://freesound.org/s/403316/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7JHAJFYPAB9RKTBNFQ88P",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 159360,
+    "frames": 220800,
+    "sha256": "77d078d445996bf5f317ad74f308b0d51a35c9be25c62d92db60b18cfcaf7f52"
+  },
+  "fuselage": {
+    "title": "Airplane inside ambient- cessna 414. condenser",
+    "author": "Daveshu88",
+    "source": "https://freesound.org/s/325845/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7RXYGFW3BSENDMVDX2R57",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 48000,
+    "frames": 227040,
+    "sha256": "d519d6193e178a93e8e4377a37d4ea82fd43a56a79b8385153f9aef85d32cfa0"
+  },
+  "fan": {
+    "title": "Exhaust Fan",
+    "author": "amy2018",
+    "source": "https://freesound.org/s/415925/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7VGGVET7B6R252E0MCDED",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 41280,
+    "frames": 228000,
+    "sha256": "c576500b727152e2b280f6612bc1287fa11f2c7e4043bd7ed44a077d41ad24a2"
+  },
+  "cushion": {
+    "title": "Hovercraft Loop",
+    "author": "qubodup",
+    "source": "https://freesound.org/s/187684/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z76PKCF22BEK3073KYNDX3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 53280,
+    "frames": 253440,
+    "sha256": "be3d4972d70ad16867412bc550ccfbb5a4db4acc7a85845e9772d61a5987de2a"
+  },
+  "turbine": {
+    "title": "Idle F-22 Jet Plane",
+    "author": "qubodup",
+    "source": "https://freesound.org/s/187734/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7JCE2EEYV6DFSVPRGT8SZ",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 106560,
+    "frames": 257760,
+    "sha256": "0c4e0060c81bbfd44433641d72c6242eb44f85a602365bdb960b7c55a3f6ab4e"
+  },
+  "relay": {
+    "title": "Electricity 1",
+    "author": "PureAudioNinja",
+    "source": "https://freesound.org/s/341609/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7G0GCFH9VWXF6EV7H0P0P",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 25920,
+    "frames": 92160,
+    "sha256": "5db4608948300a5082a5f04aa382bffdb801d7888a70f72ca1af0710b3c574f6"
+  }
+}

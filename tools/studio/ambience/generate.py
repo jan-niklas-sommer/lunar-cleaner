@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
-"""E180 original, non-musical acoustic beds; deterministic circular DSP.
-No recordings, sample libraries, synthesis of music or external downloads.
-Two already licensed project wind textures are reused without modifying them.
+"""E180 environment beds. Four CC0 field-recording collages and circular FFT.
+Use the five project WAVs plus the cut-outs documented at the assets.
 """
+import sys
 import argparse, hashlib, json, math, wave
 from pathlib import Path
 import numpy as np
@@ -10,7 +9,31 @@ import numpy as np
 RATE=48000
 ROOT=Path(__file__).resolve().parents[3]
 OUT=ROOT/"assets/studio/ambience"
+sys.path.insert(0,str(ROOT/"assets/audio"))
+from field_dsp import Library, eq, wrap
+
+library=Library(OUT/"foley")
+
+
+def air_layer(name,n,cycles,speed,lo,hi,offset=0):
+    """Layer independently moving parcels of air. Repeat at a whole number
+    of turns per bed without rounding the seven forest cycles' frame count.
+    Crossfades occur inside the recording, never through silence.
+    """
+    take=library[name]
+    length=n//cycles
+    segment=wrap(take,length,speed,offset,min(.63,.12*length/RATE))
+    x=np.interp(np.arange(n)*(cycles*length/n),np.arange(length),segment,period=length)
+    return unit_air(eq(x,lo,hi))
+
+
+def unit_air(x):
+    # Soften wind-buffeted microphone peaks before mixing the distant bed.
+    return normal(np.tanh(.53*normal(x)))
+
+
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+def text_sha(p): return hashlib.sha256(p.read_text(encoding="utf-8").encode("utf-8")).hexdigest()
 def db(x): return round(20*math.log10(max(float(x),1e-12)),3)
 def rms(x): return float(np.sqrt(np.mean(np.asarray(x,dtype=np.float64)**2)))
 def normal(x): return (x-x.mean())/max(rms(x),1e-12)
@@ -53,27 +76,39 @@ def ice():
     base=.61*spectral(120,n,62,440,-.22)+.27*spectral(121,n,215,2300,-.24)
     breath=.14*spectral(122,n,1450,5800,-.25)*slow(126,n,.43,.70)
     existing=.18*project_texture("audio/world/wind.wav",n,125,1550)*slow(124,n,.28,.60)
-    return (base+breath+existing)*slow(123,n,.41,.42)+cyclic_impulses(128,n,8,450,1900)
+    gust=air_layer("gust",n,3,.871,54,1320,.21)*slow(126,n,.16,.47)
+    drift=air_layer("wind",n,2,1.138,150,1770,.1)
+    return (.63*base+.68*breath+existing+.44*gust+.27*drift)*slow(123,n,.31,.30)+cyclic_impulses(128,n,8,450,1900)
 def hangar():
     n=RATE*16
     air=.66*spectral(513,n,28,185,-.19)+.23*spectral(514,n,100,430,-.18)
     # Diffuse duct flow and a distant irregular broadband resonance, not a tone.
     duct=.18*spectral(515,n,76,290,-.03)*slow(516,n,.7,.25)
     roof=.08*spectral(517,n,310,900,-.2)*slow(518,n,.34,.57)
-    return (air+duct+roof)*slow(519,n,.38,.20)+cyclic_impulses(520,n,4,125,420)
+    fan=air_layer("vent",n,2,.646,48,395,.18)
+    # A short early reflection and a filtered shadow from across the ceiling.
+    far=air_layer("vent",n,3,.893,174,795,.34)
+    duct+=.46*fan+.16*np.roll(fan,1650)+.125*far
+    return (.7*air+duct+roof)*slow(519,n,.25,.13)+cyclic_impulses(520,n,4,125,420)
 def forest():
     n=7*len(load("audio/ice_layers/forest_wind.wav"))
     canopy=.42*spectral(817,n,86,530,-.24)
     leaves=.45*spectral(818,n,480,3100,-.16)*slow(819,n,.63,.40)
     twigs=.10*spectral(820,n,1780,6300,-.10)*slow(821,n,1.30,.65)
     original=.17*project_texture("audio/ice_layers/forest_wind.wav",n,185,4200)*slow(822,n,.34,.64)
-    return (canopy+leaves+twigs+original)*slow(823,n,.41,.35)+cyclic_impulses(824,n,15,640,4200)
+    branches=air_layer("trees",n,2,.98,72,1770,.66)
+    rustle=air_layer("leaves",n,3,.94,425,7210,.40)
+    field=.53*branches*slow(825,n,.33,.31)+.33*rustle*slow(826,n,.54,.43)
+    return (.45*canopy+.33*leaves+twigs+original+field)*slow(823,n,.41,.23)+cyclic_impulses(824,n,13,640,4200)
 def storm():
     n=RATE*22
     pressure=.52*spectral(910,n,36,350,-.25)*slow(911,n,.53,.42)
     shear=.32*spectral(912,n,180,1850,-.19)*slow(913,n,.88,.62)
     grains=.25*spectral(914,n,980,6500,-.05)*slow(915,n,2.1,.64)
-    return (pressure+shear+grains)*slow(916,n,.48,.54)+cyclic_impulses(917,n,36,970,6100)
+    front=air_layer("howl",n,3,.812,52,2160,.13)*slow(918,n,.27,.68)
+    back=air_layer("wind",n,2,.778,44,1300,.9)
+    blast=air_layer("gust",n,4,1.013,860,7200,.14)
+    return (pressure+.64*shear+.8*grains+.52*front+.32*back+.24*blast)*slow(916,n,.35,.48)+cyclic_impulses(917,n,36,970,6100)
 def save(p,x,rms_db):
     x=normal(x)*10**(rms_db/20)
     # Natural bounded crest; conservative soft saturation, no limiter pumping.
@@ -103,6 +138,8 @@ def main():
     result={"schema":1,"license":"CC0-1.0, insofar as own project-generated rights exist",
             "source":"tools/studio/ambience/generate.py","generator_sha256":sha(Path(__file__)),
             "sample_rate_hz":RATE,"channels":1,"bits":16,"numpy":np.__version__,
+            "field_index_sha256":text_sha(OUT/"foley/sources.json"),
+            "field_dsp_sha256":text_sha(ROOT/"assets/audio/field_dsp.py"),
             "project_sources":[{"asset":k,"sha256":sha(ROOT/"assets"/k)} for k in sources],
             "layers":rows}
     (args.out/"manifest.json").write_text(json.dumps(result,indent=2)+"\n",encoding="utf-8")
