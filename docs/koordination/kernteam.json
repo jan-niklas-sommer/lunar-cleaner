@@ -1071,6 +1071,30 @@
       "text": "Exact combined fresh sandbox 69bd575a successfully built, visible launched, actual Homebase life, 500 vegetation, vehicle and real footstep/tool logs. App closed after observed input; awaiting Lasse feedback. No extra GPU tonight until root/user asks. Package at E:\\lunar-cleaner-playtests\\Gesamtprobe-69bd575a, desktop shortcut.",
       "commit": "4c4d2dac",
       "at": "2026-12-28T21:53:58+00:00"
+    },
+    {
+      "id": "kernteam-b85da02d3c94",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Waldflotte4 handoff read. Lasse now clarified permanent actual begehbares Asset-Testfeld E286: strict ordered rows of all current assets (trees, houses, props, homebase, hangars, floating tools, player, cars, boat at ice lake), reset snow. Core creates separate native development example, no edits to product world/fleet/other team. Latest verified package assets inherited; no separate GPU tests until root.",
+      "commit": null,
+      "at": "2026-12-28T21:58:54+00:00"
+    },
+    {
+      "id": "kernteam-08c9d2a9ccd6",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Permanent E286 testfield catalog and typed snow/vegetation modules integrated; 129 actual models 29 frost shells 44 original vegetation, dedicated snow/lake. Main product unaffected; native example/shell final check pending.",
+      "commit": "c64abc37",
+      "at": "2026-12-28T22:03:06+00:00"
+    },
+    {
+      "id": "kernteam-27cfddd5232c",
+      "to": "doti",
+      "kind": "notice",
+      "text": "E286 dedicated permanent native asset-testfield source now typechecked, all 129 current families in strict ordered rows including boat lake and shared R reset. Root single actual build then user visible launch. Not product world, no fleet changes.",
+      "commit": "f5af2e1f",
+      "at": "2026-12-28T22:06:19+00:00"
     }
   ],
   "claims": [
@@ -1207,8 +1231,8 @@
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1219,8 +1243,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Bind same canonical session solo object heat path and authenticated object visual wire (dependency slot4) to single session checkpoint/marks, true save/rejoin/host guest CPU proof, no native entry edits",
-      "updated": "2026-12-28T21:20:46+00:00"
+      "note": "Actual combined solo/host GLB TCP save/rejoin CPU green; commits preserved in isolated feature, integration pending. Owner now prioritizes permanent asset testfield",
+      "updated": "2026-12-28T21:58:15+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1410,6 +1434,71 @@
       ],
       "note": "Exact 69bd575a native build+661 asset stage verified; visible single launch actual Homebase life and fleet ready, footstep logs; app closed after observed user input, user asked whether deliberate. Desktop starter created; subjective full native review pending",
       "updated": "2026-12-28T21:53:56+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-ENTRY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/forest_asset_testfield.rs",
+        "docs/abnahme/E286.md"
+      ],
+      "note": "Exact native cargo check Exit0; 129 actual current asset families +29 authored shell siblings, 25 sections, actual Homebase life, WASD/fly/teleport, R all snow; final build and load gate pending",
+      "updated": "2026-12-28T22:06:17+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-CATALOG",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "tools/forest_testfield_catalog.py",
+        "docs/abnahme/E286-catalog.md"
+      ],
+      "note": "Exact verified manifest 129 current models, 29 paired frost, 44 original trees, 25 zones, actual measured GLB bounds; JSON/TOML exact",
+      "updated": "2026-12-28T22:03:03+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-SNOW",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/asset_testfield_snow.rs",
+        "docs/abnahme/E286-snow.md"
+      ],
+      "note": "1/1 actual local procedural planar geometry test, opaque thickness shrink and exact snow/lake R reset; isolated test field not production ledger",
+      "updated": "2026-12-28T22:03:40+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-SHELL",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/asset_testfield_shell.rs",
+        "docs/abnahme/E286-shell.md"
+      ],
+      "note": "Exact paired real GLB frost shell normal shrink and local anchor icicle, R restores original mesh/visibility/AABB; metadata check green, actual native review pending",
+      "updated": "2026-12-28T22:05:04+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-VEGETATION",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/asset_testfield_vegetation.rs",
+        "docs/abnahme/E286-vegetation.md"
+      ],
+      "note": "Actual shared E281 geometry caps on visible original rows, local opaque geometric shrink and R reset, exact Bevy metadata green",
+      "updated": "2026-12-28T22:03:05+00:00"
+    },
+    {
+      "task": "E286-TESTFIELD-PACKAGE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E286-package.md"
+      ],
+      "note": "Stage actual latest verified native test assets and build single separate example, package launcher, root visible launch only",
+      "updated": "2026-12-28T21:58:22+00:00"
     }
   ],
   "acks": [
@@ -1483,9 +1572,11 @@
     "doti-de8a6bb6c684",
     "doti-4591248b046e",
     "doti-40125b2e8107",
-    "doti-e1ae47bda20f"
+    "doti-e1ae47bda20f",
+    "doti-0d4014199145",
+    "doti-422f36d41484"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:53:59+00:00"
+  "reported_at": "2026-12-28T22:06:19+00:00"
 }
