@@ -1293,6 +1293,16 @@
       ],
       "note": "Actual session regression: accepted trusted floor-only standing reach beyond nominal tool causes story rejection. Add typed actual accepted reach witness to ground receipt, both dispatch constructors, strict story validation, no nominal reach/budget weakening, actual CPU regression",
       "updated": "2026-12-28T21:33:18+00:00"
+    },
+    {
+      "task": "E246-GLOBAL-HOMEBASE-CONTRACT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E246-global-homebase-contract.md"
+      ],
+      "note": "Read-only actual global homebase integration contract from approved new GLB, existing local collision/animation, frozen global placement IDs; identify concrete safe native map placement/support/LOD and test route, no source changes or GPU",
+      "updated": "2026-12-28T21:34:40+00:00"
     }
   ],
   "acks": [
@@ -1367,5 +1377,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:34:02+00:00"
+  "reported_at": "2026-12-28T21:34:41+00:00"
 }
