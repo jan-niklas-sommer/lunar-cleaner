@@ -7,8 +7,10 @@ import argparse
 from concurrent.futures import ProcessPoolExecutor
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import runpy
+import struct
 import subprocess
 import sys
 import tempfile
@@ -86,19 +88,44 @@ def variant(name, work):
 # E226 simplification folds narrow features first. Constrain the actual end
 # edges and tyre contact, using the very same position arrays as its simplifier.
 LOCKS = """
+        const farTruck = budget===3000 && basename(process.argv[2])==='unimog.glb';
         if (name==='Front_Heat') {
             let maxX = 0;
             for (let i=0;i<locks.length;i++) maxX=Math.max(maxX,Math.abs(P[3*i]));
             for (let i=0;i<locks.length;i++)
-                if (Math.abs(P[3*i])===maxX) locks[i]|=1;
+                if (Math.abs(P[3*i]) >= maxX - (farTruck ? .020 : 0)) locks[i]|=1;
         }
         if (name.startsWith('Joint_Wheel_')) {
             let lowY=Infinity;
             for (let i=0;i<locks.length;i++) lowY=Math.min(lowY,P[3*i+1]);
-            for (let i=0;i<locks.length;i++)
-                if (P[3*i+1]===lowY) locks[i]|=1;
+            for (let i=0;i<locks.length;i++) {
+                const y = P[3*i+1], z = P[3*i+2];
+                const carcass = (farTruck && y < -.63) ||
+                    (budget===3000 && name==='Joint_Wheel_N' && y < -.294);
+                if (y===lowY || (carcass && Math.abs(z)<.00001)) locks[i]|=1;
+            }
         }
 """
+
+
+def far_truck(source):
+    """Like E226's far rover, fold tread height into the rolling silhouette."""
+    doc, data = source
+    reduced = bytearray(data)
+    for mesh in doc["meshes"]:
+        if not mesh["name"].startswith("Joint_Wheel_"):
+            continue
+        for part in mesh["primitives"]:
+            if doc["materials"][part["material"]]["name"] != "Rubber":
+                continue
+            a = part["attributes"]["POSITION"]
+            start = doc["bufferViews"][doc["accessors"][a]["bufferView"]]["byteOffset"]
+            for i, (x, y, z) in enumerate(lod.read(source, a)):
+                r = math.hypot(y, z)
+                if .61 < r < .65:
+                    k = .48 / .442  # ratio between original tread and carcass
+                    struct.pack_into("<3f", reduced, start + i*12, x, y*k, z*k)
+    return doc, reduced
 
 
 def build(name):
@@ -115,7 +142,8 @@ def build(name):
         for level, budget in enumerate(BUDGETS):
             target = work / f"{name}_lod{level}.glb"
             parts = json.loads((work / str(budget)).read_bytes())
-            target.write_bytes(lod.encode(source, parts, name == "gelaendewagen" and level == 2))
+            model = far_truck(source) if name == "unimog" and level == 2 else source
+            target.write_bytes(lod.encode(model, parts, name == "gelaendewagen" and level == 2))
             lod.check(source, target, budget)
         for target in work.glob("*_lod*.glb"):
             (OUT / target.name).write_bytes(target.read_bytes())
