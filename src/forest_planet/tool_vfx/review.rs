@@ -164,7 +164,7 @@ fn drive(
                 .unwrap();
             at = wet + Vec2::X * 2.;
         }
-        "shade" => at = Vec2::new(-3.1, 21.3),
+        "shade" => at = Vec2::new(-1.3, 18.),
         "slope" => at = Vec2::new(-91., -15.),
         "wall" => {
             let (outside, inside) =

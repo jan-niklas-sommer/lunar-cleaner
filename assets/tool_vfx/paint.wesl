@@ -20,9 +20,16 @@ fn vertex(input: Vertex) -> Stroke {
     let v = decompress_vertex(input, input.instance_index);
     let frame = get_world_from_local(input.instance_index);
     let tag = get_tag(input.instance_index);
-    // Keep the near edge in proportion when looking down a long flame.
-    let taper = select(f32(tag >> 24u) / 255.0, 1.0, (tag >> 24u) == 0u);
-    let local = vec4<f32>(v.position.x, v.position.y*mix(taper, 1.0, v.uv.x), 0.0, 1.0);
+    // Use exact projected depths at the two limits. A minimum width or
+    // an eight-bit depth ratio kinks a long, near-camera strip along the
+    // quad diagonal. In the ego view the sides now stay parallel on screen.
+    var width = 1.0;
+    if (tag >> 24u) == 1u {
+        let a = position_world_to_clip((frame * vec4<f32>(-0.5,0.0,0.0,1.0)).xyz);
+        let b = position_world_to_clip((frame * vec4<f32>( 0.5,0.0,0.0,1.0)).xyz);
+        width = max(mix(a.w, b.w, v.uv.x), 0.0) / max(max(a.w, b.w), 0.00001);
+    }
+    let local = vec4<f32>(v.position.x, v.position.y * width, 0.0, 1.0);
     var out: Stroke;
     out.clip = position_world_to_clip((frame * local).xyz);
     out.uv = v.uv;

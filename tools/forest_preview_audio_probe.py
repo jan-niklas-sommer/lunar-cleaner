@@ -439,7 +439,7 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
     literal(adapter, "decision.stop|=self.voice_started;decision.play=Some(mode);self.voice_started=true;self.global_wait_s=MIN_START_GAP_S;",
             "new receipt has bounded single-voice replacement")
     literal(adapter, "self.impulse_wait_s=MIN_START_GAP_S.max(pulse_sasf64).max(duration_sasf64);",
-            "impulses cannot stack before clip or pulse interval ends")
+            "unattributed observations keep the full impulse guard")
     literal(adapter, "self.global_wait_s=(self.global_wait_s-dt).max(0.0);",
             "global start wait advances monotonically")
     literal(adapter, "self.impulse_wait_s=(self.impulse_wait_s-dt).max(0.0);",

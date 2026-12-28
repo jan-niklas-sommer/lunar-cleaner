@@ -94,13 +94,22 @@ struct Ink {
     tag: u32,
 }
 
-fn tag(row: usize, phase: f32, alpha: f32, taper: f32) -> u32 {
+// The high byte is a discrete shader mode. A quantised depth ratio
+// cannot represent the nearest crouched outlet of a long stroke.
+#[repr(u32)]
+enum ProjectionMode {
+    HeadOn = 0,
+    Ribbon = 1,
+    Billboard = 2,
+}
+
+fn tag(row: usize, phase: f32, alpha: f32, mode: ProjectionMode) -> u32 {
     let v = phase.rem_euclid(1.) * CELLS as f32;
     let byte = |x: f32| (255. * x.clamp(0., 1.)).round() as u32;
     (row * CELLS + v.floor() as usize % CELLS) as u32
         | byte(v.fract()) << 8
         | byte(alpha) << 16
-        | byte(taper) << 24
+        | (mode as u32) << 24
 }
 
 //+X follows the outlet-to-contact segment. +Z must face the viewer so the
@@ -142,7 +151,7 @@ fn ribbon(eye: Transform, s: Stroke) -> Option<Ink> {
             transform: Transform::from_translation(center)
                 .with_rotation(eye.rotation)
                 .with_scale(Vec3::new(size, size, 1.)),
-            tag: tag(row, s.phase, s.opacity, 0.),
+            tag: tag(row, s.phase, s.opacity, ProjectionMode::HeadOn),
         });
     }
     if row >= 10 {
@@ -171,13 +180,12 @@ fn ribbon(eye: Transform, s: Stroke) -> Option<Ink> {
         };
         return Some(Ink {
             transform,
-            tag: tag(row, s.phase, s.opacity, 1.),
+            tag: tag(row, s.phase, s.opacity, ProjectionMode::Billboard),
         });
     }
     let x = delta.try_normalize()?;
     let y = x.cross(a).try_normalize()?;
     let z = x.cross(y);
-    let taper = (da / db.max(0.001)).clamp(0.04, 1.);
     let height = s.width.min((b - a).length() * 1.8);
     let transform = Transform {
         translation: (s.start + s.end) * 0.5,
@@ -186,7 +194,7 @@ fn ribbon(eye: Transform, s: Stroke) -> Option<Ink> {
     };
     Some(Ink {
         transform,
-        tag: tag(row, s.phase, s.opacity, taper),
+        tag: tag(row, s.phase, s.opacity, ProjectionMode::Ribbon),
     })
 }
 
@@ -220,7 +228,12 @@ impl Batch {
                     transform: Transform::from_translation(point)
                         .with_rotation(f.eye.rotation)
                         .with_scale(Vec3::new(size, size * 0.5, 1.)),
-                    tag: tag(SPLASH, age * speed * 2.7, (1. - age / 0.32) * 0.87, 1.),
+                    tag: tag(
+                        SPLASH,
+                        age * speed * 2.7,
+                        (1. - age / 0.32) * 0.87,
+                        ProjectionMode::Billboard,
+                    ),
                 }));
             }
         }
@@ -365,6 +378,33 @@ mod tests {
     }
 
     #[test]
+    fn crouched_long_range_strokes_use_the_projected_ribbon() {
+        let start = Vec3::new(0.064, -0.05, -0.19);
+        let end = Vec3::NEG_Z * 30.;
+        let pose = Stroke {
+            id: "lava_gun",
+            start,
+            end,
+            width: 0.5,
+            phase: 0.2,
+            opacity: 1.,
+        };
+        let ink = ribbon(Transform::IDENTITY, pose).unwrap();
+        assert_eq!(ink.tag >> 24, ProjectionMode::Ribbon as u32);
+        for (u, expected) in [(0., start), (1., end)] {
+            let axis = ink.transform.transform_point(Vec3::new(u - 0.5, 0., 0.));
+            assert!(axis.distance(expected) < 1e-5);
+            // Mirror the vertex projection at both ends of a 30 m view.
+            let w = -axis.z;
+            let tip = ink
+                .transform
+                .transform_point(Vec3::new(u - 0.5, 0.5 * w / -end.z, 0.));
+            let size = (tip.truncate() / -tip.z - axis.truncate() / w).length();
+            assert!((size - pose.width * 0.5 / -end.z).abs() < 1e-5);
+        }
+    }
+
+    #[test]
     fn both_players_fit_even_with_twin_outlets() {
         let frame = Frame {
             id: IDS[6],
@@ -418,7 +458,10 @@ mod tests {
         );
         for row in 0..=SPLASH {
             for phase in [-0.01, 0., 0.4, 1., 1.00001, 881.56] {
-                assert_eq!((tag(row, phase, 1., 1.) & 255) / 12, row as u32);
+                assert_eq!(
+                    (tag(row, phase, 1., ProjectionMode::Billboard) & 255) / 12,
+                    row as u32
+                );
             }
         }
     }
