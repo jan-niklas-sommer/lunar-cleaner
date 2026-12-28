@@ -1,0 +1,5 @@
+running 2 tests
+test preview_persistence::tests::balancing_drift_or_underpaid_ledger_never_mints_on_load ... ok
+test save::tests::atomic_write_uses_own_temp_and_refuses_legacy_or_other_world ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 111 filtered out; finished in 0.18s

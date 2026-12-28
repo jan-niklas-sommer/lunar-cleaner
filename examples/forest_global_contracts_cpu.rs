@@ -36,4 +36,16 @@ mod streaming;
 mod terrain;
 #[path = "../src/forest_planet/thaw.rs"]
 mod thaw;
+#[path = "../src/forest_planet/global_decor_runtime.rs"]
+mod global_decor_runtime;
+#[path = "../src/forest_planet/global_frost_render.rs"]
+mod global_frost_render;
+#[path = "../src/forest_planet/global_gameplay_runtime.rs"]
+mod global_gameplay_runtime;
+#[path = "../src/forest_planet/preview_audio_mix.rs"]
+mod preview_audio_mix;
+#[path = "../src/forest_planet/progression.rs"]
+mod progression;
+#[path = "../src/forest_planet/receipt_regions.rs"]
+mod receipt_regions;
 fn main() {}

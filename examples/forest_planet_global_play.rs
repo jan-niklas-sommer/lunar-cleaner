@@ -1,54 +1,205 @@
-//! E244 global, walkable streaming preview; deliberately separate from the
-//! local E247 gameplay/save prototype. No legacy worlds, no fake gameplay.
+//! Native spherical E244/E247 playable preview with one canonical frost and economy.
+//! Legacy E244 material/proof routes remain explicit, non-gameplay modes.
+//! Standalone globe sessions do not yet persist or join the local preview.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_frost_render.rs"]
+mod global_frost_render;
+#[path = "../src/forest_planet/global_gameplay_runtime.rs"]
+mod global_gameplay_runtime;
+#[path = "../src/forest_planet/global_heat.rs"]
+mod global_heat;
 #[path = "../src/forest_planet/global_masonry.rs"]
 mod global_masonry;
 #[path = "../src/forest_planet/global_material_review.rs"]
 mod global_material_review;
 #[path = "../src/forest_planet/global_materials.rs"]
 mod global_materials;
+#[path = "../src/forest_planet/global_movement.rs"]
+mod global_movement;
+#[path = "../src/forest_planet/global_preview_audio.rs"]
+mod global_preview_audio;
 #[path = "../src/forest_planet/global_streaming_render.rs"]
 mod global_streaming_render;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
+#[path = "../src/audio/pcm.rs"]
+mod pcm;
+#[path = "../src/forest_planet/preview_aim.rs"]
+mod preview_aim;
+#[path = "../src/forest_planet/preview_audio.rs"]
+mod preview_audio;
+#[path = "../src/forest_planet/preview_economy.rs"]
+mod preview_economy;
 #[path = "../src/forest_planet/preview_global_layout.rs"]
 mod preview_global_layout;
 #[path = "../src/forest_planet/preview_global_roads.rs"]
 mod preview_global_roads;
 #[path = "../src/forest_planet/preview_mips.rs"]
 mod preview_mips;
+#[path = "../src/forest_planet/preview_scene_contact.rs"]
+mod preview_scene_contact;
+#[path = "../src/forest_planet/preview_snow_coverage.rs"]
+mod preview_snow_coverage;
 #[path = "../src/forest_planet/preview_streaming_mesh.rs"]
 mod preview_streaming_mesh;
 #[path = "../src/forest_planet/preview_world_placements.rs"]
 mod preview_world_placements;
 #[path = "../src/forest_planet/preview_world_support.rs"]
 mod preview_world_support;
+#[cfg(test)]
+#[path = "../src/forest_planet/progression.rs"]
+mod progression;
+#[cfg(test)]
+#[path = "../src/forest_planet/receipt_regions.rs"]
+mod receipt_regions;
 #[path = "../src/forest_planet/streaming.rs"]
 mod streaming;
 #[path = "../src/forest_planet/terrain.rs"]
 mod terrain;
+#[path = "../src/forest_planet/thaw.rs"]
+mod thaw;
 use bevy::{
     app::AppExit,
     asset::AssetPlugin,
+    audio::AddAudioSource,
     input::mouse::AccumulatedMouseMotion,
     math::{DQuat, DVec3, Mat3},
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
     window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow},
 };
+use global_frost_render::{DirtyFrostTiles, GlobalFrostShell, refine_exact};
+use global_gameplay_runtime::{GlobalGameplayRuntime, RuntimeInput, ShopAction};
+use global_movement::{CameraPose, MovementInput, MovementSettings};
+use global_preview_audio::{
+    GlobalAudioConfig, GlobalAudioCues, GlobalAudioFrame, GlobalPreviewAudio, HeatContact,
+};
 use global_streaming_render::{
-    GlobalStreamBudget, GlobalStreamMaterials, GlobalStreamRender, GlobalStreamingRenderPlugin,
-    GlobalStreamingRenderSet,
+    GlobalStreamBudget, GlobalStreamChunkPart, GlobalStreamMaterials, GlobalStreamRender,
+    GlobalStreamingRenderPlugin, GlobalStreamingRenderSet, StreamSurfaceLayer,
 };
 use layout::{ForestLayout, ForestLayoutSettings, VegetationKind, VillageId};
+use preview_aim::AimRay;
+use preview_economy::ForestEconomy;
 use preview_global_layout::{PatchBasis, PatchBounds, project_patch};
+use preview_scene_contact::{SceneContactQuery, SceneContactTag};
 use preview_streaming_mesh::LocalFrame;
+use preview_streaming_mesh::{ChunkMeshRequest, build_chunk_mesh};
 use preview_world_support::{DoorOpening, WorldSupport};
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::PathBuf,
+    sync::Arc,
+};
+use streaming::ChunkId;
 use terrain::ForestTerrain;
+use thaw::{FINE_FACE_RESOLUTION, FrostSurface, ThawDelta};
 const RADIUS: f64 = 2000.;
 const DECOR_RADIUS: f64 = 140.; // local presentation budget, not game balance
 const DECOR_RECENTER: f64 = 60.;
+const SNOW_M: f64 = 0.15;
+// One additional, bounded CPU mesh stage per active streamer group, never
+// a full planet mesh. Existing earth meshes are not modified or replaced.
+const SNOW_BUILDS_PER_FRAME: usize = 6;
+
+#[derive(Resource)]
+struct GlobePlay {
+    runtime: GlobalGameplayRuntime,
+    frost: FrostSurface,
+    economy: ForestEconomy,
+    dirty: Option<DirtyFrostTiles>,
+    pending: BTreeSet<ChunkId>,
+    snow_ready: bool,
+    revision: u64,
+    total_receipts: u64,
+    zero_receipts: u64,
+    grounded_distance: f64,
+    valid_contact: bool,
+    shop: bool,
+    shop_cursor: usize,
+    status: String,
+    fatal_visual: bool,
+    root: PathBuf,
+}
+impl GlobePlay {
+    fn notice_delta(
+        &mut self,
+        delta: &ThawDelta,
+        stream: &GlobalStreamRender,
+    ) -> Result<(), String> {
+        if delta.changed_cells == 0 {
+            return Ok(());
+        }
+        let changed = DirtyFrostTiles::from_delta(delta)?;
+        let grid = stream.state().grid();
+        let active = stream
+            .state()
+            .residents()
+            .map(|r| r.id())
+            .filter(|id| stream.active_request(*id).is_some())
+            .collect::<Vec<_>>();
+        self.pending
+            .extend(changed.dirty_visible_chunks(grid, &active)?);
+        if let Some(history) = &mut self.dirty {
+            history.merge_delta(delta)?;
+        } else {
+            self.dirty = Some(changed);
+        }
+        self.revision = self
+            .revision
+            .checked_add(1)
+            .ok_or("frost revision overflow")?;
+        Ok(())
+    }
+}
+#[derive(Component)]
+struct SolidSceneRoot;
+#[derive(Resource)]
+struct GlobeSnow {
+    material: Handle<StandardMaterial>,
+    resident: BTreeMap<ChunkId, SnowResident>,
+}
+struct SnowResident {
+    request: ChunkMeshRequest,
+    parent: Entity,
+    part: Option<(Entity, Handle<Mesh>)>,
+    refined: usize,
+    // Original triangle indices of the actual static request. Keeping these
+    // first in the bounded exact build prevents later overlapping receipts
+    // from evicting an already installed clear contour.
+    refined_original: Vec<usize>,
+}
+#[derive(Resource)]
+struct GameplayProof {
+    out: PathBuf,
+    phase: u8,
+    start: Option<f64>,
+    at_phase: f64,
+    first_area: f64,
+    zero_at_first: u64,
+    first_direction: DVec3,
+    first_ground: DVec3,
+    route_previous: DVec3,
+    route_target: DVec3,
+}
+fn movement_settings() -> MovementSettings {
+    MovementSettings {
+        walk_speed_m_s: 3.5,
+        sprint_speed_m_s: 6.,
+        crouch_speed_m_s: 1.5,
+        stand_eye_m: 1.68,
+        crouch_eye_m: 0.43,
+        stand_body_m: 1.74,
+        crouch_body_m: 0.65,
+        gravity_m_s2: 9.81,
+        jump_speed_m_s: 4.5,
+        step_height_m: 0.25,
+        max_dt_s: 0.20,
+        max_substep_s: 0.025,
+        max_substep_distance_m: 0.10,
+        max_pitch_rad: 1.35,
+    }
+}
 #[derive(Resource)]
 struct WorldView {
     terrain: Arc<ForestTerrain>,
@@ -167,74 +318,141 @@ fn main() -> AppExit {
     let start = step_dir(home.direction, tangent(endpoint, home.direction), 10.);
     let first = terrain.ground_position(start).unwrap();
     let frame = LocalFrame::from_radial(first, start).unwrap();
-    App::new()
-        .insert_resource(WorldView {
-            terrain,
-            layout,
-            support: WorldSupport::default(),
-            center: None,
-            entities: Vec::new(),
-            villages: Vec::new(),
-            woody: Vec::new(),
-        })
-        .insert_resource(Pilot {
-            dir: start,
-            heading: tangent(home.direction, start),
-            pitch: -0.07,
-            captured: false,
-            frame,
-            distance: 0.,
-        })
-        .insert_resource(GlobalProof {
-            out: proof,
-            home: home.direction,
-            route_end: endpoint,
-            phase: 0,
-            time0: 0.,
-            started: false,
-        })
-        .insert_resource(ClearColor(Color::srgb(0.65, 0.79, 0.87)))
-        .insert_resource(GlobalAmbientLight {
-            color: Color::srgb(0.9, 0.95, 1.),
-            brightness: 650.,
-            ..default()
-        })
-        .add_plugins(
-            DefaultPlugins
-                .set(AssetPlugin {
-                    file_path: root,
-                    ..default()
-                })
-                .set(WindowPlugin {
-                    primary_window: Some(Window {
-                        title: "Eisplanet – Waldplanet / Kugel-Streamingprobe (E244)".into(),
-                        resolution: (1280, 800).into(),
-                        present_mode: PresentMode::AutoVsync,
-                        ..default()
-                    }),
+    let game_proof = std::env::var_os("FOREST_GLOBAL_GAMEPLAY_PROOF").map(PathBuf::from);
+    assert!(
+        proof.is_none() || game_proof.is_none(),
+        "choose one proof mode"
+    );
+    let mut app = App::new();
+    if proof.is_none() {
+        let runtime = GlobalGameplayRuntime::new(
+            &terrain,
+            &WorldSupport::default(),
+            start,
+            tangent(home.direction, start),
+            -0.07,
+            movement_settings(),
+            SNOW_M,
+        )
+        .expect("actual dry globe spawn");
+        let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1");
+        let asset_root = PathBuf::from(&root);
+        let economy = ForestEconomy::load(&asset_root, sandbox).expect("forest balancing");
+        app.insert_resource(GlobePlay {
+            runtime,
+            frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).expect("canonical globe frost"),
+            economy,
+            dirty: None,
+            pending: BTreeSet::new(),
+            snow_ready: false,
+            revision: 0,
+            total_receipts: 0,
+            zero_receipts: 0,
+            grounded_distance: 0.,
+            valid_contact: false,
+            shop: false,
+            shop_cursor: 0,
+            status: String::new(),
+            fatal_visual: false,
+            root: asset_root,
+        });
+        if let Some(out) = game_proof {
+            std::fs::create_dir_all(&out).expect("globe gameplay proof folder");
+            app.insert_resource(GameplayProof {
+                out,
+                phase: 0,
+                start: None,
+                at_phase: 0.,
+                first_area: 0.,
+                zero_at_first: 0,
+                first_direction: start,
+                first_ground: first,
+                route_previous: home.direction,
+                route_target: endpoint,
+            });
+        }
+        app.add_systems(Startup, setup_globe_gameplay)
+            .add_systems(Update, mark_solid_meshes.before(pilot_control))
+            .add_systems(
+                Update,
+                (
+                    sync_snow,
+                    globe_audio,
+                    globe_hud,
+                    globe_gameplay_proof.run_if(resource_exists::<GameplayProof>),
+                )
+                    .chain()
+                    .after(GlobalStreamingRenderSet),
+            );
+    }
+    app.insert_resource(WorldView {
+        terrain,
+        layout,
+        support: WorldSupport::default(),
+        center: None,
+        entities: Vec::new(),
+        villages: Vec::new(),
+        woody: Vec::new(),
+    })
+    .insert_resource(Pilot {
+        dir: start,
+        heading: tangent(home.direction, start),
+        pitch: -0.07,
+        captured: false,
+        frame,
+        distance: 0.,
+    })
+    .insert_resource(GlobalProof {
+        out: proof,
+        home: home.direction,
+        route_end: endpoint,
+        phase: 0,
+        time0: 0.,
+        started: false,
+    })
+    .insert_resource(ClearColor(Color::srgb(0.65, 0.79, 0.87)))
+    .insert_resource(GlobalAmbientLight {
+        color: Color::srgb(0.9, 0.95, 1.),
+        brightness: 650.,
+        ..default()
+    })
+    .add_plugins(
+        DefaultPlugins
+            .set(AssetPlugin {
+                file_path: root,
+                ..default()
+            })
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "Eisplanet – Waldplanet / Kugel-Streamingprobe (E244)".into(),
+                    resolution: (1280, 800).into(),
+                    present_mode: PresentMode::AutoVsync,
                     ..default()
                 }),
+                ..default()
+            }),
+    )
+    .add_audio_source::<pcm::PcmClip>()
+    .add_plugins(GlobalStreamingRenderPlugin)
+    .add_plugins((
+        global_materials::GlobeMaterials,
+        preview_mips::CozyTextureMipsPlugin,
+    ))
+    .add_plugins(global_material_review::MaterialReview)
+    .add_systems(Startup, setup)
+    .add_systems(
+        Update,
+        (
+            pilot_control,
+            refresh_decor,
+            rebase_decor,
+            open_doors,
+            proof_tick.run_if(not(resource_exists::<global_material_review::Route>)),
         )
-        .add_plugins(GlobalStreamingRenderPlugin)
-        .add_plugins((
-            global_materials::GlobeMaterials,
-            preview_mips::CozyTextureMipsPlugin,
-        ))
-        .add_plugins(global_material_review::MaterialReview)
-        .add_systems(Startup, setup)
-        .add_systems(
-            Update,
-            (
-                pilot_control,
-                refresh_decor,
-                rebase_decor,
-                open_doors,
-                proof_tick.run_if(not(resource_exists::<global_material_review::Route>)),
-            )
-                .chain()
-                .before(GlobalStreamingRenderSet),
-        )
-        .run()
+            .chain()
+            .before(GlobalStreamingRenderSet),
+    )
+    .run()
 }
 fn setup(
     mut commands: Commands,
@@ -313,7 +531,175 @@ fn pilot_control(
     proof: Res<GlobalProof>,
     mut stream: ResMut<GlobalStreamRender>,
     mut camera: Single<&mut Transform, With<GlobalCamera>>,
+    gameplay: Option<ResMut<GlobePlay>>,
+    game_proof: Option<Res<GameplayProof>>,
+    scene: SceneContactQuery,
 ) {
+    if let Some(mut play) = gameplay {
+        if game_proof.is_none() {
+            if mouse.just_pressed(MouseButton::Left) && !play.shop {
+                pilot.captured = true;
+                cursor.visible = false;
+                cursor.grab_mode = CursorGrabMode::Locked;
+            }
+            if keys.just_pressed(KeyCode::Escape) {
+                if play.shop {
+                    play.shop = false;
+                }
+                pilot.captured = false;
+                cursor.visible = true;
+                cursor.grab_mode = CursorGrabMode::None;
+            }
+            if keys.just_pressed(KeyCode::KeyB) {
+                play.shop = !play.shop;
+                play.shop_cursor = play.economy.selected_index();
+                play.status.clear();
+            }
+        }
+        let mut action = None;
+        if play.shop && game_proof.is_none() {
+            let count = play.economy.tools().len();
+            if keys.just_pressed(KeyCode::ArrowDown) {
+                play.shop_cursor = (play.shop_cursor + 1) % count;
+            }
+            if keys.just_pressed(KeyCode::ArrowUp) {
+                play.shop_cursor = (play.shop_cursor + count - 1) % count;
+            }
+            if keys.just_pressed(KeyCode::Enter) {
+                action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
+            }
+        }
+        let ready = stream.observers_ready() && world.center.is_some();
+        let mut input = RuntimeInput {
+            movement: MovementInput {
+                forward: (keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32)
+                    as f64,
+                right: (keys.pressed(KeyCode::KeyD) as i32 - keys.pressed(KeyCode::KeyA) as i32)
+                    as f64,
+                sprint: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
+                crouch: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight),
+                jump_pressed: keys.just_pressed(KeyCode::Space),
+                yaw_rad: motion.delta.x as f64 * 0.0025,
+                pitch_rad: -(motion.delta.y as f64) * 0.0025,
+            },
+            heat_held: mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left),
+            controls_enabled: pilot.captured && ready,
+            shop_open: play.shop,
+            shop_allowed: pilot.captured && ready,
+            shop: action,
+        };
+        if let Some(p) = game_proof.as_ref() {
+            // Same actual gameplay inputs/state machine, not direct frost edits.
+            let pitch = play.runtime.movement().pitch();
+            input = RuntimeInput {
+                controls_enabled: ready,
+                ..default()
+            };
+            input.movement.crouch = p.phase > 0;
+            if (1..=5).contains(&p.phase) {
+                // Near-vertical gameplay look input makes the actual
+                // 11cm opening readable through its 15cm snow depth.
+                input.movement.pitch_rad = -movement_settings().max_pitch_rad - pitch;
+                input.heat_held = (2..=4).contains(&p.phase);
+                if p.phase == 4 {
+                    // Walk out of the village along an actual connected road
+                    // arc, rather than into the home cabin facing the spawn.
+                    let m = play.runtime.movement();
+                    let target = tangent(p.route_target, m.direction());
+                    let right = m.heading().cross(m.direction()).normalize();
+                    input.movement.yaw_rad = target.dot(right).atan2(target.dot(m.heading()));
+                    input.movement.forward = 1.;
+                }
+            }
+            if p.phase == 5
+                && !play.economy.is_owned(1)
+                && play.economy.balance() >= play.economy.tools()[1].price
+            {
+                input.shop_open = true;
+                input.shop_allowed = true;
+                input.shop = Some(ShopAction::PurchaseAndSelect(1));
+            }
+        }
+        input.heat_held &= play.snow_ready && !play.fatal_visual;
+        let frame = pilot.frame;
+        let GloboParts {
+            runtime,
+            frost,
+            economy,
+        } = split_play(&mut play);
+        let tick = runtime.tick(
+            &world.terrain,
+            &world.support,
+            frost,
+            economy,
+            input,
+            time.delta_secs_f64(),
+            |foot, _body| world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55),
+            |pose, range| sphere_blocker(&scene, frame, pose, range),
+            |_, _| {},
+        );
+        match tick {
+            Ok(result) => {
+                if let Some(shop) = result.shop {
+                    play.status = match shop {
+                        Ok(_) => "Werkzeug ausgerüstet".into(),
+                        Err(e) => e,
+                    };
+                }
+                play.grounded_distance += result.grounded_distance_m;
+                play.valid_contact = input.heat_held
+                    && input.controls_enabled
+                    && !input.shop_open
+                    && result.heat.contact.is_some()
+                    && result.heat.rejected.is_none();
+                if let Some(e) = result.heat.rejected.or(result.movement_rejected) {
+                    play.status = e;
+                }
+                for receipt in result.heat.receipts {
+                    if receipt.delta.changed_cells > 0 {
+                        play.total_receipts += 1;
+                        if game_proof.is_some() && play.total_receipts == 1 {
+                            println!(
+                                "E247_GLOBE_BREATH_RECEIPT newly_thawed_m2={:.9} budget_m2={:.9} distance_m={:.9}",
+                                receipt.delta.newly_thawed_m2,
+                                receipt.pulse.budget_m2,
+                                receipt.contact.distance_m
+                            );
+                        }
+                        if let Err(e) = play.notice_delta(&receipt.delta, &stream) {
+                            play.status = e;
+                            play.fatal_visual = true;
+                        }
+                    } else {
+                        play.zero_receipts += 1;
+                    }
+                }
+            }
+            Err(e) => {
+                play.status = e;
+                play.valid_contact = false;
+            }
+        }
+        let m = play.runtime.movement();
+        // Presentation frame stays at immutable ground/floor support; actual
+        // camera elevation and crouch are taken from the body-space runtime.
+        pilot.dir = m.direction();
+        pilot.heading = m.heading();
+        pilot.pitch = m.pitch();
+        pilot.distance = m.distance_m();
+        let foot = world
+            .support
+            .support_radius(&world.terrain, pilot.dir)
+            .map(|r| pilot.dir * r)
+            .unwrap_or(m.foot_body());
+        pilot.frame = LocalFrame::from_radial(foot, pilot.dir).unwrap();
+        stream.set_frame(pilot.frame);
+        stream.set_observers(&[pilot.dir]).expect("globe observer");
+        let pose = play.runtime.camera_in_frame(pilot.frame);
+        **camera = Transform::from_translation(pose.position.as_vec3())
+            .looking_to(pose.forward.as_vec3(), pose.up.as_vec3());
+        return;
+    }
     if proof.out.is_none() {
         if mouse.just_pressed(MouseButton::Left) {
             pilot.captured = true;
@@ -359,6 +745,42 @@ fn pilot_control(
         .vector_to_local(pilot.heading * pilot.pitch.cos() + pilot.dir * pilot.pitch.sin())
         .as_vec3();
     **camera = Transform::from_xyz(0., 1.68, 0.).looking_to(forward, Vec3::Y);
+}
+struct GloboParts<'a> {
+    runtime: &'a mut GlobalGameplayRuntime,
+    frost: &'a mut FrostSurface,
+    economy: &'a mut ForestEconomy,
+}
+fn split_play(play: &mut GlobePlay) -> GloboParts<'_> {
+    GloboParts {
+        runtime: &mut play.runtime,
+        frost: &mut play.frost,
+        economy: &mut play.economy,
+    }
+}
+fn sphere_blocker(
+    scene: &SceneContactQuery,
+    frame: LocalFrame,
+    pose: CameraPose,
+    range: f64,
+) -> Option<f64> {
+    let Some(ray) = AimRay::new(
+        frame.body_to_local(pose.origin_body).as_vec3(),
+        frame.vector_to_local(pose.forward).as_vec3(),
+        range as f32,
+    ) else {
+        return Some(0.);
+    };
+    // Any actual authored solid/frost in front of the earth stops the ray.
+    // Roof/canopy local thaw is not implemented here, so do not award ground
+    // money on their far side. Query errors fail closed.
+    match scene.collect(ray) {
+        Ok(hits) => hits
+            .into_iter()
+            .map(|h| f64::from(h.distance_m))
+            .reduce(f64::min),
+        Err(_) => Some(0.),
+    }
 }
 fn try_move(world: &WorldView, pilot: &mut Pilot, heading: DVec3, metres: f64) -> bool {
     let next = step_dir(pilot.dir, heading, metres);
@@ -499,6 +921,7 @@ fn refresh_decor(
                 pose,
                 tr,
                 DoorArt(b.door_openings().collect()),
+                SolidSceneRoot,
             ))
             .id();
         spawned.push(root);
@@ -513,6 +936,7 @@ fn refresh_decor(
             commands
                 .spawn((
                     Name::new("Authored winter shell"),
+                    SolidSceneRoot,
                     scene(&assets, format!("{stem}_frost_lod0.glb")),
                     frost,
                     tr,
@@ -544,6 +968,7 @@ fn refresh_decor(
                     .spawn((
                         Mesh3d(meshes.add(global_masonry::step_mesh(size, c.as_vec3()))),
                         MeshMaterial3d(materials.step.clone()),
+                        SceneContactTag::SolidBlocker,
                         pp,
                         tr,
                     ))
@@ -596,6 +1021,7 @@ fn refresh_decor(
             commands
                 .spawn((
                     Name::new(format!("Native vegetation {}", a.id.0)),
+                    SolidSceneRoot,
                     scene(&assets, path),
                     pose,
                     tr,
@@ -614,6 +1040,7 @@ fn refresh_decor(
             commands
                 .spawn((
                     Name::new("Actual spherical fieldway corridors"),
+                    SceneContactTag::Ignore,
                     bevy::light::NotShadowCaster,
                     Mesh3d(meshes.add(mesh)),
                     road,
@@ -662,6 +1089,1052 @@ fn open_doors(
         }
     }
 }
+fn setup_globe_gameplay(
+    mut commands: Commands,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut clips: ResMut<Assets<pcm::PcmClip>>,
+    mut play: ResMut<GlobePlay>,
+) {
+    commands.insert_resource(GlobeSnow {
+        material: materials.add(StandardMaterial {
+            base_color: Color::WHITE,
+            alpha_mode: AlphaMode::Opaque,
+            perceptual_roughness: 0.88,
+            reflectance: 0.18,
+            ..default()
+        }),
+        resident: BTreeMap::new(),
+    });
+    match GlobalAudioCues::load_originals(&play.root, &mut clips) {
+        Ok(cues) => commands.insert_resource(cues),
+        Err(e) => {
+            play.status = format!("Audio: {e}");
+        }
+    }
+    let mut cross = Node::default();
+    cross.position_type = PositionType::Absolute;
+    cross.left = percent(50.);
+    cross.top = percent(50.);
+    cross.width = px(4.);
+    cross.height = px(4.);
+    cross.border_radius = BorderRadius::all(px(2.));
+    commands.spawn((cross, BackgroundColor(Color::srgba(0.13, 0.24, 0.22, 0.8))));
+}
+
+/// Imported scene meshes, e.g. newly instantiated cabin, roof and tree
+/// descendants, are actual contact blockers. Only the terrain owns the
+/// canonical globe thaw ledger; do not hit through another rendered surface.
+fn mark_solid_meshes(
+    mut commands: Commands,
+    new_meshes: Query<
+        Entity,
+        (
+            With<Mesh3d>,
+            Without<SceneContactTag>,
+            Without<GlobalStreamChunkPart>,
+        ),
+    >,
+    parents: Query<&ChildOf>,
+    roots: Query<(), With<SolidSceneRoot>>,
+) {
+    for e in &new_meshes {
+        let mut current = e;
+        for _ in 0..64 {
+            if roots.get(current).is_ok() {
+                commands.entity(e).insert(SceneContactTag::SolidBlocker);
+                break;
+            }
+            let Ok(parent) = parents.get(current) else {
+                break;
+            };
+            current = parent.parent();
+        }
+    }
+}
+
+fn drop_snow(commands: &mut Commands, meshes: &mut Assets<Mesh>, resident: SnowResident) {
+    if let Some((entity, mesh)) = resident.part {
+        commands.entity(entity).try_despawn();
+        meshes.remove(mesh.id());
+    }
+}
+
+/// Install an additional opaque shell only from the actual resident earth
+/// request. Rebase is inherited from its parent, so there is no vertex rebuild
+/// or canonical state change for camera motion alone.
+fn sync_snow(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    stream: Res<GlobalStreamRender>,
+    world: Res<WorldView>,
+    pilot: Res<Pilot>,
+    mut play: ResMut<GlobePlay>,
+    mut snow: ResMut<GlobeSnow>,
+    active: Query<(Entity, &GlobalStreamChunkPart)>,
+) {
+    let grid = stream.state().grid();
+    let wanted = active
+        .iter()
+        .filter(|(_, part)| part.layer == StreamSurfaceLayer::Earth && !part.staged)
+        .filter(|(e, part)| {
+            stream
+                .active_entities(part.request.spec.id)
+                .is_some_and(|(active, _)| active == *e)
+        })
+        .map(|(e, part)| (part.request.spec.id, (e, part.request)))
+        .collect::<BTreeMap<_, _>>();
+    let obsolete = snow
+        .resident
+        .iter()
+        .filter(|(id, old)| {
+            wanted
+                .get(id)
+                .is_none_or(|(parent, req)| old.parent != *parent || old.request != *req)
+        })
+        .map(|(id, _)| *id)
+        .collect::<Vec<_>>();
+    for id in obsolete {
+        if let Some(old) = snow.resident.remove(&id) {
+            drop_snow(&mut commands, &mut meshes, old);
+        }
+    }
+    // Prioritize current observer and changed chunks before the far snow
+    // backlog. Each mesh comes from that exact earth request and stable origin.
+    let mut jobs = wanted
+        .iter()
+        .filter(|(id, _)| !snow.resident.contains_key(id) || play.pending.contains(id))
+        .map(|(id, &(parent, request))| (*id, parent, request))
+        .collect::<Vec<_>>();
+    jobs.sort_by(|(a, _, _), (b, _, _)| {
+        let rank = |id| if play.pending.contains(&id) { 0 } else { 1 };
+        rank(*a).cmp(&rank(*b)).then_with(|| {
+            arc(grid.center(*a).unwrap(), pilot.dir)
+                .total_cmp(&arc(grid.center(*b).unwrap(), pilot.dir))
+        })
+    });
+    for (id, parent, request) in jobs.into_iter().take(SNOW_BUILDS_PER_FRAME) {
+        let terrain = stream.terrain();
+        let result = (|| -> Result<(Option<Mesh>, Vec<usize>), String> {
+            let mut geometry =
+                build_chunk_mesh(terrain, grid, request.spec).map_err(str::to_owned)?;
+            let history = play.dirty.as_ref();
+            let dirty = if let Some(h) = history {
+                h.intersects_chunk(grid, id)?
+            } else {
+                false
+            };
+            let mut order = (0..geometry.earth.indices.len() / 3).collect::<Vec<_>>();
+            if dirty {
+                let prior = snow
+                    .resident
+                    .get(&id)
+                    .filter(|r| r.request == request)
+                    .map(|r| r.refined_original.as_slice())
+                    .unwrap_or_default();
+                // Select the real currently aimed base triangle (if any),
+                // without mutating frost/contact or payout. Near the immutable
+                // support, its radial intersection is the canonical visual
+                // address; this is purely a mesh-build priority.
+                let camera = play.runtime.camera();
+                let target = global_heat::first_ground_contact(
+                    terrain,
+                    &play.frost,
+                    SNOW_M,
+                    camera.origin_body,
+                    camera.forward,
+                    f64::from(play.economy.selected().reach_m),
+                    None,
+                )
+                .map(|hit| hit.direction);
+                let vertices = &geometry.earth.vertices;
+                let indices = &geometry.earth.indices;
+                let key = |i: usize| {
+                    let t = &indices[i * 3..i * 3 + 3];
+                    let a = vertices[t[0] as usize].direction;
+                    let b = vertices[t[1] as usize].direction;
+                    let c = vertices[t[2] as usize].direction;
+                    // The actual spherical triangle's oriented half-spaces.
+                    let target_hit = target.is_some_and(|q| {
+                        let ab = a.cross(b);
+                        let bc = b.cross(c);
+                        let ca = c.cross(a);
+                        [
+                            ab.dot(q) * ab.dot(c),
+                            bc.dot(q) * bc.dot(a),
+                            ca.dot(q) * ca.dot(b),
+                        ]
+                        .iter()
+                        .all(|x| *x >= -1e-18)
+                    });
+                    let old = prior.iter().position(|&n| n == i);
+                    match (old, target_hit) {
+                        (Some(n), true) => (0, n),
+                        (Some(n), false) => (1, n),
+                        (None, true) => (2, i),
+                        (None, false) => (3, i),
+                    }
+                };
+                order.sort_by_key(|&i| key(i));
+                let sorted = order
+                    .iter()
+                    .flat_map(|&i| indices[i * 3..i * 3 + 3].iter().copied())
+                    .collect();
+                geometry.earth.indices = sorted;
+            }
+            let mut shell = if dirty {
+                // A dirty tile can touch two actual adjacent triangles. Select
+                // both through canonical tile intersection. At outer chunk
+                // edges, keep the old shared chord until exact cross-chunk
+                // activation can be proven; no arbitrary crack or clear area.
+                let mut edge_pairs = BTreeSet::new();
+                for edge in &geometry.earth_edges {
+                    for pair in edge.windows(2) {
+                        edge_pairs.insert((pair[0].min(pair[1]), pair[0].max(pair[1])));
+                    }
+                }
+                GlobalFrostShell::build_with_refinement(
+                    &geometry,
+                    terrain,
+                    &play.frost,
+                    SNOW_M,
+                    |t, frost, cap| {
+                        if !history.expect("dirty history").intersects_refinement(t)? {
+                            return Ok(None);
+                        }
+                        let idx =
+                            &geometry.earth.indices[t.triangle_index * 3..t.triangle_index * 3 + 3];
+                        let preserve = std::array::from_fn(|i| {
+                            let a = idx[i];
+                            let b = idx[(i + 1) % 3];
+                            edge_pairs.contains(&(a.min(b), a.max(b)))
+                        });
+                        refine_exact(t, frost, cap, preserve).map(Some)
+                    },
+                )?
+            } else {
+                GlobalFrostShell::build(&geometry, terrain, &play.frost, SNOW_M)?
+            };
+            // Water remains Doti's existing water/shore material. Omit only
+            // fully submerged triangles, not dry ground or authored shoreline.
+            let level = terrain.radius_m() + terrain.settings().lake_level_m;
+            let v = &shell.shell.vertices;
+            shell.shell.indices = shell
+                .shell
+                .indices
+                .chunks_exact(3)
+                .filter(|tri| {
+                    !tri.iter().all(|&i| {
+                        v[i as usize].water_kind == terrain::WaterKind::Lake
+                            && v[i as usize].body_position.length() < level - 0.002
+                    })
+                })
+                .flatten()
+                .copied()
+                .collect();
+            let chunk_frame =
+                LocalFrame::from_axes(shell.chunk_origin_body, DVec3::X, DVec3::Y, DVec3::Z)
+                    .map_err(str::to_owned)?;
+            let mut mesh = shell.to_bevy_mesh(chunk_frame)?;
+            if let Some(mesh) = &mut mesh {
+                // Body-space low-amplitude pigment, stable across LOD/rebase,
+                // opaque in every channel. Fine contours remain geometry.
+                let bound = grid.bounds(id).expect("valid stream bounds");
+                // The original road stays on the earth. Packed snow above it
+                // has a subdued warmer tint (same thickness and scalar), so
+                // the route is readable even before its first thaw.
+                let road_in_chunk = world
+                    .layout
+                    .road_near(bound.center, bound.cap_radius_rad * RADIUS + 1.)
+                    .is_some();
+                let tint = shell
+                    .shell
+                    .vertices
+                    .iter()
+                    .map(|v| {
+                        let p = v.body_position;
+                        let shade = (0.5
+                            + 0.5 * (p.x * 0.43 + (p.z * 0.73).sin() + p.y * 0.31).sin())
+                            as f32;
+                        let packed = if road_in_chunk {
+                            world.layout.road_near(v.direction, 0.45).map_or(0., |r| {
+                                ((r.half_width_m + 0.45 - r.centerline_distance_m) / 0.8)
+                                    .clamp(0., 1.) as f32
+                            })
+                        } else {
+                            0.
+                        };
+                        [
+                            (0.83 + 0.12 * shade) * (1. - packed * 0.17),
+                            (0.90 + 0.08 * shade) * (1. - packed * 0.23),
+                            (0.96 + 0.03 * shade) * (1. - packed * 0.29),
+                            1.,
+                        ]
+                    })
+                    .collect::<Vec<_>>();
+                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, tint);
+            }
+            let refined_original = shell
+                .refined_triangles
+                .iter()
+                .map(|&i| order[i])
+                .collect::<Vec<_>>();
+            if dirty && let Some(previous) = snow.resident.get(&id).filter(|r| r.request == request)
+            {
+                if previous
+                    .refined_original
+                    .iter()
+                    .any(|i| !refined_original.contains(i))
+                {
+                    return Err(format!(
+                        "exact snow contour regression in {id:?}: previous {:?}, candidate {:?}, deferred {}",
+                        previous.refined_original,
+                        refined_original,
+                        shell.stats.deferred_refinements
+                    ));
+                }
+            }
+            Ok((mesh, refined_original))
+        })();
+        match result {
+            Ok((mesh, refined_original)) => {
+                let refined = refined_original.len();
+                let part = mesh.map(|mesh| {
+                    let handle = meshes.add(mesh);
+                    let entity = commands
+                        .spawn((
+                            Name::new("Canonical opaque globe snow"),
+                            Mesh3d(handle.clone()),
+                            MeshMaterial3d(snow.material.clone()),
+                            Transform::IDENTITY,
+                            ChildOf(parent),
+                            SceneContactTag::Ignore,
+                        ))
+                        .id();
+                    (entity, handle)
+                });
+                if let Some(old) = snow.resident.insert(
+                    id,
+                    SnowResident {
+                        request,
+                        parent,
+                        part,
+                        refined,
+                        refined_original,
+                    },
+                ) {
+                    drop_snow(&mut commands, &mut meshes, old);
+                }
+                play.pending.remove(&id);
+            }
+            Err(e) => {
+                play.status = format!("Schneedarstellung: {e}");
+                play.fatal_visual = true;
+                warn!("globe snow {id:?}: {e}");
+                break;
+            }
+        }
+    }
+    play.snow_ready = grid
+        .cell_for(pilot.dir)
+        .is_some_and(|id| snow.resident.contains_key(&id));
+}
+
+fn globe_audio(
+    time: Res<Time>,
+    mut commands: Commands,
+    clips: Res<Assets<pcm::PcmClip>>,
+    cues: Option<Res<GlobalAudioCues>>,
+    play: Res<GlobePlay>,
+    mut audio: Local<GlobalPreviewAudio>,
+) {
+    let Some(cues) = cues else {
+        return;
+    };
+    let movement = play.runtime.movement();
+    let tool = play.economy.selected();
+    audio.tick(
+        &mut commands,
+        &clips,
+        &cues,
+        &play.frost,
+        GlobalAudioFrame {
+            dt_s: time.delta_secs(),
+            body_direction: movement.direction(),
+            distance_m: play.grounded_distance,
+            grounded: movement.grounded(),
+            world_epoch: 1,
+            heat: Some(HeatContact {
+                revision: play.revision,
+                valid_contact: play.valid_contact,
+                tool_id: &tool.id,
+                pulse_s: tool.pulse_s,
+                cue: cues.tool(&tool.id),
+            }),
+        },
+        GlobalAudioConfig::default(),
+    );
+}
+
+fn globe_hud(
+    world: Res<WorldView>,
+    pilot: Res<Pilot>,
+    stream: Res<GlobalStreamRender>,
+    play: Res<GlobePlay>,
+    snow: Res<GlobeSnow>,
+    mut hud: Single<&mut Text, With<GlobalHud>>,
+) {
+    let balance = if play.economy.sandbox() {
+        "Sandbox".into()
+    } else {
+        format!("{:.2} €", play.economy.balance())
+    };
+    let loading = if !stream.observers_ready() || !play.snow_ready {
+        " | lädt Terrain/Schnee"
+    } else {
+        ""
+    };
+    let mut text = format!(
+        "WALDPLANET – Kugel / Spielprobe\nWärme: {} | {:.3} m² frei | {}{}\n{} Siedlungen sichtbar | {:.1} m gelaufen | {} Schneekacheln\nKlick: Maus | WASD | Shift: Sprint | Strg: Bücken | Leertaste: Sprung\nLMB halten: Wärme (Atem: nah am Boden) | B: Shop | Esc: Maus frei",
+        play.economy.selected().name,
+        play.economy.area(),
+        balance,
+        loading,
+        world.villages.len(),
+        pilot.distance,
+        snow.resident.len()
+    );
+    if play.shop {
+        text.push_str("\n\nWERKZEUGE | ↑/↓: Auswahl | Enter: Kaufen/Ausrüsten | B: Schließen");
+        let count = play.economy.tools().len();
+        let first = play
+            .shop_cursor
+            .saturating_sub(3)
+            .min(count.saturating_sub(7));
+        for (i, t) in play.economy.tools().iter().enumerate().skip(first).take(7) {
+            let status = if !t.supported {
+                "noch nicht verfügbar".into()
+            } else if play.economy.is_owned(i) {
+                "im Besitz".into()
+            } else {
+                format!("{:.2} €", t.price)
+            };
+            text.push_str(&format!(
+                "\n{} {} — {}",
+                if i == play.shop_cursor { ">" } else { " " },
+                t.name,
+                status
+            ));
+        }
+    }
+    if !play.status.is_empty() {
+        text.push_str(&format!("\n{}", play.status));
+    }
+    text.push_str("\nKugel-Vorschau: Save, Coop und lokale Dach-/Baumschmelze noch offen.");
+    hud.0 = text;
+}
+
+/// Independent visual contact diagnostic using the actual installed Mesh
+/// vertex positions, not a resampled analytical terrain. Body-space origin
+/// is the same immutable chunk anchor used by its parent render transform.
+fn rendered_ray_distance(
+    mesh: &Mesh,
+    chunk_origin: DVec3,
+    origin: DVec3,
+    ray: DVec3,
+) -> Option<f64> {
+    use bevy::mesh::{Indices, VertexAttributeValues};
+    let VertexAttributeValues::Float32x3(positions) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?
+    else {
+        return None;
+    };
+    let index_at = |i: usize| match mesh.indices() {
+        Some(Indices::U16(v)) => v.get(i).map(|x| *x as usize),
+        Some(Indices::U32(v)) => v.get(i).map(|x| *x as usize),
+        None => (i < positions.len()).then_some(i),
+    };
+    let count = mesh.indices().map_or(positions.len(), |i| i.len());
+    let mut nearest = None::<f64>;
+    let origin = origin - chunk_origin;
+    for i in (0..count / 3 * 3).step_by(3) {
+        let [Some(a), Some(b), Some(c)] = [index_at(i), index_at(i + 1), index_at(i + 2)] else {
+            continue;
+        };
+        let [Some(a), Some(b), Some(c)] = [positions.get(a), positions.get(b), positions.get(c)]
+        else {
+            continue;
+        };
+        let a = Vec3::from_array(*a).as_dvec3();
+        let b = Vec3::from_array(*b).as_dvec3();
+        let c = Vec3::from_array(*c).as_dvec3();
+        let e1 = b - a;
+        let e2 = c - a;
+        let p = ray.cross(e2);
+        let det = e1.dot(p);
+        if det <= 1e-12 {
+            continue;
+        } // match outward front faces, no double-sided proxy
+        let t = origin - a;
+        let u = t.dot(p) / det;
+        if !(0. ..=1.).contains(&u) {
+            continue;
+        }
+        let q = t.cross(e1);
+        let v = ray.dot(q) / det;
+        if v < 0. || u + v > 1. {
+            continue;
+        }
+        let d = e2.dot(q) / det;
+        if d >= 0. && nearest.is_none_or(|old| d < old) {
+            nearest = Some(d);
+        }
+    }
+    nearest
+}
+fn globe_visible_rays(
+    stream: &GlobalStreamRender,
+    play: &GlobePlay,
+    snow: &GlobeSnow,
+    meshes: &Assets<Mesh>,
+    earth_mesh: &Query<&Mesh3d>,
+) -> (usize, Option<f64>, Option<f64>, Option<u8>) {
+    let pose = play.runtime.camera();
+    let grid = stream.state().grid();
+    let up = pose.right.cross(pose.forward).normalize();
+    let nearby = snow
+        .resident
+        .iter()
+        .filter_map(|(&id, r)| {
+            let bounds = grid.bounds(id)?;
+            if bounds.lower_distance_m(pose.origin_body.normalize(), RADIUS) > 2. {
+                return None;
+            }
+            let origin = stream.terrain().ground_position(bounds.center)?;
+            let e = earth_mesh.get(r.parent).ok().and_then(|h| meshes.get(&h.0));
+            let s = r.part.as_ref().and_then(|(_, h)| meshes.get(h));
+            Some((origin, e, s))
+        })
+        .collect::<Vec<_>>();
+    let mut clear = 0;
+    let mut center = (None, None, None);
+    for y in -2..=2 {
+        for x in -2..=2 {
+            let ray = (pose.forward + pose.right * (x as f64 * 0.035) + up * (y as f64 * 0.035))
+                .normalize();
+            let first = |is_snow: bool| {
+                nearby
+                    .iter()
+                    .filter_map(|(origin, e, s)| {
+                        let mesh = if is_snow { *s } else { *e }?;
+                        rendered_ray_distance(mesh, *origin, pose.origin_body, ray)
+                    })
+                    .reduce(f64::min)
+            };
+            let e = first(false);
+            let s = first(true);
+            let scalar = e.and_then(|d| play.frost.frost_at(pose.origin_body + ray * d));
+            if let Some(earth) = e
+                && scalar == Some(0)
+                && s.is_none_or(|snow| snow >= earth - 0.0002)
+            {
+                clear += 1;
+            }
+            if x == 0 && y == 0 {
+                center = (e, s, scalar);
+            }
+        }
+    }
+    (clear, center.0, center.1, center.2)
+}
+fn next_proof_road(
+    layout: &ForestLayout,
+    target: DVec3,
+    previous: DVec3,
+    heading: DVec3,
+) -> Option<DVec3> {
+    // Walk the seeded graph; stable IDs break equal-turn ties. Only select a
+    // real outgoing authored road, never invent a straight world shortcut.
+    let mut choices = layout
+        .roads()
+        .iter()
+        .filter_map(|r| {
+            let next = if r.start.dot(target) > 1. - 1e-12 {
+                r.end
+            } else if r.end.dot(target) > 1. - 1e-12 {
+                r.start
+            } else {
+                return None;
+            };
+            if next.dot(previous) > 1. - 1e-12 {
+                return None;
+            }
+            Some((next, tangent(next, target).dot(heading), r.id))
+        })
+        .collect::<Vec<_>>();
+    choices.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+    choices.first().map(|x| x.0)
+}
+
+fn globe_gameplay_proof(
+    time: Res<Time>,
+    mut proof: ResMut<GameplayProof>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+    stream: Res<GlobalStreamRender>,
+    world: Res<WorldView>,
+    play: Res<GlobePlay>,
+    snow: Res<GlobeSnow>,
+    meshes: Res<Assets<Mesh>>,
+    earth_mesh: Query<&Mesh3d>,
+) {
+    let now = time.elapsed_secs_f64();
+    let origin = *proof.start.get_or_insert(now);
+    let t = now - origin;
+    let take = |commands: &mut Commands, path: PathBuf| {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path));
+    };
+    if play.fatal_visual {
+        panic!("globe proof snow failure: {}", play.status);
+    }
+    if proof.phase == 4 && arc(play.runtime.movement().direction(), proof.route_target) < 1.1 {
+        let old = proof.route_target;
+        let next = next_proof_road(
+            &world.layout,
+            old,
+            proof.route_previous,
+            play.runtime.movement().heading(),
+        )
+        .unwrap_or(proof.route_previous);
+        proof.route_previous = old;
+        proof.route_target = next;
+        println!("E247_GLOBE_ROAD_NEXT target={:?}", next);
+    }
+    if proof.phase == 0
+        && t > 15.
+        && play.snow_ready
+        && stream.active_count() > 20
+        && snow.resident.len() >= 20
+        && world.center.is_some()
+    {
+        take(&mut commands, proof.out.join("01-frozen-globe.png"));
+        proof.phase = 1;
+        proof.at_phase = now;
+    } else if proof.phase == 1 && now - proof.at_phase > 0.8 {
+        let (clear, e, s, d) = globe_visible_rays(&stream, &play, &snow, &meshes, &earth_mesh);
+        println!(
+            "E247_GLOBE_VISUAL_RAY stage=before clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
+        take(&mut commands, proof.out.join("02-before-breath.png"));
+        proof.phase = 2;
+        proof.at_phase = now;
+    } else if proof.phase == 2 && now - proof.at_phase > 2. && play.economy.area() > 0.009 {
+        proof.first_area = play.economy.area();
+        proof.zero_at_first = play.zero_receipts;
+        proof.first_direction = play.runtime.movement().direction();
+        proof.first_ground = world
+            .terrain
+            .ground_position(proof.first_direction)
+            .unwrap();
+        let refined = snow.resident.values().map(|r| r.refined).sum::<usize>();
+        println!(
+            "E247_GLOBE_FIRST area={:.9} receipts={} refined_triangles={refined}",
+            proof.first_area, play.total_receipts
+        );
+        assert!(
+            refined > 0,
+            "first receipt had no visible exact contour mesh"
+        );
+        let (clear, e, s, d) = globe_visible_rays(&stream, &play, &snow, &meshes, &earth_mesh);
+        println!(
+            "E247_GLOBE_VISUAL_RAY stage=after clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
+        take(&mut commands, proof.out.join("03-first-thaw.png"));
+        // Actual indexed clear terrain rays must be discoverable close to
+        // the unchanged reticle; refined-triangle count alone is insufficient.
+        if clear == 0 {
+            warn!("globe native visual contact unresolved despite receipt; not a visual pass");
+        }
+        proof.phase = 3;
+        proof.at_phase = now;
+    } else if proof.phase == 3
+        && now - proof.at_phase > 1.6
+        && play.zero_receipts > proof.zero_at_first
+    {
+        assert!(
+            play.zero_receipts > proof.zero_at_first,
+            "same stationary input produced no confirmed duplicate receipt"
+        );
+        assert_eq!(
+            play.economy.area().to_bits(),
+            proof.first_area.to_bits(),
+            "stationary duplicate paid again"
+        );
+        let (clear, e, s, d) = globe_visible_rays(&stream, &play, &snow, &meshes, &earth_mesh);
+        println!(
+            "E247_GLOBE_VISUAL_RAY stage=stationary_repeat clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
+        assert!(
+            clear > 0,
+            "stationary repeat restored an opaque snow occluder over confirmed clear earth"
+        );
+        println!(
+            "E247_GLOBE_DUPLICATE area_before={:.9} area_after={:.9} zero_receipts={} new_area=0 ledger_unchanged=true",
+            proof.first_area,
+            play.economy.area(),
+            play.zero_receipts - proof.zero_at_first
+        );
+        proof.phase = 4;
+        proof.at_phase = now;
+    } else if proof.phase == 4
+        && play.economy.balance() >= play.economy.tools()[1].price
+        && play.runtime.movement().distance_m() > 0.4
+    {
+        proof.phase = 5;
+        proof.at_phase = now;
+    } else if proof.phase == 5 && now - proof.at_phase > 1. && play.economy.is_owned(1) {
+        assert_eq!(
+            world
+                .terrain
+                .ground_position(proof.first_direction)
+                .unwrap(),
+            proof.first_ground
+        );
+        assert!(play.economy.area() >= proof.first_area);
+        println!(
+            "E247_GLOBE_PLAY area={:.9} cash={:.9} tool={} distance={:.3} receipts={} snow_chunks={} earth_unchanged=true",
+            play.economy.area(),
+            play.economy.balance(),
+            play.economy.selected().id,
+            play.runtime.movement().distance_m(),
+            play.total_receipts,
+            snow.resident.len()
+        );
+        take(&mut commands, proof.out.join("04-walk-thaw-buy.png"));
+        proof.phase = 6;
+        proof.at_phase = now;
+    } else if proof.phase == 6 && now - proof.at_phase > 1. {
+        exit.write(AppExit::Success);
+        proof.phase = 7;
+    }
+    if t > 110. && proof.phase < 7 {
+        panic!(
+            "globe gameplay proof incomplete: phase={} area={} status={}",
+            proof.phase,
+            play.economy.area(),
+            play.status
+        );
+    }
+}
+
+#[test]
+fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
+    let terrain = Arc::new(ForestTerrain::new(42, RADIUS).unwrap());
+    let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+    let home = *layout.villages().iter().find(|h| h.is_homebase).unwrap();
+    let endpoint = layout
+        .roads()
+        .iter()
+        .find_map(|r| {
+            if r.from == home.node {
+                Some(r.end)
+            } else if r.to == home.node {
+                Some(r.start)
+            } else {
+                None
+            }
+        })
+        .unwrap();
+    let start = step_dir(home.direction, tangent(endpoint, home.direction), 10.);
+    let foot = terrain.ground_position(start).unwrap();
+    let frame = LocalFrame::from_radial(foot, start).unwrap();
+    let heading = tangent(home.direction, start);
+    let runtime = GlobalGameplayRuntime::new(
+        &terrain,
+        &WorldSupport::default(),
+        start,
+        heading,
+        -0.07,
+        movement_settings(),
+        SNOW_M,
+    )
+    .unwrap();
+    let root = std::env::var_os("FOREST_ASSET_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets"));
+    let economy = ForestEconomy::load(&root, false).expect("actual balancing");
+    let mut mats = Assets::<StandardMaterial>::default();
+    let material = mats.add(StandardMaterial::default());
+    let settings = streaming::StreamingSettings::default();
+    let mut stream = GlobalStreamRender::new(
+        1,
+        Arc::clone(&terrain),
+        settings,
+        frame,
+        GlobalStreamMaterials {
+            earth: material.clone(),
+            water: material.clone(),
+        },
+        GlobalStreamBudget::default(),
+    )
+    .unwrap();
+    stream.set_observers(&[start]).unwrap();
+    let chunk = stream.state().grid().cell_for(start).unwrap();
+    let mut app = App::new();
+    app.insert_resource(Assets::<Mesh>::default())
+        .insert_resource(mats)
+        .insert_resource(stream)
+        .insert_resource(WorldView {
+            terrain: Arc::clone(&terrain),
+            layout,
+            support: WorldSupport::default(),
+            center: Some(start),
+            entities: vec![],
+            villages: vec![],
+            woody: vec![],
+        })
+        .insert_resource(Pilot {
+            dir: start,
+            heading,
+            pitch: -0.07,
+            captured: false,
+            frame,
+            distance: 0.,
+        })
+        .insert_resource(GlobePlay {
+            runtime,
+            frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap(),
+            economy,
+            dirty: None,
+            pending: BTreeSet::new(),
+            snow_ready: false,
+            revision: 0,
+            total_receipts: 0,
+            zero_receipts: 0,
+            grounded_distance: 0.,
+            valid_contact: false,
+            shop: false,
+            shop_cursor: 0,
+            status: String::new(),
+            fatal_visual: false,
+            root,
+        })
+        .insert_resource(GlobeSnow {
+            material,
+            resident: BTreeMap::new(),
+        })
+        .add_plugins(GlobalStreamingRenderPlugin)
+        .add_systems(Update, sync_snow.after(GlobalStreamingRenderSet));
+    for _ in 0..130 {
+        app.update();
+        let stream = app.world().resource::<GlobalStreamRender>();
+        if stream.active_count() >= 195
+            && stream.staged_count() == 0
+            && app.world().resource::<GlobeSnow>().resident.len() == stream.active_count()
+        {
+            break;
+        }
+    }
+    let stream = app.world().resource::<GlobalStreamRender>();
+    println!(
+        "GLOBE_CPU_SETTLED active={} staged={} snow={}",
+        stream.active_count(),
+        stream.staged_count(),
+        app.world().resource::<GlobeSnow>().resident.len()
+    );
+    assert!(stream.active_count() >= 195 && stream.staged_count() == 0);
+    assert!(app.world().resource::<GlobePlay>().snow_ready);
+    let before = app
+        .world()
+        .resource::<GlobalStreamRender>()
+        .active_entities(chunk)
+        .unwrap()
+        .0;
+    let old_mesh = app.world().resource::<GlobeSnow>().resident[&chunk]
+        .part
+        .as_ref()
+        .unwrap()
+        .1
+        .clone();
+    let original_earth = app.world().get::<Mesh3d>(before).unwrap().0.clone();
+    app.world_mut()
+        .resource_scope(|world, mut play: Mut<GlobePlay>| {
+            let stream = world.resource::<GlobalStreamRender>();
+            let view = world.resource::<WorldView>();
+            let pitch = play.runtime.movement().pitch();
+            let GloboParts {
+                runtime,
+                frost,
+                economy,
+            } = split_play(&mut play);
+            let out = runtime
+                .tick(
+                    &view.terrain,
+                    &view.support,
+                    frost,
+                    economy,
+                    RuntimeInput {
+                        movement: MovementInput {
+                            crouch: true,
+                            pitch_rad: -movement_settings().max_pitch_rad - pitch,
+                            ..default()
+                        },
+                        heat_held: true,
+                        ..default()
+                    },
+                    0.20,
+                    |_, _| false,
+                    |_, _| None,
+                    |_, _| {},
+                )
+                .expect("actual movement/heat tick");
+            assert!(
+                out.heat.newly_thawed_m2() > 0.009,
+                "no real breath receipt: {:?}",
+                out.heat
+            );
+            for r in out.heat.receipts {
+                if r.delta.changed_cells > 0 {
+                    play.notice_delta(&r.delta, stream).unwrap();
+                }
+            }
+        });
+    for _ in 0..8 {
+        app.update();
+        if app.world().resource::<GlobePlay>().pending.is_empty() {
+            break;
+        }
+    }
+    let play = app.world().resource::<GlobePlay>();
+    assert!(!play.fatal_visual, "{}", play.status);
+    assert!(play.pending.is_empty());
+    assert!(play.economy.area() > 0.009);
+    assert_eq!(terrain.ground_position(start).unwrap(), foot);
+    let snow = app.world().resource::<GlobeSnow>();
+    // The true contact can fall in an adjacent chunk at a seam. At least one
+    // exact resident must exist, while the actual original earth never moves.
+    assert!(snow.resident.values().map(|r| r.refined).sum::<usize>() > 0);
+    assert_eq!(app.world().get::<Mesh3d>(before).unwrap().0, original_earth);
+    for r in snow.resident.values() {
+        if let Some((entity, _)) = &r.part {
+            assert_eq!(
+                app.world().get::<ChildOf>(*entity).unwrap().parent(),
+                r.parent
+            );
+        }
+    }
+    let dirty = app
+        .world()
+        .resource::<GlobalStreamRender>()
+        .state()
+        .grid()
+        .cell_for(start)
+        .unwrap();
+    if snow.resident[&dirty]
+        .part
+        .as_ref()
+        .is_some_and(|(_, h)| *h != old_mesh)
+    {
+        assert!(
+            app.world()
+                .resource::<Assets<Mesh>>()
+                .get(&old_mesh)
+                .is_none()
+        );
+    }
+    fn check_visual(app: &mut App, label: &str) -> usize {
+        use bevy::ecs::system::RunSystemOnce;
+        let (clear, e, s, d) = app
+            .world_mut()
+            .run_system_once(
+                |stream: Res<GlobalStreamRender>,
+                 play: Res<GlobePlay>,
+                 snow: Res<GlobeSnow>,
+                 meshes: Res<Assets<Mesh>>,
+                 earth: Query<&Mesh3d>| {
+                    globe_visible_rays(&stream, &play, &snow, &meshes, &earth)
+                },
+            )
+            .unwrap();
+        println!(
+            "GLOBE_CPU_ACTUAL_VISUAL {label} clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
+        let stream = app.world().resource::<GlobalStreamRender>();
+        let play = app.world().resource::<GlobePlay>();
+        let snow = app.world().resource::<GlobeSnow>();
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        let pose = play.runtime.camera();
+        let grid = stream.state().grid();
+        for (&id, r) in &snow.resident {
+            let bounds = grid.bounds(id).unwrap();
+            if bounds.lower_distance_m(pose.origin_body.normalize(), RADIUS) > 2. {
+                continue;
+            }
+            let origin = stream.terrain().ground_position(bounds.center).unwrap();
+            let d = r
+                .part
+                .as_ref()
+                .and_then(|(_, h)| meshes.get(h))
+                .and_then(|m| rendered_ray_distance(m, origin, pose.origin_body, pose.forward));
+            println!(
+                "GLOBE_CPU_NEAR id={id:?} request={:?} refined={} snow_distance={d:?}",
+                r.request.spec, r.refined
+            );
+        }
+        clear
+    }
+    let first = check_visual(&mut app, "first");
+    for _ in 0..12 {
+        app.world_mut()
+            .resource_scope(|world, mut play: Mut<GlobePlay>| {
+                let stream = world.resource::<GlobalStreamRender>();
+                let view = world.resource::<WorldView>();
+                let GloboParts {
+                    runtime,
+                    frost,
+                    economy,
+                } = split_play(&mut play);
+                let out = runtime
+                    .tick(
+                        &view.terrain,
+                        &view.support,
+                        frost,
+                        economy,
+                        RuntimeInput {
+                            movement: MovementInput {
+                                crouch: true,
+                                ..default()
+                            },
+                            heat_held: true,
+                            ..default()
+                        },
+                        0.20,
+                        |_, _| false,
+                        |_, _| None,
+                        |_, _| {},
+                    )
+                    .expect("repeat actual breath");
+                for r in out.heat.receipts {
+                    if r.delta.changed_cells > 0 {
+                        println!(
+                            "GLOBE_CPU_REPEAT changed={} area={}",
+                            r.delta.changed_cells, r.delta.newly_thawed_m2
+                        );
+                        play.notice_delta(&r.delta, stream).unwrap();
+                    }
+                }
+            });
+        app.update();
+    }
+    let after = check_visual(&mut app, "settled");
+    let play = app.world().resource::<GlobePlay>();
+    assert!(!play.fatal_visual, "{}", play.status);
+    assert!(
+        first > 0 && after > 0,
+        "no actual clear-terrain ray close to reticle after settled native stream"
+    );
+}
+
 fn proof_tick(
     time: Res<Time>,
     mut proof: ResMut<GlobalProof>,
