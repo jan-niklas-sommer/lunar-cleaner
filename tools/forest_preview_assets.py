@@ -18,6 +18,14 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOTS = {"art/claude-cozy/": "forest/claude/", "art/vegetation/": "forest/nature/"}
+# Both historical Claude alias banks are intentionally excluded. The
+# original approved GLBs resolve their own relative texture dependencies.
+CLAUDE_NATURE_ROOTS = ("art/claude-cozy/nature/", "art/claude-cozy/vegetation/")
+CLAUDE_NATURE_RUNTIME = ("forest/claude/nature", "forest/claude/vegetation")
+MAP_ICONS = {
+    f"assets/studio/cozy/icons/status/raster/{name}.png"
+    for name in ("nav-map-48", "nav-homebase-48", "ice-snow-48")
+}
 # E263 uses the original named grip and emitter nodes, even on Low.
 TOOL_MODELS = {
     f"assets/models/e226/{tool}_lod0.glb" for tool in (
@@ -32,7 +40,7 @@ TOOL_ASSETS = TOOL_MODELS | {
     "assets/tool_vfx/frames.png", "assets/tool_vfx/paint.wesl",
 }
 EXTRA_ROOTS = (
-    *sorted(TOOL_ASSETS),
+    *sorted(TOOL_ASSETS | MAP_ICONS),
     "assets/balancing.toml",
     "assets/audio/tools/",
     "assets/fonts/",
@@ -43,7 +51,7 @@ EXTRA_ROOTS = (
     "assets/studio/cozy/hud/",
     "assets/forest_preview/",
 )
-EXTRA_FILES = TOOL_ASSETS | {
+EXTRA_FILES = TOOL_ASSETS | MAP_ICONS | {
     "assets/balancing.toml",
     "assets/audio/tools/atem.wav",
     "assets/audio/tools/ice_hiss.wav",
@@ -106,7 +114,7 @@ def selected(path):
     # Owner explicitly chose the overnight approved original nature package,
     # not Claude's rematerialization. Do not stage a second nature variant:
     # native playtests therefore cannot accidentally load that overlay.
-    if path.startswith("art/claude-cozy/vegetation/"):
+    if path.startswith(CLAUDE_NATURE_ROOTS):
         return False
     if path.startswith(tuple(ROOTS)):
         return extension == ".glb" or (
@@ -187,7 +195,7 @@ def glb_dependencies(blob, source):
         yield dep
 
 
-def nature_family_report(files, dependencies, layout):
+def nature_family_report(files, dependencies, layout, global_picker, local_picker):
     """Prove the source, complete LOD chain and actual layout path selection.
 
     This is not a second catalog: the names are extracted from the three Rust
@@ -205,26 +213,29 @@ def nature_family_report(files, dependencies, layout):
             if stem in choices:
                 raise ValueError(f"Duplicate vegetation family: {stem}")
             choices[stem] = source
-    source_prefixes = {"claude": "art/claude-cozy/vegetation/", "approved": "art/vegetation/"}
-    delivered = {kind: set() for kind in source_prefixes}
-    for path in files:
-        for kind, prefix in source_prefixes.items():
-            if path.startswith(prefix) and path.endswith("_lod0.glb"):
-                delivered[kind].add(path[len(prefix):-len("_lod0.glb")])
-    missing = (delivered["approved"] | delivered["claude"]) - choices.keys()
-    if missing:
-        raise ValueError(f"Unassigned delivered vegetation families: {sorted(missing)}")
+    if len(choices) != 44 or set(choices) != set(re.findall(r'species\(\s*"([^"\n]+)"', global_picker)):
+        raise ValueError("Local and global approved vegetation catalogs differ")
+    if '"forest/nature/{stem}_lod{lod}.glb"' not in local_picker or '"forest/nature/{}_lod{}.glb"' not in global_picker:
+        raise ValueError("Native vegetation picker does not request the approved original runtime root")
+    prefix = "art/vegetation/"
+    delivered = {p[len(prefix):-len("_lod0.glb")] for p in files
+                 if p.startswith(prefix) and p.endswith("_lod0.glb")}
+    if delivered != choices.keys():
+        raise ValueError(f"Approved vegetation inventory differs from layout: missing={sorted(choices.keys()-delivered)}, extra={sorted(delivered-choices.keys())}")
+    if any(p.startswith(CLAUDE_NATURE_ROOTS) for p in files):
+        raise ValueError("Unapproved Claude vegetation alias staged")
     report = {}
     for stem, selected_source in sorted(choices.items()):
-        if selected_source != "approved" or stem not in delivered["approved"]:
+        if selected_source != "approved" or stem not in delivered:
             raise ValueError(f"Unapproved layout nature selection: {stem}: {selected_source}")
-        prefix = source_prefixes[selected_source]
         lods = []
         for lod in range(3):
             path = prefix + stem + f"_lod{lod}.glb"
             if path not in files:
                 raise ValueError(f"Missing selected LOD{lod} for {stem}: {path}")
             refs = sorted(dependencies.get(path, set()))
+            if files[path]["path"] != f"forest/nature/{stem}_lod{lod}.glb" or any(not ref.startswith(prefix) for ref in refs):
+                raise ValueError(f"Approved vegetation GLB or dependencies mapped outside original bank: {path}")
             lods.append({"lod": lod, "source_path": path, "runtime_path": files[path]["path"],
                          "git_blob": files[path]["git_blob"], "sha256": files[path]["sha256"],
                          "texture_dependencies": refs})
@@ -240,6 +251,12 @@ def destination_path(out, path):
 
 
 def stage(repo, commit, out, verify_only=False):
+    # Never silently retain or erase alternate models in a previously staged
+    # directory. Ask the caller to choose a fresh isolated output instead.
+    for alias in CLAUDE_NATURE_RUNTIME:
+        stale = out / alias
+        if stale.exists() or stale.is_symlink():
+            raise ValueError(f"Unapproved vegetation runtime alias exists: {stale}; choose a fresh output directory")
     inventory = blob_inventory(repo, commit)
     missing = EXTRA_FILES - inventory.keys()
     if missing:
@@ -253,6 +270,8 @@ def stage(repo, commit, out, verify_only=False):
             source = queue.popleft()
             if source in files:
                 continue
+            if source.startswith(CLAUDE_NATURE_ROOTS):
+                raise ValueError(f"Unapproved Claude vegetation dependency requested: {source}")
             oid = inventory.get(source)
             if oid is None:
                 raise ValueError(f"Missing tracked dependency: {source}")
@@ -291,8 +310,15 @@ def stage(repo, commit, out, verify_only=False):
     dependency_map = {}
     for model, dep in refs:
         dependency_map.setdefault(model, set()).add(dep)
-    layout = (repo / "src/forest_planet/preview_layout.rs").read_text(encoding="utf-8-sig")
-    selected_nature = nature_family_report(files, dependency_map, layout)
+    # All source/selector checks are bound to --rev, never a different
+    # mutable checkout or the old local test branch.
+    read_source = lambda path: run_git(repo, "show", f"{commit}:{path}").decode("utf-8-sig")
+    selected_nature = nature_family_report(
+        files, dependency_map,
+        read_source("src/forest_planet/preview_layout.rs"),
+        read_source("src/forest_planet/global_decor_render.rs"),
+        read_source("src/forest_planet/preview_nature_lod.rs"),
+    )
     nature_sources = Counter(family["selected_source"] for family in selected_nature.values())
     nature_sources.setdefault("claude", 0)
     report = {
@@ -306,10 +332,18 @@ def stage(repo, commit, out, verify_only=False):
         "total_bytes": sum(file["bytes"] for file in files.values()),
         "notes": "Exact tracked bytes, including source relative GLB image references. Stage/verify only; native rendering and all model visual gates are separate.",
     }
-    if not verify_only:
-        manifest = (out / "forest/asset-manifest.json").resolve()
-        if not manifest.is_relative_to(out):
-            raise ValueError("Manifest path escapes staging root")
+    manifest = (out / "forest/asset-manifest.json").resolve()
+    if not manifest.is_relative_to(out):
+        raise ValueError("Manifest path escapes staging root")
+    if verify_only:
+        if not manifest.is_file():
+            raise ValueError(f"Missing staged source manifest: {manifest}")
+        stored = json.loads(manifest.read_text(encoding="utf-8"))
+        # A fleet wrapper can stage ancillary assets in addition to the base
+        # bank; the requested files and all nature picks must still match.
+        if stored.get("source_commit") != commit or stored.get("nature_families") != selected_nature or stored.get("nature_sources") != report["nature_sources"] or any(stored.get("files", {}).get(p) != m for p,m in files.items()) or any(p.startswith(CLAUDE_NATURE_ROOTS) for p in stored.get("files", {})):
+            raise ValueError("Staged source manifest does not prove exact approved vegetation and requested asset bytes")
+    else:
         manifest.parent.mkdir(parents=True, exist_ok=True)
         manifest.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"FOREST_NATURE_SELECTION_OK families={len(selected_nature)} sources={dict(nature_sources)} exact_lods={len(selected_nature) * 3}")
