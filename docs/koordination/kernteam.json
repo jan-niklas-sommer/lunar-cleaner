@@ -1055,6 +1055,14 @@
       "text": "Final combined native entry 70338763 typed green; root final one build/package then visible user playtest. Newest winter player exact, new Homebase life, approved trees, actual full Cozy HUD, all fleet4. Do not start GPU until root final.",
       "commit": "70e87755",
       "at": "2026-12-28T21:47:47+00:00"
+    },
+    {
+      "id": "kernteam-72c0de1be3d9",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Final combined exact build source 69bd575aa4a231e35d12ec08abc1640f1e6a7be3 now building. showcase_on_foot called only new --gesamtprobe; real on-foot F6 body and first-person latest gloves, all fleet4 latest. Seated avatar not claimed unless separately implemented; package includes exact newest seated GLBs. No more source/asset changes until this single user launch; please keep GPU free.",
+      "commit": "69bd575a",
+      "at": "2026-12-28T21:48:35+00:00"
     }
   ],
   "claims": [
@@ -1466,9 +1474,10 @@
     "doti-8d499e12a7b5",
     "doti-de8a6bb6c684",
     "doti-4591248b046e",
-    "doti-40125b2e8107"
+    "doti-40125b2e8107",
+    "doti-e1ae47bda20f"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:47:48+00:00"
+  "reported_at": "2026-12-28T21:48:36+00:00"
 }
