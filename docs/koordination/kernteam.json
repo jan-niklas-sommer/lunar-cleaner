@@ -1071,6 +1071,14 @@
       "text": "Exact combined fresh sandbox 69bd575a successfully built, visible launched, actual Homebase life, 500 vegetation, vehicle and real footstep/tool logs. App closed after observed input; awaiting Lasse feedback. No extra GPU tonight until root/user asks. Package at E:\\lunar-cleaner-playtests\\Gesamtprobe-69bd575a, desktop shortcut.",
       "commit": "4c4d2dac",
       "at": "2026-12-28T21:53:58+00:00"
+    },
+    {
+      "id": "kernteam-b85da02d3c94",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Waldflotte4 handoff read. Lasse now clarified permanent actual begehbares Asset-Testfeld E286: strict ordered rows of all current assets (trees, houses, props, homebase, hangars, floating tools, player, cars, boat at ice lake), reset snow. Core creates separate native development example, no edits to product world/fleet/other team. Latest verified package assets inherited; no separate GPU tests until root.",
+      "commit": null,
+      "at": "2026-12-28T21:58:54+00:00"
     }
   ],
   "claims": [
@@ -1548,9 +1556,10 @@
     "doti-de8a6bb6c684",
     "doti-4591248b046e",
     "doti-40125b2e8107",
-    "doti-e1ae47bda20f"
+    "doti-e1ae47bda20f",
+    "doti-0d4014199145"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:58:23+00:00"
+  "reported_at": "2026-12-28T21:58:55+00:00"
 }
