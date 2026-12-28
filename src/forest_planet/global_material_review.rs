@@ -7,14 +7,19 @@ use crate::{
 };
 use bevy::{
     app::AppExit,
+    diagnostic::DiagnosticsStore,
     math::DVec3,
     prelude::*,
     render::view::screenshot::{Screenshot, save_to_disk},
+    window::{PresentMode, PrimaryWindow, WindowResolution},
 };
+#[path = "../studio/metrics/render_timer.rs"]
+mod timer;
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering},
 };
+use std::time::Instant;
 
 static COUNT: AtomicUsize = AtomicUsize::new(0);
 pub fn trace(path: &str) {
@@ -33,10 +38,88 @@ impl Plugin for MaterialReview {
         {
             return;
         }
+        if std::env::var("FOREST_MATERIAL_GLOBE").as_deref() == Ok("profile") {
+            app.add_plugins(timer::MetricsGpuTimer)
+                .insert_resource(Meter {
+                    start: Instant::now(),
+                    last_gpu: None,
+                    frame: None,
+                })
+                .add_systems(
+                    Startup,
+                    |mut win: Single<&mut Window, With<PrimaryWindow>>| {
+                        win.resolution =
+                            WindowResolution::new(1920, 1080).with_scale_factor_override(1.);
+                        win.present_mode = PresentMode::AutoNoVsync;
+                    },
+                )
+                .add_systems(First, |mut m: ResMut<Meter>| m.start = Instant::now())
+                .add_systems(Last, measure);
+        }
         app.init_resource::<Route>()
             .add_systems(Update, pose.before(pilot_control))
             .add_systems(Update, capture.after(GlobalStreamingRenderSet));
     }
+}
+#[derive(Resource)]
+struct Meter {
+    start: Instant,
+    last_gpu: Option<bevy::platform::time::Instant>,
+    frame: Option<(&'static str, u32)>,
+}
+
+fn measure(
+    mut meter: ResMut<Meter>,
+    diagnostics: Res<DiagnosticsStore>,
+    time: Res<Time<Real>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    stream: Res<GlobalStreamRender>,
+    standards: Res<Assets<StandardMaterial>>,
+    meshes: Res<Assets<Mesh>>,
+    images: Res<Assets<Image>>,
+    instances: Query<&Mesh3d>,
+    mut changed: MessageReader<AssetEvent<Mesh>>,
+) {
+    let edits = changed
+        .read()
+        .filter(|e| matches!(e, AssetEvent::Added { .. } | AssetEvent::Modified { .. }))
+        .count();
+    let Some((name, index)) = meter.frame.take() else {
+        return;
+    };
+    let cpu = meter.start.elapsed().as_secs_f64() * 1000.;
+    let gpu = diagnostics
+        .iter()
+        .find(|d| d.path().as_str() == "render/e172_render_graph/elapsed_gpu")
+        .and_then(|d| d.measurement())
+        .filter(|m| Some(m.time) != meter.last_gpu)
+        .map(|m| {
+            meter.last_gpu = Some(m.time);
+            m.value
+        })
+        .unwrap_or(-1.);
+    if index == 0 {
+        let size = window.resolution.physical_size();
+        assert_eq!(size, UVec2::new(1920, 1080));
+        println!(
+            "GLOBE_SCENE {name} {}x{} {:?} meshes={} instances={} standard_materials={} cpu_images={}",
+            size.x,
+            size.y,
+            window.present_mode,
+            meshes.len(),
+            instances.iter().count(),
+            standards.len(),
+            images.len()
+        );
+    }
+    let stats = stream.stats();
+    println!(
+        "GLOBE_SAMPLE {name} {index} {:.5} {cpu:.5} {gpu:.5} {} {} {} {edits}",
+        time.delta_secs_f64() * 1000.,
+        stats.active_chunks,
+        stats.built_this_tick,
+        stats.staged_this_tick
+    );
 }
 #[derive(Resource, Default)]
 pub struct Route {
@@ -154,46 +237,55 @@ fn pose(
     proof: Res<GlobalProof>,
     mut pilot: ResMut<Pilot>,
     world: Res<WorldView>,
+    meter: Option<Res<Meter>>,
     hud: Query<&ChildOf, With<GlobalHud>>,
     mut sun: Single<(&mut DirectionalLight, &mut Transform)>,
     mut ambient: ResMut<GlobalAmbientLight>,
 ) {
     if r.shots.is_empty() {
         r.shots = route(&proof);
-        // Visit the other native building families on genuine occupied plots.
-        // The first home village alone does not request these LOD0 pairs.
-        let mut wanted = vec![
-            "huette_weber",
-            "huette_baecker",
-            "huette_ausguck",
-            "scheune",
-        ];
-        for village in world.layout.villages() {
-            if wanted.is_empty() {
-                break;
+        if meter.is_some() {
+            r.shots.retain(|s| matches!(s.name, "walk" | "seam"));
+            for s in &mut r.shots {
+                s.stride *= f64::from(s.frames - 1) / 119.;
+                s.frames = 120;
             }
-            let site = crate::preview_world_placements::place_village(
-                &world.layout,
-                &world.terrain,
-                village.id,
-            )
-            .expect("actual E246 village");
-            for b in site.buildings {
-                if let Some(i) = wanted.iter().position(|name| b.model.ends_with(name)) {
-                    let name = wanted.remove(i);
-                    let dir = step_dir(b.direction, b.front_heading, 13.);
-                    let camera = Shot::new(name, dir, b.direction, 0.02);
-                    let end = r.shots.len() - 1;
-                    r.shots.insert(end, camera);
+        } else {
+            // Visit the other native building families on genuine occupied plots.
+            // The first home village alone does not request these LOD0 pairs.
+            let mut wanted = vec![
+                "huette_weber",
+                "huette_baecker",
+                "huette_ausguck",
+                "scheune",
+            ];
+            for village in world.layout.villages() {
+                if wanted.is_empty() {
+                    break;
+                }
+                let site = crate::preview_world_placements::place_village(
+                    &world.layout,
+                    &world.terrain,
+                    village.id,
+                )
+                .expect("actual E246 village");
+                for b in site.buildings {
+                    if let Some(i) = wanted.iter().position(|name| b.model.ends_with(name)) {
+                        let name = wanted.remove(i);
+                        let dir = step_dir(b.direction, b.front_heading, 13.);
+                        let camera = Shot::new(name, dir, b.direction, 0.02);
+                        let end = r.shots.len() - 1;
+                        r.shots.insert(end, camera);
+                    }
                 }
             }
+            assert!(wanted.is_empty(), "Missing village witnesses: {wanted:?}");
         }
-        assert!(wanted.is_empty(), "Missing village witnesses: {wanted:?}");
         for p in &hud {
             commands.entity(p.parent()).insert(Visibility::Hidden);
         }
     }
-    if r.index == 0 && r.ticks == 1 {
+    if meter.is_none() && r.index == 0 && r.ticks == 1 {
         let b = world
             .support
             .buildings()
@@ -236,6 +328,7 @@ fn capture(
     proof: Res<GlobalProof>,
     pilot: Res<Pilot>,
     stream: Res<GlobalStreamRender>,
+    meter: Option<ResMut<Meter>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let out = proof.out.as_ref().unwrap();
@@ -245,7 +338,7 @@ fn capture(
     let Some(s) = r.shots.get(r.index).copied() else {
         if r.ticks >= 16 {
             // Save-to-disk observers run after GPU readback.
-            for s in &r.shots {
+            for s in r.shots.iter().filter(|_| meter.is_none()) {
                 for i in 0..s.frames {
                     assert!(
                         out.join(format!("{}-{i:03}.png", s.name)).is_file(),
@@ -276,34 +369,45 @@ fn capture(
         return;
     }
     r.settle += 1;
-    if r.frame == 0 && r.settle < if r.index == 0 { 80 } else { 30 } {
+    if r.frame == 0
+        && r.settle
+            < if r.index == 0 || meter.is_some() {
+                80
+            } else {
+                30
+            }
+    {
         return;
     }
-    let grid = stream.state().grid();
-    let id = grid.cell_for(pilot.dir).unwrap();
-    let reference = grid
-        .cell_for(r.shots.iter().find(|v| v.name == "path").unwrap().dir)
-        .unwrap();
-    let lod = stream.active_request(reference).map(|p| p.spec.lod);
-    println!(
-        "GLOBE_SHOT {} {:03} cell={} active={} staged={} reference={} lod={lod:?} builds={} released={} rebases={} walk={:.3} dir={:?}",
-        s.name,
-        r.frame,
-        id.0,
-        stats.active_chunks,
-        stats.staged_chunks,
-        reference.0,
-        stats.total_built,
-        stats.total_released_meshes,
-        stats.total_rebases,
-        pilot.distance,
-        pilot.dir
-    );
-    commands
-        .spawn(Screenshot::primary_window())
-        .observe(save_to_disk(
-            out.join(format!("{}-{:03}.png", s.name, r.frame)),
-        ));
+    if let Some(mut meter) = meter {
+        meter.frame = Some((s.name, r.frame));
+    } else {
+        let grid = stream.state().grid();
+        let id = grid.cell_for(pilot.dir).unwrap();
+        let reference = grid
+            .cell_for(r.shots.iter().find(|v| v.name == "path").unwrap().dir)
+            .unwrap();
+        let lod = stream.active_request(reference).map(|p| p.spec.lod);
+        println!(
+            "GLOBE_SHOT {} {:03} cell={} active={} staged={} reference={} lod={lod:?} builds={} released={} rebases={} walk={:.3} dir={:?}",
+            s.name,
+            r.frame,
+            id.0,
+            stats.active_chunks,
+            stats.staged_chunks,
+            reference.0,
+            stats.total_built,
+            stats.total_released_meshes,
+            stats.total_rebases,
+            pilot.distance,
+            pilot.dir
+        );
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(
+                out.join(format!("{}-{:03}.png", s.name, r.frame)),
+            ));
+    }
     r.frame += 1;
     if r.frame == s.frames {
         r.index += 1;

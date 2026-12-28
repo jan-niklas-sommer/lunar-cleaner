@@ -32,10 +32,15 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
 
     let t = vec3<f32>(dot(p,vec3<f32>(0.61,-0.74,0.28)),
         dot(p,vec3<f32>(0.76,0.40,-0.53)),dot(p,vec3<f32>(0.29,0.54,0.79)));
+    // Keep procedural colour flecks from aliasing beyond their pixel footprint.
+    // The projected span is in metres per pixel, independent of resolution.
+    let span = max(length(dpdx(t)),length(dpdy(t)));
+    let detail = 1.0-smoothstep(0.13,0.40,span);
+    let fine = 1.0-smoothstep(0.05,0.18,span);
     let broad = field(t*0.217);
     let clumps = field(t*0.96 + 1.74*broad);
-    let tussock = field(t*4.67 + 2.1*clumps);
-    let fleck = field(t*12.23);
+    let tussock = mix(0.5,field(t*4.67 + 2.1*clumps),detail);
+    let fleck = mix(0.5,field(t*12.23),fine);
     let moisture = field(t.zyx*0.47+2.7);
     let moss = max(smoothstep(0.06,0.66,anchor.g),smoothstep(0.40,0.81,moisture)*0.78);
     let leaves = max(smoothstep(0.01,0.68,anchor.r),smoothstep(0.61,0.86,clumps)*0.46)*(1.0-0.64*moss);
@@ -66,8 +71,14 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let c = footprint(p.xy);
     let bias = smoothstep(vec3<f32>(0.37),vec3<f32>(0.9),abs(normalize(p)));
     let power = bias*bias*bias*bias;
-    let axis = power*power / dot(power,power);
-    let sample = pigment(a,w,axis.x) + pigment(b,w,axis.y) + pigment(c,w,axis.z);
+    // Redistribute sub-UNORM contributions continuously before sampling.
+    // Even near a cube corner the strongest axis still has >= 1/3 weight.
+    let raw = power*power / dot(power,power);
+    let cut = max(vec3<f32>(0.0), raw-vec3<f32>(1.0/255.0));
+    let axis = cut / dot(cut,vec3<f32>(1.0));
+    let view = axis*detail;
+    let sample = pigment(a,w,view.x) + pigment(b,w,view.y) + pigment(c,w,view.z)
+        + vec4<f32>(0.502,0.502,0.502,0.83)*(1.0-detail);
     // Compensate for variance lost by blending several independent projections.
     let contrast = 1.17 * inverseSqrt(dot(axis,axis));
     let paint = vec4<f32>(vec3<f32>(0.502)+(sample.rgb-vec3<f32>(0.502))*contrast,sample.a);
@@ -80,7 +91,7 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let packed = mix(ochre,vec3<f32>(0.15,0.079,0.031),tracks*(0.29+0.27*moisture));
     let stones = smoothstep(0.72,0.94,fleck)*smoothstep(0.48,0.87,tussock)*0.36;
     let trail = mix(mix(packed,vec3<f32>(0.67,0.52,0.31),stones*0.57),green,ridge*0.46);
-    let ground = mix(humus,trail,road)*(0.88+0.24*fleck)*(1.0-0.31*anchor.b);
+    let ground = mix(humus,trail,road)*(0.88+0.24*fleck);
     let base = mix(ground,vec3<f32>(0.28,0.25,0.19),rock)*land
         + vec3<f32>(0.258,0.234,0.207)*bank.x + vec3<f32>(0.53,0.38,0.20)*bank.y
         + vec3<f32>(0.074,0.050,0.039)*bank.z + vec3<f32>(0.105,0.085,0.032)*bank.w;
@@ -91,7 +102,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let silt = margin*(1.0-smoothstep(0.012,0.19,abs(depth+0.035*clumps)));
     let shallow = margin*smoothstep(-0.02,0.17,depth);
     let bed = mix(base,base*vec3<f32>(0.50,0.73,0.79),shallow);
-    let shore = bed * (1.0-(0.22+0.19*tussock)*silt-0.18*anchor.a*margin);
+    // Use the contact mask on sediment too, including the roots of reeds.
+    let contact = smoothstep(0.003,0.60,anchor.b);
+    let shore = bed * (1.0-(0.22+0.19*tussock)*silt-0.18*anchor.a*margin)
+        * (1.0-0.40*contact);
     input.material.base_color = colour(shore,paint);
     input.material.perceptual_roughness = paint.a;
     input.N = relief(in.world_position.xyz,input.N,paint.b);
