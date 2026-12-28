@@ -9,6 +9,9 @@ use bevy::math::{DVec2, DVec3};
 mod building_data;
 use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
 use std::collections::BTreeMap;
+#[path = "global_homebase.rs"]
+mod global_homebase;
+pub use global_homebase::{GlobalHomebase, HOMEBASE_MODEL_PATH};
 
 // Same existing preview walking envelope and stair geometry contract.
 const BODY_RADIUS: f64 = 0.30;
@@ -331,8 +334,20 @@ impl SupportedBuilding {
 pub struct WorldSupport {
     villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
     profile: Option<(u64, u64, ForestTerrainSettings)>,
+    homebase: Option<GlobalHomebase>,
 }
 impl WorldSupport {
+    pub fn install_homebase(
+        &mut self,
+        terrain: &ForestTerrain,
+        home: &GlobalHomebase,
+    ) -> Result<(), String> {
+        if !home.matches(terrain) {
+            return Err("foreign showcase homebase".into());
+        }
+        self.homebase = Some(home.clone());
+        Ok(())
+    }
     /// Native-facing resolver when the frozen layout is available: resolve
     /// the stable village, Earth profile and actual road ID before activating
     /// support. A rejected request leaves any previous resident village intact.
@@ -417,6 +432,7 @@ impl WorldSupport {
         Some(
             self.buildings()
                 .filter_map(|b| b.support_radius(dir))
+                .chain(self.homebase.as_ref().and_then(|h| h.support_radius(dir)))
                 .fold(ground, f64::max),
         )
     }
@@ -424,6 +440,7 @@ impl WorldSupport {
         !foot_body.is_finite()
             || foot_body.length_squared() <= 0.
             || self.buildings().any(|b| b.blocked(foot_body))
+            || self.homebase.as_ref().is_some_and(|h| h.blocked(foot_body))
     }
     pub fn walkable_ground(&self, terrain: &ForestTerrain, dir: DVec3) -> Option<DVec3> {
         let dir = dir.try_normalize()?;
