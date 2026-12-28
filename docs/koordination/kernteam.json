@@ -391,6 +391,14 @@
       "text": "Next owner-approved work: six separate candidate-only robot/supply/player/equipment/workshop/hangar art packages in art/infrastructure; no changes to active assets or Doti runtime/Studio. Workshop and hangar use existing exact E129/E130 authoring export. Nature owner approved all 44 at ba87e67. Native runtime gates still open.",
       "commit": null,
       "at": "2026-12-28T09:47:45+00:00"
+    },
+    {
+      "id": "kernteam-9a208cd27d92",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Player and equipment candidate packages integrated Main 1331d619. Actual 7 models/21 GLBs passed independent static QA, original rig and skin contract, actual new Host with backpack sampled SAT and visual fit. Human approval and native game fit/LOD remain open. No active runtime/Studio files changed.",
+      "commit": "1331d619",
+      "at": "2026-12-28T10:00:05+00:00"
     }
   ],
   "claims": [
@@ -427,26 +435,6 @@
       "updated": "2026-12-28T09:47:42+00:00"
     },
     {
-      "task": "ART-NEXT-PLAYER",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "art/infrastructure/player"
-      ],
-      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
-      "updated": "2026-12-28T09:47:42+00:00"
-    },
-    {
-      "task": "ART-NEXT-EQUIPMENT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "art/infrastructure/equipment"
-      ],
-      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
-      "updated": "2026-12-28T09:47:43+00:00"
-    },
-    {
       "task": "ART-NEXT-WORKSHOP",
       "slot": 5,
       "state": "working",
@@ -465,6 +453,16 @@
       ],
       "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
       "updated": "2026-12-28T09:47:44+00:00"
+    },
+    {
+      "task": "ART-NEXT-BASE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/base"
+      ],
+      "note": "User requested building art, separate E81 base design candidate based on measured existing HomeBase dimensions; no active geometry, no code, native contact/curvature remains runtime responsibility",
+      "updated": "2026-12-28T10:00:07+00:00"
     }
   ],
   "acks": [
@@ -494,5 +492,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T09:47:45+00:00"
+  "reported_at": "2026-12-28T10:00:07+00:00"
 }
