@@ -42,6 +42,27 @@ impl SceneContactTag {
     }
 }
 
+/// On real GLB primitives and the generated cap mesh only. The latter is
+/// batched, so each sorted, exclusive triangle end carries its own owner.
+/// Non-tree deposits retain their existing local surface ID.
+#[derive(Component)]
+pub(crate) enum TreeSurface {
+    Branch(u64),
+    Caps(Vec<(usize, Option<u64>)>),
+}
+impl TreeSurface {
+    fn owner(&self, triangle: usize) -> Option<u64> {
+        match self {
+            Self::Branch(id) => Some(*id),
+            Self::Caps(ranges) => {
+                ranges
+                    .get(ranges.partition_point(|(end, _)| *end <= triangle))?
+                    .1
+            }
+        }
+    }
+}
+
 /// Conservative per-contact work cap; abort rather than guess through a
 /// partially examined mesh. Only broad-phase candidates within configured
 /// local reach consume this budget.
@@ -68,6 +89,7 @@ pub struct SceneContactQuery<'w, 's> {
             Option<&'static InheritedVisibility>,
             Option<&'static Aabb>,
             &'static SceneContactTag,
+            Option<&'static TreeSurface>,
         ),
     >,
 }
@@ -101,7 +123,7 @@ impl SceneContactQuery<'_, '_> {
         );
         let mut budget = MAX_CONTACT_TRIANGLES;
         let mut hits = Vec::new();
-        for (entity, mesh3d, global, visibility, aabb, tag) in &self.tagged {
+        for (entity, mesh3d, global, visibility, aabb, tag, tree) in &self.tagged {
             let Some(kind) = tag.kind() else {
                 continue;
             };
@@ -126,7 +148,10 @@ impl SceneContactQuery<'_, '_> {
                 tag,
                 SceneContactTag::SnowSurface(_) | SceneContactTag::ShaderVertexAlpha(_)
             );
-            let bounds = if dynamic {
+            // Cap batches publish a conservative box spanning the entire
+            // extrusion. Do not scan every distant crown on each aim query.
+            let cap = matches!(tree, Some(TreeSurface::Caps(_)));
+            let bounds = if dynamic && !cap {
                 current_mesh.and_then(live_bounds)
             } else {
                 aabb.copied()
@@ -150,14 +175,25 @@ impl SceneContactQuery<'_, '_> {
                 continue;
             }
             let mesh = current_mesh.ok_or(SceneContactError::MissingMesh(entity))?;
-            if let Some((distance_m, surface)) =
-                mesh_contact(aim, ray, mesh, &transform, tag.coverage_mode(), &mut budget).map_err(
+            let coverage = if cap {
+                SnowCoverageMode::ShaderVertexAlpha
+            } else {
+                tag.coverage_mode()
+            };
+            if let Some((distance_m, surface, triangle)) =
+                mesh_contact(aim, ray, mesh, &transform, coverage, &mut budget).map_err(
                     |e| match e {
                         MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
                         MeshContactError::WorkLimit => SceneContactError::WorkLimit,
                     },
                 )?
             {
+                // Only replace the hit on the actual rendered wood/leaf
+                // primitive. No root sphere, no ray continuation past it.
+                let kind = match tree.and_then(|t| t.owner(triangle)) {
+                    Some(id) => SceneKind::SnowSurface(id),
+                    None => kind,
+                };
                 hits.push(SurfaceHit {
                     hit: SceneHit { distance_m, kind },
                     surface,
@@ -207,7 +243,7 @@ fn mesh_contact(
     affine: &Affine3A,
     coverage_mode: SnowCoverageMode,
     budget: &mut usize,
-) -> Result<Option<(f32, Option<(Vec3, Vec3)>)>, MeshContactError> {
+) -> Result<Option<(f32, Option<(Vec3, Vec3)>, usize)>, MeshContactError> {
     if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
         return Err(MeshContactError::Malformed);
     }
@@ -301,7 +337,7 @@ fn mesh_contact(
             let n = (b - a).cross(c - a).try_normalize()?;
             Some((hit.point, if n.dot(aim.direction()) > 0. { -n } else { n }))
         });
-        Some((distance, surface))
+        Some((distance, surface, hit.triangle_index.unwrap_or(usize::MAX)))
     }))
 }
 
