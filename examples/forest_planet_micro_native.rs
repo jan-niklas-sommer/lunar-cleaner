@@ -634,6 +634,18 @@ fn publish_conforming_plan(
             || (s.coarse_edges[2] && q.y.abs() < 1e-5)
             || (s.coarse_edges[3] && (q.y - side).abs() < 1e-5)
     };
+    let point_height = |p: Vec2| {
+        let nominal = mask
+            .cell_at(ray(site.chart, p.as_dvec2()))
+            .map_or(255, |id| {
+                shown
+                    .get(&id)
+                    .copied()
+                    .unwrap_or_else(|| mask.frost_cell(id).unwrap_or(255))
+            }) as f32
+            / 255.;
+        field.height(p, nominal)
+    };
     let position_at = |p: Vec2| {
         let p = p.clamp(min, max);
         let w = support_weights(s, p);
@@ -641,16 +653,7 @@ fn publish_conforming_plan(
             s.corners.iter().zip(w).map(|(c, w)| c.coarse_top * w).sum()
         } else {
             let (base, normal) = support_at(s, p.as_dvec2());
-            let nominal = mask
-                .cell_at(ray(site.chart, p.as_dvec2()))
-                .map_or(255, |id| {
-                    shown
-                        .get(&id)
-                        .copied()
-                        .unwrap_or_else(|| mask.frost_cell(id).unwrap_or(255))
-                }) as f32
-                / 255.;
-            base + normal * (DEPTH * field.height(p, nominal))
+            base + normal * (DEPTH * point_height(p))
         }
     };
     let lighting_normal = |p: Vec2| {
@@ -658,14 +661,31 @@ fn publish_conforming_plan(
         if coarse_edge(p) {
             return base;
         }
-        let e = 0.004;
-        let dx = position_at(p + Vec2::X * e) - position_at(p - Vec2::X * e);
-        let dz = position_at(p + Vec2::Y * e) - position_at(p - Vec2::Y * e);
-        let mut n = dz.cross(dx).normalize_or_zero();
-        if n.dot(base) < 0. {
-            n = -n;
+        // Production cosmetic light treatment (9fc21ec8): shared 1.8cm
+        // derivative, attenuated tangent gradient and 16.7-degree cap. The
+        // exact opaque geometry and authoritative clear area are unchanged.
+        let e = 0.018;
+        let dh = |axis: Vec2| {
+            DEPTH * (point_height(p + axis * e) - point_height(p - axis * e)) / (2. * e)
+        };
+        let gradient = Vec3::new(dh(Vec2::X), 0., dh(Vec2::Y));
+        let tangent = gradient - base * gradient.dot(base);
+        let q = p - min;
+        let distances = [q.x, side - q.x, q.y, side - q.y];
+        let mut fade = 1f32;
+        for (is_coarse, distance) in s.coarse_edges.into_iter().zip(distances) {
+            if is_coarse {
+                let t = (distance / 0.035).clamp(0., 1.);
+                fade = fade.min(t * t * (3. - 2. * t));
+            }
         }
-        if n == Vec3::ZERO { base } else { n }
+        let tilt = (tangent * (0.38 * fade)).clamp_length_max(0.30);
+        let n = (base - tilt).normalize_or_zero();
+        if n.is_finite() && n != Vec3::ZERO {
+            n
+        } else {
+            base
+        }
     };
     let mut vertices = BTreeMap::<(u32, u32), u32>::new();
     let mut emit = |points: [Vec2; 3]| -> Result<(), ContourError> {
@@ -1030,6 +1050,26 @@ fn report_bevel(terrain: &ForestTerrain, site: &Site, g: &ContourMesh) {
         (projected_m2 - g.covered_planar_m2).abs() < 0.000003,
         "rendered bevel top area {projected_m2} differs from exact certificate {}",
         g.covered_planar_m2
+    );
+    let mut min_dot = 1f32;
+    let mut max_len_error = 0f32;
+    for (uv, n) in g.uv.iter().zip(&g.normals) {
+        let p = DVec2::new(uv[0] as f64, uv[1] as f64) * 4.;
+        let base = support_at(&site.support, p).1;
+        let n = Vec3::from_array(*n);
+        assert!(n.is_finite());
+        max_len_error = max_len_error.max((n.length() - 1.).abs());
+        min_dot = min_dot.min(n.dot(base));
+    }
+    let cap_dot = 1. / (1f32 + 0.30 * 0.30).sqrt();
+    assert!(
+        max_len_error < 1e-5 && min_dot >= cap_dot - 1e-5 && min_dot < 0.9995,
+        "invalid cosmetic normal field: dot={min_dot} len error={max_len_error}"
+    );
+    println!(
+        "MICRO_NATIVE_NORMALS site={} min_dot={min_dot:.9} max_tilt_deg={:.6} max_len_error={max_len_error:.9} finite=true",
+        site.label,
+        min_dot.clamp(-1., 1.).acos().to_degrees()
     );
     println!(
         "MICRO_NATIVE_BEVEL site={} top_triangles={top_triangles} skirt_triangles={skirt_triangles} tapered_vertices={} full_vertices={} clear_m2={:.9} max_tangent_m={:.9} opaque={} earth_unchanged={unchanged}",
