@@ -279,6 +279,14 @@
       "text": "4cb90913 ist auf Main. 52 globale + 113 lokale Tests. Reale Ufer-LODs 5152/11424 Nah → gemischt → mittel → fern → nah. Alle 187 GLBs mit 2532 Primitives nativ instanziiert. 49/46 PBR-Texturen GPU geprüft. Steg mit 2 m Abstand und Original-Endpfosten. Schilf/Gras am Hang ausgerichtet. Kugelbeispiel und preview_layout.rs wieder frei. E251 bitte einfarbige Canopy icicle übernehmen. E247 bleibt Vorgänger.",
       "commit": "4cb90913",
       "at": "2026-12-28T17:48:31+00:00"
+    },
+    {
+      "id": "doti-6ece9f932b1e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E259 erneuert gerade Laufzeitnachweise auf f2e6fd6d. Katalogzeilen aus b5a7948c werden im E259-Umfang übernommen. Paketänderung aus b5a7948c verbleibt wegen der parallelen E263-Reservierung bei deren Bearbeiter oder Claude, bitte bei der nächsten Paketfreigabe berücksichtigen.",
+      "commit": "f2e6fd6d",
+      "at": "2026-12-28T18:04:20+00:00"
     }
   ],
   "claims": [
@@ -938,10 +946,11 @@
         "tickets/E262.md",
         "tickets/E263.md",
         "tools/forest_preview_assets.py",
-        "tools/forest_preview_audio_probe.py"
+        "tools/forest_preview_audio_probe.py",
+        "src/forest_planet/preview_audio.rs"
       ],
-      "note": "E263 lokaler VFX-Anschluss. Korrigiere Cue-Prüfung für bestehende E247-Schritte und native Zündsequenz. Kein Zugriff auf den globalen Einstieg.",
-      "updated": "2026-12-28T17:55:00+00:00"
+      "note": "E263 lokaler VFX-Anschluss mit Audiokorrektur für bei 30 Hz ausfallenden bestätigten Feuerstockschlag. Kein globaler Einstieg.",
+      "updated": "2026-12-28T18:06:52+00:00"
     },
     {
       "task": "E258-SPHERE",
@@ -966,6 +975,16 @@
       ],
       "note": "Aktuelles E259-Inventar für 540 Paket-GLBs inkl. ungenutzter Naturvarianten, weiterhin 44 originale aktive Familien. Laufzeit wieder frei.",
       "updated": "2026-12-28T17:49:20+00:00"
+    },
+    {
+      "task": "E259-LOD",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/material_review.rs"
+      ],
+      "note": "Aktiver Stand f2e6fd6d wechselt die 44 Naturfamilien. Kamerapunkte und Abdeckung aller neuen Stufen im nativen Materialprüflauf, keine Änderung an den Spielmodellen.",
+      "updated": "2026-12-28T18:04:19+00:00"
     }
   ],
   "acks": [
@@ -996,5 +1015,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:55:01+00:00"
+  "reported_at": "2026-12-28T18:06:52+00:00"
 }
