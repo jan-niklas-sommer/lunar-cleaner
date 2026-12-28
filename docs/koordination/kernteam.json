@@ -854,13 +854,13 @@
     },
     {
       "task": "E247-LOCAL-CONTOUR-BIND",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_ground.rs"
       ],
-      "note": "f3a43d06 90c0b465 17/17 actual CPU; 0 cracks flat/slope 0.123um boundary; native root beta build compiling",
-      "updated": "2026-12-28T18:47:22+00:00"
+      "note": "Native corrected geometry and restore pass; visual shows near-black feathered shoulder from lighting normal, bounded cosmetic normal blend only; release after next GPU proof",
+      "updated": "2026-12-28T18:51:15+00:00"
     },
     {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
@@ -926,5 +926,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:48:22+00:00"
+  "reported_at": "2026-12-28T18:51:16+00:00"
 }
