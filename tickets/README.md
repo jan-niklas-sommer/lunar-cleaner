@@ -46,20 +46,20 @@ E247 bleibt der Vertical Slice. Nach den vorhandenen Systemverträgen folgen geb
 | --- | --- |
 | [E265 · Waldplanet: Einziger produktiver Spielstart, Menü, HUD und Eingabe](E265.md) | E247 |
 | [E266 · Waldplanet: Alle 14 Werkzeuge im flächenbasierten Hauptspiel anbinden](E266.md) | E247 |
-| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 E272 E273 E274 |
+| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 E272 E273 E274 E282 E284 |
 | [E268 · Waldplanet: Wald-Automation, Homebase-Infrastruktur und Versorgung](E268.md) | E247 E267 |
 | [E269 · Waldplanet: Flächenwirtschaft, Forschung und vollständiger Incremental-Fortschritt](E269.md) | E248 E266 E268 |
-| [E270 · Waldplanet: vollständiger Spiel-, Fahrzeug- und UI-Klang](E270.md) | E247 E267 E268 E280 |
+| [E270 · Waldplanet: vollständiger Spiel-, Fahrzeug- und UI-Klang](E270.md) | E247 E267 E268 E280 E285 |
 | [E271 · Waldplanet: Produktiver Waldplanet-Build, Versionsgrenzen und Release-Sicherheit](E271.md) | E265 E269 E270 E249 E256 E275 |
 
 ### Waldplanet · neues Fahrzeug-Schmelzkonzept (Auftraggeber 28.12.2026)
 
-Bündige Frontheizer, einzigartige fiktive Schnee-Wärmegeräte je Fahrzeug, Auto/Manuell/Aus und UFO als finale fünfte Stufe. E267 integriert, E275 ist zusätzlicher Abschlussgate für E271.
+Bündige Frontheizer, einzigartige fiktive Schnee-Wärmegeräte an den drei Arbeitsfahrzeugen, Auto/Manuell/Aus und UFO als finale fünfte Stufe; G-Klasse nur Transport gemäß E282. E267 integriert, E275 ist zusätzlicher Abschlussgate für E271.
 
 | Ticket | Braucht |
 | --- | --- |
 | [E272 · Waldplanet: Kompakte Front-Heizmodule und Fahrzeugfreiheit](E272.md) | E241 |
-| [E273 · Waldplanet: Fahrzeuge: individuelle Schneeschmelzgeräte mit Automatik und Spielersteuerung](E273.md) | E247 |
+| [E273 · Waldplanet: Fahrzeuge: individuelle Schneeschmelzgeräte mit Automatik und Spielersteuerung](E273.md) | E247 E283 |
 | [E274 · Waldplanet: UFO als finale Fahrzeugstufe statt bisherigem Raumschiff](E274.md) | E247 |
 | [E275 · Waldplanet: Fahrzeug-Tiers, Arbeitsleistung und befriedigende Late-Game-Skalierung](E275.md) | E267 E269 |
 
@@ -75,6 +75,17 @@ Die sechs neuen Tickets sind Restbefunde des tatsächlichen Beta-Playtests, kein
 | [E279 · Waldplanet: Playtest-Fix: sämtliche Impact-VFX veredeln, Lava Gun neu abstimmen](E279.md) | E243 |
 | [E280 · Waldplanet: Playtest-Fix: Werkzeug-Eigensound auch ohne Schneekontakt](E280.md) | E243 |
 | [E281 · Waldplanet: Playtest-Fix: zuverlässige lokale Schneefreilegung auf Bäumen](E281.md) | E242 E243 |
+
+### Waldplanet · Fahrzeug-Playtest-Korrektur (Auftraggeber 28.12.2026, 21:24 MEZ)
+
+G-Klasse nur Transport; sichtbare einzigartige Schneeschmelzgeräte mit 3D-Effekten an Unimog, Cessna, Hovercraft. UFO-Strahl geschützt, Sci-Fi-UFO-Sound ergänzen. Neuere Entscheidung ersetzt die frühere pauschale Wärmearbeit aller regulären Fahrzeuge.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E282 · Waldplanet: G-Klasse ausschließlich als Transportfahrzeug](E282.md) | E247 |
+| [E283 · Waldplanet: Sichtbar integrierte Schneeschmelzgeräte an Unimog, Cessna und Hovercraft](E283.md) | E241 |
+| [E284 · Waldplanet: Fahrzeug-Schneeschmelze: echte 3D-VFX und sichtbares Kontaktfeedback](E284.md) | E273 E283 |
+| [E285 · Waldplanet: UFO: charakteristischer wabernder Sci-Fi-Klang](E285.md) | E274 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
