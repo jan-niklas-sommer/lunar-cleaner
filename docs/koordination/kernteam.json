@@ -943,6 +943,14 @@
       "text": "Agreed scope: fleet/houses.rs, vehicle code/controls/garage remain yours, no global entry edits. Slot1 is adding the sole active native `GlobePlay.object_marks: GlobalObjectMarks` field; depend on that Main handoff (do not create a second marks resource or sidecar). Use actual trusted SceneContactQuery + global_object_frost::resolve_object_contact/GlobalObjectMarks confirmed contact, no guest-claimed marks; preserve real vehicle profile budget, object-only zero area/wallet, no ground behind solid/roof, one accepted vehicle cadence. Existing fleet career save may include typed canonical ObjectMarkSnapshot in its same versioned atomic record only, no duplicate wallet/frost resource; unify checkpoint migration separately. Please send exact required `GlobePlay` method(s) via board, and preserve Work before/after callback for story. Cessna/360 and your requested fleet features independent. No core edits to fleet.",
       "commit": null,
       "at": "2026-12-28T21:24:59+00:00"
+    },
+    {
+      "id": "kernteam-e09bd7e45395",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual global tree icicles and map controller integrated: 1/1 real GLB fixed base, partial .832, LOD and revisit; 1/1 real host/guest map focus/cursor/shop/fleet priority/no altered wallet. Native entry wiring ongoing.",
+      "commit": "e721c4f5",
+      "at": "2026-12-28T21:26:01+00:00"
     }
   ],
   "claims": [
@@ -1207,8 +1215,8 @@
     },
     {
       "task": "E281-GLOBAL-TREE-ICICLES",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_vegetation_icicles.rs",
         "src/forest_planet/vegetation_icicle_anchors.rs",
@@ -1217,20 +1225,20 @@
         "tools/test_forest_tree_anchors.py",
         "docs/abnahme/E281-global-tree-icicles.md"
       ],
-      "note": "Reuse actual measured original tree anchors in local and global; native stable decor generated icicles shrink along exact base, confirmed marks only, no duplicate snow authority or terrain payout. Pure update existing geometry test to shared table source, preserve strict actual GLB measurements.",
-      "updated": "2026-12-28T21:17:56+00:00"
+      "note": "1/1 actual two original GLBs, six real anchors, fixed opaque local partial retract .832, unaffected neighbor, conifer/broadleaf LOD and revisit, no ground payout; native binding ongoing",
+      "updated": "2026-12-28T21:25:58+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-CONTROLLER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_controller.rs",
         "examples/forest_global_map_controller_cpu.rs",
         "docs/abnahme/E265-global-map-controller.md"
       ],
-      "note": "Caller-owned real read-only map focus/cursor controller using canonical GlobalSessionBridge story+pose/area, no extra state owner or native entry changes; real CPU/ECS host+guest test",
-      "updated": "2026-12-28T21:19:32+00:00"
+      "note": "1/1 actual paid host+guest snapshot/map asset ECS input/capture/priority gate; no guest story wire yet, native entry open",
+      "updated": "2026-12-28T21:26:00+00:00"
     },
     {
       "task": "E245-DEFORMED-CONTACT-STABLE-MAP",
@@ -1245,6 +1253,28 @@
       ],
       "note": "Ensure actual repeated hits on shrunken roof/ice map to immutable authored model triangles/anchors; valid current scene contact only, no guessed hit or additional area, exact real GLB partial/rebase/LOD test",
       "updated": "2026-12-28T21:24:16+00:00"
+    },
+    {
+      "task": "E246-LATEST-HOMEBASE-PACKAGE-CHECK",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E246-latest-homebase-assets.md"
+      ],
+      "note": "Read-only latest external Homebase cat/fireplace actual asset and packager compatibility; fresh exact E: fleet stage, strict proof and CPU/source contract without editing other work",
+      "updated": "2026-12-28T21:26:02+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-STORY-WIRE-CODEC",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_wire.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "docs/abnahme/E249-global-story-wire.md"
+      ],
+      "note": "Pure bounded typed host story snapshot encoding and immutable guest view validation against actual confirmed FrostSurface/profile; no transport or session edits, real CPU test rejoin/sequence/malformed",
+      "updated": "2026-12-28T21:26:04+00:00"
     }
   ],
   "acks": [
@@ -1316,5 +1346,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:24:59+00:00"
+  "reported_at": "2026-12-28T21:26:05+00:00"
 }
