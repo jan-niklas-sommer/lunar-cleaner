@@ -126,17 +126,12 @@ def verdichten(D, B):
         for p in m['primitives']: p['attributes'] = {x: k(y) for x, y in p['attributes'].items()}; p['indices'] = k(p['indices'])
     for s in D.get('skins', []): s['inverseBindMatrices'] = k(s['inverseBindMatrices'])
     D.update(accessors=accs, bufferViews=views); return D, buf
-def schreiben(m, ziel, vertrag, farbe, versatz=0., gen='art/claude-cozy/figur'):
+def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, gen='art/claude-cozy/figur'):
     """Haende ueber den Vertrag, alles andere als eine gemeinsame gewichtete Haut. versatz = Hoehe der Wurzel ueber dem Boden der Grundhaltung"""
     from auflegen import auflegen
-    tmp = os.path.join(tempfile.gettempdir(), f'figur_{os.getpid()}.glb'); export(m, tmp, vertrag, behalte=lambda p, n: n['name'] == 'Palm', weg=lambda p, n: n['name'] == 'Flexible elbow sleeve', farbe=farbe, gen=gen)
-    D, B = load(tmp)                                                                                        # Handflaeche: gleiche Punkte, weichere Schattierung
-    B = bytearray(B[:D['buffers'][0]['byteLength']])
-    for n in D['nodes']:
-        if n['name'] != 'Palm': continue
-        for p in D['meshes'][n['mesh']]['primitives']:
-            P = acc(D, bytes(B), p['attributes']['POSITION']).astype(float); I = acc(D, bytes(B), p['indices']).astype(int).reshape(-1, 3); _, k = np.unique(np.round(P*1e5).astype(int), axis=0, return_inverse=True); k = k.ravel(); G = np.zeros((k.max()+1, 3)); c = np.cross(P[I[:, 1]]-P[I[:, 0]], P[I[:, 2]]-P[I[:, 0]]); [np.add.at(G, k[I[:, i]], c) for i in range(3)]
-            a = D['accessors'][p['attributes']['NORMAL']]; N = (G/(np.linalg.norm(G, axis=1, keepdims=True)+1e-30))[k].astype('<f4'); o = D['bufferViews'][a['bufferView']]['byteOffset']+a.get('byteOffset', 0); B[o:o+N.nbytes] = N.tobytes()
+    tmp = os.path.join(tempfile.gettempdir(), f'figur_{os.getpid()}.glb'); export(m, tmp, vertrag, weg=lambda p, n: n['name'] in ('Palm', 'Flexible elbow sleeve', 'Segmented finger fabric'), farbe=farbe, gen=gen)
+    D, B = load(tmp); B = bytearray(B[:D['buffers'][0]['byteLength']])
+    if gelenke: gelenke(D)
     glb(tmp, D, B); auflegen(tmp, tmp, STOFF.get, '../texturen', .55, samen='figur'); D, B = load(tmp); os.remove(tmp); buf = bytearray(B[:D['buffers'][0]['byteLength']]); B = bytes(buf)
     name = {n['name']: i for i, n in enumerate(D['nodes'])}; wi = next(i for i in D['scenes'][0]['nodes'] if D['nodes'][i]['name'] not in GEW); prim = {}; leer = set()
     for g in GEW:

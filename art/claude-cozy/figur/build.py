@@ -1,6 +1,7 @@
 """Winterfigur: farbiger Parka mit Pelzkapuze, Strickmuetze, Schneebrille und Schal. python -B build.py [host|guest] [--lod N]"""
 from figurkit import *
 from figurkit import _haut
+from handschuh import handschuh, gelenke
 MATS.update({'Jacke': ('DB6A2B', .0, .82), 'JackeTief': ('B4501F', .0, .85), 'Naht': ('8F3C18', .0, .85), 'Futter': ('6B4A3A', .0, .95), 'Schal': ('2F7F80', .0, .92), 'SchalHell': ('F1E4CB', .0, .92), 'Muetze': ('DDA032', .0, .92), 'MuetzeTief': ('C4871F', .0, .94), 'Haube': ('2E3A47', .0, .92),
  'Pelz': ('EAD9B9', .0, .97), 'PelzHell': ('FBF3E2', .0, .97), 'PelzTief': ('CDAE82', .0, .97), 'Hose': ('3D5563', .0, .88), 'HoseTief': ('2F424E', .0, .9), 'Leder': ('8A4F33', .0, .72), 'LederTief': ('63382A', .0, .78), 'LederHell': ('B9794A', .0, .7), 'Glas': ('1F6E86', .2, .12), 'GlasHell': ('7CC7D6', .1, .16), 'Rahmen': ('F1E4CB', .0, .45), 'Segel': ('8C8A5C', .0, .9), 'SegelTief': ('6C6C48', .0, .9)})
 GAST = {'Jacke': '7A5FB0', 'JackeTief': '5C4590', 'Naht': '463372', 'Schal': 'D99A2C', 'Muetze': '3F8F8B', 'MuetzeTief': '2F7472', 'Glas': '8A4B1C', 'GlasHell': 'F0B45A'}
@@ -172,21 +173,11 @@ def rucksack(m):
         for i in range(3): m.tube('Pelz', [(.166+.013*i, 1.195+(.078-.006*i)*math.cos(a), .238+(.050-.004*i)*math.sin(a)) for a in (TAU*j/26 for j in range(26))], .0085, 7, closed=True)
         m.tube('LederTief', [(.150, 1.268, .238), (.178, 1.290, .238), (.204, 1.268, .238), (.198, 1.250, .238), (.160, 1.250, .238)], .006, 6, closed=True)
         F = (-.186, 0, .236); m.lathe('Tank', [(0, 1.10), (.029, 1.10), (.034, 1.107), (.034, 1.235), (.026, 1.250), (.022, 1.254), (0, 1.254)], F, Y, 22, 45); m.lathe('Rahmen', [(0, 1.250), (.024, 1.250), (.024, 1.276), (.019, 1.282), (0, 1.282)], F, Y, 18, 45); ring(m, 'LederTief', add(F, (0, 1.150, 0)), Y, .031, .0375, .018, 20); m.box('LederTief', (-.158, 1.160, .236), (.026, .030, .030), .006)
-# ---------------------------------------------------------------- Handschuhe
-def hand(m, s):
-    """Handflaeche 'Palm', Fingergelenke und Fingernaehte bleiben das Original des Vertrags."""
-    q = 'R' if s > 0 else 'L'; W = f'Joint_Shoulder_{q}/Joint_Elbow_{q}/Joint_Hand_{q}'; m.use(W); p = lambda x, y, z: (s*x, y, z); c = (s*.070, -.047, 0); punkt = lambda mat, o, r, n=16, k=8: m.ball(mat, o, r, n, k)
-    punkt('Leder', p(.042, -.005, -.033), (.0345, .0345, .0375), 18, 9); m.lathe('Leder', [(0, .020), (.040, .020), (.052, .034), (.0545, .056), (.0535, .080), (.0545, .135), (0, .135)], c, Z, 28, 50); ring(m, 'LederTief', add(c, (0, 0, .048)), Z, .050, .0585, .015, 28, .003); m.box('Brass', p(.1275, -.047, .0555), (.009, .022, .022), .003)
-    if m.bis(1):
-        for y in (.022, -.004, -.030): punkt('LederTief', p(.098, y, .046), (.012, .010, .010), 10, 6)
-    def glied(a, b, ra, rb): m.tube('Leder', [a, b], rb, 12); punkt('Leder', a, (ra, ra*.96, ra), 12, 8); punkt('Leder', b, (rb*1.02,)*3, 12, 8)
-    for i in range(1, 5): m.use(f'{W}/Joint_Finger_{i}'); glied((0, 0, 0), p(-.046, 0, -.018), .0156, .0143); m.use(f'{W}/Joint_Finger_{i}/Joint_Finger_{i}_Tip'); glied((0, 0, 0), p(-.026, 0, -.011), .0146, .0134)
-    m.use(f'{W}/Joint_Thumb'); punkt('Leder', p(-.025, .014, -.020), (.032, .024, .021), 16, 8); punkt('Leder', p(-.042, .014, -.023), (.0175, .0185, .0175), 12, 6)
-def farbe(mat, pfad): return 'LederTief' if pfad.endswith('Segmented finger fabric') else 'Leder'
+def farbe(mat, pfad): return 'Leder'
 def bau(lod, sitzend=False):
     """sitzend ohne Rucksack: er steckte sonst in der Lehne"""
     m = Figur(lod); rumpf(m); kapuze(m); kopf(m); schal(m)
-    for s in (-1, 1): aermel(m, s); bein(m, s, sitzend); hand(m, s)
+    for s in (-1, 1): aermel(m, s); bein(m, s, sitzend); q = 'R' if s > 0 else 'L'; handschuh(m, s, f'Joint_Shoulder_{q}/Joint_Elbow_{q}/Joint_Hand_{q}')
     if not sitzend: rucksack(m)
     return m
 if __name__ == '__main__':
@@ -197,4 +188,4 @@ if __name__ == '__main__':
             for a in A:
                 alt = dict(MATS)
                 if a == 'guest': [MATS.__setitem__(k, (v,)+tuple(MATS[k][1:])) for k, v in GAST.items()]
-                schreiben(m, os.path.join(HIER, f'{a}{z}_lod{l}.glb'), os.path.join(ALT, f'{a}{z}_lod{l}.glb'), farbe, .92 if z else 0.); MATS.clear(); MATS.update(alt)
+                schreiben(m, os.path.join(HIER, f'{a}{z}_lod{l}.glb'), os.path.join(ALT, f'{a}{z}_lod{l}.glb'), farbe, .92 if z else 0., gelenke); MATS.clear(); MATS.update(alt)
