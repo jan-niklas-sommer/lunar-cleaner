@@ -4,7 +4,8 @@
 //! dependency and no artificial frost/thermal receipt.
 use crate::{
     pcm::PcmClip,
-    preview_audio::{HeatAudioDecision, PreviewHeatAudio},
+    preview_audio::{HeatAudioDecision, HeatPlayback, MeltVoice, PreviewHeatAudio},
+    preview_economy::ToolUse,
     thaw::FrostSurface,
 };
 use bevy::{asset::AssetId, audio::Volume, math::DVec3, prelude::*};
@@ -16,6 +17,9 @@ pub const ORIGINAL_WIND: &str = "audio/ice_layers/forest_wind.wav";
 pub const ORIGINAL_SNOW_STEP: &str = "audio/world/step_ice.wav";
 // E225 Foley round 4 #20: distinct dry ground footfall.
 pub const ORIGINAL_GROUND_STEP: &str = "audio/world/step_ground.wav";
+// E280 uses these existing approved source clips, not generated substitutes.
+pub const ORIGINAL_IGNITION: &str = "audio/tools/feuerzeug_ignite.wav";
+pub const ORIGINAL_MELT_HISS: &str = "audio/tools/ice_hiss.wav";
 
 // E225 Foley round 4 #01–10: direct-heat tool bank. The preview has no
 // implemented projectile mechanics; do not substitute a generic burner or
@@ -45,6 +49,8 @@ pub struct GlobalAudioCues {
     pub wind: Handle<PcmClip>,
     pub snow: Handle<PcmClip>,
     pub ground: Handle<PcmClip>,
+    pub ignition: Handle<PcmClip>,
+    pub melt_hiss: Handle<PcmClip>,
     tools: BTreeMap<&'static str, Handle<PcmClip>>,
 }
 impl GlobalAudioCues {
@@ -60,6 +66,8 @@ impl GlobalAudioCues {
         let wind = read(ORIGINAL_WIND)?;
         let snow = read(ORIGINAL_SNOW_STEP)?;
         let ground = read(ORIGINAL_GROUND_STEP)?;
+        let ignition = read(ORIGINAL_IGNITION)?;
+        let melt_hiss = read(ORIGINAL_MELT_HISS)?;
         let tools = APPROVED_DIRECT_TOOLS
             .iter()
             .map(|&(id, path)| read(path).map(|p| (id, p)))
@@ -68,6 +76,8 @@ impl GlobalAudioCues {
             wind: clips.add(wind),
             snow: clips.add(snow),
             ground: clips.add(ground),
+            ignition: clips.add(ignition),
+            melt_hiss: clips.add(melt_hiss),
             tools: tools
                 .into_iter()
                 .map(|(id, clip)| (id, clips.add(clip)))
@@ -125,6 +135,21 @@ pub struct GlobalAudioFrame<'a> {
     /// Increment only for a newly loaded/replaced world, never camera rebase.
     pub world_epoch: u64,
     pub heat: Option<HeatContact<'a>>,
+}
+/// Local input/activation, deliberately separate from authoritative frost
+/// contact. Caller must disable controls in menu/shop, when driving, when
+/// unfocused, or on spectator/remote input. No new gameplay or payment path.
+#[derive(Clone, Copy, Debug)]
+pub struct GlobalToolAudioInput<'a> {
+    pub controls_enabled: bool,
+    pub held: bool,
+    pub selected_index: usize,
+    pub tool_id: &'a str,
+    pub pulse_s: f32,
+    pub supported: bool,
+    /// A newly confirmed, locally attributed positive-change receipt sequence.
+    /// None on miss, air, exposed ground, remote changes or repeated/no-op heat.
+    pub confirmed_change: Option<u64>,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FootSurface {
@@ -257,10 +282,175 @@ pub struct GlobalPreviewAudio {
     wind_signature: Option<(AssetId<PcmClip>, f32)>,
     foot: Option<Entity>,
     heat: PreviewHeatAudio,
+    action: ToolUse,
+    melt: MeltVoice,
+    ignition: Option<Entity>,
+    activation_mode: Option<bool>,
+    confirmed_revision: Option<u64>,
     epoch: Option<u64>,
 }
 impl GlobalPreviewAudio {
     pub fn tick(
+        &mut self,
+        commands: &mut Commands,
+        clips: &Assets<PcmClip>,
+        cues: &GlobalAudioCues,
+        mask: &FrostSurface,
+        frame: GlobalAudioFrame<'_>,
+        cfg: GlobalAudioConfig,
+    ) -> GlobalAudioDecision {
+        let mut decision = self.tick_ambient(commands, clips, cues, mask, frame, cfg);
+        let same_world = self.begin_tool_mode(commands, clips, cues, frame.world_epoch, false);
+        let contact = frame.heat.unwrap_or(HeatContact {
+            revision: 0,
+            valid_contact: false,
+            tool_id: "",
+            pulse_s: 0.,
+            cue: None,
+        });
+        let cue = cues
+            .tool(contact.tool_id)
+            .filter(|h| contact.cue.is_none_or(|hint| hint.id() == h.id()))
+            .and_then(|h| clips.get(h).map(|p| (h, p.seconds())));
+        decision.heat = self.heat.tick(
+            commands,
+            frame.dt_s,
+            same_world && contact.valid_contact,
+            contact.revision,
+            contact.tool_id,
+            contact.pulse_s,
+            cue,
+            cfg.heat_gain,
+        );
+        decision
+    }
+
+    /// E280 local activation/confirmed contact split. This is the native globe
+    /// entry's preferred interface. Existing `tick` remains a compatibility
+    /// path, with its intentionally old contact-gated semantics.
+    #[allow(clippy::too_many_arguments)]
+    pub fn tick_active(
+        &mut self,
+        commands: &mut Commands,
+        clips: &Assets<PcmClip>,
+        cues: &GlobalAudioCues,
+        mask: &FrostSurface,
+        frame: GlobalAudioFrame<'_>,
+        input: GlobalToolAudioInput<'_>,
+        cfg: GlobalAudioConfig,
+    ) -> GlobalAudioDecision {
+        let mut decision = self.tick_ambient(commands, clips, cues, mask, frame, cfg);
+        self.begin_tool_mode(commands, clips, cues, frame.world_epoch, true);
+        let cue = cues
+            .tool(input.tool_id)
+            .and_then(|h| clips.get(h).map(|p| (h, p.seconds())));
+        let enabled = input.controls_enabled
+            && input.supported
+            && cue.is_some()
+            && valid_gain(cfg.heat_gain)
+            && frame.dt_s.is_finite()
+            && frame.dt_s >= 0.
+            && input.pulse_s.is_finite()
+            && input.pulse_s > 0.;
+        let changed = input
+            .confirmed_change
+            .is_some_and(|r| r > 0 && self.confirmed_revision.is_none_or(|prev| r > prev));
+        if let Some(rev) = input.confirmed_change {
+            self.confirmed_revision = Some(self.confirmed_revision.map_or(rev, |old| old.max(rev)));
+        }
+        // Observe the actual receipt even while disabled, preventing later
+        // replay; accepted positive change is never inferred from activation.
+        self.action.advance(
+            input.selected_index,
+            enabled && input.held,
+            frame.dt_s as f64,
+            input.pulse_s,
+            changed && enabled && input.held,
+        );
+        if self.action.trigger {
+            self.heat.confirm_local_pulse(self.action.serial);
+        }
+        let valid = enabled
+            && (self.action.active()
+                || self
+                    .heat
+                    .finishing_local_impulse(input.tool_id, self.action.serial));
+        decision.heat = self.heat.tick(
+            commands,
+            frame.dt_s,
+            valid,
+            self.action.serial,
+            input.tool_id,
+            input.pulse_s,
+            cue,
+            cfg.heat_gain,
+        );
+        if decision.heat.stop || decision.heat.play.is_some() {
+            stop(commands, &mut self.ignition);
+        }
+        if decision.heat.play == Some(HeatPlayback::ContinuousLoop)
+            && input.tool_id == "feuerzeug"
+            && clips.get(&cues.ignition).is_some()
+        {
+            self.ignition = Some(
+                commands
+                    .spawn((
+                        AudioPlayer(cues.ignition.clone()),
+                        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cfg.heat_gain)),
+                    ))
+                    .id(),
+            );
+        }
+        let hiss_duration = clips.get(&cues.melt_hiss).map_or(0., |p| p.seconds());
+        let hiss_gain = match input.tool_id {
+            "atem" => 0.013,
+            "feuerstock" | "feuerzeug" => 0.026,
+            _ => 0.046,
+        };
+        self.melt.tick(
+            commands,
+            enabled && hiss_duration > 0.,
+            input.selected_index,
+            changed && input.held,
+            frame.dt_s,
+            &cues.melt_hiss,
+            hiss_duration,
+            hiss_gain,
+        );
+        // The shared impulse may decay naturally on release; all channels
+        // stop immediately on an actual disabled controls transition.
+        decision
+    }
+    fn begin_tool_mode(
+        &mut self,
+        commands: &mut Commands,
+        clips: &Assets<PcmClip>,
+        cues: &GlobalAudioCues,
+        epoch: u64,
+        activation: bool,
+    ) -> bool {
+        let same_world = self.epoch.replace(epoch) == Some(epoch);
+        let same_mode = self.activation_mode.replace(activation) == Some(activation);
+        if !same_world || !same_mode {
+            self.heat.tick(commands, 0., false, 0, "", 0., None, 0.);
+            self.heat = PreviewHeatAudio::default();
+            self.action = ToolUse::default();
+            stop(commands, &mut self.ignition);
+            self.melt.tick(
+                commands,
+                false,
+                0,
+                false,
+                0.,
+                &cues.melt_hiss,
+                clips.get(&cues.melt_hiss).map_or(0., |p| p.seconds()),
+                0.,
+            );
+            self.confirmed_revision = None;
+        }
+        same_world && same_mode
+    }
+    fn tick_ambient(
         &mut self,
         commands: &mut Commands,
         clips: &Assets<PcmClip>,
@@ -319,32 +509,6 @@ impl GlobalPreviewAudio {
                 }
             }
         }
-        let same_world = self.epoch.replace(frame.world_epoch) == Some(frame.world_epoch);
-        let contact = frame.heat.unwrap_or(HeatContact {
-            revision: 0,
-            valid_contact: false,
-            tool_id: "",
-            pulse_s: 0.,
-            cue: None,
-        });
-        // The loaded, receipt-selected source ID is authoritative rather
-        // than a caller passing an old/generic WAV handle. Unknown profiles,
-        // a mismatching explicit hint, absent assets or invalid contact fail
-        // closed in the shared cadence. None means use the canonical source.
-        let cue = cues
-            .tool(contact.tool_id)
-            .filter(|h| contact.cue.is_none_or(|hint| hint.id() == h.id()))
-            .and_then(|h| clips.get(h).map(|p| (h, p.seconds())));
-        decision.heat = self.heat.tick(
-            commands,
-            frame.dt_s,
-            same_world && contact.valid_contact,
-            contact.revision,
-            contact.tool_id,
-            contact.pulse_s,
-            cue,
-            cfg.heat_gain,
-        );
         decision
     }
 }
@@ -475,7 +639,17 @@ mod tests {
             );
             assert!(loaded.decoder().eq(direct.decoder()), "{path}");
         }
-        assert_eq!(ids.len(), 13);
+        for (path, handle) in [
+            (ORIGINAL_IGNITION, &cues.ignition),
+            (ORIGINAL_MELT_HISS, &cues.melt_hiss),
+        ] {
+            assert!(ids.insert(handle.id()));
+            let loaded = clips.get(handle).unwrap();
+            let direct = PcmClip::from_wav(&std::fs::read(root.join(path)).unwrap()).unwrap();
+            assert_eq!(loaded.sample_rate_hz(), 48000, "{path}");
+            assert!(loaded.decoder().eq(direct.decoder()), "{path}");
+        }
+        assert_eq!(ids.len(), 15);
         assert!(cues.tool("unknown").is_none());
         assert!(cues.tool("plasmapistole").is_none());
         assert!(cues.tool("feuerzeug_ignite").is_none());
@@ -626,5 +800,240 @@ mod tests {
         assert!(state.wind.is_none() && state.foot.is_none());
         let mut q = world.query::<&AudioPlayer<PcmClip>>();
         assert_eq!(q.iter(&world).count(), 0);
+    }
+}
+
+#[cfg(test)]
+mod activation_tests {
+    use super::*;
+    use crate::{
+        global_heat::tick_global_heat_with_receipt, preview_economy::ForestEconomy,
+        terrain::ForestTerrain, thaw::FINE_FACE_RESOLUTION,
+    };
+    use bevy::{audio::PlaybackMode, ecs::world::CommandQueue};
+    use std::path::PathBuf;
+    #[test]
+    fn actual_receipt_activation_hiss_and_lighter_lifecycle() {
+        let root = PathBuf::from(std::env::var_os("FOREST_ASSET_ROOT").unwrap());
+        let mut clips = Assets::<PcmClip>::default();
+        let cues = GlobalAudioCues::load_originals(&root, &mut clips).unwrap();
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let mut mask = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let mut eco = ForestEconomy::load(&root, true).unwrap();
+        let mut state = GlobalPreviewAudio::default();
+        let mut world = World::new();
+        let cfg = GlobalAudioConfig {
+            wind_gain: 0.,
+            step_gain: 0.,
+            ..default()
+        };
+        let run = |state: &mut GlobalPreviewAudio,
+                   world: &mut World,
+                   mask: &FrostSurface,
+                   input: GlobalToolAudioInput<'_>,
+                   dt: f32,
+                   epoch: u64| {
+            let mut queue = CommandQueue::default();
+            let decision = {
+                let mut commands = Commands::new(&mut queue, world);
+                state.tick_active(
+                    &mut commands,
+                    &clips,
+                    &cues,
+                    mask,
+                    GlobalAudioFrame {
+                        dt_s: dt,
+                        body_direction: DVec3::Y,
+                        distance_m: 0.,
+                        grounded: false,
+                        world_epoch: epoch,
+                        heat: None,
+                    },
+                    input,
+                    cfg,
+                )
+            };
+            queue.apply(world);
+            let voices: Vec<_> = world
+                .query::<(Entity, &AudioPlayer<PcmClip>, &PlaybackSettings)>()
+                .iter(world)
+                .map(|(e, p, s)| (e, p.0.id(), s.mode))
+                .collect();
+            assert!(voices.len() <= 3);
+            assert!(
+                voices
+                    .iter()
+                    .filter(
+                        |(_, id, _)| APPROVED_DIRECT_TOOLS.iter().any(|(tool, _)| cues
+                            .tool(tool)
+                            .unwrap()
+                            .id()
+                            == *id)
+                    )
+                    .count()
+                    <= 1
+            );
+            assert!(
+                voices
+                    .iter()
+                    .filter(|(_, id, _)| *id == cues.melt_hiss.id())
+                    .count()
+                    <= 1
+            );
+            assert!(
+                voices
+                    .iter()
+                    .filter(|(_, id, _)| *id == cues.ignition.id())
+                    .count()
+                    <= 1
+            );
+            (decision, voices)
+        };
+        let breath = eco.selected().clone();
+        assert_eq!(breath.id, "atem");
+        let mut input = GlobalToolAudioInput {
+            controls_enabled: true,
+            held: true,
+            selected_index: eco.selected_index(),
+            tool_id: &breath.id,
+            pulse_s: breath.pulse_s,
+            supported: breath.supported,
+            confirmed_change: None,
+        };
+        // Actual aim into space: no contact/payment, yet first input plays Atem.
+        let origin = terrain.ground_position(DVec3::Y).unwrap() + DVec3::Y * 0.35;
+        let miss = tick_global_heat_with_receipt(
+            &terrain,
+            &mut mask,
+            &mut eco,
+            0.15,
+            1.,
+            true,
+            origin,
+            DVec3::Y,
+            None,
+            |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(miss.newly_thawed_m2(), 0.);
+        let (d, v) = run(&mut state, &mut world, &mask, input, 0.15, 1);
+        assert_eq!(d.heat.play, Some(HeatPlayback::Impulse));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].1, cues.tool("atem").unwrap().id());
+        // Release lets exactly this impulse decay; menu/driver disables all.
+        input.held = false;
+        let (d, v) = run(&mut state, &mut world, &mask, input, 0.03, 1);
+        assert!(d.heat.play.is_none());
+        assert_eq!(v.len(), 1);
+        input.controls_enabled = false;
+        let (_, v) = run(&mut state, &mut world, &mask, input, 0.03, 1);
+        assert!(v.is_empty());
+        // Actual paid ground contact from the canonical heat implementation.
+        let hit = tick_global_heat_with_receipt(
+            &terrain,
+            &mut mask,
+            &mut eco,
+            0.15,
+            1.,
+            true,
+            origin,
+            -DVec3::Y,
+            None,
+            |_, _| {},
+        )
+        .unwrap();
+        assert!(hit.newly_thawed_m2() > 0.);
+        let receipt = hit.newly_thawed_m2();
+        let wallet = eco.balance();
+        input.controls_enabled = true;
+        input.held = true;
+        input.confirmed_change = Some(1);
+        let (d, v) = run(&mut state, &mut world, &mask, input, 0.15, 1);
+        assert_eq!(d.heat.play, Some(HeatPlayback::Impulse));
+        assert_eq!(
+            v.iter()
+                .filter(|(_, id, _)| *id == cues.melt_hiss.id())
+                .count(),
+            1
+        );
+        let old_hiss = v
+            .iter()
+            .find(|(_, id, _)| *id == cues.melt_hiss.id())
+            .unwrap()
+            .0;
+        // Exposed ground/duplicate revision: no new hiss even after its duration.
+        let repeat = tick_global_heat_with_receipt(
+            &terrain,
+            &mut mask,
+            &mut eco,
+            0.15,
+            1.,
+            true,
+            origin,
+            -DVec3::Y,
+            None,
+            |_, _| {},
+        )
+        .unwrap();
+        assert_eq!(repeat.newly_thawed_m2(), 0.);
+        world.despawn(old_hiss);
+        let (_, v) = run(&mut state, &mut world, &mask, input, 1.1, 1);
+        assert!(!v.iter().any(|(_, id, _)| *id == cues.melt_hiss.id()));
+        assert_eq!(eco.balance(), wallet);
+        assert_eq!(eco.area().to_bits(), receipt.to_bits());
+        // Exact actual approved lighter bank, loop plus one ignition on onset.
+        let lighter = eco
+            .tools()
+            .iter()
+            .position(|t| t.id == "feuerzeug")
+            .unwrap();
+        let t = eco.tools()[lighter].clone();
+        input.selected_index = lighter;
+        input.tool_id = &t.id;
+        input.pulse_s = t.pulse_s;
+        input.confirmed_change = None;
+        let (d, v) = run(&mut state, &mut world, &mask, input, 0.15, 1);
+        assert_eq!(d.heat.play, Some(HeatPlayback::ContinuousLoop));
+        assert_eq!(v.len(), 2);
+        let loop_e = v
+            .iter()
+            .find(|(_, _, m)| matches!(m, PlaybackMode::Loop))
+            .unwrap()
+            .0;
+        let ignition = v
+            .iter()
+            .find(|(_, id, _)| *id == cues.ignition.id())
+            .unwrap()
+            .0;
+        world.despawn(ignition);
+        for _ in 0..100 {
+            let (d, v) = run(&mut state, &mut world, &mask, input, 0.05, 1);
+            assert!(d.heat.play.is_none());
+            assert_eq!(v.len(), 1);
+            assert_eq!(v[0].0, loop_e);
+        }
+        input.held = false;
+        let (d, v) = run(&mut state, &mut world, &mask, input, 0.05, 1);
+        assert!(d.heat.stop && v.is_empty());
+        input.held = true;
+        let (_, v) = run(&mut state, &mut world, &mask, input, 0.1, 1);
+        assert_eq!(v.len(), 2);
+        input.controls_enabled = false;
+        let (_, v) = run(&mut state, &mut world, &mask, input, 0.05, 1);
+        assert!(v.is_empty());
+        // Disabled receives should be consumed, not queued for reactivation.
+        input.confirmed_change = Some(2);
+        let (_, v) = run(&mut state, &mut world, &mask, input, 0.1, 1);
+        assert!(v.is_empty());
+        input.controls_enabled = true;
+        let (_, v) = run(&mut state, &mut world, &mask, input, 0.1, 1);
+        assert_eq!(v.len(), 2);
+        assert!(!v.iter().any(|(_, id, _)| *id == cues.melt_hiss.id()));
+        input.supported = false;
+        let (_, v) = run(&mut state, &mut world, &mask, input, 0.1, 2);
+        assert!(v.is_empty());
+        println!(
+            "E270_GLOBAL_ACTIVATION actual_miss=0 actual_paid_area={receipt:.9} distinct_approved_tool=true duplicate_contact_silent=true lighter_one_loop=true release_ui_driver_stop=true wallet_unchanged=true"
+        );
     }
 }
