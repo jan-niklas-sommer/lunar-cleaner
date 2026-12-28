@@ -695,6 +695,14 @@
       "text": "Main 3f1d3510: core E249 global save adapter 74d7ecb1 (5/5 actual fine roundtrip, wallet, old epoch/replay, atomic guard) and E248 story adapter 3f1d3510 (2/2 actual layout/frost/wallet tests, keyed village milestones, restore/read-only guest). docs/abnahme/E249-global-save.md and E248-global-story.md document exact API. Both ready for native entry binding; shared global example remains Doti scope. No ticket closed, paired checkpoint and ordered host authority witness next.",
       "commit": "3f1d3510",
       "at": "2026-12-28T20:03:43+00:00"
+    },
+    {
+      "id": "kernteam-3206e65d27a1",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 667577d7 E244 exact terrain/layout/road identity and geometry support integrated. 37/37 CPU tests, 72 reachable villages/2830 road segments across three seeds, 8793 actual road corridor points dry and covered, max slope14.33°, 288 actual portal routes max0.2271m step. New layout.matches_terrain, projected.matches_layout, WorldSupport::load_for_layout APIs documented docs/abnahme/E244-global-routes.md. No world IDs/recipe changes. Native gate remains. Core slots continuing.",
+      "commit": "667577d7",
+      "at": "2026-12-28T20:05:16+00:00"
     }
   ],
   "claims": [
@@ -857,21 +865,6 @@
       "updated": "2026-12-28T19:53:44+00:00"
     },
     {
-      "task": "E244-GLOBAL-ROUTES2",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/preview_global_layout.rs",
-        "src/forest_planet/preview_global_roads.rs",
-        "examples/forest_planet_layout_cpu.rs",
-        "docs/abnahme/E244-global-routes.md"
-      ],
-      "note": "Connect existing spherical world layout, road and support contracts and test practical routes across seams/multiple seeds",
-      "updated": "2026-12-28T19:53:44+00:00"
-    },
-    {
       "task": "E245-GLOBAL-OBJECT-FROST",
       "slot": 6,
       "state": "working",
@@ -904,6 +897,18 @@
       ],
       "note": "Single atomic paired existing solo save plus authoritative session frontier and real typed story checkpoint, no duplicate wallet or local save migration",
       "updated": "2026-12-28T20:03:46+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-PEER-MOVEMENT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_movement.rs",
+        "examples/forest_global_peer_movement_cpu.rs",
+        "docs/abnahme/E249-global-peer-movement.md"
+      ],
+      "note": "Host-owned authenticated session movement/input bridge to existing GlobalMovement, no guest pose trust; no new wire without coordination",
+      "updated": "2026-12-28T20:05:18+00:00"
     }
   ],
   "acks": [
@@ -966,5 +971,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:03:47+00:00"
+  "reported_at": "2026-12-28T20:05:18+00:00"
 }
