@@ -1,0 +1,3598 @@
+{
+ "ticket": "E240",
+ "modellhash": "SHA-256 ueber die aneinandergehaengten Hex-Hashes LOD0+LOD1+LOD2",
+ "eigentum": "Eigene prozedurale Geometrie, ohne Texturen, Fremdmodelle oder fremde Marken. Vertragsdaten (Anker, Skins, Bindematrizen, COL-Netze, Service-Clips) aus art/infrastructure/ dieses Repositories.",
+ "modelle": {
+  "base/homebase": {
+   "status": "geprueft",
+   "modell_sha256": "c3761c404c10189dd2edf6085b048b9e37d1ed861acb2e37a82df542982f3da9",
+   "generator": "art/claude-cozy/infrastructure/base/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Leben Laterne_0": 10,
+    "Leben Laterne_1": 10,
+    "Leben Laterne_2": 10,
+    "Leben Laterne_3": 10,
+    "Leben Tischglobus": 10,
+    "Leben Weltkugel": 10,
+    "Leben Wimpel_0_0": 10,
+    "Leben Wimpel_1_0": 10,
+    "Leben Wimpel_2_0": 10,
+    "Leben Wimpel_3_0": 10,
+    "Leben Zahnrad_L": 10,
+    "Leben Zahnrad_R": 10,
+    "Freizonen": 2
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/base/models/homebase_lod0.glb",
+     "sha256": "d0380e017367dc044f9e637993088ce6171c4733edd5ccca91f2a8958e2417c0",
+     "original_sha256": "200844f50d9100665df4783d97bbe3ae91931833b99aff30b088841bbe444ae3",
+     "dreiecke": 110140,
+     "original_dreiecke": 19080,
+     "kb": 3307,
+     "huelle": [
+      [
+       -6.613,
+       -0.301,
+       -17.07
+      ],
+      [
+       7.1,
+       12.293,
+       7.62
+      ]
+     ],
+     "huelle_original": [
+      [
+       -6.07,
+       -0.353,
+       -17.07
+      ],
+      [
+       6.07,
+       5.45,
+       7.07
+      ]
+     ],
+     "vertrag": {
+      "anker": 6,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 244,
+     "knoten": 284,
+     "materialien": 32,
+     "clips": [
+      "Fortschritt",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/base/models/homebase_lod1.glb",
+     "sha256": "07cec14ce4e9f9d54906bc05d40a0af12fddaadf7e77db958ee0b03357e691f3",
+     "original_sha256": "a3e3d19106e8f9e88026b153ee0ddf1d5e4e365076f92809e7e708bd94e17de4",
+     "dreiecke": 49310,
+     "original_dreiecke": 14504,
+     "kb": 1699,
+     "huelle": [
+      [
+       -6.613,
+       -0.301,
+       -17.07
+      ],
+      [
+       7.1,
+       12.292,
+       7.613
+      ]
+     ],
+     "huelle_original": [
+      [
+       -6.07,
+       -0.353,
+       -17.07
+      ],
+      [
+       6.07,
+       5.45,
+       7.07
+      ]
+     ],
+     "vertrag": {
+      "anker": 6,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 236,
+     "knoten": 284,
+     "materialien": 31,
+     "clips": [
+      "Fortschritt",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/base/models/homebase_lod2.glb",
+     "sha256": "3c83a5a41ef0d9f9b52192168494742a0207cbe80828c3a78abfbf0a8c5d272a",
+     "original_sha256": "ae2f926dad3853a8c60e373a3d7333325aa51720f7b5838a91b9c0a9c622b260",
+     "dreiecke": 22592,
+     "original_dreiecke": 12088,
+     "kb": 1066,
+     "huelle": [
+      [
+       -6.613,
+       -0.301,
+       -17.055
+      ],
+      [
+       7.1,
+       12.292,
+       7.613
+      ]
+     ],
+     "huelle_original": [
+      [
+       -6.07,
+       -0.353,
+       -17.07
+      ],
+      [
+       6.07,
+       5.45,
+       7.07
+      ]
+     ],
+     "vertrag": {
+      "anker": 6,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 236,
+     "knoten": 284,
+     "materialien": 31,
+     "clips": [
+      "Fortschritt",
+      "Leben"
+     ]
+    }
+   }
+  },
+  "equipment/hand_l": {
+   "status": "geprueft",
+   "modell_sha256": "5753a4246a175aec559e5778a224d585328b90d40a45c8e652bbef92a4711733",
+   "generator": "art/claude-cozy/infrastructure/equipment/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/hand_l_lod0.glb",
+     "sha256": "b8822ca503a30dd56dee9513fe505d64d5e268de782c31a7f7064633f4b99ff2",
+     "original_sha256": "d01adf024b6be4b248b05fd0736999d3e3a8bfd4f1b7c828775de69557b7b7c2",
+     "dreiecke": 3430,
+     "original_dreiecke": 3288,
+     "kb": 148,
+     "huelle": [
+      [
+       -0.137,
+       -0.112,
+       -0.088
+      ],
+      [
+       -0.002,
+       0.059,
+       0.119
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.139,
+       -0.115,
+       -0.088
+      ],
+      [
+       -0.002,
+       0.059,
+       0.132
+      ]
+     ],
+     "vertrag": {
+      "anker": 10,
+      "skins": 4,
+      "col": 0,
+      "netze": 1,
+      "clips": 0
+     },
+     "offene_kanten": 132,
+     "knoten": 25,
+     "materialien": 7,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/hand_l_lod1.glb",
+     "sha256": "858682efffc09523ab4e789004f18082e56296e598b27f9fc30f9ffc6d5de96f",
+     "original_sha256": "590d088be94cae0282c8316ced8edd5c1918116f8b4e681efa2282aa079542f7",
+     "dreiecke": 2240,
+     "original_dreiecke": 2170,
+     "kb": 104,
+     "huelle": [
+      [
+       -0.136,
+       -0.113,
+       -0.086
+      ],
+      [
+       -0.003,
+       0.059,
+       0.116
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.139,
+       -0.115,
+       -0.088
+      ],
+      [
+       -0.002,
+       0.059,
+       0.132
+      ]
+     ],
+     "vertrag": {
+      "anker": 10,
+      "skins": 4,
+      "col": 0,
+      "netze": 1,
+      "clips": 0
+     },
+     "offene_kanten": 48,
+     "knoten": 25,
+     "materialien": 6,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/hand_l_lod2.glb",
+     "sha256": "c2db63ba215f262b5a919222e592faf4b713f751bcf4472d04c9f4a176f7f275",
+     "original_sha256": "02e5a87b5d4890b4cf1c116103e67f056c80b637cec13d899a0301b143eccc5f",
+     "dreiecke": 1660,
+     "original_dreiecke": 1672,
+     "kb": 78,
+     "huelle": [
+      [
+       -0.136,
+       -0.113,
+       -0.086
+      ],
+      [
+       -0.003,
+       0.059,
+       0.116
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.139,
+       -0.115,
+       -0.088
+      ],
+      [
+       -0.002,
+       0.059,
+       0.132
+      ]
+     ],
+     "vertrag": {
+      "anker": 10,
+      "skins": 4,
+      "col": 0,
+      "netze": 1,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 25,
+     "materialien": 6,
+     "clips": []
+    }
+   }
+  },
+  "equipment/hand_r": {
+   "status": "geprueft",
+   "modell_sha256": "24722ee1f5df555721d7834ca8e8e4969cec0af2e4f66947736be7f87c841fc8",
+   "generator": "art/claude-cozy/infrastructure/equipment/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/hand_r_lod0.glb",
+     "sha256": "4465b1bb4df0c351ed04f510f1511c67eba01880225c456877fd705c54d36417",
+     "original_sha256": "d013b9a24f46c14579bc88f15d6d7bdc9ccf147290781daa86f948a002595b21",
+     "dreiecke": 3430,
+     "original_dreiecke": 3288,
+     "kb": 148,
+     "huelle": [
+      [
+       0.002,
+       -0.112,
+       -0.088
+      ],
+      [
+       0.137,
+       0.059,
+       0.119
+      ]
+     ],
+     "huelle_original": [
+      [
+       0.002,
+       -0.115,
+       -0.088
+      ],
+      [
+       0.139,
+       0.059,
+       0.132
+      ]
+     ],
+     "vertrag": {
+      "anker": 10,
+      "skins": 4,
+      "col": 0,
+      "netze": 1,
+      "clips": 0
+     },
+     "offene_kanten": 132,
+     "knoten": 25,
+     "materialien": 7,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/hand_r_lod1.glb",
+     "sha256": "7af482002a6aeeeccd089f4f10ac9a9f2650fbd2ae59dbf293d7e5907478c0f7",
+     "original_sha256": "4f896276ef44f512dd1d28a0f7335e7448515461f3ea904b6ec1c9bc97cf261a",
+     "dreiecke": 2240,
+     "original_dreiecke": 2170,
+     "kb": 105,
+     "huelle": [
+      [
+       0.003,
+       -0.113,
+       -0.086
+      ],
+      [
+       0.136,
+       0.059,
+       0.116
+      ]
+     ],
+     "huelle_original": [
+      [
+       0.002,
+       -0.115,
+       -0.088
+      ],
+      [
+       0.139,
+       0.059,
+       0.132
+      ]
+     ],
+     "vertrag": {
+      "anker": 10,
+      "skins": 4,
+      "col": 0,
+      "netze": 1,
+      "clips": 0
+     },
+     "offene_kanten": 48,
+     "knoten": 25,
+     "materialien": 6,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/hand_r_lod2.glb",
+     "sha256": "637185195cac69dbd912697d62d0ff6521bac3733446165d45f65e14034fcbf7",
+     "original_sha256": "d3d660585d9ad75b22426e0723b805b1ffd39015a7dc4d0edfe3346c4a60d361",
+     "dreiecke": 1660,
+     "original_dreiecke": 1672,
+     "kb": 78,
+     "huelle": [
+      [
+       0.003,
+       -0.113,
+       -0.086
+      ],
+      [
+       0.136,
+       0.059,
+       0.116
+      ]
+     ],
+     "huelle_original": [
+      [
+       0.002,
+       -0.115,
+       -0.088
+      ],
+      [
+       0.139,
+       0.059,
+       0.132
+      ]
+     ],
+     "vertrag": {
+      "anker": 10,
+      "skins": 4,
+      "col": 0,
+      "netze": 1,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 25,
+     "materialien": 6,
+     "clips": []
+    }
+   }
+  },
+  "equipment/jetpack": {
+   "status": "geprueft",
+   "modell_sha256": "c57d2eac8b0da97debb5bbe6b1c3393322f7fca37328f98766f4f4efadde12a3",
+   "generator": "art/claude-cozy/infrastructure/equipment/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Schwenkduesen X (Spiel 0..-0,24 rad)": 5
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/jetpack_lod0.glb",
+     "sha256": "a23926e5fede1db93d3a90c2657df18b4eefc42f963acaaba9fdf8873a1afebe",
+     "original_sha256": "4065481a6f03dd46146d659f6fb9568bd5bda8b785d58613eb4d745fae228273",
+     "dreiecke": 10580,
+     "original_dreiecke": 4896,
+     "kb": 292,
+     "huelle": [
+      [
+       -0.381,
+       -0.24,
+       -0.094
+      ],
+      [
+       0.381,
+       0.3,
+       0.298
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.383,
+       -0.245,
+       -0.095
+      ],
+      [
+       0.383,
+       0.3,
+       0.312
+      ]
+     ],
+     "vertrag": {
+      "anker": 7,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 10,
+     "materialien": 14,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/jetpack_lod1.glb",
+     "sha256": "01fc3c51b46728c1f12b2af02335331b91d13db484a675f6f20dc33ee74d4a8e",
+     "original_sha256": "8eb25934f3a19022d725aa52c3380f4448c88815646ffc11107e954563a1c373",
+     "dreiecke": 5836,
+     "original_dreiecke": 3076,
+     "kb": 172,
+     "huelle": [
+      [
+       -0.379,
+       -0.24,
+       -0.094
+      ],
+      [
+       0.379,
+       0.3,
+       0.298
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.383,
+       -0.245,
+       -0.095
+      ],
+      [
+       0.383,
+       0.3,
+       0.312
+      ]
+     ],
+     "vertrag": {
+      "anker": 7,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 10,
+     "materialien": 14,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/equipment/jetpack_lod2.glb",
+     "sha256": "4b640b80bf13a8eee9c7779682431e7606f4e0c188197a71614c9d323a6eead6",
+     "original_sha256": "abc3c02a178148ec67b6d1435bda415d4d0d28288b8dbaf144e5280ca303664e",
+     "dreiecke": 3228,
+     "original_dreiecke": 2336,
+     "kb": 107,
+     "huelle": [
+      [
+       -0.381,
+       -0.24,
+       -0.094
+      ],
+      [
+       0.381,
+       0.3,
+       0.298
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.383,
+       -0.245,
+       -0.095
+      ],
+      [
+       0.383,
+       0.3,
+       0.312
+      ]
+     ],
+     "vertrag": {
+      "anker": 7,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 10,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "hangar/hangar_left": {
+   "status": "geprueft",
+   "modell_sha256": "9f1226b123e5d8b71add8e1cb686d55057b6d29c9b9860ec9552f32ab096af6d",
+   "generator": "art/claude-cozy/infrastructure/hangar/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Sektionaltore": 6,
+    "Leben Laterne_Aircraft_0": 10,
+    "Leben Laterne_Aircraft_1": 10,
+    "Leben Laterne_RobotLeft_0": 10,
+    "Leben Laterne_RobotLeft_1": 10,
+    "Leben Laterne_RobotRight_0": 10,
+    "Leben Laterne_RobotRight_1": 10,
+    "Leben Propeller": 10,
+    "Leben Radar": 10,
+    "Leben Robotergesicht_0_Antenne": 10,
+    "Leben Robotergesicht_0_Lid_L": 10,
+    "Leben Robotergesicht_0_Lid_R": 10,
+    "Leben Robotergesicht_1_Antenne": 10,
+    "Leben Robotergesicht_1_Lid_L": 10,
+    "Leben Robotergesicht_1_Lid_R": 10,
+    "Leben Wimpel_0_0": 10,
+    "Leben Wimpel_1_0": 10,
+    "Leben Windsack_0": 10,
+    "Freizonen": 13
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_left.glb",
+     "sha256": "7dab9dc81c34d51fd8e03ec5aedff28ef224f165ebdfb4f028cabb708fb828d0",
+     "original_sha256": "9cc4eea45aa3cb605ed5b638352c9399bd5d6369275a6a29e3720196c8e5e64f",
+     "dreiecke": 70952,
+     "original_dreiecke": 14836,
+     "kb": 2093,
+     "huelle": [
+      [
+       -35.48,
+       -0.529,
+       -11.23
+      ],
+      [
+       -6.54,
+       8.568,
+       6.974
+      ]
+     ],
+     "huelle_original": [
+      [
+       -35.318,
+       -0.379,
+       -11.262
+      ],
+      [
+       -6.7,
+       4.666,
+       6.752
+      ]
+     ],
+     "vertrag": {
+      "anker": 64,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 187,
+     "materialien": 30,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_left_lod1.glb",
+     "sha256": "af68a4342ce05c118ff443f2af51b83dd8ef9b57f22741b35158228992fc57f4",
+     "original_sha256": "ef20afb6b2c7a49ecb4d76cc0e23b1f9257af67df292e88223948e4e19e6ca80",
+     "dreiecke": 38316,
+     "original_dreiecke": 5160,
+     "kb": 1170,
+     "huelle": [
+      [
+       -35.48,
+       -0.529,
+       -11.23
+      ],
+      [
+       -6.54,
+       8.543,
+       6.974
+      ]
+     ],
+     "huelle_original": [
+      [
+       -35.318,
+       -0.379,
+       -11.262
+      ],
+      [
+       -6.7,
+       4.666,
+       6.752
+      ]
+     ],
+     "vertrag": {
+      "anker": 93,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 216,
+     "materialien": 28,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_left_lod2.glb",
+     "sha256": "9222f446b6ed4ddb98345994648dfb206781bdd1e29575a96e1515dfbe3a66da",
+     "original_sha256": "5440f13b47160b9797fbeb6c246f097e32db56f2d3a98a3da9a9ff3cc4531a4b",
+     "dreiecke": 20624,
+     "original_dreiecke": 2268,
+     "kb": 808,
+     "huelle": [
+      [
+       -35.48,
+       -0.529,
+       -11.23
+      ],
+      [
+       -6.54,
+       8.568,
+       6.974
+      ]
+     ],
+     "huelle_original": [
+      [
+       -35.318,
+       -0.379,
+       -11.262
+      ],
+      [
+       -6.7,
+       4.666,
+       6.752
+      ]
+     ],
+     "vertrag": {
+      "anker": 126,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 249,
+     "materialien": 27,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    }
+   }
+  },
+  "hangar/hangar_rear_left": {
+   "status": "geprueft",
+   "modell_sha256": "3f6d2959abd1bbb599f25f6bd2d06c07641314007c5f7662e4be5fdfc2d22cea",
+   "generator": "art/claude-cozy/infrastructure/hangar/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Sektionaltore": 6,
+    "Freizonen": 13
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_rear_left.glb",
+     "sha256": "642dd3fa784bb50a3274efb986fdeb0797b245e238c74f56cbd159986841debe",
+     "original_sha256": "2712896311afa0e6ca7a3a753b5e9ef676f19d5c64677ee2cf44f69ec314fc09",
+     "dreiecke": 70952,
+     "original_dreiecke": 14836,
+     "kb": 2093,
+     "huelle": [
+      [
+       -29.48,
+       -0.524,
+       2.76
+      ],
+      [
+       -0.54,
+       8.568,
+       20.964
+      ]
+     ],
+     "huelle_original": [
+      [
+       -29.318,
+       -0.374,
+       2.728
+      ],
+      [
+       -0.7,
+       4.666,
+       20.742
+      ]
+     ],
+     "vertrag": {
+      "anker": 64,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 187,
+     "materialien": 30,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod1.glb",
+     "sha256": "61a087d217e962f3d2a212e6a133b656c7e7c4cba36f1f9d50a6a7bf4a92d1f7",
+     "original_sha256": "31f8553a2eb0c01623c4c4502fdae4a48620b623dd77c2562149f436470611a7",
+     "dreiecke": 38316,
+     "original_dreiecke": 5160,
+     "kb": 1170,
+     "huelle": [
+      [
+       -29.48,
+       -0.524,
+       2.76
+      ],
+      [
+       -0.54,
+       8.543,
+       20.964
+      ]
+     ],
+     "huelle_original": [
+      [
+       -29.318,
+       -0.374,
+       2.728
+      ],
+      [
+       -0.7,
+       4.666,
+       20.742
+      ]
+     ],
+     "vertrag": {
+      "anker": 93,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 216,
+     "materialien": 28,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod2.glb",
+     "sha256": "30959cede61a08daaf7a1030bf16bc6adcc0190a5437d10ce6822927e097df4d",
+     "original_sha256": "a9937fe50915927e4f951be7476ca4f9ff5e7cf3b2e4f7b14d48b588d4e5ec28",
+     "dreiecke": 20624,
+     "original_dreiecke": 2268,
+     "kb": 809,
+     "huelle": [
+      [
+       -29.48,
+       -0.524,
+       2.76
+      ],
+      [
+       -0.54,
+       8.568,
+       20.964
+      ]
+     ],
+     "huelle_original": [
+      [
+       -29.318,
+       -0.374,
+       2.728
+      ],
+      [
+       -0.7,
+       4.666,
+       20.742
+      ]
+     ],
+     "vertrag": {
+      "anker": 126,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 249,
+     "materialien": 27,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    }
+   }
+  },
+  "hangar/hangar_rear_right": {
+   "status": "geprueft",
+   "modell_sha256": "2462c3a44475e05e4c34b49db793f21b1f5eebfc3fc25987e22ab0e121d4f1fb",
+   "generator": "art/claude-cozy/infrastructure/hangar/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Sektionaltore": 6,
+    "Freizonen": 13
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_rear_right.glb",
+     "sha256": "1ed62f188517e71c9416024d5db65b277339937c073a4181bfc645a69039dd94",
+     "original_sha256": "570957c435846fe7da30bfb6f659dbebcfdab4e4e83a79529586633166eb83a4",
+     "dreiecke": 70952,
+     "original_dreiecke": 14836,
+     "kb": 2093,
+     "huelle": [
+      [
+       0.54,
+       -0.524,
+       2.76
+      ],
+      [
+       29.48,
+       8.568,
+       20.964
+      ]
+     ],
+     "huelle_original": [
+      [
+       0.7,
+       -0.374,
+       2.728
+      ],
+      [
+       29.318,
+       4.666,
+       20.742
+      ]
+     ],
+     "vertrag": {
+      "anker": 64,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 187,
+     "materialien": 30,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod1.glb",
+     "sha256": "272090d3e0e5ca2c62d6c3fae52b31cb2eb192c367e90f14651f6b765f15fd98",
+     "original_sha256": "ef766d82c9991d57700ff1763545245bc59d464a68e7ec67d3dee58000b6d1ba",
+     "dreiecke": 38316,
+     "original_dreiecke": 5160,
+     "kb": 1170,
+     "huelle": [
+      [
+       0.54,
+       -0.524,
+       2.76
+      ],
+      [
+       29.48,
+       8.543,
+       20.964
+      ]
+     ],
+     "huelle_original": [
+      [
+       0.7,
+       -0.374,
+       2.728
+      ],
+      [
+       29.318,
+       4.666,
+       20.742
+      ]
+     ],
+     "vertrag": {
+      "anker": 93,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 216,
+     "materialien": 28,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod2.glb",
+     "sha256": "1ffc3c08bd700c4eef63ec4f83a6657d20642c56f5a2a483c50f962b297d6952",
+     "original_sha256": "e724a4153120033bfe195cbb3d8bb07766ac9061ec4a8e268cd033c2bef44e2f",
+     "dreiecke": 20624,
+     "original_dreiecke": 2268,
+     "kb": 809,
+     "huelle": [
+      [
+       0.54,
+       -0.524,
+       2.76
+      ],
+      [
+       29.48,
+       8.568,
+       20.964
+      ]
+     ],
+     "huelle_original": [
+      [
+       0.7,
+       -0.374,
+       2.728
+      ],
+      [
+       29.318,
+       4.666,
+       20.742
+      ]
+     ],
+     "vertrag": {
+      "anker": 126,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 249,
+     "materialien": 27,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    }
+   }
+  },
+  "hangar/hangar_right": {
+   "status": "geprueft",
+   "modell_sha256": "80c889087b27639be6e5ea3e670acee20318a89bfa298ac13c89426994a967bc",
+   "generator": "art/claude-cozy/infrastructure/hangar/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Sektionaltore": 6,
+    "Freizonen": 13
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_right.glb",
+     "sha256": "09b379f93b9898a274d54efecd39bc804c70a096135b2850ab039fbefa37123c",
+     "original_sha256": "5c144d191d372c87d21fd17217979900386565577b16e124d0047fa65e6d86b1",
+     "dreiecke": 70952,
+     "original_dreiecke": 14836,
+     "kb": 2092,
+     "huelle": [
+      [
+       6.54,
+       -0.529,
+       -11.23
+      ],
+      [
+       35.48,
+       8.568,
+       6.974
+      ]
+     ],
+     "huelle_original": [
+      [
+       6.7,
+       -0.379,
+       -11.262
+      ],
+      [
+       35.318,
+       4.666,
+       6.752
+      ]
+     ],
+     "vertrag": {
+      "anker": 64,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 187,
+     "materialien": 30,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_right_lod1.glb",
+     "sha256": "30e9b25ae1cff116957c4fb737392dbcb36f89725640a2fa34350d493cee4ab5",
+     "original_sha256": "ec8b27d22b2470da006a0539c0c58931580c50181491716887e0e06f4b9dc602",
+     "dreiecke": 38316,
+     "original_dreiecke": 5160,
+     "kb": 1170,
+     "huelle": [
+      [
+       6.54,
+       -0.529,
+       -11.23
+      ],
+      [
+       35.48,
+       8.543,
+       6.974
+      ]
+     ],
+     "huelle_original": [
+      [
+       6.7,
+       -0.379,
+       -11.262
+      ],
+      [
+       35.318,
+       4.666,
+       6.752
+      ]
+     ],
+     "vertrag": {
+      "anker": 93,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 216,
+     "materialien": 28,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/hangar/hangar_right_lod2.glb",
+     "sha256": "d14a06edbf8a54ee782c0687d76f1e2d5854a51634938da2a74355aa83b974ef",
+     "original_sha256": "ab1ebf2c8afb9f029b6a3cc1649af9a58ea8c89844a2e43049da72aa400d7fb7",
+     "dreiecke": 20624,
+     "original_dreiecke": 2268,
+     "kb": 808,
+     "huelle": [
+      [
+       6.54,
+       -0.529,
+       -11.23
+      ],
+      [
+       35.48,
+       8.568,
+       6.974
+      ]
+     ],
+     "huelle_original": [
+      [
+       6.7,
+       -0.379,
+       -11.262
+      ],
+      [
+       35.318,
+       4.666,
+       6.752
+      ]
+     ],
+     "vertrag": {
+      "anker": 126,
+      "skins": 0,
+      "col": 9,
+      "netze": 0,
+      "clips": 1
+     },
+     "offene_kanten": 0,
+     "knoten": 249,
+     "materialien": 27,
+     "clips": [
+      "Authoring_Door_Sweep_Open_Close_Open",
+      "Leben"
+     ]
+    }
+   }
+  },
+  "player/guest": {
+   "status": "geprueft",
+   "modell_sha256": "6fffc6e2df0f8b3f9a6edaa78712e3f10ee3b85c67039852f1e49c0ccbdc325d",
+   "generator": "art/claude-cozy/infrastructure/player/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Kopf drehen/nicken": 4
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/player/guest_lod0.glb",
+     "sha256": "b94a9630320a12d0c7d37dad4edaa445964ac92b9eecb33eeff3ed6e476e9bae",
+     "original_sha256": "e8273dddb88246e24de8e75a7b81185edf22b92ce0467edd1eb4177ab6283225",
+     "dreiecke": 28184,
+     "original_dreiecke": 20388,
+     "kb": 821,
+     "huelle": [
+      [
+       -0.497,
+       -0.023,
+       -0.253
+      ],
+      [
+       0.497,
+       1.899,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.503,
+       -0.023,
+       -0.254
+      ],
+      [
+       0.503,
+       1.902,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 96,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/player/guest_lod1.glb",
+     "sha256": "3ef50ba7bb8455554189337d27ef967af1aae3f6461fb07e006d86579a7bc3ec",
+     "original_sha256": "4307a8b7711ff973acb6ef1b2ec735f9e247e140f40e9e992e42618f5c21d5d0",
+     "dreiecke": 14894,
+     "original_dreiecke": 11604,
+     "kb": 492,
+     "huelle": [
+      [
+       -0.497,
+       -0.023,
+       -0.253
+      ],
+      [
+       0.497,
+       1.898,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.503,
+       -0.023,
+       -0.254
+      ],
+      [
+       0.503,
+       1.902,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 56,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/player/guest_lod2.glb",
+     "sha256": "de042d4e364ff6a94e6f03b05d629f28b0e4636ee6c37760f93a54a4cda3d0c5",
+     "original_sha256": "0e3ad83a1cf3841dc52be33dae05939a56dd3de29b8affba0221b5874268ac49",
+     "dreiecke": 9170,
+     "original_dreiecke": 9340,
+     "kb": 352,
+     "huelle": [
+      [
+       -0.497,
+       -0.023,
+       -0.253
+      ],
+      [
+       0.497,
+       1.898,
+       0.342
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.503,
+       -0.023,
+       -0.254
+      ],
+      [
+       0.503,
+       1.902,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 32,
+     "knoten": 73,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "player/guest_seated": {
+   "status": "geprueft",
+   "modell_sha256": "51706f95cbcbab6807b9bb2cfe47d9aeb92cab8a23e08c4223f6adb64beaccfc",
+   "generator": "art/claude-cozy/infrastructure/player/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/player/guest_seated_lod0.glb",
+     "sha256": "1fe050bdbd88ea10f5722e10bddb18308536561d0bea92e60ead9b7246c11bd5",
+     "original_sha256": "87b33963fbba161d303de834935b586493a0f99ca75688c0907f7d70e3a6b766",
+     "dreiecke": 28184,
+     "original_dreiecke": 20388,
+     "kb": 821,
+     "huelle": [
+      [
+       -0.395,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.395,
+       0.979,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.412,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.412,
+       0.982,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 96,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/player/guest_seated_lod1.glb",
+     "sha256": "d9cc9a797a73afa7498635cd2a1e505b474b9c50b34a7d6d3ab3bd984fd5fbdf",
+     "original_sha256": "cb96e2ba580b3416fe26bd385df5f6887e272b0668924ec3a1bb9a66ec7ec09a",
+     "dreiecke": 14894,
+     "original_dreiecke": 11604,
+     "kb": 492,
+     "huelle": [
+      [
+       -0.389,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.389,
+       0.978,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.41,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.41,
+       0.982,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 56,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/player/guest_seated_lod2.glb",
+     "sha256": "997e31b0d0b75a9d004fc0b22441b4a17e9ad118dd0179efcad27392504a4729",
+     "original_sha256": "b8ed61560dc113835f3fec17a4bb541460bcf58186d7b31849c8a9e2c680e1ab",
+     "dreiecke": 9170,
+     "original_dreiecke": 9340,
+     "kb": 352,
+     "huelle": [
+      [
+       -0.392,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.392,
+       0.978,
+       0.342
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.411,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.411,
+       0.982,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 32,
+     "knoten": 73,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "player/host": {
+   "status": "geprueft",
+   "modell_sha256": "c5ae74f34f41689172afc8ebd862b86fe379ffbd4846354237229d6038a0b87b",
+   "generator": "art/claude-cozy/infrastructure/player/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Kopf drehen/nicken": 4
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/player/host_lod0.glb",
+     "sha256": "a2ce1b5cc70ab4b503a507192834ec26473f80c00ea9f3769111d54cba34c01f",
+     "original_sha256": "b21ca3a7fa22f52774d50b9ac9d5137ab7f2ea2a0e62fac9ad20a406d7ebf2fb",
+     "dreiecke": 27680,
+     "original_dreiecke": 20388,
+     "kb": 808,
+     "huelle": [
+      [
+       -0.497,
+       -0.023,
+       -0.253
+      ],
+      [
+       0.497,
+       1.906,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.503,
+       -0.023,
+       -0.254
+      ],
+      [
+       0.503,
+       1.902,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 96,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/player/host_lod1.glb",
+     "sha256": "96cef2d454944484f0c43cf93737844667f82712305d84c2eefdbee6a8d9f4a8",
+     "original_sha256": "7784cdce9029b1385db24c75e40e8ac2e74d9e11412bd44f0bcc4204410be8dd",
+     "dreiecke": 14686,
+     "original_dreiecke": 11604,
+     "kb": 486,
+     "huelle": [
+      [
+       -0.497,
+       -0.023,
+       -0.253
+      ],
+      [
+       0.497,
+       1.905,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.503,
+       -0.023,
+       -0.254
+      ],
+      [
+       0.503,
+       1.902,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 56,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/player/host_lod2.glb",
+     "sha256": "2b878504c9c7cf2fe90a0cbc012e8f0c6b603e0f84768c4cb2568a63a24ab85d",
+     "original_sha256": "c369618185391b8d2a3c1af3dd2860cb1414006991af0e58897dcfa3ad00d088",
+     "dreiecke": 9026,
+     "original_dreiecke": 9340,
+     "kb": 348,
+     "huelle": [
+      [
+       -0.497,
+       -0.023,
+       -0.253
+      ],
+      [
+       0.497,
+       1.905,
+       0.342
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.503,
+       -0.023,
+       -0.254
+      ],
+      [
+       0.503,
+       1.902,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 32,
+     "knoten": 73,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "player/host_seated": {
+   "status": "geprueft",
+   "modell_sha256": "07b8dc1d20ff0a8a95d8932cbbd4b22d6771343cebcf38a0011dc46359db0e21",
+   "generator": "art/claude-cozy/infrastructure/player/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/player/host_seated_lod0.glb",
+     "sha256": "666790d4fe6c0674b171c51c7ff7e18581a394975a3f5c82d79c39161f2720b0",
+     "original_sha256": "11870f7807c3b558b059101bdddc297cbee7b3a42b3fa859d3dea27f93a2bc5d",
+     "dreiecke": 27680,
+     "original_dreiecke": 20388,
+     "kb": 809,
+     "huelle": [
+      [
+       -0.395,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.395,
+       0.986,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.412,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.412,
+       0.982,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 96,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/player/host_seated_lod1.glb",
+     "sha256": "aaa0f793bd45027b37ea3a000d6e2c13f5e2a3e1c04ebadbdeac3fd247746741",
+     "original_sha256": "124a308d0c11f668e2c63f1e2662503adf7c4b52d09301e0a28943ad11de0ec2",
+     "dreiecke": 14686,
+     "original_dreiecke": 11604,
+     "kb": 487,
+     "huelle": [
+      [
+       -0.389,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.389,
+       0.985,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.41,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.41,
+       0.982,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 56,
+     "knoten": 73,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/player/host_seated_lod2.glb",
+     "sha256": "b0edca4734d2c42744b26c20f426b47fe65d0884272c108dc99168dc6abbee7c",
+     "original_sha256": "68b829840fe9c9aeb7f3cdbf3dee0622243fbf1c1f765faba6655213733840a8",
+     "dreiecke": 9026,
+     "original_dreiecke": 9340,
+     "kb": 349,
+     "huelle": [
+      [
+       -0.392,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.392,
+       0.985,
+       0.342
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.411,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.411,
+       0.982,
+       0.342
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 32,
+     "knoten": 73,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "robots/grosser_roboter": {
+   "status": "geprueft",
+   "modell_sha256": "8a798d9d644f0bb5b7243168a35f8b4abd04145fa83ca6d4da35ac8f4d720b88",
+   "generator": "art/claude-cozy/infrastructure/robots/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Duesen +-0,105 rad": 4,
+    "Raeder volle Drehung": 12
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/robots/grosser_roboter_lod0.glb",
+     "sha256": "8c302562e04e8b2cc00eb3bd9f82219bfc1b8022e646948c10f0e24a7ce60196",
+     "original_sha256": "88827dd1683bd8d9f868651aa6ee7a6440abc8a3be45b1cb2ea308b43318c3ec",
+     "dreiecke": 46736,
+     "original_dreiecke": 11500,
+     "kb": 1300,
+     "huelle": [
+      [
+       -1.599,
+       0.039,
+       -2.544
+      ],
+      [
+       1.599,
+       1.856,
+       1.412
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.608,
+       0.039,
+       -2.55
+      ],
+      [
+       1.608,
+       1.822,
+       1.38
+      ]
+     ],
+     "vertrag": {
+      "anker": 15,
+      "skins": 0,
+      "col": 0,
+      "netze": 6,
+      "clips": 0
+     },
+     "offene_kanten": 72,
+     "knoten": 31,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/robots/grosser_roboter_lod1.glb",
+     "sha256": "107fe31605e4a2413f33c397bcd36bc11700ff8b96b46c26d279398dc548bc37",
+     "original_sha256": "77fc8efe1eef0c9cf634d211c86fef0e12fc374ee5587a36c8251cb5a2091bfb",
+     "dreiecke": 24730,
+     "original_dreiecke": 7324,
+     "kb": 697,
+     "huelle": [
+      [
+       -1.599,
+       0.039,
+       -2.544
+      ],
+      [
+       1.599,
+       1.855,
+       1.41
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.608,
+       0.039,
+       -2.55
+      ],
+      [
+       1.608,
+       1.822,
+       1.38
+      ]
+     ],
+     "vertrag": {
+      "anker": 15,
+      "skins": 0,
+      "col": 0,
+      "netze": 6,
+      "clips": 0
+     },
+     "offene_kanten": 48,
+     "knoten": 31,
+     "materialien": 18,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/robots/grosser_roboter_lod2.glb",
+     "sha256": "881db0620bb4463af201c203a15ccabdf7460773849c2c4dcf21b9a6e10fd070",
+     "original_sha256": "c05bb50027c60aa251c62876b41c90d0615ce61d2503abaed0c5d4de824ff8cc",
+     "dreiecke": 11468,
+     "original_dreiecke": 4084,
+     "kb": 386,
+     "huelle": [
+      [
+       -1.599,
+       0.036,
+       -2.544
+      ],
+      [
+       1.599,
+       1.855,
+       1.408
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.608,
+       0.039,
+       -2.55
+      ],
+      [
+       1.608,
+       1.822,
+       1.38
+      ]
+     ],
+     "vertrag": {
+      "anker": 15,
+      "skins": 0,
+      "col": 0,
+      "netze": 6,
+      "clips": 0
+     },
+     "offene_kanten": 48,
+     "knoten": 31,
+     "materialien": 18,
+     "clips": []
+    }
+   }
+  },
+  "robots/helper": {
+   "status": "geprueft",
+   "modell_sha256": "81d474cad1904ba260fa18e0535accd654698585db3c8ee5a862e405f907d25a",
+   "generator": "art/claude-cozy/infrastructure/robots/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/robots/helper_lod0.glb",
+     "sha256": "a3419c8977acc82cdf654bc628cdb41ed911d9b53a5ca855b5b2a1ef6aa2c1c1",
+     "original_sha256": "5f6932ab7e18157aff31700da2eb45185ad73d5b4ba0274c4aeeb1112f407cea",
+     "dreiecke": 27680,
+     "original_dreiecke": 10216,
+     "kb": 806,
+     "huelle": [
+      [
+       -0.395,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.395,
+       0.986,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.408,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.408,
+       0.982,
+       0.332
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 96,
+     "knoten": 73,
+     "materialien": 17,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/robots/helper_lod1.glb",
+     "sha256": "605440ebac4417e824f88edf26f49d87426d346b86b2be70975669536f9b4e71",
+     "original_sha256": "5f6932ab7e18157aff31700da2eb45185ad73d5b4ba0274c4aeeb1112f407cea",
+     "dreiecke": 14686,
+     "original_dreiecke": 10216,
+     "kb": 484,
+     "huelle": [
+      [
+       -0.389,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.389,
+       0.985,
+       0.344
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.408,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.408,
+       0.982,
+       0.332
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 56,
+     "knoten": 73,
+     "materialien": 17,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/robots/helper_lod2.glb",
+     "sha256": "70bdbabf6a961b0cc78451f990ead9ad712691e73634be2bcd93d849f6527fbc",
+     "original_sha256": "5f6932ab7e18157aff31700da2eb45185ad73d5b4ba0274c4aeeb1112f407cea",
+     "dreiecke": 9026,
+     "original_dreiecke": 10216,
+     "kb": 347,
+     "huelle": [
+      [
+       -0.392,
+       -0.583,
+       -0.679
+      ],
+      [
+       0.392,
+       0.985,
+       0.342
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.408,
+       -0.578,
+       -0.679
+      ],
+      [
+       0.408,
+       0.982,
+       0.332
+      ]
+     ],
+     "vertrag": {
+      "anker": 31,
+      "skins": 10,
+      "col": 0,
+      "netze": 2,
+      "clips": 0
+     },
+     "offene_kanten": 32,
+     "knoten": 73,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "robots/kleiner_roboter": {
+   "status": "geprueft",
+   "modell_sha256": "dc80301651589a4c20ab988734d90c3f644aaef81293795c5ef398a999db5741",
+   "generator": "art/claude-cozy/infrastructure/robots/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Duesen +-0,105 rad": 4,
+    "Raeder volle Drehung": 12
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/robots/kleiner_roboter_lod0.glb",
+     "sha256": "a84379a1352efc737e8dd9c76e0f8524b2d3e4a5c0833ca16746eca08b6a73e3",
+     "original_sha256": "558cf8defb550f9a15f550eb25f24abe2a25126de574d1d31d1381330f16b9e2",
+     "dreiecke": 34450,
+     "original_dreiecke": 8688,
+     "kb": 975,
+     "huelle": [
+      [
+       -0.533,
+       0.013,
+       -0.848
+      ],
+      [
+       0.533,
+       0.63,
+       0.471
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.536,
+       0.013,
+       -0.85
+      ],
+      [
+       0.536,
+       0.608,
+       0.46
+      ]
+     ],
+     "vertrag": {
+      "anker": 11,
+      "skins": 0,
+      "col": 0,
+      "netze": 6,
+      "clips": 0
+     },
+     "offene_kanten": 64,
+     "knoten": 25,
+     "materialien": 20,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/robots/kleiner_roboter_lod1.glb",
+     "sha256": "41298e17583a05501c3dbbfcc91d905765add81c3cec821cbc8aa48e608c52c5",
+     "original_sha256": "591feabb62316b1ffbabc959f9bc46d974d1d95834ed5dbb9784862213b7eb48",
+     "dreiecke": 18556,
+     "original_dreiecke": 5696,
+     "kb": 530,
+     "huelle": [
+      [
+       -0.533,
+       0.013,
+       -0.848
+      ],
+      [
+       0.533,
+       0.628,
+       0.47
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.536,
+       0.013,
+       -0.85
+      ],
+      [
+       0.536,
+       0.608,
+       0.46
+      ]
+     ],
+     "vertrag": {
+      "anker": 11,
+      "skins": 0,
+      "col": 0,
+      "netze": 6,
+      "clips": 0
+     },
+     "offene_kanten": 16,
+     "knoten": 25,
+     "materialien": 20,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/robots/kleiner_roboter_lod2.glb",
+     "sha256": "03a79838f6073775bf787f0b7dcfbd8842983409fb152fc0fb6e47d6567e8e74",
+     "original_sha256": "0a329a2584f486a6b43b8a1359a7c7d09cc819c5d8e90f131620ea79e4944a1d",
+     "dreiecke": 7944,
+     "original_dreiecke": 3312,
+     "kb": 279,
+     "huelle": [
+      [
+       -0.533,
+       0.012,
+       -0.848
+      ],
+      [
+       0.533,
+       0.628,
+       0.469
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.536,
+       0.013,
+       -0.85
+      ],
+      [
+       0.536,
+       0.608,
+       0.46
+      ]
+     ],
+     "vertrag": {
+      "anker": 11,
+      "skins": 0,
+      "col": 0,
+      "netze": 6,
+      "clips": 0
+     },
+     "offene_kanten": 16,
+     "knoten": 25,
+     "materialien": 20,
+     "clips": []
+    }
+   }
+  },
+  "supply/coupling": {
+   "status": "geprueft",
+   "modell_sha256": "4bf6d3b62376b15f820540a0631b623b315c6576c15c6d0fd708382915874d4c",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/coupling_lod0.glb",
+     "sha256": "aff05f1defa76c3a296020a3e14a9c7a9f8e576f36d25a35afdcd3e337b5188c",
+     "original_sha256": "f71fa441c4d02728a0210ade068ca3d8302871292f4a39d2358971367d22fe14",
+     "dreiecke": 1296,
+     "original_dreiecke": 768,
+     "kb": 48,
+     "huelle": [
+      [
+       -1.18,
+       -0.5,
+       -1.18
+      ],
+      [
+       1.18,
+       0.5,
+       1.18
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.18,
+       -0.5,
+       -1.18
+      ],
+      [
+       1.18,
+       0.5,
+       1.18
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 4,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/coupling_lod1.glb",
+     "sha256": "3c4e45344884239729c04c12c6f884c1d29bd43638733bc75c050cdcfc34b4e8",
+     "original_sha256": "0d7364a1a577f9f950f29822d25323c2775a58975e9547ea161715397c530b4b",
+     "dreiecke": 720,
+     "original_dreiecke": 480,
+     "kb": 28,
+     "huelle": [
+      [
+       -1.18,
+       -0.5,
+       -1.18
+      ],
+      [
+       1.18,
+       0.5,
+       1.18
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.18,
+       -0.5,
+       -1.18
+      ],
+      [
+       1.18,
+       0.5,
+       1.18
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 4,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/coupling_lod2.glb",
+     "sha256": "56d30249387ffaae212d6d6dea7f5132f481a698762593d3f29c86535212ebe5",
+     "original_sha256": "155958ee740e8c200383e2f8e96a7d0d63825ef88a8207e09e28f78027fa410d",
+     "dreiecke": 576,
+     "original_dreiecke": 384,
+     "kb": 23,
+     "huelle": [
+      [
+       -1.18,
+       -0.5,
+       -1.18
+      ],
+      [
+       1.18,
+       0.5,
+       1.18
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.18,
+       -0.5,
+       -1.18
+      ],
+      [
+       1.18,
+       0.5,
+       1.18
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 4,
+     "clips": []
+    }
+   }
+  },
+  "supply/gasanschluss": {
+   "status": "geprueft",
+   "modell_sha256": "ba461fac35eac19acf6a6e2c29fe6bea8b657c0f68843c591e074d011446ec63",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/gasanschluss_lod0.glb",
+     "sha256": "dfa17d3b398465295e33caf0dc653ef6faa7b5fe9bc9b96d737425e5438edb18",
+     "original_sha256": "6c5f29eca00106449a9e9d3e27adf9d120fc539e67956337ea3e5bc81318160c",
+     "dreiecke": 13444,
+     "original_dreiecke": 2784,
+     "kb": 362,
+     "huelle": [
+      [
+       -0.75,
+       -0.05,
+       -0.725
+      ],
+      [
+       0.75,
+       3.0,
+       0.725
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.75,
+       -0.05,
+       -0.725
+      ],
+      [
+       0.75,
+       2.98,
+       0.725
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 4,
+     "materialien": 10,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/gasanschluss_lod1.glb",
+     "sha256": "38806a6d9c811aa10140e6554fc317222873c30a8b4b7eccc9eec37af6af7b1a",
+     "original_sha256": "e35e842264abdc9ccfea709d2bc98dd48b97e4c3ddc4f826ca564b43555816d1",
+     "dreiecke": 7204,
+     "original_dreiecke": 1808,
+     "kb": 195,
+     "huelle": [
+      [
+       -0.75,
+       -0.05,
+       -0.725
+      ],
+      [
+       0.75,
+       3.0,
+       0.725
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.75,
+       -0.05,
+       -0.725
+      ],
+      [
+       0.75,
+       2.98,
+       0.725
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 4,
+     "materialien": 10,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/gasanschluss_lod2.glb",
+     "sha256": "3e8450b5c8adae3019e85efd22929f9de9159f5655d361a5c57cd25032fba804",
+     "original_sha256": "2abeb7d55c8ed9b944af453aa65936f5f52f15bcf01e4788525d83ca7ea3fa82",
+     "dreiecke": 3384,
+     "original_dreiecke": 1080,
+     "kb": 100,
+     "huelle": [
+      [
+       -0.75,
+       -0.05,
+       -0.725
+      ],
+      [
+       0.75,
+       3.0,
+       0.725
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.75,
+       -0.05,
+       -0.725
+      ],
+      [
+       0.75,
+       2.98,
+       0.725
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 4,
+     "materialien": 10,
+     "clips": []
+    }
+   }
+  },
+  "supply/gasfeld": {
+   "status": "geprueft",
+   "modell_sha256": "1635381f4bdf7f529c14c80b7628bf8739d5d8329118d42f517c6d1bd67f4ccc",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/gasfeld_lod0.glb",
+     "sha256": "9f4114f1fcdb1d6c20ca95a1737687b3f61092e19aa451587f5d643a23ad9275",
+     "original_sha256": "5b18925c97b104f518da653e06ac9b5123d8ee785101f08e05e35d55b438be5a",
+     "dreiecke": 4048,
+     "original_dreiecke": 1432,
+     "kb": 185,
+     "huelle": [
+      [
+       -3.524,
+       -0.261,
+       -3.383
+      ],
+      [
+       3.507,
+       0.804,
+       3.355
+      ]
+     ],
+     "huelle_original": [
+      [
+       -3.563,
+       -0.275,
+       -3.403
+      ],
+      [
+       3.46,
+       0.7,
+       3.262
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 40,
+     "knoten": 2,
+     "materialien": 9,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/gasfeld_lod1.glb",
+     "sha256": "3bbe8b1037eb33fe601adbbd48f74a8a2a66858105f13d376435618ee7e544e7",
+     "original_sha256": "730a127e35c1f8032df4ad136f7c7c58fa1074d842522bf01cc0e6b607277793",
+     "dreiecke": 3212,
+     "original_dreiecke": 1104,
+     "kb": 154,
+     "huelle": [
+      [
+       -3.542,
+       -0.262,
+       -3.397
+      ],
+      [
+       3.569,
+       0.804,
+       3.367
+      ]
+     ],
+     "huelle_original": [
+      [
+       -3.613,
+       -0.275,
+       -3.429
+      ],
+      [
+       3.41,
+       0.699,
+       3.248
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 25,
+     "knoten": 2,
+     "materialien": 9,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/gasfeld_lod2.glb",
+     "sha256": "5f740422a17260a69d3f5b8e68289e9204cfa907b4222bf85b528f5432e788f9",
+     "original_sha256": "18907618081104d15ca6cc3411bf1cd13803663ceb253e43d42d22b570f07065",
+     "dreiecke": 1716,
+     "original_dreiecke": 632,
+     "kb": 80,
+     "huelle": [
+      [
+       -3.568,
+       -0.26,
+       -3.405
+      ],
+      [
+       3.468,
+       0.802,
+       3.297
+      ]
+     ],
+     "huelle_original": [
+      [
+       -3.654,
+       -0.275,
+       -3.314
+      ],
+      [
+       3.376,
+       0.699,
+       3.218
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 12,
+     "knoten": 2,
+     "materialien": 8,
+     "clips": []
+    }
+   }
+  },
+  "supply/pipe": {
+   "status": "geprueft",
+   "modell_sha256": "a0e04271b844be1cdf693c6b68792449e40a8074caf9e6c67acf3f208019dc53",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipe_lod0.glb",
+     "sha256": "65407bfe38b7030dece46000d35a67af3c135eeb1fc5cd6dba8097660d9f022d",
+     "original_sha256": "7d211da109c6d47e49ef43970275be26a98bf8ebf1ba39b7859c53cdecbc6c10",
+     "dreiecke": 1296,
+     "original_dreiecke": 640,
+     "kb": 49,
+     "huelle": [
+      [
+       -1.0,
+       -0.5,
+       -1.0
+      ],
+      [
+       1.0,
+       0.5,
+       1.0
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.0,
+       -0.5,
+       -1.0
+      ],
+      [
+       1.0,
+       0.5,
+       1.0
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 5,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipe_lod1.glb",
+     "sha256": "9956242322a6f83a1c554c849653e324a8ded7217fba3f27e27d29ab8c1a2b31",
+     "original_sha256": "6fde7fc2ce9bbe85417112458eae9b37a05e4f76d3ec397b8c656c0dd9595197",
+     "dreiecke": 720,
+     "original_dreiecke": 400,
+     "kb": 29,
+     "huelle": [
+      [
+       -1.0,
+       -0.5,
+       -1.0
+      ],
+      [
+       1.0,
+       0.5,
+       1.0
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.0,
+       -0.5,
+       -1.0
+      ],
+      [
+       1.0,
+       0.5,
+       1.0
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 5,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipe_lod2.glb",
+     "sha256": "ef823b3ec2dfe5f75bccc1c4bfdf1c505d8bcbe75d705c8e8dce0c676a5d52cc",
+     "original_sha256": "47a177aa82a47328cc8da64a398a65f8c10948623a0ff8a4435b0ed481a03a53",
+     "dreiecke": 432,
+     "original_dreiecke": 240,
+     "kb": 19,
+     "huelle": [
+      [
+       -1.0,
+       -0.5,
+       -1.0
+      ],
+      [
+       1.0,
+       0.5,
+       1.0
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.0,
+       -0.5,
+       -1.0
+      ],
+      [
+       1.0,
+       0.5,
+       1.0
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 5,
+     "clips": []
+    }
+   }
+  },
+  "supply/pipe_support": {
+   "status": "geprueft",
+   "modell_sha256": "c08d2c3a835ae5373ce30dbe3f14cfeb549a7dabebf329ee82a9bae57ea2afcc",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipe_support_lod0.glb",
+     "sha256": "b37060bc8aee2d8c4272fc46716ef416f15f6997228d07470bddaa3f3319f0ef",
+     "original_sha256": "14c644ff8d0ac2b3a627637df3c35f1ec44038955eb3408511750580d97a2fa9",
+     "dreiecke": 1408,
+     "original_dreiecke": 364,
+     "kb": 39,
+     "huelle": [
+      [
+       -0.335,
+       -0.035,
+       -0.19
+      ],
+      [
+       0.335,
+       0.331,
+       0.19
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.335,
+       -0.035,
+       -0.19
+      ],
+      [
+       0.335,
+       0.331,
+       0.19
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 12,
+     "knoten": 2,
+     "materialien": 5,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipe_support_lod1.glb",
+     "sha256": "879bd97e95ad84b9057ffc8305e89b953744f201ca9d76bd0e2f82dbe34031ff",
+     "original_sha256": "f13e3c1393f4e28c5307dada2cfa269b0e396424ac43901f3f97f9452ad9ebd7",
+     "dreiecke": 664,
+     "original_dreiecke": 284,
+     "kb": 19,
+     "huelle": [
+      [
+       -0.335,
+       -0.035,
+       -0.19
+      ],
+      [
+       0.335,
+       0.331,
+       0.19
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.335,
+       -0.035,
+       -0.19
+      ],
+      [
+       0.335,
+       0.331,
+       0.19
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 4,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipe_support_lod2.glb",
+     "sha256": "58d731dc8223cb464a653b6a758ed1b6dd1531cde64e374861fc4d509b66ba23",
+     "original_sha256": "5eb4fe911f97407b1de58f25281def6cb3c95c154ad0694e02d14021f77b47da",
+     "dreiecke": 472,
+     "original_dreiecke": 204,
+     "kb": 15,
+     "huelle": [
+      [
+       -0.335,
+       -0.035,
+       -0.19
+      ],
+      [
+       0.335,
+       0.331,
+       0.19
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.335,
+       -0.035,
+       -0.19
+      ],
+      [
+       0.335,
+       0.331,
+       0.19
+      ]
+     ],
+     "vertrag": {
+      "anker": 1,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 2,
+     "materialien": 4,
+     "clips": []
+    }
+   }
+  },
+  "supply/pipeline": {
+   "status": "geprueft",
+   "modell_sha256": "0bb5954bdd835dc68dd011b6771316c42787c393b7ccb0bb3bb3b26f82dfd8f8",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipeline_lod0.glb",
+     "sha256": "03b06c4794dbd967ad277d659cc08e56614817a1ee73fa2f9479d74a7cb5a14a",
+     "original_sha256": "c2850550cc843bb41860bfcc324979c6201e74fa5070346a95d40b9272f5927e",
+     "dreiecke": 6728,
+     "original_dreiecke": 1160,
+     "kb": 197,
+     "huelle": [
+      [
+       -0.55,
+       -0.05,
+       -0.55
+      ],
+      [
+       0.55,
+       0.655,
+       0.55
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.55,
+       -0.02,
+       -0.55
+      ],
+      [
+       0.55,
+       0.625,
+       0.55
+      ]
+     ],
+     "vertrag": {
+      "anker": 2,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 3,
+     "materialien": 9,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipeline_lod1.glb",
+     "sha256": "0da14d84ed185664bf1876c161a5cc7d4ed6fba0867ea831ac9bf8780db10e7b",
+     "original_sha256": "d99916b97a1461cfa104d184d33e8baa45c9e0f4b8c8737cadac0eb29183058d",
+     "dreiecke": 3088,
+     "original_dreiecke": 808,
+     "kb": 88,
+     "huelle": [
+      [
+       -0.55,
+       -0.05,
+       -0.55
+      ],
+      [
+       0.55,
+       0.655,
+       0.55
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.55,
+       -0.02,
+       -0.55
+      ],
+      [
+       0.55,
+       0.625,
+       0.55
+      ]
+     ],
+     "vertrag": {
+      "anker": 2,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 3,
+     "materialien": 8,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/pipeline_lod2.glb",
+     "sha256": "96c9c147d49a050e04740b51820093fe168af06219e569c1cadb3de3ccc62317",
+     "original_sha256": "0d6c800e931f1c9abb2128796e172fd57f62d52bbd5dbbac0a239ca69aeaa332",
+     "dreiecke": 1898,
+     "original_dreiecke": 552,
+     "kb": 58,
+     "huelle": [
+      [
+       -0.55,
+       -0.05,
+       -0.55
+      ],
+      [
+       0.55,
+       0.655,
+       0.55
+      ]
+     ],
+     "huelle_original": [
+      [
+       -0.55,
+       -0.02,
+       -0.55
+      ],
+      [
+       0.55,
+       0.625,
+       0.55
+      ]
+     ],
+     "vertrag": {
+      "anker": 2,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 3,
+     "materialien": 8,
+     "clips": []
+    }
+   }
+  },
+  "supply/solarzelle": {
+   "status": "geprueft",
+   "modell_sha256": "d1562d93da98019f4c072566a80c82fad5b05d4b4766d0808c4a4b98a71c3f0e",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/solarzelle_lod0.glb",
+     "sha256": "c28097e6f4152a11fe47268a9949443e6656df04d5953072b378239cd248afce",
+     "original_sha256": "748dcd90267a383a9b1801afe9d650931d5881778e04920465619dde71afb03f",
+     "dreiecke": 14582,
+     "original_dreiecke": 2932,
+     "kb": 398,
+     "huelle": [
+      [
+       -1.49,
+       -0.05,
+       -0.885
+      ],
+      [
+       1.49,
+       1.894,
+       0.895
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.5,
+       -0.02,
+       -0.895
+      ],
+      [
+       1.5,
+       1.882,
+       0.895
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 5,
+     "materialien": 13,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/solarzelle_lod1.glb",
+     "sha256": "e9a092cdb8c756285a90d861368d08bab9df3040555a2f9638be999d99d7a4c2",
+     "original_sha256": "9481d5ce742a3caccbaa9ca997b72474a4d508adfeae482697a953044f35c344",
+     "dreiecke": 4968,
+     "original_dreiecke": 1548,
+     "kb": 133,
+     "huelle": [
+      [
+       -1.49,
+       -0.05,
+       -0.884
+      ],
+      [
+       1.49,
+       1.889,
+       0.894
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.5,
+       -0.02,
+       -0.895
+      ],
+      [
+       1.5,
+       1.882,
+       0.895
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 5,
+     "materialien": 12,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/solarzelle_lod2.glb",
+     "sha256": "d64c5d587b8c45f0b1aa8fa5123c355765406ec45a8d3721ca49e5be45aa308b",
+     "original_sha256": "f0078d845508e23a4cf6bda67a68f686db4463c1b517065dafc27e5c2b22322f",
+     "dreiecke": 1842,
+     "original_dreiecke": 840,
+     "kb": 62,
+     "huelle": [
+      [
+       -1.49,
+       -0.05,
+       -0.882
+      ],
+      [
+       1.49,
+       1.887,
+       0.891
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.5,
+       -0.02,
+       -0.895
+      ],
+      [
+       1.5,
+       1.882,
+       0.895
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 5,
+     "materialien": 12,
+     "clips": []
+    }
+   }
+  },
+  "supply/speicher": {
+   "status": "geprueft",
+   "modell_sha256": "1f0f08148f769e02cc1a521625b06a60a78d0efe6a6b68820f0a0f714a2c3ef3",
+   "generator": "art/claude-cozy/infrastructure/supply/build.py",
+   "fehler": [],
+   "bewegungen": {},
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/supply/speicher_lod0.glb",
+     "sha256": "91627a32e9df67bc432542ac07438f16f3d53849145fedb7cde1b287b6965d14",
+     "original_sha256": "7114b0c81dab1db4265569523fbfdb79f9697791066567a64a67435e148a950f",
+     "dreiecke": 15200,
+     "original_dreiecke": 3076,
+     "kb": 419,
+     "huelle": [
+      [
+       -1.525,
+       -0.05,
+       -1.085
+      ],
+      [
+       1.525,
+       1.995,
+       1.015
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.525,
+       -0.025,
+       -1.09
+      ],
+      [
+       1.525,
+       2.015,
+       1.015
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 4,
+     "materialien": 13,
+     "clips": []
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/supply/speicher_lod1.glb",
+     "sha256": "594ddbdc367e4e12a07df8faf2e2e3cbbce16ec9a64b282cfaf9c616923b828c",
+     "original_sha256": "82dfebd574c09649303d72019aefebd32f545e75cc581a900c32334e09598a98",
+     "dreiecke": 8440,
+     "original_dreiecke": 2148,
+     "kb": 237,
+     "huelle": [
+      [
+       -1.525,
+       -0.05,
+       -1.085
+      ],
+      [
+       1.525,
+       1.995,
+       1.015
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.525,
+       -0.025,
+       -1.09
+      ],
+      [
+       1.525,
+       2.015,
+       1.015
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 4,
+     "materialien": 13,
+     "clips": []
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/supply/speicher_lod2.glb",
+     "sha256": "e2298f6592d6e916db41f33a67ea788fe6e81d964b3f35db0084dcf4d4cd1464",
+     "original_sha256": "d39fbe0a497cb1235e429535152505d6949838df997d0a9eaf822e7fcafdebff",
+     "dreiecke": 4028,
+     "original_dreiecke": 1524,
+     "kb": 127,
+     "huelle": [
+      [
+       -1.525,
+       -0.05,
+       -1.085
+      ],
+      [
+       1.525,
+       1.995,
+       1.015
+      ]
+     ],
+     "huelle_original": [
+      [
+       -1.525,
+       -0.025,
+       -1.09
+      ],
+      [
+       1.525,
+       2.015,
+       1.015
+      ]
+     ],
+     "vertrag": {
+      "anker": 3,
+      "skins": 0,
+      "col": 0,
+      "netze": 0,
+      "clips": 0
+     },
+     "offene_kanten": 0,
+     "knoten": 4,
+     "materialien": 13,
+     "clips": []
+    }
+   }
+  },
+  "workshop/workshop_left": {
+   "status": "geprueft",
+   "modell_sha256": "61fb01a459b35c7c4d51c53ebef9e22526b3686689c0a4139b1e5ec347298714",
+   "generator": "art/claude-cozy/infrastructure/workshop/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Hebebuehne": 8,
+    "Schwingtor": 16,
+    "Leben Kranhaken": 10,
+    "Leben Laterne_0": 10,
+    "Leben Laterne_1": 10,
+    "Leben Laterne_2": 10,
+    "Leben Wimpel_0_0": 10,
+    "Leben Wimpel_1_0": 10,
+    "Leben Zahnrad_0": 10,
+    "Leben Zahnrad_1": 10,
+    "Leben Zahnrad_2": 10,
+    "Freizonen": 4
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/workshop/workshop_left_lod0.glb",
+     "sha256": "b4205ba96e4c63f0d00e5a78f1e1408c9023148767d038a07ad95a7c31805b95",
+     "original_sha256": "bded64efa11fedddbbc843432c24a432cc6875732ea31b9af4ba6d053863fc32",
+     "dreiecke": 109656,
+     "original_dreiecke": 10532,
+     "kb": 3048,
+     "huelle": [
+      [
+       -26.67,
+       -0.552,
+       -7.586
+      ],
+      [
+       -5.18,
+       15.985,
+       23.285
+      ]
+     ],
+     "huelle_original": [
+      [
+       -26.25,
+       -0.618,
+       -7.0
+      ],
+      [
+       -6.7,
+       9.575,
+       23.3
+      ]
+     ],
+     "vertrag": {
+      "anker": 41,
+      "skins": 0,
+      "col": 8,
+      "netze": 0,
+      "clips": 2
+     },
+     "offene_kanten": 252,
+     "knoten": 114,
+     "materialien": 27,
+     "clips": [
+      "Lift_service_cycle",
+      "Door_service_cycle",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/workshop/workshop_left_lod1.glb",
+     "sha256": "7d1b64498029e51b183bbab5483b3b4b7748c508c8571ec547a0d52634f7768e",
+     "original_sha256": "6b26f8a4cc32a6fc5b30089c4c3bd3f29fc21cddd8f53e6f7403163f692f3cb9",
+     "dreiecke": 38630,
+     "original_dreiecke": 5252,
+     "kb": 1133,
+     "huelle": [
+      [
+       -26.67,
+       -0.552,
+       -7.584
+      ],
+      [
+       -5.18,
+       15.985,
+       23.285
+      ]
+     ],
+     "huelle_original": [
+      [
+       -26.25,
+       -0.618,
+       -7.0
+      ],
+      [
+       -6.7,
+       9.575,
+       23.3
+      ]
+     ],
+     "vertrag": {
+      "anker": 41,
+      "skins": 0,
+      "col": 8,
+      "netze": 0,
+      "clips": 2
+     },
+     "offene_kanten": 244,
+     "knoten": 114,
+     "materialien": 27,
+     "clips": [
+      "Lift_service_cycle",
+      "Door_service_cycle",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/workshop/workshop_left_lod2.glb",
+     "sha256": "b7fc9d0cb33f90e6d06aeaf7864408fdbc30f75d463b3c85e7eb0255b6b50ec5",
+     "original_sha256": "7de48cb2abe91e22387aedb5b0bdafb67dbf1d2ea2c47863a4c0f43d6bb77a00",
+     "dreiecke": 20346,
+     "original_dreiecke": 2948,
+     "kb": 740,
+     "huelle": [
+      [
+       -26.67,
+       -0.552,
+       -7.597
+      ],
+      [
+       -5.18,
+       15.985,
+       23.285
+      ]
+     ],
+     "huelle_original": [
+      [
+       -26.25,
+       -0.618,
+       -7.0
+      ],
+      [
+       -6.7,
+       9.575,
+       23.3
+      ]
+     ],
+     "vertrag": {
+      "anker": 41,
+      "skins": 0,
+      "col": 8,
+      "netze": 0,
+      "clips": 2
+     },
+     "offene_kanten": 244,
+     "knoten": 114,
+     "materialien": 26,
+     "clips": [
+      "Lift_service_cycle",
+      "Door_service_cycle",
+      "Leben"
+     ]
+    }
+   }
+  },
+  "workshop/workshop_right": {
+   "status": "geprueft",
+   "modell_sha256": "156774cb8810e87122d814f041e8e3ba081e30f69ac911229add435d9758b954",
+   "generator": "art/claude-cozy/infrastructure/workshop/build.py",
+   "fehler": [],
+   "bewegungen": {
+    "Hebebuehne": 8,
+    "Schwingtor": 16,
+    "Freizonen": 4
+   },
+   "dateien": {
+    "lod0": {
+     "pfad": "art/claude-cozy/infrastructure/workshop/workshop_right_lod0.glb",
+     "sha256": "0117ac60ab048fee26bdf53fbbbed0b43e4984255da71a5d97c49a39f13f6725",
+     "original_sha256": "b3b032daee896b2713fbca41a00bedd6d482825bae918d49dd3afffeaa52531b",
+     "dreiecke": 109656,
+     "original_dreiecke": 10532,
+     "kb": 3048,
+     "huelle": [
+      [
+       5.18,
+       -0.552,
+       -7.586
+      ],
+      [
+       26.67,
+       15.985,
+       23.285
+      ]
+     ],
+     "huelle_original": [
+      [
+       6.7,
+       -0.618,
+       -7.0
+      ],
+      [
+       26.25,
+       9.575,
+       23.3
+      ]
+     ],
+     "vertrag": {
+      "anker": 41,
+      "skins": 0,
+      "col": 8,
+      "netze": 0,
+      "clips": 2
+     },
+     "offene_kanten": 252,
+     "knoten": 114,
+     "materialien": 27,
+     "clips": [
+      "Lift_service_cycle",
+      "Door_service_cycle",
+      "Leben"
+     ]
+    },
+    "lod1": {
+     "pfad": "art/claude-cozy/infrastructure/workshop/workshop_right_lod1.glb",
+     "sha256": "fbadccf96794f398166b2aa89325e00877303b0b4e5342804e05196199760fab",
+     "original_sha256": "199a102462779452967f4bdf716c8265501d4bd24d8a4702401cfeb34c4b32bc",
+     "dreiecke": 38630,
+     "original_dreiecke": 5252,
+     "kb": 1133,
+     "huelle": [
+      [
+       5.18,
+       -0.552,
+       -7.584
+      ],
+      [
+       26.67,
+       15.985,
+       23.285
+      ]
+     ],
+     "huelle_original": [
+      [
+       6.7,
+       -0.618,
+       -7.0
+      ],
+      [
+       26.25,
+       9.575,
+       23.3
+      ]
+     ],
+     "vertrag": {
+      "anker": 41,
+      "skins": 0,
+      "col": 8,
+      "netze": 0,
+      "clips": 2
+     },
+     "offene_kanten": 244,
+     "knoten": 114,
+     "materialien": 27,
+     "clips": [
+      "Lift_service_cycle",
+      "Door_service_cycle",
+      "Leben"
+     ]
+    },
+    "lod2": {
+     "pfad": "art/claude-cozy/infrastructure/workshop/workshop_right_lod2.glb",
+     "sha256": "2de044d65f576030b0c910b9c16b95ac8a2e8ec5fb4cecc4926fea6ff91a23df",
+     "original_sha256": "617f5e4ce113913a0fa9afafbb45b7d39bb5531635dd51f52bc6be1e61f18400",
+     "dreiecke": 20346,
+     "original_dreiecke": 2948,
+     "kb": 740,
+     "huelle": [
+      [
+       5.18,
+       -0.552,
+       -7.597
+      ],
+      [
+       26.67,
+       15.985,
+       23.285
+      ]
+     ],
+     "huelle_original": [
+      [
+       6.7,
+       -0.618,
+       -7.0
+      ],
+      [
+       26.25,
+       9.575,
+       23.3
+      ]
+     ],
+     "vertrag": {
+      "anker": 41,
+      "skins": 0,
+      "col": 8,
+      "netze": 0,
+      "clips": 2
+     },
+     "offene_kanten": 244,
+     "knoten": 114,
+     "materialien": 26,
+     "clips": [
+      "Lift_service_cycle",
+      "Door_service_cycle",
+      "Leben"
+     ]
+    }
+   }
+  }
+ }
+}

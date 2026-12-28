@@ -1,0 +1,453 @@
+{
+ "equipment/hand_l": [
+  {
+   "pruefung": "LOD0 Stuetzpunkt der Handflaeche",
+   "wert": "naechster Punkt 0.00 mm, vorderste Ebene neu 0.00 / alt 0.00 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Stuetzpunkt der Handflaeche",
+   "wert": "naechster Punkt 0.00 mm, vorderste Ebene neu 0.00 / alt 0.00 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Stuetzpunkt der Handflaeche",
+   "wert": "naechster Punkt 0.00 mm, vorderste Ebene neu 0.00 / alt 0.00 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "Fingerbeugung .24/.48/.72 rad: vorderste Ebene neu/alt mm",
+   "wert": "{0.24: [9.8, 9.8], 0.48: [24.5, 24.5], 0.72: [34.8, 34.8]}",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  }
+ ],
+ "equipment/hand_r": [
+  {
+   "pruefung": "LOD0 Stuetzpunkt der Handflaeche",
+   "wert": "naechster Punkt 0.00 mm, vorderste Ebene neu 0.00 / alt 0.00 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Stuetzpunkt der Handflaeche",
+   "wert": "naechster Punkt 0.00 mm, vorderste Ebene neu 0.00 / alt 0.00 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Stuetzpunkt der Handflaeche",
+   "wert": "naechster Punkt 0.00 mm, vorderste Ebene neu 0.00 / alt 0.00 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "Fingerbeugung .24/.48/.72 rad: vorderste Ebene neu/alt mm",
+   "wert": "{0.24: [9.8, 9.8], 0.48: [24.5, 24.5], 0.72: [34.8, 34.8]}",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/pipe": [
+  {
+   "pruefung": "LOD0 lichte Weite / Aussenradius",
+   "wert": "0.757 / 1.000 (alt 1.000)",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 lichte Weite / Aussenradius",
+   "wert": "0.751 / 1.000 (alt 1.000)",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 lichte Weite / Aussenradius",
+   "wert": "0.734 / 1.000 (alt 1.000)",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/coupling": [
+  {
+   "pruefung": "LOD0 lichte Weite / Aussenradius",
+   "wert": "1.041 / 1.180 (alt 1.180)",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 lichte Weite / Aussenradius",
+   "wert": "1.032 / 1.180 (alt 1.180)",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 lichte Weite / Aussenradius",
+   "wert": "1.025 / 1.180 (alt 1.180)",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/pipe_support": [
+  {
+   "pruefung": "LOD0 Rohr r .20 bei y .40 frei",
+   "wert": "0.202 m",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Rohr r .20 bei y .40 frei",
+   "wert": "0.201 m",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Rohr r .20 bei y .40 frei",
+   "wert": "0.200 m",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/gasanschluss": [
+  {
+   "pruefung": "LOD0 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "20 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "20 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "20 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/pipeline": [
+  {
+   "pruefung": "LOD0 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "30 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "30 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "30 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/solarzelle": [
+  {
+   "pruefung": "LOD0 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "30 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "30 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "30 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/speicher": [
+  {
+   "pruefung": "LOD0 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Sichtfeld vor der Anzeige frei",
+   "wert": "0 Dreiecke",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "25 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "25 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "25 mm",
+   "bestanden": true
+  }
+ ],
+ "robots/kleiner_roboter": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "22 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "21 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "21 mm",
+   "bestanden": true
+  }
+ ],
+ "robots/grosser_roboter": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "33 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "33 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "33 mm",
+   "bestanden": true
+  }
+ ],
+ "robots/helper": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "13 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "13 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "11 mm",
+   "bestanden": true
+  }
+ ],
+ "supply/gasfeld": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "104 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "159 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "103 mm",
+   "bestanden": true
+  }
+ ],
+ "player/host": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "4 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "3 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "3 mm",
+   "bestanden": true
+  }
+ ],
+ "player/guest": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "2 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "2 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  }
+ ],
+ "player/host_seated": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "5 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "5 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "5 mm",
+   "bestanden": true
+  }
+ ],
+ "player/guest_seated": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "5 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "5 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "5 mm",
+   "bestanden": true
+  }
+ ],
+ "equipment/jetpack": [
+  {
+   "pruefung": "LOD0 Huelle: groesster Ueberstand",
+   "wert": "-0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD1 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  },
+  {
+   "pruefung": "LOD2 Huelle: groesster Ueberstand",
+   "wert": "0 mm",
+   "bestanden": true
+  }
+ ]
+}

@@ -1,0 +1,266 @@
+{
+ "robots/kleiner_roboter": {
+  "Duesen +-0,105 rad": {
+   "posen": 4,
+   "fehler": []
+  },
+  "Raeder volle Drehung": {
+   "posen": 12,
+   "fehler": []
+  }
+ },
+ "robots/grosser_roboter": {
+  "Duesen +-0,105 rad": {
+   "posen": 4,
+   "fehler": []
+  },
+  "Raeder volle Drehung": {
+   "posen": 12,
+   "fehler": []
+  }
+ },
+ "equipment/jetpack": {
+  "Schwenkduesen X (Spiel 0..-0,24 rad)": {
+   "posen": 5,
+   "fehler": []
+  }
+ },
+ "player/host": {
+  "Kopf drehen/nicken": {
+   "posen": 4,
+   "fehler": []
+  }
+ },
+ "player/guest": {
+  "Kopf drehen/nicken": {
+   "posen": 4,
+   "fehler": []
+  }
+ },
+ "workshop/workshop_left": {
+  "Hebebuehne": {
+   "posen": 8,
+   "fehler": []
+  },
+  "Schwingtor": {
+   "posen": 16,
+   "fehler": []
+  },
+  "Leben Kranhaken": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_2": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_0_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_1_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Zahnrad_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Zahnrad_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Zahnrad_2": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 4,
+   "fehler": []
+  }
+ },
+ "workshop/workshop_right": {
+  "Hebebuehne": {
+   "posen": 8,
+   "fehler": []
+  },
+  "Schwingtor": {
+   "posen": 16,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 4,
+   "fehler": []
+  }
+ },
+ "hangar/hangar_left": {
+  "Sektionaltore": {
+   "posen": 6,
+   "fehler": []
+  },
+  "Leben Laterne_Aircraft_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_Aircraft_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_RobotLeft_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_RobotLeft_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_RobotRight_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_RobotRight_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Propeller": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Radar": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Robotergesicht_0_Antenne": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Robotergesicht_0_Lid_L": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Robotergesicht_0_Lid_R": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Robotergesicht_1_Antenne": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Robotergesicht_1_Lid_L": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Robotergesicht_1_Lid_R": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_0_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_1_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Windsack_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 13,
+   "fehler": []
+  }
+ },
+ "hangar/hangar_right": {
+  "Sektionaltore": {
+   "posen": 6,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 13,
+   "fehler": []
+  }
+ },
+ "hangar/hangar_rear_left": {
+  "Sektionaltore": {
+   "posen": 6,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 13,
+   "fehler": []
+  }
+ },
+ "hangar/hangar_rear_right": {
+  "Sektionaltore": {
+   "posen": 6,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 13,
+   "fehler": []
+  }
+ },
+ "base/homebase": {
+  "Leben Laterne_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_1": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_2": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Laterne_3": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Tischglobus": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Weltkugel": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_0_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_1_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_2_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Wimpel_3_0": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Zahnrad_L": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Leben Zahnrad_R": {
+   "posen": 10,
+   "fehler": []
+  },
+  "Freizonen": {
+   "posen": 2,
+   "fehler": []
+  }
+ }
+}

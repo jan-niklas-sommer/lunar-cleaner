@@ -1,0 +1,25 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><title>Bildbogen</title>
+<script>window.onerror=(m,f,l)=>fetch('/fehler',{method:'POST',body:m+' '+f+':'+l});window.addEventListener('unhandledrejection',e=>fetch('/fehler',{method:'POST',body:String(e.reason&&e.reason.stack||e.reason)}))</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+// Arbeiter fuer bogen.py: holt Auftraege, rendert echte GLBs mit gleicher Kamera und gleichem Licht je Zeile, schickt PNG zurueck.
+// Auftrag {zeilen:[{g,titel,pose:{knoten:[rx,ry,rz]},pos:{},clip,t,weg,dazu:[{g,an,pos}]}],ansichten:[[px,py,pz,tx,ty,tz,fov]],w,h,boden,k,mitte}
+import * as T from 'three';import{GLTFLoader}from'three/addons/loaders/GLTFLoader.js';import{RoomEnvironment}from'three/addons/environments/RoomEnvironment.js';
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.toneMapping=T.NeutralToneMapping;r.toneMappingExposure=1.05;r.setScissorTest(true);
+const env=new T.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture,L=new GLTFLoader(),rein=n=>n.replace(/\s/g,'_').replace(/[\[\]\.:\/]/g,'');
+async function bild(S){const w=S.w||460,h=S.h||400,K=S.k||8,q=S.zeilen.length>1&&S.ansichten.length==1&&!S.hoch,C=q?S.zeilen.length:S.ansichten.length,R=q?1:S.zeilen.length;r.setSize(w*C,h*R);
+const s=new T.Scene();s.background=new T.Color('#a9d8ee');s.environment=env;s.environmentIntensity=.45;s.add(new T.HemisphereLight('#cfeaff','#e8d9c8',1.1));
+const l=new T.DirectionalLight('#fff0d8',2.6),mi=new T.Vector3(...(S.mitte||[0,0,0]));l.position.set(-.75*K,1.25*K,-.75*K).add(mi);l.target.position.copy(mi);l.castShadow=true;l.shadow.mapSize.set(4096,4096);l.shadow.radius=4;l.shadow.bias=-.0002;l.shadow.normalBias=.0025*K;Object.assign(l.shadow.camera,{left:-K,right:K,top:K,bottom:-K,near:.01,far:4*K});s.add(l,l.target);
+if(S.boden!==null){const g=new T.Mesh(new T.CircleGeometry(20*K,64),new T.MeshStandardMaterial({color:'#e9f3f8',roughness:1}));g.rotation.x=-Math.PI/2;g.position.y=S.boden||0;g.receiveShadow=true;s.add(g)}
+const M=[];for(const z of S.zeilen){const m=await L.loadAsync('/'+z.g+'?'+performance.now()),o=m.scene;M.push(m);if(z.clip){const x=new T.AnimationMixer(o);x.clipAction(m.animations.find(a=>a.name==z.clip)).play();x.setTime(z.t||0)}
+for(const d of z.dazu||[]){const e=(await L.loadAsync('/'+d.g)).scene;(d.an?o.getObjectByName(rein(d.an)):o).add(e);if(d.pos)e.position.set(...d.pos);if(d.rot)e.rotation.set(...d.rot)}
+const P=Object.fromEntries(Object.entries(z.pose||{}).map(([k,v])=>[rein(k),v])),D=Object.fromEntries(Object.entries(z.pos||{}).map(([k,v])=>[rein(k),v]));
+o.traverse(n=>{const b=n.name.replace(/_\d+$/,''),f=t=>t[n.name]||t[b];if(f(P))n.rotation.set(...f(P));if(f(D))n.position.set(...f(D));
+if(n.isMesh){const t=n.material;if(t.name=='collider_hidden'||t.opacity===0||(z.weg&&new RegExp(z.weg).test(n.name+' '+t.name)))n.visible=false;const gl=t.transparent;n.castShadow=!gl;n.receiveShadow=!gl;n.frustumCulled=false}})}
+const cv=document.createElement('canvas');cv.width=w*C;cv.height=h*R;const x2=cv.getContext('2d'),tx=[];
+S.zeilen.forEach((z,y)=>S.ansichten.forEach((v,x)=>{const a=q?y:x,b=q?0:y;M.forEach((m,i)=>i==y?s.add(m.scene):s.remove(m.scene));const c=new T.PerspectiveCamera(v[6]||32,w/h,.004*K,80*K);c.position.set(...v.slice(0,3));c.lookAt(...v.slice(3,6));
+r.setViewport(a*w,(R-1-b)*h,w,h);r.setScissor(a*w,(R-1-b)*h,w,h);r.render(s,c);if(z.titel&&(q||!x))tx.push([z.titel,a*w,b*h])}));
+x2.drawImage(r.domElement,0,0);x2.font='600 15px system-ui';for(const[t,x,y]of tx){x2.fillStyle='#fffd';x2.fillRect(x,y,x2.measureText(t).width+20,28);x2.fillStyle='#223';x2.fillText(t,x+10,y+19)}
+M.forEach(m=>m.scene.traverse(n=>{if(n.isMesh)n.geometry.dispose()}));return new Promise(f=>cv.toBlob(f))}
+for(;;){const j=await(await fetch('/auftrag')).json();if(!j)continue;try{const b=await bild(j.spec);await fetch('/fertig?'+j.id,{method:'POST',body:b})}catch(e){await fetch('/fertig?'+j.id+'&fehler',{method:'POST',body:String(e.stack||e)})}}
+</script></html>
