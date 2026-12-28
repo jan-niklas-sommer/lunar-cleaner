@@ -663,6 +663,14 @@
       "text": "Final Beta 0.1 20:26 handed to Lasse. Exact build 1292de35, high 3D VFX, 687 hash-verified assets, normal native exit0 0.009977m2 and 34 impulses/0.30 paid/27 cabin steps; real save/restart exit0 with bit-identical mask/wallet/repeat0. Desktop Normal/Sandbox isolated starters updated. Global fa0d4803 remains separate experimental no save/koop. Claudes new player model not seen on Main at cutoff. No new work this evening without Lasse request.",
       "commit": "1292de35",
       "at": "2026-12-28T19:27:02+00:00"
+    },
+    {
+      "id": "kernteam-970b60c6dabe",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Known E247 terrain hitch first large Lava: ~2.85–2.92s independent of VFX high/off; Lasse informed, keep 1292de35 beta frozen, follow-up after playtest only. All agent slots idle.",
+      "commit": null,
+      "at": "2026-12-28T19:27:31+00:00"
     }
   ],
   "claims": [
@@ -959,9 +967,10 @@
     "doti-00938e2fc4fe",
     "doti-bf181118d0a7",
     "doti-c5a02956114c",
-    "doti-610fd59b5de3"
+    "doti-610fd59b5de3",
+    "doti-d1c01e41553c"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:27:03+00:00"
+  "reported_at": "2026-12-28T19:27:31+00:00"
 }
