@@ -610,12 +610,13 @@ scanner_min_level = 3
 mundgeruch_direct_m3 = 1000.0  # eigener bestätigter direkter Atemabtrag
 final_max_covered_m2 = 1.0     # tatsächliche Referenzeisfläche; nicht aus Restvolumen schätzen
 
-# ForestSurfaceV1 · E272–E275. Die fünf IDs definieren zugleich die Kaufreihenfolge.
+# ForestSurfaceV1 · E272–E275 und E282–E285. Die fünf IDs definieren zugleich die Kaufreihenfolge.
 # Eine gemeinsame Arbeitsfläche in m²/s ergibt sich aus width_m × work_speed_m_s.
 # front_share ist der Budgetanteil der Stoßstange. Ihre Geometrie liefern die Anker.
 # aim_m begrenzt das manuelle Bodenziel. Das UFO wirkt ausschließlich senkrecht.
 # work_altitude_m und max_altitude_m beziehen sich auf das lokale Relief.
-# front_* und aux_* sind lokale Modellanker (+Y oben, −Z vorwärts).
+# front_width_m und front_y/z_m beschreiben die Stoßstange (+Y oben, −Z vorwärts).
+# front_lead_m misst nur den Auftreffabstand vor der Stoßstange. Die Karosserie bleibt gleich groß.
 # wheel_base_m misst den Radstand, wheel_radius_m den Hauptradradius.
 # Fahrt und Heizung verbrauchen unabhängig kW. Ladepreis in Spielgeld je kWh.
 [waldflotte]
@@ -647,6 +648,7 @@ max_altitude_m = 0.0
 width_m = 0.0
 aim_m = 0.0
 front_share = 0.0
+front_lead_m = 0.0
 capacity_kwh = 6.0
 drive_kw = 25.0
 heat_kw = 0.0
@@ -679,6 +681,7 @@ max_altitude_m = 120.0
 width_m = 6.0
 aim_m = 24.0
 front_share = 0.12
+front_lead_m = 0.0
 capacity_kwh = 12.0
 drive_kw = 65.0
 heat_kw = 95.0
@@ -710,6 +713,7 @@ max_altitude_m = 0.0
 width_m = 12.0
 aim_m = 16.0
 front_share = 0.16
+front_lead_m = 3.06
 capacity_kwh = 22.0
 drive_kw = 44.0
 heat_kw = 220.0
@@ -741,6 +745,7 @@ max_altitude_m = 0.0
 width_m = 18.0
 aim_m = 22.0
 front_share = 0.1
+front_lead_m = 3.55
 capacity_kwh = 32.0
 drive_kw = 85.0
 heat_kw = 275.0
@@ -772,6 +777,7 @@ max_altitude_m = 90.0
 width_m = 40.0
 aim_m = 0.0
 front_share = 0.0
+front_lead_m = 0.0
 capacity_kwh = 48.0
 drive_kw = 120.0
 heat_kw = 420.0

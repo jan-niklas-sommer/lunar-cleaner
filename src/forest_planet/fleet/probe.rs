@@ -94,6 +94,11 @@ impl Fleet {
                 } else {
                     0.
                 };
+                if i != PLANE {
+                    // Show the inset fixed muzzle before pulling around to
+                    // the moving head. No special lighting or FX overrides.
+                    self.orbit += (2.85 - self.orbit) * (1. - ((t - 0.72) / 1.01).clamp(0., 1.));
+                }
                 // Shift from broadside to the driver's normal chase camera.
                 self.orbit *= 1. - ((t - 1.94) / 0.82).clamp(0., 1.);
                 if t < 0.85 || t >= 6.8 {
@@ -148,6 +153,7 @@ pub(super) fn record(
         ],
         _ => &[
             (0.62, "vorher"),
+            (1.18, "front"),
             (1.82, "arbeit"),
             (2.43, "pause"),
             (3.04, "manuell"),

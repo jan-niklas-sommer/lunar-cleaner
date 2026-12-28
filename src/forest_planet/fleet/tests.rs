@@ -273,3 +273,60 @@ fn roof_and_belly_track_both_axes_through_a_quarter_turn_and_recenter() {
         }
     }
 }
+
+#[test]
+fn single_front_contact_stays_on_vehicle_axis_when_roof_crosses_it() {
+    for i in [2, HOVER] {
+        let (cfg, mut money, mut frost) = setup();
+        let p = &cfg.tiers[i];
+        let mut work = Work::default();
+        work.switch(Mode::Manual);
+        let (pos, forward) = (DVec3::Y, DVec3::NEG_Z);
+        let front = work.front_target(p, pos, forward);
+        assert!(arc(pos, front) > -p.front_z_m);
+        assert!(tangent(front, pos).dot(forward) > 1. - 1e-8);
+        let ninety = std::f64::consts::FRAC_PI_2 / cfg.manual_slew_rad_s;
+        for side in [-1., 1.] {
+            work.aim(
+                &cfg,
+                p,
+                Controls {
+                    lateral: side,
+                    reach: -1.,
+                    ..default()
+                },
+                ninety,
+            );
+            assert_eq!(front, work.front_target(p, pos, forward));
+            assert_ne!(front, work.front_target(p, pos, DVec3::X));
+            if side < 0. {
+                let roof = work.target(p, pos, forward);
+                assert!(roof.x < 0.);
+                work.pulse(
+                    p,
+                    pos,
+                    forward,
+                    cfg.pulse_s,
+                    &mut frost,
+                    &mut money,
+                    |_, _, _| {},
+                    |_| true,
+                )
+                .unwrap();
+                let mut fixed = work.contacts.iter().filter(|hit| hit.front);
+                let hit = fixed.next().expect("ein bestätigter Frontkontakt");
+                assert_eq!(hit.dir, front);
+                assert!(fixed.next().is_none());
+                assert!(hit.area <= p.area_m2_s() * cfg.pulse_s * p.front_share + 1e-7);
+                assert!(
+                    work.contacts
+                        .iter()
+                        .any(|hit| !hit.front && hit.dir == roof)
+                );
+                assert!(money.area() <= p.area_m2_s() * cfg.pulse_s + 1e-7);
+            }
+        }
+        work.switch(Mode::Off);
+        assert!(work.contacts.is_empty() && !work.active);
+    }
+}

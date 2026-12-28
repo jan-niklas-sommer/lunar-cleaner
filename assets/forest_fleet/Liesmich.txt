@@ -20,6 +20,9 @@ Maustaste halten. Bei den Fahrzeugen 2 bis 4 die Maus seitwärts bewegen,
 um den Kopf zu schwenken. Auf und ab verändert die Neigung. Alternativ
 mit den Pfeiltasten zielen. Die Köpfe drehen bereits vor dem Heizen mit.
 Bei der Cessna öffnet sich der Zielbereich erst im Flug.
+Unimog und Hovercraft haben zusätzlich je eine fest eingelassene
+Frontkanone. Sie heizt gemeinsam mit dem Dachgerät und bleibt beim
+Schwenken geradeaus gerichtet. Mit X schaltest du beide Geräte aus.
 Beim UFO bestimmt allein die Flugposition den Mittelpunkt.
 Mit gehaltener rechter Maustaste umsehen. C setzt die Kamera zurück.
 V oder Steuerkreuz rechts wechselt zwischen Außenansicht und Cockpit.

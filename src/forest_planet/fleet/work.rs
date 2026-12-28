@@ -71,6 +71,12 @@ impl Work {
         // On the next update they slew back instead of snapping to zero.
     }
 
+    /// Mounted directly in the bow. Manual aim and camera orbit only affect
+    /// the upper head. The existing front share caps this single contact.
+    pub fn front_target(&self, p: &VehicleProfile, dir: DVec3, heading: DVec3) -> DVec3 {
+        step_dir(dir, heading, p.front_lead_m - p.front_z_m)
+    }
+
     /// The aim starts at the projection of the pitch bearing, never at the
     /// vehicle origin. All callers (frost, HUD, joints and VFX) use this spot.
     pub fn target(&self, p: &VehicleProfile, dir: DVec3, heading: DVec3) -> DVec3 {
@@ -161,7 +167,7 @@ impl Work {
             }
             let (at, radius, limit) = if front {
                 (
-                    step_dir(dir, heading, -p.front_z_m),
+                    self.front_target(p, dir, heading),
                     p.front_width_m / 2.,
                     budget * p.front_share,
                 )

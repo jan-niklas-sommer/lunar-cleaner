@@ -55,6 +55,8 @@ pub struct VehicleProfile {
     pub width_m: f64,
     pub aim_m: f64,
     pub front_share: f64,
+    /// Ground lead ahead of the physical bumper, never collision geometry.
+    pub front_lead_m: f64,
     pub capacity_kwh: f64,
     pub drive_kw: f64,
     pub heat_kw: f64,
@@ -147,6 +149,13 @@ impl VehicleProfile {
         }
         for (key, value) in [("aim_m", self.aim_m), ("front_share", self.front_share)] {
             required_if(&path, key, value, self.can_heat() && !ufo)?;
+        }
+        let fixed_bow = matches!(id, "unimog" | "hovercraft");
+        required_if(&path, "front_lead_m", self.front_lead_m, fixed_bow)?;
+        if fixed_bow && self.front_lead_m - self.front_z_m >= self.aim_m {
+            return Err(format!(
+                "{path}.front_lead_m: feste Front muss vor dem Automatikziel auftreffen"
+            ));
         }
         // Physical bumper dimensions remain useful for ground and collision
         // samples even on the transport-only G-Klasse.
@@ -373,6 +382,12 @@ mod tests {
         bad("width_m", |f| f.tiers[0].width_m = 1.);
         bad("work_speed_m_s", |f| f.tiers[0].work_speed_m_s = 1.);
         bad("aux_y_m", |f| f.tiers[0].aux_y_m = 1.);
+        bad("front_lead_m", |f| f.tiers[0].front_lead_m = 2.);
+        bad("front_lead_m", |f| f.tiers[1].front_lead_m = 2.);
+        bad("front_lead_m", |f| f.tiers[2].front_lead_m = 0.);
+        bad("front_lead_m", |f| {
+            f.tiers[3].front_lead_m = f.tiers[3].aim_m
+        });
         bad("aux_pitch_limit_deg", |f| {
             f.tiers[2].aux_pitch_limit_deg = 0.
         });
