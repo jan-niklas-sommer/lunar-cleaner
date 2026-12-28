@@ -1,0 +1,319 @@
+//! ForestSurfaceV1. The host selects these profiles from the shared TOML.
+//! This catalog is separate from the historical positional save format.
+use bevy::prelude::Resource;
+use serde::{Deserialize, Serialize};
+use std::{fs, path::Path};
+
+const IDS: [&str; 5] = ["g_klasse", "cessna", "unimog", "hovercraft", "ufo"];
+
+#[derive(Resource, Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FleetProfiles {
+    pub version: u32,
+    pub face_resolution: u32,
+    pub pulse_s: f64,
+    pub max_grade: f64,
+    pub clearance_m: f64,
+    pub entry_radius_m: f64,
+    pub station_recall_s: f64,
+    pub min_flight_speed_m_s: f64,
+    pub manual_slew_rad_s: f64,
+    pub service_radius_m: f64,
+    #[serde(deserialize_with = "read_tiers")]
+    pub tiers: [VehicleProfile; 5],
+}
+
+// TOML's tuple visitor can stop after five entries and ignore a sixth.
+// Check the full text sequence while retaining the fixed binary layout.
+fn read_tiers<'de, D: serde::Deserializer<'de>>(d: D) -> Result<[VehicleProfile; 5], D::Error> {
+    if !d.is_human_readable() {
+        return Deserialize::deserialize(d);
+    }
+    let rows = Vec::<VehicleProfile>::deserialize(d)?;
+    let n = rows.len();
+    rows.try_into().map_err(|_| {
+        serde::de::Error::custom(format!(
+            "waldflotte.tiers: genau fünf Fahrzeuge erwartet, erhalten {n}"
+        ))
+    })
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleProfile {
+    pub id: String,
+    pub name: String,
+    pub device: String,
+    pub price: f64,
+    pub work_speed_m_s: f64,
+    pub travel_speed_m_s: f64,
+    pub turn_rad_s: f64,
+    pub acceleration_m_s2: f64,
+    pub climb_m_s: f64,
+    pub work_altitude_m: f64,
+    pub max_altitude_m: f64,
+    pub width_m: f64,
+    pub aim_m: f64,
+    pub front_share: f64,
+    pub capacity_kwh: f64,
+    pub drive_kw: f64,
+    pub heat_kw: f64,
+    pub charge_kw: f64,
+    pub price_per_kwh: f64,
+    pub camera_m: f64,
+    pub front_width_m: f64,
+    pub front_y_m: f64,
+    pub front_z_m: f64,
+    pub aux_y_m: f64,
+    pub aux_z_m: f64,
+    pub wheel_base_m: f64,
+    pub wheel_radius_m: f64,
+}
+
+impl VehicleProfile {
+    /// Combined heat budget before overlap or terrain limits. Only the
+    /// authoritative frost surface can report newly cleared square metres.
+    pub fn area_m2_s(&self) -> f64 {
+        self.width_m * self.work_speed_m_s
+    }
+
+    /// The full action costs energy even when it hits already clear ground.
+    pub fn energy_kwh(&self, dt_s: f64, moving: bool, heating: bool) -> f64 {
+        let drive = if moving { self.drive_kw } else { 0.0 };
+        let heat = if heating { self.heat_kw } else { 0.0 };
+        (drive + heat) * dt_s / 3600.0
+    }
+
+    fn validate(&self, id: &str, fleet: &FleetProfiles) -> Result<(), String> {
+        let path = format!("waldflotte.tiers.{id}");
+        if self.id != id {
+            return Err(format!("{path}.id: erwartet {id}, erhalten {:?}", self.id));
+        }
+        for (key, value) in [("name", &self.name), ("device", &self.device)] {
+            if value.trim().is_empty() || value.chars().any(char::is_control) {
+                return Err(format!("{path}.{key}: lesbarer Text erforderlich"));
+            }
+        }
+        let flying = matches!(id, "cessna" | "ufo");
+        let ufo = id == "ufo";
+        for (key, value) in [
+            ("price", self.price),
+            ("work_speed_m_s", self.work_speed_m_s),
+            ("travel_speed_m_s", self.travel_speed_m_s),
+            ("turn_rad_s", self.turn_rad_s),
+            ("acceleration_m_s2", self.acceleration_m_s2),
+            ("width_m", self.width_m),
+            ("capacity_kwh", self.capacity_kwh),
+            ("drive_kw", self.drive_kw),
+            ("heat_kw", self.heat_kw),
+            ("charge_kw", self.charge_kw),
+            ("price_per_kwh", self.price_per_kwh),
+            ("camera_m", self.camera_m),
+        ] {
+            positive(&path, key, value)?;
+        }
+        for (key, value) in [
+            ("climb_m_s", self.climb_m_s),
+            ("work_altitude_m", self.work_altitude_m),
+            ("max_altitude_m", self.max_altitude_m),
+        ] {
+            required_if(&path, key, value, flying)?;
+        }
+        for (key, value) in [
+            ("aim_m", self.aim_m),
+            ("front_share", self.front_share),
+            ("front_width_m", self.front_width_m),
+        ] {
+            required_if(&path, key, value, !ufo)?;
+        }
+        for (key, value) in [
+            ("front_y_m", self.front_y_m),
+            ("front_z_m", self.front_z_m),
+            ("aux_y_m", self.aux_y_m),
+            ("aux_z_m", self.aux_z_m),
+        ] {
+            if !(value as f32).is_finite() || (ufo && value != 0.0) {
+                return Err(format!("{path}.{key}: ungültiger Modellanker"));
+            }
+        }
+        if !ufo && self.front_z_m >= 0.0 {
+            return Err(format!(
+                "{path}.front_z_m: muss vor dem Ursprung liegen (−Z)"
+            ));
+        }
+        let wheels = matches!(id, "g_klasse" | "unimog")
+            || (id == "cessna" && (self.wheel_base_m != 0.0 || self.wheel_radius_m != 0.0));
+        required_if(&path, "wheel_base_m", self.wheel_base_m, wheels)?;
+        required_if(&path, "wheel_radius_m", self.wheel_radius_m, wheels)?;
+        if self.front_share >= 1.0 {
+            return Err(format!(
+                "{path}.front_share: Zusatzgerät braucht einen positiven Anteil"
+            ));
+        }
+        if self.front_width_m > self.width_m {
+            return Err(format!("{path}.front_width_m: größer als width_m"));
+        }
+        if self.travel_speed_m_s < self.work_speed_m_s {
+            return Err(format!(
+                "{path}.travel_speed_m_s: kleiner als work_speed_m_s"
+            ));
+        }
+        if self.max_altitude_m < self.work_altitude_m
+            || (flying && self.work_altitude_m < fleet.clearance_m)
+        {
+            return Err(format!(
+                "{path}.work_altitude_m: außerhalb von clearance_m bis max_altitude_m"
+            ));
+        }
+        if id == "cessna" && fleet.min_flight_speed_m_s > self.work_speed_m_s {
+            return Err(format!(
+                "waldflotte.min_flight_speed_m_s: größer als {path}.work_speed_m_s"
+            ));
+        }
+        if fleet.pulse_s * self.work_speed_m_s > self.width_m {
+            return Err(format!(
+                "waldflotte.pulse_s: Lücken bei {path}.work_speed_m_s"
+            ));
+        }
+        if self.energy_kwh(fleet.pulse_s, true, true) > self.capacity_kwh {
+            return Err(format!(
+                "{path}.capacity_kwh: reicht nicht für einen Arbeitstakt"
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn positive(path: &str, key: &str, value: f64) -> Result<(), String> {
+    let v = value as f32;
+    if v.is_finite() && v > 0.0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "{path}.{key}: positiv und endlich erwartet, erhalten {value}"
+        ))
+    }
+}
+
+fn required_if(path: &str, key: &str, value: f64, enabled: bool) -> Result<(), String> {
+    if enabled {
+        positive(path, key, value)
+    } else if value != 0.0 {
+        Err(format!("{path}.{key}: muss bei diesem Modell 0 sein"))
+    } else {
+        Ok(())
+    }
+}
+
+impl FleetProfiles {
+    pub fn load(asset_root: &Path) -> Result<Self, String> {
+        let path = asset_root.join("balancing.toml");
+        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::from_toml(&source).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    pub fn from_toml(source: &str) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Config {
+            waldflotte: FleetProfiles,
+        }
+        let config: Config = toml::from_str(source).map_err(|e| format!("waldflotte: {e}"))?;
+        config.waldflotte.validate()?;
+        Ok(config.waldflotte)
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.version != 1 {
+            return Err(format!(
+                "waldflotte.version: unbekannte Version {}",
+                self.version
+            ));
+        }
+        if !self.face_resolution.is_power_of_two()
+            || !(16_384..=262_144).contains(&self.face_resolution)
+        {
+            return Err(
+                "waldflotte.face_resolution: Zweierpotenz von 16384 bis 262144 erwartet".into(),
+            );
+        }
+        for (key, value) in [
+            ("pulse_s", self.pulse_s),
+            ("max_grade", self.max_grade),
+            ("clearance_m", self.clearance_m),
+            ("entry_radius_m", self.entry_radius_m),
+            ("station_recall_s", self.station_recall_s),
+            ("min_flight_speed_m_s", self.min_flight_speed_m_s),
+            ("manual_slew_rad_s", self.manual_slew_rad_s),
+            ("service_radius_m", self.service_radius_m),
+        ] {
+            positive("waldflotte", key, value)?;
+        }
+        for (i, (tier, id)) in self.tiers.iter().zip(IDS).enumerate() {
+            tier.validate(id, self)?;
+            if i > 0 {
+                let previous = &self.tiers[i - 1];
+                if tier.price <= previous.price {
+                    return Err(format!(
+                        "waldflotte.tiers.{id}.price: Kaufpreis muss steigen"
+                    ));
+                }
+                if tier.area_m2_s() <= previous.area_m2_s() {
+                    return Err(format!(
+                        "waldflotte.tiers.{id}.width_m × work_speed_m_s: Leistung muss steigen"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    const SOURCE: &str = include_str!("../../assets/balancing.toml");
+
+    #[test]
+    fn one_budget_and_separate_energy_costs() {
+        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        for p in &fleet.tiers {
+            assert_eq!(p.energy_kwh(3600.0, true, false), p.drive_kw);
+            assert_eq!(p.energy_kwh(3600.0, false, true), p.heat_kw);
+            assert_eq!(p.energy_kwh(3600.0, true, true), p.drive_kw + p.heat_kw);
+            assert_eq!(p.energy_kwh(3600.0, false, false), 0.0);
+            let budget = p.area_m2_s() * fleet.pulse_s;
+            assert!(budget > 0.0 && budget <= p.width_m.powi(2));
+        }
+        assert_eq!(fleet.tiers.last().unwrap().front_share, 0.0);
+    }
+
+    #[test]
+    fn rejects_missing_extra_or_impossible_stages() {
+        assert!(
+            FleetProfiles::from_toml("")
+                .unwrap_err()
+                .contains("waldflotte")
+        );
+        let last_tier = SOURCE.rsplit_once("[[waldflotte.tiers]]").unwrap().1;
+        let extra = format!("{SOURCE}\n[[waldflotte.tiers]]{last_tier}");
+        assert!(FleetProfiles::from_toml(&extra).is_err());
+        let bad = |key: &str, edit: fn(&mut FleetProfiles)| {
+            let mut profiles = FleetProfiles::from_toml(SOURCE).unwrap();
+            edit(&mut profiles);
+            let message = profiles.validate().unwrap_err();
+            assert!(message.contains(key), "{message}");
+        };
+        bad("version", |f| f.version += 1);
+        bad("face_resolution", |f| f.face_resolution = 32_769);
+        bad("pulse_s", |f| f.pulse_s = f64::NAN);
+        bad("id", |f| f.tiers.swap(0, 1));
+        bad("price", |f| f.tiers[2].price = f.tiers[1].price);
+        bad("aim_m", |f| f.tiers[4].aim_m = 1.0);
+        bad("front_share", |f| f.tiers[2].front_share = 1.0);
+        bad("heat_kw", |f| f.tiers[3].heat_kw = 0.0);
+        bad("front_z_m", |f| f.tiers[0].front_z_m = 1.0);
+        bad("min_flight_speed_m_s", |f| {
+            f.min_flight_speed_m_s = f.tiers[1].travel_speed_m_s + 1.0
+        });
+    }
+}

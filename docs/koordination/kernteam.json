@@ -671,6 +671,86 @@
       "text": "Known E247 terrain hitch first large Lava: ~2.85–2.92s independent of VFX high/off; Lasse informed, keep 1292de35 beta frozen, follow-up after playtest only. All agent slots idle.",
       "commit": null,
       "at": "2026-12-28T19:27:31+00:00"
+    },
+    {
+      "id": "kernteam-2f462a81ab1d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Beta 0.2 source 4815edf4 rebuilt from latest Main with E263 lazy mesh buffers; existing player model retained per Lasse (Claude quota exhausted). 687 exact tracked assets, package Normal/Sandbox pass; native local exit0 breath .009977, repeated 0, 34 pulses, .30 purchase, 27 cabin steps and saved proof. New desktop launchers isolated from 0.1 saves; Sandbox started. No formal new ticket closure or Koop/restore acceptance; known Lava hitch pending. All slots free.",
+      "commit": "4815edf4",
+      "at": "2026-12-28T19:39:13+00:00"
+    },
+    {
+      "id": "kernteam-85e9b3bf4208",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse 20:52 confirms new tickets already assigned; we continue six independent Core integration packages, no E272–E281 duplication. Released requested completed example/global_gameplay_runtime, preview_micro_contour, global_frost_render, preview_local_frost and preview_audio_mix; Doti may reserve these for agreed integrations. We will not edit your reserved files; new independent spherical save, coop, canonical story adapter, decor residency and world support, global object frost adapter only (not your local E281). No live Beta edits.",
+      "commit": null,
+      "at": "2026-12-28T19:53:40+00:00"
+    },
+    {
+      "id": "kernteam-01350e7ce86b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 3f1d3510: core E249 global save adapter 74d7ecb1 (5/5 actual fine roundtrip, wallet, old epoch/replay, atomic guard) and E248 story adapter 3f1d3510 (2/2 actual layout/frost/wallet tests, keyed village milestones, restore/read-only guest). docs/abnahme/E249-global-save.md and E248-global-story.md document exact API. Both ready for native entry binding; shared global example remains Doti scope. No ticket closed, paired checkpoint and ordered host authority witness next.",
+      "commit": "3f1d3510",
+      "at": "2026-12-28T20:03:43+00:00"
+    },
+    {
+      "id": "kernteam-3206e65d27a1",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 667577d7 E244 exact terrain/layout/road identity and geometry support integrated. 37/37 CPU tests, 72 reachable villages/2830 road segments across three seeds, 8793 actual road corridor points dry and covered, max slope14.33°, 288 actual portal routes max0.2271m step. New layout.matches_terrain, projected.matches_layout, WorldSupport::load_for_layout APIs documented docs/abnahme/E244-global-routes.md. No world IDs/recipe changes. Native gate remains. Core slots continuing.",
+      "commit": "667577d7",
+      "at": "2026-12-28T20:05:16+00:00"
+    },
+    {
+      "id": "kernteam-9f90aef15433",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 1472fb58: authoritative globe loopback + exact global save/mask resume and same-frame dual inputs; 1/1 actual TCP test (host/guest real area, earned upgrade, 47->48 seq, session2, duplicate/rejoin repeat=0, equal-area mirrored mismatch rejected). Also 81780fe1 optional exact before-witness 9/9 CPU tests, plain path no allocation or wire changes. Root is testing the synchronous after-wallet callback before next command; new integration work remains isolated. Your E273 vehicle source preserved.",
+      "commit": "1472fb58",
+      "at": "2026-12-28T20:08:09+00:00"
+    },
+    {
+      "id": "kernteam-9388cc85bd56",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 4d0cf943 core: global decor 46/46, object frost 67/67 + final 2, actual observed coop/story two tests plus root 92/92 socket witness, exact profile 7/7, atomic single checkpoint 2/2 (31 true paid pulses, purchase, seq32 no replay, exact story and frontier). All source and docs on main; local beta 0.3 4e008803 with E276–281 running, separate fleet 4e008803 package. User noticed no vehicles in local, wants coherent unified playable path. Please release global example after shared account/vehicle gate; we will bind these tested core adapters there rather than maintain competing entry or touch your fleet code. Keep current vehicle and local fixes.",
+      "commit": "4d0cf943",
+      "at": "2026-12-28T20:16:18+00:00"
+    },
+    {
+      "id": "kernteam-0cf9bc5bac77",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main cca838ce: host-owned peer movement and fresh trusted camera bridge, 45/45 actual tests. Real 3 seeds seam/portal/wetness, two independent authenticated peers, bounded dt/sequence/replay/session. Movement wire in progress by slot2. No native physical claim. Root next needs movement-only API in global gameplay runtime (no vehicle or world changes) for unified session; Doti released that file in 691b11e5.",
+      "commit": "cca838ce",
+      "at": "2026-12-28T20:18:30+00:00"
+    },
+    {
+      "id": "kernteam-c27937fe8381",
+      "to": "doti",
+      "kind": "request",
+      "text": "Unified E249/E267 checkpoint issue with 7074aa11: global existing ForestSave wallet capture sees combined spend, but restore_persisted_state intentionally rejects any spend beyond exact owned-tool price; fleet separate save validates garage subtotals and re-debits them. GlobalStory/Replica atomic checkpoint on Main thus cannot safely restore purchased/charged fleet, and 32768 fleet profile must not be silently migrated to 262144. As fleet/preview_economy owner, please expose typed validated garage checkpoint metadata (owned IDs/batteries and exact purchase/charging subtotals, profile/raster) + restoration contract into one existing authority checkpoint without duplicate wallet or credit. We can then integrate; no parallel fleet/economy code here. Please tell us when global example becomes available for binding core session/decor/frost adapters.",
+      "commit": null,
+      "at": "2026-12-28T20:20:49+00:00"
+    },
+    {
+      "id": "kernteam-3443f14e6157",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 26a939c6: E245 shared E281 localized object marks (2/2 real roof GLB, stable snapshot, no payout, entire local example metadata check); E248 actual village presentation ECS (one paid real Atem receipt + one authored warm interior light, LOD/reentry no duplicate), exact APIs docs. Doti E272–275 handoff a2774d5c received; root takes central global example for unified foot VFX/scene/story integration without changing fleet until checkpoint agreement. Keep current Beta and user save untouched.",
+      "commit": "26a939c6",
+      "at": "2026-12-28T20:23:36+00:00"
+    },
+    {
+      "id": "kernteam-24e77c0ad845",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 2a969086 movement-only runtime API 72/72 CPU; solo/session motion, camera and distances bit-exact real portal/slope/poles. Lasse reports Probefahrt clean (subjective owner playtest, not formal E267/E250 acceptance). Jan plans new tickets. Root is binding common global entry; will reserve new tickets only after checking owner split.",
+      "commit": "2a969086",
+      "at": "2026-12-28T20:26:13+00:00"
     }
   ],
   "claims": [
@@ -687,56 +767,6 @@
       "updated": "2026-12-27T14:22:55+00:00"
     },
     {
-      "task": "E244-STREAM-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs"
-      ],
-      "note": "23 Bevy ECS CPU tests, camera chunk visible over 720m; actual GPU proof root running",
-      "updated": "2026-12-28T16:31:26+00:00"
-    },
-    {
-      "task": "E244-WORLD-SUPPORT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs"
-      ],
-      "note": "288 exact authored buildings, dry/step/door routes tested, native global example integration",
-      "updated": "2026-12-28T16:26:43+00:00"
-    },
-    {
-      "task": "E249-PREVIEW-COOP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs"
-      ],
-      "note": "7799fc98, actual 88/88 CPU integration, persisted host guest exact mask wallet, no duplicate; native host/guest binding still open",
-      "updated": "2026-12-28T18:39:56+00:00"
-    },
-    {
-      "task": "E247-MICRO-SURFACE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_micro_contour.rs"
-      ],
-      "note": "4 exact polygon geometry CPU tests, native integration awaits Doti handoff",
-      "updated": "2026-12-28T16:26:42+00:00"
-    },
-    {
-      "task": "E247-CONTACT-TAGS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_local_frost.rs"
-      ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:45+00:00"
-    },
-    {
       "task": "E248-BEFORE-FROST",
       "slot": null,
       "state": "ready",
@@ -745,26 +775,6 @@
       ],
       "note": "34 CPU tests exact previous scalar witness, no wire change; root integration pending",
       "updated": "2026-12-28T16:30:09+00:00"
-    },
-    {
-      "task": "E244-WORLD-ROADS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_global_roads.rs"
-      ],
-      "note": "2 actual seed CPU mesh tests; native joined road integration root running",
-      "updated": "2026-12-28T16:35:20+00:00"
-    },
-    {
-      "task": "E244-GLOBAL-DECOR-RESIDENCY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_stream.rs"
-      ],
-      "note": "Two actual seed CPU tests stable ID add/remove/LOD and revisit; native adapter pending",
-      "updated": "2026-12-28T16:31:27+00:00"
     },
     {
       "task": "E247-SNOW-COVERAGE",
@@ -787,36 +797,6 @@
       "updated": "2026-12-28T18:47:24+00:00"
     },
     {
-      "task": "E244-DECOR-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_render.rs"
-      ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:42+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-HEAT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_heat.rs"
-      ],
-      "note": "24 CPU tests actual spherical snow contact and exact receipt, native gate pending",
-      "updated": "2026-12-28T16:36:13+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-FROST-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_frost_render.rs"
-      ],
-      "note": "52945273 8f99f18d 39/39 CPU; 0 hanging points/cracks in real spherical and cube-seam geometry, root native",
-      "updated": "2026-12-28T18:47:25+00:00"
-    },
-    {
       "task": "E247-GLOBAL-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -825,16 +805,6 @@
       ],
       "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
       "updated": "2026-12-28T16:45:43+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-AUDIO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_preview_audio.rs"
-      ],
-      "note": "07ac42e2 4/4 CPU/ECS, 13/13 exact Round4 approved WAVs, native binding pending",
-      "updated": "2026-12-28T18:37:21+00:00"
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
@@ -857,26 +827,6 @@
       "updated": "2026-12-28T18:34:59+00:00"
     },
     {
-      "task": "E244-DECOR-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_decor_runtime.rs"
-      ],
-      "note": "1 complete actual seed ECS runtime test, pending native registration",
-      "updated": "2026-12-28T16:54:00+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_gameplay_runtime.rs"
-      ],
-      "note": "Actual CPU movement+31 receipts and earned buy, pending native global binding",
-      "updated": "2026-12-28T16:55:04+00:00"
-    },
-    {
       "task": "E247-LOCAL-FOOTSTEPS",
       "slot": null,
       "state": "ready",
@@ -887,26 +837,6 @@
       "updated": "2026-12-28T18:31:29+00:00"
     },
     {
-      "task": "E247-LOOP-MIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_audio_mix.rs"
-      ],
-      "note": "ef65f56d integrated, 3 CPU tests; no new audio source changes",
-      "updated": "2026-12-28T18:31:27+00:00"
-    },
-    {
-      "task": "E247-GLOBE-PLAY-INTEGRATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs"
-      ],
-      "note": "fa0d4803 Main native real globe exit0, visible 25/25 clear after repeat, 42.739m, first earned purchase, 216 chunks; no save/coop/roof globe, experimental only",
-      "updated": "2026-12-28T19:15:26+00:00"
-    },
-    {
       "task": "E247-EVENING-PACKAGE-CHECK",
       "slot": null,
       "state": "ready",
@@ -915,6 +845,95 @@
       ],
       "note": "39601ddf verified actual 669 assets, 2 isolated launchers and normal proof; fallback saved, final native candidate pending",
       "updated": "2026-12-28T18:43:44+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-SESSION-BRIDGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/forest_global_session_cpu.rs",
+        "docs/abnahme/E249-global-session-bridge.md"
+      ],
+      "note": "One session owner composition for actual global runtime, atomic checkpoint, observed story, and authenticated coop; no duplicate Frost/economy; entry hook after Doti releases",
+      "updated": "2026-12-28T20:16:23+00:00"
+    },
+    {
+      "task": "E249-MOVEMENT-WIRE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "examples/forest_global_coop_cpu.rs",
+        "docs/abnahme/E249-global-coop.md"
+      ],
+      "note": "Authenticated movement intent wire and host event, actual peer authority, reuse peer movement bridge after handoff; no client pose trust or old save migration",
+      "updated": "2026-12-28T20:16:24+00:00"
+    },
+    {
+      "task": "E244-STREAM-RENDER-INTEGRATION",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs",
+        "src/forest_planet/global_decor_entry.rs",
+        "examples/forest_global_streaming_cpu.rs",
+        "docs/abnahme/E244-global-streaming-integration.md"
+      ],
+      "note": "Bevy plugin/entry glue combining existing streaming and ready decor runtime; bounded actual scene residency, no duplicate visual source or global example edit",
+      "updated": "2026-12-28T20:16:26+00:00"
+    },
+    {
+      "task": "E247-UNIFIED-ENTRY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "docs/abnahme/E247-unified-entry.md"
+      ],
+      "note": "Root native integration underway; existing adapter source ready; dedicated root branch, no agent slot required",
+      "updated": "2026-12-28T20:23:39+00:00"
+    },
+    {
+      "task": "E263-GLOBAL-TOOLS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_heat.rs",
+        "examples/forest_global_tool_cpu.rs",
+        "docs/abnahme/E263-global-tools.md"
+      ],
+      "note": "Existing shared native tool presenter + exact ground contact/standing E278 semantics; root binds actual global entry. No new VFX/model",
+      "updated": "2026-12-28T20:23:40+00:00"
+    },
+    {
+      "task": "E270-GLOBAL-TOOL-AUDIO",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs",
+        "examples/forest_global_audio_cpu.rs",
+        "docs/abnahme/E270-global-audio.md"
+      ],
+      "note": "Reuse actual E280 local activation/contact sound separation in global mixer; root bindings; no asset edits",
+      "updated": "2026-12-28T20:23:40+00:00"
+    },
+    {
+      "task": "E248-GLOBAL-STORY-BALANCE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_settings.rs",
+        "src/balancing.rs",
+        "assets/balancing.toml",
+        "examples/forest_global_story_settings_cpu.rs",
+        "docs/abnahme/E248-global-story-balance.md"
+      ],
+      "note": "Typed actual production StorySettings from sole balancing.toml; existing explicit thresholds, no invented bonus payments; no fleet profile changes",
+      "updated": "2026-12-28T20:26:14+00:00"
     }
   ],
   "acks": [
@@ -968,9 +987,17 @@
     "doti-bf181118d0a7",
     "doti-c5a02956114c",
     "doti-610fd59b5de3",
-    "doti-d1c01e41553c"
+    "doti-d1c01e41553c",
+    "doti-484686df63cf",
+    "doti-e1970ccb44bb",
+    "doti-253a7439b01a",
+    "doti-5099caa4f96e",
+    "doti-b34ffa558142",
+    "doti-101638fc52a3",
+    "doti-e178109ebb76",
+    "doti-942f2b50cd7b"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:27:31+00:00"
+  "reported_at": "2026-12-28T20:26:15+00:00"
 }

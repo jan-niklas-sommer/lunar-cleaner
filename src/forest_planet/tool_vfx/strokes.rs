@@ -12,7 +12,11 @@ use bevy::{camera::primitives::Aabb, light::NotShadowCaster, prelude::*};
 const CAP: usize = 12;
 
 #[derive(Component)]
-pub(crate) struct Slot(usize);
+pub(crate) struct Slot {
+    index: usize,
+    soft: Handle<Paint>,
+    liquid: Handle<Paint>,
+}
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -26,16 +30,20 @@ pub(super) fn setup(
         error!("E263 missing 3D shader {}", path.display());
         return;
     }
-    let handle = materials.add(Paint {
-        tone: Vec4::new(0.61, 1.32, 0.54, 0.10),
-    });
+    let tone = Vec4::new(0.61, 1.32, 0.54, 0.10);
+    let soft = materials.add(Paint { tone, liquid: 0 });
+    let liquid = materials.add(Paint { tone, liquid: 1 });
     for i in 0..CAP {
         commands.spawn((
-            Slot(i),
+            Slot {
+                index: i,
+                soft: soft.clone(),
+                liquid: liquid.clone(),
+            },
             // Creating an empty GPU mesh for a hidden slot produces a
             // renderer warning. Upload only on the first nonempty frame.
             Mesh3d(meshes.reserve_handle()),
-            MeshMaterial3d(handle.clone()),
+            MeshMaterial3d(soft.clone()),
             Aabb::default(),
             Visibility::Hidden,
             NotShadowCaster,
@@ -60,12 +68,29 @@ pub struct Stroke {
 
 #[derive(Resource, Default)]
 pub struct Extra {
-    samples: [Option<Stroke>; CAP],
+    samples: [Option<(Stroke, Option<(Vec3, f32)>)>; CAP],
 }
 impl Extra {
     pub fn submit(&mut self, stroke: Stroke) -> bool {
+        self.push(stroke, None)
+    }
+    /// Surface feedback for a confirmed external impact only. Pass zero
+    /// intensity for a dry surface. Nothing is retained between frames.
+    pub fn submit_impact(&mut self, stroke: Stroke, normal: Vec3, flash: f32) -> bool {
+        let Some(mut n) = normal.try_normalize() else {
+            return false;
+        };
+        if !flash.is_finite() || !(0. ..=1.).contains(&flash) {
+            return false;
+        }
+        if n.dot(stroke.end - stroke.start) > 0. {
+            n = -n;
+        }
+        self.push(stroke, Some((n, flash)))
+    }
+    fn push(&mut self, stroke: Stroke, impact: Option<(Vec3, f32)>) -> bool {
         if let Some(slot) = self.samples.iter_mut().find(|s| s.is_none()) {
-            *slot = Some(stroke);
+            *slot = Some((stroke, impact));
             true
         } else {
             false
@@ -116,6 +141,7 @@ fn jet(f: &Frame, q: Quality, s: Stroke, local: bool) -> Option<Jet> {
             None
         },
         hot: local && f.hot,
+        flash: if local { f.flash } else { 0. },
     })
 }
 
@@ -178,7 +204,13 @@ pub(super) fn draw(
     tips: Res<Outlets>,
     quality: Res<Quality>,
     mut extra: ResMut<Extra>,
-    mut slots: Query<(&Slot, &mut Visibility, &Mesh3d, &mut Aabb)>,
+    mut slots: Query<(
+        &Slot,
+        &mut Visibility,
+        &Mesh3d,
+        &mut Aabb,
+        &mut MeshMaterial3d<Paint>,
+    )>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut shape: Local<Sculpt>,
 ) {
@@ -191,8 +223,8 @@ pub(super) fn draw(
     let poses = std::mem::take(&mut extra.samples)
         .into_iter()
         .flatten()
-        .filter_map(|s| {
-            jet(
+        .filter_map(|(s, impact)| {
+            let mut j = jet(
                 &f,
                 *quality,
                 Stroke {
@@ -200,13 +232,27 @@ pub(super) fn draw(
                     ..s
                 },
                 false,
-            )
+            )?;
+            if let Some((n, flash)) = impact {
+                j.normal = Some(n);
+                j.hot = flash > 0.;
+                j.flash = flash;
+            }
+            Some(j)
         });
     for (slot, job) in batch.iter_mut().zip(direct.chain(poses)) {
         *slot = Some(job);
     }
-    for (slot, mut visibility, handle, mut bounds) in &mut slots {
-        let visible = batch[slot.0].and_then(|j| {
+    for (slot, mut visibility, handle, mut bounds, mut material) in &mut slots {
+        let visible = batch[slot.index].and_then(|j| {
+            let paint = if IDS[j.row] == "lava_gun" {
+                &slot.liquid
+            } else {
+                &slot.soft
+            };
+            if material.0 != *paint {
+                material.0.clone_from(paint);
+            }
             sculpt(&mut shape, &j);
             let aabb = shape.bounds()?;
             let mut mesh = meshes

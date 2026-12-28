@@ -12,7 +12,7 @@ Voxel-/Volumenwelt als Produkt verworfen; nur historische Referenz, kein zweiter
 | [E244 · Wald, Dörfer, Feldwege und Gewässer auf festem Relief](E244.md) | E242 |
 | [E245 · Schnee, Frost und Eiszapfen sichtbar abschmelzen lassen](E245.md) | E242 E243 |
 | [E246 · Claude: bewohnbares Blockhüttendorf im Cozy-Artstyle](E246.md) | E241 |
-| [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 |
+| [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 E276 E277 E278 E280 E281 |
 | [E248 · Story, Siedlungs-Erwachen und flächenbasierte Progression](E248.md) | E247 |
 | [E249 · Versioniertes Waldplanet-Save, Host-Deltas und Rejoin](E249.md) | E247 E248 |
 | [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 E271 |
@@ -35,7 +35,7 @@ Nach dem ersten spielbaren Vertical Slice E247 folgen unabhängig koordinierte G
 | [E260 · Waldplanet: liebevolle Hauch-, Feuerstock- und Feuerzeug-VFX](E260.md) | E247 |
 | [E261 · Waldplanet: stilisierte Brenner- und Flammen-VFX](E261.md) | E247 |
 | [E262 · Waldplanet: eigenständige fantastische Lava- und Plasma-VFX](E262.md) | E247 |
-| [E263 · Waldplanet: gemeinsame Werkzeug-VFX-Integration und Qualitätsabnahme](E263.md) | E260 E261 E262 E253 E251 E266 |
+| [E263 · Waldplanet: gemeinsame Werkzeug-VFX-Integration und Qualitätsabnahme](E263.md) | E260 E261 E262 E253 E251 E266 E279 E280 |
 | [E264 · Waldplanet: dynamisches Wetter, Blizzard-Whiteout und Schutz in Hütten](E264.md) | E247 |
 
 ### Waldplanet · Produktmigration und vollständiger Incremental-Ausbau
@@ -46,11 +46,46 @@ E247 bleibt der Vertical Slice. Nach den vorhandenen Systemverträgen folgen geb
 | --- | --- |
 | [E265 · Waldplanet: Einziger produktiver Spielstart, Menü, HUD und Eingabe](E265.md) | E247 |
 | [E266 · Waldplanet: Alle 14 Werkzeuge im flächenbasierten Hauptspiel anbinden](E266.md) | E247 |
-| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 |
+| [E267 · Waldplanet: Fahrzeug- und Flugfortschritt auf festem Waldrelief](E267.md) | E247 E272 E273 E274 E282 E284 |
 | [E268 · Waldplanet: Wald-Automation, Homebase-Infrastruktur und Versorgung](E268.md) | E247 E267 |
 | [E269 · Waldplanet: Flächenwirtschaft, Forschung und vollständiger Incremental-Fortschritt](E269.md) | E248 E266 E268 |
-| [E270 · Waldplanet: vollständiger Spiel-, Fahrzeug- und UI-Klang](E270.md) | E247 E267 E268 |
-| [E271 · Waldplanet: Produktiver Waldplanet-Build, Versionsgrenzen und Release-Sicherheit](E271.md) | E265 E269 E270 E249 E256 |
+| [E270 · Waldplanet: vollständiger Spiel-, Fahrzeug- und UI-Klang](E270.md) | E247 E267 E268 E280 E285 |
+| [E271 · Waldplanet: Produktiver Waldplanet-Build, Versionsgrenzen und Release-Sicherheit](E271.md) | E265 E269 E270 E249 E256 E275 |
+
+### Waldplanet · neues Fahrzeug-Schmelzkonzept (Auftraggeber 28.12.2026)
+
+Bündige Frontheizer, einzigartige fiktive Schnee-Wärmegeräte an den drei Arbeitsfahrzeugen, Auto/Manuell/Aus und UFO als finale fünfte Stufe; G-Klasse nur Transport gemäß E282. E267 integriert, E275 ist zusätzlicher Abschlussgate für E271.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E272 · Waldplanet: Kompakte Front-Heizmodule und Fahrzeugfreiheit](E272.md) | E241 |
+| [E273 · Waldplanet: Fahrzeuge: individuelle Schneeschmelzgeräte mit Automatik und Spielersteuerung](E273.md) | E247 E283 |
+| [E274 · Waldplanet: UFO als finale Fahrzeugstufe statt bisherigem Raumschiff](E274.md) | E247 |
+| [E275 · Waldplanet: Fahrzeug-Tiers, Arbeitsleistung und befriedigende Late-Game-Skalierung](E275.md) | E267 E269 |
+
+### Waldplanet · konkrete Beta-Playtest-Fixes (Auftraggeber 28.12.2026, 20:44–20:45 MEZ)
+
+Die sechs neuen Tickets sind Restbefunde des tatsächlichen Beta-Playtests, keine parallelen Neuentwicklungen. Existierende E247/E245/E263-Pakete und deren Originallösungen weiterverwenden; Board-Übergabe vor Änderungen. E247 integriert die Schnee-/Kollisions-/Steh-/Sound-/Baumfixes, E263 den Impact-Feinschliff und E270 den gemeinsamen Klang.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E276 · Waldplanet: Playtest-Fix: wirklich runde, glatte Schneeschmelzkonturen](E276.md) | E242 E243 |
+| [E277 · Waldplanet: Playtest-Fix: präzise Modellcollider, insbesondere Homebase](E277.md) | E242 E246 |
+| [E278 · Waldplanet: Playtest-Fix: Atem und Feuerstein im Stehen nutzen](E278.md) | E242 E243 |
+| [E279 · Waldplanet: Playtest-Fix: sämtliche Impact-VFX veredeln, Lava Gun neu abstimmen](E279.md) | E243 |
+| [E280 · Waldplanet: Playtest-Fix: Werkzeug-Eigensound auch ohne Schneekontakt](E280.md) | E243 |
+| [E281 · Waldplanet: Playtest-Fix: zuverlässige lokale Schneefreilegung auf Bäumen](E281.md) | E242 E243 |
+
+### Waldplanet · Fahrzeug-Playtest-Korrektur (Auftraggeber 28.12.2026, 21:24 MEZ)
+
+G-Klasse nur Transport; sichtbare einzigartige Schneeschmelzgeräte mit 3D-Effekten an Unimog, Cessna, Hovercraft. UFO-Strahl geschützt, Sci-Fi-UFO-Sound ergänzen. Neuere Entscheidung ersetzt die frühere pauschale Wärmearbeit aller regulären Fahrzeuge.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E282 · Waldplanet: G-Klasse ausschließlich als Transportfahrzeug](E282.md) | E247 |
+| [E283 · Waldplanet: Sichtbar integrierte Schneeschmelzgeräte an Unimog, Cessna und Hovercraft](E283.md) | E241 |
+| [E284 · Waldplanet: Fahrzeug-Schneeschmelze: echte 3D-VFX und sichtbares Kontaktfeedback](E284.md) | E273 E283 |
+| [E285 · Waldplanet: UFO: charakteristischer wabernder Sci-Fi-Klang](E285.md) | E274 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.

@@ -11,7 +11,7 @@ use super::{
     terrain::{FOREST_TERRAIN_VERSION, ForestTerrain},
     thaw::FrostSurface,
 };
-use bevy::math::DVec3;
+use bevy::math::{DVec3, Vec3};
 use std::{collections::BTreeSet, path::Path};
 
 /// Separate preview filename, explicit caller-owned directory. The lower-level
@@ -38,7 +38,22 @@ fn layout_recipe_digest() -> [u8; 32] {
         }
         digest[lane * 8..lane * 8 + 8].copy_from_slice(&h.to_le_bytes());
     }
-    digest
+    // E277 only changes walking geometry and doors. Building origins, roads,
+    // vegetation seeds and terrain of the preceding beta are unchanged.
+    // Scope the compatibility exception to this exact pair of source revisions.
+    const COLLIDER_RECIPE: [u8; 32] = [
+        154, 172, 223, 68, 49, 150, 31, 105, 89, 230, 122, 174, 249, 127, 15, 23, 176, 251, 247,
+        64, 230, 72, 176, 18, 223, 5, 116, 21, 204, 213, 216, 174,
+    ];
+    const BETA_RECIPE: [u8; 32] = [
+        202, 28, 197, 243, 102, 160, 26, 80, 111, 195, 4, 11, 156, 64, 207, 168, 100, 214, 130, 36,
+        165, 130, 210, 127, 153, 151, 10, 110, 205, 242, 186, 215,
+    ];
+    if digest == COLLIDER_RECIPE {
+        BETA_RECIPE
+    } else {
+        digest
+    }
 }
 
 /// Capture the actual immutable sampler and currently selected tangent patch.
@@ -233,6 +248,93 @@ pub fn save_preview(
     save::write_atomic(path, &snapshot)
 }
 
+// Optional visual layer for the local preview. The primary save stays byte-
+// compatible with Beta 0.2 and is the sole source of area and wallet state.
+// The complete V1 header identifies its schema, length and payload checksum.
+const CROWN_MAGIC: [u8; 8] = *b"CROWNS01";
+const MAX_CROWN_BYTES: u64 = 16 * 1024 * 1024;
+type CrownLayer = ([u8; 8], [u8; 26], Vec<(u64, [f32; 3], f32)>);
+fn save_header(path: &Path) -> Result<[u8; 26], String> {
+    use std::io::Read;
+    let mut bytes = [0; 26];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    Ok(bytes)
+}
+
+pub fn save_tree_marks(
+    path: &Path,
+    marks: impl Iterator<Item = (u64, Vec3, f32)>,
+) -> Result<(), String> {
+    use std::{
+        fs,
+        io::{Read, Write},
+    };
+    explicit_path(path)?;
+    let dest = path.with_extension("forest-preview.crowns");
+    let layer: CrownLayer = (
+        CROWN_MAGIC,
+        save_header(path)?,
+        marks.map(|(id, p, r)| (id, p.to_array(), r)).collect(),
+    );
+    if dest.try_exists().map_err(|e| e.to_string())? {
+        let mut magic = [0; 8];
+        if !fs::symlink_metadata(&dest)
+            .map_err(|e| e.to_string())?
+            .is_file()
+            || fs::File::open(&dest)
+                .and_then(|mut f| f.read_exact(&mut magic))
+                .is_err()
+            || magic != CROWN_MAGIC
+        {
+            return Err("foreign crown layer".into());
+        }
+    } else if layer.2.is_empty() {
+        return Ok(());
+    }
+    let bytes = postcard::to_stdvec(&layer).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_CROWN_BYTES {
+        return Err("oversized crown layer".into());
+    }
+    let tmp = dest.with_extension(format!("crowns.{}.tmp", std::process::id()));
+    let mut out = fs::File::create_new(&tmp).map_err(|e| e.to_string())?;
+    let result = out.write_all(&bytes).and_then(|_| out.sync_all());
+    drop(out);
+    if let Err(e) = result.and_then(|_| fs::rename(&tmp, &dest)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e.to_string());
+    }
+    Ok(())
+}
+
+pub fn load_tree_marks(path: &Path) -> Result<Vec<(u64, Vec3, f32)>, String> {
+    use std::io::{ErrorKind, Read};
+    explicit_path(path)?;
+    let dest = path.with_extension("forest-preview.crowns");
+    let file = match std::fs::File::open(&dest) {
+        Ok(f) => f,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.to_string()),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_CROWN_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_CROWN_BYTES {
+        return Err("oversized crown layer".into());
+    }
+    let (magic, header, rows): CrownLayer =
+        postcard::from_bytes(&bytes).map_err(|e| e.to_string())?;
+    if magic != CROWN_MAGIC || header != save_header(path)? {
+        return Err("crown layer does not match save".into());
+    }
+    Ok(rows
+        .into_iter()
+        .map(|(id, p, r)| (id, Vec3::from_array(p), r))
+        .collect())
+}
+
 /// A complete restored state built off to the side. The caller swaps the
 /// world mask/economy together only after success and increments the mask
 /// revision with dirty bounds None (full visible frost refresh). No partial
@@ -306,6 +408,21 @@ mod tests {
         process::Command,
         sync::atomic::{AtomicU64, Ordering},
     };
+    #[test]
+    fn tree_layer_round_trip_is_optional_and_bound_to_one_save() {
+        let root = TempRoot::new();
+        let path = root.directory.join("crown.forest-preview");
+        fs::write(&path, [11; 26]).unwrap();
+        assert!(load_tree_marks(&path).unwrap().is_empty());
+        let mark = (0xE281_0000_0000_0001, Vec3::new(1., 4., 2.), 0.5);
+        save_tree_marks(&path, [mark].into_iter()).unwrap();
+        assert_eq!(load_tree_marks(&path).unwrap(), vec![mark]);
+        fs::write(&path, [12; 26]).unwrap();
+        assert!(load_tree_marks(&path).is_err());
+        save_tree_marks(&path, std::iter::empty()).unwrap();
+        assert!(load_tree_marks(&path).unwrap().is_empty());
+        assert_eq!(fs::read(path).unwrap(), vec![12; 26]);
+    }
     static UNIQUE: AtomicU64 = AtomicU64::new(0);
     struct TempRoot {
         directory: PathBuf,

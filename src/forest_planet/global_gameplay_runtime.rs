@@ -58,6 +58,16 @@ pub struct RenderCameraPose {
     pub right: DVec3,
 }
 
+/// Movement-only result for local presentation in a network session. It carries
+/// the same actual camera and ground-to-ground foot travel as the solo tick,
+/// but no economy, tool, frost or shop authority.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MovementOnlyTick {
+    pub movement: MovementStep,
+    pub camera: CameraPose,
+    pub grounded_distance_m: f64,
+}
+
 #[derive(Debug)]
 pub struct RuntimeTick {
     pub movement: MovementStep,
@@ -123,6 +133,65 @@ impl GlobalGameplayRuntime {
         }
     }
 
+    /// Advance the very same player controller as the solo gameplay tick,
+    /// without touching heat, shop, frost, economy or their clocks. The session
+    /// owner decides control gating and supplies only movement/host time.
+    pub fn step_movement_only(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        movement: MovementInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<MovementStep, String> {
+        Ok(self
+            .step_movement_only_with_evidence(terrain, support, movement, dt_s, obstacle)?
+            .movement)
+    }
+
+    /// The same operation with presentation evidence for actual footsteps.
+    /// No duplicated integrator: both paths use the shared runtime slicing and
+    /// call GlobalMovement::step with the same exact settings/input sequence.
+    /// With no accepted heat receipts to preserve, errors roll back the entire
+    /// movement-only frame. The callback must be a read-only scene query.
+    pub fn step_movement_only_with_evidence(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        movement: MovementInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<MovementOnlyTick, String> {
+        let (n, h) = frame_plan(&self.settings, dt_s)?;
+        let mut next = self.movement;
+        let mut accumulated = MovementStep::default();
+        let mut grounded_distance_m = 0.;
+        for i in 0..n {
+            let was_grounded = next.grounded();
+            let step = next.step(
+                terrain,
+                support,
+                &self.settings,
+                frame_motion(movement, i),
+                h,
+                &mut obstacle,
+            )?;
+            accumulate_movement(
+                &mut accumulated,
+                &mut grounded_distance_m,
+                was_grounded,
+                &next,
+                step,
+            );
+        }
+        self.movement = next;
+        Ok(MovementOnlyTick {
+            movement: accumulated,
+            camera: self.camera(),
+            grounded_distance_m,
+        })
+    }
+
     /// The caller passes the existing native authority resources, not copies.
     /// The geometry callbacks are trusted local scene queries: obstacle
     /// returns true when blocked, scene_blocker returns nearest real solid
@@ -161,15 +230,7 @@ impl GlobalGameplayRuntime {
                 ..Default::default()
             }
         };
-        let dt = dt_s.min(self.settings.max_dt_s);
-        // Keep actual footstep distance separate from movement while airborne.
-        // Small body-space steps also make held heat consistent with movement
-        // and stance. Frames without heat still use GlobalMovement's bounds.
-        let n = (dt / self.settings.max_substep_s).ceil().max(1.) as usize;
-        if n > MAX_RUNTIME_SUBSTEPS {
-            return Err("gameplay frame exceeds bounded simulation".into());
-        }
-        let h = dt / n as f64;
+        let (n, h) = frame_plan(&self.settings, dt_s)?;
         let mut out = RuntimeTick {
             movement: MovementStep::default(),
             heat: GlobalHeatTick::default(),
@@ -180,22 +241,12 @@ impl GlobalGameplayRuntime {
         };
 
         for i in 0..n {
-            let frame_motion = if i == 0 {
-                motion
-            } else {
-                MovementInput {
-                    jump_pressed: false,
-                    yaw_rad: 0.,
-                    pitch_rad: 0.,
-                    ..motion
-                }
-            };
             let was_grounded = self.movement.grounded();
             let step = match self.movement.step(
                 terrain,
                 support,
                 &self.settings,
-                frame_motion,
+                frame_motion(motion, i),
                 h,
                 &mut obstacle,
             ) {
@@ -206,15 +257,13 @@ impl GlobalGameplayRuntime {
                     break;
                 }
             };
-            out.movement.advanced_m += step.advanced_m;
-            out.movement.simulated_dt_s += step.simulated_dt_s;
-            out.movement.substeps += step.substeps;
-            out.movement.blocked |= step.blocked;
-            out.movement.jumped |= step.jumped;
-            out.movement.landed |= step.landed;
-            if was_grounded && self.movement.grounded() && !step.jumped {
-                out.grounded_distance_m += step.advanced_m;
-            }
+            accumulate_movement(
+                &mut out.movement,
+                &mut out.grounded_distance_m,
+                was_grounded,
+                &self.movement,
+                step,
+            );
             out.camera = self.camera();
             // No offer or ray work while the shop or focus suppresses input.
             // Advancing the same economy clock prevents cooldown resets.
@@ -258,6 +307,51 @@ impl GlobalGameplayRuntime {
             });
         }
         Ok(out)
+    }
+}
+
+// Preserve the solo runtime's frame partition and one-shot input semantics.
+// GlobalMovement applies its tighter distance/vertical limits inside each slice.
+fn frame_plan(settings: &MovementSettings, dt_s: f64) -> Result<(usize, f64), String> {
+    if !dt_s.is_finite() || dt_s < 0. {
+        return Err("invalid gameplay dt".into());
+    }
+    let dt = dt_s.min(settings.max_dt_s);
+    let n = (dt / settings.max_substep_s).ceil().max(1.) as usize;
+    if n > MAX_RUNTIME_SUBSTEPS {
+        return Err("gameplay frame exceeds bounded simulation".into());
+    }
+    Ok((n, dt / n as f64))
+}
+
+fn frame_motion(motion: MovementInput, i: usize) -> MovementInput {
+    if i == 0 {
+        motion
+    } else {
+        MovementInput {
+            jump_pressed: false,
+            yaw_rad: 0.,
+            pitch_rad: 0.,
+            ..motion
+        }
+    }
+}
+
+fn accumulate_movement(
+    total: &mut MovementStep,
+    grounded_distance_m: &mut f64,
+    was_grounded: bool,
+    movement: &GlobalMovement,
+    step: MovementStep,
+) {
+    total.advanced_m += step.advanced_m;
+    total.simulated_dt_s += step.simulated_dt_s;
+    total.substeps += step.substeps;
+    total.blocked |= step.blocked;
+    total.jumped |= step.jumped;
+    total.landed |= step.landed;
+    if was_grounded && movement.grounded() && !step.jumped {
+        *grounded_distance_m += step.advanced_m;
     }
 }
 

@@ -1,0 +1,6 @@
+E244_NATIVE_DECOR villages=1 homes_and_outbuildings=4 vegetation=500 roads=14 source_cells=53
+FLEET_PROBE id=g_klasse area_m2=30.437907 rate=33.820 kwh=5.975180 contacts=2 status=
+FLEET_PROBE id=cessna area_m2=112.540913 rate=51.660 kwh=11.941172 contacts=1 status=
+FLEET_PROBE id=unimog area_m2=258.499141 rate=89.555 kwh=21.927729 contacts=2 status=
+FLEET_PROBE id=hovercraft area_m2=414.238058 rate=131.131 kwh=31.900676 contacts=2 status=
+FLEET_PROBE id=ufo area_m2=1531.482275 rate=979.005 kwh=47.814035 contacts=1 status=

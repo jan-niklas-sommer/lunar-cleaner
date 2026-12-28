@@ -1,7 +1,7 @@
 //! E244 dynamic settlement collision/support. Transform and stairs here are
 //! the single placement contract for rendering and movement; never separately
 //! reorient a GLB from the WorldBuilding's heading inside the renderer.
-use crate::layout::VillageId;
+use crate::layout::{ForestLayout, VillageId};
 use crate::preview_world_placements::{PlacementId, VillageBuildings, WorldBuilding};
 use crate::terrain::{ForestTerrain, ForestTerrainSettings, WaterKind};
 use bevy::math::{DVec2, DVec3};
@@ -141,6 +141,18 @@ impl SupportedBuilding {
     pub fn new(terrain: &ForestTerrain, building: &WorldBuilding) -> Result<Self, String> {
         if building.id.seed != terrain.seed() {
             return Err("foreign building seed".into());
+        }
+        if !building.ground_position.is_finite()
+            || !building.foundation_relief_m.is_finite()
+            || building.foundation_relief_m < 0.
+            || building.entry_directions.len() < 2
+            || building.entry_directions.iter().any(|d| {
+                !d.is_finite()
+                    || (d.length_squared() - 1.).abs() > 1e-8
+                    || terrain.sample(*d).is_none_or(|s| s.water != WaterKind::Dry)
+            })
+        {
+            return Err("malformed or wet building entry/foundation".into());
         }
         let data = CABIN_DATA
             .iter()
@@ -321,6 +333,34 @@ pub struct WorldSupport {
     profile: Option<(u64, u64, ForestTerrainSettings)>,
 }
 impl WorldSupport {
+    /// Native-facing resolver when the frozen layout is available: resolve
+    /// the stable village, Earth profile and actual road ID before activating
+    /// support. A rejected request leaves any previous resident village intact.
+    pub fn load_for_layout(
+        &mut self,
+        terrain: &ForestTerrain,
+        layout: &ForestLayout,
+        village: &VillageBuildings,
+    ) -> Result<(), String> {
+        if !layout.matches_terrain(terrain)
+            || village.seed != layout.seed()
+            || !layout.villages().iter().any(|v| v.id == village.village)
+        {
+            return Err("foreign world layout for village support".into());
+        }
+        for b in &village.buildings {
+            let terminus = *b.entry_directions.last().ok_or("missing entry route")?;
+            if layout
+                .road_proximity(b.road, terminus)
+                .is_none_or(|p| p.centerline_distance_m > p.half_width_m + 0.02)
+            {
+                return Err(
+                    "village entry route is not attached to its persistent spherical road".into(),
+                );
+            }
+        }
+        self.load(terrain, village)
+    }
     /// Idempotent deterministic replacement. Error leaves prior village intact.
     pub fn load(
         &mut self,
@@ -414,13 +454,50 @@ mod tests {
                 assert_eq!(v.homes, 3);
                 assert!(v.outbuilding);
                 let mut world = WorldSupport::default();
-                world.load(&terrain, &v).unwrap();
+                world.load_for_layout(&terrain, &layout, &v).unwrap();
                 let stable = world
                     .village(anchor.id)
                     .unwrap()
                     .iter()
                     .map(|b| (b.id, b.frame, b.approach.clone()))
                     .collect::<Vec<_>>();
+                if anchor.is_homebase {
+                    let mut malformed = v.clone();
+                    malformed.buildings[0].road = crate::layout::RoadId(u64::MAX);
+                    assert!(
+                        world
+                            .load_for_layout(&terrain, &layout, &malformed)
+                            .is_err()
+                    );
+                    malformed = v.clone();
+                    malformed.buildings[0].ground_position = DVec3::splat(f64::NAN);
+                    assert!(
+                        world
+                            .load_for_layout(&terrain, &layout, &malformed)
+                            .is_err()
+                    );
+                    let mut foreign_settings = terrain.settings();
+                    foreign_settings.moisture_wavelength_m *= 1.1;
+                    let foreign =
+                        ForestTerrain::with_settings(seed, 2000., foreign_settings).unwrap();
+                    assert!(world.load_for_layout(&foreign, &layout, &v).is_err());
+                    assert_eq!(
+                        world
+                            .village(anchor.id)
+                            .unwrap()
+                            .iter()
+                            .map(|b| (b.id, b.frame, b.approach.clone()))
+                            .collect::<Vec<_>>(),
+                        stable
+                    );
+                }
+                // Every actual authored entry joins its own persistent road ID,
+                // even at a junction where multiple capsules overlap.
+                for b in &v.buildings {
+                    let q = *b.entry_directions.last().unwrap();
+                    let road = layout.road_proximity(b.road, q).unwrap();
+                    assert!(road.centerline_distance_m <= road.half_width_m + 0.02);
+                }
                 for b in world.buildings() {
                     count += 1;
                     assert!((b.frame.right.cross(b.frame.up) - b.frame.back).length() < 1e-10);
@@ -478,7 +555,8 @@ mod tests {
                             if let Some(old) = prev {
                                 let step: f64 = (foot.length() - old).abs();
                                 max_step = max_step.max(step);
-                                if step > 0.28 {
+                                // The actual spherical player uses 0.25m steps.
+                                if step > 0.25 + 1e-8 {
                                     failures.push((
                                         seed,
                                         b.id,
@@ -495,7 +573,7 @@ mod tests {
                 }
                 assert!(world.unload(anchor.id));
                 assert_eq!(world.buildings().count(), 0);
-                world.load(&terrain, &v).unwrap();
+                world.load_for_layout(&terrain, &layout, &v).unwrap();
                 assert_eq!(
                     world
                         .village(anchor.id)

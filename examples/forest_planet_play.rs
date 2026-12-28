@@ -261,6 +261,7 @@ struct Control {
     tool_aim: tool_vfx::Aim,
     tool_surface: Option<(Vec3, Vec3)>,
     tool_receipt: bool,
+    use_cycle: preview_economy::ToolUse,
     capture: bool,
     delay: f32,
     warm_elapsed: f32,
@@ -288,6 +289,7 @@ struct PreviewAudio {
     ground: Handle<pcm::PcmClip>,
     heat: Handle<pcm::PcmClip>,
     ignite: Handle<pcm::PcmClip>,
+    melt: Handle<pcm::PcmClip>,
     tool_cues: std::collections::HashMap<String, Handle<pcm::PcmClip>>,
 }
 #[derive(Resource)]
@@ -298,6 +300,7 @@ struct PreviewSaveSlot(Option<PathBuf>);
 fn save_on_key(
     keys: Res<ButtonInput<KeyCode>>,
     slot: Res<PreviewSaveSlot>,
+    trees: Res<preview_vegetation_snow::TreeMelt>,
     patch: Res<Patch>,
     economy: Res<ForestEconomy>,
 ) {
@@ -312,12 +315,17 @@ fn save_on_key(
         .save_world()
         .and_then(|world| preview_persistence::save_preview(path, &world, &patch.mask, &economy))
     {
-        Ok(()) => println!(
-            "FOREST_SAVE_OK area={:.9} balance={:.9} selected={}",
-            economy.area(),
-            economy.balance(),
-            economy.selected().id
-        ),
+        Ok(()) => {
+            if let Err(e) = preview_persistence::save_tree_marks(path, trees.marks()) {
+                warn!("FOREST_CROWN_SAVE_FAILED {e}");
+            }
+            println!(
+                "FOREST_SAVE_OK area={:.9} balance={:.9} selected={}",
+                economy.area(),
+                economy.balance(),
+                economy.selected().id
+            )
+        }
         Err(e) => warn!("FOREST_SAVE_REJECTED {e}"),
     }
 }
@@ -358,6 +366,7 @@ fn main() -> AppExit {
     let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1");
     let mut economy =
         ForestEconomy::load(&PathBuf::from(&asset_root), sandbox).expect("forest balancing");
+    let mut trees = preview_vegetation_snow::TreeMelt::default();
     let save_path = std::env::var_os("FOREST_SAVE_PATH").map(PathBuf::from);
     if std::env::var("FOREST_LOAD").as_deref() == Ok("1") {
         let path = save_path
@@ -376,6 +385,10 @@ fn main() -> AppExit {
             "incompatible native fine grid"
         );
         economy = patch.restore(loaded);
+        match preview_persistence::load_tree_marks(path) {
+            Ok(marks) => trees.restore(marks),
+            Err(e) => warn!("FOREST_CROWN_LOAD_SKIPPED {e}"),
+        }
         println!(
             "FOREST_LOAD_OK area={:.9} balance={:.9} selected={} fine_cells={}",
             economy.area(),
@@ -391,6 +404,7 @@ fn main() -> AppExit {
     App::new()
         .insert_resource(PreviewAssetRoot(PathBuf::from(&asset_root)))
         .insert_resource(PreviewSaveSlot(save_path))
+        .insert_resource(trees)
         .insert_resource(patch)
         .insert_resource(economy)
         .insert_resource(Control::default())
@@ -579,6 +593,7 @@ fn setup(
         ground: clip("audio/world/step_ground.wav"),
         heat: clip("audio/world/burner.wav"),
         ignite: clip("audio/tools/feuerzeug_ignite.wav"),
+        melt: clip("audio/tools/ice_hiss.wav"),
     };
     commands.insert_resource(audio);
     commands.spawn((
@@ -698,6 +713,9 @@ fn control(
     player.eye_height += (desired - player.eye_height) * (dt * 14.).min(1.0);
     if state.capture {
         if state.delay <= 0.0 {
+            if keys.just_pressed(KeyCode::KeyF) {
+                preview_layout::toggle_door(tr.translation.x, tr.translation.z);
+            }
             player.yaw -= motion.delta.x * 0.0025;
             player.pitch = (player.pitch - motion.delta.y * 0.0025).clamp(-1.43, 1.30);
         }
@@ -725,23 +743,28 @@ fn control(
             } else {
                 5.0
             };
-        let x = tr.translation.x + d.x;
-        let z = tr.translation.z + d.z;
-        if patch.passable(x, tr.translation.z)
-            && (patch.support(x, tr.translation.z)
-                - patch.support(tr.translation.x, tr.translation.z))
-            .abs()
-                <= 0.28
-        {
-            tr.translation.x = x;
-        }
-        if patch.passable(tr.translation.x, z)
-            && (patch.support(tr.translation.x, z)
-                - patch.support(tr.translation.x, tr.translation.z))
-            .abs()
-                <= 0.28
-        {
-            tr.translation.z = z;
+        // Keep sprint collision samples closer than the player's radius, even at low fps.
+        let steps = (d.length() / 0.12).ceil().max(1.) as usize;
+        let d = d / steps as f32;
+        for _ in 0..steps {
+            let x = tr.translation.x + d.x;
+            let z = tr.translation.z + d.z;
+            if patch.passable(x, tr.translation.z)
+                && (patch.support(x, tr.translation.z)
+                    - patch.support(tr.translation.x, tr.translation.z))
+                .abs()
+                    <= 0.28
+            {
+                tr.translation.x = x;
+            }
+            if patch.passable(tr.translation.x, z)
+                && (patch.support(tr.translation.x, z)
+                    - patch.support(tr.translation.x, tr.translation.z))
+                .abs()
+                    <= 0.28
+            {
+                tr.translation.z = z;
+            }
         }
         if keys.just_pressed(KeyCode::Space) && player.altitude <= 0.01 {
             player.velocity = 4.5;
@@ -774,6 +797,20 @@ fn ground_target(patch: &Patch, origin: Vec3, forward: Vec3, reach: f32) -> Opti
     }
     None
 }
+// Only the two close-up gestures may reach down from a standing pose.
+// Preserve the camera ray, including every obstruction. The height gained
+// from standing gives a reach envelope towards the floor, never a longer
+// reach at walls, foliage or roofs. Jumping adds no extra distance.
+fn ground_gesture_range(id: &str, reach: f32, eye_height: f32, down: f32) -> f32 {
+    if !matches!(id, "atem" | "feuerstock") || down <= 0. {
+        return reach;
+    }
+    let rise = (eye_height.min(EYE) - CROUCH_EYE).max(0.);
+    // The leg of the triangle along the ground grows with stance height.
+    // The other leg is vertical. At full crouch the original ray is exact.
+    (reach + rise).hypot(rise)
+}
+
 fn warm(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -784,13 +821,15 @@ fn warm(
     shop: Res<preview_shop::ShopState>,
     proof_mode: Res<Proof>,
     scene: preview_scene_contact::SceneContactQuery,
+    mut trees: ResMut<preview_vegetation_snow::TreeMelt>,
     review: Option<Res<tool_vfx::review::Review>>,
-    player: Single<&Transform, With<Player>>,
+    player: Single<(&Transform, &Player)>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<HeatMarker>, Without<Player>)>,
 ) {
     if proof_mode.directory.is_some() && review.is_none() {
         return;
     }
+    let (player, body) = *player;
     state.tool_aim = tool_vfx::Aim::Idle;
     state.tool_surface = None;
     state.tool_receipt = false;
@@ -829,11 +868,15 @@ fn warm(
         })
     } else if held {
         use preview_contact_runtime::ContactOutcome;
+        let eye_height = body
+            .eye_height
+            .min(player.translation.y - patch.support(player.translation.x, player.translation.z));
+        let ground_reach = ground_gesture_range(&t.id, reach, eye_height, -player.forward().y);
         let (outcome, surface) = preview_contact_runtime::resolve_contact_with_surface(
             &scene,
             player.translation,
             *player.forward(),
-            reach,
+            ground_reach,
             |xz| {
                 if xz.x.abs() >= HALF || xz.y.abs() >= HALF {
                     return None;
@@ -846,12 +889,34 @@ fn warm(
                 })
             },
         );
+        let ground_hit = matches!(outcome, ContactOutcome::BareTerrain)
+            || outcome
+                .target()
+                .is_some_and(|t| matches!(t.surface, preview_contact_runtime::ThawSurface::Ground));
+        // A mesh lying between the normal and floor limits still occludes
+        // the floor. Never turn this additional scan into a distant hit.
+        let too_far = !ground_hit
+            && ground_reach > reach
+            && (surface.is_some_and(|(p, _)| p.distance(player.translation) > reach)
+                || outcome.target().is_some_and(|t| t.distance_m > reach));
+        let (outcome, surface) = if too_far {
+            (ContactOutcome::Miss, None)
+        } else {
+            (outcome, surface)
+        };
+        // The bare branch remains an occluder. Its silhouette and normal survive
+        // removal of the local deposit, even over previously paid ground.
+        let outcome = if outcome.target().is_some_and(|t| {
+            matches!(t.surface,
+            preview_contact_runtime::ThawSurface::Local(id) if preview_vegetation_snow::is_tree(id)
+                && !trees.can_heat(id, t.point, state.radius))
+        }) {
+            ContactOutcome::BareTerrain
+        } else {
+            outcome
+        };
         state.tool_surface = surface.map(|(p, n)| {
-            let ground = matches!(outcome, ContactOutcome::BareTerrain)
-                || outcome.target().is_some_and(|t| {
-                    matches!(t.surface, preview_contact_runtime::ThawSurface::Ground)
-                });
-            if !ground || patch.water_height(p.x, p.z).is_some() {
+            if !ground_hit || patch.water_height(p.x, p.z).is_some() {
                 return (p, n);
             }
             // Gradient of the same visible surface, independent of the heat radius.
@@ -866,7 +931,7 @@ fn warm(
         });
         state.tool_aim = match outcome {
             ContactOutcome::Target(t) => tool_vfx::Aim::Contact(t.point),
-            // A dry impact can deflect the jet without paying or starting audio.
+            // A dry impact deflects the jet without a melt receipt.
             ContactOutcome::Miss => tool_vfx::Aim::Free,
             ContactOutcome::BareTerrain => tool_vfx::Aim::Exposed,
             _ => tool_vfx::Aim::Blocked,
@@ -907,10 +972,17 @@ fn warm(
                 // Ground and elevated mesh targets share the single E243
                 // reference-sphere area ledger. A visible local hit supplies
                 // the actual constrained center/ID; it is never paid twice.
-                // Current preview projects the local footprint in XZ; fully
-                // independent stacked-height frost remains a later gate.
+                let tree = state
+                    .local_surface
+                    .filter(|&id| preview_vegetation_snow::is_tree(id));
+                if tree.is_some_and(|id| !trees.can_heat(id, target.point, pulse.radius_m)) {
+                    break;
+                }
                 let area = patch.heat_budget(point, pulse.radius_m, pulse.budget_m2);
                 state.tool_receipt |= area > 0.;
+                if let Some(id) = tree {
+                    state.tool_receipt |= trees.confirm(id, target.point, pulse.radius_m, area);
+                }
                 economy.record_area(area);
                 if area > 0.
                     && let Some(id) = state.local_surface
@@ -930,10 +1002,19 @@ fn warm(
     } else {
         let _ = economy.tick_heat(time.delta_secs_f64(), held, false);
     }
+    let receipt = state.tool_receipt;
+    state.use_cycle.advance(
+        economy.selected_index(),
+        held && !debug && economy.selected().supported,
+        time.delta_secs_f64(),
+        economy.selected().pulse_s,
+        receipt,
+    );
 }
 fn update_hud(
     state: Res<Control>,
     patch: Res<Patch>,
+    economy: Res<ForestEconomy>,
     mut progress: Single<&mut Text, With<ProgressReadout>>,
     mut help: Single<&mut Text, (With<HelpReadout>, Without<ProgressReadout>)>,
 ) {
@@ -944,13 +1025,26 @@ fn update_hud(
             100. * patch.area / (4. * HALF as f64 * HALF as f64)
         );
     }
-    if state.is_changed() {
-        help.0 = if state.capture {
-            "WASD: Gehen   •   Strg: Bücken   •   LMB: Wärme   •   B: Dorfladen   •   Shift: Sprint"
-                .into()
-        } else {
-            "Klicken zum Spielen   •   WASD   •   Maus   •   Strg: Bücken   •   LMB: Wärme   •   B: Shop".into()
+    if state.is_changed() || economy.is_changed() {
+        let prompt = match state.tool_aim {
+            _ if !state.capture => "Klicken zum Spielen",
+            tool_vfx::Aim::Contact(_) => "Schnee im Ziel",
+            tool_vfx::Aim::Exposed => "Schon frei",
+            tool_vfx::Aim::Blocked => "Hindernis",
+            tool_vfx::Aim::Free => "Außer Reichweite",
+            tool_vfx::Aim::Idle
+                if matches!(economy.selected().id.as_str(), "atem" | "feuerstock") =>
+            {
+                "Auf nahen Schnee hinunterblicken"
+            }
+            _ => "WASD zum Gehen",
         };
+        let text = format!(
+            "{prompt}   •   LMB Wärme   •   Strg Bücken   •   F Tür   •   B Laden   •   Shift Sprint"
+        );
+        if help.0 != text {
+            help.0 = text;
+        }
     }
 }
 fn sound(
@@ -965,7 +1059,7 @@ fn sound(
     mut commands: Commands,
     mut step: Local<preview_local_footsteps::PreviewLocalFootsteps>,
     mut heat: Local<preview_audio::PreviewHeatAudio>,
-    mut contact: Local<tool_vfx::LoopContact>,
+    mut melt: Local<preview_audio::MeltVoice>,
     mut ignition: Local<Option<Entity>>,
     clips: Res<Assets<pcm::PcmClip>>,
 ) {
@@ -998,17 +1092,36 @@ fn sound(
     let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
     let index = economy.selected_index();
-    let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision)
-        || (state.capture && !shop.open && heat.finishing_local_impulse(&tool.id, patch.revision));
-    if state.tool_receipt {
-        heat.confirm_local_pulse(patch.revision);
+    let enabled = state.capture && state.delay <= 0. && !shop.open && tool.supported;
+    let action = &state.use_cycle;
+    let valid =
+        enabled && (action.active() || heat.finishing_local_impulse(&tool.id, action.serial));
+    if action.trigger {
+        heat.confirm_local_pulse(action.serial);
+    }
+    if let Some(hiss) = clips.get(&audio.melt) {
+        let level = match tool.id.as_str() {
+            "atem" => 0.013,
+            "feuerstock" | "feuerzeug" => 0.026,
+            _ => 0.046,
+        };
+        melt.tick(
+            &mut commands,
+            enabled,
+            index,
+            state.tool_receipt,
+            time.delta_secs(),
+            &audio.melt,
+            hiss.seconds(),
+            level,
+        );
     }
     let gain = 0.12;
     let cue_decision = heat.tick(
         &mut commands,
         time.delta_secs(),
-        valid && tool.supported,
-        patch.revision,
+        valid,
+        action.serial,
         &tool.id,
         tool.pulse_s,
         cue,
@@ -1033,13 +1146,6 @@ fn sound(
                     .id(),
             );
         }
-        contact.started(
-            index,
-            patch.revision,
-            cue_decision.play == Some(preview_audio::HeatPlayback::ContinuousLoop),
-        );
-    } else if state.hot {
-        contact.advance(index, patch.revision);
     }
     if cue_decision.play.is_some() {
         info!(
@@ -1679,6 +1785,20 @@ fn proof(
 #[cfg(test)]
 mod play_tests {
     use super::*;
+    #[test]
+    fn standing_gestures_reach_nearby_ground_but_do_not_extend_horizontal_aim() {
+        for (id, radius) in [("atem", 0.5), ("feuerstock", 0.7)] {
+            let down = 52_f32.to_radians().sin();
+            let limit = ground_gesture_range(id, radius, EYE, down);
+            assert!(limit * down > EYE);
+            assert_eq!(ground_gesture_range(id, radius, EYE, 0.), radius);
+            assert_eq!(ground_gesture_range(id, radius, EYE, -0.5), radius);
+            assert_eq!(ground_gesture_range(id, radius, CROUCH_EYE, down), radius);
+            assert_eq!(ground_gesture_range(id, radius, EYE + 1., down), limit);
+        }
+        assert_eq!(ground_gesture_range("feuerzeug", 0.8, EYE, 1.), 0.8);
+    }
+
     #[test]
     fn steam_uses_the_contact_scale_from_its_first_frame() {
         let p = MeltParticle {

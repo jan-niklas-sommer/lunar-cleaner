@@ -121,6 +121,49 @@ pub struct DecorSettings {
     pub refresh_distance_m: f64,
 }
 impl DecorSettings {
+    /// Existing sphere preview distances and 500-plant budget, with explicit
+    /// residency/LOD hysteresis instead of respawning the patch every 60m.
+    /// The caller can freeze a different world profile deliberately.
+    pub fn globe_preview() -> Self {
+        let vegetation = DecorBand {
+            enter_m: 140.,
+            exit_m: 160.,
+            lod0_m: 16.,
+            lod1_m: 45.,
+            lod_hysteresis_m: 3.,
+            max_resident: 500,
+        };
+        Self {
+            vegetation,
+            roads: DecorBand {
+                max_resident: 64,
+                ..vegetation
+            },
+            villages: DecorBand {
+                lod0_m: 45.,
+                lod1_m: 90.,
+                lod_hysteresis_m: 6.,
+                max_resident: 4,
+                ..vegetation
+            },
+            refresh_distance_m: 1.5,
+        }
+    }
+    /// Stable caller-owned road/habitat patch may remain anchored while the
+    /// observer travels inside half the smallest residency margin.
+    pub fn presentation_margin_m(self) -> f64 {
+        [self.vegetation, self.roads, self.villages]
+            .into_iter()
+            .map(|band| 0.5 * (band.exit_m - band.enter_m))
+            .fold(f64::INFINITY, f64::min)
+    }
+    pub fn presentation_extent_m(self, radius: f64) -> f64 {
+        let exit = [self.vegetation, self.roads, self.villages]
+            .into_iter()
+            .map(|b| b.exit_m)
+            .fold(0., f64::max);
+        radius * ((exit + self.presentation_margin_m()) / radius).tan() + 0.001
+    }
     fn validate(self, radius: f64) -> bool {
         self.refresh_distance_m.is_finite()
             && self.refresh_distance_m >= 0.
@@ -163,9 +206,7 @@ struct WorldProfile {
 }
 impl WorldProfile {
     fn new(layout: &ForestLayout, terrain: &ForestTerrain) -> Option<Self> {
-        (layout.seed() == terrain.seed()
-            && layout.radius_m().to_bits() == terrain.radius_m().to_bits())
-        .then(|| Self {
+        layout.matches_terrain(terrain).then(|| Self {
             seed: layout.seed(),
             radius_bits: layout.radius_m().to_bits(),
             layout: layout.settings(),

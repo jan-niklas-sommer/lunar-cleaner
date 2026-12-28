@@ -1,0 +1,705 @@
+//! E249 host-owned movement and camera bridge for the spherical Forest preview.
+//! No wire schema, save schema or alternate movement physics. The authenticated
+//! connection supplies an existing SessionBinding out of band; an untrusted
+//! guest supplies only an ordered input intent (never dt, pose or reach).
+use crate::{
+    global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings, MovementStep},
+    preview_world_support::WorldSupport,
+    replica::WorldIdentity,
+    terrain::{ForestTerrain, ForestTerrainSettings, WaterKind},
+    transport::SessionBinding,
+};
+use bevy::{math::DVec3, prelude::Resource};
+use std::collections::BTreeMap;
+
+const MAX_PEERS: usize = 64;
+const MAX_HOST_SUBSTEPS: usize = 4096; // existing GlobalMovement per-frame work bound
+const MAX_INTENTS_PER_TICK: u16 = 64;
+const MAX_IDLE_S: f64 = 0.35; // preview_coop's existing peer-aim freshness ceiling
+const MAX_LOOK_RATE_RAD_S: f64 = 100.;
+const MAX_PACKET_LOOK_RAD: f64 = std::f64::consts::PI;
+const SUPPORT_EPS_M: f64 = 1e-5;
+const REJOIN_SUPPORT_TOLERANCE_M: f64 = 0.05;
+
+/// These are network/camera safety bounds only. Player speed, collision envelope,
+/// gravity, step height and simulation bounds are the existing MovementSettings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeerMovementPolicy {
+    pub max_idle_s: f64,
+    pub max_look_rate_rad_s: f64,
+    pub max_intents_per_tick: u16,
+    pub max_known_peers: usize,
+}
+impl Default for PeerMovementPolicy {
+    fn default() -> Self {
+        Self {
+            max_idle_s: 0.25,
+            max_look_rate_rad_s: 4. * std::f64::consts::PI,
+            max_intents_per_tick: 32,
+            max_known_peers: MAX_PEERS,
+        }
+    }
+}
+impl PeerMovementPolicy {
+    fn valid(self) -> bool {
+        self.max_idle_s.is_finite()
+            && (0.01..=MAX_IDLE_S).contains(&self.max_idle_s)
+            && self.max_look_rate_rad_s.is_finite()
+            && self.max_look_rate_rad_s > 0.
+            && self.max_look_rate_rad_s <= MAX_LOOK_RATE_RAD_S
+            && (1..=MAX_INTENTS_PER_TICK).contains(&self.max_intents_per_tick)
+            && (1..=MAX_PEERS).contains(&self.max_known_peers)
+    }
+}
+
+/// This value says nothing about identity, timestamps, body pose or placement.
+/// `jump_pressed` is treated as an input level with a single rising edge until
+/// a release; `yaw_rad`/`pitch_rad` are one-shot deltas, not an absolute pose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeerMovementIntent {
+    pub sequence: u64,
+    pub movement: MovementInput,
+}
+
+/// Supplied only by the host upon authenticated join, independent of all guest
+/// input; fallback is tested against current Earth, authored support and native
+/// obstacle callback before the peer is ever published.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostSpawn {
+    pub direction: DVec3,
+    pub heading: DVec3,
+    pub pitch: f64,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SpawnSource {
+    Fresh,
+    RetainedGroundedCheckpoint,
+    HostFallback,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeerPoseSnapshot {
+    pub binding: SessionBinding,
+    pub simulated_tick: Option<u64>,
+    pub accepted_through: u64,
+    pub simulated_through: u64,
+    pub foot_body: DVec3,
+    pub direction: DVec3,
+    pub heading: DVec3,
+    pub camera: CameraPose,
+    pub distance_m: f64,
+    pub grounded: bool,
+    pub crouched: bool,
+}
+/// Host-created camera witness, deliberately not deserializable or publicly
+/// constructible. It establishes a fresh pose, NOT contact/visibility/equipment.
+/// The trusted native adapter must rederive actual scene contact from this pose.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrustedPeerCamera {
+    binding: SessionBinding,
+    host_tick: u64,
+    simulated_through: u64,
+    pose: CameraPose,
+}
+impl TrustedPeerCamera {
+    pub fn binding(self) -> SessionBinding {
+        self.binding
+    }
+    pub fn host_tick(self) -> u64 {
+        self.host_tick
+    }
+    pub fn simulated_through(self) -> u64 {
+        self.simulated_through
+    }
+    pub fn pose(self) -> CameraPose {
+        self.pose
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeerSpawnResult {
+    pub source: SpawnSource,
+    pub snapshot: PeerPoseSnapshot,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IntentAcceptance {
+    Queued {
+        accepted_through: u64,
+    },
+    /// A valid ordered packet advanced the movement frontier but the entire
+    /// over-rate batch is neutralized. Fresh input is needed next host tick.
+    /// This avoids creating sequence gaps by dropping already-ordered packets.
+    Throttled {
+        accepted_through: u64,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PeerTick {
+    pub snapshot: PeerPoseSnapshot,
+    pub movement: MovementStep,
+    pub trusted_camera: Option<TrustedPeerCamera>,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PeerMovementError {
+    InvalidPolicy,
+    InvalidBinding,
+    ForeignWorld,
+    ForeignTerrain,
+    UnknownPeer,
+    StaleSession,
+    Capacity,
+    InvalidSpawn,
+    InvalidIntent,
+    Replay { accepted_through: u64 },
+    SequenceGap { expected: u64 },
+    InvalidHostTime,
+    StaleHostTick,
+    Simulation(&'static str),
+}
+
+#[derive(Clone, Copy)]
+struct Checkpoint {
+    spawn: HostSpawn,
+    foot_radius_m: f64,
+}
+impl Checkpoint {
+    fn from_grounded(m: GlobalMovement) -> Self {
+        Self {
+            spawn: HostSpawn {
+                direction: m.direction(),
+                heading: m.heading(),
+                pitch: m.pitch(),
+            },
+            foot_radius_m: m.foot_body().length(),
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct PeerState {
+    binding: SessionBinding,
+    movement: GlobalMovement,
+    sequence: u64,
+    simulated_through: u64,
+    simulated_tick: Option<u64>,
+    held: MovementInput,
+    pending_yaw: f64,
+    pending_pitch: f64,
+    pending_jump: bool,
+    jump_held: bool,
+    age_s: f64,
+    messages_this_tick: u16,
+    received: bool,
+    rate_limited: bool,
+    pose_valid: bool,
+}
+impl PeerState {
+    fn neutral(&mut self, policy: PeerMovementPolicy) {
+        self.held = MovementInput {
+            crouch: self.movement.crouched(),
+            ..Default::default()
+        };
+        self.pending_yaw = 0.;
+        self.pending_pitch = 0.;
+        self.pending_jump = false;
+        self.jump_held = false;
+        self.age_s = policy.max_idle_s;
+        self.received = false;
+    }
+    fn snapshot(self, settings: &MovementSettings) -> PeerPoseSnapshot {
+        PeerPoseSnapshot {
+            binding: self.binding,
+            simulated_tick: self.simulated_tick,
+            accepted_through: self.sequence,
+            simulated_through: self.simulated_through,
+            foot_body: self.movement.foot_body(),
+            direction: self.movement.direction(),
+            heading: self.movement.heading(),
+            camera: self.movement.camera_pose(settings),
+            distance_m: self.movement.distance_m(),
+            grounded: self.movement.grounded(),
+            crouched: self.movement.crouched(),
+        }
+    }
+    fn trusted_camera(
+        self,
+        settings: &MovementSettings,
+        policy: PeerMovementPolicy,
+        host_tick: Option<u64>,
+    ) -> Option<TrustedPeerCamera> {
+        if !self.received
+            || self.rate_limited
+            || !self.pose_valid
+            || self.age_s >= policy.max_idle_s
+            || self.sequence == 0
+            || self.sequence != self.simulated_through
+            || self.simulated_tick != host_tick
+        {
+            return None;
+        }
+        Some(TrustedPeerCamera {
+            binding: self.binding,
+            host_tick: host_tick?,
+            simulated_through: self.simulated_through,
+            pose: self.movement.camera_pose(settings),
+        })
+    }
+}
+#[derive(Clone, Copy)]
+struct PeerSlot {
+    last_session: u64,
+    active: Option<PeerState>,
+    checkpoint: Checkpoint,
+}
+
+/// Exactly one resource per authoritative native world. Bounded peer tombstones
+/// preserve the last authenticated session while disconnected. Process restart
+/// must still use the existing persisted Replica/FrostHost session frontier;
+/// this movement-only bridge never issues or authenticates credentials itself.
+#[derive(Resource)]
+pub struct GlobalPeerMovement {
+    world: WorldIdentity,
+    seed: u64,
+    radius_bits: u64,
+    terrain_profile: ForestTerrainSettings,
+    settings: MovementSettings,
+    policy: PeerMovementPolicy,
+    last_tick: Option<u64>,
+    peers: BTreeMap<u64, PeerSlot>,
+}
+
+fn valid_intent(intent: PeerMovementIntent) -> bool {
+    let i = intent.movement;
+    intent.sequence > 0
+        && [i.forward, i.right]
+            .into_iter()
+            .all(|v| v.is_finite() && (-1.0..=1.0).contains(&v))
+        && [i.yaw_rad, i.pitch_rad]
+            .into_iter()
+            .all(|v| v.is_finite() && v.abs() <= MAX_PACKET_LOOK_RAD)
+}
+
+fn valid_pose(
+    movement: GlobalMovement,
+    terrain: &ForestTerrain,
+    support: &WorldSupport,
+    settings: &MovementSettings,
+    mut obstacle: impl FnMut(DVec3, f64) -> bool,
+) -> bool {
+    let foot = movement.foot_body();
+    let direction = movement.direction();
+    if !foot.is_finite()
+        || terrain
+            .sample(direction)
+            .is_none_or(|s| s.water != WaterKind::Dry)
+    {
+        return false;
+    }
+    let Some(floor) = support.support_radius(terrain, direction) else {
+        return false;
+    };
+    if !floor.is_finite()
+        || (movement.grounded() && (foot.length() - floor).abs() > SUPPORT_EPS_M)
+        || foot.length() + SUPPORT_EPS_M < floor
+    {
+        return false;
+    }
+    !support.blocked(foot) && !obstacle(foot, settings.body(movement.crouched()))
+}
+
+fn spawn_on_support(
+    spawn: HostSpawn,
+    terrain: &ForestTerrain,
+    support: &WorldSupport,
+    settings: &MovementSettings,
+    mut obstacle: impl FnMut(DVec3, f64) -> bool,
+) -> Option<GlobalMovement> {
+    let m = GlobalMovement::new(
+        terrain,
+        support,
+        spawn.direction,
+        spawn.heading,
+        spawn.pitch,
+        settings,
+    )
+    .ok()?;
+    valid_pose(m, terrain, support, settings, &mut obstacle).then_some(m)
+}
+
+fn combine(a: &mut MovementStep, b: MovementStep) {
+    a.advanced_m += b.advanced_m;
+    a.simulated_dt_s += b.simulated_dt_s;
+    a.blocked |= b.blocked;
+    a.jumped |= b.jumped;
+    a.landed |= b.landed;
+    a.substeps += b.substeps;
+}
+
+impl GlobalPeerMovement {
+    pub fn new(
+        world: WorldIdentity,
+        terrain: &ForestTerrain,
+        settings: MovementSettings,
+        policy: PeerMovementPolicy,
+    ) -> Result<Self, PeerMovementError> {
+        SessionBinding::new(world, 1, 1).map_err(|_| PeerMovementError::InvalidBinding)?;
+        settings
+            .validate()
+            .map_err(|_| PeerMovementError::InvalidPolicy)?;
+        if !policy.valid() {
+            return Err(PeerMovementError::InvalidPolicy);
+        }
+        Ok(Self {
+            world,
+            seed: terrain.seed(),
+            radius_bits: terrain.radius_m().to_bits(),
+            terrain_profile: terrain.settings(),
+            settings,
+            policy,
+            last_tick: None,
+            peers: BTreeMap::new(),
+        })
+    }
+    fn require_terrain(&self, terrain: &ForestTerrain) -> Result<(), PeerMovementError> {
+        if self.seed != terrain.seed()
+            || self.radius_bits != terrain.radius_m().to_bits()
+            || self.terrain_profile != terrain.settings()
+        {
+            return Err(PeerMovementError::ForeignTerrain);
+        }
+        Ok(())
+    }
+    fn require_binding(&self, authenticated: SessionBinding) -> Result<(), PeerMovementError> {
+        SessionBinding::new(
+            authenticated.world,
+            authenticated.peer,
+            authenticated.session,
+        )
+        .map_err(|_| PeerMovementError::InvalidBinding)?;
+        if authenticated.world != self.world {
+            return Err(PeerMovementError::ForeignWorld);
+        }
+        Ok(())
+    }
+    fn state(&self, authenticated: SessionBinding) -> Result<&PeerState, PeerMovementError> {
+        self.require_binding(authenticated)?;
+        self.peers
+            .get(&authenticated.peer)
+            .ok_or(PeerMovementError::UnknownPeer)?
+            .active
+            .as_ref()
+            .filter(|s| s.binding == authenticated)
+            .ok_or(PeerMovementError::StaleSession)
+    }
+    fn state_mut(
+        &mut self,
+        authenticated: SessionBinding,
+    ) -> Result<&mut PeerState, PeerMovementError> {
+        self.require_binding(authenticated)?;
+        self.peers
+            .get_mut(&authenticated.peer)
+            .ok_or(PeerMovementError::UnknownPeer)?
+            .active
+            .as_mut()
+            .filter(|s| s.binding == authenticated)
+            .ok_or(PeerMovementError::StaleSession)
+    }
+    /// Call ONLY on the host's authenticated connection event, after the
+    /// existing transport/replica allocated its fresh session number. The
+    /// host fallback pose is not a guest packet. Replacing a session is atomic.
+    pub fn connect(
+        &mut self,
+        authenticated: SessionBinding,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        host_fallback: HostSpawn,
+        mut obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
+    ) -> Result<PeerSpawnResult, PeerMovementError> {
+        self.require_binding(authenticated)?;
+        self.require_terrain(terrain)?;
+        let old = self.peers.get(&authenticated.peer).copied();
+        if old.is_some_and(|p| authenticated.session <= p.last_session) {
+            return Err(PeerMovementError::StaleSession);
+        }
+        if old.is_none() && self.peers.len() >= self.policy.max_known_peers {
+            return Err(PeerMovementError::Capacity);
+        }
+        let retained = old.and_then(|p| {
+            let m = spawn_on_support(
+                p.checkpoint.spawn,
+                terrain,
+                support,
+                &self.settings,
+                |foot, h| obstacle(authenticated, foot, h),
+            )?;
+            // Do not snap an old indoor/raised floor checkpoint down to Earth
+            // if resident geometry has since been replaced or evicted.
+            ((m.foot_body().length() - p.checkpoint.foot_radius_m).abs()
+                <= REJOIN_SUPPORT_TOLERANCE_M)
+                .then_some(m)
+        });
+        let (movement, source) = if let Some(m) = retained {
+            (m, SpawnSource::RetainedGroundedCheckpoint)
+        } else {
+            let m = spawn_on_support(
+                host_fallback,
+                terrain,
+                support,
+                &self.settings,
+                |foot, h| obstacle(authenticated, foot, h),
+            )
+            .ok_or(PeerMovementError::InvalidSpawn)?;
+            (
+                m,
+                if old.is_some() {
+                    SpawnSource::HostFallback
+                } else {
+                    SpawnSource::Fresh
+                },
+            )
+        };
+        let state = PeerState {
+            binding: authenticated,
+            movement,
+            sequence: 0,
+            simulated_through: 0,
+            simulated_tick: None,
+            held: MovementInput::default(),
+            pending_yaw: 0.,
+            pending_pitch: 0.,
+            pending_jump: false,
+            jump_held: false,
+            age_s: self.policy.max_idle_s,
+            messages_this_tick: 0,
+            received: false,
+            rate_limited: false,
+            pose_valid: true,
+        };
+        self.peers.insert(
+            authenticated.peer,
+            PeerSlot {
+                last_session: authenticated.session,
+                active: Some(state),
+                checkpoint: Checkpoint::from_grounded(movement),
+            },
+        );
+        Ok(PeerSpawnResult {
+            source,
+            snapshot: state.snapshot(&self.settings),
+        })
+    }
+    /// A stale socket closing can never clear the newer active session.
+    pub fn disconnect(&mut self, authenticated: SessionBinding) -> Result<(), PeerMovementError> {
+        self.state(authenticated)?;
+        self.peers.get_mut(&authenticated.peer).unwrap().active = None;
+        Ok(())
+    }
+    /// Host applies *no physics* on packet arrival. Ordered deltas are
+    /// coalesced into one host-timed simulation. Invalid packets leave the
+    /// sequence frontier unchanged; reliable ordered wire can reject/resync.
+    pub fn submit(
+        &mut self,
+        authenticated: SessionBinding,
+        intent: PeerMovementIntent,
+    ) -> Result<IntentAcceptance, PeerMovementError> {
+        let policy = self.policy;
+        let look_limit = policy.max_look_rate_rad_s * self.settings.max_dt_s.min(policy.max_idle_s);
+        let state = self.state_mut(authenticated)?;
+        if !valid_intent(intent) {
+            return Err(PeerMovementError::InvalidIntent);
+        }
+        if intent.sequence <= state.sequence {
+            return Err(PeerMovementError::Replay {
+                accepted_through: state.sequence,
+            });
+        }
+        let expected = state
+            .sequence
+            .checked_add(1)
+            .ok_or(PeerMovementError::Replay {
+                accepted_through: state.sequence,
+            })?;
+        if intent.sequence != expected {
+            return Err(PeerMovementError::SequenceGap { expected });
+        }
+        state.sequence = intent.sequence;
+        if state.rate_limited || state.messages_this_tick >= policy.max_intents_per_tick {
+            state.neutral(policy);
+            state.rate_limited = true;
+            return Ok(IntentAcceptance::Throttled {
+                accepted_through: state.sequence,
+            });
+        }
+        state.messages_this_tick += 1;
+        let i = intent.movement;
+        state.held = MovementInput {
+            jump_pressed: false,
+            yaw_rad: 0.,
+            pitch_rad: 0.,
+            ..i
+        };
+        // Bounded vector budget even while multiple ordered look deltas arrive
+        // in one host frame. The actual frame allowance is applied again below.
+        let y = state.pending_yaw + i.yaw_rad;
+        let p = state.pending_pitch + i.pitch_rad;
+        let scale = (look_limit / y.hypot(p).max(f64::MIN_POSITIVE)).min(1.);
+        state.pending_yaw = y * scale;
+        state.pending_pitch = p * scale;
+        state.pending_jump |= i.jump_pressed && !state.jump_held;
+        state.jump_held = i.jump_pressed;
+        state.age_s = 0.;
+        state.received = true;
+        Ok(IntentAcceptance::Queued {
+            accepted_through: state.sequence,
+        })
+    }
+    pub fn snapshot(
+        &self,
+        authenticated: SessionBinding,
+    ) -> Result<PeerPoseSnapshot, PeerMovementError> {
+        Ok(self.state(authenticated)?.snapshot(&self.settings))
+    }
+    /// Re-query immediately before deriving Coop contact; don't cache a witness
+    /// through a newer packet, reconnect, failed pose or stale host clock.
+    pub fn camera_for_aim(&self, authenticated: SessionBinding) -> Option<TrustedPeerCamera> {
+        self.state(authenticated)
+            .ok()
+            .and_then(|s| s.trusted_camera(&self.settings, self.policy, self.last_tick))
+    }
+    /// Optional explicit validation at the Coop adapter handoff. A copied
+    /// witness from an earlier tick/session or before a new intent is never
+    /// accepted as the current camera. Do this immediately before scene query.
+    pub fn validate_camera_witness(&self, witness: TrustedPeerCamera) -> Option<CameraPose> {
+        self.camera_for_aim(witness.binding())
+            .filter(|current| *current == witness)
+            .map(TrustedPeerCamera::pose)
+    }
+    pub fn active_count(&self) -> usize {
+        self.peers.values().filter(|p| p.active.is_some()).count()
+    }
+    pub fn last_tick(&self) -> Option<u64> {
+        self.last_tick
+    }
+    /// One trusted host simulation frame (host-only dt and monotone frame ID).
+    /// Never replay skipped frame IDs or consume packet cadence as elapsed time.
+    /// Stage state copies, then commit all peers only if movement succeeded.
+    /// The obstacle callback is a read-only native scene/collision query.
+    pub fn tick(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        host_tick: u64,
+        host_dt_s: f64,
+        mut obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
+    ) -> Result<Vec<PeerTick>, PeerMovementError> {
+        self.require_terrain(terrain)?;
+        if host_tick == 0 || self.last_tick.is_some_and(|old| host_tick <= old) {
+            return Err(PeerMovementError::StaleHostTick);
+        }
+        if !host_dt_s.is_finite() || host_dt_s < 0. {
+            return Err(PeerMovementError::InvalidHostTime);
+        }
+        let dt = host_dt_s.min(self.settings.max_dt_s);
+        let stalled = host_dt_s > self.settings.max_dt_s;
+        let mut staged = self.peers.clone();
+        let mut out = Vec::with_capacity(self.active_count());
+        for slot in staged.values_mut() {
+            let Some(state) = slot.active.as_mut() else {
+                continue;
+            };
+            let binding = state.binding;
+            let mut result = MovementStep::default();
+            if dt > 0. {
+                // A long host stall cannot replay a guest's old controls. A
+                // normal frame may cross the age limit partway: only the fresh
+                // portion moves deliberately, gravity still advances afterward.
+                let active_dt = if state.received && !state.rate_limited && !stalled {
+                    dt.min((self.policy.max_idle_s - state.age_s).max(0.))
+                } else {
+                    0.
+                };
+                if active_dt > 0. {
+                    let look = self.policy.max_look_rate_rad_s * active_dt;
+                    let scale = (look
+                        / state
+                            .pending_yaw
+                            .hypot(state.pending_pitch)
+                            .max(f64::MIN_POSITIVE))
+                    .min(1.);
+                    let input = MovementInput {
+                        yaw_rad: state.pending_yaw * scale,
+                        pitch_rad: state.pending_pitch * scale,
+                        jump_pressed: state.pending_jump,
+                        ..state.held
+                    };
+                    let step = state
+                        .movement
+                        .step(
+                            terrain,
+                            support,
+                            &self.settings,
+                            input,
+                            active_dt,
+                            |foot, h| obstacle(binding, foot, h),
+                        )
+                        .map_err(PeerMovementError::Simulation)?;
+                    combine(&mut result, step);
+                }
+                let passive_dt = dt - active_dt;
+                if passive_dt > 0. {
+                    let input = MovementInput {
+                        crouch: state.movement.crouched(),
+                        ..Default::default()
+                    };
+                    let step = state
+                        .movement
+                        .step(
+                            terrain,
+                            support,
+                            &self.settings,
+                            input,
+                            passive_dt,
+                            |foot, h| obstacle(binding, foot, h),
+                        )
+                        .map_err(PeerMovementError::Simulation)?;
+                    combine(&mut result, step);
+                }
+                // Splitting the final fresh fraction from passive gravity must
+                // not silently double the existing controller's frame budget.
+                if result.substeps > MAX_HOST_SUBSTEPS {
+                    return Err(PeerMovementError::Simulation(
+                        "peer host frame exceeds controller substep budget",
+                    ));
+                }
+                state.pending_yaw = 0.;
+                state.pending_pitch = 0.;
+                state.pending_jump = false;
+                state.messages_this_tick = 0;
+                state.rate_limited = false;
+                state.age_s = (state.age_s + host_dt_s).min(self.policy.max_idle_s);
+                if stalled || state.age_s >= self.policy.max_idle_s {
+                    state.neutral(self.policy);
+                }
+                state.simulated_through = state.sequence;
+                state.simulated_tick = Some(host_tick);
+                state.pose_valid = valid_pose(
+                    state.movement,
+                    terrain,
+                    support,
+                    &self.settings,
+                    |foot, h| obstacle(binding, foot, h),
+                );
+                if state.pose_valid && state.movement.grounded() {
+                    slot.checkpoint = Checkpoint::from_grounded(state.movement);
+                }
+            }
+            // Zero-duration ticks do not consume pending look/jump, grant a new
+            // pose witness or refresh a flood budget.
+            out.push(PeerTick {
+                snapshot: state.snapshot(&self.settings),
+                movement: result,
+                trusted_camera: state.trusted_camera(&self.settings, self.policy, Some(host_tick)),
+            });
+        }
+        self.peers = staged;
+        self.last_tick = Some(host_tick);
+        Ok(out)
+    }
+}

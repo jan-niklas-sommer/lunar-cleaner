@@ -1,0 +1,41 @@
+//! E249 focused single atomic globe/story/network checkpoint CPU gate.
+#![allow(dead_code)]
+#[path = "../src/forest_planet/global_checkpoint.rs"]
+mod global_checkpoint;
+#[path = "../src/forest_planet/global_gameplay_runtime.rs"]
+mod global_gameplay_runtime;
+#[path = "../src/forest_planet/global_heat.rs"]
+mod global_heat;
+#[path = "../src/forest_planet/global_movement.rs"]
+mod global_movement;
+#[path = "../src/forest_planet/global_save_adapter.rs"]
+mod global_save_adapter;
+#[path = "../src/forest_planet/global_story_adapter.rs"]
+mod global_story_adapter;
+#[path = "../src/forest_planet/layout.rs"]
+mod layout;
+#[path = "../src/forest_planet/preview_economy.rs"]
+mod preview_economy;
+#[path = "../src/forest_planet/preview_story.rs"]
+mod preview_story;
+#[path = "../src/forest_planet/preview_streaming_mesh.rs"]
+mod preview_streaming_mesh;
+#[path = "../src/forest_planet/preview_world_placements.rs"]
+mod preview_world_placements;
+#[path = "../src/forest_planet/preview_world_support.rs"]
+mod preview_world_support;
+#[path = "../src/forest_planet/progression.rs"]
+mod progression;
+#[path = "../src/forest_planet/receipt_regions.rs"]
+mod receipt_regions;
+#[path = "../src/forest_planet/replica.rs"]
+mod replica;
+#[path = "../src/forest_planet/save.rs"]
+mod save;
+#[path = "../src/forest_planet/streaming.rs"]
+mod streaming;
+#[path = "../src/forest_planet/terrain.rs"]
+mod terrain;
+#[path = "../src/forest_planet/thaw.rs"]
+mod thaw;
+fn main() {}

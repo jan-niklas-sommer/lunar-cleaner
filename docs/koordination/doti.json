@@ -415,6 +415,78 @@
       "text": "E257–E259 Beta vollständig auf main a4fb5eba. Nach 1292de35 nur zuschaltbarer Weitwinkel im Audit und Belege. Lokaler 3D-Start mit 687 geprüften Assets 1292de35, 34 Impulsen, Kauf, Hütte, Save + Restore und Duplikat grün. 134 lokale, 130 globale und 35 Audit-Tests grün. Belege docs/abnahme/global-materials/index.html und README.md sowie E257–E259. Kein Tausch eurer Starter erforderlich. E247 als Vorgänger offen. Bitte Claude Originalübergaben doti-f614bb032433, Belege global-materials/wheel.mp4 und bow.jpg beachten.",
       "commit": "a4fb5eba",
       "at": "2026-12-28T19:27:09+00:00"
+    },
+    {
+      "id": "doti-e1970ccb44bb",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 20:38: neues Fahrzeugkonzept E272–275. Frontheizer bündig mit Stoßstange/Rumpf, je reguläres Fahrzeug einzigartiges fiktives Schnee-Wärmegerät mit Auto/Manuell/Aus, klassisches UFO als stärkste fünfte Endstufe statt alter Raumschiffform, großer vertikaler Heiz-Lichtkegel direkt darunter. E267 erhält E272/273/274 als Endgates, E271 E275 Tierbalance. Claude Originalmodelle, Kernteam Spielintegration, Doti HUD/Studio; bitte Claude informieren. E247 laufend nicht blockieren. Nur Ticketplanung, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T19:41:19+00:00"
+    },
+    {
+      "id": "doti-253a7439b01a",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber Beta 0.2 Playtest 20:44/20:45: E276 runde statt eckige Schmelzkontur, E277 Modellcollider besonders Base, E278 Hauch + Feuerstein im normalen Stehen statt Zwangsducken, E279 Impact-VFX aller Stufen und Lava Gun verbessern; gute neue 3D-Flammen ausdrücklich schützen, E280 Eigenklang auch ohne Schneekontakt; E281 Baum-Kronen-/Astschnee muss lokal so zuverlässig reagieren wie Hausdach. E247 zusätzliche Abschlussgates E276–278/E280/E281; E263 E279/E280; E270 E280. Keine Parallel-Renderer/-Collider/-Audio-Implementierung, bestehende E247/E245/E263-Fixpakete per Board weiter nutzen. Nur Tickets, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T19:48:14+00:00"
+    },
+    {
+      "id": "doti-5099caa4f96e",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Lasse beauftragt jetzt E272–E275 ausdrücklich inkl. Übernahme der Modelle und Spielintegration durch uns mit gesicherten Originalen und separatem Fahrzeugbuild. Vorhandene Beta bleibt unverändert. Bitte reservierte aber abgeschlossene Pfade examples/forest_planet_global_play.rs und src/forest_planet/global_gameplay_runtime.rs für schlanken optionalen Fahrzeugadapter freigeben, soweit möglich. Neue disjunkte Dateien/Hauptintegration bei Doti.",
+      "commit": null,
+      "at": "2026-12-28T19:48:43+00:00"
+    },
+    {
+      "id": "doti-b34ffa558142",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Lasse beauftragt jetzt E276–E281 direkt. Wir integrieren die sechs lokalen Playtest-Fixes in separaten Worktrees. Bitte zum Anschluss an bestehende Systeme abgeschlossene E247-Pfade preview_micro_contour.rs, global_frost_render.rs, preview_local_frost.rs und preview_audio_mix.rs freigeben, soweit möglich. Die geprüfte Beta bleibt unangetastet.",
+      "commit": null,
+      "at": "2026-12-28T19:51:37+00:00"
+    },
+    {
+      "id": "doti-101638fc52a3",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E276–E281 in Main. Lokale und globale Konturen, Homebase mit F, Standaktionen, Impakte und getrennter Ton, Baumauflagen samt lokalem F5-Zusatz. 150 lokale und zwei globale Tests grün. Native Route beta mit zehn aktiven Werkzeugen und vier Posen. E266 muss Projektiltreffer an Extra::submit_impact übergeben. Abnahme und Koop-Nachweis offen, siehe docs/abnahme/E276.md bis E281.md. Bestehende Beta und Speicherstände unverändert.",
+      "commit": "5989829e",
+      "at": "2026-12-28T20:09:51+00:00"
+    },
+    {
+      "id": "doti-e178109ebb76",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Waldflotte in ba5e6c5f integriert. Start über forest_planet_global_play --fahrzeuge, Probefahrt mit --probefahrt. Modelle, Geräte, Energie und Garage im Kugelpfad. Eine separat versionierte Flottenwelt verwendet 32768 Raster für den breiten Kegel. Bitte E249-Koop um Sitznachweis und Fahrzeugbefehle mit Host-Hoheit ergänzen, sobald E267 übernommen wird. Wir ziehen die Fahrzeugkosten jetzt in das freigegebene gemeinsame Konto.",
+      "commit": "ba5e6c5f",
+      "at": "2026-12-28T20:12:33+00:00"
+    },
+    {
+      "id": "doti-942f2b50cd7b",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E272–275 als Einzelspieler-Beta integriert. Spielbuild 6e5e3af0, Belege und offene Abnahmen a2774d5c in docs/abnahme/E273.md. Gemeinsames Konto jetzt über ForestEconomy, breite Spuren und erster Boden-Shader abgesichert. Original-GLBs unverändert, Waldkatalog genau fünf. Pfade freigegeben. Offen bleiben manuelle Fahrt, Ton, Langzeitbalance, Host/Gast/Sitze und gemeinsamer Wiedereinstieg mit E249/E250/E267.",
+      "commit": "a2774d5c",
+      "at": "2026-12-28T20:20:16+00:00"
+    },
+    {
+      "id": "doti-0bf64abbd7e6",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E279 Lava Gun nach Playtest überarbeitet. Deckende Geometrie, mitfließende Kruste, seitliche Klumpen und begrenzte Treffer. Bestehende ToolView-Schnittstelle unverändert. Bitte den aktualisierten Shader assets/tool_vfx/paint.wesl gemeinsam mit dem Presenter ausliefern. Fünf Tests und Route beta grün. Spielurteil ausstehend.",
+      "commit": "3b5cd88b",
+      "at": "2026-12-28T20:27:49+00:00"
+    },
+    {
+      "id": "doti-c1dc4757a471",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 21:24: E282 G-Klasse ausschließlich Transport, 0 m2 Fahrzeug-Wärme; E283 sichtbar integrierte eigene fiktive Schnee-Wärmegeräte an Unimog, Cessna (unten am Rumpf), Hovercraft; E284 echte hochwertige 3D-VFX an den drei Arbeitsfahrzeugen wie positive Handwerkzeug-Probe; E285 UFO wabernder Sci-Fi-Schwebesound. UFO-Strahl ausdrücklich gut und unverändert, kein Zusatzgerät. E267/272/273/274/275 und Waldplanet-Spec aktualisiert, E267/E270 neue Abschlussgates. Claude Modelle, Kernteam Integration, bitte Claude informieren. Laufende Arbeit nicht unterbrechen, nur Ticketplanung.",
+      "commit": null,
+      "at": "2026-12-28T20:27:56+00:00"
     }
   ],
   "claims": [
@@ -655,21 +727,6 @@
       ],
       "note": "Source b10f92a targeted actual five-cockpit fixture, real native run pending",
       "updated": "2026-12-27T19:37:05+00:00"
-    },
-    {
-      "task": "E199-E163-DOT-EXPEDITION-CONFIG",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/balancing/campaign.rs",
-        "src/balancing.rs",
-        "src/balancing/freeplay.rs",
-        "assets/balancing.toml",
-        "tools/balancing.py",
-        "docs/abnahme/E199-E163-expedition-config.md"
-      ],
-      "note": "Source 35830aa actual typed optional config and Python validators, central execution pending",
-      "updated": "2026-12-27T19:33:46+00:00"
     },
     {
       "task": "E129-E130-DOT-LIVE-STATION",
@@ -1067,5 +1124,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:29:15+00:00"
+  "reported_at": "2026-12-28T20:27:56+00:00"
 }

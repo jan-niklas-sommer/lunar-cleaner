@@ -5,8 +5,9 @@ use crate::global_decor_stream::{DecorAnchor, DecorDelta, DecorId, DecorLod, Dec
 use crate::layout::{RoadSegment, VegetationAnchor, VegetationKind};
 use crate::preview_streaming_mesh::LocalFrame;
 use crate::preview_world_support::{DoorOpening, WorldSupport};
+use crate::terrain::ForestTerrain;
 use bevy::{
-    math::{DVec3, Mat3},
+    math::{DQuat, DVec3, Mat3},
     prelude::*,
     world_serialization::{WorldInstance, WorldInstanceSpawner},
 };
@@ -121,7 +122,7 @@ pub fn nature_path(v: &VegetationAnchor, lod: DecorLod) -> String {
         lod_num(lod)
     )
 }
-fn building_paths(model: &str, lod: DecorLod) -> (String, String) {
+pub fn building_paths(model: &str, lod: DecorLod) -> (String, String) {
     let n = lod_num(lod);
     (
         format!("forest/claude/{model}_lod{n}.glb"),
@@ -160,10 +161,24 @@ impl DecorBodyPose {
             .with_rotation(Quat::from_mat3(&m))
             .with_scale(self.scale)
     }
-    fn plant(v: &VegetationAnchor) -> Result<Self, String> {
+    pub fn plant(v: &VegetationAnchor, terrain: &ForestTerrain) -> Result<Self, String> {
+        let support = terrain
+            .sample(v.direction)
+            .ok_or("invalid vegetation support")?;
+        if support.ground_position().distance(v.ground_position) > 1e-7 {
+            return Err("foreign vegetation anchor terrain".into());
+        }
         let mut p = Self::from_frame(LocalFrame::from_radial(v.ground_position, v.direction)?);
         let (si, co) = v.yaw_radians.sin_cos();
         (p.x, p.z) = (p.x * co - p.z * si, p.x * si + p.z * co);
+        // E258: rotate an intact grass/reed clump about its immutable anchor
+        // to the actual sampled slope. Do not lean trees or move a clump.
+        if matches!(v.kind, VegetationKind::Meadow | VegetationKind::ShorePlant) {
+            let tilt = DQuat::from_rotation_arc(support.direction, support.normal);
+            p.x = tilt * p.x;
+            p.y = tilt * p.y;
+            p.z = tilt * p.z;
+        }
         p.scale = Vec3::splat((v.scale_hint as f32).min(nature_species(v).scale_cap));
         Ok(p)
     }
@@ -193,6 +208,72 @@ pub struct DecorMaterials {
     pub cube: Handle<Mesh>,
     pub step: Handle<StandardMaterial>,
 }
+/// Exact support-owned geometry contract for caller's authored masonry UVs.
+/// The callback chooses a mesh only; actual placement and collider dimensions
+/// are always derived from these immutable WorldSupport bounds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecorStepGeometry {
+    pub bounds: [f64; 6],
+    pub center: Vec3,
+    pub size: Vec3,
+}
+impl DecorStepGeometry {
+    fn new(a: [f64; 6]) -> Result<Self, String> {
+        let center = Vec3::new(
+            ((a[0] + a[1]) * 0.5) as f32,
+            ((a[2] + a[3]) * 0.5) as f32,
+            ((a[4] + a[5]) * 0.5) as f32,
+        );
+        let size = Vec3::new(
+            (a[1] - a[0]) as f32,
+            (a[3] - a[2]) as f32,
+            (a[5] - a[4]) as f32,
+        );
+        if !center.is_finite() || !size.is_finite() || size.min_element() <= 0. {
+            return Err("invalid authored approach step".into());
+        }
+        Ok(Self {
+            bounds: a,
+            center,
+            size,
+        })
+    }
+}
+#[derive(Clone)]
+pub struct DecorStepVisual {
+    mesh: Handle<Mesh>,
+    scale: Vec3,
+}
+impl DecorStepVisual {
+    pub fn unit_cube(mesh: Handle<Mesh>, step: DecorStepGeometry) -> Self {
+        Self {
+            mesh,
+            scale: step.size,
+        }
+    }
+    /// Mesh already constructed with `step.size` and the authored UV frame,
+    /// e.g. global_masonry::step_mesh(size, center). Root installs center.
+    pub fn authored(mesh: Handle<Mesh>) -> Self {
+        Self {
+            mesh,
+            scale: Vec3::ONE,
+        }
+    }
+}
+/// Actor-facing availability for a stable root. Pending children are hidden;
+/// the visible old LOD remains usable until the complete replacement pair is
+/// ready and the caller's material/contact preparation gate has passed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DecorPresence {
+    pub root: Entity,
+    pub requested: DecorLod,
+    pub visible: Option<DecorLod>,
+    pub active_main: Option<Entity>,
+    pub active_frost: Option<Entity>,
+    pub pending_main: Option<Entity>,
+    pub pending_frost: Option<Entity>,
+}
+
 /// Road mesh vertices are expressed in the supplied absolute-body LocalFrame.
 /// The caller owns road generation/material and can reuse its mesh cache.
 pub struct RoadVisual {
@@ -225,7 +306,7 @@ struct Plan {
     resident: DecorResident,
     pose: DecorBodyPose,
     doors: Vec<DoorOpening>,
-    steps: Vec<[f64; 6]>,
+    steps: Vec<(DecorStepGeometry, DecorStepVisual)>,
     road: Option<RoadVisual>,
     paths: Option<(String, Option<String>)>,
 }
@@ -234,6 +315,8 @@ impl Plan {
         world: &mut World,
         r: &DecorResident,
         support: &WorldSupport,
+        terrain: &ForestTerrain,
+        step: &mut impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
         road: &mut impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
     ) -> Result<Self, String> {
         let mut p = Self {
@@ -252,7 +335,7 @@ impl Plan {
         };
         match &r.anchor {
             DecorAnchor::Vegetation(v) => {
-                p.pose = DecorBodyPose::plant(v)?;
+                p.pose = DecorBodyPose::plant(v, terrain)?;
                 p.paths = Some((nature_path(v, r.lod), None));
             }
             DecorAnchor::Building(b) => {
@@ -268,7 +351,11 @@ impl Plan {
                     scale: Vec3::ONE,
                 };
                 p.doors = b.door_openings().collect();
-                p.steps = b.approach.iter().map(|s| s.bounds).collect();
+                for a in b.approach.iter().map(|s| s.bounds) {
+                    let g = DecorStepGeometry::new(a)?;
+                    let visual = step(world, g)?;
+                    p.steps.push((g, visual));
+                }
                 let (a, f) = building_paths(b.model, r.lod);
                 p.paths = Some((a, Some(f)));
             }
@@ -420,6 +507,27 @@ impl GlobalDecorRender {
     pub fn frost_slot(&self, id: DecorId) -> Option<Entity> {
         self.records.get(&id).and_then(|r| r.frost)
     }
+    pub fn presence(&self, id: DecorId) -> Option<DecorPresence> {
+        let r = self.records.get(&id)?;
+        Some(DecorPresence {
+            root: r.root,
+            requested: r.requested.lod,
+            visible: r
+                .active
+                .map(|p| p.lod)
+                .or_else(|| r.road.map(|_| r.requested.lod)),
+            active_main: r.active.map(|p| p.main),
+            active_frost: r.active.and_then(|p| p.frost),
+            pending_main: r.pending.map(|p| p.main),
+            pending_frost: r.pending.and_then(|p| p.frost),
+        })
+    }
+    pub fn visible_count(&self) -> usize {
+        self.records
+            .values()
+            .filter(|r| r.active.is_some() || r.road.is_some())
+            .count()
+    }
     pub fn active_count(&self) -> usize {
         self.records.len()
     }
@@ -443,8 +551,31 @@ impl GlobalDecorRender {
         world: &mut World,
         delta: &DecorDelta,
         support: &WorldSupport,
+        terrain: &ForestTerrain,
         frame: LocalFrame,
         materials: &DecorMaterials,
+        road: impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
+    ) -> Result<(), String> {
+        self.apply_with_step(
+            world,
+            delta,
+            support,
+            terrain,
+            frame,
+            materials,
+            |_, g| Ok(DecorStepVisual::unit_cube(materials.cube.clone(), g)),
+            road,
+        )
+    }
+    pub fn apply_with_step(
+        &mut self,
+        world: &mut World,
+        delta: &DecorDelta,
+        support: &WorldSupport,
+        terrain: &ForestTerrain,
+        frame: LocalFrame,
+        materials: &DecorMaterials,
+        mut step: impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
         mut road: impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
     ) -> Result<(), String> {
         let assets = world
@@ -455,8 +586,10 @@ impl GlobalDecorRender {
             world,
             delta,
             support,
+            terrain,
             frame,
             materials,
+            &mut step,
             &mut road,
             &mut |path| {
                 WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path.to_owned())))
@@ -468,8 +601,10 @@ impl GlobalDecorRender {
         world: &mut World,
         delta: &DecorDelta,
         support: &WorldSupport,
+        terrain: &ForestTerrain,
         frame: LocalFrame,
         materials: &DecorMaterials,
+        step: &mut impl FnMut(&mut World, DecorStepGeometry) -> Result<DecorStepVisual, String>,
         road: &mut impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
         load: &mut impl FnMut(&str) -> WorldAssetRoot,
     ) -> Result<(), String> {
@@ -498,12 +633,12 @@ impl GlobalDecorRender {
         let additions = delta
             .added
             .iter()
-            .map(|p| Plan::new(world, p, support, road))
+            .map(|p| Plan::new(world, p, support, terrain, step, road))
             .collect::<Result<Vec<_>, _>>()?;
         let changes = delta
             .lod_changed
             .iter()
-            .map(|p| Plan::new(world, p, support, road))
+            .map(|p| Plan::new(world, p, support, terrain, step, road))
             .collect::<Result<Vec<_>, _>>()?;
         for id in &delta.removed {
             despawn(world, self.records.remove(id).unwrap().root);
@@ -550,23 +685,13 @@ impl GlobalDecorRender {
                 doors: p.doors,
                 requested: p.resident,
             };
-            for a in p.steps {
-                let tr = Transform::from_xyz(
-                    ((a[0] + a[1]) * 0.5) as f32,
-                    ((a[2] + a[3]) * 0.5) as f32,
-                    ((a[4] + a[5]) * 0.5) as f32,
-                )
-                .with_scale(Vec3::new(
-                    (a[1] - a[0]) as f32,
-                    (a[3] - a[2]) as f32,
-                    (a[5] - a[4]) as f32,
-                ));
+            for (g, visual) in p.steps {
                 world.spawn((
                     Name::new("Exact foundation approach step"),
                     DecorApproachStep,
-                    Mesh3d(materials.cube.clone()),
+                    Mesh3d(visual.mesh),
                     MeshMaterial3d(materials.step.clone()),
-                    tr,
+                    Transform::from_translation(g.center).with_scale(visual.scale),
                     Visibility::Inherited,
                     ChildOf(root),
                 ));
@@ -625,6 +750,16 @@ impl GlobalDecorRender {
     /// Commit only when both real world instances are ready. Keep old LOD
     /// visible throughout loading and preserve slot-level frost attachments.
     pub fn activate_ready(&mut self, world: &mut World) -> usize {
+        self.activate_ready_with(world, |_, _, _| true)
+    }
+    /// Native loaded WorldInstance plus caller gate. Caller prepares hidden
+    /// descendants (frost material, cap meshes, contact tags) first and may
+    /// reject either scene of a pair until both are safe to reveal.
+    pub fn activate_ready_with(
+        &mut self,
+        world: &mut World,
+        gate: impl Fn(&World, Entity, &DecorScene) -> bool,
+    ) -> usize {
         self.activate_with(world, |w, e| {
             let loaded = w.get::<WorldAssetRoot>(e).is_some_and(|h| {
                 w.get_resource::<AssetServer>()
@@ -636,7 +771,9 @@ impl GlobalDecorRender {
             w.get::<WorldInstance>(e).is_some_and(|i| {
                 w.get_resource::<WorldInstanceSpawner>()
                     .is_some_and(|s| s.instance_is_ready(**i))
-            })
+            }) && w
+                .get::<DecorScene>(e)
+                .is_some_and(|scene| gate(w, e, scene))
         })
     }
     fn activate_with(
@@ -703,7 +840,9 @@ mod tests {
         let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
         let village = place_village(&layout, &terrain, home.id).unwrap();
         let mut support = WorldSupport::default();
-        support.load(&terrain, &village).unwrap();
+        support
+            .load_for_layout(&terrain, &layout, &village)
+            .unwrap();
         let b = village.buildings[0].clone();
         let a = layout
             .vegetation_for_cell(&terrain, layout.cell_for(home.direction).unwrap())
@@ -759,8 +898,10 @@ mod tests {
                     ..default()
                 },
                 &support,
+                &terrain,
                 frame,
                 &mats,
+                &mut |_, g| Ok(DecorStepVisual::unit_cube(mats.cube.clone(), g)),
                 &mut road_factory,
                 &mut load,
             )
@@ -830,8 +971,10 @@ mod tests {
                     ..default()
                 },
                 &support,
+                &terrain,
                 frame2,
                 &mats,
+                &mut |_, g| Ok(DecorStepVisual::unit_cube(mats.cube.clone(), g)),
                 &mut road_factory,
                 &mut load,
             )
@@ -839,13 +982,84 @@ mod tests {
         assert_eq!(state.root(ids[0]), Some(roots[0]));
         assert_eq!(state.frost_slot(ids[0]), Some(frost));
         assert!(world.get_entity(pending.main).is_ok());
-        assert_eq!(state.activate_with(&mut world, |_, _| true), 2);
+        let staged = state.presence(ids[0]).unwrap();
+        assert_eq!(staged.visible, Some(DecorLod::Lod0));
+        assert_eq!(staged.requested, DecorLod::Lod1);
+        assert_eq!(
+            *world
+                .get::<Visibility>(staged.pending_main.unwrap())
+                .unwrap(),
+            Visibility::Hidden
+        );
+        // A caller material/snow/contact gate rejecting just the frost half
+        // must never expose the new unfrosted base or remove the old pair.
+        assert_eq!(
+            state.activate_with(&mut world, |_, e| e != staged.pending_frost.unwrap()),
+            1
+        );
+        assert_eq!(
+            state.presence(ids[0]).unwrap().active_main,
+            Some(pending.main)
+        );
+        assert_eq!(
+            *world
+                .get::<Visibility>(staged.pending_main.unwrap())
+                .unwrap(),
+            Visibility::Hidden
+        );
+        assert_eq!(state.activate_with(&mut world, |_, _| true), 1);
         assert!(world.get_entity(pending.main).is_err());
         assert!(world.get_entity(pivot).is_err());
         assert_eq!(
             world.get::<DecorCurrentLod>(roots[0]).unwrap().0,
             DecorLod::Lod1
         );
+        // Camera moves out then back before LOD2 loads. The pending pair is
+        // destroyed, not activated or restaged; original visible root and
+        // both stable scene slots survive the reversal.
+        let visible = state.presence(ids[0]).unwrap();
+        let mut switch = descriptors[0].clone();
+        switch.lod = DecorLod::Lod2;
+        state
+            .apply_with_loader(
+                &mut world,
+                &DecorDelta {
+                    lod_changed: vec![switch.clone()],
+                    ..default()
+                },
+                &support,
+                &terrain,
+                frame2,
+                &mats,
+                &mut |_, g| Ok(DecorStepVisual::unit_cube(mats.cube.clone(), g)),
+                &mut road_factory,
+                &mut load,
+            )
+            .unwrap();
+        let cancel = state.presence(ids[0]).unwrap();
+        assert_eq!(cancel.active_main, visible.active_main);
+        assert_eq!(cancel.visible, Some(DecorLod::Lod1));
+        switch.lod = DecorLod::Lod1;
+        state
+            .apply_with_loader(
+                &mut world,
+                &DecorDelta {
+                    lod_changed: vec![switch],
+                    ..default()
+                },
+                &support,
+                &terrain,
+                frame2,
+                &mats,
+                &mut |_, g| Ok(DecorStepVisual::unit_cube(mats.cube.clone(), g)),
+                &mut road_factory,
+                &mut load,
+            )
+            .unwrap();
+        assert_eq!(state.presence(ids[0]).unwrap(), visible);
+        assert!(world.get_entity(cancel.pending_main.unwrap()).is_err());
+        assert!(world.get_entity(cancel.pending_frost.unwrap()).is_err());
+        assert_eq!(state.pending_count(), 0);
         state
             .apply_with_loader(
                 &mut world,
@@ -854,8 +1068,10 @@ mod tests {
                     ..default()
                 },
                 &support,
+                &terrain,
                 frame2,
                 &mats,
+                &mut |_, g| Ok(DecorStepVisual::unit_cube(mats.cube.clone(), g)),
                 &mut road_factory,
                 &mut load,
             )
@@ -870,7 +1086,7 @@ mod tests {
         assert!(roots.iter().all(|e| world.get_entity(*e).is_err()));
         assert!(world.get_entity(frost).is_err());
         assert_eq!(road_calls, 2);
-        assert_eq!(paths.len(), 6);
+        assert_eq!(paths.len(), 8);
         assert!(
             paths
                 .iter()
@@ -882,6 +1098,8 @@ mod tests {
             paths.iter().all(|p| p.starts_with("forest/claude/nature/")
                 || p.starts_with("forest/claude/villages/"))
         );
-        println!("DECOR_ECS_OK stable_roots=3 asset_children=6 road_builds=2 cleanup=0");
+        println!(
+            "DECOR_ECS_OK stable_roots=3 asset_children=8 road_builds=2 atomic_gate=true canceled_reverse=true cleanup=0"
+        );
     }
 }

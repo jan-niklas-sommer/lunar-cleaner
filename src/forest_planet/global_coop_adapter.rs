@@ -1,0 +1,582 @@
+//! E249 spherical-only adapter to the existing authoritative Forest loopback
+//! transport. Exactly one host FrostHost and one host ForestEconomy own thaw,
+//! receipts and purchases. The guest sees only its existing FrostGuest replica.
+//! No legacy game, no extra terrain state or predicted guest payout.
+//!
+//! Host-side poses MUST come from actual trusted GlobalMovement/scene queries,
+//! never from a guest's supplied target direction. Current transport carries
+//! heat intents, not authenticated movement or wallet/purchase packets; the
+//! native binding must supply the simulated guest camera and equipment.
+use crate::{
+    global_heat::{GroundContact, first_ground_contact},
+    global_movement::CameraPose,
+    global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
+    preview_coop::{
+        GUEST_PEER, GuestEvent, HOST_PEER, HostAction, HostEvent, JoinTicket, PeerAim,
+        PreviewCoopGuest, PreviewCoopHost, fresh_world,
+    },
+    preview_economy::ForestEconomy,
+    replica::{ReplicaDelta, ReplicaSnapshot, WorldIdentity},
+    save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
+    terrain::ForestTerrain,
+    thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
+};
+use bevy::{math::DVec3, prelude::Resource};
+use std::net::SocketAddrV4;
+
+// Same maximum accepted local simulated frame dt as the playable globe. A
+// suspended/slow render frame cannot invent a large network heat cooldown.
+const MAX_FRAME_SECONDS: f64 = 0.20;
+
+/// Stable negotiated world/economy configuration fingerprint. This is a
+/// compatibility check, not an authentication hash or substitute for the
+/// private JoinTicket. Include the actual globally frozen recipe identity,
+/// not the old tangent-patch recipe or a caller's arbitrary integer label.
+fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u64, String> {
+    world.validate()?;
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut add = |bytes: &[u8]| {
+        for &b in bytes {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    add(b"ForestGlobalCoopV1\0");
+    add(&FINE_FACE_RESOLUTION.to_le_bytes());
+    add(&FINE_FROST_VERSION.to_le_bytes());
+    add(&postcard::to_stdvec(world).map_err(|e| format!("global coop profile: {e}"))?);
+    let (start, rate, _) = economy.persistence_terms();
+    add(&[u8::from(economy.sandbox())]);
+    add(&start.to_bits().to_le_bytes());
+    add(&rate.to_bits().to_le_bytes());
+    for t in economy.tools() {
+        add(t.id.as_bytes());
+        add(&[0]);
+        add(&t.price.to_bits().to_le_bytes());
+        add(&t.area_per_s.to_bits().to_le_bytes());
+        add(&t.reach_m.to_bits().to_le_bytes());
+        add(&t.pulse_s.to_bits().to_le_bytes());
+        add(&[u8::from(t.width_m.is_some())]);
+        add(&t.width_m.map(f32::to_bits).unwrap_or(0).to_le_bytes());
+        add(&[u8::from(t.supported)]);
+    }
+    if h == 0 {
+        return Err("zero global coop profile fingerprint".into());
+    }
+    Ok(h)
+}
+
+/// Callers create this from the same authoritative global save profile and
+/// tracked balancing on both peers. A guest may load a fresh economy only to
+/// obtain the immutable config fingerprint; this adapter never owns or mutates
+/// a guest wallet. Ownership/spending/selected tool and area are NOT profile
+/// inputs because they evolve inside one world/session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlobalCoopWorld {
+    network: WorldIdentity,
+    save_world: ForestWorldIdentity,
+}
+impl GlobalCoopWorld {
+    pub fn fresh(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<Self, String> {
+        let network = fresh_world(profile_id(profile.identity(), economy)?)?;
+        Self::for_network(profile, economy, network)
+    }
+    /// Both reconnecting peers use the exact persisted epoch and profile, or
+    /// fail before spawning sockets. An unknown guest starts from a verified
+    /// private JoinTicket's network world, not a guessed seed or address.
+    pub fn for_network(
+        profile: &GlobalSaveProfile,
+        economy: &ForestEconomy,
+        network: WorldIdentity,
+    ) -> Result<Self, String> {
+        if network.epoch == 0 || network.profile != profile_id(profile.identity(), economy)? {
+            return Err(
+                "global coop epoch/profile does not match frozen world and balancing".into(),
+            );
+        }
+        Ok(Self {
+            network,
+            save_world: profile.identity().clone(),
+        })
+    }
+    pub fn network(&self) -> WorldIdentity {
+        self.network
+    }
+    pub fn save_world(&self) -> &ForestWorldIdentity {
+        &self.save_world
+    }
+    pub fn snow_depth_m(&self) -> f64 {
+        self.save_world.nominal_frost_thickness_m
+    }
+    fn terrain_ok(&self, terrain: &ForestTerrain) -> bool {
+        terrain.seed() == self.save_world.seed
+            && terrain.radius_m().to_bits() == self.save_world.radius_m.to_bits()
+            && FrozenTerrainSettings::from(terrain.settings()) == self.save_world.terrain
+    }
+    fn surface_ok(&self, frost: &FrostSurface) -> bool {
+        frost.radius_m().to_bits() == self.save_world.radius_m.to_bits()
+            && frost.face_resolution() == FINE_FACE_RESOLUTION
+    }
+    fn profile_ok(
+        &self,
+        profile: &GlobalSaveProfile,
+        economy: &ForestEconomy,
+    ) -> Result<(), String> {
+        if profile.identity() != &self.save_world
+            || profile_id(profile.identity(), economy)? != self.network.profile
+        {
+            return Err("global coop save/authority profile mismatch".into());
+        }
+        Ok(())
+    }
+}
+
+/// TRUSTED host-only camera sample from body-space movement and the game's
+/// actual solid first-hit scene query. `None` blocker means the trusted local
+/// scene found none; invalid blockers fail closed in first_ground_contact.
+/// Do not derive from the guest heat packet. The caller must pass None while
+/// guest input authority, focus/scene or movement state is missing/invalid.
+#[derive(Clone, Copy, Debug)]
+pub struct HostView {
+    pub camera: CameraPose,
+    pub scene_blocker_m: Option<f64>,
+    pub controls_enabled: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct TrustedGuestView {
+    pub view: HostView,
+    /// Host-authorized equipment index in the shared owned tool catalog.
+    /// The current guest wire request does not contain a tool index.
+    pub tool_index: usize,
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct HostFrameInput {
+    pub host: Option<HostView>,
+    pub guest: Option<TrustedGuestView>,
+    /// Actual host held input, not a second heat timer. PreviewCoopHost owns
+    /// cooldown/receipt gating and is called once per bounded simulated frame.
+    pub host_heat_held: bool,
+}
+fn resolve_contact(
+    world: &GlobalCoopWorld,
+    terrain: &ForestTerrain,
+    frost: &FrostSurface,
+    view: HostView,
+    reach_m: f64,
+) -> Option<GroundContact> {
+    if !view.controls_enabled || !world.terrain_ok(terrain) || !world.surface_ok(frost) {
+        return None;
+    }
+    first_ground_contact(
+        terrain,
+        frost,
+        world.snow_depth_m(),
+        view.camera.origin_body,
+        view.camera.forward,
+        reach_m,
+        view.scene_blocker_m,
+    )
+}
+fn trusted_aim(
+    world: &GlobalCoopWorld,
+    terrain: &ForestTerrain,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+    view: HostView,
+    tool_index: usize,
+) -> Option<(PeerAim, GroundContact)> {
+    let (pulse, _) = economy.server_pulse_profile(tool_index)?;
+    let hit = resolve_contact(world, terrain, frost, view, f64::from(pulse.reach_m))?;
+    Some((
+        PeerAim {
+            eye_m: view.camera.origin_body,
+            contact_m: hit.point,
+            ground_direction: hit.direction,
+            visible_ground: true,
+            tool_index,
+        },
+        hit,
+    ))
+}
+
+#[derive(Debug)]
+pub struct HostFrameResult {
+    /// Guest events (including accepted empty/denied deltas) precede local
+    /// action within this tick. Raw receipts already credited once by transport.
+    pub network_events: Vec<HostEvent>,
+    pub local_action: Option<Result<HostAction, String>>,
+    pub guest_contact: Option<GroundContact>,
+    pub host_contact: Option<GroundContact>,
+}
+impl HostFrameResult {
+    /// Ordered actual new authority deltas for render dirtiness and confirmed
+    /// cues. Replay/ACK never appears here. This AFTER-only interface is NOT a
+    /// previous-cell witness for E248; do not pass it as story partition proof.
+    pub fn accepted_deltas(&self) -> impl Iterator<Item = &ReplicaDelta> {
+        self.network_events
+            .iter()
+            .filter_map(|event| match event {
+                HostEvent::Heat(action) => action.delta.as_deref(),
+                _ => None,
+            })
+            .chain(self.local_action.iter().filter_map(|result| {
+                result
+                    .as_ref()
+                    .ok()
+                    .and_then(|action| action.delta.as_deref())
+            }))
+    }
+}
+
+/// A durable resume FRONTIER paired to the exact global ForestSave. Neither
+/// the normal solo file nor this witness alone can recreate a network epoch.
+/// The save agent owns the file codec; this value contains no guest secret and
+/// is private to the host checkpoint writer. A torn/mismatched pair fails closed.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct GlobalCoopResume {
+    replica: ReplicaSnapshot,
+    world: ForestWorldIdentity,
+    wallet: ForestWallet,
+}
+impl GlobalCoopResume {
+    /// Read-only checkpoint pairing hooks; the private host writer can compare
+    /// exact sequence/world/wallet without opening or replaying a session.
+    pub fn snapshot(&self) -> &ReplicaSnapshot {
+        &self.replica
+    }
+    pub fn save_world(&self) -> &ForestWorldIdentity {
+        &self.world
+    }
+    pub fn wallet(&self) -> &ForestWallet {
+        &self.wallet
+    }
+}
+
+#[derive(Resource)]
+pub struct GlobalCoopHost {
+    world: GlobalCoopWorld,
+    network: PreviewCoopHost,
+    economy: ForestEconomy,
+}
+impl GlobalCoopHost {
+    /// New session only. Transfers the sole authoritative fresh surface and
+    /// economy into transport. Never silently reset a previously played/save
+    /// epoch's command frontiers; use restore_resume for that.
+    pub fn bind_fresh(
+        address: SocketAddrV4,
+        world: GlobalCoopWorld,
+        profile: &GlobalSaveProfile,
+        terrain: &ForestTerrain,
+        frost: FrostSurface,
+        economy: ForestEconomy,
+    ) -> Result<Self, String> {
+        world.profile_ok(profile, &economy)?;
+        if !world.terrain_ok(terrain)
+            || !world.surface_ok(&frost)
+            || frost.stored_tiles() != 0
+            || economy.area() != 0.0
+        {
+            return Err("fresh global coop needs exact unplayed canonical globe authority".into());
+        }
+        let network = PreviewCoopHost::bind(address, world.network, frost, &economy)?;
+        Ok(Self {
+            world,
+            network,
+            economy,
+        })
+    }
+    pub fn join_ticket(&self) -> JoinTicket {
+        self.network.join_ticket()
+    }
+    pub fn world(&self) -> &GlobalCoopWorld {
+        &self.world
+    }
+    pub fn surface(&self) -> &FrostSurface {
+        self.network.surface()
+    }
+    pub fn economy(&self) -> &ForestEconomy {
+        &self.economy
+    }
+    pub fn sequence(&self) -> u64 {
+        self.network.sequence()
+    }
+    pub fn snapshot(&self) -> ReplicaSnapshot {
+        self.network.snapshot()
+    }
+    /// Every peer earns into this actual host wallet. Only a trusted host-side
+    /// shop permission can debit it. Guest selection is separate host-managed
+    /// equipment (TrustedGuestView), not a mutable guest-side economy.
+    pub fn purchase(&mut self, index: usize, host_shop_allowed: bool) -> Result<bool, String> {
+        if !host_shop_allowed {
+            return Err("global coop host shop access denied".into());
+        }
+        self.economy.purchase(index)
+    }
+    pub fn select_host(&mut self, index: usize, host_shop_allowed: bool) -> Result<(), String> {
+        if !host_shop_allowed || !self.economy.select(index) {
+            return Err("global coop host tool access denied".into());
+        }
+        Ok(())
+    }
+
+    /// Network and local tool adaptation, with NO preview solo tick_heat call.
+    /// Trusted guest aim is refreshed before polling; connection changes clear
+    /// it inside PreviewCoopHost. Resolve host contact only after guest changes,
+    /// so the ray meets the actual receded surface rather than an old hit.
+    /// A positive pulse is always created by PreviewCoopHost's own gate.
+    pub fn tick(
+        &mut self,
+        terrain: &ForestTerrain,
+        input: HostFrameInput,
+        simulated_dt_s: f64,
+    ) -> Result<HostFrameResult, String> {
+        self.tick_inner(terrain, input, simulated_dt_s, &mut None)
+    }
+
+    /// Opt-in host-only synchronous exact E248 witness. The existing transport
+    /// observes every *new accepted* command (including zero-area/denied
+    /// commands) after the wallet credit and before the next accepted mutation.
+    /// Retries/replay/ACK/Welcome are never observed. The observer is not the
+    /// payout owner, must not mutate frost or economy, and may capture errors
+    /// for the caller to stop future gameplay without pretending rollback.
+    pub fn tick_observed(
+        &mut self,
+        terrain: &ForestTerrain,
+        input: HostFrameInput,
+        simulated_dt_s: f64,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Result<HostFrameResult, String> {
+        self.tick_inner(terrain, input, simulated_dt_s, &mut Some(&mut observe))
+    }
+    fn tick_inner(
+        &mut self,
+        terrain: &ForestTerrain,
+        input: HostFrameInput,
+        simulated_dt_s: f64,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+    ) -> Result<HostFrameResult, String> {
+        if !self.world.terrain_ok(terrain) {
+            return Err("foreign global coop terrain".into());
+        }
+        if !simulated_dt_s.is_finite() || simulated_dt_s < 0.0 {
+            return Err("invalid global coop frame time".into());
+        }
+        let dt = simulated_dt_s.min(MAX_FRAME_SECONDS);
+        let guest = input.guest.and_then(|g| {
+            trusted_aim(
+                &self.world,
+                terrain,
+                self.network.surface(),
+                &self.economy,
+                g.view,
+                g.tool_index,
+            )
+        });
+        self.network
+            .set_peer_aim(GUEST_PEER, guest.map(|(aim, _)| aim))?;
+        let events = if let Some(observer) = observe.as_deref_mut() {
+            self.network.poll_observed(dt, &mut self.economy, observer)
+        } else {
+            self.network.poll(dt, &mut self.economy)
+        };
+        let local = input.host.and_then(|view| {
+            trusted_aim(
+                &self.world,
+                terrain,
+                self.network.surface(),
+                &self.economy,
+                view,
+                self.economy.selected_index(),
+            )
+        });
+        self.network
+            .set_peer_aim(HOST_PEER, local.map(|(aim, _)| aim))?;
+        let local_action =
+            if input.host_heat_held && !events.iter().any(|e| matches!(e, HostEvent::Error(_))) {
+                local.map(|(aim, _)| {
+                    if let Some(observer) = observe.as_deref_mut() {
+                        self.network.submit_local_observed(
+                            &mut self.economy,
+                            aim.ground_direction,
+                            observer,
+                        )
+                    } else {
+                        self.network
+                            .submit_local(&mut self.economy, aim.ground_direction)
+                    }
+                })
+            } else {
+                None
+            };
+        Ok(HostFrameResult {
+            network_events: events,
+            local_action,
+            guest_contact: guest.map(|(_, hit)| hit),
+            host_contact: local.map(|(_, hit)| hit),
+        })
+    }
+
+    /// Capture one immutable host tick into a global save and separate exact
+    /// network-frontier witness. Do not write old local preview identity here.
+    pub fn capture_resume(
+        &self,
+        profile: &GlobalSaveProfile,
+    ) -> Result<(ForestSave, GlobalCoopResume), String> {
+        self.world.profile_ok(profile, &self.economy)?;
+        let save = capture_global(profile, self.surface(), &self.economy)?;
+        let replica = self.snapshot();
+        if replica.frost != save.frost
+            || replica.authoritative_area_m2.to_bits() != save.wallet.paid_area_m2.to_bits()
+        {
+            return Err("global coop save diverges from exact authoritative frontier".into());
+        }
+        let resume = GlobalCoopResume {
+            replica,
+            world: save.world.clone(),
+            wallet: save.wallet.clone(),
+        };
+        Ok((save, resume))
+    }
+    /// Use the validated global-save adapter's actual loaded state. Recreate
+    /// its normalized wallet/frost from the result and compare exact identity,
+    /// full mask, wallet, session profile and ledger BEFORE socket creation.
+    pub fn restore_resume(
+        address: SocketAddrV4,
+        world: GlobalCoopWorld,
+        profile: &GlobalSaveProfile,
+        terrain: &ForestTerrain,
+        resume: GlobalCoopResume,
+        loaded: LoadedGlobal,
+    ) -> Result<Self, String> {
+        world.profile_ok(profile, &loaded.economy)?;
+        if !world.terrain_ok(terrain)
+            || !world.surface_ok(&loaded.frost)
+            || resume.replica.world != world.network
+            || resume.world != world.save_world
+        {
+            return Err("foreign global coop resume terrain/world/profile".into());
+        }
+        let save = capture_global(profile, &loaded.frost, &loaded.economy)?;
+        if save.world != resume.world
+            || save.wallet != resume.wallet
+            || save.frost != resume.replica.frost
+            || resume.replica.authoritative_area_m2.to_bits() != loaded.paid_area_m2.to_bits()
+            || save.wallet.paid_area_m2.to_bits() != loaded.paid_area_m2.to_bits()
+        {
+            return Err(
+                "global coop saved mask/wallet does not match exact network frontier".into(),
+            );
+        }
+        let network = PreviewCoopHost::restore(address, resume.replica, &loaded.economy)?;
+        Ok(Self {
+            world,
+            network,
+            economy: loaded.economy,
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct GuestFrameResult {
+    pub events: Vec<GuestEvent>,
+    /// The existing PreviewCoopGuest exposes full canonical replica, not
+    /// per-delta changed tiles. Refresh visible frost after an accepted sequence
+    /// change/Welcome/Recovery; never infer or credit area on guest.
+    pub refresh_visible_frost: bool,
+}
+#[derive(Resource)]
+pub struct GlobalCoopGuest {
+    world: GlobalCoopWorld,
+    network: PreviewCoopGuest,
+}
+impl GlobalCoopGuest {
+    pub fn connect(world: GlobalCoopWorld, ticket: JoinTicket) -> Result<Self, String> {
+        if world.network != ticket.world {
+            return Err("foreign global coop join ticket".into());
+        }
+        Ok(Self {
+            world,
+            network: PreviewCoopGuest::connect(ticket)?,
+        })
+    }
+    pub fn reconnect(&mut self, ticket: JoinTicket) -> Result<(), String> {
+        if self.world.network != ticket.world {
+            return Err("foreign global coop rejoin ticket".into());
+        }
+        self.network.reconnect(ticket)
+    }
+    pub fn disconnect(&mut self) {
+        self.network.disconnect();
+    }
+    pub fn world(&self) -> &GlobalCoopWorld {
+        &self.world
+    }
+    /// No stale old-session mask is presented as current while disconnected;
+    /// same-world rejoin freezes visible state until validated Welcome.
+    pub fn surface(&self) -> Option<&FrostSurface> {
+        self.network.binding()?;
+        self.network.surface().filter(|f| self.world.surface_ok(f))
+    }
+    pub fn sequence(&self) -> Option<u64> {
+        self.surface()?;
+        self.network.sequence()
+    }
+    pub fn area_m2(&self) -> Option<f64> {
+        self.surface()?;
+        self.network.area_m2()
+    }
+    pub fn session(&self) -> Option<u64> {
+        self.surface()?;
+        Some(self.network.binding()?.session)
+    }
+    pub fn poll(&mut self) -> GuestFrameResult {
+        let before = (self.session(), self.sequence());
+        let mut events = self.network.poll();
+        if self.network.binding().is_some()
+            && self
+                .network
+                .surface()
+                .is_some_and(|f| !self.world.surface_ok(f))
+        {
+            self.network.disconnect();
+            events.push(GuestEvent::Error("foreign global coop frost mask".into()));
+        }
+        let after = (self.session(), self.sequence());
+        GuestFrameResult {
+            refresh_visible_frost: before != after
+                || events
+                    .iter()
+                    .any(|e| matches!(e, GuestEvent::Recovered { .. })),
+            events,
+        }
+    }
+    /// Submit only the direction hint from the guest's *read-only* replica and
+    /// actual local ray. Caller triggers configured local presentation cadence,
+    /// never a per-render-frame flood. Host checks independent real aim, reach,
+    /// equipment, cadence and frost; no client scalar area/radius is sent.
+    pub fn request_visible_heat(
+        &mut self,
+        terrain: &ForestTerrain,
+        view: HostView,
+        display_reach_m: f64,
+    ) -> Result<Option<u64>, String> {
+        let direction = self
+            .surface()
+            .and_then(|f| resolve_contact(&self.world, terrain, f, view, display_reach_m))
+            .map(|hit| hit.direction);
+        direction.map(|hint| self.send_heat_hint(hint)).transpose()
+    }
+    /// Explicit untrusted aim hint only, useful for the actual input transport
+    /// and negative tests; host must never treat this as the trusted camera.
+    pub fn send_heat_hint(&mut self, hint: DVec3) -> Result<u64, String> {
+        if self.surface().is_none() {
+            return Err("global coop guest has no current trusted replica".into());
+        }
+        self.network.send_heat(hint)
+    }
+    pub fn retry_last_heat(&self) -> Result<(), String> {
+        self.network.retry_last_heat()
+    }
+    pub fn request_resume(&mut self) -> Result<(), String> {
+        self.network.request_resume()
+    }
+}

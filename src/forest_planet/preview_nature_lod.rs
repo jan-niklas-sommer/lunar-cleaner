@@ -4,7 +4,11 @@
 //! scene hangs below it as a child, so changing detail never touches layout,
 //! collision or the deterministic random stream. The next level is loaded and
 //! classified while hidden and only then swapped in, without an empty frame.
-use bevy::{prelude::*, world_serialization::WorldAssetRoot};
+use crate::preview_scene_contact::{SceneContactTag, TreeSurface};
+use bevy::{
+    prelude::*,
+    world_serialization::{WorldAssetRoot, WorldInstanceReady},
+};
 
 /// Small and quick to load, so the whole forest stands before detail arrives.
 const FIRST_LOD: usize = 2;
@@ -20,16 +24,55 @@ const SWITCHES_PER_FRAME: usize = 6;
 #[derive(Component)]
 pub struct SnowDerived;
 
+/// Rebuild switched caps ahead of new arrivals, in the same PostUpdate.
+#[derive(Component)]
+pub struct SnowSwap;
+
 #[derive(Component)]
 pub struct NaturePlant {
     pub stem: &'static str,
     pub tree: bool,
+    pub frost_id: Option<u64>,
     /// Level on screen and its scene entity.
     pub active: (usize, Entity),
     pending: Option<(usize, Entity)>,
 }
 #[derive(Component)]
 struct NatureScene;
+
+// Millimetre-quantized placement, independent of Entity generations,
+// loading order, LOD and orientation. Includes saplings in the understory.
+fn frost_id(stem: &str, position: Vec3) -> Option<u64> {
+    if !stem.starts_with("trees/") && !stem.starts_with("conifers/") {
+        return None;
+    }
+    let p = (position.xz() * 1000.).round().as_ivec2();
+    Some(0xE281_0000_0000_0000 | (((p.x as u64) & 0xFF_FFFF) << 24) | (p.y as u64 & 0xFF_FFFF))
+}
+
+fn bind_tree(
+    ready: On<WorldInstanceReady>,
+    parents: Query<&ChildOf, With<NatureScene>>,
+    plants: Query<&NaturePlant>,
+    children: Query<&Children>,
+    meshes: Query<(), With<Mesh3d>>,
+    mut commands: Commands,
+) {
+    let Ok(parent) = parents.get(ready.entity) else {
+        return;
+    };
+    let Ok(plant) = plants.get(parent.parent()) else {
+        return;
+    };
+    let Some(id) = plant.frost_id else { return };
+    for e in children.iter_descendants(ready.entity) {
+        if meshes.contains(e) {
+            commands
+                .entity(e)
+                .insert((SceneContactTag::SolidBlocker, TreeSurface::Branch(id)));
+        }
+    }
+}
 
 pub fn path(stem: &str, lod: usize) -> String {
     format!("forest/claude/nature/{stem}_lod{lod}.glb")
@@ -80,6 +123,7 @@ pub fn spawn(
         Visibility::Inherited,
     );
     commands.entity(root).insert(NaturePlant {
+        frost_id: frost_id(stem, transform.translation),
         stem,
         tree,
         active: (FIRST_LOD, first),
@@ -119,6 +163,7 @@ fn select(
         return;
     };
     let mut started = 0;
+    let mut remaining = crate::preview_vegetation_snow::WORK_PER_FRAME;
     for (root, at, mut plant) in &mut plants {
         let size = at.scale().x.max(0.01);
         let distance = at.translation().distance(eye) / size;
@@ -129,12 +174,18 @@ fn select(
                 // The camera turned back before the level was needed.
                 commands.entity(entity).despawn();
                 plant.pending = None;
-            } else if ready(entity, &children, &meshes) {
+            } else if remaining >= crate::preview_vegetation_snow::LOD_WORK[next]
+                && ready(entity, &children, &meshes)
+            {
+                remaining -= crate::preview_vegetation_snow::LOD_WORK[next];
                 if let Ok(mut v) = visible.get_mut(entity) {
                     *v = Visibility::Inherited;
                 }
                 commands.entity(plant.active.1).despawn();
-                commands.entity(root).remove::<SnowDerived>();
+                commands
+                    .entity(root)
+                    .remove::<SnowDerived>()
+                    .insert(SnowSwap);
                 plant.active = (next, entity);
                 plant.pending = None;
             }
@@ -176,13 +227,30 @@ fn report(plants: Query<&NaturePlant>, mut last: Local<[usize; 3]>, mut quiet: L
 pub struct NatureLodPlugin;
 impl Plugin for NatureLodPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (select, report).chain());
+        app.add_observer(bind_tree).add_systems(
+            PostUpdate,
+            (select, report)
+                .chain()
+                .before(bevy::transform::TransformSystems::Propagate),
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tree_key_is_placement_based_for_both_families() {
+        let p = Vec3::new(-8., 3., 5.);
+        for stem in ["trees/birch_a", "conifers/pine_b", "conifers/pine_sapling"] {
+            let id = frost_id(stem, p).unwrap();
+            assert!(crate::preview_vegetation_snow::is_tree(id));
+            assert_eq!(Some(id), frost_id(stem, p + Vec3::Y));
+            assert_ne!(Some(id), frost_id(stem, p + Vec3::Z));
+        }
+        assert_eq!(None, frost_id("rocks-deadwood/stone_a", p));
+    }
+
     #[test]
     fn detail_follows_distance_with_hysteresis() {
         assert_eq!(wanted(3., TREE_RANGE, 2), 0);

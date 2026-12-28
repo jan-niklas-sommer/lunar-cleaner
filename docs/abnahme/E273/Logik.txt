@@ -1,0 +1,17 @@
+running 15 tests
+test actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth ... ok
+test fleet::tests::garage_never_skips_an_upgrade_or_refills_a_repeat_purchase ... ok
+test fleet::tests::seat_mode_and_beam_axis_are_independent_of_camera ... ok
+test fleet::tests::shared_heat_never_exceeds_one_budget_or_pays_a_clear_disc ... ok
+test fleet::tests::vehicle_pulse_on_a_shared_surface_survives_reload ... ok
+test fleet_profiles::tests::one_budget_and_separate_energy_costs ... ok
+test fleet_profiles::tests::rejects_missing_extra_or_impossible_stages ... ok
+test preview_economy::tests::breath_reference_first_impulse_and_cooldown ... ok
+test preview_economy::tests::explicit_and_continuous_cadence_match_frame_partitions ... ok
+test preview_economy::tests::invalid_config_reports_named_value ... ok
+test preview_economy::tests::missed_reach_no_bank_and_catchup_bounded ... ok
+test preview_economy::tests::persisted_economy_restores_only_valid_booked_state_and_no_free_pulse ... ok
+test preview_economy::tests::receipts_purchases_and_projectile_rejection ... ok
+test preview_economy::tests::server_profile_is_owned_supported_and_exact_cadence ... ok
+test preview_economy::tests::tools_keep_their_own_clock_in_air_and_stop_immediately_in_menus ... ok
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 123 filtered out; finished in 9.48s
