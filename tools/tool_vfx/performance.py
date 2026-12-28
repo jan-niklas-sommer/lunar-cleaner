@@ -49,7 +49,7 @@ def stats(values):
     return (len(values), *(f"{v:.4f}" for v in (statistics.median(ordered), p95, ordered[-1])))
 
 
-def capture(path, quality, hit):
+def capture(path, quality, hit, paired=False):
     log = Path(f"{path}.log").read_text(encoding="utf-8-sig")
     err = Path(f"{path}.err").read_text(encoding="utf-8-sig")
     require(err.strip() and not re.search(r"\bERROR\b|panicked at|fatal runtime error", err + log),
@@ -88,7 +88,17 @@ def capture(path, quality, hit):
                     f"{path}: invalid ground interval {tick}")
             intervals[int(tick)] = float(ms)
     groups = {"all": frames}
-    if not hit:
+    if paired:
+        # Keep the last ten samples of each half, away from switches
+        # and the asynchronous timestamp readback near a transition.
+        groups = {"hidden": [], "draw": []}
+        for tick, tool, phase, active, wall, gpu in frames:
+            if phase % (SPAN // 2) not in range(13, 23):
+                continue
+            hidden = ((tick-WARMUP) // SPAN) % 2 == phase // (SPAN // 2)
+            require(hidden == (active == 0), f"{path}: unexpected visibility on tick {tick}")
+            groups["hidden" if hidden else "draw"].append((tick, tool, phase, active, wall, gpu))
+    elif not hit:
         groups["stable"] = [f for f in frames[SPAN * len(CYCLE):]
                             if 13 <= f[2] <= 22 or 37 <= f[2] <= 42]
         require(all((f[3] > 0) == (quality != "Off") for f in groups["stable"]),
@@ -99,8 +109,8 @@ def capture(path, quality, hit):
         gpu = [f[5] for f in subset if f[5] != -1]
         peak = max(subset, key=lambda f: f[4])
         require(len(gpu) * 2 > len(subset), f"{path}: insufficient GPU coverage ({window})")
-        require(quality == "Off" or any(f[3] for f in subset), f"{path}: no active VFX")
-        rows.append(("bench_hit" if hit else "bench", quality, window,
+        require(window == "hidden" or quality == "Off" or any(f[3] for f in subset), f"{path}: no active VFX")
+        rows.append(("bench_pair" if paired else "bench_hit" if hit else "bench", quality, window,
                      *stats(gpu), *stats([f[4] for f in subset]), peak[0], peak[1],
                      f"{intervals[peak[0]]:.4f}" if hit else "-",
                      max(f[3] for f in subset), *mem, area, balance, revision,
@@ -112,6 +122,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("off", "low", "high", "hit-off", "hit-high"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--pair", type=Path, help="Optional same-process High draw comparison")
     args = parser.parse_args()
     rows = []
     try:
@@ -121,6 +132,10 @@ def main():
                 result, summary = capture(path, quality, hit)
                 require(baseline is None or result == baseline, f"{path}: VFX_DONE or frost.bin differs from Off")
                 baseline = result
+                rows.extend(summary)
+            if args.pair and not hit:
+                paired, summary = capture(args.pair, "High", False, paired=True)
+                require(paired == baseline, f"{args.pair}: result differs from Off")
                 rows.extend(summary)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))

@@ -54,7 +54,7 @@ pub(super) fn install(app: &mut App) {
         "listen" | "film" | "bench_hit" | "switch" => (0..10).collect(),
         "shade" => (0..4).collect(),
         "depth" => (10..14).collect(),
-        "bench" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
+        "bench" | "bench_pair" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
         "shore" | "slope" | "wall" => vec![0, 2, 6, 8, 9],
         _ => panic!("Unknown FOREST_TOOL_REVIEW {route}"),
     };
@@ -65,6 +65,9 @@ pub(super) fn install(app: &mut App) {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1. / 30.,
         )));
+    }
+    if route == "bench_pair" {
+        app.add_systems(Update, alternate_visibility.after(super::Present));
     }
     if route == "bench_hit" {
         app.init_resource::<GroundWindow>().add_systems(
@@ -90,6 +93,20 @@ pub(super) fn install(app: &mut App) {
     .add_systems(Update, drive.after(crate::control).before(crate::warm))
     .add_systems(Last, capture)
     .add_systems(PostUpdate, hide_gameplay_hud_during_pose_samples);
+}
+
+// Separate actual draw cost from variations between process runs. Same
+// camera, pose, free aim, texture allocation and simulation for both halves.
+// Reverse the order every tool, so each tool gets both AB and BA blocks.
+fn alternate_visibility(review: Res<Review>, mut slots: Query<&mut Visibility, With<Slot>>) {
+    if let Some((_, t)) = review.shot() {
+        let block = (review.tick - WARMUP) / SPAN;
+        if block % 2 == t / (SPAN / 2) {
+            for mut slot in &mut slots {
+                slot.set_if_neq(Visibility::Hidden);
+            }
+        }
+    }
 }
 
 // This interval includes scheduling and any parallel work in the update
@@ -149,7 +166,7 @@ fn drive(
     let tool = &economy.tools()[id];
     control.capture = true;
     control.delay = 0.;
-    let bench = review.route == "bench";
+    let bench = matches!(review.route.as_str(), "bench" | "bench_pair");
     let switching = review.route == "switch";
     let miss = bench
         || if switching {
