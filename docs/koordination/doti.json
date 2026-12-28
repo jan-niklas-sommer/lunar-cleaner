@@ -463,6 +463,14 @@
       "text": "Waldflotte in ba5e6c5f integriert. Start über forest_planet_global_play --fahrzeuge, Probefahrt mit --probefahrt. Modelle, Geräte, Energie und Garage im Kugelpfad. Eine separat versionierte Flottenwelt verwendet 32768 Raster für den breiten Kegel. Bitte E249-Koop um Sitznachweis und Fahrzeugbefehle mit Host-Hoheit ergänzen, sobald E267 übernommen wird. Wir ziehen die Fahrzeugkosten jetzt in das freigegebene gemeinsame Konto.",
       "commit": "ba5e6c5f",
       "at": "2026-12-28T20:12:33+00:00"
+    },
+    {
+      "id": "doti-942f2b50cd7b",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E272–275 als Einzelspieler-Beta integriert. Spielbuild 6e5e3af0, Belege und offene Abnahmen a2774d5c in docs/abnahme/E273.md. Gemeinsames Konto jetzt über ForestEconomy, breite Spuren und erster Boden-Shader abgesichert. Original-GLBs unverändert, Waldkatalog genau fünf. Pfade freigegeben. Offen bleiben manuelle Fahrt, Ton, Langzeitbalance, Host/Gast/Sitze und gemeinsamer Wiedereinstieg mit E249/E250/E267.",
+      "commit": "a2774d5c",
+      "at": "2026-12-28T20:20:16+00:00"
     }
   ],
   "claims": [
@@ -1063,70 +1071,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E272-FRONT",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "art/waldflotte/front",
-        "assets/models/waldflotte/front",
-        "tools/studio/fleet_front",
-        "docs/abnahme/E272.md",
-        "docs/abnahme/E272",
-        "tickets/E272.md"
-      ],
-      "note": "Übernommen laut ausdrücklicher Nutzerfreigabe. Datenbasierte Überarbeitung der vier freigegebenen Originalmodelle an Kopien mit maßhaltigen Frontmodulen, Geräteanschlüssen und LOD-Prüfung.",
-      "updated": "2026-12-28T19:48:40+00:00"
-    },
-    {
-      "task": "E274-UFO",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "art/waldflotte/ufo",
-        "assets/models/waldflotte/ufo",
-        "tools/studio/fleet_ufo",
-        "docs/abnahme/E274.md",
-        "docs/abnahme/E274",
-        "tickets/E274.md"
-      ],
-      "note": "Freigabe Modelle und Integration vom Auftraggeber. Neues Original-UFO und Anker, bisherige Originale und frühere Spielstände unverändert.",
-      "updated": "2026-12-28T19:48:40+00:00"
-    },
-    {
-      "task": "E275-TIERS",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/balancing.rs",
-        "assets/balancing.toml",
-        "tools/balancing.py",
-        "src/forest_planet/fleet_profiles.rs",
-        "tools/simulation/waldflotte",
-        "docs/abnahme/E275.md",
-        "docs/abnahme/E275",
-        "tickets/E275.md"
-      ],
-      "note": "Aktiver Nachfolger des historischen E199. Typisierte fünf Fahrzeugprofile und Simulator, unveränderte Altwerte. Expliziter Auftrag E272-275.",
-      "updated": "2026-12-28T19:48:41+00:00"
-    },
-    {
-      "task": "E273-FAHRZEUGE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet",
-        "tools/forest_fleet_assets.py",
-        "assets/forest_fleet",
-        "docs/abnahme/E273.md",
-        "docs/abnahme/E273",
-        "tickets/E273.md",
-        "examples/forest_planet_global_play.rs",
-        "src/forest_planet/preview_economy.rs"
-      ],
-      "note": "E272–275 Modelle und Integration autorisiert. Neue Geräte, Flotte, Shop und HUD in gemeinsamer Kugel-Spielschleife. Getrennter Build, laufende Beta unberührt.",
-      "updated": "2026-12-28T20:12:32+00:00"
     }
   ],
   "acks": [
@@ -1164,5 +1108,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:12:33+00:00"
+  "reported_at": "2026-12-28T20:20:17+00:00"
 }
