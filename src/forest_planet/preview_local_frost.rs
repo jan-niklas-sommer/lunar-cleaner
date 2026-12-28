@@ -258,7 +258,7 @@ fn contact_asset(path: &AssetPath<'_>) -> ContactAsset {
             ContactAsset::Solid
         };
     }
-    if let Some(stem) = stem.strip_prefix("forest/nature/") {
+    if let Some(stem) = stem.strip_prefix("forest/claude/nature/") {
         return if matches!(
             stem,
             "conifers/pine_a"
@@ -372,6 +372,7 @@ fn localize_overlay_materials(
         let mut current = entity;
         let mut overlay = false;
         let mut tint = false;
+        let mut nature = false;
         let mut icicle = false;
         let mut authored_icicle = false;
         let mut canopy_anchor = false;
@@ -402,6 +403,7 @@ fn localize_overlay_materials(
                     || name == "Original Claude Homebase"
                 {
                     tint = true;
+                    nature = name.starts_with("Woodland ") || name.starts_with("Understory ");
                     break;
                 }
                 if let Some(stem) = name.strip_prefix("Village frost ") {
@@ -444,7 +446,7 @@ fn localize_overlay_materials(
                 let h = tint_materials.add(LocalTintMaterial {
                     base,
                     extension: LocalTintExtension {
-                        bounds: Vec4::new(HALF, 1., 0., 1. / SPAN),
+                        bounds: Vec4::new(HALF, 1., f32::from(nature), 1. / SPAN),
                         mask: state.handle.clone(),
                     },
                 });
@@ -539,7 +541,10 @@ fn localize_overlay_materials(
         }
         converted += 1;
     }
-    if converted > 0 || tinted > 0 {
+    // Nature detail switches tint a few meshes all the time; keep those quiet.
+    if tinted > 0 && converted == 0 {
+        debug!("FOREST_LOCAL_FROST tinted_primitives={tinted}");
+    } else if converted > 0 {
         info!(
             "FOREST_LOCAL_FROST converted_overlay_primitives={converted} tinted_primitives={tinted} shared_materials={}",
             state.materials.len() + state.tint_materials.len()
@@ -1216,7 +1221,7 @@ mod tests {
             ContactAsset::VillageFrost
         );
         assert_eq!(
-            classify("forest/nature/trees/birch_a_lod2.glb#Scene0"),
+            classify("forest/claude/nature/trees/birch_a_lod2.glb#Scene0"),
             ContactAsset::NatureSolid
         );
         assert_eq!(
@@ -1224,7 +1229,7 @@ mod tests {
             ContactAsset::Solid
         );
         assert_eq!(
-            classify("forest/nature/groundcover/models/grass_a_lod0.glb#Scene0"),
+            classify("forest/claude/nature/groundcover/models/grass_a_lod0.glb#Scene0"),
             ContactAsset::Other
         );
         assert_eq!(
@@ -1232,7 +1237,7 @@ mod tests {
             ContactAsset::Other
         );
         assert_eq!(
-            classify("forest/nature/trees/birch_a_lod0.glb#Mesh0"),
+            classify("forest/claude/nature/trees/birch_a_lod0.glb#Mesh0"),
             ContactAsset::Other
         );
         assert_eq!(

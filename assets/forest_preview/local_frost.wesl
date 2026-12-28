@@ -10,7 +10,7 @@ import bevy_pbr::decal::clustered::apply_decals;
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 
-// x = half size in metres; y = tint-only flag; z reserved; w = reciprocal full width.
+// x = half size in metres; y = tint-only flag; z = snow coat on vegetation; w = reciprocal full width.
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> frost_bounds: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var frost_mask: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var frost_sampler: sampler;
@@ -86,6 +86,16 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
         let layer = amount * min(0.34, (0.075 + 0.24 * up) * strength);
         input.material.base_color = vec4<f32>(mix(original, crystalline, layer), input.material.base_color.a);
         input.material.perceptual_roughness = mix(input.material.perceptual_roughness, mix(0.61, 0.73, density), layer);
+    }
+    if frost_bounds.z > 0.5 {
+        // Powder on whatever faces the sky, on the exact leaf of any detail
+        // level. The caps add thickness on top; both share the same mask.
+        let up = normalize(in.world_normal).y;
+        let drift = silver_region(world.xz * 1.7 + vec2<f32>(world.y * 1.3, 4.7));
+        let edge = mix(0.72, 0.34, drift);
+        let cover = amount * 0.92 * smoothstep(edge, edge + 0.22, up);
+        input.material.base_color = vec4<f32>(mix(input.material.base_color.rgb, vec3<f32>(0.87, 0.91, 0.95), cover), input.material.base_color.a);
+        input.material.perceptual_roughness = mix(input.material.perceptual_roughness, 0.95, cover);
     }
     apply_decals(&input);
     var out: FragmentOutput;
