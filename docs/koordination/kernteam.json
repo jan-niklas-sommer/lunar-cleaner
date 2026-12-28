@@ -591,6 +591,14 @@
       "text": "Beta target 20:30 confirmed. Local 0ea12347 native normal proof exit0 and true 0.009977 area, 34 impulses, purchase and cabin entered. Visual 4mm gaps identified; new conforming draft independently flat/slope zero gaps, fixing strict shared seam; 39 global frost CPU and 124 globe CPU green, native gate pending.",
       "commit": null,
       "at": "2026-12-28T18:43:46+00:00"
+    },
+    {
+      "id": "kernteam-5db8d6c20695",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Five remaining evening agents finished source; all six slots free, root integrating and running only sequential native beta probes. No E263 or Claude source touched. Native local seam fix pending visual; global new actual heat/buy proof prepared.",
+      "commit": null,
+      "at": "2026-12-28T18:47:26+00:00"
     }
   ],
   "claims": [
@@ -708,13 +716,13 @@
     },
     {
       "task": "E244-GLOBAL-VIDEO-PROBE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_global_probe.py"
       ],
-      "note": "Add independently fail-closed gameplay proof verifier for real sphere first heat, earned upgrade, 3 native screenshots; no source or GPU",
-      "updated": "2026-12-28T18:39:57+00:00"
+      "note": "db82b078 21/21 synthetic tests and prior actual E244 proof; strict new globe gameplay verifier",
+      "updated": "2026-12-28T18:47:24+00:00"
     },
     {
       "task": "E244-DECOR-RENDER",
@@ -738,13 +746,13 @@
     },
     {
       "task": "E247-GLOBAL-FROST-RENDER",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_render.rs"
       ],
-      "note": "Preserve API and refine global opaque contour bevel; tests and review using existing shared build cache only",
-      "updated": "2026-12-28T18:31:36+00:00"
+      "note": "52945273 8f99f18d 39/39 CPU; 0 hanging points/cracks in real spherical and cube-seam geometry, root native",
+      "updated": "2026-12-28T18:47:25+00:00"
     },
     {
       "task": "E247-GLOBAL-MOVEMENT",
@@ -768,13 +776,13 @@
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_micro_native.rs"
       ],
-      "note": "Native visual verification fixture for smooth local opaque snow, no GPU until root schedules",
-      "updated": "2026-12-28T18:31:33+00:00"
+      "note": "094cc980 31/31 CPU, measured 0 cracks flat/slope and adjacent seam, 15nm bound; native root gate pending",
+      "updated": "2026-12-28T18:47:20+00:00"
     },
     {
       "task": "E247-MICRO-PROOF-HARNESS",
@@ -838,23 +846,23 @@
     },
     {
       "task": "E247-LOCAL-CONTOUR-BIND",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_ground.rs"
       ],
-      "note": "Latest native local screenshot shows triangle cracks and faceted shoulder: fix shared-boundary tessellation/normal continuity without false reveal; local example stays Doti",
-      "updated": "2026-12-28T18:37:22+00:00"
+      "note": "f3a43d06 90c0b465 17/17 actual CPU; 0 cracks flat/slope 0.123um boundary; native root beta build compiling",
+      "updated": "2026-12-28T18:47:22+00:00"
     },
     {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs"
       ],
-      "note": "Doti released example 4cb90913; wire real spherical movement, heat/economy and snow, preserve new materials/decor",
-      "updated": "2026-12-28T18:31:32+00:00"
+      "note": "5696283c f44b76e7 124/124 full plus final ECS exact, native root verification pending",
+      "updated": "2026-12-28T18:47:23+00:00"
     },
     {
       "task": "E247-EVENING-PACKAGE-CHECK",
@@ -909,5 +917,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:43:46+00:00"
+  "reported_at": "2026-12-28T18:47:27+00:00"
 }
