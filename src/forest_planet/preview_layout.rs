@@ -524,6 +524,22 @@ fn can_place(patch: &Patch, x: f32, z: f32, pad: f32) -> bool {
 // deliberately not the Claude-material overlay. Buildings and service art
 // still use Claude's source, while every vegetation family uses its exact
 // original GLB and materials. No fallback to a different material source.
+fn model_root(assets: &AssetServer, path: String) -> WorldAssetRoot {
+    if std::env::var_os("FOREST_PROOF").is_some() {
+        static REPORTED: OnceLock<std::sync::Mutex<std::collections::BTreeSet<String>>> =
+            OnceLock::new();
+        if REPORTED
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap()
+            .insert(path.clone())
+        {
+            println!("FOREST_MATERIAL_MODEL path={path}");
+        }
+    }
+    WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
+}
+
 fn authored(assets: &AssetServer, stem: &str, lod: usize, frost: bool) -> WorldAssetRoot {
     let prefix = if stem.starts_with("supply/") || stem.starts_with("robots/") {
         "forest/claude/infrastructure"
@@ -532,11 +548,11 @@ fn authored(assets: &AssetServer, stem: &str, lod: usize, frost: bool) -> WorldA
     };
     let suffix = if frost { "_frost" } else { "" };
     let path = format!("{prefix}/{stem}{suffix}_lod{lod}.glb");
-    WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
+    model_root(assets, path)
 }
 fn approved_nature(assets: &AssetServer, stem: &str, lod: usize) -> WorldAssetRoot {
     let path = format!("forest/nature/{stem}_lod{lod}.glb");
-    WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
+    model_root(assets, path)
 }
 fn spawn_pair(
     commands: &mut Commands,
@@ -1204,6 +1220,68 @@ fn habitat_plan(
     plants
 }
 
+// Match StoneDark and the 1.5 m box projection in Claude's texturen/auflegen.py.
+// Bake UVs before tangent generation. Preserve the existing dimensions, vertex
+// positions, indices, and collision anchors, even on narrow approach steps.
+fn foundation_mesh(size: Vec3, origin: Vec3) -> Mesh {
+    use bevy::mesh::VertexAttributeValues::Float32x3;
+    let mut mesh = Mesh::from(Cuboid::from_size(size));
+    let (Some(Float32x3(points)), Some(Float32x3(normals))) = (
+        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+        mesh.attribute(Mesh::ATTRIBUTE_NORMAL),
+    ) else {
+        unreachable!("Bevy Cuboid positions and face normals")
+    };
+    let uv: Vec<[f32; 2]> = points
+        .iter()
+        .zip(normals)
+        .map(|(&vertex, normal)| {
+            let p = (Vec3::from_array(vertex) + origin) / 1.5;
+            if normal[1].abs() > 0.5 {
+                [p.x, p.z * normal[1]]
+            } else if normal[0].abs() > 0.5 {
+                [-p.z * normal[0], -p.y]
+            } else {
+                [p.x * normal[2], -p.y]
+            }
+        })
+        .collect();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
+    mesh.generate_tangents()
+        .expect("nondegenerate masonry faces");
+    mesh
+}
+
+fn foundation_material(assets: &AssetServer) -> StandardMaterial {
+    use bevy::image::{
+        ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+    };
+    let map = |name: &'static str, color: bool| -> Handle<Image> {
+        assets
+            .load_builder()
+            .with_settings(move |s: &mut ImageLoaderSettings| {
+                s.is_srgb = color;
+                s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                    address_mode_u: ImageAddressMode::Repeat,
+                    address_mode_v: ImageAddressMode::Repeat,
+                    ..ImageSamplerDescriptor::linear()
+                });
+            })
+            .load(name)
+    };
+    let orm = map("forest/claude/texturen/stein_orm.png", false);
+    StandardMaterial {
+        base_color: Color::linear_rgb(0.17216, 0.15943, 0.20685),
+        base_color_texture: Some(map("forest/claude/texturen/stein_basecolor.png", true)),
+        normal_map_texture: Some(map("forest/claude/texturen/stein_normal.png", false)),
+        occlusion_texture: Some(orm.clone()),
+        metallic_roughness_texture: Some(orm),
+        perceptual_roughness: 1.,
+        metallic: 0.,
+        ..default()
+    }
+}
+
 pub fn spawn_layout(
     commands: &mut Commands,
     assets: &AssetServer,
@@ -1222,15 +1300,8 @@ pub fn spawn_layout(
         metallic: 0.08,
         ..default()
     });
-    let pier_mesh = meshes.add(Cuboid::new(0.56, 1., 0.56));
-    let pier_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.34, 0.29, 0.24),
-        perceptual_roughness: 0.98,
-        ..default()
-    });
-
+    let pier_mat = materials.add(foundation_material(assets));
     let mut placed_cabins = Vec::new();
-    let step_mesh = meshes.add(Cuboid::new(1., 1., 1.));
     for (i, b) in BUILDINGS.iter().copied().enumerate() {
         let placement = cabin_data(b.model).map(|data| place_cabin(patch, b, data));
         let y = placement
@@ -1241,11 +1312,13 @@ pub fn spawn_layout(
                 let p = b.world((x0 + x1) * 0.5, (z0 + z1) * 0.5);
                 commands.spawn((
                     Name::new("Terraced cabin approach step"),
-                    Mesh3d(step_mesh.clone()),
+                    Mesh3d(meshes.add(foundation_mesh(
+                        Vec3::new(x1 - x0, y1 - y0, z1 - z0),
+                        Vec3::new(x0 + x1, y0 + y1, z0 + z1) * 0.5,
+                    ))),
                     MeshMaterial3d(pier_mat.clone()),
                     Transform::from_xyz(p.x, (y0 + y1) * 0.5, p.y)
-                        .with_rotation(Quat::from_rotation_y(b.yaw))
-                        .with_scale(Vec3::new(x1 - x0, y1 - y0, z1 - z0)),
+                        .with_rotation(Quat::from_rotation_y(b.yaw)),
                     Visibility::Inherited,
                 ));
                 habitat_decor.push((p, Vec2::new((x1 - x0) * 0.5, (z1 - z0) * 0.5).length()));
@@ -1288,10 +1361,12 @@ pub fn spawn_layout(
                     if gap > 0.16 {
                         commands.spawn((
                             Name::new("Masonry foundation support"),
-                            Mesh3d(pier_mesh.clone()),
+                            Mesh3d(meshes.add(foundation_mesh(
+                                Vec3::new(0.56, gap + 0.18, 0.56),
+                                Vec3::new(p.x, ground + (gap - 0.18) * 0.5, p.y),
+                            ))),
                             MeshMaterial3d(pier_mat.clone()),
                             Transform::from_xyz(p.x, ground + (gap - 0.18) * 0.5, p.y)
-                                .with_scale(Vec3::new(1., gap + 0.18, 1.))
                                 .with_rotation(Quat::from_rotation_y(b.yaw)),
                         ));
                     }
@@ -1825,6 +1900,35 @@ mod tests {
         }
         assert_eq!(routes, CABIN_DATA.len());
         println!("FOREST_CABIN_ROUTES_OK routes={routes} steps={steps}");
+    }
+
+    #[test]
+    fn masonry_uvs_are_metric_on_steps_and_piers() {
+        use bevy::mesh::VertexAttributeValues::{Float32x2, Float32x3};
+        for size in [Vec3::new(0.56, 1.23, 0.56), Vec3::new(2., 0.14, 0.34)] {
+            let mesh = foundation_mesh(size, Vec3::new(3., 1., -8.));
+            assert!(mesh.contains_attribute(Mesh::ATTRIBUTE_TANGENT));
+            let Some(Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+                panic!()
+            };
+            let Some(Float32x2(uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+                panic!()
+            };
+            for tri in mesh
+                .indices()
+                .unwrap()
+                .iter()
+                .collect::<Vec<_>>()
+                .chunks_exact(3)
+            {
+                for i in 0..3 {
+                    let (a, b) = (tri[i], tri[(i + 1) % 3]);
+                    let metres = Vec3::from(p[a]).distance(Vec3::from(p[b]));
+                    let period = Vec2::from(uv[a]).distance(Vec2::from(uv[b]));
+                    assert!((metres - 1.5 * period).abs() < 1e-5);
+                }
+            }
+        }
     }
 
     #[test]
