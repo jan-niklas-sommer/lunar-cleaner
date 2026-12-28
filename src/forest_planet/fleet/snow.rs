@@ -6,6 +6,31 @@ use bevy::{
     mesh::VertexAttributeValues,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
 };
+/// Render address index, bounded by the streaming grid (6 * side²) even
+/// for a fully thawed planet. No coverage/area values live in this index.
+/// A tile can straddle chunk boundaries. Test all four corners, nudged
+/// outward by one canonical scalar cell to cover seams on adjoining faces.
+pub(crate) fn remember(
+    chunks: &mut BTreeSet<ChunkId>,
+    frost: &FrostSurface,
+    grid: streaming::ChunkGrid,
+    tiles: &[thaw::FrostTileSnapshot],
+) -> Result<(), String> {
+    let scale = 2. / f64::from(frost.face_resolution());
+    let edge = f64::from(frost.tile_edge());
+    for tile in tiles {
+        let k = tile.key;
+        let x = f64::from(k.x) * edge;
+        let y = f64::from(k.y) * edge;
+        for u in [x - 1., x + edge + 1.] {
+            for v in [y - 1., y + edge + 1.] {
+                let q = k.face.direction(u * scale - 1., v * scale - 1.);
+                chunks.insert(grid.cell_for(q).ok_or("Ungültige Adresse der Schneespur")?);
+            }
+        }
+    }
+    Ok(())
+}
 pub(crate) fn mask(
     mesh: &mut Mesh,
     images: &mut Assets<Image>,

@@ -103,14 +103,9 @@ pub(super) fn restore(f: &mut Fleet, play: &mut GlobePlay) -> Result<(), String>
     if !thawed.is_finite() || (save.paid_area_m2 - thawed).abs() > tolerance {
         return Err("Bezahlte Fläche und Schneedecke stimmen nicht überein".into());
     }
-    let dirty = DirtyFrostTiles::from_delta(&ThawDelta {
-        version: save.frost.version,
-        radius_m: save.frost.radius_m,
-        face_resolution: save.frost.face_resolution,
-        changed_tiles: save.frost.tiles,
-        changed_cells: 0,
-        newly_thawed_m2: 0.0,
-    })?;
+    let grid = streaming::ChunkGrid::new(streaming::StreamingSettings::default().graph_face_side)?;
+    let mut coverage = BTreeSet::new();
+    remember(&mut coverage, &frost, grid, &save.frost.tiles)?;
     play.economy.restore_persisted_state(
         save.paid_area_m2,
         save.tools_spent,
@@ -118,7 +113,7 @@ pub(super) fn restore(f: &mut Fleet, play: &mut GlobePlay) -> Result<(), String>
         save.selected_tool,
     )?;
     play.frost = frost;
-    play.dirty = Some(dirty);
+    play.coverage = Some(coverage);
     f.garage = save.garage;
     f.index = None;
     f.driven = false;

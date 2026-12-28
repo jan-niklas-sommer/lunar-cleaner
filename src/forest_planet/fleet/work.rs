@@ -205,6 +205,9 @@ impl Garage {
         i: usize,
         dt: f64,
     ) -> Result<(), String> {
+        if !dt.is_finite() || dt < 0. || !self.owned.get(i).copied().unwrap_or(false) {
+            return Err("Ungültiger Ladevorgang".into());
+        }
         let p = &profiles.tiers[i];
         let need = (p.capacity_kwh - self.battery[i]).max(0.);
         if need <= f64::EPSILON {
