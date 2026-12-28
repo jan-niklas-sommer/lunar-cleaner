@@ -2,6 +2,11 @@
 //! entry point. Mutually exclusive Solo / Host / Guest authorities, one player
 //! controller, one shared checkpoint. No component registration, second game
 //! mode, renderer, fake transport pose, fleet migration, or bonus payments.
+// Share the actual dispatcher source even in historical standalone examples
+// which do not import a top-level global_object_heat module. No state owned
+// by this module; the only authority lives in SessionAuthority below.
+#[path = "global_object_heat.rs"]
+mod object_heat_dispatch;
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
@@ -12,7 +17,8 @@ use crate::{
         HostFrameResult, HostView, TrustedGuestView,
     },
     global_gameplay_runtime::{
-        GlobalGameplayRuntime, RuntimeInput, RuntimeTick, ShopAction, ShopOutcome,
+        GlobalGameplayRuntime, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
+        RuntimeTick, ShopAction, ShopOutcome,
     },
     global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
     global_object_frost::{GlobalObjectMarks, GroundWitness, ObjectMarkResult},
@@ -33,6 +39,10 @@ use crate::{
 use bevy::{
     math::DVec3,
     prelude::{Resource, World},
+};
+pub use object_heat_dispatch::HeatTarget as SessionHeatTarget;
+use object_heat_dispatch::{
+    BodyHeatAim, PulseOutcome, dispatch_consumed_pulse, resolve_heat_target,
 };
 use std::{
     net::SocketAddrV4,
@@ -157,6 +167,18 @@ pub struct SessionTick {
     /// A post-receipt observer/ledger failure cannot undo paid authoritative
     /// thaw. Return the actual resulting frame, stop all future gameplay/save.
     pub authority_fault: Option<String>,
+}
+
+/// Same authoritative solo session tick plus exact visible object-pulse
+/// outcomes. Presentation may inspect changed marks; those are never paid
+/// ground receipts and never enter the story's area/source frontier.
+#[derive(Debug)]
+pub struct SessionSceneTick {
+    pub session: SessionTick,
+    pub target: Option<SessionHeatTarget>,
+    pub object_outcomes: Vec<ObjectMarkResult>,
+    pub consumed_pulses: usize,
+    pub no_change_pulses: usize,
 }
 
 /// Bevy entry installs this ONE Resource and calls tick once in the existing
@@ -529,6 +551,148 @@ impl GlobalSessionBridge {
         }
     }
 
+    fn validate_frame(&self, terrain: &ForestTerrain, dt_s: f64) -> Result<(), String> {
+        if let Some(e) = &self.fault {
+            return Err(format!("global session stopped after authority fault: {e}"));
+        }
+        if !dt_s.is_finite() || dt_s < 0. {
+            return Err("invalid global session frame time".into());
+        }
+        let frozen = self.profile.identity();
+        if terrain.seed() != frozen.seed
+            || terrain.radius_m().to_bits() != frozen.radius_m.to_bits()
+            || crate::save::FrozenTerrainSettings::from(terrain.settings()) != frozen.terrain
+        {
+            return Err("foreign session terrain profile".into());
+        }
+        Ok(())
+    }
+
+    /// Actual unified Solo scene boundary. The caller supplies the current
+    /// propagated native scene query and frame, not a purported hit, camera,
+    /// budget or cooldown. This invokes the one existing runtime cadence and
+    /// dispatcher using precisely the private authority's FrostSurface,
+    /// Economy and ObjectMarks. No other mutable marks/wallet are returned.
+    /// Host must wait for its own transport-authority consumed-pulse hook;
+    /// guests cannot mutate any of these resources. Existing `tick` remains
+    /// compatible for the ground-only host/guest/older fixture paths.
+    pub fn tick_solo_scene(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<SessionSceneTick, String> {
+        self.validate_frame(terrain, dt_s)?;
+        let SessionAuthority::Solo {
+            frost,
+            economy,
+            story,
+            marks,
+        } = &mut self.authority
+        else {
+            return Err("scene heat is currently bound only to the solo authority; host/guest use the existing transport cadence".into());
+        };
+        let mut outcomes = Vec::new();
+        let mut fault = None;
+        let mut paid = economy.area();
+        let body = |a: crate::global_gameplay_runtime::RuntimeHeatAim| BodyHeatAim {
+            frame,
+            origin: a.camera.origin_body,
+            forward: a.camera.forward,
+            eye_height_m: a.floor_eye_height_m(),
+        };
+        let dispatched = self.runtime.tick_dispatched(
+            terrain,
+            support,
+            frost,
+            economy,
+            input.local,
+            dt_s,
+            obstacle,
+            |f, e, a| {
+                let target = resolve_heat_target(
+                    world,
+                    scene,
+                    terrain,
+                    f,
+                    e.selected(),
+                    body(a),
+                    a.snow_depth_m,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+                let ground_contact = match target {
+                    SessionHeatTarget::Ground(g) | SessionHeatTarget::ExposedGround(g) => Some(g),
+                    _ => None,
+                };
+                Ok(RuntimeResolvedTarget {
+                    target,
+                    eligible: target.eligible(),
+                    ground_contact,
+                })
+            },
+            |f, e, a, p| {
+                let result = dispatch_consumed_pulse(
+                    world,
+                    scene,
+                    terrain,
+                    f,
+                    e,
+                    marks,
+                    body(a),
+                    a.snow_depth_m,
+                    p,
+                )
+                .map_err(|e| format!("{e:?}"))?;
+                Ok(match result {
+                    PulseOutcome::Ground(r) => RuntimeRoutedPulse::Ground(r),
+                    PulseOutcome::Object(r) => RuntimeRoutedPulse::Object(r),
+                    PulseOutcome::NoChange(t) => RuntimeRoutedPulse::NoChange(t),
+                })
+            },
+            |after, receipt| {
+                paid += receipt.delta.newly_thawed_m2;
+                if fault.is_some() {
+                    return;
+                }
+                match story.next_source_sequence().and_then(|sequence| {
+                    story.accept_global_receipt_with_frontier(sequence, after, receipt, paid)
+                }) {
+                    Ok(outcome) => outcomes.push(outcome),
+                    Err(e) => fault = Some(e.to_string()),
+                }
+            },
+        )?;
+        if fault.is_none() {
+            if let Err(e) = story.validate_confirmed_area(economy.area()) {
+                fault = Some(e.to_string());
+            }
+        }
+        let runtime = dispatched.runtime;
+        let session = SessionTick {
+            movement: runtime.movement,
+            camera: runtime.camera,
+            grounded_distance_m: runtime.grounded_distance_m,
+            authority: SessionFrameAuthority::Solo(runtime),
+            story_outcomes: outcomes,
+            authority_fault: fault.clone(),
+        };
+        if fault.is_some() {
+            self.fault = fault;
+        }
+        Ok(SessionSceneTick {
+            session,
+            target: dispatched.target,
+            object_outcomes: dispatched.object_outcomes,
+            consumed_pulses: dispatched.consumed_pulses,
+            no_change_pulses: dispatched.no_change_pulses,
+        })
+    }
+
     /// Native simulation boundary. Solo calls real GlobalGameplayRuntime once;
     /// host / guest use its movement-only path, not its solo thaw/economy path.
     /// The one host transport then authorizes, applies and pays deltas exactly
@@ -543,19 +707,7 @@ impl GlobalSessionBridge {
         mut obstacle: impl FnMut(DVec3, f64) -> bool,
         mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
     ) -> Result<SessionTick, String> {
-        if let Some(e) = &self.fault {
-            return Err(format!("global session stopped after authority fault: {e}"));
-        }
-        if !dt_s.is_finite() || dt_s < 0. {
-            return Err("invalid global session frame time".into());
-        }
-        let frozen = self.profile.identity();
-        if terrain.seed() != frozen.seed
-            || terrain.radius_m().to_bits() != frozen.radius_m.to_bits()
-            || crate::save::FrozenTerrainSettings::from(terrain.settings()) != frozen.terrain
-        {
-            return Err("foreign session terrain profile".into());
-        }
+        self.validate_frame(terrain, dt_s)?;
         let mut outcomes = Vec::new();
         let mut fault = None;
         let frame = match &mut self.authority {
