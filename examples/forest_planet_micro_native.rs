@@ -24,10 +24,10 @@ use bevy::{
 };
 use preview_economy::ForestEconomy;
 use preview_micro_contour::{
-    ContourChart, ContourCorner, ContourMesh, ContourSupport, build_micro_contour,
+    ContourChart, ContourCorner, ContourError, ContourMesh, ContourSupport, build_micro_contour,
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 use terrain::{ForestTerrain, WaterKind};
@@ -343,7 +343,7 @@ fn support_weights(s: &ContourSupport, p: Vec2) -> [f32; 4] {
         [0., 1. - q.y, 1. - q.x, q.x + q.y - 1.]
     }
 }
-fn bevel_contour(
+fn legacy_bevel_contour(
     mask: &FrostSurface,
     site: &Site,
     shown: &BTreeMap<FrostCell, u8>,
@@ -451,7 +451,262 @@ fn bevel_contour(
     }
     out
 }
-fn contour(mask: &FrostSurface, site: &Site, halfway: bool) -> ContourMesh {
+// Mirror the production f3a43d06 second pass in this independent fixture.
+// A single support tile needs no cross-tile border union; the same index
+// welds every projected point, including merged rectangle boundaries.
+const CONFORM_BIN: f32 = 0.05;
+const CONFORM_MAX_LEAVES: usize = 65_536;
+const CONFORM_MAX_PROBES: usize = 8_000_000;
+struct ContourPlan {
+    metadata: ContourMesh,
+    leaves: Vec<[Vec2; 3]>,
+}
+fn contour_bin(p: Vec2) -> (i32, i32) {
+    let q = (p / CONFORM_BIN).floor().as_ivec2();
+    (q.x, q.y)
+}
+fn point_key(p: Vec2) -> (u32, u32) {
+    // Both signs of zero denote the identical chart location.
+    let bits = |v: f32| if v == 0. { 0 } else { v.to_bits() };
+    (bits(p.x), bits(p.y))
+}
+fn orient(a: Vec2, b: Vec2, c: Vec2) -> f64 {
+    (b.as_dvec2() - a.as_dvec2()).perp_dot(c.as_dvec2() - a.as_dvec2())
+}
+fn plan_contour(
+    site: &Site,
+    field: &BevelField,
+    geometry: ContourMesh,
+) -> Result<ContourPlan, ContourError> {
+    let mut leaves = Vec::new();
+    let xy = |i: u32| Vec2::from_array(geometry.uv[i as usize]) * 4.;
+    let surface_normal = |p: Vec2| support_at(&site.support, p.as_dvec2()).1;
+    for tri in geometry.indices.chunks_exact(3) {
+        let ps = [xy(tri[0]), xy(tri[1]), xy(tri[2])];
+        if tri.iter().any(|&i| {
+            Vec3::from_array(geometry.normals[i as usize]).dot(surface_normal(xy(i))) < 0.7
+        }) {
+            continue;
+        }
+        let mut stack = vec![(ps, 0u8)];
+        while let Some((p, level)) = stack.pop() {
+            if leaves.len() + stack.len() >= CONFORM_MAX_LEAVES {
+                return Err(ContourError::WorkLimit);
+            }
+            if orient(p[0], p[1], p[2]).abs() < 1e-12 {
+                continue;
+            }
+            let lengths = [
+                p[0].distance_squared(p[1]),
+                p[1].distance_squared(p[2]),
+                p[2].distance_squared(p[0]),
+            ];
+            let j = (0..3)
+                .max_by(|&a, &b| lengths[a].total_cmp(&lengths[b]))
+                .unwrap();
+            if lengths[j] <= BEVEL_MAX_EDGE * BEVEL_MAX_EDGE || level >= 14 || !field.influenced(p)
+            {
+                leaves.push(p);
+                continue;
+            }
+            let (a, b, c) = (j, (j + 1) % 3, (j + 2) % 3);
+            let m = (p[a] + p[b]) * 0.5;
+            if m == p[a] || m == p[b] {
+                leaves.push(p);
+                continue;
+            }
+            stack.push(([p[a], m, p[c]], level + 1));
+            stack.push(([m, p[b], p[c]], level + 1));
+        }
+    }
+    Ok(ContourPlan {
+        metadata: ContourMesh {
+            clear_planar_m2: geometry.clear_planar_m2,
+            covered_planar_m2: geometry.covered_planar_m2,
+            scanned_cells: geometry.scanned_cells,
+            rectangles: geometry.rectangles,
+            ..Default::default()
+        },
+        leaves,
+    })
+}
+#[derive(Default)]
+struct ConformIndex {
+    bins: BTreeMap<(i32, i32), Vec<Vec2>>,
+}
+impl ConformIndex {
+    fn new(points: impl Iterator<Item = Vec2>) -> Self {
+        let mut result = Self::default();
+        let mut unique = BTreeSet::new();
+        for p in points {
+            if unique.insert(point_key(p)) {
+                result.bins.entry(contour_bin(p)).or_default().push(p);
+            }
+        }
+        result
+    }
+    // Use F64 segment projection. The scale-adaptive tolerance accounts for
+    // F32 UV quantization of exact projective cell boundaries and dyadic
+    // midpoints, not a visual-width expansion. Return the original shared
+    // point, never a separately projected/rounded copy on each side.
+    fn edge_points(&self, a: Vec2, b: Vec2, probes: &mut usize) -> Result<Vec<Vec2>, ContourError> {
+        let d = b.as_dvec2() - a.as_dvec2();
+        let len = d.length();
+        if len <= 1e-10 {
+            return Ok(vec![a]);
+        }
+        let eps = (a.abs().max(b.abs()).max_element() * f32::EPSILON * 2.).max(2e-7) as f64;
+        let lo = a.min(b) - Vec2::splat(eps as f32);
+        let hi = a.max(b) + Vec2::splat(eps as f32);
+        let (x0, y0) = contour_bin(lo);
+        let (x1, y1) = contour_bin(hi);
+        let mut on = vec![(0., a)];
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                for &p in self.bins.get(&(x, y)).into_iter().flatten() {
+                    *probes += 1;
+                    if *probes > CONFORM_MAX_PROBES {
+                        return Err(ContourError::WorkLimit);
+                    }
+                    if p == a || p == b {
+                        continue;
+                    }
+                    let from = p.as_dvec2() - a.as_dvec2();
+                    let t = from.dot(d) / (len * len);
+                    // Exclude points in the endpoint quantization envelope;
+                    // their exact endpoint is already shared and prevents
+                    // nearly coincident fan slivers.
+                    if t * len > eps && (1. - t) * len > eps && d.perp_dot(from).abs() <= eps * len
+                    {
+                        on.push((t, p));
+                    }
+                }
+            }
+        }
+        on.sort_unstable_by(|(a, pa), (b, pb)| {
+            a.total_cmp(b)
+                .then_with(|| point_key(*pa).cmp(&point_key(*pb)))
+        });
+        Ok(on.into_iter().map(|(_, p)| p).collect())
+    }
+}
+fn conforming_bevel_contour(
+    mask: &FrostSurface,
+    site: &Site,
+    shown: &BTreeMap<FrostCell, u8>,
+    geometry: ContourMesh,
+) -> Result<ContourMesh, ContourError> {
+    let field = BevelField::new(mask, site.chart, shown);
+    let ContourPlan {
+        metadata: mut out,
+        leaves,
+    } = plan_contour(site, &field, geometry)?;
+    if leaves.is_empty() {
+        return Ok(out);
+    }
+    let index = ConformIndex::new(leaves.iter().flatten().copied());
+    let s = &site.support;
+    let min = s.min.as_vec2();
+    let side = s.side as f32;
+    let max = min + Vec2::splat(side);
+    let surface_normal = |p: Vec2| support_at(s, p.as_dvec2()).1;
+    let coarse_edge = |p: Vec2| {
+        let q = p - min;
+        (s.coarse_edges[0] && q.x.abs() < 1e-5)
+            || (s.coarse_edges[1] && (q.x - side).abs() < 1e-5)
+            || (s.coarse_edges[2] && q.y.abs() < 1e-5)
+            || (s.coarse_edges[3] && (q.y - side).abs() < 1e-5)
+    };
+    let position_at = |p: Vec2| {
+        let p = p.clamp(min, max);
+        let w = support_weights(s, p);
+        if coarse_edge(p) {
+            s.corners.iter().zip(w).map(|(c, w)| c.coarse_top * w).sum()
+        } else {
+            let (base, normal) = support_at(s, p.as_dvec2());
+            let nominal = mask
+                .cell_at(ray(site.chart, p.as_dvec2()))
+                .map_or(255, |id| {
+                    shown
+                        .get(&id)
+                        .copied()
+                        .unwrap_or_else(|| mask.frost_cell(id).unwrap_or(255))
+                }) as f32
+                / 255.;
+            base + normal * (DEPTH * field.height(p, nominal))
+        }
+    };
+    let lighting_normal = |p: Vec2| {
+        let base = surface_normal(p);
+        if coarse_edge(p) {
+            return base;
+        }
+        let e = 0.004;
+        let dx = position_at(p + Vec2::X * e) - position_at(p - Vec2::X * e);
+        let dz = position_at(p + Vec2::Y * e) - position_at(p - Vec2::Y * e);
+        let mut n = dz.cross(dx).normalize_or_zero();
+        if n.dot(base) < 0. {
+            n = -n;
+        }
+        if n == Vec3::ZERO { base } else { n }
+    };
+    let mut vertices = BTreeMap::<(u32, u32), u32>::new();
+    let mut emit = |points: [Vec2; 3]| -> Result<(), ContourError> {
+        if orient(points[0], points[1], points[2]).abs() < 1e-12 {
+            return Ok(());
+        }
+        if out.indices.len() > 786_429 {
+            return Err(ContourError::WorkLimit);
+        }
+        for p in points {
+            let k = point_key(p);
+            let id = if let Some(&v) = vertices.get(&k) {
+                v
+            } else {
+                if out.positions.len() >= 262_144 {
+                    return Err(ContourError::WorkLimit);
+                }
+                let v = out.positions.len() as u32;
+                let w = support_weights(s, p);
+                out.positions.push(position_at(p).to_array());
+                out.normals.push(lighting_normal(p).to_array());
+                out.colours.push(
+                    s.corners
+                        .iter()
+                        .zip(w)
+                        .map(|(c, w)| c.colour * w)
+                        .sum::<Vec4>()
+                        .to_array(),
+                );
+                out.uv.push((p * 0.25).to_array());
+                vertices.insert(k, v);
+                v
+            };
+            out.indices.push(id);
+        }
+        Ok(())
+    };
+    let mut probes = 0;
+    for tri in leaves {
+        let mut boundary = Vec::new();
+        for i in 0..3 {
+            boundary.extend(index.edge_points(tri[i], tri[(i + 1) % 3], &mut probes)?);
+        }
+        if boundary.len() == 3 {
+            emit(tri)?;
+            continue;
+        }
+        let center = (tri[0] + tri[1] + tri[2]) / 3.;
+        for i in 0..boundary.len() {
+            let p = [center, boundary[i], boundary[(i + 1) % boundary.len()]];
+            if orient(p[0], p[1], p[2]) * orient(tri[0], tri[1], tri[2]) > 0. {
+                emit(p)?;
+            }
+        }
+    }
+    Ok(out)
+}
+fn contour_impl(mask: &FrostSurface, site: &Site, halfway: bool, legacy: bool) -> ContourMesh {
     let mut shown = BTreeMap::new();
     let g = build_micro_contour(mask, site.chart, &site.support, |id, canonical| {
         let depth = if halfway {
@@ -463,7 +718,14 @@ fn contour(mask: &FrostSurface, site: &Site, halfway: bool) -> ContourMesh {
         depth
     })
     .expect("actual exact micro contour geometry");
-    bevel_contour(mask, site, &shown, g)
+    if legacy {
+        legacy_bevel_contour(mask, site, &shown, g)
+    } else {
+        conforming_bevel_contour(mask, site, &shown, g).expect("bounded conforming bevel geometry")
+    }
+}
+fn contour(mask: &FrostSurface, site: &Site, halfway: bool) -> ContourMesh {
+    contour_impl(mask, site, halfway, false)
 }
 #[derive(Debug)]
 struct GeometryMetrics {
@@ -701,7 +963,13 @@ fn report_breath(terrain: &ForestTerrain, site: &Site, r: Receipt, g: &ContourMe
         m.opaque
     );
     report_bevel(terrain, site, g);
-    report_tjunction(site, g);
+    let junction = report_tjunction(site, g);
+    assert!(
+        junction.cracked_edges == 0
+            && junction.endpoint_mismatches == 0
+            && junction.max_gap_m <= CRACK_TOL_M,
+        "nonconforming render contour {junction:?}"
+    );
 }
 fn report_bevel(terrain: &ForestTerrain, site: &Site, g: &ContourMesh) {
     let m = measures(g, &site.support);
@@ -1168,6 +1436,38 @@ fn main() -> AppExit {
 mod tests {
     use super::*;
     #[test]
+    fn tjunction_detector_distinguishes_coplanar_and_disagreeing_edges() {
+        // Two triangles share a long horizontal edge in support charts. One
+        // side places an extra vertex on that edge. Flat interpolation is
+        // harmless; a raised hanging vertex creates a measured crack.
+        let mesh = |raise: f32| {
+            let p = [
+                [0., 0., 0.],
+                [1., 0., 0.],
+                [0.5, 0., 1.],
+                [0.5, raise, 0.],
+                [0.5, 0., -1.],
+            ];
+            ContourMesh {
+                positions: p.to_vec(),
+                uv: p.iter().map(|p| [p[0] * 0.25, p[2] * 0.25]).collect(),
+                indices: vec![0, 1, 2, 0, 4, 3, 3, 4, 1],
+                ..Default::default()
+            }
+        };
+        let flat = tjunction_metrics(&mesh(0.));
+        assert!(
+            flat.hanging_candidates > 0 && flat.cracked_edges == 0 && flat.max_gap_m <= CRACK_TOL_M
+        );
+        let raised = tjunction_metrics(&mesh(0.01));
+        assert!(raised.cracked_edges > 0 && (raised.max_gap_m - 0.01).abs() <= CRACK_TOL_M);
+        let mut endpoint = mesh(0.);
+        endpoint.positions.push([0., 0.025, 0.]);
+        endpoint.uv.push([0., 0.]);
+        let same_uv = tjunction_metrics(&endpoint);
+        assert!(same_uv.endpoint_mismatches > 0 && same_uv.max_gap_m >= 0.02499);
+    }
+    #[test]
     fn legacy_bevel_reproduces_measured_hanging_edge_crack() {
         let terrain = ForestTerrain::new(42, RADIUS).unwrap();
         let [flat, slope] = find_sites(&terrain);
@@ -1175,7 +1475,7 @@ mod tests {
         let mut mask = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
         for site in [&flat, &slope] {
             pulse(&mut mask, &mut economy, site, DVec2::ZERO);
-            let g = contour(&mask, site, false);
+            let g = contour_impl(&mask, site, false, true);
             let m = report_tjunction(site, &g);
             assert!(
                 m.cracked_edges > 0 && m.max_gap_m > CRACK_TOL_M,
