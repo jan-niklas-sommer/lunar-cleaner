@@ -112,7 +112,7 @@ fn setup_mask(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         TextureFormat::R8Unorm,
         RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
     );
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::nearest());
+    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::linear());
     commands.insert_resource(LocalFrostMask {
         handle: images.add(image),
         revision: 0,
@@ -133,7 +133,7 @@ fn rasterize(
 ) -> usize {
     let (xmin, zmin, xmax, zmax) =
         bounds.map_or((0, 0, MASK_SIDE - 1, MASK_SIDE - 1), |(lo, hi)| {
-            // Include an extra texel on all edges so nearest sampling cannot lose
+            // Include an extra texel on all edges so linear sampling cannot lose
             // a dirty cell at a quantization boundary.
             (
                 pixel_index(lo.x - STEP),
@@ -233,7 +233,7 @@ fn localize_overlay_materials(
             current = parent.parent();
         }
         // Authored hanging ice is animated on its actual anchor below, rather
-        // than dithered. It is intentionally excluded from the overlay shader.
+        // than faded as a surface. It is intentionally excluded from the overlay shader.
         if (!overlay && !tint) || icicle {
             commands.entity(entity).insert(ClassifiedFrostMesh);
             continue;
@@ -264,6 +264,11 @@ fn localize_overlay_materials(
             tinted += 1;
             continue;
         }
+        // Render the authored thin frost shell as an ordinary transparent PBR
+        // layer. It keeps depth-testing against the opaque, shadow-casting
+        // base roof, but never writes an opaque depth for partially melted
+        // fragments. Authored frost materials use opaque, single-sided meshes.
+        base.alpha_mode = AlphaMode::Blend;
         let handle = if let Some(h) = state.materials.get(&id) {
             h.clone()
         } else {
