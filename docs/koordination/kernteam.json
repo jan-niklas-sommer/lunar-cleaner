@@ -463,22 +463,6 @@
       "updated": "2026-12-27T14:22:55+00:00"
     },
     {
-      "task": "LIVE-TEXTURE-ASSET-V2",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "assets/nature/models",
-        "assets/models/home_base",
-        "assets/models/supply",
-        "assets/models/automation",
-        "assets/claude_cozy",
-        "docs/review/cozy-live/catalog",
-        "src/cozy_asset_catalog.rs"
-      ],
-      "note": "User requested isolated new Claude delivery import; canonical copies with correct relative texture paths, no source changes",
-      "updated": "2026-12-28T13:04:02+00:00"
-    },
-    {
       "task": "LIVE-TEXTURE-MIPS-V2",
       "slot": 2,
       "state": "working",
@@ -509,6 +493,23 @@
       ],
       "note": "Isolated marked local sandbox-only native blockhouse with provided collision data; no Doti-owned modifications or production bypass",
       "updated": "2026-12-28T13:04:04+00:00"
+    },
+    {
+      "task": "LIVE-TEXTURE-ASSET-V2",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "assets/nature/models",
+        "assets/nature/manifest.toml",
+        "assets/models/home_base",
+        "assets/models/supply",
+        "assets/models/automation",
+        "assets/claude_cozy",
+        "docs/review/cozy-live/catalog",
+        "src/cozy_asset_catalog.rs"
+      ],
+      "note": "User requested isolated new Claude delivery import; canonical copies with correct relative texture paths, nature runtime SHA only, no source changes",
+      "updated": "2026-12-28T13:05:46+00:00"
     }
   ],
   "acks": [
@@ -538,5 +539,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T13:04:04+00:00"
+  "reported_at": "2026-12-28T13:05:46+00:00"
 }
