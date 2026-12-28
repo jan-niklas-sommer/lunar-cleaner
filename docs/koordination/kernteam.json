@@ -538,13 +538,13 @@
     },
     {
       "task": "E248-REGION-ADAPTER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/receipt_regions.rs"
       ],
-      "note": "Independent geographic receipt-to-region area accounting, CPU only, cumulative exact partition",
-      "updated": "2026-12-28T16:03:46+00:00"
+      "note": "Six actual CPU tests including fine 412B theoretical cells without dense scan; runtime integration open",
+      "updated": "2026-12-28T16:14:06+00:00"
     },
     {
       "task": "E249-PREVIEW-PERSISTENCE",
@@ -625,6 +625,16 @@
       ],
       "note": "Update actual asset/wiring audit to fail closed under the new bounded native scheduler",
       "updated": "2026-12-28T16:13:28+00:00"
+    },
+    {
+      "task": "E248-STORY-ADAPTER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_story.rs"
+      ],
+      "note": "Native-facing exact progression and region receipt bridge; caller supplies tracked balance profile; no hardcoded reward values",
+      "updated": "2026-12-28T16:14:07+00:00"
     }
   ],
   "acks": [
@@ -657,5 +667,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:13:29+00:00"
+  "reported_at": "2026-12-28T16:14:07+00:00"
 }
