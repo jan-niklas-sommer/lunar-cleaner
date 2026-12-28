@@ -588,13 +588,13 @@
     },
     {
       "task": "E244-CHUNK-MESH",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_streaming_mesh.rs"
       ],
-      "note": "Independent static spherical terrain chunk geometry and actual mixed-LOD seam stitching; CPU native-facing mesh adapter",
-      "updated": "2026-12-28T16:09:29+00:00"
+      "note": "19 CPU terrain/mesh/LOD tests, native entity integration needed",
+      "updated": "2026-12-28T16:19:50+00:00"
     },
     {
       "task": "E244-WORLD-PLACEMENTS",
@@ -608,33 +608,33 @@
     },
     {
       "task": "E249-TRANSPORT-ADAPTER",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/transport.rs"
       ],
-      "note": "Versioned bounded forest snapshot/delta/commands transport envelope for existing network integration, real loopback CPU tests, no separate legacy transport changes",
-      "updated": "2026-12-28T16:10:20+00:00"
+      "note": "17 CPU tests, actual two localhost TCP/WebSockets, native runtime pending",
+      "updated": "2026-12-28T16:19:52+00:00"
     },
     {
       "task": "E247-AUDIO-AUDIT-ADAPTER",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_preview_audio_probe.py"
       ],
-      "note": "Update actual asset/wiring audit to fail closed under the new bounded native scheduler",
-      "updated": "2026-12-28T16:13:28+00:00"
+      "note": "7 harness tests and actual integrated asset/wiring audit; hearing gate remains",
+      "updated": "2026-12-28T16:19:53+00:00"
     },
     {
       "task": "E248-STORY-ADAPTER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_story.rs"
       ],
-      "note": "Native-facing exact progression and region receipt bridge; caller supplies tracked balance profile; no hardcoded reward values",
-      "updated": "2026-12-28T16:14:07+00:00"
+      "note": "3 CPU tests, checked receipt+story save contract",
+      "updated": "2026-12-28T16:19:51+00:00"
     },
     {
       "task": "E247-SCENE-CONTACT",
@@ -645,6 +645,36 @@
       ],
       "note": "Native Bevy actual decorative snow/solid scene mesh contacts for local fictional thaw interaction, CPU contract and typecheck",
       "updated": "2026-12-28T16:16:12+00:00"
+    },
+    {
+      "task": "E244-STREAM-RENDER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_streaming_render.rs"
+      ],
+      "note": "Native Bevy ECS installation/removal of bounded streamed actual earth/water chunk geometry, CPU and typecheck",
+      "updated": "2026-12-28T16:19:53+00:00"
+    },
+    {
+      "task": "E244-WORLD-SUPPORT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs"
+      ],
+      "note": "Actual authored dynamic global settlement support and collision adapter on immutable sphere, CPU",
+      "updated": "2026-12-28T16:19:54+00:00"
+    },
+    {
+      "task": "E249-PREVIEW-COOP",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs"
+      ],
+      "note": "Native-facing host/guest session adapter using existing verified local transport and host law; no old sessions or saves",
+      "updated": "2026-12-28T16:19:55+00:00"
     }
   ],
   "acks": [
@@ -677,5 +707,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:16:13+00:00"
+  "reported_at": "2026-12-28T16:19:56+00:00"
 }
