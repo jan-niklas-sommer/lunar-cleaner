@@ -3,7 +3,7 @@
 //! tunnels or external services. Native systems must supply *trusted* host-side
 //! visible contact/pose/equipment. Guest requests never set those.
 use super::{
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy, HeatPulse},
     preview_persistence::{self, LoadedPreview},
     replica::{
         AuthorizedThaw, CommandId, FrostGuest, FrostHost, GuestResult, HostResult, ReplicaDelta,
@@ -523,35 +523,95 @@ struct Gate {
     aim: Option<(PeerAim, f64)>,
     ready_s: f64,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeatRouteKind {
+    Ground,
+    Object,
+}
+/// Trusted per-operation geometry selection, not a decoded guest message.
+/// The exact tool and clock remain owned by this host. Only canonical ground
+/// may use the separately verified standing ground reach extension.
+#[derive(Clone, Copy, Debug)]
+pub struct RoutedPeerAim {
+    pub aim: PeerAim,
+    pub kind: HeatRouteKind,
+    pub permitted_reach_m: f64,
+}
+/// Constructed only after a new zero-area FrostHost operation and the existing
+/// accepted clock/ledger gate. Object owner gets no mutable Frost/Economy.
+#[derive(Clone, Copy, Debug)]
+pub struct AcceptedObjectPulse {
+    binding: SessionBinding,
+    sequence: u64,
+    aim: PeerAim,
+    pulse: HeatPulse,
+}
+impl AcceptedObjectPulse {
+    pub fn binding(&self) -> SessionBinding {
+        self.binding
+    }
+    pub fn sequence(&self) -> u64 {
+        self.sequence
+    }
+    pub fn aim(&self) -> PeerAim {
+        self.aim
+    }
+    pub fn pulse(&self) -> HeatPulse {
+        self.pulse
+    }
+}
+/// Host-owned scene router. `resolve` is read-only and sees no guest hint:
+/// the actual authenticated camera ray/geometry determines the route. It may
+/// run for a duplicate; `commit_object` runs only for a newly accepted
+/// object pulse. Caller revalidates exact current scene/contact and mutates
+/// only its canonical visual marks. Errors after acceptance are not rollback.
+pub trait RoutedHostHeat {
+    fn resolve(
+        &mut self,
+        binding: SessionBinding,
+        frost: &FrostSurface,
+        economy: &ForestEconomy,
+    ) -> Result<Option<RoutedPeerAim>, String>;
+    fn commit_object(
+        &mut self,
+        accepted: AcceptedObjectPulse,
+        frost: &FrostSurface,
+    ) -> Result<bool, String>;
+}
 struct Grant {
     heat: HostHeatGrant,
     step_s: f64,
     denial: Option<HeatDenial>,
+    object: Option<(PeerAim, HeatPulse)>,
 }
-fn gate_grant(
+fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
+    Grant {
+        heat: HostHeatGrant {
+            center: if unit(hint) { hint } else { DVec3::Y },
+            radius_m: 0.,
+            budget_m2: 0.,
+        },
+        step_s: 0.,
+        denial: Some(denial),
+        object: None,
+    }
+}
+fn grant_for_aim(
     gate: &Gate,
     now: f64,
     world_radius: f64,
     economy: &ForestEconomy,
     hint: DVec3,
+    aim: PeerAim,
+    routed: Option<(HeatRouteKind, f64)>,
 ) -> Grant {
-    let no = |denial| Grant {
-        heat: HostHeatGrant {
-            center: if unit(hint) { hint } else { DVec3::Y },
-            radius_m: 0.0,
-            budget_m2: 0.0,
-        },
-        step_s: 0.0,
-        denial: Some(denial),
-    };
-    let Some((aim, updated)) = gate.aim else {
-        return no(HeatDenial::NoTrustedContact);
-    };
-    if now - updated > MAX_AIM_AGE_S {
-        return no(HeatDenial::StalePose);
-    }
-    if !aim.visible_ground {
+    let no = |reason| denied(hint, reason);
+    let kind = routed.map_or(HeatRouteKind::Ground, |v| v.0);
+    if kind == HeatRouteKind::Ground && !aim.visible_ground {
         return no(HeatDenial::NotVisibleGround);
+    }
+    if kind == HeatRouteKind::Object && aim.visible_ground {
+        return no(HeatDenial::InvalidPose);
     }
     if !aim.eye_m.is_finite()
         || !aim.contact_m.is_finite()
@@ -560,11 +620,36 @@ fn gate_grant(
     {
         return no(HeatDenial::InvalidPose);
     }
+    if routed.is_some()
+        && aim
+            .contact_m
+            .try_normalize()
+            .is_none_or(|d| d.distance(aim.ground_direction) * world_radius > MAX_HINT_ERROR_M)
+    {
+        return no(HeatDenial::InvalidPose);
+    }
     let Some((pulse, step)) = economy.server_pulse_profile(aim.tool_index) else {
         return no(HeatDenial::UnownedTool);
     };
+    let base = f64::from(pulse.reach_m);
+    let reach = routed.map_or(base, |v| v.1);
+    // Ground-only trusted adapter may compute the existing close-gesture
+    // extension. Here also bound it by that canonical maximum (standing height
+    // 1.68m, crouch 0.43m); no object can receive the extended distance.
+    let max_reach = if kind == HeatRouteKind::Ground
+        && matches!(
+            economy.tools()[aim.tool_index].id.as_str(),
+            "atem" | "feuerstock"
+        ) {
+        (base + 1.25).hypot(1.25)
+    } else {
+        base
+    };
+    if !reach.is_finite() || reach <= 0. || reach > max_reach + 1e-7 {
+        return no(HeatDenial::OutOfReach);
+    }
     let distance = aim.eye_m.distance(aim.contact_m);
-    if !distance.is_finite() || distance > f64::from(pulse.reach_m) + 1e-7 {
+    if !distance.is_finite() || distance > reach + 1e-7 {
         return no(HeatDenial::OutOfReach);
     }
     if hint.distance(aim.ground_direction) * world_radius > MAX_HINT_ERROR_M {
@@ -579,15 +664,65 @@ fn gate_grant(
     {
         return no(HeatDenial::InvalidLedger);
     }
-    Grant {
-        heat: HostHeatGrant {
-            center: aim.ground_direction,
-            radius_m: f64::from(pulse.radius_m),
-            budget_m2: pulse.budget_m2,
-        },
-        step_s: step,
-        denial: None,
+    if kind == HeatRouteKind::Object {
+        Grant {
+            heat: HostHeatGrant {
+                center: aim.ground_direction,
+                radius_m: 0.,
+                budget_m2: 0.,
+            },
+            step_s: step,
+            denial: None,
+            object: Some((aim, pulse)),
+        }
+    } else {
+        Grant {
+            heat: HostHeatGrant {
+                center: aim.ground_direction,
+                radius_m: f64::from(pulse.radius_m),
+                budget_m2: pulse.budget_m2,
+            },
+            step_s: step,
+            denial: None,
+            object: None,
+        }
     }
+}
+fn gate_grant(
+    gate: &Gate,
+    now: f64,
+    world_radius: f64,
+    economy: &ForestEconomy,
+    hint: DVec3,
+) -> Grant {
+    let Some((aim, updated)) = gate.aim else {
+        return denied(hint, HeatDenial::NoTrustedContact);
+    };
+    if now - updated > MAX_AIM_AGE_S {
+        return denied(hint, HeatDenial::StalePose);
+    }
+    grant_for_aim(gate, now, world_radius, economy, hint, aim, None)
+}
+fn routed_grant(
+    gate: &Gate,
+    now: f64,
+    world_radius: f64,
+    economy: &ForestEconomy,
+    hint: DVec3,
+    route: Option<RoutedPeerAim>,
+) -> Grant {
+    let Some(route) = route else {
+        return denied(hint, HeatDenial::NoTrustedContact);
+    };
+    grant_for_aim(
+        gate,
+        now,
+        world_radius,
+        economy,
+        hint,
+        route.aim,
+        Some((route.kind, route.permitted_reach_m)),
+    )
 }
 // Freeze actual config identity for the running host, excluding legitimate
 // changes to ownership, selected tool, area and spending. Root must separately
@@ -622,6 +757,9 @@ pub struct HostAction {
     /// denials are accepted zero-area deltas to advance its command frontier.
     pub delta: Option<Arc<ReplicaDelta>>,
     pub credited_m2: f64,
+    /// A genuine accepted zero-area object pulse, distinct from a denied heat.
+    pub accepted_object: bool,
+    pub object_changed: bool,
     pub denial: Option<HeatDenial>,
     /// A transport failure never rolls back an already authoritative receipt.
     pub send_failure: Option<String>,
@@ -1069,6 +1207,8 @@ impl PreviewCoopHost {
         Ok(HostAction {
             delta: Some(delta),
             credited_m2: area,
+            accepted_object: grant.object.is_some(),
+            object_changed: false,
             denial: grant.denial,
             send_failure,
         })
@@ -1119,6 +1259,43 @@ impl PreviewCoopHost {
         }
     }
 
+    fn commit_routed_object(
+        &self,
+        action: &mut HostAction,
+        grant: &Grant,
+        router: &mut Option<&mut dyn RoutedHostHeat>,
+    ) -> Result<(), String> {
+        let Some((aim, pulse)) = grant.object else {
+            return Ok(());
+        };
+        let delta = action
+            .delta
+            .as_deref()
+            .ok_or("missing accepted object command")?;
+        if !action.accepted_object
+            || action.credited_m2 != 0.
+            || delta.frost.newly_thawed_m2 != 0.
+            || !delta.frost.changed_tiles.is_empty()
+        {
+            return Err("object command unexpectedly mutated ground ledger".into());
+        }
+        let binding = SessionBinding::new(delta.world, delta.accepted.peer, delta.accepted.session)
+            .map_err(error)?;
+        let accepted = AcceptedObjectPulse {
+            binding,
+            sequence: delta.accepted.sequence,
+            aim,
+            pulse,
+        };
+        // If this fails, the already accepted EMPTY command is not rolled back.
+        // Caller treats the error as authority fault; there is never a retry
+        // of a consumed visual pulse under that accepted command ID.
+        action.object_changed = router
+            .as_deref_mut()
+            .ok_or("missing object authority router")?
+            .commit_object(accepted, self.replica.surface())?;
+        Ok(())
+    }
     fn submit_local_inner(
         &mut self,
         economy: &mut ForestEconomy,
@@ -1133,10 +1310,45 @@ impl PreviewCoopHost {
             economy,
             hint,
         );
+        self.submit_local_grant(economy, grant, observe, &mut None)
+    }
+    /// Existing accepted local clock, but actual current scene resolver selects
+    /// Ground or Object. The host generates its own contact hint, never a guest
+    /// pose or mark claim. Callback invoked on accepted object pulse only.
+    pub fn submit_local_routed_observed(
+        &mut self,
+        economy: &mut ForestEconomy,
+        router: &mut dyn RoutedHostHeat,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Result<HostAction, String> {
+        self.assert_ledger(economy)?;
+        let binding =
+            SessionBinding::new(self.ticket.world, HOST_PEER, self.local_session).map_err(error)?;
+        let route = router.resolve(binding, self.replica.surface(), economy)?;
+        let hint = route.map_or(DVec3::Y, |r| r.aim.ground_direction);
+        let grant = routed_grant(
+            &self.local_gate,
+            self.clock_s,
+            self.replica.surface().radius_m(),
+            economy,
+            hint,
+            route,
+        );
+        self.submit_local_grant(economy, grant, &mut Some(&mut observe), &mut Some(router))
+    }
+    fn submit_local_grant(
+        &mut self,
+        economy: &mut ForestEconomy,
+        grant: Grant,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+        router: &mut Option<&mut dyn RoutedHostHeat>,
+    ) -> Result<HostAction, String> {
         if grant.denial.is_some() {
             return Ok(HostAction {
                 delta: None,
-                credited_m2: 0.0,
+                credited_m2: 0.,
+                accepted_object: false,
+                object_changed: false,
                 denial: grant.denial,
                 send_failure: None,
             });
@@ -1163,8 +1375,9 @@ impl PreviewCoopHost {
             return Err("Forest local command unexpectedly duplicated".into());
         };
         self.local_sequence = sequence;
-        let action = self.finish_accepted(delta, receipt, &grant, economy, HOST_PEER)?;
+        let mut action = self.finish_accepted(delta, receipt, &grant, economy, HOST_PEER)?;
         self.observe_accepted(&action, before, observe);
+        self.commit_routed_object(&mut action, &grant, router)?;
         Ok(action)
     }
     fn connected(&mut self, id: u64) -> Result<SessionBinding, String> {
@@ -1199,6 +1412,7 @@ impl PreviewCoopHost {
         bytes: &[u8],
         economy: &mut ForestEconomy,
         observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+        router: &mut Option<&mut dyn RoutedHostHeat>,
     ) -> Result<Option<HostEvent>, String> {
         let Some((active, binding)) = self.active else {
             return Ok(None);
@@ -1244,13 +1458,35 @@ impl PreviewCoopHost {
                 target_direction, ..
             }) => {
                 self.assert_ledger(economy)?;
-                let grant = gate_grant(
-                    &self.guest_gate,
-                    self.clock_s,
-                    self.replica.surface().radius_m(),
-                    economy,
-                    DVec3::from_array(target_direction),
-                );
+                let hint = DVec3::from_array(target_direction);
+                let mut resolution_error = None;
+                let grant = if let Some(router) = router.as_deref_mut() {
+                    match router.resolve(binding, self.replica.surface(), economy) {
+                        Ok(route) => routed_grant(
+                            &self.guest_gate,
+                            self.clock_s,
+                            self.replica.surface().radius_m(),
+                            economy,
+                            hint,
+                            route,
+                        ),
+                        Err(e) => {
+                            // An already accepted retry still gets its existing
+                            // authoritative ACK even if current scene is gone.
+                            // New commands fail closed and never grant a mark.
+                            resolution_error = Some(e);
+                            denied(hint, HeatDenial::InvalidPose)
+                        }
+                    }
+                } else {
+                    gate_grant(
+                        &self.guest_gate,
+                        self.clock_s,
+                        self.replica.surface().radius_m(),
+                        economy,
+                        hint,
+                    )
+                };
                 // The verified request only gets the host-calculated values.
                 let command = request
                     .authorize_heat(|_, _| Ok(grant.heat))
@@ -1260,9 +1496,13 @@ impl PreviewCoopHost {
                     .map_err(replica_error)?;
                 match result {
                     HostResult::Accepted { delta, receipt } => {
-                        let action =
+                        let mut action =
                             self.finish_accepted(delta, receipt, &grant, economy, GUEST_PEER)?;
                         self.observe_accepted(&action, before, observe);
+                        if let Some(e) = resolution_error {
+                            return Err(e);
+                        }
+                        self.commit_routed_object(&mut action, &grant, router)?;
                         Ok(Some(HostEvent::Heat(action)))
                     }
                     HostResult::Duplicate { accepted_through } => {
@@ -1281,7 +1521,7 @@ impl PreviewCoopHost {
     /// and bytes per tick (one large bounded snapshot/recovery is indivisible
     /// until streaming is implemented). Server time is trusted local dt only.
     pub fn poll(&mut self, dt_s: f64, economy: &mut ForestEconomy) -> Vec<HostEvent> {
-        self.poll_inner(dt_s, economy, &mut None)
+        self.poll_inner(dt_s, economy, &mut None, &mut None)
     }
 
     /// In a batched socket poll this observer runs synchronously for each
@@ -1294,14 +1534,27 @@ impl PreviewCoopHost {
         economy: &mut ForestEconomy,
         mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
     ) -> Vec<HostEvent> {
-        self.poll_inner(dt_s, economy, &mut Some(&mut observe))
+        self.poll_inner(dt_s, economy, &mut Some(&mut observe), &mut None)
     }
 
+    /// Authenticated routed heat uses exactly the existing clock, sequences,
+    /// and one reliable socket poll. The resolver is invoked for each decoded
+    /// heat intent on the current host surface; it never receives the hint.
+    pub fn poll_routed_observed(
+        &mut self,
+        dt_s: f64,
+        economy: &mut ForestEconomy,
+        router: &mut dyn RoutedHostHeat,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Vec<HostEvent> {
+        self.poll_inner(dt_s, economy, &mut Some(&mut observe), &mut Some(router))
+    }
     fn poll_inner(
         &mut self,
         dt_s: f64,
         economy: &mut ForestEconomy,
         observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+        router: &mut Option<&mut dyn RoutedHostHeat>,
     ) -> Vec<HostEvent> {
         let mut events = Vec::new();
         if !dt_s.is_finite() || dt_s < 0.0 || !(self.clock_s + dt_s).is_finite() {
@@ -1332,7 +1585,7 @@ impl PreviewCoopHost {
                 },
                 NetEvent::Packet(id, frame) => {
                     bytes += frame.size;
-                    match self.incoming(id, &frame.bytes, economy, observe) {
+                    match self.incoming(id, &frame.bytes, economy, observe, router) {
                         Ok(Some(event)) => events.push(event),
                         Ok(None) => {}
                         Err(e) => {
