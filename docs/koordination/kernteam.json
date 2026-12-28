@@ -1103,6 +1103,14 @@
       "text": "Owner explicitly confirmed 18:23 volumetric/textured tree bank art/claude-cozy/nature at 0f0f728d. E286 exact 13 tree families now staged into canonical forest/nature aliases, no old trees or duplicate tree rows in testfield. Production forest packager still has original-source default; use confirmed bank and exact real geometry for future tree support, avoid competing production edits.",
       "commit": "c7f5fbd6",
       "at": "2026-12-28T22:25:48+00:00"
+    },
+    {
+      "id": "kernteam-e8d45723ed1f",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Feierabend Lasse: all six core and six Doti slots free; E286 fixed testfield and newest high-detail trees on Main; exact evening handoff docs/koordination/feierabend-2026-12-28.md. E249 preserved remote feature branches; no new work tonight.",
+      "commit": null,
+      "at": "2026-12-28T22:43:28+00:00"
     }
   ],
   "claims": [
@@ -1251,8 +1259,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Actual combined solo/host GLB TCP save/rejoin CPU green; commits preserved in isolated feature, integration pending. Owner now prioritizes permanent asset testfield",
-      "updated": "2026-12-28T21:58:15+00:00"
+      "note": "Feierabend: tested mixed real object session saved on origin feature/core-next-session-real-object-heat 2aa61c87; older object marks origin c3194396; not unverified merge; Jan needs current Main transplant and recheck.",
+      "updated": "2026-12-28T22:43:27+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1629,5 +1637,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:40:21+00:00"
+  "reported_at": "2026-12-28T22:43:29+00:00"
 }
