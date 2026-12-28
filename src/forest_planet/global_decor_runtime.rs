@@ -1,0 +1,461 @@
+//! E244 native orchestration for stable decor, exact building support and road
+//! residency. No world/terrain/art ownership: the joined road renderer remains
+//! a caller, and the same body-space layout supplies all resident identities.
+use crate::global_decor_render::{DecorMaterials, GlobalDecorRender, nonroad_delta};
+use crate::global_decor_stream::{
+    DecorAnchor, DecorDelta, DecorId, DecorResident, DecorSettings, GlobalDecorStream,
+};
+use crate::layout::{ForestLayout, ForestLayoutSettings, RoadSegment, VegetationKind, VillageId};
+use crate::preview_streaming_mesh::LocalFrame;
+use crate::preview_world_support::WorldSupport;
+use crate::terrain::{ForestTerrain, ForestTerrainSettings};
+use bevy::{math::DVec3, prelude::*};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Profile {
+    seed: u64,
+    radius: u64,
+    layout: ForestLayoutSettings,
+    terrain: ForestTerrainSettings,
+}
+impl Profile {
+    fn new(layout: &ForestLayout, terrain: &ForestTerrain) -> Option<Self> {
+        (layout.seed() == terrain.seed()
+            && layout.radius_m().to_bits() == terrain.radius_m().to_bits())
+        .then(|| Self {
+            seed: layout.seed(),
+            radius: layout.radius_m().to_bits(),
+            layout: layout.settings(),
+            terrain: terrain.settings(),
+        })
+    }
+}
+/// A published selection transition, not a second model or simulation owner.
+/// Road changes refer to whole E244 arc IDs; caller rebuilds its joined mesh
+/// only when `road_set_changed()` is true. Rebase is handled independently.
+#[derive(Clone, Debug, Default)]
+pub struct DecorRuntimeTick {
+    pub delta: DecorDelta,
+    pub activated_scenes: usize,
+    pub resident_roots: usize,
+    pub pending_scenes: usize,
+    /// A failed transaction was retried before evaluating any new selection.
+    pub retried: bool,
+}
+impl DecorRuntimeTick {
+    pub fn road_set_changed(&self) -> bool {
+        self.delta
+            .added
+            .iter()
+            .any(|r| matches!(r.id(), DecorId::Road(_)))
+            || self
+                .delta
+                .removed
+                .iter()
+                .any(|id| matches!(id, DecorId::Road(_)))
+    }
+    pub fn road_lod_changed(&self) -> bool {
+        self.delta
+            .lod_changed
+            .iter()
+            .any(|r| matches!(r.id(), DecorId::Road(_)))
+    }
+}
+
+/// Exclusive ECS caller adapter. The published anchor map changes only after
+/// collision and entity-root deltas succeed. The stream may have computed one
+/// pending transition on failure, but it is never exposed to movement/render;
+/// retry exactly that transition before computing another. This preserves
+/// hysteresis/identity without a second layout generation or replay of removals.
+#[derive(Resource)]
+pub struct GlobalDecorRuntime {
+    profile: Profile,
+    settings: DecorSettings,
+    stream: GlobalDecorStream,
+    render: GlobalDecorRender,
+    support: WorldSupport,
+    published: BTreeMap<DecorId, DecorResident>,
+    villages: BTreeSet<VillageId>,
+    pending: Option<DecorDelta>,
+    applied_direction: Option<DVec3>,
+}
+impl GlobalDecorRuntime {
+    pub fn new(
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+        settings: DecorSettings,
+    ) -> Result<Self, String> {
+        Ok(Self {
+            profile: Profile::new(layout, terrain).ok_or("decor runtime profile mismatch")?,
+            settings,
+            stream: GlobalDecorStream::new(layout, terrain, settings)?,
+            render: GlobalDecorRender::default(),
+            support: WorldSupport::default(),
+            published: BTreeMap::new(),
+            villages: BTreeSet::new(),
+            pending: None,
+            applied_direction: None,
+        })
+    }
+    pub fn support(&self) -> &WorldSupport {
+        &self.support
+    }
+    pub fn root(&self, id: DecorId) -> Option<Entity> {
+        self.render.root(id)
+    }
+    pub fn frost_slot(&self, id: DecorId) -> Option<Entity> {
+        self.render.frost_slot(id)
+    }
+    pub fn residents(&self) -> impl Iterator<Item = &DecorResident> {
+        self.published.values()
+    }
+    pub fn roads(&self) -> impl Iterator<Item = &RoadSegment> {
+        self.published.values().filter_map(|r| match &r.anchor {
+            DecorAnchor::Road(a) => Some(a),
+            _ => None,
+        })
+    }
+    pub fn villages(&self) -> impl Iterator<Item = VillageId> + '_ {
+        self.villages.iter().copied()
+    }
+    /// Same existing woody obstacle category as the native global preview.
+    pub fn woody_directions(&self) -> impl Iterator<Item = DVec3> + '_ {
+        self.published.values().filter_map(|r| match &r.anchor {
+            DecorAnchor::Vegetation(a)
+                if matches!(
+                    a.kind,
+                    VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch
+                ) =>
+            {
+                Some(a.direction)
+            }
+            _ => None,
+        })
+    }
+    pub fn selection_direction(&self) -> Option<DVec3> {
+        self.applied_direction
+    }
+    pub fn has_pending_transaction(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub fn pending_scenes(&self) -> usize {
+        self.render.pending_count()
+    }
+    pub fn resident_roots(&self) -> usize {
+        self.render.active_count()
+    }
+    fn verify_profile(&self, layout: &ForestLayout, terrain: &ForestTerrain) -> Result<(), String> {
+        if Profile::new(layout, terrain) != Some(self.profile) {
+            Err("foreign decor runtime profile".into())
+        } else {
+            Ok(())
+        }
+    }
+    /// Drop every owned entity (including loading LOD worlds), reset collision,
+    /// selection history and roads. Caller must drop its joined road mesh too.
+    pub fn reset(
+        &mut self,
+        world: &mut World,
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+    ) -> Result<(), String> {
+        self.verify_profile(layout, terrain)?;
+        let next = Self::new(layout, terrain, self.settings)?;
+        self.render.clear(world);
+        *self = next;
+        Ok(())
+    }
+    /// Exclusive main-world tick. Only one bounded transition can be committed
+    /// per call (caps in DecorSettings); no async jobs or full-world decor scan.
+    /// Even when movement falls below refresh threshold, rebase and ready-scene
+    /// activation still execute. Call every frame after the current player frame
+    /// is established; caller may use `World::resource_scope` for ownership.
+    pub fn tick(
+        &mut self,
+        world: &mut World,
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+        body_direction: DVec3,
+        frame: LocalFrame,
+        materials: &DecorMaterials,
+    ) -> Result<DecorRuntimeTick, String> {
+        self.verify_profile(layout, terrain)?;
+        if !body_direction.is_finite() || body_direction.try_normalize().is_none() {
+            return Err("invalid decor observer".into());
+        }
+        let retried = self.pending.is_some();
+        if self.pending.is_none() {
+            let delta = self.stream.update(layout, terrain, body_direction)?;
+            if !delta.is_empty() {
+                self.pending = Some(delta);
+            } else {
+                self.applied_direction = self.stream.last_direction();
+            }
+        }
+        let mut published = DecorDelta::default();
+        if let Some(delta) = self.pending.take() {
+            match self.publish(world, terrain, frame, materials, &delta) {
+                Ok(()) => {
+                    published = delta;
+                    self.applied_direction = self.stream.last_direction();
+                }
+                Err(error) => {
+                    self.pending = Some(delta);
+                    return Err(error);
+                }
+            }
+        }
+        self.render.rebase(world, frame);
+        let activated_scenes = self.render.activate_ready(world);
+        Ok(DecorRuntimeTick {
+            delta: published,
+            activated_scenes,
+            resident_roots: self.render.active_count(),
+            pending_scenes: self.render.pending_count(),
+            retried,
+        })
+    }
+    fn publish(
+        &mut self,
+        world: &mut World,
+        terrain: &ForestTerrain,
+        frame: LocalFrame,
+        materials: &DecorMaterials,
+        delta: &DecorDelta,
+    ) -> Result<(), String> {
+        // Preflight logical diff independently of graphics. New village support
+        // is installed temporarily and rolled back on any recoverable error;
+        // previous support remains until all new roots can be published.
+        let mut ids = BTreeSet::new();
+        for id in &delta.removed {
+            if !ids.insert(*id) || !self.published.contains_key(id) {
+                return Err("invalid published decor removal".into());
+            }
+        }
+        for r in &delta.added {
+            if !ids.insert(r.id()) || self.published.contains_key(&r.id()) {
+                return Err("duplicate published decor".into());
+            }
+        }
+        for r in &delta.lod_changed {
+            if !ids.insert(r.id())
+                || self
+                    .published
+                    .get(&r.id())
+                    .is_none_or(|old| old.anchor != r.anchor || old.lod == r.lod)
+            {
+                return Err("invalid published LOD change".into());
+            }
+        }
+        let mut village_ids = BTreeSet::new();
+        for id in &delta.unloaded_villages {
+            if !village_ids.insert(*id)
+                || !self.villages.contains(id)
+                || self.support.village(*id).is_none()
+            {
+                return Err("invalid village unload".into());
+            }
+        }
+        for v in &delta.loaded_villages {
+            if !village_ids.insert(v.village)
+                || self.villages.contains(&v.village)
+                || self.support.village(v.village).is_some()
+            {
+                return Err("duplicate village load".into());
+            }
+        }
+        let render_delta = nonroad_delta(delta);
+        let mut staged = Vec::new();
+        for v in &delta.loaded_villages {
+            if let Err(e) = self.support.load(terrain, v) {
+                for id in staged {
+                    self.support.unload(id);
+                }
+                return Err(e);
+            }
+            staged.push(v.village);
+        }
+        // Joined roads are owned by caller; never allocate individual road
+        // render meshes here. Only exact building GLB/frost/stairs and approved
+        // nature roots flow through GlobalDecorRender.
+        if !render_delta.is_empty() {
+            if let Err(e) = self.render.apply(
+                world,
+                &render_delta,
+                &self.support,
+                frame,
+                materials,
+                |_, _, _| Err("roads are caller-owned".into()),
+            ) {
+                for id in staged {
+                    self.support.unload(id);
+                }
+                return Err(e);
+            }
+        }
+        // Infallible publication after renderer preflight and support staging;
+        // exclusive World access means no observer/player sees intermediate
+        // support residency while this function is running.
+        for id in &delta.unloaded_villages {
+            self.support.unload(*id);
+            self.villages.remove(id);
+        }
+        self.villages.extend(staged);
+        for id in &delta.removed {
+            self.published.remove(id);
+        }
+        for p in delta.added.iter().chain(&delta.lod_changed) {
+            self.published.insert(p.id(), p.clone());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{global_decor_render::DecorIdentity, global_decor_stream::DecorBand};
+    use bevy::{asset::AssetPlugin, world_serialization::WorldSerializationPlugin};
+    fn settings() -> DecorSettings {
+        let band = DecorBand {
+            enter_m: 120.,
+            exit_m: 140.,
+            lod0_m: 30.,
+            lod1_m: 70.,
+            lod_hysteresis_m: 5.,
+            max_resident: 40,
+        };
+        DecorSettings {
+            vegetation: band,
+            roads: DecorBand {
+                max_resident: 10,
+                ..band
+            },
+            villages: DecorBand {
+                max_resident: 1,
+                ..band
+            },
+            refresh_distance_m: 1.,
+        }
+    }
+    #[test]
+    fn actual_ecs_runtime_atomic_retry_rebase_unload_revisit() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let dir = home.direction;
+        let frame = LocalFrame::from_radial(home.ground_position, dir).unwrap();
+        let mats = DecorMaterials {
+            cube: Handle::default(),
+            step: Handle::default(),
+        };
+        let mut runtime = GlobalDecorRuntime::new(&layout, &terrain, settings()).unwrap();
+        let mut app = App::new();
+        // Missing AssetServer is a recoverable renderer preflight error. World
+        // collision and published selection must remain unchanged, then the
+        // original computed transition must be retried exactly once.
+        assert!(
+            runtime
+                .tick(app.world_mut(), &layout, &terrain, dir, frame, &mats)
+                .is_err()
+        );
+        assert!(runtime.has_pending_transaction());
+        assert_eq!(runtime.support().buildings().count(), 0);
+        assert_eq!(runtime.residents().count(), 0);
+        assert_eq!(runtime.resident_roots(), 0);
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            WorldSerializationPlugin,
+        ));
+        let first = runtime
+            .tick(app.world_mut(), &layout, &terrain, dir, frame, &mats)
+            .unwrap();
+        assert!(first.retried && first.road_set_changed());
+        assert!(!runtime.has_pending_transaction());
+        assert_eq!(runtime.villages().collect::<Vec<_>>(), vec![home.id]);
+        assert_eq!(runtime.support().buildings().count(), 4);
+        assert_eq!(runtime.resident_roots(), 44);
+        assert!(runtime.roads().count() > 0);
+        let root_map = runtime
+            .residents()
+            .filter_map(|r| runtime.root(r.id()).map(|e| (r.id(), e)))
+            .collect::<BTreeMap<_, _>>();
+        let building = runtime.support().buildings().next().unwrap().id;
+        let cabin_id = DecorId::Building(building);
+        let frost = runtime.frost_slot(cabin_id).unwrap();
+        let root = runtime.root(cabin_id).unwrap();
+        assert!(
+            runtime
+                .roads()
+                .all(|r| runtime.root(DecorId::Road(r.id)).is_none())
+        );
+        let old_pos = app.world().get::<Transform>(root).unwrap().translation;
+        let frame2 = frame
+            .with_origin(home.ground_position + home.access_heading * 10.)
+            .unwrap();
+        let rebase = runtime
+            .tick(app.world_mut(), &layout, &terrain, dir, frame2, &mats)
+            .unwrap();
+        assert!(rebase.delta.is_empty());
+        assert_eq!(runtime.frost_slot(cabin_id), Some(frost));
+        assert_eq!(runtime.root(cabin_id), Some(root));
+        assert!(
+            app.world()
+                .get::<Transform>(root)
+                .unwrap()
+                .translation
+                .distance(old_pos)
+                > 9.9
+        );
+        let far = -dir;
+        let far_frame =
+            LocalFrame::from_radial(terrain.ground_position(far).unwrap(), far).unwrap();
+        let changed = runtime
+            .tick(app.world_mut(), &layout, &terrain, far, far_frame, &mats)
+            .unwrap();
+        assert!(changed.delta.unloaded_villages.contains(&home.id));
+        assert!(runtime.support().village(home.id).is_none());
+        assert!(app.world().get_entity(root).is_err());
+        assert!(app.world().get_entity(frost).is_err());
+        let back = runtime
+            .tick(app.world_mut(), &layout, &terrain, dir, frame, &mats)
+            .unwrap();
+        assert!(
+            back.delta
+                .loaded_villages
+                .iter()
+                .any(|v| v.village == home.id)
+        );
+        assert_eq!(runtime.support().buildings().count(), 4);
+        let revisited = runtime
+            .residents()
+            .filter_map(|r| runtime.root(r.id()).map(|e| (r.id(), e)))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(
+            root_map.keys().collect::<Vec<_>>(),
+            revisited.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            root_map
+                .values()
+                .all(|e| app.world().get_entity(*e).is_err())
+        );
+        assert!(runtime.resident_roots() <= 44);
+        runtime.reset(app.world_mut(), &layout, &terrain).unwrap();
+        assert_eq!(runtime.support().buildings().count(), 0);
+        assert_eq!(runtime.residents().count(), 0);
+        assert_eq!(runtime.pending_scenes(), 0);
+        assert_eq!(
+            app.world_mut()
+                .query_filtered::<Entity, With<DecorIdentity>>()
+                .iter(app.world())
+                .count(),
+            0
+        );
+        println!(
+            "DECOR_RUNTIME_OK atomic retry, 44 resident roots, joined roads separate, revisit IDs stable, reset roots=0"
+        );
+    }
+}
