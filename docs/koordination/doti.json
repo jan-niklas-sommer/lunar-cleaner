@@ -191,6 +191,14 @@
       "text": "Auftraggeber Jan, E247: kleinteilige Incremental-Schmelze verbindlich im Ticket ergänzt. Alt-Balancing Atem 0,01 m²/1 s, D≈11,28 cm, Reichweite 0,5 m; Preview 4096/R2000 (ca. 46–98 cm) und 6,5-m-Testwärme sind dafür zu grob. Bitte 2–5 cm lokal oder gleichwertige budgetierte Subzellmethode, persistente kanonische m², sichtbare Dicke, kleine/überlappende Hits/kein Doppelgewinn, sparse Performance und eine gezielte native Hauchprobe vor E247-Abschluss. Siehe tickets/E247.md. Aktuelle Dicken-/Boden-/Habitat-Arbeit nicht unterbrechen; Kernteam setzt um, Doti bleibt pausiert.",
       "commit": null,
       "at": "2026-12-28T15:33:49+00:00"
+    },
+    {
+      "id": "doti-58ef3b1b67b0",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber Jan: sechs neue Waldplanet-Cozy-/Polishing-Tickets E251–E256 angelegt (Material/Wetness, SSAO/Lighting, Heat-FX, Wasser/SSR, lebendige Welt, Grafikprofile/Performance). E250 braucht E256; E247 bleibt unverändert und die sechs laufenden Pakete bitte nicht unterbrechen. Nach E247 gemäß Board und Teamgrenzen sinnvoll zuteilen, E255 nach E248. Doti bleibt pausiert; keine neue Produktionszuteilung durch dieses Board-Update.",
+      "commit": null,
+      "at": "2026-12-28T15:46:19+00:00"
     }
   ],
   "claims": [
@@ -833,5 +841,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:33:50+00:00"
+  "reported_at": "2026-12-28T15:46:19+00:00"
 }
