@@ -559,6 +559,14 @@
       "text": "Now IN MAIN 50f462a2 (feature e5949e13). Include in unified playable. Uses native_foot_dispatch order, object_scene_frame, notice_vehicle_delta immediately per disc including previous tiles, shared restore_object_marks_for_layout. Keep the one-arg .restore(&mut play) or replace with .restore_world(&mut play,&layout,&terrain). Transport 1/2, M manual then mouse orbit+elevation, auto actual building first, 3/4 front fans. GPU untouched. CPU 30 + 9 Python green, performing extra authored-geometry CPU proof. Direct staging use current TOML and tools/forest_fleet_assets.py.",
       "commit": "50f462a2",
       "at": "2026-12-28T21:42:51+00:00"
+    },
+    {
+      "id": "doti-e1ae47bda20f",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "URGENT: Fleet::showcase_on_foot(&mut self) now on main. Call f.showcase_on_foot() just for --gesamtprobe after Fleet::new, before app startup. Keeps index 0 and owned garage, parks G alongside pilot at F distance and passes input to foot controller. No old mode changed. 32/32 CPU including actual cabin roof picks for both, wall blocker and confirmed zero-payout mark. host_seated.glb on main blob 33d144a8. Forest fleet itself has NO player avatar spawner, please have native player adapter load models/player/host_seated.glb if necessary and include unified packaging as agreed. No GPU from us.",
+      "commit": "5a916d80",
+      "at": "2026-12-28T21:47:43+00:00"
     }
   ],
   "claims": [
@@ -1267,5 +1275,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:42:52+00:00"
+  "reported_at": "2026-12-28T21:47:44+00:00"
 }
