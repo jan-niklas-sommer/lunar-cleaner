@@ -807,6 +807,46 @@
       "text": "Standing/rebase runtime, sole session checkpoint and real object heat adapter integrated; CPU proofs 74/74, 58/58, 3/3, 2/2. Native gates pending. E282–285 preserved.",
       "commit": "18df65a6",
       "at": "2026-12-28T20:55:22+00:00"
+    },
+    {
+      "id": "kernteam-6c1fba1d5507",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native global play accepted floor stance typecheck exact, remote host support actual CPU 3/3 (two distant villages, real raised floors and portals, rejoin/unload); native actual shared session binding pending.",
+      "commit": "901ccdf7",
+      "at": "2026-12-28T20:59:56+00:00"
+    },
+    {
+      "id": "kernteam-e716b4d8025e",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native global map UI adapter integrated; real 952 roads, 24 villages, host/guest raster match, UI safe sizes, 1/1 actual test. Native input, icon staging and visual gates open.",
+      "commit": "6e872cbb",
+      "at": "2026-12-28T21:00:40+00:00"
+    },
+    {
+      "id": "kernteam-fb90b0900410",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified actual incorrect vegetation provenance in both native loaders despite approved manifest count. Core fixes preview packager and runtime source selectors, not tools/forest_fleet_assets.py. Fleet delegates base; use approved forest/nature path exclusively. Also exact existing three map icon assets needed in base.",
+      "commit": null,
+      "at": "2026-12-28T21:02:32+00:00"
+    },
+    {
+      "id": "kernteam-3f5d0e5af718",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native global session pose and marks proof integrated: real TCP 2/2, real coupled restore/session 2/2, 31 paid receipts and exact checkpoint, stale peer hidden, no extra payout. Native renderer/guest object mark replication still open.",
+      "commit": "5928e5ab",
+      "at": "2026-12-28T21:03:35+00:00"
+    },
+    {
+      "id": "kernteam-a7c8a9ef7386",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Studio audit also hardcodes obsolete forest/claude/nature alias under tools/studio/material_audit/{audit.py,global_trace.py,nature_route.py,runtime.py,test_nature_route.py,test_runtime.py}; please align to verified owner-approved forest/nature after E244-APPROVED-NATURE-FIX handoff. No core edit under tools/studio.",
+      "commit": null,
+      "at": "2026-12-28T21:03:37+00:00"
     }
   ],
   "claims": [
@@ -917,15 +957,15 @@
     },
     {
       "task": "E249-GLOBAL-PEER-SUPPORT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_peer_support.rs",
         "examples/forest_global_peer_support_cpu.rs",
         "docs/abnahme/E249-global-peer-support.md"
       ],
-      "note": "One immutable layout and true WorldSupport per remote authenticated observer, bounded residency; no duplicate renderer or client pose",
-      "updated": "2026-12-28T20:38:08+00:00"
+      "note": "Actual CPU 3/3 tests, two seeds >6km remote support, raised authored floors, portal path, rejoin/unload; native gate open",
+      "updated": "2026-12-28T20:59:55+00:00"
     },
     {
       "task": "E278-GLOBAL-STANDING-RUNTIME",
@@ -943,8 +983,8 @@
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -955,13 +995,13 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Pair actual tested typed object checkpoint within sole session authority and fix exact entrypoint module declarations; one save, no sidecar or duplicate wallet",
-      "updated": "2026-12-28T20:43:48+00:00"
+      "note": "Real linked CPU 2/2 cold exact marks/story/wallet/frost/source + paid tool/31 receipts, confirmed guest pose authority; integrated with TCP pose source",
+      "updated": "2026-12-28T21:03:34+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/transport.rs",
         "src/forest_planet/preview_coop.rs",
@@ -970,20 +1010,20 @@
         "examples/forest_global_pose_wire_cpu.rs",
         "docs/abnahme/E249-global-pose-wire.md"
       ],
-      "note": "Host-confirmed body pose snapshot to guest/presentation, no client authority, authenticated bounded sequenced wire",
-      "updated": "2026-12-28T20:43:50+00:00"
+      "note": "Real TCP 2/2 v3 host confirmed both poses, 349 bytes, rejoin sequence1, stale/opt-in/epoch+session rejection, no receipt; native two-window gate open",
+      "updated": "2026-12-28T21:03:32+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_ui.rs",
         "examples/forest_global_map_ui_cpu.rs",
         "docs/abnahme/E265-global-map-ui.md"
       ],
-      "note": "Concrete native HUD/map adapter from actual canonical map data, existing Cozy palette/HUD identity, no competing menu",
-      "updated": "2026-12-28T20:43:51+00:00"
+      "note": "Actual CPU/ECS 1/1 map 952 roads, 24 markers, exact host/guest bitmap, stable UI selection, native wiring/visual/actual icon stage open",
+      "updated": "2026-12-28T21:00:39+00:00"
     },
     {
       "task": "E245-GLOBAL-OBJECT-HEAT",
@@ -1011,13 +1051,75 @@
     },
     {
       "task": "E247-UNIFIED-PROOF-PLAN",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E247-unified-native-gates.md"
       ],
-      "note": "Read-only audit actual global entry and CPU/native evidence, exact minimum final unified game proof; no GPU or other code edits",
-      "updated": "2026-12-28T20:56:17+00:00"
+      "note": "Exact native gates audit delivered; actual global entry and guest marks not bound; no native acceptance claimed",
+      "updated": "2026-12-28T21:02:30+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-OBJECT-REPLICA",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_replica.rs",
+        "examples/forest_global_object_replica_cpu.rs",
+        "docs/abnahme/E249-global-object-replica.md"
+      ],
+      "note": "Pure bounded read-only guest object marks snapshot/delta adapter using canonical stable IDs and exact typed marks; no transport/session changes or duplicate authority",
+      "updated": "2026-12-28T20:59:58+00:00"
+    },
+    {
+      "task": "E244-APPROVED-NATURE-PROVENANCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/test_forest_approved_nature.py",
+        "docs/abnahme/E244-approved-nature-provenance.md"
+      ],
+      "note": "Read-only provenance audit and CPU/Python verification of actual selected overnight-approved trees/vegetation vs staged alias GLB bytes, no art or shared staging edits",
+      "updated": "2026-12-28T21:00:41+00:00"
+    },
+    {
+      "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_bridge.rs",
+        "examples/forest_global_decor_bridge_cpu.rs",
+        "docs/abnahme/E244-global-decor-bridge.md"
+      ],
+      "note": "Adapter for existing global playable fleet renderer GlobalStreamRender; stable GlobalDecorRuntime selection/activation, scene readiness and caller joined road/habitat key, no second stream/renderer and no global entry edits",
+      "updated": "2026-12-28T21:01:19+00:00"
+    },
+    {
+      "task": "E244-APPROVED-NATURE-FIX",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_nature_lod.rs",
+        "src/forest_planet/global_decor_render.rs",
+        "src/forest_planet/preview_local_frost.rs",
+        "examples/forest_global_decor_cpu.rs",
+        "tools/forest_preview_assets.py",
+        "docs/abnahme/E244-approved-nature-fix.md"
+      ],
+      "note": "Correct both local and global stable model picker to approved overnight forest/nature aliases; preserve frost classification, remove wrong active staged alias; exact map icon staging compatibility; root separately fixes legacy globe example",
+      "updated": "2026-12-28T21:02:31+00:00"
+    },
+    {
+      "task": "E281-APPROVED-TREE-ANCHORS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs",
+        "tools/test_forest_tree_anchors.py",
+        "docs/abnahme/E281-approved-tree-anchors.md"
+      ],
+      "note": "Validate existing local authored icicle anchors and scale against actual overnight-approved tree LOD0 geometry, correct floating/clipping only as measured, no art/renderer edits",
+      "updated": "2026-12-28T21:04:07+00:00"
     }
   ],
   "acks": [
@@ -1087,5 +1189,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:56:18+00:00"
+  "reported_at": "2026-12-28T21:04:07+00:00"
 }

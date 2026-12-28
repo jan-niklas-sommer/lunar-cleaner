@@ -98,3 +98,24 @@ Beispiel-Einstiege forest_global_session_cpu, forest_global_coop_cpu und
 forest_global_session_controls_cpu: 3/3 Exit 0. Vollstaendiger erneuter Link/
 Lauf der erweiterten Session-Tests wegen freiem Datentraegerplatz zurueckgestellt;
 keine native Aufnahme und keine vorgetaeuschte CPU-Laufabnahme.
+## Authentifizierte Pose-Weiterleitung (separater Anschluss)
+
+Host-Adapter und Controls liefern die tatsaechlich simulierten BodyPose/
+PeerPoseSnapshot-Daten an `publish_host_pose` (nur Host, kein Wallet-Zugriff).
+Native Gast-Session aktiviert `enable_guest_pose_replication`; lesen erfolgt
+ueber `confirmed_guest_poses`. Der bestehende Gast-Heat-Intent benutzt bei
+Opt-in ausschliesslich die bestaetigte aktuelle Gastkamera. Vor erster oder
+nach verlorener bestaetigter Pose wird kein Heat-Intent ausgegeben; lokale
+Bewegungsvorhersage bleibt rein visuell. Legacy-Fixtures ohne Opt-in behalten
+ihre bisherige CPU-Verhaltensweise. Dieser Anschluss setzt die getrennten
+Transport-/Coop-Aenderungen voraus; metadata/link nach gemeinsamer
+Cache-Verlagerung und Integration erneut pruefen.
+Gekoppelter CPU-Lauf nach Cache-Verlagerung (E:\lunar-cleaner-cache\target-run;
+Coop-Adapter/Transport 3c47ddc0, Session-Bridge 982e5a10): **2/2 bestanden,
+45,41 s**. Solo: 31 echte Receipts, bezahlter Feuerstock, 24225-Byte-v1-Slot,
+exakte Marken nach v2-Restore/F5. Host: Gast-Opt-in ohne bestaetigte Pose erzeugt
+keinen Heat-Intent, Source bleibt 0; danach 31 echte Host-Receipts,
+0,3092618592618052 m2, Feuerstock 0,3 bezahlt, Cold-Resume mit Marken exakt,
+Peer-Sitzung 2, identischer Frost/Story/Wallet/Source; Gast hat keine lokale
+Objekt-Autoritaet. Kein GPU-Lauf. Die real empfangenen bestaetigten Host-/Gast-
+Posen/Expiry-Rejoin sind im separaten Coop-Pose-Wire-Test zu belegen.

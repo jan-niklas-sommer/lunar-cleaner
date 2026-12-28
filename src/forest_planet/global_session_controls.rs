@@ -2,7 +2,9 @@
 //! frost, wallet and receipts. This resource holds only input cadence, connection
 //! presentation and the existing host-authoritative peer movement bridge.
 use crate::{
-    global_coop_adapter::{HostView, TrustedGuestView},
+    global_coop_adapter::{
+        HostView, TrustedGuestView, body_pose_camera, body_pose_from_movement, body_pose_from_peer,
+    },
     global_gameplay_runtime::RuntimeInput,
     global_movement::{CameraPose, MovementInput},
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
@@ -16,7 +18,7 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    transport::SessionBinding,
+    transport::{BodyPose, SessionBinding},
 };
 use bevy::{math::DVec3, prelude::Resource};
 use std::{net::SocketAddrV4, path::Path};
@@ -24,6 +26,7 @@ use std::{net::SocketAddrV4, path::Path};
 const INPUT_INTERVAL_S: f64 = 0.05;
 const MAX_FRAME_S: f64 = 0.20;
 const EPS: f64 = 1e-10;
+const MAX_CONFIRMED_POSE_AGE_S: f64 = 0.50;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SessionPhase {
@@ -63,6 +66,10 @@ pub struct SessionHud {
     pub shop_available: bool,
     pub checkpoint_available: bool,
     pub authoritative_remote_pose: Option<PeerPoseSnapshot>,
+    /// Host-authored presentation only. Guest hides both when stale or disconnected.
+    pub confirmed_local_pose: Option<BodyPose>,
+    pub confirmed_remote_pose: Option<BodyPose>,
+    pub confirmed_pose_sequence: Option<u64>,
 }
 #[derive(Debug)]
 pub struct ControlsTick {
@@ -83,6 +90,7 @@ pub struct GlobalSessionControls {
     host_tick: u64,
     host_spawn: HostSpawn,
     guest_phase: SessionPhase,
+    pose_age_s: f64,
     input_elapsed: f64,
     heat_elapsed: f64,
     pending_look: (f64, f64),
@@ -131,6 +139,7 @@ impl GlobalSessionControls {
                 pitch: start.spawn.pitch,
             },
             guest_phase: SessionPhase::GuestConnecting,
+            pose_age_s: f64::INFINITY,
             input_elapsed: INPUT_INTERVAL_S,
             heat_elapsed: period,
             pending_look: (0., 0.),
@@ -227,6 +236,7 @@ impl GlobalSessionControls {
         Ok(())
     }
     fn reset_guest_input(&mut self) {
+        self.pose_age_s = f64::INFINITY;
         self.pending_look = (0., 0.);
         self.last_enabled = false;
         self.input_elapsed = INPUT_INTERVAL_S;
@@ -249,6 +259,15 @@ impl GlobalSessionControls {
         let peer = self.peer_movement.as_ref()?;
         let witness = peer.camera_for_aim(self.active_peer?)?;
         peer.validate_camera_witness(witness)
+    }
+    /// Native rendering must use this confirmed body-space camera for a
+    /// guest; no predicted fallback when waiting, stale or disconnected.
+    pub fn presentation_camera(&self, bridge: &GlobalSessionBridge) -> Option<CameraPose> {
+        self.hud(bridge)
+            .ok()?
+            .confirmed_local_pose
+            .as_ref()
+            .map(body_pose_camera)
     }
     pub fn fault(&self) -> Option<&str> {
         self.fault.as_deref()
@@ -276,6 +295,26 @@ impl GlobalSessionControls {
             .then_some(self.active_peer)
             .flatten()
             .and_then(|b| self.peer_movement.as_ref()?.snapshot(b).ok());
+        let guest_pose = (!faulted
+            && phase == SessionPhase::GuestReady
+            && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S)
+            .then(|| bridge.confirmed_guest_poses())
+            .flatten();
+        let local_pose = if faulted {
+            None
+        } else if self.role == SessionRole::Guest {
+            guest_pose.map(|p| p.guest)
+        } else {
+            Some(body_pose_from_movement(
+                bridge.runtime().movement(),
+                bridge.runtime().settings(),
+            ))
+        };
+        let remote_pose = if self.role == SessionRole::Guest {
+            guest_pose.map(|p| p.host)
+        } else {
+            remote.as_ref().map(body_pose_from_peer)
+        };
         Ok(SessionHud {
             role: self.role,
             phase,
@@ -295,6 +334,9 @@ impl GlobalSessionControls {
             shop_available: !faulted && self.role != SessionRole::Guest,
             checkpoint_available: !faulted && self.role != SessionRole::Guest,
             authoritative_remote_pose: remote,
+            confirmed_local_pose: local_pose,
+            confirmed_remote_pose: remote_pose,
+            confirmed_pose_sequence: guest_pose.map(|p| p.sequence),
         })
     }
     /// F5 after this controller's tick; guest cannot write host checkpoints.
@@ -390,9 +432,15 @@ impl GlobalSessionControls {
                 }
             }
         } else if self.role == SessionRole::Guest {
+            self.pose_age_s = (self.pose_age_s + dt_s).min(f64::INFINITY);
             let ready = self.guest_phase == SessionPhase::GuestReady
                 && bridge.guest_session().is_some()
                 && bridge.surface().is_some();
+            if ready {
+                if let Err(_) = bridge.enable_guest_pose_replication() {
+                    warning = Some("confirmed pose lane not currently available".into());
+                }
+            }
             if !ready {
                 input.local.controls_enabled = false;
                 self.reset_guest_input();
@@ -439,6 +487,8 @@ impl GlobalSessionControls {
                 }
             }
             if enabled
+                && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S
+                && bridge.confirmed_guest_poses().is_some()
                 && input.local.heat_held
                 && self.heat_elapsed + EPS >= self.guest_tool_period_s
             {
@@ -473,6 +523,15 @@ impl GlobalSessionControls {
                     |_, foot, h| obstacle(foot, h),
                 ) {
                     self.fault = Some(e); // fail closed: do not call bridge again or save.
+                } else if let Some(snapshot) = self.active_peer.and_then(|b| peer.snapshot(b).ok())
+                {
+                    let host_pose = body_pose_from_movement(
+                        bridge.runtime().movement(),
+                        bridge.runtime().settings(),
+                    );
+                    if let Err(_) = bridge.publish_host_pose(self.host_tick, host_pose, snapshot) {
+                        warning = Some("host pose publication rejected".into());
+                    }
                 }
             }
             SessionFrameAuthority::Guest { network, .. } => {
@@ -481,6 +540,9 @@ impl GlobalSessionControls {
                         GuestEvent::Ready(_) => {
                             self.guest_phase = SessionPhase::GuestReady;
                             self.reset_guest_input();
+                        }
+                        GuestEvent::PoseConfirmed { .. } => {
+                            self.pose_age_s = 0.;
                         }
                         GuestEvent::Disconnected(_) | GuestEvent::Error(_) => {
                             self.guest_phase = SessionPhase::GuestDisconnected;

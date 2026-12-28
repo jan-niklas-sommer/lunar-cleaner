@@ -488,6 +488,39 @@ impl GlobalSessionBridge {
             Err("only guest may retry peer movement".into())
         }
     }
+    /// Publish only the already simulated host/peer body poses. The existing
+    /// network adapter validates session/host tick and sends a confirmed
+    /// snapshot; this has no frost or economy authority.
+    pub fn publish_host_pose(
+        &mut self,
+        host_tick: u64,
+        host_pose: crate::transport::BodyPose,
+        guest_pose: crate::global_peer_movement::PeerPoseSnapshot,
+    ) -> Result<bool, String> {
+        if self.fault.is_some() {
+            return Err("pose publication blocked after authority fault".into());
+        }
+        match &mut self.authority {
+            SessionAuthority::Host { host, .. } => {
+                host.publish_pose(host_tick, host_pose, guest_pose)
+            }
+            _ => Err("only host may publish confirmed poses".into()),
+        }
+    }
+    /// Native guests opt into authenticated pose updates; fixture/old adapter
+    /// clients that never opt in retain the existing legacy CPU behavior.
+    pub fn enable_guest_pose_replication(&mut self) -> Result<(), String> {
+        match &mut self.authority {
+            SessionAuthority::Guest { guest } => guest.enable_pose_replication(),
+            _ => Err("only guest may enable received pose replication".into()),
+        }
+    }
+    pub fn confirmed_guest_poses(&self) -> Option<&crate::transport::HostPoseSnapshot> {
+        match &self.authority {
+            SessionAuthority::Guest { guest } => guest.confirmed_pose(),
+            _ => None,
+        }
+    }
     pub fn retry_guest_intent(&self) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &self.authority {
             guest.retry_last_heat()
@@ -689,13 +722,24 @@ impl GlobalSessionBridge {
                 let movement = evidence.movement;
                 let camera = evidence.camera;
                 let grounded_distance = evidence.grounded_distance_m;
+                // Prediction can still be presented smoothly. A native guest
+                // opted into confirmed poses must never heat from predicted or
+                // stale local coordinates; wait for its current-session witness.
+                let heat_camera = if guest.pose_replication_enabled() {
+                    guest
+                        .confirmed_pose()
+                        .map(|p| crate::global_coop_adapter::body_pose_camera(&p.guest))
+                } else {
+                    Some(camera)
+                };
                 let heat_request = input
                     .guest_intent_display_reach_m
-                    .filter(|_| enabled && input.local.heat_held)
+                    .filter(|_| enabled && input.local.heat_held && heat_camera.is_some())
                     .map(|reach| {
                         if !reach.is_finite() || reach <= 0. {
                             return Err("invalid guest display reach".into());
                         }
+                        let camera = heat_camera.ok_or("confirmed guest pose unavailable")?;
                         guest.request_visible_heat(
                             terrain,
                             HostView {
