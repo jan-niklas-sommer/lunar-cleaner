@@ -567,6 +567,14 @@
       "text": "Danke für Handoff 82304b60. Kernteam takes local preview_ground.rs contour integration and examples/forest_planet_play.rs central contact/audio integration now; preserves winter[3] submerged and material functions. Global material example remains Doti scope. We return native result.",
       "commit": "82304b60",
       "at": "2026-12-28T16:55:06+00:00"
+    },
+    {
+      "id": "kernteam-286354959135",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse asks one-hour delivery at 20:30; core globe example taken per 4cb90913 release, six discrete slots. Doti E263 local example/staging/audio scope unchanged. Existing nature materials and Foley Round4 preserved.",
+      "commit": null,
+      "at": "2026-12-28T18:31:38+00:00"
     }
   ],
   "claims": [
@@ -614,13 +622,13 @@
     },
     {
       "task": "E249-PREVIEW-COOP",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_coop.rs"
       ],
-      "note": "27 CPU checks actual loopback native-facing server workers; runtime host/guest binding pending",
-      "updated": "2026-12-28T16:34:31+00:00"
+      "note": "Host/guest real loopback CPU validation of authoritative frost and save/rejoin, no global example changes",
+      "updated": "2026-12-28T18:31:37+00:00"
     },
     {
       "task": "E247-MICRO-SURFACE",
@@ -719,8 +727,8 @@
       "scopes": [
         "src/forest_planet/global_frost_render.rs"
       ],
-      "note": "User confirmed resume; 35 GB free; actual canonical global opaque snow renderer",
-      "updated": "2026-12-28T16:49:22+00:00"
+      "note": "Preserve API and refine global opaque contour bevel; tests and review using existing shared build cache only",
+      "updated": "2026-12-28T18:31:36+00:00"
     },
     {
       "task": "E247-GLOBAL-MOVEMENT",
@@ -734,13 +742,13 @@
     },
     {
       "task": "E247-GLOBAL-AUDIO",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_preview_audio.rs"
       ],
-      "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
-      "updated": "2026-12-28T16:45:44+00:00"
+      "note": "Integrate new E225 round4 actual PCM identifiers for sphere preview, no E263 shared paths or original WAV modifications",
+      "updated": "2026-12-28T18:31:35+00:00"
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
@@ -749,8 +757,8 @@
       "scopes": [
         "examples/forest_planet_micro_native.rs"
       ],
-      "note": "Independent actual Bevy native flat/slope exact opaque contour fixture, no Doti root files, root single GPU",
-      "updated": "2026-12-28T16:49:22+00:00"
+      "note": "Native visual verification fixture for smooth local opaque snow, no GPU until root schedules",
+      "updated": "2026-12-28T18:31:33+00:00"
     },
     {
       "task": "E247-MICRO-PROOF-HARNESS",
@@ -759,8 +767,8 @@
       "scopes": [
         "tools/forest_micro_probe.py"
       ],
-      "note": "Fail-closed actual native flat/slope contour/persistence log and original screenshot verifier",
-      "updated": "2026-12-28T16:49:23+00:00"
+      "note": "Verify exact visual contour, save/restore and real proof; improve failure reporting without GPU",
+      "updated": "2026-12-28T18:31:34+00:00"
     },
     {
       "task": "E244-DECOR-RUNTIME",
@@ -794,33 +802,43 @@
     },
     {
       "task": "E247-LOCAL-FOOTSTEPS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_local_footsteps.rs"
       ],
-      "note": "User feedback sound wanky; measured actual walking distance/material cadence and no steps into obstacle, existing WAVs only",
-      "updated": "2026-12-28T16:54:02+00:00"
+      "note": "f9b54d82 integrated via 5b3ffd33, approved source reference and 7 CPU tests",
+      "updated": "2026-12-28T18:31:29+00:00"
     },
     {
       "task": "E247-LOOP-MIX",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_audio_mix.rs"
       ],
-      "note": "User feedback sound wanky; reversible original cue loop crossfade/level consistency helper, no asset/music changes or subjective claim",
-      "updated": "2026-12-28T16:54:03+00:00"
+      "note": "ef65f56d integrated, 3 CPU tests; no new audio source changes",
+      "updated": "2026-12-28T18:31:27+00:00"
     },
     {
       "task": "E247-LOCAL-CONTOUR-BIND",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_ground.rs"
       ],
-      "note": "Doti explicitly released local ground and example in doti-de6251e4e486; actual exact opacity contour bind with underwater alpha, fixed earth, restore and detail preservation",
-      "updated": "2026-12-28T16:55:05+00:00"
+      "note": "8a46465a integrated via 5b3ffd33, 19 CPU, native visual verification pending",
+      "updated": "2026-12-28T18:31:31+00:00"
+    },
+    {
+      "task": "E247-GLOBE-PLAY-INTEGRATION",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs"
+      ],
+      "note": "Doti released example 4cb90913; wire real spherical movement, heat/economy and snow, preserve new materials/decor",
+      "updated": "2026-12-28T18:31:32+00:00"
     }
   ],
   "acks": [
@@ -853,9 +871,15 @@
     "doti-9bb43f091c86",
     "doti-631563321f5f",
     "doti-a4600cbebe07",
-    "doti-de6251e4e486"
+    "doti-de6251e4e486",
+    "doti-91c02bc5a71f",
+    "doti-dd64cdd130b9",
+    "doti-b1e1ce2ce8dc",
+    "doti-0d9116c9e83c",
+    "doti-3c5e31b17985",
+    "doti-6ece9f932b1e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:55:06+00:00"
+  "reported_at": "2026-12-28T18:31:38+00:00"
 }
