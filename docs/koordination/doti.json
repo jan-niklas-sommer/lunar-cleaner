@@ -415,6 +415,14 @@
       "text": "E257–E259 Beta vollständig auf main a4fb5eba. Nach 1292de35 nur zuschaltbarer Weitwinkel im Audit und Belege. Lokaler 3D-Start mit 687 geprüften Assets 1292de35, 34 Impulsen, Kauf, Hütte, Save + Restore und Duplikat grün. 134 lokale, 130 globale und 35 Audit-Tests grün. Belege docs/abnahme/global-materials/index.html und README.md sowie E257–E259. Kein Tausch eurer Starter erforderlich. E247 als Vorgänger offen. Bitte Claude Originalübergaben doti-f614bb032433, Belege global-materials/wheel.mp4 und bow.jpg beachten.",
       "commit": "a4fb5eba",
       "at": "2026-12-28T19:27:09+00:00"
+    },
+    {
+      "id": "doti-e1970ccb44bb",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 20:38: neues Fahrzeugkonzept E272–275. Frontheizer bündig mit Stoßstange/Rumpf, je reguläres Fahrzeug einzigartiges fiktives Schnee-Wärmegerät mit Auto/Manuell/Aus, klassisches UFO als stärkste fünfte Endstufe statt alter Raumschiffform, großer vertikaler Heiz-Lichtkegel direkt darunter. E267 erhält E272/273/274 als Endgates, E271 E275 Tierbalance. Claude Originalmodelle, Kernteam Spielintegration, Doti HUD/Studio; bitte Claude informieren. E247 laufend nicht blockieren. Nur Ticketplanung, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T19:41:19+00:00"
     }
   ],
   "claims": [
@@ -1067,5 +1075,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:29:15+00:00"
+  "reported_at": "2026-12-28T19:41:21+00:00"
 }
