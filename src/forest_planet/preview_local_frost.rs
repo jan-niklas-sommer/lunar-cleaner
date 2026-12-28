@@ -1325,7 +1325,10 @@ mod tests {
         // Stale Claude vegetation paths are not trusted as original contacts.
         for prefix in ["forest/claude/nature/", "forest/claude/vegetation/"] {
             let old = format!("{prefix}trees/birch_a_lod2.glb#Scene0");
-            assert_eq!(classify(&old), ContactAsset::Other);
+            assert_eq!(
+                contact_asset(&AssetPath::parse(old.as_str())),
+                ContactAsset::Other
+            );
         }
         assert_eq!(
             classify("forest/claude/infrastructure/base/models/homebase_lod0.glb#Scene0"),
