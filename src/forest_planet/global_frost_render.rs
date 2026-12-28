@@ -827,6 +827,57 @@ fn bevel_search_rects(t: &RefinementTriangle) -> Result<Vec<FrostCellRect>, Refi
     Ok(out)
 }
 
+// Every fine leaf boundary is cut at *all* integer canonical grid-line
+// intersections, including coarse source triangle edges. Adaptive rectangle
+// partitions can therefore never leave a curved-height hanging point on a
+// longer independently tessellated chord. Across cube seams neighbouring
+// charts agree on integer edge samples (possibly reversed or axis-swapped).
+// Preserved coarse edges still interpolate the exact original shell chord.
+const STITCH_EPS_CELL: f64 = 1e-7;
+fn stitched_boundary(poly: &[DVec2]) -> Result<Vec<DVec2>, RefinementError> {
+    let mut out = Vec::new();
+    for i in 0..poly.len() {
+        let a = poly[i];
+        let b = poly[(i + 1) % poly.len()];
+        let ab = b - a;
+        let len = ab.length();
+        if !len.is_finite() {
+            return Err(RefinementError::InvalidInput);
+        }
+        if len <= EPS {
+            continue;
+        }
+        out.push(a);
+        let mut crossings = Vec::<f64>::new();
+        for axis in 0..2 {
+            if ab[axis].abs() <= EPS {
+                continue;
+            }
+            let lo = a[axis].min(b[axis]).ceil() as i64;
+            let hi = a[axis].max(b[axis]).floor() as i64;
+            if hi < lo {
+                continue;
+            }
+            if hi.saturating_sub(lo) as usize > MAX_REFINED_VERTICES {
+                return Err(RefinementError::WorkLimit);
+            }
+            for k in lo..=hi {
+                let t = (k as f64 - a[axis]) / ab[axis];
+                if t * len > STITCH_EPS_CELL && (1. - t) * len > STITCH_EPS_CELL {
+                    crossings.push(t);
+                }
+            }
+        }
+        crossings.sort_by(f64::total_cmp);
+        crossings.dedup_by(|a, b| (*a - *b).abs() * len <= STITCH_EPS_CELL);
+        if out.len() + crossings.len() > MAX_REFINED_VERTICES {
+            return Err(RefinementError::WorkLimit);
+        }
+        out.extend(crossings.into_iter().map(|t| a.lerp(b, t)));
+    }
+    Ok(out)
+}
+
 fn emit_rect(
     triangle: &RefinementTriangle,
     rect: DepthRect,
@@ -865,12 +916,22 @@ fn emit_rect(
         emit_rect(triangle, a, field.as_deref_mut(), preserve, out)?;
         return emit_rect(triangle, b, field, preserve, out);
     }
-    let mut points = poly;
+    // A fan anchored at the *interior* retains every collinear stitched
+    // boundary segment. A boundary-anchored fan would silently skip those
+    // segments and reintroduce a long edge. Clear polygons need no geometry.
+    let stitched = field.is_some() && rect.depth != 0;
+    let use_center = influenced || stitched;
+    let center = poly.iter().copied().sum::<DVec2>() / poly.len() as f64;
+    let mut points = if stitched {
+        stitched_boundary(&poly)?
+    } else {
+        poly
+    };
     let polygon_len = points.len();
-    if influenced {
-        // A cell enclosed in clear neighbours can have zero height at every
-        // corner; a centre sample retains its nonzero interior snow coating.
-        points.push(points.iter().copied().sum::<DVec2>() / polygon_len as f64);
+    if use_center {
+        // A cell enclosed in clear neighbours can also have zero height at
+        // every corner; a centre sample retains its nonzero interior coating.
+        points.push(center);
     }
     let mut verts = Vec::with_capacity(points.len());
     for &p in &points {
@@ -887,7 +948,7 @@ fn emit_rect(
         return Ok(());
     }
     out.covered_projected_cells2 += area;
-    let triangle_count = if influenced {
+    let triangle_count = if use_center {
         polygon_len
     } else {
         polygon_len - 2
@@ -899,7 +960,7 @@ fn emit_rect(
     }
     let first = out.mesh.vertices.len() as u32;
     out.mesh.vertices.extend(verts);
-    if influenced {
+    if use_center {
         let c = polygon_len;
         for i in 0..polygon_len {
             let j = (i + 1) % polygon_len;
@@ -1624,6 +1685,26 @@ mod tests {
                         exact.scanned_cells,
                     );
                     assert!(exact.mesh().triangle_count() > 0);
+                    // The surrounding coarse triangles remain unrefined;
+                    // all stitched points on their shared edges must lie on
+                    // the original straight snow chord, not a curved offset.
+                    let mut edge_points=0;
+                    let mut error=0.0_f64;
+                    for v in &exact.mesh().vertices {
+                        let p=cell_coords(tri.cell_rect.face,v.direction,tri.face_resolution).unwrap();
+                        let w=tri.barycentric(p).unwrap();
+                        for (a,b,opposite) in [(0,1,2),(1,2,0),(2,0,1)] {
+                            if w[opposite].abs()>1e-8 {continue;}
+                            edge_points+=1;
+                            let ca=displaced_snow_vertex(tri.source[a],tri.canonical_depth[a],tri.nominal_thickness_m).body_position;
+                            let cb=displaced_snow_vertex(tri.source[b],tri.canonical_depth[b],tri.nominal_thickness_m).body_position;
+                            let delta=cb-ca;
+                            let f=((v.body_position-ca).dot(delta)/delta.length_squared()).clamp(0.,1.);
+                            error=error.max(v.body_position.distance(ca+delta*f));
+                        }
+                    }
+                    assert!(edge_points>20 && error<1e-8);
+                    println!("GLOBAL_BEVEL_COARSE_CHORD edge_points={edge_points} max_error_m={error:.12}");
                     for face in exact.mesh().indices.chunks_exact(3) {
                         let p = exact.mesh().vertices[face[0] as usize].body_position;
                         let q = exact.mesh().vertices[face[1] as usize].body_position;
@@ -1655,6 +1736,100 @@ mod tests {
             witness.2,
             coarse.stats.refined_triangles
         );
+    }
+    #[derive(Debug, Default)]
+    struct JunctionWitness {
+        hanging: usize,
+        cracks: usize,
+        coincident_mismatch: usize,
+        max_gap_m: f64,
+    }
+    // Real projected edge audit: gnomonic UV is perspective, so the 3-D
+    // witness is point-to-segment distance (not linear chart-parameter lerp).
+    fn junction_witness(meshes: &[&SurfaceMeshData], chart: FrostFace) -> JunctionWitness {
+        let mut witness = JunctionWitness::default();
+        let mut points = Vec::<(DVec2, DVec3)>::new();
+        let mut bins = BTreeMap::<(i64, i64), Vec<usize>>::new();
+        let mut keys = BTreeMap::<(i64, i64), Vec<usize>>::new();
+        let mut edges = BTreeSet::<[usize; 2]>::new();
+        const TOL_CELL: f64 = 1e-7;
+        const TOL_M: f64 = 2e-5;
+        let bin = |p: DVec2| ((p.x / 4.).floor() as i64, (p.y / 4.).floor() as i64);
+        let key = |p: DVec2| {
+            (
+                (p.x / TOL_CELL).round() as i64,
+                (p.y / TOL_CELL).round() as i64,
+            )
+        };
+        for mesh in meshes {
+            let mut ids = Vec::with_capacity(mesh.vertices.len());
+            for v in &mesh.vertices {
+                let p = (raw_face_uv(chart, v.direction).unwrap() + DVec2::ONE)
+                    * (0.5 * f64::from(FINE_FACE_RESOLUTION));
+                let k = key(p);
+                let mut same = None;
+                for &i in keys.get(&k).into_iter().flatten() {
+                    let gap = points[i].1.distance(v.body_position);
+                    if gap <= 1e-8 {
+                        same = Some(i);
+                        break;
+                    }
+                    witness.max_gap_m = witness.max_gap_m.max(gap);
+                    if gap > TOL_M {
+                        witness.coincident_mismatch += 1;
+                    }
+                }
+                let i = same.unwrap_or_else(|| {
+                    let i = points.len();
+                    points.push((p, v.body_position));
+                    keys.entry(k).or_default().push(i);
+                    bins.entry(bin(p)).or_default().push(i);
+                    i
+                });
+                ids.push(i);
+            }
+            for tri in mesh.indices.chunks_exact(3) {
+                for i in 0..3 {
+                    let mut e = [ids[tri[i] as usize], ids[tri[(i + 1) % 3] as usize]];
+                    e.sort();
+                    edges.insert(e);
+                }
+            }
+        }
+        for [ia, ib] in edges {
+            let (a, wa) = points[ia];
+            let (b, wb) = points[ib];
+            let ab = b - a;
+            let len = ab.length();
+            if len <= 4. * TOL_CELL {
+                continue;
+            }
+            let (x0, y0) = bin(a.min(b) - DVec2::splat(TOL_CELL));
+            let (x1, y1) = bin(a.max(b) + DVec2::splat(TOL_CELL));
+            let mut cracked = false;
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    for &i in bins.get(&(x, y)).into_iter().flatten() {
+                        let (p, wp) = points[i];
+                        let t = (p - a).dot(ab) / ab.length_squared();
+                        if t * len <= TOL_CELL
+                            || (1. - t) * len <= TOL_CELL
+                            || (p - a).perp_dot(ab).abs() / len > TOL_CELL
+                        {
+                            continue;
+                        }
+                        witness.hanging += 1;
+                        let edge = wb - wa;
+                        let f = ((wp - wa).dot(edge) / edge.length_squared()).clamp(0., 1.);
+                        let gap = wp.distance(wa + edge * f);
+                        witness.max_gap_m = witness.max_gap_m.max(gap);
+                        cracked |= gap > TOL_M;
+                    }
+                }
+            }
+            witness.cracks += usize::from(cracked);
+        }
+        witness
     }
     #[test]
     fn exact_bevel_preserves_area_and_earth_and_has_intermediate_normal_thickness() {
@@ -1723,6 +1898,13 @@ mod tests {
             "tapered={tapered} unchanged={unchanged} zero={zero}"
         );
         assert!(lateral < 1e-7);
+        let junctions = junction_witness(&[exact.mesh()], face);
+        println!("GLOBAL_BEVEL_JUNCTION {junctions:?}");
+        assert_eq!(
+            junctions.hanging + junctions.cracks + junctions.coincident_mismatch,
+            0,
+            "{junctions:?}"
+        );
         assert_eq!(frost.snapshot(), snapshot);
         assert_eq!(g.earth, earth);
         println!(
@@ -1821,6 +2003,13 @@ mod tests {
             "matches={matches} tapered={tapered}"
         );
         assert!(max_error < 1e-7, "seam bevel difference {max_error}");
+        let junctions = junction_witness(&[ra.mesh(), rb.mesh()], fa);
+        println!("GLOBAL_BEVEL_CUBE_JUNCTION {junctions:?}");
+        assert_eq!(
+            junctions.hanging + junctions.cracks + junctions.coincident_mismatch,
+            0,
+            "{junctions:?}"
+        );
         println!(
             "GLOBAL_BEVEL_CUBE_SEAM matches={matches} tapered={tapered} max_error_m={max_error:.12}"
         );
