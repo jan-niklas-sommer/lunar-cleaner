@@ -2,11 +2,13 @@
 use crate::{
     cozy_asset_catalog::ENTRIES,
     input::InputMode,
+    session::GameState,
     test_world::{Context, Mode},
     world_origin::MainCamera,
 };
 use bevy::{
-    camera::visibility::RenderLayers,
+    camera::{Hdr, visibility::RenderLayers},
+    core_pipeline::tonemapping::Tonemapping,
     gltf::GltfAssetLabel,
     input::InputSystems,
     prelude::*,
@@ -34,7 +36,7 @@ impl Plugin for CozyAssetPreviewPlugin {
                 PreUpdate,
                 controls.after(InputSystems).before(UiSystems::Focus),
             )
-            .add_systems(Update, (reload, show))
+            .add_systems(Update, (reload, show, sweep_advance).chain())
             .add_observer(instance_ready);
     }
 }
@@ -49,6 +51,7 @@ struct ViewerModel;
 struct Preview {
     active: bool,
     previous_input: Option<InputMode>,
+    previous_game_state: Option<GameState>,
     owned_ui: Option<Entity>,
     index: usize,
     lod: usize,
@@ -60,14 +63,30 @@ struct Preview {
     elapsed: f32,
     status: String,
     complete: bool,
+    success: bool,
+    sweep: bool,
+    sweep_done: usize,
+    sweep_failed: usize,
+    sweep_wait: f32,
 }
 impl Default for Preview {
     fn default() -> Self {
+        let sweep = std::env::var("EISPLANET_COZY_REVIEW_SWEEP").as_deref() == Ok("1");
+        let index = if sweep {
+            0
+        } else {
+            std::env::var("EISPLANET_COZY_REVIEW_INDEX")
+                .ok()
+                .and_then(|v| v.parse::<usize>().ok())
+                .unwrap_or(0)
+                .min(ENTRIES.len().saturating_sub(1))
+        };
         Self {
             active: true,
             previous_input: None,
+            previous_game_state: None,
             owned_ui: None,
-            index: 0,
+            index,
             lod: 0,
             current: None,
             changed: true,
@@ -77,6 +96,11 @@ impl Default for Preview {
             elapsed: 0.0,
             status: "Lade native Szene ...".into(),
             complete: false,
+            success: false,
+            sweep,
+            sweep_done: 0,
+            sweep_failed: 0,
+            sweep_wait: 0.0,
         }
     }
 }
@@ -87,6 +111,8 @@ fn setup(mut commands: Commands) {
             Name::new("Cozy Asset Review Camera"),
             ViewerCamera,
             Camera3d::default(),
+            Hdr,
+            Tonemapping::AgX,
             Camera {
                 order: 100,
                 clear_color: ClearColorConfig::Custom(Color::srgb(0.10, 0.14, 0.18)),
@@ -157,6 +183,7 @@ fn controls(world: &mut World) {
         .just_pressed(KeyCode::F9);
     if toggle {
         review.active = !review.active;
+        review.sweep = false;
         review.changed = true;
         world
             .resource_mut::<ButtonInput<KeyCode>>()
@@ -166,9 +193,16 @@ fn controls(world: &mut World) {
         if review.previous_input.is_none() {
             let old = *world.resource::<InputMode>();
             review.previous_input = Some(old);
+            review.previous_game_state = world.get_resource::<State<GameState>>().map(|s| *s.get());
         }
         // Photo is local input suppression, not a new game mode or network state.
         *world.resource_mut::<InputMode>() = InputMode::Photo;
+        if review
+            .owned_ui
+            .is_some_and(|e| world.get_entity(e).is_err())
+        {
+            review.owned_ui = None;
+        }
         if review.owned_ui.is_none() {
             let mut defaults = world.query_filtered::<Entity, With<IsDefaultUiCamera>>();
             if defaults.iter(world).next().is_none() {
@@ -196,6 +230,7 @@ fn controls(world: &mut World) {
             next = group_step(next, -1);
         }
         if next != review.index {
+            review.sweep = false;
             review.index = next;
             review.lod = 0;
             review.changed = true;
@@ -205,6 +240,7 @@ fn controls(world: &mut World) {
             .enumerate()
         {
             if k.just_pressed(key) && review.lod != i {
+                review.sweep = false;
                 review.lod = i;
                 review.changed = true;
             }
@@ -257,9 +293,15 @@ fn controls(world: &mut World) {
     } else {
         if let Some(old) = review.previous_input.take() {
             if *world.resource::<InputMode>() == InputMode::Photo {
-                *world.resource_mut::<InputMode>() = old;
+                let entered_play = review.previous_game_state == Some(GameState::Menu)
+                    && world
+                        .get_resource::<State<GameState>>()
+                        .is_some_and(|s| *s.get() == GameState::Playing);
+                *world.resource_mut::<InputMode>() =
+                    if entered_play { InputMode::Play } else { old };
             }
         }
+        review.previous_game_state = None;
         if let Some(owner) = review.owned_ui.take() {
             if let Ok(mut e) = world.get_entity_mut(owner) {
                 e.remove::<IsDefaultUiCamera>();
@@ -293,6 +335,8 @@ fn reload(mut commands: Commands, mut review: ResMut<Preview>, server: Res<Asset
     }
     review.elapsed = 0.0;
     review.complete = false;
+    review.success = false;
+    review.sweep_wait = 0.0;
     if !review.active {
         return;
     }
@@ -348,6 +392,7 @@ fn instance_ready(
         warn!("COZY_ASSET_PREVIEW_EMPTY {} LOD{}", entry.label, review.lod);
         return;
     }
+    review.success = true;
     commands.entity(ready.entity).insert(Visibility::Inherited);
     review.status = format!(
         "Native Szene bereit | {count} Mesh-Knoten | Originalgröße ~{:.2} m",
@@ -411,4 +456,34 @@ fn show(
             );
         }
     }
+}
+
+// Deliberate opt-in QA only. Wait for actual instance proof (or timeout), keep
+// each completed scene visible for a frame, and test LOD0 once in catalog order.
+fn sweep_advance(time: Res<Time>, mut review: ResMut<Preview>) {
+    if !review.active || !review.sweep || !review.complete || review.changed {
+        return;
+    }
+    review.sweep_wait += time.delta_secs();
+    if review.sweep_wait < 0.20 {
+        return;
+    }
+    review.sweep_done += 1;
+    if !review.success {
+        review.sweep_failed += 1;
+    }
+    if review.sweep_done == ENTRIES.len() {
+        info!(
+            "COZY_ASSET_PREVIEW_SWEEP_DONE passed={} failed={} total={}",
+            review.sweep_done - review.sweep_failed,
+            review.sweep_failed,
+            review.sweep_done
+        );
+        review.sweep = false;
+        review.index = 0;
+    } else {
+        review.index += 1;
+    }
+    review.lod = 0;
+    review.changed = true;
 }
