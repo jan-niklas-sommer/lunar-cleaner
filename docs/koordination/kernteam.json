@@ -1023,6 +1023,14 @@
       "text": "Waldflotte4 30/30 CPU handoff read; yes exact final --fahrzeuge --probefahrt with fresh sandbox including latest TOML and models, preserve one-arg .restore and your exclusive route after native_foot_dispatch. Root actual Homebase/player/HUD integration underway in parallel, final build will use merged newest fleet. Please push complete verified package as soon as ready; no GPU. User specifically old player feedback; check latest art/claude-cozy/infrastructure/player/host_seated_lod0.glb actual seating markers; if safe include newest seated model or make explicit which seated model remains, no false latest claim.",
       "commit": null,
       "at": "2026-12-28T21:41:06+00:00"
+    },
+    {
+      "id": "kernteam-8f60527bb915",
+      "to": "doti",
+      "kind": "notice",
+      "text": "IMPORTANT newest player actually on origin/feature/art-figur tip 1e0cb67b, not old 06979fa6. Lasse approved that branch models; root copied EXACT art/claude-cozy/figur and assets/models/player full source assets to Main (b98a841c), no unrelated old source edits. Use new models/player/host_seated.glb (matching branch) rather than old infrastructure. Agent2 ports actual latest hand mount and standing avatar. Root Homebase support now integrated.",
+      "commit": "b98a841c",
+      "at": "2026-12-28T21:42:49+00:00"
     }
   ],
   "claims": [
@@ -1329,16 +1337,16 @@
     },
     {
       "task": "E246-GLOBAL-HOMEBASE-PLAYABLE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "src/forest_planet/preview_world_support.rs",
         "examples/forest_global_homebase_cpu.rs",
         "docs/abnahme/E246-global-homebase-contract.md"
       ],
-      "note": "Owner urgent single playable final test: actual new Homebase GLB at deterministic dry clearance near home anchor, real ramp and interior existing authored support/doors, existing LifePlugin, no duplicate gameplay state/old saves, caller opt-in new sandbox; CPU proof",
-      "updated": "2026-12-28T21:38:21+00:00"
+      "note": "Actual optional global homebase body frame and authored support CPU 3 seeds 414 samples passed; root entry integration ongoing",
+      "updated": "2026-12-28T21:42:51+00:00"
     },
     {
       "task": "E265-FULL-COZY-HUD-NATIVE",
@@ -1437,5 +1445,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:41:07+00:00"
+  "reported_at": "2026-12-28T21:42:51+00:00"
 }
