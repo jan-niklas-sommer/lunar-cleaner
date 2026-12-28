@@ -681,6 +681,7 @@ fn proof(
     mut proof: ResMut<Proof>,
     mut patch: ResMut<Patch>,
     mut player: Single<(&mut Transform, &mut Player)>,
+    tree_roots: Query<(&Name, &GlobalTransform), Without<Player>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if keys.just_pressed(KeyCode::F12) {
@@ -700,60 +701,85 @@ fn proof(
     };
     let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
     let elapsed = time.elapsed_secs_f64() - start;
-    if proof.phase == 0 && elapsed >= 16. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("01-wald-winter.png")));
+    if proof.phase == 0 && elapsed >= 14. {
+        let (tr, _) = &mut *player;
+        let origin = Vec3::new(0., 0., 20.);
+        let birch = tree_roots
+            .iter()
+            .filter(|(n, _)| n.as_str().starts_with("Woodland trees/birch_a"))
+            .min_by(|(_, a), (_, b)| {
+                a.translation()
+                    .xz()
+                    .distance_squared(origin.xz())
+                    .total_cmp(&b.translation().xz().distance_squared(origin.xz()))
+            })
+            .expect("approved birch in preview")
+            .1
+            .translation();
+        let eye = birch + Vec3::new(3.2, 2.1, 3.8);
+        **tr = Transform::from_translation(eye).looking_at(birch + Vec3::new(0., 3.0, 0.), Vec3::Y);
+        println!("FOREST_APPROVED_BIRCH_PROOF location={birch:?}");
         proof.phase = 1;
     } else if proof.phase == 1 && elapsed >= 18. {
-        // Elevated fixed camera observes both roof sides of the actual forester cabin.
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("01-birke-freigegeben.png")));
+        proof.phase = 2;
+    } else if proof.phase == 2 && elapsed >= 19. {
         let (tr, _) = &mut *player;
         let y = patch.height(1., -31.) + 8.5;
         **tr = Transform::from_xyz(1., y, -31.).looking_at(
             Vec3::new(-10., patch.height(-10., -42.) + 2.7, -42.),
             Vec3::Y,
         );
-        proof.phase = 2;
-    } else if proof.phase == 2 && elapsed >= 22. {
+        proof.phase = 3;
+    } else if proof.phase == 3 && elapsed >= 21. {
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path.join("02-haus-vorher.png")));
-        proof.phase = 3;
-    } else if proof.phase == 3 && elapsed >= 24. {
-        let near = Vec2::new(-6.0, -42.0);
-        let far = Vec2::new(-13.0, -42.0);
-        let center = Vec2::new(-2.0, -42.0);
-        let before = patch.height(near.x, near.y);
-        assert_eq!(patch.frost(near.x, near.y), 1.);
+        proof.phase = 4;
+    } else if proof.phase == 4 && elapsed >= 23. {
+        let near = Vec2::new(-6., -42.);
+        let far = Vec2::new(-13., -42.);
+        patch.heat(Vec2::new(-2., -42.), WARM_RADIUS, 128);
+        assert!(patch.frost(near.x, near.y) > 0.45 && patch.frost(near.x, near.y) < 0.55);
         assert_eq!(patch.frost(far.x, far.y), 1.);
-        patch.heat(center, WARM_RADIUS, 255);
-        assert_eq!(patch.height(near.x, near.y).to_bits(), before.to_bits());
+        println!(
+            "FOREST_PARTIAL_FROST_PROOF near={:.3} opposite={:.3}",
+            patch.frost(near.x, near.y),
+            patch.frost(far.x, far.y)
+        );
+        proof.phase = 5;
+    } else if proof.phase == 5 && elapsed >= 24.0 {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("03-haus-teilweise.png")));
+        proof.phase = 6;
+    } else if proof.phase == 6 && elapsed >= 26. {
+        let near = Vec2::new(-6., -42.);
+        let far = Vec2::new(-13., -42.);
+        let h = patch.height(near.x, near.y);
+        patch.heat(Vec2::new(-2., -42.), WARM_RADIUS, 255);
+        assert_eq!(patch.height(near.x, near.y).to_bits(), h.to_bits());
         assert_eq!(patch.frost(near.x, near.y), 0.);
         assert_eq!(patch.frost(far.x, far.y), 1.);
         println!(
-            "FOREST_LOCAL_RADIUS_PROOF near={:.2} opposite={:.2} immutable_height=true area={:.3}",
-            patch.frost(near.x, near.y),
-            patch.frost(far.x, far.y),
+            "FOREST_COMPLETE_LOCAL_PROOF near=0 opposite=1 immutable_height=true area={:.3}",
             patch.area
         );
-        proof.phase = 4;
-    } else if proof.phase == 4 && elapsed >= 24.35 {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("03-waehrend.png")));
-        proof.phase = 5;
-    } else if proof.phase == 5 && elapsed >= 28. {
+        proof.phase = 7;
+    } else if proof.phase == 7 && elapsed >= 29. {
         commands
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk(path.join("04-haus-nachher.png")));
-        proof.phase = 6;
-    } else if proof.phase == 6 && elapsed >= 30. {
+        proof.phase = 8;
+    } else if proof.phase == 8 && elapsed >= 31. {
         println!(
             "FOREST_PROOF_COMPLETE area={:.3} revision={}",
             patch.area, patch.revision
         );
         exit.write(AppExit::Success);
-        proof.phase = 6;
+        proof.phase = 9;
     }
 }
 #[cfg(test)]
