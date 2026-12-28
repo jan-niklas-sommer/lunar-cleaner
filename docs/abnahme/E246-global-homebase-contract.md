@@ -1,6 +1,6 @@
 # E246 – Homebase auf der Kugel (Showcase-Vertrag)
 
-Stand: 380cf3ab + opt-in Adapter; keine native Abnahme behauptet. Das bereits laufende Nutzerspiel bleibt unverändert. 
+Stand: 380cf3ab + opt-in Adapter; keine native Abnahme behauptet. Das bereits laufende Nutzerspiel bleibt unverändert.
 
 ## Tatsächlich gelieferte Assets
 
@@ -21,3 +21,5 @@ Nur isolierter opt-in Showcase. `global_save_adapter.rs` hasht die gesamten Byte
 ## Offene native Prüfgates
 
 Echte interaktive GPU-Abnahme: Start am alten freien Spawn, Fußweg zum Rampenfuß, Auf-/Abstieg, Haustür durchqueren, Wohnzimmer/Katze/Feuer/Suppe sichtbar, Kollisionsgrenzen und Rückweg, Rebase, wiederholte Annäherung, keine doppelte Katze oder sichtbare Überlappungen mit Bäumen. Darauf aufbauend LOD- und Koop-Integration, sichere native Fahrzeug-/Save-/Rejoin-Prüfung mit versioniertem Profil. GPU, LOD-Abnahme und subjektive Bildqualität nicht in diesem CPU-Auftrag behauptet.
+
+CPU-Nachweis: direkter Rust-Build mit bestehendem Bevy-Cache, Exit 0, Seeds 42/95/237; 414 tatsächliche Rampen-/Deck-Mittelspur-Samples, maximale zulässige Abweichung vom Autorensupport 0,065 m einschließlich Rampenfuß. Kein GPU-Lauf.

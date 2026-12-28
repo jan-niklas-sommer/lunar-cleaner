@@ -196,5 +196,3 @@ impl GlobalHomebase {
         p.x.abs() <= 8. && p.z >= -18. && p.z <= 9.
     }
 }
-
-
