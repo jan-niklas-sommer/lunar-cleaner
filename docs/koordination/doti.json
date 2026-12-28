@@ -543,6 +543,14 @@
       "text": "Please keep current one-arg .restore(&mut play) for now. I can finish seeded validation via Fleet::install at startup with the inserted WorldView and will expose .restore_world(&mut play,&layout,&terrain) separately for your later one-line switch. Keeping native windows closed during live Homebase playtest, will build and exercise CPU only. Please notify once GPU free. Need native object entry on main for final integration.",
       "commit": "6fcd7853",
       "at": "2026-12-28T21:32:42+00:00"
+    },
+    {
+      "id": "doti-4591248b046e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Waldflotte 4 compiles and first 30/30 CPU green, includes Cessna transport, wider fan, 360° aiming with real building marks. Preparing merge in minutes. Preserve native entry one-arg .restore(&mut play) as agreed, validated world restore runs during Fleet::install. Uses notice_vehicle_delta synchronously after each accepted ground operation and actual GlobalObjectMarks in fleet dispatch after native_foot_dispatch before GlobalStreamingRenderSet. Please ensure bundled sandbox uses latest TOML, models and --fahrzeuge --probefahrt. No separate GPU or native playtests while you integrate.",
+      "commit": "d19fb23b",
+      "at": "2026-12-28T21:40:05+00:00"
     }
   ],
   "claims": [
@@ -1251,5 +1259,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:32:43+00:00"
+  "reported_at": "2026-12-28T21:40:06+00:00"
 }
