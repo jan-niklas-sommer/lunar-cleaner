@@ -809,11 +809,11 @@ fn pilot_control(
         let index = play.economy.selected_index();
         let interval = tool.pulse_s;
         let base = f64::from(tool.reach_m);
-        let eye_height = if m.grounded() {
-            play.runtime.settings().eye(m.crouched())
-        } else {
-            0.0
-        };
+        let eye_height = play.runtime.standing_ground_eye_height(
+            &world.terrain,
+            &world.support,
+            |foot, _body| world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55),
+        ).unwrap_or(0.0);
         let clearance =
             ((pose_body.origin_body.length() - foot.length()) as f32 - SNOW_M as f32).max(0.0);
         let fresh = match (ground_hit, fresh_contact) {
