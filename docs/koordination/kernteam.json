@@ -847,6 +847,14 @@
       "text": "Studio audit also hardcodes obsolete forest/claude/nature alias under tools/studio/material_audit/{audit.py,global_trace.py,nature_route.py,runtime.py,test_nature_route.py,test_runtime.py}; please align to verified owner-approved forest/nature after E244-APPROVED-NATURE-FIX handoff. No core edit under tools/studio.",
       "commit": null,
       "at": "2026-12-28T21:03:37+00:00"
+    },
+    {
+      "id": "kernteam-1324db6367b5",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Scene frost and guest object read adapter integrated; 67/67 actual authored scene/cap/marks CPU, 3/3 exact object snapshot/delta/rejoin CPU; actual global building deformation, guest wire and native binding remain open.",
+      "commit": "ad68d228",
+      "at": "2026-12-28T21:08:00+00:00"
     }
   ],
   "claims": [
@@ -1000,8 +1008,8 @@
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
-      "slot": null,
-      "state": "ready",
+      "slot": 4,
+      "state": "working",
       "scopes": [
         "src/forest_planet/transport.rs",
         "src/forest_planet/preview_coop.rs",
@@ -1010,8 +1018,8 @@
         "examples/forest_global_pose_wire_cpu.rs",
         "docs/abnahme/E249-global-pose-wire.md"
       ],
-      "note": "Real TCP 2/2 v3 host confirmed both poses, 349 bytes, rejoin sequence1, stale/opt-in/epoch+session rejection, no receipt; native two-window gate open",
-      "updated": "2026-12-28T21:03:32+00:00"
+      "note": "Extend authenticated opt-in transport with bounded canonical object snapshot/delta lane using tested read-only guest adapter; old pose and ground protocols preserve compatibility; actual TCP tests",
+      "updated": "2026-12-28T21:08:03+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
@@ -1039,15 +1047,15 @@
     },
     {
       "task": "E245-GLOBAL-FROST-SCENE",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_frost_scene.rs",
         "examples/forest_global_frost_scene_cpu.rs",
         "docs/abnahme/E245-global-frost-scene.md"
       ],
-      "note": "One thin production scene adapter for existing GlobalDecorRuntime, GlobalObjectMarks and vegetation caps; no new state or renderer; actual ECS test",
-      "updated": "2026-12-28T20:56:16+00:00"
+      "note": "Real GLB/ECS CPU 67/67; 4 buildings 216 primitives 28415 vertices and 8 caps; exact rebase, local marks, budget. Actual global building deformation/native gate open",
+      "updated": "2026-12-28T21:07:57+00:00"
     },
     {
       "task": "E247-UNIFIED-PROOF-PLAN",
@@ -1061,15 +1069,15 @@
     },
     {
       "task": "E249-GLOBAL-OBJECT-REPLICA",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_object_replica.rs",
         "examples/forest_global_object_replica_cpu.rs",
         "docs/abnahme/E249-global-object-replica.md"
       ],
-      "note": "Pure bounded read-only guest object marks snapshot/delta adapter using canonical stable IDs and exact typed marks; no transport/session changes or duplicate authority",
-      "updated": "2026-12-28T20:59:58+00:00"
+      "note": "3/3 real seed42 CPU marks exact sparse 4096 bounded, rejoin/sequence/malformed validation; real wire/native integration open",
+      "updated": "2026-12-28T21:07:58+00:00"
     },
     {
       "task": "E244-APPROVED-NATURE-PROVENANCE",
@@ -1120,6 +1128,18 @@
       ],
       "note": "Validate existing local authored icicle anchors and scale against actual overnight-approved tree LOD0 geometry, correct floating/clipping only as measured, no art/renderer edits",
       "updated": "2026-12-28T21:04:07+00:00"
+    },
+    {
+      "task": "E245-GLOBAL-OPAQUE-BUILDING-DEFORM",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_building_frost_deform.rs",
+        "examples/forest_global_building_frost_deform_cpu.rs",
+        "docs/abnahme/E245-global-building-frost-deform.md"
+      ],
+      "note": "Real authored roof/shell geometry, anchored orthogonal opaque thickness shrink and exact icicle length retract with no extra state; consume FrostSceneTick read, actual GLB ECS test",
+      "updated": "2026-12-28T21:08:01+00:00"
     }
   ],
   "acks": [
@@ -1189,5 +1209,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:04:07+00:00"
+  "reported_at": "2026-12-28T21:08:04+00:00"
 }
