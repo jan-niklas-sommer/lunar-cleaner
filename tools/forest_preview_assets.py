@@ -18,7 +18,21 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOTS = {"art/claude-cozy/": "forest/claude/", "art/vegetation/": "forest/nature/"}
+# E263 uses the original named grip and emitter nodes, even on Low.
+TOOL_MODELS = {
+    f"assets/models/e226/{tool}_lod0.glb" for tool in (
+        "feuerstock", "feuerzeug", "sturmfeuerzeug", "bunsenbrenner",
+        "unkrautbrenner", "doppel_unkrautbrenner", "flammenwerfer",
+        "grosser_flammenwerfer", "lava_gun", "lavawerfer",
+        "plasmapistole", "plasmagewehr", "plasmawerfer",
+    )
+}
+TOOL_ASSETS = TOOL_MODELS | {
+    "assets/models/player/hand_l.glb", "assets/models/player/hand_r.glb",
+    "assets/tool_vfx/frames.png", "assets/tool_vfx/paint.wesl",
+}
 EXTRA_ROOTS = (
+    *sorted(TOOL_ASSETS),
     "assets/balancing.toml",
     "assets/audio/tools/",
     "assets/fonts/",
@@ -29,7 +43,7 @@ EXTRA_ROOTS = (
     "assets/studio/cozy/hud/",
     "assets/forest_preview/",
 )
-EXTRA_FILES = {
+EXTRA_FILES = TOOL_ASSETS | {
     "assets/balancing.toml",
     "assets/audio/tools/atem.wav",
     "assets/audio/tools/feuerstock.wav",
@@ -242,6 +256,13 @@ def stage(repo, commit, out, verify_only=False):
                 raise ValueError(f"Missing tracked dependency: {source}")
             data = blobs.read(oid)
             if source.endswith(".glb"):
+                if source in TOOL_MODELS:
+                    names = {node.get("name") for node in glb_document(data, source)["nodes"]}
+                    required = {"Effect", "Grip_R"}
+                    if source.endswith("/doppel_unkrautbrenner_lod0.glb"):
+                        required.update(("Effect_L", "Grip_L"))
+                    if required - names:
+                        raise ValueError(f"{source}: missing anchors {sorted(required - names)}")
                 dependencies = sorted(set(glb_dependencies(data, source)))
                 refs.extend((source, dep) for dep in dependencies)
                 queue.extend(dependencies)
