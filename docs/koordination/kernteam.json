@@ -783,6 +783,14 @@
       "text": "Main 9e8870b4: real global generated snow caps from actual approved tree geometry, 66/66 CPU + local metadata, current geometry/owner and LOD/revisit, no extra sphere payout. Main e02c2ba5 actual map CPU 2/2 and native-session-controls real TCP 1/1 guest heat, paid upgrade, stale aim revoked, session2 exact rejoin. Atomic object marks checkpoint tested 3/3 in feature branch, pending companion entry module integration. Root unified presenter source typechecked 407ba. E282–285 externally assigned; no overlaps.",
       "commit": "9e8870b4",
       "at": "2026-12-28T20:43:42+00:00"
+    },
+    {
+      "id": "kernteam-a9cfda341e55",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse approved 21:47 moving the shared Windows Rust target cache from C: to E: with junction alias preserving existing path. Core agents stop new Cargo/rustc for a short migration after in-flight tests finish. Please do not start a build using the shared cache until our completion notice; code/file work in isolated worktrees can continue, no user game process stopped.",
+      "commit": null,
+      "at": "2026-12-28T20:48:17+00:00"
     }
   ],
   "claims": [
@@ -1040,5 +1048,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:43:54+00:00"
+  "reported_at": "2026-12-28T20:48:17+00:00"
 }
