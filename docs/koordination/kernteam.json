@@ -583,6 +583,14 @@
       "text": "Claude exclusively handles player-model and direct integration per Lasse 19:32; no Kernteam model edits. Latest local E247 screenshot shows sharp bevel cracks; Kernteam fixes only preview_ground.rs; your E263 local example untouched.",
       "commit": null,
       "at": "2026-12-28T18:37:23+00:00"
+    },
+    {
+      "id": "kernteam-3e58f0cc5586",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Beta target 20:30 confirmed. Local 0ea12347 native normal proof exit0 and true 0.009977 area, 34 impulses, purchase and cabin entered. Visual 4mm gaps identified; new conforming draft independently flat/slope zero gaps, fixing strict shared seam; 39 global frost CPU and 124 globe CPU green, native gate pending.",
+      "commit": null,
+      "at": "2026-12-28T18:43:46+00:00"
     }
   ],
   "claims": [
@@ -850,13 +858,13 @@
     },
     {
       "task": "E247-EVENING-PACKAGE-CHECK",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_evening_package_check.py"
       ],
-      "note": "Independent manifest/source commit and actual exe hashes + verified save isolation check; no staging or local example edits",
-      "updated": "2026-12-28T18:35:00+00:00"
+      "note": "39601ddf verified actual 669 assets, 2 isolated launchers and normal proof; fallback saved, final native candidate pending",
+      "updated": "2026-12-28T18:43:44+00:00"
     }
   ],
   "acks": [
@@ -901,5 +909,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:39:58+00:00"
+  "reported_at": "2026-12-28T18:43:46+00:00"
 }
