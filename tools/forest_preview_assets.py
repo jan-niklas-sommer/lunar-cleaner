@@ -48,6 +48,7 @@ EXTRA_FILES = TOOL_ASSETS | {
     "assets/audio/tools/atem.wav",
     "assets/audio/tools/feuerstock.wav",
     "assets/audio/tools/feuerzeug.wav",
+    "assets/audio/tools/feuerzeug_ignite.wav",
     "assets/audio/tools/sturmfeuerzeug.wav",
     "assets/audio/tools/bunsenbrenner.wav",
     "assets/audio/tools/unkrautbrenner.wav",

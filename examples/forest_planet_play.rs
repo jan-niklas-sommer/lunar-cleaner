@@ -285,6 +285,7 @@ struct PreviewAudio {
     snow: Handle<pcm::PcmClip>,
     ground: Handle<pcm::PcmClip>,
     heat: Handle<pcm::PcmClip>,
+    ignite: Handle<pcm::PcmClip>,
     tool_cues: std::collections::HashMap<String, Handle<pcm::PcmClip>>,
 }
 #[derive(Resource)]
@@ -558,6 +559,7 @@ fn setup(
         snow: clip("audio/world/step_ice.wav"),
         ground: clip("audio/world/step_ground.wav"),
         heat: clip("audio/world/burner.wav"),
+        ignite: clip("audio/tools/feuerzeug_ignite.wav"),
     };
     commands.insert_resource(audio);
     commands.spawn((
@@ -921,6 +923,7 @@ fn sound(
     mut step: Local<preview_local_footsteps::PreviewLocalFootsteps>,
     mut heat: Local<preview_audio::PreviewHeatAudio>,
     mut contact: Local<tool_vfx::LoopContact>,
+    mut ignition: Local<Option<Entity>>,
     clips: Res<Assets<pcm::PcmClip>>,
 ) {
     use preview_local_footsteps::{FootstepConfig, FootstepFrame, FootstepStance};
@@ -953,6 +956,7 @@ fn sound(
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
     let index = economy.selected_index();
     let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision);
+    let gain = 0.12;
     let cue_decision = heat.tick(
         &mut commands,
         time.delta_secs(),
@@ -961,9 +965,25 @@ fn sound(
         &tool.id,
         tool.pulse_s,
         cue,
-        0.12,
+        gain,
     );
+    // The authored lighter sound has a separate, non-looping wheel strike
+    // (src/audio/tools.rs). Only a confirmed loop start can play it. Keep
+    // one short voice and discard it immediately on stop or replacement.
     if cue_decision.stop || cue_decision.play.is_some() {
+        if let Some(old) = ignition.take() {
+            commands.entity(old).try_despawn();
+        }
+        if cue_decision.play == Some(preview_audio::HeatPlayback::ContinuousLoop)
+            && tool.id == "feuerzeug"
+        {
+            *ignition = Some(
+                commands.spawn((
+                    AudioPlayer(audio.ignite.clone()),
+                    PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)),
+                )).id(),
+            );
+        }
         contact.started(
             index,
             patch.revision,
