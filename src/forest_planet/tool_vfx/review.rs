@@ -135,6 +135,13 @@ fn drive(
     let Some((id, t)) = review.shot() else {
         return;
     };
+    if t == 0 {
+        assert_eq!(
+            economy.tools()[id].supported,
+            id < 10,
+            "The live catalog changed. Review poses must stay separate from gameplay."
+        );
+    }
     if t == 0 && economy.tools()[id].supported {
         economy.purchase(id).unwrap();
         assert!(economy.select(id));
@@ -340,6 +347,7 @@ fn capture(
     patch: Res<Patch>,
     time: Res<Time>,
     diagnostics: Res<DiagnosticsStore>,
+    window: Single<&Window, With<bevy::window::PrimaryWindow>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     let now = Instant::now();
@@ -349,6 +357,13 @@ fn capture(
         let active = slots.iter().filter(|v| **v != Visibility::Hidden).count();
         let name = IDS[id];
         if review.route.starts_with("bench") {
+            // A minimized window can silently produce 1x1 swapchain frames.
+            // Never compare those with normal-sized GPU measurements.
+            assert_eq!(
+                window.resolution.physical_size(),
+                UVec2::new(1440, 900),
+                "Benchmark requires a 1440 × 900 physical window"
+            );
             let gpu = diagnostics
                 .iter()
                 .find(|d| d.path().as_str() == "render/e172_render_graph/elapsed_gpu")
