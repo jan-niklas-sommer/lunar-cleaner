@@ -1,0 +1,1246 @@
+//! E244 deterministic world-scale settlement, path and vegetation layout.
+//! Coarse graph is generation scratch only. All positions are body-space unit
+//! directions from E242. Version + seed/profile + settings define persistent
+//! identity; frost, camera state and mesh LOD never enter the recipe.
+use crate::terrain::{ForestTerrain, ForestTerrainSettings, TerrainSample, WaterKind};
+use bevy::math::DVec3;
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap, VecDeque};
+
+pub const FOREST_LAYOUT_VERSION: u32 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ForestLayoutSettings {
+    pub graph_face_side: u16,
+    pub village_count: u16,
+    pub village_min_spacing_m: f64,
+    pub settlement_radius_m: f64,
+    pub settlement_max_slope_deg: f64,
+    pub settlement_max_relief_m: f64,
+    pub road_half_width_m: f64,
+    pub trail_half_width_m: f64,
+    pub max_road_grade_deg: f64,
+    pub max_road_surface_slope_deg: f64,
+    pub route_sample_step_m: f64,
+    pub shoreline_margin_m: f64,
+    pub additional_links: u16,
+    pub vegetation_subdivisions: u8,
+}
+
+impl Default for ForestLayoutSettings {
+    fn default() -> Self {
+        // Provisional E244 profile for R=2000 m. E247/E248 should load
+        // these world-generation values from their frozen world profile.
+        Self {
+            graph_face_side: 56,
+            village_count: 24,
+            village_min_spacing_m: 450.,
+            settlement_radius_m: 24.,
+            settlement_max_slope_deg: 11.,
+            settlement_max_relief_m: 6.5,
+            road_half_width_m: 2.2,
+            trail_half_width_m: 1.1,
+            max_road_grade_deg: 14.,
+            max_road_surface_slope_deg: 18.,
+            route_sample_step_m: 2.5,
+            shoreline_margin_m: 0.30,
+            additional_links: 5,
+            vegetation_subdivisions: 8,
+        }
+    }
+}
+
+impl ForestLayoutSettings {
+    pub fn validate(self, radius: f64) -> Result<(), &'static str> {
+        if !radius.is_finite() || radius <= 0. {
+            return Err("layout radius");
+        }
+        if !(12..=128).contains(&self.graph_face_side)
+            || !(2..=128).contains(&self.village_count)
+            || self.additional_links > self.village_count
+            || !(2..=32).contains(&self.vegetation_subdivisions)
+        {
+            return Err(
+                "graph_face_side / village_count / additional_links / vegetation_subdivisions",
+            );
+        }
+        for (name, value) in [
+            ("village_min_spacing_m", self.village_min_spacing_m),
+            ("settlement_radius_m", self.settlement_radius_m),
+            ("settlement_max_relief_m", self.settlement_max_relief_m),
+            ("road_half_width_m", self.road_half_width_m),
+            ("trail_half_width_m", self.trail_half_width_m),
+            ("route_sample_step_m", self.route_sample_step_m),
+        ] {
+            if !value.is_finite() || value <= 0. {
+                return Err(name);
+            }
+        }
+        for (name, value) in [
+            ("settlement_max_slope_deg", self.settlement_max_slope_deg),
+            ("max_road_grade_deg", self.max_road_grade_deg),
+            (
+                "max_road_surface_slope_deg",
+                self.max_road_surface_slope_deg,
+            ),
+        ] {
+            if !value.is_finite() || !(1.0..=45.0).contains(&value) {
+                return Err(name);
+            }
+        }
+        if !self.shoreline_margin_m.is_finite() || self.shoreline_margin_m < 0. {
+            return Err("shoreline_margin_m");
+        }
+        if self.trail_half_width_m > self.road_half_width_m
+            || self.road_half_width_m > self.settlement_radius_m
+            || self.settlement_radius_m >= self.village_min_spacing_m * 0.45
+            || self.village_min_spacing_m >= radius * 2.
+            || self.max_road_grade_deg > self.max_road_surface_slope_deg
+            || self.route_sample_step_m > radius / 20.
+            || radius / self.graph_face_side as f64 / self.route_sample_step_m > 400.
+            || self.road_half_width_m > radius / 30.
+            || radius / (self.graph_face_side as f64) < 2.0 * self.road_half_width_m
+        {
+            return Err("incompatible spherical layout distances/grades");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NodeId(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VillageId(pub u32);
+/// Sorted pair of coarse node IDs, independent of direction of travel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RoadId(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct VegetationId(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadKind {
+    CountryLane,
+    Footpath,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VillageAnchor {
+    pub id: VillageId,
+    pub node: NodeId,
+    pub direction: DVec3,
+    pub ground_position: DVec3,
+    /// Heading in the tangent plane toward first stable road connection.
+    pub access_heading: DVec3,
+    pub is_homebase: bool,
+    pub clearing_radius_m: f64,
+    pub sampled_max_slope_deg: f64,
+    pub sampled_relief_m: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadSegment {
+    pub id: RoadId,
+    pub from: NodeId,
+    pub to: NodeId,
+    pub start: DVec3,
+    pub end: DVec3,
+    pub kind: RoadKind,
+    pub half_width_m: f64,
+    pub length_m: f64,
+    pub sampled_max_grade_deg: f64,
+    pub sampled_max_surface_slope_deg: f64,
+    pub sampled_min_elevation_m: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadProximity {
+    pub road: RoadId,
+    pub kind: RoadKind,
+    pub centerline_distance_m: f64,
+    pub half_width_m: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayoutSample {
+    pub village: Option<VillageId>,
+    pub road: Option<RoadProximity>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VegetationKind {
+    Conifer,
+    Broadleaf,
+    Birch,
+    Understory,
+    Deadwood,
+    Meadow,
+    ShorePlant,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VegetationAnchor {
+    pub id: VegetationId,
+    pub direction: DVec3,
+    pub ground_position: DVec3,
+    pub kind: VegetationKind,
+    pub yaw_radians: f64,
+    pub scale_hint: f64,
+}
+
+/// Persistent geometry is sparse: selected sites and verified road edges.
+/// Coarse graph and route cache are discarded; vegetation is lazy per cell.
+pub struct ForestLayout {
+    seed: u64,
+    radius_m: f64,
+    settings: ForestLayoutSettings,
+    terrain_profile: ForestTerrainSettings,
+    villages: Vec<VillageAnchor>,
+    roads: Vec<RoadSegment>,
+    road_caps: Vec<(DVec3, f64)>,
+}
+
+impl ForestLayout {
+    pub fn new(terrain: &ForestTerrain, settings: ForestLayoutSettings) -> Result<Self, String> {
+        let radius = terrain.radius_m();
+        settings
+            .validate(radius)
+            .map_err(|e| format!("invalid {e}"))?;
+        let seed = terrain.seed();
+        let grid = Grid::new(terrain, settings);
+        let primary = grid.largest_coarse_component();
+        let candidates: Vec<Site> = primary
+            .iter()
+            .copied()
+            .filter_map(|n| site_fit(terrain, &grid, n, settings))
+            .collect();
+        if candidates.len() < settings.village_count as usize {
+            return Err(format!(
+                "only {} suitable dry sites for {} villages",
+                candidates.len(),
+                settings.village_count
+            ));
+        }
+        // Seed-specific home region. Try alternate starts if initial region is
+        // isolated on the exact dry road graph rather than violate constraints.
+        let reference = seeded_direction(seed ^ 0x796f_6c64_6c61_796f);
+        let mut home_order: Vec<usize> = (0..candidates.len()).collect();
+        home_order.sort_by(|&a, &b| {
+            candidates[b]
+                .dir
+                .dot(reference)
+                .total_cmp(&candidates[a].dir.dot(reference))
+                .then_with(|| candidates[a].node.cmp(&candidates[b].node))
+        });
+        let mut edge_cache = HashMap::<RoadId, Option<EdgeProof>>::new();
+        let mut best = 0usize;
+        for &home in home_order.iter().take(6) {
+            let Some((selected, mut roads, village_links)) = build_connected(
+                terrain,
+                &grid,
+                &candidates,
+                home,
+                settings,
+                &mut edge_cache,
+                &mut best,
+            ) else {
+                continue;
+            };
+            add_loops(
+                terrain,
+                &grid,
+                &selected,
+                &village_links,
+                settings,
+                &mut edge_cache,
+                &mut roads,
+            );
+            let roads: Vec<RoadSegment> = roads.into_values().collect();
+            let villages = selected
+                .iter()
+                .enumerate()
+                .map(|(i, site)| {
+                    let access = roads
+                        .iter()
+                        .find_map(|r| {
+                            let adjacent = if r.from.0 as usize == site.node {
+                                Some(r.end)
+                            } else if r.to.0 as usize == site.node {
+                                Some(r.start)
+                            } else {
+                                None
+                            };
+                            adjacent.map(|b| tangent_towards(site.dir, b))
+                        })
+                        .expect("each selected village has verified road adjacency");
+                    VillageAnchor {
+                        id: VillageId(site.node as u32),
+                        node: NodeId(site.node as u32),
+                        direction: site.dir,
+                        ground_position: terrain.ground_position(site.dir).unwrap(),
+                        access_heading: access,
+                        is_homebase: i == 0,
+                        clearing_radius_m: settings.settlement_radius_m,
+                        sampled_max_slope_deg: site.max_slope_deg,
+                        sampled_relief_m: site.relief_m,
+                    }
+                })
+                .collect();
+            let road_caps = roads
+                .iter()
+                .map(|r| ((r.start + r.end).normalize(), r.length_m / (2. * radius)))
+                .collect();
+            return Ok(Self {
+                seed,
+                radius_m: radius,
+                settings,
+                terrain_profile: terrain.settings(),
+                villages,
+                roads,
+                road_caps,
+            });
+        }
+        Err(format!(
+            "only {best} villages could connect to valid dry roads"
+        ))
+    }
+    pub fn seed(&self) -> u64 {
+        self.seed
+    }
+    pub fn radius_m(&self) -> f64 {
+        self.radius_m
+    }
+    pub fn settings(&self) -> ForestLayoutSettings {
+        self.settings
+    }
+    pub fn villages(&self) -> &[VillageAnchor] {
+        &self.villages
+    }
+    pub fn roads(&self) -> &[RoadSegment] {
+        &self.roads
+    }
+    pub fn coarse_cell_count(&self) -> usize {
+        6 * (self.settings.graph_face_side as usize).pow(2)
+    }
+    pub fn cell_for(&self, direction: DVec3) -> Option<NodeId> {
+        Some(NodeId(
+            cell_for(unit(direction)?, self.settings.graph_face_side as usize) as u32,
+        ))
+    }
+    /// Exact distance to the minor great-circle road arc, conservative
+    /// spherical cap prefilter; signed edge distance handles intersections.
+    pub fn road_near(&self, direction: DVec3, extra_m: f64) -> Option<RoadProximity> {
+        let q = unit(direction)?;
+        if !extra_m.is_finite() || extra_m < 0. {
+            return None;
+        }
+        let mut best: Option<(f64, RoadProximity)> = None;
+        for (road, (center, half_arc)) in self.roads.iter().zip(&self.road_caps) {
+            let reach = ((road.half_width_m + extra_m) / self.radius_m + half_arc)
+                .min(std::f64::consts::PI);
+            if q.dot(*center) < reach.cos() - 1e-12 {
+                continue;
+            }
+            let d = distance_to_arc(q, road.start, road.end) * self.radius_m;
+            let edge = d - road.half_width_m;
+            if edge <= extra_m
+                && best
+                    .as_ref()
+                    .is_none_or(|(old, b)| edge < *old || (edge == *old && road.id < b.road))
+            {
+                best = Some((
+                    edge,
+                    RoadProximity {
+                        road: road.id,
+                        kind: road.kind,
+                        centerline_distance_m: d,
+                        half_width_m: road.half_width_m,
+                    },
+                ));
+            }
+        }
+        best.map(|(_, v)| v)
+    }
+    pub fn village_near(&self, direction: DVec3, extra_m: f64) -> Option<VillageId> {
+        let q = unit(direction)?;
+        if !extra_m.is_finite() || extra_m < 0. {
+            return None;
+        }
+        self.villages
+            .iter()
+            .filter_map(|v| {
+                let d = arc_angle(q, v.direction) * self.radius_m;
+                (d <= v.clearing_radius_m + extra_m).then_some((d, v.id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)))
+            .map(|(_, id)| id)
+    }
+    pub fn query(&self, direction: DVec3) -> Option<LayoutSample> {
+        let q = unit(direction)?;
+        Some(LayoutSample {
+            village: self.village_near(q, 0.),
+            road: self.road_near(q, 0.),
+        })
+    }
+    pub fn allows_vegetation(&self, direction: DVec3, clearance_m: f64) -> bool {
+        unit(direction).is_some()
+            && clearance_m.is_finite()
+            && clearance_m >= 0.
+            && self.village_near(direction, clearance_m).is_none()
+            && self.road_near(direction, clearance_m).is_none()
+    }
+    pub fn forest_density(&self, sample: &TerrainSample) -> f64 {
+        if sample.water != WaterKind::Dry || !self.allows_vegetation(sample.direction, 2.0) {
+            return 0.;
+        }
+        let p = sample.direction * self.radius_m;
+        // Coherent broad fields create irregular forest edges without geometry.
+        let phase = rand01(self.seed ^ 0x6269_6f6d_6521) * std::f64::consts::TAU;
+        let a = (p.x * 0.012 + p.y * 0.007 - p.z * 0.010 + phase).sin();
+        let b = (p.z * 0.030 - p.x * 0.017 + p.y * 0.022 + phase * 1.7).sin();
+        (0.50 + 0.29 * a + 0.17 * b + 0.30 * (sample.moisture - 0.5)).clamp(0.06, 0.96)
+    }
+    /// Stable demand-generated forest slots independent of streaming order.
+    pub fn vegetation_for_cell(
+        &self,
+        terrain: &ForestTerrain,
+        cell: NodeId,
+    ) -> Vec<VegetationAnchor> {
+        if terrain.seed() != self.seed
+            || terrain.radius_m().to_bits() != self.radius_m.to_bits()
+            || terrain.settings() != self.terrain_profile
+            || cell.0 as usize >= self.coarse_cell_count()
+        {
+            return Vec::new();
+        }
+        let n = self.settings.graph_face_side as usize;
+        let (face, i, j) = unpack(cell.0 as usize, n);
+        let sub = self.settings.vegetation_subdivisions as usize;
+        let mut result = Vec::new();
+        for sy in 0..sub {
+            for sx in 0..sub {
+                let slot = (sy * sub + sx) as u64;
+                let id = VegetationId((cell.0 as u64) << 16 | slot);
+                let key = mix(self.seed ^ id.0.rotate_left(21) ^ 0x5645_4745_5441_5445);
+                let dx = (rand01(key) - 0.5) * 0.58;
+                let dy = (rand01(key ^ 0x8e31) - 0.5) * 0.58;
+                let u = 2. * (i as f64 + (sx as f64 + 0.5 + dx) / sub as f64) / n as f64 - 1.;
+                let v = 2. * (j as f64 + (sy as f64 + 0.5 + dy) / sub as f64) / n as f64 - 1.;
+                let q = face_dir(face, u, v);
+                let s = terrain.sample(q).unwrap();
+                if s.slope_radians().to_degrees() > 24. || s.water == WaterKind::Lake {
+                    continue;
+                }
+                let choose = rand01(key ^ 0xc3a7);
+                let kind = if s.water == WaterKind::Wetland {
+                    if choose > 0.38 {
+                        continue;
+                    }
+                    VegetationKind::ShorePlant
+                } else {
+                    let density = self.forest_density(&s);
+                    if choose > density * 0.72 + 0.10 {
+                        continue;
+                    }
+                    let style = rand01(key ^ 0x423e);
+                    if density < 0.30 {
+                        if style < 0.75 {
+                            VegetationKind::Meadow
+                        } else {
+                            VegetationKind::Understory
+                        }
+                    } else if style < 0.32 {
+                        VegetationKind::Conifer
+                    } else if style < 0.50 {
+                        VegetationKind::Broadleaf
+                    } else if style < 0.66 {
+                        VegetationKind::Birch
+                    } else if style < 0.88 {
+                        VegetationKind::Understory
+                    } else {
+                        VegetationKind::Deadwood
+                    }
+                };
+                let clearance = match kind {
+                    VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch => {
+                        3.0
+                    }
+                    VegetationKind::Deadwood => 1.7,
+                    _ => 0.9,
+                };
+                if !self.allows_vegetation(q, clearance) {
+                    continue;
+                }
+                result.push(VegetationAnchor {
+                    id,
+                    direction: q,
+                    ground_position: s.ground_position(),
+                    kind,
+                    yaw_radians: rand01(key ^ 0xb468) * std::f64::consts::TAU,
+                    scale_hint: 0.80 + 0.45 * rand01(key ^ 0xa5a5),
+                });
+            }
+        }
+        result
+    }
+}
+
+fn mix(mut x: u64) -> u64 {
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94d0_49bb_1331_11eb);
+    x ^ (x >> 31)
+}
+fn rand01(x: u64) -> f64 {
+    (mix(x) >> 11) as f64 / (1u64 << 53) as f64
+}
+fn seeded_direction(seed: u64) -> DVec3 {
+    let y = 2. * rand01(seed) - 1.;
+    let phi = rand01(seed ^ 0xbcc9) * std::f64::consts::TAU;
+    let r = (1. - y * y).max(0.).sqrt();
+    DVec3::new(r * phi.cos(), y, r * phi.sin())
+}
+fn unit(d: DVec3) -> Option<DVec3> {
+    if !d.is_finite() {
+        return None;
+    }
+    let max = d.abs().max_element();
+    if max <= 0. {
+        return None;
+    }
+    Some((d / max).normalize())
+}
+fn arc_angle(a: DVec3, b: DVec3) -> f64 {
+    a.cross(b).length().atan2(a.dot(b))
+}
+fn tangent_towards(a: DVec3, b: DVec3) -> DVec3 {
+    (b - a * b.dot(a)).normalize()
+}
+fn point_on_arc(a: DVec3, b: DVec3, t: f64) -> DVec3 {
+    let at = arc_angle(a, b) * t;
+    (a * at.cos() + tangent_towards(a, b) * at.sin()).normalize()
+}
+fn offset(q: DVec3, tangent: DVec3, m: f64, radius: f64) -> DVec3 {
+    let a = m / radius;
+    (q * a.cos() + tangent * a.sin()).normalize()
+}
+fn distance_to_arc(q: DVec3, a: DVec3, b: DVec3) -> f64 {
+    let normal = a.cross(b).normalize();
+    let proj = q - normal * q.dot(normal);
+    if proj.length_squared() > 1e-24 {
+        let p = proj.normalize();
+        if a.cross(p).dot(normal) >= -1e-12 && p.cross(b).dot(normal) >= -1e-12 {
+            return arc_angle(q, p);
+        }
+    }
+    arc_angle(q, a).min(arc_angle(q, b))
+}
+
+// A cube-wide cell key. Cells are entered by normalized vector instead of a
+// face-local wrap convention, so all signs, poles, edges and corners agree.
+fn face_dir(face: usize, u: f64, v: f64) -> DVec3 {
+    match face {
+        0 => DVec3::new(1., u, v),
+        1 => DVec3::new(-1., u, v),
+        2 => DVec3::new(u, 1., v),
+        3 => DVec3::new(u, -1., v),
+        4 => DVec3::new(u, v, 1.),
+        _ => DVec3::new(u, v, -1.),
+    }
+    .normalize()
+}
+fn pack(face: usize, i: usize, j: usize, n: usize) -> usize {
+    face * n * n + j * n + i
+}
+fn unpack(id: usize, n: usize) -> (usize, usize, usize) {
+    (id / (n * n), id % n, (id / n) % n)
+}
+fn face_uv(q: DVec3) -> (usize, f64, f64) {
+    let a = q.abs();
+    if a.x >= a.y && a.x >= a.z {
+        (if q.x >= 0. { 0 } else { 1 }, q.y / a.x, q.z / a.x)
+    } else if a.y >= a.z {
+        (if q.y >= 0. { 2 } else { 3 }, q.x / a.y, q.z / a.y)
+    } else {
+        (if q.z >= 0. { 4 } else { 5 }, q.x / a.z, q.y / a.z)
+    }
+}
+fn cell_for(q: DVec3, n: usize) -> usize {
+    let (face, u, v) = face_uv(q);
+    let discretize = |a: f64| (((a + 1.) * 0.5 * n as f64).floor() as usize).min(n - 1);
+    pack(face, discretize(u), discretize(v), n)
+}
+fn center_coord(grid: f64, n: usize) -> f64 {
+    2. * (grid + 0.5) / n as f64 - 1.
+}
+
+#[derive(Clone, Copy)]
+struct GridNode {
+    dir: DVec3,
+    road_ok: bool,
+    max_slope: f64,
+    elevation: f64,
+}
+struct Grid {
+    nodes: Vec<GridNode>,
+    adj: Vec<Vec<usize>>,
+}
+impl Grid {
+    fn new(terrain: &ForestTerrain, settings: ForestLayoutSettings) -> Self {
+        let n = settings.graph_face_side as usize;
+        let count = 6 * n * n;
+        let mut nodes = Vec::with_capacity(count);
+        let mut adj = vec![Vec::<usize>::new(); count];
+        for id in 0..count {
+            let (face, i, j) = unpack(id, n);
+            let key = mix(terrain.seed() ^ id as u64 ^ 0x4c41_594f_5554);
+            let x = i as f64 + (rand01(key) - 0.5) * 0.62;
+            let y = j as f64 + (rand01(key ^ 0x91cf) - 0.5) * 0.62;
+            let dir = face_dir(face, center_coord(x, n), center_coord(y, n));
+            let s = terrain.sample(dir).unwrap();
+            nodes.push(GridNode {
+                dir,
+                road_ok: road_point_ok(terrain, &s, settings),
+                max_slope: s.slope_radians().to_degrees(),
+                elevation: s.elevation_m,
+            });
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    if dx == 0 && dy == 0 {
+                        continue;
+                    }
+                    let q = face_dir(
+                        face,
+                        center_coord(i as f64 + dx as f64, n),
+                        center_coord(j as f64 + dy as f64, n),
+                    );
+                    let to = cell_for(q, n);
+                    if to != id {
+                        adj[id].push(to);
+                        adj[to].push(id);
+                    }
+                }
+            }
+        }
+        for ns in &mut adj {
+            ns.sort_unstable();
+            ns.dedup();
+        }
+        Self { nodes, adj }
+    }
+    fn largest_coarse_component(&self) -> Vec<usize> {
+        let mut seen = vec![false; self.nodes.len()];
+        let mut best = Vec::new();
+        for start in 0..self.nodes.len() {
+            if seen[start] || !self.nodes[start].road_ok {
+                continue;
+            }
+            let mut queue = VecDeque::from([start]);
+            seen[start] = true;
+            let mut group = Vec::new();
+            while let Some(n) = queue.pop_front() {
+                group.push(n);
+                for &adj in &self.adj[n] {
+                    if !seen[adj] && self.nodes[adj].road_ok {
+                        seen[adj] = true;
+                        queue.push_back(adj);
+                    }
+                }
+            }
+            if group.len() > best.len() {
+                best = group;
+            }
+        }
+        best.sort_unstable();
+        best
+    }
+}
+#[derive(Clone, Copy)]
+struct Site {
+    node: usize,
+    dir: DVec3,
+    max_slope_deg: f64,
+    relief_m: f64,
+}
+fn tangent_basis(q: DVec3) -> (DVec3, DVec3) {
+    let axis = if q.y.abs() < 0.9 { DVec3::Y } else { DVec3::X };
+    let u = q.cross(axis).normalize();
+    (u, q.cross(u).normalize())
+}
+fn site_fit(
+    terrain: &ForestTerrain,
+    grid: &Grid,
+    id: usize,
+    s: ForestLayoutSettings,
+) -> Option<Site> {
+    let node = grid.nodes[id];
+    if !node.road_ok || node.max_slope > s.settlement_max_slope_deg * 0.82 {
+        return None;
+    }
+    let (u, v) = tangent_basis(node.dir);
+    let mut lo = node.elevation;
+    let mut hi = lo;
+    let mut slope = node.max_slope;
+    for ring in [0.45, 0.92, 1.] {
+        for k in 0..8 {
+            let theta =
+                (k as f64 + if ring == 0.92 { 0.5 } else { 0. }) * std::f64::consts::TAU / 8.;
+            let q = offset(
+                node.dir,
+                u * theta.cos() + v * theta.sin(),
+                s.settlement_radius_m * ring,
+                terrain.radius_m(),
+            );
+            let g = terrain.sample(q)?;
+            if !road_point_ok(terrain, &g, s) {
+                return None;
+            }
+            let deg = g.slope_radians().to_degrees();
+            if deg > s.settlement_max_slope_deg {
+                return None;
+            }
+            slope = slope.max(deg);
+            lo = lo.min(g.elevation_m);
+            hi = hi.max(g.elevation_m);
+            if hi - lo > s.settlement_max_relief_m {
+                return None;
+            }
+        }
+    }
+    Some(Site {
+        node: id,
+        dir: node.dir,
+        max_slope_deg: slope,
+        relief_m: hi - lo,
+    })
+}
+fn road_point_ok(terrain: &ForestTerrain, g: &TerrainSample, s: ForestLayoutSettings) -> bool {
+    // Conservatively above wetland band; avoid narrow shoreline crossings.
+    let p = terrain.settings();
+    g.water == WaterKind::Dry
+        && g.elevation_m >= p.lake_level_m + p.wetland_height_m + s.shoreline_margin_m
+        && g.slope_radians().to_degrees() <= s.max_road_surface_slope_deg
+}
+fn road_id(a: usize, b: usize) -> RoadId {
+    RoadId(((a.min(b) as u64) << 32) | a.max(b) as u64)
+}
+#[derive(Clone, Copy)]
+struct EdgeProof {
+    length: f64,
+    max_grade: f64,
+    max_surface_slope: f64,
+    min_elevation: f64,
+}
+fn inspect_edge(
+    terrain: &ForestTerrain,
+    a: DVec3,
+    b: DVec3,
+    s: ForestLayoutSettings,
+) -> Option<EdgeProof> {
+    let radius = terrain.radius_m();
+    let length = arc_angle(a, b) * radius;
+    if length <= 0.00001 || length > radius * 0.4 {
+        return None;
+    }
+    let steps = (length / s.route_sample_step_m).ceil().max(1.) as usize;
+    let lateral = a.cross(b).normalize();
+    let mut max_grade: f64 = 0.;
+    let mut max_surface: f64 = 0.;
+    let mut min_elevation = f64::INFINITY;
+    let mut previous: Option<[f64; 3]> = None;
+    for i in 0..=steps {
+        let q = point_on_arc(a, b, i as f64 / steps as f64);
+        let mut elevations = [0.; 3];
+        for (k, side) in [0., -s.road_half_width_m, s.road_half_width_m]
+            .into_iter()
+            .enumerate()
+        {
+            let g = terrain.sample(offset(q, lateral, side, radius))?;
+            if !road_point_ok(terrain, &g, s) {
+                return None;
+            }
+            max_surface = max_surface.max(g.slope_radians().to_degrees());
+            // The normal also bounds directional grade at the sample itself;
+            // endpoint-average rise alone can hide a locally steep section.
+            let along = lateral.cross(g.direction).normalize();
+            let grade = (g.normal.dot(along).abs() / g.normal.dot(g.direction).max(1e-12))
+                .atan()
+                .to_degrees();
+            if grade > s.max_road_grade_deg {
+                return None;
+            }
+            max_grade = max_grade.max(grade);
+            elevations[k] = g.elevation_m;
+            min_elevation = min_elevation.min(g.elevation_m);
+        }
+        if let Some(old) = previous {
+            for k in 0..3 {
+                let grade = ((elevations[k] - old[k]).abs() / (length / steps as f64))
+                    .atan()
+                    .to_degrees();
+                if grade > s.max_road_grade_deg {
+                    return None;
+                }
+                max_grade = max_grade.max(grade);
+            }
+        }
+        previous = Some(elevations);
+    }
+    Some(EdgeProof {
+        length,
+        max_grade,
+        max_surface_slope: max_surface,
+        min_elevation,
+    })
+}
+fn edge_proof(
+    terrain: &ForestTerrain,
+    grid: &Grid,
+    a: usize,
+    b: usize,
+    s: ForestLayoutSettings,
+    cache: &mut HashMap<RoadId, Option<EdgeProof>>,
+) -> Option<EdgeProof> {
+    if !grid.nodes[a].road_ok || !grid.nodes[b].road_ok {
+        return None;
+    }
+    let id = road_id(a, b);
+    *cache.entry(id).or_insert_with(|| {
+        // Conservative headroom between finite samples, checked independently
+        // in a denser test using the public requested profile limits.
+        let mut planning = s;
+        planning.max_road_grade_deg -= (s.max_road_grade_deg * 0.1).min(0.35);
+        planning.max_road_surface_slope_deg -= (s.max_road_surface_slope_deg * 0.1).min(0.25);
+        planning.shoreline_margin_m += 0.12;
+        inspect_edge(
+            terrain,
+            grid.nodes[a.min(b)].dir,
+            grid.nodes[a.max(b)].dir,
+            planning,
+        )
+    })
+}
+#[derive(Clone, Copy)]
+struct QueueEntry {
+    node: usize,
+    g: f64,
+    f: f64,
+}
+impl PartialEq for QueueEntry {
+    fn eq(&self, o: &Self) -> bool {
+        self.node == o.node && self.g == o.g && self.f == o.f
+    }
+}
+impl Eq for QueueEntry {}
+impl PartialOrd for QueueEntry {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for QueueEntry {
+    fn cmp(&self, o: &Self) -> Ordering {
+        o.f.total_cmp(&self.f)
+            .then_with(|| o.g.total_cmp(&self.g))
+            .then_with(|| o.node.cmp(&self.node))
+    }
+}
+fn find_route(
+    terrain: &ForestTerrain,
+    grid: &Grid,
+    start: usize,
+    goal: usize,
+    s: ForestLayoutSettings,
+    cache: &mut HashMap<RoadId, Option<EdgeProof>>,
+    unreachable: &mut [bool],
+) -> Option<Vec<usize>> {
+    let mut queue = BinaryHeap::new();
+    let mut distance = vec![f64::INFINITY; grid.nodes.len()];
+    let mut previous = vec![usize::MAX; grid.nodes.len()];
+    let mut closed = vec![false; grid.nodes.len()];
+    let heuristic =
+        |n: usize| arc_angle(grid.nodes[n].dir, grid.nodes[goal].dir) * terrain.radius_m();
+    distance[start] = 0.;
+    queue.push(QueueEntry {
+        node: start,
+        g: 0.,
+        f: heuristic(start),
+    });
+    while let Some(current) = queue.pop() {
+        let n = current.node;
+        if closed[n] || current.g > distance[n] {
+            continue;
+        }
+        if n == goal {
+            let mut path = vec![n];
+            let mut it = n;
+            while it != start {
+                it = previous[it];
+                path.push(it);
+            }
+            path.reverse();
+            return Some(path);
+        }
+        closed[n] = true;
+        for &to in &grid.adj[n] {
+            if closed[to] || unreachable[to] {
+                continue;
+            }
+            let Some(proof) = edge_proof(terrain, grid, n, to, s, cache) else {
+                continue;
+            };
+            let grade_weight = 0.25 * (proof.max_grade / s.max_road_grade_deg).powi(2);
+            let organic = 0.06 * rand01(road_id(n, to).0 ^ terrain.seed());
+            let next = current.g + proof.length * (1. + grade_weight + organic);
+            if next < distance[to] {
+                distance[to] = next;
+                previous[to] = n;
+                queue.push(QueueEntry {
+                    node: to,
+                    g: next,
+                    f: next + heuristic(to),
+                });
+            }
+        }
+    }
+    // Exhausted symmetric component cannot reach existing connected network.
+    for (i, c) in closed.into_iter().enumerate() {
+        if c {
+            unreachable[i] = true;
+        }
+    }
+    None
+}
+fn append_route(
+    terrain: &ForestTerrain,
+    grid: &Grid,
+    path: &[usize],
+    kind: RoadKind,
+    s: ForestLayoutSettings,
+    cache: &mut HashMap<RoadId, Option<EdgeProof>>,
+    roads: &mut BTreeMap<RoadId, RoadSegment>,
+) {
+    for pair in path.windows(2) {
+        let a = pair[0].min(pair[1]);
+        let b = pair[0].max(pair[1]);
+        let id = road_id(a, b);
+        let width = if kind == RoadKind::CountryLane {
+            s.road_half_width_m
+        } else {
+            s.trail_half_width_m
+        };
+        if let Some(old) = roads.get_mut(&id) {
+            if width > old.half_width_m {
+                old.half_width_m = width;
+                old.kind = kind;
+            }
+            continue;
+        }
+        let proof =
+            edge_proof(terrain, grid, a, b, s, cache).expect("route contains checked edges");
+        roads.insert(
+            id,
+            RoadSegment {
+                id,
+                from: NodeId(a as u32),
+                to: NodeId(b as u32),
+                start: grid.nodes[a].dir,
+                end: grid.nodes[b].dir,
+                kind,
+                half_width_m: width,
+                length_m: proof.length,
+                sampled_max_grade_deg: proof.max_grade,
+                sampled_max_surface_slope_deg: proof.max_surface_slope,
+                sampled_min_elevation_m: proof.min_elevation,
+            },
+        );
+    }
+}
+type Connected = (
+    Vec<Site>,
+    BTreeMap<RoadId, RoadSegment>,
+    BTreeSet<(usize, usize)>,
+);
+fn ordered(a: usize, b: usize) -> (usize, usize) {
+    (a.min(b), a.max(b))
+}
+fn build_connected(
+    terrain: &ForestTerrain,
+    grid: &Grid,
+    candidates: &[Site],
+    home: usize,
+    s: ForestLayoutSettings,
+    cache: &mut HashMap<RoadId, Option<EdgeProof>>,
+    best: &mut usize,
+) -> Option<Connected> {
+    let mut selected = vec![candidates[home]];
+    let mut roads = BTreeMap::new();
+    let mut links = BTreeSet::new();
+    let mut rejected = vec![false; grid.nodes.len()];
+    rejected[candidates[home].node] = true;
+    let mut disconnected = vec![false; grid.nodes.len()];
+    while selected.len() < s.village_count as usize {
+        // Maximise distance to nearest existing settlement (sphere chord order
+        // matches geodesic order); stable node ties, no face-dependent bias.
+        let mut pick: Option<(f64, Site, usize)> = None;
+        for c in candidates.iter().copied() {
+            if rejected[c.node] || disconnected[c.node] {
+                continue;
+            }
+            let (nearest, dist) = selected
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, c.dir.distance_squared(p.dir)))
+                .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)))
+                .unwrap();
+            if pick.is_none_or(|(old, p, _)| dist > old || (dist == old && c.node < p.node)) {
+                pick = Some((dist, c, nearest));
+            }
+        }
+        let Some((_, candidate, nearest)) = pick else {
+            return None;
+        };
+        let goal = selected[nearest];
+        if arc_angle(candidate.dir, goal.dir) * terrain.radius_m() < s.village_min_spacing_m {
+            return None;
+        }
+        rejected[candidate.node] = true;
+        let Some(path) = find_route(
+            terrain,
+            grid,
+            candidate.node,
+            goal.node,
+            s,
+            cache,
+            &mut disconnected,
+        ) else {
+            continue;
+        };
+        append_route(
+            terrain,
+            grid,
+            &path,
+            RoadKind::CountryLane,
+            s,
+            cache,
+            &mut roads,
+        );
+        links.insert(ordered(candidate.node, goal.node));
+        selected.push(candidate);
+        *best = (*best).max(selected.len());
+    }
+    Some((selected, roads, links))
+}
+fn add_loops(
+    terrain: &ForestTerrain,
+    grid: &Grid,
+    selected: &[Site],
+    links: &BTreeSet<(usize, usize)>,
+    s: ForestLayoutSettings,
+    cache: &mut HashMap<RoadId, Option<EdgeProof>>,
+    roads: &mut BTreeMap<RoadId, RoadSegment>,
+) {
+    let mut pairs = Vec::new();
+    for a in 0..selected.len() {
+        for b in a + 1..selected.len() {
+            let p = selected[a];
+            let q = selected[b];
+            if !links.contains(&ordered(p.node, q.node)) {
+                pairs.push((p.dir.distance_squared(q.dir), p.node, q.node));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| {
+        a.0.total_cmp(&b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    let mut count = 0;
+    let mut disconnected = vec![false; grid.nodes.len()];
+    for (_, a, b) in pairs {
+        if count >= s.additional_links {
+            break;
+        }
+        let Some(path) = find_route(terrain, grid, a, b, s, cache, &mut disconnected) else {
+            continue;
+        };
+        if path
+            .windows(2)
+            .all(|p| roads.contains_key(&road_id(p[0], p[1])))
+        {
+            continue;
+        }
+        append_route(terrain, grid, &path, RoadKind::Footpath, s, cache, roads);
+        count += 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn assert_network(seed: u64) {
+        let terrain = ForestTerrain::new(seed, 2000.).unwrap();
+        let settings = ForestLayoutSettings::default();
+        let layout = ForestLayout::new(&terrain, settings).unwrap();
+        assert_eq!(layout.villages().len(), settings.village_count as usize);
+        assert!(layout.villages()[0].is_homebase);
+        let mut edges = BTreeMap::<NodeId, Vec<NodeId>>::new();
+        let mut lanes = 0;
+        let mut trails = 0;
+        let mut visited_faces = BTreeSet::new();
+        let mut max_grade: f64 = 0.;
+        let mut min_elevation = f64::INFINITY;
+        for r in layout.roads() {
+            edges.entry(r.from).or_default().push(r.to);
+            edges.entry(r.to).or_default().push(r.from);
+            assert!(r.sampled_max_grade_deg <= settings.max_road_grade_deg);
+            assert!(r.sampled_max_surface_slope_deg <= settings.max_road_surface_slope_deg);
+            max_grade = max_grade.max(r.sampled_max_grade_deg);
+            min_elevation = min_elevation.min(r.sampled_min_elevation_m);
+            if r.kind == RoadKind::CountryLane {
+                lanes += 1;
+            } else {
+                trails += 1;
+            }
+            let q = point_on_arc(r.start, r.end, 0.5);
+            assert!(layout.road_near(q, 0.).is_some());
+            // A second pass uses a denser independent sampling lattice.
+            let mut independent = settings;
+            independent.route_sample_step_m *= 0.5;
+            independent.road_half_width_m = r.half_width_m;
+            let fine = inspect_edge(&terrain, r.start, r.end, independent).unwrap_or_else(|| {
+                panic!("fine route grade or dry corridor violation on {:?}", r.id)
+            });
+            max_grade = max_grade.max(fine.max_grade);
+            // Recheck shoulders and center at independent positions from planning.
+            let lateral = r.start.cross(r.end).normalize();
+            for t in [0.13, 0.37, 0.69, 0.91] {
+                let pos = point_on_arc(r.start, r.end, t);
+                for offset_m in [-r.half_width_m, 0., r.half_width_m] {
+                    let g = terrain
+                        .sample(offset(pos, lateral, offset_m, 2000.))
+                        .unwrap();
+                    assert_eq!(g.water, WaterKind::Dry, "wet road {:?} t={t}", r.id);
+                }
+            }
+        }
+        assert!(lanes > 0 && trails > 0);
+        let mut seen = BTreeSet::new();
+        let mut queue = VecDeque::from([layout.villages()[0].node]);
+        while let Some(n) = queue.pop_front() {
+            if !seen.insert(n) {
+                continue;
+            }
+            queue.extend(edges[&n].iter().copied());
+        }
+        for v in layout.villages() {
+            assert!(seen.contains(&v.node));
+            assert!(v.sampled_max_slope_deg <= settings.settlement_max_slope_deg);
+            assert!(v.sampled_relief_m <= settings.settlement_max_relief_m);
+            assert!(v.access_heading.dot(v.direction).abs() < 1e-9);
+            assert!(layout.village_near(v.direction, 0.).is_some());
+            assert!(!layout.allows_vegetation(v.direction, 0.));
+            visited_faces.insert(face_uv(v.direction).0);
+        }
+        // Distribution across all six hemispheres and a near-antipodal pair.
+        assert_eq!(visited_faces.len(), 6);
+        for axis in [
+            DVec3::X,
+            -DVec3::X,
+            DVec3::Y,
+            -DVec3::Y,
+            DVec3::Z,
+            -DVec3::Z,
+        ] {
+            assert!(
+                layout
+                    .villages()
+                    .iter()
+                    .any(|v| v.direction.dot(axis) > 0.68)
+            );
+        }
+        assert!(layout.villages().iter().any(|a| {
+            layout
+                .villages()
+                .iter()
+                .any(|b| a.direction.dot(b.direction) < -0.94)
+        }));
+        let seams = layout
+            .roads()
+            .iter()
+            .filter(|r| face_uv(r.start).0 != face_uv(r.end).0)
+            .count();
+        assert!(seams > 0);
+        let mut plants = 0;
+        let mut ids = BTreeSet::new();
+        for i in (0..layout.coarse_cell_count()).step_by(173) {
+            let anchors = layout.vegetation_for_cell(&terrain, NodeId(i as u32));
+            assert_eq!(
+                anchors,
+                layout.vegetation_for_cell(&terrain, NodeId(i as u32))
+            );
+            for a in anchors {
+                assert!(ids.insert(a.id));
+                assert_eq!(layout.cell_for(a.direction), Some(NodeId(i as u32)));
+                assert!(layout.allows_vegetation(a.direction, 0.8));
+                let g = terrain.sample(a.direction).unwrap();
+                assert_ne!(g.water, WaterKind::Lake);
+                assert_eq!(g.ground_position(), a.ground_position);
+                plants += 1;
+            }
+        }
+        assert!(plants > 100);
+        println!(
+            "E244 seed={seed} villages={} roads={} lanes={lanes} trails={trails} seams={seams} max_grade={max_grade:.2} min_elevation={min_elevation:.2} vegetation_samples={plants}",
+            layout.villages().len(),
+            layout.roads().len()
+        );
+    }
+    #[test]
+    fn sphere_seed_42() {
+        assert_network(42);
+    }
+    #[test]
+    fn sphere_seed_95() {
+        assert_network(95);
+    }
+    #[test]
+    fn sphere_seed_237() {
+        assert_network(237);
+    }
+    #[test]
+    fn exact_reproducibility_and_arc_seam_antipode() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let settings = ForestLayoutSettings::default();
+        let a = ForestLayout::new(&terrain, settings).unwrap();
+        let b = ForestLayout::new(&terrain, settings).unwrap();
+        assert_eq!(a.villages(), b.villages());
+        assert_eq!(a.roads(), b.roads());
+        let seam = a
+            .roads()
+            .iter()
+            .find(|r| face_uv(r.start).0 != face_uv(r.end).0)
+            .unwrap();
+        let q = point_on_arc(seam.start, seam.end, 0.5);
+        assert!(a.road_near(q, 0.).is_some());
+        // Scaled radial vectors describe the same physical position. The
+        // small floating tolerance permits normalisation round-off only.
+        let p = a.road_near(q, 0.).unwrap();
+        let scaled = a.road_near(q * 12345., 0.).unwrap();
+        assert_eq!(p.road, scaled.road);
+        assert!((p.centerline_distance_m - scaled.centerline_distance_m).abs() < 1e-8);
+        assert!(distance_to_arc(-q, seam.start, seam.end) > 3.0);
+        assert!(a.query(DVec3::ZERO).is_none());
+        assert!(a.query(DVec3::splat(f64::NAN)).is_none());
+        let n = settings.graph_face_side as usize;
+        for face in 0..6 {
+            for i in 0..n {
+                for j in [0, n - 1] {
+                    let v = face_dir(face, center_coord(i as f64, n), center_coord(j as f64, n));
+                    assert_eq!(cell_for(v, n), pack(face, i, j, n));
+                }
+            }
+        }
+    }
+    #[test]
+    fn invalid_profile_rejected() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let mut settings = ForestLayoutSettings::default();
+        settings.road_half_width_m = f64::NAN;
+        assert!(ForestLayout::new(&terrain, settings).is_err());
+    }
+}
