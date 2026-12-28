@@ -1,0 +1,3726 @@
+[
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "birch_a",
+    "paths": [
+      "nature/models/birch_a.glb",
+      "nature/models/birch_a_lod1.glb",
+      "nature/models/birch_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/birch_a_lod0.glb",
+      "art/vegetation/trees/birch_a_lod1.glb",
+      "art/vegetation/trees/birch_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "579b7b61780ef9ca43b6c99c6404a39215e253bb157176da5ea7af57301dcde1",
+      "1d922c565d610264d2f3944823ef315106ebaf45b84fc7f4db796aaf1b6b045b",
+      "0368f6255ff6112ac92a308ed1503d7c59b0d1e99ad18beeddcf4d40c9215793"
+    ],
+    "bounds": [
+      [
+        -1.426992654800415,
+        0.0,
+        -0.9249976873397827
+      ],
+      [
+        1.2082302570343018,
+        4.202400207519531,
+        0.8211857080459595
+      ]
+    ],
+    "center": [
+      -0.10938119888305664,
+      2.1012001037597656,
+      -0.05190598964691162
+    ],
+    "extent": 4.202400207519531,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "birch_b",
+    "paths": [
+      "nature/models/birch_b.glb",
+      "nature/models/birch_b_lod1.glb",
+      "nature/models/birch_b_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/birch_b_lod0.glb",
+      "art/vegetation/trees/birch_b_lod1.glb",
+      "art/vegetation/trees/birch_b_lod2.glb"
+    ],
+    "source_sha256": [
+      "ef9e595367176369fe4b60e49302f1589c01b947a6dc0de390cc8e80ca3b96f6",
+      "f12d612ef3e8a4f2ccd997fdab0738051cabf01692e1dd5e78966177b4a3e0ee",
+      "3f4a50d912571b45db156740a589081ac2e2de059882b4edfb2d4ef416f116dc"
+    ],
+    "bounds": [
+      [
+        -2.0983076095581055,
+        0.0,
+        -1.9188483953475952
+      ],
+      [
+        1.891832709312439,
+        5.508200168609619,
+        1.6640758514404297
+      ]
+    ],
+    "center": [
+      -0.10323745012283325,
+      2.7541000843048096,
+      -0.12738627195358276
+    ],
+    "extent": 5.508200168609619,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "broadleaf_canopy",
+    "paths": [
+      "nature/models/broadleaf_canopy.glb",
+      "nature/models/broadleaf_canopy_lod1.glb",
+      "nature/models/broadleaf_canopy_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/broadleaf_canopy_lod0.glb",
+      "art/vegetation/trees/broadleaf_canopy_lod1.glb",
+      "art/vegetation/trees/broadleaf_canopy_lod2.glb"
+    ],
+    "source_sha256": [
+      "6087b95fe91771d681a36fe4b8107ec1a4379bb25312ed34de785b233a78ba0b",
+      "79744bddce490de302668aec8a0f267b09212cfa6fb80a05058b9ea2f27da16d",
+      "74dba075f24a94298ab4c497decb5529549bf0245a113862e1e5dd707970b470"
+    ],
+    "bounds": [
+      [
+        -2.9476535320281982,
+        -0.0012256854679435492,
+        -2.8738269805908203
+      ],
+      [
+        3.0632033348083496,
+        5.25,
+        2.6622445583343506
+      ]
+    ],
+    "center": [
+      0.057774901390075684,
+      2.6243871572660282,
+      -0.10579121112823486
+    ],
+    "extent": 6.010856866836548,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "dead_tree",
+    "paths": [
+      "nature/models/dead_tree.glb",
+      "nature/models/dead_tree_lod1.glb",
+      "nature/models/dead_tree_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/dead_tree_lod0.glb",
+      "art/vegetation/trees/dead_tree_lod1.glb",
+      "art/vegetation/trees/dead_tree_lod2.glb"
+    ],
+    "source_sha256": [
+      "e0b9b25fd865ac890dd065240c19b0490225ff9cd9a97cd749e81d1768f0e570",
+      "d594193e50cf776000698c3a6380c8f8421448719b5a688f41267902bbb81ddb",
+      "9f8819ea54f2d1fd131fb94a6d5bf077d5a1b6adac2018ce566859357276258d"
+    ],
+    "bounds": [
+      [
+        -1.622260332107544,
+        0.0,
+        -0.8573762774467468
+      ],
+      [
+        1.4434365034103394,
+        3.950000047683716,
+        0.7996482253074646
+      ]
+    ],
+    "center": [
+      -0.0894119143486023,
+      1.975000023841858,
+      -0.028864026069641113
+    ],
+    "extent": 3.950000047683716,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "frost_willow_a",
+    "paths": [
+      "nature/models/frost_willow_a.glb",
+      "nature/models/frost_willow_a_lod1.glb",
+      "nature/models/frost_willow_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/frost_willow_a_lod0.glb",
+      "art/vegetation/trees/frost_willow_a_lod1.glb",
+      "art/vegetation/trees/frost_willow_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "f9d93b753a257dea7afaeffdaf529c416d8d98f4d2fd95e3773ae9d3cd58560c",
+      "cabc1411454f656fb11e64d6a7621536765e2c9cfae3fde4430942b891629d0b",
+      "b3a53b24ffdabd72025887a4a7c60e2ccc2edff4e9228bcb9a1ec4b3390b6119"
+    ],
+    "bounds": [
+      [
+        -1.0499552488327026,
+        0.0,
+        -0.8196693658828735
+      ],
+      [
+        0.847828209400177,
+        1.2200000286102295,
+        0.7134841680526733
+      ]
+    ],
+    "center": [
+      -0.10106351971626282,
+      0.6100000143051147,
+      -0.0530925989151001
+    ],
+    "extent": 1.8977834582328796,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "frost_willow_b",
+    "paths": [
+      "nature/models/frost_willow_b.glb",
+      "nature/models/frost_willow_b_lod1.glb",
+      "nature/models/frost_willow_b_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/frost_willow_b_lod0.glb",
+      "art/vegetation/trees/frost_willow_b_lod1.glb",
+      "art/vegetation/trees/frost_willow_b_lod2.glb"
+    ],
+    "source_sha256": [
+      "70ac8e042392560fe37ec61f59fce620b63ba0224a37e60467b8d9fee68a6ddd",
+      "83fce9d459e88e946e82e90cde3a8a8dbb6e2f53a7cbd744fbc80a0668b6dc0c",
+      "d68a92a75d8f34ed8d05cb5cdbb149f5d335943356a8ca057ef9cb16ad4a49c5"
+    ],
+    "bounds": [
+      [
+        -1.233896017074585,
+        0.0,
+        -0.9595823884010315
+      ],
+      [
+        1.0866851806640625,
+        1.7599999904632568,
+        0.8681206107139587
+      ]
+    ],
+    "center": [
+      -0.07360541820526123,
+      0.8799999952316284,
+      -0.04573088884353638
+    ],
+    "extent": 2.3205811977386475,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "frost_willow_c",
+    "paths": [
+      "nature/models/frost_willow_c.glb",
+      "nature/models/frost_willow_c_lod1.glb",
+      "nature/models/frost_willow_c_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/frost_willow_c_lod0.glb",
+      "art/vegetation/trees/frost_willow_c_lod1.glb",
+      "art/vegetation/trees/frost_willow_c_lod2.glb"
+    ],
+    "source_sha256": [
+      "d7d436ff25ef41dde44e89749e9531d95072805ba562b646e263bcd0ec59e11b",
+      "209c57e5a300f480f1e8548417db47f867f11573095c143b7daf0097d3e91f44",
+      "a75030f4a2bc34f77d9d9908835f9c231285c2278d1206a11f12b18aefe0b975"
+    ],
+    "bounds": [
+      [
+        -1.4705733060836792,
+        0.0,
+        -1.105161428451538
+      ],
+      [
+        1.344358205795288,
+        2.4200000762939453,
+        1.2087992429733276
+      ]
+    ],
+    "center": [
+      -0.06310755014419556,
+      1.2100000381469727,
+      0.051818907260894775
+    ],
+    "extent": 2.8149315118789673,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Laubbaeume",
+    "label": "mountain_birch",
+    "paths": [
+      "nature/models/mountain_birch.glb",
+      "nature/models/mountain_birch_lod1.glb",
+      "nature/models/mountain_birch_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/trees/mountain_birch_lod0.glb",
+      "art/vegetation/trees/mountain_birch_lod1.glb",
+      "art/vegetation/trees/mountain_birch_lod2.glb"
+    ],
+    "source_sha256": [
+      "705ec6baaff41307144d5a57821327865ea80cc42a7797500421c098d87ea46d",
+      "323ab778313b75dce0455cd6c2e6eb0bac9fd11f409586b645ae70821dd997db",
+      "d2b9557a48e964c3b57e6cc8f985fd360d45a271c4cf7d2c7611adedf84d5a12"
+    ],
+    "bounds": [
+      [
+        -0.9511613249778748,
+        0.0,
+        -1.026653528213501
+      ],
+      [
+        1.4131964445114136,
+        1.8799999952316284,
+        0.7016120553016663
+      ]
+    ],
+    "center": [
+      0.2310175597667694,
+      0.9399999976158142,
+      -0.16252073645591736
+    ],
+    "extent": 2.3643577694892883,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Nadelbaeume",
+    "label": "creeping_mountain_pine",
+    "paths": [
+      "nature/models/creeping_mountain_pine.glb",
+      "nature/models/creeping_mountain_pine_lod1.glb",
+      "nature/models/creeping_mountain_pine_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/conifers/creeping_mountain_pine_lod0.glb",
+      "art/vegetation/conifers/creeping_mountain_pine_lod1.glb",
+      "art/vegetation/conifers/creeping_mountain_pine_lod2.glb"
+    ],
+    "source_sha256": [
+      "d2459733ffe5ff8d21ac6c34010776996c7f8779ea20653c9e41736b39073572",
+      "225ad4d59d4c0626d6c40284c313c339d829d4e08a7c1de0a009bfa928c7f92d",
+      "78f5aa541cca628b8ae666b5ef8f1f413b955b5d955dae88f43015c580a95d99"
+    ],
+    "bounds": [
+      [
+        -1.1890461444854736,
+        0.0,
+        -1.1771198511123657
+      ],
+      [
+        1.2777934074401855,
+        0.7799999713897705,
+        1.3838300704956055
+      ]
+    ],
+    "center": [
+      0.04437363147735596,
+      0.38999998569488525,
+      0.10335510969161987
+    ],
+    "extent": 2.560949921607971,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Nadelbaeume",
+    "label": "pine_a",
+    "paths": [
+      "nature/models/pine_a.glb",
+      "nature/models/pine_a_lod1.glb",
+      "nature/models/pine_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/conifers/pine_a_lod0.glb",
+      "art/vegetation/conifers/pine_a_lod1.glb",
+      "art/vegetation/conifers/pine_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "301860328a0ab71fd147a96bd22d16e4b67c656a2d284abd8cba730ab38281e4",
+      "001660813d248a0d9a09995577bf14f43f5ae12070b730266745307152dee4f5",
+      "abd6ef2bc6839da87f6be315907d7ece17a3da89cae95e3872b15f462cc6424f"
+    ],
+    "bounds": [
+      [
+        -1.6033693552017212,
+        0.0,
+        -1.4552030563354492
+      ],
+      [
+        1.7251733541488647,
+        4.505099773406982,
+        1.7737847566604614
+      ]
+    ],
+    "center": [
+      0.06090199947357178,
+      2.252549886703491,
+      0.1592908501625061
+    ],
+    "extent": 4.505099773406982,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Nadelbaeume",
+    "label": "pine_b",
+    "paths": [
+      "nature/models/pine_b.glb",
+      "nature/models/pine_b_lod1.glb",
+      "nature/models/pine_b_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/conifers/pine_b_lod0.glb",
+      "art/vegetation/conifers/pine_b_lod1.glb",
+      "art/vegetation/conifers/pine_b_lod2.glb"
+    ],
+    "source_sha256": [
+      "fbb8c412de491962a9125a08e371d89eaca98e534fe3b8bcafca48f94879689c",
+      "30d5226b49980ba9b5e999c48c3f839e261ac073890dc68186da8b8d948b0c9e",
+      "0d50a965a0130e874b35965d6ada5746441822d7d69d1ffd5eae559b93c675b8"
+    ],
+    "bounds": [
+      [
+        -1.9208498001098633,
+        0.0,
+        -1.7368266582489014
+      ],
+      [
+        1.9650428295135498,
+        6.912899971008301,
+        1.94792902469635
+      ]
+    ],
+    "center": [
+      0.02209651470184326,
+      3.4564499855041504,
+      0.10555118322372437
+    ],
+    "extent": 6.912899971008301,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Nadelbaeume",
+    "label": "pine_sapling",
+    "paths": [
+      "nature/models/pine_sapling.glb",
+      "nature/models/pine_sapling_lod1.glb",
+      "nature/models/pine_sapling_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/conifers/pine_sapling_lod0.glb",
+      "art/vegetation/conifers/pine_sapling_lod1.glb",
+      "art/vegetation/conifers/pine_sapling_lod2.glb"
+    ],
+    "source_sha256": [
+      "4ee4e066c5110242c7b620c8fc0bde64a608548c25b5f49f38f9764b94928ff4",
+      "3672a0f679075fd3594265dd015465059ee5b3d3c5914bf0c4ec5e224e6aa98c",
+      "f41fb4fbc1700afde9430e275f16d94990f469b389c4aa3c8cfc3cca193307be"
+    ],
+    "bounds": [
+      [
+        -0.8813982605934143,
+        0.0,
+        -0.7626071572303772
+      ],
+      [
+        0.806475043296814,
+        2.348599910736084,
+        0.9168605208396912
+      ]
+    ],
+    "center": [
+      -0.03746160864830017,
+      1.174299955368042,
+      0.07712668180465698
+    ],
+    "extent": 2.348599910736084,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Nadelbaeume",
+    "label": "pine_sparse",
+    "paths": [
+      "nature/models/pine_sparse.glb",
+      "nature/models/pine_sparse_lod1.glb",
+      "nature/models/pine_sparse_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/conifers/pine_sparse_lod0.glb",
+      "art/vegetation/conifers/pine_sparse_lod1.glb",
+      "art/vegetation/conifers/pine_sparse_lod2.glb"
+    ],
+    "source_sha256": [
+      "f1f7dfac87d94eb34a9e63453bd5a7445a9ecb8e7eeb256bf2a27ab54960abc1",
+      "2e61a0e0dd2a2a4ec3ad98f9e5f4873e0c923decc0b5205524d1ad2a09c6c2dc",
+      "0d9c95c1b1cdccd892ce1ab8b4d346d30b09062a63089eda32cec4f500cc7fc2"
+    ],
+    "bounds": [
+      [
+        -1.4214731454849243,
+        0.0,
+        -1.1923034191131592
+      ],
+      [
+        1.631040334701538,
+        4.30079984664917,
+        1.5216450691223145
+      ]
+    ],
+    "center": [
+      0.10478359460830688,
+      2.150399923324585,
+      0.16467082500457764
+    ],
+    "extent": 4.30079984664917,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "alpine_cushion_a",
+    "paths": [
+      "nature/models/alpine_cushion_a.glb",
+      "nature/models/alpine_cushion_a_lod1.glb",
+      "nature/models/alpine_cushion_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/alpine_cushion_a_lod0.glb",
+      "art/vegetation/groundcover/models/alpine_cushion_a_lod1.glb",
+      "art/vegetation/groundcover/models/alpine_cushion_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "cc2da60120eb1bf839feee8667d34e0f2bb4259023904b865ea4a0b602660b9c",
+      "50a9546fbff77831ada6a21b98920736447da001a3f6715914a2aba53d6cbf30",
+      "7ddec6cff369e5b25124d10752caef3eaa35dcf2eedcb80c733a9f244e84ad3b"
+    ],
+    "bounds": [
+      [
+        -0.2731662094593048,
+        -0.0010000000474974513,
+        -0.2211378961801529
+      ],
+      [
+        0.272068053483963,
+        0.20499999821186066,
+        0.23438076674938202
+      ]
+    ],
+    "center": [
+      -0.0005490779876708984,
+      0.1019999990821816,
+      0.006621435284614563
+    ],
+    "extent": 0.5452342629432678,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "coastal_reed",
+    "paths": [
+      "nature/models/coastal_reed.glb",
+      "nature/models/coastal_reed_lod1.glb",
+      "nature/models/coastal_reed_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/coastal_reed_lod0.glb",
+      "art/vegetation/groundcover/models/coastal_reed_lod1.glb",
+      "art/vegetation/groundcover/models/coastal_reed_lod2.glb"
+    ],
+    "source_sha256": [
+      "14f4d5c5240a609767b3c1b2153420c2cac51686114ac638cec833fbdff0ecf0",
+      "8cb8412545226f175195f3800bebe8b450b0fc19e4fbc660d324998d11093190",
+      "43f905a16e185e6ec9b52628856f2622766a8204198ad3a7ff32f24cd303a2e8"
+    ],
+    "bounds": [
+      [
+        -0.16570989787578583,
+        -0.004999999888241291,
+        -0.18076972663402557
+      ],
+      [
+        0.1286771297454834,
+        0.490200012922287,
+        0.13973459601402283
+      ]
+    ],
+    "center": [
+      -0.018516384065151215,
+      0.24260000651702285,
+      -0.020517565310001373
+    ],
+    "extent": 0.4952000128105283,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "dry_tuft",
+    "paths": [
+      "nature/models/dry_tuft.glb",
+      "nature/models/dry_tuft_lod1.glb",
+      "nature/models/dry_tuft_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/dry_tuft_lod0.glb",
+      "art/vegetation/groundcover/models/dry_tuft_lod1.glb",
+      "art/vegetation/groundcover/models/dry_tuft_lod2.glb"
+    ],
+    "source_sha256": [
+      "a4785553d49c4552436d61b77d1b6f6a38382a7ca07ae3c6b66aaccbd5959ed5",
+      "7daece1e0516b1e0ba9596421824637566dbc0a8ba503d62e6c36d5b68065518",
+      "6a410be997337299c26e4351d20474b695bab3e5e1ce6bbebb483ca81fa3489f"
+    ],
+    "bounds": [
+      [
+        -0.09184359759092331,
+        -0.004999999888241291,
+        -0.08115547150373459
+      ],
+      [
+        0.06544440239667892,
+        0.32679998874664307,
+        0.1251644790172577
+      ]
+    ],
+    "center": [
+      -0.013199597597122192,
+      0.1608999944292009,
+      0.02200450375676155
+    ],
+    "extent": 0.33179998863488436,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "grass_a",
+    "paths": [
+      "nature/models/grass_a.glb",
+      "nature/models/grass_a_lod1.glb",
+      "nature/models/grass_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/grass_a_lod0.glb",
+      "art/vegetation/groundcover/models/grass_a_lod1.glb",
+      "art/vegetation/groundcover/models/grass_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "5086340ece510aacea584943eeb560c3d7a8a6b51447a8b39704a4de924ddc15",
+      "19b40a26aa25689d020dce17f49603d75a6d8d19351b0fa5879532f9b842bcd0",
+      "68b29c24bf5d0ff08e086ec99960a38a6012fd09a312d3e43e856b49cebb5acd"
+    ],
+    "bounds": [
+      [
+        -0.3083430230617523,
+        -0.0031999999191612005,
+        -0.38493281602859497
+      ],
+      [
+        0.34852516651153564,
+        0.5056999921798706,
+        0.47366294264793396
+      ]
+    ],
+    "center": [
+      0.020091071724891663,
+      0.2512499961303547,
+      0.044365063309669495
+    ],
+    "extent": 0.8585957586765289,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "grass_sparse",
+    "paths": [
+      "nature/models/grass_sparse.glb",
+      "nature/models/grass_sparse_lod1.glb",
+      "nature/models/grass_sparse_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/grass_sparse_lod0.glb",
+      "art/vegetation/groundcover/models/grass_sparse_lod1.glb",
+      "art/vegetation/groundcover/models/grass_sparse_lod2.glb"
+    ],
+    "source_sha256": [
+      "4075f0f3193fc6773bade261a25beceb59c6d76ed9b5cada000d7237a03b56e4",
+      "a4dcb3c80f967f34d69859ffab5977124f7ad3beb2acd18cce9013611c87141d",
+      "aa5199ee3283f82d18c3d790161509dfabc534a1ea0d499dbc2bd583661b8dc2"
+    ],
+    "bounds": [
+      [
+        -0.18011267483234406,
+        -0.005499999970197678,
+        -0.18598733842372894
+      ],
+      [
+        0.1612759679555893,
+        0.3885999917984009,
+        0.27814626693725586
+      ]
+    ],
+    "center": [
+      -0.00941835343837738,
+      0.1915499959141016,
+      0.04607946425676346
+    ],
+    "extent": 0.4641336053609848,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "lichen_mat_a",
+    "paths": [
+      "nature/models/lichen_mat_a.glb",
+      "nature/models/lichen_mat_a_lod1.glb",
+      "nature/models/lichen_mat_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/lichen_mat_a_lod0.glb",
+      "art/vegetation/groundcover/models/lichen_mat_a_lod1.glb",
+      "art/vegetation/groundcover/models/lichen_mat_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "98ca81cae05d0fb01715cd0f5df6468c00f096da171670854e072bae45e543dc",
+      "63e9f62a3cd8068f479aac9e14d028250fcad0319534ada43ee9e4be2efb6b32",
+      "99ecec3610a3fc1d774cd059f30dc76e27c2351d0824ebba04a81e2465c1fa51"
+    ],
+    "bounds": [
+      [
+        -0.3284742832183838,
+        0.0,
+        -0.2384651154279709
+      ],
+      [
+        0.32746660709381104,
+        0.041999999433755875,
+        0.2572896182537079
+      ]
+    ],
+    "center": [
+      -0.000503838062286377,
+      0.020999999716877937,
+      0.0094122514128685
+    ],
+    "extent": 0.6559408903121948,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "marsh_plant_low_a",
+    "paths": [
+      "nature/models/marsh_plant_low_a.glb",
+      "nature/models/marsh_plant_low_a_lod1.glb",
+      "nature/models/marsh_plant_low_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/marsh_plant_low_a_lod0.glb",
+      "art/vegetation/groundcover/models/marsh_plant_low_a_lod1.glb",
+      "art/vegetation/groundcover/models/marsh_plant_low_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "f5b47716866be31526a622b7211e023e4e5dcf57b2cc944b065ee90729be1241",
+      "40f2711d510c4ffccb1c8889729a8da158b7e495097435a67a0b6a2894453075",
+      "f1b4d9ea973cfe02ea57f535499797107dabaf776cd7cc876c1b8bb5271daa47"
+    ],
+    "bounds": [
+      [
+        -0.20247280597686768,
+        0.0,
+        -0.2211853265762329
+      ],
+      [
+        0.15744952857494354,
+        0.30000001192092896,
+        0.17087708413600922
+      ]
+    ],
+    "center": [
+      -0.022511638700962067,
+      0.15000000596046448,
+      -0.025154121220111847
+    ],
+    "extent": 0.3920624107122421,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "moss_patch_a",
+    "paths": [
+      "nature/models/moss_patch_a.glb",
+      "nature/models/moss_patch_a_lod1.glb",
+      "nature/models/moss_patch_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/moss_patch_a_lod0.glb",
+      "art/vegetation/groundcover/models/moss_patch_a_lod1.glb",
+      "art/vegetation/groundcover/models/moss_patch_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "3aa2f91fef84feba6d101d2b06ffc83f0933501089712fb57cc04ee5154013b6",
+      "210893b3432527dc83b6a4aa0fb9d9f70340e3e1494851fb657b020bb3138332",
+      "3c7efce406f498d180cecb9c622383f3a888e4d9257d83850fc19deb5b1fad2f"
+    ],
+    "bounds": [
+      [
+        -0.3358127474784851,
+        -0.0008999999845400453,
+        -0.3040139675140381
+      ],
+      [
+        0.3698999881744385,
+        0.06610000133514404,
+        0.28703659772872925
+      ]
+    ],
+    "center": [
+      0.017043620347976685,
+      0.032600000675302,
+      -0.008488684892654419
+    ],
+    "extent": 0.7057127356529236,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Bodendecker",
+    "label": "succulent_rosette_a",
+    "paths": [
+      "nature/models/succulent_rosette_a.glb",
+      "nature/models/succulent_rosette_a_lod1.glb",
+      "nature/models/succulent_rosette_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/groundcover/models/succulent_rosette_a_lod0.glb",
+      "art/vegetation/groundcover/models/succulent_rosette_a_lod1.glb",
+      "art/vegetation/groundcover/models/succulent_rosette_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "2fd733b184f84dadc4318d144a13a1c0866413409eef7f1d8bea110f8a87d4b3",
+      "8d152c817cc05ff73ba840aee0d843c1418864f0d1b6018534933c5f3c5fa425",
+      "6eb75c0864bdf29b23c185edd4b62fa3613a251da723d35dfea1acf81d8ed737"
+    ],
+    "bounds": [
+      [
+        -0.2561883330345154,
+        0.0,
+        -0.25361648201942444
+      ],
+      [
+        0.2219976782798767,
+        0.23499999940395355,
+        0.2589305639266968
+      ]
+    ],
+    "center": [
+      -0.017095327377319336,
+      0.11749999970197678,
+      0.0026570409536361694
+    ],
+    "extent": 0.5125470459461212,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Pilze",
+    "label": "fungus_canopy",
+    "paths": [
+      "nature/models/fungus_canopy.glb",
+      "nature/models/fungus_canopy_lod1.glb",
+      "nature/models/fungus_canopy_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/fungi/fungus_canopy_lod0.glb",
+      "art/vegetation/fungi/fungus_canopy_lod1.glb",
+      "art/vegetation/fungi/fungus_canopy_lod2.glb"
+    ],
+    "source_sha256": [
+      "69225be6d898c07c5ae4e2f0c709f7b2b92fe0cc6bee7ff06f97e335b2930295",
+      "6c8bf892af18ff43ecae99adef84b4fd203c4aa005099e2338b8bfa9f6237ac9",
+      "e73625636c4416eeaa52c4f1099a9618fa46eeb8737ff308bb1fc6df84cde072"
+    ],
+    "bounds": [
+      [
+        -1.7766906023025513,
+        -0.03783753886818886,
+        -1.6850498914718628
+      ],
+      [
+        1.5194017887115479,
+        3.1751999855041504,
+        1.7769414186477661
+      ]
+    ],
+    "center": [
+      -0.1286444067955017,
+      1.5686812233179808,
+      0.04594576358795166
+    ],
+    "extent": 3.461991310119629,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Pilze",
+    "label": "fungus_cluster",
+    "paths": [
+      "nature/models/fungus_cluster.glb",
+      "nature/models/fungus_cluster_lod1.glb",
+      "nature/models/fungus_cluster_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/fungi/fungus_cluster_lod0.glb",
+      "art/vegetation/fungi/fungus_cluster_lod1.glb",
+      "art/vegetation/fungi/fungus_cluster_lod2.glb"
+    ],
+    "source_sha256": [
+      "eaa3d6c6caba9d6ad84820d39130617bbabf02eda55ebfa8b2e5716f0eb32090",
+      "0823dd2f77f5389391ff1ad9da77d89da47196d6b95071bde5327457001d2611",
+      "331d85fc9006db60d38867bfa5786f0cf1c030cf34f47692f8017282b29940e9"
+    ],
+    "bounds": [
+      [
+        -0.530964732170105,
+        -0.010810725390911102,
+        -0.3769838213920593
+      ],
+      [
+        0.509700357913971,
+        0.9071999788284302,
+        0.4612428843975067
+      ]
+    ],
+    "center": [
+      -0.010632187128067017,
+      0.44819462671875954,
+      0.042129531502723694
+    ],
+    "extent": 1.040665090084076,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Pilze",
+    "label": "fungus_coral_cluster",
+    "paths": [
+      "nature/models/fungus_coral_cluster.glb",
+      "nature/models/fungus_coral_cluster_lod1.glb",
+      "nature/models/fungus_coral_cluster_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/fungi/fungus_coral_cluster_lod0.glb",
+      "art/vegetation/fungi/fungus_coral_cluster_lod1.glb",
+      "art/vegetation/fungi/fungus_coral_cluster_lod2.glb"
+    ],
+    "source_sha256": [
+      "5430eb1a28633d6dabe4c0a94c493a9aea47605b8f8292559c7be995f276677d",
+      "2e806d209f03fc38db12c9ef10aa4a8915678423418153ff99e9a94b19c64cfc",
+      "3ea0e53cfc5788ad50bc50b04ebb36f7ea814e4e295f3452c59dbdbb5c88de31"
+    ],
+    "bounds": [
+      [
+        -0.3264800012111664,
+        -0.017940159887075424,
+        -0.4281317889690399
+      ],
+      [
+        0.42120060324668884,
+        0.6200000047683716,
+        0.3787482976913452
+      ]
+    ],
+    "center": [
+      0.04736030101776123,
+      0.3010299224406481,
+      -0.02469174563884735
+    ],
+    "extent": 0.8068800866603851,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Pilze",
+    "label": "fungus_low_mat",
+    "paths": [
+      "nature/models/fungus_low_mat.glb",
+      "nature/models/fungus_low_mat_lod1.glb",
+      "nature/models/fungus_low_mat_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/fungi/fungus_low_mat_lod0.glb",
+      "art/vegetation/fungi/fungus_low_mat_lod1.glb",
+      "art/vegetation/fungi/fungus_low_mat_lod2.glb"
+    ],
+    "source_sha256": [
+      "88f7a6b8978c4dd192f46f99b2b94befc77e0e515847761548ad17c7f8339de1",
+      "32d4cc68ba8323b53377dea3880cbd30e60e9357c18e68b6a5ce9c0213157740",
+      "057e9b3ce21ce326d22f0e788ab8aeeea40d89b6c6e678fba4f6058047d603c1"
+    ],
+    "bounds": [
+      [
+        -0.6823890805244446,
+        -0.012685680761933327,
+        -0.4747670590877533
+      ],
+      [
+        0.7041212916374207,
+        0.3799999952316284,
+        0.5264971256256104
+      ]
+    ],
+    "center": [
+      0.010866105556488037,
+      0.18365715723484755,
+      0.025865033268928528
+    ],
+    "extent": 1.3865103721618652,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Pilze",
+    "label": "fungus_luminous_group",
+    "paths": [
+      "nature/models/fungus_luminous_group.glb",
+      "nature/models/fungus_luminous_group_lod1.glb",
+      "nature/models/fungus_luminous_group_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/fungi/fungus_luminous_group_lod0.glb",
+      "art/vegetation/fungi/fungus_luminous_group_lod1.glb",
+      "art/vegetation/fungi/fungus_luminous_group_lod2.glb"
+    ],
+    "source_sha256": [
+      "9b8bdb060b1bf87c3df36f13a1aee441d6df0f89ecb50b067eeba5c2784aef0f",
+      "0a061d78561c6e357162d24868558aeba696071c50ed05f113cf1e4e2c5e864e",
+      "4a24f782012331af1b76f3e40b58a2cef3877695ec976e0fbac5da7a8b6e457d"
+    ],
+    "bounds": [
+      [
+        -0.44863587617874146,
+        -0.006891089025884867,
+        -0.29664376378059387
+      ],
+      [
+        0.4459289014339447,
+        0.5799999833106995,
+        0.39639681577682495
+      ]
+    ],
+    "center": [
+      -0.0013534873723983765,
+      0.2865544471424073,
+      0.04987652599811554
+    ],
+    "extent": 0.8945647776126862,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Pilze",
+    "label": "fungus_spire",
+    "paths": [
+      "nature/models/fungus_spire.glb",
+      "nature/models/fungus_spire_lod1.glb",
+      "nature/models/fungus_spire_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/fungi/fungus_spire_lod0.glb",
+      "art/vegetation/fungi/fungus_spire_lod1.glb",
+      "art/vegetation/fungi/fungus_spire_lod2.glb"
+    ],
+    "source_sha256": [
+      "95d3a202f94a18ac4d3d90a4537c9b4466ae2d9e2e36adc0f5b732ba206958aa",
+      "64e0120a0d4b66a5ccda8b09b5f7c3f703ceb92f7eb15a0a7a49cc6eab749d05",
+      "8e49488626bab0b56167d8cded2d8a2384c1546bd969f184ad695d65dd0cf39f"
+    ],
+    "bounds": [
+      [
+        -1.0840301513671875,
+        -0.0455097034573555,
+        -1.566500186920166
+      ],
+      [
+        1.516300082206726,
+        3.830399990081787,
+        1.1547423601150513
+      ]
+    ],
+    "center": [
+      0.2161349654197693,
+      1.8924451433122158,
+      -0.20587891340255737
+    ],
+    "extent": 3.8759096935391426,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Straeucher und Blumen",
+    "label": "alpine_flower_carpet",
+    "paths": [
+      "nature/models/alpine_flower_carpet.glb",
+      "nature/models/alpine_flower_carpet_lod1.glb",
+      "nature/models/alpine_flower_carpet_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/shrub-flower/alpine_flower_carpet_lod0.glb",
+      "art/vegetation/shrub-flower/alpine_flower_carpet_lod1.glb",
+      "art/vegetation/shrub-flower/alpine_flower_carpet_lod2.glb"
+    ],
+    "source_sha256": [
+      "55e3f4bbef7619b5fa1e93e4ecdeb77cd51793442d5896a27cc58cbee28809b0",
+      "9fff2883c1077681d30b6c4ef92a651348439269e0dd5ad1d3e252fc48ca75b6",
+      "fea29d7ec501b9a098e3b00db1c2d785a64b2f64e8d9516192bb8e023337af09"
+    ],
+    "bounds": [
+      [
+        -0.47820034623146057,
+        -0.03500000014901161,
+        -0.44107651710510254
+      ],
+      [
+        0.4386708438396454,
+        0.23499999940395355,
+        0.6199926733970642
+      ]
+    ],
+    "center": [
+      -0.019764751195907593,
+      0.09999999962747097,
+      0.08945807814598083
+    ],
+    "extent": 1.0610691905021667,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Straeucher und Blumen",
+    "label": "berry_bush",
+    "paths": [
+      "nature/models/berry_bush.glb",
+      "nature/models/berry_bush_lod1.glb",
+      "nature/models/berry_bush_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/shrub-flower/berry_bush_lod0.glb",
+      "art/vegetation/shrub-flower/berry_bush_lod1.glb",
+      "art/vegetation/shrub-flower/berry_bush_lod2.glb"
+    ],
+    "source_sha256": [
+      "07bda201fdfeaf20628b0e1a613bf1905c995cd8c0a38daf1a4700d3fd4e304d",
+      "bc2b535d2bebf79b0f6341fa371b690638200d70c396d7878817a308eeb1df40",
+      "5f22a5da9cf427aa62598c2ce8f549bf06afde0595d40d57add63dd4e9cbbb6e"
+    ],
+    "bounds": [
+      [
+        -0.4722096621990204,
+        -0.06499999761581421,
+        -0.42021507024765015
+      ],
+      [
+        0.4502094089984894,
+        0.5299999713897705,
+        0.37558719515800476
+      ]
+    ],
+    "center": [
+      -0.011000126600265503,
+      0.23249998688697815,
+      -0.022313937544822693
+    ],
+    "extent": 0.9224190711975098,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Straeucher und Blumen",
+    "label": "bush_a",
+    "paths": [
+      "nature/models/bush_a.glb",
+      "nature/models/bush_a_lod1.glb",
+      "nature/models/bush_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/shrub-flower/bush_a_lod0.glb",
+      "art/vegetation/shrub-flower/bush_a_lod1.glb",
+      "art/vegetation/shrub-flower/bush_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "e4fdceb9a4cbc8778071205c3f70db7b6fd25d883d56dd4fcc32cae472abc863",
+      "22efb4e6f9da56d5b576432df88bc9fd4dc72faa91037e39d6fdbd2355b02f56",
+      "b36a63d33ceaca1959f4401c8e68bc6e7167bcd08bb1d1338cd7528c251a0215"
+    ],
+    "bounds": [
+      [
+        -0.5452353358268738,
+        -0.07689999788999557,
+        -0.5043919682502747
+      ],
+      [
+        0.5463206171989441,
+        0.6147000193595886,
+        0.5280838012695312
+      ]
+    ],
+    "center": [
+      0.0005426406860351562,
+      0.2689000107347965,
+      0.011845916509628296
+    ],
+    "extent": 1.0915559530258179,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Straeucher und Blumen",
+    "label": "bush_flowering",
+    "paths": [
+      "nature/models/bush_flowering.glb",
+      "nature/models/bush_flowering_lod1.glb",
+      "nature/models/bush_flowering_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/shrub-flower/bush_flowering_lod0.glb",
+      "art/vegetation/shrub-flower/bush_flowering_lod1.glb",
+      "art/vegetation/shrub-flower/bush_flowering_lod2.glb"
+    ],
+    "source_sha256": [
+      "c520a87b7028994d5e51c97ab75090a4130ecab3b9b2ef9caccd3a5346f427be",
+      "1b11592908933fb22647d11c65c2945497d75f915e63d40794ae98267e4dd5ce",
+      "3e00c471581eec6df200bb5ce57df30bbc68d603c979b1204f321418a1f85245"
+    ],
+    "bounds": [
+      [
+        -0.560096800327301,
+        -0.07689999788999557,
+        -0.5181401371955872
+      ],
+      [
+        0.5612116456031799,
+        0.6816999912261963,
+        0.5424777269363403
+      ]
+    ],
+    "center": [
+      0.0005574226379394531,
+      0.30239999666810036,
+      0.012168794870376587
+    ],
+    "extent": 1.121308445930481,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Straeucher und Blumen",
+    "label": "fern",
+    "paths": [
+      "nature/models/fern.glb",
+      "nature/models/fern_lod1.glb",
+      "nature/models/fern_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/shrub-flower/fern_lod0.glb",
+      "art/vegetation/shrub-flower/fern_lod1.glb",
+      "art/vegetation/shrub-flower/fern_lod2.glb"
+    ],
+    "source_sha256": [
+      "c83a566c621fb1bee1f60f4c0c9122280f76cfee1c19c9d052233860e39c3848",
+      "1981e23a4b5024059bf5225adbd3ca252a3b2ba23e97bfb0cebb5a12ba5cdc70",
+      "980297de309a27f667577395eedd1ffc4811fb6039496fb4ff5aa41035895cee"
+    ],
+    "bounds": [
+      [
+        -0.6138765215873718,
+        -0.04500000178813934,
+        -0.6004438996315002
+      ],
+      [
+        0.6800000071525574,
+        0.6200000047683716,
+        0.5436503291130066
+      ]
+    ],
+    "center": [
+      0.03306174278259277,
+      0.2875000014901161,
+      -0.028396785259246826
+    ],
+    "extent": 1.2938765287399292,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Straeucher und Blumen",
+    "label": "plant_flowering",
+    "paths": [
+      "nature/models/plant_flowering.glb",
+      "nature/models/plant_flowering_lod1.glb",
+      "nature/models/plant_flowering_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/shrub-flower/plant_flowering_lod0.glb",
+      "art/vegetation/shrub-flower/plant_flowering_lod1.glb",
+      "art/vegetation/shrub-flower/plant_flowering_lod2.glb"
+    ],
+    "source_sha256": [
+      "6e04d9d49fb2197b52f4e0fbf8b540d778cd50eabe52a749f7541feedc63eb4f",
+      "0c7b790a8502425b466276e1d16f7a89f405aa7220f0e3422ebc9a1a825572b4",
+      "a43bfd2dcdb9b461092289e3c176df7b488a87f46f7adae67665ed052d524f11"
+    ],
+    "bounds": [
+      [
+        -0.5731403827667236,
+        -0.11580000072717667,
+        -0.618297278881073
+      ],
+      [
+        0.600064754486084,
+        0.5703999996185303,
+        0.5956161618232727
+      ]
+    ],
+    "center": [
+      0.013462185859680176,
+      0.2272999994456768,
+      -0.011340558528900146
+    ],
+    "extent": 1.2139134407043457,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "basalt_cluster",
+    "paths": [
+      "nature/models/basalt_cluster.glb",
+      "nature/models/basalt_cluster_lod1.glb",
+      "nature/models/basalt_cluster_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/basalt_cluster_lod0.glb",
+      "art/vegetation/rocks-deadwood/basalt_cluster_lod1.glb",
+      "art/vegetation/rocks-deadwood/basalt_cluster_lod2.glb"
+    ],
+    "source_sha256": [
+      "c0a356f938dbfb7813276c9afea2d3378cd0e019421fd56d01c96eaedc8fb807",
+      "94b6e047ee6f0100b7b3089d5decb5aa1c711d091a9c7f38bb7b9621b5abc67d",
+      "8e33965e147545ee26ccd9002ed13fe3fd11ece71958792e049ab0dbc079cee2"
+    ],
+    "bounds": [
+      [
+        -0.6736201047897339,
+        -0.029200000688433647,
+        -0.5046146512031555
+      ],
+      [
+        0.7065848708152771,
+        1.1015000343322754,
+        0.6789736747741699
+      ]
+    ],
+    "center": [
+      0.016482383012771606,
+      0.5361500168219209,
+      0.0871795117855072
+    ],
+    "extent": 1.380204975605011,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "basalt_spire",
+    "paths": [
+      "nature/models/basalt_spire.glb",
+      "nature/models/basalt_spire_lod1.glb",
+      "nature/models/basalt_spire_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/basalt_spire_lod0.glb",
+      "art/vegetation/rocks-deadwood/basalt_spire_lod1.glb",
+      "art/vegetation/rocks-deadwood/basalt_spire_lod2.glb"
+    ],
+    "source_sha256": [
+      "589d0ee407b70af85e4d31301a5afa31fd4ffc1530d7fb1b04ac477b14cd480b",
+      "9ed8dc9e872a6469d9bdd75b7a3c661d3ff2b2b18d0bf0d843c8c0d5a601f060",
+      "90dc70e49288651a1f2cf3649f1a839400aef22626c59def38e3a565a51d765c"
+    ],
+    "bounds": [
+      [
+        -0.5723538994789124,
+        -0.02930000051856041,
+        -0.3960818648338318
+      ],
+      [
+        0.7338684797286987,
+        2.1512999534606934,
+        0.7215681076049805
+      ]
+    ],
+    "center": [
+      0.08075729012489319,
+      1.0609999764710665,
+      0.16274312138557434
+    ],
+    "extent": 2.1805999539792538,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "fallen_log",
+    "paths": [
+      "nature/models/fallen_log.glb",
+      "nature/models/fallen_log_lod1.glb",
+      "nature/models/fallen_log_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/fallen_log_lod0.glb",
+      "art/vegetation/rocks-deadwood/fallen_log_lod1.glb",
+      "art/vegetation/rocks-deadwood/fallen_log_lod2.glb"
+    ],
+    "source_sha256": [
+      "171c633ff5da8a1c651e873dcc75936b896aeabadf18dfb36af12368f355fd24",
+      "ced7807b500108b56513e7e8fa2f8c2d2cee7843408a7a01514b195b3c356056",
+      "6b5bbbfa5808dbea0a067cf03d68d8d78e66a9b9042f306ede49f5587319b51e"
+    ],
+    "bounds": [
+      [
+        -1.3936314582824707,
+        -0.07000000029802322,
+        -0.37004032731056213
+      ],
+      [
+        1.3920753002166748,
+        0.6399999856948853,
+        0.4145454466342926
+      ]
+    ],
+    "center": [
+      -0.0007780790328979492,
+      0.284999992698431,
+      0.022252559661865234
+    ],
+    "extent": 2.7857067584991455,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "mossy_glacial_boulder",
+    "paths": [
+      "nature/models/mossy_glacial_boulder.glb",
+      "nature/models/mossy_glacial_boulder_lod1.glb",
+      "nature/models/mossy_glacial_boulder_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/mossy_glacial_boulder_lod0.glb",
+      "art/vegetation/rocks-deadwood/mossy_glacial_boulder_lod1.glb",
+      "art/vegetation/rocks-deadwood/mossy_glacial_boulder_lod2.glb"
+    ],
+    "source_sha256": [
+      "c4beb06febcda46f603202fcbec66f895aa2310da78101ea2083f7c5ae73c431",
+      "78772e755aa66b1976348e9c77f2e949f34dcdb488834aab6f109b0c549cd64b",
+      "a90f032ffe53f316e8d908a51aa28c92390565691e622fbc6778e6f6546120a9"
+    ],
+    "bounds": [
+      [
+        -0.9603420495986938,
+        -0.07999999821186066,
+        -0.5601242780685425
+      ],
+      [
+        0.8841779232025146,
+        0.6100000143051147,
+        0.6245941519737244
+      ]
+    ],
+    "center": [
+      -0.0380820631980896,
+      0.26500000804662704,
+      0.03223493695259094
+    ],
+    "extent": 1.8445199728012085,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "root_stump",
+    "paths": [
+      "nature/models/root_stump.glb",
+      "nature/models/root_stump_lod1.glb",
+      "nature/models/root_stump_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/root_stump_lod0.glb",
+      "art/vegetation/rocks-deadwood/root_stump_lod1.glb",
+      "art/vegetation/rocks-deadwood/root_stump_lod2.glb"
+    ],
+    "source_sha256": [
+      "0ee3061a7ddf9e2b2c1ef81a603272a267a4f46039be50923e9260c4d9864307",
+      "3e1bc3dc56ee4c51a0180f660f2e677adf7e48886742eac6fc57782cfd4c9285",
+      "493287989cc3863e43509c299b49cda7a4bc5c0855793c01f98d8a85b8151b08"
+    ],
+    "bounds": [
+      [
+        -0.7137665152549744,
+        -0.07999999821186066,
+        -0.6607376337051392
+      ],
+      [
+        0.6064155101776123,
+        0.8199999928474426,
+        0.6956892609596252
+      ]
+    ],
+    "center": [
+      -0.05367550253868103,
+      0.369999997317791,
+      0.017475813627243042
+    ],
+    "extent": 1.3564268946647644,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "stone_a",
+    "paths": [
+      "nature/models/stone_a.glb",
+      "nature/models/stone_a_lod1.glb",
+      "nature/models/stone_a_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/stone_a_lod0.glb",
+      "art/vegetation/rocks-deadwood/stone_a_lod1.glb",
+      "art/vegetation/rocks-deadwood/stone_a_lod2.glb"
+    ],
+    "source_sha256": [
+      "8f9b67b9078d85e38d1767f3f22049cfb522dc174f5b84d0ab229b6d9325a6ef",
+      "d9fd59078794ac4bc5633e00f2bad0bf154d0cc80d3a17bb8f779414841e33e9",
+      "4a247d6a16861ddbcfd14f58976379d961fd7a4b7744415a03ffb45e132358ee"
+    ],
+    "bounds": [
+      [
+        -0.5692893862724304,
+        -0.10540000349283218,
+        -0.5285212397575378
+      ],
+      [
+        0.5439838767051697,
+        0.9771000146865845,
+        0.45723801851272583
+      ]
+    ],
+    "center": [
+      -0.012652754783630371,
+      0.43585000559687614,
+      -0.035641610622406006
+    ],
+    "extent": 1.1132732629776,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "stone_b",
+    "paths": [
+      "nature/models/stone_b.glb",
+      "nature/models/stone_b_lod1.glb",
+      "nature/models/stone_b_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/stone_b_lod0.glb",
+      "art/vegetation/rocks-deadwood/stone_b_lod1.glb",
+      "art/vegetation/rocks-deadwood/stone_b_lod2.glb"
+    ],
+    "source_sha256": [
+      "c3f10253d9c7849be48cdfd3be272d3aa01c763bb1e07d64afb2ca23872c611d",
+      "251817b54c72698b1da9dcded0686b25f9743551162bc3c9a8a93b68d2775efe",
+      "ca1159704499e20bb3f92f9a6de14026fdc5abf5e5be193910817ecc2a1892c1"
+    ],
+    "bounds": [
+      [
+        -0.6280636787414551,
+        -0.12139999866485596,
+        -0.4899320900440216
+      ],
+      [
+        0.7637197375297546,
+        1.0033999681472778,
+        0.5325810313224792
+      ]
+    ],
+    "center": [
+      0.06782802939414978,
+      0.44099998474121094,
+      0.02132447063922882
+    ],
+    "extent": 1.3917834162712097,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "stone_cluster",
+    "paths": [
+      "nature/models/stone_cluster.glb",
+      "nature/models/stone_cluster_lod1.glb",
+      "nature/models/stone_cluster_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/stone_cluster_lod0.glb",
+      "art/vegetation/rocks-deadwood/stone_cluster_lod1.glb",
+      "art/vegetation/rocks-deadwood/stone_cluster_lod2.glb"
+    ],
+    "source_sha256": [
+      "57abea0c39b6c91fe26e855424ad9d0c3a5889ab37c39fed1be90204b1a9ac0c",
+      "eedee83815cf6647d9de6ed8b0419829721a07a6b3bbe54706e5762cef5806ec",
+      "e7f6e3b02cee9ecabcdfb4829b1d97849d0139bbbebbad6f25eedbc442fedc81"
+    ],
+    "bounds": [
+      [
+        -0.7229349613189697,
+        -0.10170000046491623,
+        -0.49695125222206116
+      ],
+      [
+        0.8713428378105164,
+        1.592900037765503,
+        0.9250104427337646
+      ]
+    ],
+    "center": [
+      0.07420393824577332,
+      0.7456000186502934,
+      0.21402959525585175
+    ],
+    "extent": 1.6946000382304192,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "stone_tall",
+    "paths": [
+      "nature/models/stone_tall.glb",
+      "nature/models/stone_tall_lod1.glb",
+      "nature/models/stone_tall_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/stone_tall_lod0.glb",
+      "art/vegetation/rocks-deadwood/stone_tall_lod1.glb",
+      "art/vegetation/rocks-deadwood/stone_tall_lod2.glb"
+    ],
+    "source_sha256": [
+      "ebd2ae93cc6bec2ce60e0997ac94bff34929071e69d08223b89cd5a694f16f18",
+      "89db650e63bd8b95132b0a960cf7d887f23e30a5c59c710c52beeeeae687996f",
+      "78a0c1d17d03b28da77b4b0c4c63e6863a0d7b3fdc19761add00c6c8969c0d5a"
+    ],
+    "bounds": [
+      [
+        -0.5581898093223572,
+        -0.20960000157356262,
+        -0.44388946890830994
+      ],
+      [
+        0.42692357301712036,
+        1.9434000253677368,
+        0.4289437532424927
+      ]
+    ],
+    "center": [
+      -0.06563311815261841,
+      0.8669000118970871,
+      -0.00747285783290863
+    ],
+    "extent": 2.1530000269412994,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Natur: Felsen und Totholz",
+    "label": "twig_pebble_group",
+    "paths": [
+      "nature/models/twig_pebble_group.glb",
+      "nature/models/twig_pebble_group_lod1.glb",
+      "nature/models/twig_pebble_group_lod2.glb"
+    ],
+    "source_paths": [
+      "art/vegetation/rocks-deadwood/twig_pebble_group_lod0.glb",
+      "art/vegetation/rocks-deadwood/twig_pebble_group_lod1.glb",
+      "art/vegetation/rocks-deadwood/twig_pebble_group_lod2.glb"
+    ],
+    "source_sha256": [
+      "e9f823fa5a70760ef6779f150d51ddf7f04451944cf001911f40e47ab1a63b47",
+      "2ea7625a397c43b94443d49e7ad2391a4045d03816c5764532b9e6ecb97a8764",
+      "45c78db4dfce73120eb50de0424c8ced3a2da9195740589903f1544c249c3d1e"
+    ],
+    "bounds": [
+      [
+        -0.5165396332740784,
+        -0.02500000037252903,
+        -0.2505028247833252
+      ],
+      [
+        0.5488026738166809,
+        0.2199999988079071,
+        0.4896408021450043
+      ]
+    ],
+    "center": [
+      0.01613152027130127,
+      0.09749999921768904,
+      0.11956898868083954
+    ],
+    "extent": 1.0653423070907593,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Roboter",
+    "label": "grosser_roboter",
+    "paths": [
+      "models/bots/grosser_roboter.glb",
+      "models/bots/grosser_roboter_lod1.glb",
+      "models/bots/grosser_roboter_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/robots/grosser_roboter_lod0.glb",
+      "art/claude-cozy/infrastructure/robots/grosser_roboter_lod1.glb",
+      "art/claude-cozy/infrastructure/robots/grosser_roboter_lod2.glb"
+    ],
+    "source_sha256": [
+      "8c302562e04e8b2cc00eb3bd9f82219bfc1b8022e646948c10f0e24a7ce60196",
+      "107fe31605e4a2413f33c397bcd36bc11700ff8b96b46c26d279398dc548bc37",
+      "881db0620bb4463af201c203a15ccabdf7460773849c2c4dcf21b9a6e10fd070"
+    ],
+    "bounds": [
+      [
+        -1.5990000008046625,
+        0.03877824544906616,
+        -2.543999984264374
+      ],
+      [
+        1.5990000008046625,
+        1.8559999465942383,
+        1.4116795063018799
+      ]
+    ],
+    "center": [
+      0.0,
+      0.9473890960216522,
+      -0.566160238981247
+    ],
+    "extent": 3.955679490566254,
+    "review_bounds_delta_m": 0.00032049369812003903
+  },
+  {
+    "group": "Roboter",
+    "label": "helper",
+    "paths": [
+      "models/bots/helper.glb",
+      "models/bots/helper_lod1.glb",
+      "models/bots/helper_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/robots/helper_lod0.glb",
+      "art/claude-cozy/infrastructure/robots/helper_lod1.glb",
+      "art/claude-cozy/infrastructure/robots/helper_lod2.glb"
+    ],
+    "source_sha256": [
+      "a3419c8977acc82cdf654bc628cdb41ed911d9b53a5ca855b5b2a1ef6aa2c1c1",
+      "605440ebac4417e824f88edf26f49d87426d346b86b2be70975669536f9b4e71",
+      "70bdbabf6a961b0cc78451f990ead9ad712691e73634be2bcd93d849f6527fbc"
+    ],
+    "bounds": [
+      [
+        -0.3948921809822184,
+        -0.5828968214726434,
+        -0.6792600400773723
+      ],
+      [
+        0.3948921809822184,
+        0.9856680512428283,
+        0.3440000116825104
+      ]
+    ],
+    "center": [
+      0.0,
+      0.20138561488509243,
+      -0.16763001419743095
+    ],
+    "extent": 1.5685648727154717,
+    "review_bounds_delta_m": 0.00033194875717168504
+  },
+  {
+    "group": "Roboter",
+    "label": "kleiner_roboter",
+    "paths": [
+      "models/bots/kleiner_roboter.glb",
+      "models/bots/kleiner_roboter_lod1.glb",
+      "models/bots/kleiner_roboter_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/robots/kleiner_roboter_lod0.glb",
+      "art/claude-cozy/infrastructure/robots/kleiner_roboter_lod1.glb",
+      "art/claude-cozy/infrastructure/robots/kleiner_roboter_lod2.glb"
+    ],
+    "source_sha256": [
+      "a84379a1352efc737e8dd9c76e0f8524b2d3e4a5c0833ca16746eca08b6a73e3",
+      "41298e17583a05501c3dbbfcc91d905765add81c3cec821cbc8aa48e608c52c5",
+      "03a79838f6073775bf787f0b7dcfbd8842983409fb152fc0fb6e47d6567e8e74"
+    ],
+    "bounds": [
+      [
+        -0.5330000002682209,
+        0.012926081195473671,
+        -0.8479999947547913
+      ],
+      [
+        0.5330000002682209,
+        0.6299917697906494,
+        0.47055983543395996
+      ]
+    ],
+    "center": [
+      0.0,
+      0.32145892549306154,
+      -0.18872007966041565
+    ],
+    "extent": 1.3185598301887511,
+    "review_bounds_delta_m": 0.0004401645660400133
+  },
+  {
+    "group": "Versorgung",
+    "label": "coupling",
+    "paths": [
+      "models/supply/coupling.glb",
+      "models/supply/coupling_lod1.glb",
+      "models/supply/coupling_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/coupling_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/coupling_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/coupling_lod2.glb"
+    ],
+    "source_sha256": [
+      "aff05f1defa76c3a296020a3e14a9c7a9f8e576f36d25a35afdcd3e337b5188c",
+      "3c4e45344884239729c04c12c6f884c1d29bd43638733bc75c050cdcfc34b4e8",
+      "56d30249387ffaae212d6d6dea7f5132f481a698762593d3f29c86535212ebe5"
+    ],
+    "bounds": [
+      [
+        -1.1799999475479126,
+        -0.5,
+        -1.1799999475479126
+      ],
+      [
+        1.1799999475479126,
+        0.5,
+        1.1799999475479126
+      ]
+    ],
+    "center": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "extent": 2.359999895095825,
+    "review_bounds_delta_m": 5.245208734017126e-08
+  },
+  {
+    "group": "Versorgung",
+    "label": "gasanschluss",
+    "paths": [
+      "models/supply/gasanschluss.glb",
+      "models/supply/gasanschluss_lod1.glb",
+      "models/supply/gasanschluss_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/gasanschluss_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/gasanschluss_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/gasanschluss_lod2.glb"
+    ],
+    "source_sha256": [
+      "dfa17d3b398465295e33caf0dc653ef6faa7b5fe9bc9b96d737425e5438edb18",
+      "38806a6d9c811aa10140e6554fc317222873c30a8b4b7eccc9eec37af6af7b1a",
+      "3e8450b5c8adae3019e85efd22929f9de9159f5655d361a5c57cd25032fba804"
+    ],
+    "bounds": [
+      [
+        -0.75,
+        -0.05000000074505806,
+        -0.7250000238418579
+      ],
+      [
+        0.75,
+        3.0,
+        0.7250000238418579
+      ]
+    ],
+    "center": [
+      0.0,
+      1.474999999627471,
+      0.0
+    ],
+    "extent": 3.050000000745058,
+    "review_bounds_delta_m": 2.384185793236071e-08
+  },
+  {
+    "group": "Versorgung",
+    "label": "gasfeld",
+    "paths": [
+      "models/supply/gasfeld.glb",
+      "models/supply/gasfeld_lod1.glb",
+      "models/supply/gasfeld_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/gasfeld_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/gasfeld_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/gasfeld_lod2.glb"
+    ],
+    "source_sha256": [
+      "9f4114f1fcdb1d6c20ca95a1737687b3f61092e19aa451587f5d643a23ad9275",
+      "3bbe8b1037eb33fe601adbbd48f74a8a2a66858105f13d376435618ee7e544e7",
+      "5f740422a17260a69d3f5b8e68289e9204cfa907b4222bf85b528f5432e788f9"
+    ],
+    "bounds": [
+      [
+        -3.524217367172241,
+        -0.26141268014907837,
+        -3.383349895477295
+      ],
+      [
+        3.507274866104126,
+        0.8038605451583862,
+        3.3550751209259033
+      ]
+    ],
+    "center": [
+      -0.008471250534057617,
+      0.27122393250465393,
+      -0.0141373872756958
+    ],
+    "extent": 7.031492233276367,
+    "review_bounds_delta_m": 0.00041268014907835937
+  },
+  {
+    "group": "Versorgung",
+    "label": "pipe",
+    "paths": [
+      "models/supply/pipe.glb",
+      "models/supply/pipe_lod1.glb",
+      "models/supply/pipe_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/pipe_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/pipe_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/pipe_lod2.glb"
+    ],
+    "source_sha256": [
+      "65407bfe38b7030dece46000d35a67af3c135eeb1fc5cd6dba8097660d9f022d",
+      "9956242322a6f83a1c554c849653e324a8ded7217fba3f27e27d29ab8c1a2b31",
+      "ef823b3ec2dfe5f75bccc1c4bfdf1c505d8bcbe75d705c8e8dce0c676a5d52cc"
+    ],
+    "bounds": [
+      [
+        -1.0,
+        -0.5,
+        -1.0
+      ],
+      [
+        1.0,
+        0.5,
+        1.0
+      ]
+    ],
+    "center": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "extent": 2.0,
+    "review_bounds_delta_m": 0.0
+  },
+  {
+    "group": "Versorgung",
+    "label": "pipe_support",
+    "paths": [
+      "models/supply/pipe_support.glb",
+      "models/supply/pipe_support_lod1.glb",
+      "models/supply/pipe_support_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/pipe_support_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/pipe_support_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/pipe_support_lod2.glb"
+    ],
+    "source_sha256": [
+      "b37060bc8aee2d8c4272fc46716ef416f15f6997228d07470bddaa3f3319f0ef",
+      "879bd97e95ad84b9057ffc8305e89b953744f201ca9d76bd0e2f82dbe34031ff",
+      "58d731dc8223cb464a653b6a758ed1b6dd1531cde64e374861fc4d509b66ba23"
+    ],
+    "bounds": [
+      [
+        -0.33500000834465027,
+        -0.03500000014901161,
+        -0.1899999976158142
+      ],
+      [
+        0.33500000834465027,
+        0.33091193437576294,
+        0.1899999976158142
+      ]
+    ],
+    "center": [
+      0.0,
+      0.14795596711337566,
+      0.0
+    ],
+    "extent": 0.6700000166893005,
+    "review_bounds_delta_m": 8.806562423707698e-05
+  },
+  {
+    "group": "Versorgung",
+    "label": "pipeline",
+    "paths": [
+      "models/supply/pipeline.glb",
+      "models/supply/pipeline_lod1.glb",
+      "models/supply/pipeline_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/pipeline_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/pipeline_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/pipeline_lod2.glb"
+    ],
+    "source_sha256": [
+      "03b06c4794dbd967ad277d659cc08e56614817a1ee73fa2f9479d74a7cb5a14a",
+      "0da14d84ed185664bf1876c161a5cc7d4ed6fba0867ea831ac9bf8780db10e7b",
+      "96c9c147d49a050e04740b51820093fe168af06219e569c1cadb3de3ccc62317"
+    ],
+    "bounds": [
+      [
+        -0.550000011920929,
+        -0.05000000074505806,
+        -0.550000011920929
+      ],
+      [
+        0.550000011920929,
+        0.6550999879837036,
+        0.550000011920929
+      ]
+    ],
+    "center": [
+      0.0,
+      0.3025499936193228,
+      0.0
+    ],
+    "extent": 1.100000023841858,
+    "review_bounds_delta_m": 9.998798370358664e-05
+  },
+  {
+    "group": "Versorgung",
+    "label": "solarzelle",
+    "paths": [
+      "models/supply/solarzelle.glb",
+      "models/supply/solarzelle_lod1.glb",
+      "models/supply/solarzelle_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/solarzelle_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/solarzelle_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/solarzelle_lod2.glb"
+    ],
+    "source_sha256": [
+      "c28097e6f4152a11fe47268a9949443e6656df04d5953072b378239cd248afce",
+      "e9a092cdb8c756285a90d861368d08bab9df3040555a2f9638be999d99d7a4c2",
+      "d64c5d587b8c45f0b1aa8fa5123c355765406ec45a8d3721ca49e5be45aa308b"
+    ],
+    "bounds": [
+      [
+        -1.4900000095367432,
+        -0.05000000074505806,
+        -0.8851711361759229
+      ],
+      [
+        1.4900000095367432,
+        1.893790143006048,
+        0.894759646733687
+      ]
+    ],
+    "center": [
+      0.0,
+      0.921895071130495,
+      0.004794255278882054
+    ],
+    "extent": 2.9800000190734863,
+    "review_bounds_delta_m": 0.00024035326631299814
+  },
+  {
+    "group": "Versorgung",
+    "label": "speicher",
+    "paths": [
+      "models/supply/speicher.glb",
+      "models/supply/speicher_lod1.glb",
+      "models/supply/speicher_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/supply/speicher_lod0.glb",
+      "art/claude-cozy/infrastructure/supply/speicher_lod1.glb",
+      "art/claude-cozy/infrastructure/supply/speicher_lod2.glb"
+    ],
+    "source_sha256": [
+      "91627a32e9df67bc432542ac07438f16f3d53849145fedb7cde1b287b6965d14",
+      "594ddbdc367e4e12a07df8faf2e2e3cbbce16ec9a64b282cfaf9c616923b828c",
+      "e2298f6592d6e916db41f33a67ea788fe6e81d964b3f35db0084dcf4d4cd1464"
+    ],
+    "bounds": [
+      [
+        -1.524999976158142,
+        -0.05000000074505806,
+        -1.0850000381469727
+      ],
+      [
+        1.524999976158142,
+        1.9950000047683716,
+        1.0149999856948853
+      ]
+    ],
+    "center": [
+      0.0,
+      0.9725000020116568,
+      -0.0350000262260437
+    ],
+    "extent": 3.049999952316284,
+    "review_bounds_delta_m": 3.814697269177714e-08
+  },
+  {
+    "group": "Spieler",
+    "label": "guest",
+    "paths": [
+      "models/player/guest.glb",
+      "models/player/guest_lod1.glb",
+      "models/player/guest_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/player/guest_lod0.glb",
+      "art/claude-cozy/infrastructure/player/guest_lod1.glb",
+      "art/claude-cozy/infrastructure/player/guest_lod2.glb"
+    ],
+    "source_sha256": [
+      "b94a9630320a12d0c7d37dad4edaa445964ac92b9eecb33eeff3ed6e476e9bae",
+      "3ef50ba7bb8455554189337d27ef967af1aae3f6461fb07e006d86579a7bc3ec",
+      "de042d4e364ff6a94e6f03b05d629f28b0e4636ee6c37760f93a54a4cda3d0c5"
+    ],
+    "bounds": [
+      [
+        -0.4967833090596282,
+        -0.023000010251998937,
+        -0.2529999911785126
+      ],
+      [
+        0.4967833090596282,
+        1.898604245185852,
+        0.3440000116825104
+      ]
+    ],
+    "center": [
+      0.0,
+      0.9378021174669265,
+      0.0455000102519989
+    ],
+    "extent": 1.921604255437851,
+    "review_bounds_delta_m": 0.0003957548141479972
+  },
+  {
+    "group": "Spieler",
+    "label": "guest_seated",
+    "paths": [
+      "models/player/guest_seated.glb",
+      "models/player/guest_seated_lod1.glb",
+      "models/player/guest_seated_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/player/guest_seated_lod0.glb",
+      "art/claude-cozy/infrastructure/player/guest_seated_lod1.glb",
+      "art/claude-cozy/infrastructure/player/guest_seated_lod2.glb"
+    ],
+    "source_sha256": [
+      "1fe050bdbd88ea10f5722e10bddb18308536561d0bea92e60ead9b7246c11bd5",
+      "d9cc9a797a73afa7498635cd2a1e505b474b9c50b34a7d6d3ab3bd984fd5fbdf",
+      "997e31b0d0b75a9d004fc0b22441b4a17e9ad118dd0179efcad27392504a4729"
+    ],
+    "bounds": [
+      [
+        -0.3948921809822184,
+        -0.5828968214726434,
+        -0.6792600400773723
+      ],
+      [
+        0.3948921809822184,
+        0.978604245185852,
+        0.3440000116825104
+      ]
+    ],
+    "center": [
+      0.0,
+      0.19785371185660428,
+      -0.16763001419743095
+    ],
+    "extent": 1.5615010666584954,
+    "review_bounds_delta_m": 0.0003957548141479972
+  },
+  {
+    "group": "Spieler",
+    "label": "host",
+    "paths": [
+      "models/player/host.glb",
+      "models/player/host_lod1.glb",
+      "models/player/host_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/player/host_lod0.glb",
+      "art/claude-cozy/infrastructure/player/host_lod1.glb",
+      "art/claude-cozy/infrastructure/player/host_lod2.glb"
+    ],
+    "source_sha256": [
+      "a2ce1b5cc70ab4b503a507192834ec26473f80c00ea9f3769111d54cba34c01f",
+      "96cef2d454944484f0c43cf93737844667f82712305d84c2eefdbee6a8d9f4a8",
+      "2b878504c9c7cf2fe90a0cbc012e8f0c6b603e0f84768c4cb2568a63a24ab85d"
+    ],
+    "bounds": [
+      [
+        -0.4967833090596282,
+        -0.023000010251998937,
+        -0.2529999911785126
+      ],
+      [
+        0.4967833090596282,
+        1.9056680512428283,
+        0.3440000116825104
+      ]
+    ],
+    "center": [
+      0.0,
+      0.9413340204954147,
+      0.0455000102519989
+    ],
+    "extent": 1.9286680614948273,
+    "review_bounds_delta_m": 0.000331948757171574
+  },
+  {
+    "group": "Spieler",
+    "label": "host_seated",
+    "paths": [
+      "models/player/host_seated.glb",
+      "models/player/host_seated_lod1.glb",
+      "models/player/host_seated_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/player/host_seated_lod0.glb",
+      "art/claude-cozy/infrastructure/player/host_seated_lod1.glb",
+      "art/claude-cozy/infrastructure/player/host_seated_lod2.glb"
+    ],
+    "source_sha256": [
+      "666790d4fe6c0674b171c51c7ff7e18581a394975a3f5c82d79c39161f2720b0",
+      "aaa0f793bd45027b37ea3a000d6e2c13f5e2a3e1c04ebadbdeac3fd247746741",
+      "b0edca4734d2c42744b26c20f426b47fe65d0884272c108dc99168dc6abbee7c"
+    ],
+    "bounds": [
+      [
+        -0.3948921809822184,
+        -0.5828968214726434,
+        -0.6792600400773723
+      ],
+      [
+        0.3948921809822184,
+        0.9856680512428283,
+        0.3440000116825104
+      ]
+    ],
+    "center": [
+      0.0,
+      0.20138561488509243,
+      -0.16763001419743095
+    ],
+    "extent": 1.5685648727154717,
+    "review_bounds_delta_m": 0.00033194875717168504
+  },
+  {
+    "group": "Ausruestung",
+    "label": "hand_l",
+    "paths": [
+      "models/player/hand_l.glb",
+      "models/player/hand_l_lod1.glb",
+      "models/player/hand_l_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/equipment/hand_l_lod0.glb",
+      "art/claude-cozy/infrastructure/equipment/hand_l_lod1.glb",
+      "art/claude-cozy/infrastructure/equipment/hand_l_lod2.glb"
+    ],
+    "source_sha256": [
+      "b8822ca503a30dd56dee9513fe505d64d5e268de782c31a7f7064633f4b99ff2",
+      "858682efffc09523ab4e789004f18082e56296e598b27f9fc30f9ffc6d5de96f",
+      "c2db63ba215f262b5a919222e592faf4b713f751bcf4472d04c9f4a176f7f275"
+    ],
+    "bounds": [
+      [
+        -0.13650000095367432,
+        -0.112489715218544,
+        -0.08809311643429182
+      ],
+      [
+        -0.002282954036674261,
+        0.058799999840557574,
+        0.11949999630451202
+      ]
+    ],
+    "center": [
+      -0.06939147749517428,
+      -0.026844857688993216,
+      0.0157034399351101
+    ],
+    "extent": 0.20759311273880385,
+    "review_bounds_delta_m": 0.0004999990463256943
+  },
+  {
+    "group": "Ausruestung",
+    "label": "hand_r",
+    "paths": [
+      "models/player/hand_r.glb",
+      "models/player/hand_r_lod1.glb",
+      "models/player/hand_r_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/equipment/hand_r_lod0.glb",
+      "art/claude-cozy/infrastructure/equipment/hand_r_lod1.glb",
+      "art/claude-cozy/infrastructure/equipment/hand_r_lod2.glb"
+    ],
+    "source_sha256": [
+      "4465b1bb4df0c351ed04f510f1511c67eba01880225c456877fd705c54d36417",
+      "7af482002a6aeeeccd089f4f10ac9a9f2650fbd2ae59dbf293d7e5907478c0f7",
+      "637185195cac69dbd912697d62d0ff6521bac3733446165d45f65e14034fcbf7"
+    ],
+    "bounds": [
+      [
+        0.002282954036674261,
+        -0.112489715218544,
+        -0.08809311643429182
+      ],
+      [
+        0.13650000095367432,
+        0.058799999840557574,
+        0.11949999630451202
+      ]
+    ],
+    "center": [
+      0.06939147749517428,
+      -0.026844857688993216,
+      0.0157034399351101
+    ],
+    "extent": 0.20759311273880385,
+    "review_bounds_delta_m": 0.0004999990463256943
+  },
+  {
+    "group": "Ausruestung",
+    "label": "jetpack",
+    "paths": [
+      "models/jetpack/jetpack.glb",
+      "models/jetpack/jetpack_lod1.glb",
+      "models/jetpack/jetpack_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/equipment/jetpack_lod0.glb",
+      "art/claude-cozy/infrastructure/equipment/jetpack_lod1.glb",
+      "art/claude-cozy/infrastructure/equipment/jetpack_lod2.glb"
+    ],
+    "source_sha256": [
+      "a23926e5fede1db93d3a90c2657df18b4eefc42f963acaaba9fdf8873a1afebe",
+      "01fc3c51b46728c1f12b2af02335331b91d13db484a675f6f20dc33ee74d4a8e",
+      "4b640b80bf13a8eee9c7779682431e7606f4e0c188197a71614c9d323a6eead6"
+    ],
+    "bounds": [
+      [
+        -0.38149999916553495,
+        -0.23999999463558197,
+        -0.09399999678134918
+      ],
+      [
+        0.38149999916553495,
+        0.29987606406211853,
+        0.2975286737084389
+      ]
+    ],
+    "center": [
+      0.0,
+      0.02993803471326828,
+      0.10176433846354485
+    ],
+    "extent": 0.7629999983310699,
+    "review_bounds_delta_m": 0.0004999991655349478
+  },
+  {
+    "group": "Gebaeude",
+    "label": "homebase",
+    "paths": [
+      "models/home_base/homebase.glb",
+      "models/home_base/homebase_lod1.glb",
+      "models/home_base/homebase_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/base/models/homebase_lod0.glb",
+      "art/claude-cozy/infrastructure/base/models/homebase_lod1.glb",
+      "art/claude-cozy/infrastructure/base/models/homebase_lod2.glb"
+    ],
+    "source_sha256": [
+      "0205cadf0edce614da79de0b438e89ee71c43fa1b2ad92cecb28c0daa442cd90",
+      "5ce45894003721983594ff2157741bc508b6b92189f3d08532da5878a2882add",
+      "3d016e63ab910e1586b33897a65e50cfda7ee315f51ad7b65214abb28fdbb677"
+    ],
+    "bounds": [
+      [
+        -7.315459251403809,
+        -0.3199999928474426,
+        -17.06999969482422
+      ],
+      [
+        7.199999988079071,
+        13.471040014743805,
+        8.261706352233887
+      ]
+    ],
+    "center": [
+      -0.057729631662368774,
+      6.575520010948181,
+      -4.404146671295166
+    ],
+    "extent": 25.331706047058105,
+    "review_bounds_delta_m": 0.00045925140380820295
+  },
+  {
+    "group": "Gebaeude",
+    "label": "workshop_left",
+    "paths": [
+      "models/home_base/workshop_left.glb",
+      "models/home_base/workshop_left_lod1.glb",
+      "models/home_base/workshop_left_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/workshop/workshop_left_lod0.glb",
+      "art/claude-cozy/infrastructure/workshop/workshop_left_lod1.glb",
+      "art/claude-cozy/infrastructure/workshop/workshop_left_lod2.glb"
+    ],
+    "source_sha256": [
+      "b4205ba96e4c63f0d00e5a78f1e1408c9023148767d038a07ad95a7c31805b95",
+      "7d1b64498029e51b183bbab5483b3b4b7748c508c8571ec547a0d52634f7768e",
+      "b7fc9d0cb33f90e6d06aeaf7864408fdbc30f75d463b3c85e7eb0255b6b50ec5"
+    ],
+    "bounds": [
+      [
+        -26.670000076293945,
+        -0.6180241107940674,
+        -7.5859832763671875
+      ],
+      [
+        -5.1800000039736425,
+        15.984999656677246,
+        23.300260543823242
+      ]
+    ],
+    "center": [
+      -15.925000040133794,
+      7.683487772941589,
+      7.857138633728027
+    ],
+    "extent": 30.88624382019043,
+    "review_bounds_delta_m": 0.06602411079406734
+  },
+  {
+    "group": "Gebaeude",
+    "label": "workshop_right",
+    "paths": [
+      "models/home_base/workshop_right.glb",
+      "models/home_base/workshop_right_lod1.glb",
+      "models/home_base/workshop_right_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/workshop/workshop_right_lod0.glb",
+      "art/claude-cozy/infrastructure/workshop/workshop_right_lod1.glb",
+      "art/claude-cozy/infrastructure/workshop/workshop_right_lod2.glb"
+    ],
+    "source_sha256": [
+      "0117ac60ab048fee26bdf53fbbbed0b43e4984255da71a5d97c49a39f13f6725",
+      "fbadccf96794f398166b2aa89325e00877303b0b4e5342804e05196199760fab",
+      "2de044d65f576030b0c910b9c16b95ac8a2e8ec5fb4cecc4926fea6ff91a23df"
+    ],
+    "bounds": [
+      [
+        5.1800000039736425,
+        -0.6180241107940674,
+        -7.5859832763671875
+      ],
+      [
+        26.670000076293945,
+        15.984999656677246,
+        23.300260543823242
+      ]
+    ],
+    "center": [
+      15.925000040133794,
+      7.683487772941589,
+      7.857138633728027
+    ],
+    "extent": 30.88624382019043,
+    "review_bounds_delta_m": 0.06602411079406734
+  },
+  {
+    "group": "Gebaeude",
+    "label": "hangar_left",
+    "paths": [
+      "models/home_base/hangar_left.glb",
+      "models/home_base/hangar_left_lod1.glb",
+      "models/home_base/hangar_left_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/hangar/hangar_left.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_left_lod1.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_left_lod2.glb"
+    ],
+    "source_sha256": [
+      "7dab9dc81c34d51fd8e03ec5aedff28ef224f165ebdfb4f028cabb708fb828d0",
+      "af68a4342ce05c118ff443f2af51b83dd8ef9b57f22741b35158228992fc57f4",
+      "9222f446b6ed4ddb98345994648dfb206781bdd1e29575a96e1515dfbe3a66da"
+    ],
+    "bounds": [
+      [
+        -35.47999954223633,
+        -0.5286547541618347,
+        -11.229999542236328
+      ],
+      [
+        -6.539999961853027,
+        8.567656054496766,
+        6.973999997973442
+      ]
+    ],
+    "center": [
+      -21.009999752044678,
+      4.0195006501674655,
+      -2.127999772131443
+    ],
+    "extent": 28.9399995803833,
+    "review_bounds_delta_m": 0.00034524583816530896
+  },
+  {
+    "group": "Gebaeude",
+    "label": "hangar_rear_left",
+    "paths": [
+      "models/home_base/hangar_rear_left.glb",
+      "models/home_base/hangar_rear_left_lod1.glb",
+      "models/home_base/hangar_rear_left_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/hangar/hangar_rear_left.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod1.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod2.glb"
+    ],
+    "source_sha256": [
+      "642dd3fa784bb50a3274efb986fdeb0797b245e238c74f56cbd159986841debe",
+      "61a087d217e962f3d2a212e6a133b656c7e7c4cba36f1f9d50a6a7bf4a92d1f7",
+      "30959cede61a08daaf7a1030bf16bc6adcc0190a5437d10ce6822927e097df4d"
+    ],
+    "bounds": [
+      [
+        -29.479999542236328,
+        -0.5240296125411987,
+        2.760000457763672
+      ],
+      [
+        -0.5399999618530273,
+        8.567656054496766,
+        20.963999997973442
+      ]
+    ],
+    "center": [
+      -15.009999752044678,
+      4.0218132209777835,
+      11.862000227868556
+    ],
+    "extent": 28.9399995803833,
+    "review_bounds_delta_m": 0.00034394550323391115
+  },
+  {
+    "group": "Gebaeude",
+    "label": "hangar_rear_right",
+    "paths": [
+      "models/home_base/hangar_rear_right.glb",
+      "models/home_base/hangar_rear_right_lod1.glb",
+      "models/home_base/hangar_rear_right_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/hangar/hangar_rear_right.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod1.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod2.glb"
+    ],
+    "source_sha256": [
+      "1ed62f188517e71c9416024d5db65b277339937c073a4181bfc645a69039dd94",
+      "272090d3e0e5ca2c62d6c3fae52b31cb2eb192c367e90f14651f6b765f15fd98",
+      "1ffc3c08bd700c4eef63ec4f83a6657d20642c56f5a2a483c50f962b297d6952"
+    ],
+    "bounds": [
+      [
+        0.5399999618530273,
+        -0.5240296125411987,
+        2.760000457763672
+      ],
+      [
+        29.479999542236328,
+        8.567656054496766,
+        20.963999997973442
+      ]
+    ],
+    "center": [
+      15.009999752044678,
+      4.0218132209777835,
+      11.862000227868556
+    ],
+    "extent": 28.9399995803833,
+    "review_bounds_delta_m": 0.00034394550323391115
+  },
+  {
+    "group": "Gebaeude",
+    "label": "hangar_right",
+    "paths": [
+      "models/home_base/hangar_right.glb",
+      "models/home_base/hangar_right_lod1.glb",
+      "models/home_base/hangar_right_lod2.glb"
+    ],
+    "source_paths": [
+      "art/claude-cozy/infrastructure/hangar/hangar_right.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_right_lod1.glb",
+      "art/claude-cozy/infrastructure/hangar/hangar_right_lod2.glb"
+    ],
+    "source_sha256": [
+      "09b379f93b9898a274d54efecd39bc804c70a096135b2850ab039fbefa37123c",
+      "30e9b25ae1cff116957c4fb737392dbcb36f89725640a2fa34350d493cee4ab5",
+      "d14a06edbf8a54ee782c0687d76f1e2d5854a51634938da2a74355aa83b974ef"
+    ],
+    "bounds": [
+      [
+        6.539999961853027,
+        -0.5286547541618347,
+        -11.229999542236328
+      ],
+      [
+        35.47999954223633,
+        8.567656054496766,
+        6.973999997973442
+      ]
+    ],
+    "center": [
+      21.009999752044678,
+      4.0195006501674655,
+      -2.127999772131443
+    ],
+    "extent": 28.9399995803833,
+    "review_bounds_delta_m": 0.00034524583816530896
+  },
+  {
+    "group": "Fahrzeuge",
+    "label": "buschflugzeug",
+    "paths": [
+      "models/e226/buschflugzeug_lod0.glb",
+      "models/e226/buschflugzeug_lod1.glb",
+      "models/e226/buschflugzeug_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/buschflugzeug_lod0.glb",
+      "assets/models/e226/buschflugzeug_lod1.glb",
+      "assets/models/e226/buschflugzeug_lod2.glb"
+    ],
+    "source_sha256": [
+      "5fad820738775c59734cb5f0d87bf28477c4c64d44a6dd68fdaddae05d153c72",
+      "8f547284935941d67902433ee9a453ef2355f2a29cc717df7ff34d1d20659fda",
+      "0c8ff9dee764ddc3da4aa15585f17a16a81cc2b344700570f975e8025f6f2e58"
+    ],
+    "bounds": [
+      [
+        -5.494999885559082,
+        0.0029978930950164684,
+        -3.5300000047683717
+      ],
+      [
+        5.494999885559082,
+        3.065000057220459,
+        4.949999809265137
+      ]
+    ],
+    "center": [
+      0.0,
+      1.5339989751577376,
+      0.7099999022483825
+    ],
+    "extent": 10.989999771118164,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Fahrzeuge",
+    "label": "gelaendewagen",
+    "paths": [
+      "models/e226/gelaendewagen_lod0.glb",
+      "models/e226/gelaendewagen_lod1.glb",
+      "models/e226/gelaendewagen_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/gelaendewagen_lod0.glb",
+      "assets/models/e226/gelaendewagen_lod1.glb",
+      "assets/models/e226/gelaendewagen_lod2.glb"
+    ],
+    "source_sha256": [
+      "f134876632b111d195277258ccf5f3e500a54fc71ddf97f4738f294a977a02e3",
+      "3dd2b277cbd67f5289e6c870b04a161951a2cee3a30769d4b5e3d86f04fd4f2c",
+      "2ef7d617ec4f66f22c4e4d468ab7779a526f14a00927f7d4594caf0db5607adb"
+    ],
+    "bounds": [
+      [
+        -1.2023358345031738,
+        -0.0015463721752166926,
+        -2.5606229305267334
+      ],
+      [
+        1.2023358345031738,
+        2.842970132827759,
+        2.5399999618530273
+      ]
+    ],
+    "center": [
+      0.0,
+      1.420711880326271,
+      -0.010311484336853027
+    ],
+    "extent": 5.100622892379761,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Fahrzeuge",
+    "label": "hovercraft",
+    "paths": [
+      "models/e226/hovercraft_lod0.glb",
+      "models/e226/hovercraft_lod1.glb",
+      "models/e226/hovercraft_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/hovercraft_lod0.glb",
+      "assets/models/e226/hovercraft_lod1.glb",
+      "assets/models/e226/hovercraft_lod2.glb"
+    ],
+    "source_sha256": [
+      "f56687512dbed0704ec6f266de267a1203b333a6c74c952af788d17fd9092a14",
+      "fd5d1095948ff0f42b9e07585196e4d30872b7095d74fbdc188d632ebfa510a2",
+      "6d9699d444e65c4f4c12e66780d356d6e41ef647b5181e434bac103d9dac47df"
+    ],
+    "bounds": [
+      [
+        -5.0,
+        -0.38999998569488525,
+        -5.176004767417908
+      ],
+      [
+        5.0,
+        3.615999937057495,
+        4.044000148773193
+      ]
+    ],
+    "center": [
+      0.0,
+      1.612999975681305,
+      -0.5660023093223572
+    ],
+    "extent": 10.0,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Fahrzeuge",
+    "label": "raumschiff",
+    "paths": [
+      "models/e226/raumschiff_lod0.glb",
+      "models/e226/raumschiff_lod1.glb",
+      "models/e226/raumschiff_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/raumschiff_lod0.glb",
+      "assets/models/e226/raumschiff_lod1.glb",
+      "assets/models/e226/raumschiff_lod2.glb"
+    ],
+    "source_sha256": [
+      "eb9d5b90d7484336c01a51e4cf121456113704dd48b28f2a74e414a01f9a9535",
+      "740d653316d4a10eea94e6adee5c5b339d1ce98997ecba819f108653d565a0a4",
+      "229179f0b351ed0291eeca86ff11f876950c94d2c6ae9e42e0801bc33f6d94fd"
+    ],
+    "bounds": [
+      [
+        -10.853075575828552,
+        -0.6350000047683716,
+        -9.550000190734863
+      ],
+      [
+        10.853075575828552,
+        5.244999885559082,
+        9.520000457763672
+      ]
+    ],
+    "center": [
+      0.0,
+      2.3049999403953554,
+      -0.014999866485595703
+    ],
+    "extent": 21.706151151657103,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Fahrzeuge",
+    "label": "unimog",
+    "paths": [
+      "models/e226/unimog_lod0.glb",
+      "models/e226/unimog_lod1.glb",
+      "models/e226/unimog_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/unimog_lod0.glb",
+      "assets/models/e226/unimog_lod1.glb",
+      "assets/models/e226/unimog_lod2.glb"
+    ],
+    "source_sha256": [
+      "c3eb2078f62ca712024401347a5c40eacd266d80054e8786fe2515b01842ded4",
+      "107352cc78b409fa24acc2958dbc21b20bb9724316042a5357492d6bac5c4377",
+      "aac3ba5986469774b2adfcf5ee95bdbfadd60a92a49f3dd737cfed054e61a3e1"
+    ],
+    "bounds": [
+      [
+        -2.4981510639190674,
+        -0.0035906910896301714,
+        -3.5760047674179076
+      ],
+      [
+        2.4981510639190674,
+        3.334973096847534,
+        3.0899999141693115
+      ]
+    ],
+    "center": [
+      0.0,
+      1.6656912028789521,
+      -0.24300242662429805
+    ],
+    "extent": 6.66600468158722,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "bunsenbrenner",
+    "paths": [
+      "models/e226/bunsenbrenner_lod0.glb",
+      "models/e226/bunsenbrenner_lod1.glb",
+      "models/e226/bunsenbrenner_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/bunsenbrenner_lod0.glb",
+      "assets/models/e226/bunsenbrenner_lod1.glb",
+      "assets/models/e226/bunsenbrenner_lod2.glb"
+    ],
+    "source_sha256": [
+      "7e461d8610e5286056071351bc91de1e3412c3de7b03b915dd16a5db85334ca1",
+      "fd62474d557298128049fa9067577155d5f543772819b906e056a471a3d0d611",
+      "513d539618158203211f24c01cb0eb067be22ef961f4883875ef08ba1b93622b"
+    ],
+    "bounds": [
+      [
+        -0.06983908265829086,
+        -0.1039605364203453,
+        -0.20455105602741241
+      ],
+      [
+        0.042500000447034836,
+        0.08749999850988388,
+        0.05063926428556442
+      ]
+    ],
+    "center": [
+      -0.013669541105628014,
+      -0.008230268955230713,
+      -0.076955895870924
+    ],
+    "extent": 0.25519032031297684,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "doppel_unkrautbrenner",
+    "paths": [
+      "models/e226/doppel_unkrautbrenner_lod0.glb",
+      "models/e226/doppel_unkrautbrenner_lod1.glb",
+      "models/e226/doppel_unkrautbrenner_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/doppel_unkrautbrenner_lod0.glb",
+      "assets/models/e226/doppel_unkrautbrenner_lod1.glb",
+      "assets/models/e226/doppel_unkrautbrenner_lod2.glb"
+    ],
+    "source_sha256": [
+      "5c9e048297cd89bbc53105c66e49e04e20a97c5fd6a9c4decf17abed826b6a85",
+      "2013e3940ccfc02a82f624ba267b591d36d92bb7cf24e812751689814809a747",
+      "3575bc1026bff31cd204a15e4d5951b4c5188e67f534d417db4f41bb8bc12838"
+    ],
+    "bounds": [
+      [
+        -0.19439999759197235,
+        -0.10427237302064896,
+        -0.4819999933242798
+      ],
+      [
+        0.19439999759197235,
+        0.11219761520624161,
+        0.04991494119167328
+      ]
+    ],
+    "center": [
+      0.0,
+      0.003962621092796326,
+      -0.21604252606630325
+    ],
+    "extent": 0.5319149345159531,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "feuerstock",
+    "paths": [
+      "models/e226/feuerstock_lod0.glb",
+      "models/e226/feuerstock_lod1.glb",
+      "models/e226/feuerstock_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/feuerstock_lod0.glb",
+      "assets/models/e226/feuerstock_lod1.glb",
+      "assets/models/e226/feuerstock_lod2.glb"
+    ],
+    "source_sha256": [
+      "2b4c6a71b12ebdb563de1328d84af7a6ed8207c568f82247a41887d8401037ad",
+      "b03ce5a2ab4fa7d8052a99a8cdb07e2be14b7b36b3713d116b22e2162229169f",
+      "a221df773343334f869c9964079a724e7c944e18030d85d8d6f236cdd478c526"
+    ],
+    "bounds": [
+      [
+        -0.2415663602948189,
+        -0.053259652107954025,
+        -0.11392580199241639
+      ],
+      [
+        0.0480886846780777,
+        0.09572774183750153,
+        0.08869999647140503
+      ]
+    ],
+    "center": [
+      -0.0967388378083706,
+      0.021234044864773753,
+      -0.012612902760505681
+    ],
+    "extent": 0.2896550449728966,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "feuerzeug",
+    "paths": [
+      "models/e226/feuerzeug_lod0.glb",
+      "models/e226/feuerzeug_lod1.glb",
+      "models/e226/feuerzeug_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/feuerzeug_lod0.glb",
+      "assets/models/e226/feuerzeug_lod1.glb",
+      "assets/models/e226/feuerzeug_lod2.glb"
+    ],
+    "source_sha256": [
+      "84a245c04b0114e323d0e013810a320b62592e932b660f501b92edcd4f5f6cf5",
+      "98568e64be84be2c02211427b0008228e757dace3de87eea72ddceec9a2945db",
+      "a8a61a90814116f19e227e0ac04ab5373a172b97a1447192c1b8ef2e4d7111dc"
+    ],
+    "bounds": [
+      [
+        -0.03920000046491623,
+        -0.0650537759065628,
+        -0.04810963571071625
+      ],
+      [
+        0.03920000046491623,
+        0.09589170664548874,
+        0.04074844345450401
+      ]
+    ],
+    "center": [
+      0.0,
+      0.015418965369462967,
+      -0.0036805961281061172
+    ],
+    "extent": 0.16094548255205154,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "flammenwerfer",
+    "paths": [
+      "models/e226/flammenwerfer_lod0.glb",
+      "models/e226/flammenwerfer_lod1.glb",
+      "models/e226/flammenwerfer_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/flammenwerfer_lod0.glb",
+      "assets/models/e226/flammenwerfer_lod1.glb",
+      "assets/models/e226/flammenwerfer_lod2.glb"
+    ],
+    "source_sha256": [
+      "603ede84175b04810e4fbe9858b12fb8cd6d18cefaf034529e8d0c67b33baf1d",
+      "cc737ffd9ecb994d48a13e24072350949428e3d5fec3967f93d639296cdd11ef",
+      "02a09610b1a2bc33360c5c1825ed8fe81c1eefec12200d6a305b49878d4eef1c"
+    ],
+    "bounds": [
+      [
+        -0.128371000289917,
+        -0.1035381630063057,
+        -0.4215247929096222
+      ],
+      [
+        0.07630301266908646,
+        0.12780000269412994,
+        0.05080138146877289
+      ]
+    ],
+    "center": [
+      -0.026033993810415268,
+      0.012130919843912125,
+      -0.18536170572042465
+    ],
+    "extent": 0.4723261743783951,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "grosser_flammenwerfer",
+    "paths": [
+      "models/e226/grosser_flammenwerfer_lod0.glb",
+      "models/e226/grosser_flammenwerfer_lod1.glb",
+      "models/e226/grosser_flammenwerfer_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/grosser_flammenwerfer_lod0.glb",
+      "assets/models/e226/grosser_flammenwerfer_lod1.glb",
+      "assets/models/e226/grosser_flammenwerfer_lod2.glb"
+    ],
+    "source_sha256": [
+      "adce5dcfdd9c57c6d295b169cf928fa19c8b7c0889c71ddcd8d178207f36a8e4",
+      "a7ac03ae6df9a38af6c5e7f58fc8dc058b94a6ecd5feb8187ec1b00974b65738",
+      "18058b038feceb87b28ec2fef57fa2e402a8c0ef2c586684d85e569e528bc9c4"
+    ],
+    "bounds": [
+      [
+        -0.18780000507831573,
+        -0.10769243538379669,
+        -0.6000000238418579
+      ],
+      [
+        0.09035138785839081,
+        0.16110000014305115,
+        0.09700000043213368
+      ]
+    ],
+    "center": [
+      -0.04872430860996246,
+      0.026703782379627228,
+      -0.25150001170486214
+    ],
+    "extent": 0.6970000242739915,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "lava_gun",
+    "paths": [
+      "models/e226/lava_gun_lod0.glb",
+      "models/e226/lava_gun_lod1.glb",
+      "models/e226/lava_gun_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/lava_gun_lod0.glb",
+      "assets/models/e226/lava_gun_lod1.glb",
+      "assets/models/e226/lava_gun_lod2.glb"
+    ],
+    "source_sha256": [
+      "8dd467da24cb0d62a09f1c8b95f678dfdf4fe9d63976db8c1fe4cc54b874cbcc",
+      "06b92823558fac7a813e68e5b0ead64872b14f098cb3386cc11023e31d573d34",
+      "6c131f68cc9abe93f2caa83cb9c431bdd5ae67608b6fb98fe12f2a65e6a0a18a"
+    ],
+    "bounds": [
+      [
+        -0.16449999809265137,
+        -0.10787522047758102,
+        -0.5309237837791443
+      ],
+      [
+        0.06120000034570694,
+        0.14342692494392395,
+        0.08400000140070915
+      ]
+    ],
+    "center": [
+      -0.051649998873472214,
+      0.017775852233171463,
+      -0.22346189118921755
+    ],
+    "extent": 0.6149237851798535,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "lavawerfer",
+    "paths": [
+      "models/e226/lavawerfer_lod0.glb",
+      "models/e226/lavawerfer_lod1.glb",
+      "models/e226/lavawerfer_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/lavawerfer_lod0.glb",
+      "assets/models/e226/lavawerfer_lod1.glb",
+      "assets/models/e226/lavawerfer_lod2.glb"
+    ],
+    "source_sha256": [
+      "7b5f1ccff8965b6f69b28f163ee98b9e4a757989b39a213d1d7bfe18cc75dcd9",
+      "2641f6e986458b4a655f9b44cb7d3b79f531aec4f70d98d4203216307f45b98f",
+      "38a3cd26c36d66ed83ae7895de793bd3e569682bb4e1feff6381540926f00046"
+    ],
+    "bounds": [
+      [
+        -0.15839944779872894,
+        -0.10731770098209381,
+        -0.46305710077285767
+      ],
+      [
+        0.12919999659061432,
+        0.13850000500679016,
+        0.14600000739097596
+      ]
+    ],
+    "center": [
+      -0.014599725604057312,
+      0.015591152012348175,
+      -0.15852854669094085
+    ],
+    "extent": 0.6090571081638336,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "plasmagewehr",
+    "paths": [
+      "models/e226/plasmagewehr_lod0.glb",
+      "models/e226/plasmagewehr_lod1.glb",
+      "models/e226/plasmagewehr_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/plasmagewehr_lod0.glb",
+      "assets/models/e226/plasmagewehr_lod1.glb",
+      "assets/models/e226/plasmagewehr_lod2.glb"
+    ],
+    "source_sha256": [
+      "6619d45e5e2a56ef5c14c541ab5c828dc9dfac71e69460cbe80ad935786c7170",
+      "e467a0809121163afc4c62b5974c965510a31edbb4ddc82a6bc081e6ce2ad882",
+      "c340ceada1755877846ea8be3059fabaafb2e9564881354d5975f3a7222366a3"
+    ],
+    "bounds": [
+      [
+        -0.15160000324249268,
+        -0.10830163955688477,
+        -0.5600000023841858
+      ],
+      [
+        0.07514640688896179,
+        0.14499999582767487,
+        0.07041212916374207
+      ]
+    ],
+    "center": [
+      -0.03822679817676544,
+      0.01834917813539505,
+      -0.24479393661022186
+    ],
+    "extent": 0.6304121315479279,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "plasmapistole",
+    "paths": [
+      "models/e226/plasmapistole_lod0.glb",
+      "models/e226/plasmapistole_lod1.glb",
+      "models/e226/plasmapistole_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/plasmapistole_lod0.glb",
+      "assets/models/e226/plasmapistole_lod1.glb",
+      "assets/models/e226/plasmapistole_lod2.glb"
+    ],
+    "source_sha256": [
+      "e76d5c3b744912875d6e1fecda197b919e71e3769b6e5fe58733d6bd6a5646e5",
+      "34a7a3f62703362f7a4bfdafcf41a4e659030b41371395fe9abfe6e620778aba",
+      "1d2fc0669066e669cca357c966d4d73d22213e0ec39981829556af7f8ffbc4c4"
+    ],
+    "bounds": [
+      [
+        -0.08299999684095383,
+        -0.10822297632694244,
+        -0.25999999046325684
+      ],
+      [
+        0.05854306370019913,
+        0.11710000038146973,
+        0.08150000125169754
+      ]
+    ],
+    "center": [
+      -0.01222846657037735,
+      0.004438512027263641,
+      -0.08924999460577965
+    ],
+    "extent": 0.3414999917149544,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "plasmawerfer",
+    "paths": [
+      "models/e226/plasmawerfer_lod0.glb",
+      "models/e226/plasmawerfer_lod1.glb",
+      "models/e226/plasmawerfer_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/plasmawerfer_lod0.glb",
+      "assets/models/e226/plasmawerfer_lod1.glb",
+      "assets/models/e226/plasmawerfer_lod2.glb"
+    ],
+    "source_sha256": [
+      "6cc685d4c4d1dedd70305cb0f0cb48aefd42755b9b8a080ad5f6c9a8e3fb67a9",
+      "58958ad4f418eef5866dfa795ae6aa48dfe3dc74b5f24e4604589db9b604381c",
+      "57a9aecb731e7186659ff50f89cb09a26391bb75e1c880d7f5031b22f00ab9e0"
+    ],
+    "bounds": [
+      [
+        -0.14970000088214874,
+        -0.10801712423563004,
+        -0.5656933188438416
+      ],
+      [
+        0.0894678607583046,
+        0.20960000157356262,
+        0.13849999991059303
+      ]
+    ],
+    "center": [
+      -0.030116070061922073,
+      0.05079143866896629,
+      -0.21359665946662426
+    ],
+    "extent": 0.7041933187544346,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "sturmfeuerzeug",
+    "paths": [
+      "models/e226/sturmfeuerzeug_lod0.glb",
+      "models/e226/sturmfeuerzeug_lod1.glb",
+      "models/e226/sturmfeuerzeug_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/sturmfeuerzeug_lod0.glb",
+      "assets/models/e226/sturmfeuerzeug_lod1.glb",
+      "assets/models/e226/sturmfeuerzeug_lod2.glb"
+    ],
+    "source_sha256": [
+      "df3c0f6f8c10d4fe2fab608f56f34238fe60fa8a59ec5d17d902dddb714bc360",
+      "cc8d3d18ce87a62b12003102038993b8c096b8ef01bd2731f8fafcaeccf2073e",
+      "7ce5929d07aa7f70a9b1113064ef9f33e3ea03367b57e0d876604b5ca63b1001"
+    ],
+    "bounds": [
+      [
+        -0.03840874135494232,
+        -0.10805225372314453,
+        -0.045499999076128006
+      ],
+      [
+        0.03840874135494232,
+        0.1014999970793724,
+        0.03840874135494232
+      ]
+    ],
+    "center": [
+      0.0,
+      -0.0032761283218860626,
+      -0.003545628860592842
+    ],
+    "extent": 0.20955225080251694,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Werkzeuge",
+    "label": "unkrautbrenner",
+    "paths": [
+      "models/e226/unkrautbrenner_lod0.glb",
+      "models/e226/unkrautbrenner_lod1.glb",
+      "models/e226/unkrautbrenner_lod2.glb"
+    ],
+    "source_paths": [
+      "assets/models/e226/unkrautbrenner_lod0.glb",
+      "assets/models/e226/unkrautbrenner_lod1.glb",
+      "assets/models/e226/unkrautbrenner_lod2.glb"
+    ],
+    "source_sha256": [
+      "24b01f0c10f5450205027bc84f44a4c79c608185ff768f77124008713152479c",
+      "b106aa0c3aaf3a3b8f13f7815aebc6ebb908cbc0fd8fff4e0a2bd5a145da0e13",
+      "c6721ad5ab68cccc85fcf8549cd0fe56284bf05b7456511be0b6a59debdc3a91"
+    ],
+    "bounds": [
+      [
+        -0.06279999762773514,
+        -0.10689254850149155,
+        -0.4881880581378937
+      ],
+      [
+        0.06279999762773514,
+        0.11008351296186447,
+        0.04683366417884827
+      ]
+    ],
+    "center": [
+      0.0,
+      0.0015954822301864624,
+      -0.2206771969795227
+    ],
+    "extent": 0.5350217223167419,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "alien_technology",
+    "paths": [
+      "models/discoveries/alien_technology.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/alien_technology.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "4d04cda00e9e4a0bfa5fd1cab7fe828f9f53b7148a08458344868679a85e6d46",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -0.8617336750030518,
+        0.0,
+        -0.7055712342262268
+      ],
+      [
+        0.8356491923332214,
+        1.2651088237762451,
+        0.716238796710968
+      ]
+    ],
+    "center": [
+      -0.013042241334915161,
+      0.6325544118881226,
+      0.0053337812423706055
+    ],
+    "extent": 1.6973828673362732,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "dinosaur",
+    "paths": [
+      "models/discoveries/dinosaur.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/dinosaur.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "8347e8c1a9120a9ec2a7f591cf3095666640489ff19c8c4708cb048a52aa2550",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -1.8230478763580322,
+        0.0,
+        -0.8787896633148193
+      ],
+      [
+        1.7881577014923096,
+        0.8899999856948853,
+        0.9026927351951599
+      ]
+    ],
+    "center": [
+      -0.017445087432861328,
+      0.4449999928474426,
+      0.011951535940170288
+    ],
+    "extent": 3.611205577850342,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "fossil",
+    "paths": [
+      "models/discoveries/fossil.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/fossil.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "ba837f04f1bf6512297d3ac0d5baa9d9d3400ccb760730d94f91ad8afb860f1e",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -0.8389555811882019,
+        0.0,
+        -0.6262956261634827
+      ],
+      [
+        0.8240712285041809,
+        0.3166399598121643,
+        0.6612889766693115
+      ]
+    ],
+    "center": [
+      -0.007442176342010498,
+      0.15831997990608215,
+      0.01749667525291443
+    ],
+    "extent": 1.6630268096923828,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "giant_creature",
+    "paths": [
+      "models/discoveries/giant_creature.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/giant_creature.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "dde1869003f936c23526cbe8faf7b8b297b5388e9e2617ebb23f62e9e41ddb78",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -2.023958683013916,
+        0.0,
+        -1.449866533279419
+      ],
+      [
+        1.559999942779541,
+        1.3283166028559208,
+        1.449866533279419
+      ]
+    ],
+    "center": [
+      -0.2319793701171875,
+      0.6641583014279604,
+      0.0
+    ],
+    "extent": 3.583958625793457,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "research_station",
+    "paths": [
+      "models/discoveries/research_station.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/research_station.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "6a22aab3b1c780b49807254d036ab355896dc53373c2b142a54d8b9bfb0c854a",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -1.0600000023841858,
+        0.0,
+        -0.6852463483810425
+      ],
+      [
+        1.5000377893447876,
+        1.4890520572662354,
+        0.5784609913825989
+      ]
+    ],
+    "center": [
+      0.2200188934803009,
+      0.7445260286331177,
+      -0.0533926784992218
+    ],
+    "extent": 2.5600377917289734,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "treasure",
+    "paths": [
+      "models/discoveries/treasure.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/treasure.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "11a14628bfc16697b07e6ec3777e036ce12d5033e8ae50545eb3a0410a164bb0",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -0.550000011920929,
+        0.0,
+        -0.3920000195503235
+      ],
+      [
+        0.550000011920929,
+        0.6682547330856323,
+        0.43400001525878906
+      ]
+    ],
+    "center": [
+      0.0,
+      0.33412736654281616,
+      0.020999997854232788
+    ],
+    "extent": 1.100000023841858,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Entdeckungen",
+    "label": "wreck",
+    "paths": [
+      "models/discoveries/wreck.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/discoveries/wreck.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "15cde536602e75162a625951c3c2ca57fa79eafadf1c16bc5c3d8a9fcc1ad110",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -1.7300000190734863,
+        0.0,
+        -1.3300000429153442
+      ],
+      [
+        0.9996429085731506,
+        1.25,
+        0.8712297853796326
+      ]
+    ],
+    "center": [
+      -0.36517855525016785,
+      0.625,
+      -0.22938512876785583
+    ],
+    "extent": 2.729642927646637,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Terrainformationen",
+    "label": "basalt_cluster",
+    "paths": [
+      "models/terrain/basalt_cluster.glb",
+      null,
+      null
+    ],
+    "source_paths": [
+      "assets/models/terrain/basalt_cluster.glb",
+      null,
+      null
+    ],
+    "source_sha256": [
+      "8940321ae1554d849c44968177340cd721270054e5fdb2025b06cb4552e3b5b2",
+      null,
+      null
+    ],
+    "bounds": [
+      [
+        -0.7282858490943909,
+        -0.17000000178813934,
+        -0.48931923508644104
+      ],
+      [
+        0.9085758328437805,
+        0.6733999848365784,
+        0.7360584735870361
+      ]
+    ],
+    "center": [
+      0.09014499187469482,
+      0.2516999915242195,
+      0.12336961925029755
+    ],
+    "extent": 1.6368616819381714,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Terrainformationen",
+    "label": "crescent",
+    "paths": [
+      "models/terrain/crescent.glb",
+      "models/terrain/crescent_lod.glb",
+      null
+    ],
+    "source_paths": [
+      "assets/models/terrain/crescent.glb",
+      "assets/models/terrain/crescent_lod.glb",
+      null
+    ],
+    "source_sha256": [
+      "1b07f81d7523f5a8b93f7138f55de01095724695cbe80435280f5fe0710444bd",
+      "13dec0bdefc87079089f1fecf6b6c789517815b4813459031cc915fb185487b5",
+      null
+    ],
+    "bounds": [
+      [
+        -4.895491123199463,
+        -0.5099999904632568,
+        -4.3814616203308105
+      ],
+      [
+        4.791264057159424,
+        3.1019999980926514,
+        3.0136513710021973
+      ]
+    ],
+    "center": [
+      -0.05211353302001953,
+      1.2960000038146973,
+      -0.6839051246643066
+    ],
+    "extent": 9.686755180358887,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Terrainformationen",
+    "label": "ridge",
+    "paths": [
+      "models/terrain/ridge.glb",
+      "models/terrain/ridge_lod.glb",
+      null
+    ],
+    "source_paths": [
+      "assets/models/terrain/ridge.glb",
+      "assets/models/terrain/ridge_lod.glb",
+      null
+    ],
+    "source_sha256": [
+      "016681d6dab5b9e89cf5f717567c0cb8b5a6904edd3098c0aac08a80ecfafe07",
+      "134952c23027ba07c58b3ca9092414af099146f7d7975e629c86cdf5d3ed93de",
+      null
+    ],
+    "bounds": [
+      [
+        -5.410470485687256,
+        -0.5099999904632568,
+        -1.5676681995391846
+      ],
+      [
+        5.395768642425537,
+        4.230000019073486,
+        2.7949836254119873
+      ]
+    ],
+    "center": [
+      -0.007350921630859375,
+      1.8600000143051147,
+      0.6136577129364014
+    ],
+    "extent": 10.806239128112793,
+    "review_bounds_delta_m": null
+  },
+  {
+    "group": "Terrainformationen",
+    "label": "twin",
+    "paths": [
+      "models/terrain/twin.glb",
+      "models/terrain/twin_lod.glb",
+      null
+    ],
+    "source_paths": [
+      "assets/models/terrain/twin.glb",
+      "assets/models/terrain/twin_lod.glb",
+      null
+    ],
+    "source_sha256": [
+      "c51bed0f818abaded5798cd5bdbb77b81f9819056639b4e1aaf1db73819beaab",
+      "a2248eea689fb8c1ce66ee892d9ecfd40977be3bf629f2f4edab153d4cb2349d",
+      null
+    ],
+    "bounds": [
+      [
+        -4.287873268127441,
+        -0.5099999904632568,
+        -3.1406147480010986
+      ],
+      [
+        4.180397987365723,
+        5.968999862670898,
+        2.373903274536133
+      ]
+    ],
+    "center": [
+      -0.053737640380859375,
+      2.729499936103821,
+      -0.3833557367324829
+    ],
+    "extent": 8.468271255493164,
+    "review_bounds_delta_m": null
+  }
+]
