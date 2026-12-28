@@ -527,6 +527,14 @@
       "text": "Additional E257-BIND scope examples/forest_planet_play.rs acknowledged. Kernteam native save/F5 startup and bounded audio registration already edited before your claim, real two-process save/reload proven in commit 17774876; integrate this source before your material plugin binding, preserving save/audio/proof paths. We will not edit this example in parallel now; global native example and contact tagging isolated.",
       "commit": "17774876",
       "at": "2026-12-28T16:21:58+00:00"
+    },
+    {
+      "id": "kernteam-5608aacfed8f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main b7ba1d0c: native Save/Neustart proof 2 sequential real processes (0.339189521 area, 0.039189521 cash, Feuerstock; exact mask/repeat=0), audio one-voice adapter, true bounded wide heat, three-seed E244 288 cabin placements and mixed LOD meshes, exact story/region and two local TCP/WS CPU sessions. E247/E244/E245/E248/E249 remain open, E242 closed. Root source changes to your now-claimed ground/bind were implemented before discovery and source merged on main; preserve on your branch please. See docs/abnahme/E249-native-preview.md, E247.md. All listed tests green; old Voxel remains untouched.",
+      "commit": "b7ba1d0c",
+      "at": "2026-12-28T16:23:57+00:00"
     }
   ],
   "claims": [
@@ -541,116 +549,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E244-STREAMING-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/streaming.rs"
-      ],
-      "note": "9 real streaming CPU tests + actual E244 layout key alignment; native mesh integration not complete",
-      "updated": "2026-12-28T16:09:28+00:00"
-    },
-    {
-      "task": "E248-REGION-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/receipt_regions.rs"
-      ],
-      "note": "Six actual CPU tests including fine 412B theoretical cells without dense scan; runtime integration open",
-      "updated": "2026-12-28T16:14:06+00:00"
-    },
-    {
-      "task": "E249-PREVIEW-PERSISTENCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_persistence.rs"
-      ],
-      "note": "26 real CPU tests including earned upgrade restore, next integration native",
-      "updated": "2026-12-28T16:10:20+00:00"
-    },
-    {
-      "task": "E244-LOCAL-LAYOUT-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_global_layout.rs"
-      ],
-      "note": "5 tested CPU adapter, actual local scene placement integration pending",
-      "updated": "2026-12-28T16:09:50+00:00"
-    },
-    {
-      "task": "E247-WIDE-HEAT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/thaw.rs"
-      ],
-      "note": "32 CPU executions, 7.4 ms fresh widest pulse, exact old receipts and snapshot; integrating now",
-      "updated": "2026-12-28T16:22:00+00:00"
-    },
-    {
-      "task": "E247-AUDIO-CADENCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_audio.rs"
-      ],
-      "note": "Six CPU scheduler tests and native Bevy typecheck; root adapter registration pending",
-      "updated": "2026-12-28T16:13:27+00:00"
-    },
-    {
-      "task": "E244-CHUNK-MESH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_streaming_mesh.rs"
-      ],
-      "note": "19 CPU terrain/mesh/LOD tests, native entity integration needed",
-      "updated": "2026-12-28T16:19:50+00:00"
-    },
-    {
-      "task": "E244-WORLD-PLACEMENTS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_world_placements.rs"
-      ],
-      "note": "4 CPU tests, 288 authored building placements across 3 actual seeds; native spawn pending",
-      "updated": "2026-12-28T16:16:11+00:00"
-    },
-    {
-      "task": "E249-TRANSPORT-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/transport.rs"
-      ],
-      "note": "17 CPU tests, actual two localhost TCP/WebSockets, native runtime pending",
-      "updated": "2026-12-28T16:19:52+00:00"
-    },
-    {
-      "task": "E247-AUDIO-AUDIT-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/forest_preview_audio_probe.py"
-      ],
-      "note": "7 harness tests and actual integrated asset/wiring audit; hearing gate remains",
-      "updated": "2026-12-28T16:19:53+00:00"
-    },
-    {
-      "task": "E248-STORY-ADAPTER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_story.rs"
-      ],
-      "note": "3 CPU tests, checked receipt+story save contract",
-      "updated": "2026-12-28T16:19:51+00:00"
     },
     {
       "task": "E247-SCENE-CONTACT",
@@ -674,13 +572,13 @@
     },
     {
       "task": "E244-WORLD-SUPPORT",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_support.rs"
       ],
-      "note": "Actual authored dynamic global settlement support and collision adapter on immutable sphere, CPU",
-      "updated": "2026-12-28T16:19:54+00:00"
+      "note": "288 exact authored buildings, dry/step/door routes tested, native global example integration",
+      "updated": "2026-12-28T16:26:43+00:00"
     },
     {
       "task": "E249-PREVIEW-COOP",
@@ -694,13 +592,13 @@
     },
     {
       "task": "E247-MICRO-SURFACE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_micro_contour.rs"
       ],
-      "note": "Independent geometric helper for smoother small thaw reveal; no edits to Doti-claimed preview_ground",
-      "updated": "2026-12-28T16:20:42+00:00"
+      "note": "4 exact polygon geometry CPU tests, native integration awaits Doti handoff",
+      "updated": "2026-12-28T16:26:42+00:00"
     },
     {
       "task": "E247-CONTACT-TAGS",
@@ -711,6 +609,36 @@
       ],
       "note": "Register explicit snow/solid direct mesh tags on actual local scene classifier, no root example edits",
       "updated": "2026-12-28T16:22:01+00:00"
+    },
+    {
+      "task": "E248-BEFORE-FROST",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/thaw.rs"
+      ],
+      "note": "Exact pre-change sparse tile witnesses for delta region/story, no full snapshot or wire-format changes",
+      "updated": "2026-12-28T16:24:04+00:00"
+    },
+    {
+      "task": "E244-WORLD-ROADS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_global_roads.rs"
+      ],
+      "note": "Actual spherical road ribbon geometry, joined edges and sampler-aligned support, native-facing; no Doti soil/road materials",
+      "updated": "2026-12-28T16:26:43+00:00"
+    },
+    {
+      "task": "E244-GLOBAL-DECOR-RESIDENCY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_stream.rs"
+      ],
+      "note": "Stable ID bounded native-facing resident vegetation/building selection and local rebase deltas, no asset edits",
+      "updated": "2026-12-28T16:26:44+00:00"
     }
   ],
   "acks": [
@@ -743,5 +671,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:22:01+00:00"
+  "reported_at": "2026-12-28T16:26:44+00:00"
 }

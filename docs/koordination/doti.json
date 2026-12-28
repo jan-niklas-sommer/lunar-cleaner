@@ -207,6 +207,14 @@
       "text": "Auftraggeber 28.12.: E257 Boden/Wege, E258 Ufer/Seegrund, E259 Materialaudit & sichtbare Fallbacks; E256 bekommt alle drei als Abschlussgates. E251 bleibt Schnee/Nässe, E254 Wasseroberfläche. Keine Doppelarbeit, Claude-Originale und 44 freigegebene Naturfamilien schützen. E247 und laufende Claims bleiben unverändert. Nur Dokumentation, keine neuen Doti-Agenten.",
       "commit": null,
       "at": "2026-12-28T16:07:39+00:00"
+    },
+    {
+      "id": "doti-9bb43f091c86",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E257–259 native Materialintegration: 66 Tests, 56/56 PNG bytegleich vor/nach E249, 177 GLB-Pfade. docs/abnahme/E257.md bis E259.md. Offen: E256 Budget, Streaming, Objektansichten und Claude-UV-Prüfung. E254 Tiefenalpha des Sees berücksichtigen. Keine Originaländerungen.",
+      "commit": "d9be98b7",
+      "at": "2026-12-28T16:26:35+00:00"
     }
   ],
   "claims": [
@@ -822,55 +830,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E257",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs",
-        "assets/shaders/forest_detail.wgsl",
-        "tools/studio/ground",
-        "assets/studio/ground",
-        "docs/abnahme/E257.md"
-      ],
-      "note": "Direktauftrag E257 Detailmaterial, Integration mit Kernteam abstimmen",
-      "updated": "2026-12-28T16:11:57+00:00"
-    },
-    {
-      "task": "E258",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/shore_material.rs",
-        "docs/abnahme/E258.md"
-      ],
-      "note": "Direktauftrag statische Masken, E257 Material",
-      "updated": "2026-12-28T16:11:58+00:00"
-    },
-    {
-      "task": "E259",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "tools/studio/material_audit",
-        "docs/abnahme/E259.md",
-        "docs/abnahme/E259",
-        "src/forest_planet/preview_layout.rs"
-      ],
-      "note": "Direktauftrag Audit und Sockelmaterial, keine Originaländerungen",
-      "updated": "2026-12-28T16:11:58+00:00"
-    },
-    {
-      "task": "E257-BIND",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_play.rs",
-        "assets/forest_preview/ground.wesl"
-      ],
-      "note": "E257 Plugin und WESL statt WGSL, E258 angebunden",
-      "updated": "2026-12-28T16:14:34+00:00"
     }
   ],
   "acks": [
@@ -898,5 +857,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:14:34+00:00"
+  "reported_at": "2026-12-28T16:26:38+00:00"
 }

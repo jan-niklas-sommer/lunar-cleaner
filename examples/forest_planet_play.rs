@@ -397,6 +397,7 @@ fn main() -> AppExit {
                 }),
         )
         .add_plugins((
+            bevy::pbr::MaterialPlugin::<preview_ground::GroundMaterial>::default(),
             preview_mips::CozyTextureMipsPlugin,
             preview_local_frost::LocalFrostPlugin,
             preview_vegetation_snow::VegetationSnowPlugin,
@@ -431,6 +432,8 @@ fn default_up() -> DVec3 {
 }
 fn setup(
     mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    mut ground: ResMut<Assets<preview_ground::GroundMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
@@ -439,7 +442,15 @@ fn setup(
     mut clips: ResMut<Assets<pcm::PcmClip>>,
     economy: Res<ForestEconomy>,
 ) {
-    preview_ground::spawn_ground(&mut commands, &mut meshes, &mut materials, &assets, &patch);
+    preview_ground::spawn_ground(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &mut ground,
+        &assets,
+        &patch,
+    );
     preview_layout::spawn_layout(&mut commands, &assets, &mut meshes, &mut materials, &patch);
     commands.insert_resource(melt_frames(&assets, &mut meshes, &mut materials));
     commands.spawn((
@@ -1008,6 +1019,8 @@ fn walk_route(patch: &Patch, start: Vec2, goal: Vec2) -> Option<Vec<Vec2>> {
     None
 }
 fn proof(
+    roots: Query<(&Name, &GlobalTransform), Without<Player>>,
+    mut sun: Single<&mut DirectionalLight>,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
     mut commands: Commands,
@@ -1080,6 +1093,137 @@ fn proof(
     }
     let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
     let elapsed = time.elapsed_secs_f64() - start;
+    if std::env::var_os("FOREST_MATERIAL_PROOF").is_some() {
+        if elapsed < 10. || elapsed < proof.next_pulse {
+            return;
+        }
+        let (tr, _) = &mut *player;
+        let shot = proof.phase / 2;
+        let names = [
+            "path",
+            "track",
+            "grass",
+            "reeds",
+            "shore",
+            "amber",
+            "service",
+            "foundation",
+        ];
+        if (8..56).contains(&shot) {
+            let frame = shot - 8;
+            let x = (frame % 24) as f32 / 23.;
+            let bank = (0..100)
+                .map(|i| Vec2::new(-15. - i as f32, -90.))
+                .find(|v| patch.water_height(v.x, v.y).is_some())
+                .unwrap();
+            let eye = if frame < 24 {
+                Vec2::new(1.1 + x * 1.9, 21. - x)
+            } else {
+                bank + Vec2::new(1.8 - x, 2. - x)
+            };
+            let ground = patch.height(eye.x, eye.y);
+            **tr = Transform::from_xyz(eye.x, ground + 1.05, eye.y)
+                .looking_at(Vec3::new(eye.x - 0.6, ground, eye.y - 1.), Vec3::Y);
+            if proof.phase % 2 == 1 {
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(path.join(format!("move-{frame:02}.png"))));
+            }
+            proof.phase += 1;
+            proof.next_pulse = elapsed + if proof.phase == 112 { 1.5 } else { 0.05 };
+            return;
+        }
+        if shot as usize >= names.len() {
+            exit.write(AppExit::Success);
+            return;
+        }
+        if proof.phase % 2 == 0 {
+            let reed = roots
+                .iter()
+                .filter(|(n, _)| {
+                    n.as_str().starts_with("Understory ")
+                        && (n.contains("coastal_reed") || n.contains("marsh_plant"))
+                })
+                .map(|(_, t)| t.translation().xz())
+                .min_by(|a, b| {
+                    let target = Vec2::new(-48., -78.);
+                    a.distance_squared(target)
+                        .total_cmp(&b.distance_squared(target))
+                })
+                .expect("shore plants");
+            let dir = (Vec2::new(-70., -90.) - reed).normalize();
+            // Find the actual first wet mesh vertex, independent of plant placement.
+            let bank = (0..100)
+                .map(|i| Vec2::new(-15. - i as f32, -90.))
+                .find(|v| patch.water_height(v.x, v.y).is_some())
+                .expect("seed 42 lake");
+            let pier = roots
+                .iter()
+                .filter(|(n, _)| {
+                    n.as_str() == "Masonry foundation support"
+                        || n.as_str() == "Terraced cabin approach step"
+                })
+                .map(|(_, t)| t.translation().xz())
+                .max_by(|a, b| a.y.total_cmp(&b.y))
+                .expect("village masonry");
+            let (eye, h, focus, offset) = match shot {
+                0 => (Vec2::new(0., 24.), 2.6, Vec2::new(0., -13.), 0.7),
+                1 => (Vec2::new(0., 21.), 0.8, Vec2::new(0., 19.8), 0.),
+                2 => (Vec2::new(2., 21.), 0.75, Vec2::new(3., 19.9), 0.),
+                3 => (reed - dir * 4.8, 2.5, reed + dir * 5., 0.4),
+                4 | 5 => (bank + Vec2::new(1.7, 2.1), 1.65, bank, 0.),
+                6 => (Vec2::new(-31., 15.), 7., Vec2::new(-31., 7.), 1.),
+                _ => (pier + Vec2::new(1.1, 2.1), 0.72, pier, 0.22),
+            };
+            if !matches!(shot, 1 | 2 | 5) {
+                patch.begin_heat_batch();
+                if shot == 0 {
+                    for z in [20., 10., 0., -10., -20.] {
+                        patch.heat(Vec2::new(0., z), 10., 255);
+                    }
+                } else {
+                    patch.heat(focus, 10., 255);
+                }
+            }
+            sun.color = if shot == 5 {
+                Color::srgb(1., 0.64, 0.36)
+            } else {
+                Color::srgb(1., 0.91, 0.77)
+            };
+            let point = |v: Vec2| {
+                Vec3::new(
+                    v.x,
+                    patch
+                        .water_height(v.x, v.y)
+                        .unwrap_or_else(|| patch.height(v.x, v.y)),
+                    v.y,
+                )
+            };
+            **tr = Transform::from_translation(point(eye) + Vec3::Y * h).looking_at(
+                Vec3::new(
+                    focus.x,
+                    if shot == 3 {
+                        point(reed).y
+                    } else {
+                        point(focus).y
+                    },
+                    focus.y,
+                ) + Vec3::Y * offset,
+                Vec3::Y,
+            );
+            println!("MATERIAL_PROOF shot={shot} eye={eye:?} target={focus:?}");
+            proof.next_pulse = elapsed + 2.5;
+        } else {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(
+                    path.join(format!("{shot}-{}.png", names[shot as usize])),
+                ));
+            proof.next_pulse = elapsed + 0.8;
+        }
+        proof.phase += 1;
+        return;
+    }
     let eye_for = |patch: &Patch, p: Vec2| {
         let h = patch.support(p.x, p.y);
         Transform::from_xyz(p.x + 0.17, h + 0.43, p.y + 0.18).looking_at(
