@@ -680,13 +680,13 @@
     },
     {
       "task": "E247-GLOBAL-HEAT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_heat.rs"
       ],
-      "note": "Native-facing authority adapter for actual fixed spherical terrain local thaw with source economy receipt, no second state",
-      "updated": "2026-12-28T16:31:29+00:00"
+      "note": "24 CPU tests actual spherical snow contact and exact receipt, native gate pending",
+      "updated": "2026-12-28T16:36:13+00:00"
     },
     {
       "task": "E247-GLOBAL-FROST-RENDER",
@@ -697,6 +697,26 @@
       ],
       "note": "Sparse actual opaque spherical snow shell and local dirty mesh updates separate from immutable earth; native-facing CPU adapter",
       "updated": "2026-12-28T16:34:31+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-MOVEMENT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_movement.rs"
+      ],
+      "note": "Spherical walk/crouch/jump support and collision native-facing controller, fixed earth, CPU",
+      "updated": "2026-12-28T16:36:14+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-AUDIO",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs"
+      ],
+      "note": "Native sphere-preview original PCM ambient and one-voice thermal cues, fixed-contact footsteps, no new assets/music",
+      "updated": "2026-12-28T16:36:14+00:00"
     }
   ],
   "acks": [
@@ -730,5 +750,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:35:20+00:00"
+  "reported_at": "2026-12-28T16:36:15+00:00"
 }
