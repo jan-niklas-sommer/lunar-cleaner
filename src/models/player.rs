@@ -2,7 +2,7 @@
 use super::{
     animation::ToolMotion,
     early::{ToolModelSet, ToolMount, model_spec},
-    grip::{HandGrip, arm_pose, ego_origin, hand_grip},
+    grip::{self, HandGrip, ego_origin, hand_grip, tool_arm},
     registry::{ModelFallback, ModelReady, ModelSlot},
 };
 use crate::{
