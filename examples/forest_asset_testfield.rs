@@ -15,6 +15,9 @@ use asset_testfield_shell::{TestShellBaseRoot, TestShellRoot};
 use asset_testfield_snow::TestFieldSnowConfig;
 #[path = "../src/forest_planet/asset_testfield_fleet.rs"]
 mod asset_testfield_fleet;
+#[path = "../src/forest_planet/asset_testfield_collision.rs"]
+mod asset_testfield_collision;
+use asset_testfield_collision::{TestFieldCollision,TestFieldSolidRoot};
 #[path = "../src/forest_planet/asset_testfield_tools.rs"]
 mod asset_testfield_tools;
 #[path = "../src/studio/cozy_hud/mod.rs"]
@@ -185,6 +188,7 @@ fn main() -> AppExit {
     );
     let snow = TestFieldSnowConfig {
         ground_center: Vec2::from_array(c.snow_center),
+        ground_bounds: c.ground_bounds,
         lake_center: Vec2::from_array(c.lake_center),
     };
     let bounds = c.ground_bounds;
@@ -219,6 +223,7 @@ fn main() -> AppExit {
         .add_systems(PreUpdate, controls.after(InputSystems))
         .add_systems(Update, hud);
     asset_testfield_snow::install(&mut app);
+    asset_testfield_collision::install(&mut app);
     asset_testfield_shell::install(&mut app);
     asset_testfield_vegetation::install(&mut app);
     asset_testfield_fleet::install(&mut app, &root, bounds)
@@ -297,6 +302,7 @@ fn setup(
                 transform,
                 ChildOf(parent),
             ));
+            if solid_building(&e.path) { base.insert(TestFieldSolidRoot); }
             if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
                 base.insert(vehicle);
             }
@@ -322,6 +328,7 @@ fn setup(
                 glb(&assets, &e.path),
                 transform,
             ));
+            if solid_building(&e.path) { base.insert(TestFieldSolidRoot); }
             if let Some(vehicle) = TestFieldVehicle::from_path(&e.path) {
                 base.insert(vehicle);
             }
@@ -361,6 +368,12 @@ Tab: Abschnitt · Pos1/Ende: Start/See · T: Fahrzeuge zurücksetzen · Esc: Mau
             TextFont::from_font_size(13.).with_font(font),TextColor(WARM_INK)));});
 }
 
+fn scroll_step(delta: f32) -> i32 {
+    if !delta.is_finite() || delta.abs() < 0.01 { 0 } else if delta > 0. { 1 } else { -1 }
+}
+fn solid_building(path:&str)->bool {
+    ["forest/claude/villages/haeuser/", "forest/claude/villages/nebengebaeude/", "forest/claude/infrastructure/base/", "forest/claude/infrastructure/hangar/", "forest/claude/infrastructure/workshop/"].iter().any(|prefix|path.starts_with(prefix))
+}
 fn controls(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -374,9 +387,11 @@ fn controls(
     mut camera: Single<&mut Transform, With<FieldCamera>>,
     mut tool: ResMut<TestFieldToolInput>,
     mut fleet: ResMut<TestFieldFleet>,
+    collision: Res<TestFieldCollision>,
     mut vehicles: Query<(Entity, &mut Transform, &mut TestFieldVehicle), Without<FieldCamera>>,
 ) {
     let dt = time.delta_secs().clamp(0., 0.1);
+    let last_eye = camera.translation;
     let captured_click =
         mouse.just_pressed(MouseButton::Left) && !inspector.captured && window.focused;
     if captured_click {
@@ -461,6 +476,9 @@ fn controls(
         inspector.yaw = 0.;
         inspector.pitch = -0.07;
     }
+    let jumped = teleport.is_some() || (window.focused && keys.just_pressed(KeyCode::Home)) || vehicle_frame.exited;
+    if jumped { camera.translation = collision.safe_teleport(last_eye,camera.translation); }
+    let walk_from = camera.translation;
     if !vehicle_frame.camera_owned && inspector.captured && window.focused {
         inspector.yaw -= motion.delta.x * 0.0025;
         inspector.pitch = (inspector.pitch - motion.delta.y * 0.0025).clamp(-1.48, 1.48);
@@ -495,6 +513,7 @@ fn controls(
             EYE_M
         };
     }
+    if !vehicle_frame.camera_owned { camera.translation=collision.resolve(walk_from,camera.translation); }
     let pos = camera.translation;
     if let Some((i, _)) = catalog.zones.iter().enumerate().min_by(|(_, a), (_, b)| {
         let d = |z: &Zone| Vec2::new(pos.x - z.center[0], pos.z - z.center[2]).length_squared();
@@ -520,7 +539,7 @@ fn controls(
             && !vehicle_frame.camera_owned,
         reset: window.focused && keys.just_pressed(KeyCode::KeyR),
         cycle: if window.focused && !vehicle_frame.camera_owned {
-            scroll.delta.y.signum() as i32
+            scroll_step(scroll.delta.y)
         } else {
             0
         },
@@ -575,4 +594,15 @@ fn hud(
             "Zu Fuß".into()
         }
     ));
+}
+
+#[cfg(test)]
+mod input_regression {
+    use super::*;
+    #[test]
+    fn no_mouse_event_never_cycles_tools() {
+        for _ in 0..10_000 { assert_eq!(scroll_step(0.), 0); assert_eq!(scroll_step(-0.), 0); }
+        assert_eq!(scroll_step(f32::NAN), 0);
+        assert_eq!(scroll_step(1.), 1); assert_eq!(scroll_step(-1.), -1);
+    }
 }
