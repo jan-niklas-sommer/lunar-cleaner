@@ -1499,6 +1499,36 @@
       ],
       "note": "Exact e01d8a00 executable and all 661 staged assets verified; visible responding native testfield PID43184; 129 assets + 29 frost, all 44 vegetation caps and actual Homebase cat logs, Desktop starter. User visual review pending.",
       "updated": "2026-12-28T22:10:55+00:00"
+    },
+    {
+      "task": "E286-PLAYABLE-FLEET",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/asset_testfield_fleet.rs"
+      ],
+      "note": "Reuse actual existing fleet driving/flight in flat E286 asset test field, no art or production fleet edits",
+      "updated": "2026-12-28T22:13:00+00:00"
+    },
+    {
+      "task": "E286-PLAYABLE-TOOLS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/asset_testfield_tools.rs"
+      ],
+      "note": "Existing fictional heat tool/hand/VFX and tool selection plus actual HUD adapter for flat E286, no production edits",
+      "updated": "2026-12-28T22:13:01+00:00"
+    },
+    {
+      "task": "E286-TREE-PROVENANCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E286-tree-provenance.md"
+      ],
+      "note": "Audit real latest user approved high poly volumetric ChatGPT trees against actual staged bytes and rendered model/LOD provenance; read-only assets",
+      "updated": "2026-12-28T22:13:02+00:00"
     }
   ],
   "acks": [
@@ -1578,5 +1608,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:10:56+00:00"
+  "reported_at": "2026-12-28T22:13:03+00:00"
 }
