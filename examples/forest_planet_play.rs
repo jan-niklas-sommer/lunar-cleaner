@@ -960,7 +960,7 @@ fn proof(
                     .observe(save_to_disk(path.join(format!("move-{frame:02}.png"))));
             }
             proof.phase += 1;
-            proof.next_pulse = elapsed + 0.05;
+            proof.next_pulse = elapsed + if proof.phase == 112 { 1.5 } else { 0.05 };
             return;
         }
         if shot as usize >= names.len() {
@@ -1002,7 +1002,7 @@ fn proof(
                 2 => (Vec2::new(2., 21.), 0.75, Vec2::new(3., 19.9), 0.),
                 3 => (reed - dir * 4.8, 2.5, reed + dir * 5., 0.4),
                 4 | 5 => (bank + Vec2::new(1.7, 2.1), 1.65, bank, 0.),
-                6 => (Vec2::new(-24., 16.), 4., Vec2::new(-31., 7.), 1.),
+                6 => (Vec2::new(-31., 15.), 7., Vec2::new(-31., 7.), 1.),
                 _ => (pier + Vec2::new(1.1, 2.1), 0.72, pier, 0.22),
             };
             if !matches!(shot, 1 | 2 | 5) {

@@ -413,13 +413,14 @@ fn earth_palette(x: f32, z: f32, normal: Vec3, near_water: bool) -> Palette {
     }
 }
 
-fn lake_palette(x: f32, z: f32) -> Palette {
+fn lake_palette(x: f32, z: f32, depth: f32) -> Palette {
     let tint = grain(x + 32.0, z - 90.0, 11.0) * 0.72 + grain(x, z, 2.1) * 0.28;
     Palette {
         xy: Vec2::new(x, z),
         summer: {
             let mut c = mix(rgb(52, 127, 141), rgb(101, 182, 183), tint);
-            c[3] = 0.36;
+            // Soften the contact edge using the existing bed, never a second shoreline.
+            c[3] = 0.04 + 0.60 * smooth(0., 1.15, depth);
             c
         },
         winter: mix(rgb(139, 191, 212), rgb(203, 231, 234), tint),
@@ -748,7 +749,8 @@ pub fn spawn_ground(
                         let base = water_positions.len() as u32;
                         for p in &poly {
                             water_positions.push(p.to_array());
-                            water_palette.push(lake_palette(p.x, p.z));
+                            let depth = p.y - WATER_BIAS - patch.height(p.x, p.z);
+                            water_palette.push(lake_palette(p.x, p.z, depth));
                         }
                         for i in 1..poly.len() - 1 {
                             water_indices.extend([base, base + i as u32, base + i as u32 + 1]);
@@ -1513,6 +1515,16 @@ mod tests {
         for colour in variants.iter().chain([grass, dirt].iter()) {
             assert_eq!(colour[3], 255);
         }
+    }
+
+    #[test]
+    fn lake_ice_remains_opaque_and_thawed_edge_reveals_bed() {
+        let shore = lake_palette(0., 0., 0.);
+        let deep = lake_palette(0., 0., 2.);
+        assert_eq!(shore.colour(255)[3], 1.);
+        assert_eq!(deep.colour(255)[3], 1.);
+        assert!(shore.colour(0)[3] < deep.colour(0)[3]);
+        assert!(deep.colour(0)[3] < 1.);
     }
 
     #[test]
