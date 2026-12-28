@@ -1,6 +1,7 @@
 //! E247 native preview terrain. All heights are queried from the immutable
-//! ForestSurfaceV1 Patch. Frost edits only a mesh's vertex colours; positions,
-//! normals, indices, world support and the hydrostatic shoreline never move.
+//! ForestSurfaceV1 Patch. The opaque snow shell shrinks orthogonally into the
+//! immutable earth beneath it. Earth vertices, normals, world support and
+//! the hydrostatic shoreline never move; the lakes retain their visual blend.
 use crate::{
     HALF, Patch,
     preview_layout::{path_distance, path_width},
@@ -20,7 +21,10 @@ const STEPS: usize = 28;
 const CELLS: usize = TILES * STEPS;
 const STEP_M: f32 = 2.0 * HALF / CELLS as f32;
 const WATER_BIAS: f32 = 0.018;
-// Presentation only: a full-byte visual fade takes this long. The authoritative
+// Preview-only shell thickness, not a change to the authoritative collision
+// height or an extra volume. In the future read the nominal world profile.
+const SNOW_DEPTH_M: f32 = 0.15;
+// Presentation only: a full-byte visual melt takes this long. The authoritative
 // frost quantity/heat radius is unchanged. Coalesce GPU colour updates to ~30 Hz.
 const MELT_SECONDS: f32 = 0.34;
 const COLOUR_INTERVAL: f32 = 1.0 / 30.0;
@@ -78,6 +82,35 @@ impl VisualFrost {
     }
 }
 
+/// Immutable support coordinates for the *visual* thin snow mesh. The snow
+/// never scales a whole tile towards its pivot; each vertex moves along its
+/// own normal towards that vertex's unchanged earth support.
+struct SnowShell {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+}
+impl SnowShell {
+    fn positions(&self, frost: &[VisualFrost]) -> Vec<[f32; 3]> {
+        self.positions
+            .iter()
+            .zip(&self.normals)
+            .zip(frost)
+            .map(|((base, normal), f)| snow_position(*base, *normal, f.uploaded))
+            .collect()
+    }
+}
+fn snow_position(base: [f32; 3], normal: [f32; 3], frost: u8) -> [f32; 3] {
+    (Vec3::from_array(base) + Vec3::from_array(normal) * (SNOW_DEPTH_M * frost as f32 / 255.0))
+        .to_array()
+}
+fn snow_colour(palette: Palette, frost: u8) -> Rgba {
+    let mut colour = palette.winter;
+    // Not an opacity ramp. Bevy's AlphaMode::Mask discards the fully clear
+    // sample, and every remaining snow sample renders as opaque PBR.
+    colour[3] = if frost == 0 { 0.0 } else { 1.0 };
+    colour
+}
+
 /// Visual cache only. `Patch` owns the authoritative sparse frost state.
 #[derive(Component)]
 pub struct GroundMesh {
@@ -87,6 +120,7 @@ pub struct GroundMesh {
     palette: Vec<Palette>,
     frost: Vec<VisualFrost>,
     animating: bool,
+    shell: Option<SnowShell>,
 }
 
 fn frost_byte(patch: &Patch, xy: Vec2) -> u8 {
@@ -207,6 +241,7 @@ fn build_cache(
     handle: Handle<Mesh>,
     min: Vec2,
     max: Vec2,
+    shell: Option<SnowShell>,
 ) -> GroundMesh {
     let frost = palette
         .iter()
@@ -219,6 +254,7 @@ fn build_cache(
         palette,
         frost,
         animating: false,
+        shell,
     }
 }
 fn colours(patch: &Patch, palette: &[Palette]) -> Vec<Rgba> {
@@ -301,11 +337,21 @@ pub fn spawn_ground(
         })
         .load("forest/claude/texturen/schnee_basecolor.png");
     let ground_mat = materials.add(StandardMaterial {
+        // The grass/path palette is independent from the snow texture and
+        // does not change while heat is applied.
+        base_color: Color::WHITE,
+        perceptual_roughness: 0.94,
+        metallic: 0.0,
+        reflectance: 0.16,
+        ..default()
+    });
+    let snow_mat = materials.add(StandardMaterial {
         base_color_texture: Some(snow_texture),
         base_color: Color::WHITE,
-        perceptual_roughness: 0.91,
+        alpha_mode: AlphaMode::Mask(0.5),
+        perceptual_roughness: 0.89,
         metallic: 0.0,
-        reflectance: 0.18,
+        reflectance: 0.20,
         ..default()
     });
     let lake_mat = materials.add(StandardMaterial {
@@ -424,14 +470,51 @@ pub fn spawn_ground(
                     }
                 }
             }
-            let colour = colours(patch, &palette);
-            let handle = meshes.add(mesh(positions, normals, uv, colour, indices));
+            let earth_colour = palette.iter().map(|p| p.summer).collect();
+            let earth_handle = meshes.add(mesh(
+                positions.clone(),
+                normals.clone(),
+                uv.clone(),
+                earth_colour,
+                indices.clone(),
+            ));
+            // Earth is a separate immutable mesh, no GroundMesh/Frost cache.
             commands.spawn((
-                Name::new("ForestSurfaceV1 · fixed earth tile"),
-                Mesh3d(handle.clone()),
+                Name::new("ForestSurfaceV1 fixed earth tile"),
+                Mesh3d(earth_handle),
                 MeshMaterial3d(ground_mat.clone()),
                 Transform::IDENTITY,
-                build_cache(patch, palette, handle, min, max),
+            ));
+            let frost: Vec<_> = palette
+                .iter()
+                .map(|p| VisualFrost::new(frost_byte(patch, p.xy)))
+                .collect();
+            let shell = SnowShell {
+                positions,
+                normals: normals.clone(),
+            };
+            let snow_positions = shell.positions(&frost);
+            let snow_colours = palette
+                .iter()
+                .zip(&frost)
+                .map(|(p, f)| snow_colour(*p, f.uploaded))
+                .collect();
+            let visible = frost.iter().any(|f| f.uploaded != 0);
+            let snow_handle = meshes.add(mesh(snow_positions, normals, uv, snow_colours, indices));
+            // Alpha masking is also used in depth rendering, so cleared
+            // portions never sit as coplanar opaque faces on the earth.
+            commands.spawn((
+                Name::new("ForestSurfaceV1 opaque snow shell"),
+                Mesh3d(snow_handle.clone()),
+                MeshMaterial3d(snow_mat.clone()),
+                Transform::IDENTITY,
+                if visible {
+                    Visibility::Inherited
+                } else {
+                    Visibility::Hidden
+                },
+                NotShadowCaster,
+                build_cache(patch, palette, snow_handle, min, max, Some(shell)),
             ));
             if !water_positions.is_empty() {
                 water_tiles += 1;
@@ -462,17 +545,18 @@ pub fn spawn_ground(
                     MeshMaterial3d(lake_mat.clone()),
                     Transform::IDENTITY,
                     NotShadowCaster,
-                    build_cache(patch, water_palette, handle, min, max),
+                    build_cache(patch, water_palette, handle, min, max, None),
                 ));
             }
         }
     }
     info!(
-        "FOREST_GROUND_READY earth_tiles={} earth_triangles={} lake_tiles={} lake_triangles={} step_m={STEP_M:.2}",
+        "FOREST_GROUND_READY earth_tiles={} earth_triangles={} lake_tiles={} lake_triangles={} step_m={STEP_M:.2} snow_tiles={} snow_depth_m={SNOW_DEPTH_M:.2}",
         TILES * TILES,
         CELLS * CELLS * 2,
         water_tiles,
-        water_triangles
+        water_triangles,
+        TILES * TILES
     );
 }
 
@@ -487,12 +571,13 @@ pub struct GroundUpdate {
 /// importer replaces the whole frost state, `changed=None` invalidates every
 /// tile. If several actions happened before this tick, the most recent AABB is
 /// insufficient and we conservatively resample all vertices. Subsequent
-/// animation visits only changing tiles and never edits the terrain geometry.
+/// animation visits only changing tiles, changing snow shell geometry without
+/// editing the fixed terrain geometry.
 pub fn update_ground(
     patch: Res<Patch>,
     time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut grounds: Query<&mut GroundMesh>,
+    mut grounds: Query<(&mut GroundMesh, &mut Visibility)>,
     mut update: Local<GroundUpdate>,
 ) {
     let revision_changed = update.last_revision != Some(patch.revision);
@@ -506,7 +591,7 @@ pub fn update_ground(
             None
         };
         update.last_revision = Some(patch.revision);
-        for mut ground in &mut grounds {
+        for (mut ground, _visibility) in &mut grounds {
             if let Some((min, max)) = bounds {
                 // Both copies of tile-boundary vertices must receive the same
                 // samples and subsequent time step.
@@ -538,7 +623,7 @@ pub fn update_ground(
     let dt = update.elapsed.min(0.25);
     update.elapsed = 0.0;
     update.animating = false;
-    for mut ground in &mut grounds {
+    for (mut ground, mut visibility) in &mut grounds {
         if !ground.animating {
             continue;
         }
@@ -554,15 +639,35 @@ pub fn update_ground(
         update.animating |= ground.animating;
         if dirty {
             if let Some(mut m) = meshes.get_mut(&ground.handle) {
-                let colour: Vec<Rgba> = ground
-                    .palette
-                    .iter()
-                    .zip(&ground.frost)
-                    .map(|(p, f)| p.colour(f.uploaded))
-                    .collect();
-                // Only the colour vertex attribute changes. No collision or
-                // terrain rebuilding, index regeneration, or position edits.
-                m.insert_attribute(Mesh::ATTRIBUTE_COLOR, colour);
+                if let Some(shell) = &ground.shell {
+                    // Absolute support + unit normal * visual depth. No
+                    // accumulated drift, lateral shrink, or ground movement.
+                    let positions = shell.positions(&ground.frost);
+                    let colours: Vec<Rgba> = ground
+                        .palette
+                        .iter()
+                        .zip(&ground.frost)
+                        .map(|(p, f)| snow_colour(*p, f.uploaded))
+                        .collect();
+                    m.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
+                    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+                    // Fully clear tiles are cheaply skipped by the renderer.
+                    *visibility = if ground.frost.iter().any(|f| f.uploaded != 0) {
+                        Visibility::Inherited
+                    } else {
+                        Visibility::Hidden
+                    };
+                } else {
+                    // Existing lake frost palette transition remains visual
+                    // only and uses the same fixed hydrostatic water support.
+                    let colours: Vec<Rgba> = ground
+                        .palette
+                        .iter()
+                        .zip(&ground.frost)
+                        .map(|(p, f)| p.colour(f.uploaded))
+                        .collect();
+                    m.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+                }
             }
         }
     }
@@ -571,6 +676,50 @@ pub fn update_ground(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn snow_shell_retreats_only_along_support_normal() {
+        let base = Vec3::new(4.5, 6.0, -9.0);
+        let normal = Vec3::new(0.36, 0.8, 0.48).normalize();
+        let other = Vec3::new(-8., 2., 1.);
+        let shell = SnowShell {
+            positions: vec![base.to_array(), other.to_array()],
+            normals: vec![normal.to_array(), Vec3::Y.to_array()],
+        };
+        let mut frost = [VisualFrost::new(255), VisualFrost::new(255)];
+        let full = shell.positions(&frost);
+        frost[0] = VisualFrost::new(128);
+        let half = shell.positions(&frost);
+        frost[0] = VisualFrost::new(0);
+        let zero = shell.positions(&frost);
+        let delta_full = Vec3::from_array(full[0]) - base;
+        let delta_half = Vec3::from_array(half[0]) - base;
+        assert!((delta_full.length() - 0.15).abs() < 1e-5);
+        assert!((delta_half.length() - 0.15 * 128.0 / 255.0).abs() < 1e-5);
+        assert!(delta_full.cross(normal).length() < 1e-5);
+        assert!(delta_half.cross(normal).length() < 1e-5);
+        assert_eq!(zero[0], base.to_array());
+        // Unheated snow and both underlying earth support points never move.
+        assert_eq!(full[1], half[1]);
+        assert_eq!(half[1], zero[1]);
+        assert_eq!(shell.positions, vec![base.to_array(), other.to_array()]);
+        assert_eq!(shell.normals[0], normal.to_array());
+    }
+
+    #[test]
+    fn nonzero_snow_keeps_exact_winter_colour_and_opaque_alpha() {
+        let palette = Palette {
+            xy: Vec2::ZERO,
+            summer: rgb(70, 111, 53),
+            winter: rgb(245, 249, 253),
+        };
+        for byte in [1, 64, 128, 200, 255] {
+            assert_eq!(snow_colour(palette, byte), palette.winter);
+        }
+        let clear = snow_colour(palette, 0);
+        assert_eq!(clear[3], 0.0);
+        assert_eq!(clear[..3], palette.winter[..3]);
+    }
+
     #[test]
     fn colour_endpoints_and_transition_are_stable() {
         let p = Palette {
