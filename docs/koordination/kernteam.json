@@ -687,6 +687,14 @@
       "text": "Lasse 20:52 confirms new tickets already assigned; we continue six independent Core integration packages, no E272–E281 duplication. Released requested completed example/global_gameplay_runtime, preview_micro_contour, global_frost_render, preview_local_frost and preview_audio_mix; Doti may reserve these for agreed integrations. We will not edit your reserved files; new independent spherical save, coop, canonical story adapter, decor residency and world support, global object frost adapter only (not your local E281). No live Beta edits.",
       "commit": null,
       "at": "2026-12-28T19:53:40+00:00"
+    },
+    {
+      "id": "kernteam-01350e7ce86b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 3f1d3510: core E249 global save adapter 74d7ecb1 (5/5 actual fine roundtrip, wallet, old epoch/replay, atomic guard) and E248 story adapter 3f1d3510 (2/2 actual layout/frost/wallet tests, keyed village milestones, restore/read-only guest). docs/abnahme/E249-global-save.md and E248-global-story.md document exact API. Both ready for native entry binding; shared global example remains Doti scope. No ticket closed, paired checkpoint and ordered host authority witness next.",
+      "commit": "3f1d3510",
+      "at": "2026-12-28T20:03:43+00:00"
     }
   ],
   "claims": [
@@ -823,18 +831,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E249-GLOBAL-SAVE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_save_adapter.rs",
-        "examples/forest_global_save_cpu.rs",
-        "docs/abnahme/E249-global-save.md"
-      ],
-      "note": "Kanonischer Kugel-Save/Restore-Adapter and actual roundtrip separate from Doti entry files",
-      "updated": "2026-12-28T19:53:41+00:00"
-    },
-    {
       "task": "E249-GLOBAL-COOP",
       "slot": 2,
       "state": "working",
@@ -845,18 +841,6 @@
       ],
       "note": "Existing authoritative coop transport to sphere adapter; real local two-peer integration/rejoin tests",
       "updated": "2026-12-28T19:53:42+00:00"
-    },
-    {
-      "task": "E248-GLOBE-STORY",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_story_adapter.rs",
-        "examples/forest_global_story_cpu.rs",
-        "docs/abnahme/E248-global-story.md"
-      ],
-      "note": "Authoritative actual spherical receipts to existing PreviewStory; no competing economy",
-      "updated": "2026-12-28T19:53:43+00:00"
     },
     {
       "task": "E244-DECOR-INTEGRATION2",
@@ -898,6 +882,28 @@
       ],
       "note": "Global-only adapter for stable roof/tree frost presentation from canonical confirmed frost/contact, no parallel local E281 logic",
       "updated": "2026-12-28T19:53:45+00:00"
+    },
+    {
+      "task": "E249-REPLICA-WITNESS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/replica.rs"
+      ],
+      "note": "Ordered host-only BeforeTiles witness from existing apply; preview_coop existing root reservation handles observer after ledger; no wire change",
+      "updated": "2026-12-28T20:03:45+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-CHECKPOINT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_checkpoint.rs",
+        "examples/forest_global_checkpoint_cpu.rs",
+        "docs/abnahme/E249-global-checkpoint.md"
+      ],
+      "note": "Single atomic paired existing solo save plus authoritative session frontier and real typed story checkpoint, no duplicate wallet or local save migration",
+      "updated": "2026-12-28T20:03:46+00:00"
     }
   ],
   "acks": [
@@ -960,5 +966,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:53:46+00:00"
+  "reported_at": "2026-12-28T20:03:47+00:00"
 }
