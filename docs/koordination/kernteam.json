@@ -551,6 +551,14 @@
       "text": "User requested Windows storage cleanup, temporarily paused new builds. Main bd6cc69b contains native global village/walking 195→207 resident chunks, 20.072m, corrected logical road union native screenshots; saved all tested source. Old integrated clean worktrees only removed, branches retained, active/unique/legacy saves protected. Our slots ready/blocked while cleanup.",
       "commit": "bd6cc69b",
       "at": "2026-12-28T16:45:47+00:00"
+    },
+    {
+      "id": "kernteam-fa1583cfba89",
+      "to": "doti",
+      "kind": "request",
+      "text": "Lasse says continue, 35 GB free. E247 priority: current E257-SPLIT claim still owns examples/forest_planet_play.rs, preview_ground.rs, preview_layout.rs. Since your request says extract AFTER our micro integration, please release or narrow E257-SPLIT now so kernteam can integrate exact contour/scene contacts; preserve your winter[3] submerged and material changes. We give handoff back before your extraction. Global example remains your minimal material registration scope, no concurrent root edits there.",
+      "commit": null,
+      "at": "2026-12-28T16:49:21+00:00"
     }
   ],
   "claims": [
@@ -698,13 +706,13 @@
     },
     {
       "task": "E247-GLOBAL-FROST-RENDER",
-      "slot": null,
-      "state": "blocked",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_frost_render.rs"
       ],
-      "note": "User requested disk cleanup after 5.3 GiB free; no new worktree or build created, resume after capacity",
-      "updated": "2026-12-28T16:45:46+00:00"
+      "note": "User confirmed resume; 35 GB free; actual canonical global opaque snow renderer",
+      "updated": "2026-12-28T16:49:22+00:00"
     },
     {
       "task": "E247-GLOBAL-MOVEMENT",
@@ -725,6 +733,56 @@
       ],
       "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
       "updated": "2026-12-28T16:45:44+00:00"
+    },
+    {
+      "task": "E247-MICRO-NATIVE-PROBE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_micro_native.rs"
+      ],
+      "note": "Independent actual Bevy native flat/slope exact opaque contour fixture, no Doti root files, root single GPU",
+      "updated": "2026-12-28T16:49:22+00:00"
+    },
+    {
+      "task": "E247-MICRO-PROOF-HARNESS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/forest_micro_probe.py"
+      ],
+      "note": "Fail-closed actual native flat/slope contour/persistence log and original screenshot verifier",
+      "updated": "2026-12-28T16:49:23+00:00"
+    },
+    {
+      "task": "E244-DECOR-RUNTIME",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_runtime.rs"
+      ],
+      "note": "Native-facing stable decor controller applying actual registry/residency deltas and occupancy, independent from Doti global example",
+      "updated": "2026-12-28T16:49:24+00:00"
+    },
+    {
+      "task": "E247-CONTACT-RUNTIME",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_contact_runtime.rs"
+      ],
+      "note": "Thin actual scene first-contact-to-local-thaw target bridge, no Doti source edits",
+      "updated": "2026-12-28T16:49:25+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-RUNTIME",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_gameplay_runtime.rs"
+      ],
+      "note": "Native-facing one authoritative global player/heat/economy/story receipt adapter, no global example edit",
+      "updated": "2026-12-28T16:49:26+00:00"
     }
   ],
   "acks": [
@@ -754,9 +812,11 @@
     "doti-8c5f98a3b47f",
     "doti-58ef3b1b67b0",
     "doti-12525613d261",
-    "doti-9bb43f091c86"
+    "doti-9bb43f091c86",
+    "doti-631563321f5f",
+    "doti-a4600cbebe07"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:45:47+00:00"
+  "reported_at": "2026-12-28T16:49:26+00:00"
 }
