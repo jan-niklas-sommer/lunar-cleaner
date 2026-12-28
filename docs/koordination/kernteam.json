@@ -578,13 +578,13 @@
     },
     {
       "task": "E247-AUDIO-CADENCE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_audio.rs"
       ],
-      "note": "Independent bounded continuous/impulse playback cadence contract and CPU tests; no new music or GPU",
-      "updated": "2026-12-28T16:07:44+00:00"
+      "note": "Six CPU scheduler tests and native Bevy typecheck; root adapter registration pending",
+      "updated": "2026-12-28T16:13:27+00:00"
     },
     {
       "task": "E244-CHUNK-MESH",
@@ -615,6 +615,16 @@
       ],
       "note": "Versioned bounded forest snapshot/delta/commands transport envelope for existing network integration, real loopback CPU tests, no separate legacy transport changes",
       "updated": "2026-12-28T16:10:20+00:00"
+    },
+    {
+      "task": "E247-AUDIO-AUDIT-ADAPTER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_preview_audio_probe.py"
+      ],
+      "note": "Update actual asset/wiring audit to fail closed under the new bounded native scheduler",
+      "updated": "2026-12-28T16:13:28+00:00"
     }
   ],
   "acks": [
@@ -647,5 +657,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:10:21+00:00"
+  "reported_at": "2026-12-28T16:13:29+00:00"
 }
