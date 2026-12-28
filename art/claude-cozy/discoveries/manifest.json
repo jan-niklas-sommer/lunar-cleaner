@@ -1,0 +1,379 @@
+{
+ "eigentum": "Eigene prozedurale Geometrie und eigene Texturen aus diesem Repository, ohne Fremdmodelle.",
+ "einheiten": "Meter, +Y oben, -Z vorn, Wurzel 'Ground' = Bodenmitte",
+ "modelle": {
+  "fossil": {
+   "beschreibung": "Schieferplatte mit grossem Ammoniten, Jungtier und Trilobit",
+   "ersetzt": "assets/models/discoveries/fossil.glb",
+   "erlaubte_huelle_m": [
+    0.9,
+    0.35
+   ],
+   "dreiecke": [
+    32760,
+    14006,
+    4414
+   ],
+   "huelle_ist": [
+    [
+     0.8564,
+     0.3019,
+     0.0
+    ],
+    [
+     0.8535,
+     0.3015,
+     0.0
+    ],
+    [
+     0.8535,
+     0.3015,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.1537,
+   "clips": [],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "fossil_lod0.glb": {
+     "sha256": "e9ccea453717af39b3488a44a3013b0633540d11e43889a80552cc92ce2ae14f",
+     "bytes": 1705664
+    },
+    "fossil_lod1.glb": {
+     "sha256": "02da05b3280d5edc75964a448d835d38ec852febbda624f3d54cb0174493c682",
+     "bytes": 931388
+    },
+    "fossil_lod2.glb": {
+     "sha256": "af0aecab4124c50567095a24b27c9a73e6146cd5add2940923dd634730d66d5e",
+     "bytes": 260676
+    },
+    "masken/fossil_silhouette.png": {
+     "sha256": "760424637cdb465b7bf8e48a11b4a273b1a3052078f789a3064bfc5da27ba3fb",
+     "bytes": 7330
+    }
+   }
+  },
+  "dinosaur": {
+   "beschreibung": "Schlafendes Raubsaurier-Skelett auf Sandstein, mit Nest",
+   "ersetzt": "assets/models/discoveries/dinosaur.glb",
+   "erlaubte_huelle_m": [
+    1.85,
+    0.95
+   ],
+   "dreiecke": [
+    46150,
+    21822,
+    11294
+   ],
+   "huelle_ist": [
+    [
+     1.7774,
+     0.8906,
+     0.0
+    ],
+    [
+     1.7743,
+     0.8898,
+     0.0
+    ],
+    [
+     1.7743,
+     0.8898,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.0947,
+   "clips": [],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "dinosaur_lod0.glb": {
+     "sha256": "0c99dd358b67525917f1fb523d05433a22bbb75403d5e762f0a0daf6ec5348da",
+     "bytes": 2291288
+    },
+    "dinosaur_lod1.glb": {
+     "sha256": "1e0ba00c418993be803ca5ab34f819d1f89e6308f0381bc2162e570ad3a25852",
+     "bytes": 1183064
+    },
+    "dinosaur_lod2.glb": {
+     "sha256": "149301f29056cdbeb7b25d900c23b88b59bc085a7fa544811b5ec44543bd50a3",
+     "bytes": 726300
+    },
+    "masken/dinosaur_silhouette.png": {
+     "sha256": "7855dc497480b54c3b3d5f38cbaf7e8245b91d3626ea4e7528ac3e7599421a1d",
+     "bytes": 11581
+    }
+   }
+  },
+  "giant_creature": {
+   "beschreibung": "Schlafender Wanderberg: sanftes Riesentier mit Kiemenfedern, auf dessen Ruecken ein Waeldchen waechst",
+   "ersetzt": "assets/models/discoveries/giant_creature.glb",
+   "erlaubte_huelle_m": [
+    2.15,
+    1.35
+   ],
+   "dreiecke": [
+    25744,
+    17118,
+    6376
+   ],
+   "huelle_ist": [
+    [
+     2.0249,
+     1.3266,
+     0.0
+    ],
+    [
+     2.0244,
+     1.3266,
+     0.0
+    ],
+    [
+     2.0244,
+     1.3266,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.3291,
+   "clips": [],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "giant_creature_lod0.glb": {
+     "sha256": "059baf19f04f2a294da53ddad2ddf24960ac164d04796ffe8c815e4432f374c1",
+     "bytes": 919268
+    },
+    "giant_creature_lod1.glb": {
+     "sha256": "2a996cd55d180ebbc6195bd1379d07ec9dfa4b879c83b87e5963a3b8640dcc42",
+     "bytes": 672236
+    },
+    "giant_creature_lod2.glb": {
+     "sha256": "eee29c7e226bbbc1e2b86d05ec0a88b2a6f5777f45675763ba079f8d596b01a7",
+     "bytes": 285820
+    },
+    "masken/giant_creature_silhouette.png": {
+     "sha256": "5ccae76d9c0e6758e8340b97dc3543b0a59e3e319246d2aa8998102edac0a947",
+     "bytes": 7045
+    }
+   }
+  },
+  "treasure": {
+   "beschreibung": "Holztruhe mit offenem Deckel, randvoll mit Gold, Edelsteinen, Krone und Schatzkarte",
+   "ersetzt": "assets/models/discoveries/treasure.glb",
+   "erlaubte_huelle_m": [
+    0.7,
+    0.7
+   ],
+   "dreiecke": [
+    49772,
+    13328,
+    6474
+   ],
+   "huelle_ist": [
+    [
+     0.6502,
+     0.6937,
+     0.0
+    ],
+    [
+     0.6507,
+     0.6903,
+     0.0
+    ],
+    [
+     0.5591,
+     0.6903,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.2983,
+   "clips": [],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "treasure_lod0.glb": {
+     "sha256": "b361513f134831d827ca0779efa7f85eb73d53ec884d03958817da1116e90e20",
+     "bytes": 1614932
+    },
+    "treasure_lod1.glb": {
+     "sha256": "1ca1e5636d1a953522d1755bc87bbd6622d4d61a443d0b9105074f8597322951",
+     "bytes": 500408
+    },
+    "treasure_lod2.glb": {
+     "sha256": "b315be5cfbed06c40562a516d7952083695a83f66be00820be4cd6ec9989254a",
+     "bytes": 292788
+    },
+    "masken/treasure_silhouette.png": {
+     "sha256": "1661ffa228adbcb2c660f1e48ba5f8f9f0160ab1bb9d3d3f72a45878835bbe99",
+     "bytes": 7944
+    }
+   }
+  },
+  "wreck": {
+   "beschreibung": "Abgestuerzte kleine Erkundungskapsel: Heck aufgerissen, Triebwerk abgebrochen, laengst von Moos bewachsen",
+   "ersetzt": "assets/models/discoveries/wreck.glb",
+   "erlaubte_huelle_m": [
+    1.8,
+    1.3
+   ],
+   "dreiecke": [
+    19212,
+    8846,
+    5870
+   ],
+   "huelle_ist": [
+    [
+     1.6305,
+     1.1991,
+     0.0
+    ],
+    [
+     1.624,
+     1.1985,
+     0.0
+    ],
+    [
+     1.5932,
+     1.1985,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.1642,
+   "clips": [],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "wreck_lod0.glb": {
+     "sha256": "41c6d87f742adc8cd150c45b8d812c9b0873e65196896e31eadca3d5c63db86a",
+     "bytes": 969868
+    },
+    "wreck_lod1.glb": {
+     "sha256": "bc60f35078846bbe58314c071f5e1365b402333b1c888105fbf3514c3e02ed6e",
+     "bytes": 451804
+    },
+    "wreck_lod2.glb": {
+     "sha256": "6d7e051b6f6ac440dd35fd0f6402ebc3950eaea73b96865836e970fe1ab548c3",
+     "bytes": 309944
+    },
+    "masken/wreck_silhouette.png": {
+     "sha256": "e91dac9cfa3886ab668d426730a38aa4a69c9707b077fbb2dd37ffee241a01ce",
+     "bytes": 7470
+    }
+   }
+  },
+  "research_station": {
+   "beschreibung": "Verlassener Messposten: Geraeteschrank mit Schirm und Solardach, Wettermast mit Schuessel, Eiskerne und Forscherkram auf einem Holzpodest",
+   "ersetzt": "assets/models/discoveries/research_station.glb",
+   "erlaubte_huelle_m": [
+    1.6,
+    1.55
+   ],
+   "dreiecke": [
+    19874,
+    9952,
+    5732
+   ],
+   "huelle_ist": [
+    [
+     1.3433,
+     1.451,
+     0.0
+    ],
+    [
+     1.3405,
+     1.4503,
+     0.0
+    ],
+    [
+     1.3445,
+     1.451,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.1168,
+   "clips": [],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "research_station_lod0.glb": {
+     "sha256": "454be3a9f0820a2acafed7d50b56ac2ab8e7e60ea5b1cd8f8909a1d3ae056fd4",
+     "bytes": 1158556
+    },
+    "research_station_lod1.glb": {
+     "sha256": "0257beb16811102685e72c0661744928e287becd758ff2b89846ff18b5dc1c21",
+     "bytes": 616344
+    },
+    "research_station_lod2.glb": {
+     "sha256": "88d29c766fb395f9071a059b4172595106e784ac01614cb8cc1b1601e859dd5b",
+     "bytes": 388272
+    },
+    "masken/research_station_silhouette.png": {
+     "sha256": "87594040374eedf60372dc3a5201059b6a6ad805d73eceec6065652260300947",
+     "bytes": 7197
+    }
+   }
+  },
+  "alien_technology": {
+   "beschreibung": "Kardanische Apparatur: ein leuchtender Kristallkern in Messingringen, gehalten von drei Basalthoernern auf einem Glyphensockel",
+   "ersetzt": "assets/models/discoveries/alien_technology.glb",
+   "erlaubte_huelle_m": [
+    0.9,
+    1.3
+   ],
+   "dreiecke": [
+    15632,
+    8942,
+    4074
+   ],
+   "huelle_ist": [
+    [
+     0.8538,
+     1.1793,
+     0.0
+    ],
+    [
+     0.8483,
+     1.1793,
+     0.0
+    ],
+    [
+     0.8483,
+     1.1793,
+     0.0
+    ]
+   ],
+   "maske_deckung": 0.1885,
+   "clips": [
+    "Resonanz"
+   ],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "alien_technology_lod0.glb": {
+     "sha256": "f827f9f22d1f1ee96a18279046309c887bbc8a8e3d7d046d5353514144111db2",
+     "bytes": 620220
+    },
+    "alien_technology_lod1.glb": {
+     "sha256": "69ad23c4b48990f6be59af29a9fa662521ea954fd82a9d53f7269b28f7b8aa4b",
+     "bytes": 366444
+    },
+    "alien_technology_lod2.glb": {
+     "sha256": "69366a1c8fb96a483eaea534b2b64be46c38737fd2b69c0055390abde0d4de99",
+     "bytes": 176700
+    },
+    "masken/alien_technology_silhouette.png": {
+     "sha256": "e731fff30e448be6cc40a546389d82b7e09378e848460e074832a20ff235cd19",
+     "bytes": 12060
+    }
+   }
+  }
+ }
+}

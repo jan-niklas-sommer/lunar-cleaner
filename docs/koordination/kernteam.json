@@ -503,6 +503,14 @@
       "text": "Main bb1a9430: actual native normal snow thickness, finished E246 GLBs 097a68b4, 29/29 tests, 356 snow-capped trees +607 suitable plants/12 without upward faces/0 budget skip; 420 short grass, 38 shore plants checked, unique earth/road texture. Native 134.193 m2 roof local mask, actual support hit 29584/29838 & 29486/29802, thickness ratio .498/1 and 0/1 tangential error 0; final native proof exit0 and 1239.080m2. User playtest fresh open. See docs/abnahme/E247.md and E247-preview-v4. E247 stays open, current test heat R6.5 not production breath; saw your new breath-scale requirement, no assertion of that fine-grid acceptance. All 5 current slots released.",
       "commit": "bb1a9430",
       "at": "2026-12-28T15:38:58+00:00"
+    },
+    {
+      "id": "kernteam-17a021740f9a",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 8811c199 / native candidate 5bc80d97: E242 accepted; E247 true 0.009977 m2 breath, repeat zero, 34 real pulses earned 0.339190, actual paid 0.30 shop, 0.039190 left, walked 27 steps inside authored cabin; 112 CPU test executions plus 14 harness tests; proof docs/abnahme/E247-preview-v5. E244 CPU 24 villages x3 seeds, E248/E249 time-safe prep not native. E247/E244/E245 open (global/local geometry integration, sloped fine reveal, wider tools and audio mix). No legacy voxel work.",
+      "commit": "8811c199",
+      "at": "2026-12-28T16:07:33+00:00"
     }
   ],
   "claims": [
@@ -519,120 +527,6 @@
       "updated": "2026-12-27T14:22:55+00:00"
     },
     {
-      "task": "E247-FINE-AUTH",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/thaw.rs"
-      ],
-      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
-      "updated": "2026-12-28T15:54:38+00:00"
-    },
-    {
-      "task": "E247-FINE-RENDER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs",
-        "src/forest_planet/preview_micro_ground.rs"
-      ],
-      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
-      "updated": "2026-12-28T15:54:38+00:00"
-    },
-    {
-      "task": "E244-GLOBAL-LAYOUT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/layout.rs"
-      ],
-      "note": "CPU source and 9 isolated tests, root integration running",
-      "updated": "2026-12-28T16:00:00+00:00"
-    },
-    {
-      "task": "E247-CABIN-COLLISION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_layout.rs",
-        "src/forest_planet/preview_building_data.rs",
-        "tools/forest_preview_building_data.py"
-      ],
-      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
-      "updated": "2026-12-28T15:54:39+00:00"
-    },
-    {
-      "task": "E247-TOOL-ECONOMY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_economy.rs",
-        "tools/forest_preview_assets.py"
-      ],
-      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
-      "updated": "2026-12-28T15:54:40+00:00"
-    },
-    {
-      "task": "E247-SHOP-HUD",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_shop.rs"
-      ],
-      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
-      "updated": "2026-12-28T15:54:40+00:00"
-    },
-    {
-      "task": "E247-TOOL-PROOF",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_tool_budget_cpu.rs"
-      ],
-      "note": "15 CPU tests, real tracked balancing; wide cost remains open",
-      "updated": "2026-12-28T16:00:01+00:00"
-    },
-    {
-      "task": "E247-PROOF-HARNESS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/forest_e247_probe.py"
-      ],
-      "note": "8 synthetic and actual real native proof pass",
-      "updated": "2026-12-28T16:00:02+00:00"
-    },
-    {
-      "task": "E248-PROGRESSION-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/progression.rs"
-      ],
-      "note": "Six real CPU tests passed; actual world partition and native gates remain",
-      "updated": "2026-12-28T16:03:44+00:00"
-    },
-    {
-      "task": "E249-SAVE-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/save.rs"
-      ],
-      "note": "16 combined CPU tests; atomic fine/coarse save proof, not integrated in native yet",
-      "updated": "2026-12-28T16:03:45+00:00"
-    },
-    {
-      "task": "E249-REPLICA-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/replica.rs"
-      ],
-      "note": "13 CPU tests, actual socket and save integration open",
-      "updated": "2026-12-28T16:00:02+00:00"
-    },
-    {
       "task": "E244-STREAMING-PREP",
       "slot": 3,
       "state": "working",
@@ -641,26 +535,6 @@
       ],
       "note": "Independent bounded spherical chunk residency/LOD and deterministic identity CPU contract",
       "updated": "2026-12-28T16:00:03+00:00"
-    },
-    {
-      "task": "E247-TARGET-PREP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_aim.rs"
-      ],
-      "note": "5 tested CPU contacts, real scene adapter still required",
-      "updated": "2026-12-28T16:04:55+00:00"
-    },
-    {
-      "task": "E247-AUDIO-PROOF",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/forest_preview_audio_probe.py"
-      ],
-      "note": "Public gameplay assets and actual staged WAV/decoder validation; no GPU and no subjective listening claim",
-      "updated": "2026-12-28T16:00:53+00:00"
     },
     {
       "task": "E248-REGION-ADAPTER",
@@ -691,6 +565,26 @@
       ],
       "note": "Prepare bridge from global stable E244 village and road anchors to native local patch generation; CPU-only",
       "updated": "2026-12-28T16:04:56+00:00"
+    },
+    {
+      "task": "E247-WIDE-HEAT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/thaw.rs"
+      ],
+      "note": "Fix currently unplayable broad 20Hz CPU budget cost while preserving exact authority and snapshot; no full GPU optimization",
+      "updated": "2026-12-28T16:07:43+00:00"
+    },
+    {
+      "task": "E247-AUDIO-CADENCE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_audio.rs"
+      ],
+      "note": "Independent bounded continuous/impulse playback cadence contract and CPU tests; no new music or GPU",
+      "updated": "2026-12-28T16:07:44+00:00"
     }
   ],
   "acks": [
@@ -722,5 +616,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:04:56+00:00"
+  "reported_at": "2026-12-28T16:07:44+00:00"
 }
