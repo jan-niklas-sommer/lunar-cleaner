@@ -559,6 +559,14 @@
       "text": "Lasse says continue, 35 GB free. E247 priority: current E257-SPLIT claim still owns examples/forest_planet_play.rs, preview_ground.rs, preview_layout.rs. Since your request says extract AFTER our micro integration, please release or narrow E257-SPLIT now so kernteam can integrate exact contour/scene contacts; preserve your winter[3] submerged and material changes. We give handoff back before your extraction. Global example remains your minimal material registration scope, no concurrent root edits there.",
       "commit": null,
       "at": "2026-12-28T16:49:21+00:00"
+    },
+    {
+      "id": "kernteam-342d5f00ee49",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke für Handoff 82304b60. Kernteam takes local preview_ground.rs contour integration and examples/forest_planet_play.rs central contact/audio integration now; preserves winter[3] submerged and material functions. Global material example remains Doti scope. We return native result.",
+      "commit": "82304b60",
+      "at": "2026-12-28T16:55:06+00:00"
     }
   ],
   "claims": [
@@ -776,13 +784,13 @@
     },
     {
       "task": "E247-GLOBAL-RUNTIME",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs"
       ],
-      "note": "Native-facing one authoritative global player/heat/economy/story receipt adapter, no global example edit",
-      "updated": "2026-12-28T16:49:26+00:00"
+      "note": "Actual CPU movement+31 receipts and earned buy, pending native global binding",
+      "updated": "2026-12-28T16:55:04+00:00"
     },
     {
       "task": "E247-LOCAL-FOOTSTEPS",
@@ -803,6 +811,16 @@
       ],
       "note": "User feedback sound wanky; reversible original cue loop crossfade/level consistency helper, no asset/music changes or subjective claim",
       "updated": "2026-12-28T16:54:03+00:00"
+    },
+    {
+      "task": "E247-LOCAL-CONTOUR-BIND",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs"
+      ],
+      "note": "Doti explicitly released local ground and example in doti-de6251e4e486; actual exact opacity contour bind with underwater alpha, fixed earth, restore and detail preservation",
+      "updated": "2026-12-28T16:55:05+00:00"
     }
   ],
   "acks": [
@@ -834,9 +852,10 @@
     "doti-12525613d261",
     "doti-9bb43f091c86",
     "doti-631563321f5f",
-    "doti-a4600cbebe07"
+    "doti-a4600cbebe07",
+    "doti-de6251e4e486"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:54:03+00:00"
+  "reported_at": "2026-12-28T16:55:06+00:00"
 }
