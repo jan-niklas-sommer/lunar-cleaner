@@ -267,7 +267,8 @@ fn drive(
         viewport.0 = input.viewport;
     }
     if input.cycle != 0 && input.equipped {
-        state.cycle(input.cycle)
+        state.cycle(input.cycle);
+        info!("E286 TOOL_SELECTED {} index={}",state.selected().id,state.selected);
     }
     let selected = state.selected;
     let profile = state.selected().clone();
