@@ -3,12 +3,16 @@
 #[allow(dead_code)]
 #[path = "../src/audio/pcm.rs"]
 mod pcm;
+#[path = "../src/forest_planet/preview_economy.rs"]
+mod preview_economy;
 #[path = "../src/forest_planet/preview_ground.rs"]
 mod preview_ground;
 #[path = "../src/forest_planet/preview_layout.rs"]
 mod preview_layout;
 #[path = "../src/forest_planet/preview_local_frost.rs"]
 mod preview_local_frost;
+#[path = "../src/forest_planet/preview_shop.rs"]
+mod preview_shop;
 #[path = "../src/forest_planet/preview_vegetation_snow.rs"]
 mod preview_vegetation_snow;
 #[allow(dead_code)]
@@ -27,6 +31,7 @@ use bevy::{
     render::view::screenshot::{Screenshot, save_to_disk},
     window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow},
 };
+use preview_economy::ForestEconomy;
 use std::path::PathBuf;
 use terrain::{ForestTerrain, WaterKind};
 use thaw::FrostSurface;
@@ -35,6 +40,8 @@ const RADIUS: f64 = 2000.0;
 // Local, explicit preview-only tuning: not canonical economy/host balancing.
 const EYE: f32 = 1.68;
 const WARM_RADIUS: f32 = 6.5;
+const FINE_RESOLUTION: u32 = 262144;
+const CROUCH_EYE: f32 = 0.43;
 #[derive(Resource)]
 pub struct Patch {
     earth: ForestTerrain,
@@ -44,6 +51,8 @@ pub struct Patch {
     south: DVec3,
     pub revision: u64,
     pub changed: Option<(Vec2, Vec2)>,
+    pub fine_changed: Option<(Vec2, Vec2)>,
+    last_radius: f32,
     area: f64,
 }
 impl Patch {
@@ -57,12 +66,14 @@ impl Patch {
         let south = east.cross(up).normalize();
         Self {
             earth: ForestTerrain::new(42, RADIUS).unwrap(),
-            mask: FrostSurface::new(RADIUS, 4096).unwrap(),
+            mask: FrostSurface::new(RADIUS, FINE_RESOLUTION).unwrap(),
             up,
             east,
             south,
             revision: 0,
             changed: None,
+            fine_changed: None,
+            last_radius: 0.0564,
             area: 0.0,
         }
     }
@@ -82,15 +93,51 @@ impl Patch {
     pub fn frost(&self, x: f32, z: f32) -> f32 {
         self.mask.frost_at(self.direction(x, z)).unwrap_or(255) as f32 / 255.0
     }
-    fn heat(&mut self, p: Vec2, radius: f32, amount: u8) {
-        let d = self.direction(p.x, p.y);
-        let delta = self.mask.apply_disc(d, radius as f64, amount).unwrap();
-        if delta.changed_cells > 0 {
-            self.revision += 1;
-            let ext = Vec2::splat(radius + 2.0);
-            self.changed = Some((p - ext, p + ext));
-            self.area += delta.newly_thawed_m2;
+    fn mark_changed(&mut self, p: Vec2, radius: f32, area: f64, fine: bool) {
+        self.revision += 1;
+        self.last_radius = radius;
+        self.area += area;
+        let ext = Vec2::splat(radius + 0.06);
+        let b = (p - ext, p + ext);
+        self.changed = Some(
+            self.changed
+                .map_or(b, |(lo, hi)| (lo.min(b.0), hi.max(b.1))),
+        );
+        if fine {
+            self.fine_changed = Some(
+                self.fine_changed
+                    .map_or(b, |(lo, hi)| (lo.min(b.0), hi.max(b.1))),
+            );
         }
+    }
+    fn begin_heat_batch(&mut self) {
+        self.changed = None;
+        self.fine_changed = None;
+    }
+    fn heat(&mut self, p: Vec2, radius: f32, amount: u8) -> f64 {
+        let d = self.direction(p.x, p.y);
+        let delta = self
+            .mask
+            .apply_disc(d, radius as f64, amount)
+            .expect("sandbox heat");
+        if delta.changed_cells > 0 {
+            self.mark_changed(p, radius, delta.newly_thawed_m2, radius <= 0.65);
+        }
+        delta.newly_thawed_m2
+    }
+    fn heat_budget(&mut self, p: Vec2, radius: f32, budget: f64) -> f64 {
+        let d = self.direction(p.x, p.y);
+        let delta = self
+            .mask
+            .apply_budgeted_disc(d, radius as f64, budget)
+            .expect("budgeted heat");
+        if delta.changed_cells > 0 {
+            self.mark_changed(p, radius, delta.newly_thawed_m2, radius <= 0.65);
+        }
+        delta.newly_thawed_m2
+    }
+    fn support(&self, x: f32, z: f32) -> f32 {
+        preview_layout::support_height(x, z, self.height(x, z))
     }
     fn passable(&self, x: f32, z: f32) -> bool {
         x.abs() < HALF - 2.0
@@ -105,6 +152,7 @@ struct Player {
     pitch: f32,
     altitude: f32,
     velocity: f32,
+    eye_height: f32,
 }
 #[derive(Component)]
 struct ProgressReadout;
@@ -124,6 +172,7 @@ struct MeltParticle {
     age: f32,
     origin: Vec3,
     steam: bool,
+    size: f32,
 }
 #[derive(Resource, Default)]
 struct Control {
@@ -132,18 +181,26 @@ struct Control {
     warm_elapsed: f32,
     hot: bool,
     target: Option<Vec2>,
+    radius: f32,
+    in_reach: bool,
 }
 #[derive(Resource)]
 struct Proof {
     directory: Option<PathBuf>,
     start: Option<f64>,
     phase: u8,
+    pulse_count: u32,
+    next_pulse: f64,
+    point: Option<Vec2>,
+    route: Vec<Vec2>,
+    route_idx: usize,
 }
 #[derive(Resource)]
 struct PreviewAudio {
     snow: Handle<pcm::PcmClip>,
     ground: Handle<pcm::PcmClip>,
     heat: Handle<pcm::PcmClip>,
+    tool_cues: std::collections::HashMap<String, Handle<pcm::PcmClip>>,
 }
 #[derive(Resource)]
 struct PreviewAssetRoot(PathBuf);
@@ -171,6 +228,9 @@ fn main() -> AppExit {
         })
         .unwrap_or_else(default_up);
     let patch = Patch::new(up);
+    let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1");
+    let economy =
+        ForestEconomy::load(&PathBuf::from(&asset_root), sandbox).expect("forest balancing");
     println!(
         "FOREST_PREVIEW_START seed=42 radius=2000 up={:?} asset_root={asset_root} immutable_earth=true",
         patch.up
@@ -178,11 +238,17 @@ fn main() -> AppExit {
     App::new()
         .insert_resource(PreviewAssetRoot(PathBuf::from(&asset_root)))
         .insert_resource(patch)
+        .insert_resource(economy)
         .insert_resource(Control::default())
         .insert_resource(Proof {
             directory: proof_dir,
             start: None,
             phase: 0,
+            pulse_count: 0,
+            next_pulse: 0.,
+            point: None,
+            route: Vec::new(),
+            route_idx: 0,
         })
         .insert_resource(ClearColor(Color::srgb(0.65, 0.79, 0.87)))
         .insert_resource(GlobalAmbientLight {
@@ -210,6 +276,8 @@ fn main() -> AppExit {
             preview_mips::CozyTextureMipsPlugin,
             preview_local_frost::LocalFrostPlugin,
             preview_vegetation_snow::VegetationSnowPlugin,
+            preview_layout::PreviewBuildingPlugin,
+            preview_shop::PreviewShopPlugin,
         ))
         .add_audio_source::<pcm::PcmClip>()
         .add_systems(Startup, setup)
@@ -224,7 +292,8 @@ fn main() -> AppExit {
                 melt_fx,
                 proof,
             )
-                .chain(),
+                .chain()
+                .after(preview_shop::PreviewShopSet::Input),
         )
         .run()
 }
@@ -243,6 +312,7 @@ fn setup(
     patch: Res<Patch>,
     root: Res<PreviewAssetRoot>,
     mut clips: ResMut<Assets<pcm::PcmClip>>,
+    economy: Res<ForestEconomy>,
 ) {
     preview_ground::spawn_ground(&mut commands, &mut meshes, &mut materials, &assets, &patch);
     preview_layout::spawn_layout(&mut commands, &assets, &mut meshes, &mut materials, &patch);
@@ -263,6 +333,7 @@ fn setup(
             pitch: -0.07,
             altitude: 0.,
             velocity: 0.,
+            eye_height: EYE,
         },
     ));
     commands.spawn((
@@ -290,7 +361,20 @@ fn setup(
         )
     };
     let wind = clip("audio/ice_layers/forest_wind.wav");
+    let tool_cues = economy
+        .tools()
+        .iter()
+        .filter(|t| t.supported)
+        .filter_map(|t| {
+            let path = format!("audio/tools/{}.wav", t.id);
+            root.0
+                .join(&path)
+                .is_file()
+                .then(|| (t.id.clone(), clip(&path)))
+        })
+        .collect();
     let audio = PreviewAudio {
+        tool_cues,
         snow: clip("audio/ice_layers/step_schnee.wav"),
         ground: clip("audio/world/step_ground.wav"),
         heat: clip("audio/world/burner.wav"),
@@ -369,7 +453,7 @@ fn setup(
     ));
     commands.spawn((Node{position_type:PositionType::Absolute,bottom:px(22.),left:px(22.),
          padding:UiRect::all(px(12.)),border_radius:BorderRadius::all(px(12.)),..default()},BackgroundColor(Color::srgba(0.10,0.25,0.24,0.94)),
-         HelpReadout,Text::new("Klicken zum Spielen  •  WASD  •  Maus  •  LMB / E: Wärme  •  Shift: Sprint  •  Leertaste: Sprung"),
+         HelpReadout,Text::new("Klicken zum Spielen  •  WASD  •  Maus  •  Strg: Bücken   •   LMB: Wärme   •   B: Shop  •  Shift: Sprint  •  Leertaste: Sprung"),
          TextFont::from_font_size(17.).with_font(regular),TextColor(cream)));
     println!("FOREST_PREVIEW_WORLD_READY");
 }
@@ -379,13 +463,16 @@ fn control(
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
     proof_mode: Res<Proof>,
+    shop: Res<preview_shop::ShopState>,
     mut state: ResMut<Control>,
     patch: Res<Patch>,
     mut window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut camera: Single<(&mut Transform, &mut Player)>,
 ) {
     let (w, cursor) = &mut *window;
-    if proof_mode.directory.is_some() {
+    if proof_mode.directory.is_some() || shop.open {
+        state.capture = false;
+        state.delay = 0.25;
         cursor.visible = true;
         cursor.grab_mode = CursorGrabMode::None;
         return;
@@ -405,6 +492,9 @@ fn control(
     state.delay = (state.delay - time.delta_secs()).max(0.);
     let dt = time.delta_secs().min(0.05);
     let (tr, player) = &mut *camera;
+    let crouch = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
+    let desired = if crouch { CROUCH_EYE } else { EYE };
+    player.eye_height += (desired - player.eye_height) * (dt * 14.).min(1.0);
     if state.capture {
         if state.delay <= 0.0 {
             player.yaw -= motion.delta.x * 0.0025;
@@ -427,17 +517,29 @@ fn control(
         let d = q
             * dir.normalize_or_zero()
             * dt
-            * if keys.pressed(KeyCode::ShiftLeft) {
+            * if crouch {
+                1.8
+            } else if keys.pressed(KeyCode::ShiftLeft) {
                 10.0
             } else {
                 5.0
             };
         let x = tr.translation.x + d.x;
         let z = tr.translation.z + d.z;
-        if patch.passable(x, tr.translation.z) {
+        if patch.passable(x, tr.translation.z)
+            && (patch.support(x, tr.translation.z)
+                - patch.support(tr.translation.x, tr.translation.z))
+            .abs()
+                <= 0.28
+        {
             tr.translation.x = x;
         }
-        if patch.passable(tr.translation.x, z) {
+        if patch.passable(tr.translation.x, z)
+            && (patch.support(tr.translation.x, z)
+                - patch.support(tr.translation.x, tr.translation.z))
+            .abs()
+                <= 0.28
+        {
             tr.translation.z = z;
         }
         if keys.just_pressed(KeyCode::Space) && player.altitude <= 0.01 {
@@ -449,8 +551,27 @@ fn control(
     if player.altitude == 0.0 {
         player.velocity = 0.0;
     }
-    tr.translation.y = patch.height(tr.translation.x, tr.translation.z) + EYE + player.altitude;
+    tr.translation.y =
+        patch.support(tr.translation.x, tr.translation.z) + player.eye_height + player.altitude;
     tr.rotation = Quat::from_euler(EulerRot::YXZ, player.yaw, player.pitch, 0.0);
+}
+fn ground_target(patch: &Patch, origin: Vec3, forward: Vec3, reach: f32) -> Option<(Vec2, f32)> {
+    if !origin.is_finite() || !forward.is_finite() || reach <= 0. || !reach.is_finite() {
+        return None;
+    }
+    let n = (reach / 0.012).ceil().clamp(2., 5000.) as usize;
+    let surface = |x: f32, z: f32| patch.support(x, z) + 0.15 * patch.frost(x, z);
+    for i in 1..=n {
+        let d = reach * i as f32 / n as f32;
+        let p = origin + forward * d;
+        if p.x.abs() >= HALF || p.z.abs() >= HALF {
+            return None;
+        }
+        if p.y <= surface(p.x, p.z) {
+            return Some((p.xz(), d));
+        }
+    }
+    None
 }
 fn warm(
     time: Res<Time>,
@@ -458,44 +579,67 @@ fn warm(
     mouse: Res<ButtonInput<MouseButton>>,
     mut state: ResMut<Control>,
     mut patch: ResMut<Patch>,
+    mut economy: ResMut<ForestEconomy>,
+    shop: Res<preview_shop::ShopState>,
+    proof_mode: Res<Proof>,
     player: Single<&Transform, With<Player>>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<HeatMarker>, Without<Player>)>,
 ) {
-    let p = player.translation;
-    let forward = *player.forward();
-    let mut point = Vec2::new(p.x, p.z) + Vec2::new(forward.x, forward.z).normalize_or_zero() * 8.;
-    for i in 1..=64 {
-        let t = i as f32 * 0.4;
-        let probe = p + forward * t;
-        if probe.y <= patch.height(probe.x, probe.z) + 0.15 {
-            point = Vec2::new(probe.x, probe.z);
-            break;
-        }
+    if proof_mode.directory.is_some() {
+        return;
     }
-    if keys.pressed(KeyCode::KeyE) {
-        point = Vec2::new(p.x, p.z);
-    }
-    point = point.clamp(Vec2::splat(-HALF + 9.), Vec2::splat(HALF - 9.));
-    state.target = Some(point);
-    state.hot = state.capture
-        && state.delay <= 0.0
-        && (mouse.pressed(MouseButton::Left) || keys.pressed(KeyCode::KeyE));
-    let (mt, vis) = &mut *marker;
-    **vis = if state.hot {
-        Visibility::Visible
+    let t = economy.selected();
+    let reach = t.reach_m;
+    let pulse_budget = t.area_per_s * t.pulse_s as f64;
+    let visual_radius = (pulse_budget / std::f64::consts::PI).sqrt() as f32;
+    state.radius = t
+        .width_m
+        .map_or(visual_radius, |w| visual_radius.max(w * 0.5));
+    let held = state.capture && state.delay <= 0. && !shop.open && mouse.pressed(MouseButton::Left);
+    let debug = state.capture && !shop.open && economy.sandbox() && keys.pressed(KeyCode::KeyE);
+    let target = if debug {
+        Some((player.translation.xz(), 0.))
     } else {
-        Visibility::Hidden
+        ground_target(&patch, player.translation, *player.forward(), reach)
     };
-    mt.translation = Vec3::new(point.x, patch.height(point.x, point.y) + 0.20, point.y);
-    mt.scale = Vec3::splat(1.0 + time.elapsed_secs().sin() * 0.1);
-    if state.hot {
-        state.warm_elapsed += time.delta_secs();
-        if state.warm_elapsed >= 0.15 {
+    state.target = target.map(|(p, _)| p);
+    state.in_reach = target.is_some();
+    state.hot = (held || debug) && state.in_reach;
+    let (mt, vis) = &mut *marker;
+    **vis = Visibility::Hidden;
+    if let Some((point, _)) = target {
+        if debug {
+            state.radius = WARM_RADIUS;
+            state.warm_elapsed += time.delta_secs();
+            if state.warm_elapsed >= 0.6 {
+                state.warm_elapsed = 0.;
+                patch.begin_heat_batch();
+                let area = patch.heat(point, WARM_RADIUS, 255);
+                economy.record_area(area);
+            }
+            let _ = economy.tick_heat(time.delta_secs_f64(), false, false);
+        } else {
             state.warm_elapsed = 0.;
-            patch.heat(point, WARM_RADIUS, 52);
+            let pulses = economy.tick_heat(time.delta_secs_f64(), held, true);
+            if !pulses.is_empty() {
+                patch.begin_heat_batch();
+            }
+            for pulse in pulses {
+                let area = patch.heat_budget(point, pulse.radius_m, pulse.budget_m2);
+                economy.record_area(area);
+            }
+        }
+        mt.translation = Vec3::new(
+            point.x,
+            patch.support(point.x, point.y) + 0.15 * patch.frost(point.x, point.y) + 0.012,
+            point.y,
+        );
+        if state.hot {
+            **vis = Visibility::Visible;
+            mt.scale = Vec3::splat((state.radius / 0.25).clamp(0.15, 3.0));
         }
     } else {
-        state.warm_elapsed = 0.;
+        let _ = economy.tick_heat(time.delta_secs_f64(), held, false);
     }
 }
 fn update_hud(
@@ -506,16 +650,17 @@ fn update_hud(
 ) {
     if patch.is_changed() {
         progress.0 = format!(
-            "{:.0} m² aufgetaut   •   {:.1}% der Spielprobe",
+            "{:.4} m² aufgetaut   •   {:.1}% der Spielprobe",
             patch.area,
             100. * patch.area / (4. * HALF as f64 * HALF as f64)
         );
     }
     if state.is_changed() {
         help.0 = if state.capture {
-            "WASD: Gehen   •   LMB: gezielt wärmen   •   E: Umkreis wärmen   •   Shift: Sprint   •   Esc: Maus freigeben".into()
+            "WASD: Gehen   •   Strg: Bücken   •   LMB: Wärme   •   B: Dorfladen   •   Shift: Sprint"
+                .into()
         } else {
-            "Klicken zum Spielen   •   WASD   •   Maus   •   LMB / E: Wärme".into()
+            "Klicken zum Spielen   •   WASD   •   Maus   •   Strg: Bücken   •   LMB: Wärme   •   B: Shop".into()
         };
     }
 }
@@ -524,20 +669,23 @@ fn sound(
     state: Res<Control>,
     keys: Res<ButtonInput<KeyCode>>,
     audio: Res<PreviewAudio>,
+    economy: Res<ForestEconomy>,
     patch: Res<Patch>,
     player: Single<&Transform, With<Player>>,
     mut commands: Commands,
     mut step: Local<f32>,
-    mut heat: Local<f32>,
+    mut heat: Local<u64>,
 ) {
     let moving = state.capture
         && [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD]
             .into_iter()
             .any(|k| keys.pressed(k));
     *step -= time.delta_secs();
-    *heat -= time.delta_secs();
+
     if moving && *step <= 0.0 {
-        *step = if keys.pressed(KeyCode::ShiftLeft) {
+        *step = if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
+            0.64
+        } else if keys.pressed(KeyCode::ShiftLeft) {
             0.28
         } else {
             0.47
@@ -553,10 +701,16 @@ fn sound(
             PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.20)),
         ));
     }
-    if state.hot && *heat <= 0.0 {
-        *heat = 0.85;
+    if state.hot && patch.revision != *heat {
+        *heat = patch.revision;
         commands.spawn((
-            AudioPlayer(audio.heat.clone()),
+            AudioPlayer(
+                audio
+                    .tool_cues
+                    .get(&economy.selected().id)
+                    .cloned()
+                    .unwrap_or_else(|| audio.heat.clone()),
+            ),
             PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.12)),
         ));
     }
@@ -616,8 +770,8 @@ fn melt_fx(
         if let Some(center) = state.target {
             let points = (0..=56).map(|i| {
                 let a = i as f32 / 56.0 * std::f32::consts::TAU;
-                let x = center.x + a.cos() * WARM_RADIUS;
-                let z = center.y + a.sin() * WARM_RADIUS;
+                let x = center.x + a.cos() * state.radius;
+                let z = center.y + a.sin() * state.radius;
                 Vec3::new(x, patch.height(x, z) + 0.06, z)
             });
             gizmos.linestrip(points, Color::srgba(0.90, 0.68, 0.28, 0.65));
@@ -629,13 +783,23 @@ fn melt_fx(
             info!("FOREST_MELT_FX revision={}", patch.revision);
             for i in 0..3 {
                 let a = (patch.revision as f32 * 2.399 + i as f32 * 2.094) % std::f32::consts::TAU;
-                let r = if i == 0 { 1.0 } else { WARM_RADIUS * 0.68 };
+                let r = if i == 0 {
+                    patch.last_radius * 0.15
+                } else {
+                    patch.last_radius * 0.68
+                };
                 let x = center.x + a.cos() * r;
                 let z = center.y + a.sin() * r;
                 if patch.frost(x, z) < 0.99 {
                     let steam = i != 0;
-                    let origin =
-                        Vec3::new(x, patch.height(x, z) + if steam { 0.65 } else { 0.25 }, z);
+                    let size = (patch.last_radius * 1.6).clamp(0.06, 1.0);
+                    let origin = Vec3::new(
+                        x,
+                        patch.support(x, z)
+                            + 0.15 * patch.frost(x, z)
+                            + if steam { 0.65 * size } else { 0.25 * size },
+                        z,
+                    );
                     let (mesh, material) = if steam {
                         (&frames.steam[0], &frames.steam_mat)
                     } else {
@@ -646,6 +810,7 @@ fn melt_fx(
                             age: 0.,
                             origin,
                             steam,
+                            size,
                         },
                         Mesh3d(mesh.clone()),
                         MeshMaterial3d(material.clone()),
@@ -671,11 +836,50 @@ fn melt_fx(
         } else {
             frames.splash[frame].clone()
         };
-        tr.translation = p.origin + Vec3::Y * p.age * if p.steam { 0.58 } else { 0.12 };
+        tr.translation = p.origin + Vec3::Y * p.age * p.size * if p.steam { 0.58 } else { 0.12 };
         let d = player.translation - tr.translation;
         tr.rotation = Quat::from_rotation_y(d.x.atan2(d.z));
-        tr.scale = Vec3::splat(if p.steam { 1.0 + p.age * 0.24 } else { 1.0 });
+        tr.scale = Vec3::splat(p.size * if p.steam { 1.0 + p.age * 0.24 } else { 1.0 });
     }
+}
+fn walk_route(patch: &Patch, start: Vec2, goal: Vec2) -> Option<Vec<Vec2>> {
+    use std::collections::{HashMap, VecDeque};
+    let step = 0.16_f32;
+    let key = |p: Vec2| ((p.x / step).round() as i32, (p.y / step).round() as i32);
+    let point = |k: (i32, i32)| Vec2::new(k.0 as f32 * step, k.1 as f32 * step);
+    let s = key(start);
+    let g = key(goal);
+    let mut prev = HashMap::from([(s, s)]);
+    let mut queue = VecDeque::from([s]);
+    while let Some(k) = queue.pop_front() {
+        let a = point(k);
+        if k == g || a.distance(goal) < step * 1.6 {
+            let mut r = vec![a];
+            let mut k2 = k;
+            while k2 != s {
+                k2 = prev[&k2];
+                r.push(point(k2));
+            }
+            r.reverse();
+            return Some(r);
+        }
+        if prev.len() > 18000 {
+            return None;
+        }
+        for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let n = (k.0 + dx, k.1 + dz);
+            let b = point(n);
+            if prev.contains_key(&n) || b.distance(start) > 18. || !patch.passable(b.x, b.y) {
+                continue;
+            }
+            if (patch.support(a.x, a.y) - patch.support(b.x, b.y)).abs() > 0.28 {
+                continue;
+            }
+            prev.insert(n, k);
+            queue.push_back(n);
+        }
+    }
+    None
 }
 fn proof(
     time: Res<Time>,
@@ -683,8 +887,10 @@ fn proof(
     mut commands: Commands,
     mut proof: ResMut<Proof>,
     mut patch: ResMut<Patch>,
+    mut economy: ResMut<ForestEconomy>,
+    mut shop: ResMut<preview_shop::ShopState>,
+    mut control: ResMut<Control>,
     mut player: Single<(&mut Transform, &mut Player)>,
-    tree_roots: Query<(&Name, &GlobalTransform), Without<Player>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if keys.just_pressed(KeyCode::F12) {
@@ -704,176 +910,211 @@ fn proof(
     };
     let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
     let elapsed = time.elapsed_secs_f64() - start;
-    // Locate the actual authored rotated snow anchor on the heated side of the
-    // forester cottage. This camera shows its normal thickness edge-on.
-    let birch_view = |tr: &mut Transform| -> Vec3 {
-        let origin = Vec3::new(0., 0., 20.);
-        let birch = tree_roots
-            .iter()
-            .filter(|(n, _)| n.as_str().starts_with("Woodland trees/birch_a"))
-            .min_by(|(_, a), (_, b)| {
-                a.translation()
-                    .xz()
-                    .distance_squared(origin.xz())
-                    .total_cmp(&b.translation().xz().distance_squared(origin.xz()))
-            })
-            .expect("approved birch")
-            .1
-            .translation();
-        *tr = Transform::from_translation(birch + Vec3::new(4.5, 5.2, 5.0))
-            .looking_at(birch + Vec3::new(0., 3.7, 0.), Vec3::Y);
-        birch
+    let eye_for = |patch: &Patch, p: Vec2| {
+        let h = patch.support(p.x, p.y);
+        Transform::from_xyz(p.x + 0.17, h + 0.43, p.y + 0.18).looking_at(
+            Vec3::new(p.x, h + 0.15 * patch.frost(p.x, p.y), p.y),
+            Vec3::Y,
+        )
     };
-    let roof_view = |tr: &mut Transform| {
-        let target = Vec2::new(-6., -42.);
-        let roof = tree_roots
-            .iter()
-            .filter(|(n, _)| {
-                n.as_str().starts_with("Frost_Dach_00") || n.as_str().starts_with("Frost_Dach_01")
-            })
-            .min_by(|(_, a), (_, b)| {
-                a.translation()
-                    .xz()
-                    .distance_squared(target)
-                    .total_cmp(&b.translation().xz().distance_squared(target))
-            })
-            .expect("authored roof frost anchor")
-            .1;
-        let eye = roof.transform_point(Vec3::new(-5.1, 1.35, 3.8));
-        let aim = roof.transform_point(Vec3::new(-1.35, 0.14, 0.0));
-        *tr = Transform::from_translation(eye).looking_at(aim, Vec3::Y);
-        println!(
-            "FOREST_THICKNESS_CAMERA anchor={:?} eye={eye:?} aim={aim:?} normal={:?}",
-            roof.translation(),
-            roof.affine().transform_vector3(Vec3::Y).normalize()
-        );
-    };
-    if proof.phase == 0 && elapsed >= 14. {
+    if proof.phase == 0 && elapsed >= 12. {
+        let p = Vec2::new(0., 20.);
+        let h = patch.support(p.x, p.y);
+        assert!(ground_target(&patch, Vec3::new(p.x, h + 1.68, p.y), Vec3::NEG_Y, 0.5).is_none());
+        assert!(economy.tick_heat(0.02, true, false).is_empty());
         let (tr, _) = &mut *player;
-        roof_view(tr);
+        **tr = eye_for(&patch, p);
         proof.phase = 1;
-    } else if proof.phase == 1 && elapsed >= 18. {
+    } else if proof.phase == 1 && elapsed >= 14. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("01-roof-full.png")));
+            .observe(save_to_disk(path.join("01-breath-before.png")));
         proof.phase = 2;
-    } else if proof.phase == 2 && elapsed >= 20. {
-        let near = Vec2::new(-6., -42.);
-        let far = Vec2::new(-13., -42.);
-        patch.heat(Vec2::new(-2., -42.), WARM_RADIUS, 128);
-        assert!(patch.frost(near.x, near.y) > 0.45 && patch.frost(near.x, near.y) < 0.55);
-        assert_eq!(patch.frost(far.x, far.y), 1.);
+    } else if proof.phase == 2 && elapsed >= 15. {
+        let (tr, _) = &mut *player;
+        let (p, reach) = ground_target(
+            &patch,
+            tr.translation,
+            *tr.forward(),
+            economy.selected().reach_m,
+        )
+        .expect("reachable crouched breath");
+        let before = patch.height(p.x, p.y);
+        let pulses = economy.tick_heat(0.02, true, true);
+        assert_eq!(pulses.len(), 1);
+        let pulse = &pulses[0];
+        assert!((pulse.budget_m2 - 0.01).abs() < 1e-10);
+        patch.begin_heat_batch();
+        let gained = patch.heat_budget(p, pulse.radius_m, pulse.budget_m2);
+        economy.record_area(gained);
+        assert!(
+            gained >= 0.0099 && gained <= 0.0100000001,
+            "breath budget {gained}"
+        );
+        assert_eq!(before.to_bits(), patch.height(p.x, p.y).to_bits());
+        proof.point = Some(p);
+        proof.pulse_count = 1;
+        control.hot = true;
+        control.radius = pulse.radius_m;
+        control.target = Some(p);
         println!(
-            "FOREST_THICKNESS_HALF near={:.3} opposite={:.3}",
-            patch.frost(near.x, near.y),
-            patch.frost(far.x, far.y)
+            "E247_BREATH_PROOF budget_m2={:.6} changed_m2={gained:.6} radius_m={:.6} reach_m={reach:.4} unchanged_earth=true",
+            pulse.budget_m2, pulse.radius_m
         );
         proof.phase = 3;
-    } else if proof.phase == 3 && elapsed >= 23. {
+    } else if proof.phase == 3 && elapsed >= 17. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("02-roof-half.png")));
+            .observe(save_to_disk(path.join("02-breath-after.png")));
         proof.phase = 4;
-    } else if proof.phase == 4 && elapsed >= 25. {
-        let near = Vec2::new(-6., -42.);
-        let far = Vec2::new(-13., -42.);
-        let h = patch.height(near.x, near.y);
-        patch.heat(Vec2::new(-2., -42.), WARM_RADIUS, 255);
-        assert_eq!(patch.height(near.x, near.y).to_bits(), h.to_bits());
-        assert_eq!(patch.frost(near.x, near.y), 0.);
-        assert_eq!(patch.frost(far.x, far.y), 1.);
-        println!(
-            "FOREST_THICKNESS_ZERO near=0 opposite=1 immutable_height=true area={:.3}",
-            patch.area
-        );
-        proof.phase = 5;
-    } else if proof.phase == 5 && elapsed >= 28. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("03-roof-zero.png")));
-        proof.phase = 6;
-    } else if proof.phase == 6 && elapsed >= 29. {
-        let (tr, _) = &mut *player;
-        **tr = Transform::from_xyz(1., patch.height(1., -31.) + 8.5, -31.).looking_at(
-            Vec3::new(-10., patch.height(-10., -42.) + 2.7, -42.),
-            Vec3::Y,
-        );
-        proof.phase = 7;
-    } else if proof.phase == 7 && elapsed >= 32. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("04-roof-local-wide.png")));
-        proof.phase = 8;
-    } else if proof.phase == 8 && elapsed >= 34. {
-        let (tr, _) = &mut *player;
-        let _ = birch_view(tr);
-        proof.phase = 9;
-    } else if proof.phase == 9 && elapsed >= 37. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("05-birch-snow.png")));
-        proof.phase = 10;
-    } else if proof.phase == 10 && elapsed >= 39. {
-        let (tr, _) = &mut *player;
-        let birch = birch_view(tr);
-        patch.heat(birch.xz(), WARM_RADIUS, 255);
-        proof.phase = 11;
-    } else if proof.phase == 11 && elapsed >= 42. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("06-birch-thawed.png")));
-        proof.phase = 12;
-    } else if proof.phase == 12 && elapsed >= 43. {
-        let (tr, _) = &mut *player;
-        for z in [20., 10., 0., -10., -20.] {
-            patch.heat(Vec2::new(0., z), 10., 255);
+    } else if proof.phase == 4 && elapsed >= 18. {
+        let p = proof.point.unwrap();
+        let mut repeat = 0.0;
+        let _ = economy.tick_heat(1.0, false, false);
+        patch.begin_heat_batch();
+        let repeat_pulses = economy.tick_heat(0.02, true, true);
+        assert_eq!(repeat_pulses.len(), 1);
+        for pulse in repeat_pulses {
+            let a = patch.heat_budget(p, pulse.radius_m, pulse.budget_m2);
+            economy.record_area(a);
+            repeat += a;
         }
-        patch.changed = Some((Vec2::new(-13., -33.), Vec2::new(13., 33.)));
-        **tr = Transform::from_xyz(0., patch.height(0., 24.) + 2.6, 24.)
-            .looking_at(Vec3::new(0., patch.height(0., -13.) + 0.7, -13.), Vec3::Y);
-        proof.phase = 13;
-    } else if proof.phase == 13 && elapsed >= 47. {
-        commands
-            .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("07-grass-and-path.png")));
-        proof.phase = 14;
-    } else if proof.phase == 14 && elapsed >= 49. {
+        println!("E247_BREATH_REPEAT new_area={repeat:.8}");
+        assert!(repeat <= 0.00015, "same breath footprint credited twice");
+        proof.next_pulse = elapsed + 1.;
+        proof.phase = 5;
+    } else if proof.phase == 5 && elapsed >= proof.next_pulse {
+        let p = Vec2::new(proof.pulse_count as f32 * 0.17, 20.);
         let (tr, _) = &mut *player;
-        let shore_target = Vec2::new(-48., -78.);
-        let reed = tree_roots
+        **tr = eye_for(&patch, p);
+        let (target, _) = ground_target(
+            &patch,
+            tr.translation,
+            *tr.forward(),
+            economy.selected().reach_m,
+        )
+        .expect("breath target");
+        patch.begin_heat_batch();
+        for pulse in economy.tick_heat(1.0, true, true) {
+            let a = patch.heat_budget(target, pulse.radius_m, pulse.budget_m2);
+            economy.record_area(a);
+            control.radius = pulse.radius_m;
+        }
+        control.target = Some(target);
+        control.hot = true;
+        proof.pulse_count += 1;
+        proof.next_pulse += 1.0;
+        if proof.pulse_count >= 34 {
+            println!(
+                "E247_NORM_PROGRESSION pulses={} area={:.6} balance={:.6}",
+                proof.pulse_count,
+                economy.area(),
+                economy.balance()
+            );
+            proof.phase = 6;
+            proof.next_pulse = elapsed + 1.;
+        }
+    } else if proof.phase == 6 && elapsed >= proof.next_pulse {
+        let (tr, _) = &mut *player;
+        let x = -10.;
+        let z = 18.;
+        **tr = Transform::from_xyz(x, patch.support(x, z) + EYE, z)
+            .looking_at(Vec3::new(-20., patch.support(-20., 18.) + 1., 18.), Vec3::Y);
+        control.hot = false;
+        let idx = economy
+            .tools()
             .iter()
-            .filter(|(n, _)| {
-                n.as_str().starts_with("Understory ")
-                    && (n.as_str().contains("coastal_reed") || n.as_str().contains("marsh_plant"))
-            })
-            .min_by(|(_, a), (_, b)| {
-                a.translation()
-                    .xz()
-                    .distance_squared(shore_target)
-                    .total_cmp(&b.translation().xz().distance_squared(shore_target))
-            })
-            .expect("native shore plants")
-            .1
-            .translation();
-        let lake = Vec2::new(-70., -90.);
-        let toward = (lake - reed.xz()).normalize_or_zero();
-        let center = reed.xz() - toward * 4.8;
-        **tr = Transform::from_xyz(center.x, patch.height(center.x, center.y) + 2.5, center.y)
-            .looking_at(reed + Vec3::new(toward.x * 5., 0.4, toward.y * 5.), Vec3::Y);
-        println!("FOREST_SHORE_PROOF reed={reed:?}");
-        proof.phase = 15;
-    } else if proof.phase == 15 && elapsed >= 52. {
+            .position(|t| t.id == "feuerstock")
+            .expect("existing firestone");
+        assert!(economy.balance() >= economy.tools()[idx].price);
+        shop.open = true;
+        shop.request_purchase(idx);
+        proof.phase = 7;
+        proof.next_pulse = elapsed + 2.;
+    } else if proof.phase == 7 && elapsed >= proof.next_pulse {
+        let idx = economy
+            .tools()
+            .iter()
+            .position(|t| t.id == "feuerstock")
+            .unwrap();
+        assert!(economy.is_owned(idx), "native shop path did not purchase");
+        println!(
+            "E247_NATIVE_SHOP_PROOF owned={} selected={} balance={:.6}",
+            economy.tools()[idx].id,
+            economy.selected().id,
+            economy.balance()
+        );
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("08-wetland-reeds.png")));
-        proof.phase = 16;
-    } else if proof.phase == 16 && elapsed >= 54. {
+            .observe(save_to_disk(path.join("03-shop-purchased.png")));
+        proof.phase = 8;
+        proof.next_pulse = elapsed + 2.;
+    } else if proof.phase == 8 && elapsed >= proof.next_pulse {
+        shop.open = false;
+        control.hot = false;
+        let (outside, inside) = preview_layout::cabin_route("villages/haeuser/huette_foerster")
+            .expect("authored cabin route");
+        proof.route = walk_route(&patch, outside, inside).expect("native walkable cabin route");
+        proof.route_idx = 0;
+        let first = proof.route[0];
+        let (tr, _) = &mut *player;
+        **tr = Transform::from_xyz(first.x, patch.support(first.x, first.y) + EYE, first.y)
+            .looking_at(
+                Vec3::new(inside.x, patch.support(inside.x, inside.y) + 1.2, inside.y),
+                Vec3::Y,
+            );
         println!(
-            "FOREST_PROOF_COMPLETE area={:.3} revision={}",
-            patch.area, patch.revision
+            "E247_NATIVE_CABIN_ROUTE steps={} outside={outside:?} inside={inside:?}",
+            proof.route.len()
+        );
+        proof.next_pulse = elapsed + 1.;
+        proof.phase = 9;
+    } else if proof.phase == 9 && elapsed >= proof.next_pulse {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("04-cabin-exterior.png")));
+        proof.next_pulse = elapsed + 0.3;
+        proof.phase = 10;
+    } else if proof.phase == 10 && elapsed >= proof.next_pulse {
+        if proof.route_idx + 1 < proof.route.len() {
+            let a = proof.route[proof.route_idx];
+            proof.route_idx += 1;
+            let p = proof.route[proof.route_idx];
+            assert!(patch.passable(p.x, p.y));
+            assert!((patch.support(a.x, a.y) - patch.support(p.x, p.y)).abs() <= 0.28);
+            let aim = proof.route[(proof.route_idx + 4).min(proof.route.len() - 1)];
+            let (tr, _) = &mut *player;
+            tr.translation = Vec3::new(p.x, patch.support(p.x, p.y) + EYE, p.y);
+            if p.distance(aim) > 0.015 {
+                tr.look_at(
+                    Vec3::new(aim.x, patch.support(aim.x, aim.y) + EYE, aim.y),
+                    Vec3::Y,
+                );
+            }
+            proof.next_pulse = elapsed + 0.06;
+        } else {
+            proof.next_pulse = elapsed + 1.0;
+            proof.phase = 11;
+        }
+    } else if proof.phase == 11 && elapsed >= proof.next_pulse {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("05-cabin-interior.png")));
+        println!(
+            "E247_NATIVE_CABIN_ENTERED steps={} verified=true",
+            proof.route_idx
+        );
+        proof.next_pulse = elapsed + 1.0;
+        proof.phase = 12;
+    } else if proof.phase == 12 && elapsed >= proof.next_pulse {
+        println!(
+            "FOREST_PROOF_COMPLETE area={:.6} balance={:.6} revision={}",
+            patch.area,
+            economy.balance(),
+            patch.revision
         );
         exit.write(AppExit::Success);
-        proof.phase = 17;
+        proof.phase = 13;
     }
 }
 #[cfg(test)]

@@ -161,12 +161,24 @@ fn setup(mut commands: Commands, assets: Res<AssetServer>, economy: Res<ForestEc
         ))
         .with_children(|p| {
             p.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(100.),
+                    top: px(11.),
+                    ..default()
+                },
                 Text::new("TEAMKASSE"),
                 TextFont::from_font_size(13.).with_font(regular.clone()),
                 TextColor(INK),
             ));
             p.spawn((
                 Label::Wallet,
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: px(100.),
+                    top: px(34.),
+                    ..default()
+                },
                 Text::new("0,00"),
                 TextFont::from_font_size(26.).with_font(bold.clone()),
                 TextColor(INK),
@@ -391,7 +403,7 @@ fn refresh(
         let (value, tint) = match *label {
             Label::Wallet => (balance.clone(), INK),
             Label::Tool => (
-                format!("{}  ·  {:.1} m²/s", selected.name, selected.area_per_s),
+                format!("{}  ·  {:.2} m²/s", selected.name, selected.area_per_s),
                 PAPER,
             ),
             Label::Hint => {
@@ -418,7 +430,7 @@ fn refresh(
                 (
                     if tool.supported {
                         format!(
-                            "{:.1} m²/s  ·  {:.1} m Reichweite",
+                            "{:.2} m²/s  ·  {:.1} m Reichweite",
                             tool.area_per_s, tool.reach_m
                         )
                     } else {
