@@ -2,20 +2,34 @@
 #![allow(dead_code)]
 #[path = "../src/forest_planet/global_checkpoint.rs"]
 mod global_checkpoint;
+#[path = "../src/forest_planet/global_decor_render.rs"]
+mod global_decor_render;
+#[path = "../src/forest_planet/global_decor_stream.rs"]
+mod global_decor_stream;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
 mod global_gameplay_runtime;
 #[path = "../src/forest_planet/global_heat.rs"]
 mod global_heat;
 #[path = "../src/forest_planet/global_movement.rs"]
 mod global_movement;
+#[path = "../src/forest_planet/global_object_frost.rs"]
+mod global_object_frost;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
 mod global_save_adapter;
 #[path = "../src/forest_planet/global_story_adapter.rs"]
 mod global_story_adapter;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
+#[path = "../src/forest_planet/preview_aim.rs"]
+mod preview_aim;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
+#[path = "../src/forest_planet/preview_global_layout.rs"]
+mod preview_global_layout;
+#[path = "../src/forest_planet/preview_scene_contact.rs"]
+mod preview_scene_contact;
+#[path = "../src/forest_planet/preview_snow_coverage.rs"]
+mod preview_snow_coverage;
 #[path = "../src/forest_planet/preview_story.rs"]
 mod preview_story;
 #[path = "../src/forest_planet/preview_streaming_mesh.rs"]
