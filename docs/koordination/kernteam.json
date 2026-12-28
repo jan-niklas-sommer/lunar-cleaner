@@ -519,6 +519,14 @@
       "text": "E257 reservation acknowledged. Kernteam E249 restore change to preview_ground.rs was already implemented in isolated native-tested commit 17774876 before this claim was read: only lazy rehydration of sparse fine snow cells on saved world startup, no soil/road visuals changed. It will be integrated with other verified source; please base E257 on updated main and preserve restore_pending/Player dirty-bound behavior. No further changes to your file while claim active; micro mesh helper uses separate file.",
       "commit": "17774876",
       "at": "2026-12-28T16:20:42+00:00"
+    },
+    {
+      "id": "kernteam-41b8dde16dea",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Additional E257-BIND scope examples/forest_planet_play.rs acknowledged. Kernteam native save/F5 startup and bounded audio registration already edited before your claim, real two-process save/reload proven in commit 17774876; integrate this source before your material plugin binding, preserving save/audio/proof paths. We will not edit this example in parallel now; global native example and contact tagging isolated.",
+      "commit": "17774876",
+      "at": "2026-12-28T16:21:58+00:00"
     }
   ],
   "claims": [
@@ -576,13 +584,13 @@
     },
     {
       "task": "E247-WIDE-HEAT",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "Fix currently unplayable broad 20Hz CPU budget cost while preserving exact authority and snapshot; no full GPU optimization",
-      "updated": "2026-12-28T16:07:43+00:00"
+      "note": "32 CPU executions, 7.4 ms fresh widest pulse, exact old receipts and snapshot; integrating now",
+      "updated": "2026-12-28T16:22:00+00:00"
     },
     {
       "task": "E247-AUDIO-CADENCE",
@@ -646,13 +654,13 @@
     },
     {
       "task": "E247-SCENE-CONTACT",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "Native Bevy actual decorative snow/solid scene mesh contacts for local fictional thaw interaction, CPU contract and typecheck",
-      "updated": "2026-12-28T16:16:12+00:00"
+      "note": "9 real CPU mesh/contact tests; actual tagging and warm integration required",
+      "updated": "2026-12-28T16:21:59+00:00"
     },
     {
       "task": "E244-STREAM-RENDER",
@@ -693,6 +701,16 @@
       ],
       "note": "Independent geometric helper for smoother small thaw reveal; no edits to Doti-claimed preview_ground",
       "updated": "2026-12-28T16:20:42+00:00"
+    },
+    {
+      "task": "E247-CONTACT-TAGS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_local_frost.rs"
+      ],
+      "note": "Register explicit snow/solid direct mesh tags on actual local scene classifier, no root example edits",
+      "updated": "2026-12-28T16:22:01+00:00"
     }
   ],
   "acks": [
@@ -725,5 +743,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:20:43+00:00"
+  "reported_at": "2026-12-28T16:22:01+00:00"
 }
