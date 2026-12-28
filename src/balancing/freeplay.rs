@@ -841,7 +841,12 @@ fn valid_range(entry: &Parameter) -> bool {
     }
 }
 pub fn standard_coverage() -> Result<Coverage, String> {
-    let source: Table = toml::from_str(STANDARD).map_err(|e| e.to_string())?;
+    let mut source: Table = toml::from_str(STANDARD).map_err(|e| e.to_string())?;
+    // Read and validated by the forest planet entry only. They never reach a
+    // campaign or Freeplay world, so they are no gaps in this catalogue.
+    for forest_only in ["waldflotte", "waldgeschichte"] {
+        source.remove(forest_only);
+    }
     let bundle = Balancing::parse_campaign_bundle(STANDARD)?;
     let table = table_from(&bundle)?;
     let source_keys = leaves(&source)
