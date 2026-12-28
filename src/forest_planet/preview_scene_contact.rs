@@ -3,6 +3,7 @@
 //! by the terrain sampler and ephemeral visuals are untagged/ignored.
 
 use crate::preview_aim::{AimRay, SceneHit, SceneKind};
+use crate::preview_snow_coverage::{CoverageError, SnowCoverageMode, nearest_visible_after_hit};
 use bevy::{
     camera::primitives::{Aabb, MeshAabb},
     ecs::system::SystemParam,
@@ -20,6 +21,8 @@ use bevy::{
 pub enum SceneContactTag {
     SolidBlocker,
     SnowSurface(u64),
+    /// Only actual animated LocalSnowMesh shader coverage. Missing color fails closed.
+    ShaderVertexAlpha(u64),
     Ignore,
 }
 
@@ -27,8 +30,14 @@ impl SceneContactTag {
     fn kind(self) -> Option<SceneKind> {
         match self {
             Self::SolidBlocker => Some(SceneKind::SolidBlocker),
-            Self::SnowSurface(id) => Some(SceneKind::SnowSurface(id)),
+            Self::SnowSurface(id) | Self::ShaderVertexAlpha(id) => Some(SceneKind::SnowSurface(id)),
             Self::Ignore => None,
+        }
+    }
+    fn coverage_mode(self) -> SnowCoverageMode {
+        match self {
+            Self::ShaderVertexAlpha(_) => SnowCoverageMode::ShaderVertexAlpha,
+            _ => SnowCoverageMode::Opaque,
         }
     }
 }
@@ -95,7 +104,10 @@ impl SceneContactQuery<'_, '_> {
             // Static SOLID meshes can use Bevy's model-space bounds, while
             // animated snow changes positions under the same entity/handle
             // and requires its CURRENT bounds, not Bevy's stale cached AABB.
-            let dynamic = matches!(tag, SceneContactTag::SnowSurface(_));
+            let dynamic = matches!(
+                tag,
+                SceneContactTag::SnowSurface(_) | SceneContactTag::ShaderVertexAlpha(_)
+            );
             let bounds = if dynamic {
                 current_mesh.and_then(live_bounds)
             } else {
@@ -120,11 +132,13 @@ impl SceneContactQuery<'_, '_> {
                 continue;
             }
             let mesh = current_mesh.ok_or(SceneContactError::MissingMesh(entity))?;
-            if let Some(distance_m) = mesh_contact(aim, ray, mesh, &transform, &mut budget)
-                .map_err(|e| match e {
-                    MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
-                    MeshContactError::WorkLimit => SceneContactError::WorkLimit,
-                })?
+            if let Some(distance_m) =
+                mesh_contact(aim, ray, mesh, &transform, tag.coverage_mode(), &mut budget).map_err(
+                    |e| match e {
+                        MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
+                        MeshContactError::WorkLimit => SceneContactError::WorkLimit,
+                    },
+                )?
             {
                 hits.push(SceneHit { distance_m, kind });
             }
@@ -169,6 +183,7 @@ fn mesh_contact(
     ray: Ray3d,
     mesh: &Mesh,
     affine: &Affine3A,
+    coverage_mode: SnowCoverageMode,
     budget: &mut usize,
 ) -> Result<Option<f32>, MeshContactError> {
     if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
@@ -236,12 +251,27 @@ fn mesh_contact(
             Backfaces::Include,
         ),
     };
-    Ok(hit.and_then(|h| {
-        // Return the metric coordinate on the actual normalized local ray.
+    // The initial geometric nearest point may have been discarded by the
+    // animated snow shader. Keep the same bounded triangle budget for searching
+    // another visible triangle on that mesh. Unrelated opaque meshes, including
+    // icicles and ordinary caps, never interpret their color as coverage.
+    let Some(hit) = hit else {
+        return Ok(None);
+    };
+    let metric = |h: &bevy::picking::mesh_picking::ray_cast::RayMeshHit| {
         let d = (h.point - aim.origin()).dot(aim.direction());
         let sideways = (h.point - aim.point_at(d)).length();
         (d.is_finite() && d >= 0. && d <= aim.reach_m() && sideways <= 0.0003).then_some(d)
-    }))
+    };
+    if metric(&hit).is_none() {
+        return Ok(None);
+    }
+    let visible = nearest_visible_after_hit(mesh, affine, ray, hit, coverage_mode, budget)
+        .map_err(|e| match e {
+            CoverageError::WorkLimit => MeshContactError::WorkLimit,
+            _ => MeshContactError::Malformed,
+        })?;
+    Ok(visible.as_ref().and_then(metric))
 }
 
 #[cfg(test)]
@@ -405,17 +435,118 @@ mod tests {
     }
 
     #[test]
+    fn shader_tag_skips_discarded_actual_triangle_without_hiding_opaque_caps() {
+        let mut world = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mut animated = panel(false);
+        animated.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            vec![
+                [0., 0., 0.2],
+                [0.8, 0., 0.2],
+                [0., 0.8, 0.2],
+                [0., 0., 0.4],
+                [0.8, 0., 0.4],
+                [0., 0.8, 0.4],
+            ],
+        );
+        animated.insert_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            vec![
+                [1., 1., 1., 0.],
+                [1., 1., 1., 0.],
+                [1., 1., 1., 0.],
+                [1., 1., 1., 1.],
+                [1., 1., 1., 1.],
+                [1., 1., 1., 1.],
+            ],
+        );
+        let animated = assets.add(animated);
+        let mut opaque = panel(false);
+        opaque.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1., 1., 1., 0.]; 3]);
+        let opaque = assets.add(opaque);
+        world.insert_resource(assets);
+        spawn(
+            &mut world,
+            animated.clone(),
+            Vec3::ZERO,
+            Some(SceneContactTag::ShaderVertexAlpha(81)),
+            true,
+        );
+        let r = aim(Vec3::new(0.1, 0.1, 0.), 0.5);
+        let hits = query_hits(&mut world, r).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, SceneKind::SnowSurface(81));
+        assert!((hits[0].distance_m - 0.4).abs() < 1e-6);
+        assert!(
+            query_hits(&mut world, aim(Vec3::new(0.1, 0.1, 0.), 0.3))
+                .unwrap()
+                .is_empty()
+        );
+        // Fully collapsed animated surface no longer occludes ordinary opaque
+        // geometry, even if the opaque mesh also has zero vertex alpha.
+        world
+            .resource_mut::<Assets<Mesh>>()
+            .get_mut(&animated)
+            .unwrap()
+            .insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1., 1., 1., 0.]; 6]);
+        spawn(
+            &mut world,
+            opaque,
+            Vec3::new(0., 0., 0.35),
+            Some(SceneContactTag::SnowSurface(9)),
+            true,
+        );
+        let hits = query_hits(&mut world, r).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, SceneKind::SnowSurface(9));
+        assert!((hits[0].distance_m - 0.35).abs() < 1e-6);
+    }
+
+    #[test]
+    fn shader_tag_required_color_fails_closed_in_scene_query() {
+        let mut world = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mesh = assets.add(panel(false));
+        world.insert_resource(assets);
+        let e = spawn(
+            &mut world,
+            mesh,
+            Vec3::new(0., 0., 0.2),
+            Some(SceneContactTag::ShaderVertexAlpha(9)),
+            true,
+        );
+        assert_eq!(
+            query_hits(&mut world, aim(Vec3::new(0.1, 0.1, 0.), 0.5)),
+            Err(SceneContactError::InvalidMesh(e))
+        );
+    }
+    #[test]
     fn malformed_triangle_fail_closed_and_work_budget() {
         let mut mesh = panel(false);
         mesh.insert_indices(Indices::U32(vec![0, 1, 9]));
         let r = aim(Vec3::new(0.1, 0.1, -0.1), 0.5);
         let ray = Ray3d::new(r.origin(), Dir3::Z);
         assert_eq!(
-            mesh_contact(r, ray, &mesh, &Affine3A::IDENTITY, &mut 10),
+            mesh_contact(
+                r,
+                ray,
+                &mesh,
+                &Affine3A::IDENTITY,
+                SnowCoverageMode::Opaque,
+                &mut 10
+            ),
             Err(MeshContactError::Malformed)
         );
         assert_eq!(
-            mesh_contact(r, ray, &panel(false), &Affine3A::IDENTITY, &mut 0),
+            mesh_contact(
+                r,
+                ray,
+                &panel(false),
+                &Affine3A::IDENTITY,
+                SnowCoverageMode::Opaque,
+                &mut 0
+            ),
             Err(MeshContactError::WorkLimit)
         );
     }
