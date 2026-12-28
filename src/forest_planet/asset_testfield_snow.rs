@@ -13,7 +13,15 @@ pub struct TestFieldHeatInput {
     pub held: bool,
     pub reset: bool,
     pub radius_m: f32,
+    pub reach_m: f32,
+    pub contact: Option<Vec3>,
     pub dt_s: f32,
+}
+impl TestFieldHeatInput {
+    pub fn hit_limit(&self) -> f32 {
+        let reach = self.reach_m.max(0.);
+        self.contact.map_or(reach, |p| reach.min(self.origin.distance(p) + 0.12))
+    }
 }
 impl Default for TestFieldHeatInput {
     fn default() -> Self {
@@ -23,6 +31,8 @@ impl Default for TestFieldHeatInput {
             held: false,
             reset: false,
             radius_m: 1.0,
+            reach_m: 35.,
+            contact: None,
             dt_s: 0.,
         }
     }
@@ -45,7 +55,6 @@ impl Default for TestFieldSnowConfig {
 const STEP: f32 = 0.125;
 const MAX_DT: f32 = 0.15;
 const MELT_RATE: f32 = 1.5;
-const MAX_REACH: f32 = 35.;
 const BASE_Y: f32 = 0.025;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PadKind {
@@ -106,7 +115,7 @@ impl Pad {
         let mut result = None;
         for _ in 0..4 {
             let t = (y - input.origin.y) / d.y;
-            if !(0.0..=MAX_REACH).contains(&t) {
+            if !(0.0..=input.hit_limit()).contains(&t) {
                 return None;
             }
             let p = input.origin + d * t;
@@ -127,7 +136,7 @@ impl Pad {
         if !hit.is_finite() || !radius.is_finite() || !dt.is_finite() || radius <= 0. || dt <= 0. {
             return false;
         }
-        let radius = radius.clamp(0.1, 3.0);
+        let radius = radius.clamp(0.02, 40.0);
         let r2 = radius * radius;
         let dt = dt.min(MAX_DT);
         let mut changed = false;
