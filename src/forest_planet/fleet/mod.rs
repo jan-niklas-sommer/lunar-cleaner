@@ -88,9 +88,6 @@ impl Fleet {
             rate: 0.,
         }
     }
-    pub fn funds(&self, e: &ForestEconomy) -> f64 {
-        self.garage.available(e)
-    }
     pub fn restore(&mut self, play: &mut GlobePlay) -> Result<(), String> {
         save::restore(self, play)
     }
@@ -118,11 +115,11 @@ impl Fleet {
     fn station(&self, pos: DVec3, play: &GlobePlay) -> bool {
         play.economy.sandbox() || self.near(pos)
     }
-    fn board(&mut self, i: usize, pilot: &Pilot, play: &GlobePlay) -> Result<(), String> {
+    fn board(&mut self, i: usize, pilot: &Pilot, play: &mut GlobePlay) -> Result<(), String> {
         if !self.station(pilot.dir, play) {
             return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
         }
-        self.garage.buy(&self.profiles, &play.economy, i)?;
+        self.garage.buy(&self.profiles, &mut play.economy, i)?;
         if self.index != Some(i) || !self.driven {
             self.dir = pilot.dir;
             self.heading = pilot.heading;
@@ -441,7 +438,7 @@ impl Fleet {
 fn proof(
     mut c: Commands,
     mut f: ResMut<Fleet>,
-    play: Res<GlobePlay>,
+    mut play: ResMut<GlobePlay>,
     pilot: Res<Pilot>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -472,7 +469,7 @@ fn proof(
             exit.write(AppExit::Success);
             return;
         }
-        f.board(i + 1, &pilot, &play).unwrap();
+        f.board(i + 1, &pilot, &mut play).unwrap();
         f.demo_time = 0.;
         f.demo_shot = false;
     }

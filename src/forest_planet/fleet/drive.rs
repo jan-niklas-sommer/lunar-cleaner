@@ -57,7 +57,7 @@ impl Fleet {
                 self.speed = 0.;
                 self.work.stop();
                 self.dirty = true;
-                if let Err(e) = self.garage.charge(&self.profiles, &play.economy, i, dt) {
+                if let Err(e) = self.garage.charge(&self.profiles, &mut play.economy, i, dt) {
                     self.charging = false;
                     return Err(e);
                 }

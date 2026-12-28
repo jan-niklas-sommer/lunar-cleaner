@@ -98,21 +98,20 @@ fn garage_never_skips_an_upgrade_or_refills_a_repeat_purchase() {
     let (cfg, mut money, _) = setup();
     let mut g = Garage::new(&cfg, false);
     let p = &cfg.tiers[0];
-    assert!(g.buy(&cfg, &money, UFO).is_err());
-    assert!(g.charge(&cfg, &money, 0, 1.).is_err());
+    assert!(g.buy(&cfg, &mut money, UFO).is_err());
+    assert!(g.charge(&cfg, &mut money, 0, 1.).is_err());
     money.record_area(p.price / money.persistence_terms().1 + 100.);
     let start = money.balance();
-    g.buy(&cfg, &money, 0).unwrap();
+    g.buy(&cfg, &mut money, 0).unwrap();
     g.battery[0] -= p.energy_kwh(1., true, true);
     let old = g.battery[0];
-    g.buy(&cfg, &money, 0).unwrap();
+    g.buy(&cfg, &mut money, 0).unwrap();
     assert_eq!(old, g.battery[0]);
-    assert_eq!(g.available(&money), start - p.price);
-    g.charge(&cfg, &money, 0, 1.).unwrap();
+    assert_eq!(money.balance(), start - p.price);
+    g.charge(&cfg, &mut money, 0, 1.).unwrap();
     assert!(g.battery[0] > old);
     assert!(
-        (start - g.available(&money) - p.price - (g.battery[0] - old) * p.price_per_kwh).abs()
-            < 1e-7
+        (start - money.balance() - p.price - (g.battery[0] - old) * p.price_per_kwh).abs() < 1e-7
     );
 }
 

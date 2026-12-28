@@ -112,6 +112,10 @@ pub(super) fn restore(f: &mut Fleet, play: &mut GlobePlay) -> Result<(), String>
         &save.owned_tools,
         save.selected_tool,
     )?;
+    // Existing slots record purchase and charging subtotals separately.
+    // Tools were restored above, so apply the fleet subtotal exactly once.
+    play.economy
+        .pay_vehicle(save.garage.paid + save.garage.charge_cost)?;
     play.frost = frost;
     play.coverage = Some(coverage);
     f.garage = save.garage;
@@ -133,7 +137,14 @@ fn write(f: &Fleet, play: &GlobePlay) -> Result<(), String> {
         );
     }
     let e = &play.economy;
-    let (starting_balance, per_m2, tools_spent) = e.persistence_terms();
+    let (starting_balance, per_m2, _) = e.persistence_terms();
+    let tools_spent = e
+        .tools()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| e.is_owned(*i))
+        .map(|(_, tool)| tool.price)
+        .sum();
     let save = Save {
         version: VERSION,
         fleet_version: f.profiles.version,

@@ -169,13 +169,10 @@ impl Garage {
             charge_cost: 0.,
         }
     }
-    pub fn available(&self, e: &ForestEconomy) -> f64 {
-        (e.balance() - self.paid - self.charge_cost).max(0.)
-    }
     pub fn buy(
         &mut self,
         profiles: &FleetProfiles,
-        e: &ForestEconomy,
+        e: &mut ForestEconomy,
         i: usize,
     ) -> Result<(), String> {
         let p = profiles.tiers.get(i).ok_or("Fahrzeug unbekannt")?;
@@ -189,9 +186,7 @@ impl Garage {
             ));
         }
         if !e.sandbox() {
-            if self.available(e) < p.price {
-                return Err(format!("Es fehlen {:.2} €", p.price - self.available(e)));
-            }
+            e.pay_vehicle(p.price)?;
             self.paid += p.price;
         }
         self.owned[i] = true;
@@ -201,7 +196,7 @@ impl Garage {
     pub fn charge(
         &mut self,
         profiles: &FleetProfiles,
-        e: &ForestEconomy,
+        e: &mut ForestEconomy,
         i: usize,
         dt: f64,
     ) -> Result<(), String> {
@@ -215,10 +210,11 @@ impl Garage {
         }
         let mut amount = (p.charge_kw * dt / 3600.).min(need);
         if !e.sandbox() {
-            amount = amount.min(self.available(e) / p.price_per_kwh);
+            amount = amount.min(e.balance() / p.price_per_kwh);
             if amount <= 0. {
                 return Err("Zum Laden erst zu Fuß Schnee räumen".into());
             }
+            e.pay_vehicle(amount * p.price_per_kwh)?;
             self.charge_cost += amount * p.price_per_kwh;
         }
         self.battery[i] = (self.battery[i] + amount).min(p.capacity_kwh);

@@ -628,15 +628,7 @@ fn pilot_control(
                 play.shop_cursor = (play.shop_cursor + count - 1) % count;
             }
             if keys.just_pressed(KeyCode::Enter) {
-                if let Some(f) = fleet.as_ref()
-                    && !play.economy.sandbox()
-                    && !play.economy.is_owned(play.shop_cursor)
-                    && f.funds(&play.economy) < play.economy.tools()[play.shop_cursor].price
-                {
-                    play.status = "Guthaben reicht nicht".into()
-                } else {
-                    action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
-                }
+                action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
             }
         }
         let ready = stream.observers_ready() && world.center.is_some();
@@ -1573,17 +1565,11 @@ fn globe_hud(
     play: Res<GlobePlay>,
     snow: Res<GlobeSnow>,
     mut hud: Single<&mut Text, With<GlobalHud>>,
-    fleet: Option<Res<fleet::Fleet>>,
 ) {
     let balance = if play.economy.sandbox() {
         "Sandbox".into()
     } else {
-        format!(
-            "{:.2} €",
-            fleet
-                .as_ref()
-                .map_or_else(|| play.economy.balance(), |f| f.funds(&play.economy))
-        )
+        format!("{:.2} €", play.economy.balance())
     };
     let loading = if !stream.observers_ready() || !play.snow_ready {
         " | lädt Terrain/Schnee"

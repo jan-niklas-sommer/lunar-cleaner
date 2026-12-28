@@ -1,0 +1,37 @@
+Eisplanet  /  Waldflotte
+
+Für den schnellen Einstieg Probefahrt.cmd öffnen und ins Fenster klicken.
+Mit 5 zum UFO wechseln, dann mit M die Automatik starten. Der Kegel arbeitet
+direkt unter der Untertasse. Nur frischer Schnee gibt Fläche. Die Probefahrt
+schaltet alle Fahrzeuge frei und schreibt keinen Spielstand.
+
+1  Geländewagen mit Kupfer-Doppellinsen
+2  Cessna mit Polarlicht-Prisma
+3  Unimog mit Dampfdiffusor
+4  Hovercraft mit Turbinen-Wärmering
+5  UFO mit senkrechtem Heizstrahl
+
+W und S fahren vorwärts und rückwärts. A und D lenken.
+Leertaste und linke Strg-Taste steuern die Flughöhe.
+Die Cessna braucht zum Abheben Anlauf. Bei wenig Tempo sinkt sie.
+M schaltet von Aus auf Auto, weiter auf Manuell und zurück auf Aus.
+X schaltet die Wärme direkt aus. Zum manuellen Heizen die linke
+Maustaste halten. Bei den ersten vier Fahrzeugen mit der Maus zielen.
+Beim UFO bestimmt allein die Flugposition den Mittelpunkt.
+Mit gehaltener rechter Maustaste umsehen. C setzt die Kamera zurück.
+G öffnet die Garage. Mit den Pfeiltasten auswählen und mit Enter bestätigen.
+F steigt am Fahrzeug ein oder bei geringer Geschwindigkeit am Boden aus.
+L lädt an der Basis. R halten holt das Fahrzeug dorthin zurück.
+Esc schließt die Garage oder gibt die Maus frei. Ein Klick setzt das Spiel fort.
+
+Auf dem Gamepad lenkt der linke Stick, der rechte zielt oder bewegt die
+Kamera. Y wechselt die Betriebsart, RT heizt manuell und das Steuerkreuz
+nach unten schaltet aus. RB und LB steuern die Höhe. Start öffnet die
+Garage, A bestätigt, X wechselt den Sitz. Steuerkreuz hoch lädt.
+Für die Rückkehr zur Basis die Auswahltaste halten.
+
+Fahrzeugkarriere.cmd beginnt zu Fuß. B öffnet den Werkzeugladen.
+Die Garage verkauft die fünf Fahrzeuge nacheinander. Geräte und Antrieb
+brauchen Energie. Das Spiel speichert die Schneefläche, Käufe und Akkus in
+Fahrstand/waldflotte-v1.bin. Nach dem Laden beginnt die Fahrt an der Basis.
+Dieser Einzelspieler-Build liest und ändert keine alten Spielstände.

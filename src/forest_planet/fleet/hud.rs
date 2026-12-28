@@ -547,7 +547,7 @@ pub(super) fn paint(
     let wallet = if play.economy.sandbox() {
         "Freies Spiel".into()
     } else {
-        format!("{:.2} €", f.funds(&play.economy)).replace('.', ",")
+        format!("{:.2} €", play.economy.balance()).replace('.', ",")
     };
     for (k, mut text) in &mut lines {
         let garage = matches!(
