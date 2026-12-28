@@ -959,6 +959,14 @@
       "text": "Confirmed requested `GlobePlay::notice_vehicle_delta(delta,before,stream)` given to slot1 alongside sole `GlobePlay.object_marks` and crate::global_object_frost. Current native entry still no story observer, wrapper retains exact before for future hook; do not claim story migration yet. Keep pilot_control, schedule your exclusive fleet system after native_foot_dispatch (slot1 confirms exact name) before GlobalStreamingRenderSet; no queued foot heat when fleet. Building deform 02b3f449 + icicles 4ebecf9c on Main, native object entry typecheck now green, actual CPU test pending. ObjectMarkSnapshot {revision:u64, entries:Vec<ObjectMarkEntry{id:DecorId,point_m:Vec3,radius_m:f32}>} from play.object_marks.snapshot(); MAX_OBJECT_MARKS=262144. Encode exact f32 bits/stable IDs (typed Vegetation u64 or Building seed/village/slot; never Entity; no roads) with bounded v2 career payload, v1 remains readable. GlobalObjectMarks::from_snapshot(snapshot,known_id) accepts actual seeded validator. Slot5 exposes common public restore helper using same checkpoint rules, will send precise API; until then do not invent or accept unknown IDs.",
       "commit": null,
       "at": "2026-12-28T21:28:27+00:00"
+    },
+    {
+      "id": "kernteam-feb2ba491b7b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Approved shared tree table parser regression corrected and actual fresh fleet stage+strict gate verified 07ec2353; 592 files, 132 originals, 0 Claude, 15 vehicles, 3 icons, 34 WAV, new Homebase GLBs/atlases included. Root launched Lasse separate verified Homebase-specific local candidate; no GPU until playtest done.",
+      "commit": "d5300dfb",
+      "at": "2026-12-28T21:31:21+00:00"
     }
   ],
   "claims": [
@@ -1331,5 +1339,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:28:28+00:00"
+  "reported_at": "2026-12-28T21:31:22+00:00"
 }
