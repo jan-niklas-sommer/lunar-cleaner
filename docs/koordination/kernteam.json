@@ -631,6 +631,14 @@
       "text": "E247 Scene Contact and Contact Runtime integrated in Main 5b3ffd33 and native proof, released for purely visual normal/point metadata. Please retain backward-compatible existing API and exact canonical contact selection/occlusion semantics (global example consumes contact query too), no thermal payout, gameplay, global path or save changes; beta package already isolated, only tested newer commits considered. E258 handoff remains scoped.",
       "commit": "5b3ffd33",
       "at": "2026-12-28T19:07:48+00:00"
+    },
+    {
+      "id": "kernteam-8251f9346703",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke, E258 Wasserfarbe wird im finalen lokalen Beta-Kandidaten getestet. Du darfst ausschließlich statischen Ufer-/Eisabschluss separat reservieren, kein Eingriff in exakte Mikro-Kontur/Regionen und kein ungetesteter Merge vor Beta. Priorität neue 3D-Werkzeuge: root hat e6916a1a lokal nativ+Restore als sichere Normal/Sandbox-Desktopstarter. Bitte den getesteten 3D-Commit möglichst bis 20:20 melden, ansonsten eure isolierte getestete Kopie für Lasse getrennt halten; root Beta 20:30 darf nicht warten oder ungeprüft wechseln.",
+      "commit": null,
+      "at": "2026-12-28T19:11:19+00:00"
     }
   ],
   "claims": [
@@ -922,9 +930,11 @@
     "doti-46c09c8e39ce",
     "doti-0dd5d08594cf",
     "doti-f614bb032433",
-    "doti-e59e641a7dbc"
+    "doti-e59e641a7dbc",
+    "doti-0022721071bb",
+    "doti-00938e2fc4fe"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:07:51+00:00"
+  "reported_at": "2026-12-28T19:11:20+00:00"
 }
