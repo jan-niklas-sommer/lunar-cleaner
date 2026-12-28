@@ -1,10 +1,6 @@
-//! E245 spherical object-frost *read* bridge. The globe's confirmed planetary
-//! FrostSurface currently owns ground cells only; the local preview projects
-//! that mask onto visual objects but has no independent persistent object
-//! authority. This module NEVER creates a local frost ledger, projects an
-//! object contact into a paid ground receipt, or changes model/mesh/shader.
-//! It supplies stable DecorId + actual body/model-space geometry to the
-//! existing frost presentation and to a future confirmed object-state reader.
+//! E245 stable spherical object coating marks and actual-contact/read bridge.
+//! Planetary ground remains the sole paid area ledger. Marks are visual-only
+//! E281 semantics keyed by stable DecorId, never current Entity or world origin.
 use crate::{
     global_decor_render::{
         DecorBaseSlot, DecorBodyPose, DecorCurrentLod, DecorFrostSlot, DecorIdentity, DecorScene,
@@ -17,6 +13,10 @@ use crate::{
     thaw::FrostSurface,
 };
 use bevy::{math::DVec3, mesh::VertexAttributeValues, prelude::*};
+
+#[path = "object_frost_marks.rs"]
+mod object_frost_marks;
+use std::collections::BTreeMap;
 
 const MAX_ANCESTORS: usize = 64;
 pub const MAX_OBJECT_VERTEX_SAMPLES: usize = 262_144;
@@ -74,6 +74,8 @@ pub enum ObjectFrostError {
     Scene(SceneContactError),
     MissingContactGeometry,
     AuthorityChanged,
+    InvalidMark,
+    MarkLimit,
 }
 
 fn hidden(world: &World, e: Entity) -> bool {
@@ -231,6 +233,8 @@ pub struct ObjectFrostSite {
     /// The future object authority may sample a spatial mask here, not the
     /// current mesh vertex index, Entity bits, or whole-object scalar.
     pub model_point: DVec3,
+    /// Object-aligned metres (stable authored pose scale, not render origin).
+    pub object_point_m: Vec3,
     /// Absolute terrain/body coordinate, not current local render origin.
     pub body_point: DVec3,
 }
@@ -320,6 +324,7 @@ fn site_from_pose(
         id: g.id,
         surface: g.surface,
         model_point,
+        object_point_m: (model_point * pose.scale.as_dvec3()).as_vec3(),
         body_point,
     })
 }
@@ -510,9 +515,8 @@ pub fn projected_ground_only(
         .map(ProjectedGroundFrost)
 }
 
-/// Adapter for an eventual shared, confirmed object authority. No such
-/// persistent authority is exposed by current FrostSurface; callers without
-/// this contract must use None, rather than invent a frozen/clear sample.
+/// Shared confirmed object presentation reader. Ground FrostSurface remains
+/// separate; a caller without object authority uses None.
 /// A revision snapshot must remain stable for the entire presentation read.
 pub trait ConfirmedObjectFrostRead {
     fn revision(&self) -> u64;
@@ -610,4 +614,189 @@ pub fn read_visual_mesh(
         revision,
         samples,
     })
+}
+
+// Explicit limits are also checked atomically when decoding checkpoint data.
+// A renderer can choose a smaller work budget; cold/unmarked objects allocate nothing.
+pub const MAX_OBJECT_MARKS: usize = 262_144;
+pub const MAX_MARKS_PER_OBJECT: usize = 1024;
+const MAX_MARK_RADIUS_M: f32 = 128.;
+const MAX_OBJECT_COORD_M: f32 = 4096.;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectMarkEntry {
+    pub id: DecorId,
+    pub point_m: Vec3,
+    pub radius_m: f32,
+}
+/// Exact in-memory checkpoint payload. Encode this with the existing atomic
+/// checkpoint, not a sidecar. Ordered id groups and insertion-order marks
+/// preserve the shared first-match growth rule. No paid area or entity keys.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectMarkSnapshot {
+    pub revision: u64,
+    pub entries: Vec<ObjectMarkEntry>,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectMarkResult {
+    pub outcome: ObjectContactOutcome,
+    pub changed: bool,
+}
+#[derive(Resource, Default)]
+pub struct GlobalObjectMarks {
+    marks: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
+    count: usize,
+    revision: u64,
+}
+fn valid_id(id: DecorId) -> bool {
+    matches!(id, DecorId::Building(_) | DecorId::Vegetation(_))
+}
+fn valid_point(p: Vec3) -> bool {
+    p.is_finite() && p.abs().max_element() <= MAX_OBJECT_COORD_M
+}
+fn valid_radius(r: f32) -> bool {
+    r.is_finite() && r > 0. && r <= MAX_MARK_RADIUS_M
+}
+impl GlobalObjectMarks {
+    pub fn snapshot(&self) -> ObjectMarkSnapshot {
+        ObjectMarkSnapshot {
+            revision: self.revision,
+            entries: self
+                .marks
+                .iter()
+                .flat_map(|(&id, marks)| {
+                    marks
+                        .iter()
+                        .map(move |&(point_m, radius_m)| ObjectMarkEntry {
+                            id,
+                            point_m,
+                            radius_m,
+                        })
+                })
+                .collect(),
+        }
+    }
+    /// Build a replacement before publishing anything. The checkpoint owner
+    /// must validate IDs against the *same* seeded world/layout and invalidate
+    /// presentation on replacement. Reject malformed, unordered or oversized
+    /// input; no partial apply. Caller supplies seeded-world identity validator.
+    pub fn from_snapshot(
+        snapshot: ObjectMarkSnapshot,
+        mut known_id: impl FnMut(DecorId) -> bool,
+    ) -> Result<Self, ObjectFrostError> {
+        if snapshot.entries.len() > MAX_OBJECT_MARKS {
+            return Err(ObjectFrostError::MarkLimit);
+        }
+        if snapshot.revision < snapshot.entries.len() as u64 || snapshot.revision == u64::MAX {
+            return Err(ObjectFrostError::InvalidMark);
+        }
+        let mut result = Self {
+            revision: snapshot.revision,
+            ..Default::default()
+        };
+        let mut last = None;
+        for entry in snapshot.entries {
+            if !valid_id(entry.id)
+                || !valid_point(entry.point_m)
+                || !valid_radius(entry.radius_m)
+                || entry.radius_m < 0.10
+                || last.is_some_and(|id| id > entry.id)
+                || (last != Some(entry.id) && !known_id(entry.id))
+            {
+                return Err(ObjectFrostError::InvalidMark);
+            }
+            last = Some(entry.id);
+            let marks = result.marks.entry(entry.id).or_default();
+            if marks.len() >= MAX_MARKS_PER_OBJECT {
+                return Err(ObjectFrostError::MarkLimit);
+            }
+            if marks
+                .iter()
+                .any(|&(p, _)| p.distance_squared(entry.point_m) < 0.065 * 0.065)
+            {
+                return Err(ObjectFrostError::InvalidMark);
+            }
+            marks.push((entry.point_m, entry.radius_m));
+            result.count += 1;
+        }
+        Ok(result)
+    }
+    pub fn coverage_at(&self, site: &ObjectFrostSite) -> Option<f32> {
+        if !valid_id(site.id) || !valid_point(site.object_point_m) {
+            return None;
+        }
+        Some(object_frost_marks::coverage(
+            self.marks.get(&site.id).map_or(&[], Vec::as_slice),
+            site.object_point_m,
+        ))
+    }
+    /// The caller passes a *consumed* positive tool visual budget from the
+    /// existing runtime cooldown/authority (NOT paid area). Re-resolve the
+    /// actual visible contact now: no mutator accepts arbitrary sites, stale
+    /// Entity tokens, fabricated contacts or projected ground masks. A solid,
+    /// unavailable, hidden or nearer ground remains blocked/unmodified.
+    pub fn confirm_reachable(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        ray: AimRay,
+        ground: GroundWitness,
+        radius_m: f32,
+        visual_budget_m2: f64,
+    ) -> Result<ObjectMarkResult, ObjectFrostError> {
+        if !valid_radius(radius_m) || !visual_budget_m2.is_finite() || visual_budget_m2 <= 0. {
+            return Err(ObjectFrostError::InvalidMark);
+        }
+        let outcome = resolve_object_contact(world, scene, frame, ray, ground)?;
+        let ObjectContactOutcome::Object(hit) = outcome else {
+            return Ok(ObjectMarkResult {
+                outcome,
+                changed: false,
+            });
+        };
+        let point = hit.site.object_point_m;
+        if !valid_id(hit.site.id) || !valid_point(point) {
+            return Err(ObjectFrostError::InvalidMark);
+        }
+        let existing = self.marks.get(&hit.site.id).map_or(&[][..], Vec::as_slice);
+        let Some((same, radius)) =
+            object_frost_marks::growth(existing, point, radius_m, visual_budget_m2)
+        else {
+            return Ok(ObjectMarkResult {
+                outcome,
+                changed: false,
+            });
+        };
+        if same.is_none()
+            && (self.count >= MAX_OBJECT_MARKS || existing.len() >= MAX_MARKS_PER_OBJECT)
+        {
+            return Err(ObjectFrostError::MarkLimit);
+        }
+        let revision = self
+            .revision
+            .checked_add(1)
+            .filter(|v| *v < u64::MAX)
+            .ok_or(ObjectFrostError::MarkLimit)?;
+        let marks = self.marks.entry(hit.site.id).or_default();
+        if let Some(i) = same {
+            marks[i].1 = radius;
+        } else {
+            marks.push((point, radius));
+            self.count += 1;
+        }
+        self.revision = revision;
+        Ok(ObjectMarkResult {
+            outcome,
+            changed: true,
+        })
+    }
+}
+impl ConfirmedObjectFrostRead for GlobalObjectMarks {
+    fn revision(&self) -> u64 {
+        self.revision
+    }
+    fn scalar_at(&self, site: &ObjectFrostSite) -> Option<u8> {
+        self.coverage_at(site).map(|v| (v * 255.).round() as u8)
+    }
 }

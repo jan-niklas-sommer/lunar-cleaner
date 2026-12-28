@@ -1,6 +1,6 @@
 # E245 – Globale Objekt-Frost-Anbindung (CPU-Zwischenstand)
 
-**Status: Adapter, keine native Sicht-/Spielabnahme.** Basis `2fd187cc`, tatsächliche sphärische `DecorId`-Identitäten aus `GlobalDecorRender`, keine Änderung an Doti-/Claude-Dateien, kein neues Modell und keine zweite Frostmaske.
+**Status: Adapter + gemeinsam extrahierte E281-Markensemantik, keine native Sicht-/Spielabnahme.** Basis `2fd187cc`, tatsächliche sphärische `DecorId`-Identitäten aus `GlobalDecorRender`, keine Änderung an Doti-/Claude-Dateien, kein neues Modell und keine zweite Frostmaske.
 
 ## Befund am bestehenden Vertrag
 
@@ -27,3 +27,14 @@ Die vollständige isolierte CPU-Vertragssuite bestand **67/67** (zwei neue Objek
 ## Offen
 
 Keine eigenständige kanonische Objektmasken-/Save-/Koop-Autorität in diesem Paket; keine behauptete Objekt-Schmelzanimation. Globale Bindung des vorhandenen gemeinsamen Frost-Visuals an den Read-Vertrag, tatsächliche abgeleitete Vegetationskappen pro stabilem Besitzer, bestätigte unabhängige Objektwärme und native Vorher/Mitte/Nachher-Bilder mit derselben Kamera bleiben Gate von E245/E247. Bestehende gleichzeitige Doti-Frostkorrekturen behalten ihren eigenen Dateiumfang. Kein Ticketabschluss.
+
+
+## Ergänzung E281/E245: bestätigte Objektmarken
+
+- `object_frost_marks.rs` enthält genau die bisherige E281-Abdeckung (`coat_radius`, Smoothstep), Wiederholschutz und Markenzuwachs. Der lokale `TreeMelt` benutzt diese Funktionen; Pflanzen-ID, Restore, Revision und Dirty-Tiles bleiben unverändert. Kein zweiter Shader oder neuer lokaler Schneezustand.
+- `GlobalObjectMarks` ist die globale, rein visuelle Markensammlung. `confirm_reachable` erwartet einen bereits von der vorhandenen Werkzeug-/Cooldown-Autorität genehmigten **positiven** visuellen Budgetpuls, prüft unmittelbar den gemeinsamen sichtbaren Meshkontakt samt echtem `GroundWitness` erneut und akzeptiert keinen frei erfundenen `ObjectFrostSite` als Mutation. Boden-/Economy-Funktionen werden nicht aufgerufen. `ObjectMarkResult` liefert denselben Kontakt (damit denselben Bodenblocker) und `changed`. Eine korrekt bestätigte Objektmarke zahlt nichts. Fehler dürfen nicht in einen Bodenhit fallthroughen. Der Aufrufer muss echte kanonische Bodenprüfung und bezahlten/autorisierten Puls liefern; die Schnittstelle ersetzt keine Netzwerk- oder Cooldown-Autorität.
+- Gespeichert wird `DecorId` plus lokaler objektorientierter **Meterpunkt** (stabile skalierte Modellkoordinate), nicht `Entity`, aktueller LOD-Vertex oder Floating Origin. Identische E281-Höhenbegrenzung schützt übereinanderliegende Äste. Die bestehende Glättung verändert nur die erzeugte Schichtdicke. `ConfirmedObjectFrostRead` liefert u8; `coverage_at` liefert den gemeinsamen Floatwert für den vorhandenen Presenter. Eine kalte unmarkierte Pflanze benötigt keinerlei Speicher. Kein neuer globaler Raster oder zweiter Flächenledger.
+- `snapshot()` liefert bitgenau erhaltene Vec3/f32-Punkte und Radien, Gruppen in DecorId-Reihenfolge und Markeneinfügereihenfolge. `from_snapshot(snapshot, known_id)` baut eine Ersatzinstanz vollständig vor Veröffentlichung. Maximal 262.144 Marken, 1.024 je Objekt, gültige endliche Koordinaten/Radien, typisierte Objekt-ID, Seed-/Layout-ID-Prüfung durch den kanonischen Checkpoint-Owner, keine doppelten Zentren. Ungültige Eingaben werden als Ganzes abgelehnt. Die Integration gehört in **denselben** atomaren Checkpoint, kein Sidecar. Beim Laden die Präsentation invalidieren, auch wenn die gespeicherte Revision gleich ist.
+- Authored roof GLB und reale Vegetationsquelle sind im CPU-Test; noch kein nativer globaler Einzelpflanzen-Schneekappen-Presenter oder echter Multi-Pflanzen-Dreieckowner mit globalem DecorId. Daher wird ein nacktes Baum-GLB weiterhin absichtlich als Kontakt abgewiesen. Die reale Bedeckungs-/Geometrieintegration, globaler Checkpoint und Coop-Autorität bleiben offene Gates. Kein Ticketabschluss.
+
+Gezielter aktueller CPU-Lauf: **2/2** echte GLB-Verträge, Dachtreffer 0,250000 m, Rebasefehler 0,00000104 m, unveränderte Objekt-ID und exakter Marken-Snapshot bei Restore/Revisit, isolierte Nachbar-/Höhenabdeckung, kein erneuter Markenzuwachs bei gesättigtem Treffer, ungültige Bodenwitness/Nullbudget/Snapshot und nackter Baumkontakt abgewiesen.

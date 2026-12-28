@@ -233,6 +233,7 @@ mod object_tests {
                     ..default()
                 },
                 &support,
+                &terrain,
                 frame,
                 &materials,
                 |_, _, _| Err("roads not requested".into()),
@@ -336,6 +337,19 @@ mod object_tests {
         let q = state.get(world).unwrap();
         resolve_object_contact(world, &q, frame, aim, ground)
     }
+    fn confirm_actual(
+        world: &mut World,
+        marks: &mut GlobalObjectMarks,
+        frame: LocalFrame,
+        aim: AimRay,
+        ground: GroundWitness,
+        radius: f32,
+        budget: f64,
+    ) -> Result<ObjectMarkResult, ObjectFrostError> {
+        let mut state = SystemState::<SceneContactQuery>::new(world);
+        let q = state.get(world).unwrap();
+        marks.confirm_reachable(world, &q, frame, aim, ground, radius, budget)
+    }
     fn match_object(out: ObjectContactOutcome) -> ObjectFrostContact {
         if let ObjectContactOutcome::Object(c) = out {
             c
@@ -382,6 +396,90 @@ mod object_tests {
         );
         assert_eq!(hit.site.id, id);
         assert_eq!(hit.site.surface, ObjectSurface::BuildingShell);
+        let mut marks = GlobalObjectMarks::default();
+        assert!(
+            confirm_actual(
+                f.app.world_mut(),
+                &mut marks,
+                f.frame,
+                aim,
+                GroundWitness::Unknown,
+                0.2,
+                0.2
+            )
+            .is_err()
+        );
+        assert!(
+            confirm_actual(
+                f.app.world_mut(),
+                &mut marks,
+                f.frame,
+                aim,
+                GroundWitness::Miss,
+                0.2,
+                0.
+            )
+            .is_err()
+        );
+        assert!(marks.snapshot().entries.is_empty());
+        let marked = confirm_actual(
+            f.app.world_mut(),
+            &mut marks,
+            f.frame,
+            aim,
+            GroundWitness::Miss,
+            0.2,
+            0.2,
+        )
+        .unwrap();
+        assert!(marked.changed);
+        assert_eq!(marks.coverage_at(&hit.site), Some(0.));
+        assert_eq!(
+            confirmed_sample(Some(&marks), &hit.site)
+                .unwrap()
+                .unwrap()
+                .scalar,
+            0
+        );
+        let far_point = ObjectFrostSite {
+            object_point_m: hit.site.object_point_m + Vec3::Y,
+            ..hit.site
+        };
+        let other = ObjectFrostSite {
+            id: f.tree.id(),
+            ..hit.site
+        };
+        assert_eq!(marks.coverage_at(&far_point), Some(1.));
+        assert_eq!(marks.coverage_at(&other), Some(1.));
+        let snapshot = marks.snapshot();
+        assert!(
+            !confirm_actual(
+                f.app.world_mut(),
+                &mut marks,
+                f.frame,
+                aim,
+                GroundWitness::Miss,
+                0.2,
+                0.2
+            )
+            .unwrap()
+            .changed
+        );
+        assert_eq!(marks.snapshot(), snapshot);
+        let restored =
+            GlobalObjectMarks::from_snapshot(snapshot.clone(), |candidate| candidate == id)
+                .unwrap();
+        assert_eq!(restored.snapshot(), snapshot);
+        assert_eq!(restored.coverage_at(&hit.site), Some(0.));
+        assert!(GlobalObjectMarks::from_snapshot(snapshot.clone(), |_| false).is_err());
+        let mut invalid = snapshot.clone();
+        invalid.entries[0].point_m.x = f32::NAN;
+        assert!(GlobalObjectMarks::from_snapshot(invalid, |_| true).is_err());
+        let mut invalid = snapshot.clone();
+        invalid.entries.push(invalid.entries[0].clone());
+        invalid.revision += 1;
+        assert!(GlobalObjectMarks::from_snapshot(invalid, |_| true).is_err());
+
         assert!((hit.distance_m - 0.25).abs() < 0.005);
         assert!(
             ObjectContactOutcome::Object(hit)
@@ -445,6 +543,9 @@ mod object_tests {
         assert_eq!(hit2.site.id, id);
         assert!(hit2.site.model_point.distance(hit.site.model_point) < 2e-4);
         assert!(hit2.site.body_point.distance(hit.site.body_point) < 2e-4);
+        assert_eq!(marks.coverage_at(&hit2.site), Some(0.));
+        assert_eq!(restored.coverage_at(&hit2.site), Some(0.));
+
         // Real authored LOD1 roof primitive replaces the old token while the
         // stable DecorFrostSlot and DecorId stay unchanged.
         let mut next = f.building.clone();
@@ -457,6 +558,7 @@ mod object_tests {
                     ..default()
                 },
                 &f.support,
+                &f.terrain,
                 frame2,
                 &f.materials,
                 |_, _, _| Err("roads not requested".into()),
@@ -486,6 +588,12 @@ mod object_tests {
         );
         assert_eq!(h1.site.id, id);
         assert_eq!(h1.geometry.lod, DecorLod::Lod1);
+        let mut budget = count1;
+        let live_read =
+            read_visual_mesh(f.app.world(), m1, frame2, Some(&marks), &mut budget).unwrap();
+        assert_eq!(live_read.revision, Some(snapshot.revision));
+        assert!(live_read.samples.iter().all(Option::is_some));
+
         assert_eq!(confirmed_sample(None, &h1.site).unwrap(), None);
         f.render
             .apply(
@@ -495,6 +603,7 @@ mod object_tests {
                     ..default()
                 },
                 &f.support,
+                &f.terrain,
                 frame2,
                 &f.materials,
                 |_, _, _| Err("roads not requested".into()),
@@ -509,6 +618,7 @@ mod object_tests {
                     ..default()
                 },
                 &f.support,
+                &f.terrain,
                 frame2,
                 &f.materials,
                 |_, _, _| Err("roads not requested".into()),
@@ -531,9 +641,12 @@ mod object_tests {
         );
         assert_eq!(h2.site.id, id);
         assert!(h2.site.model_point.distance(h1.site.model_point) < 1e-5);
+        assert_eq!(marks.coverage_at(&h2.site), marks.coverage_at(&h1.site));
+        assert_eq!(marks.snapshot(), snapshot);
+
         assert_eq!(frost.snapshot(), before);
         println!(
-            "E245_REAL_ROOF model={} vertices_lod0={count} vertices_lod1={count1} hit_m={:.6} rebase_error_m={:.8} stable_id_revisit=true independent_authority=unavailable",
+            "E245_REAL_ROOF model={} vertices_lod0={count} vertices_lod1={count1} hit_m={:.6} rebase_error_m={:.8} stable_id_revisit=true marks_roundtrip=true",
             f.app.world().get::<Name>(sc2).unwrap(),
             hit.distance_m,
             hit2.site.body_point.distance(hit.site.body_point)
@@ -577,6 +690,20 @@ mod object_tests {
             actual_contact(f.app.world_mut(), f.frame, aim, GroundWitness::Miss).unwrap_err(),
             ObjectFrostError::UnregisteredGeometry
         );
+        let mut marks = GlobalObjectMarks::default();
+        assert!(
+            confirm_actual(
+                f.app.world_mut(),
+                &mut marks,
+                f.frame,
+                aim,
+                GroundWitness::Miss,
+                0.2,
+                0.2
+            )
+            .is_err()
+        );
+        assert!(marks.snapshot().entries.is_empty());
         println!(
             "E245_REAL_TREE model={} vertices={count} stable_id={id:?} object_frost_slot=false authority=unavailable",
             f.app.world().get::<Name>(sc).unwrap()

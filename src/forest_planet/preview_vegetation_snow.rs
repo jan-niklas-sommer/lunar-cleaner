@@ -22,6 +22,10 @@ use std::{
     sync::Arc,
 };
 
+#[path = "object_frost_marks.rs"]
+mod object_frost_marks;
+use object_frost_marks::coat_radius;
+
 const TILE_M: f32 = 24.0;
 /// Work per frame in units of a distant plant. Near levels carry far more faces.
 pub(crate) const WORK_PER_FRAME: usize = 16;
@@ -46,10 +50,6 @@ pub struct TreeMelt {
 
 pub fn is_tree(id: u64) -> bool {
     id >> 48 == 0xE281
-}
-
-fn coat_radius(r: f32) -> Vec3 {
-    Vec3::new(r, r.min(0.42), r)
 }
 
 impl TreeMelt {
@@ -80,54 +80,33 @@ impl TreeMelt {
         let Some(marks) = self.marks.get(&id) else {
             return 1.;
         };
-        let mut amount = 1f32;
-        for &(p, r) in marks {
-            let d = ((point - p) / coat_radius(r)).length();
-            let t = ((d - 0.65) / 0.35).clamp(0., 1.);
-            amount = amount.min(t * t * (3. - 2. * t));
-            if amount == 0. {
-                break;
-            }
-        }
-        amount
+        object_frost_marks::coverage(marks, point)
     }
 
     pub fn can_heat(&self, id: u64, point: Vec3, radius: f32) -> bool {
-        if !is_tree(id) || !radius.is_finite() || radius <= 0. || !point.is_finite() {
-            return false;
-        }
-        // The visible skin can retreat by the thickness of a cap. Keep
-        // repeated hits on its exposed support from starting over.
-        let limit = radius.max(0.10);
-        !self.marks.get(&id).is_some_and(|marks| {
-            marks.iter().any(|&(p, r)| {
-                r >= limit && ((point - p) / coat_radius(r)).length_squared() <= 0.65 * 0.65
-            })
-        })
+        is_tree(id)
+            && object_frost_marks::can_heat(
+                self.marks.get(&id).map_or(&[], Vec::as_slice),
+                point,
+                radius,
+            )
     }
 
     /// Call once per accepted tool pulse, including a real hit above an
     /// already paid XZ cell. This may change paint only, never the ledger.
     pub fn confirm(&mut self, id: u64, point: Vec3, radius: f32, area: f64) -> bool {
-        if !self.can_heat(id, point, radius) || !area.is_finite() || area < 0. {
+        if !is_tree(id) {
             return false;
         }
-        let limit = radius.max(0.10);
-        let marks = self.marks.entry(id).or_default();
-        let same = marks
-            .iter()
-            .position(|&(p, _)| p.distance_squared(point) < 0.065 * 0.065);
-        let old = same.map_or(0., |i| marks[i].1);
-        let radius = if area == 0. {
-            limit
-        } else {
-            (old * old + (area / std::f64::consts::PI) as f32)
-                .sqrt()
-                .clamp(0.10, limit)
+        let Some((same, radius)) = object_frost_marks::growth(
+            self.marks.get(&id).map_or(&[], Vec::as_slice),
+            point,
+            radius,
+            area,
+        ) else {
+            return false;
         };
-        if radius <= old {
-            return false;
-        }
+        let marks = self.marks.entry(id).or_default();
         if let Some(i) = same {
             marks[i].1 = radius;
         } else {
