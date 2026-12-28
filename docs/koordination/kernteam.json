@@ -855,6 +855,14 @@
       "text": "Scene frost and guest object read adapter integrated; 67/67 actual authored scene/cap/marks CPU, 3/3 exact object snapshot/delta/rejoin CPU; actual global building deformation, guest wire and native binding remain open.",
       "commit": "ad68d228",
       "at": "2026-12-28T21:08:00+00:00"
+    },
+    {
+      "id": "kernteam-5a8bec2b69c2",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Tested one-stream decor bridge 1/1 (16 original scene roots, 7 actual steps, 77 chunks, actual road/habitat, stable rebase); approved provenance audit verified 44/44 owner source, old wrong picks, fresh exact 132 files. Actual entry binding next.",
+      "commit": "74f7a7ca",
+      "at": "2026-12-28T21:09:01+00:00"
     }
   ],
   "claims": [
@@ -942,14 +950,14 @@
     },
     {
       "task": "E247-UNIFIED-ENTRY",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Root native integration underway; existing adapter source ready; dedicated root branch, no agent slot required",
-      "updated": "2026-12-28T20:23:39+00:00"
+      "note": "Bind tested existing-stream decor bridge in actual fleet-capable global playable entry; no duplicate renderer or manual respawn; keep fleet compatibility and root source",
+      "updated": "2026-12-28T21:08:59+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1081,26 +1089,26 @@
     },
     {
       "task": "E244-APPROVED-NATURE-PROVENANCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/test_forest_approved_nature.py",
         "docs/abnahme/E244-approved-nature-provenance.md"
       ],
-      "note": "Read-only provenance audit and CPU/Python verification of actual selected overnight-approved trees/vegetation vs staged alias GLB bytes, no art or shared staging edits",
-      "updated": "2026-12-28T21:00:41+00:00"
+      "note": "Owner gallery/source 44/44 exact; old stages 0/132 approved selected; fresh fix 132/132 actual approved and 0 Claude; combined source gate pending",
+      "updated": "2026-12-28T21:08:57+00:00"
     },
     {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_bridge.rs",
         "examples/forest_global_decor_bridge_cpu.rs",
         "docs/abnahme/E244-global-decor-bridge.md"
       ],
-      "note": "Adapter for existing global playable fleet renderer GlobalStreamRender; stable GlobalDecorRuntime selection/activation, scene readiness and caller joined road/habitat key, no second stream/renderer and no global entry edits",
-      "updated": "2026-12-28T21:01:19+00:00"
+      "note": "1/1 actual CPU/ECS 16 real GLB roots, 7 steps, 77 chunks, joined road/habitat and exact rebase; global entry binding next",
+      "updated": "2026-12-28T21:08:55+00:00"
     },
     {
       "task": "E244-APPROVED-NATURE-FIX",
@@ -1209,5 +1217,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:08:04+00:00"
+  "reported_at": "2026-12-28T21:09:02+00:00"
 }
