@@ -95,7 +95,7 @@ fn actual_cozy_readout_and_asset_decode() {
     assert!(heat.newly_thawed_m2() > 0.0);
     let after = read(&economy, &frost, false);
     assert_ne!(after.next_goal, initial.next_goal);
-    assert_ne!(after.scan, initial.scan);
+    assert!(after.scan != initial.scan);
     let vehicle = read(&economy, &frost, true);
     assert!(
         vehicle.wallet.is_none()
