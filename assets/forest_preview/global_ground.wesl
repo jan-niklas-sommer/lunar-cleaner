@@ -1,0 +1,102 @@
+import bevy_pbr::render::{
+    pbr_fragment::pbr_input_from_standard_material,
+    pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing},
+    forward_io::{VertexOutput, FragmentOutput},
+};
+import bevy_pbr::decal::clustered::apply_decals;
+
+import package::forest_preview::ground_brush::{Cover, footprint, pigment, colour, relief};
+
+@group(constants::MATERIAL_BIND_GROUP) @binding(102) var habitat: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var lookup: sampler;
+@group(constants::MATERIAL_BIND_GROUP) @binding(104) var<uniform> chart: mat3x3<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(105) var<uniform> lake_radius: f32;
+
+// These axes rotate the large colour masses away from both the cube
+// tessellation and the three projections of the small painted marks.
+fn field(p: vec3<f32>) -> f32 {
+    let a = sin(p + sin(p.zxy*1.67 + p.yzx*0.52));
+    return 0.5 + dot(a,vec3<f32>(0.225,0.158,0.117));
+}
+
+@fragment
+fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
+    var surface = in;
+    surface.color = vec4<f32>(1.0);
+    var input = pbr_input_from_standard_material(surface, is_front);
+    let p = vec3<f32>(in.uv, in.uv_b.x);
+    let q = chart * p;
+    let offset = q.xy/max(1.0,q.z);
+    let habitat_fade = 1.0-smoothstep(0.35,0.48,max(abs(offset.x),abs(offset.y)));
+    let anchor = textureSampleLevel(habitat,lookup,offset+vec2<f32>(0.5),0.0)*habitat_fade;
+
+    let t = vec3<f32>(dot(p,vec3<f32>(0.61,-0.74,0.28)),
+        dot(p,vec3<f32>(0.76,0.40,-0.53)),dot(p,vec3<f32>(0.29,0.54,0.79)));
+    let broad = field(t*0.217);
+    let clumps = field(t*0.96 + 1.74*broad);
+    let tussock = field(t*4.67 + 2.1*clumps);
+    let fleck = field(t*12.23);
+    let moisture = field(t.zyx*0.47+2.7);
+    let moss = max(smoothstep(0.06,0.66,anchor.g),smoothstep(0.40,0.81,moisture)*0.78);
+    let leaves = max(smoothstep(0.01,0.68,anchor.r),smoothstep(0.61,0.86,clumps)*0.46)*(1.0-0.64*moss);
+    let rock = smoothstep(0.05,0.27,-1.0-in.uv_b.y);
+    let edge = 0.14+(clumps-0.5)*0.21+(tussock-0.5)*0.18+(fleck-0.5)*0.09;
+    let road = smoothstep(0.004,max(0.075,edge*2.0),in.uv_b.y);
+    let tracks = 1.0-smoothstep(0.035,0.225,abs(in.uv_b.y-0.46+0.07*(clumps-0.5)));
+    let ridge = smoothstep(0.72,0.95,in.uv_b.y)*smoothstep(0.39,0.76,clumps);
+    let gravel = 0.14+0.48*smoothstep(0.36,0.81,tussock);
+    let clay = smoothstep(0.18,0.72,broad*0.65+clumps*0.35);
+
+    // Keep an irregular bank even across large distant triangles. Redistribute
+    // sediment at reed roots, without moving the clipped lake surface.
+    let fringe = dot(in.color,vec4<f32>(1.0));
+    let bank = mix(in.color,vec4<f32>(0.04,0.04,0.26,0.66)*fringe,anchor.a*0.84)
+        * (1.0+(tussock-0.5)*(1.0-fringe)*1.12);
+    let land = max(0.0,1.0-dot(bank,vec4<f32>(1.0)));
+    let dry = land*(1.0-rock);
+    let grass = dry*(1.0-road);
+    let plants = vec3<f32>((1.0-leaves)*(1.0-moss),leaves,(1.0-leaves)*moss);
+    let dirt = vec3<f32>((1.0-gravel)*(1.0-clay),(1.0-gravel)*clay,gravel);
+    let w = Cover(plants*grass,dirt*(dry*road),land*rock,bank);
+
+    // Derivatives stay outside divergent sampling. Smooth directional weights
+    // are independent of chunk identity, camera up and the pole convention.
+    let a = footprint(p.yz);
+    let b = footprint(p.zx);
+    let c = footprint(p.xy);
+    let bias = smoothstep(vec3<f32>(0.37),vec3<f32>(0.9),abs(normalize(p)));
+    let power = bias*bias*bias*bias;
+    let axis = power*power / dot(power,power);
+    let sample = pigment(a,w,axis.x) + pigment(b,w,axis.y) + pigment(c,w,axis.z);
+    // Compensate for variance lost by blending several independent projections.
+    let contrast = 1.17 * inverseSqrt(dot(axis,axis));
+    let paint = vec4<f32>(vec3<f32>(0.502)+(sample.rgb-vec3<f32>(0.502))*contrast,sample.a);
+    let meadow = mix(vec3<f32>(0.058,0.125,0.031),vec3<f32>(0.257,0.388,0.083),
+        smoothstep(0.17,0.89,broad*0.46+clumps*0.35+tussock*0.19));
+    let green = mix(meadow,vec3<f32>(0.053,0.124,0.034),moss);
+    let humus = mix(green,vec3<f32>(0.195,0.112,0.042),leaves);
+    let ochre = mix(vec3<f32>(0.232,0.114,0.04),vec3<f32>(0.485,0.288,0.113),
+        0.63*broad+0.37*clumps);
+    let packed = mix(ochre,vec3<f32>(0.15,0.079,0.031),tracks*(0.29+0.27*moisture));
+    let stones = smoothstep(0.72,0.94,fleck)*smoothstep(0.48,0.87,tussock)*0.36;
+    let trail = mix(mix(packed,vec3<f32>(0.67,0.52,0.31),stones*0.57),green,ridge*0.46);
+    let ground = mix(humus,trail,road)*(0.88+0.24*fleck)*(1.0-0.31*anchor.b);
+    let base = mix(ground,vec3<f32>(0.28,0.25,0.19),rock)*land
+        + vec3<f32>(0.258,0.234,0.207)*bank.x + vec3<f32>(0.53,0.38,0.20)*bank.y
+        + vec3<f32>(0.074,0.050,0.039)*bank.z + vec3<f32>(0.105,0.085,0.032)*bank.w;
+    // Static silt, minerals and organic deposits follow the actual bed.
+    // No water surface displacement, extra shoreline or gameplay wetness.
+    let depth = lake_radius-length(p);
+    let margin = min(1.0,fringe*1.6);
+    let silt = margin*(1.0-smoothstep(0.012,0.19,abs(depth+0.035*clumps)));
+    let shallow = margin*smoothstep(-0.02,0.17,depth);
+    let bed = mix(base,base*vec3<f32>(0.50,0.73,0.79),shallow);
+    let shore = bed * (1.0-(0.22+0.19*tussock)*silt-0.18*anchor.a*margin);
+    input.material.base_color = colour(shore,paint);
+    input.material.perceptual_roughness = paint.a;
+    input.N = relief(in.world_position.xyz,input.N,paint.b);
+    apply_decals(&input);
+    var out: FragmentOutput;
+    out.color = main_pass_post_lighting_processing(input,apply_pbr_lighting(input));
+    return out;
+}

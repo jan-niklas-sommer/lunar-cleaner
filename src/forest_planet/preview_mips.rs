@@ -184,7 +184,9 @@ fn prepare(
         if sampler.compare.is_none() {
             sampler.anisotropy_clamp = 4;
         }
-        if std::env::var_os("FOREST_REVIEW_ROUTE").is_some() {
+        if std::env::var_os("FOREST_REVIEW_ROUTE").is_some()
+            || std::env::var_os("FOREST_GLOBAL_PROOF").is_some()
+        {
             println!("PREPARED {path} {levels} {size} {kind:?}");
         }
         info!("COZY_TEXTURE_MIPS {path}: {levels} levels ({size}..1), {kind:?}");

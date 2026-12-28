@@ -103,6 +103,8 @@ def main():
                 targets[row['GLB']][row['material']] = 'factor'
             elif row['source'] == 'maps' and float(row['stretch4_pct']) > 3:
                 targets[row['GLB']][row['material']] = 'UV>4'
+    if not targets:
+        raise ValueError('No traced audit targets. Run audit.py with a native model log first.')
     angles = [(0, .35, -1), (1, .35, 0), (0, .35, 1), (-1, .35, 0), (.1, 1, -.1)]
     with (OUT/'exposure.tsv').open('w', encoding='utf8', newline='') as f:
         out = csv.writer(f, delimiter='\t', lineterminator='\n')

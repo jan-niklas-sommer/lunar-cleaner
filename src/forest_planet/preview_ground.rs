@@ -5,6 +5,10 @@
 use crate::{
     HALF, Patch, Player,
     preview_layout::{path_distance, path_width},
+    preview_micro_contour::{
+        ContourChart, ContourCorner, ContourError, ContourMesh, ContourSupport, build_micro_contour,
+    },
+    thaw::FrostCell,
 };
 use bevy::{
     asset::RenderAssetUsages,
@@ -37,8 +41,8 @@ const COLOUR_INTERVAL: f32 = 1.0 / 30.0;
 // search per pixel; the material itself is evaluated at full pixel density.
 const EARTH_TEX_SIDE: usize = 2048;
 const ROAD_FIELD_SIDE: usize = 2 * CELLS + 1;
-// Sparse local visual subdivision only. The 1m immutable earth quad remains
-// untouched; one refined snow quad uses 40x40 sub-quads at 2.5cm spacing.
+// The former 2.5cm local visual grid is retained for regression comparisons
+// and conservative dirty padding; native refined uploads use exact contours.
 const MICRO_STEPS: usize = 40;
 const MICRO_STEP: f32 = STEP_M / MICRO_STEPS as f32;
 const MICRO_SIDE: usize = MICRO_STEPS + 1;
@@ -970,14 +974,325 @@ fn micro_vertex(
     }
 }
 
+fn contour_chart(patch: &Patch) -> ContourChart {
+    ContourChart {
+        up: patch.up,
+        east: patch.east,
+        south: patch.south,
+        radius: patch.mask.radius_m(),
+    }
+}
+fn contour_weights(key: MicroKey, point: Vec2) -> [f32; 4] {
+    let q = ((point - key_origin(key)) / STEP_M).clamp(Vec2::ZERO, Vec2::ONE);
+    if q.x + q.y <= 1. {
+        [1. - q.x - q.y, q.x, q.y, 0.]
+    } else {
+        [0., 1. - q.y, 1. - q.x, q.x + q.y - 1.]
+    }
+}
+fn contour_support(
+    key: MicroKey,
+    corners: &[MicroCorner; 4],
+    coarse: &[VisualFrost; 4],
+    edges: [bool; 4],
+) -> ContourSupport {
+    ContourSupport {
+        min: key_origin(key).as_dvec2(),
+        side: STEP_M as f64,
+        corners: std::array::from_fn(|i| ContourCorner {
+            base: corners[i].base,
+            normal: corners[i].normal,
+            colour: corners[i].winter,
+            coarse_top: Vec3::from_array(snow_position(
+                corners[i].base.to_array(),
+                corners[i].normal.to_array(),
+                coarse[i].uploaded,
+            )),
+        }),
+        coarse_edges: edges,
+        nominal_depth: SNOW_DEPTH_M,
+    }
+}
+// The contour helper deliberately emits opaque vertex colour. Preserve the
+// existing hydrostatic lakebed/shore mask from the exact same fixed triangle;
+// otherwise a refined submerged earth quad would become an opaque white cap.
+fn restore_contour_alpha(key: MicroKey, corners: &[MicroCorner; 4], mesh: &mut ContourMesh) {
+    for (colour, uv) in mesh.colours.iter_mut().zip(&mesh.uv) {
+        let w = contour_weights(key, Vec2::from_array(*uv) * 4.);
+        colour[3] = weighted_vec4(corners.map(|c| c.winter), w).w.clamp(0., 1.);
+    }
+}
+// Smooth *height* in still-covered polygons, never their certified-clear
+// footprint. Low canonical cells influence nearby opaque tops only; exact
+// zero polygons remain omitted. This replaces the helper's vertical 15cm
+// skirts by a short continuous bevel with matching cross-cell depth.
+const BEVEL_WIDTH: f32 = SNOW_DEPTH_M;
+const BEVEL_MAX_EDGE: f32 = 0.045;
+struct BevelCell {
+    quad: [Vec2; 4],
+    depth: f32,
+}
+#[derive(Default)]
+struct BevelField {
+    cells: Vec<BevelCell>,
+    bins: BTreeMap<(i32, i32), Vec<usize>>,
+}
+fn bevel_bin(p: Vec2) -> (i32, i32) {
+    let q = (p / BEVEL_WIDTH).floor().as_ivec2();
+    (q.x, q.y)
+}
+fn quad_distance(p: Vec2, q: &[Vec2; 4]) -> f32 {
+    let mut positive = true;
+    let mut negative = true;
+    let mut distance = f32::INFINITY;
+    for i in 0..4 {
+        let a = q[i];
+        let b = q[(i + 1) % 4];
+        let d = b - a;
+        let side = d.perp_dot(p - a);
+        positive &= side >= -1e-8;
+        negative &= side <= 1e-8;
+        let t = ((p - a).dot(d) / d.length_squared().max(1e-20)).clamp(0., 1.);
+        distance = distance.min(p.distance(a + d * t));
+    }
+    if positive || negative { 0. } else { distance }
+}
+impl BevelField {
+    fn new(patch: &Patch, cells: &BTreeMap<MicroKey, MicroSnow>) -> Self {
+        let mut shown = BTreeMap::<FrostCell, u8>::new();
+        for cell in cells.values() {
+            for (&id, state) in &cell.frost {
+                let v = state.uploaded.max(patch.mask.frost_cell(id).unwrap_or(255));
+                shown
+                    .entry(id)
+                    .and_modify(|old| *old = (*old).min(v))
+                    .or_insert(v);
+            }
+        }
+        let chart = contour_chart(patch);
+        let n = patch.mask.face_resolution();
+        let uv = |x: u32| -1. + 2. * x as f64 / n as f64;
+        let mut result = Self::default();
+        for (&id, &depth) in &shown {
+            if depth == 255 {
+                continue;
+            }
+            // A uniform interior low cell has no boundary needing a bevel.
+            // Face edges stay included so cube seam samples share one field.
+            let interior = id.x > 0
+                && id.y > 0
+                && id.x + 1 < n
+                && id.y + 1 < n
+                && [
+                    (id.x - 1, id.y),
+                    (id.x + 1, id.y),
+                    (id.x, id.y - 1),
+                    (id.x, id.y + 1),
+                ]
+                .into_iter()
+                .all(|(x, y)| {
+                    shown.get(&FrostCell {
+                        face: id.face,
+                        x,
+                        y,
+                    }) == Some(&depth)
+                });
+            if interior {
+                continue;
+            }
+            let quad = [
+                (id.x, id.y),
+                (id.x + 1, id.y),
+                (id.x + 1, id.y + 1),
+                (id.x, id.y + 1),
+            ]
+            .map(|(x, y)| {
+                let d = id.face.direction(uv(x), uv(y));
+                let f = chart.radius / d.dot(chart.up);
+                Vec2::new(
+                    (d.dot(chart.east) * f) as f32,
+                    (d.dot(chart.south) * f) as f32,
+                )
+            });
+            let lo = quad
+                .iter()
+                .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p))
+                - Vec2::splat(BEVEL_WIDTH);
+            let hi = quad
+                .iter()
+                .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p))
+                + Vec2::splat(BEVEL_WIDTH);
+            let (x0, y0) = bevel_bin(lo);
+            let (x1, y1) = bevel_bin(hi);
+            let i = result.cells.len();
+            result.cells.push(BevelCell {
+                quad,
+                depth: depth as f32 / 255.,
+            });
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    result.bins.entry((x, y)).or_default().push(i);
+                }
+            }
+        }
+        result
+    }
+    fn height(&self, p: Vec2, nominal: f32) -> f32 {
+        let mut height = nominal;
+        for &i in self.bins.get(&bevel_bin(p)).into_iter().flatten() {
+            let c = &self.cells[i];
+            if c.depth >= height {
+                continue;
+            }
+            let d = quad_distance(p, &c.quad);
+            let t = smooth(0., BEVEL_WIDTH, d);
+            height = height.min(c.depth + (1. - c.depth) * t);
+        }
+        height
+    }
+}
+fn bevel_contour(
+    cell: &MicroSnow,
+    patch: &Patch,
+    field: &BevelField,
+    geometry: ContourMesh,
+) -> Result<ContourMesh, ContourError> {
+    if geometry.indices.is_empty() {
+        return Ok(geometry);
+    }
+    let mut out = ContourMesh {
+        clear_planar_m2: geometry.clear_planar_m2,
+        covered_planar_m2: geometry.covered_planar_m2,
+        scanned_cells: geometry.scanned_cells,
+        rectangles: geometry.rectangles,
+        ..Default::default()
+    };
+    let min = key_origin(cell.key);
+    let xy = |i: u32| Vec2::from_array(geometry.uv[i as usize]) * 4.;
+    let surface_normal = |p: Vec2| {
+        weighted_vec3(cell.corners.map(|c| c.normal), contour_weights(cell.key, p))
+            .normalize_or_zero()
+    };
+    let coarse_edge = |p: Vec2| {
+        let q = p - min;
+        (cell.edges[0] && q.x.abs() < 1e-5)
+            || (cell.edges[1] && (q.x - STEP_M).abs() < 1e-5)
+            || (cell.edges[2] && q.y.abs() < 1e-5)
+            || (cell.edges[3] && (q.y - STEP_M).abs() < 1e-5)
+    };
+    let mut emit = |points: [Vec2; 3], depth: f32| -> Result<(), ContourError> {
+        if out.positions.len() > 262_141 {
+            return Err(ContourError::WorkLimit);
+        }
+        let first = out.positions.len() as u32;
+        let mut xyz = [Vec3::ZERO; 3];
+        let mut base_normals = [Vec3::ZERO; 3];
+        for (i, p) in points.into_iter().enumerate() {
+            let w = contour_weights(cell.key, p);
+            let normal = surface_normal(p);
+            base_normals[i] = normal;
+            let base = weighted_vec3(cell.corners.map(|c| c.base), w);
+            let pos = if coarse_edge(p) {
+                weighted_vec3(
+                    std::array::from_fn(|j| {
+                        cell.corners[j].base
+                            + cell.corners[j].normal
+                                * (SNOW_DEPTH_M * cell.coarse[j].uploaded as f32 / 255.)
+                    }),
+                    w,
+                )
+            } else {
+                base + normal * (SNOW_DEPTH_M * field.height(p, depth))
+            };
+            xyz[i] = pos;
+            out.positions.push(pos.to_array());
+            out.colours
+                .push(weighted_vec4(cell.corners.map(|c| c.winter), w).to_array());
+            out.uv.push((p * 0.25).to_array());
+        }
+        let face = (xyz[1] - xyz[0]).cross(xyz[2] - xyz[0]).normalize_or_zero();
+        // Keep the smooth underlying normal on uniform snow; the bevel's
+        // actual geometric slope receives a softly blended lighting normal.
+        for n in base_normals {
+            out.normals.push((n + face).normalize_or_zero().to_array());
+        }
+        out.indices.extend([first, first + 1, first + 2]);
+        Ok(())
+    };
+    for tri in geometry.indices.chunks_exact(3) {
+        let ps = [xy(tri[0]), xy(tri[1]), xy(tri[2])];
+        // The helper's skirts have normals perpendicular to the actual earth
+        // normal, whereas top vertices carry the interpolated earth normal.
+        if tri.iter().any(|&i| {
+            Vec3::from_array(geometry.normals[i as usize]).dot(surface_normal(xy(i))) < 0.7
+        }) {
+            continue;
+        }
+        let center = (ps[0] + ps[1] + ps[2]) / 3.;
+        let id = patch
+            .mask
+            .cell_at(patch.direction(center.x, center.y))
+            .unwrap();
+        let depth = cell.frost.get(&id).map_or_else(
+            || patch.mask.frost_cell(id).unwrap_or(255),
+            |v| v.uploaded.max(patch.mask.frost_cell(id).unwrap_or(255)),
+        ) as f32
+            / 255.;
+        // A merged polygon can be very wide. Split only if its bounding box
+        // intersects a low-depth influence bin; untouched snow stays cheap.
+        let influenced = |points: [Vec2; 3]| {
+            let lo = points
+                .iter()
+                .fold(Vec2::splat(f32::INFINITY), |a, &p| a.min(p));
+            let hi = points
+                .iter()
+                .fold(Vec2::splat(f32::NEG_INFINITY), |a, &p| a.max(p));
+            let (x0, y0) = bevel_bin(lo);
+            let (x1, y1) = bevel_bin(hi);
+            (y0..=y1).any(|y| (x0..=x1).any(|x| field.bins.contains_key(&(x, y))))
+        };
+        if !influenced(ps) {
+            emit(ps, depth)?;
+            continue;
+        }
+        let mut stack = vec![(ps, 0u8)];
+        while let Some((p, level)) = stack.pop() {
+            let lengths = [
+                p[0].distance_squared(p[1]),
+                p[1].distance_squared(p[2]),
+                p[2].distance_squared(p[0]),
+            ];
+            let j = (0..3)
+                .max_by(|&a, &b| lengths[a].total_cmp(&lengths[b]))
+                .unwrap();
+            if lengths[j] <= BEVEL_MAX_EDGE * BEVEL_MAX_EDGE || level >= 14 || !influenced(p) {
+                emit(p, depth)?;
+                continue;
+            }
+            let a = j;
+            let b = (j + 1) % 3;
+            let c = (j + 2) % 3;
+            let m = (p[a] + p[b]) * 0.5;
+            stack.push(([p[a], m, p[c]], level + 1));
+            stack.push(([m, p[b], p[c]], level + 1));
+        }
+    }
+    Ok(out)
+}
+
 struct MicroSnow {
     key: MicroKey,
     corners: [MicroCorner; 4],
     coarse: [VisualFrost; 4],
-    frost: Vec<VisualFrost>,
+    // Exact visual samples, keyed by the same cube-cell identity as the
+    // authoritative scalar. Neighbor margins share IDs, not resampled grid
+    // vertex estimates. These bytes cannot confer economic progress.
+    frost: BTreeMap<FrostCell, VisualFrost>,
+    uniform_target: Option<u8>,
     edges: [bool; 4],
     material: Handle<StandardMaterial>,
     rendered: Option<(Entity, Handle<Mesh>)>,
+    published: bool,
     animating: bool,
     dirty: bool,
 }
@@ -988,6 +1303,7 @@ impl MicroSnow {
         ground: &GroundMesh,
         patch: &Patch,
         material: Handle<StandardMaterial>,
+        force_guard: bool,
     ) -> Option<Self> {
         let shell = ground.shell.as_ref()?;
         let ids = corners_for(local);
@@ -997,45 +1313,87 @@ impl MicroSnow {
             winter: Vec4::from_array(ground.palette[i].winter),
         });
         let coarse = ids.map(|i| ground.frost[i]);
-        let mut frost = Vec::with_capacity(MICRO_SIDE * MICRO_SIDE);
-        let mut animating = false;
-        for iz in 0..MICRO_SIDE {
-            for ix in 0..MICRO_SIDE {
-                let w = micro_weights(ix, iz);
-                let old: f32 = coarse.iter().zip(w).map(|(v, w)| v.visible * w).sum();
-                let mut sample = VisualFrost::new(old.round().clamp(0., 255.) as u8);
-                sample.visible = old;
-                sample.set_target(frost_byte(patch, micro_xy(key, ix, iz)));
-                animating |= sample.active();
-                frost.push(sample);
-            }
-        }
-        // Padding can include entirely untouched cells. Don't create a mesh
-        // when there is no subcell detail that coarse corners cannot show.
-        let first = frost[0].target;
-        if frost.iter().all(|v| v.target == first) && coarse.iter().all(|v| v.target == first) {
-            return None;
-        }
-        Some(Self {
+        let mut cell = Self {
             key,
             corners,
             coarse,
-            frost,
-            edges: [true; 4],
+            frost: BTreeMap::new(),
+            uniform_target: None,
+            edges: [false; 4],
             material,
             rendered: None,
-            animating,
+            published: false,
+            animating: false,
             dirty: true,
-        })
+        };
+        if cell.refresh_exact(patch).is_err() {
+            return None;
+        }
+        // Exact cell scan (including the conservative one-cell margin), not
+        // sampled corners: even a tiny cleared patch between old grid vertices
+        // creates a contour. A compatible uniform guard may also be retained.
+        if !force_guard
+            && cell
+                .uniform_target
+                .is_some_and(|first| cell.coarse.iter().all(|v| v.target == first))
+        {
+            return None;
+        }
+        Some(cell)
+    }
+    fn refresh_exact(&mut self, patch: &Patch) -> Result<(), ContourError> {
+        let chart = contour_chart(patch);
+        let support = contour_support(self.key, &self.corners, &self.coarse, [false; 4]);
+        let key = self.key;
+        let coarse = self.coarse;
+        let frost = &mut self.frost;
+        let mut animating = false;
+        let mut first = None;
+        let mut uniform = true;
+        // The helper enumerates exact canonical cells once; its returned
+        // provisional mesh is discarded. Actual publication uses current depth
+        // and real coarse-edge compatibility below.
+        build_micro_contour(&patch.mask, chart, &support, |id, canonical| {
+            if let Some(old) = first {
+                uniform &= old == canonical;
+            } else {
+                first = Some(canonical);
+            }
+            // Fully frozen is represented by omission, just like authority.
+            if canonical == 255 && !frost.contains_key(&id) {
+                return canonical;
+            }
+            let state = frost.entry(id).or_insert_with(|| {
+                let p = patch.mask.cell_direction(id).unwrap();
+                let denom = p.dot(chart.up);
+                let xy = Vec2::new(
+                    (p.dot(chart.east) * chart.radius / denom) as f32,
+                    (p.dot(chart.south) * chart.radius / denom) as f32,
+                );
+                let w = contour_weights(key, xy);
+                let old = coarse
+                    .iter()
+                    .zip(w)
+                    .map(|(v, w)| v.visible * w)
+                    .sum::<f32>()
+                    .max(canonical as f32);
+                let mut v = VisualFrost::new(old.round().clamp(0., 255.) as u8);
+                v.visible = old;
+                v
+            });
+            state.set_target(canonical);
+            if state.visible < canonical as f32 {
+                state.visible = canonical as f32;
+                state.uploaded = canonical;
+            }
+            animating |= state.active();
+            canonical
+        })?;
+        self.uniform_target = if uniform { first } else { None };
+        self.animating |= animating;
+        Ok(())
     }
     fn refresh(&mut self, patch: &Patch) {
-        for (i, state) in self.frost.iter_mut().enumerate() {
-            state.set_target(frost_byte(
-                patch,
-                micro_xy(self.key, i % MICRO_SIDE, i / MICRO_SIDE),
-            ));
-            self.animating |= state.active();
-        }
         for (i, xy) in [
             micro_xy(self.key, 0, 0),
             micro_xy(self.key, MICRO_STEPS, 0),
@@ -1048,13 +1406,17 @@ impl MicroSnow {
             self.coarse[i].set_target(frost_byte(patch, xy));
             self.animating |= self.coarse[i].active();
         }
+        if let Err(e) = self.refresh_exact(patch) {
+            warn!("FOREST_LOCAL_CONTOUR_REFRESH {:?} {:?}", self.key, e);
+        }
+        self.dirty = true;
     }
     fn advance(&mut self, dt: f32) {
         if !self.animating {
             return;
         }
         self.animating = false;
-        for state in self.frost.iter_mut().chain(&mut self.coarse) {
+        for state in self.frost.values_mut().chain(&mut self.coarse) {
             if state.active() {
                 self.dirty |= state.advance(dt);
                 self.animating |= state.active();
@@ -1062,58 +1424,68 @@ impl MicroSnow {
         }
     }
     fn uniform_and_settled(&self) -> bool {
-        let first = self.frost[0].uploaded;
+        let Some(first) = self.uniform_target else {
+            return false;
+        };
         !self.animating
             && self
                 .frost
-                .iter()
+                .values()
                 .chain(&self.coarse)
                 .all(|v| !v.active() && v.uploaded == first)
     }
-    fn upload(&mut self, commands: &mut Commands, meshes: &mut Assets<Mesh>) {
-        if !self.dirty {
+    fn build(&self, patch: &Patch, field: &BevelField) -> Result<ContourMesh, ContourError> {
+        let chart = contour_chart(patch);
+        let support = contour_support(self.key, &self.corners, &self.coarse, self.edges);
+        let mut geometry = build_micro_contour(&patch.mask, chart, &support, |id, canonical| {
+            self.frost
+                .get(&id)
+                .map_or(255, |v| v.uploaded.max(canonical))
+        })?;
+        restore_contour_alpha(self.key, &self.corners, &mut geometry);
+        bevel_contour(self, patch, field, geometry)
+    }
+    fn publish(
+        &mut self,
+        geometry: ContourMesh,
+        commands: &mut Commands,
+        meshes: &mut Assets<Mesh>,
+    ) {
+        self.dirty = false;
+        self.published = true;
+        let ContourMesh {
+            positions,
+            normals,
+            colours,
+            uv,
+            indices,
+            ..
+        } = geometry;
+        if indices.is_empty() {
+            if let Some((entity, handle)) = self.rendered.take() {
+                commands.entity(entity).despawn();
+                meshes.remove(handle.id());
+            }
             return;
         }
-        self.dirty = false;
-        let mut positions = Vec::with_capacity(MICRO_SIDE * MICRO_SIDE);
-        let mut normals = Vec::with_capacity(positions.capacity());
-        let mut colours = Vec::with_capacity(positions.capacity());
-        let mut uv = Vec::with_capacity(positions.capacity());
-        for iz in 0..MICRO_SIDE {
-            for ix in 0..MICRO_SIDE {
-                let v = micro_vertex(
-                    &self.corners,
-                    &self.coarse,
-                    self.frost[iz * MICRO_SIDE + ix].uploaded,
-                    self.edges,
-                    ix,
-                    iz,
-                );
-                positions.push(v.position);
-                normals.push(v.normal);
-                colours.push(v.colour);
-                let p = micro_xy(self.key, ix, iz);
-                uv.push([p.x * 0.25, p.y * 0.25]);
-            }
-        }
+        let geometry = mesh(positions, normals, uv, colours, indices);
         if let Some((_entity, handle)) = &self.rendered {
-            if let Some(mut mesh) = meshes.get_mut(handle) {
-                mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions);
-                mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, colours);
+            if let Some(mut target) = meshes.get_mut(handle) {
+                *target = geometry;
+                return;
             }
-        } else {
-            let handle = meshes.add(mesh(positions, normals, uv, colours, micro_indices()));
-            let entity = commands
-                .spawn((
-                    Name::new("ForestSurfaceV1 local 2.5cm snow cell"),
-                    Mesh3d(handle.clone()),
-                    MeshMaterial3d(self.material.clone()),
-                    Transform::IDENTITY,
-                    NotShadowCaster,
-                ))
-                .id();
-            self.rendered = Some((entity, handle));
         }
+        let handle = meshes.add(geometry);
+        let entity = commands
+            .spawn((
+                Name::new("ForestSurfaceV1 local exact canonical snow contour"),
+                Mesh3d(handle.clone()),
+                MeshMaterial3d(self.material.clone()),
+                Transform::IDENTITY,
+                NotShadowCaster,
+            ))
+            .id();
+        self.rendered = Some((entity, handle));
     }
 }
 
@@ -1125,73 +1497,124 @@ fn edge_neighbors(key: MicroKey) -> [Option<MicroKey>; 4] {
         (key.1 + 1 < CELLS).then_some((key.0, key.1 + 1)),
     ]
 }
-fn edge_indices(side: usize, q: usize) -> usize {
-    match side {
-        0 => q * MICRO_SIDE,
-        1 => q * MICRO_SIDE + MICRO_STEPS,
-        2 => q,
-        _ => MICRO_STEPS * MICRO_SIDE + q,
-    }
-}
-/// Recompute only edge topology when sparse cells are added/compacted.
-/// Equal world samples on both refined sides use one synchronized displayed
-/// value at the transition moment; subsequent target queries/time steps agree.
+/// Synchronize visual canonical IDs at topology transitions. The minimum
+/// visible prior state avoids artificial refreeze; all copies are clamped to
+/// their same authoritative target by refresh/build.
 fn sync_micro_edges(cells: &mut BTreeMap<MicroKey, MicroSnow>) {
     let keys: BTreeSet<_> = cells.keys().copied().collect();
     for cell in cells.values_mut() {
-        let edges = edge_neighbors(cell.key).map(|other| other.is_none_or(|k| !keys.contains(&k)));
+        let edges =
+            edge_neighbors(cell.key).map(|neighbor| neighbor.is_some_and(|k| !keys.contains(&k)));
         if edges != cell.edges {
             cell.edges = edges;
             cell.dirty = true;
         }
     }
-    // Shared corners can have four participants. Collect the minimum
-    // displayed value at exactly equal global subgrid IDs, then apply once;
-    // this avoids a seam on a newly refined neighbor and no false re-freeze.
-    let mut shared: BTreeMap<(usize, usize), VisualFrost> = BTreeMap::new();
+    let mut shared = BTreeMap::<FrostCell, VisualFrost>::new();
     for cell in cells.values() {
-        for side in 0..4 {
-            if cell.edges[side] {
-                continue;
-            }
-            for q in 0..MICRO_SIDE {
-                let index = edge_indices(side, q);
-                let global = (
-                    cell.key.0 * MICRO_STEPS + index % MICRO_SIDE,
-                    cell.key.1 * MICRO_STEPS + index / MICRO_SIDE,
-                );
-                let state = cell.frost[index];
-                shared
-                    .entry(global)
-                    .and_modify(|v| {
-                        if state.visible < v.visible {
-                            *v = state;
-                        }
-                    })
-                    .or_insert(state);
-            }
+        for (&id, &state) in &cell.frost {
+            shared
+                .entry(id)
+                .and_modify(|v| {
+                    if state.visible < v.visible {
+                        *v = state;
+                    }
+                })
+                .or_insert(state);
         }
     }
     for cell in cells.values_mut() {
-        for side in 0..4 {
-            if cell.edges[side] {
-                continue;
+        for (&id, state) in &mut cell.frost {
+            if let Some(v) = shared.get(&id) {
+                let visible = v.visible.max(state.target as f32);
+                let uploaded = visible.round().clamp(0., 255.) as u8;
+                cell.dirty |= state.uploaded != uploaded;
+                state.visible = visible;
+                state.uploaded = uploaded;
+                cell.animating |= state.active();
             }
-            for q in 0..MICRO_SIDE {
-                let index = edge_indices(side, q);
-                let global = (
-                    cell.key.0 * MICRO_STEPS + index % MICRO_SIDE,
-                    cell.key.1 * MICRO_STEPS + index / MICRO_SIDE,
-                );
-                if let Some(state) = shared.get(&global) {
-                    cell.dirty |= cell.frost[index].uploaded != state.uploaded;
-                    cell.frost[index].visible = state.visible;
-                    cell.frost[index].uploaded = state.uploaded;
-                    cell.animating |= cell.frost[index].active();
+        }
+    }
+}
+// Build every dirty contour before publishing any topology. A failed seam
+// guard leaves the previous complete geometry in place; request missing
+// neighbors rather than expose a hole against an unrefined coarse shell.
+fn publish_micro_batch(
+    update: &mut GroundUpdate,
+    patch: &Patch,
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+) -> bool {
+    let dirty = update
+        .micro
+        .iter()
+        .filter(|(_, c)| c.dirty)
+        .map(|(&k, _)| k)
+        .collect::<Vec<_>>();
+    if dirty.is_empty() {
+        return true;
+    }
+    let mut adjacent = BTreeSet::new();
+    for key in dirty {
+        adjacent.extend(edge_neighbors(key).into_iter().flatten());
+    }
+    for key in adjacent {
+        if let Some(c) = update.micro.get_mut(&key) {
+            c.dirty = true;
+        }
+    }
+    let field = BevelField::new(patch, &update.micro);
+    let mut ready = Vec::new();
+    let mut failed = false;
+    for (&key, cell) in &update.micro {
+        if !cell.dirty {
+            continue;
+        }
+        match cell.build(patch, &field) {
+            Ok(geometry) => ready.push((key, geometry)),
+            Err(e) => {
+                failed = true;
+                for neighbor in edge_neighbors(key).into_iter().flatten() {
+                    if !update.micro.contains_key(&neighbor) {
+                        update.guard_pending.insert(neighbor);
+                    }
+                }
+                if !update.contour_warned {
+                    warn!(
+                        "FOREST_LOCAL_CONTOUR_GUARD {:?} {:?}; retaining last valid mesh",
+                        key, e
+                    );
+                    update.contour_warned = true;
                 }
             }
         }
     }
+    if failed {
+        return false;
+    }
+    let mut verts = 0;
+    let mut clear = 0.;
+    let mut covered = 0.;
+    let count = ready.len();
+    for (key, geometry) in ready {
+        verts += geometry.positions.len();
+        clear += geometry.clear_planar_m2;
+        covered += geometry.covered_planar_m2;
+        update
+            .micro
+            .get_mut(&key)
+            .unwrap()
+            .publish(geometry, commands, meshes);
+    }
+    if count > 0 && (!update.contour_logged || update.contour_warned) {
+        info!(
+            "FOREST_LOCAL_CONTOUR_PASS cells={} vertices={} clear_planar_m2={:.8} covered_planar_m2={:.8}",
+            count, verts, clear, covered
+        );
+        update.contour_logged = true;
+        update.contour_warned = false;
+    }
+    true
 }
 fn intersects(min: Vec2, max: Vec2, bounds: Option<(Vec2, Vec2)>, margin: f32) -> bool {
     bounds.is_none_or(|(lo, hi)| {
@@ -1224,6 +1647,9 @@ pub struct GroundUpdate {
     animating: bool,
     micro: BTreeMap<MicroKey, MicroSnow>,
     restore_pending: BTreeSet<MicroKey>,
+    guard_pending: BTreeSet<MicroKey>,
+    contour_logged: bool,
+    contour_warned: bool,
 }
 
 /// Exact dirty bounds are supplied by the authoritative warmth action. If an
@@ -1270,9 +1696,19 @@ pub fn update_ground(
         update.restore_pending.remove(key);
     }
     let mut candidates: BTreeSet<_> = chosen.into_iter().collect();
+    let guard: Vec<_> = update.guard_pending.iter().copied().take(12).collect();
+    for key in &guard {
+        update.guard_pending.remove(key);
+    }
+    candidates.extend(guard.iter().copied());
     if revision_changed {
         candidates.extend(patch.fine_changed.into_iter().flat_map(micro_candidates));
     }
+    let mut forced: BTreeSet<_> = guard.into_iter().collect();
+    for &key in &candidates {
+        forced.extend(edge_neighbors(key).into_iter().flatten());
+    }
+    candidates.extend(forced.iter().copied());
     if revision_changed || !candidates.is_empty() {
         let bounds = if revision_changed
             && update
@@ -1321,7 +1757,6 @@ pub fn update_ground(
             if ground.shell.is_none() {
                 continue;
             }
-            let mut tile_changed = false;
             for &key in &candidates {
                 let Some(local) = tile_local(key, ground.min) else {
                     continue;
@@ -1329,15 +1764,17 @@ pub fn update_ground(
                 if update.micro.contains_key(&key) {
                     continue;
                 }
-                if let Some(cell) = MicroSnow::new(key, local, ground, &patch, material.0.clone()) {
-                    ground.refined.insert(local);
+                if let Some(cell) = MicroSnow::new(
+                    key,
+                    local,
+                    ground,
+                    &patch,
+                    material.0.clone(),
+                    forced.contains(&key),
+                ) {
                     update.micro.insert(key, cell);
                     topology_changed = true;
-                    tile_changed = true;
                 }
-            }
-            if tile_changed {
-                update_coarse_topology(ground, &mut visibility, &mut meshes);
             }
         }
         for cell in update.micro.values_mut() {
@@ -1345,18 +1782,34 @@ pub fn update_ground(
             if intersects(min, min + Vec2::splat(STEP_M), bounds, MICRO_PAD) {
                 cell.refresh(&patch);
             }
-            update.animating |= cell.animating;
+            update.animating |= cell.animating || cell.dirty;
         }
         if topology_changed {
             sync_micro_edges(&mut update.micro);
-            let mut active = false;
-            for cell in update.micro.values_mut() {
-                cell.upload(&mut commands, &mut meshes);
-                active |= cell.animating;
+            if publish_micro_batch(update, &patch, &mut commands, &mut meshes) {
+                for (mut ground, mut visibility, _) in &mut grounds {
+                    if ground.shell.is_none() {
+                        continue;
+                    }
+                    let mut changed = false;
+                    for (&key, cell) in &update.micro {
+                        if cell.published {
+                            if let Some(local) = tile_local(key, ground.min) {
+                                changed |= ground.refined.insert(local);
+                            }
+                        }
+                    }
+                    if changed {
+                        update_coarse_topology(&ground, &mut visibility, &mut meshes);
+                    }
+                }
             }
-            update.animating |= active;
+            update.animating |= update
+                .micro
+                .values()
+                .any(|cell| cell.animating || cell.dirty);
             info!(
-                "FOREST_LOCAL_SNOW_REFINED cells={} spacing_m={MICRO_STEP:.3}",
+                "FOREST_LOCAL_SNOW_REFINED cells={} canonical_contour=true",
                 update.micro.len()
             );
         }
@@ -1379,9 +1832,21 @@ pub fn update_ground(
         let ground = &mut *ground;
         let mut dirty = false;
         ground.animating = false;
-        for state in &mut ground.frost {
+        let mut guarded = BTreeSet::new();
+        if ground.shell.is_some() {
+            for (&key, cell) in &update.micro {
+                if !cell.published {
+                    if let Some(local) = tile_local(key, ground.min) {
+                        guarded.extend(corners_for(local));
+                    }
+                }
+            }
+        }
+        for (i, state) in ground.frost.iter_mut().enumerate() {
             if state.active() {
-                dirty |= state.advance(dt);
+                if !guarded.contains(&i) {
+                    dirty |= state.advance(dt);
+                }
                 ground.animating |= state.active();
             }
         }
@@ -1421,12 +1886,34 @@ pub fn update_ground(
     let mut compact = Vec::new();
     for cell in update.micro.values_mut() {
         cell.advance(dt);
-        if cell.uniform_and_settled() {
-            compact.push(cell.key);
-        } else {
-            update.animating |= cell.animating;
-        }
+        update.animating |= cell.animating || cell.dirty;
     }
+    let uniform: BTreeSet<_> = update
+        .micro
+        .iter()
+        .filter(|(_, c)| c.published && c.uniform_and_settled())
+        .map(|(&k, _)| k)
+        .collect();
+    compact.extend(uniform.iter().copied().filter(|&k| {
+        edge_neighbors(k)
+            .into_iter()
+            .flatten()
+            .all(|n| !update.micro.contains_key(&n) || uniform.contains(&n))
+    }));
+    // A guard may have held coarse vertices back while exact geometry was
+    // pending. Never compact a settled fine shell into a lagging coarse shell.
+    compact.retain(|key| {
+        let cell = &update.micro[key];
+        grounds.iter().any(|(ground, _, _)| {
+            ground.shell.is_some()
+                && tile_local(*key, ground.min).is_some_and(|local| {
+                    corners_for(local)
+                        .into_iter()
+                        .zip(&cell.coarse)
+                        .all(|(i, f)| ground.frost[i].uploaded == f.uploaded)
+                })
+        })
+    });
     if !compact.is_empty() {
         for key in &compact {
             if let Some(mut cell) = update.micro.remove(key) {
@@ -1457,15 +1944,34 @@ pub fn update_ground(
             update.micro.len()
         );
     }
-    for cell in update.micro.values_mut() {
-        cell.upload(&mut commands, &mut meshes);
-        update.animating |= cell.animating;
+    if publish_micro_batch(update, &patch, &mut commands, &mut meshes) {
+        for (mut ground, mut visibility, _) in &mut grounds {
+            if ground.shell.is_none() {
+                continue;
+            }
+            let mut changed = false;
+            for (&key, cell) in &update.micro {
+                if cell.published {
+                    if let Some(local) = tile_local(key, ground.min) {
+                        changed |= ground.refined.insert(local);
+                    }
+                }
+            }
+            if changed {
+                update_coarse_topology(&ground, &mut visibility, &mut meshes);
+            }
+        }
     }
+    update.animating |= update
+        .micro
+        .values()
+        .any(|cell| cell.animating || cell.dirty);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::math::DVec3;
     fn test_corners() -> [MicroCorner; 4] {
         [
             Vec3::new(0., 0., 0.),
@@ -1478,6 +1984,132 @@ mod tests {
             normal: Vec3::new(-0.2, 1., 0.1).normalize(),
             winter: Vec4::ONE,
         })
+    }
+
+    fn test_exact_micro(key: MicroKey, patch: &Patch, corners: [MicroCorner; 4]) -> MicroSnow {
+        let mut cell = MicroSnow {
+            key,
+            corners,
+            coarse: [VisualFrost::new(255); 4],
+            frost: BTreeMap::new(),
+            uniform_target: None,
+            edges: [false; 4],
+            material: Handle::default(),
+            rendered: None,
+            published: false,
+            animating: false,
+            dirty: true,
+        };
+        cell.refresh_exact(patch).unwrap();
+        cell.advance(MELT_SECONDS);
+        cell
+    }
+    fn uv_triangle_area(geometry: &ContourMesh) -> f64 {
+        geometry
+            .indices
+            .chunks_exact(3)
+            .map(|p| {
+                let a = Vec2::from_array(geometry.uv[p[0] as usize]) * 4.;
+                let b = Vec2::from_array(geometry.uv[p[1] as usize]) * 4.;
+                let c = Vec2::from_array(geometry.uv[p[2] as usize]) * 4.;
+                0.5 * (b - a).perp_dot(c - a).abs() as f64
+            })
+            .sum()
+    }
+    #[test]
+    fn exact_contour_bevel_preserves_area_slope_and_submerged_alpha() {
+        let mut patch = Patch::new(DVec3::Y);
+        let key = (140, 140);
+        let dir = patch.direction(0.5, 0.5);
+        let d = patch
+            .mask
+            .apply_budgeted_disc(dir, (0.01 / std::f64::consts::PI).sqrt(), 0.01)
+            .unwrap();
+        assert!((0.0099..=0.01).contains(&d.newly_thawed_m2));
+        let corners = test_corners();
+        let mut cells = BTreeMap::new();
+        cells.insert(key, test_exact_micro(key, &patch, corners));
+        let field = BevelField::new(&patch, &cells);
+        let cell = &cells[&key];
+        let geometry = cell.build(&patch, &field).unwrap();
+        assert!(geometry.clear_planar_m2 > 0.005 && geometry.clear_planar_m2 < 0.011);
+        assert!((uv_triangle_area(&geometry) - geometry.covered_planar_m2).abs() < 2e-6);
+        assert!(geometry.colours.iter().all(|c| (c[3] - 1.).abs() < 1e-6));
+        let mut near = 0;
+        let mut far = 0;
+        for (position, uv) in geometry.positions.iter().zip(&geometry.uv) {
+            let xy = Vec2::from_array(*uv) * 4.;
+            let weights = contour_weights(key, xy);
+            let base = weighted_vec3(corners.map(|c| c.base), weights);
+            let n = weighted_vec3(corners.map(|c| c.normal), weights).normalize_or_zero();
+            let delta = Vec3::from_array(*position) - base;
+            let h = delta.dot(n);
+            assert!(delta.cross(n).length() < 2e-6);
+            assert!((-2e-6..=SNOW_DEPTH_M + 2e-6).contains(&h));
+            if xy.distance(Vec2::splat(0.5)) < 0.13 && h > 0.002 && h < SNOW_DEPTH_M - 0.002 {
+                near += 1;
+            }
+            if xy.distance(Vec2::splat(0.5)) > 0.25 && (h - SNOW_DEPTH_M).abs() < 2e-6 {
+                far += 1;
+            }
+        }
+        assert!(near > 0 && far > 0);
+        let hidden = corners.map(|mut c| {
+            c.winter.w = 0.;
+            c
+        });
+        cells.insert(key, test_exact_micro(key, &patch, hidden));
+        let hidden = cells[&key].build(&patch, &field).unwrap();
+        assert!(hidden.colours.iter().all(|c| c[3] == 0.));
+        assert!((hidden.clear_planar_m2 - geometry.clear_planar_m2).abs() < 1e-10);
+        println!(
+            "FOREST_LOCAL_CONTOUR_BEVEL exact_clear_m2={:.8} opaque_area_m2={:.8} tapered_vertices={} frozen_vertices={} hidden_lakebed=true",
+            geometry.clear_planar_m2, geometry.covered_planar_m2, near, far
+        );
+    }
+    #[test]
+    fn exact_contour_cube_seam_two_refined_neighbors_share_bevel_field() {
+        let mut patch = Patch::new(DVec3::new(1., 0., 1.));
+        let d = patch
+            .mask
+            .apply_budgeted_disc(
+                patch.direction(0., 0.5),
+                (0.01 / std::f64::consts::PI).sqrt(),
+                0.01,
+            )
+            .unwrap();
+        assert!((0.0099..=0.01).contains(&d.newly_thawed_m2));
+        let keys = [(139, 140), (140, 140)];
+        let mut cells = BTreeMap::new();
+        for key in keys {
+            let origin = key_origin(key);
+            let corners = test_corners().map(|mut c| {
+                c.base.x += origin.x;
+                c.base.z += origin.y;
+                c
+            });
+            cells.insert(key, test_exact_micro(key, &patch, corners));
+        }
+        sync_micro_edges(&mut cells);
+        // Fixture has only two tiles; no actual outside coarse geometry.
+        for cell in cells.values_mut() {
+            cell.edges = [false; 4];
+        }
+        let field = BevelField::new(&patch, &cells);
+        let mut clear = 0.;
+        let mut total = 0.;
+        for cell in cells.values() {
+            let geometry = cell.build(&patch, &field).unwrap();
+            clear += geometry.clear_planar_m2;
+            total += uv_triangle_area(&geometry);
+            assert!((uv_triangle_area(&geometry) - geometry.covered_planar_m2).abs() < 2e-6);
+        }
+        assert!(clear > 0.005 && clear < 0.011);
+        assert!((clear + total - 2.).abs() < 4e-6);
+        let zero = field.cells.iter().find(|c| c.depth == 0.).unwrap();
+        let center = zero.quad.iter().copied().sum::<Vec2>() / 4.;
+        assert!(field.height(center, 1.) < 0.01);
+        assert!(field.height(Vec2::new(0., 0.75), 1.) > 0.99);
     }
 
     #[test]

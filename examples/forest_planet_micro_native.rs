@@ -1,0 +1,804 @@
+//! E247 isolated native micro-snow visual fixture. Actual ForestSurfaceV1
+//! terrain and balance, actual canonical FrostSurface receipts, exact opaque
+//! contour helper. This is intentionally NOT the full playable game or Koop.
+//! Requires FOREST_MICRO_PROOF: never opens a window accidentally.
+#![allow(dead_code)]
+#[path = "../src/forest_planet/preview_economy.rs"]
+mod preview_economy;
+#[path = "../src/forest_planet/preview_micro_contour.rs"]
+mod preview_micro_contour;
+#[path = "../src/forest_planet/terrain.rs"]
+mod terrain;
+#[path = "../src/forest_planet/thaw.rs"]
+mod thaw;
+
+use bevy::{
+    app::AppExit,
+    asset::{AssetPlugin, RenderAssetUsages},
+    image::{ImageAddressMode, ImageSampler, ImageSamplerDescriptor},
+    math::{DVec2, DVec3},
+    mesh::{Indices, PrimitiveTopology},
+    prelude::*,
+    render::view::screenshot::{Screenshot, save_to_disk},
+    window::{PresentMode, PrimaryWindow},
+};
+use preview_economy::ForestEconomy;
+use preview_micro_contour::{
+    ContourChart, ContourCorner, ContourMesh, ContourSupport, build_micro_contour,
+};
+use std::path::{Path, PathBuf};
+use terrain::{ForestTerrain, WaterKind};
+use thaw::{FINE_FACE_RESOLUTION, FrostSurface, FrostTileSnapshot};
+
+const RADIUS: f64 = 2000.;
+const DEPTH: f32 = 0.15;
+const MIN: DVec2 = DVec2::new(-0.5, -0.5);
+const SHIFT: f64 = 0.060;
+const SHOTS: [&str; 7] = [
+    "01-flat-before.png",
+    "02-flat-after.png",
+    "03-flat-overlap.png",
+    "04-slope-before.png",
+    "05-slope-partial.png",
+    "06-slope-after.png",
+    "07-flat-return.png",
+];
+
+struct Site {
+    label: &'static str,
+    chart: ContourChart,
+    elevation: f64,
+    slope: f64,
+    support: ContourSupport,
+    earth_hash: u64,
+    camera: Transform,
+}
+fn ray(chart: ContourChart, p: DVec2) -> DVec3 {
+    (chart.up * chart.radius + chart.east * p.x + chart.south * p.y).normalize()
+}
+fn local_normal(chart: ContourChart, n: DVec3) -> Vec3 {
+    Vec3::new(
+        n.dot(chart.east) as f32,
+        n.dot(chart.up) as f32,
+        n.dot(chart.south) as f32,
+    )
+    .normalize()
+}
+fn candidate(terrain: &ForestTerrain, label: &'static str, up: DVec3) -> Option<Site> {
+    let s = terrain.sample(up)?;
+    let slope = s.slope_radians().to_degrees();
+    if s.water != WaterKind::Dry
+        || (label == "flat" && slope > 2.)
+        || (label == "slope" && !(6.0..=18.).contains(&slope))
+    {
+        return None;
+    }
+    // Stay comfortably within one canonical cube chart. The independent
+    // helper's actual cube-seam tests are separate from this visual fixture.
+    let a = up.abs().to_array();
+    let mut a = a;
+    a.sort_by(|x, y| x.total_cmp(y));
+    if a[2] - a[1] < 0.15 {
+        return None;
+    }
+    let east = if up.cross(DVec3::Z).length_squared() < 0.0001 {
+        up.cross(DVec3::Y).normalize()
+    } else {
+        up.cross(DVec3::Z).normalize()
+    };
+    let south = east.cross(up).normalize();
+    let chart = ContourChart {
+        up,
+        east,
+        south,
+        radius: RADIUS,
+    };
+    let elevation = s.ground_position().dot(up);
+    let mut corners = Vec::new();
+    for p in [MIN, MIN + DVec2::X, MIN + DVec2::Y, MIN + DVec2::ONE] {
+        let g = terrain.sample(ray(chart, p))?;
+        if g.water != WaterKind::Dry {
+            return None;
+        }
+        let base = Vec3::new(
+            p.x as f32,
+            (g.ground_position().dot(up) - elevation) as f32,
+            p.y as f32,
+        );
+        let normal = local_normal(chart, g.normal);
+        corners.push(ContourCorner {
+            base,
+            normal,
+            colour: Vec4::ONE,
+            coarse_top: base + normal * DEPTH,
+        });
+    }
+    let support = ContourSupport {
+        min: MIN,
+        side: 1.,
+        corners: corners.try_into().ok()?,
+        coarse_edges: [true; 4],
+        nominal_depth: DEPTH,
+    };
+    let (base, normal) = support_at(&support, DVec2::ZERO);
+    let back = (Vec3::Z - normal * normal.dot(Vec3::Z)).normalize();
+    // A real perspective camera inside the original crouched Atem reach,
+    // almost orthogonal to the support so the 11cm hole is visible.
+    let camera = Transform::from_translation(base + normal * 0.42 + back * 0.08)
+        .looking_at(base + normal * 0.07, back);
+    let earth_hash = earth_hash(&support);
+    Some(Site {
+        label,
+        chart,
+        elevation,
+        slope,
+        support,
+        earth_hash,
+        camera,
+    })
+}
+fn find_sites(terrain: &ForestTerrain) -> [Site; 2] {
+    let mut flat = None;
+    let mut slope = None;
+    for i in 0..4096 {
+        let y = 1. - 2. * (i as f64 + 0.5) / 4096.;
+        let phi = i as f64 * 2.399963229728653;
+        let r = (1. - y * y).sqrt();
+        let d = DVec3::new(r * phi.cos(), y, r * phi.sin());
+        if flat.is_none() {
+            flat = candidate(terrain, "flat", d);
+        }
+        if slope.is_none() && flat.as_ref().is_none_or(|f| f.chart.up.distance(d) > 0.1) {
+            slope = candidate(terrain, "slope", d);
+        }
+        if flat.is_some() && slope.is_some() {
+            break;
+        }
+    }
+    [
+        flat.expect("actual dry flat terrain sample"),
+        slope.expect("actual dry sloped terrain sample"),
+    ]
+}
+fn support_at(s: &ContourSupport, p: DVec2) -> (Vec3, Vec3) {
+    let q = ((p - s.min) / s.side).clamp(DVec2::ZERO, DVec2::ONE);
+    let (u, v) = (q.x as f32, q.y as f32);
+    let w = if u + v <= 1. {
+        [1. - u - v, u, v, 0.]
+    } else {
+        [0., 1. - v, 1. - u, u + v - 1.]
+    };
+    let base = s
+        .corners
+        .iter()
+        .zip(w)
+        .map(|(c, w)| c.base * w)
+        .sum::<Vec3>();
+    let normal = s
+        .corners
+        .iter()
+        .zip(w)
+        .map(|(c, w)| c.normal * w)
+        .sum::<Vec3>()
+        .normalize();
+    (base, normal)
+}
+fn earth_hash(s: &ContourSupport) -> u64 {
+    let mut h = 0xcbf29ce484222325u64;
+    for c in s.corners {
+        for v in c.base.to_array().into_iter().chain(c.normal.to_array()) {
+            for b in v.to_bits().to_le_bytes() {
+                h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+            }
+        }
+    }
+    h
+}
+fn validate_earth(terrain: &ForestTerrain, site: &Site) -> bool {
+    candidate(terrain, site.label, site.chart.up).is_some_and(|s| {
+        s.earth_hash == site.earth_hash
+            && s.earth_hash == earth_hash(&site.support)
+            && s.elevation.to_bits() == site.elevation.to_bits()
+            && s.camera == site.camera
+    })
+}
+fn contour(mask: &FrostSurface, site: &Site, halfway: bool) -> ContourMesh {
+    build_micro_contour(mask, site.chart, &site.support, |_, canonical| {
+        if halfway {
+            ((canonical as u16 + 256) / 2) as u8
+        } else {
+            canonical
+        }
+    })
+    .expect("actual exact micro contour geometry")
+}
+#[derive(Debug)]
+struct GeometryMetrics {
+    min_depth: f32,
+    max_depth: f32,
+    max_tangent: f32,
+    partial_vertices: usize,
+    opaque: bool,
+}
+fn measures(g: &ContourMesh, s: &ContourSupport) -> GeometryMetrics {
+    let mut m = GeometryMetrics {
+        min_depth: f32::INFINITY,
+        max_depth: 0.,
+        max_tangent: 0.,
+        partial_vertices: 0,
+        opaque: g.colours.iter().all(|c| c[3] == 1.),
+    };
+    for (i, &pos) in g.positions.iter().enumerate() {
+        // Contour UV stores original undisplaced support coordinates. Wall
+        // vertices carry side normals; measure only the actual snow tops.
+        let uv = g.uv[i];
+        let p = DVec2::new(uv[0] as f64 * 4., uv[1] as f64 * 4.);
+        let (base, n) = support_at(s, p);
+        let vn = Vec3::from_array(g.normals[i]);
+        if vn.dot(n) < 0.99 {
+            continue;
+        }
+        let delta = Vec3::from_array(pos) - base;
+        let d = delta.dot(n);
+        m.min_depth = m.min_depth.min(d);
+        m.max_depth = m.max_depth.max(d);
+        m.max_tangent = m.max_tangent.max((delta - n * d).length());
+        if d > 0.00001 && d < DEPTH - 0.0002 {
+            m.partial_vertices += 1;
+        }
+    }
+    assert!(
+        m.min_depth.is_finite()
+            && m.min_depth > 0.
+            && m.max_depth <= DEPTH + 0.000003
+            && m.max_tangent <= 0.00002
+            && m.opaque
+    );
+    m
+}
+fn same_mesh(a: &ContourMesh, b: &ContourMesh) -> bool {
+    a.positions == b.positions
+        && a.normals == b.normals
+        && a.colours == b.colours
+        && a.uv == b.uv
+        && a.indices == b.indices
+        && a.clear_planar_m2.to_bits() == b.clear_planar_m2.to_bits()
+        && a.covered_planar_m2.to_bits() == b.covered_planar_m2.to_bits()
+}
+fn local_snapshot(mask: &FrostSurface, site: &Site) -> Vec<FrostTileSnapshot> {
+    let p = [MIN, MIN + DVec2::X, MIN + DVec2::Y, MIN + DVec2::ONE]
+        .map(|p| mask.cell_at(ray(site.chart, p)).unwrap());
+    assert!(p.iter().all(|c| c.face == p[0].face));
+    let edge = mask.tile_edge();
+    let (x0, x1, y0, y1) = (
+        p.iter().map(|c| c.x / edge).min().unwrap(),
+        p.iter().map(|c| c.x / edge).max().unwrap(),
+        p.iter().map(|c| c.y / edge).min().unwrap(),
+        p.iter().map(|c| c.y / edge).max().unwrap(),
+    );
+    mask.snapshot()
+        .tiles
+        .into_iter()
+        .filter(|t| {
+            t.key.face == p[0].face && (x0..=x1).contains(&t.key.x) && (y0..=y1).contains(&t.key.y)
+        })
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+struct Receipt {
+    budget: f64,
+    gained: f64,
+    radius: f32,
+    reach: f32,
+}
+fn pulse(
+    mask: &mut FrostSurface,
+    economy: &mut ForestEconomy,
+    site: &Site,
+    target: DVec2,
+) -> Receipt {
+    assert!(!economy.sandbox() && economy.selected().id == "atem");
+    let (base, _) = support_at(&site.support, target);
+    let reach = site.camera.translation.distance(base);
+    // Actual camera-to-support reach, not a bypassed test bool.
+    let reach_ok = reach <= economy.selected().reach_m;
+    assert!(reach_ok);
+    let _ = economy.tick_heat(1., false, false);
+    let pulses = economy.tick_heat(0.02, true, reach_ok);
+    assert_eq!(pulses.len(), 1);
+    let p = pulses[0];
+    assert!((p.budget_m2 - 0.01).abs() < 1e-10);
+    let delta = mask
+        .apply_budgeted_disc(ray(site.chart, target), p.radius_m as f64, p.budget_m2)
+        .unwrap();
+    economy.record_area(delta.newly_thawed_m2);
+    Receipt {
+        budget: p.budget_m2,
+        gained: delta.newly_thawed_m2,
+        radius: p.radius_m,
+        reach,
+    }
+}
+fn report_site(site: &Site) {
+    println!(
+        "MICRO_NATIVE_SITE site={} seed=42 slope_deg={:.6} dry=true earth_hash={:016x}",
+        site.label, site.slope, site.earth_hash
+    );
+}
+fn report_breath(terrain: &ForestTerrain, site: &Site, r: Receipt, g: &ContourMesh) {
+    let m = measures(g, &site.support);
+    let unchanged = validate_earth(terrain, site);
+    assert!(
+        r.gained >= 0.0099
+            && r.gained <= r.budget + 1e-10
+            && g.clear_planar_m2 > 0.004
+            && g.clear_planar_m2 <= r.gained + 0.0000015
+            && m.partial_vertices > 0
+            && unchanged
+    );
+    println!(
+        "MICRO_NATIVE_BREATH site={} budget_m2={:.9} changed_m2={:.9} radius_m={:.9} reach_m={:.6} clear_m2={:.9} partial_vertices={} earth_unchanged={} opaque={}",
+        site.label,
+        r.budget,
+        r.gained,
+        r.radius,
+        r.reach,
+        g.clear_planar_m2,
+        m.partial_vertices,
+        unchanged,
+        m.opaque
+    );
+}
+fn report_partial(terrain: &ForestTerrain, site: &Site, g: &ContourMesh) {
+    let m = measures(g, &site.support);
+    let unchanged = validate_earth(terrain, site);
+    assert!(
+        g.clear_planar_m2 == 0.
+            && m.min_depth < DEPTH - 0.001
+            && m.partial_vertices > 0
+            && unchanged
+    );
+    println!(
+        "MICRO_NATIVE_PARTIAL site=slope full_depth_m={DEPTH:.6} min_depth_m={:.9} max_depth_m={:.9} clear_m2={:.9} max_tangent_m={:.9} opaque={} earth_unchanged={}",
+        m.min_depth, m.max_depth, g.clear_planar_m2, m.max_tangent, m.opaque, unchanged
+    );
+}
+fn report_overlap(before: f64, r: Receipt, g: &ContourMesh) {
+    assert!(
+        r.gained > 0.
+            && r.gained < 0.01
+            && g.clear_planar_m2 > before
+            && g.clear_planar_m2 <= 0.010 + before + r.gained
+    );
+    println!(
+        "MICRO_NATIVE_OVERLAP site=flat changed_m2={:.9} shift_m={SHIFT:.3} clear_before_m2={before:.9} clear_after_m2={:.9}",
+        r.gained, g.clear_planar_m2
+    );
+}
+
+fn mesh(
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uv: Vec<[f32; 2]>,
+    colours: Vec<[f32; 4]>,
+    indices: Vec<u32>,
+) -> Mesh {
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uv)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+    .with_inserted_indices(Indices::U32(indices))
+}
+fn snow_mesh(g: &ContourMesh) -> Mesh {
+    mesh(
+        g.positions.clone(),
+        g.normals.clone(),
+        g.uv.clone(),
+        g.colours.clone(),
+        g.indices.clone(),
+    )
+}
+fn earth_mesh(s: &ContourSupport) -> Mesh {
+    mesh(
+        s.corners.map(|c| c.base.to_array()).to_vec(),
+        s.corners.map(|c| c.normal.to_array()).to_vec(),
+        vec![[0., 0.], [1., 0.], [0., 1.], [1., 1.]],
+        vec![[1.; 4]; 4],
+        vec![0, 2, 1, 1, 2, 3],
+    )
+}
+#[derive(Resource)]
+struct FixtureMaterials {
+    snow: Handle<StandardMaterial>,
+    earth: Handle<StandardMaterial>,
+    images: [Handle<Image>; 2],
+}
+struct Scene {
+    entities: [Entity; 2],
+    meshes: [Handle<Mesh>; 2],
+}
+#[derive(Component)]
+struct FixtureCamera;
+#[derive(Resource)]
+struct Proof {
+    out: PathBuf,
+    terrain: ForestTerrain,
+    economy: ForestEconomy,
+    mask: FrostSurface,
+    sites: [Site; 2],
+    phase: u8,
+    next: f64,
+    scene: Option<Scene>,
+    flat_after: f64,
+    flat_saved: Option<(ContourMesh, Vec<FrostTileSnapshot>)>,
+    pending: Option<PathBuf>,
+    shots: usize,
+}
+fn change_scene(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &FixtureMaterials,
+    site: &Site,
+    g: &ContourMesh,
+    camera: &mut Transform,
+    old: Option<Scene>,
+) -> Scene {
+    if let Some(old) = old {
+        for e in old.entities {
+            commands.entity(e).despawn();
+        }
+        for h in old.meshes {
+            meshes.remove(h.id());
+        }
+    }
+    *camera = site.camera;
+    let earth = meshes.add(earth_mesh(&site.support));
+    let snow = meshes.add(snow_mesh(g));
+    let a = commands
+        .spawn((
+            Name::new("Actual immutable seed42 earth support"),
+            Mesh3d(earth.clone()),
+            MeshMaterial3d(materials.earth.clone()),
+            Transform::IDENTITY,
+        ))
+        .id();
+    let b = commands
+        .spawn((
+            Name::new("Exact opaque canonical frost polygons"),
+            Mesh3d(snow.clone()),
+            MeshMaterial3d(materials.snow.clone()),
+            Transform::IDENTITY,
+        ))
+        .id();
+    Scene {
+        entities: [a, b],
+        meshes: [earth, snow],
+    }
+}
+fn replace_snow(meshes: &mut Assets<Mesh>, scene: &Scene, g: &ContourMesh) {
+    *meshes
+        .get_mut(&scene.meshes[1])
+        .expect("existing snow mesh") = snow_mesh(g);
+}
+fn setup(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let texture = |path: &'static str| {
+        assets
+            .load_builder()
+            .with_settings(|s: &mut bevy::image::ImageLoaderSettings| {
+                s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                    address_mode_u: ImageAddressMode::Repeat,
+                    address_mode_v: ImageAddressMode::Repeat,
+                    ..Default::default()
+                });
+            })
+            .load(path)
+    };
+    let snow: Handle<Image> = texture("forest/claude/texturen/schnee_basecolor.png");
+    let earth: Handle<Image> = texture("forest/claude/texturen/moos_basecolor.png");
+    commands.insert_resource(FixtureMaterials {
+        snow: materials.add(StandardMaterial {
+            base_color_texture: Some(snow.clone()),
+            alpha_mode: AlphaMode::Opaque,
+            perceptual_roughness: 0.89,
+            reflectance: 0.16,
+            ..Default::default()
+        }),
+        earth: materials.add(StandardMaterial {
+            base_color_texture: Some(earth.clone()),
+            alpha_mode: AlphaMode::Opaque,
+            perceptual_roughness: 0.95,
+            reflectance: 0.16,
+            ..Default::default()
+        }),
+        images: [snow, earth],
+    });
+    commands.spawn((
+        Name::new("Actual native perspective micro camera"),
+        FixtureCamera,
+        Camera3d::default(),
+        Transform::default(),
+    ));
+    commands.spawn((
+        DirectionalLight {
+            illuminance: 11500.,
+            shadow_maps_enabled: true,
+            ..Default::default()
+        },
+        bevy::light::CascadeShadowConfigBuilder {
+            num_cascades: 2,
+            first_cascade_far_bound: 1.5,
+            maximum_distance: 6.0,
+            ..Default::default()
+        }
+        .build(),
+        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.9, -0.5, 0.)),
+    ));
+}
+fn shot(commands: &mut Commands, p: &mut Proof, n: usize) {
+    let name = SHOTS[n];
+    let path = p.out.join(name);
+    assert!(
+        !path.exists(),
+        "proof directory must not contain stale screenshot {name}"
+    );
+    commands
+        .spawn(Screenshot::primary_window())
+        .observe(save_to_disk(path.clone()));
+    p.pending = Some(path);
+    p.shots += 1;
+    println!("MICRO_NATIVE_SHOT file={name}");
+}
+fn run_proof(
+    time: Res<Time>,
+    mut commands: Commands,
+    mut p: ResMut<Proof>,
+    assets: Res<AssetServer>,
+    materials: Res<FixtureMaterials>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut camera: Single<&mut Transform, With<FixtureCamera>>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let now = time.elapsed_secs_f64();
+    assert!(
+        now < 90. || p.phase == 15,
+        "micro native proof timed out phase {}",
+        p.phase
+    );
+    if now < p.next {
+        return;
+    }
+    if p.pending
+        .as_ref()
+        .is_some_and(|path| std::fs::metadata(path).map_or(true, |m| m.len() == 0))
+    {
+        return;
+    }
+    p.pending = None;
+    // Explicit dereference enables disjoint resource field borrows.
+    let p = &mut *p;
+    match p.phase {
+        0 => {
+            if !materials
+                .images
+                .iter()
+                .all(|h| assets.is_loaded_with_dependencies(h.id()))
+            {
+                return;
+            }
+            let site = &p.sites[0];
+            report_site(site);
+            let g = contour(&p.mask, site, false);
+            assert_eq!(g.clear_planar_m2, 0.);
+            p.scene = Some(change_scene(
+                &mut commands,
+                &mut meshes,
+                &materials,
+                site,
+                &g,
+                &mut camera,
+                p.scene.take(),
+            ));
+        }
+        1 => shot(&mut commands, p, 0),
+        2 => {
+            let site = &p.sites[0];
+            let r = pulse(&mut p.mask, &mut p.economy, site, DVec2::ZERO);
+            let g = contour(&p.mask, site, false);
+            report_breath(&p.terrain, site, r, &g);
+            p.flat_after = g.clear_planar_m2;
+            replace_snow(&mut meshes, p.scene.as_ref().unwrap(), &g);
+        }
+        3 => shot(&mut commands, p, 1),
+        4 => {
+            let site = &p.sites[0];
+            let repeat = pulse(&mut p.mask, &mut p.economy, site, DVec2::ZERO);
+            assert!(repeat.gained <= 0.000000005, "repeat {}", repeat.gained);
+            println!(
+                "MICRO_NATIVE_REPEAT site=flat new_area={:.8}",
+                repeat.gained
+            );
+            let r = pulse(&mut p.mask, &mut p.economy, site, DVec2::new(SHIFT, 0.));
+            let g = contour(&p.mask, site, false);
+            report_overlap(p.flat_after, r, &g);
+            replace_snow(&mut meshes, p.scene.as_ref().unwrap(), &g);
+            p.flat_saved = Some((g, local_snapshot(&p.mask, site)));
+        }
+        5 => shot(&mut commands, p, 2),
+        6 => {
+            let site = &p.sites[1];
+            report_site(site);
+            let g = contour(&p.mask, site, false);
+            assert_eq!(g.clear_planar_m2, 0.);
+            p.scene = Some(change_scene(
+                &mut commands,
+                &mut meshes,
+                &materials,
+                site,
+                &g,
+                &mut camera,
+                p.scene.take(),
+            ));
+        }
+        7 => shot(&mut commands, p, 3),
+        8 => {
+            let site = &p.sites[1];
+            let r = pulse(&mut p.mask, &mut p.economy, site, DVec2::ZERO);
+            report_breath(&p.terrain, site, r, &contour(&p.mask, site, false));
+            let g = contour(&p.mask, site, true);
+            report_partial(&p.terrain, site, &g);
+            replace_snow(&mut meshes, p.scene.as_ref().unwrap(), &g);
+        }
+        9 => shot(&mut commands, p, 4),
+        10 => {
+            let g = contour(&p.mask, &p.sites[1], false);
+            replace_snow(&mut meshes, p.scene.as_ref().unwrap(), &g);
+        }
+        11 => shot(&mut commands, p, 5),
+        12 => {
+            let site = &p.sites[0];
+            let g = contour(&p.mask, site, false);
+            let saved = p.flat_saved.as_ref().unwrap();
+            let same = same_mesh(&g, &saved.0);
+            let snapshot = local_snapshot(&p.mask, site) == saved.1;
+            let unchanged = validate_earth(&p.terrain, site);
+            assert!(same && snapshot && unchanged);
+            println!(
+                "MICRO_NATIVE_RETURN site=flat same_mesh={same} same_snapshot={snapshot} earth_unchanged={unchanged} clear_m2={:.9}",
+                g.clear_planar_m2
+            );
+            p.scene = Some(change_scene(
+                &mut commands,
+                &mut meshes,
+                &materials,
+                site,
+                &g,
+                &mut camera,
+                p.scene.take(),
+            ));
+        }
+        13 => shot(&mut commands, p, 6),
+        14 => {
+            assert_eq!(p.shots, 7);
+            assert!(
+                SHOTS
+                    .iter()
+                    .all(|f| std::fs::metadata(p.out.join(f)).is_ok_and(|m| m.len() > 100))
+            );
+            assert!((p.economy.area() - p.mask.thawed_area_m2()).abs() < 1e-8);
+            println!(
+                "MICRO_NATIVE_COMPLETE area_m2={:.9} balance={:.9} shots=7",
+                p.economy.area(),
+                p.economy.balance()
+            );
+            exit.write(AppExit::Success);
+        }
+        _ => return,
+    }
+    p.phase += 1;
+    p.next = now
+        + if matches!(p.phase, 1 | 3 | 5 | 7 | 9 | 11 | 13) {
+            1.5
+        } else {
+            0.8
+        };
+}
+fn asset_root() -> PathBuf {
+    std::env::var_os("FOREST_ASSET_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"))
+}
+fn main() -> AppExit {
+    let out = PathBuf::from(
+        std::env::var_os("FOREST_MICRO_PROOF")
+            .expect("set FOREST_MICRO_PROOF to a NEW proof directory for isolated native fixture"),
+    );
+    std::fs::create_dir_all(&out).expect("proof directory");
+    assert!(
+        SHOTS.iter().all(|s| !out.join(s).exists()),
+        "stale proof screenshot"
+    );
+    let root = asset_root();
+    let terrain = ForestTerrain::new(42, RADIUS).unwrap();
+    let sites = find_sites(&terrain);
+    let economy = ForestEconomy::load(&root, false).expect("actual tracked balancing");
+    App::new()
+        .insert_resource(Proof {
+            out,
+            terrain,
+            economy,
+            mask: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap(),
+            sites,
+            phase: 0,
+            next: 0.,
+            scene: None,
+            flat_after: 0.,
+            flat_saved: None,
+            pending: None,
+            shots: 0,
+        })
+        .insert_resource(ClearColor(Color::srgb(0.68, 0.80, 0.88)))
+        .insert_resource(GlobalAmbientLight {
+            color: Color::WHITE,
+            brightness: 650.,
+            ..Default::default()
+        })
+        .add_plugins(
+            DefaultPlugins
+                .set(AssetPlugin {
+                    file_path: root.to_string_lossy().into_owned(),
+                    ..Default::default()
+                })
+                .set(WindowPlugin {
+                    primary_window: Some(Window {
+                        title: "Eisplanet - E247 native Mikro-Schneeprobe".into(),
+                        resolution: (1440, 900).into(),
+                        present_mode: PresentMode::AutoVsync,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+        )
+        .add_systems(Startup, setup)
+        .add_systems(Update, run_proof)
+        .run()
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn actual_seed_balance_contour_and_return() {
+        let terrain = ForestTerrain::new(42, RADIUS).unwrap();
+        let [flat, slope] = find_sites(&terrain);
+        let mut economy = ForestEconomy::load(&asset_root(), false).unwrap();
+        let mut mask = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        report_site(&flat);
+        assert_eq!(contour(&mask, &flat, false).clear_planar_m2, 0.);
+        let r = pulse(&mut mask, &mut economy, &flat, DVec2::ZERO);
+        let first = contour(&mask, &flat, false);
+        report_breath(&terrain, &flat, r, &first);
+        let repeat = pulse(&mut mask, &mut economy, &flat, DVec2::ZERO);
+        assert!(repeat.gained <= 0.000000005, "repeat {}", repeat.gained);
+        let overlap = pulse(&mut mask, &mut economy, &flat, DVec2::new(SHIFT, 0.));
+        let saved = contour(&mask, &flat, false);
+        report_overlap(first.clear_planar_m2, overlap, &saved);
+        let snapshot = local_snapshot(&mask, &flat);
+        report_site(&slope);
+        assert_eq!(contour(&mask, &slope, false).clear_planar_m2, 0.);
+        let r = pulse(&mut mask, &mut economy, &slope, DVec2::ZERO);
+        report_breath(&terrain, &slope, r, &contour(&mask, &slope, false));
+        report_partial(&terrain, &slope, &contour(&mask, &slope, true));
+        assert!(same_mesh(&saved, &contour(&mask, &flat, false)));
+        assert_eq!(snapshot, local_snapshot(&mask, &flat));
+        assert!(validate_earth(&terrain, &flat) && validate_earth(&terrain, &slope));
+        assert!((economy.area() - mask.thawed_area_m2()).abs() < 1e-8);
+    }
+}

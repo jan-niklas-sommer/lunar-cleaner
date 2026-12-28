@@ -4,11 +4,8 @@ from collections import Counter, defaultdict
 import csv
 from pathlib import Path
 import re
-import sys
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / 'tools'))
-import forest_preview_assets as stage
+from texture_contract import ROOT, bindings, check_errors, check_maps, records, stage, stone_maps
 
 
 def catalog():
@@ -26,7 +23,22 @@ def catalog():
 
 
 def check_trace(log, paths, pairs):
-    requests = Counter(re.findall(r'\bGLOBAL_MODEL\s+(\S+)', log))
+    check_errors(log)
+    requests = Counter(path.replace('\\', '/') for path, in records(
+        log, 'GLOBAL_MODEL', r'GLOBAL_MODEL (\S+)'))
+    completed = list(records(log, 'GLOBAL_MATERIAL_DONE', r'GLOBAL_MATERIAL_DONE(?: models=(\d+))?'))
+    if completed:
+        if len(completed) != 1 or log.rfind('GLOBAL_MATERIAL_DONE') < max(
+                log.rfind('GLOBAL_MODEL'), log.rfind('PREPARED')):
+            raise ValueError('Missing or out-of-order completion record')
+        count = completed[0][0]
+        if count is not None and int(count) != sum(requests.values()):
+            raise ValueError('Wrong number of scene requests')
+    else:
+        start = re.search(r'^E244_GLOBAL_NATIVE_START active=[1-9]\d* buildings=\d+ camera_dir=.+$', log, re.M)
+        walk = re.search(r'^E244_GLOBAL_NATIVE_WALK distance_m=([0-9.]+) active=[1-9]\d* staged=\d+ camera_dir=.+\)$', log, re.M)
+        if not (start and walk and start.start() < walk.start() and float(walk[1]) > 5):
+            raise ValueError('No complete global proof')
     if not requests or requests.keys() - paths:
         raise ValueError(f'Empty or unknown GLOBAL_MODEL paths: {sorted(requests.keys() - paths)}')
     for dry, snow in sorted(pairs.items()):
@@ -41,7 +53,9 @@ def main():
     parser.add_argument('--out', type=Path, required=True)
     args = parser.parse_args()
     paths, pairs = catalog()
-    requests = check_trace(args.log.read_text(encoding='utf8'), paths, pairs)
+    log = args.log.read_text(encoding='utf-8-sig')
+    requests = check_trace(log, paths, pairs)
+    expected = stone_maps()
     groups = defaultdict(list)
     with (ROOT / 'docs/abnahme/E259/materials.tsv').open(encoding='utf8') as inventory:
         reader = csv.DictReader(inventory, delimiter='\t')
@@ -57,13 +71,22 @@ def main():
     for path in sorted(paths):
         source = groups[path][0]['GLB']
         blob = (ROOT / source).read_bytes()
-        for asset in [source, *stage.glb_dependencies(blob, source)]:
+        files = {source, *stage.glb_dependencies(blob, source)}
+        for asset in files:
             if not stage.selected(asset) or not (ROOT / asset).is_file():
                 raise ValueError(f'Missing or excluded asset: {asset}')
         doc = stage.glb_document(blob, source)
-        referenced = {doc['materials'][prim['material']].get('name', '-') if 'material' in prim else '-'
-                      for mesh in doc['meshes'] for prim in mesh['primitives']}
-        if referenced != {row['material'] for row in groups[path]}:
+        referenced = set()
+        for mesh in doc['meshes']:
+            for prim in mesh['primitives']:
+                material = doc['materials'][prim['material']] if 'material' in prim else {}
+                slots = []
+                for key, target, side, kind in bindings(doc, material, source, files):
+                    slots.append(f'{key}={Path(target).stem}@{side}')
+                    if requests[path]:
+                        expected[target] = (side, kind)
+                referenced.add((material.get('name', '-'), ','.join(slots) or '-'))
+        if referenced != {(row['material'], row['maps']) for row in groups[path]}:
             raise ValueError(f'Material names changed, regenerate E259 inventory: {source}')
         for row in groups[path]:
             if row['source'] == 'maps' and (row['tangent'] != '1' or row['UVtriangles'] != row['triangles']):
@@ -71,12 +94,13 @@ def main():
             if requests[path]:
                 kinds[row['source']] += 1
             rows.append([path, requests[path], int(path[-5]), *(row[k] for k in fields)])
+    prepared = check_maps(log, expected)
     with args.out.open('w', encoding='utf8', newline='') as output:
         writer = csv.writer(output, delimiter='\t', lineterminator='\n')
         writer.writerow(['runtime', 'requests', 'LOD', *fields])
         writer.writerows(rows)
     print(f'GLOBAL_MATERIALS requests={sum(requests.values())} paths={len(requests)}/{len(paths)} '
-          f'rows={len(rows)} requested_groups={dict(kinds)}')
+          f'prepared={prepared} rows={len(rows)} requested_groups={dict(kinds)}')
 
 
 if __name__ == '__main__':

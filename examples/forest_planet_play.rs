@@ -3,8 +3,14 @@
 #[allow(dead_code)]
 #[path = "../src/audio/pcm.rs"]
 mod pcm;
+#[path = "../src/forest_planet/preview_aim.rs"]
+mod preview_aim;
 #[path = "../src/forest_planet/preview_audio.rs"]
 mod preview_audio;
+#[path = "../src/forest_planet/preview_local_footsteps.rs"]
+mod preview_local_footsteps;
+#[path = "../src/forest_planet/preview_contact_runtime.rs"]
+mod preview_contact_runtime;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
 #[path = "../src/forest_planet/preview_ground.rs"]
@@ -13,10 +19,16 @@ mod preview_ground;
 mod preview_layout;
 #[path = "../src/forest_planet/preview_local_frost.rs"]
 mod preview_local_frost;
+#[path = "../src/forest_planet/preview_micro_contour.rs"]
+mod preview_micro_contour;
 #[path = "../src/forest_planet/preview_persistence.rs"]
 mod preview_persistence;
+#[path = "../src/forest_planet/preview_scene_contact.rs"]
+mod preview_scene_contact;
 #[path = "../src/forest_planet/preview_shop.rs"]
 mod preview_shop;
+#[path = "../src/forest_planet/preview_snow_coverage.rs"]
+mod preview_snow_coverage;
 #[path = "../src/forest_planet/preview_vegetation_snow.rs"]
 mod preview_vegetation_snow;
 #[allow(dead_code)]
@@ -249,6 +261,8 @@ struct Control {
     warm_elapsed: f32,
     hot: bool,
     target: Option<Vec2>,
+    contact_point: Option<Vec3>,
+    local_surface: Option<u64>,
     radius: f32,
     in_reach: bool,
 }
@@ -534,7 +548,8 @@ fn setup(
         .collect();
     let audio = PreviewAudio {
         tool_cues,
-        snow: clip("audio/ice_layers/step_schnee.wav"),
+        // E225 round 3 #19, approved stomp and snow crunch; not the E110 ice-layer step.
+        snow: clip("audio/world/step_ice.wav"),
         ground: clip("audio/world/step_ground.wav"),
         heat: clip("audio/world/burner.wav"),
     };
@@ -741,6 +756,7 @@ fn warm(
     mut economy: ResMut<ForestEconomy>,
     shop: Res<preview_shop::ShopState>,
     proof_mode: Res<Proof>,
+    scene: preview_scene_contact::SceneContactQuery,
     player: Single<&Transform, With<Player>>,
     mut marker: Single<(&mut Transform, &mut Visibility), (With<HeatMarker>, Without<Player>)>,
 ) {
@@ -756,17 +772,55 @@ fn warm(
         .map_or(visual_radius, |w| visual_radius.max(w * 0.5));
     let held = state.capture && state.delay <= 0. && !shop.open && mouse.pressed(MouseButton::Left);
     let debug = state.capture && !shop.open && economy.sandbox() && keys.pressed(KeyCode::KeyE);
+    // Actual nearest visible terrain or tagged roof/tree snow, never the
+    // old walking-support proxy behind a solid wall. The sandbox radius is
+    // intentionally a separate debug action, not a bypass for normal tools.
     let target = if debug {
-        Some((player.translation.xz(), 0.))
+        let p = player.translation.xz();
+        Some(preview_contact_runtime::ThawTarget {
+            point: Vec3::new(
+                p.x,
+                patch.height(p.x, p.y) + 0.15 * patch.frost(p.x, p.y),
+                p.y,
+            ),
+            world_xz: p,
+            distance_m: 0.,
+            surface: preview_contact_runtime::ThawSurface::Ground,
+        })
+    } else if held {
+        preview_contact_runtime::resolve_contact(
+            &scene,
+            player.translation,
+            *player.forward(),
+            reach,
+            |xz| {
+                if xz.x.abs() >= HALF || xz.y.abs() >= HALF {
+                    return None;
+                }
+                let frost = patch.frost(xz.x, xz.y);
+                let water = patch.water_height(xz.x, xz.y);
+                Some(preview_contact_runtime::GroundSurface {
+                    height_m: water.unwrap_or_else(|| patch.height(xz.x, xz.y) + 0.15 * frost),
+                    snow_present: water.is_none() && frost > 0.,
+                })
+            },
+        )
+        .target()
     } else {
-        ground_target(&patch, player.translation, *player.forward(), reach)
+        None
     };
-    state.target = target.map(|(p, _)| p);
+    state.target = target.map(|t| t.world_xz);
+    state.contact_point = target.map(|t| t.point);
+    state.local_surface = target.and_then(|t| match t.surface {
+        preview_contact_runtime::ThawSurface::Local(id) => Some(id),
+        _ => None,
+    });
     state.in_reach = target.is_some();
     state.hot = (held || debug) && state.in_reach;
     let (mt, vis) = &mut *marker;
     **vis = Visibility::Hidden;
-    if let Some((point, _)) = target {
+    if let Some(target) = target {
+        let point = target.world_xz;
         if debug {
             state.radius = WARM_RADIUS;
             state.warm_elapsed += time.delta_secs();
@@ -784,15 +838,24 @@ fn warm(
                 patch.begin_heat_batch();
             }
             for pulse in pulses {
+                // Ground and elevated mesh targets share the single E243
+                // reference-sphere area ledger. A visible local hit supplies
+                // the actual constrained center/ID; it is never paid twice.
+                // Current preview projects the local footprint in XZ; fully
+                // independent stacked-height frost remains a later gate.
                 let area = patch.heat_budget(point, pulse.radius_m, pulse.budget_m2);
                 economy.record_area(area);
+                if area > 0.
+                    && let Some(id) = state.local_surface
+                {
+                    info!(
+                        "FOREST_VISIBLE_LOCAL_CONTACT surface={id} point={:?} reach_m={:.4} area_m2={area:.8}",
+                        target.point, target.distance_m
+                    );
+                }
             }
         }
-        mt.translation = Vec3::new(
-            point.x,
-            patch.support(point.x, point.y) + 0.15 * patch.frost(point.x, point.y) + 0.012,
-            point.y,
-        );
+        mt.translation = target.point + Vec3::Y * 0.012;
         if state.hot {
             **vis = Visibility::Visible;
             mt.scale = Vec3::splat((state.radius / 0.25).clamp(0.15, 3.0));
@@ -830,37 +893,38 @@ fn sound(
     audio: Res<PreviewAudio>,
     economy: Res<ForestEconomy>,
     patch: Res<Patch>,
-    player: Single<&Transform, With<Player>>,
+    shop: Res<preview_shop::ShopState>,
+    player: Single<(&Transform, &Player)>,
     mut commands: Commands,
-    mut step: Local<f32>,
+    mut step: Local<preview_local_footsteps::PreviewLocalFootsteps>,
     mut heat: Local<preview_audio::PreviewHeatAudio>,
     clips: Res<Assets<pcm::PcmClip>>,
 ) {
-    let moving = state.capture
-        && [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD]
-            .into_iter()
-            .any(|k| keys.pressed(k));
-    *step -= time.delta_secs();
-
-    if moving && *step <= 0.0 {
-        *step = if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
-            0.64
-        } else if keys.pressed(KeyCode::ShiftLeft) {
-            0.28
-        } else {
-            0.47
-        };
-        let p = player.translation;
-        let cue = if patch.frost(p.x, p.z) > 0.4 {
-            audio.snow.clone()
-        } else {
-            audio.ground.clone()
-        };
-        commands.spawn((
-            AudioPlayer(cue),
-            PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.20)),
-        ));
-    }
+    use preview_local_footsteps::{FootstepConfig, FootstepFrame, FootstepStance};
+    let (transform, body) = *player;
+    let stance = if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
+        FootstepStance::Crouch
+    } else if keys.pressed(KeyCode::ShiftLeft) {
+        FootstepStance::Sprint
+    } else {
+        FootstepStance::Walk
+    };
+    step.tick(
+        &mut commands,
+        FootstepFrame {
+            position: transform.translation.xz(),
+            dt_s: time.delta_secs(),
+            grounded: body.altitude <= 0.01,
+            active: state.capture && state.delay <= 0.0 && !shop.open,
+            stance,
+            rebase_serial: 0,
+        },
+        &FootstepConfig::default(),
+        &clips,
+        &audio.snow,
+        &audio.ground,
+        |xz| Some(patch.frost(xz.x, xz.y)),
+    );
     let tool = economy.selected();
     let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
@@ -932,7 +996,14 @@ fn melt_fx(
                 let a = i as f32 / 56.0 * std::f32::consts::TAU;
                 let x = center.x + a.cos() * state.radius;
                 let z = center.y + a.sin() * state.radius;
-                Vec3::new(x, patch.height(x, z) + 0.06, z)
+                Vec3::new(
+                    x,
+                    state
+                        .contact_point
+                        .filter(|_| state.local_surface.is_some())
+                        .map_or_else(|| patch.height(x, z) + 0.06, |p| p.y + 0.03),
+                    z,
+                )
             });
             gizmos.linestrip(points, Color::srgba(0.90, 0.68, 0.28, 0.65));
         }
@@ -955,8 +1026,13 @@ fn melt_fx(
                     let size = (patch.last_radius * 1.6).clamp(0.06, 1.0);
                     let origin = Vec3::new(
                         x,
-                        patch.support(x, z)
-                            + 0.15 * patch.frost(x, z)
+                        state
+                            .contact_point
+                            .filter(|_| state.local_surface.is_some())
+                            .map_or_else(
+                                || patch.support(x, z) + 0.15 * patch.frost(x, z),
+                                |p| p.y,
+                            )
                             + if steam { 0.65 * size } else { 0.25 * size },
                         z,
                     );
