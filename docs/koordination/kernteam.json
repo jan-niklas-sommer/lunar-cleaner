@@ -598,13 +598,13 @@
     },
     {
       "task": "E244-WORLD-PLACEMENTS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_world_placements.rs"
       ],
-      "note": "Independent deterministic authored cabin/prop placement on real E244 village anchors, clear paths and fixed earth, CPU",
-      "updated": "2026-12-28T16:09:51+00:00"
+      "note": "4 CPU tests, 288 authored building placements across 3 actual seeds; native spawn pending",
+      "updated": "2026-12-28T16:16:11+00:00"
     },
     {
       "task": "E249-TRANSPORT-ADAPTER",
@@ -635,6 +635,16 @@
       ],
       "note": "Native-facing exact progression and region receipt bridge; caller supplies tracked balance profile; no hardcoded reward values",
       "updated": "2026-12-28T16:14:07+00:00"
+    },
+    {
+      "task": "E247-SCENE-CONTACT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_scene_contact.rs"
+      ],
+      "note": "Native Bevy actual decorative snow/solid scene mesh contacts for local fictional thaw interaction, CPU contract and typecheck",
+      "updated": "2026-12-28T16:16:12+00:00"
     }
   ],
   "acks": [
@@ -667,5 +677,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:14:07+00:00"
+  "reported_at": "2026-12-28T16:16:13+00:00"
 }
