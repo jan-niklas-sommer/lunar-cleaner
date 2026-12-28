@@ -12,7 +12,11 @@ use bevy::{camera::primitives::Aabb, light::NotShadowCaster, prelude::*};
 const CAP: usize = 12;
 
 #[derive(Component)]
-pub(crate) struct Slot(usize);
+pub(crate) struct Slot {
+    index: usize,
+    soft: Handle<Paint>,
+    liquid: Handle<Paint>,
+}
 
 pub(super) fn setup(
     mut commands: Commands,
@@ -26,16 +30,20 @@ pub(super) fn setup(
         error!("E263 missing 3D shader {}", path.display());
         return;
     }
-    let handle = materials.add(Paint {
-        tone: Vec4::new(0.61, 1.32, 0.54, 0.10),
-    });
+    let tone = Vec4::new(0.61, 1.32, 0.54, 0.10);
+    let soft = materials.add(Paint { tone, liquid: 0 });
+    let liquid = materials.add(Paint { tone, liquid: 1 });
     for i in 0..CAP {
         commands.spawn((
-            Slot(i),
+            Slot {
+                index: i,
+                soft: soft.clone(),
+                liquid: liquid.clone(),
+            },
             // Creating an empty GPU mesh for a hidden slot produces a
             // renderer warning. Upload only on the first nonempty frame.
             Mesh3d(meshes.reserve_handle()),
-            MeshMaterial3d(handle.clone()),
+            MeshMaterial3d(soft.clone()),
             Aabb::default(),
             Visibility::Hidden,
             NotShadowCaster,
@@ -196,7 +204,13 @@ pub(super) fn draw(
     tips: Res<Outlets>,
     quality: Res<Quality>,
     mut extra: ResMut<Extra>,
-    mut slots: Query<(&Slot, &mut Visibility, &Mesh3d, &mut Aabb)>,
+    mut slots: Query<(
+        &Slot,
+        &mut Visibility,
+        &Mesh3d,
+        &mut Aabb,
+        &mut MeshMaterial3d<Paint>,
+    )>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut shape: Local<Sculpt>,
 ) {
@@ -229,8 +243,16 @@ pub(super) fn draw(
     for (slot, job) in batch.iter_mut().zip(direct.chain(poses)) {
         *slot = Some(job);
     }
-    for (slot, mut visibility, handle, mut bounds) in &mut slots {
-        let visible = batch[slot.0].and_then(|j| {
+    for (slot, mut visibility, handle, mut bounds, mut material) in &mut slots {
+        let visible = batch[slot.index].and_then(|j| {
+            let paint = if IDS[j.row] == "lava_gun" {
+                &slot.liquid
+            } else {
+                &slot.soft
+            };
+            if material.0 != *paint {
+                material.0.clone_from(paint);
+            }
             sculpt(&mut shape, &j);
             let aabb = shape.bounds()?;
             let mut mesh = meshes
