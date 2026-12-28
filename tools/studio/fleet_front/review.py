@@ -1,4 +1,4 @@
-"""blender -b --factory-startup --python-exit-code 1 --python tools/studio/fleet_front/review.py -- [vorher|nachher|geraete|details|schwenk ffmpeg]"""
+"""blender -b --factory-startup --python-exit-code 1 --python tools/studio/fleet_front/review.py -- [vorher|nachher|geraete|details|linsen|schwenk ffmpeg]"""
 import math
 import sys
 from pathlib import Path
@@ -8,7 +8,7 @@ from mathutils import Matrix, Vector
 
 ROOT = Path(__file__).resolve().parents[3]
 stage = sys.argv[sys.argv.index("--") + 1]
-if stage not in ("vorher", "nachher", "geraete", "details", "schwenk"):
+if stage not in ("vorher", "nachher", "geraete", "details", "linsen", "schwenk"):
     raise ValueError(stage)
 source = ROOT / "assets/models" / ("e226" if stage == "vorher" else "waldflotte/front")
 dest = ROOT / "docs/abnahme" / ("E272" if stage == "vorher" else "E283")
@@ -94,18 +94,16 @@ def motion():
                         str(dest / "schwenk.mp4")], check=True)
 
 
-if stage == "schwenk":
-    motion()
-
-
 
 def stills():
     views = [(-.54, 1, .32), (0, 1, 0), (-1, 0, 0), (0, .66, -1)]
-    if stage == "details":
+    if stage in ("details", "linsen"):
         scene.render.resolution_x = 1100
         scene.render.resolution_y = 825
         scene.cycles.samples = 6
     for row, name in enumerate(crops):
+        if stage == "linsen" and name not in ("unimog", "hovercraft"):
+            continue
         if stage == "details" and name == "gelaendewagen":
             continue
         before = set(bpy.data.objects)
@@ -113,6 +111,10 @@ def stills():
         bpy.context.view_layer.update()
         loaded = set(bpy.data.objects) - before
         target, focus, span = crops[name]
+        if stage == "linsen":
+            target = (0, 3.18, 1.18) if name == "unimog" else (0, 3.83, .665)
+            focus = (-.405, 1, .213)
+            span = 2.45 if name == "unimog" else 2.00
         if name != "gelaendewagen" and stage in ("details", "geraete"):
             # Import maps Y-up to Blender Z-up. The local pitch axis remains +X.
             yaw = next(o for o in loaded if o.name == "Joint_HeatYaw")
@@ -128,7 +130,7 @@ def stills():
         elif stage == "geraete":
             views[3] = (-.54, .74, .57)
         copies = []
-        for col, eye in enumerate([focus] if stage == "details" else views):
+        for col, eye in enumerate([focus] if stage in ("details", "linsen") else views):
             view = (-Vector(eye)).to_track_quat("-Z", "Y").inverted().to_matrix().to_4x4()
             transforms = {o: view @ o.matrix_world for o in loaded if o.type == "MESH"}
             points = [tr @ v.co for obj, tr in transforms.items() for v in obj.data.vertices]
@@ -137,7 +139,7 @@ def stills():
             scale = min(2.91 / size.x, 1.9 / size.y)
             center = Matrix.Translation(Vector((col * 3 - 4.5, 3 - row * 2, 0)))
             place = center @ Matrix.Scale(scale, 4) @ Matrix.Translation(-(high + low) / 2)
-            if stage == "details":
+            if stage in ("details", "linsen"):
                 place = Matrix.Scale(12/span, 4) @ Matrix.Translation(-(view @ Vector(target)))
             for obj, tr in transforms.items():
                 copy = bpy.data.objects.new(obj.name, obj.data)
@@ -146,15 +148,18 @@ def stills():
                 copies.append(copy)
         for obj in loaded:
             bpy.data.objects.remove(obj, do_unlink=True)
-        if stage == "details":
-            scene.render.filepath = str(dest / (name + ".jpg"))
+        if stage in ("details", "linsen"):
+            suffix = "-front" if stage == "linsen" else ""
+            scene.render.filepath = str(dest / (name + suffix + ".jpg"))
             bpy.ops.render.render(write_still=True)
             for obj in copies:
                 bpy.data.objects.remove(obj, do_unlink=True)
-    if stage != "details":
+    if stage not in ("details", "linsen"):
         scene.render.filepath = str(dest / (stage + ".jpg"))
         bpy.ops.render.render(write_still=True)
 
 
-if stage != "schwenk":
+if stage == "schwenk":
+    motion()
+else:
     stills()

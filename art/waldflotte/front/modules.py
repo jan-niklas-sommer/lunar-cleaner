@@ -76,10 +76,13 @@ def truck(m, parent):
     for s in SIDES:
         m.disc("Copper", (s*.181, y, -3.239), FWD, .034, .029, .008, 16)
         m.disc("Cream", (s*.181, y, -3.263), FWD, .019, .011, .004, 6)
-    bezel(m, "Copper", (0, y, -3.233), .132, .093, .064, 36)
-    bezel(m, "Dark", (0, y, -3.249), .101, .081, .049, 36)
-    m.lathe("Honey", [(0, 0), (.086, 0), (.086, .029), (.077, .042),
-                      (.051, .053), (0, .057)], (0, y, -3.249), FWD, 32, 63)
+    # Deep, dark recess leaves a visible bore around the small warm core.
+    bezel(m, "Copper", (0, y, -3.233), .132, .093, .073, 36)
+    m.lathe("Dark", [(0, 0), (.103, 0), (.099, .053), (.082, .053),
+                     (.076, .044), (.064, .023), (.049, .016), (0, .016)],
+            (0, y, -3.244), FWD, 36, 48)
+    m.lathe("Amber", [(0, 0), (.057, 0), (.057, .013), (.043, .018), (0, .02)],
+            (0, y, -3.252), FWD, 28, 54)
     m.node("Jacket_Steam", parent)
     # Wrap the retained reservoir in a quilted enamel steam jacket, between
     # existing straps. The dome, valve, deck supports and sight gauge stay.
@@ -99,11 +102,14 @@ def hover(m, parent):
     for s in SIDES:
         m.disc("Copper", (s*.222, y, -3.819), FWD, .036, .037, .008, 18)
         m.disc("Cream", (s*.222, y, -3.85), FWD, .018, .013, .004, 6)
-    m.disc("Dark", (0, y, -3.776), FWD, .174, .092, .019, 40)
-    bezel(m, "Accent", (0, y, -3.806), .183, .143, .085, 40)
-    bezel(m, "Cream", (0, y, -3.84), .151, .119, .056, 40)
-    m.lathe("SeaGlass", [(0, 0), (.122, 0), (.122, .018), (.106, .034),
-                         (.068, .048), (0, .054)], (0, y, -3.853), FWD, 40, 62)
+    m.disc("Trim", (0, y, -3.776), FWD, .174, .077, .019, 40)
+    bezel(m, "Accent", (0, y, -3.806), .183, .143, .095, 40)
+    bezel(m, "Cream", (0, y, -3.84), .151, .119, .066, 40)
+    m.lathe("Dark", [(0, 0), (.133, 0), (.127, .05), (.117, .05),
+                     (.101, .034), (.079, .02), (0, .019)],
+            (0, y, -3.846), FWD, 40, 54)
+    m.lathe("SeaGlass", [(0, 0), (.076, 0), (.075, .017), (.061, .022), (0, .024)],
+            (0, y, -3.855), FWD, 36, 58)
     # The forward feed is clamped to the deck as it turns into the collar.
     m.box("Trim", (0, .799, -3.545), (.156, .082, .116), .027)
     m.lathe("Steel", [(.022, -.024), (.043, -.017), (.043, .017), (.022, .024)],
