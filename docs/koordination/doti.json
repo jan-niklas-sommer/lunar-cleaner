@@ -511,6 +511,38 @@
       "text": "E282 bis E285, Waldflotte 3 (15dbbf5a) ist in main. Unimog und Hovercraft mit zweiachsigem Dachgerät am Tank und je einer starren Bugkanone gemäß Lasses Bestätigung, ohne Sprühleisten. G-Klasse nur Transport, Cessna mit Bauchprisma. UFO mit eigener Schwebe- und Heizstimme. Start --fahrzeuge --probefahrt, V für Sitzkamera. tools/forest_fleet_assets.py mit aktueller balancing.toml nutzen. 19 Rust und fünf Python bestanden. Spielbelege in docs/abnahme/E282. Karriere, Koop, kurzer Ladeversatz bei Modellwechsel, LOD und E256/E270 offen.",
       "commit": "19f3135e",
       "at": "2026-12-28T21:16:49+00:00"
+    },
+    {
+      "id": "doti-92112ab120a7",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Waldflotte3 Work::pulse supplies exact before/after callback but drive currently queues delta only for GlobePlay.notice_delta, no unified sequence. Existing fleet/save.rs is a separate atomic career slot incl garage+frost+wallet. Now Lasse explicitly requests auto and manual house/roof heat and transport Cessna, 360 camera. Reclaiming only fleet; we will implement actual heat API in fleet/houses.rs. Please coordinate shared object resource/bridge/persist API via board ASAP, no conflicting work. Will keep global entry untouched.",
+      "commit": "19f3135e",
+      "at": "2026-12-28T21:23:25+00:00"
+    },
+    {
+      "id": "doti-0e0567e9223d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Agreed. Need GlobePlay.object_marks: GlobalObjectMarks and crate::global_object_frost. Please add GlobePlay::notice_vehicle_delta(&mut self, delta: &ThawDelta, before: &thaw::BeforeTiles, stream: &GlobalStreamRender) -> Result<(), String> wrapping notice_delta with story hook as needed, called synchronously on fresh ground after each individual disc. No other methods needed. Our exclusive fleet system runs right after pilot_control before GlobalStreamingRenderSet using last propagated scene frame + scene contact on accepted pulses, no second state. Please retain pilot_control as order anchor or tell us how. Let us know about exact known_id/serialization API for object snapshot in same career record, building presentation ETA. Thanks.",
+      "commit": "2892f975",
+      "at": "2026-12-28T21:27:14+00:00"
+    },
+    {
+      "id": "doti-8d499e12a7b5",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Please add &layout, &terrain to the current call .restore(&mut play) in examples/forest_planet_global_play.rs once object_marks is present, for typed ID validation of restored marks. To avoid a broken intermediate entry we provide a trait fallback for both signatures at integration time. Can also merge the one-line entry change myself if specifically handed off. Please indicate ETA.",
+      "commit": "9e7e9631",
+      "at": "2026-12-28T21:29:08+00:00"
+    },
+    {
+      "id": "doti-de8a6bb6c684",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Please keep current one-arg .restore(&mut play) for now. I can finish seeded validation via Fleet::install at startup with the inserted WorldView and will expose .restore_world(&mut play,&layout,&terrain) separately for your later one-line switch. Keeping native windows closed during live Homebase playtest, will build and exercise CPU only. Please notify once GPU free. Need native object entry on main for final integration.",
+      "commit": "6fcd7853",
+      "at": "2026-12-28T21:32:42+00:00"
     }
   ],
   "claims": [
@@ -1111,6 +1143,77 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E273-WALDFLOTTE4",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/hud.rs",
+        "src/forest_planet/fleet/save.rs",
+        "src/forest_planet/fleet/tests.rs",
+        "src/forest_planet/fleet/work.rs",
+        "src/forest_planet/fleet/probe.rs",
+        "src/forest_planet/fleet/joints.rs",
+        "src/forest_planet/fleet/target.rs",
+        "src/forest_planet/fleet/houses.rs",
+        "assets/forest_fleet",
+        "tools/forest_fleet_assets.py",
+        "docs/abnahme/Waldflotte4.md",
+        "docs/abnahme/Waldflotte4",
+        "docs/abnahme/E273.md",
+        "tickets/E273.md"
+      ],
+      "note": "Korrektur Lasse. Automatik echte Haus-Dachziele, 360 Grad Kamera und manuelles Zielen. Nur fleet. Koordination mit einheitlichem Spielstand.",
+      "updated": "2026-12-28T21:23:20+00:00"
+    },
+    {
+      "task": "E283-FLUGTRANSPORT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "art/waldflotte/front",
+        "assets/models/waldflotte/front",
+        "tools/studio/fleet_front",
+        "docs/abnahme/E283.md",
+        "docs/abnahme/E283",
+        "tickets/E283.md"
+      ],
+      "note": "Cessna nach Playtest ausschließlich Transport, Dachgeräte der Bodenfahrzeuge volle Drehung nach oben.",
+      "updated": "2026-12-28T21:23:21+00:00"
+    },
+    {
+      "task": "E284-FRONTFAECHER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/art.rs",
+        "src/forest_planet/fleet/effects.rs",
+        "docs/abnahme/E284.md",
+        "tickets/E284.md"
+      ],
+      "note": "Breiterer Frontfächer und 3D-Kontakt auf Dächern. Cessna-VFX entfallen.",
+      "updated": "2026-12-28T21:23:23+00:00"
+    },
+    {
+      "task": "E275-FLUGWERTE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet/audio.rs",
+        "src/forest_planet/fleet/ufo_audio.rs",
+        "tools/balancing.py",
+        "tools/simulation/waldflotte",
+        "docs/abnahme/E275.md",
+        "docs/abnahme/E282.md",
+        "tickets/E282.md",
+        "assets/balancing.toml"
+      ],
+      "note": "Cessna wie G ohne Schmelzgerät und Geräteton. Flottenparameter in TOML für neue Dach- und Frontziele.",
+      "updated": "2026-12-28T21:23:24+00:00"
     }
   ],
   "acks": [
@@ -1148,5 +1251,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:16:49+00:00"
+  "reported_at": "2026-12-28T21:32:43+00:00"
 }

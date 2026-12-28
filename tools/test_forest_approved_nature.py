@@ -169,10 +169,28 @@ def approval_hash(shas):
     return hashlib.sha256("".join(shas).encode("ascii")).hexdigest()
 
 
-def local_catalog(text):
+def local_catalog(text, read_source=None):
+    # Independent proof of the local entry actually importing the one shared
+    # source at this revision. A historical *real* local table still works;
+    # never silently read a current working-tree file or accept both tables.
+    old = re.search(r"\bconst TREES\s*:", text)
+    shared = list(re.finditer(
+        r'^\s*#\[path\s*=\s*"vegetation_icicle_anchors\.rs"\]\s*'
+        r'mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;', text, re.M))
+    if old:
+        require(not shared, "Ambiguous historical and imported local TREES")
+        tree_text = text
+    else:
+        require(len(shared) == 1, "Missing exact shared TREES module in local entry")
+        alias = re.escape(shared[0].group(1))
+        require(re.search(r"^\s*use\s+" + alias + r"::TREES\s*;", text, re.M)
+                and re.search(r"\bTREES\s*\[", text), "Local entry does not consume shared TREES")
+        require(read_source is not None, "Missing tracked same-revision shared tree source reader")
+        tree_text = read_source("src/forest_planet/vegetation_icicle_anchors.rs")
     stems = []
     for name in ("TREES", "UNDERSTORY_ACCENTS", "UNDERSTORY_APPROVED"):
-        m = re.search(r"const " + name + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", text, re.S)
+        source = tree_text if name == "TREES" else text
+        m = re.search(r"const " + name + r"\s*:[^=]+?=\s*&\[(.*?)\n\];", source, re.S)
         require(m is not None, f"Missing local Rust catalogue: {name}")
         stems += re.findall(r'"([^"\n]+)"', m.group(1))
     require(len(stems) == len(set(stems)), "Duplicate local nature stem")
@@ -364,7 +382,8 @@ def audit(repo, rev, stages, fleet=False):
     inv = tree(repo, target, APPROVED, CLAUDE, CLAUDE_OLD)
     approved = families(inv, APPROVED); claude = families(inv, CLAUDE); alternate = families(inv, CLAUDE_OLD)
     require(len(approved) == 44 and {owner_key(s) for s in approved} == set(approval["models"]), "Owner-approved family identity mismatch")
-    require(local_catalog(source_text(repo,target,"src/forest_planet/preview_layout.rs")) == set(approved), "Local catalogue != owner-approved bank")
+    require(local_catalog(source_text(repo,target,"src/forest_planet/preview_layout.rs"),
+                          lambda path: source_text(repo,target,path)) == set(approved), "Local catalogue != owner-approved bank")
     require(global_catalog(source_text(repo,target,"src/forest_planet/global_decor_render.rs")) == set(approved), "Global catalogue != owner-approved bank")
     reviewed = revision(repo, approval["reviewed_gallery_source_commit"])
     reviewed_tree = tree(repo, reviewed, APPROVED)
@@ -425,6 +444,34 @@ class SelfTest(unittest.TestCase):
         with self.assertRaises(ValueError): loader_prefix('"forest/nature/" "forest/claude/nature/"',"test")
         self.assertEqual(selected_exclusions('def selected(path):\n if path.startswith(("art/claude-cozy/nature/", "art/claude-cozy/vegetation/")):\n  return False\n return True\n'),{CLAUDE,CLAUDE_OLD})
         self.assertEqual(selected_exclusions('ROOTS = ("art/claude-cozy/nature/", "art/claude-cozy/vegetation/")\ndef selected(path):\n if path.startswith(ROOTS):\n  return False\n return True\n'),{CLAUDE,CLAUDE_OLD})
+    def test_revision_bound_shared_tree_catalog(self):
+        import forest_preview_assets as packager
+        def table(name, stem):
+            return f'const {name}: &[&str] = &[\n    "{stem}",\n];\n'
+        understory = table("UNDERSTORY_ACCENTS", "grass") + table("UNDERSTORY_APPROVED", "moss")
+        original = table("TREES", "pine")
+        old = original + understory
+        shared = '#[path = "vegetation_icicle_anchors.rs"]\nmod tree_ice;\nuse tree_ice::TREES;\nlet tree = TREES[idx];\n' + understory
+        seen = []
+        def read(path):
+            seen.append(path)
+            self.assertEqual(path, "src/forest_planet/vegetation_icicle_anchors.rs")
+            return original
+        self.assertEqual(local_catalog(old, read), {"pine", "grass", "moss"})
+        self.assertEqual(packager.tree_catalog_text(old, read), old)
+        self.assertEqual(seen, [])  # legacy revision never reads absent shared source
+        self.assertEqual(local_catalog(shared, read), {"pine", "grass", "moss"})
+        self.assertEqual(packager.tree_catalog_text(shared, read), original)
+        self.assertEqual(len(seen), 2)
+        for malformed in (understory, shared.replace("vegetation_icicle_anchors.rs", "elsewhere.rs"),
+                          shared.replace("use tree_ice::TREES;", ""), shared.replace("TREES[idx]", "OTHER[idx]"),
+                          shared + original):
+            with self.assertRaises(ValueError): local_catalog(malformed, read)
+            with self.assertRaises(ValueError): packager.tree_catalog_text(malformed, read)
+        with self.assertRaises(ValueError): local_catalog(shared)
+        with self.assertRaises(ValueError): packager.tree_catalog_text(shared, None)
+        with self.assertRaises(ValueError): local_catalog(shared, lambda _: "")
+
     def test_path_escape_and_duplicate_manifest(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve(); (root/"ok.glb").write_bytes(b"glTF"+b"\x02\0\0\0"+b"\x0c\0\0\0")

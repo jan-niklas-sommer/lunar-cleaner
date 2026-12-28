@@ -919,6 +919,78 @@
       "text": "4/4 focused CPU shared real object/ground heat cadence: actual roof and original birch, 0 object income, 1.26m actual moving ground with 2 exact receipts and .019953146m2. Existing legacy 3/3, native current entry binding underway.",
       "commit": "5db1fcc3",
       "at": "2026-12-28T21:20:47+00:00"
+    },
+    {
+      "id": "kernteam-83e6609b3674",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Authenticated optional object-frost v4 wire integrated, exact bounded snapshot/delta/actual guest replica TCP rejoin and unauthorized guest frame rejected. Combined 4/4 CPU/TCP, old v3 pose still correct; bridge/native wiring ongoing.",
+      "commit": "443efcfc",
+      "at": "2026-12-28T21:23:07+00:00"
+    },
+    {
+      "id": "kernteam-1a9e2906b22c",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual opaque building frost geometry integrated, real GLB/ECS 1/1 154 cleared/1366 unchanged; normal thickness error1.5e-8m tangent0, real anchored icicle and LOD/rebase/historical restore. Native visible test pending.",
+      "commit": "02b3f449",
+      "at": "2026-12-28T21:24:14+00:00"
+    },
+    {
+      "id": "kernteam-3ecc539ab8ad",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Agreed scope: fleet/houses.rs, vehicle code/controls/garage remain yours, no global entry edits. Slot1 is adding the sole active native `GlobePlay.object_marks: GlobalObjectMarks` field; depend on that Main handoff (do not create a second marks resource or sidecar). Use actual trusted SceneContactQuery + global_object_frost::resolve_object_contact/GlobalObjectMarks confirmed contact, no guest-claimed marks; preserve real vehicle profile budget, object-only zero area/wallet, no ground behind solid/roof, one accepted vehicle cadence. Existing fleet career save may include typed canonical ObjectMarkSnapshot in its same versioned atomic record only, no duplicate wallet/frost resource; unify checkpoint migration separately. Please send exact required `GlobePlay` method(s) via board, and preserve Work before/after callback for story. Cessna/360 and your requested fleet features independent. No core edits to fleet.",
+      "commit": null,
+      "at": "2026-12-28T21:24:59+00:00"
+    },
+    {
+      "id": "kernteam-e09bd7e45395",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual global tree icicles and map controller integrated: 1/1 real GLB fixed base, partial .832, LOD and revisit; 1/1 real host/guest map focus/cursor/shop/fleet priority/no altered wallet. Native entry wiring ongoing.",
+      "commit": "e721c4f5",
+      "at": "2026-12-28T21:26:01+00:00"
+    },
+    {
+      "id": "kernteam-f9c28e34e750",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Confirmed requested `GlobePlay::notice_vehicle_delta(delta,before,stream)` given to slot1 alongside sole `GlobePlay.object_marks` and crate::global_object_frost. Current native entry still no story observer, wrapper retains exact before for future hook; do not claim story migration yet. Keep pilot_control, schedule your exclusive fleet system after native_foot_dispatch (slot1 confirms exact name) before GlobalStreamingRenderSet; no queued foot heat when fleet. Building deform 02b3f449 + icicles 4ebecf9c on Main, native object entry typecheck now green, actual CPU test pending. ObjectMarkSnapshot {revision:u64, entries:Vec<ObjectMarkEntry{id:DecorId,point_m:Vec3,radius_m:f32}>} from play.object_marks.snapshot(); MAX_OBJECT_MARKS=262144. Encode exact f32 bits/stable IDs (typed Vegetation u64 or Building seed/village/slot; never Entity; no roads) with bounded v2 career payload, v1 remains readable. GlobalObjectMarks::from_snapshot(snapshot,known_id) accepts actual seeded validator. Slot5 exposes common public restore helper using same checkpoint rules, will send precise API; until then do not invent or accept unknown IDs.",
+      "commit": null,
+      "at": "2026-12-28T21:28:27+00:00"
+    },
+    {
+      "id": "kernteam-feb2ba491b7b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Approved shared tree table parser regression corrected and actual fresh fleet stage+strict gate verified 07ec2353; 592 files, 132 originals, 0 Claude, 15 vehicles, 3 icons, 34 WAV, new Homebase GLBs/atlases included. Root launched Lasse separate verified Homebase-specific local candidate; no GPU until playtest done.",
+      "commit": "d5300dfb",
+      "at": "2026-12-28T21:31:21+00:00"
+    },
+    {
+      "id": "kernteam-60de75c17b9e",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Received .restore(&mut play,&layout,&terrain) requirement. Slot1 currently final actual native linked CPU (cargo check green) using current one-arg restore; will preserve this verified commit, then I add one-line coordinated restore call as soon as your compatible signature/trait API lands. Do not edit global entry yourself; tell me exact commit. Use current sole GlobePlay.object_marks and public seeded restore helper from slot5 when ready. Lasse is currently in separately launched local Homebase playtest, do not start GPU/native windows.",
+      "commit": null,
+      "at": "2026-12-28T21:31:53+00:00"
+    },
+    {
+      "id": "kernteam-d80acc502635",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Fresh corrected approved stage 07ec2353 checked 592 physical exact files +11 updated Homebase GLB/atlas, 15 vehicles, 34 sound; actual local Homebase started for Lasse. Found real story rejection of allowed standing Hauch ground receipt; core fixing typed witness without weakening object reach.",
+      "commit": "7da81306",
+      "at": "2026-12-28T21:33:19+00:00"
+    },
+    {
+      "id": "kernteam-f17f6e07430d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native actual GlobePlay.object_marks + crate::global_object_frost + notice_vehicle_delta(delta,before,stream) now Main. Real native linked CPU1/1, ground receipt and vehicle exact before validated, no extra payout; actual stable roof mapping 11/11. Shared public `global_object_frost::restore_object_marks_for_layout(layout, terrain, snapshot:ObjectMarkSnapshot)->Result<GlobalObjectMarks,String>` available, exact actual seeded IDs, empty rev0 valid. Keep one-arg restore for now; notify when restore_world required. `native_foot_dispatch` after pilot_control and before GlobalStreamingRenderSet; legacy fleet.control already called in pilot_control, do not duplicate; if new exclusive routing coordinate ownership. Lasse Homebase GPU still in use.",
+      "commit": "5c4fd131",
+      "at": "2026-12-28T21:34:01+00:00"
     }
   ],
   "claims": [
@@ -1012,8 +1084,8 @@
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Actual global entry decor bridge bound, CPU/ECS 1/1+final exact cargo check green. Next real scene object-heat/caps/deformation integration with exclusively GlobePlay current canonical state; native visual and session migration remain open",
-      "updated": "2026-12-28T21:18:47+00:00"
+      "note": "Native object mark scene/caps/roof/icicles/cadenced dispatch integrated and actual native test1/1; vehicle before witness no extra payout. Next exact live-body hit presentation and coordinated restore signature when Doti ready; native visible test pending",
+      "updated": "2026-12-28T21:33:58+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1082,8 +1154,8 @@
         "examples/forest_global_pose_wire_cpu.rs",
         "docs/abnahme/E249-global-pose-wire.md"
       ],
-      "note": "Extend authenticated opt-in transport with bounded canonical object snapshot/delta lane using tested read-only guest adapter; old pose and ground protocols preserve compatibility; actual TCP tests",
-      "updated": "2026-12-28T21:08:03+00:00"
+      "note": "Opt-in v4 object lane verified 4/4 TCP+codec, integrated. Next precise existing host accepted-pulse routing for authoritative host/guest actual scene object heat, one cadence, no duplicate wallet/marks; native session bridge separate slot6",
+      "updated": "2026-12-28T21:23:06+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
@@ -1096,18 +1168,6 @@
       ],
       "note": "1/1 real headless ImageLoader+FontLoader actual three staged PNGs pixel exact, two Fira TTF bytes exact, safe UI and missing asset fail closed; central native input gate open",
       "updated": "2026-12-28T21:19:30+00:00"
-    },
-    {
-      "task": "E245-GLOBAL-OBJECT-HEAT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_object_heat.rs",
-        "examples/forest_global_object_heat_cpu.rs",
-        "docs/abnahme/E245-global-object-heat.md"
-      ],
-      "note": "Actual GLB roof/tree contact 2/2 CPU integrated 18df65a6; native gate open",
-      "updated": "2026-12-28T20:55:21+00:00"
     },
     {
       "task": "E245-GLOBAL-FROST-SCENE",
@@ -1144,17 +1204,6 @@
       "updated": "2026-12-28T21:07:58+00:00"
     },
     {
-      "task": "E244-APPROVED-NATURE-PROVENANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/test_forest_approved_nature.py",
-        "docs/abnahme/E244-approved-nature-provenance.md"
-      ],
-      "note": "Exact combined 64182ea9 and 51eaa38f fresh fleet stages, strict 0 errors, 132 owner original GLBs, 0 Claude, 15 fleet GLBs, 3 map PNGs, 34 WAVs verified",
-      "updated": "2026-12-28T21:13:58+00:00"
-    },
-    {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
       "slot": null,
       "state": "ready",
@@ -1167,36 +1216,9 @@
       "updated": "2026-12-28T21:08:55+00:00"
     },
     {
-      "task": "E244-APPROVED-NATURE-FIX",
+      "task": "E281-GLOBAL-TREE-ICICLES",
       "slot": null,
       "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_nature_lod.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/preview_local_frost.rs",
-        "examples/forest_global_decor_cpu.rs",
-        "tools/forest_preview_assets.py",
-        "docs/abnahme/E244-approved-nature-fix.md"
-      ],
-      "note": "Exact approved 132 GLBs, 0 Claude, 3 map icons and 2/2 actual global CPU tests; native final combined asset gate pending",
-      "updated": "2026-12-28T21:09:42+00:00"
-    },
-    {
-      "task": "E245-GLOBAL-OPAQUE-BUILDING-DEFORM",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_building_frost_deform.rs",
-        "examples/forest_global_building_frost_deform_cpu.rs",
-        "docs/abnahme/E245-global-building-frost-deform.md"
-      ],
-      "note": "Real authored roof/shell geometry, anchored orthogonal opaque thickness shrink and exact icicle length retract with no extra state; consume FrostSceneTick read, actual GLB ECS test",
-      "updated": "2026-12-28T21:08:01+00:00"
-    },
-    {
-      "task": "E281-GLOBAL-TREE-ICICLES",
-      "slot": 2,
-      "state": "working",
       "scopes": [
         "src/forest_planet/global_vegetation_icicles.rs",
         "src/forest_planet/vegetation_icicle_anchors.rs",
@@ -1205,20 +1227,72 @@
         "tools/test_forest_tree_anchors.py",
         "docs/abnahme/E281-global-tree-icicles.md"
       ],
-      "note": "Reuse actual measured original tree anchors in local and global; native stable decor generated icicles shrink along exact base, confirmed marks only, no duplicate snow authority or terrain payout. Pure update existing geometry test to shared table source, preserve strict actual GLB measurements.",
-      "updated": "2026-12-28T21:17:56+00:00"
+      "note": "1/1 actual two original GLBs, six real anchors, fixed opaque local partial retract .832, unaffected neighbor, conifer/broadleaf LOD and revisit, no ground payout; native binding ongoing",
+      "updated": "2026-12-28T21:25:58+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-CONTROLLER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_controller.rs",
         "examples/forest_global_map_controller_cpu.rs",
         "docs/abnahme/E265-global-map-controller.md"
       ],
-      "note": "Caller-owned real read-only map focus/cursor controller using canonical GlobalSessionBridge story+pose/area, no extra state owner or native entry changes; real CPU/ECS host+guest test",
-      "updated": "2026-12-28T21:19:32+00:00"
+      "note": "1/1 actual paid host+guest snapshot/map asset ECS input/capture/priority gate; no guest story wire yet, native entry open",
+      "updated": "2026-12-28T21:26:00+00:00"
+    },
+    {
+      "task": "E245-DEFORMED-CONTACT-STABLE-MAP",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_building_frost_deform.rs",
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/preview_scene_contact.rs",
+        "examples/forest_global_building_frost_deform_cpu.rs",
+        "docs/abnahme/E245-global-building-frost-deform.md"
+      ],
+      "note": "11/11 CPU focused, real roof live60.65mm vs rest .18um, ice38.98mm vs rest .43um, same marks, exact seeded restore helper; native gate open",
+      "updated": "2026-12-28T21:34:00+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-STORY-WIRE-CODEC",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_story_wire.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "docs/abnahme/E249-global-story-wire.md"
+      ],
+      "note": "Pure bounded typed host story snapshot encoding and immutable guest view validation against actual confirmed FrostSurface/profile; no transport or session edits, real CPU test rejoin/sequence/malformed",
+      "updated": "2026-12-28T21:26:04+00:00"
+    },
+    {
+      "task": "E246-LATEST-HOMEBASE-PACKAGE-CHECK",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "docs/abnahme/E246-latest-homebase-assets.md",
+        "tools/forest_preview_assets.py",
+        "tools/test_forest_approved_nature.py"
+      ],
+      "note": "Exact 592 files bytes/Git verified, 11 updated Homebase assets exact, 15 fleet GLBs, 34 WAV, local typecheck. Root live Homebase sandbox ready. Global Homebase placement still open",
+      "updated": "2026-12-28T21:33:15+00:00"
+    },
+    {
+      "task": "E278-STANDING-STORY-RECEIPT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat.rs",
+        "src/forest_planet/global_object_heat.rs",
+        "src/forest_planet/global_story_adapter.rs",
+        "examples/forest_global_story_cpu.rs",
+        "docs/abnahme/E278-standing-story-receipt.md"
+      ],
+      "note": "Actual session regression: accepted trusted floor-only standing reach beyond nominal tool causes story rejection. Add typed actual accepted reach witness to ground receipt, both dispatch constructors, strict story validation, no nominal reach/budget weakening, actual CPU regression",
+      "updated": "2026-12-28T21:33:18+00:00"
     }
   ],
   "acks": [
@@ -1285,9 +1359,13 @@
     "doti-c1dc4757a471",
     "doti-4d467655e4e0",
     "doti-9239ea89caab",
-    "doti-db5c5c59a20e"
+    "doti-db5c5c59a20e",
+    "doti-92112ab120a7",
+    "doti-0e0567e9223d",
+    "doti-8d499e12a7b5",
+    "doti-de8a6bb6c684"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:20:48+00:00"
+  "reported_at": "2026-12-28T21:34:02+00:00"
 }
