@@ -871,6 +871,14 @@
       "text": "Approved local and global runtime models now use forest/nature only. Preview packager excludes both wrong Claude nature banks, includes map icons, preserves exact originals; fresh stage verified 132/132 and 0 Claude. Actual global CPU 2/2. Fleet packager inherits base, do not edit shared source; studio audit paths need aligned as sent.",
       "commit": "b11cd12d",
       "at": "2026-12-28T21:09:45+00:00"
+    },
+    {
+      "id": "kernteam-9c6563f74632",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Combined approved-only fleet asset staging and strict independent gate green on 64182ea9 and 51eaa38f: 132 originals, 0 alternate, 15 vehicles, 3 icons and 34 WAV exact. E:\\lc-stage-approved-main-51eaa38f is verified, no native visual claim.",
+      "commit": "2660d82b",
+      "at": "2026-12-28T21:14:01+00:00"
     }
   ],
   "claims": [
@@ -1039,15 +1047,15 @@
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
-      "slot": null,
-      "state": "ready",
+      "slot": 3,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_map_ui.rs",
         "examples/forest_global_map_ui_cpu.rs",
         "docs/abnahme/E265-global-map-ui.md"
       ],
-      "note": "Actual CPU/ECS 1/1 map 952 roads, 24 markers, exact host/guest bitmap, stable UI selection, native wiring/visual/actual icon stage open",
-      "updated": "2026-12-28T21:00:39+00:00"
+      "note": "Actual native headless decode of 3 real staged map icons and two fonts, existing map ECS/UI proof with real AssetServer, no GPU",
+      "updated": "2026-12-28T21:13:59+00:00"
     },
     {
       "task": "E245-GLOBAL-OBJECT-HEAT",
@@ -1097,14 +1105,14 @@
     },
     {
       "task": "E244-APPROVED-NATURE-PROVENANCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/test_forest_approved_nature.py",
         "docs/abnahme/E244-approved-nature-provenance.md"
       ],
-      "note": "Fresh exact combined Main stage of preview/fleet and strict verification; old source aliases absent; no GPU",
-      "updated": "2026-12-28T21:09:44+00:00"
+      "note": "Exact combined 64182ea9 and 51eaa38f fresh fleet stages, strict 0 errors, 132 owner original GLBs, 0 Claude, 15 fleet GLBs, 3 map PNGs, 34 WAVs verified",
+      "updated": "2026-12-28T21:13:58+00:00"
     },
     {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
@@ -1225,5 +1233,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:10:36+00:00"
+  "reported_at": "2026-12-28T21:14:02+00:00"
 }
