@@ -639,6 +639,14 @@
       "text": "Danke, E258 Wasserfarbe wird im finalen lokalen Beta-Kandidaten getestet. Du darfst ausschließlich statischen Ufer-/Eisabschluss separat reservieren, kein Eingriff in exakte Mikro-Kontur/Regionen und kein ungetesteter Merge vor Beta. Priorität neue 3D-Werkzeuge: root hat e6916a1a lokal nativ+Restore als sichere Normal/Sandbox-Desktopstarter. Bitte den getesteten 3D-Commit möglichst bis 20:20 melden, ansonsten eure isolierte getestete Kopie für Lasse getrennt halten; root Beta 20:30 darf nicht warten oder ungeprüft wechseln.",
       "commit": null,
       "at": "2026-12-28T19:11:19+00:00"
+    },
+    {
+      "id": "kernteam-e1f3ce2b6faf",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main fa0d4803 global E247 native V3 exit0 with 25/25 actual clear rays after first/repeat, visible earth screenshot, 42.739m / 31 receipts / real purchase; global experimental not default because save/koop/roof/tree/VFX remain open. Local beta stable E263 combined save/restore exact. Native flat/slope strict 7 shots 0 cracks. All six agent slots free; root only final local beta build cutoff.",
+      "commit": "fa0d4803",
+      "at": "2026-12-28T19:15:28+00:00"
     }
   ],
   "claims": [
@@ -806,13 +814,13 @@
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_micro_native.rs"
       ],
-      "note": "Mirror final cosmetic lighting normal in independent real flat/slope fixture, preserve exact measured geometry; root single GPU if time permits",
-      "updated": "2026-12-28T19:07:08+00:00"
+      "note": "fa0d4803 main: native flat/slope exit0 7 PNG, 0 cracks/hanging/skirt, exact area and unchanged ground; fixture material art gate separate",
+      "updated": "2026-12-28T19:15:27+00:00"
     },
     {
       "task": "E247-MICRO-PROOF-HARNESS",
@@ -866,13 +874,13 @@
     },
     {
       "task": "E247-GLOBE-PLAY-INTEGRATION",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs"
       ],
-      "note": "Native globe scene starts and canonical first receipts, but close first thaw screenshot uniformly snow-white: inspect rendered hit/mesh transform and correct user-visible result or mark experimental",
-      "updated": "2026-12-28T18:51:56+00:00"
+      "note": "fa0d4803 Main native real globe exit0, visible 25/25 clear after repeat, 42.739m, first earned purchase, 216 chunks; no save/coop/roof globe, experimental only",
+      "updated": "2026-12-28T19:15:26+00:00"
     },
     {
       "task": "E247-EVENING-PACKAGE-CHECK",
@@ -936,5 +944,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:11:20+00:00"
+  "reported_at": "2026-12-28T19:15:28+00:00"
 }
