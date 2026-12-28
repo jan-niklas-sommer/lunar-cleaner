@@ -1,0 +1,880 @@
+//! E244 stable native decor presentation. Residency owns identities; E246
+//! WorldSupport owns building pose and stairs. This adapter owns only entity
+//! roots/asset children, and never modifies frost authority or collision.
+use crate::global_decor_stream::{DecorAnchor, DecorDelta, DecorId, DecorLod, DecorResident};
+use crate::layout::{RoadSegment, VegetationAnchor, VegetationKind};
+use crate::preview_streaming_mesh::LocalFrame;
+use crate::preview_world_support::{DoorOpening, WorldSupport};
+use bevy::{
+    math::{DVec3, Mat3},
+    prelude::*,
+    world_serialization::{WorldInstance, WorldInstanceSpawner},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug)]
+pub struct NatureSpecies {
+    pub stem: &'static str,
+    pub scale_cap: f32,
+}
+const fn species(stem: &'static str, scale_cap: f32) -> NatureSpecies {
+    NatureSpecies { stem, scale_cap }
+}
+// Exact overnight-approved GLB families. Caps for low vegetation retain the
+// measured authored bounding boxes/visibility of the accepted local habitat.
+const CONIFER: &[NatureSpecies] = &[
+    species("conifers/pine_a", 1.25),
+    species("conifers/pine_b", 1.25),
+    species("conifers/pine_sparse", 1.25),
+    species("conifers/pine_sapling", 0.48),
+    species("conifers/creeping_mountain_pine", 0.66),
+];
+const BROADLEAF: &[NatureSpecies] = &[
+    species("trees/broadleaf_canopy", 1.25),
+    species("trees/frost_willow_a", 0.62),
+    species("trees/frost_willow_b", 0.54),
+    species("trees/frost_willow_c", 0.48),
+];
+const BIRCH: &[NatureSpecies] = &[
+    species("trees/birch_a", 1.25),
+    species("trees/birch_b", 1.25),
+    species("trees/mountain_birch", 0.56),
+];
+const DEADWOOD: &[NatureSpecies] = &[
+    species("trees/dead_tree", 1.0),
+    species("rocks-deadwood/fallen_log", 0.86),
+    species("rocks-deadwood/root_stump", 0.75),
+    species("rocks-deadwood/mossy_glacial_boulder", 1.0),
+    species("rocks-deadwood/stone_a", 0.59),
+    species("rocks-deadwood/stone_b", 0.59),
+    species("rocks-deadwood/stone_cluster", 0.41),
+    species("rocks-deadwood/stone_tall", 0.46),
+    species("rocks-deadwood/basalt_cluster", 0.58),
+    species("rocks-deadwood/basalt_spire", 0.42),
+    species("rocks-deadwood/twig_pebble_group", 0.87),
+];
+const UNDERSTORY: &[NatureSpecies] = &[
+    species("shrub-flower/bush_a", 0.96),
+    species("shrub-flower/berry_bush", 0.96),
+    species("shrub-flower/bush_flowering", 0.88),
+    species("shrub-flower/fern", 0.69),
+    species("shrub-flower/plant_flowering", 0.68),
+    species("shrub-flower/alpine_flower_carpet", 1.0),
+    species("fungi/fungus_cluster", 0.37),
+    species("fungi/fungus_low_mat", 0.61),
+    species("fungi/fungus_coral_cluster", 0.46),
+    species("fungi/fungus_canopy", 0.12),
+    species("fungi/fungus_spire", 0.109),
+    species("fungi/fungus_luminous_group", 0.49),
+];
+const MEADOW: &[NatureSpecies] = &[
+    species("groundcover/models/grass_a", 0.70),
+    species("groundcover/models/grass_sparse", 0.87),
+    species("groundcover/models/dry_tuft", 0.90),
+    species("groundcover/models/alpine_cushion_a", 1.04),
+    species("groundcover/models/moss_patch_a", 1.0),
+    species("groundcover/models/lichen_mat_a", 1.0),
+    species("groundcover/models/succulent_rosette_a", 1.0),
+];
+const SHORE: &[NatureSpecies] = &[
+    species("groundcover/models/coastal_reed", 0.87),
+    species("groundcover/models/marsh_plant_low_a", 1.16),
+];
+fn palette(k: VegetationKind) -> &'static [NatureSpecies] {
+    match k {
+        VegetationKind::Conifer => CONIFER,
+        VegetationKind::Broadleaf => BROADLEAF,
+        VegetationKind::Birch => BIRCH,
+        VegetationKind::Deadwood => DEADWOOD,
+        VegetationKind::Understory => UNDERSTORY,
+        VegetationKind::Meadow => MEADOW,
+        VegetationKind::ShorePlant => SHORE,
+    }
+}
+pub fn approved_species() -> impl Iterator<Item = NatureSpecies> {
+    [
+        CONIFER, BROADLEAF, BIRCH, DEADWOOD, UNDERSTORY, MEADOW, SHORE,
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+}
+pub fn nature_species(v: &VegetationAnchor) -> NatureSpecies {
+    let mut x = v.id.0.wrapping_add(0x9e3779b97f4a7c15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+    x ^= x >> 31;
+    let group = palette(v.kind);
+    group[(x % group.len() as u64) as usize]
+}
+fn lod_num(lod: DecorLod) -> u8 {
+    match lod {
+        DecorLod::Lod0 => 0,
+        DecorLod::Lod1 => 1,
+        DecorLod::Lod2 => 2,
+    }
+}
+pub fn nature_path(v: &VegetationAnchor, lod: DecorLod) -> String {
+    format!(
+        "forest/nature/{}_lod{}.glb",
+        nature_species(v).stem,
+        lod_num(lod)
+    )
+}
+fn building_paths(model: &str, lod: DecorLod) -> (String, String) {
+    let n = lod_num(lod);
+    (
+        format!("forest/claude/{model}_lod{n}.glb"),
+        format!("forest/claude/{model}_frost_lod{n}.glb"),
+    )
+}
+
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorIdentity(pub DecorId);
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorBodyPose {
+    pub origin: DVec3,
+    pub x: DVec3,
+    pub y: DVec3,
+    pub z: DVec3,
+    pub scale: Vec3,
+}
+impl DecorBodyPose {
+    pub fn from_frame(frame: LocalFrame) -> Self {
+        let o = frame.origin_body();
+        Self {
+            origin: o,
+            x: frame.local_to_body(DVec3::X) - o,
+            y: frame.local_to_body(DVec3::Y) - o,
+            z: frame.local_to_body(DVec3::Z) - o,
+            scale: Vec3::ONE,
+        }
+    }
+    pub fn transform(self, frame: LocalFrame) -> Transform {
+        let m = Mat3::from_cols(
+            frame.vector_to_local(self.x).as_vec3(),
+            frame.vector_to_local(self.y).as_vec3(),
+            frame.vector_to_local(self.z).as_vec3(),
+        );
+        Transform::from_translation(frame.body_to_local(self.origin).as_vec3())
+            .with_rotation(Quat::from_mat3(&m))
+            .with_scale(self.scale)
+    }
+    fn plant(v: &VegetationAnchor) -> Result<Self, String> {
+        let mut p = Self::from_frame(LocalFrame::from_radial(v.ground_position, v.direction)?);
+        let (si, co) = v.yaw_radians.sin_cos();
+        (p.x, p.z) = (p.x * co - p.z * si, p.x * si + p.z * co);
+        p.scale = Vec3::splat((v.scale_hint as f32).min(nature_species(v).scale_cap));
+        Ok(p)
+    }
+}
+/// Stable component on the shell slot; keep authoritative thaw/presentation
+/// association here (not on disposable LOD scene children).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorFrostSlot(pub DecorId);
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorBaseSlot(pub DecorId);
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorScene {
+    pub id: DecorId,
+    pub lod: DecorLod,
+    pub frost: bool,
+}
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorCurrentLod(pub DecorLod);
+#[derive(Component, Clone, Copy, Debug)]
+pub struct DecorRequestedLod(pub DecorLod);
+#[derive(Component)]
+pub struct DecorApproachStep;
+#[derive(Component)]
+pub struct DecorRoadMesh;
+#[derive(Clone)]
+pub struct DecorMaterials {
+    pub cube: Handle<Mesh>,
+    pub step: Handle<StandardMaterial>,
+}
+/// Road mesh vertices are expressed in the supplied absolute-body LocalFrame.
+/// The caller owns road generation/material and can reuse its mesh cache.
+pub struct RoadVisual {
+    pub frame: LocalFrame,
+    pub mesh: Handle<Mesh>,
+    pub material: Handle<StandardMaterial>,
+}
+#[derive(Clone, Copy, Debug)]
+struct ScenePair {
+    main: Entity,
+    frost: Option<Entity>,
+    lod: DecorLod,
+}
+struct Record {
+    root: Entity,
+    base: Entity,
+    frost: Option<Entity>,
+    active: Option<ScenePair>,
+    pending: Option<ScenePair>,
+    road: Option<Entity>,
+    doors: Vec<DoorOpening>,
+    requested: DecorResident,
+}
+#[derive(Resource, Default)]
+pub struct GlobalDecorRender {
+    records: BTreeMap<DecorId, Record>,
+    frame: Option<LocalFrame>,
+}
+struct Plan {
+    resident: DecorResident,
+    pose: DecorBodyPose,
+    doors: Vec<DoorOpening>,
+    steps: Vec<[f64; 6]>,
+    road: Option<RoadVisual>,
+    paths: Option<(String, Option<String>)>,
+}
+impl Plan {
+    fn new(
+        world: &mut World,
+        r: &DecorResident,
+        support: &WorldSupport,
+        road: &mut impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
+    ) -> Result<Self, String> {
+        let mut p = Self {
+            resident: r.clone(),
+            pose: DecorBodyPose {
+                origin: DVec3::ZERO,
+                x: DVec3::X,
+                y: DVec3::Y,
+                z: DVec3::Z,
+                scale: Vec3::ONE,
+            },
+            doors: Vec::new(),
+            steps: Vec::new(),
+            road: None,
+            paths: None,
+        };
+        match &r.anchor {
+            DecorAnchor::Vegetation(v) => {
+                p.pose = DecorBodyPose::plant(v)?;
+                p.paths = Some((nature_path(v, r.lod), None));
+            }
+            DecorAnchor::Building(b) => {
+                let b = support
+                    .buildings()
+                    .find(|c| c.id == b.id && c.model == b.model)
+                    .ok_or("missing exact building support")?;
+                p.pose = DecorBodyPose {
+                    origin: b.frame.origin,
+                    x: b.frame.right,
+                    y: b.frame.up,
+                    z: b.frame.back,
+                    scale: Vec3::ONE,
+                };
+                p.doors = b.door_openings().collect();
+                p.steps = b.approach.iter().map(|s| s.bounds).collect();
+                let (a, f) = building_paths(b.model, r.lod);
+                p.paths = Some((a, Some(f)));
+            }
+            DecorAnchor::Road(r) => {
+                let visual = road(world, r, p.resident.lod)?;
+                p.pose = DecorBodyPose::from_frame(visual.frame);
+                p.road = Some(visual);
+            }
+        }
+        Ok(p)
+    }
+}
+fn despawn(world: &mut World, entity: Entity) {
+    let _ = world.despawn(entity);
+}
+fn drop_pair(world: &mut World, p: ScenePair) {
+    despawn(world, p.main);
+    if let Some(f) = p.frost {
+        despawn(world, f);
+    }
+}
+fn slot(world: &mut World, parent: Entity, name: &str, id: DecorId, frost: bool) -> Entity {
+    let mut e = world.spawn((
+        Name::new(name.to_owned()),
+        Transform::IDENTITY,
+        Visibility::Inherited,
+        ChildOf(parent),
+    ));
+    if frost {
+        e.insert(DecorFrostSlot(id));
+    } else {
+        e.insert(DecorBaseSlot(id));
+    }
+    e.id()
+}
+fn spawn_scene(
+    world: &mut World,
+    parent: Entity,
+    path: &str,
+    id: DecorId,
+    lod: DecorLod,
+    frost: bool,
+    load: &mut impl FnMut(&str) -> WorldAssetRoot,
+) -> Entity {
+    world
+        .spawn((
+            Name::new(path.to_owned()),
+            load(path),
+            DecorScene { id, lod, frost },
+            Transform::IDENTITY,
+            Visibility::Hidden,
+            ChildOf(parent),
+        ))
+        .id()
+}
+fn stage_pair(
+    world: &mut World,
+    r: &Record,
+    paths: (String, Option<String>),
+    lod: DecorLod,
+    load: &mut impl FnMut(&str) -> WorldAssetRoot,
+) -> ScenePair {
+    let id = r.requested.id();
+    let main = spawn_scene(world, r.base, &paths.0, id, lod, false, load);
+    let frost = paths.1.as_ref().map(|p| {
+        spawn_scene(
+            world,
+            r.frost.expect("building frost slot"),
+            p,
+            id,
+            lod,
+            true,
+            load,
+        )
+    });
+    ScenePair { main, frost, lod }
+}
+fn spawn_road(world: &mut World, parent: Entity, road: RoadVisual) -> Entity {
+    world
+        .spawn((
+            Name::new("Actual spherical fieldway"),
+            DecorRoadMesh,
+            Mesh3d(road.mesh),
+            MeshMaterial3d(road.material),
+            Transform::IDENTITY,
+            Visibility::Inherited,
+            ChildOf(parent),
+        ))
+        .id()
+}
+fn descendants(world: &World, root: Entity) -> Vec<Entity> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(e) = stack.pop() {
+        if let Some(children) = world.get::<Children>(e) {
+            for child in children.iter() {
+                out.push(child);
+                stack.push(child);
+            }
+        }
+    }
+    out
+}
+fn open_doors(world: &mut World, root: Entity, doors: &[DoorOpening]) {
+    for e in descendants(world, root) {
+        let angle = world.get::<Name>(e).and_then(|n| {
+            doors
+                .iter()
+                .find(|d| d.name == n.as_str())
+                .map(|d| d.degrees)
+        });
+        if let Some(angle) = angle {
+            if let Some(mut tr) = world.get_mut::<Transform>(e) {
+                tr.rotation = Quat::from_rotation_y(angle.to_radians());
+            }
+        }
+    }
+}
+/// Keep road residency/merged geometry entirely caller-owned. Use this adapter
+/// when the road renderer builds joined meshes across multiple road IDs.
+pub fn nonroad_delta(delta: &DecorDelta) -> DecorDelta {
+    DecorDelta {
+        added: delta
+            .added
+            .iter()
+            .filter(|r| !matches!(r.id(), DecorId::Road(_)))
+            .cloned()
+            .collect(),
+        removed: delta
+            .removed
+            .iter()
+            .filter(|id| !matches!(id, DecorId::Road(_)))
+            .copied()
+            .collect(),
+        lod_changed: delta
+            .lod_changed
+            .iter()
+            .filter(|r| !matches!(r.id(), DecorId::Road(_)))
+            .cloned()
+            .collect(),
+        loaded_villages: delta.loaded_villages.clone(),
+        unloaded_villages: delta.unloaded_villages.clone(),
+    }
+}
+impl GlobalDecorRender {
+    pub fn root(&self, id: DecorId) -> Option<Entity> {
+        self.records.get(&id).map(|r| r.root)
+    }
+    pub fn frost_slot(&self, id: DecorId) -> Option<Entity> {
+        self.records.get(&id).and_then(|r| r.frost)
+    }
+    pub fn active_count(&self) -> usize {
+        self.records.len()
+    }
+    pub fn pending_count(&self) -> usize {
+        self.records
+            .values()
+            .filter(|r| r.pending.is_some())
+            .count()
+    }
+    pub fn clear(&mut self, world: &mut World) {
+        for (_, r) in std::mem::take(&mut self.records) {
+            despawn(world, r.root);
+        }
+        self.frame = None;
+    }
+    /// Call from main-thread/exclusive system after loading/unloading exact
+    /// WorldSupport groups from DecorDelta. Road factory is called only for
+    /// changed road IDs. The existing roots and visual slots survive LOD swaps.
+    pub fn apply(
+        &mut self,
+        world: &mut World,
+        delta: &DecorDelta,
+        support: &WorldSupport,
+        frame: LocalFrame,
+        materials: &DecorMaterials,
+        mut road: impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
+    ) -> Result<(), String> {
+        let assets = world
+            .get_resource::<AssetServer>()
+            .ok_or("missing AssetServer")?
+            .clone();
+        self.apply_with_loader(
+            world,
+            delta,
+            support,
+            frame,
+            materials,
+            &mut road,
+            &mut |path| {
+                WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path.to_owned())))
+            },
+        )
+    }
+    fn apply_with_loader(
+        &mut self,
+        world: &mut World,
+        delta: &DecorDelta,
+        support: &WorldSupport,
+        frame: LocalFrame,
+        materials: &DecorMaterials,
+        road: &mut impl FnMut(&mut World, &RoadSegment, DecorLod) -> Result<RoadVisual, String>,
+        load: &mut impl FnMut(&str) -> WorldAssetRoot,
+    ) -> Result<(), String> {
+        // Preflight delta and all immutable poses before touching resident roots.
+        let mut seen = BTreeSet::new();
+        for id in &delta.removed {
+            if !seen.insert(*id) || !self.records.contains_key(id) {
+                return Err("invalid decor removal".into());
+            }
+        }
+        for p in &delta.added {
+            if !seen.insert(p.id()) || self.records.contains_key(&p.id()) {
+                return Err("duplicate decor addition".into());
+            }
+        }
+        for p in &delta.lod_changed {
+            if !seen.insert(p.id())
+                || self
+                    .records
+                    .get(&p.id())
+                    .is_none_or(|r| r.requested.anchor != p.anchor || r.requested.lod == p.lod)
+            {
+                return Err("invalid decor LOD change".into());
+            }
+        }
+        let additions = delta
+            .added
+            .iter()
+            .map(|p| Plan::new(world, p, support, road))
+            .collect::<Result<Vec<_>, _>>()?;
+        let changes = delta
+            .lod_changed
+            .iter()
+            .map(|p| Plan::new(world, p, support, road))
+            .collect::<Result<Vec<_>, _>>()?;
+        for id in &delta.removed {
+            despawn(world, self.records.remove(id).unwrap().root);
+        }
+        for p in additions {
+            let id = p.resident.id();
+            let name = match &p.resident.anchor {
+                DecorAnchor::Vegetation(v) => format!(
+                    "{} {} {:?}",
+                    if matches!(
+                        v.kind,
+                        VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch
+                    ) {
+                        "Woodland"
+                    } else {
+                        "Understory"
+                    },
+                    nature_species(v).stem,
+                    v.id
+                ),
+                DecorAnchor::Building(b) => format!("Village {} {:?}", b.model, b.id),
+                DecorAnchor::Road(r) => format!("Road {:?}", r.id),
+            };
+            let root = world
+                .spawn((
+                    Name::new(name),
+                    DecorIdentity(id),
+                    p.pose,
+                    p.pose.transform(frame),
+                    Visibility::Inherited,
+                    DecorRequestedLod(p.resident.lod),
+                ))
+                .id();
+            let base = slot(world, root, "Stable base visual", id, false);
+            let frost = matches!(&p.resident.anchor, DecorAnchor::Building(_))
+                .then(|| slot(world, root, "Stable authored frost shell", id, true));
+            let mut r = Record {
+                root,
+                base,
+                frost,
+                active: None,
+                pending: None,
+                road: None,
+                doors: p.doors,
+                requested: p.resident,
+            };
+            for a in p.steps {
+                let tr = Transform::from_xyz(
+                    ((a[0] + a[1]) * 0.5) as f32,
+                    ((a[2] + a[3]) * 0.5) as f32,
+                    ((a[4] + a[5]) * 0.5) as f32,
+                )
+                .with_scale(Vec3::new(
+                    (a[1] - a[0]) as f32,
+                    (a[3] - a[2]) as f32,
+                    (a[5] - a[4]) as f32,
+                ));
+                world.spawn((
+                    Name::new("Exact foundation approach step"),
+                    DecorApproachStep,
+                    Mesh3d(materials.cube.clone()),
+                    MeshMaterial3d(materials.step.clone()),
+                    tr,
+                    Visibility::Inherited,
+                    ChildOf(root),
+                ));
+            }
+            if let Some(paths) = p.paths {
+                r.pending = Some(stage_pair(world, &r, paths, r.requested.lod, load));
+            }
+            if let Some(v) = p.road {
+                r.road = Some(spawn_road(world, base, v));
+                world
+                    .entity_mut(root)
+                    .insert(DecorCurrentLod(r.requested.lod));
+            }
+            self.records.insert(id, r);
+        }
+        for p in changes {
+            let r = self.records.get_mut(&p.resident.id()).unwrap();
+            let lod = p.resident.lod;
+            r.requested = p.resident;
+            world.entity_mut(r.root).insert(DecorRequestedLod(lod));
+            if let Some(paths) = p.paths {
+                if let Some(old) = r.pending.take() {
+                    drop_pair(world, old);
+                }
+                if r.active.is_none_or(|a| a.lod != lod) {
+                    r.pending = Some(stage_pair(world, r, paths, lod, load));
+                }
+            }
+            if let Some(v) = p.road {
+                let child = spawn_road(world, r.base, v);
+                if let Some(old) = r.road.replace(child) {
+                    despawn(world, old);
+                }
+                world.entity_mut(r.root).insert((
+                    p.pose,
+                    p.pose.transform(frame),
+                    DecorCurrentLod(lod),
+                ));
+            }
+        }
+        self.rebase(world, frame);
+        Ok(())
+    }
+    /// Reprojection in f64 body space; no model/road rebuild during origin shift.
+    pub fn rebase(&mut self, world: &mut World, frame: LocalFrame) {
+        if self.frame == Some(frame) {
+            return;
+        }
+        for r in self.records.values() {
+            if let Some(p) = world.get::<DecorBodyPose>(r.root).copied() {
+                world.entity_mut(r.root).insert(p.transform(frame));
+            }
+        }
+        self.frame = Some(frame);
+    }
+    /// Commit only when both real world instances are ready. Keep old LOD
+    /// visible throughout loading and preserve slot-level frost attachments.
+    pub fn activate_ready(&mut self, world: &mut World) -> usize {
+        self.activate_with(world, |w, e| {
+            let loaded = w.get::<WorldAssetRoot>(e).is_some_and(|h| {
+                w.get_resource::<AssetServer>()
+                    .is_some_and(|s| s.is_loaded_with_dependencies(h.0.id()))
+            });
+            if !loaded {
+                return false;
+            }
+            w.get::<WorldInstance>(e).is_some_and(|i| {
+                w.get_resource::<WorldInstanceSpawner>()
+                    .is_some_and(|s| s.instance_is_ready(**i))
+            })
+        })
+    }
+    fn activate_with(
+        &mut self,
+        world: &mut World,
+        ready: impl Fn(&World, Entity) -> bool,
+    ) -> usize {
+        let mut count = 0;
+        for r in self.records.values_mut() {
+            let Some(p) = r.pending else { continue };
+            if !ready(world, p.main) || p.frost.is_some_and(|f| !ready(world, f)) {
+                continue;
+            }
+            open_doors(world, p.main, &r.doors);
+            if let Some(f) = p.frost {
+                open_doors(world, f, &r.doors);
+            }
+            if let Some(old) = r.active.take() {
+                drop_pair(world, old);
+            }
+            world.entity_mut(p.main).insert(Visibility::Inherited);
+            if let Some(f) = p.frost {
+                world.entity_mut(f).insert(Visibility::Inherited);
+            }
+            world.entity_mut(r.root).insert(DecorCurrentLod(p.lod));
+            r.active = Some(p);
+            r.pending = None;
+            count += 1;
+        }
+        count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        layout::{ForestLayout, ForestLayoutSettings},
+        preview_world_placements::place_village,
+        terrain::ForestTerrain,
+    };
+    #[test]
+    fn approved_paths_cover_exact_44_original_families() {
+        let stems = approved_species().map(|s| s.stem).collect::<BTreeSet<_>>();
+        assert_eq!(stems.len(), 44);
+        assert_eq!(approved_species().count(), 44);
+        assert_eq!(SHORE.len(), 2);
+        assert!(
+            SHORE
+                .iter()
+                .all(|s| s.stem.contains("reed") || s.stem.contains("marsh"))
+        );
+        assert!(
+            [CONIFER, BROADLEAF, BIRCH, DEADWOOD, UNDERSTORY, MEADOW]
+                .into_iter()
+                .flatten()
+                .all(|s| !s.stem.contains("reed") && !s.stem.contains("marsh"))
+        );
+    }
+    #[test]
+    fn ecs_actual_world_building_and_vegetation_root_lifecycle() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let village = place_village(&layout, &terrain, home.id).unwrap();
+        let mut support = WorldSupport::default();
+        support.load(&terrain, &village).unwrap();
+        let b = village.buildings[0].clone();
+        let a = layout
+            .vegetation_for_cell(&terrain, layout.cell_for(home.direction).unwrap())
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| {
+                let q = (home.direction + home.access_heading * 0.06).normalize();
+                layout
+                    .vegetation_for_cell(&terrain, layout.cell_for(q).unwrap())
+                    .into_iter()
+                    .next()
+                    .expect("actual nearby vegetation")
+            });
+        let road = layout.roads()[0];
+        let frame = LocalFrame::from_radial(home.ground_position, home.direction).unwrap();
+        let mut world = World::new();
+        let mut state = GlobalDecorRender::default();
+        let mats = DecorMaterials {
+            cube: Handle::default(),
+            step: Handle::default(),
+        };
+        let mut paths = Vec::new();
+        let mut load = |p: &str| {
+            paths.push(p.to_owned());
+            WorldAssetRoot(Handle::default())
+        };
+        let mut road_calls = 0;
+        let mut road_factory = |_: &mut World, _: &RoadSegment, _: DecorLod| {
+            road_calls += 1;
+            Ok(RoadVisual {
+                frame,
+                mesh: Handle::default(),
+                material: Handle::default(),
+            })
+        };
+        let descriptors = vec![
+            DecorAnchor::Building(b),
+            DecorAnchor::Vegetation(a),
+            DecorAnchor::Road(road),
+        ]
+        .into_iter()
+        .map(|anchor| DecorResident {
+            anchor,
+            lod: DecorLod::Lod0,
+        })
+        .collect::<Vec<_>>();
+        state
+            .apply_with_loader(
+                &mut world,
+                &DecorDelta {
+                    added: descriptors.clone(),
+                    ..default()
+                },
+                &support,
+                frame,
+                &mats,
+                &mut road_factory,
+                &mut load,
+            )
+            .unwrap();
+        let ids = descriptors
+            .iter()
+            .map(DecorResident::id)
+            .collect::<Vec<_>>();
+        let roots = ids
+            .iter()
+            .map(|id| state.root(*id).unwrap())
+            .collect::<Vec<_>>();
+        let frost = state.frost_slot(ids[0]).unwrap();
+        let pending = state.records[&ids[0]].pending.unwrap();
+        assert_eq!(state.pending_count(), 2);
+        assert_eq!(
+            *world.get::<Visibility>(pending.main).unwrap(),
+            Visibility::Hidden
+        );
+        // Make an actual authored pivot under the GLB world instance; commit
+        // only after both model and authored frost child are ready.
+        let door = state.records[&ids[0]].doors[0];
+        let pivot = world
+            .spawn((
+                Name::new(door.name),
+                Transform::IDENTITY,
+                ChildOf(pending.main),
+            ))
+            .id();
+        assert_eq!(
+            state.activate_with(&mut world, |_, e| e != pending.frost.unwrap()),
+            1
+        );
+        assert_eq!(state.activate_with(&mut world, |_, _| true), 1);
+        assert!(
+            world
+                .get::<Transform>(pivot)
+                .unwrap()
+                .rotation
+                .dot(Quat::from_rotation_y(door.degrees.to_radians()))
+                .abs()
+                > 0.99999
+        );
+        assert_eq!(
+            *world.get::<Visibility>(pending.main).unwrap(),
+            Visibility::Inherited
+        );
+        let frame2 = frame
+            .with_origin(home.ground_position + home.access_heading * 12.)
+            .unwrap();
+        let old_pos = world.get::<Transform>(roots[0]).unwrap().translation;
+        state.rebase(&mut world, frame2);
+        assert!(old_pos.distance(world.get::<Transform>(roots[0]).unwrap().translation) > 11.9);
+        let changes = descriptors
+            .iter()
+            .cloned()
+            .map(|mut p| {
+                p.lod = DecorLod::Lod1;
+                p
+            })
+            .collect::<Vec<_>>();
+        state
+            .apply_with_loader(
+                &mut world,
+                &DecorDelta {
+                    lod_changed: changes,
+                    ..default()
+                },
+                &support,
+                frame2,
+                &mats,
+                &mut road_factory,
+                &mut load,
+            )
+            .unwrap();
+        assert_eq!(state.root(ids[0]), Some(roots[0]));
+        assert_eq!(state.frost_slot(ids[0]), Some(frost));
+        assert!(world.get_entity(pending.main).is_ok());
+        assert_eq!(state.activate_with(&mut world, |_, _| true), 2);
+        assert!(world.get_entity(pending.main).is_err());
+        assert!(world.get_entity(pivot).is_err());
+        assert_eq!(
+            world.get::<DecorCurrentLod>(roots[0]).unwrap().0,
+            DecorLod::Lod1
+        );
+        state
+            .apply_with_loader(
+                &mut world,
+                &DecorDelta {
+                    removed: ids.clone(),
+                    ..default()
+                },
+                &support,
+                frame2,
+                &mats,
+                &mut road_factory,
+                &mut load,
+            )
+            .unwrap();
+        assert_eq!(state.active_count(), 0);
+        assert_eq!(world.query::<Entity>().iter(&world).count(), 0);
+        assert_eq!(road_calls, 2);
+        assert_eq!(paths.len(), 6);
+        assert!(
+            paths
+                .iter()
+                .filter(|p| p.starts_with("forest/nature/"))
+                .count()
+                == 2
+        );
+        assert!(
+            paths.iter().all(
+                |p| p.starts_with("forest/nature/") || p.starts_with("forest/claude/villages/")
+            )
+        );
+        println!("DECOR_ECS_OK stable_roots=3 asset_children=6 road_builds=2 cleanup=0");
+    }
+}
