@@ -1260,6 +1260,31 @@ impl GlobalSessionBridge {
                         return Err(e);
                     }
                 };
+                // A routed callback error AFTER a canonical command advanced
+                // must never be treated as an ordinary missed visual. The
+                // accepted ground/empty command remains committed, and the
+                // entire session stops rather than replaying that pulse.
+                if host_scene.is_some() && host.sequence() != prior_sequence && fault.is_none() {
+                    if let Some(e) = network
+                        .local_action
+                        .as_ref()
+                        .and_then(|a| a.as_ref().err())
+                        .cloned()
+                        .or_else(|| {
+                            network.network_events.iter().find_map(|e| {
+                                if let HostEvent::Error(message) = e {
+                                    Some(message.clone())
+                                } else {
+                                    None
+                                }
+                            })
+                        })
+                    {
+                        fault = Some(format!(
+                            "routed host command/scene fault after authority advanced: {e}"
+                        ));
+                    }
+                }
                 if fault.is_none() {
                     if let Err(e) = story.validate_confirmed_area(host.economy().area()) {
                         fault = Some(e.to_string());
