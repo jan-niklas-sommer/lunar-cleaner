@@ -11,4 +11,4 @@
 - Stehend 1,935 m hoch (bisher 1,902 m), Sohle genau auf 0 (bisher 2,3 cm im Boden). Sitzend 3,3 cm höher als bisher durch den Pelz; die knappste gemessene Helmreserve (Geländewagen) beträgt 3,8 cm. In allen fünf Kabinen nachgesehen (`review/kabinen.jpg`).
 - Rund 132.000 Dreiecke in LOD0.
 
-`python -B build.py [host|guest] [--lod N]` baut, `ego.py` die Ich-Hände, `einbauen.py` legt alles nach `assets/models/player`, `belege.py` erzeugt `review/`, `posen.py` enthält die Spielposen (gleiche Rechnung wie `grip::arm_pose` und `animate_avatars`), `vorschau.html` zeigt die Figur drehbar und bewegt (über einen lokalen Webserver ab `art/`).
+`python -B build.py [host|guest] [--lod N]` baut, `ego.py` die Ich-Hände, `einbauen.py` legt alles nach `assets/models/player`, `belege.py` erzeugt `review/`, `armpruefung.py` rechnet die Armhaltung aller Werkzeuge nach, `posen.py` enthält die Spielposen (gleiche Rechnung wie `grip::tool_arm` und `animate_avatars`), `vorschau.html` zeigt die Figur drehbar und bewegt (über einen lokalen Webserver ab `art/`).

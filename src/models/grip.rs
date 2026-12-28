@@ -71,12 +71,14 @@ pub fn ego_origin(key: &str, motion: MotionPose) -> Vec3 {
     base + motion.offset
 }
 
+fn far_grip(spec: ToolModelSpec) -> bool {
+    spec.left_grip.is_some_and(|grip| grip.z < -0.28)
+}
 /// Steep looks are damped for the figure: arms cannot follow a tool straight
 /// down or up without folding the forearm through the glove.
 /// A far front grip leaves the left arm less room downwards.
 pub fn held_pitch(spec: ToolModelSpec, pitch: f32) -> f32 {
-    let far = spec.left_grip.is_some_and(|grip| grip.z < -0.28);
-    let free = pitch.clamp(if far { -0.35 } else { -0.785 }, 0.785);
+    let free = pitch.clamp(if far_grip(spec) { -0.175 } else { -0.785 }, 0.785);
     free + (pitch - free) * 0.3
 }
 fn wrist(right: bool) -> Vec3 {
@@ -85,8 +87,14 @@ fn wrist(right: bool) -> Vec3 {
 /// Pick a camera-independent position in front of the partner's chest,
 /// within both padded-arm reach envelopes even if she looks up/down.
 pub fn partner_origin(key: &str, spec: ToolModelSpec, rot: Quat, motion: MotionPose) -> Vec3 {
-    let mut origin =
-        Vec3::new(if key == "feuerstock" { 0.11 } else { 0.18 }, 1.08, -0.46) + motion.offset;
+    let side = if key == "feuerstock" {
+        0.11
+    } else if far_grip(spec) {
+        0.06 // closer to the middle, so the left arm reaches as well
+    } else {
+        0.18
+    };
+    let mut origin = Vec3::new(side, 1.08, -0.46) + motion.offset;
     // Looking down lowers the tool as well.
     origin.y -= 0.35 * (rot * Vec3::Z).y.max(0.0);
     // Alternating projections onto the two arm reach spheres, and keep
@@ -121,7 +129,11 @@ fn hand_rest() -> Quat {
     Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
 }
 fn twist(rotation: Quat, axis: Vec3) -> f32 {
-    let q = if rotation.w < 0.0 { -rotation } else { rotation };
+    let q = if rotation.w < 0.0 {
+        -rotation
+    } else {
+        rotation
+    };
     2.0 * q.xyz().dot(axis).atan2(q.w)
 }
 /// Rest translation of a hand joint, whatever tool pose it currently shows.
@@ -146,7 +158,12 @@ pub fn tool_arm(right: bool, target: Vec3, hand_rot: Quat) -> ArmPose {
         .length()
         .clamp((UPPER - l2).abs() + 1e-4, UPPER + l2 - 1e-4);
     let down = (hand_rot * Vec3::Z).y.clamp(0.0, 1.0);
-    let pole = Vec3::new(if right { 1.0 } else { -1.0 }, 0.4 + 0.8 * down, 1.5)
+    let side = if right { 1.0 } else { -1.0 };
+    // A hand close to the body sends the elbow outwards; otherwise the fur
+    // cuff would end up inside the folded upper arm.
+    let close = ((0.36 - d) / 0.10).clamp(0.0, 1.0);
+    let pole = Vec3::new(side, 0.4 + 0.8 * down, 1.5)
+        .lerp(Vec3::new(1.6 * side, 0.3, 0.2), close)
         .reject_from_normalized(dir)
         .normalize_or(dir.any_orthonormal_vector());
     let a = (UPPER * UPPER - l2 * l2 + d * d) / (2.0 * d);
@@ -234,8 +251,8 @@ mod tests {
                             target.distance(reached) < 0.002,
                             "{key}, {pitch}, {right}: {target:?} != {reached:?}"
                         );
-                        let joint = Transform::from_translation(pose.hand_at)
-                            .with_rotation(pose.hand);
+                        let joint =
+                            Transform::from_translation(pose.hand_at).with_rotation(pose.hand);
                         assert!(hand_rest_translation(right, &joint).distance(LOWER) < 1e-4);
                         assert!((elbow_world * pose.hand).dot(rot).abs() > 0.99999);
                     }

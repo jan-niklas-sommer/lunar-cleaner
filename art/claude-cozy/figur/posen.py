@@ -15,11 +15,12 @@ def drall(M, a):
     """Verdrehung von M um die Achse a (Winkel), der Rest ist reiner Knick"""
     x, y, z, w = quat_(M); return 2*np.arctan2(np.dot((x, y, z), a/np.linalg.norm(a)), w) if w >= 0 else 2*np.arctan2(-np.dot((x, y, z), a/np.linalg.norm(a)), -w)
 def dreh(a, w): a = a/np.linalg.norm(a); k = np.array([[0, -a[2], a[1]], [a[2], 0, -a[0]], [-a[1], a[0], 0]]); return np.eye(3)+np.sin(w)*k+(1-np.cos(w))*k@k
+NAH = (1.6, .3, .2)                                # Hand dicht am Koerper: Ellbogen nach aussen
 POL = (1., .4, .8, 1.5)
 def arm(s, ziel, hand=np.eye(3)):
     """dieselbe Rechnung wie grip::tool_arm: der Unterarm fuehrt zum Handgelenk in der Aermeloeffnung, die Hand dreht sich dort (in Ruhe um 90 Grad gekippt). 'ort:' = Lage des Handknotens"""
     q = 'R' if s > 0 else 'L'; w = W0*(s, 1, 1); U = .31; L = UNTEN+rx(-np.pi/2)@w; l2 = np.linalg.norm(L); S = np.array([s*.28, 1.37, 0]); d = np.array(ziel)+hand@w-S; n = d/np.linalg.norm(d); D = np.clip(np.linalg.norm(d), abs(U-l2)+1e-4, U+l2-1e-4)
-    p = np.array([s*POL[0], POL[1]+POL[2]*np.clip(hand[1, 2], 0, 1), POL[3]]); p = p-n*(p@n); p /= np.linalg.norm(p); a = (U*U-l2*l2+D*D)/(2*D); E = S+n*a+p*np.sqrt(max(0, U*U-a*a)); H = S+n*D
+    p = np.array([s*POL[0], POL[1]+POL[2]*np.clip(hand[1, 2], 0, 1), POL[3]]); nah = np.clip((.36-D)/.10, 0, 1); p = p*(1-nah)+np.array([s*NAH[0], NAH[1], NAH[2]])*nah; p = p-n*(p@n); p /= np.linalg.norm(p); a = (U*U-l2*l2+D*D)/(2*D); E = S+n*a+p*np.sqrt(max(0, U*U-a*a)); H = S+n*D
     A = bogen(np.array([0, -1., 0]), E-S); B = bogen(L, H-E); B = B@dreh(L, (drall(B.T@hand@rx(np.pi/2), L)-drall(A.T@B, L))/2); h = B.T@hand; return {'Joint_Shoulder_'+q: A, 'Joint_Elbow_'+q: A.T@B, 'Joint_Hand_'+q: h, 'ort:Joint_Hand_'+q: L-h@w}
 def gehen(t, kopf=0.):
     s = np.sin(t)*.43; return {'Joint_Head': rx(kopf), 'Joint_Shoulder_R': rz(.16)@rx(s), 'Joint_Shoulder_L': rz(-.16)@rx(-s), 'Joint_Elbow_R': rx(.23+abs(s)*.25), 'Joint_Elbow_L': rx(.23+abs(s)*.25), 'Joint_Hip_R': rx(-s), 'Joint_Hip_L': rx(s), 'Joint_Knee_R': rx(-max(s, 0)*.7), 'Joint_Knee_L': rx(min(s, 0)*.7)}

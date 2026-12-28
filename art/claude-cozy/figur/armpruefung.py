@@ -12,7 +12,7 @@ def haltungen():
         st = t == 'feuerstock'; pr = (.057, .006, -.026) if st else (.047, -.020, -.012) if L is None else (.039, -.062, .010); G = {1: np.array(pr)}
         if L: G[-1] = np.array(L)+((-.066, -.016, -.026) if st else (-.039, -.056, -.008))
         for grad in range(-85, 86, 10):
-            fr = np.clip(grad, -20 if L and L[2] < -.28 else -45, 45); hoch = np.radians(fr+(grad-fr)*.3)+.057; R = rx(hoch); o = np.array(((.11 if st else .18)+SENKE[2], SENKE[3]-SENKE[1]*max(0, -np.sin(hoch)), SENKE[0]))
+            fr = np.clip(grad, -10 if L and L[2] < -.28 else -45, 45); hoch = np.radians(fr+(grad-fr)*.3)+.057; R = rx(hoch); o = np.array(((.11 if st else .06 if L and L[2] < -.28 else .18)+SENKE[2], SENKE[3]-SENKE[1]*max(0, -np.sin(hoch)), SENKE[0]))
             for _ in range(24):
                 for s, g in G.items():
                     c = np.array((s*.28, 1.37, 0))-R@(g+W0*(s, 1, 1)); d = o-c; l = np.linalg.norm(d); o = c+d*(.485/l) if l > .485 else o
