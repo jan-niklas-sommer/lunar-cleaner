@@ -41,3 +41,22 @@ Fokussierter Test `examples/forest_global_building_frost_deform_cpu.rs::actual_r
 - Tatsächlicher nativer LOD0 → LOD1-Wechsel desselben stabilen Gebäudes bei 70m Observerbewegung: 101 klare/856 unveränderte Dachvertexwerte, neue Quelle unmittelbar bei dt=0 bereits geschrumpft, alter Instanzmesh-Handle freigegeben. Keine neue Ausgabe/Autoritätsänderung.
 
 Rest-Gate: zentrale native Einbindung im echten globalen Spiel und Sicht-/Shader-/Koop-Prüfung aller Dachfamilien und Einzelobjektdetails; dieser Test behauptet keine GPU-Pixelabnahme. Andere Frostauflagen außerhalb Dach/First/Eiszapfen bleiben separate Präsentationsaufgabe. Temporäre CPU-Test-EXE entfernt.
+
+## E245 – Stabile Trefferkoordinate auf bereits deformierter Geometrie
+
+Der tatsächliche Raycast liefert weiterhin den nächstgelegenen sichtbaren Treffer, tatsächliche Distanz und Flächennormale; die SceneContactQuery ergänzt den vorhandenen Bevy-Dreiecksindex und originale baryzentrische Gewichte aus genau dem gewonnenen sichtbaren Dreieck. Keine zweite Strahl-/Flächenentscheidung, kein geratener Treffer. Bei einer tatsächlich deformierten BuildingShell wird die aktuelle Kompakt-Dreiecksindexfolge zusammen mit unveränderlichen Modellpunkten und den dazugehörigen veröffentlichten Live-Vertexkoordinaten als per-instance Rest-Provenienz installiert. Sie wird mit dem eigenen Mesh-Handle ersetzt/entfernt. Separater Marker erzwingt fail-closed bei fehlender Map.
+
+Resolver prüft aktuelle aktive Root-/LOD-/Scene-/Mesh-Identität, ursprüngliches vorhandenes Asset, aktuelle Indexfolge und Live-Vertexwerte des gewählten Dreiecks, tatsächliche Frame-/Kindtransformation, endliche baryzentrische Gewichte und Rekonstruktion des wirklichen Live-Treffers innerhalb 1mm. Erst dann interpoliert er die unveränderlichen Modellpunkte. `ObjectFrostContact.site` ist der kanonische Restanker zur Frostmarke; `live_body_point` der tatsächliche aktuelle sichtbare Effekt-/Kontaktort, Distanz und Normale bleiben unverändert. Unveränderte GLB-/Cap-Objekte benutzen weiterhin ihre ursprüngliche Kontaktberechnung. Vertizes ohne eindeutiges Dreieckszeugnis werden bei deformierten Meshes nicht als beliebiger neuer Restkontakt interpretiert.
+
+Zusätzlich `restore_object_marks_for_layout(layout, terrain, snapshot)` als gemeinsamer Validator für Fleet-/Checkpoint-Aufrufer: dieselbe real generierte Cell-/VegetationId- und tatsächliche place_village-/PlacementId-/Seed-Prüfung wie bisher im Checkpoint, kein Road-Objekt. Leerer Snapshot nur mit Revision 0 zulässig; die bisherige optionale kanonische Checkpoint-Darstellung darf weiterhin separat geprüft werden. Keine neue Ledger-/Wire-Feldrepräsentation.
+
+### Fokusnachweis
+
+Actual GLB/Bevy AssetServer/aktive WorldInstance, seed42-R2000, direkter E:-Cache, 1 Worker, debug0, ohne GPU: **1/1 grün, 8,77s**, zusätzlich **6/6 bestehende SceneContactQuery- und 4/4 SnowCoverage-CPU-Tests** grün. Tatsächlich erneut auf derselben sichtbaren Strahlbahn getroffen:
+
+| Tatsächlicher Kontakt | Bewegung des sichtbaren Treffers | Fehler kanonischer Restanker |
+|---|---:|---:|
+| Teilgeschrumpfter Dachschnee | 0,06065329 m | 0,00000018 m |
+| Teilgeschrumpfter einzelner Eiszapfen | 0,03897821 m | 0,00000043 m |
+
+Zwei echte bestätigte visuelle Markierungen wachsen beim Wiederholen in exakt denselben Regionen; Markenzahl bleibt zwei, weder Versatz noch doppelter markierter Mittelpunkt. Diese gemessene reale Bewegung demonstriert den Grund für die vorherige Drift, wäre die Live-Koordinate erneut als Restkoordinate gebucht worden. Fehlende Map, fremde Instanz-Map und nicht propagierter Frame werden abgelehnt; tatsächlicher Rebase erhält Live- und Restanker; alte Map auf tatsächlich ersetztem LOD1 wird abgelehnt. Voller ursprünglicher Roof-/Eiszapfen-/historischer Rebuild-/LOD0→1-Nachweis bleibt unverändert grün. Restore-Helfer mit tatsächlichen Gebäude-IDs, leerer Revision 0, nichtkanonisch leerer Revision >0, fremdem Terrain/Seed geprüft. Die nachgelagerte zentrale native Effektintegration muss für aktuelle Partikel/FX den `live_body_point` verwenden. Keine GPU-Abnahme oder neue Boden-/Wallet-Quittung. Eigene temporäre E:-CPU-Testdateien entfernt.

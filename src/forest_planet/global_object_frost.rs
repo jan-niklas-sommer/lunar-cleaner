@@ -6,17 +6,25 @@ use crate::{
         DecorBaseSlot, DecorBodyPose, DecorCurrentLod, DecorFrostSlot, DecorIdentity, DecorScene,
     },
     global_decor_stream::{DecorId, DecorLod},
+    layout::{ForestLayout, NodeId, VegetationId, VillageId},
     preview_aim::{AimRay, ContactKind, SceneKind, first_contact},
-    preview_scene_contact::{SceneContactError, SceneContactQuery, SceneContactTag},
+    preview_scene_contact::{SceneContactError, SceneContactQuery, SceneContactTag, SurfaceHit},
     preview_snow_coverage::SnowCoverageMode,
     preview_streaming_mesh::LocalFrame,
+    preview_world_placements::{PlacementId, place_village},
+    terrain::ForestTerrain,
     thaw::FrostSurface,
 };
-use bevy::{math::DVec3, mesh::VertexAttributeValues, prelude::*};
+use bevy::{
+    asset::AssetId,
+    math::DVec3,
+    mesh::{Indices, VertexAttributeValues},
+    prelude::*,
+};
 
 #[path = "object_frost_marks.rs"]
 mod object_frost_marks;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ANCESTORS: usize = 64;
 pub const MAX_OBJECT_VERTEX_SAMPLES: usize = 262_144;
@@ -229,16 +237,184 @@ pub struct ObjectFrostSite {
     /// Identity survives rebase, entity replacement, LOD and revisit.
     pub id: DecorId,
     pub surface: ObjectSurface,
-    /// Actual point expressed in the stable unscaled authored model frame.
-    /// The future object authority may sample a spatial mask here, not the
+    /// Canonical immutable rest point in the unscaled authored model frame.
+    /// The object authority samples a spatial mask here, not the
     /// current mesh vertex index, Entity bits, or whole-object scalar.
     pub model_point: DVec3,
     /// Object-aligned metres (stable authored pose scale, not render origin).
     pub object_point_m: Vec3,
-    /// Absolute terrain/body coordinate, not current local render origin.
+    /// Absolute body-space REST anchor, not current rendered point or local
+    /// render origin. ObjectFrostContact::live_body_point is the visible hit.
     pub body_point: DVec3,
 }
 
+/// Presentation-only provenance for an actual per-instance deformed mesh.
+/// Installed atomically with the mesh by its owner. No mark, contact or
+/// receipt is created here. Every mapped hit must match the current asset,
+/// active source hierarchy and actual winning triangle/barycentrics.
+/// Separate fail-closed marker: a deformed mesh whose mapping is absent
+/// must never fall back to a live-coordinate mark.
+#[derive(Component)]
+pub(crate) struct DeformedObjectMesh;
+#[derive(Component, Clone)]
+pub struct DeformedObjectRestMap {
+    geometry: ActiveObjectGeometry,
+    original: AssetId<Mesh>,
+    owned: AssetId<Mesh>,
+    rest_model: Vec<DVec3>,
+    live: Vec<[f32; 3]>,
+    triangles: Vec<u32>,
+}
+impl DeformedObjectRestMap {
+    pub(crate) fn new(
+        geometry: ActiveObjectGeometry,
+        original: AssetId<Mesh>,
+        owned: AssetId<Mesh>,
+        rest_model: Vec<DVec3>,
+        live: Vec<[f32; 3]>,
+        triangles: Vec<u32>,
+    ) -> Option<Self> {
+        if geometry.surface != ObjectSurface::BuildingShell
+            || original == owned
+            || rest_model.is_empty()
+            || rest_model.len() != live.len()
+            || rest_model.len() > MAX_OBJECT_VERTEX_SAMPLES
+            || triangles.len() % 3 != 0
+            || triangles.iter().any(|&i| i as usize >= live.len())
+            || rest_model.iter().any(|v| !v.is_finite())
+            || live.iter().any(|p| !Vec3::from_array(*p).is_finite())
+        {
+            return None;
+        }
+        Some(Self {
+            geometry,
+            original,
+            owned,
+            rest_model,
+            live,
+            triangles,
+        })
+    }
+}
+fn canonical_site(
+    g: ActiveObjectGeometry,
+    pose: DecorBodyPose,
+    model: DVec3,
+) -> Result<ObjectFrostSite, ObjectFrostError> {
+    let metre = model * pose.scale.as_dvec3();
+    let body_point = pose.origin + pose.x * metre.x + pose.y * metre.y + pose.z * metre.z;
+    if !model.is_finite() || !body_point.is_finite() || !metre.as_vec3().is_finite() {
+        return Err(ObjectFrostError::InvalidPose);
+    }
+    Ok(ObjectFrostSite {
+        id: g.id,
+        surface: g.surface,
+        model_point: model,
+        object_point_m: metre.as_vec3(),
+        body_point,
+    })
+}
+fn checked_rest_map<'a>(
+    world: &'a World,
+    g: ActiveObjectGeometry,
+    map: &DeformedObjectRestMap,
+) -> Result<(&'a Mesh, &'a [[f32; 3]], &'a [u32]), ObjectFrostError> {
+    if map.geometry != g
+        || world
+            .get::<Mesh3d>(g.mesh)
+            .is_none_or(|h| h.0.id() != map.owned)
+    {
+        return Err(ObjectFrostError::AuthorityChanged);
+    }
+    let meshes = world
+        .get_resource::<Assets<Mesh>>()
+        .ok_or(ObjectFrostError::InvalidGeometry)?;
+    if meshes.get(map.original).is_none() {
+        return Err(ObjectFrostError::AuthorityChanged);
+    }
+    let mesh = meshes
+        .get(map.owned)
+        .ok_or(ObjectFrostError::InvalidGeometry)?;
+    let positions = match mesh.try_attribute(Mesh::ATTRIBUTE_POSITION) {
+        Ok(VertexAttributeValues::Float32x3(p)) => p.as_slice(),
+        _ => return Err(ObjectFrostError::InvalidGeometry),
+    };
+    let indices = match mesh.try_indices_option() {
+        Ok(Some(Indices::U32(i))) => i.as_slice(),
+        _ => return Err(ObjectFrostError::InvalidGeometry),
+    };
+    if positions.len() != map.rest_model.len()
+        || positions.len() != map.live.len()
+        || indices.len() != map.triangles.len()
+    {
+        return Err(ObjectFrostError::AuthorityChanged);
+    }
+    Ok((mesh, positions, indices))
+}
+fn mapped_contact_site(
+    world: &World,
+    g: ActiveObjectGeometry,
+    frame: LocalFrame,
+    live_point: Vec3,
+    hit: &SurfaceHit,
+    map: &DeformedObjectRestMap,
+) -> Result<ObjectFrostSite, ObjectFrostError> {
+    let pose = validated_pose(world, g, frame)?;
+    if hit.entity != g.mesh || hit.mesh != map.owned {
+        return Err(ObjectFrostError::AuthorityChanged);
+    }
+    let (_, positions, indices) = checked_rest_map(world, g, map)?;
+    let witness = hit
+        .triangle
+        .ok_or(ObjectFrostError::MissingContactGeometry)?;
+    let start = witness
+        .index
+        .checked_mul(3)
+        .ok_or(ObjectFrostError::InvalidGeometry)?;
+    let end = start
+        .checked_add(3)
+        .ok_or(ObjectFrostError::InvalidGeometry)?;
+    let ids = indices
+        .get(start..end)
+        .ok_or(ObjectFrostError::InvalidGeometry)?;
+    if map.triangles.get(start..end) != Some(ids) {
+        return Err(ObjectFrostError::AuthorityChanged);
+    }
+    let weights = witness.barycentric;
+    if !weights.is_finite()
+        || weights.min_element() < -1e-6
+        || weights.max_element() > 1. + 1e-6
+        || (weights.element_sum() - 1.).abs() > 1e-5
+    {
+        return Err(ObjectFrostError::MissingContactGeometry);
+    }
+    let transform = world
+        .get::<GlobalTransform>(g.mesh)
+        .ok_or(ObjectFrostError::InvalidPose)?;
+    let mut model = DVec3::ZERO;
+    let mut live = Vec3::ZERO;
+    for (j, &i) in ids.iter().enumerate() {
+        let i = i as usize;
+        let p = *positions.get(i).ok_or(ObjectFrostError::InvalidGeometry)?;
+        if map.live.get(i) != Some(&p) {
+            return Err(ObjectFrostError::AuthorityChanged);
+        }
+        let world_vertex = transform.transform_point(Vec3::from_array(p));
+        if world_vertex.distance(witness.world_vertices[j]) as f64 > GEOMETRY_TOL_M {
+            return Err(ObjectFrostError::MissingContactGeometry);
+        }
+        live += world_vertex * weights[j];
+        model += *map
+            .rest_model
+            .get(i)
+            .ok_or(ObjectFrostError::InvalidGeometry)?
+            * f64::from(weights[j]);
+    }
+    if live.distance(live_point) as f64 > GEOMETRY_TOL_M {
+        return Err(ObjectFrostError::MissingContactGeometry);
+    }
+    canonical_site(g, pose, model)
+}
 fn pose_valid(p: DecorBodyPose) -> bool {
     p.scale.is_finite()
         && p.scale.min_element() > 0.
@@ -340,6 +516,8 @@ fn site_at(
 /// Read an actual authored anchor, e.g. the mesh-local origin of an icicle
 /// node, for the existing anchored visual shrink rule. This is a read-site
 /// coordinate only, NOT an invented ray contact or mutation authorization.
+/// Deformed meshes require actual triangle provenance; arbitrary mesh-local
+/// points on them cannot be reinterpreted as canonical rest positions.
 pub fn object_site_at_mesh_point(
     world: &World,
     mesh: Entity,
@@ -347,6 +525,11 @@ pub fn object_site_at_mesh_point(
     mesh_point: Vec3,
 ) -> Result<ObjectFrostSite, ObjectFrostError> {
     let geometry = active_geometry(world, mesh)?;
+    if world.get::<DeformedObjectRestMap>(mesh).is_some()
+        || world.get::<DeformedObjectMesh>(mesh).is_some()
+    {
+        return Err(ObjectFrostError::MissingContactGeometry);
+    }
     let global = world
         .get::<GlobalTransform>(mesh)
         .ok_or(ObjectFrostError::InvalidPose)?;
@@ -368,6 +551,8 @@ pub struct ObjectFrostContact {
     pub site: ObjectFrostSite,
     pub geometry: ActiveObjectGeometry,
     pub distance_m: f32,
+    /// Real current rendered contact, distinct from canonical immutable rest site.
+    pub live_body_point: DVec3,
     pub body_normal: DVec3,
 }
 
@@ -476,22 +661,35 @@ pub fn resolve_object_contact(
             if geometry.surface == ObjectSurface::VegetationSource {
                 return Err(ObjectFrostError::UnregisteredGeometry);
             }
-            let (point, normal) = hits
+            let hit = hits
                 .iter()
                 .find(|h| {
-                    h.hit.kind == SceneKind::SnowSurface(token)
+                    h.entity == mesh
+                        && h.hit.kind == SceneKind::SnowSurface(token)
                         && h.hit.distance_m == winner.distance_m
                 })
-                .and_then(|h| h.surface)
+                .ok_or(ObjectFrostError::MissingContactGeometry)?;
+            let (point, normal) = hit
+                .surface
                 .ok_or(ObjectFrostError::MissingContactGeometry)?;
             if !normal.is_finite() || point.distance(winner.point) as f64 > GEOMETRY_TOL_M {
                 return Err(ObjectFrostError::MissingContactGeometry);
             }
+            let mapped = world.get::<DeformedObjectRestMap>(mesh);
+            if mapped.is_some() != world.get::<DeformedObjectMesh>(mesh).is_some() {
+                return Err(ObjectFrostError::AuthorityChanged);
+            }
+            let site = if let Some(map) = mapped {
+                mapped_contact_site(world, geometry, frame, point, hit, map)?
+            } else {
+                site_at(world, geometry, frame, point)?
+            };
             let body_normal = (frame.local_to_body(normal.as_dvec3()) - frame.origin_body())
                 .try_normalize()
                 .ok_or(ObjectFrostError::MissingContactGeometry)?;
             Ok(ObjectContactOutcome::Object(ObjectFrostContact {
-                site: site_at(world, geometry, frame, point)?,
+                site,
+                live_body_point: frame.local_to_body(point.as_dvec3()),
                 geometry,
                 distance_m: winner.distance_m,
                 body_normal,
@@ -600,10 +798,25 @@ pub fn read_visual_mesh(
     let pose = validated_pose(world, geometry, frame)?;
     let revision = authority.map(|a| a.revision());
     let mut samples = Vec::with_capacity(positions.len());
-    for &p in positions {
-        let local = transform.transform_point(Vec3::from_array(p));
-        let site = site_from_pose(geometry, pose, frame, local)?;
-        samples.push(authority.and_then(|a| a.scalar_at(&site)));
+    let mapped = world.get::<DeformedObjectRestMap>(mesh);
+    if mapped.is_some() != world.get::<DeformedObjectMesh>(mesh).is_some() {
+        return Err(ObjectFrostError::AuthorityChanged);
+    }
+    if let Some(map) = mapped {
+        let (_, live, indices) = checked_rest_map(world, geometry, map)?;
+        if live != map.live.as_slice() || indices != map.triangles.as_slice() {
+            return Err(ObjectFrostError::AuthorityChanged);
+        }
+        for &model in &map.rest_model {
+            let site = canonical_site(geometry, pose, model)?;
+            samples.push(authority.and_then(|a| a.scalar_at(&site)));
+        }
+    } else {
+        for &p in positions {
+            let local = transform.transform_point(Vec3::from_array(p));
+            let site = site_from_pose(geometry, pose, frame, local)?;
+            samples.push(authority.and_then(|a| a.scalar_at(&site)));
+        }
     }
     if authority.map(|a| a.revision()) != revision {
         return Err(ObjectFrostError::AuthorityChanged);
@@ -791,6 +1004,59 @@ impl GlobalObjectMarks {
             changed: true,
         })
     }
+}
+/// Restore only actual deterministic object identities for this frozen world.
+/// Shared by global checkpoint and fleet envelopes; no renderer/decor
+/// residency is required. Empty revision-zero is valid for this helper;
+/// enclosing codecs may require their own canonical optional representation.
+pub fn restore_object_marks_for_layout(
+    layout: &ForestLayout,
+    terrain: &ForestTerrain,
+    snapshot: ObjectMarkSnapshot,
+) -> Result<GlobalObjectMarks, String> {
+    if !layout.matches_terrain(terrain) {
+        return Err("object marks layout/terrain mismatch".into());
+    }
+    if snapshot.entries.is_empty() && snapshot.revision != 0 {
+        return Err("noncanonical empty object marks".into());
+    }
+    let mut vegetation = BTreeMap::<NodeId, BTreeSet<VegetationId>>::new();
+    let mut buildings = BTreeMap::<VillageId, BTreeSet<PlacementId>>::new();
+    GlobalObjectMarks::from_snapshot(snapshot, |id| match id {
+        DecorId::Vegetation(id) => {
+            let Ok(cell) = u32::try_from(id.0 >> 16) else {
+                return false;
+            };
+            if cell as usize >= layout.coarse_cell_count() {
+                return false;
+            }
+            vegetation
+                .entry(NodeId(cell))
+                .or_insert_with(|| {
+                    layout
+                        .vegetation_for_cell(terrain, NodeId(cell))
+                        .into_iter()
+                        .map(|a| a.id)
+                        .collect()
+                })
+                .contains(&id)
+        }
+        DecorId::Building(id) => {
+            if id.seed != layout.seed() {
+                return false;
+            }
+            buildings
+                .entry(id.village)
+                .or_insert_with(|| {
+                    place_village(layout, terrain, id.village)
+                        .map(|v| v.buildings.into_iter().map(|b| b.id).collect())
+                        .unwrap_or_default()
+                })
+                .contains(&id)
+        }
+        DecorId::Road(_) => false,
+    })
+    .map_err(|e| format!("checkpoint invalid object marks: {e:?}"))
 }
 impl ConfirmedObjectFrostRead for GlobalObjectMarks {
     fn revision(&self) -> u64 {

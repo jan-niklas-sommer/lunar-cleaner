@@ -6,8 +6,9 @@ use crate::{
     global_decor_runtime::GlobalDecorRuntime,
     global_decor_stream::DecorId,
     global_object_frost::{
-        ConfirmedObjectFrostRead, GlobalObjectMarks, ObjectFrostSite, ObjectMarkEntry,
-        ObjectSurface, ObjectVisualRead, active_geometry, object_site_at_mesh_point,
+        ActiveObjectGeometry, ConfirmedObjectFrostRead, DeformedObjectMesh, DeformedObjectRestMap,
+        GlobalObjectMarks, ObjectFrostSite, ObjectMarkEntry, ObjectSurface, ObjectVisualRead,
+        active_geometry, object_site_at_mesh_point,
     },
     preview_scene_contact::SceneContactTag,
     preview_streaming_mesh::LocalFrame,
@@ -110,6 +111,7 @@ struct Source {
     id: DecorId,
     root: Entity,
     scene: Entity,
+    geometry: ActiveObjectGeometry,
     original: Handle<Mesh>,
     original_tag: Option<SceneContactTag>,
     original_visibility: Option<Visibility>,
@@ -358,6 +360,7 @@ fn prepare(
         id: g.id,
         root: g.root,
         scene: g.scene,
+        geometry: g,
         original: handle,
         original_tag: w.get::<SceneContactTag>(g.mesh).copied(),
         original_visibility: w.get::<Visibility>(g.mesh).copied(),
@@ -795,6 +798,9 @@ impl GlobalBuildingFrostDeform {
     }
     fn release(w: &mut World, e: Entity, s: Source) {
         if let Some(owned) = s.owned {
+            if let Ok(mut ent) = w.get_entity_mut(e) {
+                ent.remove::<(DeformedObjectMesh, DeformedObjectRestMap)>();
+            }
             if w.get::<Mesh3d>(e).is_some_and(|h| h.0 == owned) {
                 let aabb = s.original_aabb;
                 let mut ent = w.entity_mut(e);
@@ -968,6 +974,17 @@ impl GlobalBuildingFrostDeform {
             let (mesh, removed) = mesh_for(s);
             let all_clear = removed == s.tris.len();
             let aabb = mesh_aabb(&mesh);
+            let live = positions(&mesh)
+                .expect("owned deformation has exact positions")
+                .to_vec();
+            let rendered_indices = match mesh.indices() {
+                Some(Indices::U32(v)) => v.clone(),
+                _ => {
+                    out.deferred += 1;
+                    continue;
+                }
+            };
+            let rest = s.vertices.iter().map(|v| v.site.model_point).collect();
             let owned = if let Some(h) = s.owned.as_ref() {
                 let mut meshes = w.resource_mut::<Assets<Mesh>>();
                 let Some(mut asset) = meshes.get_mut(h) else {
@@ -981,8 +998,23 @@ impl GlobalBuildingFrostDeform {
                 s.owned = Some(h.clone());
                 h
             };
+            let map = DeformedObjectRestMap::new(
+                s.geometry,
+                s.original.id(),
+                owned.id(),
+                rest,
+                live,
+                rendered_indices,
+            );
             let mut ent = w.entity_mut(e);
-            ent.insert(Mesh3d(owned));
+            ent.insert((Mesh3d(owned), DeformedObjectMesh));
+            let mapped = map.is_some();
+            if let Some(map) = map {
+                ent.insert(map);
+            } else {
+                ent.remove::<DeformedObjectRestMap>();
+                out.deferred += 1;
+            }
             if let Some(aabb) = aabb {
                 ent.insert(aabb);
             } else {
@@ -996,7 +1028,11 @@ impl GlobalBuildingFrostDeform {
                     ent.insert(Visibility::Inherited);
                     s.hidden_by_us = false;
                 }
-                ent.insert(SceneContactTag::SnowSurface(e.to_bits()));
+                ent.insert(if mapped {
+                    SceneContactTag::SnowSurface(e.to_bits())
+                } else {
+                    SceneContactTag::SolidBlocker
+                });
             }
             s.animating = moving;
             out.updated += 1;
