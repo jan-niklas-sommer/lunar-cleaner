@@ -84,6 +84,81 @@ fn shared_heat_never_exceeds_one_budget_or_pays_a_clear_disc() {
 }
 
 #[test]
+fn automatic_search_and_lock_leave_both_driver_views_identical_to_off() {
+    let (cfg, _, _) = setup();
+    let mut f = Fleet::new(cfg, DVec3::Y, DVec3::NEG_Z, true);
+    let frame = LocalFrame::from_radial(f.dir * RADIUS, f.dir).unwrap();
+    let ground = |at: DVec3| at * RADIUS;
+    let seat = Transform::from_xyz(0.35, 2.1, -0.8)
+        .with_rotation(Quat::from_rotation_y(0.52) * Quat::from_rotation_z(-0.2));
+    for i in [2, HOVER] {
+        f.index = Some(i);
+        for (orbit, tilt) in [(0., 0.), (1.2, -0.23), (-1.1, 0.73)] {
+            f.orbit = orbit;
+            f.tilt = tilt;
+            f.work.switch(Mode::Off);
+            f.cockpit = false;
+            let chase = f.chase_view(frame, ground);
+            f.cockpit = true;
+            let inside = f.seat_view(seat);
+            f.work.switch(Mode::Auto);
+            f.work.active = true;
+            for goal in [None, Some(f.dir * (RADIUS + 12.) + DVec3::X * 28.)] {
+                f.work.tracker.goal = goal;
+                f.work.tracker.sweeping = goal.is_none();
+                f.work.tracker.camera_clearance = Some(0.5);
+                f.work.aim_body = goal;
+                f.work.lateral = -2.91;
+                f.work.pitch = 0.7;
+                f.cockpit = false;
+                assert!(!f.manual_roof());
+                assert_eq!(f.chase_view(frame, ground), chase);
+                f.cockpit = true;
+                assert!(!f.manual_roof());
+                assert_eq!(f.seat_view(seat), inside);
+            }
+            f.work.switch(Mode::Off);
+            assert_eq!(f.seat_view(seat), inside);
+            assert_eq!(f.chase_view(frame, ground), chase);
+            f.work.switch(Mode::Manual);
+            assert!(f.manual_roof());
+        }
+    }
+}
+
+#[test]
+fn steering_keeps_locked_world_bearings_across_the_yaw_seam() {
+    let up = DVec3::Y;
+    let forward = DVec3::NEG_Z;
+    let mut work = Work::default();
+    for mode in [Mode::Manual, Mode::Auto] {
+        work.switch(mode);
+        work.lateral = 178_f64.to_radians();
+        work.tracker.yaw = -179_f64.to_radians();
+        let goal = target::bearing(up, forward, work.tracker.yaw);
+        let head = target::bearing(up, forward, work.lateral);
+        work.tracker.goal = Some(up * RADIUS + goal * 15.);
+        let mut heading = forward;
+        for degrees in [-7_f64, 15., 90., -170., 125.] {
+            let turn = degrees.to_radians();
+            heading = target::bearing(up, heading, turn);
+            work.compensate_turn(turn);
+            assert!(target::bearing(up, heading, work.lateral).distance(head) < 1e-10);
+            if mode == Mode::Auto {
+                assert!(target::bearing(up, heading, work.tracker.yaw).distance(goal) < 1e-10);
+            }
+        }
+    }
+    for mode in [Mode::Off, Mode::Auto] {
+        work.switch(mode);
+        work.tracker.sweeping = mode == Mode::Auto;
+        let parked = (work.lateral, work.tracker.yaw);
+        work.compensate_turn(0.4);
+        assert_eq!((work.lateral, work.tracker.yaw), parked);
+    }
+}
+
+#[test]
 fn seat_mode_and_beam_axis_are_independent_of_camera() {
     let (cfg, _, _) = setup();
     let mut work = Work::default();

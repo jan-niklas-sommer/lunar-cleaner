@@ -47,6 +47,15 @@ fn roof_mesh(path: &std::path::Path) -> (Mesh, Transform) {
 
 #[test]
 fn vehicle_auto_targets_authored_roof_and_respects_wall_without_payout() {
+    village_roof(false);
+}
+
+#[test]
+fn ufo_hits_a_real_roof_from_above_and_the_side_once_without_double_payment() {
+    village_roof(true);
+}
+
+fn village_roof(saucer: bool) {
     let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let root = std::env::var_os("FOREST_ASSET_ROOT")
         .map(PathBuf::from)
@@ -160,7 +169,9 @@ fn vehicle_auto_targets_authored_roof_and_respects_wall_without_payout() {
     };
     let mut play = GlobePlay {
         runtime,
-        frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap(),
+        // Use the same raster as the native --fahrzeuge entry. The separate
+        // foot-only world deliberately uses a different, finer grid.
+        frost: FrostSurface::new(RADIUS, profiles.face_resolution).unwrap(),
         economy: ForestEconomy::load(&root, false).unwrap(),
         object_marks: GlobalObjectMarks::default(),
         last_vehicle_witness: None,
@@ -258,16 +269,177 @@ fn vehicle_auto_targets_authored_roof_and_respects_wall_without_payout() {
                     shot,
                     std::iter::once((id, building, shell)),
                 )
-                .unwrap_or_else(|| panic!("no roof goal for {}", p.id));
+                .unwrap_or_else(|| panic!("no roof goal for {}", p.id))
+                .live_body_point;
             let hit = scene
                 .trace(&play, pivot, (goal - pivot).normalize(), p.aim_m)
                 .unwrap()
                 .hit;
-            assert!(matches!(hit,Hit::Building(h) if h.site.id==id && h.geometry.mesh==roof));
+            let Hit::Building(h) = hit else {
+                panic!("no actual roof contact")
+            };
+            assert_eq!(h.site.id, id);
+            assert_eq!(h.geometry.mesh, roof);
+            if !saucer {
+                let mut held = Tracker::default();
+                let mut turning = Shot { yaw: -1.7, ..shot };
+                held.select(Some(goal), Some(h.site), head, turning);
+                for _ in 0..180 {
+                    held.advance(&mut turning.yaw, &mut turning.pitch, &profiles, 1. / 60.);
+                    scene.seek(&play, &profiles, p, &mut held, head, turning);
+                    assert_eq!(held.goal, Some(goal));
+                    assert_eq!(held.preferred_house, Some(id));
+                }
+                assert!(held.can_emit(turning, &profiles));
+            }
             (pivot, goal)
         })[0]
     };
     assert!(play.object_marks.snapshot().entries.is_empty());
+    if saucer {
+        let p = &profiles.tiers[UFO];
+        let radius = p.width_m * 0.5;
+        let up = goal.normalize();
+        let top = goal + up * (p.work_altitude_m * 0.5);
+        let mut work = Work::default();
+        work.switch(Mode::Auto);
+        let ray_pose = |lens: DVec3| Shot {
+            dir: lens.normalize(),
+            heading: tangent(forward, lens.normalize()),
+            ..shot
+        };
+        let plate_mesh = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::from(Cuboid::new(40., 0.15, 40.)));
+        let transform =
+            Transform::from_translation(frame.body_to_local(goal.lerp(top, 0.6)).as_vec3());
+        let cover = world
+            .spawn((
+                Mesh3d(plate_mesh),
+                transform,
+                GlobalTransform::from(transform),
+                InheritedVisibility::VISIBLE,
+                SceneContactTag::SolidBlocker,
+            ))
+            .id();
+        for blocked in [true, false] {
+            if !blocked {
+                world.despawn(cover);
+            }
+            let q = state.get(&world).unwrap();
+            let scene = Scene {
+                world: &world,
+                scene: &q,
+                frame,
+                view: &view,
+            };
+            let roofs =
+                scene.pick_ufo_roofs(&play, top, radius, std::iter::once((id, building, shell)));
+            if !blocked {
+                assert!(
+                    roofs
+                        .iter()
+                        .any(|q| matches!(q.hit,Hit::Building(h) if h.site.id==id))
+                );
+            }
+            scene
+                .saucer_pulse(
+                    &mut play,
+                    &stream,
+                    &mut work,
+                    &profiles,
+                    ray_pose(top),
+                    top,
+                    roofs,
+                )
+                .unwrap();
+            assert_eq!(play.frost.snapshot(), ground);
+            assert_eq!(play.economy.area(), 0.);
+            assert_eq!(play.economy.balance(), wallet);
+            assert_eq!(play.total_receipts, 0);
+            if blocked {
+                assert!(play.object_marks.snapshot().entries.is_empty());
+                assert!(work.contacts.is_empty());
+            } else {
+                assert_eq!(work.contacts.len(), 1);
+                let body = work.contacts[0]
+                    .body
+                    .expect("Dachkontakt ohne Bodenquittung");
+                assert!(body.distance(goal) < 0.02);
+                assert!(work.aim_body.unwrap().distance(body) < 0.02);
+                assert_eq!(play.object_marks.snapshot().entries.len(), 1);
+                assert_eq!(play.visual_change_sequence, 1);
+                // The same exposed ray cannot tunnel into the terrain on retry.
+                scene
+                    .saucer_pulse(
+                        &mut play,
+                        &stream,
+                        &mut work,
+                        &profiles,
+                        ray_pose(top),
+                        top,
+                        Vec::new(),
+                    )
+                    .unwrap();
+                assert!(work.contacts.is_empty());
+                assert_eq!(play.frost.snapshot(), ground);
+                assert_eq!(play.economy.balance(), wallet);
+            }
+        }
+        // The beam edge covers a hut while its axis is over open ground.
+        // Object and ground can share this pulse, but only the latter pays.
+        play.object_marks = GlobalObjectMarks::default();
+        work.switch(Mode::Manual);
+        let q = state.get(&world).unwrap();
+        let scene = Scene {
+            world: &world,
+            scene: &q,
+            frame,
+            view: &view,
+        };
+        let beside = top - tangent(forward, up) * (radius * 0.60);
+        let roofs = scene.pick_ufo_roofs(
+            &play,
+            beside,
+            radius,
+            std::iter::once((id, building, shell)),
+        );
+        assert!(
+            roofs
+                .iter()
+                .any(|q| matches!(q.hit, Hit::Building(h) if h.site.id == id))
+        );
+        for pick in &roofs {
+            let beam = frame.vector_to_local(-beside.normalize()).as_vec3();
+            assert!(pick.ray.direction().dot(beam) > 0.99999);
+        }
+        let far = top - tangent(forward, up) * (radius * 2.);
+        assert!(
+            scene
+                .pick_ufo_roofs(&play, far, radius, std::iter::once((id, building, shell)))
+                .is_empty()
+        );
+        scene
+            .saucer_pulse(
+                &mut play,
+                &stream,
+                &mut work,
+                &profiles,
+                ray_pose(beside),
+                beside,
+                roofs,
+            )
+            .unwrap();
+        assert_eq!(play.object_marks.snapshot().entries.len(), 1);
+        assert!(work.contacts.iter().any(|h| h.body.is_some()));
+        assert!(work.contacts.iter().any(|h| h.body.is_none()));
+        let total: f64 = work.contacts.iter().map(|h| h.area).sum();
+        assert!(total <= p.area_m2_s() * profiles.pulse_s + 1e-6);
+        assert!(work.last_m2 > 0. && work.last_m2 < total);
+        assert_eq!(play.economy.area(), work.last_m2);
+        assert_eq!(play.total_receipts, 1);
+        return;
+    }
     let p = &profiles.tiers[2];
     let dir = (goal - origin).normalize();
     let wall_mesh = world

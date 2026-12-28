@@ -2,7 +2,8 @@ Eisplanet  /  Waldflotte
 
 Für den schnellen Einstieg Probefahrt.cmd öffnen und ins Fenster klicken.
 Mit 5 zum UFO wechseln, dann mit M die Automatik starten. Der Kegel arbeitet
-direkt unter der Untertasse. Nur frischer Schnee gibt Fläche. Die Probefahrt
+direkt unter der Untertasse. Er räumt auch die erreichbaren Dächer im
+Lichtkreis. Nur frischer Bodenschnee gibt Fläche. Die Probefahrt
 schaltet alle Fahrzeuge frei und schreibt keinen Spielstand.
 
 1  G-Klasse für Fahrten ohne Schmelzgerät. Mit F aussteigen und zu Fuß arbeiten.
@@ -18,7 +19,9 @@ Bei den Fahrzeugen 3 bis 5 schaltet M von Aus auf Auto, weiter auf Manuell und z
 X schaltet die Wärme direkt aus.
 Bei Unimog und Hovercraft sucht die Automatik zuerst erreichbaren Schnee
 und Eis an Häusern. Auf der Fahrspur prüft sie den Bereich voraus. Ist er
-frei, sucht das Dachgerät rund um das Fahrzeug weiter.
+frei, sucht das Dachgerät rund um das Fahrzeug weiter. Die Kamera bleibt
+bei dir. Das Gerät arbeitet eine Stelle nach der anderen ab, schwenkt bei
+größeren Wechseln ohne Dachstrahl und bleibt bei leerer Umgebung ruhig.
 
 In Manuell drehst du die Kamera mit Maus oder Pfeiltasten frei um das
 Fahrzeug. Die Dachkanone folgt deinem Blick, auch nach oben zu den Dächern.

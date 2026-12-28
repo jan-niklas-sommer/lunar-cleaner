@@ -98,6 +98,8 @@ impl Work {
         self.stop();
         self.mode = mode;
         self.tracker = default();
+        self.tracker.yaw = self.lateral;
+        self.tracker.pitch = self.pitch;
         self.aim_body = None;
         self.aim_normal = None;
         self.front_body = None;

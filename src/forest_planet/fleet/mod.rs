@@ -44,7 +44,6 @@ pub(super) struct Fleet {
     tilt: f64,
     charging: bool,
     cockpit: bool,
-    framing: f64,
     msg: String,
     gamepad: bool,
     travel: f64,
@@ -89,7 +88,6 @@ impl Fleet {
             tilt: 0.,
             charging: false,
             cockpit: false,
-            framing: 0.,
             msg: String::new(),
             gamepad: false,
             travel: 0.,
@@ -228,7 +226,6 @@ impl Fleet {
         self.work = Work::default();
         self.charging = false;
         self.cockpit = false;
-        self.framing = 0.;
         self.orbit = 0.;
         self.tilt = 0.;
         self.recall = 0.;

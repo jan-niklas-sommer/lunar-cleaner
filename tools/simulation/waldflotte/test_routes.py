@@ -70,6 +70,8 @@ class Routes(unittest.TestCase):
         fleet = self.data["waldflotte"]
         for table, field, invalid in (
             (fleet, "auto_slew_rad_s", 0), (fleet, "auto_scan_s", float("inf")),
+            (fleet, "auto_smooth_s", 0), (fleet, "auto_dwell_s", -1),
+            (fleet, "auto_spray_deg", 90), (fleet, "auto_spray_deg", 0),
             (fleet, "manual_mouse_rad_px", -1), (self.plane, "aux_yaw_limit_deg", 1),
             (self.plane, "aux_rise_limit_deg", 1), (self.plane, "front_fan_m", 1),
             (self.truck, "aux_yaw_limit_deg", 181), (self.hover, "aux_rise_limit_deg", 90),

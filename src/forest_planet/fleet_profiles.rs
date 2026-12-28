@@ -19,6 +19,9 @@ pub struct FleetProfiles {
     pub min_flight_speed_m_s: f64,
     pub manual_slew_rad_s: f64,
     pub auto_slew_rad_s: f64,
+    pub auto_smooth_s: f64,
+    pub auto_dwell_s: f64,
+    pub auto_spray_deg: f64,
     pub auto_scan_s: f64,
     pub manual_mouse_rad_px: f64,
     pub service_radius_m: f64,
@@ -358,10 +361,16 @@ impl FleetProfiles {
             ("manual_slew_rad_s", self.manual_slew_rad_s),
             ("auto_slew_rad_s", self.auto_slew_rad_s),
             ("auto_scan_s", self.auto_scan_s),
+            ("auto_smooth_s", self.auto_smooth_s),
+            ("auto_dwell_s", self.auto_dwell_s),
+            ("auto_spray_deg", self.auto_spray_deg),
             ("manual_mouse_rad_px", self.manual_mouse_rad_px),
             ("service_radius_m", self.service_radius_m),
         ] {
             positive("waldflotte", key, value)?;
+        }
+        if self.auto_spray_deg >= 90. {
+            return Err("waldflotte.auto_spray_deg muss kleiner als 90° sein".into());
         }
         for (i, (tier, id)) in self.tiers.iter().zip(IDS).enumerate() {
             tier.validate(id, self)?;
@@ -456,6 +465,9 @@ mod tests {
         bad("face_resolution", |f| f.face_resolution = 32_769);
         bad("pulse_s", |f| f.pulse_s = f64::NAN);
         bad("auto_scan_s", |f| f.auto_scan_s = 0.);
+        bad("auto_smooth_s", |f| f.auto_smooth_s = f64::NAN);
+        bad("auto_dwell_s", |f| f.auto_dwell_s = -1.);
+        bad("auto_spray_deg", |f| f.auto_spray_deg = 90.);
         bad("auto_slew_rad_s", |f| f.auto_slew_rad_s = f64::INFINITY);
         bad("manual_mouse_rad_px", |f| f.manual_mouse_rad_px = -0.5);
         bad("id", |f| f.tiers.swap(0, 1));
