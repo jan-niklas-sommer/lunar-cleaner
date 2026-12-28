@@ -15,7 +15,20 @@ Voxel-/Volumenarbeit pausiert. Die [bindende Spezifikation](../docs/waldplanet.m
 | [E247 · Spielbarer Waldplanet-Vertical-Slice statt Voxelkrater](E247.md) | E244 E245 E246 |
 | [E248 · Story, Siedlungs-Erwachen und flächenbasierte Progression](E248.md) | E247 |
 | [E249 · Versioniertes Waldplanet-Save, Host-Deltas und Rejoin](E249.md) | E247 E248 |
-| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 |
+| [E250 · Waldplanet: Gesamtspiel und Performance auf Referenzhardware](E250.md) | E248 E249 E256 |
+
+### Waldplanet · Cozy-Art-Pass und Grafik-Polishing (Auftraggeber 28.12.2026)
+
+Nach dem ersten spielbaren Vertical Slice E247 folgen fünf unabhängig koordinierte Grafikpakete und ein gemeinsamer Qualitäts-/Performance-Pass E256 als Voraussetzung der finalen E250-Abnahme. Priorität: feine Material-/Nässewirkung, SSAO/Kontaktschatten und echtes warmes Feuerlicht. E247 wird nicht blockiert; E248/E249 dürfen parallel weiterentwickelt werden. Vorhandene Studio-/Claude-Bausteine wiederverwenden. Nur nach ausdrücklicher Zuteilung starten, keine neuen alten Voxel-Tickets und keine laufenden Reservierungen überschreiben.
+
+| Ticket | Braucht |
+| --- | --- |
+| [E251 · Waldplanet: Materialtreue, feine Schneekristalle und dynamische Nässe](E251.md) | E247 |
+| [E252 · Waldplanet: Cozy-Lighting, SSAO, Himmel und indirekte Beleuchtung](E252.md) | E247 |
+| [E253 · Waldplanet: warmes Feuerlicht, Glut, Dampf und Heat-FX](E253.md) | E247 |
+| [E254 · Waldplanet: stilisiertes lebendiges Wasser und Reflexionen](E254.md) | E247 |
+| [E255 · Waldplanet: lebendige Natur, Wind und erwachende Cozy-Dörfer](E255.md) | E248 |
+| [E256 · Waldplanet: integrierter Cozy-Grafikpass, Qualitätsprofile und Performance](E256.md) | E251 E252 E253 E254 E255 |
 
 
 **Abnahme für alle Tickets** · Der Hauptagent entscheidet nach [AGENTS.md](../AGENTS.md#abnahme-vor-dem-merge). Persönliches Playtest-Feedback blockiert weder Abschluss noch Folgeaufträge. Fehlende Pflichtnachweise und Mängel bleiben Blocker.
