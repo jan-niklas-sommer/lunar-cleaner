@@ -88,8 +88,8 @@ def main():
         raise ValueError("Wall registered a hit")
     ids = (0, 2, 6, 8, 9)
     for i in ids[2:]:
-        if not re.search(f"VFX_VIEW {TOOLS[i][0]} 19 aim=Blocked active=0", wall):
-            raise ValueError("Expected blocked wall view")
+        if not re.search(f"VFX_VIEW {TOOLS[i][0]} 19 aim=Blocked active=[1-9]", wall):
+            raise ValueError("Expected a deflected jet at the blocked wall")
     for run in (args.shade, args.shore, args.slope, args.switch):
         trace(run)
     motion(args.out / "schatten.webp", [(TOOLS[i][1], args.shade, i) for i in range(4)], 2)

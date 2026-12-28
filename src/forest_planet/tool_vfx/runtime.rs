@@ -1,12 +1,21 @@
 //! Shared Bevy presenter. Standalone import for either Waldplanet entry.
 //! Feed one camera-relative world snapshot before Present each Update.
 //! No dependency on a terrain, player controller, save format or audio mixer.
+#[path = "flames.rs"]
+mod flames;
 #[path = "library.rs"]
 mod library;
+#[path = "mist.rs"]
+mod mist;
+#[path = "molten.rs"]
+mod molten;
 #[path = "mount.rs"]
 pub(super) mod mount;
 #[path = "strokes.rs"]
 pub mod strokes;
+#[path = "volume.rs"]
+mod volume;
+pub(crate) use volume::melt_mesh;
 
 use bevy::prelude::*;
 use std::path::PathBuf;
@@ -65,6 +74,8 @@ pub(super) struct Frame {
     pub(super) opacity: f32,
     width: Option<f32>,
     pub(super) splash: Option<(Vec3, f32)>,
+    pub(super) surface: Option<(Vec3, Vec3)>,
+    pub(super) hot: bool,
     previous: Aim,
 }
 
@@ -80,7 +91,7 @@ pub(super) enum Stage {
 }
 
 /// Directory must match AssetPlugin's file_path. Off keeps the same hands,
-/// view model and camera, skipping the atlas, paint material and effect slots.
+/// view model and camera, skipping the procedural meshes and effect material.
 pub struct ToolPresentation(pub PathBuf);
 
 impl Plugin for ToolPresentation {
@@ -133,16 +144,31 @@ impl Plugin for ToolPresentation {
 /// One local view for this frame, in the same render-origin space as the
 /// camera. A missing submission (e.g. a disconnect) cancels stale effects.
 #[derive(Resource, Default)]
-pub struct ToolView(Option<Sample>);
+pub struct ToolView(Option<Sample>, Option<(Vec3, Vec3)>);
 
 impl ToolView {
     pub fn submit(&mut self, sample: Sample) {
+        self.1 = None;
         if !IDS.contains(&sample.id) {
             error!("E263 unknown tool ID {:?}", sample.id);
             self.0 = None;
             return;
         }
         self.0 = Some(sample);
+    }
+
+    /// Optional first visible plane from this sample's existing contact query.
+    /// The caller still owns all heat, receipt and sound decisions.
+    pub fn set_surface(&mut self, surface: Option<(Vec3, Vec3)>) {
+        self.1 = surface.and_then(|(p, n)| {
+            let sample = self.0.as_ref()?;
+            let dir = p - sample.eye.translation;
+            if !p.is_finite() || dir.dot(*sample.eye.forward()) <= 0. {
+                return None;
+            }
+            let n = n.try_normalize()?;
+            Some((p, if n.dot(dir) > 0. { -n } else { n }))
+        });
     }
 }
 
@@ -163,7 +189,7 @@ pub struct Sample {
 
 fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>, time: Res<Time>) {
     if let Some(sample) = view.0.take() {
-        frame.step(sample, time.delta_secs());
+        frame.step_with_surface(sample, time.delta_secs(), view.1.take());
     } else if !frame.id.is_empty() {
         *frame = Frame {
             reduced: frame.reduced,
@@ -175,7 +201,12 @@ fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>, time: Res<Time>
 // The only clock here animates existing paint. Switching, losing visibility
 // or invalidating the scene must invalidate every previous source immediately.
 impl Frame {
+    #[cfg(test)]
     fn step(&mut self, s: Sample, dt: f32) {
+        self.step_with_surface(s, dt, None)
+    }
+
+    fn step_with_surface(&mut self, s: Sample, dt: f32, surface: Option<(Vec3, Vec3)>) {
         if self.id != s.id || !s.equipped || !dt.is_finite() || dt < 0. {
             *self = Self {
                 reduced: self.reduced,
@@ -198,22 +229,38 @@ impl Frame {
             let local = self.eye.rotation.inverse() * (p - self.eye.translation);
             self.end = Some(s.eye.transform_point(local));
         }
+        if s.aim != Aim::Idle {
+            self.surface = surface;
+            self.hot = matches!(s.aim, Aim::Contact(_)) && (s.pulse || (self.hot && self.active));
+        } else if let Some((point, normal)) = self.surface {
+            let delta = s.eye.rotation * self.eye.rotation.inverse();
+            self.surface = Some((
+                s.eye.translation + delta * (point - self.eye.translation),
+                delta * normal,
+            ));
+        }
         self.id = s.id;
         self.eye = s.eye;
         self.equipped = s.equipped;
         self.width = s.width;
         self.clearance = s.clearance;
-        if !s.equipped || s.aim == Aim::Blocked || !dt.is_finite() || dt < 0. {
+        if !s.equipped
+            || (s.aim == Aim::Blocked && self.surface.is_none())
+            || !dt.is_finite()
+            || dt < 0.
+        {
             self.end = None;
             self.opacity = 0.;
             self.splash = None;
             self.active = false;
+            self.surface = None;
+            self.hot = false;
             self.previous = Aim::Idle;
             return;
         }
 
         let impulse = matches!(s.id, "atem" | "feuerstock");
-        let free = matches!(s.aim, Aim::Free | Aim::Exposed);
+        let free = matches!(s.aim, Aim::Free | Aim::Exposed | Aim::Blocked);
         let new_free = free && self.previous == Aim::Idle;
         let touch = matches!(s.aim, Aim::Contact(_));
         self.age += dt;
@@ -243,7 +290,10 @@ impl Frame {
         if free || (touch && (start || self.active)) {
             if !impulse || start || self.active {
                 self.end = match s.aim {
-                    Aim::Free | Aim::Exposed => Some(s.eye.translation + s.eye.forward() * s.reach),
+                    Aim::Blocked | Aim::Exposed | Aim::Free => Some(self.surface.map_or_else(
+                        || s.eye.translation + s.eye.forward() * s.reach,
+                        |(point, _)| point,
+                    )),
                     Aim::Contact(p) => Some(p),
                     _ => None,
                 };
@@ -268,6 +318,8 @@ impl Frame {
         self.opacity += (envelope - self.opacity).clamp(-dt * speed, dt * speed);
         if self.opacity <= 0. && !self.active {
             self.end = None;
+            self.surface = None;
+            self.hot = false;
         }
     }
 }

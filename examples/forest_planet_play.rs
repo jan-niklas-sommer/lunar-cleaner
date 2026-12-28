@@ -3,14 +3,10 @@
 #[allow(dead_code)]
 #[path = "../src/audio/pcm.rs"]
 mod pcm;
-#[path = "../src/forest_planet/tool_vfx/mod.rs"]
-mod tool_vfx;
 #[path = "../src/forest_planet/preview_aim.rs"]
 mod preview_aim;
 #[path = "../src/forest_planet/preview_audio.rs"]
 mod preview_audio;
-#[path = "../src/forest_planet/preview_local_footsteps.rs"]
-mod preview_local_footsteps;
 #[path = "../src/forest_planet/preview_contact_runtime.rs"]
 mod preview_contact_runtime;
 #[path = "../src/forest_planet/preview_economy.rs"]
@@ -19,6 +15,8 @@ mod preview_economy;
 mod preview_ground;
 #[path = "../src/forest_planet/preview_layout.rs"]
 mod preview_layout;
+#[path = "../src/forest_planet/preview_local_footsteps.rs"]
+mod preview_local_footsteps;
 #[path = "../src/forest_planet/preview_local_frost.rs"]
 mod preview_local_frost;
 #[path = "../src/forest_planet/preview_micro_contour.rs"]
@@ -42,6 +40,8 @@ mod terrain;
 #[allow(dead_code)]
 #[path = "../src/forest_planet/thaw.rs"]
 mod thaw;
+#[path = "../src/forest_planet/tool_vfx/mod.rs"]
+mod tool_vfx;
 use bevy::{
     app::AppExit,
     asset::AssetPlugin,
@@ -259,6 +259,7 @@ struct MeltParticle {
 #[derive(Resource, Default)]
 struct Control {
     tool_aim: tool_vfx::Aim,
+    tool_surface: Option<(Vec3, Vec3)>,
     tool_receipt: bool,
     capture: bool,
     delay: f32,
@@ -503,7 +504,7 @@ fn setup(
         &patch,
     );
 
-    let frames = melt_frames(&assets, &mut meshes, &mut materials);
+    let frames = melt_frames(&mut meshes, &mut materials);
     for _ in 0..melt_budget.0 {
         commands.spawn((
             MeltParticle::default(),
@@ -791,6 +792,7 @@ fn warm(
         return;
     }
     state.tool_aim = tool_vfx::Aim::Idle;
+    state.tool_surface = None;
     state.tool_receipt = false;
     let t = economy.selected();
     let reach = t.reach_m;
@@ -827,7 +829,7 @@ fn warm(
         })
     } else if held {
         use preview_contact_runtime::ContactOutcome;
-        let outcome = preview_contact_runtime::resolve_contact(
+        let (outcome, surface) = preview_contact_runtime::resolve_contact_with_surface(
             &scene,
             player.translation,
             *player.forward(),
@@ -844,10 +846,27 @@ fn warm(
                 })
             },
         );
+        state.tool_surface = surface.map(|(p, n)| {
+            let ground = matches!(outcome, ContactOutcome::BareTerrain)
+                || outcome.target().is_some_and(|t| {
+                    matches!(t.surface, preview_contact_runtime::ThawSurface::Ground)
+                });
+            if !ground || patch.water_height(p.x, p.z).is_some() {
+                return (p, n);
+            }
+            // Gradient of the same visible surface, independent of the heat radius.
+            let h = |x, z| patch.height(x, z) + 0.15 * patch.frost(x, z);
+            let d = 0.08;
+            let normal = Vec3::new(
+                h(p.x - d, p.z) - h(p.x + d, p.z),
+                2. * d,
+                h(p.x, p.z - d) - h(p.x, p.z + d),
+            );
+            (p, normal.normalize_or(Vec3::Y))
+        });
         state.tool_aim = match outcome {
             ContactOutcome::Target(t) => tool_vfx::Aim::Contact(t.point),
-            // Both misses and bare earth can show the outlet, never a
-            // new impact. The depth test clips paint at opaque ground.
+            // A dry impact can deflect the jet without paying or starting audio.
             ContactOutcome::Miss => tool_vfx::Aim::Free,
             ContactOutcome::BareTerrain => tool_vfx::Aim::Exposed,
             _ => tool_vfx::Aim::Blocked,
@@ -1031,62 +1050,37 @@ fn sound(
         );
     }
 }
-fn melt_frames(
-    assets: &AssetServer,
-    meshes: &mut Assets<Mesh>,
-    materials: &mut Assets<StandardMaterial>,
-) -> MeltFrames {
-    fn frames(meshes: &mut Assets<Mesh>, size: f32) -> Vec<Handle<Mesh>> {
+fn melt_frames(meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>) -> MeltFrames {
+    let mut frames = |steam| {
         (0..16)
-            .map(|i| {
-                let mut mesh = Mesh::from(Rectangle::new(size, size));
-                if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) =
-                    mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
-                {
-                    let x = (i % 4) as f32 * 0.25;
-                    let y = (i / 4) as f32 * 0.25;
-                    for u in uv {
-                        u[0] = x + 0.001 + u[0] * 0.248;
-                        u[1] = y + 0.001 + u[1] * 0.248;
-                    }
-                }
-                meshes.add(mesh)
-            })
+            .map(|i| meshes.add(tool_vfx::melt_mesh(steam, i)))
             .collect()
-    }
-    let mut mat = |path: &str| {
-        materials.add(StandardMaterial {
-            base_color_texture: Some(assets.load(path.to_owned())),
-            base_color: Color::srgba(1., 1., 1., 0.74),
-            alpha_mode: AlphaMode::Blend,
-            unlit: true,
-            cull_mode: None,
-            ..default()
-        })
     };
+    let material = materials.add(StandardMaterial {
+        alpha_mode: AlphaMode::Blend,
+        unlit: true,
+        ..default()
+    });
     MeltFrames {
-        steam: frames(meshes, 1.6),
-        splash: frames(meshes, 1.0),
-        steam_mat: mat("forest/claude/effekte/dampf.png"),
-        splash_mat: mat("forest/claude/effekte/schmelzspritzer.png"),
+        steam: frames(true),
+        splash: frames(false),
+        steam_mat: material.clone(),
+        splash_mat: material,
     }
 }
 impl MeltParticle {
-    // Apply the authored scale and facing on the first frame too. An
+    // Apply the contact scale on the first frame too. An
     // identity transform would briefly show a metre-wide puff on a tiny hit.
-    fn pose(&self, eye: Vec3) -> Transform {
+    fn pose(&self) -> Transform {
         let rise = self.age * self.size * if self.steam { 0.58 } else { 0.12 };
         let origin = self.origin + Vec3::Y * rise;
-        let d = eye - origin;
         let size = self.size
             * if self.steam {
                 1.0 + self.age * 0.24
             } else {
                 1.0
             };
-        Transform::from_translation(origin)
-            .with_rotation(Quat::from_rotation_y(d.x.atan2(d.z)))
-            .with_scale(Vec3::splat(size))
+        Transform::from_translation(origin).with_scale(Vec3::splat(size))
     }
 }
 fn melt_fx(
@@ -1094,7 +1088,6 @@ fn melt_fx(
     state: Res<Control>,
     patch: Res<Patch>,
     frames: Res<MeltFrames>,
-    player: Single<&Transform, With<Player>>,
     mut particles: Query<
         (
             &mut MeltParticle,
@@ -1147,7 +1140,7 @@ fn melt_fx(
             &frames.splash
         };
         mesh.0 = sheet[frame].clone();
-        *tr = p.pose(player.translation);
+        *tr = p.pose();
     }
     if let Some((lo, hi)) = patch.changed {
         let center = (lo + hi) * 0.5;
@@ -1204,7 +1197,7 @@ fn melt_fx(
                         steam,
                         size,
                     };
-                    *tr = particle.pose(player.translation);
+                    *tr = particle.pose();
                     geometry.0 = mesh.clone();
                     mat.0 = material.clone();
                     *visibility = Visibility::Inherited;
@@ -1694,7 +1687,7 @@ mod play_tests {
             steam: true,
             size: 0.061,
         };
-        let pose = p.pose(Vec3::Z);
+        let pose = p.pose();
         assert_eq!(pose.translation, p.origin);
         assert_eq!(pose.scale, Vec3::splat(p.size));
         assert!(pose.rotation.is_finite());

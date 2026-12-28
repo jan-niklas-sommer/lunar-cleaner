@@ -3,6 +3,7 @@
 pub(crate) mod review;
 mod runtime;
 
+pub(crate) use runtime::melt_mesh;
 pub use runtime::{Aim, MeltBudget};
 use runtime::{IDS, Present, Sample, Stage, ToolPresentation, ToolView, strokes::Extra};
 
@@ -110,6 +111,7 @@ fn observe(
             - patch.support(player.translation.x, player.translation.z)
             - 0.15,
     });
+    view.set_surface(state.tool_surface);
 }
 
 #[cfg(test)]

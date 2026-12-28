@@ -160,13 +160,24 @@ fn placement(frame: &Frame, tips: [Option<Vec3>; 2]) -> Transform {
         .flatten()
         .map(|tip| -(tip + offset).z)
         .fold(0., f32::max);
-    let scale = frame
+    let mut scale = frame
         .end
         .map_or(1., |end| {
             let distance = (end - frame.eye.translation).dot(*frame.eye.forward());
             (0.66 * distance / depth).clamp(0., 1.)
         })
         .min((frame.clearance * 0.68 / depth).clamp(0., 1.));
+    // The outlet can be nearer a slanted wall than the centre of the view.
+    // Pull both gloves back together with the most constrained tip.
+    if let Some((point, n)) = frame.surface {
+        let room = (frame.eye.translation - point).dot(n).max(0.);
+        for tip in tips.into_iter().flatten() {
+            let reach = -(frame.eye.rotation * (tip + offset)).dot(n);
+            if reach > 0. {
+                scale = scale.min((0.72 * room / reach).clamp(0., 1.));
+            }
+        }
+    }
     Transform::from_translation(frame.eye.transform_point(offset * scale))
         .with_rotation(frame.eye.rotation)
         .with_scale(Vec3::splat(scale))
