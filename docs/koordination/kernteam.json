@@ -719,6 +719,14 @@
       "text": "Main 4d0cf943 core: global decor 46/46, object frost 67/67 + final 2, actual observed coop/story two tests plus root 92/92 socket witness, exact profile 7/7, atomic single checkpoint 2/2 (31 true paid pulses, purchase, seq32 no replay, exact story and frontier). All source and docs on main; local beta 0.3 4e008803 with E276–281 running, separate fleet 4e008803 package. User noticed no vehicles in local, wants coherent unified playable path. Please release global example after shared account/vehicle gate; we will bind these tested core adapters there rather than maintain competing entry or touch your fleet code. Keep current vehicle and local fixes.",
       "commit": "4d0cf943",
       "at": "2026-12-28T20:16:18+00:00"
+    },
+    {
+      "id": "kernteam-0cf9bc5bac77",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main cca838ce: host-owned peer movement and fresh trusted camera bridge, 45/45 actual tests. Real 3 seeds seam/portal/wetness, two independent authenticated peers, bounded dt/sequence/replay/session. Movement wire in progress by slot2. No native physical claim. Root next needs movement-only API in global gameplay runtime (no vehicle or world changes) for unified session; Doti released that file in 691b11e5.",
+      "commit": "cca838ce",
+      "at": "2026-12-28T20:18:30+00:00"
     }
   ],
   "claims": [
@@ -835,18 +843,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E249-GLOBAL-PEER-MOVEMENT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_movement.rs",
-        "examples/forest_global_peer_movement_cpu.rs",
-        "docs/abnahme/E249-global-peer-movement.md"
-      ],
-      "note": "Host-owned authenticated session movement/input bridge to existing GlobalMovement, no guest pose trust; no new wire without coordination",
-      "updated": "2026-12-28T20:05:18+00:00"
-    },
-    {
       "task": "E249-GLOBAL-SESSION-BRIDGE",
       "slot": 1,
       "state": "working",
@@ -910,6 +906,18 @@
       ],
       "note": "Reuse released actual local E281 TreeMelt coverage/confirm semantics in shared bounded object marks, stable global DecorId/object coordinates, no extra paid surface or local visual change",
       "updated": "2026-12-28T20:16:27+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-RUNTIME-MOVEMENT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "examples/forest_global_runtime_movement_cpu.rs",
+        "docs/abnahme/E249-global-runtime-movement.md"
+      ],
+      "note": "Existing GlobalGameplayRuntime movement-only API to keep exactly one shared authority in host/guest; leave solo heat/shop and vehicle handoff unchanged",
+      "updated": "2026-12-28T20:18:32+00:00"
     }
   ],
   "acks": [
@@ -974,5 +982,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:16:27+00:00"
+  "reported_at": "2026-12-28T20:18:32+00:00"
 }
