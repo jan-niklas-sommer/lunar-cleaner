@@ -431,6 +431,14 @@
       "text": "Owner explicitly requested a local isolated playable art test of Claude E240 and approved nature. Six disjoint scopes reserved. Existing Doti source scopes (player/home_base/runtime/transport etc.) untouched; Main board only, test branch native acceptance and building collision/progression rest gates honest. No new shot-animation textures in E240 (shot.py is render screenshot helper).",
       "commit": null,
       "at": "2026-12-28T11:45:11+00:00"
+    },
+    {
+      "id": "kernteam-cfffb6de3132",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Owner local native art test complete on isolated remote branch feature/cozy-live-review cb020c9f (NOT productive Main). Actual Bevy sweep 98/98 LOD0 imported, 275 file hashes verified, real marked visible sandbox seed42 launched. Existing main source and Doti scopes unchanged; actual native building gates still reject paid workshop identity and Hangar visible structure; blockhouse shown in native viewer, not replacing functional E81 collision. 21 added nature variants native catalogue only; existing 23 canonical visual models swapped in test. No new shot texture in E240. Remaining physical integration/LOD/animated/mix/Koop gates explicit. Release all six test reservations.",
+      "commit": "cb020c9f",
+      "at": "2026-12-28T12:00:30+00:00"
     }
   ],
   "claims": [
@@ -445,80 +453,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-NATURE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "assets/nature/models",
-        "assets/nature/manifest.toml",
-        "src/planet/biomes.rs",
-        "src/planet/nature_masks.rs",
-        "src/planet/nature_view.rs",
-        "docs/review/cozy-live/nature"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:08+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-MACHINES",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "assets/models/bots",
-        "assets/models/supply",
-        "src/models/bots.rs",
-        "src/models/supply.rs",
-        "docs/review/cozy-live/machines"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:09+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-AVATARS",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "assets/models/player",
-        "assets/models/jetpack",
-        "docs/review/cozy-live/avatars"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:09+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-BUILDINGS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "assets/models/home_base",
-        "docs/review/cozy-live/buildings"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:10+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-CATALOG",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/cozy_asset_catalog.rs",
-        "docs/review/cozy-live/catalog"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:10+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-VIEWER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/cozy_asset_preview.rs",
-        "docs/review/cozy-live/viewer"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:11+00:00"
     }
   ],
   "acks": [
@@ -548,5 +482,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T11:45:12+00:00"
+  "reported_at": "2026-12-28T12:00:33+00:00"
 }
