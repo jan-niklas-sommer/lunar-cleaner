@@ -29,12 +29,15 @@ use crate::{
 };
 #[path = "nature_masks.rs"]
 pub(super) mod nature_masks;
+#[path = "nature_trunk_detail.rs"]
+mod nature_trunk_detail;
 use bevy::{
     gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode},
     math::DVec3,
     pbr::gltf::standard_material_from_gltf_material,
     prelude::*,
 };
+use nature_trunk_detail::{BarkKind, DetailMaps, MapState, detailed_mesh};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     time::{Duration, Instant},
@@ -192,6 +195,7 @@ struct Art {
 #[derive(Resource, Default)]
 struct NatureArt {
     by_path: BTreeMap<String, Art>,
+    detail_maps: DetailMaps,
     ready: usize,
 }
 
@@ -927,6 +931,7 @@ fn ensure_art(
     gltf_meshes: &Assets<GltfMesh>,
     gltf_nodes: &Assets<GltfNode>,
     gltf_materials: &Assets<GltfMaterial>,
+    render_meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
 ) -> Option<Vec<PrimitiveView>> {
     // A pending model may take several frames to finish loading. Do not
@@ -974,7 +979,18 @@ fn ensure_art(
         entry.failed = true;
         return None;
     }
+    let kind = BarkKind::for_path(path);
+    let detail = match kind.map(|kind| art.detail_maps.resolve(server, kind)) {
+        Some(MapState::Ready(handle)) => Some(handle),
+        Some(MapState::Waiting) => return None,
+        Some(MapState::Unavailable) => {
+            warn!("COZY_NATURE_BARK_DETAIL {path} map unavailable; original material retained");
+            None
+        }
+        None => None,
+    };
     let mut parts = Vec::new();
+    let mut detail_count = 0;
     for handle in &gltf.meshes {
         let mesh = gltf_meshes.get(handle)?;
         if mesh.primitives.iter().any(|p| {
@@ -986,14 +1002,44 @@ fn ensure_art(
             return None;
         }
         for primitive in &mesh.primitives {
-            let material = gltf_materials
-                .get(primitive.material.as_ref().unwrap())
-                .unwrap();
+            let material_handle = primitive.material.as_ref().unwrap();
+            let material = gltf_materials.get(material_handle).unwrap();
+            let mut standard = standard_material_from_gltf_material(material);
+            let mut render_mesh = primitive.mesh.clone();
+            // Exactly named original bark materials, never foliage; a future
+            // authored texture/UV pipeline wins over this interim detail.
+            let is_bark = kind.is_some_and(|kind| {
+                gltf.named_materials
+                    .iter()
+                    .any(|(name, handle)| handle.id() == material_handle.id() && kind.accepts(name))
+            });
+            if is_bark
+                && standard.normal_map_texture.is_none()
+                && standard.base_color_texture.is_none()
+            {
+                if let Some(texture) = detail.as_ref() {
+                    if let Some(mesh) = render_meshes.get(&primitive.mesh).and_then(detailed_mesh) {
+                        render_mesh = render_meshes.add(mesh);
+                        standard.normal_map_texture = Some(texture.clone());
+                        detail_count += 1;
+                    } else {
+                        warn!(
+                            "COZY_NATURE_BARK_DETAIL {path} unavailable mesh UV/tangents; original bark retained"
+                        );
+                    }
+                }
+            }
             parts.push(PrimitiveView {
-                mesh: primitive.mesh.clone(),
-                material: materials.add(standard_material_from_gltf_material(material)),
+                mesh: render_mesh,
+                material: materials.add(standard),
             });
         }
+    }
+    if kind.is_some() {
+        info!(
+            "COZY_NATURE_BARK_DETAIL {path} normal_mapped={detail_count} total={}",
+            parts.len()
+        );
     }
     entry.parts = Some(parts.clone());
     art.ready += 1;
@@ -1175,6 +1221,7 @@ fn reconcile(
     gltf_meshes: Res<Assets<GltfMesh>>,
     gltf_nodes: Res<Assets<GltfNode>>,
     gltf_materials: Res<Assets<GltfMaterial>>,
+    mut render_meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     camera: Query<&Transform, With<MainCamera>>,
     origin: Res<WorldOrigin>,
@@ -1215,6 +1262,7 @@ fn reconcile(
                 &gltf_meshes,
                 &gltf_nodes,
                 &gltf_materials,
+                &mut render_meshes,
                 &mut materials,
             ) else {
                 continue;
@@ -1283,6 +1331,7 @@ fn reconcile(
                 &gltf_meshes,
                 &gltf_nodes,
                 &gltf_materials,
+                &mut render_meshes,
                 &mut materials,
             ) else {
                 return true;
