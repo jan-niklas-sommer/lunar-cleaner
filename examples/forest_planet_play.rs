@@ -7,6 +7,8 @@ mod pcm;
 mod preview_ground;
 #[path = "../src/forest_planet/preview_layout.rs"]
 mod preview_layout;
+#[path = "../src/forest_planet/preview_local_frost.rs"]
+mod preview_local_frost;
 #[allow(dead_code)]
 #[path = "../src/forest_planet/terrain.rs"]
 mod terrain;
@@ -108,6 +110,19 @@ struct ProgressReadout;
 struct HelpReadout;
 #[derive(Component)]
 struct HeatMarker;
+#[derive(Resource)]
+struct MeltFrames {
+    steam: Vec<Handle<Mesh>>,
+    splash: Vec<Handle<Mesh>>,
+    steam_mat: Handle<StandardMaterial>,
+    splash_mat: Handle<StandardMaterial>,
+}
+#[derive(Component)]
+struct MeltParticle {
+    age: f32,
+    origin: Vec3,
+    steam: bool,
+}
 #[derive(Resource, Default)]
 struct Control {
     capture: bool,
@@ -189,7 +204,10 @@ fn main() -> AppExit {
                     ..default()
                 }),
         )
-        .add_plugins(preview_mips::CozyTextureMipsPlugin)
+        .add_plugins((
+            preview_mips::CozyTextureMipsPlugin,
+            preview_local_frost::LocalFrostPlugin,
+        ))
         .add_audio_source::<pcm::PcmClip>()
         .add_systems(Startup, setup)
         .add_systems(
@@ -198,9 +216,9 @@ fn main() -> AppExit {
                 control,
                 warm,
                 preview_ground::update_ground,
-                preview_layout::animate_frost,
                 update_hud,
                 sound,
+                melt_fx,
                 proof,
             )
                 .chain(),
@@ -225,6 +243,7 @@ fn setup(
 ) {
     preview_ground::spawn_ground(&mut commands, &mut meshes, &mut materials, &assets, &patch);
     preview_layout::spawn_layout(&mut commands, &assets, &mut meshes, &mut materials, &patch);
+    commands.insert_resource(melt_frames(&assets, &mut meshes, &mut materials));
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(0., patch.height(0., 20.) + EYE, 20.),
@@ -356,12 +375,18 @@ fn control(
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     motion: Res<AccumulatedMouseMotion>,
+    proof_mode: Res<Proof>,
     mut state: ResMut<Control>,
     patch: Res<Patch>,
     mut window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut camera: Single<(&mut Transform, &mut Player)>,
 ) {
     let (w, cursor) = &mut *window;
+    if proof_mode.directory.is_some() {
+        cursor.visible = true;
+        cursor.grab_mode = CursorGrabMode::None;
+        return;
+    }
     if !w.focused || keys.just_pressed(KeyCode::Escape) {
         state.capture = false;
     } else if mouse.just_pressed(MouseButton::Left) && !state.capture {
@@ -533,6 +558,122 @@ fn sound(
         ));
     }
 }
+fn melt_frames(
+    assets: &AssetServer,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) -> MeltFrames {
+    fn frames(meshes: &mut Assets<Mesh>, size: f32) -> Vec<Handle<Mesh>> {
+        (0..16)
+            .map(|i| {
+                let mut mesh = Mesh::from(Rectangle::new(size, size));
+                if let Some(bevy::mesh::VertexAttributeValues::Float32x2(uv)) =
+                    mesh.attribute_mut(Mesh::ATTRIBUTE_UV_0)
+                {
+                    let x = (i % 4) as f32 * 0.25;
+                    let y = (i / 4) as f32 * 0.25;
+                    for u in uv {
+                        u[0] = x + 0.001 + u[0] * 0.248;
+                        u[1] = y + 0.001 + u[1] * 0.248;
+                    }
+                }
+                meshes.add(mesh)
+            })
+            .collect()
+    }
+    let mut mat = |path: &str| {
+        materials.add(StandardMaterial {
+            base_color_texture: Some(assets.load(path.to_owned())),
+            base_color: Color::srgba(1., 1., 1., 0.74),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        })
+    };
+    MeltFrames {
+        steam: frames(meshes, 1.6),
+        splash: frames(meshes, 1.0),
+        steam_mat: mat("forest/claude/effekte/dampf.png"),
+        splash_mat: mat("forest/claude/effekte/schmelzspritzer.png"),
+    }
+}
+fn melt_fx(
+    time: Res<Time>,
+    state: Res<Control>,
+    patch: Res<Patch>,
+    frames: Res<MeltFrames>,
+    player: Single<&Transform, With<Player>>,
+    mut particles: Query<(Entity, &mut MeltParticle, &mut Transform, &mut Mesh3d), Without<Player>>,
+    mut commands: Commands,
+    mut seen: Local<u64>,
+    mut gizmos: Gizmos,
+) {
+    if state.hot {
+        if let Some(center) = state.target {
+            let points = (0..=56).map(|i| {
+                let a = i as f32 / 56.0 * std::f32::consts::TAU;
+                let x = center.x + a.cos() * WARM_RADIUS;
+                let z = center.y + a.sin() * WARM_RADIUS;
+                Vec3::new(x, patch.height(x, z) + 0.06, z)
+            });
+            gizmos.linestrip(points, Color::srgba(0.90, 0.68, 0.28, 0.65));
+        }
+    }
+    if let Some((lo, hi)) = patch.changed {
+        let center = (lo + hi) * 0.5;
+        if patch.revision != *seen && particles.iter().len() < 32 {
+            info!("FOREST_MELT_FX revision={}", patch.revision);
+            for i in 0..3 {
+                let a = (patch.revision as f32 * 2.399 + i as f32 * 2.094) % std::f32::consts::TAU;
+                let r = if i == 0 { 1.0 } else { WARM_RADIUS * 0.68 };
+                let x = center.x + a.cos() * r;
+                let z = center.y + a.sin() * r;
+                if patch.frost(x, z) < 0.99 {
+                    let steam = i != 0;
+                    let origin =
+                        Vec3::new(x, patch.height(x, z) + if steam { 0.65 } else { 0.25 }, z);
+                    let (mesh, material) = if steam {
+                        (&frames.steam[0], &frames.steam_mat)
+                    } else {
+                        (&frames.splash[0], &frames.splash_mat)
+                    };
+                    commands.spawn((
+                        MeltParticle {
+                            age: 0.,
+                            origin,
+                            steam,
+                        },
+                        Mesh3d(mesh.clone()),
+                        MeshMaterial3d(material.clone()),
+                        Transform::from_translation(origin),
+                        bevy::light::NotShadowCaster,
+                        bevy::light::NotShadowReceiver,
+                    ));
+                }
+            }
+        }
+    }
+    *seen = patch.revision;
+    for (e, mut p, mut tr, mut mesh) in &mut particles {
+        p.age += time.delta_secs();
+        let fps = if p.steam { 14.0 } else { 24.0 };
+        let frame = (p.age * fps) as usize;
+        if frame >= 16 {
+            commands.entity(e).despawn();
+            continue;
+        }
+        mesh.0 = if p.steam {
+            frames.steam[frame].clone()
+        } else {
+            frames.splash[frame].clone()
+        };
+        tr.translation = p.origin + Vec3::Y * p.age * if p.steam { 0.58 } else { 0.12 };
+        let d = player.translation - tr.translation;
+        tr.rotation = Quat::from_rotation_y(d.x.atan2(d.z));
+        tr.scale = Vec3::splat(if p.steam { 1.0 + p.age * 0.24 } else { 1.0 });
+    }
+}
 fn proof(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -559,44 +700,54 @@ fn proof(
     };
     let start = *proof.start.get_or_insert(time.elapsed_secs_f64());
     let elapsed = time.elapsed_secs_f64() - start;
-    if proof.phase == 0 && elapsed >= 20. {
-        // Same actual player camera and rendering before / after real thaw ledger.
+    if proof.phase == 0 && elapsed >= 16. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("01-winter.png")));
+            .observe(save_to_disk(path.join("01-wald-winter.png")));
         proof.phase = 1;
-    } else if proof.phase == 1 && elapsed >= 22. {
-        let before = patch.height(0., 12.);
-        for z in [12., 5., -2., -9.] {
-            patch.heat(Vec2::new(0., z), 10., 255);
-        }
-        let after = patch.height(0., 12.);
-        assert_eq!(before.to_bits(), after.to_bits());
-        patch.changed = Some((Vec2::new(-16., -21.), Vec2::new(16., 24.)));
-        println!(
-            "FOREST_PROOF_THAW area={:.3} immutable_height=true",
-            patch.area
+    } else if proof.phase == 1 && elapsed >= 18. {
+        // Elevated fixed camera observes both roof sides of the actual forester cabin.
+        let (tr, _) = &mut *player;
+        let y = patch.height(1., -31.) + 8.5;
+        **tr = Transform::from_xyz(1., y, -31.).looking_at(
+            Vec3::new(-10., patch.height(-10., -42.) + 2.7, -42.),
+            Vec3::Y,
         );
         proof.phase = 2;
-    } else if proof.phase == 2 && elapsed >= 26. {
+    } else if proof.phase == 2 && elapsed >= 22. {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("02-spring.png")));
+            .observe(save_to_disk(path.join("02-haus-vorher.png")));
         proof.phase = 3;
-    } else if proof.phase == 3 && elapsed >= 28. {
-        let (tr, p) = &mut *player;
-        tr.translation.x = 1.;
-        tr.translation.z = -28.;
-        p.yaw = 0.;
-        p.pitch = -0.08;
-        patch.heat(Vec2::new(5., -49.), 30., 255);
+    } else if proof.phase == 3 && elapsed >= 24. {
+        let near = Vec2::new(-6.0, -42.0);
+        let far = Vec2::new(-13.0, -42.0);
+        let center = Vec2::new(-2.0, -42.0);
+        let before = patch.height(near.x, near.y);
+        assert_eq!(patch.frost(near.x, near.y), 1.);
+        assert_eq!(patch.frost(far.x, far.y), 1.);
+        patch.heat(center, WARM_RADIUS, 255);
+        assert_eq!(patch.height(near.x, near.y).to_bits(), before.to_bits());
+        assert_eq!(patch.frost(near.x, near.y), 0.);
+        assert_eq!(patch.frost(far.x, far.y), 1.);
+        println!(
+            "FOREST_LOCAL_RADIUS_PROOF near={:.2} opposite={:.2} immutable_height=true area={:.3}",
+            patch.frost(near.x, near.y),
+            patch.frost(far.x, far.y),
+            patch.area
+        );
         proof.phase = 4;
-    } else if proof.phase == 4 && elapsed >= 33. {
+    } else if proof.phase == 4 && elapsed >= 24.35 {
         commands
             .spawn(Screenshot::primary_window())
-            .observe(save_to_disk(path.join("03-village.png")));
+            .observe(save_to_disk(path.join("03-waehrend.png")));
         proof.phase = 5;
-    } else if proof.phase == 5 && elapsed >= 36. {
+    } else if proof.phase == 5 && elapsed >= 28. {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk(path.join("04-haus-nachher.png")));
+        proof.phase = 6;
+    } else if proof.phase == 6 && elapsed >= 30. {
         println!(
             "FOREST_PROOF_COMPLETE area={:.3} revision={}",
             patch.area, patch.revision

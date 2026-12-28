@@ -3,11 +3,10 @@
 //! Not a production spherical layout or a replacement for the game collision stack.
 use crate::Patch;
 use bevy::{
-    asset::AssetId, gltf::GltfAssetLabel, light::NotShadowCaster, prelude::*,
-    world_serialization::WorldAssetRoot,
+    gltf::GltfAssetLabel, light::NotShadowCaster, prelude::*, world_serialization::WorldAssetRoot,
 };
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::{collections::HashMap, sync::OnceLock};
+use std::sync::OnceLock;
 
 // The main route sweeps between two hamlets instead of making a road grid.
 // Widths are half-widths in m; constants describe the authored preview map.
@@ -235,41 +234,6 @@ fn can_place(patch: &Patch, x: f32, z: f32, pad: f32) -> bool {
         && ((x + 20.).abs() > 2.9 + pad || !(-0.5 - pad..=11. + pad).contains(&z)) // homebase ramp
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum FrostKind {
-    Overlay,
-    Tint,
-    Ice,
-}
-#[derive(Component)]
-pub struct FrostRoot {
-    x: f32,
-    z: f32,
-    kind: FrostKind,
-    initialized: bool,
-    revision: u64,
-    shown: f32,
-    target: f32,
-    band: u8,
-    scale_nodes: Vec<(Entity, Vec3)>,
-    tint_nodes: Vec<(Entity, Handle<StandardMaterial>)>,
-}
-impl FrostRoot {
-    fn new(x: f32, z: f32, kind: FrostKind) -> Self {
-        Self {
-            x,
-            z,
-            kind,
-            initialized: false,
-            revision: u64::MAX,
-            shown: 1.,
-            target: 1.,
-            band: 255,
-            scale_nodes: Vec::new(),
-            tint_nodes: Vec::new(),
-        }
-    }
-}
 fn authored(
     assets: &AssetServer,
     stem: &str,
@@ -299,8 +263,8 @@ fn spawn_pair(
     assets: &AssetServer,
     stem: &str,
     lod: usize,
-    x: f32,
-    z: f32,
+    _x: f32,
+    _z: f32,
     tr: Transform,
 ) {
     commands.spawn((
@@ -314,7 +278,6 @@ fn spawn_pair(
         authored(assets, stem, lod, true, true),
         tr,
         Visibility::Inherited,
-        FrostRoot::new(x, z, FrostKind::Overlay),
     ));
 }
 fn yaw_transform(x: f32, y: f32, z: f32, yaw: f32, scale: f32) -> Transform {
@@ -525,7 +488,6 @@ pub fn spawn_layout(
                 authored(assets, b.model, 0, false, true),
                 tr,
                 Visibility::Inherited,
-                FrostRoot::new(b.x, b.z, FrostKind::Tint),
             ));
         } else {
             // LOD1 for east hamlet, full authored LOD0 near first village.
@@ -587,7 +549,6 @@ pub fn spawn_layout(
             authored(assets, stem, 1, false, true),
             yaw_transform(x, y, z, yaw, 1.),
             Visibility::Inherited,
-            FrostRoot::new(x, z, FrostKind::Tint),
         ));
         blocks.push((Vec2::new(x, z), radius));
     }
@@ -745,7 +706,6 @@ pub fn spawn_layout(
                     authored(assets, stem, lod, false, true),
                     tr,
                     Visibility::Inherited,
-                    FrostRoot::new(x, z, FrostKind::Tint),
                 ))
                 .id();
             // Retain the prior random decisions and exact deterministic placement.
@@ -758,7 +718,6 @@ pub fn spawn_layout(
                             Transform::from_translation(Vec3::from_array(*a) + Vec3::Y * 0.015),
                             Visibility::Inherited,
                             ChildOf(e),
-                            FrostRoot::new(x, z, FrostKind::Ice),
                         ))
                         .id();
                     commands.spawn((
@@ -833,7 +792,6 @@ pub fn spawn_layout(
                 scale,
             ),
             Visibility::Inherited,
-            FrostRoot::new(x, z, FrostKind::Tint),
         ));
         plants.push(Vec2::new(x, z));
         if stem.contains("stone_tall") || stem.contains("basalt_spire") || stem.contains("boulder")
@@ -863,130 +821,6 @@ pub fn spawn_layout(
         understory_lods[1],
         understory_lods[2]
     );
-}
-
-#[derive(Default)]
-pub struct FrostPalette(HashMap<(AssetId<StandardMaterial>, u8), Handle<StandardMaterial>>);
-
-/// Cosmetic-only animation. Frost is sampled from the authoritative sparse
-/// scalar surface. Authored frost nodes keep their original local X/Z and
-/// attachment translation; only their melt axis local Y is reduced.
-pub fn animate_frost(
-    time: Res<Time>,
-    patch: Res<Patch>,
-    mut roots: Query<(Entity, &mut FrostRoot)>,
-    children: Query<&Children>,
-    mut named: Query<(&Name, &mut Transform, &mut Visibility)>,
-    mut primitive_mats: Query<&mut MeshMaterial3d<StandardMaterial>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut palette: Local<FrostPalette>,
-) {
-    for (root, mut frost) in &mut roots {
-        if !frost.initialized {
-            match frost.kind {
-                FrostKind::Ice => {
-                    if let Ok((_, tr, _)) = named.get(root) {
-                        frost.scale_nodes.push((root, tr.scale));
-                    }
-                }
-                FrostKind::Overlay => {
-                    for e in children.iter_descendants(root) {
-                        if let Ok((name, tr, _)) = named.get(e) {
-                            let s = name.as_str();
-                            if s.contains("Frost_") || s.contains("Eiszapfen_") {
-                                frost.scale_nodes.push((e, tr.scale));
-                            }
-                        }
-                    }
-                }
-                FrostKind::Tint => {
-                    for e in children.iter_descendants(root) {
-                        if let Ok(mat) = primitive_mats.get(e) {
-                            frost.tint_nodes.push((e, mat.0.clone()));
-                        }
-                    }
-                }
-            }
-            frost.initialized = !frost.scale_nodes.is_empty()
-                || !frost.tint_nodes.is_empty()
-                || (frost.kind == FrostKind::Overlay && children.get(root).is_ok());
-            if !frost.initialized {
-                continue;
-            }
-        }
-        if frost.revision != patch.revision {
-            frost.revision = patch.revision;
-            frost.target = patch.frost(frost.x, frost.z).clamp(0., 1.);
-        }
-        let previous = frost.shown;
-        let delta = frost.target - frost.shown;
-        if delta.abs() > 0.0001 {
-            frost.shown += delta.signum() * (time.delta_secs().min(0.08) * 1.8).min(delta.abs());
-        }
-        let shown = frost.shown;
-        // First pass must run even for initially fully frozen roots.
-        if frost.band != 255 && (previous - shown).abs() < 0.0001 {
-            continue;
-        }
-        if frost.kind == FrostKind::Tint {
-            // Shared quantized palette preserves exact authored PBR textures and
-            // material handles on complete melt; not one new material per tree.
-            let band = (shown * 7.).round().clamp(0., 7.) as u8;
-            if frost.band != band {
-                for (e, original) in &frost.tint_nodes {
-                    let Ok(mut mat) = primitive_mats.get_mut(*e) else {
-                        continue;
-                    };
-                    if band == 0 {
-                        mat.0 = original.clone();
-                        continue;
-                    }
-                    let key = (original.id(), band);
-                    let handle = if let Some(h) = palette.0.get(&key) {
-                        h.clone()
-                    } else {
-                        let Some(mut authored) = materials.get(original).cloned() else {
-                            continue;
-                        };
-                        let c = authored.base_color.to_srgba();
-                        let t = (band as f32 / 7.) * 0.66;
-                        authored.base_color = Color::srgba(
-                            c.red + (0.76 - c.red) * t,
-                            c.green + (0.88 - c.green) * t,
-                            c.blue + (0.92 - c.blue) * t,
-                            c.alpha,
-                        );
-                        let h = materials.add(authored);
-                        palette.0.insert(key, h.clone());
-                        h
-                    };
-                    mat.0 = handle;
-                }
-                frost.band = band;
-            }
-        } else {
-            for (e, base) in &frost.scale_nodes {
-                if let Ok((_, mut tr, mut visibility)) = named.get_mut(*e) {
-                    tr.scale = Vec3::new(base.x, base.y * shown.max(0.001), base.z);
-                    *visibility = if shown < 0.012 {
-                        Visibility::Hidden
-                    } else {
-                        Visibility::Inherited
-                    };
-                }
-            }
-            if frost.kind == FrostKind::Overlay {
-                if let Ok((_, _, mut visible)) = named.get_mut(root) {
-                    *visible = if shown < 0.012 {
-                        Visibility::Hidden
-                    } else {
-                        Visibility::Inherited
-                    };
-                }
-            }
-            frost.band = 0;
-        }
-    }
 }
 
 #[cfg(test)]
