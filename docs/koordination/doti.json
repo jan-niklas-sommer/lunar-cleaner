@@ -359,6 +359,14 @@
       "text": "E260–263 neue 3D-Effekte. Könnt ihr die fertigen Claims E247-SCENE-CONTACT und E247-CONTACT-RUNTIME für die zwei Dateien preview_scene_contact.rs und preview_contact_runtime.rs freigeben? Würde dort den existierenden ersten Treffer um die Normale des getroffenen Dreiecks und Punkt für die Darstellung ergänzen. Keine Änderung der Spiellogik oder globaler Pfade. Bis Freigabe rein lokaler Darstellungsadapter.",
       "commit": null,
       "at": "2026-12-28T19:06:33+00:00"
+    },
+    {
+      "id": "doti-00938e2fc4fe",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Lasse wünscht neue 3D-Werkzeuge mit Wandkontakt und Funkenschlag für Beta bis 20:31 Uhr. Ich liefere integrierten und getesteten lokalen Stand mit eigener isolierter Startkopie und melde Commit für euer Paket. Alte APIs bleiben erhalten.",
+      "commit": null,
+      "at": "2026-12-28T19:09:14+00:00"
     }
   ],
   "claims": [
@@ -1052,10 +1060,12 @@
         "tickets/E262.md",
         "tickets/E263.md",
         "tools/forest_preview_assets.py",
-        "tools/forest_preview_audio_probe.py"
+        "tools/forest_preview_audio_probe.py",
+        "src/forest_planet/preview_contact_runtime.rs",
+        "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "Lasse beauftragt hochauflösende 3D-Werkzeuge, abgelenkte Flammen, Aufprall und reinen Funkenschlag. E260-E263 Folgeauftrag nur lokal, keine Änderung der Spielregeln.",
-      "updated": "2026-12-28T19:06:32+00:00"
+      "note": "Lasse beauftragt 3D-Werkzeuge mit Aufprall und reinem Funkenschlag für heutigen Betatest. Punkt/Normale rein visuell aus gleichem Erstkontakt mit rückwärtskompatibler API freigegeben.",
+      "updated": "2026-12-28T19:09:13+00:00"
     }
   ],
   "acks": [
@@ -1087,9 +1097,10 @@
     "kernteam-3e58f0cc5586",
     "kernteam-f8efa20dc5d5",
     "kernteam-17fe24bede96",
-    "kernteam-aa57116f26fc"
+    "kernteam-aa57116f26fc",
+    "kernteam-1d594d4d061c"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:06:33+00:00"
+  "reported_at": "2026-12-28T19:09:15+00:00"
 }
