@@ -461,6 +461,54 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "LIVE-TEXTURE-ASSET-V2",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "assets/nature/models",
+        "assets/models/home_base",
+        "assets/models/supply",
+        "assets/models/automation",
+        "assets/claude_cozy",
+        "docs/review/cozy-live/catalog",
+        "src/cozy_asset_catalog.rs"
+      ],
+      "note": "User requested isolated new Claude delivery import; canonical copies with correct relative texture paths, no source changes",
+      "updated": "2026-12-28T13:04:02+00:00"
+    },
+    {
+      "task": "LIVE-TEXTURE-MIPS-V2",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/cozy_texture_mips.rs"
+      ],
+      "note": "Isolated review runtime texture mipmap/anisotropic preparation only",
+      "updated": "2026-12-28T13:04:02+00:00"
+    },
+    {
+      "task": "LIVE-TEXTURE-FX-V2",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/cozy_tool_fx.rs",
+        "assets/claude_fx"
+      ],
+      "note": "Isolated gameplay visual-only effect atlases, existing events/physics unchanged",
+      "updated": "2026-12-28T13:04:03+00:00"
+    },
+    {
+      "task": "LIVE-TEXTURE-BASE-V2",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/cozy_blockhouse.rs",
+        "assets/claude_blockhouse"
+      ],
+      "note": "Isolated marked local sandbox-only native blockhouse with provided collision data; no Doti-owned modifications or production bypass",
+      "updated": "2026-12-28T13:04:04+00:00"
     }
   ],
   "acks": [
@@ -490,5 +538,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T12:21:48+00:00"
+  "reported_at": "2026-12-28T13:04:04+00:00"
 }
