@@ -15,6 +15,28 @@ import bevy_pbr::render::pbr_functions::visibility_range_dither;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var frost_mask: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var frost_sampler: sampler;
 
+// Broad, continuous regional variation only for living frost coloration.
+// Value noise is spatially coherent (metres, not pixels): it cannot cut holes
+// or introduce the old stippled snow silhouette. Adjacent leaves share a tint.
+fn silver_lattice(cell: vec2<i32>) -> f32 {
+    var h = bitcast<u32>(cell.x) * 0x9e3779b9u;
+    h ^= bitcast<u32>(cell.y) * 0x85ebca6bu;
+    h ^= h >> 16u;
+    h *= 0x7feb352du;
+    h ^= h >> 15u;
+    return f32(h & 65535u) / 65535.0;
+}
+fn silver_region(p: vec2<f32>) -> f32 {
+    let cell = vec2<i32>(floor(p));
+    let t = fract(p);
+    let w = t * t * (vec2<f32>(3.0) - 2.0 * t);
+    let a = silver_lattice(cell);
+    let b = silver_lattice(cell + vec2<i32>(1, 0));
+    let c = silver_lattice(cell + vec2<i32>(0, 1));
+    let d = silver_lattice(cell + vec2<i32>(1, 1));
+    return mix(mix(a, b, w.x), mix(c, d, w.x), w.y);
+}
+
 @fragment
 fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> FragmentOutput {
 @if(VISIBILITY_RANGE_DITHER)
@@ -45,11 +67,25 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     } else {
         let original = input.material.base_color.rgb;
         let luminance = dot(original, vec3<f32>(0.2126, 0.7152, 0.0722));
-        let crystalline = vec3<f32>(0.68, 0.80, 0.86) * (0.65 + 0.35 * luminance);
-        let up = clamp(normalize(in.world_normal).y, 0.0, 1.0);
-        let layer = amount * (0.08 + 0.24 * up);
+        // Broad woodland patches lean blue-silver, sage-silver or pale ivory;
+        // a second lower-amplitude field varies deposition across a canopy.
+        // All variation is multiplied by frost, so warm leaves retain their
+        // exact original colourful base and original roughness.
+        let hue = silver_region(world.xz * 0.105 + vec2<f32>(13.2, -8.7));
+        let density = silver_region(world.xz * 0.21 + world.y * vec2<f32>(0.061, -0.035) + vec2<f32>(-4.9, 21.3));
+        let cool_silver = vec3<f32>(0.60, 0.76, 0.88);
+        let sage_silver = vec3<f32>(0.64, 0.79, 0.72);
+        let ivory_silver = vec3<f32>(0.84, 0.84, 0.77);
+        let cool_sage = mix(cool_silver, sage_silver, smoothstep(0.13, 0.55, hue));
+        let varied_silver = mix(cool_sage, ivory_silver, smoothstep(0.54, 0.91, hue));
+        let crystalline = varied_silver * (0.65 + 0.35 * luminance);
+        let n = normalize(in.world_normal);
+        let up = clamp(n.y, 0.0, 1.0);
+        let side = 0.5 + 0.5 * n.x;
+        let strength = mix(0.73, 1.10, density) * mix(0.94, 1.06, side);
+        let layer = amount * min(0.34, (0.075 + 0.24 * up) * strength);
         input.material.base_color = vec4<f32>(mix(original, crystalline, layer), input.material.base_color.a);
-        input.material.perceptual_roughness = mix(input.material.perceptual_roughness, 0.67, layer);
+        input.material.perceptual_roughness = mix(input.material.perceptual_roughness, mix(0.61, 0.73, density), layer);
     }
     apply_decals(&input);
     var out: FragmentOutput;
