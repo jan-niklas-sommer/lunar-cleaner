@@ -223,6 +223,13 @@ def selected_exclusions(text):
     module = ast.parse(text)
     selected = next((f for f in module.body if isinstance(f, ast.FunctionDef) and f.name == "selected"), None)
     require(selected is not None, "Missing preview selected() packager filter")
+    constants = {}
+    for node in module.body:
+        if isinstance(node, ast.Assign):
+            try: value = ast.literal_eval(node.value)
+            except (ValueError, SyntaxError): continue
+            for name in node.targets:
+                if isinstance(name, ast.Name): constants[name.id] = value
     result = set()
     for node in selected.body:
         if not isinstance(node, ast.If) or not any(isinstance(x, ast.Return) and isinstance(x.value, ast.Constant)
@@ -230,8 +237,9 @@ def selected_exclusions(text):
             continue
         for call in ast.walk(node.test):
             if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and call.func.attr == "startswith" and call.args:
-                try: value = ast.literal_eval(call.args[0])
-                except (ValueError, SyntaxError): continue
+                arg = call.args[0]
+                try: value = constants[arg.id] if isinstance(arg, ast.Name) else ast.literal_eval(arg)
+                except (ValueError, SyntaxError, KeyError): continue
                 if isinstance(value, str): result.add(value)
                 elif isinstance(value, tuple): result.update(x for x in value if isinstance(x,str))
     return result
@@ -381,6 +389,7 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(loader_prefix('format!("forest/nature/{}_lod{}.glb", a,b)',"test"),APPROVED_RUNTIME)
         with self.assertRaises(ValueError): loader_prefix('"forest/nature/" "forest/claude/nature/"',"test")
         self.assertEqual(selected_exclusions('def selected(path):\n if path.startswith(("art/claude-cozy/nature/", "art/claude-cozy/vegetation/")):\n  return False\n return True\n'),{CLAUDE,CLAUDE_OLD})
+        self.assertEqual(selected_exclusions('ROOTS = ("art/claude-cozy/nature/", "art/claude-cozy/vegetation/")\ndef selected(path):\n if path.startswith(ROOTS):\n  return False\n return True\n'),{CLAUDE,CLAUDE_OLD})
     def test_path_escape_and_duplicate_manifest(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d).resolve(); (root/"ok.glb").write_bytes(b"glTF"+b"\x02\0\0\0"+b"\x0c\0\0\0")
