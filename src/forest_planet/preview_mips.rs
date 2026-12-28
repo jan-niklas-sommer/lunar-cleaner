@@ -19,6 +19,7 @@ impl Plugin for CozyTextureMipsPlugin {
         app.add_systems(PostUpdate, prepare.after(AssetEventSystems));
         if std::env::var_os("FOREST_MATERIAL_AUDIT").is_some()
             && (std::env::var_os("FOREST_REVIEW_ROUTE").is_some()
+                || std::env::var_os("FOREST_TOOL_REVIEW").is_some()
                 || std::env::var_os("FOREST_GLOBAL_PROOF").is_some())
         {
             audit::install(app);
@@ -93,6 +94,33 @@ mod audit {
             let size = gpu.texture.size();
             let layers = size.depth_or_array_layers;
             let path = server.get_path(id);
+            if path.is_none() && (size.width, size.height, layers) == (128, 64, 180) {
+                println!(
+                    "GPU_AUX tool_frames {:?} 128 64 180 {levels}",
+                    gpu.texture.format()
+                );
+                continue;
+            }
+            // Separate from the PBR inventory: a generated data texture and
+            // the HUD art are not model materials.
+            if path
+                .as_ref()
+                .is_some_and(|p| p.path() == Path::new("studio/cozy/hud/reticle.png"))
+                || (path.is_none() && gpu.texture.format() == TextureFormat::R8Unorm)
+            {
+                let label = if path.is_some() {
+                    "reticle"
+                } else {
+                    "anonymous_r8"
+                };
+                println!(
+                    "GPU_AUX {label} {:?} {} {} {layers} {levels}",
+                    gpu.texture.format(),
+                    size.width,
+                    size.height
+                );
+                continue;
+            }
             let asset = match path {
                 Some(ref p) if p.path().starts_with("forest") => p.to_string(),
                 None if (size.width, size.height, layers, levels) == (512, 512, 10, 10) => {
