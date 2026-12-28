@@ -110,3 +110,12 @@ Bewegungsvorhersage bleibt rein visuell. Legacy-Fixtures ohne Opt-in behalten
 ihre bisherige CPU-Verhaltensweise. Dieser Anschluss setzt die getrennten
 Transport-/Coop-Aenderungen voraus; metadata/link nach gemeinsamer
 Cache-Verlagerung und Integration erneut pruefen.
+Gekoppelter CPU-Lauf nach Cache-Verlagerung (E:\lunar-cleaner-cache\target-run;
+Coop-Adapter/Transport 3c47ddc0, Session-Bridge 982e5a10): **2/2 bestanden,
+45,41 s**. Solo: 31 echte Receipts, bezahlter Feuerstock, 24225-Byte-v1-Slot,
+exakte Marken nach v2-Restore/F5. Host: Gast-Opt-in ohne bestaetigte Pose erzeugt
+keinen Heat-Intent, Source bleibt 0; danach 31 echte Host-Receipts,
+0,3092618592618052 m2, Feuerstock 0,3 bezahlt, Cold-Resume mit Marken exakt,
+Peer-Sitzung 2, identischer Frost/Story/Wallet/Source; Gast hat keine lokale
+Objekt-Autoritaet. Kein GPU-Lauf. Die real empfangenen bestaetigten Host-/Gast-
+Posen/Expiry-Rejoin sind im separaten Coop-Pose-Wire-Test zu belegen.
