@@ -1,0 +1,554 @@
+{
+  "source_commit": "a4656873",
+  "static_only": true,
+  "totals": {
+    "files": 21,
+    "markers": 960,
+    "colliders": 156,
+    "moving_joints": 48
+  },
+  "models": {
+    "base/homebase": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/base/models/homebase_lod0.glb",
+        "sha256": "0205cadf0edce614da79de0b438e89ee71c43fa1b2ad92cecb28c0daa442cd90",
+        "actual_triangles": 222276,
+        "manifest_triangles": 222264,
+        "clips": [
+          "Leben",
+          "Fortschritt"
+        ],
+        "collider_nodes": [
+          "COL_Lavatopf"
+        ],
+        "base_visual_only": true
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/base/models/homebase_lod1.glb",
+        "sha256": "5ce45894003721983594ff2157741bc508b6b92189f3d08532da5878a2882add",
+        "actual_triangles": 121342,
+        "manifest_triangles": 121330,
+        "clips": [
+          "Leben",
+          "Fortschritt"
+        ],
+        "collider_nodes": [
+          "COL_Lavatopf"
+        ],
+        "base_visual_only": true
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/base/models/homebase_lod2.glb",
+        "sha256": "3d016e63ab910e1586b33897a65e50cfda7ee315f51ad7b65214abb28fdbb677",
+        "actual_triangles": 57522,
+        "manifest_triangles": 57510,
+        "clips": [
+          "Leben",
+          "Fortschritt"
+        ],
+        "collider_nodes": [
+          "COL_Lavatopf"
+        ],
+        "base_visual_only": true
+      }
+    },
+    "hangar/hangar_left": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_left.glb",
+        "sha256": "7dab9dc81c34d51fd8e03ec5aedff28ef224f165ebdfb4f028cabb708fb828d0",
+        "actual_triangles": 71060,
+        "manifest_triangles": 70952,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 9.196648213333314e-07,
+        "max_volume_error_m3": 1.4986247833803645e-05
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_left_lod1.glb",
+        "sha256": "af68a4342ce05c118ff443f2af51b83dd8ef9b57f22741b35158228992fc57f4",
+        "actual_triangles": 38424,
+        "manifest_triangles": 38316,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 9.196648213333314e-07,
+        "max_volume_error_m3": 1.4986247833803645e-05
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_left_lod2.glb",
+        "sha256": "9222f446b6ed4ddb98345994648dfb206781bdd1e29575a96e1515dfbe3a66da",
+        "actual_triangles": 20732,
+        "manifest_triangles": 20624,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 9.196648213333314e-07,
+        "max_volume_error_m3": 1.4986247833803645e-05
+      }
+    },
+    "hangar/hangar_rear_left": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_rear_left.glb",
+        "sha256": "642dd3fa784bb50a3274efb986fdeb0797b245e238c74f56cbd159986841debe",
+        "actual_triangles": 71060,
+        "manifest_triangles": 70952,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 1.1246681936472153e-06,
+        "max_volume_error_m3": 1.9994780373622234e-05
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod1.glb",
+        "sha256": "61a087d217e962f3d2a212e6a133b656c7e7c4cba36f1f9d50a6a7bf4a92d1f7",
+        "actual_triangles": 38424,
+        "manifest_triangles": 38316,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 1.1246681936472153e-06,
+        "max_volume_error_m3": 1.9994780373622234e-05
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod2.glb",
+        "sha256": "30959cede61a08daaf7a1030bf16bc6adcc0190a5437d10ce6822927e097df4d",
+        "actual_triangles": 20732,
+        "manifest_triangles": 20624,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 1.1246681936472153e-06,
+        "max_volume_error_m3": 1.9994780373622234e-05
+      }
+    },
+    "hangar/hangar_rear_right": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_rear_right.glb",
+        "sha256": "1ed62f188517e71c9416024d5db65b277339937c073a4181bfc645a69039dd94",
+        "actual_triangles": 71060,
+        "manifest_triangles": 70952,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 1.1246681936472153e-06,
+        "max_volume_error_m3": 1.9994780373622234e-05
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod1.glb",
+        "sha256": "272090d3e0e5ca2c62d6c3fae52b31cb2eb192c367e90f14651f6b765f15fd98",
+        "actual_triangles": 38424,
+        "manifest_triangles": 38316,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 1.1246681936472153e-06,
+        "max_volume_error_m3": 1.9994780373622234e-05
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod2.glb",
+        "sha256": "1ffc3c08bd700c4eef63ec4f83a6657d20642c56f5a2a483c50f962b297d6952",
+        "actual_triangles": 20732,
+        "manifest_triangles": 20624,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 1.1246681936472153e-06,
+        "max_volume_error_m3": 1.9994780373622234e-05
+      }
+    },
+    "hangar/hangar_right": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_right.glb",
+        "sha256": "09b379f93b9898a274d54efecd39bc804c70a096135b2850ab039fbefa37123c",
+        "actual_triangles": 71060,
+        "manifest_triangles": 70952,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 9.196648213333314e-07,
+        "max_volume_error_m3": 1.4986247833803645e-05
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_right_lod1.glb",
+        "sha256": "30e9b25ae1cff116957c4fb737392dbcb36f89725640a2fa34350d493cee4ab5",
+        "actual_triangles": 38424,
+        "manifest_triangles": 38316,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 9.196648213333314e-07,
+        "max_volume_error_m3": 1.4986247833803645e-05
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/hangar/hangar_right_lod2.glb",
+        "sha256": "d14a06edbf8a54ee782c0687d76f1e2d5854a51634938da2a74355aa83b974ef",
+        "actual_triangles": 20732,
+        "manifest_triangles": 20624,
+        "clips": [
+          "Authoring_Door_Sweep_Open_Close_Open",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Post_4",
+          "COL_Post_5",
+          "COL_Post_6",
+          "COL_Post_7",
+          "COL_Roof"
+        ],
+        "markers": 61,
+        "colliders": 9,
+        "moving_joints": 3,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 9.196648213333314e-07,
+        "max_volume_error_m3": 1.4986247833803645e-05
+      }
+    },
+    "workshop/workshop_left": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/workshop/workshop_left_lod0.glb",
+        "sha256": "b4205ba96e4c63f0d00e5a78f1e1408c9023148767d038a07ad95a7c31805b95",
+        "actual_triangles": 109752,
+        "manifest_triangles": 109656,
+        "clips": [
+          "Lift_service_cycle",
+          "Door_service_cycle",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Deck",
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Ramp",
+          "COL_Roof",
+          "COL_Workbench"
+        ],
+        "markers": 38,
+        "colliders": 8,
+        "moving_joints": 2,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 7.864228426866634e-07,
+        "max_volume_error_m3": 5.1670074789456066e-05
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/workshop/workshop_left_lod1.glb",
+        "sha256": "7d1b64498029e51b183bbab5483b3b4b7748c508c8571ec547a0d52634f7768e",
+        "actual_triangles": 38726,
+        "manifest_triangles": 38630,
+        "clips": [
+          "Lift_service_cycle",
+          "Door_service_cycle",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Deck",
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Ramp",
+          "COL_Roof",
+          "COL_Workbench"
+        ],
+        "markers": 38,
+        "colliders": 8,
+        "moving_joints": 2,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 7.864228426866634e-07,
+        "max_volume_error_m3": 5.1670074789456066e-05
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/workshop/workshop_left_lod2.glb",
+        "sha256": "b7fc9d0cb33f90e6d06aeaf7864408fdbc30f75d463b3c85e7eb0255b6b50ec5",
+        "actual_triangles": 20442,
+        "manifest_triangles": 20346,
+        "clips": [
+          "Lift_service_cycle",
+          "Door_service_cycle",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Deck",
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Ramp",
+          "COL_Roof",
+          "COL_Workbench"
+        ],
+        "markers": 38,
+        "colliders": 8,
+        "moving_joints": 2,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 7.864228426866634e-07,
+        "max_volume_error_m3": 5.1670074789456066e-05
+      }
+    },
+    "workshop/workshop_right": {
+      "lod0": {
+        "source": "art/claude-cozy/infrastructure/workshop/workshop_right_lod0.glb",
+        "sha256": "0117ac60ab048fee26bdf53fbbbed0b43e4984255da71a5d97c49a39f13f6725",
+        "actual_triangles": 109752,
+        "manifest_triangles": 109656,
+        "clips": [
+          "Lift_service_cycle",
+          "Door_service_cycle",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Deck",
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Ramp",
+          "COL_Roof",
+          "COL_Workbench"
+        ],
+        "markers": 38,
+        "colliders": 8,
+        "moving_joints": 2,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 7.864228426866634e-07,
+        "max_volume_error_m3": 5.1670074789456066e-05
+      },
+      "lod1": {
+        "source": "art/claude-cozy/infrastructure/workshop/workshop_right_lod1.glb",
+        "sha256": "fbadccf96794f398166b2aa89325e00877303b0b4e5342804e05196199760fab",
+        "actual_triangles": 38726,
+        "manifest_triangles": 38630,
+        "clips": [
+          "Lift_service_cycle",
+          "Door_service_cycle",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Deck",
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Ramp",
+          "COL_Roof",
+          "COL_Workbench"
+        ],
+        "markers": 38,
+        "colliders": 8,
+        "moving_joints": 2,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 7.864228426866634e-07,
+        "max_volume_error_m3": 5.1670074789456066e-05
+      },
+      "lod2": {
+        "source": "art/claude-cozy/infrastructure/workshop/workshop_right_lod2.glb",
+        "sha256": "2de044d65f576030b0c910b9c16b95ac8a2e8ec5fb4cecc4926fea6ff91a23df",
+        "actual_triangles": 20442,
+        "manifest_triangles": 20346,
+        "clips": [
+          "Lift_service_cycle",
+          "Door_service_cycle",
+          "Leben"
+        ],
+        "collider_nodes": [
+          "COL_Deck",
+          "COL_Post_0",
+          "COL_Post_1",
+          "COL_Post_2",
+          "COL_Post_3",
+          "COL_Ramp",
+          "COL_Roof",
+          "COL_Workbench"
+        ],
+        "markers": 38,
+        "colliders": 8,
+        "moving_joints": 2,
+        "max_marker_error_m": 0.0,
+        "max_corner_error_m": 7.864228426866634e-07,
+        "max_volume_error_m3": 5.1670074789456066e-05
+      }
+    }
+  }
+}
