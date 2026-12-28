@@ -121,8 +121,10 @@ fn route(proof: &GlobalProof) -> Vec<Shot> {
         Shot::new("cove", step_dir(deep, water, -3.1), water, -0.33),
         Shot::new("bed", step_dir(deep, water, -0.5), water, -0.84).warm(),
         // The reed belt itself is classified as Wetland. A stationary camera
-        // may inspect it, while the walk uses the adjacent dry shore.
+        // may inspect it, while the walk uses a separate dry shore.
         Shot::new("wetland", shore, lake, -0.5),
+        Shot::new("reedline", shore, lake, -0.19).warm(),
+        Shot::new("pebbles", step_dir(dry, shallows, -1.2), shallows, -0.86),
         Shot::new("gold", dry, shallows, -0.58).warm(),
         seam,
         Shot::new(
@@ -158,6 +160,35 @@ fn pose(
 ) {
     if r.shots.is_empty() {
         r.shots = route(&proof);
+        // Visit the other native building families on genuine occupied plots.
+        // The first home village alone does not request these LOD0 pairs.
+        let mut wanted = vec![
+            "huette_weber",
+            "huette_baecker",
+            "huette_ausguck",
+            "scheune",
+        ];
+        for village in world.layout.villages() {
+            if wanted.is_empty() {
+                break;
+            }
+            let site = crate::preview_world_placements::place_village(
+                &world.layout,
+                &world.terrain,
+                village.id,
+            )
+            .expect("actual E246 village");
+            for b in site.buildings {
+                if let Some(i) = wanted.iter().position(|name| b.model.ends_with(name)) {
+                    let name = wanted.remove(i);
+                    let dir = step_dir(b.direction, b.front_heading, 13.);
+                    let camera = Shot::new(name, dir, b.direction, 0.02);
+                    let end = r.shots.len() - 1;
+                    r.shots.insert(end, camera);
+                }
+            }
+        }
+        assert!(wanted.is_empty(), "Missing village witnesses: {wanted:?}");
         for p in &hud {
             commands.entity(p.parent()).insert(Visibility::Hidden);
         }

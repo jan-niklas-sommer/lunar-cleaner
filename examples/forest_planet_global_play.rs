@@ -1,8 +1,12 @@
 //! E244 global, walkable streaming preview; deliberately separate from the
 //! local E247 gameplay/save prototype. No legacy worlds, no fake gameplay.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_masonry.rs"]
+mod global_masonry;
 #[path = "../src/forest_planet/global_material_review.rs"]
 mod global_material_review;
+#[path = "../src/forest_planet/global_materials.rs"]
+mod global_materials;
 #[path = "../src/forest_planet/global_streaming_render.rs"]
 mod global_streaming_render;
 #[path = "../src/forest_planet/layout.rs"]
@@ -11,6 +15,8 @@ mod layout;
 mod preview_global_layout;
 #[path = "../src/forest_planet/preview_global_roads.rs"]
 mod preview_global_roads;
+#[path = "../src/forest_planet/preview_mips.rs"]
+mod preview_mips;
 #[path = "../src/forest_planet/preview_streaming_mesh.rs"]
 mod preview_streaming_mesh;
 #[path = "../src/forest_planet/preview_world_placements.rs"]
@@ -64,9 +70,7 @@ struct Pilot {
 }
 #[derive(Resource)]
 struct ViewMaterials {
-    road: Handle<StandardMaterial>,
     step: Handle<StandardMaterial>,
-    cube: Handle<Mesh>,
 }
 #[derive(Component)]
 struct GlobalCamera;
@@ -212,6 +216,10 @@ fn main() -> AppExit {
                 }),
         )
         .add_plugins(GlobalStreamingRenderPlugin)
+        .add_plugins((
+            global_materials::GlobeMaterials,
+            preview_mips::CozyTextureMipsPlugin,
+        ))
         .add_plugins(global_material_review::MaterialReview)
         .add_systems(Startup, setup)
         .add_systems(
@@ -233,29 +241,18 @@ fn setup(
     world: Res<WorldView>,
     pilot: Res<Pilot>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut meshes: ResMut<Assets<Mesh>>,
     assets: Res<AssetServer>,
 ) {
-    let earth = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.82, 0.88, 0.91),
-        perceptual_roughness: 0.96,
-        ..default()
-    });
+    // The streamer accepts a standard handle. GlobeMaterials installs the
+    // shared extended material before extraction of every new earth mesh.
+    let earth = Handle::default();
     let water = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.40, 0.63, 0.70),
-        perceptual_roughness: 0.23,
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.30,
+        reflectance: 0.26,
         ..default()
     });
-    let road = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.63, 0.54, 0.40),
-        perceptual_roughness: 0.96,
-        ..default()
-    });
-    let step = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.32, 0.24, 0.17),
-        perceptual_roughness: 0.95,
-        ..default()
-    });
+    let step = materials.add(global_masonry::stone(&assets));
     let mut stream = GlobalStreamRender::new(
         1,
         Arc::clone(&world.terrain),
@@ -267,11 +264,7 @@ fn setup(
     .expect("stream setup");
     stream.set_observers(&[pilot.dir]).unwrap();
     commands.insert_resource(stream);
-    commands.insert_resource(ViewMaterials {
-        road,
-        step,
-        cube: meshes.add(Cuboid::new(1., 1., 1.)),
-    });
+    commands.insert_resource(ViewMaterials { step });
     commands.spawn((
         Camera3d::default(),
         GlobalCamera,
@@ -417,6 +410,7 @@ fn refresh_decor(
     pilot: Res<Pilot>,
     assets: Res<AssetServer>,
     materials: Res<ViewMaterials>,
+    mut painter: global_materials::Painter,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
     if world
@@ -433,6 +427,7 @@ fn refresh_decor(
         PatchBounds::symmetric(DECOR_RADIUS).unwrap(),
     )
     .expect("local layout from real sphere");
+    painter.habitat(&local, &world.terrain);
     let mut support = WorldSupport::default();
     let mut ids = Vec::new();
     for village in &local.villages {
@@ -500,17 +495,18 @@ fn refresh_decor(
                 x: b.frame.right,
                 y: b.frame.up,
                 z: b.frame.back,
-                scale: Vec3::new(
-                    (a[1] - a[0]) as f32,
-                    (a[3] - a[2]) as f32,
-                    (a[5] - a[4]) as f32,
-                ),
+                scale: Vec3::ONE,
             };
+            let size = Vec3::new(
+                (a[1] - a[0]) as f32,
+                (a[3] - a[2]) as f32,
+                (a[5] - a[4]) as f32,
+            );
             let tr = pp.transform(pilot.frame);
             spawned.push(
                 commands
                     .spawn((
-                        Mesh3d(materials.cube.clone()),
+                        Mesh3d(meshes.add(global_masonry::step_mesh(size, c.as_vec3()))),
                         MeshMaterial3d(materials.step.clone()),
                         pp,
                         tr,
@@ -570,17 +566,19 @@ fn refresh_decor(
         );
     }
     let frame = pilot.frame;
-    if let Some(mesh) =
+    if let Some(mut mesh) =
         preview_global_roads::road_mesh(&world.terrain, &world.layout, &local, frame)
     {
+        let road = painter.road(&mut mesh, frame);
         let pose = BodyPose::from_frame(frame);
         let tr = pose.transform(frame);
         spawned.push(
             commands
                 .spawn((
                     Name::new("Actual spherical fieldway corridors"),
+                    bevy::light::NotShadowCaster,
                     Mesh3d(meshes.add(mesh)),
-                    MeshMaterial3d(materials.road.clone()),
+                    road,
                     pose,
                     tr,
                 ))
