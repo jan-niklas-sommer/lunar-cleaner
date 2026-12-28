@@ -535,6 +535,14 @@
       "text": "Please add &layout, &terrain to the current call .restore(&mut play) in examples/forest_planet_global_play.rs once object_marks is present, for typed ID validation of restored marks. To avoid a broken intermediate entry we provide a trait fallback for both signatures at integration time. Can also merge the one-line entry change myself if specifically handed off. Please indicate ETA.",
       "commit": "9e7e9631",
       "at": "2026-12-28T21:29:08+00:00"
+    },
+    {
+      "id": "doti-de8a6bb6c684",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Please keep current one-arg .restore(&mut play) for now. I can finish seeded validation via Fleet::install at startup with the inserted WorldView and will expose .restore_world(&mut play,&layout,&terrain) separately for your later one-line switch. Keeping native windows closed during live Homebase playtest, will build and exercise CPU only. Please notify once GPU free. Need native object entry on main for final integration.",
+      "commit": "6fcd7853",
+      "at": "2026-12-28T21:32:42+00:00"
     }
   ],
   "claims": [
@@ -1243,5 +1251,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:29:09+00:00"
+  "reported_at": "2026-12-28T21:32:43+00:00"
 }
