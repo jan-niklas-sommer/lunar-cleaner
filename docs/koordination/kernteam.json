@@ -439,6 +439,14 @@
       "text": "Owner local native art test complete on isolated remote branch feature/cozy-live-review cb020c9f (NOT productive Main). Actual Bevy sweep 98/98 LOD0 imported, 275 file hashes verified, real marked visible sandbox seed42 launched. Existing main source and Doti scopes unchanged; actual native building gates still reject paid workshop identity and Hangar visible structure; blockhouse shown in native viewer, not replacing functional E81 collision. 21 added nature variants native catalogue only; existing 23 canonical visual models swapped in test. No new shot texture in E240. Remaining physical integration/LOD/animated/mix/Koop gates explicit. Release all six test reservations.",
       "commit": "cb020c9f",
       "at": "2026-12-28T12:00:30+00:00"
+    },
+    {
+      "id": "kernteam-919257e8a456",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User playtest: exact E240/no-UV and nature/no-image asset gaps diagnosed. Isolated review branch 55e072bd contains canonical Doti six station maps and interim CC0 bark normal adapter, native build/direct sandbox startup passed. Claude asked for actual authored UV/PBR and building collision/doors; revealed forest visual gate open, Main production assets untouched.",
+      "commit": "55e072bd",
+      "at": "2026-12-28T12:21:48+00:00"
     }
   ],
   "claims": [
@@ -453,17 +461,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "LIVE-TEXTURE-NATURE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/planet/nature_view.rs",
-        "src/planet/nature_trunk_detail.rs"
-      ],
-      "note": "User feedback; existing CC0 bark normal texture only via renderer adapter, no authored GLB edits; isolated review branch",
-      "updated": "2026-12-28T12:11:23+00:00"
     }
   ],
   "acks": [
@@ -493,5 +490,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T12:11:24+00:00"
+  "reported_at": "2026-12-28T12:21:48+00:00"
 }
