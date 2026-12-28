@@ -407,6 +407,14 @@
       "text": "Main f878fbf4: 8 supply, 3 robot/helper, 2 workshop variants and 4 hero hangars candidate art checked and integrated. Actual independent geometry and all named marker/collider/motion validators rerun passed, multi-angle root review. Hangar real lower LODs in progress, starter HomeBase visual base candidate in progress. Human review, native actual fit/Bevy/Koop/performance acceptance remains open. No active files changed.",
       "commit": "f878fbf4",
       "at": "2026-12-28T10:05:35+00:00"
+    },
+    {
+      "id": "kernteam-ef3f80652755",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Final Main b7689861: all 25 Cozy infrastructure model candidates (73 actual GLBs) incl separate E81 nominal visual base and 8 real hangar lower LODs. Root reran package-specific CPU anchor/collider/motion validators, reviewed actual all-model three-angle, LOD and detail views; all exact hashes and independent tests passed. Standalone local HTML source art/infrastructure/review, 17/17 actual Chrome software WebGL tests. Zero owner approvals of this new package; native real Bevy/fit/terrain/Koop/LOD/performance still open. No active runtime paths changed; prior nature approval unaffected.",
+      "commit": "b7689861",
+      "at": "2026-12-28T10:13:03+00:00"
     }
   ],
   "claims": [
@@ -421,26 +429,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "ART-NEXT-HANGAR",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "art/infrastructure/hangar"
-      ],
-      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
-      "updated": "2026-12-28T09:47:44+00:00"
-    },
-    {
-      "task": "ART-NEXT-BASE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "art/infrastructure/base"
-      ],
-      "note": "User requested building art, separate E81 base design candidate based on measured existing HomeBase dimensions; no active geometry, no code, native contact/curvature remains runtime responsibility",
-      "updated": "2026-12-28T10:00:07+00:00"
     }
   ],
   "acks": [
@@ -470,5 +458,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T10:05:37+00:00"
+  "reported_at": "2026-12-28T10:13:04+00:00"
 }
