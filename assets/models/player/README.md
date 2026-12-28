@@ -1,11 +1,17 @@
-# E41 – Winterfiguren und Handschuhe
+# Winterfiguren und Handschuhe
 
-- host.glb: orange Teamstreifen und Schulter-/Kniepolster; guest.glb: violett. Beide haben die gleiche Geometrie, lokale Fußpunkte, eingerahmtes Visier/umlaufenden Dichtungsrand, Nackenring, Rucksack, Hosengelenke, separate Stiefel und Manschetten.
-- hand_r/hand_l: gepolsterte Handfläche, Daumenballen, vier gegliederte Finger mit benannten Drehpunkten und separate Manschetten; Wurzel ist das Griffzentrum. Die sichtbaren Hände folgen der lokalen Kamera bzw. dem Werkzeugmount und verschwinden im Fahrzeug. Der Partnerkörper bekommt Höhe und Blick aus den bestehenden Posen, Gelenke aus dem sichtbaren Bewegungszustand.
-- Kritische Sichtprüfung: host/guest/hand_r/hand_l Overview- und Detail-PNG sind CPU-Projektionen derselben exportierten Meshes. Bevy-Import, Ego-Griffkontakt, Durchdringungsprüfung aller Werkzeugvarianten, maximale Beugung im Bevy-Import bleiben getrennt zu prüfen. Flexible Ellenbogen-/Finger-Nähte besitzen echte glTF-Skins (je zwei Knochen, normalisierte vierkanalige Gewichte, inverse Bindematrizen); die fest gepolsterten Teile sitzen auf starren Gelenkknoten. Open-/Closed-/Bend-PNGs visualisieren dieselbe gewichtete Geometrie in einer unabhängigen CPU-Projektion.
+- `host.glb` (orange Jacke, türkiser Schal) und `guest.glb` (violett, gelb) mit `_lod1` und `_lod2`: Parka mit Fellkapuze, Mütze, Schneebrille, Stiefel. 132.000, 52.000 und 16.000 Dreiecke, Umschalten bei 9 und 30 m. Der Mesh `Rucksack` ist getrennt und wird unter dem Jetpack ausgeblendet.
+- `host_seated.glb` und `guest_seated.glb` mit denselben Stufen: Sitzhaltung ohne Rucksack, Hände um das Lenkrad geschlossen.
+- `hand_r.glb`, `hand_l.glb` (Host) und `hand_r_gast.glb`, `hand_l_gast.glb`: Ich-Hände mit Ärmelende, Wurzel ist das Griffzentrum.
 
-Originale prozedurale Geometrie: Dot/Astra, 26.12.2026, tools/model_art.py. Keine fremden Modelle, Texturen, Marken oder Credits. Nutzung/Weitergabe im Spiel gemäß Modellvertrag und Gesamtrepository: ../registry/README.md.
+## Steuerung
 
-## Tatsächlicher GPU-Befund (26.12.2026)
+Gleiche Gelenknamen und Lagen wie der frühere Anzug. Der Handschuh hat drei Teile: Daumen (`Joint_Thumb`), Zeigefinger (`Joint_Finger_1`, `_Tip`) und ein Fach für die übrigen Finger (`Joint_Finger_3`, `_Tip`). Die Gelenke 2 und 4 bleiben für den gemeinsamen Vertrag erhalten.
 
-[Bevy-GPU-Kontaktbogen](bevy_contact.jpg): die korrigierten vier GLBs mit echten Skins wurden erneut im Bevy-0.20/Vulkan-Renderer importiert (Host/Gast je 71 Mesh-Bounds, Handschuhe je 16), beide Ansichten ohne Import-/Shaderfehler. Sichtbefund: einheitliche Helmkontur mit bündigem Visierrahmen ersetzt die zuvor kleine Naht; Fingerverbindungen nach hinten verkleinert. Statische Bilder belegen nicht den tatsächlichen Werkzeugkontakt bei maximaler Bewegung.
+Winkel um die lokale Y-Achse, rechts positiv, links negativ: 0 ist die offene Hand der Koop-Geste, positive Winkel schließen. Griff: Fach 0,62, Zeigefinger 0,36 bis 0,62 am Abzug, Spitzen jeweils mal 0,76, Daumen 0. Eine Stange liegt 39 mm neben der Handmitte.
+
+## Herkunft
+
+Eigene prozedurale Modelle und Texturen aus `art/claude-cozy/figur` und `art/claude-cozy/texturen`, keine fremden Assets. Erzeugen mit `build.py --lod 0|1|2`, `ego.py` und `einbauen.py`. Die Körper teilen sich `texturen/`, die Ich-Hände tragen ihre Texturen eingebettet.
+
+Die PNG-Dateien und `bevy_contact.jpg` in diesem Ordner zeigen den früheren Anzug. Ältere Abnahmen verweisen darauf. Aktuelle Bilder liegen in `art/claude-cozy/figur/review`.
