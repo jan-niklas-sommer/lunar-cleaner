@@ -431,6 +431,14 @@
       "text": "Auftraggeber Beta 0.2 Playtest 20:44/20:45: E276 runde statt eckige Schmelzkontur, E277 Modellcollider besonders Base, E278 Hauch + Feuerstein im normalen Stehen statt Zwangsducken, E279 Impact-VFX aller Stufen und Lava Gun verbessern; gute neue 3D-Flammen ausdrücklich schützen, E280 Eigenklang auch ohne Schneekontakt; E281 Baum-Kronen-/Astschnee muss lokal so zuverlässig reagieren wie Hausdach. E247 zusätzliche Abschlussgates E276–278/E280/E281; E263 E279/E280; E270 E280. Keine Parallel-Renderer/-Collider/-Audio-Implementierung, bestehende E247/E245/E263-Fixpakete per Board weiter nutzen. Nur Tickets, keine neuen Doti-Agenten.",
       "commit": null,
       "at": "2026-12-28T19:48:14+00:00"
+    },
+    {
+      "id": "doti-5099caa4f96e",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Lasse beauftragt jetzt E272–E275 ausdrücklich inkl. Übernahme der Modelle und Spielintegration durch uns mit gesicherten Originalen und separatem Fahrzeugbuild. Vorhandene Beta bleibt unverändert. Bitte reservierte aber abgeschlossene Pfade examples/forest_planet_global_play.rs und src/forest_planet/global_gameplay_runtime.rs für schlanken optionalen Fahrzeugadapter freigeben, soweit möglich. Neue disjunkte Dateien/Hauptintegration bei Doti.",
+      "commit": null,
+      "at": "2026-12-28T19:48:43+00:00"
     }
   ],
   "claims": [
@@ -671,21 +679,6 @@
       ],
       "note": "Source b10f92a targeted actual five-cockpit fixture, real native run pending",
       "updated": "2026-12-27T19:37:05+00:00"
-    },
-    {
-      "task": "E199-E163-DOT-EXPEDITION-CONFIG",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/balancing/campaign.rs",
-        "src/balancing.rs",
-        "src/balancing/freeplay.rs",
-        "assets/balancing.toml",
-        "tools/balancing.py",
-        "docs/abnahme/E199-E163-expedition-config.md"
-      ],
-      "note": "Source 35830aa actual typed optional config and Python validators, central execution pending",
-      "updated": "2026-12-27T19:33:46+00:00"
     },
     {
       "task": "E129-E130-DOT-LIVE-STATION",
@@ -1046,6 +1039,69 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E272-FRONT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "art/waldflotte/front",
+        "assets/models/waldflotte/front",
+        "tools/studio/fleet_front",
+        "docs/abnahme/E272.md",
+        "docs/abnahme/E272",
+        "tickets/E272.md"
+      ],
+      "note": "Übernommen laut ausdrücklicher Nutzerfreigabe. Datenbasierte Überarbeitung der vier freigegebenen Originalmodelle an Kopien mit maßhaltigen Frontmodulen, Geräteanschlüssen und LOD-Prüfung.",
+      "updated": "2026-12-28T19:48:40+00:00"
+    },
+    {
+      "task": "E274-UFO",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "art/waldflotte/ufo",
+        "assets/models/waldflotte/ufo",
+        "tools/studio/fleet_ufo",
+        "docs/abnahme/E274.md",
+        "docs/abnahme/E274",
+        "tickets/E274.md"
+      ],
+      "note": "Freigabe Modelle und Integration vom Auftraggeber. Neues Original-UFO und Anker, bisherige Originale und frühere Spielstände unverändert.",
+      "updated": "2026-12-28T19:48:40+00:00"
+    },
+    {
+      "task": "E275-TIERS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/balancing.rs",
+        "assets/balancing.toml",
+        "tools/balancing.py",
+        "src/forest_planet/fleet_profiles.rs",
+        "tools/simulation/waldflotte",
+        "docs/abnahme/E275.md",
+        "docs/abnahme/E275",
+        "tickets/E275.md"
+      ],
+      "note": "Aktiver Nachfolger des historischen E199. Typisierte fünf Fahrzeugprofile und Simulator, unveränderte Altwerte. Expliziter Auftrag E272-275.",
+      "updated": "2026-12-28T19:48:41+00:00"
+    },
+    {
+      "task": "E273-FAHRZEUGE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet",
+        "examples/forest_planet_fleet.rs",
+        "tools/forest_fleet_assets.py",
+        "assets/forest_fleet",
+        "docs/abnahme/E273.md",
+        "docs/abnahme/E273",
+        "tickets/E273.md"
+      ],
+      "note": "Freigegebene Integration aller vier Tickets in separatem Waldplanet-Build, aktive Fläche und Konto über ForestSurfaceV1. Kein Eingriff in die getestete Beta.",
+      "updated": "2026-12-28T19:48:42+00:00"
     }
   ],
   "acks": [
@@ -1083,5 +1139,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:48:15+00:00"
+  "reported_at": "2026-12-28T19:48:43+00:00"
 }
