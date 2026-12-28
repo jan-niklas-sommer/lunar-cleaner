@@ -17,27 +17,42 @@ use crate::{
 use bevy::{light::NotShadowCaster, prelude::*};
 
 pub fn building_slot(mode: BuildMode) -> Option<ModelSlot> {
-    let (key, path) = match mode {
+    Some(match mode {
         BuildMode::Off => return None,
-        BuildMode::Gasanschluss => ("gasanschluss", "models/supply/gasanschluss.glb"),
-        BuildMode::Pipeline => ("pipeline", "models/supply/pipeline.glb"),
-        BuildMode::Solarzelle => ("solarzelle", "models/supply/solarzelle.glb"),
-        BuildMode::Speicher => ("speicher", "models/supply/speicher.glb"),
-    };
-    Some(ModelSlot::new(key, path))
+        BuildMode::Gasanschluss => ModelSlot::new("gasanschluss", "models/supply/gasanschluss.glb")
+            .with_lod("models/supply/gasanschluss_lod1.glb", 35.)
+            .with_lod("models/supply/gasanschluss_lod2.glb", 100.),
+        BuildMode::Pipeline => ModelSlot::new("pipeline", "models/supply/pipeline.glb")
+            .with_lod("models/supply/pipeline_lod1.glb", 22.)
+            .with_lod("models/supply/pipeline_lod2.glb", 65.),
+        BuildMode::Solarzelle => ModelSlot::new("solarzelle", "models/supply/solarzelle.glb")
+            .with_lod("models/supply/solarzelle_lod1.glb", 35.)
+            .with_lod("models/supply/solarzelle_lod2.glb", 100.),
+        BuildMode::Speicher => ModelSlot::new("speicher", "models/supply/speicher.glb")
+            .with_lod("models/supply/speicher_lod1.glb", 35.)
+            .with_lod("models/supply/speicher_lod2.glb", 100.),
+    })
 }
 pub fn pipe_slot(coupling: bool) -> ModelSlot {
     if coupling {
         ModelSlot::new("rohr_muffe", "models/supply/coupling.glb")
+            .with_lod("models/supply/coupling_lod1.glb", 18.)
+            .with_lod("models/supply/coupling_lod2.glb", 50.)
     } else {
         ModelSlot::new("rohr_segment", "models/supply/pipe.glb")
+            .with_lod("models/supply/pipe_lod1.glb", 18.)
+            .with_lod("models/supply/pipe_lod2.glb", 50.)
     }
 }
 pub fn pipe_support_slot() -> ModelSlot {
     ModelSlot::new("rohr_auflager", "models/supply/pipe_support.glb")
+        .with_lod("models/supply/pipe_support_lod1.glb", 18.)
+        .with_lod("models/supply/pipe_support_lod2.glb", 50.)
 }
 pub fn gas_field_slot() -> ModelSlot {
     ModelSlot::new("gasfeld_frei", "models/supply/gasfeld.glb")
+        .with_lod("models/supply/gasfeld_lod1.glb", 35.)
+        .with_lod("models/supply/gasfeld_lod2.glb", 100.)
 }
 
 /// Only built machines have a live display; a tinted preview has no state.

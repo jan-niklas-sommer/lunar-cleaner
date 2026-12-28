@@ -20,12 +20,22 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct RobotModelId(pub RobotId);
 
 pub fn robot_slot(big: bool, width: f32) -> ModelSlot {
-    let (key, path, base) = if big {
-        ("grosser_roboter", "models/bots/grosser_roboter.glb", 3.0)
+    let (slot, base) = if big {
+        (
+            ModelSlot::new("grosser_roboter", "models/bots/grosser_roboter.glb")
+                .with_lod("models/bots/grosser_roboter_lod1.glb", 42.)
+                .with_lod("models/bots/grosser_roboter_lod2.glb", 125.),
+            3.0,
+        )
     } else {
-        ("kleiner_roboter", "models/bots/kleiner_roboter.glb", 1.0)
+        (
+            ModelSlot::new("kleiner_roboter", "models/bots/kleiner_roboter.glb")
+                .with_lod("models/bots/kleiner_roboter_lod1.glb", 22.)
+                .with_lod("models/bots/kleiner_roboter_lod2.glb", 65.),
+            1.0,
+        )
     };
-    ModelSlot::new(key, path).with_scale(Vec3::splat(width / base))
+    slot.with_scale(Vec3::splat(width / base))
 }
 
 #[derive(Resource)]
@@ -233,7 +243,9 @@ fn sync_pilots(
                     vehicle,
                     seat: parent,
                 },
-                ModelSlot::new("fahrzeughelfer", "models/bots/helper.glb"),
+                ModelSlot::new("fahrzeughelfer", "models/bots/helper.glb")
+                    .with_lod("models/bots/helper_lod1.glb", 15.)
+                    .with_lod("models/bots/helper_lod2.glb", 45.),
                 ChildOf(parent),
                 transform,
                 Visibility::Inherited,
