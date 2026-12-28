@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Waldplanet · Materialvergleich</title>
+  <style>
+    * { box-sizing: border-box }
+    :root {
+      --paper: #f3f0de; --light: #b7c8bb; --ink: #0e201c; --edge: #334940;
+      --wash: #1b322b; --gold: #efc57b; --split: 38%; --ratio: 1.6;
+    }
+    body { margin: 0; background: var(--ink); color: var(--paper); font: 16px/1.5 "Segoe UI", system-ui, sans-serif }
+    main, header { width: min(94%, 1500px); margin: auto }
+    header, .bar, nav, .modes, .row, .brand, .chapter, .track, .side-foot { display: flex; align-items: center }
+    header, .bar, .side-foot { justify-content: space-between }
+    header { height: 74px; border-bottom: 1px solid var(--edge) }
+    .brand { font: bold 22px/1 Georgia, serif; gap: 12px }
+    .brand svg { color: var(--gold); width: 41px; height: 41px }
+    .brand small { padding-left: 14px; border-left: 1px solid var(--edge); font: 14px/1.5 "Segoe UI", system-ui; color: var(--light) }
+    button, a { color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent }
+    button { border: 0; padding: 0; background: none }
+    button:hover, a:hover { color: var(--gold) }
+    :focus-visible { outline: 3px solid var(--gold); outline-offset: 3px }
+    .link, .modes button, .watch, .meta { font-size: 14px; font-weight: 600 }
+    .link, .watch { display: inline-flex; gap: 8px; align-items: center }
+    .link { color: var(--light); min-height: 42px }
+    svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round }
+    [hidden] { display: none !important }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 23vw, 350px); gap: clamp(24px, 3.2vw, 62px); align-items: center }
+    main { padding: clamp(18px, 3vh, 36px) 0 25px; max-width: min(1500px, max(1060px, 154vh)) }
+    .bar { margin-bottom: 13px; gap: 10px }
+    .meta { color: var(--light); letter-spacing: .02em; font-weight: 400 }
+    .modes { background: #0a1916; padding: 4px; border-radius: 30px }
+    .modes button { border-radius: 30px; padding: 7px 17px; color: var(--light) }
+    .modes button:hover { color: var(--paper) }
+    .modes [aria-pressed=true] { color: var(--ink) !important; background: var(--paper) }
+    #scene { position: relative; aspect-ratio: var(--ratio); user-select: none; background: #142a23; isolation: isolate; overflow: hidden; border-radius: 14px }
+    #scene img, #scene video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none }
+    #scene video { pointer-events: auto; z-index: 4; background: black }
+    #old { clip-path: inset(0 calc(100% - var(--split)) 0 0) }
+    #rail { position: absolute; top: 0; bottom: 0; width: 2px; left: var(--split); transform: translateX(-50%); background: white; box-shadow: 0 1px 5px #152b2660 }
+    .knob { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); border-radius: 50%; width: 44px; height: 44px; display: grid; place-items: center; background: var(--paper); color: var(--ink); box-shadow: 0 2px 12px #1126 }
+    .knob svg { width: 27px; height: 27px }
+    input { position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: ew-resize; touch-action: pan-y }
+    #scene:has(input:focus-visible) .knob { outline: 2px solid #142a23; outline-offset: 2px }
+    .tag { position: absolute; top: 14px; padding: 4px 11px; background: #0e201cdd; border-radius: 7px; color: white; font-size: 13px }
+    #left { left: 14px }
+    #right { right: 14px }
+    #full { position: absolute; bottom: 15px; right: 14px; display: grid; place-items: center; width: 40px; height: 40px; background: #0e201cdb; border-radius: 50%; z-index: 3 }
+    #scene:fullscreen { border-radius: 0; background: #06120f }
+    #scene:fullscreen::backdrop { background: #06120f }
+    #scene:fullscreen img { object-fit: contain }
+    .chapter, .eyebrow { font-size: 12px; color: var(--gold); letter-spacing: .13em; text-transform: uppercase; font-weight: 700 }
+    .chapter { gap: 9px }
+    .chapter:before { content: ''; width: 22px; background: var(--gold); height: 1px }
+    h1, h2 { font: normal clamp(38px, 3.5vw, 56px)/1.07 Georgia, serif; letter-spacing: -.035em; margin: .35em 0; text-wrap: balance }
+    h2 { font-size: 32px }
+    p { margin: 0 0 1em; color: var(--light); line-height: 1.6 }
+    .watch { color: var(--paper); padding: 10px 17px; border-radius: 23px; border: 1px solid #50695d }
+    .watch svg { color: var(--gold); width: 16px }
+    .side-foot { border-top: 1px solid var(--edge); padding-top: 20px; margin-top: clamp(22px, 4vh, 50px) }
+    .count { font-variant-numeric: tabular-nums; color: var(--light); font-size: 14px }
+    .count strong { color: var(--paper); font-size: 18px }
+    nav { gap: 8px }
+    nav button, #close { border-radius: 50%; border: 1px solid #50695d; width: 44px; height: 44px; display: grid; place-items: center }
+    nav button:hover, #close:hover, .watch:hover { background: var(--wash); border-color: var(--gold) }
+    .track { overflow-x: auto; scrollbar-color: #50695d transparent; scrollbar-width: thin; gap: 13px; padding: 6px 5px 13px; margin: 18px -5px 0 }
+    .track button { height: auto; min-width: 0; position: relative; border-radius: 9px; flex: 0 0 clamp(122px, 10.1vw, 150px); overflow: hidden; aspect-ratio: 1.72; outline-offset: 2px }
+    .track img { width: 100%; height: 100%; object-fit: cover; display: block }
+    .track span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; position: absolute; inset: auto 0 0; padding: 16px 9px 5px; font-size: 13px; font-weight: 600; background: linear-gradient(transparent, #03130ff2) }
+    .track [aria-current=true] { outline: 2px solid var(--gold); outline-offset: 2px }
+    .track button:focus-visible { outline: 3px solid white }
+    .extras { display: flex; flex-wrap: wrap; gap: .55rem 1.4rem; margin-top: 21px; padding-top: 16px; border-top: 1px solid var(--edge); color: var(--light); font-size: 14px }
+    .extras a { text-decoration-color: var(--gold); text-underline-offset: .26em }
+    .hint { margin: 6px 0; font-size: 13px; color: #a0b7a9 }
+    dialog { padding: 28px; background: #152c25; color: var(--paper); border: 1px solid #375144; border-radius: 16px; max-width: min(92vw, 580px) }
+    dialog::backdrop { background: #020c09be }
+    #close { float: right }
+    dialog a { text-decoration-color: var(--gold); text-underline-offset: 4px }
+    @media (max-width: 940px) {
+      main, header { width: 92% }
+      .layout { grid-template-columns: minmax(0, 1fr); gap: 20px }
+      aside { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 12px }
+      .side-foot { align-self: start; grid-row: 1; grid-column: 2; border: 0; margin: 0; padding: 0; gap: 14px }
+      h1 { font-size: clamp(30px, 5.3vw, 43px) }
+      .description { grid-column: 1/-1 }
+      #intro { grid-column: 1; grid-row: 1; min-width: 0 }
+      .hint { display: none }
+      .track { margin-top: 16px }
+    }
+    @media (max-width: 610px) {
+      header { height: 60px }
+      main { padding-top: 12px }
+      .brand { font-size: 20px; gap: 7px }
+      .brand small, .meta, .count { display: none }
+      .brand svg { width: 32px; height: 32px }
+      .modes { width: 100% }
+      .modes button { padding: 8px 0; flex: 1 }
+      .tag { font-size: 12px; padding: 2px 7px; top: 8px }
+      #left { left: 8px }
+      #right { right: 8px }
+      #full { bottom: 8px; right: 8px; width: 36px; height: 36px }
+      .knob { width: 36px; height: 36px }
+      .chapter { font-size: 10px; letter-spacing: .08em }
+      .chapter:before { display: none }
+      nav button { width: 40px; height: 40px }
+      .layout { gap: 16px }
+      .extras { font-size: 13px; row-gap: 12px }
+      p { font-size: 15px; line-height: 1.5 }
+      h1 { font-size: clamp(23px, 6.4vw, 36px); overflow-wrap: anywhere }
+      dialog { padding: 18px }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 42 42" aria-hidden="true">
+        <circle cx="21" cy="21" r="19"/>
+        <path d="M5 31c7-4 14-5 20-2s10 2 13-1M8 34q11-6 26 1M16 28V12m-5 7 5-7 5 7m-12 6 7-9 7 9m5 5V19m-4 5 4-5 5 6m-11 3 6-6 6 7"/>
+        <circle cx="28" cy="11" r="3" fill="currentColor" stroke="none"/>
+      </svg>
+      Eisplanet <small>Waldplanet</small>
+    </div>
+    <button class="link" id="info" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>
+      Messwerte
+    </button>
+  </header>
+  <main>
+    <div class="layout">
+      <section aria-label="Spielaufnahmen">
+        <div class="bar">
+          <div class="modes" role="group" aria-label="Darstellung">
+            <button type="button" data-mode="before">Vorher</button>
+            <button type="button" data-mode="both" aria-pressed="true">Vergleich</button>
+            <button type="button" data-mode="after">Nachher</button>
+          </div>
+          <span class="meta" id="meta"></span>
+        </div>
+        <div id="scene">
+          <img id="new" src="road-000.png" alt="Waldweg mit Kies und Gras">
+          <img id="old" src="before-road.jpg" alt="Der alte, einfarbige Weg">
+          <span class="tag" id="left">Vorher</span>
+          <span class="tag" id="right">Nachher</span>
+          <div id="rail"><span class="knob">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="m10 9-5 5 5 5m8-10 5 5-5 5"/></svg>
+          </span></div>
+          <input type="range" min="0" max="100" value="38" aria-label="Anteil des Vorherbilds" id="cut">
+          <button type="button" id="full" aria-label="Vollbild" title="Vollbild">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></svg>
+          </button>
+          <video id="film" controls muted loop playsinline hidden></video>
+        </div>
+      </section>
+      <aside>
+        <div id="intro" aria-live="polite">
+          <div class="chapter" id="category"></div>
+          <h1 id="title">Waldweg</h1>
+        </div>
+        <div class="description">
+          <p id="caption"></p>
+          <button type="button" class="watch" id="play">
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="currentColor" d="M4 2.5 15 9 4 15.5Z"/></svg>
+            <span id="playtext"></span>
+          </button>
+        </div>
+        <div class="side-foot">
+          <span class="count"><strong id="index">01</strong> &nbsp; / &nbsp; <span id="total"></span></span>
+          <nav aria-label="Szene wechseln">
+            <button id="prev" aria-label="Vorige Szene" title="Vorige Szene (←)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+            </button>
+            <button id="next" aria-label="Nächste Szene" title="Nächste Szene (→)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+            </button>
+          </nav>
+        </div>
+      </aside>
+    </div>
+    <nav class="track" id="strip" aria-label="Alle Szenen"></nav>
+    <p class="hint">Ziehe die Trennlinie zum Vergleichen. Die Pfeiltasten wechseln die Szene oder bewegen den ausgewählten Regler.</p>
+    <div class="extras" aria-label="Weitere Aufnahmen">
+      <a href="globe-thaw.png">Erste Atemstelle auf der Kugel</a>
+      <a href="plants.mp4">44 Naturmodelle im Spiel</a>
+      <a href="wheel.mp4">Holzrad im Abendlicht</a>
+      <a href="out-near.mp4">Detailwechsel am Ufer</a>
+      <a href="nature-0.jpg">Alle Nahansichten</a>
+      <a href="fire-3d.jpg">3D-Flamme in der Beta</a>
+      <a href="lava-3d.jpg">3D-Lavastrahl</a>
+      <a href="tools-day.jpg">Frühere Werkzeugprobe bei Tag</a>
+      <a href="tools-dusk.jpg">Frühere Werkzeugprobe am Abend</a>
+      <a href="pixels.tsv" download>Bildprüfung als Tabelle</a>
+    </div>
+    <dialog id="stats" aria-labelledby="measure">
+      <button id="close" aria-label="Schließen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+      </button>
+      <div class="eyebrow">Seed 42 · RTX 2070 Super</div>
+      <h2 id="measure">Im Spiel gemessen</h2>
+      <p>Der Vergleich zeigt denselben Blick mit den früheren und den neuen Materialien. Auf der Kugel war der helle Boden noch ohne Pinselstriche. Am Steg, im Moos und beim Auftauen zeigen wir die lokale Spielprobe. Am kleinen Atemloch sind die Schlitze geschlossen. Der Übergang zwischen Eis und Schnee ist am Steg geschlossen.</p>
+      <p>In den beiden jüngsten Kugelläufen bei 1920 × 1080 brauchten 238 von 240 Bildern höchstens 16,67 ms. Der Median betrug 8,22 ms am Weg und 8,37 ms am Ufer. Zwei Wegbilder brauchten länger. Im Hintergrund liefen Buildprozesse. Der vollständige Spielvergleich steht noch aus.</p>
+      <p>Die beiden Umgebungsrouten luden gemeinsam 220 unterschiedliche Modelle. Hinzu kommen 13 Werkzeuge und zwei Handschuhe in der separaten Probe. Die stummen Clips zeigen einzelne Kameraschritte mit 12 bis 16 Bildern pro Sekunde.</p>
+      <a href="frames.csv" download>Einzelmessungen laden</a>
+    </dialog>
+  </main>
+  <script>
+    const scenes = [
+      ['road', 'Waldweg', 'Zwei dunkle Fahrspuren laufen den Hügel hinauf. An den Rändern mischt sich heller Lehm zwischen die Gräser.'],
+      ['junction', 'Weggabelung', 'Zwischen den Spuren liegt gröberer Kies. Die Steine werden zum grasigen Rand hin seltener.'],
+      ['village', 'Dorfplatz', 'An der Kreuzung geht der festgetretene Boden in eine Wiese über. Die Häuser behalten ihre bemalten Holzfassaden.'],
+      ['wood', 'Lichtung', 'Unter den Bäumen wird der Boden dunkler. Die Farbe folgt den Baumfüßen und den Moospolstern bis in den Schatten.'],
+      ['fern', 'Abendlicht', 'Am Waldrand treffen warmer Lehm, schattiges Gras und die braunen Farbtöne des Laubs aufeinander.'],
+      ['grass', 'Grasbüschel', 'Die einzelnen Halme sitzen am Hang. Unter ihren Wurzeln verdunkelt sich das Gras.'],
+      ['moss', 'Moospolster', 'Kleinere Pinselstriche machen die Struktur im Vordergrund deutlicher. Direkt am Polster verdichtet sich der Schatten.'],
+      ['forest', 'Stammfuß', 'Laub und dunklere Erde folgen dem Baumstamm. Die Krone wirft ihren eigenen Schatten.'],
+      ['breath', 'Atemstelle', 'Nach dem Laden derselben Spielstelle sind feine Steinchen im ersten, rund elf Zentimeter breiten Loch zu erkennen. Die Schneewand ist jetzt geschlossen. Der Rand folgt noch dem feinen Raster.'],
+      ['pebbles', 'Kiesbett', 'Die flachen Steine bleiben unter der Wasserlinie sichtbar. Mit zunehmender Tiefe nimmt das Wasser den Kontrast zurück.'],
+      ['cove', 'Schilfbucht', 'Am Rand der Bucht liegt dunkler Schlamm zwischen den Wurzeln. Weiter draußen wird das Wasser kühler und blauer.'],
+      ['sand', 'Sandbank', 'Ein heller Sandstreifen verbindet die Wiese mit dem flachen Wasser. Die Halme folgen hier der Neigung des Ufers.'],
+      ['reeds', 'Teichufer', 'Bei Tageslicht ist der Grund direkt unter der Oberfläche sichtbar. Die nächste Ansicht zeigt dasselbe Ufer im warmen Licht.'],
+      ['amber', 'Abendsonne', 'Der Lichteinfall ändert die Farben am Wasser. Die dunkle Linie im feuchten Sand bleibt am selben Ort.'],
+      ['boat', 'Am Steg', 'Vorher war der Pegel unter dem Ruderboot kaum erkennbar. An den Holzpfählen trennt sich jetzt das dunkle, nasse Holz vom oberen Teil.'],
+      ['ice-rim', 'Winterufer', 'Vorher liefen braune Zacken zwischen Eis und Schnee. Jetzt folgt der Rand der Höhe der Schneedecke über dem Eis. Die kleine grüne Stelle ist absichtlich freigelegt.'],
+      ['hull', 'Flachwasser', 'Der Kies bleibt auch unter dem Rumpf zu sehen. Zum Bug hin wird das Wasser so flach, dass die warmen Bodenfarben durchscheinen.'],
+      ['steps', 'Steinstufen', 'Die Stufen nutzen das Steinmaterial der Försterhütte mit gleichbleibendem Maßstab auf den Oberseiten und an den Flanken.'],
+      ['dock', 'Bootssteg', 'Die zwei Meter langen Holzstücke überlappten sich um 40 Zentimeter. Jetzt enden die Bretter an der nächsten Fuge.'],
+      ['rope', 'Seilgeländer', 'Die Seile reichen bis zu den Endpfosten. Die Maserung und der Lack stammen aus dem ursprünglichen Modell.'],
+      ['plank', 'Holzplanken', 'Im flachen Blick über die Planken sind Fugen und Jahresringe lesbar. Die doppelten Bretter sind entfernt.'],
+      ['joint', 'Zaunverbindung', 'Am Übergang zwischen den Feldern standen zwei Pfosten ineinander. Die einzelne rote Kappe sitzt jetzt über dem hölzernen Anschluss.'],
+      ['end', 'Zaunende', 'Die beiden Streben endeten frei vor der letzten Latte. Der versetzte Pfosten schließt beide Enden ab.'],
+      ['landing', 'Landgang', 'Vom Steg aus führt der Blick über das aufgetaute Ufer zum Dorf. Der Schnee am Hang gehört zur lokalen Spielprobe.']
+    ];
+    const clips = {
+      barrel: 'Am Boot entlanggehen', walk: 'Weg ablaufen', seam: 'Ufer entlanggehen', jetty: 'Über den Steg gehen', rail: 'Am Zaun entlanggehen', newgrove: 'Am Stamm vorbeigehen'
+    };
+    const byId = id => document.getElementById(id);
+    const scene = byId('scene'), cut = byId('cut'), film = byId('film'), strip = byId('strip');
+    const modes = document.querySelectorAll('[data-mode]');
+    const number = n => String(n).padStart(2, '0');
+    let active = 0, mode = 'both', clip;
+    function split() {
+      const percent = mode === 'both' ? Number(cut.value) : mode === 'before' ? 100 : 0;
+      scene.style.setProperty('--split', percent + '%');
+      cut.setAttribute('aria-valuetext', percent + ' Prozent vorher');
+      cut.hidden = mode !== 'both' || !film.hidden;
+      byId('rail').hidden = cut.hidden;
+      const limit = Math.min(34, 10000 / scene.clientWidth);
+      byId('left').hidden = percent < limit;
+      byId('right').hidden = 100 - percent < limit;
+    }
+    function display(choice) {
+      if (choice === 'both' && (+cut.value === 0 || +cut.value === 100)) cut.value = '50';
+      mode = choice;
+      film.pause();
+      film.hidden = true;
+      byId('playtext').textContent = clips[clip];
+      modes.forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === mode));
+      split();
+    }
+    const roots = ['moss', 'forest'];
+    function current(id) {
+      if (id === 'boat') return 'ice-boat-000.png';
+      return roots.includes(id) ? 'roots-' + id + '.png' : id + '-000.png';
+    }
+    function choose(i) {
+      active = (i + scenes.length) % scenes.length;
+      const [id, title, caption] = scenes[active];
+      const fence = ['joint', 'end'].includes(id);
+      const dock = ['dock', 'rope', 'plank', 'landing'].includes(id);
+      const bank = ['pebbles', 'cove', 'sand', 'reeds', 'amber'].includes(id);
+      const boat = ['boat', 'hull'].includes(id);
+      const wide = id === 'ice-rim' || boat || fence || dock || roots.includes(id);
+      clip = boat ? 'barrel' : fence ? 'rail' : dock ? 'jetty' : bank ? 'seam' : roots.includes(id) ? 'newgrove' : 'walk';
+      byId('play').hidden = id === 'ice-rim' || id === 'breath' || id === 'steps';
+      scene.style.setProperty('--ratio', wide ? '16/9' : '1.6');
+      byId('new').src = current(id);
+      byId('old').src = id === 'ice-rim' ? 'ice-edge.jpg' : (roots.includes(id) ? 'unshaded-' : 'before-') + id + '.jpg';
+      byId('new').alt = title + ' nach der Überarbeitung';
+      byId('old').alt = title + ' vor der Überarbeitung';
+      byId('meta').textContent = wide ? 'Lokal  ·  1920 × 1080' : id === 'breath' ? 'Lokal  ·  1440 × 900' : 'Kugel  ·  1280 × 800';
+      byId('category').textContent = (fence || dock || id === 'steps') ? 'E259 · Dorfdetails' : (id === 'ice-rim' || bank || boat) ? 'E258 · Ufer' : 'E257 · Boden';
+      byId('title').textContent = title;
+      byId('caption').textContent = caption;
+      byId('index').textContent = number(active + 1);
+      [...strip.children].forEach((el, j) => el.setAttribute('aria-current', j === active));
+      const el = strip.children[active];
+      const offset = el.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+      if (offset < 4 || offset + el.offsetWidth > strip.clientWidth - 4)
+        strip.scrollLeft += offset + (el.offsetWidth - strip.clientWidth) / 2;
+      display(mode);
+    }
+    for (const [i, [id, title]] of scenes.entries()) {
+      const b = document.createElement('button');
+      const photo = document.createElement('img'), label = document.createElement('span');
+      photo.src = current(id);
+      photo.alt = '';
+      photo.loading = 'lazy';
+      label.textContent = title;
+      b.append(photo, label);
+      b.onclick = () => choose(i);
+      strip.append(b);
+    }
+    byId('total').textContent = number(scenes.length);
+    modes.forEach(b => b.onclick = () => display(b.dataset.mode));
+    cut.oninput = split;
+    window.addEventListener('resize', split);
+    byId('prev').onclick = () => choose(active - 1);
+    byId('next').onclick = () => choose(active + 1);
+    byId('play').onclick = () => {
+      if (!film.hidden) return display(mode);
+      film.src = clip + '.mp4';
+      film.hidden = false;
+      cut.hidden = true;
+      byId('rail').hidden = true;
+      modes.forEach(b => b.setAttribute('aria-pressed', false));
+      byId('playtext').textContent = 'Zurück zum Bild';
+      film.play().catch(() => { /* The native controls remain available. */ });
+    };
+    byId('full').hidden = !document.fullscreenEnabled;
+    byId('full').onclick = () => document.fullscreenElement ? document.exitFullscreen() : scene.requestFullscreen();
+    byId('info').onclick = () => byId('stats').showModal();
+    byId('close').onclick = () => byId('stats').close();
+    document.addEventListener('keydown', e => {
+      if (e.target === cut || e.target === film || e.altKey || e.ctrlKey || e.metaKey || byId('stats').open) return;
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        choose(active + (e.key === 'ArrowRight' ? 1 : -1));
+      }
+    });
+    choose(0);
+  </script>
+</body>
+</html>

@@ -1,5 +1,9 @@
 # Materialprüfung E257–E259
 
+## Einordnung
+
+Diese lokale Messreihe dokumentiert die Optimierung bis `6dd48c36`. Die [Wegfahrt](pathwalk.mp4), die [Waldfahrt](grove.mp4) und der [Gang ins Wasser](bankwalk.mp4) gehören zu diesem Stand. Die [spätere Nahprüfung](../E257.md) ergänzt feinere Moosstriche, Erdkörnung, Stammkontakt und die Hauchstelle. Der [globale Vergleich](../global-materials/README.md) enthält die Aufnahmen und Kosten auf der gestreamten Kugel.
+
 ## Wiederholen
 
 Seed 42, lokale Vorschau auf RTX 2070 SUPER, 1920 × 1080 physisch, Skalierung 1, AutoNoVsync. [Route](route.txt) und [Kontaktkameras](contact.txt) laufen nur in der isolierten Vorschau mit eigener Ausgabe. Pro Zeile stehen Name, Bildzahl, Licht, Auge XYZ, Blickziel XYZ und die gemeinsame XZ-Verschiebung. Y ist der Abstand über dem Gelände bzw. Wasserspiegel. Keine Änderung der Spielkamera außerhalb der Prüfung.
@@ -32,8 +36,12 @@ Der dokumentierte Lauf nutzte direkt rustc mit den von Cargo gebauten Abhängigk
 
 Bildzeit aus Bevy Realzeit, Hauptwelt vom Messpunkt in First bis zum Messpunkt in Last. Hauptwelt umfasst weder alle CPU-Threads noch Präsentationswartezeit. GPU umfasst den Rendergraphen gemäß E172 und wird asynchron zurückgemeldet. Fehlende neue GPU-Messungen sind −1 und bleiben unberücksichtigt, je eine am Ufer bei qa1 und qa3. Perzentile nach nächsthöherem Rang. 1 % Low ist der Kehrwert der mittleren Dauer der langsamsten aufgerundeten 1 % der Bilder. Gleiche lokale Kamera, identische GPU und Auflösung, keine isolierte Kausalmessung oder Release-Profilierung. Auf dem Weg verfehlt bereits der Median die 16,67 ms des 60-FPS-Ziels. E256 braucht weiterhin den Gesamtvergleich mit Qualitätsprofilen, Uploads, Draw Calls und Speicher.
 
-## Technische Belege
+## Technische Belege der lokalen Messreihe
 
 [71 Tests](tests.txt) einschließlich Habitatgrenzen, Uferfeld, Mips, Boden unter Wasser, Sitzkontakt und bestehender Fortschrittsprüfungen. [49 vorbereitete Maps](mips.txt) aus PREPARED nach den Formatprüfungen des Loaders. [check_maps.py](check_maps.py) vergleicht Rollen, Auflösung und vollständige Mipketten mit [allen angeforderten GLB-Gruppen](../E259/materials.tsv). Das optionale Argument ist die Standardausgabe eines neuen Routenlaufs. Keine fehlenden Maps im Abgleich. Der Vergleich prüft den CPU-Uploadpfad, keinen GPU-Speicherauszug.
 
-Die Vorschau baut die 100 Erdkacheln beim Start auf. Sie schaltet im Lauf keine globalen Kugel-Chunks um. Für E244 muss die native Anbindung die Bodenattribute inklusive Habitat- und Sedimentanteilen sowie stabile Koordinaten bei Ursprungwechsel erhalten. Die lokale Fahrt prüft keine dynamische LOD-Überblendung über Würfelflächen hinweg.
+Die lokale Vorschau baut die 100 Erdkacheln beim Start auf. Sie schaltet keine globalen Kugel-Chunks um. Für dynamische Übergänge stehen inzwischen die [Fahrt über die Würfelflächengrenze](../global-materials/seam.mp4), das [Kameraprotokoll](../global-materials/reference.txt) und die [Tests für Ursprungwechsel und LOD](../global-materials/global-tests.txt) zur Verfügung.
+
+Die 49 vorbereiteten Maps und 71 Tests oben beziehen sich ausschließlich auf die frühe lokale Messreihe. Das spätere Paket enthält 58 externe PBR-Texturen. Bestanden sind [53 globale Tests](../global-materials/global-tests.txt) und [134 lokale Beta-Tests](../global-materials/beta-tests.txt). Die Messwerte aus der Tabelle sind kein Profil dieser späteren Fassung.
+
+Playtest-Feedback ausstehend.

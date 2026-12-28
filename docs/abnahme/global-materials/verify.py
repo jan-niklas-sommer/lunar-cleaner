@@ -183,11 +183,11 @@ def profile():
         for frame in csv.DictReader(f):
             groups[frame["build"], frame["shot"]].append(frame)
     builds = {"costbase", "costnew", "costfinal", "costpackage", "costnaturebase",
-              "costnature", "idlebase", "idlefine"}
+              "costnature", "idlebase", "idlefine", "betabase", "betafine"}
     check(set(groups) == {(b, s) for b in builds for s in ("walk", "seam")}, "paired profiles")
     for (build, shot), rows in groups.items():
         check([int(r["index"]) for r in rows] == list(range(120)), f"missing frame in {build}/{shot}")
-        if build in ("costnature", "idlebase", "idlefine"):
+        if build in ("costnature", "idlebase", "idlefine", "betabase", "betafine"):
             times = [float(r["frame_ms"]) for r in rows]
             print(build, shot, "max ms", max(times), "over 16.67 ms", sum(t > 16.67 for t in times))
     sys.path.insert(0, str(HERE.parent / "material-review"))
