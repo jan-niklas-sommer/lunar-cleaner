@@ -263,12 +263,7 @@ pub fn build_roads(
     layout: &ForestLayout,
     local: &LocalLayout,
 ) -> Option<RoadGeometry> {
-    if layout.seed() != terrain.seed()
-        || layout.seed() != local.seed
-        || layout.settings() != local.settings
-        || layout.radius_m() != terrain.radius_m()
-        || layout.radius_m() != local.basis.radius_m
-    {
+    if !layout.matches_terrain(terrain) || !local.matches_layout(layout) {
         return None;
     }
     let selected: BTreeSet<_> = local.roads.iter().map(|r| r.id).collect();
@@ -279,8 +274,28 @@ pub fn build_roads(
         .copied()
         .map(Route::new)
         .collect::<Option<_>>()?;
-    if routes.len() != selected.len() {
+    if routes.len() != selected.len() || selected.len() != local.roads.len() {
         return None;
+    }
+    // The local projection is a cache, not authority to change road widths or
+    // introduce another centerline. Fail closed if a stale/corrupt LocalRoad
+    // record cannot be resolved to the exact selected spherical segment.
+    for r in &local.roads {
+        let source = layout.road_by_id(r.id)?;
+        if r.kind != source.kind
+            || r.half_width_m.to_bits() != source.half_width_m.to_bits()
+            || r.points.len() < 2
+            || r.points.iter().any(|point| {
+                let p = DVec2::new(point.x, point.z);
+                local
+                    .basis
+                    .direction(p)
+                    .and_then(|d| layout.road_proximity(r.id, d))
+                    .is_none_or(|near| !point.is_finite() || near.centerline_distance_m > 1e-6)
+            })
+        {
+            return None;
+        }
     }
     let grid = sparse_grid(local)?;
     let mut b = Builder {
@@ -361,6 +376,87 @@ mod tests {
         assert!(!g.indices.is_empty());
         (local, g)
     }
+    // Geometry certificate derived from the exact published triangles, not a
+    // second centerline renderer. Query real centerline and inner shoulders
+    // at sub-metre intervals in the production patch (including junctions).
+    fn verify_corridors(
+        terrain: &ForestTerrain,
+        layout: &ForestLayout,
+        local: &LocalLayout,
+        g: &RoadGeometry,
+    ) -> usize {
+        let chart: Vec<_> = g
+            .positions
+            .iter()
+            .map(|p| local.basis.project(*p).unwrap())
+            .collect();
+        let bin = |q: DVec2| ((q.x.floor() as i32), (q.y.floor() as i32));
+        let mut spatial = BTreeMap::<Grid, Vec<[usize; 3]>>::new();
+        for t in g.indices.chunks_exact(3) {
+            let tri = [t[0] as usize, t[1] as usize, t[2] as usize];
+            let [a, b, c] = tri.map(|i| chart[i]);
+            let (x0, y0) = bin(a.min(b).min(c) - DVec2::splat(1e-8));
+            let (x1, y1) = bin(a.max(b).max(c) + DVec2::splat(1e-8));
+            for z in y0..=y1 {
+                for x in x0..=x1 {
+                    spatial.entry((x, z)).or_default().push(tri);
+                }
+            }
+        }
+        let covered = |p: DVec2| {
+            spatial.get(&bin(p)).into_iter().flatten().any(|&tri| {
+                let [a, b, c] = tri.map(|i| chart[i]);
+                let edges = [
+                    (b - a).perp_dot(p - a),
+                    (c - b).perp_dot(p - b),
+                    (a - c).perp_dot(p - c),
+                ];
+                edges.iter().all(|&e| e >= -1e-8) || edges.iter().all(|&e| e <= 1e-8)
+            })
+        };
+        let min = local.bounds.min + DVec2::splat(1.);
+        let max = local.bounds.max - DVec2::splat(1.);
+        let mut samples = 0;
+        for lr in &local.roads {
+            let source = layout.road_by_id(lr.id).unwrap();
+            let axis = source.start.cross(source.end).normalize();
+            for pair in lr.points.windows(2) {
+                let a = DVec2::new(pair[0].x, pair[0].z);
+                let b = DVec2::new(pair[1].x, pair[1].z);
+                let n = (a.distance(b) / 0.75).ceil().max(1.) as usize;
+                for i in 0..=n {
+                    let center = local
+                        .basis
+                        .direction(a.lerp(b, i as f64 / n as f64))
+                        .unwrap();
+                    for across in [0., -0.7 * lr.half_width_m, 0.7 * lr.half_width_m] {
+                        let phi = across / terrain.radius_m();
+                        let d = (center * phi.cos() + axis * phi.sin()).normalize();
+                        let p = local.basis.project(d).unwrap();
+                        if p.x < min.x || p.y < min.y || p.x > max.x || p.y > max.y {
+                            continue;
+                        }
+                        let sample = terrain.sample(d).unwrap();
+                        assert_eq!(sample.water, WaterKind::Dry, "road corridor {:?}", lr.id);
+                        assert!(
+                            sample.slope_radians().to_degrees()
+                                <= layout.settings().max_road_surface_slope_deg,
+                            "road corridor slope {:?}: {}",
+                            lr.id,
+                            sample.slope_radians().to_degrees()
+                        );
+                        assert!(
+                            covered(p),
+                            "open hole in rendered road corridor {:?} at {p:?}, lateral {across:.3}",
+                            lr.id
+                        );
+                        samples += 1;
+                    }
+                }
+            }
+        }
+        samples
+    }
     fn verify(
         terrain: &ForestTerrain,
         layout: &ForestLayout,
@@ -378,9 +474,11 @@ mod tests {
         let mut edges: BTreeMap<(u32, u32), u8> = BTreeMap::new();
         let mut min_height = f64::INFINITY;
         let mut max_height = f64::NEG_INFINITY;
+        let mut max_slope: f64 = 0.;
         for (i, &p) in g.positions.iter().enumerate() {
             let s = terrain.sample(g.directions[i]).unwrap();
             assert_eq!(s.water, WaterKind::Dry);
+            max_slope = max_slope.max(s.slope_radians().to_degrees());
             assert!((p - s.ground_position() - s.normal * ROAD_BIAS_M).length() < 1e-10);
             assert!(s.normal.dot(g.normals[i]) > 1. - 1e-10);
             let near = routes
@@ -397,6 +495,8 @@ mod tests {
             ];
             let center = (p[0] + p[1] + p[2]) / 3.;
             let s = terrain.sample(center.normalize()).unwrap();
+            assert_eq!(s.water, WaterKind::Dry);
+            max_slope = max_slope.max(s.slope_radians().to_degrees());
             let offset = (center - s.ground_position()).dot(s.normal);
             min_height = min_height.min(offset);
             max_height = max_height.max(offset);
@@ -428,13 +528,25 @@ mod tests {
                 }
             }
         }
+        let corridor_samples = verify_corridors(terrain, layout, local, g);
         println!(
-            "native road cells={} vertices={} triangles={} min_support_bias={min_height:.5} max_support_bias={max_height:.5}",
+            "native road cells={} vertices={} triangles={} min_support_bias={min_height:.5} max_support_bias={max_height:.5} max_surface_slope={max_slope:.5} corridor_samples={corridor_samples}",
             g.sampled_cells,
             g.positions.len(),
             g.indices.len() / 3
         );
-        // Verify actual positive clearance and less than 6cm at triangle centers;`n        // the sampler uses metre-scale normals, so denser triangles alone do not`n        // eliminate the small difference between normal bias and radial query.`n        assert!(min_height > 0.004 && max_height < 0.060);
+        assert!(
+            max_slope <= layout.settings().max_road_surface_slope_deg,
+            "rendered road cap crossed the validated surface slope {max_slope:.6}"
+        );
+        assert!(corridor_samples > 0);
+        // Verify actual positive clearance and less than 6cm at triangle centers;
+        // the sampler uses metre-scale normals, so denser triangles alone do not
+        // eliminate the small difference between normal bias and radial query.
+        assert!(
+            min_height > 0.004 && max_height < 0.060,
+            "road intersects or floats over fixed earth: {min_height:.6}..{max_height:.6}"
+        );
         assert!(g.sampled_cells < MAX_CELLS && g.positions.len() < MAX_VERTICES);
     }
 
@@ -459,6 +571,19 @@ mod tests {
         let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
         let (wide, full) = test_patch(&terrain, &layout, home.direction, 140.);
         verify(&terrain, &layout, &wide, &full);
+        let mut foreign_settings = terrain.settings();
+        foreign_settings.moisture_wavelength_m *= 1.1;
+        let foreign = ForestTerrain::with_settings(42, 2000., foreign_settings).unwrap();
+        assert!(build_roads(&foreign, &layout, &wide).is_none());
+        let mut stale = wide.clone();
+        stale.roads[0].half_width_m *= 2.;
+        assert!(build_roads(&terrain, &layout, &stale).is_none());
+        stale = wide.clone();
+        stale.roads[0].points[0].x += 6.;
+        assert!(build_roads(&terrain, &layout, &stale).is_none());
+        stale = wide.clone();
+        stale.roads.push(stale.roads[0].clone());
+        assert!(build_roads(&terrain, &layout, &stale).is_none());
     }
 
     fn face(d: DVec3) -> usize {
@@ -471,6 +596,38 @@ mod tests {
             4
         } else {
             5
+        }
+    }
+    #[test]
+    fn actual_other_seeds_geometry_home_seam_and_antipodes() {
+        for seed in [95, 237] {
+            let terrain = ForestTerrain::new(seed, 2000.).unwrap();
+            let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+            let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+            let (local, g) = test_patch(&terrain, &layout, home.direction, 70.);
+            verify(&terrain, &layout, &local, &g);
+            let road = layout
+                .roads()
+                .iter()
+                .find(|r| face(r.start) != face(r.end))
+                .unwrap();
+            let seam = (road.start + road.end).normalize();
+            let (local, g) = test_patch(&terrain, &layout, seam, 18.);
+            assert!(local.roads.iter().any(|r| r.id == road.id));
+            verify(&terrain, &layout, &local, &g);
+            let basis = PatchBasis::new(-seam, 2000.).unwrap();
+            let other = project_patch(
+                &layout,
+                &terrain,
+                basis,
+                PatchBounds::symmetric(18.).unwrap(),
+            )
+            .unwrap();
+            assert!(other.roads.iter().all(|r| r.id != road.id));
+            let g = build_roads(&terrain, &layout, &other).unwrap();
+            if !g.indices.is_empty() {
+                verify(&terrain, &layout, &other, &g);
+            }
         }
     }
     #[test]

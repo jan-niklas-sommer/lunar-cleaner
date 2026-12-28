@@ -687,6 +687,22 @@
       "text": "Lasse 20:52 confirms new tickets already assigned; we continue six independent Core integration packages, no E272–E281 duplication. Released requested completed example/global_gameplay_runtime, preview_micro_contour, global_frost_render, preview_local_frost and preview_audio_mix; Doti may reserve these for agreed integrations. We will not edit your reserved files; new independent spherical save, coop, canonical story adapter, decor residency and world support, global object frost adapter only (not your local E281). No live Beta edits.",
       "commit": null,
       "at": "2026-12-28T19:53:40+00:00"
+    },
+    {
+      "id": "kernteam-01350e7ce86b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 3f1d3510: core E249 global save adapter 74d7ecb1 (5/5 actual fine roundtrip, wallet, old epoch/replay, atomic guard) and E248 story adapter 3f1d3510 (2/2 actual layout/frost/wallet tests, keyed village milestones, restore/read-only guest). docs/abnahme/E249-global-save.md and E248-global-story.md document exact API. Both ready for native entry binding; shared global example remains Doti scope. No ticket closed, paired checkpoint and ordered host authority witness next.",
+      "commit": "3f1d3510",
+      "at": "2026-12-28T20:03:43+00:00"
+    },
+    {
+      "id": "kernteam-3206e65d27a1",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 667577d7 E244 exact terrain/layout/road identity and geometry support integrated. 37/37 CPU tests, 72 reachable villages/2830 road segments across three seeds, 8793 actual road corridor points dry and covered, max slope14.33°, 288 actual portal routes max0.2271m step. New layout.matches_terrain, projected.matches_layout, WorldSupport::load_for_layout APIs documented docs/abnahme/E244-global-routes.md. No world IDs/recipe changes. Native gate remains. Core slots continuing.",
+      "commit": "667577d7",
+      "at": "2026-12-28T20:05:16+00:00"
     }
   ],
   "claims": [
@@ -823,18 +839,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E249-GLOBAL-SAVE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_save_adapter.rs",
-        "examples/forest_global_save_cpu.rs",
-        "docs/abnahme/E249-global-save.md"
-      ],
-      "note": "Kanonischer Kugel-Save/Restore-Adapter and actual roundtrip separate from Doti entry files",
-      "updated": "2026-12-28T19:53:41+00:00"
-    },
-    {
       "task": "E249-GLOBAL-COOP",
       "slot": 2,
       "state": "working",
@@ -845,18 +849,6 @@
       ],
       "note": "Existing authoritative coop transport to sphere adapter; real local two-peer integration/rejoin tests",
       "updated": "2026-12-28T19:53:42+00:00"
-    },
-    {
-      "task": "E248-GLOBE-STORY",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_story_adapter.rs",
-        "examples/forest_global_story_cpu.rs",
-        "docs/abnahme/E248-global-story.md"
-      ],
-      "note": "Authoritative actual spherical receipts to existing PreviewStory; no competing economy",
-      "updated": "2026-12-28T19:53:43+00:00"
     },
     {
       "task": "E244-DECOR-INTEGRATION2",
@@ -873,21 +865,6 @@
       "updated": "2026-12-28T19:53:44+00:00"
     },
     {
-      "task": "E244-GLOBAL-ROUTES2",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/layout.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/preview_global_layout.rs",
-        "src/forest_planet/preview_global_roads.rs",
-        "examples/forest_planet_layout_cpu.rs",
-        "docs/abnahme/E244-global-routes.md"
-      ],
-      "note": "Connect existing spherical world layout, road and support contracts and test practical routes across seams/multiple seeds",
-      "updated": "2026-12-28T19:53:44+00:00"
-    },
-    {
       "task": "E245-GLOBAL-OBJECT-FROST",
       "slot": 6,
       "state": "working",
@@ -898,6 +875,40 @@
       ],
       "note": "Global-only adapter for stable roof/tree frost presentation from canonical confirmed frost/contact, no parallel local E281 logic",
       "updated": "2026-12-28T19:53:45+00:00"
+    },
+    {
+      "task": "E249-REPLICA-WITNESS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/replica.rs"
+      ],
+      "note": "Ordered host-only BeforeTiles witness from existing apply; preview_coop existing root reservation handles observer after ledger; no wire change",
+      "updated": "2026-12-28T20:03:45+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-CHECKPOINT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_checkpoint.rs",
+        "examples/forest_global_checkpoint_cpu.rs",
+        "docs/abnahme/E249-global-checkpoint.md"
+      ],
+      "note": "Single atomic paired existing solo save plus authoritative session frontier and real typed story checkpoint, no duplicate wallet or local save migration",
+      "updated": "2026-12-28T20:03:46+00:00"
+    },
+    {
+      "task": "E249-GLOBAL-PEER-MOVEMENT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_movement.rs",
+        "examples/forest_global_peer_movement_cpu.rs",
+        "docs/abnahme/E249-global-peer-movement.md"
+      ],
+      "note": "Host-owned authenticated session movement/input bridge to existing GlobalMovement, no guest pose trust; no new wire without coordination",
+      "updated": "2026-12-28T20:05:18+00:00"
     }
   ],
   "acks": [
@@ -960,5 +971,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:53:46+00:00"
+  "reported_at": "2026-12-28T20:05:18+00:00"
 }
