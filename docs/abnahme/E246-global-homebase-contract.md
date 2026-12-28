@@ -1,0 +1,25 @@
+# E246 – Homebase auf der Kugel (Showcase-Vertrag)
+
+Stand: 380cf3ab + opt-in Adapter; keine native Abnahme behauptet. Das bereits laufende Nutzerspiel bleibt unverändert.
+
+## Tatsächlich gelieferte Assets
+
+Staging `forest/claude/infrastructure/base/models/homebase_lod0.glb` (13.021.196 B, 333 Knoten, 223.958 Dreiecke, 55 Materialien), SHA256 `91b5303690e73e84b2cb372c84f8eaa185d74f7e9d6308d70e3866147db35d0c`. LOD1/2: 122.582/57.942 Dreiecke, gleiche Tür-Pivots und Supportmarker. LOD0 AABB aus transformierten GLB-Accessorgrenzen: etwa x[-7,32;7,20], y[-0,32;13,47], z[-17,07;8,27]. Marker `Model_Deck_Top` bei y=2,8, `Model_Ramp_Toe` bei z=-17 und y=-0,10325, `Model_Roof_Underside` y=5,25. `Leben` 12s und `Fortschritt` 100s; Fortschritt nicht automatisch als Loop starten. Keine Homebase-Frost-GLB-Paare vorhanden, daher nicht als Dorf-Frostmodell ausgeben. Die vorhandene Katze hat Gehen, Stehen, Sitzen, Putzen, Schlafen; vorhandene Feuer-/Dampfatlanten werden ausschließlich vom bestehenden Life-Plugin genutzt.
+
+## Adapter und Integration
+
+`preview_world_support::{GlobalHomebase,HOMEBASE_MODEL_PATH}`. Mit Layout/Terrain und dem unveränderten Spawn `GlobalHomebase::place` explizit wählen. Bei Fehler nicht an Dorfzentrum oder Fahrzeuge verschieben. Homebase bleibt separates stabiles Objekt, kein gefälschter Village-/Frost-ID. Bestehendes Dorf hat vier Häuser und Straßenanschluss, der Spawn und Flottenstation liegen 10 m vom Dorf auf der Straße. Platzsuche 24–100 m, feste Reihenfolge in radialem Körperraum; geprüfte trockene Stichproben, Abstand von Straße, vier Haus- und Zugangsflächen sowie Spawn, Erdboden unter Rampe und begrenztes Fundamentrelief. `contains_visual_envelope(body_position)` erlaubt dem nativen Aufrufer rein visuelle Pflanzenvermeidung im Hausbereich; keine Löschung persistenter Objektmarken.
+
+`WorldSupport::install_homebase(terrain,&home)` optional, Default bleibt None. Bei jedem bestehenden WorldView-Support-Neubau wieder den identischen Datensatz installieren; Unterstützung und Darstellung teilen die f64 BuildingFrame-Koordinaten. Bevy WorldAssetRoot direkt mit Welttransformation dieser Frame erzeugen (nicht als lokales Identitäts-Kind eines Root ohne Änderung am Life-Plugin). Bei jedem Rebase exakt aus Body-Koordinaten ableiten. Kein zweiter Physik-/Terrainzustand. `preview_homebase.rs` bleibt unverändert, sein lokaler Support und seine Hindernisse werden per Kindmodul mit dünnem Typadapter wiederverwendet. Rampe z[-17,-7] mit y=4,83+0,29z, Deck z[-7,7,12], x<=6,12. Radialer Schnitt der Rampenebene analytisch; Deck wie bestehende Cabin. Tatsächlich geöffnete Haustüren und Schlafzimmertür verwenden identische GLB-Pivots, keine global geteilten lokalen Tür-Atomics. Der 2D-Hindernisvertrag erhält nur den Laufbereich; darunter konservatives Fundament. Präzise Sprung-/Dach-/Galerie-/Unterdeck-Höhenprüfungen bleiben offen, kein claim vollständiger 3D-Kollisionsabdeckung.
+
+`HomebaseLifePlugin` erkennt Pfad `base/models/homebase_lod0.glb`: einmal direkt WorldAssetRoot, sonst kopiert es untergeordnete Identitäts-Transform statt Welttransform. Eine Katze/Life-Root pro stabiler Homebase; Katze, Feuer und Suppe rein optisch, keine Hitze-/Frostmarken oder Wirtschaft. Solange LOD0 fest bleibt, keine LOD-Doppelinstanz. Produktions-LOD-Wechsel später atomar, alte Szene bis neue bereit behalten, Leben an neue sichtbare Szene anbinden, keine zweite Katze. Für LOD1/2 und Koop-Sicht keine Freigabe vor Test. Authoring-/Art-Dateien bleiben bei externem Team.
+
+## Save/Koop-Grenze (wichtig)
+
+Nur isolierter opt-in Showcase. `global_save_adapter.rs` hasht die gesamten Bytes von `preview_world_support.rs`, also ändert sich durch diesen Adapter bereits der Rezept-Digest. Alte Profile dürfen nicht still normalisiert oder migriert werden; eigener Showcase-Pfad/kein produktives Save-Überschreiben. Produktions-Homebase benötigt explizit versionierte Platzierungsrezept-/Profil-Domäne und Migration/Kompatibilität. Flotten-v1-Restore stellt Fahrzeug am aktuellen `Fleet.home` ab; Station bleibt unverändert (15 m Serviceradius), keine stille Verschiebung. Vor Dauerintegration eigener tatsächlicher trockener Fahrzeugplatz und sichere Rückruf-/Rejoin-Abnahme. Kein zusätzliches Story-Gebiet oder Bonus, kein zweiter Frostledger.
+
+## Offene native Prüfgates
+
+Echte interaktive GPU-Abnahme: Start am alten freien Spawn, Fußweg zum Rampenfuß, Auf-/Abstieg, Haustür durchqueren, Wohnzimmer/Katze/Feuer/Suppe sichtbar, Kollisionsgrenzen und Rückweg, Rebase, wiederholte Annäherung, keine doppelte Katze oder sichtbare Überlappungen mit Bäumen. Darauf aufbauend LOD- und Koop-Integration, sichere native Fahrzeug-/Save-/Rejoin-Prüfung mit versioniertem Profil. GPU, LOD-Abnahme und subjektive Bildqualität nicht in diesem CPU-Auftrag behauptet.
+
+CPU-Nachweis: direkter Rust-Build mit bestehendem Bevy-Cache, Exit 0, Seeds 42/95/237; 414 tatsächliche Rampen-/Deck-Mittelspur-Samples, maximale zulässige Abweichung vom Autorensupport 0,065 m einschließlich Rampenfuß. Kein GPU-Lauf.

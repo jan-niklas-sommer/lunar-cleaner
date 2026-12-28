@@ -293,7 +293,7 @@ fn validate_pulse(receipt: &GlobalHeatReceipt) -> Result<(), GlobalStoryError> {
         || p.reach_m <= 0.
         || !c.distance_m.is_finite()
         || c.distance_m < 0.
-        || c.distance_m > f64::from(p.reach_m)
+        || !receipt.ground_reach.validates(p, c)
         || !c.point.is_finite()
         || !c.direction.is_finite()
         || (c.direction.length_squared() - 1.).abs() > 1e-8
@@ -344,7 +344,10 @@ impl GlobalStoryView {
 mod tests {
     use super::*;
     use crate::{
-        global_heat::{GroundContact, tick_global_heat_with_receipt},
+        global_heat::{
+            GroundContact, GroundReachWitness, tick_global_heat_with_receipt,
+            tick_global_heat_with_standing_receipt,
+        },
         layout::ForestLayoutSettings,
         preview_economy::{ForestEconomy, HeatPulse},
         progression::{RewardKey, VillageMilestone, VillageStatus},
@@ -400,6 +403,127 @@ mod tests {
     fn nearby(layout: &ForestLayout) -> crate::layout::VillageAnchor {
         *layout.villages().iter().find(|v| v.is_homebase).unwrap()
     }
+    #[test]
+    fn standing_breath_story_accepts_ground_only_checked_reach() {
+        let (terrain, layout) = world();
+        let home = nearby(layout);
+        let settings = settings();
+        let mut frost = FrostSurface::new(R, FINE_FACE_RESOLUTION).unwrap();
+        let mut eco = economy();
+        let start = eco.balance();
+        let mut story = GlobalStoryAdapter::new(layout, &frost, &settings).unwrap();
+        let height = 1.68;
+        let origin = terrain.ground_position(home.direction).unwrap() + home.direction * height;
+        let forward = -home.direction;
+        let nominal = tick_global_heat_with_receipt(
+            terrain,
+            &mut frost,
+            &mut eco,
+            0.11,
+            1.,
+            true,
+            origin,
+            forward,
+            None,
+            |_, _| panic!("nominal reach must miss"),
+        )
+        .unwrap();
+        assert!(nominal.receipts.is_empty());
+        let result = tick_global_heat_with_standing_receipt(
+            terrain,
+            &mut frost,
+            &mut eco,
+            0.11,
+            1.,
+            true,
+            origin,
+            forward,
+            None,
+            height,
+            |after, receipt| {
+                story.observe_next(after, receipt).unwrap();
+            },
+        )
+        .unwrap();
+        assert_eq!(result.receipts.len(), 1);
+        let mut receipt = result.receipts.into_iter().next().unwrap();
+        let pulse = receipt.pulse;
+        let contact = receipt.contact;
+        assert!(contact.distance_m > f64::from(pulse.reach_m));
+        assert!(receipt.ground_reach.validates(pulse, contact));
+        assert!((0.0099..=0.01).contains(&eco.area()));
+        assert_eq!(
+            eco.area().to_bits(),
+            receipt.delta.newly_thawed_m2.to_bits()
+        );
+        assert!((eco.balance() - start - eco.area() * eco.persistence_terms().1).abs() < 1e-12);
+        let snapshot = story.checkpoint(&frost, eco.area()).unwrap();
+        let witness = receipt.ground_reach;
+        // A nominal-only receipt with that contact is invalid even at replay.
+        receipt.ground_reach = GroundReachWitness::nominal();
+        assert!(matches!(
+            story.accept_global_receipt(1, &frost, &receipt),
+            Err(GlobalStoryError::InvalidReceipt(_))
+        ));
+        receipt.ground_reach = witness;
+        // No arbitrary offset, upward ray, unsupported tool or changed catalog
+        // reach can masquerade as the same accepted downward standing contact.
+        assert!(
+            GroundReachWitness::for_contact(
+                "unsupported",
+                pulse,
+                contact,
+                Some(height),
+                origin,
+                forward
+            )
+            .is_none()
+        );
+        assert!(
+            GroundReachWitness::for_contact("atem", pulse, contact, Some(height), origin, -forward)
+                .is_none()
+        );
+        assert!(
+            GroundReachWitness::for_contact(
+                "atem",
+                pulse,
+                contact,
+                Some(f64::NAN),
+                origin,
+                forward
+            )
+            .is_none()
+        );
+        receipt.contact.point += home.access_heading * 0.01;
+        assert!(matches!(
+            story.accept_global_receipt(1, &frost, &receipt),
+            Err(GlobalStoryError::InvalidReceipt(_))
+        ));
+        receipt.contact = contact;
+        receipt.pulse.reach_m *= 1.01;
+        assert!(matches!(
+            story.accept_global_receipt(1, &frost, &receipt),
+            Err(GlobalStoryError::InvalidReceipt(_))
+        ));
+        receipt.pulse = pulse;
+        receipt.contact.distance_m = 100.;
+        assert!(matches!(
+            story.accept_global_receipt(1, &frost, &receipt),
+            Err(GlobalStoryError::InvalidReceipt(_))
+        ));
+        receipt.contact = contact;
+        let replay = story.accept_global_receipt(1, &frost, &receipt).unwrap();
+        assert!(replay.replay && replay.authority_new_area_m2 == 0.);
+        assert_eq!(story.checkpoint(&frost, eco.area()).unwrap(), snapshot);
+        println!(
+            "E278_STANDING_STORY nominal_m={} contact_m={:.9} paid_area_m2={:.9} story_sequence={} forged_rejected=true replay_zero=true",
+            pulse.reach_m,
+            contact.distance_m,
+            eco.area(),
+            story.last_source_sequence()
+        );
+    }
+
     #[test]
     fn real_host_breath_first_village_repeat_and_atomic_rejoin() {
         let (terrain, layout) = world();
@@ -697,6 +821,7 @@ mod tests {
                 reach_m: 0.5,
                 radius_m: 0.05,
             },
+            ground_reach: GroundReachWitness::nominal(),
             delta,
             before,
         };

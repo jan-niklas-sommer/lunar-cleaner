@@ -39,7 +39,7 @@ impl Fleet {
         &mut self,
         play: &mut GlobePlay,
         world: &WorldView,
-        stream: &GlobalStreamRender,
+        _stream: &GlobalStreamRender,
         input: Controls,
         dt: f64,
     ) -> Result<(), String> {
@@ -51,7 +51,7 @@ impl Fleet {
         if !p.can_heat() {
             self.work.switch(Mode::Off);
         }
-        let mut receipts = Vec::new();
+        self.work.pending.clear();
 
         if self.charging {
             if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
@@ -130,6 +130,10 @@ impl Fleet {
                 (self.speed / movement_settings().walk_speed_m_s).clamp(-1., 1.)
             };
             let yaw = input.steer * p.turn_rad_s * h * authority;
+            if p.aim_m > 0. && self.work.mode == Mode::Manual {
+                // Hold world azimuth while driving around a building.
+                self.work.lateral = wrap_yaw(self.work.lateral - yaw);
+            }
             self.heading = tangent(
                 self.heading * yaw.cos() + self.heading.cross(self.dir) * yaw.sin(),
                 self.dir,
@@ -181,53 +185,32 @@ impl Fleet {
             self.work.carry += h;
             if self.work.carry + f64::EPSILON >= self.profiles.pulse_s {
                 self.work.carry = (self.work.carry - self.profiles.pulse_s).max(0.);
-                let result = self.work.pulse(
-                    p,
-                    self.dir,
-                    self.heading,
-                    self.profiles.pulse_s,
-                    &mut play.frost,
-                    &mut play.economy,
-                    |_, d, _| receipts.push(d.clone()),
-                    |q| {
-                        world
-                            .terrain
-                            .sample(q)
-                            .is_some_and(|s| s.water != terrain::WaterKind::Lake)
-                    },
-                );
-                if result.is_err() {
-                    for d in receipts.drain(..) {
-                        play.notice_delta(&d, stream)?
-                    }
-                    result?;
-                }
-                if self.work.contacts.is_empty() {
-                    play.zero_receipts += 1;
-                }
-            }
-        }
-        for d in receipts {
-            if self.work.active {
-                self.measured += d.newly_thawed_m2;
-            }
-            play.total_receipts += 1;
-            if let Err(e) = play.notice_delta(&d, stream) {
-                play.fatal_visual = true;
-                return Err(e);
+                // The exclusive contact pass consumes this exact position
+                // and bearing once against the last propagated scene.
+                self.work
+                    .pending
+                    .push(self.work.shot(self.dir, self.heading));
             }
         }
         // Ease the chase view out to keep the actual outlet and footprint
         // together. The original UFO camera and axis stay independent.
-        let working = matches!(i, PLANE | 2 | HOVER)
-            && self.work.mode != Mode::Off
+        let working = matches!(i, 2 | HOVER)
+            && self.work.mode == Mode::Auto
             && self.altitude <= p.work_altitude_m;
         self.framing += (f64::from(working as u8) - self.framing)
             * (1. - (-dt * self.profiles.manual_slew_rad_s * 3.).exp());
+        if self.work.active {
+            self.elapsed += dt;
+        } else {
+            self.rate = 0.;
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish_receipts(&mut self) {
         // Display confirmed work per completed pulse interval. The first
         // second after switching modes must never include previous travel.
         if self.work.active {
-            self.elapsed += dt;
             let complete = self.elapsed - self.work.carry;
             if complete > self.profiles.pulse_s * 0.5 {
                 self.rate = self.measured / complete;
@@ -239,7 +222,6 @@ impl Fleet {
         } else {
             self.rate = 0.;
         }
-        Ok(())
     }
     pub(super) fn pose(
         &self,
@@ -310,6 +292,50 @@ impl Fleet {
         }
         t
     }
+    pub(super) fn manual_roof(&self) -> bool {
+        self.driven && matches!(self.index, Some(2 | HOVER)) && self.work.mode == Mode::Manual
+    }
+
+    /// The gun sight and orbit camera share a single sight line. A higher
+    /// shoulder keeps the cab visible when the operator aims above the eaves.
+    pub(super) fn gun_view(
+        &self,
+        world: &WorldView,
+        frame: LocalFrame,
+        frost: &FrostSurface,
+    ) -> Transform {
+        let p = &self.profiles.tiers[self.index.unwrap()];
+        let head = target::Mount::new(self, world, frame, frost);
+        let horizontal = target::bearing(self.dir, self.heading, self.work.lateral);
+        let axis = head.axis(p, self.work.shot(self.dir, self.heading));
+        let look = self.work.aim_body.unwrap_or(head.pivot + axis * p.aim_m);
+        let mut eye = if self.cockpit {
+            head.pivot + axis * p.aux_y_m.min(p.front_width_m) * 0.48
+        } else {
+            let back = self
+                .work
+                .tracker
+                .camera_clearance
+                .unwrap_or(p.camera_m)
+                .min(p.camera_m);
+            let back = back * self.work.pitch.max(0.).cos();
+            head.pivot - horizontal * back
+                + self.dir * (back * (0.18 + (-self.work.pitch).max(0.).tan()))
+        };
+        let ground = surface(world, frost, eye.normalize());
+        if eye.length() < ground.length() + self.profiles.clearance_m {
+            eye = ground + eye.normalize() * self.profiles.clearance_m;
+        }
+        let direction = (look - eye)
+            .try_normalize()
+            .filter(|v| v.dot(axis) > 0.)
+            .unwrap_or(axis);
+        Transform::from_translation(frame.body_to_local(eye).as_vec3()).looking_to(
+            frame.vector_to_local(direction).as_vec3(),
+            frame.vector_to_local(self.dir).as_vec3(),
+        )
+    }
+
     pub(super) fn camera(
         &self,
         world: &WorldView,
@@ -329,6 +355,10 @@ impl Fleet {
         stream
             .set_observers(&[pilot.dir])
             .expect("vehicle observer");
+        if self.manual_roof() {
+            *camera = self.gun_view(world, pilot.frame, &play.frost);
+            return;
+        }
         let (s, c) = self.orbit.sin_cos();
         let back = -self.heading * c - self.heading.cross(self.dir) * s;
         let pitch = (if i == UFO { 0.34 } else { 0.40 } + self.tilt).clamp(0.08, 1.34);
@@ -337,13 +367,20 @@ impl Fleet {
         let mut widen = 0.;
         if self.framing > 0. && i != UFO {
             let at = self.work.target(p, self.dir, self.heading);
-            let delta = surface(world, &play.frost, at) - base - self.dir * self.altitude;
-            // Follow the centre between cab and contact without rotating
-            // the chase camera. A lateral sweep must keep both in view.
+            let delta = self
+                .work
+                .aim_body
+                .unwrap_or_else(|| surface(world, &play.frost, at))
+                - base
+                - self.dir * self.altitude;
+            // Automatic mode keeps the cab and the selected roof in frame.
             focus = (delta.reject_from_normalized(self.dir) * 0.43
                 + self.dir * delta.dot(self.dir) * 0.34)
+                .clamp_length_max(p.camera_m * 0.54)
                 * self.framing;
-            widen = (delta.length() * 1.08 + p.width_m * 0.17 - p.camera_m).max(0.) * self.framing;
+            widen = (delta.length() * 0.57 + p.width_m * 0.17 - p.camera_m)
+                .clamp(0., p.camera_m * 0.72)
+                * self.framing;
         }
         let distance = if i == UFO {
             p.camera_m + self.altitude.min(p.work_altitude_m) * 0.78
@@ -392,7 +429,7 @@ pub(super) fn driver_view(
             lens.fov = old;
         }
     }
-    if !inside {
+    if !inside || f.manual_roof() {
         return;
     }
     let Ok((root, pose)) = rigs.single() else {

@@ -5,12 +5,14 @@ use crate::fleet_profiles::{FleetProfiles, VehicleProfile};
 mod art;
 mod audio;
 mod drive;
+mod houses;
 mod hud;
 mod joints;
 mod probe;
 mod ready;
 mod save;
 mod snow;
+mod target;
 #[cfg(test)]
 mod tests;
 mod work;
@@ -22,6 +24,7 @@ use work::*;
 pub(super) struct Fleet {
     profiles: FleetProfiles,
     ready: bool,
+    restore_pending: bool,
     garage: Garage,
     work: Work,
     home: DVec3,
@@ -58,6 +61,7 @@ impl Fleet {
     pub fn new(profiles: FleetProfiles, home: DVec3, heading: DVec3, sandbox: bool) -> Self {
         Self {
             ready: false,
+            restore_pending: false,
             garage: Garage::new(&profiles, sandbox),
             profiles,
             work: Work::default(),
@@ -96,11 +100,51 @@ impl Fleet {
             rate: 0.,
         }
     }
+    /// Opt-in combined sandbox. Leave the existing foot runtime, its camera
+    /// and the unlocked garage intact. Park alongside the spawn within F range
+    /// so the pilot does not start inside the chassis.
+    pub fn showcase_on_foot(&mut self) {
+        if self.index != Some(0) || !self.garage.owned[0] {
+            return;
+        }
+        self.driven = false;
+        self.menu = false;
+        self.reset();
+        self.dir = step_dir(
+            self.home,
+            self.home_heading.cross(self.home),
+            self.profiles.entry_radius_m,
+        );
+        self.heading = tangent(self.home_heading, self.dir);
+    }
     pub fn restore(&mut self, play: &mut GlobePlay) -> Result<(), String> {
-        save::restore(self, play)
+        // The global entry creates WorldView after this compatibility call.
+        // Defer reading until the seeded layout can validate every object ID.
+        self.restore_pending = !play.economy.sandbox();
+        Ok(())
+    }
+    pub fn restore_world(
+        &mut self,
+        play: &mut GlobePlay,
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+    ) -> Result<(), String> {
+        save::restore(self, play, layout, terrain)?;
+        self.restore_pending = false;
+        Ok(())
     }
     pub fn install(app: &mut App) {
+        if app.world().resource::<Fleet>().restore_pending {
+            app.world_mut().resource_scope(|world,mut fleet:Mut<Fleet>|{
+                world.resource_scope(|world,mut play:Mut<GlobePlay>|{
+                    let view=world.resource::<WorldView>();
+                    fleet.restore_world(&mut play,&view.layout,&view.terrain)
+                         .expect("Fahrstand konnte nicht geladen werden – Original bleibt unverändert");
+                });
+            });
+        }
         ready::install(app);
+        houses::install(app);
         art::install(app);
         audio::install(app);
         app.add_plugins(bevy_lunex::prelude::UiLunexPlugins)
@@ -418,7 +462,15 @@ impl Fleet {
             self.work.switch(Mode::Off);
         }
         if can_heat && hit(KeyM, B::North) {
-            self.work.switch(self.work.mode.next());
+            let mode = self.work.mode.next();
+            self.work.switch(mode);
+            if i != UFO && mode == Mode::Manual {
+                // Pick up the driver's viewing azimuth. No stale auto target or
+                // independent, clamped second orbit when the operator takes over.
+                self.work.lateral = wrap_yaw(self.orbit);
+                self.work.pitch = target::rest_pitch(&self.profiles.tiers[i]) - self.tilt;
+                self.cockpit = false;
+            }
             self.msg.clear()
         }
         if can_heat && hit(KeyX, B::DPadDown) {
@@ -435,26 +487,27 @@ impl Fleet {
             self.work.switch(Mode::Off);
         }
         let axis = |a, b| f64::from(keys.pressed(a) as i32 - keys.pressed(b) as i32);
-        let view = mouse.pressed(MouseButton::Right)
-            || button(B::RightThumb)
-            || self.work.mode != Mode::Manual
-            || i == UFO;
-        let mouse_delta = motion.as_dvec2() * 0.0025;
+        let linked = can_heat && i != UFO && self.work.mode == Mode::Manual;
+        let mouse_delta = motion.as_dvec2() * self.profiles.manual_mouse_rad_px;
         let slew = self.profiles.manual_slew_rad_s * dt;
-        if pilot.captured && view {
-            self.orbit += mouse_delta.x + r.x as f64 * slew;
+        if pilot.captured && !linked {
+            self.orbit = wrap_yaw(self.orbit + mouse_delta.x + r.x as f64 * slew);
             self.tilt = (self.tilt + mouse_delta.y - r.y as f64 * slew).clamp(-0.25, 0.82);
         }
         let swap_view = hit(KeyV, B::DPadRight);
         if swap_view {
             self.cockpit = !self.cockpit;
         }
-        if self.cockpit {
+        if self.cockpit && !linked {
             self.orbit = self.orbit.clamp(-1.35, 1.35);
         }
-        if swap_view || hit(KeyC, B::LeftThumb) {
+        if swap_view && !linked || hit(KeyC, B::LeftThumb) {
             self.orbit = 0.;
-            self.tilt = 0.
+            self.tilt = 0.;
+            if linked {
+                self.work.lateral = 0.;
+                self.work.pitch = target::rest_pitch(&self.profiles.tiers[i]);
+            }
         }
         let mut input = Controls {
             drive: (axis(KeyW, KeyS) + l.y as f64).clamp(-1., 1.),
@@ -468,7 +521,7 @@ impl Fleet {
             lateral: axis(ArrowRight, ArrowLeft),
             reach: axis(ArrowUp, ArrowDown),
         };
-        if !view && slew > 0. {
+        if linked && slew > 0. {
             input.lateral += mouse_delta.x / slew + r.x as f64;
             input.reach += -mouse_delta.y / slew + r.y as f64;
         }
@@ -482,6 +535,10 @@ impl Fleet {
             self.work.switch(Mode::Off);
             self.msg = e;
             self.speed = 0.;
+        }
+        if linked {
+            self.orbit = self.work.lateral;
+            self.tilt = 0.;
         }
         play.economy.tick_heat(dt, false, false);
         self.camera(world, pilot, stream, camera, play);

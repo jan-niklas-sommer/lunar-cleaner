@@ -48,7 +48,7 @@ def variant(name, work):
     # Work in a private copy. Never run the original builder in its directory.
     source = (ROOT / "art" / name / "build.py").read_text(encoding="utf-8")
     source = source[:source.index("\nout = os.path.join(")]
-    # G-Class uses the unmodified original winch, tow eyes and bumper.
+    # Transport variants retain the original airframe or winch and bumper.
     if name == "unimog":
         # Shift the existing roof horn beside the stationary kingpost.
         source = source.replace("(.0, YR+.19, -1.60)", "(.63, YR+.19, -1.60)")
@@ -90,13 +90,7 @@ def variant(name, work):
 LOCKS = """
         const vehicle = basename(process.argv[2]);
         const farTruck = budget===3000 && vehicle==='unimog.glb';
-        if (name==='Front_Heat' && vehicle==='buschflugzeug.glb') {
-            let maxX = 0;
-            for (let i=0;i<locks.length;i++) maxX=Math.max(maxX,Math.abs(P[3*i]));
-            for (let i=0;i<locks.length;i++)
-                if (Math.abs(P[3*i]) >= maxX) locks[i]|=1;
-        }
-        if (name==='Front_Heat' && vehicle!=='buschflugzeug.glb') {
+        if (name==='Front_Heat') {
             // Keep the rear plate seated in the bumper at long distance.
             if (budget===3000 && flags.includes('Prune'))
                 flags.splice(flags.indexOf('Prune'),1);

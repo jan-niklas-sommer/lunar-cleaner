@@ -19,6 +19,9 @@ mod building_data;
 use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
 #[path = "preview_nature_lod.rs"]
 pub mod nature_lod;
+#[path = "vegetation_icicle_anchors.rs"]
+mod tree_ice;
+use tree_ice::TREES;
 
 // The main route sweeps between two hamlets instead of making a road grid.
 // Widths are half-widths in m; constants describe the authored preview map.
@@ -823,75 +826,6 @@ fn next_random(state: &mut u64) -> f32 {
     ((*state >> 40) as f32) / (1u32 << 24) as f32
 }
 
-// Rooted woody trunk shell + nonsteppable buttress contacts measured directly
-// from the approved original art/vegetation GLBs (all three LODs). Each
-// ice entry is the measured base center XYZ and supported disk radius in m,
-// including the small actual embed. Broadleaf contact exists only on LOD0;
-// its lower-detail leaves are materially different. See tree-anchor CPU audit.
-const TREES: &[(&str, f32, bool, &[[f32; 4]])] = &[
-    (
-        "conifers/pine_a",
-        0.16,
-        false,
-        &[
-            [1.575, 0.8992, -0.07, 0.039],
-            [-0.525, 1.015, 1.295, 0.039],
-            [-0.7, 0.8223, -1.015, 0.039],
-        ],
-    ),
-    (
-        "conifers/pine_b",
-        0.24,
-        false,
-        &[
-            [1.82, 3.015, 0.175, 0.039],
-            [-0.945, 2.8688, 1.505, 0.039],
-            [-0.735, 2.2373, -1.26, 0.039],
-        ],
-    ),
-    (
-        "conifers/pine_sparse",
-        0.17,
-        false,
-        &[
-            [1.085, 2.6629, 0.385, 0.039],
-            [-0.63, 2.55, 0.665, 0.039],
-            [-0.35, 2.4637, -1.015, 0.039],
-        ],
-    ),
-    (
-        "trees/birch_a",
-        0.27,
-        true,
-        &[
-            [0.84, 2.7595, 0., 0.03],
-            [-0.735, 2.6445, 0.63, 0.039],
-            [-1.085, 2.3053, -0.035, 0.039],
-        ],
-    ),
-    (
-        "trees/birch_b",
-        0.41,
-        true,
-        &[
-            [1.645, 3.3398, 0.525, 0.039],
-            [-1.19, 3.1609, 1.015, 0.039],
-            [0.28, 3.951, -1.68, 0.039],
-        ],
-    ),
-    (
-        "trees/broadleaf_canopy",
-        0.53,
-        true,
-        &[
-            [2.765, 2.9052, 0.455, 0.039],
-            [-1.47, 2.7962, 1.61, 0.039],
-            [-0.14, 3.379, -2.52, 0.039],
-        ],
-    ),
-    ("trees/dead_tree", 0.44, false, &[]),
-];
-
 // This separate parent gate never writes the LocalIcicle anchor visibility:
 // melting can hide the child permanently while LOD/view state changes.
 #[derive(Component)]
@@ -1471,13 +1405,8 @@ pub fn spawn_layout(
     let mut habitat_decor = Vec::new();
     let mut tree_sites = Vec::new();
     let mut random = 0xf07e_574a_5350_5249u64;
-    let ice_mesh = meshes.add(Cone::new(0.060, 1.0));
-    let ice_mat = materials.add(StandardMaterial {
-        base_color: Color::srgb(0.67, 0.85, 0.94),
-        perceptual_roughness: 0.31,
-        metallic: 0.08,
-        ..default()
-    });
+    let ice_mesh = meshes.add(Cone::new(tree_ice::ICE_CONE_RADIUS_M, 1.0));
+    let ice_mat = materials.add(tree_ice::ice_material());
     let pier_mat = materials.add(foundation_material(assets));
     let mut placed_cabins = Vec::new();
     for (i, b) in BUILDINGS.iter().copied().enumerate() {
@@ -1796,7 +1725,8 @@ pub fn spawn_layout(
                     ))
                     .id();
                 for a in anchors {
-                    let length = 0.22 + next_random(&mut random) * 0.23;
+                    let length = tree_ice::ICE_LENGTH_MIN_M
+                        + next_random(&mut random) * tree_ice::ICE_LENGTH_SPAN_M;
                     let anchor = commands
                         .spawn((
                             Name::new("Canopy icicle anchor"),
@@ -1809,9 +1739,7 @@ pub fn spawn_layout(
                         Name::new("Canopy icicle"),
                         Mesh3d(ice_mesh.clone()),
                         MeshMaterial3d(ice_mat.clone()),
-                        Transform::from_xyz(0., -length * 0.5, 0.)
-                            .with_rotation(Quat::from_rotation_x(PI))
-                            .with_scale(Vec3::new(a[3] / 0.060, length, a[3] / 0.060)),
+                        tree_ice::hanging_transform(Vec3::ZERO, a[3], length, 1.),
                         Visibility::Inherited,
                         NotShadowCaster,
                         ChildOf(anchor),

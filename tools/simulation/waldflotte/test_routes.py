@@ -1,10 +1,12 @@
 """Run from the repository with python -B -m unittest tools.simulation.waldflotte.test_routes."""
+from contextlib import redirect_stdout
+from io import StringIO
 import tomllib
 import unittest
 from types import SimpleNamespace
 
 from ..progression import DATEI
-from . import rate, route, validate
+from . import bericht_waldflotte, rate, route, split_rate, validate
 
 
 class Routes(unittest.TestCase):
@@ -12,21 +14,78 @@ class Routes(unittest.TestCase):
         with DATEI.open("rb") as source:
             self.data = tomllib.load(source)
             fleet = validate(self.data)
-        self.car = fleet["tiers"][0]
+        self.car, self.plane, self.truck = fleet["tiers"][:3]
         self.pulse = fleet["pulse_s"]
         self.ufo, self.hover = reversed(fleet["tiers"][-2:])
         self.args = SimpleNamespace(anfahrt_m=0, einsatz_s=3 * self.pulse, rest_m2=None,
                                     altanteil=0, ueberlappung=1)
 
-    def test_g_class_never_works(self):
-        for duty in (0, 0.5, 1):
-            trip = route([self.car], self.pulse, duty, self.args)
-            self.assertEqual(trip.area, 0)
-            self.assertAlmostEqual(trip.energy, self.args.einsatz_s * self.car["drive_kw"] / 3600)
-        self.car.update(heat_kw=1, width_m=1, work_speed_m_s=1)
-        self.assertEqual(rate(self.car), 0)
-        with self.assertRaisesRegex(ValueError, "g_klasse.work_speed_m_s"):
+    def test_transport_ignores_stale_heat_values_even_when_active(self):
+        for tier in (self.car, self.plane):
+            original = tier.copy()
+            tier.update(heat_kw=1, width_m=1, work_speed_m_s=1)
+            for duty in (0, 0.5, 1):
+                trip = route([tier], self.pulse, duty, self.args)
+                self.assertEqual(trip.area, 0)
+                self.assertAlmostEqual(trip.energy, self.args.einsatz_s * tier["drive_kw"] / 3600)
+            self.assertEqual(rate(tier), 0)
+            with self.assertRaisesRegex(ValueError, tier["id"] + ".work_speed_m_s"):
+                validate(self.data)
+            tier.update(original)
+
+    def test_cessna_keeps_flight_reference_without_work_speed(self):
+        fleet = self.data["waldflotte"]
+        self.assertEqual(self.plane["work_speed_m_s"], 0)
+        self.assertGreater(self.plane["work_altitude_m"], fleet["clearance_m"])
+        self.assertGreater(self.plane["climb_m_s"], 0)
+        fleet["min_flight_speed_m_s"] = self.plane["travel_speed_m_s"] + 1
+        with self.assertRaisesRegex(ValueError, "min_flight_speed_m_s"):
             validate(self.data)
+
+    def test_transport_rows_show_only_drive_and_flight(self):
+        output = StringIO()
+        self.args.manuell_anteil = 0.8
+        with redirect_stdout(output):
+            bericht_waldflotte(self.data, self.args)
+        rows = [line.split()[:3] for line in output.getvalue().splitlines()
+                if line.startswith(("g_klasse ", "cessna "))]
+        self.assertEqual(rows, [["g_klasse", "Fahrt", "Solo"], ["cessna", "Flug", "Solo"]])
+
+    def test_front_fan_changes_the_spread_without_adding_power(self):
+        for tier in (self.truck, self.hover):
+            self.assertGreater(tier["front_fan_m"], tier["front_width_m"])
+            front, head = split_rate(tier)
+            self.assertAlmostEqual(front + head, tier["width_m"] * tier["work_speed_m_s"])
+            self.assertAlmostEqual(front, rate(tier) * tier["front_share"])
+            before = route([tier], self.pulse, 1, self.args)
+            tier["front_fan_m"] = tier["width_m"]
+            validate(self.data)
+            self.assertEqual(route([tier], self.pulse, 1, self.args), before)
+            tier["front_fan_m"] = tier["front_width_m"]
+            with self.assertRaisesRegex(ValueError, "front_fan_m"):
+                validate(self.data)
+            tier["front_fan_m"] = tier["width_m"]
+
+    def test_tracking_limits_and_profile_scope(self):
+        fleet = self.data["waldflotte"]
+        for table, field, invalid in (
+            (fleet, "auto_slew_rad_s", 0), (fleet, "auto_scan_s", float("inf")),
+            (fleet, "manual_mouse_rad_px", -1), (self.plane, "aux_yaw_limit_deg", 1),
+            (self.plane, "aux_rise_limit_deg", 1), (self.plane, "front_fan_m", 1),
+            (self.truck, "aux_yaw_limit_deg", 181), (self.hover, "aux_rise_limit_deg", 90),
+            (self.truck, "aux_clearance_deg", [[0, 30], [0, 15], [180, 15]]),
+            (self.hover, "aux_clearance_deg", []), (self.truck, "aim_m", 61),
+            (self.ufo, "front_fan_m", 1),
+        ):
+            with self.subTest(field=field, tier=table.get("id")):
+                valid = table[field]
+                table[field] = invalid
+                with self.assertRaisesRegex(ValueError, field):
+                    validate(self.data)
+                table[field] = valid
+        for tier in (self.truck, self.hover):
+            self.assertEqual(tier["aux_yaw_limit_deg"], 180)
+            self.assertGreater(tier["aux_rise_limit_deg"], 0)
 
     def test_fixed_front_only_on_boat_and_truck(self):
         for tier in self.data["waldflotte"]["tiers"]:
