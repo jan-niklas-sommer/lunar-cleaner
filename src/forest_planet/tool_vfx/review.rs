@@ -53,7 +53,7 @@ pub(super) fn install(app: &mut App) {
         "day" | "dusk" => (0..IDS.len()).collect(),
         "listen" | "film" | "bench_hit" | "switch" => (0..10).collect(),
         "shade" => (0..4).collect(),
-        "depth" => (10..14).collect(),
+        "depth" | "poses" => (10..14).collect(),
         "bench" | "bench_pair" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
         "shore" | "slope" | "wall" => vec![0, 2, 6, 8, 9],
         _ => panic!("Unknown FOREST_TOOL_REVIEW {route}"),
@@ -411,6 +411,7 @@ fn capture(
             }
         } else if (review.route == "switch"
             && matches!(t, 0 | 1 | 2 | 3 | 14 | 25 | 26 | 27 | 44 | 47))
+            || review.route == "poses"
             || (review.route == "style" && t % 2 == 0)
             || matches!(
                 t,

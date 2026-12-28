@@ -36,6 +36,25 @@ def match(mix, hz, start, reference):
     return (left+peak)/hz-start, score[peak]
 
 
+def check_poses(folder, tools):
+    """Only unplayed model poses can follow the ten real gameplay cuts."""
+    log = Path(str(folder) + ".log").read_text(encoding="utf-8-sig")
+    err = Path(str(folder) + ".err").read_text(encoding="utf-8-sig")
+    if re.search(r"TOOL_CUE_FRAME|\bERROR\b|panicked at", err):
+        raise ValueError("Pose proof has tool audio or errors")
+    records = [line for line in log.splitlines() if line.startswith("VFX_VIEW ")]
+    expected = [(i, name, tick) for i, (name, _) in enumerate(tools[10:], 10) for tick in range(48)]
+    for line, (i, name, tick) in zip(records, expected, strict=True):
+        if not line.startswith(f"VFX_VIEW {name} {tick} aim=Idle ") or "revision=0 area=0.000000000" not in line:
+            raise ValueError(f"Unexpected pose state for {name} at {tick}")
+        if 7 <= tick < 38 and "active=1 outlets=1" not in line:
+            raise ValueError(f"Missing paint or mount for {name} at {tick}")
+        if not (folder / f"{i:02}-{name}-{tick:02}.png").is_file():
+            raise ValueError(f"Missing capture for {name} at {tick}")
+    if not re.search(r"^VFX_DONE area=0\.0+ balance=[0-9.]+ revision=0$", log, re.M):
+        raise ValueError("Pose proof is incomplete or changed the frost state")
+
+
 def film(args, log, starts, root):
     """Use render-submission UTC, not playback correlation, for all pictures.
 
@@ -62,6 +81,10 @@ def film(args, log, starts, root):
                "-framerate", "30", "-i", "pipe:0", "-i", str(args.strip),
                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "18",
                "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(args.film)]
+    if args.poses:
+        check_poses(args.poses, TOOLS)
+        # Keep the original ten-tool mix untouched. The pose appendix is silent.
+        command[-1:-1] = ["-af", "apad=pad_dur=6.4"]
     assert list(starts) == [name for name, _ in TOOLS[:10]]
     with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:
         for i, (tool, title) in enumerate(TOOLS[:10]):
@@ -82,6 +105,18 @@ def film(args, log, starts, root):
                         card.paste(shot.convert("RGB").resize((1152, 720), Image.Resampling.LANCZOS))
                     last = index
                 encoder.stdin.write(card.tobytes())
+        if args.poses:
+            for i, (tool, title) in enumerate(TOOLS[10:], 10):
+                card = Image.new("RGB", (1152, 780), "#122434")
+                draw = ImageDraw.Draw(card)
+                draw.text((24, 736), f"{i+1:02}   {title}", "#ffcb89", font)
+                draw.text((1128, 740), "Modellpose   /   Ohne Schuss und Ton", "#f3f5f8", hint, anchor="ra")
+                for tick in range(48):
+                    with Image.open(args.poses / f"{i:02}-{tool}-{tick:02}.png") as shot:
+                        if shot.size != (1440, 900):
+                            raise ValueError("Unexpected pose resolution")
+                        card.paste(shot.convert("RGB").resize((1152, 720), Image.Resampling.LANCZOS))
+                    encoder.stdin.write(card.tobytes())
         encoder.stdin.close()
         if encoder.wait() != 0:
             raise RuntimeError("Proof video encoding failed")
@@ -93,7 +128,10 @@ def main():
     parser.add_argument("start", type=dt.datetime.fromisoformat, help="GAME_CAPTURE START utc value")
     parser.add_argument("--strip", type=Path)
     parser.add_argument("--film", type=Path, help="requires film captures, Pillow, imageio-ffmpeg and --strip")
+    parser.add_argument("--poses", type=Path, help="append the four silent 30 Hz 'poses' sequences to --film")
     args = parser.parse_args()
+    if args.poses and not args.film:
+        parser.error("--poses requires --film")
     if args.film and not args.strip:
         parser.error("--film requires --strip")
     root = Path(__file__).resolve().parents[2]
