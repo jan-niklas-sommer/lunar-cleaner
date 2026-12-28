@@ -6,6 +6,7 @@ mod devices;
 
 pub(super) fn install(app: &mut App) {
     devices::install(app);
+    app.add_systems(Update, laser.after(effects));
 }
 use bevy::{
     asset::{RenderAssetUsages, UntypedAssetLoadFailedEvent},
@@ -33,6 +34,8 @@ pub(crate) struct Rig(usize, u8);
 pub(super) struct LightSheet;
 #[derive(Component)]
 pub(super) struct Glow;
+#[derive(Component)]
+struct Laser;
 
 // Root handles keep the complete labelled GLB scenes and their dependencies
 // resident. No hidden rigs or duplicate seat/heat anchors are spawned.
@@ -56,6 +59,23 @@ pub(super) fn setup(
             .extend((0..NAMES.len()).map(|i| scene(&assets, model_path(i, 0))));
     }
     commands.insert_resource(models);
+    commands.spawn((
+        Name::new("Zielpunkt • Dachgerät"),
+        Laser,
+        Mesh3d(meshes.add(laser_disc().mesh())),
+        MeshMaterial3d(materials.add(StandardMaterial {
+            unlit: true,
+            fog_enabled: false,
+            alpha_mode: AlphaMode::Opaque,
+            cull_mode: None,
+            double_sided: true,
+            ..default()
+        })),
+        Transform::IDENTITY,
+        Visibility::Hidden,
+        NotShadowCaster,
+        SceneContactTag::Ignore,
+    ));
     commands.spawn((
         Name::new("Wärme • Licht und Wasserdampf"),
         LightSheet,
@@ -178,6 +198,93 @@ struct Strip {
 const AMBER: Vec3 = Vec3::new(1.0, 0.32, 0.045);
 const ICE: Vec3 = Vec3::new(0.13, 0.86, 1.0);
 const GOLD: Vec3 = Vec3::new(1.0, 0.72, 0.24);
+// Single static disc with an opaque ink edge, a saturated coral body and a
+// hot centre. The shared scene depth buffer still hides it behind geometry.
+fn laser_disc() -> Strip {
+    let mut disc = Strip::default();
+    let ink = Vec3::new(0.008, 0.003, 0.013);
+    let red = Vec3::new(1.48, 0.012, 0.037);
+    let core = Vec3::new(2., 0.83, 0.21);
+    for (inner, outer, a, b) in [
+        (0., 0.32, core, core),
+        (0.32, 0.73, red, Vec3::new(1., 0.003, 0.019)),
+        (0.73, 1., ink, ink),
+    ] {
+        for j in 0..=32 {
+            let (y, x) = (TAU * j as f32 / 32.).sin_cos();
+            let ray = Vec3::new(x, y, 0.);
+            disc.pair(ray * inner, ray * outer, a, b, 1., 1., j > 0);
+        }
+    }
+    disc
+}
+
+fn laser_pose(
+    eye: &Transform,
+    lens: &PerspectiveProjection,
+    viewport_height: f32,
+    target: Vec3,
+    normal: Option<Vec3>,
+) -> Option<Transform> {
+    let delta = target - eye.translation;
+    let depth = delta.dot(*eye.forward());
+    if depth <= lens.near || viewport_height <= 0. {
+        return None;
+    }
+    let towards = -delta.try_normalize()?;
+    // Stay on the hit plane and compensate foreshortening. Bound the
+    // stretch at grazing angles so the spot never becomes a long streak.
+    let mut n = normal.and_then(Vec3::try_normalize).unwrap_or(towards);
+    if n.dot(towards) < 0. {
+        n = -n;
+    }
+    let side = n.cross(towards).normalize_or(n.any_orthonormal_vector());
+    let up = n.cross(side);
+    let radius = 12. * depth * (lens.fov * 0.5).tan() / viewport_height;
+    let height = radius / n.dot(towards).max(0.13);
+    // Minimal depth separation along the viewing ray keeps the centre
+    // exactly on the projected target and leaves intervening walls opaque.
+    Some(Transform {
+        translation: target + towards * (depth * 0.00025).max(0.001),
+        rotation: Quat::from_mat3(&Mat3::from_cols(side, up, n)),
+        scale: Vec3::new(radius, height, radius),
+    })
+}
+
+fn laser(
+    f: Res<Fleet>,
+    pilot: Res<Pilot>,
+    camera: Single<(&Camera, &Transform, &Projection), With<GlobalCamera>>,
+    mut marker: Single<(&mut Transform, &mut Visibility), (With<Laser>, Without<GlobalCamera>)>,
+) {
+    let (pose, visible) = &mut *marker;
+    let (camera, eye, projection) = *camera;
+    let next = if f.manual_roof() && !f.menu {
+        f.work.aim_body.and_then(|target| {
+            let Projection::Perspective(lens) = projection else {
+                return None;
+            };
+            laser_pose(
+                eye,
+                lens,
+                camera.logical_viewport_size()?.y,
+                pilot.frame.body_to_local(target).as_vec3(),
+                f.work
+                    .aim_normal
+                    .map(|n| pilot.frame.vector_to_local(n).as_vec3()),
+            )
+        })
+    } else {
+        None
+    };
+    if let Some(next) = next {
+        **pose = next;
+        visible.set_if_neq(Visibility::Inherited);
+    } else {
+        visible.set_if_neq(Visibility::Hidden);
+    }
+}
+
 fn confirmed(hit: &Contact) -> bool {
     !hit.front && hit.area.is_finite() && hit.area > 0. && hit.radius.is_finite() && hit.radius > 0.
 }
@@ -226,7 +333,7 @@ impl Strip {
     }
     // A real surface supports an aiming ring, independent of the last
     // thaw receipt. In the air only show a small, soft point at the ray end.
-    fn aim_marker(&mut self, origin: Vec3, end: Vec3, normal: Option<Vec3>, radius: f32) {
+    fn saucer_marker(&mut self, origin: Vec3, end: Vec3, normal: Option<Vec3>, radius: f32) {
         let towards = origin - end;
         let surface = normal.and_then(|n| n.try_normalize());
         let mut n = surface.unwrap_or_else(|| towards.normalize_or(Vec3::Z));
@@ -390,10 +497,7 @@ pub(super) fn effects(
     light.intensity = 0.;
     let (handle, vis) = &mut *layer;
     **vis = Visibility::Hidden;
-    let Some(i) = f
-        .index
-        .filter(|&i| (has_devices(i) || i == UFO) && f.driven && !f.menu)
-    else {
+    let Some(i) = f.index.filter(|&i| i == UFO && f.driven && !f.menu) else {
         return;
     };
     let Some((_, body)) = rig.iter().find(|(rig, _)| rig.0 == i) else {
@@ -430,7 +534,7 @@ pub(super) fn effects(
     if f.work.mode == Mode::Manual && f.altitude <= p.work_altitude_m {
         if let Some(aim) = f.work.aim_body {
             let origin = body.transform_point(Vec3::new(0., p.aux_y_m as f32, p.aux_z_m as f32));
-            fx.aim_marker(
+            fx.saucer_marker(
                 origin,
                 pilot.frame.body_to_local(aim).as_vec3(),
                 f.work
@@ -575,15 +679,39 @@ mod tests {
     }
 
     #[test]
-    fn wall_ring_and_air_marker_stay_at_the_raised_aim() {
+    fn manual_laser_is_filled_opaque_and_keeps_its_projected_size() {
+        let disc = laser_disc();
+        assert!(disc.v.iter().any(|v| *v == [0.; 3]));
+        assert!(disc.c.iter().all(|c| c[3] == 1.));
+        assert!(disc.c.iter().any(|c| c[0] < 0.01));
+        assert!(disc.c.iter().any(|c| c[0] > 1. && c[1] < 0.02));
+        let lens = PerspectiveProjection::default();
+        for distance in [2., 16., 45.] {
+            for height in [720., 1440.] {
+                let target = Vec3::NEG_Z * distance;
+                let n = Vec3::new(0., 0.8, 0.6);
+                let pose =
+                    laser_pose(&Transform::IDENTITY, &lens, height, target, Some(n)).unwrap();
+                let pixels = height / (2. * distance * (lens.fov * 0.5).tan());
+                assert!((pose.scale.x * pixels - 6.).abs() < 0.001);
+                assert!((pose.scale.y * n.z * pixels - 6.).abs() < 0.001);
+                assert!(pose.translation.distance(target) < 0.02);
+                assert!((pose.rotation * Vec3::Z).dot(n) > 0.999);
+            }
+        }
+        assert!(laser_pose(&Transform::IDENTITY, &lens, 720., Vec3::Z, None).is_none());
+    }
+
+    #[test]
+    fn saucer_marker_stays_at_the_raised_aim() {
         let eye = Vec3::new(0., 3., 12.);
         let aim = Vec3::new(0., 8., 1.);
         let mut wall = Strip::default();
-        wall.aim_marker(eye, aim, Some(Vec3::Z), 3.);
+        wall.saucer_marker(eye, aim, Some(Vec3::Z), 3.);
         assert!(wall.v.iter().all(|v| (v[2] - 1.045).abs() < 0.001));
         assert!(wall.v.iter().any(|v| v[1] > 10.9));
         let mut air = Strip::default();
-        air.aim_marker(eye, aim, None, 3.);
+        air.saucer_marker(eye, aim, None, 3.);
         assert!(!air.v.is_empty());
         assert!(
             air.v

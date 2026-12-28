@@ -87,13 +87,14 @@ pub(super) struct Tracker {
     pub camera_clearance: Option<f64>,
     pub goal: Option<DVec3>,
     pub building: bool,
+    pub ground_ready: bool,
     pub site: Option<crate::global_object_frost::ObjectFrostSite>,
-    pub preferred_house: Option<crate::global_decor_stream::DecorId>,
+    pub preferred_object: Option<crate::global_decor_stream::DecorId>,
     pub scan_in: f64,
     pub yaw: f64,
     pub pitch: f64,
     pub sweeping: bool,
-    pub house_cursor: usize,
+    pub object_cursor: usize,
     velocity: bevy::math::DVec2,
     // Points occluded by a nearer wall, roof edge or tree are reconsidered
     // after moving. They must not starve nearby exposed patches.
@@ -186,7 +187,7 @@ impl Tracker {
         {
             self.last_origin = Some(head.pivot);
             self.rejected.clear();
-            self.house_cursor = 0;
+            self.object_cursor = 0;
         }
         self.scan_in = cfg.auto_scan_s;
     }
@@ -199,9 +200,11 @@ impl Tracker {
     ) {
         self.goal = goal;
         self.site = site;
-        self.building = site.is_some();
+        self.building =
+            site.is_some_and(|s| matches!(s.id, crate::global_decor_stream::DecorId::Building(_)));
+        self.ground_ready = site.is_none();
         if let Some(site) = site {
-            self.preferred_house = Some(site.id);
+            self.preferred_object = Some(site.id);
         }
         self.sweeping = goal.is_none();
         if self.sweeping {
@@ -214,8 +217,8 @@ impl Tracker {
         // Only reject a blocked line once the sight actually settled on it.
         self.goal.is_some() && self.error(shot.yaw, shot.pitch).length() < 0.001
     }
-    /// Prefer the open travel lane. Otherwise expand alternately to the
-    /// nearest left and right sectors from the *current* head orientation.
+    /// Clear the nearest reachable ring before the distant lane. Within
+    /// a ring the next sector is chosen by shortest angular distance.
     pub fn ground(
         &self,
         p: &VehicleProfile,
@@ -225,7 +228,7 @@ impl Tracker {
     ) -> Option<DVec3> {
         let r = p.width_m * 0.5;
         let n = (TAU * p.aim_m / r).ceil().clamp(4., 96.) as i32;
-        let start = (-p.front_z_m + p.front_lead_m + r * 0.5).min(p.aim_m);
+        let start = r.min(p.aim_m);
         let steps = ((p.aim_m - start) / r).ceil().min(64.) as usize;
         let sector = TAU / f64::from(n);
         let nearest = (shot.yaw / sector).round() as i32;
@@ -234,25 +237,17 @@ impl Tracker {
         } else {
             -1
         };
-        for sweep in 0..=n {
-            let k = if sweep == 0 {
-                0
-            } else {
+        for j in 0..=steps {
+            let d = (start + j as f64 * r).min(p.aim_m);
+            for sweep in 0..n {
                 let offset = if sweep % 2 == 0 {
-                    sweep / 2
-                } else {
                     -(sweep / 2)
+                } else {
+                    (sweep + 1) / 2
                 };
                 let k = (nearest + side * offset).rem_euclid(n);
-                if k == 0 {
-                    continue;
-                }
-                k
-            };
-            let angle = wrap_yaw(sector * f64::from(k));
-            let dir = bearing(shot.dir, shot.heading, angle);
-            for j in 0..=steps {
-                let d = (start + j as f64 * r).min(p.aim_m);
+                let angle = wrap_yaw(sector * f64::from(k));
+                let dir = bearing(shot.dir, shot.heading, angle);
                 let along = step_dir(
                     head.pivot.normalize(),
                     tangent(dir, head.pivot.normalize()),
@@ -278,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn auto_prefers_the_lane_then_nearby_sides_and_parks_when_clear() {
+    fn auto_clears_nearest_ring_before_distant_lane_then_parks() {
         let cfg = profiles();
         for p in &cfg.tiers[2..=HOVER] {
             let at = DVec3::Y;
@@ -300,6 +295,14 @@ mod tests {
                 .ground(p, head, shot, |d| Some(d * RADIUS))
                 .expect("Spur voraus");
             assert!(first.z < 0. && first.x.abs() < 1e-8);
+            let near = t
+                .ground(p, head, shot, |d| {
+                    let side = d.x.abs() > d.z.abs() && d.x.abs() * RADIUS < p.width_m;
+                    let distant = -d.z * RADIUS > p.width_m;
+                    (side || distant).then_some(d * RADIUS)
+                })
+                .unwrap();
+            assert!(near.x.abs() > near.z.abs());
             for side in [-1., 1.] {
                 shot.yaw = side * 0.72;
                 let found = t

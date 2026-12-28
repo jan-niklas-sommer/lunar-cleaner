@@ -8,11 +8,13 @@ use crate::{
     global_decor_stream::DecorId,
     global_object_frost::{
         GroundWitness, ObjectContactOutcome, ObjectFrostContact, ObjectFrostSite, ObjectSurface,
-        active_geometry, resolve_object_contact,
+        VegetationFrostAttachment, active_geometry, resolve_object_contact,
     },
 };
 use bevy::{ecs::system::SystemState, mesh::VertexAttributeValues};
 
+#[path = "trees.rs"]
+mod trees;
 #[path = "ufo_roofs.rs"]
 mod ufo_roofs;
 
@@ -57,20 +59,20 @@ struct Scene<'a, 'w, 's> {
 #[derive(Clone, Copy, Debug)]
 enum Hit {
     Ground(DVec3, DVec3),
-    Building(ObjectFrostContact),
+    Object(ObjectFrostContact),
     End(DVec3),
 }
 impl Hit {
     fn point(self) -> DVec3 {
         match self {
             Self::Ground(v, _) | Self::End(v) => v,
-            Self::Building(h) => h.live_body_point,
+            Self::Object(h) => h.live_body_point,
         }
     }
     fn normal(self) -> Option<DVec3> {
         match self {
             Self::Ground(_, n) => Some(n),
-            Self::Building(h) => Some(h.body_normal),
+            Self::Object(h) => Some(h.body_normal),
             Self::End(_) => None,
         }
     }
@@ -131,11 +133,13 @@ impl Scene<'_, '_, '_> {
                 }
             }
             ObjectContactOutcome::Object(h)
-                if matches!(h.site.id, DecorId::Building(_))
-                    && h.site.surface == ObjectSurface::BuildingShell
-                    && f64::from(h.distance_m) <= limit =>
+                if matches!(
+                    (h.site.id, h.site.surface),
+                    (DecorId::Building(_), ObjectSurface::BuildingShell)
+                        | (DecorId::Vegetation(_), ObjectSurface::VegetationSnow)
+                ) && f64::from(h.distance_m) <= limit =>
             {
-                Hit::Building(h)
+                Hit::Object(h)
             }
             ObjectContactOutcome::Object(h) => Hit::End(h.live_body_point),
             ObjectContactOutcome::SolidBlocked { distance_m } => {
@@ -149,26 +153,58 @@ impl Scene<'_, '_, '_> {
     /// Take bounded samples of active building shell triangles. The model
     /// transform and mark coordinate survive a terrain origin change. Never
     /// infer snow from model names, a ground grid or an arbitrary house centre.
-    fn building(
-        &self,
-        play: &GlobePlay,
-        p: &VehicleProfile,
-        tracker: &mut Tracker,
-        head: Mount,
-        shot: Shot,
-    ) -> Option<ObjectFrostContact> {
-        let decor = self.world.get_resource::<GlobalDecorBridge>()?.decor();
-        let sources = decor.residents().filter_map(|r| {
-            let id = r.id();
-            if !matches!(id, DecorId::Building(_)) {
-                return None;
-            }
-            let presence = decor.presence(id)?;
-            Some((id, presence.root, presence.active_frost?))
-        });
-        self.pick_building(play, p, tracker, head, shot, sources)
+    fn houses(&self) -> impl Iterator<Item = (DecorId, Entity, Entity)> + '_ {
+        self.world
+            .get_resource::<GlobalDecorBridge>()
+            .into_iter()
+            .flat_map(|bridge| {
+                let decor = bridge.decor();
+                decor.residents().filter_map(move |r| {
+                    let id = r.id();
+                    if !matches!(id, DecorId::Building(_)) {
+                        return None;
+                    }
+                    let presence = decor.presence(id)?;
+                    Some((id, presence.root, presence.active_frost?))
+                })
+            })
     }
 
+    /// The published cap entities are not children of the tree scene.
+    /// Join them by stable id and current source scene. Grasses, reeds and
+    /// small ground cover must never postpone the vehicle's floor pass.
+    fn crowns(&self, caps: &Query<(Entity, &VegetationFrostAttachment)>) -> Vec<Entity> {
+        use crate::global_decor_stream::DecorAnchor;
+        let Some(bridge) = self.world.get_resource::<GlobalDecorBridge>() else {
+            return Vec::new();
+        };
+        let decor = bridge.decor();
+        let trees: BTreeSet<_> = decor
+            .residents()
+            .filter_map(|r| match &r.anchor {
+                DecorAnchor::Vegetation(a)
+                    if matches!(
+                        a.kind,
+                        VegetationKind::Conifer | VegetationKind::Broadleaf | VegetationKind::Birch
+                    ) =>
+                {
+                    Some(r.id())
+                }
+                _ => None,
+            })
+            .collect();
+        caps.iter()
+            .filter_map(|(e, cap)| {
+                (cap.produced_frame == self.frame
+                    && trees.contains(&cap.id)
+                    && decor.presence(cap.id).and_then(|pres| pres.active_main)
+                        == Some(cap.source_scene))
+                .then_some(e)
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
     fn pick_building(
         &self,
         play: &GlobePlay,
@@ -178,6 +214,32 @@ impl Scene<'_, '_, '_> {
         shot: Shot,
         sources: impl Iterator<Item = (DecorId, Entity, Entity)>,
     ) -> Option<ObjectFrostContact> {
+        let points = self.building_points(play, p, tracker, head, sources);
+        self.first_visible(play, p, tracker, head, shot, points)
+    }
+
+    #[cfg(test)]
+    fn pick_tree(
+        &self,
+        play: &GlobePlay,
+        p: &VehicleProfile,
+        tracker: &mut Tracker,
+        head: Mount,
+        shot: Shot,
+        caps: impl Iterator<Item = Entity>,
+    ) -> Option<ObjectFrostContact> {
+        let points = self.tree_points(play, p, head, tracker, caps);
+        self.first_visible(play, p, tracker, head, shot, points)
+    }
+
+    fn building_points(
+        &self,
+        play: &GlobePlay,
+        p: &VehicleProfile,
+        tracker: &Tracker,
+        head: Mount,
+        sources: impl Iterator<Item = (DecorId, Entity, Entity)>,
+    ) -> Vec<(DecorId, DVec3)> {
         let meshes = self.world.resource::<Assets<Mesh>>();
         let mut candidates = Vec::new();
         let mut nodes = Vec::new();
@@ -251,35 +313,64 @@ impl Scene<'_, '_, '_> {
                     if !play.object_marks.coverage_at(&site).is_some_and(|v| v > 0.) {
                         continue;
                     }
-                    let delta = point - head.pivot;
-                    let yaw = delta
-                        .dot(shot.heading.cross(shot.dir))
-                        .atan2(delta.dot(shot.heading));
-                    let turn = wrap_yaw(yaw - shot.yaw).abs();
-                    // Finish the same house in adjacent passes, with a bias
-                    // towards high surfaces. Distance is a secondary cost.
-                    let other = tracker.preferred_house.is_some_and(|old| old != id);
-                    let rise = delta
-                        .dot(shot.dir)
-                        .atan2(delta.reject_from_normalized(shot.dir).length());
-                    let band = (p.width_m * 0.5).atan2(p.aim_m);
-                    let cost = turn - rise + band * (delta.length() / p.aim_m);
-                    candidates.push((other, cost, point));
+                    candidates.push((id, point));
                 }
             }
         }
+        candidates
+    }
+
+    fn first_visible(
+        &self,
+        play: &GlobePlay,
+        p: &VehicleProfile,
+        tracker: &mut Tracker,
+        head: Mount,
+        shot: Shot,
+        points: Vec<(DecorId, DVec3)>,
+    ) -> Option<ObjectFrostContact> {
+        let band = (p.width_m * 0.5).atan2(p.aim_m);
+        let mut candidates: Vec<_> = points
+            .into_iter()
+            .map(|(id, point)| {
+                let delta = point - head.pivot;
+                let yaw = delta
+                    .dot(shot.heading.cross(shot.dir))
+                    .atan2(delta.dot(shot.heading));
+                let turn = wrap_yaw(yaw - shot.yaw).abs();
+                let rise = delta
+                    .dot(shot.dir)
+                    .atan2(delta.reject_from_normalized(shot.dir).length());
+                let cost = turn - rise + band * (delta.length() / p.aim_m);
+                let other = tracker.preferred_object.is_some_and(|last| last != id);
+                (other, cost, point, id)
+            })
+            .collect();
         candidates.sort_unstable_by(|a, b| {
             a.0.cmp(&b.0)
                 .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.3.cmp(&b.3))
                 .then_with(|| a.2.x.total_cmp(&b.2.x))
                 .then_with(|| a.2.z.total_cmp(&b.2.z))
         });
-        // Resume past a blocked cluster on the next scan. A chimney, tree
-        // or ridge can occlude all early samples of the highest roof.
-        let start = std::mem::take(&mut tracker.house_cursor);
+        // Give every house and tree a first look before trying additional
+        // samples behind the same obstruction. Bound work per scan, not
+        // the total number of objects visible to the sensor.
+        let mut seen = BTreeSet::new();
+        let mut rest = Vec::new();
+        candidates.retain(|c| {
+            if seen.insert(c.3) {
+                true
+            } else {
+                rest.push(*c);
+                false
+            }
+        });
+        candidates.extend(rest);
+        let start = std::mem::take(&mut tracker.object_cursor);
         let start = if start < candidates.len() { start } else { 0 };
         let mut tested = Vec::<DVec3>::new();
-        for (index, (_, _, q)) in candidates.into_iter().enumerate().skip(start) {
+        for (index, (_, _, q, _)) in candidates.into_iter().enumerate().skip(start) {
             if tested
                 .iter()
                 .any(|a| a.distance_squared(q) < p.front_y_m.powi(2))
@@ -287,7 +378,7 @@ impl Scene<'_, '_, '_> {
                 continue;
             }
             if tested.len() == 5 {
-                tracker.house_cursor = index;
+                tracker.object_cursor = index;
                 break;
             }
             tested.push(q);
@@ -295,7 +386,9 @@ impl Scene<'_, '_, '_> {
             let Ok(pick) = self.trace(play, head.pivot, d.normalize(), d.length() + SNOW_M) else {
                 continue;
             };
-            if let Hit::Building(h) = pick.hit
+            if let Hit::Object(h) = pick.hit
+                && seen.contains(&h.site.id)
+                && head.within(p, h.live_body_point)
                 && play
                     .object_marks
                     .coverage_at(&h.site)
@@ -327,9 +420,10 @@ impl Scene<'_, '_, '_> {
         tracker: &mut Tracker,
         head: Mount,
         shot: Shot,
+        trees: impl Iterator<Item = Entity>,
     ) {
-        // Lock onto a patch in world space. A higher score elsewhere is never
-        // a reason to interrupt an ongoing slew or a still productive contact.
+        // Keep a productive elevated patch. A ground patch is interruptible:
+        // recheck newly streamed roofs and tree crowns during the whole slew.
         if let Some(q) = tracker.goal {
             if !head.within(p, q) || !Self::fresh_goal(play, tracker) {
                 tracker.finish(profiles);
@@ -339,39 +433,46 @@ impl Scene<'_, '_, '_> {
             if tracker.scan_in > 0. {
                 return;
             }
-            tracker.begin(head, p, profiles);
-            // The real pulse tests occlusion once the gun has turned. While
-            // travelling check the held house is still visible and resident.
             if let Some(site) = tracker.site {
-                if tracker.can_emit(shot, profiles) {
-                    return;
-                }
+                tracker.begin(head, p, profiles);
                 let d = q - head.pivot;
                 if !matches!(
                     self.trace(play, head.pivot, d.normalize(), d.length() + SNOW_M),
-                    Ok(Pick {hit:Hit::Building(h),..}) if h.site.id == site.id
+                    Ok(Pick {hit:Hit::Object(h),..}) if h.site.id == site.id
                 ) {
                     tracker.reject(profiles);
                 }
+                return;
             }
-            return;
         }
         if tracker.scan_in > 0. {
             return;
         }
         tracker.begin(head, p, profiles);
-        let house = self.building(play, p, tracker, head, shot);
-        let goal = house.map(|h| h.live_body_point).or_else(|| {
-            tracker.ground(p, head, shot, |dir| {
-                if play.frost.frost_at(dir)? == 0 {
-                    return None;
-                }
-                let s = self.view.terrain.sample(dir)?;
-                (s.water != terrain::WaterKind::Lake)
-                    .then(|| drive::surface(self.view, &play.frost, dir))
-            })
+        let mut points = self.building_points(play, p, tracker, head, self.houses());
+        points.extend(self.tree_points(play, p, head, tracker, trees));
+        if let Some(hit) = self.first_visible(play, p, tracker, head, shot, points) {
+            tracker.select(Some(hit.live_body_point), Some(hit.site), head, shot);
+            return;
+        }
+        // A bounded scan may still have untested patches behind a blocked
+        // group. Don't start a floor pass until the search has run to the end.
+        if tracker.object_cursor != 0 && !tracker.ground_ready {
+            tracker.sweeping = true;
+            return;
+        }
+        if tracker.goal.is_some() {
+            return;
+        }
+        let goal = tracker.ground(p, head, shot, |dir| {
+            if play.frost.frost_at(dir)? == 0 {
+                return None;
+            }
+            let s = self.view.terrain.sample(dir)?;
+            (s.water != terrain::WaterKind::Lake)
+                .then(|| drive::surface(self.view, &play.frost, dir))
         });
-        tracker.select(goal, house.map(|h| h.site), head, shot);
+        tracker.select(goal, None, head, shot);
     }
 
     fn emit(
@@ -385,7 +486,7 @@ impl Scene<'_, '_, '_> {
     ) -> Result<Option<Contact>, String> {
         match pick.hit {
             Hit::Ground(point, _) => ground(play, stream, front, point.normalize(), radius, limit),
-            Hit::Building(h) => {
+            Hit::Object(h) => {
                 // A dried roof is still an occluder. Never fall through to
                 // the terrain, pay the wallet or fabricate an impact cloud.
                 if !play
@@ -467,7 +568,7 @@ impl Scene<'_, '_, '_> {
         let reach = lens.distance(ground) + SNOW_M;
         let axis = self.trace(play, lens, -at.dir, reach)?;
         work.aim_body = match axis.hit {
-            Hit::Building(h) => Some(h.live_body_point),
+            Hit::Object(h) => Some(h.live_body_point),
             Hit::End(point) if point.distance(lens) < ground.distance(lens) => Some(point),
             _ => None,
         };
@@ -477,13 +578,13 @@ impl Scene<'_, '_, '_> {
                 .coverage_at(&h.site)
                 .is_some_and(|x| x > 0.)
         };
-        roofs.retain(|q| matches!(q.hit, Hit::Building(h) if snowy(&h)));
+        roofs.retain(|q| matches!(q.hit, Hit::Object(h) if snowy(&h)));
         // A direct hit wins over the lateral sample of the same building.
         // On the next pass a different, still covered part can be selected.
-        if let Hit::Building(h) = axis.hit
+        if let Hit::Object(h) = axis.hit
             && snowy(&h)
         {
-            roofs.retain(|q| !matches!(q.hit,Hit::Building(k) if k.site.id == h.site.id));
+            roofs.retain(|q| !matches!(q.hit,Hit::Object(k) if k.site.id == h.site.id));
             roofs.push(axis);
         }
         let terrain = matches!(axis.hit, Hit::Ground(..));
@@ -530,6 +631,7 @@ impl Scene<'_, '_, '_> {
         play: &mut GlobePlay,
         stream: &GlobalStreamRender,
         frame: LocalFrame,
+        caps: &Query<(Entity, &'static VegetationFrostAttachment)>,
     ) -> Result<(), String> {
         let i = f.index.unwrap();
         let p = &f.profiles.tiers[i];
@@ -541,7 +643,20 @@ impl Scene<'_, '_, '_> {
             Mount::new(f, self.view, frame, &play.frost)
         };
         if i != UFO && f.work.mode == Mode::Auto {
-            self.seek(play, &f.profiles, p, &mut f.work.tracker, head, shot);
+            let trees = if f.work.tracker.site.is_none() && f.work.tracker.scan_in <= 0. {
+                self.crowns(caps)
+            } else {
+                Vec::new()
+            };
+            self.seek(
+                play,
+                &f.profiles,
+                p,
+                &mut f.work.tracker,
+                head,
+                shot,
+                trees.into_iter(),
+            );
         }
         let mut current = None;
         let mut fixed = None;
@@ -554,6 +669,8 @@ impl Scene<'_, '_, '_> {
                 self.saucer_pulse(play, stream, &mut f.work, &f.profiles, at, lens, roofs)?;
             } else {
                 let auto = f.work.mode == Mode::Auto;
+                let ground_ready = !auto || f.work.tracker.ground_ready;
+                let locked = f.work.tracker.site.map(|s| s.id);
                 let allowed = !auto || f.work.tracker.can_emit(at, &f.profiles);
                 let mut fired = false;
                 f.work.pulse(
@@ -562,7 +679,7 @@ impl Scene<'_, '_, '_> {
                     at.heading,
                     f.profiles.pulse_s,
                     |front, _, radius, limit| {
-                        if !front && !allowed {
+                        if front && !ground_ready || !front && !allowed {
                             return Ok(None);
                         }
                         let pick = if front {
@@ -576,6 +693,15 @@ impl Scene<'_, '_, '_> {
                             } else if at.yaw == shot.yaw && at.pitch == shot.pitch {
                                 current = Some(pick.hit);
                             }
+                        }
+                        // A shot through a gap in a crown may hit the floor
+                        // before the damped head is exactly aligned. Never
+                        // give that floor any heat while tracking an object.
+                        if auto
+                            && let Some(id) = locked
+                            && !matches!(pick.hit, Hit::Object(h) if h.site.id==id)
+                        {
+                            return Ok(None);
                         }
                         let result = self.emit(play, stream, pick, front, radius, limit)?;
                         if !front {
@@ -622,14 +748,15 @@ impl Scene<'_, '_, '_> {
         };
         f.work.aim_body = Some(hit.point());
         f.work.aim_normal = hit.normal();
-        f.work.front_body = if f.work.active {
-            Some(match fixed {
-                Some(point) => point,
-                None => self.front(play, p, head, shot)?.hit.point(),
-            })
-        } else {
-            None
-        };
+        f.work.front_body =
+            if f.work.active && (f.work.mode != Mode::Auto || f.work.tracker.ground_ready) {
+                Some(match fixed {
+                    Some(point) => point,
+                    None => self.front(play, p, head, shot)?.hit.point(),
+                })
+            } else {
+                None
+            };
         if f.manual_roof() && !f.cockpit {
             let horizontal = target::bearing(shot.dir, shot.heading, shot.yaw);
             let offset = -horizontal + shot.dir * (0.18 + (-shot.pitch).max(0.).tan());
@@ -670,7 +797,13 @@ fn ground(
     Ok(Some(hit))
 }
 
-fn dispatch(world: &mut World, contacts: &mut SystemState<SceneContactQuery>) {
+fn dispatch(
+    world: &mut World,
+    contacts: &mut SystemState<(
+        SceneContactQuery,
+        Query<(Entity, &'static VegetationFrostAttachment)>,
+    )>,
+) {
     if !world.resource::<Fleet>().driven {
         return;
     }
@@ -683,7 +816,7 @@ fn dispatch(world: &mut World, contacts: &mut SystemState<SceneContactQuery>) {
         world.resource_scope(|world, mut play: Mut<GlobePlay>| {
             let frame = world.resource::<Pilot>().frame;
             let result = {
-                let scene = contacts.get(world).expect("Fahrzeug-Sichtprüfung");
+                let (scene, caps) = contacts.get(world).expect("Fahrzeug-Sichtprüfung");
                 let Some(published) = play.object_scene_frame else {
                     f.work.stop();
                     return;
@@ -694,7 +827,13 @@ fn dispatch(world: &mut World, contacts: &mut SystemState<SceneContactQuery>) {
                     frame: published,
                     view: world.resource::<WorldView>(),
                 };
-                query.update(f, &mut play, world.resource::<GlobalStreamRender>(), frame)
+                query.update(
+                    f,
+                    &mut play,
+                    world.resource::<GlobalStreamRender>(),
+                    frame,
+                    &caps,
+                )
             };
             if let Err(e) = result {
                 // Incomplete scene evidence must never heat the floor behind
@@ -720,3 +859,7 @@ fn dispatch(world: &mut World, contacts: &mut SystemState<SceneContactQuery>) {
 #[cfg(test)]
 #[path = "houses_test.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "trees_test.rs"]
+mod tree_tests;

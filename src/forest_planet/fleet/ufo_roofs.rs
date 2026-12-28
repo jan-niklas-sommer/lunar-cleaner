@@ -241,7 +241,7 @@ impl Scene<'_, '_, '_> {
                     }
                 };
                 match pick.hit {
-                    Hit::Building(h) if h.site.id == id && h.geometry.root == building => {
+                    Hit::Object(h) if h.site.id == id && h.geometry.root == building => {
                         best = Some(pick);
                         if play
                             .object_marks
@@ -252,7 +252,7 @@ impl Scene<'_, '_, '_> {
                         }
                         // A bare roof still blocks the underlying ground.
                     }
-                    Hit::Building(h) => {
+                    Hit::Object(h) => {
                         // A different roof is considered in its own pass.
                         pick.hit = Hit::End(h.live_body_point);
                         best.get_or_insert(pick);

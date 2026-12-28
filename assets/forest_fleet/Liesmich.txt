@@ -17,15 +17,16 @@ Leertaste und linke Strg-Taste steuern die Flughöhe.
 Die Cessna braucht zum Abheben Anlauf. Bei wenig Tempo sinkt sie.
 Bei den Fahrzeugen 3 bis 5 schaltet M von Aus auf Auto, weiter auf Manuell und zurück auf Aus.
 X schaltet die Wärme direkt aus.
-Bei Unimog und Hovercraft sucht die Automatik zuerst erreichbaren Schnee
-und Eis an Häusern. Auf der Fahrspur prüft sie den Bereich voraus. Ist er
-frei, sucht das Dachgerät rund um das Fahrzeug weiter. Die Kamera bleibt
+Bei Unimog und Hovercraft haben verschneite Dächer und Bäume Vorrang.
+Die Front pausiert dabei. Erst wenn keine erreichbaren Stellen mehr
+übrig sind, räumen die Geräte den Boden rundherum. Die Kamera bleibt
 bei dir. Das Gerät arbeitet eine Stelle nach der anderen ab, schwenkt bei
 größeren Wechseln ohne Dachstrahl und bleibt bei leerer Umgebung ruhig.
 
 In Manuell drehst du die Kamera mit Maus oder Pfeiltasten frei um das
 Fahrzeug. Die Dachkanone folgt deinem Blick, auch nach oben zu den Dächern.
-Zum Heizen die linke Maustaste halten. C richtet die Sicht wieder nach
+Der kleine rote Punkt markiert das Strahlziel. Zum Heizen die linke
+Maustaste halten. C richtet die Sicht wieder nach
 vorn, V schaltet zwischen Außenansicht und Zieloptik um. Die Frontkanone
 heizt mit breitem Fächer immer in Fahrtrichtung. X schaltet beide Geräte aus.
 Das UFO heizt senkrecht unter der Linse. Bei den Transportfahrzeugen, im
