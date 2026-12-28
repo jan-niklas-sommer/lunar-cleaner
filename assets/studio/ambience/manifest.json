@@ -2,31 +2,33 @@
   "schema": 1,
   "license": "CC0-1.0, insofar as own project-generated rights exist",
   "source": "tools/studio/ambience/generate.py",
-  "generator_sha256": "88c656757e541633facf67d679cf88d6055877aa2ae90c7f8dcc531a36e96841",
+  "generator_sha256": "54b1be3abaed6c752e8c96e93d107d54f9187cd976a887d8140a90a1954e5ce9",
   "sample_rate_hz": 48000,
   "channels": 1,
   "bits": 16,
-  "numpy": "2.5.2",
+  "numpy": "2.5.5",
+  "field_index_sha256": "1625ac3e16e94d2681969c5ddcca61025dfee860a640bd5ed94b7ebb635750e8",
+  "field_dsp_sha256": "c0813f7d52053eed5ae9c5e8030a7b153ac232aafd7c2724ec78950d3db460b8",
   "project_sources": [
     {
       "asset": "audio/world/wind.wav",
-      "sha256": "ee90d872d36b0a809b790096178cd6e20fcacdd761eee64d0f708fc967ff48aa"
+      "sha256": "a55a691005dc39e7d274ad787a519e170c59247dff26a1f5d705f04318730693"
     },
     {
       "asset": "audio/ice_layers/forest_wind.wav",
-      "sha256": "8b4a2947e270c87d4e6d5c7ea85ab0f95c0015f828ca7c9bbf470625ab24e8c6"
+      "sha256": "f434072678aac6654d5fdb3a762658d13ba0d93f4ac491ccf116f18a9d6582b9"
     },
     {
       "asset": "audio/ice_layers/forest_call_0.wav",
-      "sha256": "492d0ec6aeb36cd244be3c81da94d65953140cbe99031c739d18925662e2dba8"
+      "sha256": "005468f16445d8419fa9932d49d99502a6c9d57c19d8b8b998c601afd3ebe3ca"
     },
     {
       "asset": "audio/ice_layers/forest_call_1.wav",
-      "sha256": "fe0d552deb79679d490475e65cd8abcbbfdc2d8a5387f047a910190b788e1363"
+      "sha256": "1baee17ea290a08aea7cf9281c23cd2da70de2be4cec97b75e44aae0ea7d7b1e"
     },
     {
       "asset": "audio/ice_layers/forest_call_2.wav",
-      "sha256": "259cb1617b781912fddaa282f1d834b3dd3705d017da7b02d109a04f7f1b6a9f"
+      "sha256": "b7e55a89a6a44555f10599b215ee3a6d8e24239604d5c6b6bee7ef8e0eb0b5d4"
     }
   ],
   "layers": [
@@ -36,12 +38,12 @@
       "seconds": 18.0,
       "loop_start_frame": 0,
       "loop_end_frame": 864000,
-      "rms_dbFS": -18.252,
-      "peak_dbFS": -5.216,
-      "seam_absolute_delta": 0.0001220703125,
-      "seam_delta_percentile": 0.8105333455247055,
-      "nonzero_samples": 863894,
-      "sha256": "81e63e7a966139fcb6d5d5f22c6b8c47f6399ed5f436a7292685d766a1b8c59d"
+      "rms_dbFS": -18.251,
+      "peak_dbFS": -5.581,
+      "seam_absolute_delta": 6.103515625e-05,
+      "seam_delta_percentile": 0.5486117460784098,
+      "nonzero_samples": 863905,
+      "sha256": "c7be0a60468bbe76d38c80922d1927049b8ce631d21c417887608f91388fb5da"
     },
     {
       "file": "hangar_air.wav",
@@ -49,12 +51,12 @@
       "seconds": 16.0,
       "loop_start_frame": 0,
       "loop_end_frame": 768000,
-      "rms_dbFS": -20.531,
-      "peak_dbFS": -8.065,
-      "seam_absolute_delta": 0.0,
-      "seam_delta_percentile": 0.5815111738426743,
-      "nonzero_samples": 767912,
-      "sha256": "d4a7ced6342d38f288e13ebf6bb7bad1136f8166ebde358b80e0b21e04396688"
+      "rms_dbFS": -20.522,
+      "peak_dbFS": -9.128,
+      "seam_absolute_delta": 3.0517578125e-05,
+      "seam_delta_percentile": 1.57890830587019,
+      "nonzero_samples": 767897,
+      "sha256": "cbafc83f899e153d903650c0c2818691425aa2f134edb336ff1f7b70e2f8a1ed"
     },
     {
       "file": "released_forest.wav",
@@ -62,12 +64,12 @@
       "seconds": 19.11466666666667,
       "loop_start_frame": 0,
       "loop_end_frame": 917504,
-      "rms_dbFS": -17.499,
-      "peak_dbFS": -4.359,
-      "seam_absolute_delta": 0.000701904296875,
-      "seam_delta_percentile": 2.1882217278853586,
-      "nonzero_samples": 917417,
-      "sha256": "cdef2daff6b73a04237e4a5f9ba6a1f24a84fba25af2c65098ed1a0ac0923ea0"
+      "rms_dbFS": -17.45,
+      "peak_dbFS": -5.651,
+      "seam_absolute_delta": 6.103515625e-05,
+      "seam_delta_percentile": 0.22604830719899555,
+      "nonzero_samples": 917434,
+      "sha256": "f7a8252bc728836374a2fb24769b80f23dd533e3390d5fe78c3293e2eab411cf"
     },
     {
       "file": "ice_storm.wav",
@@ -75,12 +77,12 @@
       "seconds": 22.0,
       "loop_start_frame": 0,
       "loop_end_frame": 1056000,
-      "rms_dbFS": -15.099,
-      "peak_dbFS": -3.102,
-      "seam_absolute_delta": 0.000518798828125,
-      "seam_delta_percentile": 1.3053989634459882,
-      "nonzero_samples": 1055906,
-      "sha256": "59d5fa93c09ff670ff4589396fa66ad59c06b688e3d2a237d42c394855b3b5d6"
+      "rms_dbFS": -15.029,
+      "peak_dbFS": -3.516,
+      "seam_absolute_delta": 0.00103759765625,
+      "seam_delta_percentile": 3.8052119367537283,
+      "nonzero_samples": 1055939,
+      "sha256": "a5308302f1654a17fa652d57d650f600636277c2a7ae821b64d10750ac878712"
     }
   ]
 }

@@ -1,14 +1,14 @@
 Offline-Hörproben (nicht Spielmitschnitt, synthetische Fahrkurven)
-g_klasse: 7.00 s, RMS=0.1000, Peak=0.7234, Python-Render 4.65 s
-unimog: 7.00 s, RMS=0.0776, Peak=0.8800, Python-Render 4.71 s
-cessna: 7.00 s, RMS=0.0856, Peak=0.8800, Python-Render 4.54 s
-hovercraft: 7.00 s, RMS=0.0858, Peak=0.8800, Python-Render 4.57 s
-raumschiff: 7.00 s, RMS=0.1000, Peak=0.5770, Python-Render 3.61 s
-volle_szene: 7.00 s, RMS=0.1000, Peak=0.7516, Python-Render 19.15 s
-Gemeinsamer RMS-Zielpegel: 0.07760 (nicht LUFS, keine Gehörkalibrierung)
-g_klasse: RMS=0.07760, Peak=0.56140
-unimog: RMS=0.07760, Peak=0.87994
-cessna: RMS=0.07760, Peak=0.79745
-hovercraft: RMS=0.07760, Peak=0.79581
-raumschiff: RMS=0.07760, Peak=0.44775
-volle_szene: RMS=0.07760, Peak=0.58328
+g_klasse: 7.00 s, RMS=0.1000, Peak=0.6766, Python-Render 2.58 s
+unimog: 7.00 s, RMS=0.0895, Peak=0.8800, Python-Render 2.82 s
+cessna: 7.00 s, RMS=0.0728, Peak=0.8800, Python-Render 2.80 s
+hovercraft: 7.00 s, RMS=0.0856, Peak=0.8800, Python-Render 2.62 s
+raumschiff: 7.00 s, RMS=0.1000, Peak=0.7763, Python-Render 2.06 s
+volle_szene: 7.00 s, RMS=0.1000, Peak=0.7299, Python-Render 16.95 s
+Gemeinsamer RMS-Zielpegel: 0.07278 (nicht LUFS, keine Gehörkalibrierung)
+g_klasse: RMS=0.07278, Peak=0.49249
+unimog: RMS=0.07278, Peak=0.71591
+cessna: RMS=0.07278, Peak=0.87994
+hovercraft: RMS=0.07278, Peak=0.74796
+raumschiff: RMS=0.07278, Peak=0.56497
+volle_szene: RMS=0.07278, Peak=0.53122

@@ -1,0 +1,4 @@
+# Lossless audio banks and the generated offline index. See tools/audio/foley_gallery.*.
+media/*.js binary linguist-generated=true
+index.html -diff text eol=lf linguist-generated=true
+spiel.json text eol=lf
