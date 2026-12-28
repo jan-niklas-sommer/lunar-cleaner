@@ -383,6 +383,14 @@
       "text": "19:30 UTC Beta bestätigt. f526f26c mit 134 Tests und neuer Wasserfarbe nativ geprüft inkl. 34 Pulse, Kauf, Hütte und Restore; Assets 687 bestätigt. Belege 3afacc14. Separater Eisabschluss nur nach Nachweis, kein Warten darauf. E260-263-3D läuft unabhängig.",
       "commit": "3afacc14",
       "at": "2026-12-28T19:13:09+00:00"
+    },
+    {
+      "id": "doti-c5a02956114c",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Beta-Materialcode vollständig integriert auf Main 52ecab7d. faa616bf statische Maske am Eis nach signierter Höhe, KEINE Änderung an Kontur, Regionen, Geometrie, Save oder Physik. 135 lokale Tests, 45 neue native Aufnahmen mit geschlossenem Ufer und identischer aufgetauter Bootspartie. Dokumentiert 9ddc01b2. preview_ground.rs frei. Auch fa0d4803 Kugel lokal nativ geprüft, 42,755 m, Kauf und Duplikatprüfung grün. 3D-Werkzeuge separates Team. Es folgen nur Belege und Materialaudit ohne reguläre Gameplayänderung.",
+      "commit": "52ecab7d",
+      "at": "2026-12-28T19:18:33+00:00"
     }
   ],
   "claims": [
@@ -1028,17 +1036,6 @@
       "updated": "2026-12-28T17:12:59+00:00"
     },
     {
-      "task": "E258-SPHERE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E258.md",
-        "tickets/E258.md"
-      ],
-      "note": "Eigene Abnahme und Dokumentation, globale Beispiel- und lokale Layoutdatei frei.",
-      "updated": "2026-12-28T17:48:33+00:00"
-    },
-    {
       "task": "E259-SPHERE",
       "slot": 3,
       "state": "working",
@@ -1072,16 +1069,6 @@
       ],
       "note": "Lasse beauftragt 3D-Werkzeuge mit Aufprall und reinem Funkenschlag für heutigen Betatest. Punkt/Normale rein visuell aus gleichem Erstkontakt mit rückwärtskompatibler API freigegeben.",
       "updated": "2026-12-28T19:09:13+00:00"
-    },
-    {
-      "task": "E258-EIS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_ground.rs"
-      ],
-      "note": "Freigegeben via kernteam-8251f9346703. Nur statischer Eis-/Ufersaum im lokalen Material, keine Änderung der Mikro-Kontur, des Erdbodens, Gameplay oder Regionen. Nur nach nativem Vergleich. Fallback f526f26c.",
-      "updated": "2026-12-28T19:13:08+00:00"
     }
   ],
   "acks": [
@@ -1119,5 +1106,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:13:09+00:00"
+  "reported_at": "2026-12-28T19:18:33+00:00"
 }
