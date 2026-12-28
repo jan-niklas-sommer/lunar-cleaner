@@ -51,7 +51,8 @@ pub(super) fn install(app: &mut App) {
     let sequence = match route.as_str() {
         "style" => vec![0, 2, 8, 9, 13],
         "day" | "dusk" => (0..IDS.len()).collect(),
-        "listen" | "bench_hit" => (0..10).collect(),
+        "listen" | "film" | "bench_hit" | "switch" => (0..10).collect(),
+        "shade" => (0..4).collect(),
         "bench" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
         "shore" | "slope" | "wall" => vec![0, 2, 6, 8, 9],
         _ => panic!("Unknown FOREST_TOOL_REVIEW {route}"),
@@ -59,10 +60,23 @@ pub(super) fn install(app: &mut App) {
     if route.starts_with("bench") {
         app.add_plugins(timer::MetricsGpuTimer);
     }
-    if route != "listen" {
+    if !matches!(route.as_str(), "listen" | "film") {
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
             1. / 30.,
         )));
+    }
+    if route == "bench_hit" {
+        app.init_resource::<GroundWindow>().add_systems(
+            Update,
+            (
+                before_ground
+                    .after(crate::warm)
+                    .before(crate::preview_ground::update_ground),
+                after_ground
+                    .after(crate::preview_ground::update_ground)
+                    .before(crate::update_hud),
+            ),
+        );
     }
     app.insert_resource(Review {
         holding: false,
@@ -75,6 +89,22 @@ pub(super) fn install(app: &mut App) {
     .add_systems(Update, drive.after(crate::control).before(crate::warm))
     .add_systems(Last, capture)
     .add_systems(PostUpdate, hide_gameplay_hud_during_pose_samples);
+}
+
+// This interval includes scheduling and any parallel work in the update
+// chain. It is not a CPU profiler sample or an isolated function timer.
+#[derive(Resource, Default)]
+struct GroundWindow(Option<Instant>);
+
+fn before_ground(mut window: ResMut<GroundWindow>) {
+    window.0 = Some(Instant::now());
+}
+
+fn after_ground(window: Res<GroundWindow>, review: Res<Review>) {
+    if let Some((id, _)) = review.shot() {
+        let ms = window.0.unwrap().elapsed().as_secs_f64() * 1000.;
+        println!("VFX_GROUND {} {} {ms:.4}", review.tick, IDS[id]);
+    }
 }
 
 // These four tools cannot be selected in this slice. Keep the actual
@@ -112,8 +142,14 @@ fn drive(
     control.capture = true;
     control.delay = 0.;
     let bench = review.route == "bench";
-    let miss = (31..43).contains(&t) || bench;
-    review.holding = tool.supported && ((7..23).contains(&t) || miss);
+    let switching = review.route == "switch";
+    let miss = bench
+        || if switching {
+            (14..26).contains(&t)
+        } else {
+            (31..43).contains(&t)
+        };
+    review.holding = tool.supported && (switching || (7..23).contains(&t) || miss);
     let mut at = Vec2::new(0., 20.);
     match review.route.as_str() {
         "dusk" => {
@@ -128,7 +164,8 @@ fn drive(
                 .unwrap();
             at = wet + Vec2::X * 2.;
         }
-        "slope" => at = Vec2::new(-31., 7.),
+        "shade" => at = Vec2::new(-3.1, 21.3),
+        "slope" => at = Vec2::new(-91., -15.),
         "wall" => {
             let (outside, inside) =
                 crate::preview_layout::cabin_route("villages/haeuser/huette_foerster").unwrap();
@@ -166,7 +203,21 @@ fn drive(
         let stride = if id >= 7 { 0.36 } else { 0.09 };
         at.y += (t.clamp(7, 22) - 7) as f32 * stride;
     }
+    if switching && !miss && t >= 26 {
+        at.y -= 2.;
+    }
     let base = patch.height(at.x, at.y);
+    if t == 0 && review.route == "slope" {
+        let dx = patch.height(at.x + 0.5, at.y) - patch.height(at.x - 0.5, at.y);
+        let dz = patch.height(at.x, at.y + 0.5) - patch.height(at.x, at.y - 0.5);
+        println!(
+            "VFX_SLOPE {} x={} z={} grade={:.4}",
+            tool.id,
+            at.x,
+            at.y,
+            dx.hypot(dz)
+        );
+    }
     let focus = Vec3::new(at.x, base + 0.15, at.y);
     let depth = tool.reach_m.min(6.) * 0.78;
     let h = if id < 4 {
@@ -180,7 +231,8 @@ fn drive(
         Vec3::new(at.x, base + h, at.y + depth * 0.82)
     };
     **eye = if miss || !tool.supported {
-        Transform::from_xyz(at.x, base + 1.68, at.y).looking_to(
+        let height = if switching { crate::CROUCH_EYE } else { 1.68 };
+        Transform::from_xyz(at.x, base + height, at.y).looking_to(
             Vec3::new(0., if tool.supported { 0.24 } else { -0.14 }, -1.),
             Vec3::Y,
         )
@@ -194,7 +246,7 @@ fn drive(
 pub(super) fn samples(
     review: Option<Res<Review>>,
     mut frame: ResMut<Frame>,
-    mut extra: ResMut<Extra>,
+    extra: Option<ResMut<Extra>>,
 ) {
     let Some((id, t)) = review.as_ref().and_then(|r| r.shot()) else {
         return;
@@ -208,6 +260,7 @@ pub(super) fn samples(
     frame.equipped = true;
     frame.active = (7..32).contains(&t);
     frame.age = t.saturating_sub(7) as f32 / 30.;
+    let Some(mut extra) = extra else { return };
     let f = frame.age;
     let alpha = ((t as f32 - 6.) / 4.).clamp(0., 1.) * ((38. - t as f32) / 8.).clamp(0., 1.);
     // A lateral presentation pass in camera space. Only a turntable:
@@ -268,19 +321,39 @@ fn capture(
                 review.tick,
                 elapsed.as_secs_f64() * 1000.
             );
-        } else if review.route == "listen" {
+        } else if matches!(review.route.as_str(), "listen" | "film") {
             info!(
                 "TOOL_MIX_FRAME tool={name} revision={} frame={} active={active} tick={t} aim={:?}",
                 patch.revision,
                 time.elapsed_secs_f64(),
                 state.tool_aim
             );
-        } else if (review.route == "style" && t % 2 == 0)
+            if review.route == "film" {
+                let dir = proof.directory.as_ref().unwrap();
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(dir.join(format!("{id:02}-{name}-{t:02}.png"))));
+            }
+        } else if (review.route == "switch"
+            && matches!(t, 0 | 1 | 2 | 3 | 14 | 25 | 26 | 27 | 44 | 47))
+            || (review.route == "style" && t % 2 == 0)
             || matches!(
                 t,
                 4 | 7 | 9 | 12 | 15 | 19 | 22 | 24 | 28 | 32 | 36 | 41 | 46
             )
         {
+            if review.route == "switch" {
+                assert_eq!(f.id, name);
+                let count = tips.0.iter().flatten().count();
+                assert_eq!(
+                    count,
+                    if id == 6 { 2 } else { 1 },
+                    "stale or absent rig on switch to {name}"
+                );
+                if state.tool_receipt && !slots.is_empty() {
+                    assert!(active > 0, "missing local effect for {name}");
+                }
+            }
             let dir = proof.directory.as_ref().unwrap();
             println!(
                 "VFX_VIEW {name} {t} aim={:?} active={active} outlets={} opacity={:.3} revision={} area={:.9} balance={:.9}",

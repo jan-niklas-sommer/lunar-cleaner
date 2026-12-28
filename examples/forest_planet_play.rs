@@ -249,7 +249,7 @@ struct MeltFrames {
     steam_mat: Handle<StandardMaterial>,
     splash_mat: Handle<StandardMaterial>,
 }
-#[derive(Component)]
+#[derive(Component, Default)]
 struct MeltParticle {
     age: f32,
     origin: Vec3,
@@ -259,6 +259,7 @@ struct MeltParticle {
 #[derive(Resource, Default)]
 struct Control {
     tool_aim: tool_vfx::Aim,
+    tool_receipt: bool,
     capture: bool,
     delay: f32,
     warm_elapsed: f32,
@@ -423,8 +424,9 @@ fn main() -> AppExit {
                         } else {
                             (1440, 900).into()
                         },
-                        present_mode: if review || std::env::var("FOREST_TOOL_REVIEW")
-                            .is_ok_and(|route| route.starts_with("bench"))
+                        present_mode: if review
+                            || std::env::var("FOREST_TOOL_REVIEW")
+                                .is_ok_and(|route| route.starts_with("bench"))
                         {
                             PresentMode::AutoNoVsync
                         } else {
@@ -482,6 +484,7 @@ fn setup(
     root: Res<PreviewAssetRoot>,
     mut clips: ResMut<Assets<pcm::PcmClip>>,
     economy: Res<ForestEconomy>,
+    melt_budget: Res<tool_vfx::MeltBudget>,
 ) {
     let cover =
         preview_layout::spawn_layout(&mut commands, &assets, &mut meshes, &mut materials, &patch);
@@ -496,7 +499,18 @@ fn setup(
         &patch,
     );
 
-    commands.insert_resource(melt_frames(&assets, &mut meshes, &mut materials));
+    let frames = melt_frames(&assets, &mut meshes, &mut materials);
+    for _ in 0..melt_budget.0 {
+        commands.spawn((
+            MeltParticle::default(),
+            Visibility::Hidden,
+            Mesh3d(frames.steam[0].clone()),
+            MeshMaterial3d(frames.steam_mat.clone()),
+            bevy::light::NotShadowCaster,
+            bevy::light::NotShadowReceiver,
+        ));
+    }
+    commands.insert_resource(frames);
     commands.spawn((
         Camera3d::default(),
         Transform::from_xyz(0., patch.height(0., 20.) + EYE, 20.),
@@ -773,6 +787,7 @@ fn warm(
         return;
     }
     state.tool_aim = tool_vfx::Aim::Idle;
+    state.tool_receipt = false;
     let t = economy.selected();
     let reach = t.reach_m;
     let pulse_budget = t.area_per_s * t.pulse_s as f64;
@@ -780,8 +795,12 @@ fn warm(
     state.radius = t
         .width_m
         .map_or(visual_radius, |w| visual_radius.max(w * 0.5));
-    let held = state.capture && state.delay <= 0. && !shop.open
-        && review.as_ref().map_or_else(|| mouse.pressed(MouseButton::Left), |r| r.holding);
+    let held = state.capture
+        && state.delay <= 0.
+        && !shop.open
+        && review
+            .as_ref()
+            .map_or_else(|| mouse.pressed(MouseButton::Left), |r| r.holding);
     let debug = review.is_none()
         && state.capture
         && !shop.open
@@ -868,6 +887,7 @@ fn warm(
                 // Current preview projects the local footprint in XZ; fully
                 // independent stacked-height frost remains a later gate.
                 let area = patch.heat_budget(point, pulse.radius_m, pulse.budget_m2);
+                state.tool_receipt |= area > 0.;
                 economy.record_area(area);
                 if area > 0.
                     && let Some(id) = state.local_surface
@@ -956,6 +976,9 @@ fn sound(
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
     let index = economy.selected_index();
     let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision);
+    if state.tool_receipt {
+        heat.confirm_local_pulse(patch.revision);
+    }
     let gain = 0.12;
     let cue_decision = heat.tick(
         &mut commands,
@@ -978,10 +1001,12 @@ fn sound(
             && tool.id == "feuerzeug"
         {
             *ignition = Some(
-                commands.spawn((
-                    AudioPlayer(audio.ignite.clone()),
-                    PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)),
-                )).id(),
+                commands
+                    .spawn((
+                        AudioPlayer(audio.ignite.clone()),
+                        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)),
+                    ))
+                    .id(),
             );
         }
         contact.started(
@@ -995,7 +1020,9 @@ fn sound(
     if cue_decision.play.is_some() {
         info!(
             "TOOL_CUE_FRAME tool={} revision={} frame={}",
-            tool.id, patch.revision, time.elapsed_secs_f64()
+            tool.id,
+            patch.revision,
+            time.elapsed_secs_f64()
         );
     }
 }
@@ -1039,18 +1066,43 @@ fn melt_frames(
         splash_mat: mat("forest/claude/effekte/schmelzspritzer.png"),
     }
 }
+impl MeltParticle {
+    // Apply the authored scale and facing on the first frame too. An
+    // identity transform would briefly show a metre-wide puff on a tiny hit.
+    fn pose(&self, eye: Vec3) -> Transform {
+        let rise = self.age * self.size * if self.steam { 0.58 } else { 0.12 };
+        let origin = self.origin + Vec3::Y * rise;
+        let d = eye - origin;
+        let size = self.size
+            * if self.steam {
+                1.0 + self.age * 0.24
+            } else {
+                1.0
+            };
+        Transform::from_translation(origin)
+            .with_rotation(Quat::from_rotation_y(d.x.atan2(d.z)))
+            .with_scale(Vec3::splat(size))
+    }
+}
 fn melt_fx(
     time: Res<Time>,
     state: Res<Control>,
     patch: Res<Patch>,
     frames: Res<MeltFrames>,
     player: Single<&Transform, With<Player>>,
-    mut particles: Query<(Entity, &mut MeltParticle, &mut Transform, &mut Mesh3d), Without<Player>>,
-    mut commands: Commands,
+    mut particles: Query<
+        (
+            &mut MeltParticle,
+            &mut Transform,
+            &mut Mesh3d,
+            &mut MeshMaterial3d<StandardMaterial>,
+            &mut Visibility,
+        ),
+        Without<Player>,
+    >,
     mut seen: Local<u64>,
     mut gizmos: Gizmos,
     economy: Res<ForestEconomy>,
-    budget: Res<tool_vfx::MeltBudget>,
     mut selected: Local<usize>,
 ) {
     let switched = *selected != economy.selected_index();
@@ -1073,11 +1125,36 @@ fn melt_fx(
             gizmos.linestrip(points, Color::srgba(0.90, 0.68, 0.28, 0.65));
         }
     }
+    for (mut p, mut tr, mut mesh, _, mut visibility) in &mut particles {
+        if *visibility == Visibility::Hidden {
+            continue;
+        }
+        p.age += time.delta_secs();
+        let fps = if p.steam { 14.0 } else { 24.0 };
+        let frame = (p.age * fps) as usize;
+        if switched || frame >= 16 {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
+        let sheet = if p.steam {
+            &frames.steam
+        } else {
+            &frames.splash
+        };
+        mesh.0 = sheet[frame].clone();
+        *tr = p.pose(player.translation);
+    }
     if let Some((lo, hi)) = patch.changed {
         let center = (lo + hi) * 0.5;
-        if patch.revision != *seen && (switched || particles.iter().len() + 3 <= budget.0) {
-            info!("FOREST_MELT_FX revision={}", patch.revision);
-            for i in 0..3 {
+        if patch.revision != *seen {
+            let breath = economy.selected().id == "atem" && state.tool_aim != tool_vfx::Aim::Idle;
+            let mut free = particles
+                .iter_mut()
+                .filter(|(_, _, _, _, vis)| **vis == Visibility::Hidden);
+            let mut emitted = false;
+            // A single, small steam puff on the real breath mark lets
+            // the player read the newly exposed patch through the cloud.
+            for i in if breath { 1..2 } else { 0..3 } {
                 let a = (patch.revision as f32 * 2.399 + i as f32 * 2.094) % std::f32::consts::TAU;
                 let r = if i == 0 {
                     patch.last_radius * 0.15
@@ -1088,7 +1165,8 @@ fn melt_fx(
                 let z = center.y + a.sin() * r;
                 if patch.frost(x, z) < 0.99 {
                     let steam = i != 0;
-                    let size = (patch.last_radius * 1.6).clamp(0.06, 1.0);
+                    let size =
+                        (patch.last_radius * if breath { 1.1 } else { 1.6 }).clamp(0.06, 1.0);
                     let origin = Vec3::new(
                         x,
                         state
@@ -1106,46 +1184,30 @@ fn melt_fx(
                     } else {
                         (&frames.splash[0], &frames.splash_mat)
                     };
-                    commands.spawn((
-                        MeltParticle {
-                            age: 0.,
-                            origin,
-                            steam,
-                            size,
-                        },
-                        Mesh3d(mesh.clone()),
-                        MeshMaterial3d(material.clone()),
-                        Transform::from_translation(origin),
-                        bevy::light::NotShadowCaster,
-                        bevy::light::NotShadowReceiver,
-                    ));
+                    let Some((mut particle, mut tr, mut geometry, mut mat, mut visibility)) =
+                        free.next()
+                    else {
+                        break;
+                    };
+                    if !emitted {
+                        info!("FOREST_MELT_FX revision={}", patch.revision);
+                        emitted = true;
+                    }
+                    *particle = MeltParticle {
+                        age: 0.,
+                        origin,
+                        steam,
+                        size,
+                    };
+                    *tr = particle.pose(player.translation);
+                    geometry.0 = mesh.clone();
+                    mat.0 = material.clone();
+                    *visibility = Visibility::Inherited;
                 }
             }
         }
     }
     *seen = patch.revision;
-    for (e, mut p, mut tr, mut mesh) in &mut particles {
-        if switched {
-            commands.entity(e).despawn();
-            continue;
-        }
-        p.age += time.delta_secs();
-        let fps = if p.steam { 14.0 } else { 24.0 };
-        let frame = (p.age * fps) as usize;
-        if frame >= 16 {
-            commands.entity(e).despawn();
-            continue;
-        }
-        mesh.0 = if p.steam {
-            frames.steam[frame].clone()
-        } else {
-            frames.splash[frame].clone()
-        };
-        tr.translation = p.origin + Vec3::Y * p.age * p.size * if p.steam { 0.58 } else { 0.12 };
-        let d = player.translation - tr.translation;
-        tr.rotation = Quat::from_rotation_y(d.x.atan2(d.z));
-        tr.scale = Vec3::splat(p.size * if p.steam { 1.0 + p.age * 0.24 } else { 1.0 });
-    }
 }
 fn walk_route(patch: &Patch, start: Vec2, goal: Vec2) -> Option<Vec<Vec2>> {
     use std::collections::{HashMap, VecDeque};
@@ -1619,6 +1681,19 @@ fn proof(
 #[cfg(test)]
 mod play_tests {
     use super::*;
+    #[test]
+    fn steam_uses_the_contact_scale_from_its_first_frame() {
+        let p = MeltParticle {
+            age: 0.,
+            origin: Vec3::X,
+            steam: true,
+            size: 0.061,
+        };
+        let pose = p.pose(Vec3::Z);
+        assert_eq!(pose.translation, p.origin);
+        assert_eq!(pose.scale, Vec3::splat(p.size));
+        assert!(pose.rotation.is_finite());
+    }
     #[test]
     fn walkable_route_and_unchanged_ground_after_thaw() {
         let mut p = Patch::new(default_up());

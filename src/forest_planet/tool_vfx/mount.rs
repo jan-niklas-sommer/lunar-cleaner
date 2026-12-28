@@ -1,11 +1,12 @@
-//! Camera-relative E226 originals. Only the selected tool is instantiated.
+//! Camera-relative E226 originals. All instances bind once, only the selected rig is visible.
 //! The mount and both gloves use one common perspective-preserving transform.
 use super::{Frame, IDS};
 use bevy::{
+    asset::UntypedAssetLoadFailedEvent,
     gltf::GltfAssetLabel,
     light::NotShadowCaster,
     prelude::*,
-    world_serialization::{WorldAsset, WorldAssetRoot, WorldInstanceReady},
+    world_serialization::{WorldAssetRoot, WorldInstanceReady},
 };
 
 #[derive(Resource, Default)]
@@ -13,9 +14,7 @@ pub(super) struct Outlets(pub [Option<Vec3>; 2]);
 
 #[derive(Resource)]
 pub(super) struct Pool {
-    tools: Vec<Handle<WorldAsset>>,
-    selected: Option<&'static str>,
-    tool: Entity,
+    tools: Vec<(&'static str, Entity)>,
     hands: [Entity; 2],
 }
 
@@ -29,47 +28,48 @@ pub(super) struct Rig {
 }
 
 pub(super) fn setup(mut commands: Commands, assets: Res<AssetServer>) {
-    let load = |path: String| assets.load(GltfAssetLabel::Scene(0).from_asset(path));
-    let tools = IDS[1..]
-        .iter()
-        .map(|id| load(format!("models/e226/{id}_lod0.glb")))
-        .collect();
-    let tool = commands
+    let root = commands
         .spawn((
             Name::new("E226 Ego"),
             Transform::default(),
-            Visibility::Hidden,
+            Visibility::Inherited,
         ))
-        .observe(bind)
         .id();
-    let hands = ["r", "l"].map(|side| {
+    let mut slot = |name: &'static str, path: String| {
         commands
             .spawn((
-                Name::new(format!("E226 hand {side}")),
-                WorldAssetRoot(load(format!("models/player/hand_{side}.glb"))),
+                Name::new(name),
+                ChildOf(root),
+                WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path))),
                 Visibility::Hidden,
             ))
             .observe(bind)
             .id()
-    });
-    commands.insert_resource(Pool {
-        tools,
-        selected: None,
-        tool,
-        hands,
-    });
+    };
+    let tools = IDS[1..]
+        .iter()
+        .map(|&id| (id, slot(id, format!("models/e226/{id}_lod0.glb"))))
+        .collect();
+    let hands = ["hand_r", "hand_l"].map(|id| slot(id, format!("models/player/{id}.glb")));
+    commands.insert_resource(Pool { tools, hands });
     commands.init_resource::<Outlets>();
 }
-
 // Resolve only this instance, once. E226 markers are static relative to the
 // mount. Compose the import hierarchy locally so the first frame does not
 // depend on TransformSystems::Propagate from the previous camera position.
 fn bind(
     ready: On<WorldInstanceReady>,
+    names: Query<&Name>,
     children: Query<&Children>,
     nodes: Query<(&Transform, &ChildOf, Option<&Name>, Has<Mesh3d>)>,
     mut commands: Commands,
 ) {
+    let Ok(name) = names.get(ready.entity) else {
+        return;
+    };
+    let id = name.as_str();
+    // Invalidate stale entity references on a malformed hot reload.
+    commands.entity(ready.entity).remove::<Rig>();
     let mut rig = Rig::default();
     let mut drawable = false;
     for entity in children.iter_descendants(ready.entity) {
@@ -113,8 +113,31 @@ fn bind(
         }
         *slot = Some(point);
     }
-    if !drawable || (rig.fingers.is_empty() && (rig.grips[0].is_none() || rig.tips[0].is_none())) {
-        error!("E226: missing geometry or anchors on {:?}", ready.entity);
+    let missing = match id {
+        "hand_r" if rig.grips[0].is_none() => Some("Grip_R"),
+        "hand_l" if rig.grips[1].is_none() => Some("Grip_L"),
+        "hand_l" | "hand_r" => (rig.fingers.len() != 8).then_some("Joint_Finger_*"),
+        _ if rig.grips[0].is_none() => Some("Grip_R"),
+        _ if rig.tips[0].is_none() => Some("Effect"),
+        "doppel_unkrautbrenner" if rig.tips[1].is_none() => Some("Effect_L"),
+        "feuerstock" if rig.strike.is_none() => Some("Joint_Strike"),
+        "feuerzeug" if rig.dial.is_none() => Some("Joint_Dial"),
+        "feuerstock"
+        | "doppel_unkrautbrenner"
+        | "flammenwerfer"
+        | "grosser_flammenwerfer"
+        | "lava_gun"
+        | "lavawerfer"
+        | "plasmagewehr"
+        | "plasmawerfer"
+            if rig.grips[1].is_none() =>
+        {
+            Some("Grip_L")
+        }
+        _ => None,
+    };
+    if let Some(marker) = missing.or((!drawable).then_some("Mesh3d")) {
+        error!("E226: {id} missing {marker}, hiding rig");
         return;
     }
     commands.entity(ready.entity).insert(rig);
@@ -150,20 +173,27 @@ fn placement(frame: &Frame, tips: [Option<Vec3>; 2]) -> Transform {
 }
 
 pub(super) fn pose(
-    mut commands: Commands,
+    mut failures: MessageReader<UntypedAssetLoadFailedEvent>,
     assets: Res<AssetServer>,
     frame: Res<Frame>,
-    mut pool: ResMut<Pool>,
+    pool: Res<Pool>,
     mut outlets: ResMut<Outlets>,
     rigs: Query<(&Rig, &WorldAssetRoot)>,
     mut transforms: Query<&mut Transform>,
     mut visibility: Query<&mut Visibility>,
 ) {
+    for failure in failures.read() {
+        let path = failure.path.path();
+        if path.starts_with("models/e226") || path.starts_with("models/player") {
+            error!("E226: failed loading {}: {}", failure.path, failure.error);
+        }
+    }
     outlets.0 = [None; 2];
     let [right, left] = pool.hands;
-    let tool_root = pool.tool;
-    let mut show = |tool, second| {
-        for (root, on) in [(tool_root, tool), (right, tool), (left, second)] {
+    // Do not defer visibility on a switch. Clear the old instance even
+    // when the new one or one of its gloves is still loading.
+    let mut show = |selected: Option<Entity>, bilateral: bool| {
+        let mut set = |root, on| {
             if let Ok(mut v) = visibility.get_mut(root) {
                 v.set_if_neq(if on {
                     Visibility::Inherited
@@ -171,10 +201,15 @@ pub(super) fn pose(
                     Visibility::Hidden
                 });
             }
+        };
+        for &(_, root) in &pool.tools {
+            set(root, selected == Some(root));
         }
+        set(right, selected.is_some());
+        set(left, bilateral);
     };
     if !frame.equipped || frame.id == "atem" {
-        show(false, false);
+        show(None, false);
         if frame.equipped {
             // Centre of the lower visor seal, relative to the Camera node
             // in both host.glb and guest.glb (neither has a Mouth node).
@@ -182,45 +217,33 @@ pub(super) fn pose(
         }
         return;
     }
-    if pool.selected != Some(frame.id) {
-        show(false, false);
-        let Some(index) = IDS[1..].iter().position(|id| *id == frame.id) else {
-            return;
-        };
-        let scene = &pool.tools[index];
-        if assets.is_loaded_with_dependencies(scene.id()) {
-            // Bevy replaces the old WorldInstance when WorldAssetRoot changes.
-            commands
-                .entity(pool.tool)
-                .remove::<Rig>()
-                .insert(WorldAssetRoot(scene.clone()));
-            pool.selected = Some(frame.id);
-        }
+    let Some(&(_, tool_root)) = pool.tools.iter().find(|(id, _)| *id == frame.id) else {
+        show(None, false);
         return;
-    }
+    };
     let ready = |e| {
         rigs.get(e)
             .ok()
             .filter(|(_, scene)| assets.is_loaded_with_dependencies(scene.0.id()))
             .map(|(rig, _)| rig)
     };
-    let Some(tool) = ready(pool.tool) else {
-        show(false, false);
+    let Some(tool) = ready(tool_root) else {
+        show(None, false);
         return;
     };
     let bilateral = tool.grips[1].is_some();
     let gloves = pool.hands.map(ready);
     if gloves[0].is_none() || (bilateral && gloves[1].is_none()) {
-        show(false, false);
+        show(None, false);
         return;
     }
     let mount = placement(&frame, tool.tips);
     if mount.scale.x <= 0. {
-        show(false, false);
+        show(None, false);
         return;
     }
-    show(true, bilateral);
-    *transforms.get_mut(pool.tool).unwrap() = mount;
+    show(Some(tool_root), bilateral);
+    *transforms.get_mut(tool_root).unwrap() = mount;
     outlets.0 = tool
         .tips
         .map(|point| point.map(|p| mount.transform_point(p)));

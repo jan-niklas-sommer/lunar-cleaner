@@ -360,6 +360,13 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
     literal(sound_body, "letindex=economy.selected_index();"
                         "letvalid=contact.valid(state.hot,state.tool_aim,index,patch.revision);",
             "loop contact/receipt forwarding")
+    literal(src, "letarea=patch.heat_budget(point,pulse.radius_m,pulse.budget_m2);"
+                 "state.tool_receipt|=area>0.;economy.record_area(area);", "accepted local pulse only")
+    literal(sound_body, "ifstate.tool_receipt{heat.confirm_local_pulse(patch.revision);}",
+            "confirmed pulse does not run a second cadence clock")
+    literal(adapter, "pubfnconfirm_local_pulse(&mutself,revision:u64){"
+                     "ifself.cadence.observed_revision.is_some_and(|last|revision>last){"
+                     "self.cadence.impulse_wait_s=0.;}}", "only fresh local impulses may bypass the duplicate wait")
     literal(src, '#[path="../src/forest_planet/preview_audio.rs"]modpreview_audio;', "native heat adapter module loaded")
     literal(sound_body, "mutheat:Local<preview_audio::PreviewHeatAudio>", "one persistent native heat adapter")
     literal(sound_body, "clips:Res<Assets<pcm::PcmClip>>", "actual loaded PCM durations available")
@@ -599,6 +606,11 @@ def synthetic_wav(samples: list[int], channels: int = 1, rate: int = 48000, alig
 # Synthetic source contract excerpt used solely to exercise rejection paths.
 SYNTHETIC_ADAPTER = '''
 const MIN_START_GAP_S: f64 = 0.05;
+pub fn confirm_local_pulse(&mut self, revision: u64) {
+    if self.cadence.observed_revision.is_some_and(|last| revision > last) {
+        self.cadence.impulse_wait_s = 0.;
+    }
+}
 const TIME_EPS: f64 = 0.00001;
 fn from_cadence(duration_s:f32,pulse_s:f32) -> Self {
  if duration_s as f64 > pulse_s as f64 + TIME_EPS {Self::ContinuousLoop} else {Self::Impulse}
@@ -707,6 +719,8 @@ class AudioProbeSelfTests(unittest.TestCase):
             (PREVIEW, "audio/tools/{}.wav", "audio/tools/wrong.wav", "identity/path"),
             (PREVIEW, ".get(&tool.id)", ".get(&other.id)", "selected tool ID"),
             (PREVIEW, "valid && tool.supported", "state.hot", "contact/receipt"),
+            (PREVIEW, "state.tool_receipt |= area > 0.", "state.tool_receipt = true", "accepted local pulse"),
+            (PREVIEW, "heat.confirm_local_pulse(patch.revision)", "heat.confirm_local_pulse(0)", "second cadence"),
             (PREVIEW, "step_ice.wav", "step_schnee.wav", "snow-step source"),
             (PREVIEW, "patch.frost(xz.x, xz.y)),", "0.5),", "accepted movement"),
             (FOOTSTEPS, "FootstepMaterial::Snow => snow", "FootstepMaterial::Snow => ground", "surface-dependent"),
@@ -737,6 +751,7 @@ class AudioProbeSelfTests(unittest.TestCase):
         sources[ADAPTER] = SYNTHETIC_ADAPTER
         check_wiring(*sources.values())
         for old, new, error in (
+            ("revision > last", "true", "only fresh local impulses"),
             ("try_despawn()", "do_nothing()", "stop old voice"),
             ("ContinuousLoop=>PlaybackSettings::LOOP", "ContinuousLoop=>PlaybackSettings::DESPAWN", "single loop"),
             ("ContinuousLoop if self.voice_started", "ContinuousLoop if false", "does not retrigger"),

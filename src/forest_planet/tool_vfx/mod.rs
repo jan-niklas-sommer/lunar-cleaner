@@ -98,49 +98,62 @@ pub struct Present;
 pub struct ToolVfx;
 impl Plugin for ToolVfx {
     fn build(&self, app: &mut App) {
+        let unrelated_proof = std::env::var_os("FOREST_PROOF").is_some()
+            && std::env::var_os("FOREST_TOOL_REVIEW").is_none()
+            && std::env::var_os("FOREST_TOOL_VFX").is_none();
         let quality = match std::env::var("FOREST_TOOL_VFX").as_deref() {
             Ok("off") => Quality::Off,
             Ok("low") => Quality::Low,
             Ok("medium") => Quality::Medium,
-            Err(_)
-                if std::env::var_os("FOREST_PROOF").is_some()
-                    && std::env::var_os("FOREST_TOOL_REVIEW").is_none() =>
-            {
-                Quality::Off
-            }
+            Err(_) if unrelated_proof => Quality::Off,
             Ok("high") | Err(_) => Quality::High,
             _ => panic!("FOREST_TOOL_VFX: expected off, low, medium or high"),
         };
         let reduced = std::env::var("FOREST_TOOL_REDUCED").as_deref() == Ok("1");
         let limit = match quality {
-            Quality::Off => 32, // original E247 contact pool
+            _ if unrelated_proof => 32, // original E247 contact budget
             _ if reduced => 3,
             Quality::Low => 3,
             Quality::Medium => 6,
-            Quality::High => 9,
+            Quality::Off | Quality::High => 9,
         };
         app.insert_resource(MeltBudget(limit))
             .init_resource::<mount::Outlets>();
         review::install(app);
-        if quality == Quality::Off {
-            app.init_resource::<Frame>();
+        if unrelated_proof {
             return;
         }
+        // Off compares the same hands, view model, contact feedback and
+        // camera without adding the paint material, atlas or effect slots.
         app.insert_resource(quality)
             .insert_resource(Frame {
                 reduced,
                 ..default()
             })
-            .init_resource::<strokes::Extra>()
-            .add_plugins(MaterialPlugin::<library::Paint>::default())
-            .add_systems(Startup, (mount::setup, strokes::setup))
+            .add_systems(Startup, mount::setup)
+            .add_systems(PostStartup, close_view)
             .add_systems(
                 Update,
-                (observe, review::samples, mount::pose, strokes::draw)
+                (observe, review::samples, mount::pose)
                     .chain()
                     .after(crate::sound)
                     .in_set(Present),
             );
+        if quality != Quality::Off {
+            app.init_resource::<strokes::Extra>()
+                .add_plugins(MaterialPlugin::<library::Paint>::default())
+                .add_systems(Startup, strokes::setup)
+                .add_systems(Update, strokes::draw.after(mount::pose).in_set(Present));
+        }
+    }
+}
+
+// While crouched the closest original glove surfaces reach inside the
+// standard 10 cm near plane. Keep one world view and its depth buffer.
+fn close_view(mut view: Single<&mut Projection, With<Player>>) {
+    if let Projection::Perspective(lens) = &mut **view {
+        lens.near = 0.04;
+        lens.near_clip_plane.w = -lens.near;
     }
 }
 
@@ -164,6 +177,13 @@ impl Frame {
                 reduced: self.reduced,
                 ..default()
             };
+        }
+        if self.previous == Aim::Idle && s.aim != Aim::Idle {
+            // Pressing again during release must not paint the previous
+            // world target while waiting for the new tool receipt.
+            self.end = None;
+            self.opacity = 0.;
+            self.splash = None;
         }
         if s.aim == Aim::Idle
             && let Some(p) = self.end
@@ -252,12 +272,8 @@ fn observe(
     player: Single<&Transform, With<Player>>,
     time: Res<Time>,
     mut frame: ResMut<Frame>,
-    mut last: Local<Option<u64>>,
 ) {
     let tool = economy.selected();
-    let pulse = last
-        .replace(patch.revision)
-        .is_some_and(|v| patch.revision > v);
     let id = IDS[economy.selected_index()];
     debug_assert_eq!(id, tool.id);
     frame.step(
@@ -266,7 +282,7 @@ fn observe(
             aim: state.tool_aim,
             equipped: !shop.open && state.capture && tool.supported,
             eye: **player,
-            pulse,
+            pulse: state.tool_receipt,
             reach: tool.reach_m,
             width: tool.width_m,
             interval: tool.pulse_s,
@@ -310,6 +326,20 @@ mod tests {
             assert!(!c.valid(false, loss, 8, 14));
             assert!(!c.valid(false, Aim::Exposed, 8, 14));
         }
+    }
+
+    #[test]
+    fn quick_repress_drops_the_old_point_before_a_new_receipt() {
+        let mut f = Frame::default();
+        let hit = Aim::Contact(Vec3::NEG_Z);
+        f.step(sample("lava_gun", hit, true), 0.07);
+        f.step(sample("lava_gun", Aim::Idle, false), 0.016);
+        assert!(f.opacity > 0. && f.splash.is_some());
+        let mut next = sample("lava_gun", Aim::Contact(Vec3::X), false);
+        next.eye.rotation = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2);
+        f.step(next, 0.016);
+        assert!(f.end.is_none() && f.splash.is_none());
+        assert_eq!(f.opacity, 0.);
     }
 
     #[test]
