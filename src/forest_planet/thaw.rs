@@ -8,7 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const FROST_VERSION: u16 = 1;
 pub const FULL_FROST: u8 = 255;
 const TILE_EDGE: u32 = 16;
-const MAX_FACE_RESOLUTION: u32 = 8192;
+const LEGACY_MAX_FACE_RESOLUTION: u32 = 8192;
+pub const FINE_FROST_VERSION: u16 = 2;
+pub const FINE_FACE_RESOLUTION: u32 = 262144;
+const MAX_FACE_RESOLUTION: u32 = FINE_FACE_RESOLUTION;
+// Fine full-tile markers are cheap, but never enumerate a planetary-scale
+// fine cap or accept an unbounded partial-cell operation.
+const MAX_FINE_BRUSH_TILES: usize = 400_000;
+const MAX_FINE_SCAN_CELLS: usize = 4_000_000;
+const COVERAGE_DEPTH: u8 = 8;
 
 /// Canonical chart: dominant X, then Y, then Z breaks edge/corner ties.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -103,7 +111,7 @@ fn unit(direction: DVec3) -> Option<DVec3> {
 }
 
 impl FrostSurface {
-    /// Resolution is power-of-two 1..8192; tiles are 16² except on very small
+    /// Resolution is power-of-two 1..262144; tiles are 16² except on very small
     /// test planets. This bounds indexing while keeping initial memory O(1).
     pub fn new(radius_m: f64, face_resolution: u32) -> Result<Self, String> {
         if !radius_m.is_finite()
@@ -114,13 +122,20 @@ impl FrostSurface {
             return Err("invalid reference sphere radius".into());
         }
         if !face_resolution.is_power_of_two() || face_resolution > MAX_FACE_RESOLUTION {
-            return Err("face resolution must be a power of two in 1..8192".into());
+            return Err("face resolution must be a power of two in 1..262144".into());
         }
         Ok(Self {
             radius_m,
             face_resolution,
             tiles: BTreeMap::new(),
         })
+    }
+    fn wire_version(&self) -> u16 {
+        if self.face_resolution > LEGACY_MAX_FACE_RESOLUTION {
+            FINE_FROST_VERSION
+        } else {
+            FROST_VERSION
+        }
     }
     pub fn radius_m(&self) -> f64 {
         self.radius_m
@@ -271,7 +286,8 @@ impl FrostSurface {
         center: DVec3,
         chord: f64,
         out: &mut Vec<(FrostTileKey, bool)>,
-    ) {
+        max_tiles: usize,
+    ) -> bool {
         let middle = face.direction(
             self.grid_uv(f64::from(x) + f64::from(size) * 0.5),
             self.grid_uv(f64::from(y) + f64::from(size) * 0.5),
@@ -279,10 +295,13 @@ impl FrostSurface {
         let d = middle.distance(center);
         let bound = 2.0_f64.sqrt() * f64::from(size) / f64::from(self.face_resolution);
         if d > chord + bound + 1e-14 {
-            return;
+            return true;
         }
         let full = d + bound <= chord + 1e-14 || chord >= 2.0;
         if size == self.tile_edge() {
+            if out.len() >= max_tiles {
+                return false;
+            }
             out.push((
                 FrostTileKey {
                     face,
@@ -291,12 +310,17 @@ impl FrostSurface {
                 },
                 full,
             ));
-            return;
+            return true;
         }
         // If completely covered, emit tile keys directly without descending
         // to test the same geometric condition for every descendant.
         if full {
             let edge = self.tile_edge();
+            if (size / edge) as u64 * (size / edge) as u64
+                > max_tiles.saturating_sub(out.len()) as u64
+            {
+                return false;
+            }
             for ty in y / edge..(y + size) / edge {
                 for tx in x / edge..(x + size) / edge {
                     out.push((FrostTileKey { face, x: tx, y: ty }, true));
@@ -305,9 +329,12 @@ impl FrostSurface {
         } else {
             let n = size / 2;
             for (dx, dy) in [(0, 0), (n, 0), (0, n), (n, n)] {
-                self.collect_tiles(face, x + dx, y + dy, n, center, chord, out);
+                if !self.collect_tiles(face, x + dx, y + dy, n, center, chord, out, max_tiles) {
+                    return false;
+                }
             }
         }
+        true
     }
     /// Positive-radius heat brush, geodesic radius on reference sphere, amount
     /// is scalar frost reduction per selected sample (255 clears it completely).
@@ -326,7 +353,7 @@ impl FrostSurface {
             return Err("invalid brush radius".into());
         }
         let mut delta = ThawDelta {
-            version: FROST_VERSION,
+            version: self.wire_version(),
             radius_m: self.radius_m,
             face_resolution: self.face_resolution,
             newly_thawed_m2: 0.0,
@@ -339,7 +366,7 @@ impl FrostSurface {
         let chord = 2.0 * ((radius_m / self.radius_m).min(std::f64::consts::PI) * 0.5).sin();
         let mut candidates = Vec::new();
         for face in FrostFace::ALL {
-            self.collect_tiles(
+            if !self.collect_tiles(
                 face,
                 0,
                 0,
@@ -347,9 +374,19 @@ impl FrostSurface {
                 center,
                 chord,
                 &mut candidates,
-            );
+                if self.face_resolution > LEGACY_MAX_FACE_RESOLUTION {
+                    MAX_FINE_BRUSH_TILES
+                } else {
+                    usize::MAX
+                },
+            ) {
+                return Err("fine frost brush exceeds sparse tile work cap".into());
+            }
         }
         let edge = self.tile_edge();
+        if self.face_resolution > LEGACY_MAX_FACE_RESOLUTION {
+            self.check_scan_work(&candidates, amount == FULL_FROST)?;
+        }
         let mut hit_any = false;
         let mut changed = BTreeSet::new();
         for (key, full) in candidates {
@@ -404,6 +441,246 @@ impl FrostSurface {
         }
         Ok(delta)
     }
+
+    /// Check all explicit cell work before modifying the surface. Completely
+    /// covered untouched tiles can be emitted as single clear markers; already
+    /// clear tiles require no scan. Failed broad operations are transactional.
+    fn check_scan_work(
+        &self,
+        candidates: &[(FrostTileKey, bool)],
+        can_clear_full: bool,
+    ) -> Result<(), String> {
+        let len = (self.tile_edge() * self.tile_edge()) as usize;
+        let mut scans = 0usize;
+        for (key, full) in candidates {
+            match self.tiles.get(key) {
+                Some(FrostTileState::Clear) => continue,
+                None if *full && can_clear_full => continue,
+                _ => {}
+            }
+            scans = scans.saturating_add(len);
+            if scans > MAX_FINE_SCAN_CELLS {
+                return Err("fine frost brush exceeds explicit cell work cap".into());
+            }
+        }
+        Ok(())
+    }
+
+    /// Conservative coverage of a cube-chart square by a geodesic cap. The
+    /// same normalization Lipschitz bound as the tile search proves that a
+    /// whole sub-square is inside/outside. Unresolved slivers are not counted.
+    /// Recursion depth 8 means at most 1/256 of one fine cell edge is uncertain;
+    /// no owner-cell fallback can inflate the affected area.
+    fn cap_fraction(
+        &self,
+        face: FrostFace,
+        x: f64,
+        y: f64,
+        size: f64,
+        center: DVec3,
+        chord: f64,
+        depth: u8,
+    ) -> f64 {
+        let middle = face.direction(self.grid_uv(x + size * 0.5), self.grid_uv(y + size * 0.5));
+        let d = middle.distance(center);
+        let bound = 2.0_f64.sqrt() * size / f64::from(self.face_resolution);
+        if d + bound <= chord || chord >= 2.0 {
+            return 1.0;
+        }
+        if d > chord + bound || depth == COVERAGE_DEPTH {
+            return 0.0;
+        }
+        let h = size * 0.5;
+        0.25 * (self.cap_fraction(face, x, y, h, center, chord, depth + 1)
+            + self.cap_fraction(face, x + h, y, h, center, chord, depth + 1)
+            + self.cap_fraction(face, x, y + h, h, center, chord, depth + 1)
+            + self.cap_fraction(face, x + h, y + h, h, center, chord, depth + 1))
+    }
+    fn coverage_steps(&self, cell: FrostCell, center: DVec3, chord: f64) -> u8 {
+        let f = self.cap_fraction(
+            cell.face,
+            f64::from(cell.x),
+            f64::from(cell.y),
+            1.0,
+            center,
+            chord,
+            0,
+        );
+        if f <= 0.0 {
+            return 0;
+        }
+        if f >= 1.0 {
+            return FULL_FROST;
+        }
+        // Lower-bound actual spherical area, not merely chart-square fraction:
+        // the smallest Jacobian on the cell times confirmed covered parametric
+        // area cannot exceed the true area of that covered set. The exact
+        // cell-area ledger remains unchanged; floor to conserved scalar steps.
+        let umax = self
+            .grid_uv(f64::from(cell.x))
+            .abs()
+            .max(self.grid_uv(f64::from(cell.x + 1)).abs());
+        let vmax = self
+            .grid_uv(f64::from(cell.y))
+            .abs()
+            .max(self.grid_uv(f64::from(cell.y + 1)).abs());
+        let span = 2.0 / f64::from(self.face_resolution);
+        let lower = f * span * span * self.radius_m * self.radius_m
+            / (1.0 + umax * umax + vmax * vmax).powf(1.5);
+        let area = self.cell_area_m2(cell).unwrap();
+        ((lower / area * f64::from(FULL_FROST))
+            .floor()
+            .clamp(0.0, f64::from(FULL_FROST))) as u8
+    }
+    fn take_budgeted(
+        &mut self,
+        cell: FrostCell,
+        available: u8,
+        budget: f64,
+        delta: &mut ThawDelta,
+        changed: &mut BTreeSet<FrostTileKey>,
+    ) {
+        if available == 0 || delta.newly_thawed_m2 >= budget {
+            return;
+        }
+        let area = self.cell_area_m2(cell).unwrap();
+        let cost = |steps: u8| area * f64::from(steps) / f64::from(FULL_FROST);
+        let remaining = (budget - delta.newly_thawed_m2).max(0.0);
+        let mut n = ((remaining / area * f64::from(FULL_FROST))
+            .floor()
+            .clamp(0.0, f64::from(available))) as u8;
+        // Final receipt addition uses precisely the same arithmetic as thaw_cell.
+        // Correct a rounding boundary in either direction without exceeding budget.
+        while n > 0 && delta.newly_thawed_m2 + cost(n) > budget {
+            n -= 1;
+        }
+        while n < available && delta.newly_thawed_m2 + cost(n + 1) <= budget {
+            n += 1;
+        }
+        self.thaw_cell(cell, n, delta, changed);
+    }
+
+    /// Authoritative area-budgeted local heat. Coverage is conservative and
+    /// deterministic across all six charts; the same cap never grants the
+    /// boundary cell's untouched exterior again. Repeating an exhausted cap
+    /// yields zero. Different caps only remove additional scalar coverage;
+    /// partial-cell overlap is deliberately conservative, never double-paid.
+    /// If budget is smaller than the cap, fill available cells nearest the
+    /// aim first and use fractional scalar steps for the last cell. The area
+    /// receipt cannot exceed budget even by a single scalar quantization.
+    pub fn apply_budgeted_disc(
+        &mut self,
+        center: DVec3,
+        radius_m: f64,
+        budget_m2: f64,
+    ) -> Result<ThawDelta, String> {
+        let center = unit(center).ok_or("invalid brush direction")?;
+        if !radius_m.is_finite() || radius_m < 0.0 {
+            return Err("invalid brush radius".into());
+        }
+        if !budget_m2.is_finite() || budget_m2 < 0.0 {
+            return Err("invalid area budget".into());
+        }
+        let mut delta = ThawDelta {
+            version: self.wire_version(),
+            radius_m: self.radius_m,
+            face_resolution: self.face_resolution,
+            newly_thawed_m2: 0.0,
+            changed_cells: 0,
+            changed_tiles: Vec::new(),
+        };
+        if radius_m == 0.0 || budget_m2 == 0.0 {
+            return Ok(delta);
+        }
+        let chord = 2.0 * ((radius_m / self.radius_m).min(std::f64::consts::PI) * 0.5).sin();
+        // Stable exact spherical cap area (not 1-cos cancellation for breath).
+        let cap_area = std::f64::consts::PI * self.radius_m * self.radius_m * chord * chord;
+        let whole_cap = budget_m2 >= cap_area;
+        let mut candidates = Vec::new();
+        for face in FrostFace::ALL {
+            if !self.collect_tiles(
+                face,
+                0,
+                0,
+                self.face_resolution,
+                center,
+                chord,
+                &mut candidates,
+                MAX_FINE_BRUSH_TILES,
+            ) {
+                return Err("budgeted frost brush exceeds sparse tile work cap".into());
+            }
+        }
+        self.check_scan_work(&candidates, whole_cap)?;
+        let edge = self.tile_edge();
+        let mut changed = BTreeSet::new();
+        let mut pending = Vec::new();
+        for (key, full) in candidates {
+            if matches!(self.tiles.get(&key), Some(FrostTileState::Clear)) {
+                continue;
+            }
+            // Fast path for a broad budget sufficient for the whole cap:
+            // exact area and one sparse marker, no per-cell work.
+            if whole_cap && full && !self.tiles.contains_key(&key) {
+                let a = self.square_area_m2(key.x * edge, key.y * edge, edge);
+                if delta.newly_thawed_m2 + a <= budget_m2 {
+                    self.tiles.insert(key, FrostTileState::Clear);
+                    delta.changed_cells += u64::from(edge * edge);
+                    delta.newly_thawed_m2 += a;
+                    changed.insert(key);
+                    continue;
+                }
+            }
+            for y in key.y * edge..(key.y + 1) * edge {
+                for x in key.x * edge..(key.x + 1) * edge {
+                    let cell = FrostCell {
+                        face: key.face,
+                        x,
+                        y,
+                    };
+                    let from = self.frost_cell(cell).unwrap();
+                    if from == 0 {
+                        continue;
+                    }
+                    let cover = if full {
+                        FULL_FROST
+                    } else {
+                        self.coverage_steps(cell, center, chord)
+                    };
+                    let available = from.saturating_sub(FULL_FROST - cover);
+                    if available == 0 {
+                        continue;
+                    }
+                    if whole_cap {
+                        self.take_budgeted(cell, available, budget_m2, &mut delta, &mut changed);
+                    } else {
+                        let d = self.cell_direction(cell).unwrap().distance_squared(center);
+                        pending.push((d, cell, available));
+                    }
+                }
+            }
+        }
+        if !whole_cap {
+            pending.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+            for (_, cell, available) in pending {
+                self.take_budgeted(cell, available, budget_m2, &mut delta, &mut changed);
+                if delta.newly_thawed_m2 >= budget_m2 {
+                    break;
+                }
+            }
+        }
+        for key in changed {
+            let state = self.tiles.get_mut(&key).unwrap();
+            if matches!(state,FrostTileState::Mixed(v) if v.iter().all(|&f|f==0)) {
+                *state = FrostTileState::Clear;
+            }
+            delta.changed_tiles.push(FrostTileSnapshot {
+                key,
+                state: state.clone(),
+            });
+        }
+        Ok(delta)
+    }
     pub fn thawed_area_m2(&self) -> f64 {
         let edge = self.tile_edge();
         let mut area = 0.0;
@@ -436,7 +713,7 @@ impl FrostSurface {
     }
     pub fn snapshot(&self) -> FrostSnapshot {
         FrostSnapshot {
-            version: FROST_VERSION,
+            version: self.wire_version(),
             radius_m: self.radius_m,
             face_resolution: self.face_resolution,
             tiles: self
@@ -470,10 +747,11 @@ impl FrostSurface {
         Ok(())
     }
     pub fn from_snapshot(snapshot: FrostSnapshot) -> Result<Self, String> {
-        if snapshot.version != FROST_VERSION {
+        let mut result = Self::new(snapshot.radius_m, snapshot.face_resolution)?;
+        if snapshot.version != result.wire_version() {
             return Err("unsupported frost snapshot version".into());
         }
-        let mut result = Self::new(snapshot.radius_m, snapshot.face_resolution)?;
+
         result.validate_tiles(&snapshot.tiles)?;
         result.tiles = snapshot
             .tiles
@@ -486,7 +764,7 @@ impl FrostSurface {
     /// foreign world shape or malformed batch before mutation; repeated or
     /// out-of-order state cannot refreeze a cell. Deliberately no payout.
     pub fn merge_delta(&mut self, delta: &ThawDelta) -> Result<(), String> {
-        if delta.version != FROST_VERSION
+        if delta.version != self.wire_version()
             || delta.radius_m.to_bits() != self.radius_m.to_bits()
             || delta.face_resolution != self.face_resolution
         {
@@ -624,6 +902,137 @@ mod tests {
         foreign.face_resolution = 16;
         assert!(guest.merge_delta(&foreign).is_err());
         assert_eq!(guest.snapshot(), snap);
+    }
+    #[test]
+    fn fine_breath_exact_budget_at_faces_seams_and_poles() {
+        let radius = (0.01 / std::f64::consts::PI).sqrt();
+        for center in [
+            DVec3::X,
+            DVec3::Y,
+            DVec3::NEG_Y,
+            DVec3::Z,
+            DVec3::new(1., 1., 0.),
+            DVec3::ONE,
+            DVec3::new(-0.2, 0.9, -0.5),
+            DVec3::new(-0.629, -0.754, 0.191),
+        ] {
+            let mut s = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+            // Max face-center cell edge, not its projected diagonal, is 1.53 cm.
+            let approx_max_edge = 2. * s.radius_m() / f64::from(s.face_resolution());
+            assert!((0.01..0.02).contains(&approx_max_edge));
+            assert_eq!(s.stored_tiles(), 0);
+            let delta = s.apply_budgeted_disc(center, radius, 0.01).unwrap();
+            println!(
+                "FINE_BREATH center={center:?} area={:.9} cells={} tiles={} allocated={}",
+                delta.newly_thawed_m2,
+                delta.changed_cells,
+                s.stored_tiles(),
+                s.allocated_frost_bytes()
+            );
+            assert!(
+                (0.0099..=0.01).contains(&delta.newly_thawed_m2),
+                "breath at {center:?}: {}",
+                delta.newly_thawed_m2
+            );
+            assert_eq!(delta.version, FINE_FROST_VERSION);
+            assert!(s.stored_tiles() <= 16 && s.allocated_frost_bytes() <= 4096);
+            assert_eq!(s.frost_at(center), Some(0));
+            close(s.thawed_area_m2(), delta.newly_thawed_m2);
+            let repeat = s.apply_budgeted_disc(center, radius, 0.01).unwrap();
+            assert_eq!(repeat.newly_thawed_m2, 0.);
+            assert_eq!(repeat.changed_cells, 0);
+            // Every modified cell intersects this tiny exact cap: no distant
+            // owner-cell fallback, including seam and pole hits.
+            for t in s.snapshot().tiles {
+                let size = s.tile_edge();
+                for y in 0..size {
+                    for x in 0..size {
+                        let cell = FrostCell {
+                            face: t.key.face,
+                            x: t.key.x * size + x,
+                            y: t.key.y * size + y,
+                        };
+                        if s.frost_cell(cell).unwrap() < 255 {
+                            let d = s.cell_direction(cell).unwrap().distance(center.normalize());
+                            assert!(
+                                d <= radius / 2000.
+                                    + 2_f64.sqrt() / f64::from(s.face_resolution())
+                                    + 1e-12
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    #[test]
+    fn fine_budget_overlap_snapshot_replica_and_work_limits() {
+        let mut host = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let radius = (0.01 / std::f64::consts::PI).sqrt();
+        let p = DVec3::new(1., 1., 0.).normalize();
+        let q = (p + DVec3::Z * (0.035 / 2000.)).normalize();
+        let first = host.apply_budgeted_disc(p, radius, 0.01).unwrap();
+        let second = host.apply_budgeted_disc(q, radius, 0.01).unwrap();
+        assert!(second.newly_thawed_m2 > 0.0 && second.newly_thawed_m2 < first.newly_thawed_m2);
+        assert_eq!(
+            host.apply_budgeted_disc(q, radius, 0.01)
+                .unwrap()
+                .newly_thawed_m2,
+            0.
+        );
+        close(
+            host.thawed_area_m2(),
+            first.newly_thawed_m2 + second.newly_thawed_m2,
+        );
+        let mut guest = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        guest.merge_delta(&second).unwrap();
+        guest.merge_delta(&first).unwrap();
+        guest.merge_delta(&second).unwrap();
+        assert_eq!(guest.snapshot(), host.snapshot());
+        let snapshot = host.snapshot();
+        let encoded = postcard::to_stdvec(&snapshot).unwrap();
+        let decoded = postcard::from_bytes(&encoded).unwrap();
+        assert_eq!(
+            FrostSurface::from_snapshot(decoded).unwrap().snapshot(),
+            snapshot
+        );
+        let mut mislabeled = snapshot.clone();
+        mislabeled.version = FROST_VERSION;
+        assert!(FrostSurface::from_snapshot(mislabeled).is_err());
+        assert!(
+            host.apply_disc(p, 2000. * std::f64::consts::PI, 255)
+                .is_err()
+        );
+        assert!(
+            host.apply_budgeted_disc(p, 2000. * std::f64::consts::PI, 0.01)
+                .is_err()
+        );
+        assert_eq!(host.snapshot(), snapshot);
+        let mut other = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let limited = other.apply_budgeted_disc(p, 0.20, 0.01).unwrap();
+        assert!((0.0099..=0.01).contains(&limited.newly_thawed_m2));
+        assert!(
+            other
+                .apply_budgeted_disc(p, 0.20, 0.01)
+                .unwrap()
+                .newly_thawed_m2
+                > 0.0
+        );
+        assert_eq!(
+            other
+                .apply_budgeted_disc(-p, 0.000001, 0.01)
+                .unwrap()
+                .newly_thawed_m2,
+            0.0
+        );
+        let legacy = FrostSurface::new(2000., 4096).unwrap();
+        assert_eq!(legacy.snapshot().version, FROST_VERSION);
+        assert_eq!(
+            FrostSurface::from_snapshot(legacy.snapshot())
+                .unwrap()
+                .face_resolution(),
+            4096
+        );
     }
     #[test]
     fn full_planet_uses_only_clear_markers() {
