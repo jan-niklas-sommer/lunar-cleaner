@@ -36,7 +36,13 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let base_pigment = ground*land + vec3<f32>(0.245,0.234,0.224)*bank.x
         + vec3<f32>(0.54,0.40,0.22)*bank.y + vec3<f32>(0.074,0.050,0.039)*bank.z
         + vec3<f32>(0.105,0.085,0.032)*bank.w;
-    input.material.base_color = colour(base_pigment,paint);
+    // The local habitat field peaks around the placed stems and moss mats.
+    // Use its inner lobe for dry contact shade, independent of the sun and
+    // the snow shell. Keep it out of the trail and the submerged bed.
+    let roots = smoothstep(0.79,0.986,in.uv_b.x);
+    let cushions = smoothstep(0.76,0.99,in.uv_b.y);
+    let contact = max(0.43*roots,0.29*cushions)*plants;
+    input.material.base_color = colour(base_pigment*(1.0-contact),paint);
     input.material.perceptual_roughness = paint.a;
     input.N = relief(in.world_position.xyz,input.N,paint.b);
     apply_decals(&input);
