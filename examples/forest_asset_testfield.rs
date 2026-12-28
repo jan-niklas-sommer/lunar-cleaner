@@ -17,8 +17,6 @@ use asset_testfield_snow::TestFieldSnowConfig;
 mod asset_testfield_tools;
 #[path = "../src/forest_planet/asset_testfield_fleet.rs"]
 mod asset_testfield_fleet;
-#[path = "../src/forest_planet/fleet_profiles.rs"]
-mod fleet_profiles;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
 #[path = "../src/forest_planet/tool_vfx/runtime.rs"]
@@ -186,10 +184,9 @@ fn main() -> AppExit {
         ground_center: Vec2::from_array(c.snow_center),
         lake_center: Vec2::from_array(c.lake_center),
     };
-    let fleet = TestFieldFleet::load(&root,c.ground_bounds).expect("aktuelle Fahrzeugprofile");
+    let bounds = c.ground_bounds;
     let mut app = App::new();
-    app.insert_resource(fleet)
-        .insert_resource(c)
+    app.insert_resource(c)
         .insert_resource(snow)
         .init_resource::<Inspector>()
         .insert_resource(ClearColor(Color::srgb(0.64, 0.79, 0.87)))
@@ -221,6 +218,7 @@ fn main() -> AppExit {
     asset_testfield_snow::install(&mut app);
     asset_testfield_shell::install(&mut app);
     asset_testfield_vegetation::install(&mut app);
+    asset_testfield_fleet::install(&mut app, &root,bounds).expect("aktuelle Fahrzeugprofile und Gelenke");
     asset_testfield_tools::install(&mut app, root.clone()).expect("original equipment, hands and HUD");
     app.run()
 }
@@ -537,10 +535,10 @@ fn hud(
         catalog.zones.len(),
         live,
         catalog.expected_roots(),
-        if fleet.active() { "Fahrzeug" } else if inspector.flying {
-            "Inspektionsflug"
+        if fleet.active() { fleet.status() } else if inspector.flying {
+            "Inspektionsflug".into()
         } else {
-            "Zu Fuß"
+            "Zu Fuß".into()
         }
     ));
 }
