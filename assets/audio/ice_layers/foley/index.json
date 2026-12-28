@@ -1,0 +1,343 @@
+{
+  "sample_rate_hz": 48000,
+  "channels": 1,
+  "format": "s16le",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "sources": [
+    {
+      "id": 108239,
+      "author": "cgero88",
+      "title": "Melting Ice.wav",
+      "url": "https://freesound.org/people/cgero88/sounds/108239/",
+      "segments": {
+        "melt": {
+          "start_ms": 12100,
+          "duration_ms": 2380,
+          "archive_frame": 0
+        }
+      }
+    },
+    {
+      "id": 119116,
+      "author": "domrodrig",
+      "title": "Water; sizzling_1-2.aif",
+      "url": "https://freesound.org/people/domrodrig/sounds/119116/",
+      "segments": {
+        "steam": {
+          "start_ms": 2500,
+          "duration_ms": 2290,
+          "archive_frame": 114240
+        }
+      }
+    },
+    {
+      "id": 133754,
+      "author": "felix.blume",
+      "title": "Ice is melting and crisping at the surface of the lake… (Switzerland, Graubunden)",
+      "url": "https://freesound.org/people/felix.blume/sounds/133754/",
+      "segments": {
+        "fizz": {
+          "start_ms": 12310,
+          "duration_ms": 2170,
+          "archive_frame": 224160
+        }
+      }
+    },
+    {
+      "id": 169897,
+      "author": "Mooe",
+      "title": "ice_cracking_01.flac",
+      "url": "https://freesound.org/people/Mooe/sounds/169897/",
+      "segments": {
+        "snap_a": {
+          "start_ms": 1809,
+          "duration_ms": 408,
+          "archive_frame": 328320
+        },
+        "snap_b": {
+          "start_ms": 2425,
+          "duration_ms": 257,
+          "archive_frame": 347904
+        },
+        "snap_c": {
+          "start_ms": 8312,
+          "duration_ms": 410,
+          "archive_frame": 360240
+        },
+        "snap_d": {
+          "start_ms": 9701,
+          "duration_ms": 605,
+          "archive_frame": 379920
+        }
+      }
+    },
+    {
+      "id": 184802,
+      "author": "kultkat",
+      "title": "bubbles.wav",
+      "url": "https://freesound.org/people/kultkat/sounds/184802/",
+      "segments": {
+        "bubbles": {
+          "start_ms": 4000,
+          "duration_ms": 2330,
+          "archive_frame": 408960
+        }
+      }
+    },
+    {
+      "id": 209818,
+      "author": "DogOmlet",
+      "title": "Icy Water - Cracking and Break through",
+      "url": "https://freesound.org/people/DogOmlet/sounds/209818/",
+      "segments": {
+        "creak_a": {
+          "start_ms": 17310,
+          "duration_ms": 285,
+          "archive_frame": 520800
+        },
+        "creak_b": {
+          "start_ms": 17922,
+          "duration_ms": 326,
+          "archive_frame": 534480
+        },
+        "creak_c": {
+          "start_ms": 15327,
+          "duration_ms": 334,
+          "archive_frame": 550128
+        }
+      }
+    },
+    {
+      "id": 233255,
+      "author": "alegemaate",
+      "title": "Single Bird Chirp",
+      "url": "https://freesound.org/people/alegemaate/sounds/233255/",
+      "segments": {
+        "bird": {
+          "start_ms": 0,
+          "duration_ms": 314,
+          "archive_frame": 566160
+        }
+      }
+    },
+    {
+      "id": 268862,
+      "author": "PhilllChabbb",
+      "title": "Slow Cracking Ice",
+      "url": "https://freesound.org/people/PhilllChabbb/sounds/268862/",
+      "segments": {
+        "shatter": {
+          "start_ms": 10085,
+          "duration_ms": 622,
+          "archive_frame": 581232
+        }
+      }
+    },
+    {
+      "id": 393655,
+      "author": "hmoosher",
+      "title": "Bird Chirp.wav",
+      "url": "https://freesound.org/people/hmoosher/sounds/393655/",
+      "segments": {
+        "call": {
+          "start_ms": 563,
+          "duration_ms": 528,
+          "archive_frame": 611088
+        }
+      }
+    },
+    {
+      "id": 434024,
+      "author": "JohnsonBrandEditing",
+      "title": "Bird, Robin Isolated",
+      "url": "https://freesound.org/people/JohnsonBrandEditing/sounds/434024/",
+      "segments": {
+        "robin": {
+          "start_ms": 14842,
+          "duration_ms": 519,
+          "archive_frame": 636432
+        }
+      }
+    },
+    {
+      "id": 437324,
+      "author": "creeeeak",
+      "title": "ice sounds 10.wav",
+      "url": "https://freesound.org/people/creeeeak/sounds/437324/",
+      "segments": {
+        "splinter_a": {
+          "start_ms": 168,
+          "duration_ms": 170,
+          "archive_frame": 661344
+        },
+        "splinter_b": {
+          "start_ms": 345,
+          "duration_ms": 192,
+          "archive_frame": 669504
+        },
+        "splinter_c": {
+          "start_ms": 725,
+          "duration_ms": 211,
+          "archive_frame": 678720
+        },
+        "splinter_d": {
+          "start_ms": 1011,
+          "duration_ms": 215,
+          "archive_frame": 688848
+        },
+        "splinter_e": {
+          "start_ms": 1350,
+          "duration_ms": 235,
+          "archive_frame": 699168
+        },
+        "splinter_f": {
+          "start_ms": 1626,
+          "duration_ms": 226,
+          "archive_frame": 710448
+        }
+      }
+    },
+    {
+      "id": 452229,
+      "author": "kyles",
+      "title": "footsteps ice snow melted surface lake ice crushing cracking wet.flac",
+      "url": "https://freesound.org/people/kyles/sounds/452229/",
+      "segments": {
+        "crust_a": {
+          "start_ms": 1604,
+          "duration_ms": 331,
+          "archive_frame": 721296
+        },
+        "crust_b": {
+          "start_ms": 3371,
+          "duration_ms": 392,
+          "archive_frame": 737184
+        },
+        "crust_c": {
+          "start_ms": 4280,
+          "duration_ms": 379,
+          "archive_frame": 756000
+        },
+        "crust_d": {
+          "start_ms": 6054,
+          "duration_ms": 378,
+          "archive_frame": 774192
+        },
+        "crust_e": {
+          "start_ms": 7263,
+          "duration_ms": 315,
+          "archive_frame": 792336
+        },
+        "slush_a": {
+          "start_ms": 8711,
+          "duration_ms": 574,
+          "archive_frame": 807456
+        },
+        "slush_b": {
+          "start_ms": 9372,
+          "duration_ms": 413,
+          "archive_frame": 835008
+        },
+        "slush_c": {
+          "start_ms": 10464,
+          "duration_ms": 301,
+          "archive_frame": 854832
+        }
+      }
+    },
+    {
+      "id": 523389,
+      "author": "Anya_Media",
+      "title": "Forest, close up of trees rustling in the wind.wav",
+      "url": "https://freesound.org/people/Anya_Media/sounds/523389/",
+      "segments": {
+        "trees": {
+          "start_ms": 10000,
+          "duration_ms": 3350,
+          "archive_frame": 869280
+        }
+      }
+    },
+    {
+      "id": 546527,
+      "author": "SamuelGremaud",
+      "title": "WIND AND LEAVES - 2",
+      "url": "https://freesound.org/people/SamuelGremaud/sounds/546527/",
+      "segments": {
+        "leaves": {
+          "start_ms": 6000,
+          "duration_ms": 3350,
+          "archive_frame": 1030080
+        }
+      }
+    },
+    {
+      "id": 611277,
+      "author": "xkeril",
+      "title": "Footsteps on snow (clean)",
+      "url": "https://freesound.org/people/xkeril/sounds/611277/",
+      "segments": {
+        "powder_a": {
+          "start_ms": 18085,
+          "duration_ms": 355,
+          "archive_frame": 1190880
+        },
+        "powder_b": {
+          "start_ms": 18733,
+          "duration_ms": 309,
+          "archive_frame": 1207920
+        },
+        "powder_c": {
+          "start_ms": 19477,
+          "duration_ms": 335,
+          "archive_frame": 1222752
+        },
+        "boot_a": {
+          "start_ms": 20131,
+          "duration_ms": 353,
+          "archive_frame": 1238832
+        },
+        "boot_b": {
+          "start_ms": 20836,
+          "duration_ms": 294,
+          "archive_frame": 1255776
+        },
+        "boot_c": {
+          "start_ms": 21555,
+          "duration_ms": 263,
+          "archive_frame": 1269888
+        },
+        "boot_d": {
+          "start_ms": 22256,
+          "duration_ms": 302,
+          "archive_frame": 1282512
+        },
+        "boot_e": {
+          "start_ms": 23005,
+          "duration_ms": 275,
+          "archive_frame": 1297008
+        }
+      }
+    },
+    {
+      "id": 818918,
+      "author": "mentos987",
+      "title": "frozen lake",
+      "url": "https://freesound.org/people/mentos987/sounds/818918/",
+      "segments": {
+        "lake_a": {
+          "start_ms": 6030,
+          "duration_ms": 681,
+          "archive_frame": 1310208
+        },
+        "lake_b": {
+          "start_ms": 7898,
+          "duration_ms": 390,
+          "archive_frame": 1342896
+        }
+      }
+    }
+  ],
+  "pcm_sha256": "690c472cd2ded368946e584d1b6ab8b12a33adb7d8f0ce3e25ebf76dc9d55fb3"
+}

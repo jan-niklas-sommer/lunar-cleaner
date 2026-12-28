@@ -79,6 +79,10 @@ def verify_assets():
     method=generator_digest_method(generator,m["generator_sha256"])
     assert method is not None,"Generator digest changed (not the documented EOL/trailing-blank checkout representation)"
     print(f"E180 generator SHA verified ({method}): worktree={hashlib.sha256(generator).hexdigest()} historic={m['generator_sha256']}",file=sys.stderr)
+    for key, path in (("field_index_sha256", OUT/"foley/sources.json"),
+                      ("field_dsp_sha256", ASSETS/"audio/field_dsp.py")):
+        canonical = path.read_text(encoding="utf-8").encode("utf-8")
+        assert hashlib.sha256(canonical).hexdigest() == m[key], path
     for row in m["project_sources"]:assert sha(ASSETS/row["asset"])==row["sha256"]
     rows=[]
     for a in m["layers"]:

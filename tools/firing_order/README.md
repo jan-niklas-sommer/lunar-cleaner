@@ -1,12 +1,26 @@
 # Firing Order – Lunex engine SFX bench
 
-Upstream: https://github.com/Meenic/firing-order, pinned commit `1ac83c18551f7cf099feefebb1ff24f5e97ce1d9` (MIT, Meenic, 2026). `upstream/firing-order.cpp`, `LICENSE`, `CMakeLists.txt` are kept verbatim. `lunex_render.cpp` is a local C++17 offline wrapper using upstream `Engine`, `EngineSpec`, `Studio`, `makeEngines()` and the supported `hold(rpm, gas)` control. The wrapper is original project code for fictional/game sound only, not a model of real-world vehicle performance. No audio sample from another game, recording, or music was used.
+Upstream: https://github.com/Meenic/firing-order, pinned commit `1ac83c18551f7cf099feefebb1ff24f5e97ce1d9` (MIT, Meenic, 2026). `upstream/firing-order.cpp`, `LICENSE`, `CMakeLists.txt` are kept verbatim. `lunex_render.cpp` is a local C++17 offline wrapper using upstream `Engine`, `EngineSpec`, `Studio`, `makeEngines()` and the supported `hold(rpm, gas)` control. The wrapper is original project code for fictional/game sound only, not a model of real-world vehicle performance. The C++ bench is procedural. The offline acoustic pass uses the [CC0 field recordings](../../assets/audio/engines/CREDITS.md).
 
 ## Windows reproducibility
 
-From the repository root with MinGW g++ on PATH, run `powershell -NoProfile -File tools/firing_order/render.ps1`. The script compiles optimized C++17 in a temporary build directory and generates mono PCM16 48 kHz WAVs plus JSON sidecars. The upstream interactive Windows release may separately be built using `cmake -S tools/firing_order/upstream -B build-firing -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release` and `cmake --build build-firing --config Release`. No external live process is required by the game. The offline wrapper build used `g++ -O3 -std=c++17 -static lunex_render.cpp -o lunex-render.exe -lwinmm -luser32` on Windows.
+From the repository root with MinGW g++, Python and NumPy on PATH, run `powershell -NoProfile -File tools/firing_order/render.ps1`. The script compiles optimized C++17 in a temporary build directory and generates mono PCM16 48 kHz WAVs plus JSON sidecars. The upstream interactive Windows release may separately be built using `cmake -S tools/firing_order/upstream -B build-firing -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release` and `cmake --build build-firing --config Release`. No external live process is required by the game. The offline wrapper build used `g++ -O3 -std=c++17 -static lunex_render.cpp -o lunex-render.exe -lwinmm -luser32` on Windows.
 
 Manual bench command: `lunex-render.exe g_klasse load outside reference.wav`. The fourth argument is an explicit output file. Supported perspectives: `outside`, `bay`, `cabin`. State: `idle`, `load`, `coast`, `start`, `stop`, and special `hover`, `flight`, `lift`. Start/stop are separately faded one-shots; loops include warmup, sample-overlap splice, RMS normalization by state/perspective, and validated loop endpoints in sidecar metadata. This is a fixed operating-point bench, not a recording of a complete actual driving session.
+
+## Field recordings and the shipped bank
+
+The wrapper writes 56 unprocessed references into a fresh temporary directory.
+The road band script follows the same procedure for 48 load points and four
+mechanical selector transients. The bay demonstration remains a raw bench take.
+Run `render.ps1` for the complete pipeline, including the six stereo auditions.
+
+`foley.py` extracts broad measured spectral envelopes by liftering the real
+cepstrum. It shapes turbulent noise and distributes short exhaust and valve
+grains at the engine cadence. Actual intake, air, starter and lever recordings
+add local contacts. Both microphone perspectives share a seed, with separate
+panel filtration and early reflections. Reference duration and RMS are
+preserved. The wall time field measures the C++ render alone.
 
 ## Original game profile families
 

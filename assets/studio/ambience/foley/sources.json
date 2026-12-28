@@ -1,0 +1,62 @@
+{
+  "gust": {
+    "title": "Wind Gust",
+    "author": "crashoverride61088",
+    "source": "https://freesound.org/s/146932/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7R0Y6F69SMXTEMTHG6T9E",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 19680,
+    "frames": 319680,
+    "sha256": "2edda0f16d758d5d25515f1b6de17bee5f44c2b950f5baf45ce47daca29affdf"
+  },
+  "wind": {
+    "title": "Sound Of Strong Wind",
+    "author": "thearxx08",
+    "source": "https://freesound.org/s/344887/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7QZD8E79VYR8RM36T5J68",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 79200,
+    "frames": 556800,
+    "sha256": "5e858814ec4a766e9421e683dbc4357f7fe3f298f1f505ac9e6e4dc6c4f35876"
+  },
+  "howl": {
+    "title": "Howling Wind",
+    "author": "Kodack",
+    "source": "https://freesound.org/s/256862/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z6CVW8F769P06GMXHNM3AK",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 398400,
+    "frames": 360000,
+    "sha256": "8b4c9515ae340e41e0c27378237d3e8ecaaeab8b502775f6c65e66d2684905c8"
+  },
+  "vent": {
+    "title": "Exhaust Fan",
+    "author": "amy2018",
+    "source": "https://freesound.org/s/415925/",
+    "via": "https://sample.cloud/sounds/ast_01M8Z7VGGVET7B6R252E0MCDED",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 36960,
+    "frames": 284640,
+    "sha256": "203188bab1200c924bdc0efe57b02e4c599e48a18f0b3d5f837c9ee2cdb1cdb2"
+  },
+  "trees": {
+    "title": "Forest, close up of trees rustling in the wind.wav",
+    "author": "Anya_Media",
+    "source": "https://freesound.org/people/Anya_Media/sounds/523389/",
+    "via": "https://cdn.freesound.org/previews/523/523389_2010973-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 835200,
+    "frames": 587520,
+    "sha256": "3de0a0b822a3a24f614faf4dd6c9d38e90ddd3575a99ef9950015bec64735357"
+  },
+  "leaves": {
+    "title": "WIND AND LEAVES - 2",
+    "author": "SamuelGremaud",
+    "source": "https://freesound.org/people/SamuelGremaud/sounds/546527/",
+    "via": "https://cdn.freesound.org/previews/546/546527_8031303-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "first_frame": 1088160,
+    "frames": 388800,
+    "sha256": "5a63fd028440b310062140bffcc242ab07f8d40247f49685e673f56b87048c70"
+  }
+}

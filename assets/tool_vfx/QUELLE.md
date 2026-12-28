@@ -1,0 +1,30 @@
+# Werkzeugbilder des Waldplaneten
+
+Die Grafiken entstanden für Eisplanet am 28.12.2026. Die drei Python-Quellen zeichnen jede Phase aus eigenen Kurven, Flächen und Farbschichten. Sie enthalten keine fremden Bildpixel. Die Zeilen laufen von oben nach unten, die Phasen von links nach rechts.
+
+| Zeile ab 0 | Varianten in Spielreihenfolge | Quelle und Nutzung |
+| --- | --- | --- |
+| 0–3 | `atem`, `feuerstock`, `feuerzeug`, `sturmfeuerzeug` | [E260](../../tools/tool_vfx/e260.py), eigene Arbeit für Eisplanet, CC0-1.0 |
+| 4–8 | `bunsenbrenner`, `unkrautbrenner`, `doppel_unkrautbrenner`, `flammenwerfer`, `grosser_flammenwerfer` | [E261](../../tools/tool_vfx/e261.py), eigene Arbeit für Eisplanet, Nutzungsrechte des Projekts |
+| 9–13 | `lava_gun`, `lavawerfer`, `plasmapistole`, `plasmagewehr`, `plasmawerfer` | [E262](../../tools/tool_vfx/e262.py), eigene Arbeit für Eisplanet, CC0-1.0 |
+| 14 | `lava_splash`, nur bei bestätigtem Kontakt | [E262](../../tools/tool_vfx/e262.py), CC0-1.0 |
+
+Für das zusammengesetzte Bild und den eigenen [Shader](paint.wesl) gelten die Nutzungsrechte des Projekts. [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) gilt für die einzeln gekennzeichneten Quellen und die daraus erzeugten Einzelzeichnungen.
+
+## Gestaltungsgrundlage
+
+- [E177](../studio/e177/burner_reference.png) zeigt die Brennerreferenz, [E179](../studio/e179/README.md) das Kontaktlicht und die Funken. Der Atem braucht weiche, nicht additive Teilwolken. Eine Flamme zwischen Düse und Ziel braucht einen anderen Bildaufbau als ein aufrechter Funke.
+- Bei den [E240-Originalen](../../art/claude-cozy/effekte/README.md) dienten Gasflamme, Mündung und Projektilkörper als Form- und Farbreferenz. Dampf und Schmelzspritzer nutzt die gemeinsame Kontaktdarstellung weiterhin direkt. Die neuen Bilder unterscheiden die Werkzeugstufen auch bei geringer Effektdichte.
+- [E226-Werkzeuge](../models/e226/README.md), [Handschuhe und Visier](../models/player/README.md) und [E225-Ton](../audio/tools/CREDITS.md) bleiben eigenständige Originalressourcen. Der Atlas verändert sie nicht.
+
+## Erzeugen und laden
+
+Im Repository mit Python und Pillow 13.0.0 einschließlich WebP ausführen.
+
+```powershell
+python -B tools/tool_vfx/bake.py
+```
+
+Der [Generator](../../tools/tool_vfx/bake.py) liest die Reihenfolge aus dem lokalen Spielkatalog. Er prüft zwölf verschiedene Einzelbilder pro Zeile und erzeugt [frames.png](frames.png) sowie die [animierte Übersicht](../../docs/abnahme/tool_vfx/loops.webp).
+
+Die PNG-Datei enthält sRGB-Farbwerte mit geradem Alpha. Jede 128 × 128 große Kachel speichert acht getrennt berechnete Stufen linksbündig untereinander, von 128 × 64 bis 1 × 1. Beim Verkleinern gewichtet der Generator die linearen Farbwerte mit Alpha. Die [Ladefunktion](../../src/forest_planet/tool_vfx/library.rs) wandelt sie einmalig für vormultiplizierte Überblendung um. Der Shader interpoliert zwei Phasen derselben Zeile in einem gemeinsamen Texturarray. Die 180 Ebenen einschließlich aller Mips belegen zusammen 7.864.560 Byte an Bilddaten.

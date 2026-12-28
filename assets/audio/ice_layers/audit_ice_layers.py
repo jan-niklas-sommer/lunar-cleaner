@@ -9,6 +9,7 @@ import math
 import random
 import struct
 import wave
+import zlib
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parent
@@ -41,9 +42,40 @@ def spectrum(x):
     low=sum(v for i,v in enumerate(power) if i*48000/n<500)/total
     high=sum(v for i,v in enumerate(power) if i*48000/n>2500)/total
     return centroid,low,high
+
+
+def audit_foley(manifest):
+    index = (ROOT / "foley/index.json").read_bytes().replace(b"\r\n", b"\n")
+    data = (ROOT / "foley/field.pcm.zlib").read_bytes()
+    assert hashlib.sha256(index).hexdigest() == manifest["foley"]["index_sha256"]
+    assert hashlib.sha256(data).hexdigest() == manifest["foley"]["archive_sha256"]
+    info = json.loads(index)
+    assert info["license"] == manifest["license"] == "CC0-1.0"
+    assert (info["sample_rate_hz"], info["channels"], info["format"]) == (48000, 1, "s16le")
+    raw = zlib.decompress(data)
+    assert hashlib.sha256(raw).hexdigest() == info["pcm_sha256"]
+    names, spans = set(), []
+    for source in info["sources"]:
+        assert source["title"] and source["author"] and source["segments"]
+        assert source["url"] == f'https://freesound.org/people/{source["author"]}/sounds/{source["id"]}/'
+        for name, region in source["segments"].items():
+            assert name not in names and region["start_ms"] >= 0 and region["duration_ms"] > 0
+            names.add(name)
+            spans.append((region["archive_frame"], region["duration_ms"] * 48))
+    pos = 0
+    for start, n in sorted(spans):
+        assert start == pos
+        pos += n
+    assert 2 * pos == len(raw)
+    print(f'{len(info["sources"])} field recordings, {len(names)} excerpts, input hashes verified.')
+
+
 def audit():
     m=json.loads((ROOT/"manifest.json").read_text())
     assert len(m["assets"])==44 and m["license"]=="CC0-1.0"
+    audit_foley(m)
+    assert len({r["sha256"] for r in m["assets"]}) == 44
+    assert {r["file"] for r in m["assets"]} == {p.name for p in ROOT.glob("*.wav")}
     assert m["generator_hash_encoding"]=="UTF-8 LF"
     source=(ROOT/"generate_ice_layers.py").read_bytes().replace(b"\r\n", b"\n")
     assert hashlib.sha256(source).hexdigest()==m["generator_sha256"]
@@ -62,11 +94,13 @@ def audit():
             print(f"{f.name}: loop seam adjacent delta / typical adjacent RMS {seam:.3f}")
         else:
             assert x[0]==x[-1]==0
-    spectra=[spectrum(read(ROOT/f"break_{k}_0.wav")) for k in ("schnee","gletschereis","kristalleis")]
-    for k,(centroid,low,high) in zip(("schnee","gletschereis","kristalleis"),spectra):
-        print(f"{k}: centroid {centroid:.0f} Hz, <500 Hz {low:.1%}, >2500 Hz {high:.1%}")
-    assert spectra[0][0]<spectra[1][0]<spectra[2][0]
-    assert spectra[0][2]<.05 and .10<spectra[1][2]<.40 and spectra[2][2]>.40
+    for variant in range(3):
+        kinds = ("schnee", "gletschereis", "kristalleis")
+        spectra = [spectrum(read(ROOT / f"break_{k}_{variant}.wav")) for k in kinds]
+        for k, (centroid, low, high) in zip(kinds, spectra):
+            print(f"{k}_{variant}: centroid {centroid:.0f} Hz, <500 Hz {low:.1%}, >2500 Hz {high:.1%}")
+        assert spectra[0][0] < spectra[1][0] < spectra[2][0]
+        assert spectra[0][2] < .05 and .10 < spectra[1][2] < .40 and spectra[2][2] > .40
     print("PASS: 44 source/output hashes and PCM, peak/RMS, periodic seam, zero endpoints, objectively distinct fracture spectra.")
 
 def blind(path):
