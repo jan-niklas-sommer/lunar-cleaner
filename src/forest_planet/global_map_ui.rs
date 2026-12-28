@@ -11,7 +11,7 @@ use crate::{
     thaw::FrostSurface,
 };
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{LoadState, RenderAssetUsages},
     math::DVec3,
     prelude::*,
     render::render_resource::{Extent3d, TextureDimension, TextureFormat},
@@ -405,6 +405,14 @@ pub fn labels(frame: &GlobalMapFrame, lang: MapUiLanguage) -> MapUiLabels {
     });
     MapUiLabels{header:if german{"WALDPLANET / KARTE"}else{"FOREST PLANET / MAP"}.into(),metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),legend:if german{"● Mint: wiederhergestellt   ○ Rost: Restfläche   □ Heimatbasis   Goldring: nächstes Dorf"}else{"● Mint: restored   ○ Rust: remaining   □ Homebase   Gold ring: next village"}.into(),home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest:if let Some((b,left))=nearest{format!("{} {} · {} · {} m² {}",if german{"Nächstes Dorf"}else{"Next village"},b.target.0,bearing_label(b,lang),exact_area(left,lang),if german{"Rest"}else{"remaining"})}else{if german{"Keine verbleibende Dorfregion"}else{"No remaining village region"}.into()},footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into()}
 }
+/// Real required asset load gate. Handles alone are not loaded assets. The
+/// overlay is hidden until all three existing icons and both fonts are ready.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MapUiAssetState {
+    Pending,
+    Ready,
+    Failed,
+}
 /// Native ECS owner. No key binding of its own; central input calls set_open
 /// and suppresses movement/shop/fleet actions while this overlay is active.
 #[derive(Resource)]
@@ -413,6 +421,8 @@ pub struct GlobalMapUi {
     panel: Entity,
     map: Entity,
     image: Handle<Image>,
+    required_icons: [Handle<Image>; 3],
+    required_fonts: [Handle<Font>; 2],
     texts: [Entity; 8],
     open: bool,
     elapsed: f32,
@@ -515,7 +525,7 @@ impl GlobalMapUi {
                 .id()
         });
         // These semantic source PNGs are the existing approved status icons.
-        for (i, handle) in icons.into_iter().enumerate() {
+        for (i, handle) in icons.iter().cloned().enumerate() {
             world.spawn((
                 ChildOf(panel),
                 Name::new(match i {
@@ -534,6 +544,8 @@ impl GlobalMapUi {
             panel,
             map,
             image,
+            required_icons: icons,
+            required_fonts: [bold, regular],
             texts,
             open: false,
             elapsed: UPDATE_S,
@@ -542,6 +554,51 @@ impl GlobalMapUi {
             close_hint: None,
             last_raster: None,
         })
+    }
+    /// Read actual Bevy AssetServer state and resident asset data. No fallback
+    /// icons/font or alternate bank may silently appear in the map.
+    pub fn asset_state(&self, world: &World) -> MapUiAssetState {
+        let (Some(server), Some(images), Some(fonts)) = (
+            world.get_resource::<AssetServer>(),
+            world.get_resource::<Assets<Image>>(),
+            world.get_resource::<Assets<Font>>(),
+        ) else {
+            return MapUiAssetState::Failed;
+        };
+        let mut pending = false;
+        for h in &self.required_icons {
+            match server.get_load_state(h.id()) {
+                Some(LoadState::Failed(_)) => return MapUiAssetState::Failed,
+                Some(LoadState::Loaded) if server.is_loaded_with_dependencies(h.id()) => {
+                    if images
+                        .get(h)
+                        .is_none_or(|image| image.size() != UVec2::splat(48))
+                    {
+                        return MapUiAssetState::Failed;
+                    }
+                }
+                _ => pending = true,
+            }
+        }
+        for h in &self.required_fonts {
+            match server.get_load_state(h.id()) {
+                Some(LoadState::Failed(_)) => return MapUiAssetState::Failed,
+                Some(LoadState::Loaded) if server.is_loaded_with_dependencies(h.id()) => {
+                    if fonts.get(h).is_none_or(|font| {
+                        let data: &[u8] = font.data.as_ref();
+                        !data.starts_with(&[0, 1, 0, 0])
+                    }) {
+                        return MapUiAssetState::Failed;
+                    }
+                }
+                _ => pending = true,
+            }
+        }
+        if pending {
+            MapUiAssetState::Pending
+        } else {
+            MapUiAssetState::Ready
+        }
     }
     pub fn is_open(&self) -> bool {
         self.open
@@ -608,6 +665,20 @@ impl GlobalMapUi {
     ) -> Result<bool, String> {
         if frame.story.world != adapter.world() {
             return Err("foreign confirmed map frame".into());
+        }
+        match self.asset_state(world) {
+            MapUiAssetState::Ready => {}
+            MapUiAssetState::Failed => {
+                return Err("required map icon or Fira font failed to load".into());
+            }
+            MapUiAssetState::Pending => {
+                self.elapsed = UPDATE_S;
+                self.last_raster = None;
+                if let Some(mut n) = world.get_mut::<Node>(self.root) {
+                    n.display = Display::None;
+                }
+                return Ok(false);
+            }
         }
         let l = MapOverlayLayout::for_viewport(viewport)?;
         if self.layout != Some(l) {
@@ -717,7 +788,127 @@ mod map_ui_tests {
         progression::{VillageMilestone, VillageStatus},
         terrain::ForestTerrain,
     };
-    use bevy::asset::{AssetApp, AssetPlugin};
+    use bevy::{
+        asset::{AssetApp, AssetPlugin},
+        image::{CompressedImageFormats, ImageLoader},
+        text::{FontLoader, FontSource},
+    };
+    use std::{
+        path::PathBuf,
+        time::{Duration, Instant},
+    };
+    fn wait_assets(app: &mut App, ui: &GlobalMapUi, expected: MapUiAssetState) {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            app.update();
+            let state = ui.asset_state(app.world());
+            if state == expected {
+                return;
+            }
+            assert_ne!(
+                state,
+                MapUiAssetState::Failed,
+                "required real map asset failed"
+            );
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for real map assets: {state:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+    fn pixel_fingerprint(bytes: &[u8]) -> u64 {
+        bytes.iter().fold(0xcbf29ce484222325u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        })
+    }
+    fn check_loaded_assets(w: &mut World, ui: &GlobalMapUi, root: &std::path::Path) -> Vec<Entity> {
+        let mut icon_entities = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut q = w.query::<(Entity, &MapUiIcon, &Name, &ImageNode, &ChildOf, &Node)>();
+        let layout = ui.layout().unwrap();
+        let end = layout.map_origin.y + layout.map_size.y;
+        for (e, i, name, node, parent, pos) in q.iter(w) {
+            assert_eq!(parent.parent(), ui.panel);
+            assert!(seen.insert(node.image.id()));
+            let id = [MAP_ICON_ID, HOMEBASE_ICON_ID, FROST_ICON_ID][i.0];
+            let names = ["Map icon", "Homebase icon", "Frost sample icon"];
+            assert_eq!(name.as_str(), names[i.0]);
+            assert_eq!(node.image.id(), ui.required_icons[i.0].id());
+            assert_eq!(pos.left, px(18.));
+            assert_eq!(pos.top, px([16., end + 32., end + 85.][i.0]));
+            assert_eq!(pos.width, px(24.));
+            assert_eq!(pos.height, px(24.));
+            let rel = format!("studio/cozy/icons/status/raster/{id}-48.png");
+            assert_eq!(
+                node.image.path().unwrap().path(),
+                std::path::Path::new(&rel)
+            );
+            assert!(
+                w.resource::<AssetServer>()
+                    .is_loaded_with_dependencies(node.image.id())
+            );
+            let image = w
+                .resource::<Assets<Image>>()
+                .get(&node.image)
+                .expect("actual decoded PNG exists");
+            assert_eq!(image.size(), UVec2::splat(48));
+            assert_eq!(
+                image.texture_descriptor.format,
+                TextureFormat::Rgba8UnormSrgb
+            );
+            let pixels = image.data.as_ref().unwrap();
+            assert_eq!(pixels.len(), 48 * 48 * 4);
+            // Fixed independent standard-library PNG decode of verified stage bytes.
+            assert_eq!(
+                pixel_fingerprint(pixels),
+                [0xa9c92b99c37e170d, 0xb23c142f91497636, 0xb99bb73e5e423bdf][i.0]
+            );
+            assert_eq!(
+                pixels.chunks_exact(4).filter(|p| p[3] > 0).count(),
+                [1182, 1093, 1097][i.0]
+            );
+            assert!(pixels.chunks_exact(4).any(|p| p[3] == 0));
+            icon_entities.push(e);
+        }
+        assert_eq!(icon_entities.len(), 3);
+        assert_eq!(seen.len(), 3);
+        assert_ne!(ui.required_fonts[0].id(), ui.required_fonts[1].id());
+        for (i, h) in ui.required_fonts.iter().enumerate() {
+            let rel = ["fonts/FiraSans-Bold.ttf", "fonts/FiraSans-Regular.ttf"][i];
+            assert_eq!(h.path().unwrap().path(), std::path::Path::new(rel));
+            assert!(
+                w.resource::<AssetServer>()
+                    .is_loaded_with_dependencies(h.id())
+            );
+            let f = w
+                .resource::<Assets<Font>>()
+                .get(h)
+                .expect("actual loaded Fira font");
+            let data: &[u8] = f.data.as_ref();
+            assert_eq!(data, std::fs::read(root.join(rel)).unwrap());
+            assert_eq!(data.len(), [473876, 440984][i]);
+            assert_eq!(
+                pixel_fingerprint(data),
+                [0xfdd43a0e2c38aa1b, 0x203e704df4160d7e][i]
+            );
+        }
+        for (i, e) in ui.texts.iter().enumerate() {
+            let f = w.get::<TextFont>(*e).unwrap();
+            let FontSource::Handle(h) = &f.font else {
+                panic!("map font replaced by fallback")
+            };
+            assert_eq!(
+                h.id(),
+                ui.required_fonts[if matches!(i, 0 | 1 | 5 | 6) { 0 } else { 1 }].id()
+            );
+            assert_eq!(w.get::<ChildOf>(*e).unwrap().parent(), ui.panel);
+        }
+        assert_eq!(w.get::<ChildOf>(ui.panel).unwrap().parent(), ui.root);
+        assert_eq!(w.get::<ChildOf>(ui.map).unwrap().parent(), ui.panel);
+        assert_eq!(w.get::<Children>(ui.panel).unwrap().len(), 12);
+        icon_entities
+    }
     #[test]
     fn actual_confirmed_map_native_overlay_pixels_labels_safe_layout_and_guest() {
         let terrain = ForestTerrain::new(42, 2000.).unwrap();
@@ -831,19 +1022,61 @@ mod map_ui_tests {
             assert_eq!(l.map_size.x, 2. * l.map_size.y);
             assert!(l.map_origin.x >= 0. && l.map_origin.x + l.map_size.x <= l.panel.x);
         }
-        let mut app = App::new();
-        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .init_asset::<Image>()
-            .init_asset::<Font>();
-        let w = app.world_mut();
-        let mut ui = GlobalMapUi::spawn(w).unwrap();
-        assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::None);
-        assert!(
-            !ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 1.)
-                .unwrap()
+        let asset_root = PathBuf::from(
+            std::env::var_os("FOREST_MAP_ASSET_ROOT")
+                .or_else(|| std::env::var_os("FOREST_ASSET_ROOT"))
+                .expect("provide exact verified map asset stage"),
         );
-        ui.set_open(w, true);
+        let mut app = App::new();
+        // Actual Bevy PNG/TTF loaders, identical decoding implementations as
+        // the native game; no RenderPlugin, GPU device or fake handle insertion.
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin {
+                file_path: asset_root.to_string_lossy().into_owned(),
+                ..default()
+            },
+        ))
+        .init_asset::<Image>()
+        .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
+        .init_asset::<Font>()
+        .init_asset_loader::<FontLoader>();
+        let mut ui = GlobalMapUi::spawn(app.world_mut()).unwrap();
+        assert_eq!(
+            app.world().get::<Node>(ui.root).unwrap().display,
+            Display::None
+        );
+        assert!(
+            !ui.refresh(
+                app.world_mut(),
+                &adapter,
+                &frost,
+                &frame,
+                Vec2::new(1280., 720.),
+                1.
+            )
+            .unwrap()
+        );
+        ui.set_open(app.world_mut(), true);
         ui.set_close_hint(Some("Esc".into()));
+        assert_eq!(ui.asset_state(app.world()), MapUiAssetState::Pending);
+        assert!(
+            !ui.refresh(
+                app.world_mut(),
+                &adapter,
+                &frost,
+                &frame,
+                Vec2::new(1280., 720.),
+                0.
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            app.world().get::<Node>(ui.root).unwrap().display,
+            Display::None
+        );
+        wait_assets(&mut app, &ui, MapUiAssetState::Ready);
+        let w = app.world_mut();
         assert!(
             ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 0.)
                 .unwrap()
@@ -881,15 +1114,7 @@ mod map_ui_tests {
         );
         assert_eq!(w.get::<Text>(ui.texts[1]).unwrap().0, english.metrics);
         assert_eq!(ui.layout(), Some(wide));
-        // Semantic asset paths are exact tracked E147 raster bank IDs, not generated substitutes.
-        let mut q = w.query::<(&MapUiIcon, &ImageNode)>();
-        for (i, node) in q.iter(w) {
-            let id = [MAP_ICON_ID, HOMEBASE_ICON_ID, FROST_ICON_ID][i.0];
-            assert_eq!(
-                node.image.path().unwrap().path(),
-                std::path::Path::new(&format!("studio/cozy/icons/status/raster/{id}-48.png"))
-            );
-        }
+        let icon_entities = check_loaded_assets(w, &ui, &asset_root);
         ui.set_open(w, false);
         assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::None);
         assert!(
@@ -897,11 +1122,43 @@ mod map_ui_tests {
                 .unwrap()
         );
         assert!(ui.marker_at(Vec2::splat(0.5)).is_none());
-        let root = ui.root;
+        // Fault injection through the actual missing-file AssetServer loader;
+        // the verified stage is read-only and no real source PNG is modified.
+        let retained_icon = ui.required_icons[0].clone();
+        let missing: Handle<Image> = w
+            .resource::<AssetServer>()
+            .load("studio/cozy/icons/status/raster/__missing_e265_required_icon__.png");
+        let e = icon_entities
+            .iter()
+            .copied()
+            .find(|e| w.get::<MapUiIcon>(*e).unwrap().0 == 0)
+            .unwrap();
+        w.get_mut::<ImageNode>(e).unwrap().image = missing.clone();
+        ui.required_icons[0] = missing;
+        ui.set_open(w, true);
+        wait_assets(&mut app, &ui, MapUiAssetState::Failed);
+        let w = app.world_mut();
+        assert!(
+            ui.refresh(w, &adapter, &frost, &frame, Vec2::new(1280., 720.), 0.)
+                .is_err()
+        );
+        assert!(!ui.is_open());
+        assert_eq!(w.get::<Node>(ui.root).unwrap().display, Display::None);
         let texture = ui.image.clone();
+        let mut entities = vec![ui.root, ui.panel, ui.map];
+        entities.extend(ui.texts);
+        entities.extend(icon_entities);
         ui.despawn(w);
-        assert!(w.get_entity(root).is_err());
+        assert!(entities.iter().all(|e| w.get_entity(*e).is_err()));
         assert!(w.resource::<Assets<Image>>().get(&texture).is_none());
+        assert!(
+            w.resource::<Assets<Image>>().get(&retained_icon).is_some(),
+            "shared approved icon must not be deleted on teardown"
+        );
+        println!(
+            "E265_MAP_ASSET_GATE loaded_real_png=3/3 pixels_exact=true fonts_real=2/2 byte_exact=true pending_hidden=true missing_failed_closed=true teardown_entities={} shared_asset_preserved=true",
+            entities.len()
+        );
         println!(
             "E265_NATIVE_MAP_UI roads={} hemisphere_segments={} village_markers={} restored={} exact_thaw_points={} 720p={}x{} ultrawide={}x{} guest_pixels_identical=true",
             adapter.roads().len(),

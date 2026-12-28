@@ -1,4 +1,5 @@
-//! E265 focused native map UI geometry and ECS CPU tests.
+//! E265 focused native map UI geometry, ECS and real headless AssetServer tests.
+//! Set FOREST_MAP_ASSET_ROOT to the independently verified staged asset root.
 #![allow(dead_code)]
 #[path = "../src/forest_planet/global_heat.rs"]
 mod global_heat;

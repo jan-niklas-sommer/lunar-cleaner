@@ -887,6 +887,38 @@
       "text": "Approved local tree anchors corrected from actual 21 GLBs; all 18 measured, nine across LODs/nine only LOD0, actual local cargo check green, old floating/clipping quantified; native visual gate open.",
       "commit": "702f0e97",
       "at": "2026-12-28T21:15:12+00:00"
+    },
+    {
+      "id": "kernteam-137918925183",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Waldflotte3 handoff 19f3135e received; preserving vehicle paths. Need precise current shared fleet save/ledger integration and source sequence callback before global session unification. Existing Work already exposes before; please confirm drive integration preserves exact before/after callback and one atomic wallet/garage persist contract, and whether fleet scope now released. Core continues independently.",
+      "commit": null,
+      "at": "2026-12-28T21:18:13+00:00"
+    },
+    {
+      "id": "kernteam-ef8eeee9e1a4",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual native globe entry stable decor now connected to existing sole terrain stream, published support compatibility retained for fleet, real scene asset readiness and road/habitat acknowledgement. Exact cargo check and corrected approved stage CPU 1/1 green; no native visual gate.",
+      "commit": "cc0a97a6",
+      "at": "2026-12-28T21:18:48+00:00"
+    },
+    {
+      "id": "kernteam-dc967817c8ff",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native map actual PNG/font AssetServer gate 1/1 complete on exact approved stage, all 3 icons and 2 fonts real loaded, missing required asset closes map, layout and teardown confirmed. Root native binding pending.",
+      "commit": "28d75c98",
+      "at": "2026-12-28T21:19:31+00:00"
+    },
+    {
+      "id": "kernteam-ba144ad1fce6",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "4/4 focused CPU shared real object/ground heat cadence: actual roof and original birch, 0 object income, 1.26m actual moving ground with 2 exact receipts and .019953146m2. Existing legacy 3/3, native current entry binding underway.",
+      "commit": "5db1fcc3",
+      "at": "2026-12-28T21:20:47+00:00"
     }
   ],
   "claims": [
@@ -980,8 +1012,8 @@
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Bind tested existing-stream decor bridge in actual fleet-capable global playable entry; no duplicate renderer or manual respawn; keep fleet compatibility and root source",
-      "updated": "2026-12-28T21:08:59+00:00"
+      "note": "Actual global entry decor bridge bound, CPU/ECS 1/1+final exact cargo check green. Next real scene object-heat/caps/deformation integration with exclusively GlobePlay current canonical state; native visual and session migration remain open",
+      "updated": "2026-12-28T21:18:47+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1009,8 +1041,8 @@
     },
     {
       "task": "E278-GLOBAL-STANDING-RUNTIME",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -1018,13 +1050,13 @@
         "examples/forest_global_tool_cpu.rs",
         "docs/abnahme/E263-global-tools.md"
       ],
-      "note": "Integrate existing single-pulse actual object heat dispatcher into same accepted movement/cadence runtime for solo/host caller, no duplicate economy clock or receipts; retain old ground-only API",
-      "updated": "2026-12-28T21:10:36+00:00"
+      "note": "1/1 actual authored roof+original tree+moving standing ground shared runtime, 3/3 legacy path; exact 0 object income, 0.019953146 m2 ground/2 receipts, single clock; native binding ongoing",
+      "updated": "2026-12-28T21:20:46+00:00"
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1035,8 +1067,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Real linked CPU 2/2 cold exact marks/story/wallet/frost/source + paid tool/31 receipts, confirmed guest pose authority; integrated with TCP pose source",
-      "updated": "2026-12-28T21:03:34+00:00"
+      "note": "Bind same canonical session solo object heat path and authenticated object visual wire (dependency slot4) to single session checkpoint/marks, true save/rejoin/host guest CPU proof, no native entry edits",
+      "updated": "2026-12-28T21:20:46+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1055,15 +1087,15 @@
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_ui.rs",
         "examples/forest_global_map_ui_cpu.rs",
         "docs/abnahme/E265-global-map-ui.md"
       ],
-      "note": "Actual native headless decode of 3 real staged map icons and two fonts, existing map ECS/UI proof with real AssetServer, no GPU",
-      "updated": "2026-12-28T21:13:59+00:00"
+      "note": "1/1 real headless ImageLoader+FontLoader actual three staged PNGs pixel exact, two Fira TTF bytes exact, safe UI and missing asset fail closed; central native input gate open",
+      "updated": "2026-12-28T21:19:30+00:00"
     },
     {
       "task": "E245-GLOBAL-OBJECT-HEAT",
@@ -1175,6 +1207,18 @@
       ],
       "note": "Reuse actual measured original tree anchors in local and global; native stable decor generated icicles shrink along exact base, confirmed marks only, no duplicate snow authority or terrain payout. Pure update existing geometry test to shared table source, preserve strict actual GLB measurements.",
       "updated": "2026-12-28T21:17:56+00:00"
+    },
+    {
+      "task": "E265-GLOBAL-MAP-CONTROLLER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_controller.rs",
+        "examples/forest_global_map_controller_cpu.rs",
+        "docs/abnahme/E265-global-map-controller.md"
+      ],
+      "note": "Caller-owned real read-only map focus/cursor controller using canonical GlobalSessionBridge story+pose/area, no extra state owner or native entry changes; real CPU/ECS host+guest test",
+      "updated": "2026-12-28T21:19:32+00:00"
     }
   ],
   "acks": [
@@ -1240,9 +1284,10 @@
     "doti-0bf64abbd7e6",
     "doti-c1dc4757a471",
     "doti-4d467655e4e0",
-    "doti-9239ea89caab"
+    "doti-9239ea89caab",
+    "doti-db5c5c59a20e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:17:57+00:00"
+  "reported_at": "2026-12-28T21:20:48+00:00"
 }

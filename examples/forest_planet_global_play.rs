@@ -6,6 +6,14 @@
 mod fleet;
 #[path = "../src/forest_planet/fleet_profiles.rs"]
 mod fleet_profiles;
+#[path = "../src/forest_planet/global_decor_bridge.rs"]
+mod global_decor_bridge;
+#[path = "../src/forest_planet/global_decor_render.rs"]
+mod global_decor_render;
+#[path = "../src/forest_planet/global_decor_runtime.rs"]
+mod global_decor_runtime;
+#[path = "../src/forest_planet/global_decor_stream.rs"]
+mod global_decor_stream;
 #[path = "../src/forest_planet/global_frost_render.rs"]
 mod global_frost_render;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
@@ -74,6 +82,10 @@ use bevy::{
     render::view::screenshot::{Screenshot, save_to_disk},
     window::{CursorGrabMode, CursorOptions, PresentMode, PrimaryWindow},
 };
+use global_decor_bridge::GlobalDecorBridge;
+use global_decor_render::{DecorApproachStep, DecorMaterials, DecorScene};
+use global_decor_runtime::DecorPresentationKey;
+use global_decor_stream::DecorSettings;
 use global_frost_render::{DirtyFrostTiles, GlobalFrostShell, refine_exact};
 use global_gameplay_runtime::{GlobalGameplayRuntime, RuntimeInput, ShopAction};
 use global_movement::{CameraPose, MovementInput, MovementSettings};
@@ -241,6 +253,16 @@ struct Pilot {
 struct ViewMaterials {
     step: Handle<StandardMaterial>,
 }
+// Caller-owned joined road mesh. Stable world chart follows rebase only;
+// GlobalDecorBridge owns GLB roots and authored steps, never this geometry.
+#[derive(Resource, Default)]
+struct NativeDecorRoad {
+    applied: Option<DecorPresentationKey>,
+    joined: Option<(Entity, Handle<Mesh>, LocalFrame)>,
+    last_frame: Option<LocalFrame>,
+    last_error: Option<String>,
+    source_cells: usize,
+}
 #[derive(Component)]
 struct GlobalCamera;
 #[derive(Component)]
@@ -341,6 +363,7 @@ fn main() -> AppExit {
         proof.is_none() || game_proof.is_none(),
         "choose one proof mode"
     );
+    let native_decor = proof.is_none();
     let mut app = App::new();
     let vehicles =
         std::env::args().any(|a| a == "--fahrzeuge") && proof.is_none() && game_proof.is_none();
@@ -491,19 +514,34 @@ fn main() -> AppExit {
         preview_mips::CozyTextureMipsPlugin,
     ))
     .add_plugins(global_material_review::MaterialReview)
-    .add_systems(Startup, setup)
-    .add_systems(
-        Update,
-        (
-            pilot_control,
-            refresh_decor,
-            rebase_decor,
-            open_doors,
-            proof_tick.run_if(not(resource_exists::<global_material_review::Route>)),
-        )
-            .chain()
-            .before(GlobalStreamingRenderSet),
-    );
+    .add_systems(Startup, setup);
+    if native_decor {
+        // Real gameplay, including fleet beta and explicit gameplay proof:
+        // the existing single stream still runs once after accepted movement.
+        app.add_systems(PostStartup, install_native_decor)
+            .add_systems(Update, pilot_control.before(GlobalStreamingRenderSet))
+            .add_systems(
+                Update,
+                native_decor_tick
+                    .after(GlobalStreamingRenderSet)
+                    .before(sync_snow),
+            );
+    } else {
+        // Explicit historical E244/material-review proof only, never parallel
+        // with the stable gameplay decor bridge.
+        app.add_systems(
+            Update,
+            (
+                pilot_control,
+                refresh_decor,
+                rebase_decor,
+                open_doors,
+                proof_tick.run_if(not(resource_exists::<global_material_review::Route>)),
+            )
+                .chain()
+                .before(GlobalStreamingRenderSet),
+        );
+    }
     if vehicles {
         fleet::Fleet::install(&mut app);
     }
@@ -584,6 +622,319 @@ fn setup(
             ));
         });
 }
+/// Native sole stable decor owner, installed against setup's already-created
+/// terrain renderer. Old explicit review routes retain their historical path.
+fn install_native_decor(world: &mut World) {
+    let step = world.resource::<ViewMaterials>().step.clone();
+    world.resource_scope(|world, view: Mut<WorldView>| {
+        GlobalDecorBridge::install(
+            world,
+            &view.layout,
+            &view.terrain,
+            DecorSettings::globe_preview(),
+            DecorMaterials {
+                cube: Handle::default(),
+                step,
+            },
+        )
+        .expect("install stable decor on existing native terrain");
+    });
+    world.init_resource::<NativeDecorRoad>();
+}
+
+/// Prepare actual loaded (possibly hidden pending) GLB mesh descendants and
+/// authored steps before visibility activation. Never tag unrelated vehicle,
+/// terrain, road or effects meshes, and preserve specific later frost tags.
+#[derive(Component)]
+struct NativeDecorPrepared;
+fn prepare_native_decor(world: &mut World) {
+    let scenes: Vec<Entity> = world
+        .query_filtered::<Entity, (With<DecorScene>, Without<NativeDecorPrepared>)>()
+        .iter(world)
+        .collect();
+    for scene in scenes {
+        if !world
+            .get::<bevy::world_serialization::WorldAssetRoot>(scene)
+            .is_some_and(|h| {
+                world
+                    .resource::<AssetServer>()
+                    .is_loaded_with_dependencies(h.0.id())
+            })
+            || !world
+                .get::<bevy::world_serialization::WorldInstance>(scene)
+                .is_some_and(|i| {
+                    world
+                        .resource::<bevy::world_serialization::WorldInstanceSpawner>()
+                        .instance_is_ready(**i)
+                })
+        {
+            continue;
+        }
+        let mut stack = vec![scene];
+        let mut count = 0usize;
+        while let Some(e) = stack.pop() {
+            count += 1;
+            if count > 8192 {
+                break;
+            }
+            if world.get::<Mesh3d>(e).is_some() && world.get::<SceneContactTag>(e).is_none() {
+                world.entity_mut(e).insert(SceneContactTag::SolidBlocker);
+            }
+            if let Some(children) = world.get::<Children>(e) {
+                stack.extend(children.iter());
+            }
+        }
+        if count <= 8192
+            && world
+                .get::<DecorScene>(scene)
+                .is_some_and(|desc| native_decor_gate(world, scene, desc))
+        {
+            world.entity_mut(scene).insert(NativeDecorPrepared);
+        }
+    }
+    let steps: Vec<Entity> = world
+        .query_filtered::<Entity, (With<DecorApproachStep>, Without<SceneContactTag>)>()
+        .iter(world)
+        .collect();
+    for e in steps {
+        world.entity_mut(e).insert(SceneContactTag::SolidBlocker);
+    }
+}
+
+/// Loaded state alone is not visibility permission: require real nonempty
+/// mesh and ordinary glTF material/image assets plus actual contact tags.
+fn native_decor_gate(world: &World, scene: Entity, _: &DecorScene) -> bool {
+    let Some(meshes) = world.get_resource::<Assets<Mesh>>() else {
+        return false;
+    };
+    let Some(materials) = world.get_resource::<Assets<StandardMaterial>>() else {
+        return false;
+    };
+    let Some(images) = world.get_resource::<Assets<Image>>() else {
+        return false;
+    };
+    let mut stack = vec![scene];
+    let mut nodes = 0usize;
+    let mut count = 0usize;
+    while let Some(e) = stack.pop() {
+        nodes += 1;
+        if nodes > 8192 {
+            return false;
+        }
+        if let Some(h) = world.get::<Mesh3d>(e) {
+            count += 1;
+            if !meshes.get(&h.0).is_some_and(|m| {
+                m.count_vertices() > 0 && m.attribute(Mesh::ATTRIBUTE_POSITION).is_some()
+            }) || world.get::<SceneContactTag>(e).is_none()
+                || !world
+                    .get::<MeshMaterial3d<StandardMaterial>>(e)
+                    .is_some_and(|m| {
+                        materials.get(&m.0).is_some_and(|m| {
+                            let mut ok = true;
+                            bevy::asset::VisitAssetDependencies::visit_dependencies(m, &mut |id| {
+                                ok &= id
+                                    .try_typed::<Image>()
+                                    .ok()
+                                    .is_some_and(|id| images.get(id).is_some());
+                            });
+                            ok
+                        })
+                    })
+            {
+                return false;
+            }
+        }
+        if let Some(children) = world.get::<Children>(e) {
+            stack.extend(children.iter());
+        }
+    }
+    count > 0
+}
+
+/// Fleet and foot control retain their established WorldView API. This is a
+/// compatibility read cache, NOT another selection: reproduce only the
+/// runtime's successfully published IDs using the exact same resolver, and
+/// fail closed if any resulting geometric support datum differs.
+fn mirror_native_support(view: &mut WorldView, bridge: &GlobalDecorBridge) -> Result<(), String> {
+    let ids: Vec<_> = bridge.decor().villages().collect();
+    if ids != view.villages {
+        let mut next = WorldSupport::default();
+        for id in &ids {
+            let village =
+                preview_world_placements::place_village(&view.layout, &view.terrain, *id)?;
+            next.load_for_layout(&view.terrain, &view.layout, &village)?;
+        }
+        if !next
+            .buildings()
+            .zip(bridge.support().buildings())
+            .all(|(a, b)| {
+                a.id == b.id
+                    && a.model == b.model
+                    && a.frame == b.frame
+                    && a.route == b.route
+                    && a.approach == b.approach
+            })
+            || next.buildings().count() != bridge.support().buildings().count()
+        {
+            return Err("published village support differs from fleet compatibility cache".into());
+        }
+        view.support = next;
+        view.villages = ids;
+    }
+    view.woody = bridge.decor().woody_directions().collect();
+    Ok(())
+}
+
+fn rebase_native_road(world: &mut World, pilot_frame: LocalFrame) {
+    world.resource_scope(|world, mut caller: Mut<NativeDecorRoad>| {
+        // Rebase the single previously installed road even when no revision
+        // changed. Its immutable mesh is in its original chart frame.
+        if caller.last_frame != Some(pilot_frame) {
+            if let Some((entity, _, frame)) = &caller.joined {
+                let pose = BodyPose::from_frame(*frame);
+                world
+                    .entity_mut(*entity)
+                    .insert(pose.transform(pilot_frame));
+            }
+            caller.last_frame = Some(pilot_frame);
+        }
+    });
+}
+fn install_native_road_patch(
+    world: &mut World,
+    view: &WorldView,
+    pilot_frame: LocalFrame,
+) -> Result<(), String> {
+    let patch = world
+        .resource::<GlobalDecorBridge>()
+        .pending_presentation(&view.layout, &view.terrain)?;
+    world.resource_scope(|world, mut caller: Mut<NativeDecorRoad>| {
+        let Some(patch) = patch else { return Ok(()) };
+        let road_changed = caller
+            .applied
+            .is_none_or(|old| old.road_revision != patch.key.road_revision);
+        let habitat_changed = caller
+            .applied
+            .is_none_or(|old| old.habitat_revision != patch.key.habitat_revision);
+        // Preflight real joined geometry before changing any published material.
+        let mut new_road = if road_changed {
+            let mesh = preview_global_roads::road_mesh(
+                &view.terrain,
+                &view.layout,
+                &patch.layout,
+                patch.frame,
+            );
+            if mesh.is_none() && !patch.layout.roads.is_empty() {
+                return Err("joined road mesh failed for published road IDs".into());
+            }
+            mesh
+        } else {
+            None
+        };
+        let mut painter_state =
+            bevy::ecs::system::SystemState::<global_materials::Painter>::new(world);
+        let material = {
+            let mut painter = painter_state
+                .get_mut(world)
+                .map_err(|e| format!("native road/habitat painter unavailable: {e:?}"))?;
+            if habitat_changed {
+                painter.habitat(&patch.layout, &view.terrain);
+            }
+            new_road
+                .as_mut()
+                .map(|mesh| painter.road(mesh, patch.frame))
+        };
+        painter_state.apply(world);
+        if road_changed {
+            let next = if let Some((mesh, material)) = new_road.zip(material) {
+                let h = world.resource_mut::<Assets<Mesh>>().add(mesh);
+                let pose = BodyPose::from_frame(patch.frame);
+                let transform = pose.transform(pilot_frame);
+                let e = world
+                    .spawn((
+                        Name::new("Actual spherical fieldway corridors"),
+                        SceneContactTag::Ignore,
+                        bevy::light::NotShadowCaster,
+                        Mesh3d(h.clone()),
+                        material,
+                        pose,
+                        transform,
+                    ))
+                    .id();
+                Some((e, h, patch.frame))
+            } else {
+                None
+            };
+            if let Some((old, h, _)) = caller.joined.take() {
+                world.despawn(old);
+                world.resource_mut::<Assets<Mesh>>().remove(h.id());
+            }
+            caller.joined = next;
+        }
+        // Both actual material and road installation completed (or that
+        // revision was already installed); only now acknowledge this key.
+        if !world
+            .resource_mut::<GlobalDecorBridge>()
+            .acknowledge_presentation(patch.key, pilot_frame)
+        {
+            return Err("stale native joined-road/habitat acknowledgement".into());
+        }
+        caller.source_cells = patch.layout.source_cells.len();
+        caller.applied = Some(patch.key);
+        Ok(())
+    })
+}
+
+fn native_decor_tick(world: &mut World) {
+    let (observer, frame) = {
+        let p = world.resource::<Pilot>();
+        (p.dir, p.frame)
+    };
+    rebase_native_road(world, frame);
+    let reach = world.get_resource::<GlobePlay>().map_or(24., |p| {
+        24_f64.max(f64::from(p.economy.selected().reach_m) + 16.)
+    });
+    let result=world.resource_scope(|world,mut view:Mut<WorldView>|{
+        // Gate pending descendants already instantiated from the real loader;
+        // new roots this tick wait hidden until a subsequent preparation.
+        prepare_native_decor(world);
+        let tick=GlobalDecorBridge::tick_existing(world,&view.layout,&view.terrain,observer,frame,native_decor_gate);
+        // Register newly spawned authored steps before next movement frame.
+        prepare_native_decor(world);
+        let tick=tick?;
+        mirror_native_support(&mut view,world.resource::<GlobalDecorBridge>())?;
+        install_native_road_patch(world,&view,frame)?;
+        let ready=world.resource::<GlobalDecorBridge>().local_ready_current(world,observer,frame,reach);
+        view.center=ready.then_some(observer);
+        if !tick.delta.is_empty(){
+            println!("E244_NATIVE_DECOR villages={} homes_and_outbuildings={} vegetation={} roads={} source_cells={} stable_roots={}",view.villages.len(),view.support.buildings().count(),world.resource::<GlobalDecorBridge>().decor().residents().filter(|r|matches!(r.id(),global_decor_stream::DecorId::Vegetation(_))).count(),world.resource::<GlobalDecorBridge>().decor().roads().count(),world.resource::<NativeDecorRoad>().source_cells, tick.resident_roots);
+        }
+        Ok::<(),String>(())
+    });
+    match result {
+        Ok(()) => {
+            world.resource_mut::<NativeDecorRoad>().last_error = None;
+            if let Some(mut play) = world.get_resource_mut::<GlobePlay>() {
+                if play.status.starts_with("Waldaufbau:") {
+                    play.status.clear();
+                }
+            }
+        }
+        Err(e) => {
+            world.resource_mut::<WorldView>().center = None;
+            let mut caller = world.resource_mut::<NativeDecorRoad>();
+            if caller.last_error.as_ref() != Some(&e) {
+                eprintln!("E244_NATIVE_DECOR_WAIT {e}");
+                caller.last_error = Some(e.clone());
+            }
+            drop(caller);
+            if let Some(mut play) = world.get_resource_mut::<GlobePlay>() {
+                play.status = format!("Waldaufbau: {e}");
+            }
+        }
+    }
+}
+
 fn pilot_control(
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -809,11 +1160,12 @@ fn pilot_control(
         let index = play.economy.selected_index();
         let interval = tool.pulse_s;
         let base = f64::from(tool.reach_m);
-        let eye_height = play.runtime.standing_ground_eye_height(
-            &world.terrain,
-            &world.support,
-            |foot, _body| world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55),
-        ).unwrap_or(0.0);
+        let eye_height = play
+            .runtime
+            .standing_ground_eye_height(&world.terrain, &world.support, |foot, _body| {
+                world.woody.iter().any(|q| arc(*q, foot.normalize()) < 0.55)
+            })
+            .unwrap_or(0.0);
         let clearance =
             ((pose_body.origin_body.length() - foot.length()) as f32 - SNOW_M as f32).max(0.0);
         let fresh = match (ground_hit, fresh_contact) {
