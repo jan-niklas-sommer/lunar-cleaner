@@ -1,8 +1,8 @@
-//! Complete filtered mip chains for the delivered Cozy PBR texture set.
+//! Shared presentation of authored Cozy scenes and their PBR texture sets.
 //!
 //! PNGs remain byte-identical in the asset package. The glTF loader assigns
-//! colorspace and addressing from the authored material; this plugin adds only
-//! the missing in-memory mip levels and trilinear/anisotropic filtering.
+//! colorspace and addressing from the authored material. Add missing in-memory
+//! mip levels, trilinear/anisotropic filtering and one-time visual alignment.
 use bevy::{
     asset::{AssetEvent, AssetEventSystems},
     image::ImageFilterMode,
@@ -11,9 +11,16 @@ use bevy::{
 };
 use std::path::Path;
 
+#[path = "preview_village_finish.rs"]
+mod village_finish;
+
 pub struct CozyTextureMipsPlugin;
 impl Plugin for CozyTextureMipsPlugin {
     fn build(&self, app: &mut App) {
+        app.add_systems(
+            PostStartup,
+            village_finish::seat_posts.before(bevy::transform::TransformSystems::Propagate),
+        );
         // AssetEventSystems publishes additions in PostUpdate. Finish the
         // chain in that same frame, before extraction can send mip 0 alone.
         app.add_systems(PostUpdate, prepare.after(AssetEventSystems));
@@ -93,6 +100,26 @@ mod audit {
             let size = gpu.texture.size();
             let layers = size.depth_or_array_layers;
             let path = server.get_path(id);
+            // Separate from the PBR inventory: a generated data texture and
+            // the HUD art are not model materials.
+            if path
+                .as_ref()
+                .is_some_and(|p| p.path() == Path::new("studio/cozy/hud/reticle.png"))
+                || (path.is_none() && gpu.texture.format() == TextureFormat::R8Unorm)
+            {
+                let label = if path.is_some() {
+                    "reticle"
+                } else {
+                    "anonymous_r8"
+                };
+                println!(
+                    "GPU_AUX {label} {:?} {} {} {layers} {levels}",
+                    gpu.texture.format(),
+                    size.width,
+                    size.height
+                );
+                continue;
+            }
             let asset = match path {
                 Some(ref p) if p.path().starts_with("forest") => p.to_string(),
                 None if (size.width, size.height, layers, levels) == (512, 512, 10, 10) => {
