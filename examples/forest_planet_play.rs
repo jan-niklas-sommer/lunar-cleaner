@@ -450,6 +450,10 @@ fn main() -> AppExit {
         .add_audio_source::<pcm::PcmClip>()
         .add_systems(Startup, setup)
         .add_systems(
+            PostStartup,
+            village_finish::seat_posts.before(bevy::transform::TransformSystems::Propagate),
+        )
+        .add_systems(
             Update,
             (
                 control,
@@ -1724,3 +1728,5 @@ mod play_tests {
 
 #[path = "../src/forest_planet/preview_mips.rs"]
 mod preview_mips;
+#[path = "../src/forest_planet/preview_village_finish.rs"]
+mod village_finish;
