@@ -36,6 +36,7 @@ Neue Aufträge erst nach ausdrücklicher Zuteilung beginnen; laufende Teamziele 
 | [E236 · Geländewagen, Feuerstock, Feuerzeug und gemeinsame Modellstufen](E236.md) | - |
 | [E237 · Menüstruktur nach dem bewährten Minecraft-Prinzip (Doti)](E237.md) | E33 E191 E158 |
 | [E239 · Nahtlose LOD- und Impostor-Übergänge ohne Blopping](E239.md) | E40 E116 E117 E226 E227 E236 |
+| [E240 · Claude: finaler Cozy-Artpass für Roboter, Spieler, Automation und Gebäude](E240.md) | - |
 
 ## Klanggestaltung
 
