@@ -112,6 +112,8 @@ struct GlobePlay {
     frost: FrostSurface,
     economy: ForestEconomy,
     dirty: Option<DirtyFrostTiles>,
+    // Large vehicle tracks retain only touched render chunks, never the whole tile history.
+    coverage: Option<BTreeSet<ChunkId>>,
     pending: BTreeSet<ChunkId>,
     snow_ready: bool,
     revision: u64,
@@ -144,7 +146,9 @@ impl GlobePlay {
             .collect::<Vec<_>>();
         self.pending
             .extend(changed.dirty_visible_chunks(grid, &active)?);
-        if let Some(history) = &mut self.dirty {
+        if let Some(chunks) = &mut self.coverage {
+            fleet::remember(chunks, &self.frost, grid, &delta.changed_tiles)?;
+        } else if let Some(history) = &mut self.dirty {
             history.merge_delta(delta)?;
         } else {
             self.dirty = Some(changed);
@@ -363,6 +367,7 @@ fn main() -> AppExit {
             frost: FrostSurface::new(RADIUS, resolution).expect("canonical globe frost"),
             economy,
             dirty: None,
+            coverage: None,
             pending: BTreeSet::new(),
             snow_ready: false,
             revision: 0,
@@ -377,6 +382,7 @@ fn main() -> AppExit {
             root: asset_root,
         };
         if vehicles {
+            play.coverage = Some(BTreeSet::new());
             app.world_mut()
                 .resource_mut::<fleet::Fleet>()
                 .restore(&mut play)
@@ -622,15 +628,7 @@ fn pilot_control(
                 play.shop_cursor = (play.shop_cursor + count - 1) % count;
             }
             if keys.just_pressed(KeyCode::Enter) {
-                if let Some(f) = fleet.as_ref()
-                    && !play.economy.sandbox()
-                    && !play.economy.is_owned(play.shop_cursor)
-                    && f.funds(&play.economy) < play.economy.tools()[play.shop_cursor].price
-                {
-                    play.status = "Guthaben reicht nicht".into()
-                } else {
-                    action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
-                }
+                action = Some(ShopAction::PurchaseAndSelect(play.shop_cursor));
             }
         }
         let ready = stream.observers_ready() && world.center.is_some();
@@ -1235,7 +1233,6 @@ fn sync_snow(
     mut play: ResMut<GlobePlay>,
     mut snow: ResMut<GlobeSnow>,
     active: Query<(Entity, &GlobalStreamChunkPart)>,
-    fleet: Option<Res<fleet::Fleet>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
@@ -1291,7 +1288,7 @@ fn sync_snow(
                 false
             };
             let mut order = (0..geometry.earth.indices.len() / 3).collect::<Vec<_>>();
-            let dirty = dirty && fleet.is_none();
+
             if dirty {
                 let prior = snow
                     .resident
@@ -1468,11 +1465,10 @@ fn sync_snow(
                 let refined = refined_original.len();
                 let part = mesh.map(|mesh| {
                     let mut mesh = mesh;
-                    let snow_mat = if fleet.is_some()
-                        && play
-                            .dirty
-                            .as_ref()
-                            .is_some_and(|h| h.intersects_chunk(grid, id).unwrap_or(false))
+                    let snow_mat = if play
+                        .coverage
+                        .as_ref()
+                        .is_some_and(|chunks| chunks.contains(&id))
                     {
                         fleet::mask(
                             &mut mesh,
@@ -1569,17 +1565,11 @@ fn globe_hud(
     play: Res<GlobePlay>,
     snow: Res<GlobeSnow>,
     mut hud: Single<&mut Text, With<GlobalHud>>,
-    fleet: Option<Res<fleet::Fleet>>,
 ) {
     let balance = if play.economy.sandbox() {
         "Sandbox".into()
     } else {
-        format!(
-            "{:.2} €",
-            fleet
-                .as_ref()
-                .map_or_else(|| play.economy.balance(), |f| f.funds(&play.economy))
-        )
+        format!("{:.2} €", play.economy.balance())
     };
     let loading = if !stream.observers_ready() || !play.snow_ready {
         " | lädt Terrain/Schnee"
@@ -1975,6 +1965,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
     let chunk = stream.state().grid().cell_for(start).unwrap();
     let mut app = App::new();
     app.insert_resource(Assets::<Mesh>::default())
+        .insert_resource(Assets::<Image>::default())
         .insert_resource(mats)
         .insert_resource(stream)
         .insert_resource(WorldView {
@@ -1999,6 +1990,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
             frost: FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap(),
             economy,
             dirty: None,
+            coverage: None,
             pending: BTreeSet::new(),
             snow_ready: false,
             revision: 0,

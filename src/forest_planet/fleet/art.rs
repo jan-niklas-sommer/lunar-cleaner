@@ -338,7 +338,15 @@ pub(super) fn effects(
                 fx.strand(src + dx + tip, end + dx * 0.89, 0.15, AMBER, 0.66);
             }
         } else {
-            fx.device(i, src, end, right, r, t)
+            // The cone follows the nadir continuously between two host
+            // pulses. The ground ring and steam stay on the last receipt.
+            let axis_end = if i == UFO {
+                let below = ground(f.dir);
+                Vec3::new(src.x, below.y, src.z)
+            } else {
+                end
+            };
+            fx.device(i, src, axis_end, right, r, t)
         }
         let tint = if hit.front {
             AMBER

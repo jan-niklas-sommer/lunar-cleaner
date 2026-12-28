@@ -103,22 +103,21 @@ pub(super) fn restore(f: &mut Fleet, play: &mut GlobePlay) -> Result<(), String>
     if !thawed.is_finite() || (save.paid_area_m2 - thawed).abs() > tolerance {
         return Err("Bezahlte Fläche und Schneedecke stimmen nicht überein".into());
     }
-    let dirty = DirtyFrostTiles::from_delta(&ThawDelta {
-        version: save.frost.version,
-        radius_m: save.frost.radius_m,
-        face_resolution: save.frost.face_resolution,
-        changed_tiles: save.frost.tiles,
-        changed_cells: 0,
-        newly_thawed_m2: 0.0,
-    })?;
+    let grid = streaming::ChunkGrid::new(streaming::StreamingSettings::default().graph_face_side)?;
+    let mut coverage = BTreeSet::new();
+    remember(&mut coverage, &frost, grid, &save.frost.tiles)?;
     play.economy.restore_persisted_state(
         save.paid_area_m2,
         save.tools_spent,
         &save.owned_tools,
         save.selected_tool,
     )?;
+    // Existing slots record purchase and charging subtotals separately.
+    // Tools were restored above, so apply the fleet subtotal exactly once.
+    play.economy
+        .pay_vehicle(save.garage.paid + save.garage.charge_cost)?;
     play.frost = frost;
-    play.dirty = Some(dirty);
+    play.coverage = Some(coverage);
     f.garage = save.garage;
     f.index = None;
     f.driven = false;
@@ -138,7 +137,14 @@ fn write(f: &Fleet, play: &GlobePlay) -> Result<(), String> {
         );
     }
     let e = &play.economy;
-    let (starting_balance, per_m2, tools_spent) = e.persistence_terms();
+    let (starting_balance, per_m2, _) = e.persistence_terms();
+    let tools_spent = e
+        .tools()
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| e.is_owned(*i))
+        .map(|(_, tool)| tool.price)
+        .sum();
     let save = Save {
         version: VERSION,
         fleet_version: f.profiles.version,

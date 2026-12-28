@@ -49,6 +49,7 @@ impl Fleet {
             return Err("Fahrzeug fehlt in der Garage".into());
         }
         let mut receipts = Vec::new();
+        let was_active = self.work.active;
         if self.charging {
             if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
                 self.charging = false;
@@ -56,7 +57,7 @@ impl Fleet {
                 self.speed = 0.;
                 self.work.stop();
                 self.dirty = true;
-                if let Err(e) = self.garage.charge(&self.profiles, &play.economy, i, dt) {
+                if let Err(e) = self.garage.charge(&self.profiles, &mut play.economy, i, dt) {
                     self.charging = false;
                     return Err(e);
                 }
@@ -165,6 +166,11 @@ impl Fleet {
                 self.work.stop();
                 continue;
             }
+            if !self.work.active {
+                self.measured = 0.;
+                self.elapsed = 0.;
+                self.rate = 0.;
+            }
             self.work.active = true;
             self.work.carry += h;
             if self.work.carry + f64::EPSILON >= self.profiles.pulse_s {
@@ -196,18 +202,29 @@ impl Fleet {
             }
         }
         for d in receipts {
-            self.measured += d.newly_thawed_m2;
+            if self.work.active {
+                self.measured += d.newly_thawed_m2;
+            }
             play.total_receipts += 1;
             if let Err(e) = play.notice_delta(&d, stream) {
                 play.fatal_visual = true;
                 return Err(e);
             }
         }
-        self.elapsed += dt;
-        if self.elapsed >= 1. {
-            self.rate = self.measured / self.elapsed;
-            self.elapsed = 0.;
-            self.measured = 0.
+        // Display confirmed work per completed pulse interval. The first
+        // second after switching modes must never include previous travel.
+        if self.work.active {
+            self.elapsed += dt;
+            let complete = self.elapsed - self.work.carry;
+            if complete > self.profiles.pulse_s * 0.5 {
+                self.rate = self.measured / complete;
+                if complete >= 1. {
+                    self.elapsed = self.work.carry;
+                    self.measured = 0.;
+                }
+            }
+        } else if was_active {
+            self.rate = 0.;
         }
         Ok(())
     }

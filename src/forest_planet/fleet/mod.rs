@@ -9,9 +9,11 @@ mod hud;
 mod joints;
 mod save;
 mod snow;
+#[cfg(test)]
+mod tests;
 mod work;
 pub(super) use art::Rig;
-pub(super) use snow::mask;
+pub(super) use snow::{mask, remember};
 use work::*;
 
 #[derive(Resource)]
@@ -86,9 +88,6 @@ impl Fleet {
             rate: 0.,
         }
     }
-    pub fn funds(&self, e: &ForestEconomy) -> f64 {
-        self.garage.available(e)
-    }
     pub fn restore(&mut self, play: &mut GlobePlay) -> Result<(), String> {
         save::restore(self, play)
     }
@@ -116,11 +115,11 @@ impl Fleet {
     fn station(&self, pos: DVec3, play: &GlobePlay) -> bool {
         play.economy.sandbox() || self.near(pos)
     }
-    fn board(&mut self, i: usize, pilot: &Pilot, play: &GlobePlay) -> Result<(), String> {
+    fn board(&mut self, i: usize, pilot: &Pilot, play: &mut GlobePlay) -> Result<(), String> {
         if !self.station(pilot.dir, play) {
             return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
         }
-        self.garage.buy(&self.profiles, &play.economy, i)?;
+        self.garage.buy(&self.profiles, &mut play.economy, i)?;
         if self.index != Some(i) || !self.driven {
             self.dir = pilot.dir;
             self.heading = pilot.heading;
@@ -242,10 +241,10 @@ impl Fleet {
         if keys.get_just_pressed().next().is_some() || mouse.just_pressed(MouseButton::Left) {
             self.gamepad = false
         }
-        if l != Vec2::ZERO
+        let pad_input = l != Vec2::ZERO
             || r != Vec2::ZERO
-            || pad.is_some_and(|p| p.get_just_pressed().next().is_some())
-        {
+            || pad.is_some_and(|p| p.get_just_pressed().next().is_some());
+        if pad_input {
             self.gamepad = true
         }
         let digit = [Digit1, Digit2, Digit3, Digit4, Digit5]
@@ -254,7 +253,7 @@ impl Fleet {
         if !play.shop
             && (keys.just_pressed(KeyW)
                 || keys.just_pressed(KeyM)
-                || self.gamepad
+                || pad_input
                 || mouse.just_pressed(MouseButton::Left)
                 || digit.is_some()
                 || keys.just_pressed(KeyG)
@@ -322,8 +321,11 @@ impl Fleet {
             }
         } else if hit(KeyF, B::West) {
             if self.driven {
-                if let Err(e) = self.dismount(world, play) {
-                    self.msg = e
+                match self.dismount(world, play) {
+                    Err(e) => self.msg = e,
+                    // Consume this frame so held manual heat cannot cross
+                    // the seat boundary and become a simultaneous foot tool.
+                    Ok(()) => return true,
                 }
             } else if self.index.is_some()
                 && arc(self.dir, pilot.dir)
@@ -436,7 +438,7 @@ impl Fleet {
 fn proof(
     mut c: Commands,
     mut f: ResMut<Fleet>,
-    play: Res<GlobePlay>,
+    mut play: ResMut<GlobePlay>,
     pilot: Res<Pilot>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -467,7 +469,7 @@ fn proof(
             exit.write(AppExit::Success);
             return;
         }
-        f.board(i + 1, &pilot, &play).unwrap();
+        f.board(i + 1, &pilot, &mut play).unwrap();
         f.demo_time = 0.;
         f.demo_shot = false;
     }
