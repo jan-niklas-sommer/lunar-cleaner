@@ -937,10 +937,11 @@
         "tickets/E261.md",
         "tickets/E262.md",
         "tickets/E263.md",
-        "tools/forest_preview_assets.py"
+        "tools/forest_preview_assets.py",
+        "tools/forest_preview_audio_probe.py"
       ],
-      "note": "E260–263: reine VFX plus freie lokale E247-Beispielanbindung. Globaler Einstieg bleibt Kernteam.",
-      "updated": "2026-12-28T17:26:13+00:00"
+      "note": "E263 lokaler VFX-Anschluss. Korrigiere Cue-Prüfung für bestehende E247-Schritte und native Zündsequenz. Kein Zugriff auf den globalen Einstieg.",
+      "updated": "2026-12-28T17:55:00+00:00"
     },
     {
       "task": "E258-SPHERE",
@@ -995,5 +996,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:49:21+00:00"
+  "reported_at": "2026-12-28T17:55:01+00:00"
 }
