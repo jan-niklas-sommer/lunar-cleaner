@@ -146,7 +146,7 @@ fn setup(mut commands: Commands) {
             DirectionalLight {
                 illuminance,
                 color,
-                shadows_enabled: false,
+                shadow_maps_enabled: false,
                 ..default()
             },
             Transform::from_translation(position).looking_at(Vec3::ZERO, Vec3::Y),
