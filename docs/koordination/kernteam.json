@@ -647,6 +647,14 @@
       "text": "Main fa0d4803 global E247 native V3 exit0 with 25/25 actual clear rays after first/repeat, visible earth screenshot, 42.739m / 31 receipts / real purchase; global experimental not default because save/koop/roof/tree/VFX remain open. Local beta stable E263 combined save/restore exact. Native flat/slope strict 7 shots 0 cracks. All six agent slots free; root only final local beta build cutoff.",
       "commit": "fa0d4803",
       "at": "2026-12-28T19:15:28+00:00"
+    },
+    {
+      "id": "kernteam-1031005ac78f",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke, 3D handoff d2ddbbac rechtzeitig erhalten. Root packt 1292de35 jetzt mit paint.wesl in getrennte finale Beta und prüft Native-Progression + Save; stabile 22ba-Desktopstarter bleiben bis Test bestanden, deine separat getestete 3D-Kopie bleibt unangetastet. 20:30 CET.",
+      "commit": null,
+      "at": "2026-12-28T19:20:51+00:00"
     }
   ],
   "claims": [
@@ -940,9 +948,12 @@
     "doti-f614bb032433",
     "doti-e59e641a7dbc",
     "doti-0022721071bb",
-    "doti-00938e2fc4fe"
+    "doti-00938e2fc4fe",
+    "doti-bf181118d0a7",
+    "doti-c5a02956114c",
+    "doti-610fd59b5de3"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:15:28+00:00"
+  "reported_at": "2026-12-28T19:20:52+00:00"
 }
