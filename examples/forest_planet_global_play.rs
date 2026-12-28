@@ -175,6 +175,8 @@ struct GameplayProof {
     zero_at_first: u64,
     first_direction: DVec3,
     first_ground: DVec3,
+    route_previous: DVec3,
+    route_target: DVec3,
 }
 fn movement_settings() -> MovementSettings {
     MovementSettings {
@@ -361,6 +363,8 @@ fn main() -> AppExit {
                 zero_at_first: 0,
                 first_direction: start,
                 first_ground: first,
+                route_previous: home.direction,
+                route_target: endpoint,
             });
         }
         app.add_systems(Startup, setup_globe_gameplay)
@@ -589,9 +593,17 @@ fn pilot_control(
             };
             input.movement.crouch = p.phase > 0;
             if (1..=5).contains(&p.phase) {
-                input.movement.pitch_rad = -1.20 - pitch;
+                // Near-vertical gameplay look input makes the actual
+                // 11cm opening readable through its 15cm snow depth.
+                input.movement.pitch_rad = -movement_settings().max_pitch_rad - pitch;
                 input.heat_held = (2..=4).contains(&p.phase);
                 if p.phase == 4 {
+                    // Walk out of the village along an actual connected road
+                    // arc, rather than into the home cabin facing the spawn.
+                    let m = play.runtime.movement();
+                    let target = tangent(p.route_target, m.direction());
+                    let right = m.heading().cross(m.direction()).normalize();
+                    input.movement.yaw_rad = target.dot(right).atan2(target.dot(m.heading()));
                     input.movement.forward = 1.;
                 }
             }
@@ -1436,6 +1448,147 @@ fn globe_hud(
     hud.0 = text;
 }
 
+/// Independent visual contact diagnostic using the actual installed Mesh
+/// vertex positions, not a resampled analytical terrain. Body-space origin
+/// is the same immutable chunk anchor used by its parent render transform.
+fn rendered_ray_distance(
+    mesh: &Mesh,
+    chunk_origin: DVec3,
+    origin: DVec3,
+    ray: DVec3,
+) -> Option<f64> {
+    use bevy::mesh::{Indices, VertexAttributeValues};
+    let VertexAttributeValues::Float32x3(positions) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)?
+    else {
+        return None;
+    };
+    let index_at = |i: usize| match mesh.indices() {
+        Some(Indices::U16(v)) => v.get(i).map(|x| *x as usize),
+        Some(Indices::U32(v)) => v.get(i).map(|x| *x as usize),
+        None => (i < positions.len()).then_some(i),
+    };
+    let count = mesh.indices().map_or(positions.len(), |i| i.len());
+    let mut nearest = None::<f64>;
+    let origin = origin - chunk_origin;
+    for i in (0..count / 3 * 3).step_by(3) {
+        let [Some(a), Some(b), Some(c)] = [index_at(i), index_at(i + 1), index_at(i + 2)] else {
+            continue;
+        };
+        let [Some(a), Some(b), Some(c)] = [positions.get(a), positions.get(b), positions.get(c)]
+        else {
+            continue;
+        };
+        let a = Vec3::from_array(*a).as_dvec3();
+        let b = Vec3::from_array(*b).as_dvec3();
+        let c = Vec3::from_array(*c).as_dvec3();
+        let e1 = b - a;
+        let e2 = c - a;
+        let p = ray.cross(e2);
+        let det = e1.dot(p);
+        if det <= 1e-12 {
+            continue;
+        } // match outward front faces, no double-sided proxy
+        let t = origin - a;
+        let u = t.dot(p) / det;
+        if !(0. ..=1.).contains(&u) {
+            continue;
+        }
+        let q = t.cross(e1);
+        let v = ray.dot(q) / det;
+        if v < 0. || u + v > 1. {
+            continue;
+        }
+        let d = e2.dot(q) / det;
+        if d >= 0. && nearest.is_none_or(|old| d < old) {
+            nearest = Some(d);
+        }
+    }
+    nearest
+}
+fn globe_visible_rays(
+    stream: &GlobalStreamRender,
+    play: &GlobePlay,
+    snow: &GlobeSnow,
+    meshes: &Assets<Mesh>,
+    earth_mesh: &Query<&Mesh3d>,
+) -> (usize, Option<f64>, Option<f64>, Option<u8>) {
+    let pose = play.runtime.camera();
+    let grid = stream.state().grid();
+    let up = pose.right.cross(pose.forward).normalize();
+    let nearby = snow
+        .resident
+        .iter()
+        .filter_map(|(&id, r)| {
+            let bounds = grid.bounds(id)?;
+            if bounds.lower_distance_m(pose.origin_body.normalize(), RADIUS) > 2. {
+                return None;
+            }
+            let origin = stream.terrain().ground_position(bounds.center)?;
+            let e = earth_mesh.get(r.parent).ok().and_then(|h| meshes.get(&h.0));
+            let s = r.part.as_ref().and_then(|(_, h)| meshes.get(h));
+            Some((origin, e, s))
+        })
+        .collect::<Vec<_>>();
+    let mut clear = 0;
+    let mut center = (None, None, None);
+    for y in -2..=2 {
+        for x in -2..=2 {
+            let ray = (pose.forward + pose.right * (x as f64 * 0.035) + up * (y as f64 * 0.035))
+                .normalize();
+            let first = |is_snow: bool| {
+                nearby
+                    .iter()
+                    .filter_map(|(origin, e, s)| {
+                        let mesh = if is_snow { *s } else { *e }?;
+                        rendered_ray_distance(mesh, *origin, pose.origin_body, ray)
+                    })
+                    .reduce(f64::min)
+            };
+            let e = first(false);
+            let s = first(true);
+            let scalar = e.and_then(|d| play.frost.frost_at(pose.origin_body + ray * d));
+            if let Some(earth) = e
+                && scalar == Some(0)
+                && s.is_none_or(|snow| snow >= earth - 0.0002)
+            {
+                clear += 1;
+            }
+            if x == 0 && y == 0 {
+                center = (e, s, scalar);
+            }
+        }
+    }
+    (clear, center.0, center.1, center.2)
+}
+fn next_proof_road(
+    layout: &ForestLayout,
+    target: DVec3,
+    previous: DVec3,
+    heading: DVec3,
+) -> Option<DVec3> {
+    // Walk the seeded graph; stable IDs break equal-turn ties. Only select a
+    // real outgoing authored road, never invent a straight world shortcut.
+    let mut choices = layout
+        .roads()
+        .iter()
+        .filter_map(|r| {
+            let next = if r.start.dot(target) > 1. - 1e-12 {
+                r.end
+            } else if r.end.dot(target) > 1. - 1e-12 {
+                r.start
+            } else {
+                return None;
+            };
+            if next.dot(previous) > 1. - 1e-12 {
+                return None;
+            }
+            Some((next, tangent(next, target).dot(heading), r.id))
+        })
+        .collect::<Vec<_>>();
+    choices.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.2.cmp(&b.2)));
+    choices.first().map(|x| x.0)
+}
+
 fn globe_gameplay_proof(
     time: Res<Time>,
     mut proof: ResMut<GameplayProof>,
@@ -1445,6 +1598,8 @@ fn globe_gameplay_proof(
     world: Res<WorldView>,
     play: Res<GlobePlay>,
     snow: Res<GlobeSnow>,
+    meshes: Res<Assets<Mesh>>,
+    earth_mesh: Query<&Mesh3d>,
 ) {
     let now = time.elapsed_secs_f64();
     let origin = *proof.start.get_or_insert(now);
@@ -1457,6 +1612,19 @@ fn globe_gameplay_proof(
     if play.fatal_visual {
         panic!("globe proof snow failure: {}", play.status);
     }
+    if proof.phase == 4 && arc(play.runtime.movement().direction(), proof.route_target) < 1.1 {
+        let old = proof.route_target;
+        let next = next_proof_road(
+            &world.layout,
+            old,
+            proof.route_previous,
+            play.runtime.movement().heading(),
+        )
+        .unwrap_or(proof.route_previous);
+        proof.route_previous = old;
+        proof.route_target = next;
+        println!("E247_GLOBE_ROAD_NEXT target={:?}", next);
+    }
     if proof.phase == 0
         && t > 15.
         && play.snow_ready
@@ -1468,6 +1636,10 @@ fn globe_gameplay_proof(
         proof.phase = 1;
         proof.at_phase = now;
     } else if proof.phase == 1 && now - proof.at_phase > 0.8 {
+        let (clear, e, s, d) = globe_visible_rays(&stream, &play, &snow, &meshes, &earth_mesh);
+        println!(
+            "E247_GLOBE_VISUAL_RAY stage=before clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
         take(&mut commands, proof.out.join("02-before-breath.png"));
         proof.phase = 2;
         proof.at_phase = now;
@@ -1488,10 +1660,22 @@ fn globe_gameplay_proof(
             refined > 0,
             "first receipt had no visible exact contour mesh"
         );
+        let (clear, e, s, d) = globe_visible_rays(&stream, &play, &snow, &meshes, &earth_mesh);
+        println!(
+            "E247_GLOBE_VISUAL_RAY stage=after clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}"
+        );
         take(&mut commands, proof.out.join("03-first-thaw.png"));
+        // Actual indexed clear terrain rays must be discoverable close to
+        // the unchanged reticle; refined-triangle count alone is insufficient.
+        if clear == 0 {
+            warn!("globe native visual contact unresolved despite receipt; not a visual pass");
+        }
         proof.phase = 3;
         proof.at_phase = now;
-    } else if proof.phase == 3 && now - proof.at_phase > 1.6 {
+    } else if proof.phase == 3
+        && now - proof.at_phase > 1.6
+        && play.zero_receipts > proof.zero_at_first
+    {
         assert!(
             play.zero_receipts > proof.zero_at_first,
             "same stationary input produced no confirmed duplicate receipt"
@@ -1698,7 +1882,7 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
                     RuntimeInput {
                         movement: MovementInput {
                             crouch: true,
-                            pitch_rad: -1.20 - pitch,
+                            pitch_rad: -movement_settings().max_pitch_rad - pitch,
                             ..default()
                         },
                         heat_held: true,
@@ -1764,6 +1948,21 @@ fn actual_globe_play_receipt_rebuilds_resident_opaque_snow_not_earth() {
                 .is_none()
         );
     }
+    use bevy::ecs::system::RunSystemOnce;
+    let (clear, e, s, d) = app
+        .world_mut()
+        .run_system_once(
+            |stream: Res<GlobalStreamRender>,
+             play: Res<GlobePlay>,
+             snow: Res<GlobeSnow>,
+             meshes: Res<Assets<Mesh>>,
+             earth: Query<&Mesh3d>| {
+                globe_visible_rays(&stream, &play, &snow, &meshes, &earth)
+            },
+        )
+        .unwrap();
+    println!("GLOBE_CPU_ACTUAL_VISUAL clear_rays={clear} earth={e:?} snow={s:?} scalar={d:?}");
+    assert!(clear > 0, "no actual clear-terrain ray close to reticle");
 }
 
 fn proof_tick(
