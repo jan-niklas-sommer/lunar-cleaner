@@ -144,6 +144,15 @@ impl Plugin for ToolVfx {
                 .add_plugins(MaterialPlugin::<library::Paint>::default())
                 .add_systems(Startup, strokes::setup)
                 .add_systems(Update, strokes::draw.after(mount::pose).in_set(Present));
+            if std::env::var("FOREST_TOOL_REVIEW").as_deref() == Ok("depth") {
+                app.add_systems(
+                    Update,
+                    review::depth
+                        .after(mount::pose)
+                        .before(strokes::draw)
+                        .in_set(Present),
+                );
+            }
         }
     }
 }

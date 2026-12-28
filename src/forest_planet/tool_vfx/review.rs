@@ -53,6 +53,7 @@ pub(super) fn install(app: &mut App) {
         "day" | "dusk" => (0..IDS.len()).collect(),
         "listen" | "film" | "bench_hit" | "switch" => (0..10).collect(),
         "shade" => (0..4).collect(),
+        "depth" => (10..14).collect(),
         "bench" => vec![6, 8, 7, 6, 8, 7, 6, 8, 7, 6, 8, 7],
         "shore" | "slope" | "wall" => vec![0, 2, 6, 8, 9],
         _ => panic!("Unknown FOREST_TOOL_REVIEW {route}"),
@@ -166,7 +167,7 @@ fn drive(
         }
         "shade" => at = Vec2::new(-1.3, 18.),
         "slope" => at = Vec2::new(-91., -15.),
-        "wall" => {
+        "wall" | "depth" => {
             let (outside, inside) =
                 crate::preview_layout::cabin_route("villages/haeuser/huette_foerster").unwrap();
             let tangent = (inside - outside).normalize().perp();
@@ -260,6 +261,9 @@ pub(super) fn samples(
     frame.equipped = true;
     frame.active = (7..32).contains(&t);
     frame.age = t.saturating_sub(7) as f32 / 30.;
+    if review.as_ref().is_some_and(|r| r.route == "depth") {
+        return;
+    }
     let Some(mut extra) = extra else { return };
     let f = frame.age;
     let alpha = ((t as f32 - 6.) / 4.).clamp(0., 1.) * ((38. - t as f32) / 8.).clamp(0., 1.);
@@ -283,6 +287,45 @@ pub(super) fn samples(
         phase: f * 1.7,
         opacity: alpha,
     });
+}
+
+// Render fixed specimens against the same opaque post, without probing
+// the scene, sending a cue, or feeding any result back into the game.
+pub(super) fn depth(
+    review: Res<Review>,
+    frame: Res<Frame>,
+    tips: Res<Outlets>,
+    mut extra: ResMut<Extra>,
+) {
+    let Some((id, t)) = review.shot() else { return };
+    let mouth = tips.0[0].expect("missing original E226 effect outlet");
+    let eye = frame.eye;
+    let (start, end, width) = match t {
+        7..=13 => (
+            mouth,
+            mouth + eye.rotation * Vec3::new(-0.25, 0.075, -0.10),
+            0.16,
+        ),
+        14..=29 => {
+            // Same apparent extent on either side of the solid cabin post.
+            let d = if t < 22 { 0.6 } else { 6.0 };
+            let p = |x| eye.transform_point(Vec3::new(x, 0., -1.) * d);
+            (p(0.048), p(-0.036), 0.049 * d)
+        }
+        30..=37 => {
+            let p = |d: f32| eye.transform_point(Vec3::new(0., 0., -d));
+            (p(0.4), p(0.6), 0.095)
+        }
+        _ => return,
+    };
+    assert!(extra.submit(Stroke {
+        id: IDS[id],
+        start,
+        end,
+        width,
+        phase: 0.25,
+        opacity: 1.,
+    }));
 }
 
 fn capture(
