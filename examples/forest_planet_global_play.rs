@@ -1236,7 +1236,7 @@ fn refresh_decor(
             2
         };
         let path = format!(
-            "forest/claude/nature/{}_lod{lod}.glb",
+            "forest/nature/{}_lod{lod}.glb",
             vegetation_stem(a.kind, a.id.0)
         );
         let tr = pose.transform(pilot.frame);
