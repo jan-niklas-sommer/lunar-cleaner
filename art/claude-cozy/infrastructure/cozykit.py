@@ -113,7 +113,7 @@ def export(m, out, vertrag=None, behalte=lambda pfad, knoten: False, farbe=lambd
     def mat(name):
         for i, k in enumerate(mats):
             if k['name'] == name: return i
-        c, metal, rough, *x = MATS[name]; x = x[0] if x else {}
+        c, metal, rough, *x = MATS[name if name in MATS else name.rsplit('_', 1)[0]]; x = x[0] if x else {}
         rgb = [((v/255+.055)/1.055)**2.4 if v > 10 else v/255/12.92 for v in bytes.fromhex(c)]
         d = dict(name=name, pbrMetallicRoughness=dict(baseColorFactor=rgb+[x.get('alpha', 1)], metallicFactor=metal, roughnessFactor=rough))
         if 'alpha' in x: d.update(alphaMode='BLEND')

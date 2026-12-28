@@ -49,7 +49,7 @@ def werkstatt(lod):
         for i, (x, t, r) in enumerate(((-18.7, .75, (1.2, .6)), (-9.2, .35, (.8, .6)), (-13.4, .85, (1.5, .45)))): schnee(m, (x+s*.8, T_+t*(F-T_)+.16, s*E*(1-t)), r, .17, i+5*s, X, N_)
     for x, w in ((G0, -1), (G1, 1)):                       # Giebel mit Fachwerk und Rundfenster
         K_ = dict(O=(x, 0, 0), U=Z, V=Y, W=(w, 0, 0)); m.extr('Putz', [(-E+.35, T_-.05), (E-.35, T_-.05), (0, F-.12)], -.55, -.04, bevel=.02, seg=1, **K_)
-        m.extr('Wood', circle(0, 11.0, .92, 30), -.10, .10, holes=[circle(0, 11.0, .72, 26)], bevel=.03, seg=2, **K_); m.extr('Lamp', circle(0, 11.0, .75, 24), -.10, .02, bevel=.01, seg=1, **K_); wuerfel(m, 'Wood', (x-.05 if w > 0 else x-.06, 10.25, -.05), (x+.06 if w > 0 else x+.05, 11.75, .05), .02); wuerfel(m, 'Wood', (x-.05, 10.95, -.75), (x+.05, 11.05, .75), .02)
+        m.extr('Wood', circle(0, 11.0, .92, 30), -.10, .10, holes=[circle(0, 11.0, .72, 26)], bevel=.03, seg=2, **K_); m.extr('Lamp_Fenster', circle(0, 11.0, .75, 24), -.10, .02, bevel=.01, seg=1, **K_); wuerfel(m, 'Wood', (x-.05 if w > 0 else x-.06, 10.25, -.05), (x+.06 if w > 0 else x+.05, 11.75, .05), .02); wuerfel(m, 'Wood', (x-.05, 10.95, -.75), (x+.05, 11.05, .75), .02)
         strebe(m, (x, T_+.12, -E+.5), (x, T_+.12, E-.5), .22, .20, 'Wood', X)
         for s in (-1, 1): strebe(m, (x, T_+.2, s*3.6), (x, 11.6, s*2.95), .18, .18, 'Holz2', X); strebe(m, (x, T_+.2, s*1.3), (x, 10.35, s*.85), .18, .18, 'Holz2', X)
     m.tube('Cream', [(G0-.30, F+.20, 0), (G1+.30, F+.20, 0)], .19, 12); [m.ball('Brass', (x, F+.20, 0), .26, 14, 9) for x in (G0-.35, G1+.35)]
@@ -90,7 +90,7 @@ def werkstatt(lod):
         z_ = -.03-q*(i+.5); m.box('Mustard' if i in (0, 8) else 'Cream' if i % 2 else 'Putz', (0, .0, z_), (17.70, .105, q-.022), .030, seg=2, cs=2)
         if lod < 2 and i % 2: wuerfel(m, 'Wood', (-8.76, .045, z_-.05), (8.76, .066, z_+.05), .008, seg=1, cs=1)
     for s in (-1, 1): wuerfel(m, 'Wood', (s*8.80-.06, -.066, -6.38), (s*8.80+.06, .066, -.03), .015, seg=1); m.tube('Steel', [(s*8.72, 0, 0), (s*8.875, 0, 0)], .028, 12)
-    for x in (-6.4, -3.9, 3.9, 6.4): m.extr('Wood', circle(x, -2.15, .55, 26), -.072, .072, (0, 0, 0), X, Z, Y, [circle(x, -2.15, .42, 22)], .018, 2); m.extr('Lamp', circle(x, -2.15, .44, 20), -.060, .060, (0, 0, 0), X, Z, Y, bevel=.008, seg=1)
+    for x in (-6.4, -3.9, 3.9, 6.4): m.extr('Wood', circle(x, -2.15, .55, 26), -.072, .072, (0, 0, 0), X, Z, Y, [circle(x, -2.15, .42, 22)], .018, 2); m.extr('Lamp_Fenster', circle(x, -2.15, .44, 20), -.060, .060, (0, 0, 0), X, Z, Y, bevel=.008, seg=1)
     if m.bis(1): m.extr('Accent', circle(0, -2.9, 1.35, 36), -.070, -.04, (0, 0, 0), X, Z, Y, [circle(0, -2.9, 1.18, 32)], .010, 1); flake(m, (0, -.052, -2.9), X, Z, (0, -1, 0), 4.6, 0, 'Tank')
     m.extr('Accent', rect(-8.86, -6.41, 8.86, -6.33, .02, 1), -.066, .066, (0, 0, 0), X, Z, Y, bevel=.012, seg=1)
     m.use(R)

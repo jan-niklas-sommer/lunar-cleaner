@@ -37,7 +37,7 @@ def wand(m, O, U, L, y0, y1, felder, W, d=.24, fenster=(), sockel=.55, mat='Putz
     for i in range(felder):
         c = (i+.5)*f
         if i in fenster:
-            r = min(f, h)*.29; B = dict(K); m.extr('Wood', circle(c, ym, r+.10, 28), -d*.5-.012, d*.5+.035, holes=[circle(c, ym, r, 24)], bevel=.025, seg=2, **B); m.extr('Lamp', circle(c, ym, r+.02, 22), -d*.37, d*.37, bevel=.01, seg=1, **B)
+            r = min(f, h)*.29; B = dict(K); m.extr('Wood', circle(c, ym, r+.10, 28), -d*.5-.012, d*.5+.035, holes=[circle(c, ym, r, 24)], bevel=.025, seg=2, **B); m.extr('Lamp_Fenster', circle(c, ym, r+.02, 22), -d*.37, d*.37, bevel=.01, seg=1, **B)
             for q in (rect(c-r-.01, ym-.03, c+r+.01, ym+.03), rect(c-.03, ym-r-.01, c+.03, ym+r+.01)): m.extr('Wood', q, -d*.46, d*.46, bevel=.012, seg=1, **B) if q[0][0] < c-.1 else m.extr('Holz2', q, -d*.475, d*.475, bevel=.012, seg=1, **B)
             m.extr('Wood', rect(c-r-.16, ym-r-.24, c+r+.16, ym-r-.13, .03, 2), -d*.5-.012, d*.5+.13, bevel=.02, seg=2, **B)
         elif i in kreuz:
@@ -50,12 +50,12 @@ def schindeln(m, O, U, L, V, N, H, f1='Paint', f2='DachRot', reihe=.95, breite=.
     for r in range(R):
         t = r*q; a, b = rand[0]*t/H, L-rand[1]*t/H; P = add(add(O, mul(V, t)), mul(N, .03)); V2 = norm(add(V, mul(N, -.075))); N2 = norm(cross(U, V2)); N2 = N2 if dot(N2, N) > 0 else mul(N2, -1); l = q*1.22 if r < R-1 else q*1.0
         P = add(P, mul(N2, .075*q))
-        if m.lod: m.extr((f1, f2)[r % 2], [(a, 0), (b, 0), (b-rand[1]/H*l, l), (a+rand[0]/H*l, l)], 0, d, P, U, V2, N2, bevel=.035, seg=1); continue
+        if m.lod: m.extr((f1, f2)[r % 2]+'_Schindelfeld', [(a, 0), (b, 0), (b-rand[1]/H*l, l), (a+rand[0]/H*l, l)], 0, d, P, U, V2, N2, bevel=.035, seg=1); continue
         k = max(1, round((b-a)/breite)); w = (b-a)/k; e = [a]+[a+w*(i+(.5 if r % 2 else 0)) for i in range(0 if r % 2 else 1, k)]+[b]
         for x0, x1 in zip(e, e[1:]):
             u = min(.30, (x1-x0)*.42); ka = rand[0]/H*l if x0 == a else 0; kb = rand[1]/H*l if x1 == b else 0
             if x1-x0-ka-kb < .1: ka, kb = min(ka, (x1-x0)*.45), min(kb, (x1-x0)*.45)
-            m.extr(f1 if z.random() < .72 else f2, fillet([(x0+.012, z.uniform(-.035, .02), u if not ka else .02), (x1-.012, z.uniform(-.035, .02), u if not kb else .02), (x1-.012-kb, l, .02), (x0+.012+ka, l, .02)], 0, 4), 0, d+z.uniform(-.012, .02), P, U, V2, N2, bevel=.032, seg=2, crease=50)
+            m.extr((f1 if z.random() < .72 else f2)+'_Schindel', fillet([(x0+.012, z.uniform(-.035, .02), u if not ka else .02), (x1-.012, z.uniform(-.035, .02), u if not kb else .02), (x1-.012-kb, l, .02), (x0+.012+ka, l, .02)], 0, 4), 0, d+z.uniform(-.012, .02), P, U, V2, N2, bevel=.032, seg=2, crease=50)
 
 def schnee(m, c, r, h, seed=0, U=X, N=Y):
     """Schneepolster auf der Flaeche mit Normale N"""
@@ -104,7 +104,7 @@ def zahnrad(m, mat, O, A, r, zahn=10, d=.22, loch=.30, speichen=5, phase=0.):
     for i in range(n):
         for f, q in ((-.27, r-h), (-.17, r), (.17, r), (.27, r-h)): a = 2*math.pi*(i+f)/n; p.append((q*math.cos(a), q*math.sin(a), .035*r if q == r else .02*r))
     ho = [circle((r-h)*.56*math.cos(a), (r-h)*.56*math.sin(a), r*.155, 14) for a in (2*math.pi*(i+.5)/speichen for i in range(speichen))] if m.bis(1) else []
-    m.extr(mat, fillet(p, 0, 2), -d/2, d/2, O, U, V, A, ho, .035*r, 2); m.disc('Trim', add(O, mul(A, d/2-.02)), A, r*loch*.62, .07, .02, 20); m.disc('Brass', add(O, mul(A, d/2+.03)), A, r*loch*.32, .05, .015, 16)
+    m.extr(mat+'_Email', fillet(p, 0, 2), -d/2, d/2, O, U, V, A, ho, .035*r, 2); m.disc('Trim', add(O, mul(A, d/2-.02)), A, r*loch*.62, .07, .02, 20); m.disc('Brass', add(O, mul(A, d/2+.03)), A, r*loch*.32, .05, .015, 16)
 
 def lavatopf(m, k, eltern, at, s=1., haken=True):
     """Gusseiserner Kessel auf Feuerstelle. Bewegt: {k}_Spiegel, {k}_Blase_0..6, {k}_Spritzer_0..3, {k}_Glut."""
@@ -197,7 +197,7 @@ def wimpel(m, k, eltern, at, h=2.4, l=1.25, f1='Accent', f2='Cream', phase=0.):
     c = m.cur; m.use(eltern); x, y, z = at; m.tube('Wood', [(x, y, z), (x, y+h, z)], .045, 9); m.ball('Brass', (x, y+h+.05, z), .085, 12, 8); w = .62; e = eltern; p = (x, y+h-.42, z)
     for i in range(3):
         q = f'{k}_{i}'; m.node(q, e, p); a, b = w*(1-i/3.2)/2, w*(1-(i+1)/3.2)/2; s = l/3
-        m.loft(f1 if i % 2 == 0 else f2, [[(t, -r, -.018+.005*i), (t, r, -.018+.005*i), (t, r, .018-.005*i), (t, -r, .018-.005*i)] for t, r in ((-.02 if i else 0, a), (s, b))], 30); pendelt(m, q, Y, .16+.10*i, 4, phase-1.1*i, .25 if i == 0 else 0); e = q; p = (s, 0, 0)
+        m.loft((f1 if i % 2 == 0 else f2)+'_Stoff', [[(t, -r, -.018+.005*i), (t, r, -.018+.005*i), (t, r, .018-.005*i), (t, -r, .018-.005*i)] for t, r in ((-.02 if i else 0, a), (s, b))], 30); pendelt(m, q, Y, .16+.10*i, 4, phase-1.1*i, .25 if i == 0 else 0); e = q; p = (s, 0, 0)
     m.use(c)
 def dielen(m, x0, x1, z0, z1, y, laengs='z', b=.5, h=.09, stueck=4.6, seed=1, farben=('Wood', 'Holz2', 'Wood', 'WoodDark')):
     """Dielenboden, Oberkante exakt y"""

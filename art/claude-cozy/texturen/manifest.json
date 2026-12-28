@@ -1,0 +1,2909 @@
+{
+ "eigentum": "Alle Texturen und Atlanten sind eigene prozedurale Malerei aus diesem Repository, ohne Fremdmaterial.",
+ "orm": "R Okklusion, G Rauheit, B Metall",
+ "texturen": {
+  "birkenlaub": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.7134,
+    0.76,
+    0.616
+   ],
+   "kachel_m": [
+    0.42,
+    0.42
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/birkenlaub_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "72625a4035041b5988145c59693da1b0f0028c2f64bb586b85423b311a824dfd"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/birkenlaub_normal.png",
+     "farbraum": "linear",
+     "sha256": "2040e53793644e797fe4a1d477bd40b12dc858c9e216c0d89752dbd6fdbf1cc2"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/birkenlaub_orm.png",
+     "farbraum": "linear",
+     "sha256": "ffdc76f987f45185ac2a1e50f4527d243f8c98fb9a8857842875080769c26286"
+    }
+   }
+  },
+  "eichenlaub": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.7164,
+    0.7675,
+    0.6247
+   ],
+   "kachel_m": [
+    0.75,
+    0.75
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/eichenlaub_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "c266838534ccb2cfb793261e877056f695e036601b481cfec00057173fa869a8"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/eichenlaub_normal.png",
+     "farbraum": "linear",
+     "sha256": "b58dc740755e5c364d4551049061049664557f8b1e4a34ca754d6f2c0224ffa4"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/eichenlaub_orm.png",
+     "farbraum": "linear",
+     "sha256": "9ba62d72713859899bce74eeaa973fe1d5726c436db96ed4476189f262d258e7"
+    }
+   }
+  },
+  "eis": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.8033,
+    0.9159,
+    0.9985
+   ],
+   "kachel_m": [
+    0.9,
+    0.9
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/eis_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "8e1710d0bb7ae7d9ea5a0d62b7409cb69c80045d6cad88ddcb0d1e2e897d5470"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/eis_normal.png",
+     "farbraum": "linear",
+     "sha256": "91d5883fbb42537e6350d6578c92d6724be60d76cd7067198ba51fc8416e9b46"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/eis_orm.png",
+     "farbraum": "linear",
+     "sha256": "6875aa718135a36c1a285ff30ac8ef5f5e3bd1c54aa63a4f134198bf311957c7"
+    }
+   }
+  },
+  "email": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.9008,
+    0.911,
+    0.9115
+   ],
+   "kachel_m": [
+    1.2,
+    1.2
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/email_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "654d6d9e8f36befb885d4aed73299d378f6741a248b6738c51781d9971a3a683"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/email_normal.png",
+     "farbraum": "linear",
+     "sha256": "0e0fb0d06627289468f59d233a773224259872b5fac0de33be5198c5b88b31ea"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/email_orm.png",
+     "farbraum": "linear",
+     "sha256": "42ecf3838617613fb6626e5cfe3a5d4e201c0721f86ad4320f6ad376cc18cf90"
+    }
+   }
+  },
+  "fenster": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.878,
+    0.62,
+    0.3708
+   ],
+   "kachel_m": "einmal je Flaeche",
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/fenster_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "0db1cfd5e8903466509d159c5b24ea3c440f9cadde90e82bfdf0fc5955129190"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/fenster_normal.png",
+     "farbraum": "linear",
+     "sha256": "c4a46879b2151277969bba9339fd0943de1be7fc2b522504171b076de76eb3ee"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/fenster_orm.png",
+     "farbraum": "linear",
+     "sha256": "c0154528c6e910139d8ba59c9788f8c7826f7b3e6aaebb0b4a84dd7c014df06d"
+    },
+    "emissive": {
+     "pfad": "art/claude-cozy/texturen/fenster_emissive.png",
+     "farbraum": "sRGB",
+     "sha256": "80e0f5b935a14398ca21e31ef8c69085fc2f6aacb9e594fbdac586c59fd2fa27"
+    }
+   }
+  },
+  "hirnholz": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.6257,
+    0.446,
+    0.2792
+   ],
+   "kachel_m": "einmal je Flaeche",
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/hirnholz_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "410d49ea2cc5a9e2610772c8700848dab50fdc358b3db0164cafaf03e2bf4abf"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/hirnholz_normal.png",
+     "farbraum": "linear",
+     "sha256": "e92a23b01c459d065ee476058ecc5f4da5be9ce22109dc6597fadfc0a1a99599"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/hirnholz_orm.png",
+     "farbraum": "linear",
+     "sha256": "145fae0c95e0f58b360928166724c661b1bc6081b04e3ab613445b9df29f7d53"
+    }
+   }
+  },
+  "holz": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.8309,
+    0.7735,
+    0.691
+   ],
+   "kachel_m": [
+    0.9,
+    1.8
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/holz_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "0562b3c572b82b190dfcea95276243cd9f52a24e87b2055dd54a1f58397a56a4"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/holz_normal.png",
+     "farbraum": "linear",
+     "sha256": "3010cd2baaca1b86f8251425ef405778a1025bfe1d4756041e638257a3470bc9"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/holz_orm.png",
+     "farbraum": "linear",
+     "sha256": "62efa7c2846499cfd12c28dc30d8fb3a2350c7ad78688adfb5f22fef96c83c86"
+    }
+   }
+  },
+  "lackholz": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.8167,
+    0.825,
+    0.8242
+   ],
+   "kachel_m": [
+    0.9,
+    1.8
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/lackholz_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "7ed57358a5a5fc276db60a4d5d442a63cab0f8af4db2c7ac0b480138c5361ea6"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/lackholz_normal.png",
+     "farbraum": "linear",
+     "sha256": "d5e4e6f20e2f29a39d6733ae3e5fc69801869aa5acbea1726469c78cc9d42d95"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/lackholz_orm.png",
+     "farbraum": "linear",
+     "sha256": "79f8fc66d8d2ef121bd0e76e5028c75b01fb1aa1f76a8c674f5f74d251191fc9"
+    }
+   }
+  },
+  "lava": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.7586,
+    0.5851,
+    0.4467
+   ],
+   "kachel_m": [
+    0.8,
+    0.8
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/lava_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "24c5d01bdf61bda225e0d12edc2d596b48a75d8581603e9cf422dbe3af18b7e7"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/lava_normal.png",
+     "farbraum": "linear",
+     "sha256": "247fba6c548a6010b2353ce1eda19153068187227757daf56f6288e55d8f65e3"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/lava_orm.png",
+     "farbraum": "linear",
+     "sha256": "64b30685f35fff17b7ae9df6c8c3a07f4b04e31dc0e707c4f8a23faf9e004589"
+    }
+   }
+  },
+  "metall": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.7524,
+    0.7618,
+    0.7648
+   ],
+   "kachel_m": [
+    0.7,
+    0.7
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/metall_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "5f4fb15f13824ff3c739a0d18b5407da54915ebfc6c150c77efe5b275c8bd287"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/metall_normal.png",
+     "farbraum": "linear",
+     "sha256": "855e602861f65e4dede0d80a4fe6d393db5816bd68cd578fb944109a7806eac1"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/metall_orm.png",
+     "farbraum": "linear",
+     "sha256": "888e0116f38d1e109b3d042140c1bdcf3dddbb224b9eb63fdc9a02ec5722a86e"
+    }
+   }
+  },
+  "moos": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.8143,
+    0.8158,
+    0.7984
+   ],
+   "kachel_m": [
+    0.5,
+    0.5
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/moos_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "48e39e640e0d6cf30d6a380317deed15db132d2f392527f6384f9856661988c5"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/moos_normal.png",
+     "farbraum": "linear",
+     "sha256": "4182b6e2bbe959b2f6e5d3af2c56c4e972d77f41967cfb2ef95c246e5bdfb8dd"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/moos_orm.png",
+     "farbraum": "linear",
+     "sha256": "f054989e7a033f46a8bd8f9e9d665f050efafc86ad8e2dd20b432f18eeb25e9c"
+    }
+   }
+  },
+  "nadelzweig": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.6632,
+    0.7528,
+    0.6375
+   ],
+   "kachel_m": [
+    0.55,
+    0.55
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/nadelzweig_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "7503aa40c1d2a669bd51cf439172ed89a36b9f50cf25e82ff445f90bd3d8a654"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/nadelzweig_normal.png",
+     "farbraum": "linear",
+     "sha256": "5939b961fbfea0cfec4431e4ba4cf386d3be1071f2a8ce10b85fdea42657fa7f"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/nadelzweig_orm.png",
+     "farbraum": "linear",
+     "sha256": "3a41b714034da244a56d3cd37263a4b3362989fc2831d101dede6df0bd0905a9"
+    }
+   }
+  },
+  "putz": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.8731,
+    0.883,
+    0.8837
+   ],
+   "kachel_m": [
+    2.0,
+    2.0
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/putz_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "7c98f305b4ce9108ea2a09ac297075a3129cf041709255fded18de8d5feed084"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/putz_normal.png",
+     "farbraum": "linear",
+     "sha256": "ca41a69e23b87b5c8df7740dec130c3bce9cdb7948566373344c54cea1c08962"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/putz_orm.png",
+     "farbraum": "linear",
+     "sha256": "ef9fb6a6e4b3f6bda6b1317b9c39e328ccd35badc75404df30ec98ad6f699a84"
+    }
+   }
+  },
+  "rinde_birke": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.8281,
+    0.8143,
+    0.7852
+   ],
+   "kachel_m": [
+    0.55,
+    0.7
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/rinde_birke_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "1426b81daf14bb88519497c1758a439f16bf6a257ac6710723862419cb750070"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/rinde_birke_normal.png",
+     "farbraum": "linear",
+     "sha256": "a8612aba98ff287ff39e287f6d5e0615ca583bbe43aa732abaafb069ec39c264"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/rinde_birke_orm.png",
+     "farbraum": "linear",
+     "sha256": "9428d5ed779fcb93a68d659d056a40061576d5fa8c3c10f29a274685b1b771b0"
+    }
+   }
+  },
+  "rinde_eiche": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.5931,
+    0.561,
+    0.5158
+   ],
+   "kachel_m": [
+    0.7,
+    1.1
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/rinde_eiche_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "cba866d97edf348e786425670297085b0c73748e697b38eee313346d2cdc2bf4"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/rinde_eiche_normal.png",
+     "farbraum": "linear",
+     "sha256": "96b6bd643cb9bba20f2a977ddf49f47e6da78480fdd5d111bbfa698cc467caa1"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/rinde_eiche_orm.png",
+     "farbraum": "linear",
+     "sha256": "8fe09be45035ccbe0535cc46a9350d232cc96b3152094af4e747649b68e569e0"
+    }
+   }
+  },
+  "rinde_kiefer": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.5733,
+    0.5262,
+    0.4891
+   ],
+   "kachel_m": [
+    0.62,
+    0.9
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/rinde_kiefer_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "3a0daa4f400f9f80afdf4f6c7c7ed0b2ec67819182dacc794e512d79ec8664bc"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/rinde_kiefer_normal.png",
+     "farbraum": "linear",
+     "sha256": "e765c9903e3af2a3cc62ec7e9ef327660e9049826dc3308df76860c9e8df8a05"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/rinde_kiefer_orm.png",
+     "farbraum": "linear",
+     "sha256": "9e2fbe062da222dfa0bd12e8310dbc2e45f6fb8109d63a7ccab639c4da71e24e"
+    }
+   }
+  },
+  "schindel": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.764,
+    0.7556,
+    0.7292
+   ],
+   "kachel_m": [
+    0.95,
+    1.25
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/schindel_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "9f5eb9025413a192e7c5bb0e536d986ba70e0381f7657b1763df29c272e6dea7"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/schindel_normal.png",
+     "farbraum": "linear",
+     "sha256": "7d6ad78bbdb9c9761039696cb003b5f3bf9bc14386c4d0bd0c1a2769b7c61c1c"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/schindel_orm.png",
+     "farbraum": "linear",
+     "sha256": "b96830c67451d140b5301b0574cc8853ad9c895ab2159cb2a85c2b0a29770cfc"
+    }
+   }
+  },
+  "schindelfeld": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.7803,
+    0.7789,
+    0.7795
+   ],
+   "kachel_m": [
+    3.4,
+    0.95
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/schindelfeld_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "3be492220d98d8201aa5e917b02b99e9f48f08fad146de73fadd1525382954f1"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/schindelfeld_normal.png",
+     "farbraum": "linear",
+     "sha256": "1690aef6ba1a845f86397882261a7d20b616f2c7405a4d86ebdb090ca261b448"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/schindelfeld_orm.png",
+     "farbraum": "linear",
+     "sha256": "acaaf337edce36062c52b018db29b559c8473fdad4c089f32c09877c155658da"
+    }
+   }
+  },
+  "schnee": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.9215,
+    0.9637,
+    1.0
+   ],
+   "kachel_m": [
+    2.0,
+    2.0
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/schnee_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "55baa55f3c9ce793e8179e68a2fb734774d5284aea7d9ca285e0ab6c44db8803"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/schnee_normal.png",
+     "farbraum": "linear",
+     "sha256": "302ded519fdac55a806933a0be9e1a20f893af66fced03db19e3fc568c2c5e6f"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/schnee_orm.png",
+     "farbraum": "linear",
+     "sha256": "69240f882b0bf7f5545fc5614e23c6d1fc6d4644891f948fe32135a679c9a615"
+    }
+   }
+  },
+  "solar": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.6471,
+    0.6819,
+    0.7037
+   ],
+   "kachel_m": [
+    0.5,
+    0.5
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/solar_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "ca6cefe8d6632015639b24e4e9d297a373211c805dbc717531a81cb6560109bf"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/solar_normal.png",
+     "farbraum": "linear",
+     "sha256": "54d746d83366801ae7d6aab7f7da5aee29420d7df39f40bef11d8b08fce6c65d"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/solar_orm.png",
+     "farbraum": "linear",
+     "sha256": "575916ed9040b436e1944dd4c7b1fee1c9dc33124dfd54e935f62df36121687f"
+    }
+   }
+  },
+  "stein": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.7559,
+    0.7661,
+    0.7538
+   ],
+   "kachel_m": [
+    1.5,
+    1.5
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/stein_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "ba142c528ff7ddafc84ab622c590b7b014c9748ff35cda6020d4b214be7ee263"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/stein_normal.png",
+     "farbraum": "linear",
+     "sha256": "b8dbb3b00be79c61a6e0769a3213523766b1ab2857122e2aeef6cb2807bc8785"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/stein_orm.png",
+     "farbraum": "linear",
+     "sha256": "61d6bd243d01cb939411fe469391400944b1eaf6473da2a508c4cd39b7d2a5e9"
+    }
+   }
+  },
+  "stoff": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.7513,
+    0.7604,
+    0.7608
+   ],
+   "kachel_m": [
+    0.55,
+    0.55
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/stoff_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "a3d952b25da6f93cf9eec6d7b7f4472c084c42d05d001dcc9f4ed2c84d3da5f4"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/stoff_normal.png",
+     "farbraum": "linear",
+     "sha256": "79a71d47b9ba21cc9c49507a68658c2fba10865450dd88b53f70c2af331e8e0c"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/stoff_orm.png",
+     "farbraum": "linear",
+     "sha256": "44a00d5cef6d6fd4c130aa1a012c6339bbcbcd048a6c5d519f33f4576f1c8ff5"
+    }
+   }
+  },
+  "weidenlaub": {
+   "groesse_px": 1024,
+   "mittel_linear": [
+    0.7146,
+    0.7552,
+    0.6133
+   ],
+   "kachel_m": [
+    0.34,
+    0.34
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/weidenlaub_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "6c8e08d3eb96784cd9b62e9c526c2fa4845d77fc4ab52ec326349339c788630b"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/weidenlaub_normal.png",
+     "farbraum": "linear",
+     "sha256": "0b1a670a2f686bdefd1250537a2376ae1747877296544830dec62768952cc441"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/weidenlaub_orm.png",
+     "farbraum": "linear",
+     "sha256": "c6c50e4f9b06dffa08b05d7f51eb40826e916d1766ea891c09a8876d10c9836a"
+    }
+   }
+  }
+ },
+ "modelle": {
+  "art/claude-cozy/infrastructure/base/models/homebase_lod0.glb": {
+   "sha256": "e26c520f2c218d4af62f1dcdd951444546b8a6158ce10b4581e959e775cfd249",
+   "bytes": 12920084,
+   "dreiecke": 222276,
+   "primitive": 290,
+   "texturen": [
+    "../../../texturen/eis_basecolor.png",
+    "../../../texturen/eis_normal.png",
+    "../../../texturen/eis_orm.png",
+    "../../../texturen/email_basecolor.png",
+    "../../../texturen/email_normal.png",
+    "../../../texturen/email_orm.png",
+    "../../../texturen/fenster_basecolor.png",
+    "../../../texturen/fenster_emissive.png",
+    "../../../texturen/fenster_normal.png",
+    "../../../texturen/fenster_orm.png",
+    "../../../texturen/hirnholz_basecolor.png",
+    "../../../texturen/hirnholz_normal.png",
+    "../../../texturen/hirnholz_orm.png",
+    "../../../texturen/holz_basecolor.png",
+    "../../../texturen/holz_normal.png",
+    "../../../texturen/holz_orm.png",
+    "../../../texturen/lackholz_basecolor.png",
+    "../../../texturen/lackholz_normal.png",
+    "../../../texturen/lackholz_orm.png",
+    "../../../texturen/lava_basecolor.png",
+    "../../../texturen/lava_normal.png",
+    "../../../texturen/lava_orm.png",
+    "../../../texturen/metall_basecolor.png",
+    "../../../texturen/metall_normal.png",
+    "../../../texturen/metall_orm.png",
+    "../../../texturen/moos_basecolor.png",
+    "../../../texturen/moos_normal.png",
+    "../../../texturen/moos_orm.png",
+    "../../../texturen/putz_basecolor.png",
+    "../../../texturen/putz_normal.png",
+    "../../../texturen/putz_orm.png",
+    "../../../texturen/schindel_basecolor.png",
+    "../../../texturen/schindel_normal.png",
+    "../../../texturen/schindel_orm.png",
+    "../../../texturen/schindelfeld_basecolor.png",
+    "../../../texturen/schindelfeld_normal.png",
+    "../../../texturen/schindelfeld_orm.png",
+    "../../../texturen/schnee_basecolor.png",
+    "../../../texturen/schnee_normal.png",
+    "../../../texturen/schnee_orm.png",
+    "../../../texturen/stein_basecolor.png",
+    "../../../texturen/stein_normal.png",
+    "../../../texturen/stein_orm.png",
+    "../../../texturen/stoff_basecolor.png",
+    "../../../texturen/stoff_normal.png",
+    "../../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/base/models/homebase_lod1.glb": {
+   "sha256": "ab7ad1bfc1d1146ca600075bb666ab5ffc701c89e582e2b440548ca19c5e7c10",
+   "bytes": 7282456,
+   "dreiecke": 121342,
+   "primitive": 287,
+   "texturen": [
+    "../../../texturen/eis_basecolor.png",
+    "../../../texturen/eis_normal.png",
+    "../../../texturen/eis_orm.png",
+    "../../../texturen/email_basecolor.png",
+    "../../../texturen/email_normal.png",
+    "../../../texturen/email_orm.png",
+    "../../../texturen/fenster_basecolor.png",
+    "../../../texturen/fenster_emissive.png",
+    "../../../texturen/fenster_normal.png",
+    "../../../texturen/fenster_orm.png",
+    "../../../texturen/holz_basecolor.png",
+    "../../../texturen/holz_normal.png",
+    "../../../texturen/holz_orm.png",
+    "../../../texturen/lackholz_basecolor.png",
+    "../../../texturen/lackholz_normal.png",
+    "../../../texturen/lackholz_orm.png",
+    "../../../texturen/lava_basecolor.png",
+    "../../../texturen/lava_normal.png",
+    "../../../texturen/lava_orm.png",
+    "../../../texturen/metall_basecolor.png",
+    "../../../texturen/metall_normal.png",
+    "../../../texturen/metall_orm.png",
+    "../../../texturen/moos_basecolor.png",
+    "../../../texturen/moos_normal.png",
+    "../../../texturen/moos_orm.png",
+    "../../../texturen/putz_basecolor.png",
+    "../../../texturen/putz_normal.png",
+    "../../../texturen/putz_orm.png",
+    "../../../texturen/schindelfeld_basecolor.png",
+    "../../../texturen/schindelfeld_normal.png",
+    "../../../texturen/schindelfeld_orm.png",
+    "../../../texturen/schnee_basecolor.png",
+    "../../../texturen/schnee_normal.png",
+    "../../../texturen/schnee_orm.png",
+    "../../../texturen/stein_basecolor.png",
+    "../../../texturen/stein_normal.png",
+    "../../../texturen/stein_orm.png",
+    "../../../texturen/stoff_basecolor.png",
+    "../../../texturen/stoff_normal.png",
+    "../../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/base/models/homebase_lod2.glb": {
+   "sha256": "2930169a8f7bc07c5100b91e3e531f44d23633e9a33ae5f4b9a6d13a5db18d1c",
+   "bytes": 4049128,
+   "dreiecke": 57522,
+   "primitive": 268,
+   "texturen": [
+    "../../../texturen/eis_basecolor.png",
+    "../../../texturen/eis_normal.png",
+    "../../../texturen/eis_orm.png",
+    "../../../texturen/email_basecolor.png",
+    "../../../texturen/email_normal.png",
+    "../../../texturen/email_orm.png",
+    "../../../texturen/fenster_basecolor.png",
+    "../../../texturen/fenster_emissive.png",
+    "../../../texturen/fenster_normal.png",
+    "../../../texturen/fenster_orm.png",
+    "../../../texturen/holz_basecolor.png",
+    "../../../texturen/holz_normal.png",
+    "../../../texturen/holz_orm.png",
+    "../../../texturen/lackholz_basecolor.png",
+    "../../../texturen/lackholz_normal.png",
+    "../../../texturen/lackholz_orm.png",
+    "../../../texturen/lava_basecolor.png",
+    "../../../texturen/lava_normal.png",
+    "../../../texturen/lava_orm.png",
+    "../../../texturen/metall_basecolor.png",
+    "../../../texturen/metall_normal.png",
+    "../../../texturen/metall_orm.png",
+    "../../../texturen/moos_basecolor.png",
+    "../../../texturen/moos_normal.png",
+    "../../../texturen/moos_orm.png",
+    "../../../texturen/putz_basecolor.png",
+    "../../../texturen/putz_normal.png",
+    "../../../texturen/putz_orm.png",
+    "../../../texturen/schindelfeld_basecolor.png",
+    "../../../texturen/schindelfeld_normal.png",
+    "../../../texturen/schindelfeld_orm.png",
+    "../../../texturen/schnee_basecolor.png",
+    "../../../texturen/schnee_normal.png",
+    "../../../texturen/schnee_orm.png",
+    "../../../texturen/stein_basecolor.png",
+    "../../../texturen/stein_normal.png",
+    "../../../texturen/stein_orm.png",
+    "../../../texturen/stoff_basecolor.png",
+    "../../../texturen/stoff_normal.png",
+    "../../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/workshop/workshop_left_lod0.glb": {
+   "sha256": "b9bd55e3fedc1c57bdfbbd38f7454e30406b85c240d7d32e0124cf56d814b89f",
+   "bytes": 6171200,
+   "dreiecke": 109752,
+   "primitive": 102,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/lava_basecolor.png",
+    "../../texturen/lava_normal.png",
+    "../../texturen/lava_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schindel_basecolor.png",
+    "../../texturen/schindel_normal.png",
+    "../../texturen/schindel_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/workshop/workshop_left_lod1.glb": {
+   "sha256": "989b61b5ce2dc6b7b74a5870372abd8843f44ecd3fee4aa9dc28ce2a97ec0fac",
+   "bytes": 2365268,
+   "dreiecke": 38726,
+   "primitive": 99,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/lava_basecolor.png",
+    "../../texturen/lava_normal.png",
+    "../../texturen/lava_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schindelfeld_basecolor.png",
+    "../../texturen/schindelfeld_normal.png",
+    "../../texturen/schindelfeld_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/workshop/workshop_left_lod2.glb": {
+   "sha256": "8a6c470484ae2a27d33092f3e9d63fcfba2431e2b64a8f37b2f4917c1c006367",
+   "bytes": 1411496,
+   "dreiecke": 20442,
+   "primitive": 97,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/lava_basecolor.png",
+    "../../texturen/lava_normal.png",
+    "../../texturen/lava_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schindelfeld_basecolor.png",
+    "../../texturen/schindelfeld_normal.png",
+    "../../texturen/schindelfeld_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/workshop/workshop_right_lod0.glb": {
+   "sha256": "1e55dc8d057fb4d6a3bb1078c1dde24dde0258a0828559823c8a9416f8642759",
+   "bytes": 6171100,
+   "dreiecke": 109752,
+   "primitive": 102,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/lava_basecolor.png",
+    "../../texturen/lava_normal.png",
+    "../../texturen/lava_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schindel_basecolor.png",
+    "../../texturen/schindel_normal.png",
+    "../../texturen/schindel_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/workshop/workshop_right_lod1.glb": {
+   "sha256": "cf6a4c048baa94ec90d7f77dd30350b45536a88a3357175c59a54202ca526e44",
+   "bytes": 2365172,
+   "dreiecke": 38726,
+   "primitive": 99,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/lava_basecolor.png",
+    "../../texturen/lava_normal.png",
+    "../../texturen/lava_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schindelfeld_basecolor.png",
+    "../../texturen/schindelfeld_normal.png",
+    "../../texturen/schindelfeld_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/workshop/workshop_right_lod2.glb": {
+   "sha256": "cf2d2d4035af9c8ac459f8d1c383b6b490d1aa041c92ec29dd46e6ede9b10896",
+   "bytes": 1411400,
+   "dreiecke": 20442,
+   "primitive": 97,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/lava_basecolor.png",
+    "../../texturen/lava_normal.png",
+    "../../texturen/lava_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schindelfeld_basecolor.png",
+    "../../texturen/schindelfeld_normal.png",
+    "../../texturen/schindelfeld_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_left.glb": {
+   "sha256": "0f98422fffff5949e47877dc683d361c5eabf6ce906d10a490047146090c0af1",
+   "bytes": 4088368,
+   "dreiecke": 71060,
+   "primitive": 136,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_left_lod1.glb": {
+   "sha256": "92797b15a91f08f6a63650725ea8b49b8ef0aa4d2ca7dc07a27e419b653e5086",
+   "bytes": 2350744,
+   "dreiecke": 38424,
+   "primitive": 134,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_left_lod2.glb": {
+   "sha256": "f6e483bdd56e4a4fd32b212d212b087100a4ad71f1027fd9e7050172b97dc971",
+   "bytes": 1483928,
+   "dreiecke": 20732,
+   "primitive": 133,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_rear_left.glb": {
+   "sha256": "18346d8fb3fc67a2ed751c7f9c0aac6e2565f8b36f61ee1f129df303d94ef98c",
+   "bytes": 4088084,
+   "dreiecke": 71060,
+   "primitive": 136,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod1.glb": {
+   "sha256": "f020228ceb6a07b62545181d98886183a283742623706ee4f38b799f6836b639",
+   "bytes": 2348984,
+   "dreiecke": 38424,
+   "primitive": 134,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_rear_left_lod2.glb": {
+   "sha256": "6d5d188a0795b6bbfbebdcd01e3e960fdb17b802a0982d356f6508b8de7bae10",
+   "bytes": 1485284,
+   "dreiecke": 20732,
+   "primitive": 133,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_rear_right.glb": {
+   "sha256": "caf959c2ed08ece70b0fb923d128279ccfae488d4d5ff9ef39958346ff2ac85e",
+   "bytes": 4087948,
+   "dreiecke": 71060,
+   "primitive": 136,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod1.glb": {
+   "sha256": "54d4f15146758d5fa409e4c69ee3155e7c7af76df575b0872b9f9e6db39b5f56",
+   "bytes": 2348832,
+   "dreiecke": 38424,
+   "primitive": 134,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_rear_right_lod2.glb": {
+   "sha256": "c4576b6b2869c249462dddf9df0678083ce95fe74d5704f53f28503c3f995d5d",
+   "bytes": 1485104,
+   "dreiecke": 20732,
+   "primitive": 133,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_right.glb": {
+   "sha256": "1e8a5f7a7d25c54d776e60e2f5de68b108804b14d790ee0eb15e37b92a5618ae",
+   "bytes": 4088232,
+   "dreiecke": 71060,
+   "primitive": 136,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_right_lod1.glb": {
+   "sha256": "d7e2433a9181ce10cd99169acf729ac595b3c3ed87e7c8ac3a065cda8a0c3519",
+   "bytes": 2350588,
+   "dreiecke": 38424,
+   "primitive": 134,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/hangar/hangar_right_lod2.glb": {
+   "sha256": "6913c113fbde3fd0335036fe6badc9e39fed8bbb229798c722754039d531c126",
+   "bytes": 1483748,
+   "dreiecke": 20732,
+   "primitive": 133,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/fenster_basecolor.png",
+    "../../texturen/fenster_emissive.png",
+    "../../texturen/fenster_normal.png",
+    "../../texturen/fenster_orm.png",
+    "../../texturen/holz_basecolor.png",
+    "../../texturen/holz_normal.png",
+    "../../texturen/holz_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/putz_basecolor.png",
+    "../../texturen/putz_normal.png",
+    "../../texturen/putz_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png",
+    "../../texturen/stoff_basecolor.png",
+    "../../texturen/stoff_normal.png",
+    "../../texturen/stoff_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/coupling_lod0.glb": {
+   "sha256": "cfa05c27818ea9b5831707aa34e7f284bb27a319ae5780456220ab94b684bdec",
+   "bytes": 77680,
+   "dreiecke": 1296,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/coupling_lod1.glb": {
+   "sha256": "4ff5e3b62b4fd1edbc7bab4239d7b14875c51ccf0e9125a271b21891a9a69b09",
+   "bytes": 46568,
+   "dreiecke": 720,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/coupling_lod2.glb": {
+   "sha256": "21d3b6f809324c0f490ee9bead5dda4b7e22b218cb39f220dfc074f73e52b9cf",
+   "bytes": 38792,
+   "dreiecke": 576,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/gasanschluss_lod0.glb": {
+   "sha256": "935958ad09cf2549b758b0c4380f8a86c908195f8d05669e68d71506528e7c5b",
+   "bytes": 648556,
+   "dreiecke": 13444,
+   "primitive": 10,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/gasanschluss_lod1.glb": {
+   "sha256": "f633371dd813349cda3ac466140a81a09dfd4e47d37da8e9d5b605ea831b3032",
+   "bytes": 371924,
+   "dreiecke": 7204,
+   "primitive": 10,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/gasanschluss_lod2.glb": {
+   "sha256": "a1d891dbfa1e0f058e656819fc93726ef1dd94dd446e75f35610a34632d32a02",
+   "bytes": 188148,
+   "dreiecke": 3384,
+   "primitive": 10,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/gasfeld_lod0.glb": {
+   "sha256": "64ba935cdb615b8fdcee93b713d3f1494d8a93826e1bcfca46edbfe3c6b3db51",
+   "bytes": 328572,
+   "dreiecke": 4048,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/moos_basecolor.png",
+    "../../texturen/moos_normal.png",
+    "../../texturen/moos_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/gasfeld_lod1.glb": {
+   "sha256": "a0ae364cc9582bb2138d671d6e115f898896ef3b5abf94b9eeee8dabb806e612",
+   "bytes": 279408,
+   "dreiecke": 3212,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/moos_basecolor.png",
+    "../../texturen/moos_normal.png",
+    "../../texturen/moos_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/gasfeld_lod2.glb": {
+   "sha256": "0f386918bf860d77cfa39659b40229214eb9b24107e840311acd3f7172b6f173",
+   "bytes": 145188,
+   "dreiecke": 1716,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/eis_basecolor.png",
+    "../../texturen/eis_normal.png",
+    "../../texturen/eis_orm.png",
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/moos_basecolor.png",
+    "../../texturen/moos_normal.png",
+    "../../texturen/moos_orm.png",
+    "../../texturen/schnee_basecolor.png",
+    "../../texturen/schnee_normal.png",
+    "../../texturen/schnee_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipe_lod0.glb": {
+   "sha256": "61177ed979b634fb06bd3948e1a6e7ced99b8efbfdd6501983c2dee70e39b861",
+   "bytes": 80220,
+   "dreiecke": 1296,
+   "primitive": 5,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipe_lod1.glb": {
+   "sha256": "72b6df0a790192d95964219545dceb6d2a6fe9824f85ca4f25839ddf823bd5ca",
+   "bytes": 49104,
+   "dreiecke": 720,
+   "primitive": 5,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipe_lod2.glb": {
+   "sha256": "8484e0eadb0951312851f51a06fbfbc263ac18d4c68aa6ec33f1b05a4605aea4",
+   "bytes": 32668,
+   "dreiecke": 432,
+   "primitive": 5,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipe_support_lod0.glb": {
+   "sha256": "63f92ad6a0286c4151c271f3cabb3b6bdbe0464a3bea175a5a3d09349e1096ab",
+   "bytes": 67516,
+   "dreiecke": 1408,
+   "primitive": 5,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipe_support_lod1.glb": {
+   "sha256": "cb67ca2798dfa62a441635994a3878c7a39b32710e880f995220b0cabc74ed06",
+   "bytes": 34080,
+   "dreiecke": 664,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipe_support_lod2.glb": {
+   "sha256": "e86150da65efd2d04be0d17d95d68421fa49f0ff29f5c7d704010a04db20bff0",
+   "bytes": 26768,
+   "dreiecke": 472,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipeline_lod0.glb": {
+   "sha256": "c2c76da02dc1b6f0bca7ca38646f957e7516509eb9c2c2e9889efc8358ce3a94",
+   "bytes": 353996,
+   "dreiecke": 6728,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipeline_lod1.glb": {
+   "sha256": "e5660b3663c7041b19fb9526dd1a6090a758490d3f48bb1cd3668d7791e4e7ba",
+   "bytes": 163988,
+   "dreiecke": 3088,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/pipeline_lod2.glb": {
+   "sha256": "928f991c767f49847c200b9f9aa2bea3cd7b8bdffd306dfc9dc5e2e0f0eeeb3e",
+   "bytes": 111604,
+   "dreiecke": 1898,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/solarzelle_lod0.glb": {
+   "sha256": "c2dc02c6489b6949cc78f2ab047aa1cb7c0991dfa6bf0989770c5f4d5a3df117",
+   "bytes": 779292,
+   "dreiecke": 14582,
+   "primitive": 18,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/solar_basecolor.png",
+    "../../texturen/solar_normal.png",
+    "../../texturen/solar_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/solarzelle_lod1.glb": {
+   "sha256": "ec2cec50559e64ec6ca27a161ca157db372d8549ea61ee097c85ca9fc02c77b1",
+   "bytes": 262868,
+   "dreiecke": 4968,
+   "primitive": 16,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/solar_basecolor.png",
+    "../../texturen/solar_normal.png",
+    "../../texturen/solar_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/solarzelle_lod2.glb": {
+   "sha256": "83db0347e4fb4b691146b6046dc675e57c33d54d18214b43dd0daa7485e39734",
+   "bytes": 119196,
+   "dreiecke": 1842,
+   "primitive": 16,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/solar_basecolor.png",
+    "../../texturen/solar_normal.png",
+    "../../texturen/solar_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/speicher_lod0.glb": {
+   "sha256": "79fe92789b68e7fa3eda1980a01c5f8599f59f830d2cb7c85678da18693eb6a3",
+   "bytes": 722452,
+   "dreiecke": 15200,
+   "primitive": 13,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/speicher_lod1.glb": {
+   "sha256": "77fa6bd0e34272b478f7ed748c2ffb77e46913424e592a557ac6f496023f83cd",
+   "bytes": 441784,
+   "dreiecke": 8440,
+   "primitive": 13,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/infrastructure/supply/speicher_lod2.glb": {
+   "sha256": "636cf22b9c35b64cbe4501e1a267d840bac2045ea5635ada9108fbf8cda9b4ff",
+   "bytes": 236204,
+   "dreiecke": 4028,
+   "primitive": 13,
+   "texturen": [
+    "../../texturen/email_basecolor.png",
+    "../../texturen/email_normal.png",
+    "../../texturen/email_orm.png",
+    "../../texturen/metall_basecolor.png",
+    "../../texturen/metall_normal.png",
+    "../../texturen/metall_orm.png",
+    "../../texturen/stein_basecolor.png",
+    "../../texturen/stein_normal.png",
+    "../../texturen/stein_orm.png"
+   ],
+   "geprueft": true
+  },
+  "art/claude-cozy/vegetation/conifers/creeping_mountain_pine_lod0.glb": {
+   "sha256": "2396a2b6c47bb8e479a1cff79e8274ea202fdbc01b129a74a883e2b211e00890",
+   "bytes": 290200,
+   "dreiecke": 3314,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/creeping_mountain_pine_lod0.glb",
+    "sha256": "d2459733ffe5ff8d21ac6c34010776996c7f8779ea20653c9e41736b39073572"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/creeping_mountain_pine_lod1.glb": {
+   "sha256": "cde69a9646c43ed3aa8b59a6c4124da5da3b885395bb78a90f8fc68844fc0af3",
+   "bytes": 134692,
+   "dreiecke": 1354,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/creeping_mountain_pine_lod1.glb",
+    "sha256": "225ad4d59d4c0626d6c40284c313c339d829d4e08a7c1de0a009bfa928c7f92d"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/creeping_mountain_pine_lod2.glb": {
+   "sha256": "9f430415703130779d5e5351c93a3ab91af17f3f8ddf01f9756b47f986c3a44f",
+   "bytes": 97476,
+   "dreiecke": 886,
+   "primitive": 7,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/creeping_mountain_pine_lod2.glb",
+    "sha256": "78f5aa541cca628b8ae666b5ef8f1f413b955b5d955dae88f43015c580a95d99"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_a_lod0.glb": {
+   "sha256": "e2f5e82f36078fd418192a147c033bc3f7e312e6c3efeadebe736df74d052a4b",
+   "bytes": 873196,
+   "dreiecke": 9932,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_a_lod0.glb",
+    "sha256": "301860328a0ab71fd147a96bd22d16e4b67c656a2d284abd8cba730ab38281e4"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_a_lod1.glb": {
+   "sha256": "4d673736bd8b5aa5453c9b124c1e3273231a24c8f0d2e6338d9f74b3a646636a",
+   "bytes": 547288,
+   "dreiecke": 6126,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_a_lod1.glb",
+    "sha256": "001660813d248a0d9a09995577bf14f43f5ae12070b730266745307152dee4f5"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_a_lod2.glb": {
+   "sha256": "e5ce287c95a9f93bd079047c12e1aa0ce0a6dbb13e7c9dd4e9e6c375eb6c3fac",
+   "bytes": 229196,
+   "dreiecke": 2272,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_a_lod2.glb",
+    "sha256": "abd6ef2bc6839da87f6be315907d7ece17a3da89cae95e3872b15f462cc6424f"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_b_lod0.glb": {
+   "sha256": "b16c1126082790f53e3d3c9389f7df4add6392e7f1a08672868c6a618f4070e1",
+   "bytes": 911432,
+   "dreiecke": 10296,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_b_lod0.glb",
+    "sha256": "fbb8c412de491962a9125a08e371d89eaca98e534fe3b8bcafca48f94879689c"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_b_lod1.glb": {
+   "sha256": "e0348b885c3bf5a4ac14992f979d54f44b63a2851b8d6903ff7cc4dafc7c5cd0",
+   "bytes": 564232,
+   "dreiecke": 6280,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_b_lod1.glb",
+    "sha256": "30d5226b49980ba9b5e999c48c3f839e261ac073890dc68186da8b8d948b0c9e"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_b_lod2.glb": {
+   "sha256": "df53a87b0be8c17f7e752a88291959e17c67996b5a20bd27b809bfe9f847b09d",
+   "bytes": 230276,
+   "dreiecke": 2316,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_b_lod2.glb",
+    "sha256": "0d50a965a0130e874b35965d6ada5746441822d7d69d1ffd5eae559b93c675b8"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_sapling_lod0.glb": {
+   "sha256": "5fc7e2e86d40153f8341e7d73396711d1e4098766a7542e76563f716ade3cdba",
+   "bytes": 799564,
+   "dreiecke": 8920,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_sapling_lod0.glb",
+    "sha256": "4ee4e066c5110242c7b620c8fc0bde64a608548c25b5f49f38f9764b94928ff4"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_sapling_lod1.glb": {
+   "sha256": "d05cdae25cefe5bd835fe95397b6cd9ec8cab9f18ea3422c74c7ab65b8e7f150",
+   "bytes": 514908,
+   "dreiecke": 5664,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_sapling_lod1.glb",
+    "sha256": "3672a0f679075fd3594265dd015465059ee5b3d3c5914bf0c4ec5e224e6aa98c"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_sapling_lod2.glb": {
+   "sha256": "974c0b045aac66ff53eefd3918a728a2cc995f5488fa3adf2289c8ff35f9670a",
+   "bytes": 213452,
+   "dreiecke": 2140,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_sapling_lod2.glb",
+    "sha256": "f41fb4fbc1700afde9430e275f16d94990f469b389c4aa3c8cfc3cca193307be"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_sparse_lod0.glb": {
+   "sha256": "1dceb6e449c9e8c3c66bc068f9eab8e470ccc2b9a43761be06acd40a271fea83",
+   "bytes": 494536,
+   "dreiecke": 5576,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_sparse_lod0.glb",
+    "sha256": "f1f7dfac87d94eb34a9e63453bd5a7445a9ecb8e7eeb256bf2a27ab54960abc1"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_sparse_lod1.glb": {
+   "sha256": "6ea376a6ccd85dc44c1f132307e85e569dd1afa457dc6518f42eb0f7cf93c290",
+   "bytes": 317556,
+   "dreiecke": 3492,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_sparse_lod1.glb",
+    "sha256": "2e61a0e0dd2a2a4ec3ad98f9e5f4873e0c923decc0b5205524d1ad2a09c6c2dc"
+   }
+  },
+  "art/claude-cozy/vegetation/conifers/pine_sparse_lod2.glb": {
+   "sha256": "66b47cdc3f6b557f42cf4f4c427ca11056870bae59c4d344ea1f8a544dd8740e",
+   "bytes": 136756,
+   "dreiecke": 1342,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/nadelzweig_basecolor.png",
+    "../../texturen/nadelzweig_normal.png",
+    "../../texturen/nadelzweig_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/conifers/pine_sparse_lod2.glb",
+    "sha256": "0d9c95c1b1cdccd892ce1ab8b4d346d30b09062a63089eda32cec4f500cc7fc2"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/birch_a_lod0.glb": {
+   "sha256": "2338f59f38cebe4ed54b6a821d492811db4dc62ddc962fd6caa5f5358717a1a2",
+   "bytes": 854548,
+   "dreiecke": 5612,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/birch_a_lod0.glb",
+    "sha256": "579b7b61780ef9ca43b6c99c6404a39215e253bb157176da5ea7af57301dcde1"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/birch_a_lod1.glb": {
+   "sha256": "9293d9b6fa7d0fe10ccba46239dfd6e4b5d2dc39f338027df27609db015ac8b6",
+   "bytes": 373608,
+   "dreiecke": 2406,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/birch_a_lod1.glb",
+    "sha256": "1d922c565d610264d2f3944823ef315106ebaf45b84fc7f4db796aaf1b6b045b"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/birch_a_lod2.glb": {
+   "sha256": "cae75a0893dfb3f66e87748d3ec15e398069f912da852c80b8a313aeae3ef2a3",
+   "bytes": 229556,
+   "dreiecke": 1446,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/birch_a_lod2.glb",
+    "sha256": "0368f6255ff6112ac92a308ed1503d7c59b0d1e99ad18beeddcf4d40c9215793"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/birch_b_lod0.glb": {
+   "sha256": "d70478e61f239be8a4228063be13b86a9b111c82a61d1c3a9800d769d1fac76e",
+   "bytes": 1339956,
+   "dreiecke": 8848,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/birch_b_lod0.glb",
+    "sha256": "ef9e595367176369fe4b60e49302f1589c01b947a6dc0de390cc8e80ca3b96f6"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/birch_b_lod1.glb": {
+   "sha256": "1fbd21d15825f1e2b7786a0b90ff99c98275173ea988ac920004ae334a9acdba",
+   "bytes": 573432,
+   "dreiecke": 3738,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/birch_b_lod1.glb",
+    "sha256": "f12d612ef3e8a4f2ccd997fdab0738051cabf01692e1dd5e78966177b4a3e0ee"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/birch_b_lod2.glb": {
+   "sha256": "6e938d8b732bd5b4fdb6392b1b53898178d2efcec2a99e106abe81e2a70ac08b",
+   "bytes": 352596,
+   "dreiecke": 2266,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/birch_b_lod2.glb",
+    "sha256": "3f4a50d912571b45db156740a589081ac2e2de059882b4edfb2d4ef416f116dc"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/broadleaf_canopy_lod0.glb": {
+   "sha256": "9e98b7e5abe79e8e541b99103fb0a8c7c0cf38091ba3a7aadce62d2160b48269",
+   "bytes": 1564936,
+   "dreiecke": 10356,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/eichenlaub_basecolor.png",
+    "../../texturen/eichenlaub_normal.png",
+    "../../texturen/eichenlaub_orm.png",
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/broadleaf_canopy_lod0.glb",
+    "sha256": "6087b95fe91771d681a36fe4b8107ec1a4379bb25312ed34de785b233a78ba0b"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/broadleaf_canopy_lod1.glb": {
+   "sha256": "9a3d534925d9e92c63e2aaa89b7c72738a68e319703d047f56c0cc17f911f70a",
+   "bytes": 664024,
+   "dreiecke": 4350,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/eichenlaub_basecolor.png",
+    "../../texturen/eichenlaub_normal.png",
+    "../../texturen/eichenlaub_orm.png",
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/broadleaf_canopy_lod1.glb",
+    "sha256": "79744bddce490de302668aec8a0f267b09212cfa6fb80a05058b9ea2f27da16d"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/broadleaf_canopy_lod2.glb": {
+   "sha256": "ca765bfc20876209a69b5c9d0851ded10767610b50e40b673e8ec7c7e6f222a2",
+   "bytes": 410800,
+   "dreiecke": 2662,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/eichenlaub_basecolor.png",
+    "../../texturen/eichenlaub_normal.png",
+    "../../texturen/eichenlaub_orm.png",
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/broadleaf_canopy_lod2.glb",
+    "sha256": "74dba075f24a94298ab4c497decb5529549bf0245a113862e1e5dd707970b470"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/dead_tree_lod0.glb": {
+   "sha256": "d8655b1b4c6bc7e04863776a074b622a6691d7c251714f91647bbd252fb65f05",
+   "bytes": 168300,
+   "dreiecke": 1080,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/dead_tree_lod0.glb",
+    "sha256": "e0b9b25fd865ac890dd065240c19b0490225ff9cd9a97cd749e81d1768f0e570"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/dead_tree_lod1.glb": {
+   "sha256": "c7e0d08fa4e2cbd3b1baebde5423f46d42983a19250ce233b5fd31448d116b76",
+   "bytes": 109804,
+   "dreiecke": 690,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/dead_tree_lod1.glb",
+    "sha256": "d594193e50cf776000698c3a6380c8f8421448719b5a688f41267902bbb81ddb"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/dead_tree_lod2.glb": {
+   "sha256": "f04b3a6d62d88eaea31eb74f69069114eb9f64564ee8623041cdee4f7c55c6c9",
+   "bytes": 72584,
+   "dreiecke": 442,
+   "primitive": 4,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/dead_tree_lod2.glb",
+    "sha256": "9f8819ea54f2d1fd131fb94a6d5bf077d5a1b6adac2018ce566859357276258d"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_a_lod0.glb": {
+   "sha256": "20306ee1b7640e817137ac385a612a03a326bdfdd1fec8d946b116528d221f49",
+   "bytes": 871020,
+   "dreiecke": 5730,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_a_lod0.glb",
+    "sha256": "f9d93b753a257dea7afaeffdaf529c416d8d98f4d2fd95e3773ae9d3cd58560c"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_a_lod1.glb": {
+   "sha256": "7fb0b55521cbf76814a9aa8e0e457bf8a298a1e7c53f671c355787f217256083",
+   "bytes": 384100,
+   "dreiecke": 2484,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_a_lod1.glb",
+    "sha256": "cabc1411454f656fb11e64d6a7621536765e2c9cfae3fde4430942b891629d0b"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_a_lod2.glb": {
+   "sha256": "23e3bac66271177c927a1d699cb5cc7a49df945c6bdb6c37c96763ed7bb97e4a",
+   "bytes": 226244,
+   "dreiecke": 1432,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_a_lod2.glb",
+    "sha256": "b3a53b24ffdabd72025887a4a7c60e2ccc2edff4e9228bcb9a1ec4b3390b6119"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_b_lod0.glb": {
+   "sha256": "c537929ea0a2250e11a0b2b223bc7cb343ad12232f9b64b1bd9c1be1fd68ceac",
+   "bytes": 1125124,
+   "dreiecke": 7424,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_b_lod0.glb",
+    "sha256": "70ac8e042392560fe37ec61f59fce620b63ba0224a37e60467b8d9fee68a6ddd"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_b_lod1.glb": {
+   "sha256": "5458c25fa56abcbbbd7a2852251a81f9f1271cc471bb1eb74ae180e302b71092",
+   "bytes": 490604,
+   "dreiecke": 3194,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_b_lod1.glb",
+    "sha256": "83fce9d459e88e946e82e90cde3a8a8dbb6e2f53a7cbd744fbc80a0668b6dc0c"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_b_lod2.glb": {
+   "sha256": "d21ed3ae00cd912aaebaa965306fbabdb922ed53b195d5f188b768c9f1f827f1",
+   "bytes": 287768,
+   "dreiecke": 1842,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_b_lod2.glb",
+    "sha256": "d68a92a75d8f34ed8d05cb5cdbb149f5d335943356a8ca057ef9cb16ad4a49c5"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_c_lod0.glb": {
+   "sha256": "4143e3aca4212774e2c3f033699dc970083412741519cb059043471c94561036",
+   "bytes": 1379244,
+   "dreiecke": 9118,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_c_lod0.glb",
+    "sha256": "d7d436ff25ef41dde44e89749e9531d95072805ba562b646e263bcd0ec59e11b"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_c_lod1.glb": {
+   "sha256": "26d08aed65a3e6a3f4779522b3ecb89b6895a1fa7f122b13a4a3c425196df738",
+   "bytes": 597124,
+   "dreiecke": 3904,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_c_lod1.glb",
+    "sha256": "209c57e5a300f480f1e8548417db47f867f11573095c143b7daf0097d3e91f44"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/frost_willow_c_lod2.glb": {
+   "sha256": "c21af3b7caaaa38fd82dcf685fbe5422ee636f2e83682e5e05643f50c9876a98",
+   "bytes": 349292,
+   "dreiecke": 2252,
+   "primitive": 8,
+   "texturen": [
+    "../../texturen/rinde_eiche_basecolor.png",
+    "../../texturen/rinde_eiche_normal.png",
+    "../../texturen/rinde_eiche_orm.png",
+    "../../texturen/weidenlaub_basecolor.png",
+    "../../texturen/weidenlaub_normal.png",
+    "../../texturen/weidenlaub_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/frost_willow_c_lod2.glb",
+    "sha256": "a75030f4a2bc34f77d9d9908835f9c231285c2278d1206a11f12b18aefe0b975"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/mountain_birch_lod0.glb": {
+   "sha256": "5b16d8d10e82efdde8ffcd7404f33f0967c83a6034582e29094bc816593f2834",
+   "bytes": 1141372,
+   "dreiecke": 7524,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/mountain_birch_lod0.glb",
+    "sha256": "705ec6baaff41307144d5a57821327865ea80cc42a7797500421c098d87ea46d"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/mountain_birch_lod1.glb": {
+   "sha256": "6b05e09101eeaf68340c887dbf6487ec96a6d80174faafedaeabaa1dea66530f",
+   "bytes": 508664,
+   "dreiecke": 3306,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/mountain_birch_lod1.glb",
+    "sha256": "323ab778313b75dce0455cd6c2e6eb0bac9fd11f409586b645ae70821dd997db"
+   }
+  },
+  "art/claude-cozy/vegetation/trees/mountain_birch_lod2.glb": {
+   "sha256": "ba41dba4e85bd6414377af29e0b926a4cde93784dace9541546358ffc328357f",
+   "bytes": 317216,
+   "dreiecke": 2030,
+   "primitive": 9,
+   "texturen": [
+    "../../texturen/birkenlaub_basecolor.png",
+    "../../texturen/birkenlaub_normal.png",
+    "../../texturen/birkenlaub_orm.png",
+    "../../texturen/rinde_birke_basecolor.png",
+    "../../texturen/rinde_birke_normal.png",
+    "../../texturen/rinde_birke_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/trees/mountain_birch_lod2.glb",
+    "sha256": "d2b9557a48e964c3b57e6cc8f985fd360d45a271c4cf7d2c7611adedf84d5a12"
+   }
+  },
+  "art/claude-cozy/vegetation/rocks-deadwood/fallen_log_lod0.glb": {
+   "sha256": "e24a48029cadec1b8f562b814d88062c458a120a77dc844b87f723b4c72fb38e",
+   "bytes": 134360,
+   "dreiecke": 828,
+   "primitive": 7,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/rocks-deadwood/fallen_log_lod0.glb",
+    "sha256": "171c633ff5da8a1c651e873dcc75936b896aeabadf18dfb36af12368f355fd24"
+   }
+  },
+  "art/claude-cozy/vegetation/rocks-deadwood/fallen_log_lod1.glb": {
+   "sha256": "ea62fda560af4c9413fe9ccc863799f6531f596d3e91222d397f612408d5e330",
+   "bytes": 56936,
+   "dreiecke": 312,
+   "primitive": 7,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/rocks-deadwood/fallen_log_lod1.glb",
+    "sha256": "ced7807b500108b56513e7e8fa2f8c2d2cee7843408a7a01514b195b3c356056"
+   }
+  },
+  "art/claude-cozy/vegetation/rocks-deadwood/fallen_log_lod2.glb": {
+   "sha256": "b274b63ce5c06ef6ee5f202a236fb43da4a18fa7c6f6ba21f5314e3ceb6cd8cb",
+   "bytes": 26780,
+   "dreiecke": 128,
+   "primitive": 5,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/rocks-deadwood/fallen_log_lod2.glb",
+    "sha256": "6b5bbbfa5808dbea0a067cf03d68d8d78e66a9b9042f306ede49f5587319b51e"
+   }
+  },
+  "art/claude-cozy/vegetation/rocks-deadwood/root_stump_lod0.glb": {
+   "sha256": "75de5b076daaeb23fc268fa81c1bef3ff984907784a4d31697c871d10249e730",
+   "bytes": 94152,
+   "dreiecke": 560,
+   "primitive": 7,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/rocks-deadwood/root_stump_lod0.glb",
+    "sha256": "0ee3061a7ddf9e2b2c1ef81a603272a267a4f46039be50923e9260c4d9864307"
+   }
+  },
+  "art/claude-cozy/vegetation/rocks-deadwood/root_stump_lod1.glb": {
+   "sha256": "4bfc182e0258fd19f0103e4ee52ca3f740fc5bd9bd3d849aedd9f170615961a9",
+   "bytes": 38904,
+   "dreiecke": 192,
+   "primitive": 7,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/rocks-deadwood/root_stump_lod1.glb",
+    "sha256": "3e1bc3dc56ee4c51a0180f660f2e677adf7e48886742eac6fc57782cfd4c9285"
+   }
+  },
+  "art/claude-cozy/vegetation/rocks-deadwood/root_stump_lod2.glb": {
+   "sha256": "5a009533e360f3097c45bee7c1c49427f38bcd4990f880a32908a2267c2d85b2",
+   "bytes": 21968,
+   "dreiecke": 96,
+   "primitive": 5,
+   "texturen": [
+    "../../texturen/hirnholz_basecolor.png",
+    "../../texturen/hirnholz_normal.png",
+    "../../texturen/hirnholz_orm.png",
+    "../../texturen/rinde_kiefer_basecolor.png",
+    "../../texturen/rinde_kiefer_normal.png",
+    "../../texturen/rinde_kiefer_orm.png"
+   ],
+   "geprueft": true,
+   "vorlage": {
+    "pfad": "art/vegetation/rocks-deadwood/root_stump_lod2.glb",
+    "sha256": "493287989cc3863e43509c299b49cda7a4bc5c0855793c01f98d8a85b8151b08"
+   }
+  }
+ },
+ "effekte": {
+  "flamme_feuer": {
+   "pfad": "art/claude-cozy/effekte/flamme_feuer.png",
+   "sha256": "ffca84fdc5e1a9c16beb7a0ff736e886058e8e402a3f6128ffaccf1ceb5deff1"
+  },
+  "flamme_gas": {
+   "pfad": "art/claude-cozy/effekte/flamme_gas.png",
+   "sha256": "3a41004fc32f9fab745aaf9b940d8f6e0beb5cb9d9e508701e69a46567e2b3ad"
+  },
+  "muendung_feuer": {
+   "pfad": "art/claude-cozy/effekte/muendung_feuer.png",
+   "sha256": "3d3b3c9f79fc0fcf054d8d66da22499f7a078f26c0580e4dc8b191364d5ca16c"
+  },
+  "muendung_lava": {
+   "pfad": "art/claude-cozy/effekte/muendung_lava.png",
+   "sha256": "bd92c3b1e0a3f6dde607577bd4ead3f06cfcf800e8238462ebf635ebc3371919"
+  },
+  "muendung_plasma": {
+   "pfad": "art/claude-cozy/effekte/muendung_plasma.png",
+   "sha256": "c262ae3b85a36c933ee03944c2afaaff90dd525607a3b01ae3e0ff26370968ce"
+  },
+  "muendung_plasmaball": {
+   "pfad": "art/claude-cozy/effekte/muendung_plasmaball.png",
+   "sha256": "ae92f7f8d368b650683e35009daf652e738f698e4d493a6616d35288d2440ff2"
+  },
+  "projektil_lava": {
+   "pfad": "art/claude-cozy/effekte/projektil_lava.png",
+   "sha256": "9c1557af6e153f5b6e2a90377696a0bf29df4d31e50cef31d2f392692a3ff3a4"
+  },
+  "einschlag_lava": {
+   "pfad": "art/claude-cozy/effekte/einschlag_lava.png",
+   "sha256": "4a1748670d245f16ffdbc20ce1a986b9b1cffc73a6a92261246ec35f2ed712f1"
+  },
+  "bodenring_lava": {
+   "pfad": "art/claude-cozy/effekte/bodenring_lava.png",
+   "sha256": "42dec6b0a847a94fa650b5b1f27d5cdfacf96027ae77ca0b75d085291e0a9e3d"
+  },
+  "funken_lava": {
+   "pfad": "art/claude-cozy/effekte/funken_lava.png",
+   "sha256": "fe7da9494a97449f67464895a0d3f9cb49ab4b9124093a29595e495e4071f25e"
+  },
+  "projektil_plasma": {
+   "pfad": "art/claude-cozy/effekte/projektil_plasma.png",
+   "sha256": "c422c1fb89e6c086285f5d4e0351c293eb905a57f93d1e0662efdf5ce4c4cb4e"
+  },
+  "einschlag_plasma": {
+   "pfad": "art/claude-cozy/effekte/einschlag_plasma.png",
+   "sha256": "c03bc1f34cf585cbfd101dd427eab3ad45f800fad7f1adefc4630f6a878fb91d"
+  },
+  "bodenring_plasma": {
+   "pfad": "art/claude-cozy/effekte/bodenring_plasma.png",
+   "sha256": "52ec5cecb629c60fd422c4ec1b3fd47a1547882e582e26b81f7a02e6541b1b7c"
+  },
+  "funken_plasma": {
+   "pfad": "art/claude-cozy/effekte/funken_plasma.png",
+   "sha256": "d08c580b1ecc8a621e2177d502966db0f1fbd15d936285e37d7288d36dc6c286"
+  },
+  "projektil_plasmaball": {
+   "pfad": "art/claude-cozy/effekte/projektil_plasmaball.png",
+   "sha256": "a02ddbbe6e4a9e6b4ac5bdb454df2037eda2a70e647a3743835a8e58f0a9ce0d"
+  },
+  "einschlag_plasmaball": {
+   "pfad": "art/claude-cozy/effekte/einschlag_plasmaball.png",
+   "sha256": "42235c213f8903f3fbc2a0861b0e90a5f135d16284880f820b158ecf2ec0edd9"
+  },
+  "bodenring_plasmaball": {
+   "pfad": "art/claude-cozy/effekte/bodenring_plasmaball.png",
+   "sha256": "2ed62d9edf3a8f6751ca56f26ad5b6af0919f54461bbdcf2ecc01e36c1087893"
+  },
+  "funken_plasmaball": {
+   "pfad": "art/claude-cozy/effekte/funken_plasmaball.png",
+   "sha256": "61864369884276ba62647dec10696c1d4bbd89c3c51e634a14433a91487cfaa9"
+  },
+  "dampf": {
+   "pfad": "art/claude-cozy/effekte/dampf.png",
+   "sha256": "42b9e139ad14e36e9a97fedc3ddafc3cdbfbc974d672506d59c6220cc2a3d51a"
+  },
+  "rauch": {
+   "pfad": "art/claude-cozy/effekte/rauch.png",
+   "sha256": "b91c58530bb324daa412bd1bc650299f65483324d37d8f01e9522139dc07f9ad"
+  },
+  "schmelzspritzer": {
+   "pfad": "art/claude-cozy/effekte/schmelzspritzer.png",
+   "sha256": "d27d5cb9721b52f92e147e9dbf7dd73055891549d8c9ba83da1b4793f6697d3a"
+  }
+ },
+ "kollision": {
+  "pfad": "art/claude-cozy/infrastructure/kollision.json",
+  "sha256": "ae460ff2c1bd47708739270171a5a145723a7ee7493a88504a646890b3a6857b"
+ }
+}
