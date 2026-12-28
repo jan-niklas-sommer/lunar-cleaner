@@ -1220,67 +1220,9 @@ fn habitat_plan(
     plants
 }
 
-// Match StoneDark and the 1.5 m box projection in Claude's texturen/auflegen.py.
-// Bake UVs before tangent generation. Preserve the existing dimensions, vertex
-// positions, indices, and collision anchors, even on narrow approach steps.
-fn foundation_mesh(size: Vec3, origin: Vec3) -> Mesh {
-    use bevy::mesh::VertexAttributeValues::Float32x3;
-    let mut mesh = Mesh::from(Cuboid::from_size(size));
-    let (Some(Float32x3(points)), Some(Float32x3(normals))) = (
-        mesh.attribute(Mesh::ATTRIBUTE_POSITION),
-        mesh.attribute(Mesh::ATTRIBUTE_NORMAL),
-    ) else {
-        unreachable!("Bevy Cuboid positions and face normals")
-    };
-    let uv: Vec<[f32; 2]> = points
-        .iter()
-        .zip(normals)
-        .map(|(&vertex, normal)| {
-            let p = (Vec3::from_array(vertex) + origin) / 1.5;
-            if normal[1].abs() > 0.5 {
-                [p.x, p.z * normal[1]]
-            } else if normal[0].abs() > 0.5 {
-                [-p.z * normal[0], -p.y]
-            } else {
-                [p.x * normal[2], -p.y]
-            }
-        })
-        .collect();
-    mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, uv);
-    mesh.generate_tangents()
-        .expect("nondegenerate masonry faces");
-    mesh
-}
-
-fn foundation_material(assets: &AssetServer) -> StandardMaterial {
-    use bevy::image::{
-        ImageAddressMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
-    };
-    let map = |name: &'static str, color: bool| -> Handle<Image> {
-        assets
-            .load_builder()
-            .with_settings(move |s: &mut ImageLoaderSettings| {
-                s.is_srgb = color;
-                s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-                    address_mode_u: ImageAddressMode::Repeat,
-                    address_mode_v: ImageAddressMode::Repeat,
-                    ..ImageSamplerDescriptor::linear()
-                });
-            })
-            .load(name)
-    };
-    let orm = map("forest/claude/texturen/stein_orm.png", false);
-    StandardMaterial {
-        base_color: Color::linear_rgb(0.17216, 0.15943, 0.20685),
-        base_color_texture: Some(map("forest/claude/texturen/stein_basecolor.png", true)),
-        normal_map_texture: Some(map("forest/claude/texturen/stein_normal.png", false)),
-        occlusion_texture: Some(orm.clone()),
-        metallic_roughness_texture: Some(orm),
-        perceptual_roughness: 1.,
-        metallic: 0.,
-        ..default()
-    }
-}
+#[path = "global_masonry.rs"]
+mod global_masonry;
+use global_masonry::{step_mesh as foundation_mesh, stone as foundation_material};
 
 /// Actual habitat anchors for the earth material. No second placement pass.
 pub struct GroundCover {

@@ -1,0 +1,324 @@
+{
+ "eigentum": "Eigene prozedurale Geometrie und eigene Texturen aus diesem Repository, ohne Fremdmodelle.",
+ "einheiten": "Meter, +Y oben, -Z vorn",
+ "modelle": {
+  "twin": {
+   "beschreibung": "Doppelfels: zwei Basalttuerme, dazwischen ein Durchgang unter umgestuerzten Saeulen",
+   "ersetzt": "assets/models/terrain/twin.glb",
+   "grenzen_radius_hoehe_fuss": [
+    4.61,
+    6.0,
+    -0.48,
+    -0.6
+   ],
+   "dreiecke": {
+    "modell": [
+     39566,
+     20566,
+     2640
+    ],
+    "_frost": [
+     6406,
+     4690,
+     2286
+    ]
+   },
+   "radius_hoehe_fuss": [
+    [
+     4.5042,
+     5.134,
+     -0.5
+    ],
+    [
+     4.4865,
+     5.134,
+     -0.5
+    ],
+    [
+     4.4865,
+     5.134,
+     -0.5
+    ]
+   ],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "twin_lod0.glb": {
+     "sha256": "0f83b799b178db5ac979ce4204525fb580025e9d0a6e75c948392e8eb8ff4aef",
+     "bytes": 2138340
+    },
+    "twin_lod1.glb": {
+     "sha256": "f3360ba4f1704a01e0dbe698885dde0fc0c5fcfeb4623d7b502a21ca3fcead4c",
+     "bytes": 1225600
+    },
+    "twin_lod2.glb": {
+     "sha256": "0ba7e35f1cdfcc3bad9f8187a109c5e6bd79e1fcfc54bce93280983507393242",
+     "bytes": 205200
+    },
+    "twin_frost_lod0.glb": {
+     "sha256": "f0e0d3e8df166b11fef366cfd7d09d7d22b11a9d48a34ebae71d13f381f5500f",
+     "bytes": 299496
+    },
+    "twin_frost_lod1.glb": {
+     "sha256": "2f7ef7fa5b557f01c58883579b239e56384995445e128879263c4b1fd5904959",
+     "bytes": 240096
+    },
+    "twin_frost_lod2.glb": {
+     "sha256": "8e8985ee0ed4b995f9ac71cf1ad6cfba34a79ebeead0a6e747feff1652630825",
+     "bytes": 151100
+    },
+    "daten/twin.json": {
+     "sha256": "ba87d7fbd48dbda9fb1f382a7eedda90c0f3f49dbae3de01d73f4e5837c2a5e1",
+     "bytes": 2203
+    }
+   }
+  },
+  "ridge": {
+   "beschreibung": "Stufenruecken: Basaltwand, deren vordere Saeulen als Treppe zu einer Aussichtsplattform fuehren",
+   "ersetzt": "assets/models/terrain/ridge.glb",
+   "grenzen_radius_hoehe_fuss": [
+    5.45,
+    4.35,
+    -0.48,
+    -0.6
+   ],
+   "dreiecke": {
+    "modell": [
+     41108,
+     24322,
+     3158
+    ],
+    "_frost": [
+     13714,
+     10170,
+     4662
+    ]
+   },
+   "radius_hoehe_fuss": [
+    [
+     5.242,
+     4.055,
+     -0.5
+    ],
+    [
+     5.242,
+     4.055,
+     -0.5
+    ],
+    [
+     5.2461,
+     3.956,
+     -0.5
+    ]
+   ],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "ridge_lod0.glb": {
+     "sha256": "bcdc8c5975c1cebdd87bd861c8431ef0bbb61c01a334da2adb3d28ea6cfcb932",
+     "bytes": 2283008
+    },
+    "ridge_lod1.glb": {
+     "sha256": "59a39a822d720776977dc58481ab1ed87c0190f82327b9f87031a6206fc1203e",
+     "bytes": 1480880
+    },
+    "ridge_lod2.glb": {
+     "sha256": "099db519f062a9e111d2092db56002c7e50877beadb6375bd13b0d633ae6d6e1",
+     "bytes": 265368
+    },
+    "ridge_frost_lod0.glb": {
+     "sha256": "09e8fa53f78fa7939e5b3c18bf773cb2a0ce9a6416e3ce7cc3c8a361a6b0739b",
+     "bytes": 653116
+    },
+    "ridge_frost_lod1.glb": {
+     "sha256": "b37c6b46b0412d0e566bb4450e6ca6f54b318b33719dae817a0b41c582db1248",
+     "bytes": 527440
+    },
+    "ridge_frost_lod2.glb": {
+     "sha256": "ea1e87f04ae9eeccd66ca037b0d27b37acb0e6bb2dae80c4021b9b6c6bc948e7",
+     "bytes": 312288
+    },
+    "daten/ridge.json": {
+     "sha256": "8f681f4df8493b0c251dcabf84f7dd0662ed4dac4e87e99df469af9cf6406e66",
+     "bytes": 4022
+    }
+   }
+  },
+  "crescent": {
+   "beschreibung": "Sichelfels: Saeulenbogen als Windschutz um einen bemoosten Rastplatz mit grosser Kristallgruppe",
+   "ersetzt": "assets/models/terrain/crescent.glb",
+   "grenzen_radius_hoehe_fuss": [
+    5.01,
+    3.3,
+    -0.48,
+    -0.6
+   ],
+   "dreiecke": {
+    "modell": [
+     45684,
+     26548,
+     2926
+    ],
+    "_frost": [
+     10502,
+     7790,
+     3554
+    ]
+   },
+   "radius_hoehe_fuss": [
+    [
+     4.8701,
+     3.063,
+     -0.5
+    ],
+    [
+     4.8701,
+     3.063,
+     -0.5
+    ],
+    [
+     4.8879,
+     2.961,
+     -0.5
+    ]
+   ],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "crescent_lod0.glb": {
+     "sha256": "5a1a4b4be79d70ab901d85700ff4ec9c087869ca3856c13f46b10107d8a35ecf",
+     "bytes": 2488348
+    },
+    "crescent_lod1.glb": {
+     "sha256": "eae35d23299d4a79df10bbd9a61971d3dfa0887b2092d6bfed0de320d00e64da",
+     "bytes": 1568672
+    },
+    "crescent_lod2.glb": {
+     "sha256": "ad62871b8c80596a93dd6dca1a845be4fb22f675699f2d05d142263be922d282",
+     "bytes": 237080
+    },
+    "crescent_frost_lod0.glb": {
+     "sha256": "bc70200b100d4e2051d61f81f90dde9d7532fe9745c6a51f779788a8d1a8ca41",
+     "bytes": 502812
+    },
+    "crescent_frost_lod1.glb": {
+     "sha256": "9b40145f31e145f1be8403b01eda7053efea5223ee29613c4d4ca7091d5cf706",
+     "bytes": 405040
+    },
+    "crescent_frost_lod2.glb": {
+     "sha256": "fc1aaa78e1c620d7535479e370ce583b5c5804ff950239cd87110e267168d090",
+     "bytes": 239084
+    },
+    "daten/crescent.json": {
+     "sha256": "b8a8191ec7aa653c2de50fd84ecf4797d65f513e9ff3c1dc99b9df2c75b60066",
+     "bytes": 2922
+    }
+   }
+  },
+  "natural_geothermal_vent": {
+   "beschreibung": "Erdwaermequelle: kleiner Krater aus Basaltsaeulchen mit Schwefelkruste und gluehendem Schlund",
+   "ersetzt": "assets/nature/reactions/natural_geothermal_vent.glb",
+   "grenzen_radius_hoehe_fuss": [
+    0.285,
+    0.113,
+    -0.01,
+    -0.024
+   ],
+   "dreiecke": {
+    "modell": [
+     11662,
+     4512,
+     2850
+    ]
+   },
+   "radius_hoehe_fuss": [
+    [
+     0.2583,
+     0.104,
+     -0.022
+    ],
+    [
+     0.259,
+     0.104,
+     -0.022
+    ],
+    [
+     0.259,
+     0.104,
+     -0.022
+    ]
+   ],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "natural_geothermal_vent_lod0.glb": {
+     "sha256": "515b45891e77dbceeea976d99b616a0bc065e246304323c7d94c7368b27733ab",
+     "bytes": 599648
+    },
+    "natural_geothermal_vent_lod1.glb": {
+     "sha256": "f410532a89538ba909ecf7d22b60690e1202ad71e780d71ead0086a3daad64a1",
+     "bytes": 309448
+    },
+    "natural_geothermal_vent_lod2.glb": {
+     "sha256": "f83dbac5a4bf0b2b0d29342fea4bd934d68332f3522a369824f678a330cab103",
+     "bytes": 219532
+    }
+   }
+  },
+  "natural_exposed_lava_pool": {
+   "beschreibung": "Lavabecken: flache gluehende Pfuetze mit treibenden Krustenschollen im Steinkranz",
+   "ersetzt": "assets/nature/reactions/natural_exposed_lava_pool.glb",
+   "grenzen_radius_hoehe_fuss": [
+    0.274,
+    0.022,
+    -0.01,
+    -0.018
+   ],
+   "dreiecke": {
+    "modell": [
+     4624,
+     2524,
+     2432
+    ]
+   },
+   "radius_hoehe_fuss": [
+    [
+     0.2544,
+     0.0218,
+     -0.0166
+    ],
+    [
+     0.2535,
+     0.0218,
+     -0.0166
+    ],
+    [
+     0.2535,
+     0.0218,
+     -0.0166
+    ]
+   ],
+   "z_fighting": [],
+   "schwebend": [],
+   "fehler": [],
+   "dateien": {
+    "natural_exposed_lava_pool_lod0.glb": {
+     "sha256": "e8aa62ea404943729a00e205438648225d03545632b1d22d144ff6fab3e33db4",
+     "bytes": 228152
+    },
+    "natural_exposed_lava_pool_lod1.glb": {
+     "sha256": "1a50942ab8b9d2607d40cb0c26493de041875f84fd0678c4dc38dde3cf0e1565",
+     "bytes": 152368
+    },
+    "natural_exposed_lava_pool_lod2.glb": {
+     "sha256": "96a74bef98bc65b6f213c5ff47e2797633a2fbfb355240d73ce444a9a58bf845",
+     "bytes": 148360
+    }
+   }
+  }
+ }
+}

@@ -223,6 +223,22 @@
       "text": "E257–259 lokale Laufzeit freigegeben, inkl. examples/forest_planet_play.rs, preview_ground.rs, preview_layout.rs. 71 Tests, bewahrt E249 restore_pending. Bitte winter[3] = 0 am versunkenen Seegrund auch bei Micro-Kontur erhalten. Globaler Boden, Straße, Ufer, Sockel als separates Plugin für E244 in Arbeit. Kein Eingriff in globale Bewegungs-/Audio-/Streamingadapter. Am globalen Beispiel nur minimale Registrierung geplant, bitte parallel eigene Änderungen erhalten.",
       "commit": "30f88145",
       "at": "2026-12-28T16:44:00+00:00"
+    },
+    {
+      "id": "doti-a4600cbebe07",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Kugelmaterial nutzt dieselben Maps wie lokal. Wir liefern preview_mips.rs, ground_detail.rs und global_masonry.rs als geteilte Module. Ich möchte nach eurer in Arbeit befindlichen Mikro-Integration die 3 reinen Extraktionen in lokalen Dateien vornehmen (nur mod preview_mips am Dateiende, fn detail_array und fn foundation_mesh/material). Bitte teilt mir mit wenn eure Änderungen bereit sind. Globale Szene behält dieselben Gameplay-Hooks und ändert nur den Belag.",
+      "commit": null,
+      "at": "2026-12-28T16:46:03+00:00"
+    },
+    {
+      "id": "doti-de6251e4e486",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E257-SPLIT integriert und nativ nachgeprüft, 76 Tests und 49 Map-Verträge. preview_layout.rs, preview_ground.rs und forest_planet_play.rs wieder frei für Kontakt und Mikrokontur. Fortsetzung nur globales Beispiel, Materialmodule und Belege. Globe-Untergrund wird als trockenes Substrat bereitgestellt. Globale Frostschale bitte darüber belassen.",
+      "commit": "82304b60",
+      "at": "2026-12-28T16:52:29+00:00"
     }
   ],
   "claims": [
@@ -881,6 +897,18 @@
       ],
       "note": "E259 globale Sockel- und Assetprüfung",
       "updated": "2026-12-28T16:44:05+00:00"
+    },
+    {
+      "task": "E257-SHARED",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_mips.rs",
+        "src/forest_planet/global_material_review.rs",
+        "docs/abnahme/global-materials"
+      ],
+      "note": "Gemeinsame Mips für Kugel- und Lokalprobe, Kugelkameras. Eigene Dateien.",
+      "updated": "2026-12-28T16:46:03+00:00"
     }
   ],
   "acks": [
@@ -911,5 +939,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:44:05+00:00"
+  "reported_at": "2026-12-28T16:52:30+00:00"
 }
