@@ -34,6 +34,7 @@ MIX_ROLES = {
     "wind": "audio/ice_layers/forest_wind.wav",
     "snow_step": "audio/world/step_ice.wav",
     "ground_step": "audio/world/step_ground.wav",
+    "melt": "audio/tools/ice_hiss.wav",
     "heat_fallback": "audio/world/burner.wav",
 }
 # Numerical silence guard only, far below an ordinary audio cue. A listening
@@ -351,20 +352,23 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
     threshold = number(float(defaults.group(1)), "step threshold")
     step_gain = number(float(defaults.group(2)), "step gain")
     require(threshold <= 1.0 and step_gain <= 1.0, "Invalid step threshold or gain")
-    literal(vfx, "letkey=(id,revision);letcontinued=aim==Aim::Exposed&&self.0==Some(key);"
-                 "if!hot&&!continued{self.0=None;}hot||continued}", "continuation requires same exposed contact")
-    literal(vfx, "self.0=playing.then_some((id,revision));", "only playing loop retains contact")
-    literal(vfx, "ifself.0.is_some_and(|(old,_)|old==id){self.0=Some((id,revision));}",
-            "only existing matching loop can advance")
-    literal(sound_body, "mutcontact:Local<tool_vfx::LoopContact>", "persistent loop contact")
-    literal(sound_body, "letindex=economy.selected_index();"
-                        "letvalid=contact.valid(state.hot,state.tool_aim,index,patch.revision)||"
-                        "(state.capture&&!shop.open&&heat.finishing_local_impulse(&tool.id,patch.revision));",
-            "loop contact/receipt forwarding")
-    literal(src, "letarea=patch.heat_budget(point,pulse.radius_m,pulse.budget_m2);"
-                 "state.tool_receipt|=area>0.;economy.record_area(area);", "accepted local pulse only")
-    literal(sound_body, "ifstate.tool_receipt{heat.confirm_local_pulse(patch.revision);}",
+    literal(src, 'melt:clip("audio/tools/ice_hiss.wav")', "dedicated ice contact")
+    literal(sound_body, "mutmelt:Local<preview_audio::MeltVoice>", "one independent melt voice")
+    literal(sound_body, "letenabled=state.capture&&state.delay<=0.&&!shop.open&&tool.supported;"
+                        "letaction=&state.use_cycle;"
+                        "letvalid=enabled&&(action.active()||heat.finishing_local_impulse(&tool.id,action.serial));",
+            "local activation independent of snow")
+    literal(src, "state.tool_receipt|=area>0.;", "accepted local pulse only")
+    literal(src, "state.use_cycle.advance(economy.selected_index(),held&&!debug&&economy.selected().supported,",
+            "only accepted input drives the tool")
+    literal(sound_body, "ifaction.trigger{heat.confirm_local_pulse(action.serial);}",
             "confirmed pulse does not run a second cadence clock")
+    literal(sound_body, "melt.tick(&mutcommands,enabled,index,state.tool_receipt,time.delta_secs(),"
+                        "&audio.melt,hiss.seconds(),level,);", "melt only on confirmed change")
+    adapter, _, melt_adapter = adapter.partition("pubstructMeltVoice")
+    literal(melt_adapter, "ifchanged&&self.remaining<=0.", "melt only on confirmed change")
+    require(melt_adapter.count("AudioPlayer(") == 1 and "PlaybackSettings::LOOP" not in melt_adapter,
+            "melt must be one bounded non-looping voice")
     literal(adapter, "pubfnfinishing_local_impulse(&self,tool_id:&str,revision:u64)->bool{"
                      "self.cadence.mode==Some(HeatPlayback::Impulse)&&self.cadence.voice_started"
                      "&&self.cadence.tool_id.as_deref()==Some(tool_id)"
@@ -372,7 +376,7 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
                      "&&self.cadence.impulse_wait_s>TIME_EPS}",
             "finish only the current confirmed short impulse")
     literal(adapter, "pubfnconfirm_local_pulse(&mutself,revision:u64){"
-                     "ifself.cadence.observed_revision.is_some_and(|last|revision>last){"
+                     "self.cadence.observed_revision.get_or_insert(0);ifself.cadence.observed_revision.is_some_and(|last|revision>last){"
                      "self.cadence.impulse_wait_s=0.;}}", "only fresh local impulses may bypass the duplicate wait")
     literal(src, '#[path="../src/forest_planet/preview_audio.rs"]modpreview_audio;', "native heat adapter module loaded")
     literal(sound_body, "mutheat:Local<preview_audio::PreviewHeatAudio>", "one persistent native heat adapter")
@@ -383,8 +387,8 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
     literal(sound_body, "letcue=clips.get(handle).map(|c|(handle,c.seconds()));",
             "actual loaded cue duration forwarded")
     call = re.search(
-        r"letgain=([0-9.]+);letcue_decision=heat\.tick\(&mutcommands,time\.delta_secs\(\),valid&&tool\.supported,"
-        r"patch\.revision,&tool\.id,tool\.pulse_s,cue,gain,?\);", sound_body,
+        r"letgain=([0-9.]+);letcue_decision=heat\.tick\(&mutcommands,time\.delta_secs\(\),valid,"
+        r"action\.serial,&tool\.id,tool\.pulse_s,cue,gain,?\);", sound_body,
     )
     require(call is not None, "Native heat adapter contact/receipt/selected cue/cadence forwarding mismatch")
     assert call is not None
@@ -396,9 +400,7 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
                         "ifcue_decision.play==Some(preview_audio::HeatPlayback::ContinuousLoop)"
                         '&&tool.id=="feuerzeug"{*ignition=Some(commands.spawn(('
                         "AudioPlayer(audio.ignite.clone()),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)),"
-                        ")).id(),);}contact.started(index,patch.revision,"
-                        "cue_decision.play==Some(preview_audio::HeatPlayback::ContinuousLoop),);"
-                        "}elseifstate.hot{contact.advance(index,patch.revision);}",
+                        ")).id(),);}}",
             "bounded lighter-only ignition and loop contact lifecycle")
     require(sound_body.count("AudioPlayer(") == 1 and sound_body.count("heat.tick(") == 1,
             "Native sound bypasses bounded adapter or has duplicate heat playback")
@@ -610,75 +612,6 @@ def synthetic_wav(samples: list[int], channels: int = 1, rate: int = 48000, alig
     return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
-# Synthetic source contract excerpt used solely to exercise rejection paths.
-SYNTHETIC_ADAPTER = '''
-const MIN_START_GAP_S: f64 = 0.05;
-pub fn confirm_local_pulse(&mut self, revision: u64) {
-    if self.cadence.observed_revision.is_some_and(|last| revision > last) {
-        self.cadence.impulse_wait_s = 0.;
-    }
-}
-const TIME_EPS: f64 = 0.00001;
-fn from_cadence(duration_s:f32,pulse_s:f32) -> Self {
- if duration_s as f64 > pulse_s as f64 + TIME_EPS {Self::ContinuousLoop} else {Self::Impulse}
-}
-fn clear_voice(&mut self, decision:&mut HeatAudioDecision) {
- decision.stop |= self.voice_started;
- self.tool_id = None;
- self.mode = None;
- self.voice_started = false;
- self.impulse_wait_s = 0.0;
-}
-fn scheduler_tick() {
- self.global_wait_s = (self.global_wait_s - dt).max(0.0);
- self.impulse_wait_s = (self.impulse_wait_s - dt).max(0.0);
- let last = self.observed_revision.replace(revision);
- let new_receipt = last.is_some_and(|r| revision > r);
- let reset = last.is_some_and(|r| revision < r);
- if reset || !valid_contact || !valid_dt || tool_id.is_empty() ||
- !pulse_s.is_finite() || pulse_s <= 0.0 || !duration_s.is_finite() ||
- duration_s <= 0.0 || duration_s > 120.0 {
- self.clear_voice(&mut decision); return decision;
- }
- if self.tool_id.as_deref() != Some(tool_id) || self.mode != Some(mode) {
- self.clear_voice(&mut decision);
- }
- if !new_receipt || self.global_wait_s > TIME_EPS {return decision;}
- match mode {
- HeatPlayback::ContinuousLoop if self.voice_started => return decision,
- HeatPlayback::Impulse if self.impulse_wait_s > TIME_EPS => return decision,
- _ => {}
- }
- decision.stop |= self.voice_started;
- decision.play = Some(mode);
- self.voice_started = true;
- self.global_wait_s = MIN_START_GAP_S;
- if mode == HeatPlayback::Impulse {
- self.impulse_wait_s = MIN_START_GAP_S.max(pulse_s as f64).max(duration_s as f64);
- }
-}
-pub struct PreviewHeatAudio {cadence:HeatCadence, voice:Option<Entity>,}
-pub fn finishing_local_impulse(&self, tool_id: &str, revision: u64) -> bool {
-        self.cadence.mode == Some(HeatPlayback::Impulse)
-            && self.cadence.voice_started
-            && self.cadence.tool_id.as_deref() == Some(tool_id)
-            && self.cadence.observed_revision == Some(revision)
-            && self.cadence.impulse_wait_s > TIME_EPS
-    }
-fn adapter_tick() {
- let usable = cue.is_some() && gain.is_finite() && gain > 0.0 && gain <= 1.0;
- let duration = cue.map_or(0.0, |(_,seconds)|seconds);
- let decision = self.cadence.tick(dt_s,valid_contact && usable,revision,tool_id,pulse_s,duration,);
- if decision.stop || decision.play.is_some() {
- if let Some(entity)=self.voice.take() { commands.entity(entity).try_despawn(); }
- }
- let settings = match mode {
- HeatPlayback::Impulse=>PlaybackSettings::DESPAWN,
- HeatPlayback::ContinuousLoop=>PlaybackSettings::LOOP,
- };
- self.voice=Some(commands.spawn((AudioPlayer(handle.clone()), settings.with_volume(Volume::Linear(gain)),)).id(),);
-}
-'''
 SYNTHETIC_ECONOMY = '''
 const CATALOG: [(&str, &str); 2] = [("atem", "Atem"), ("plasma", "Plasma")];
 const CONTINUOUS_STEP_S: f64 = 0.05;
@@ -732,20 +665,18 @@ class AudioProbeSelfTests(unittest.TestCase):
         for file, old, new, error in (
             (PREVIEW, "audio/tools/{}.wav", "audio/tools/wrong.wav", "identity/path"),
             (PREVIEW, ".get(&tool.id)", ".get(&other.id)", "selected tool ID"),
-            (PREVIEW, "valid && tool.supported", "state.hot", "contact/receipt"),
+            (PREVIEW, "action.active()", "state.hot", "independent of snow"),
             (PREVIEW, "state.tool_receipt |= area > 0.", "state.tool_receipt = true", "accepted local pulse"),
-            (PREVIEW, "heat.confirm_local_pulse(patch.revision)", "heat.confirm_local_pulse(0)", "second cadence"),
+            (PREVIEW, "heat.confirm_local_pulse(action.serial)", "heat.confirm_local_pulse(0)", "second cadence"),
             (PREVIEW, "step_ice.wav", "step_schnee.wav", "snow-step source"),
             (PREVIEW, "patch.frost(xz.x, xz.y)),", "0.5),", "accepted movement"),
             (FOOTSTEPS, "FootstepMaterial::Snow => snow", "FootstepMaterial::Snow => ground", "surface-dependent"),
             (FOOTSTEPS, "PlaybackSettings::DESPAWN", "PlaybackSettings::LOOP", "bounded step"),
             (FOOTSTEPS, "try_despawn()", "ignore()", "stop previous step"),
-            (PREVIEW, "contact.valid(state.hot", "contact.valid(true", "contact/receipt"),
-            (PREVIEW, "contact.advance(index", "contact.advance(0", "loop contact lifecycle"),
-            (PREVIEW, "contact.started(", "ignore(", "loop contact lifecycle"),
-            (VFX, "aim == Aim::Exposed", "aim == Aim::Free", "same exposed contact"),
-            (VFX, "playing.then_some", "true.then_some", "playing loop"),
-            (VFX, "old == id", "true", "matching loop"),
+            (PREVIEW, "ice_hiss.wav", "atem.wav", "dedicated ice contact"),
+            (PREVIEW, "state.tool_receipt,", "true,", "melt only"),
+            (PREVIEW, "held && !debug && economy.selected().supported", "true", "accepted input"),
+            (ADAPTER, "if changed && self.remaining", "if true && self.remaining", "melt only"),
             (PREVIEW, "feuerzeug_ignite.wav", "feuerzeug.wav", "ignition source"),
             (PREVIEW, 'tool.id == "feuerzeug"', 'tool.id == "atem"', "lighter-only"),
             (PREVIEW, "ignition.take()", "ignition.clone()", "lighter-only"),
@@ -762,22 +693,22 @@ class AudioProbeSelfTests(unittest.TestCase):
 
     def test_adapter_cadence_and_lifecycle_mismatch(self):
         sources = self.wiring_sources()
-        sources[ADAPTER] = SYNTHETIC_ADAPTER
+        reference = sources[ADAPTER]
         check_wiring(*sources.values())
         for old, new, error in (
             ("revision > last", "true", "only fresh local impulses"),
             ("self.cadence.observed_revision == Some(revision)", "true", "current confirmed short impulse"),
             ("mode == Some(HeatPlayback::Impulse)", "mode.is_some()", "current confirmed short impulse"),
             ("try_despawn()", "do_nothing()", "stop old voice"),
-            ("ContinuousLoop=>PlaybackSettings::LOOP", "ContinuousLoop=>PlaybackSettings::DESPAWN", "single loop"),
+            ("ContinuousLoop => PlaybackSettings::LOOP", "ContinuousLoop => PlaybackSettings::DESPAWN", "single loop"),
             ("ContinuousLoop if self.voice_started", "ContinuousLoop if false", "does not retrigger"),
             ("if !new_receipt || self.global_wait_s > TIME_EPS", "if false", "no stale receipt"),
-            ("if reset || !valid_contact", "if reset || true", "release/lost contact"),
+            ("|| !valid_contact", "|| true", "release/lost contact"),
         ):
             with self.subTest(old=old):
-                self.assertIn(old, SYNTHETIC_ADAPTER)
+                self.assertIn(old, reference)
                 with self.assertRaisesRegex(AuditError, error):
-                    sources[ADAPTER] = SYNTHETIC_ADAPTER.replace(old, new, 1)
+                    sources[ADAPTER] = reference.replace(old, new, 1)
                     check_wiring(*sources.values())
 
     def test_catalog_mode_and_mismatch(self):

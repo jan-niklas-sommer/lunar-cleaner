@@ -245,6 +245,56 @@ mod tests {
     }
 
     #[test]
+    fn tree_owner_follows_visible_geometry_not_the_batch_or_blocked_branch() {
+        use crate::preview_scene_contact::TreeSurface;
+        let mut w = make_world();
+        let id = 0xe281_0000_0000_0001;
+        let branch = spawn(
+            &mut w,
+            mesh(wall(0.7).to_vec(), None),
+            Some(SceneContactTag::SolidBlocker),
+            true,
+        );
+        w.entity_mut(branch).insert(TreeSurface::Branch(id));
+        let p = Vec3::new(0.2, 0.1, 0.);
+        let pick = |w: &mut World| resolve(w, p, Vec3::Z, 1., ground(-1., true));
+        assert_eq!(
+            pick(&mut w).target().unwrap().surface,
+            ThawSurface::Local(id)
+        );
+        let mut tri = wall(0.3).to_vec();
+        tri.extend(wall(0.5));
+        let cap = spawn(
+            &mut w,
+            mesh(tri, Some(vec![0., 0., 0., 1., 1., 1.])),
+            Some(SceneContactTag::SnowSurface(57)),
+            true,
+        );
+        w.entity_mut(cap)
+            .insert(TreeSurface::Caps(vec![(1, Some(id + 1)), (2, Some(id))]));
+        let target = pick(&mut w).target().unwrap();
+        assert_eq!(target.surface, ThawSurface::Local(id));
+        assert!((target.distance_m - 0.5).abs() < 0.00001);
+        spawn(
+            &mut w,
+            mesh(wall(0.1).to_vec(), None),
+            Some(SceneContactTag::SolidBlocker),
+            true,
+        );
+        assert_eq!(pick(&mut w), ContactOutcome::Blocked);
+        assert_eq!(
+            resolve(
+                &mut w,
+                Vec3::new(0.8, 0.8, 0.),
+                Vec3::Z,
+                1.,
+                ground(-1., true)
+            ),
+            ContactOutcome::Miss
+        );
+    }
+
+    #[test]
     fn sloping_wall_returns_facing_geometry_without_authorizing_thaw() {
         for reverse in [false, true] {
             let mut world = make_world();

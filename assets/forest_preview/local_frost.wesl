@@ -7,6 +7,8 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
 };
 import bevy_pbr::decal::clustered::apply_decals;
+@if(VERTEX_OUTPUT_INSTANCE_INDEX && !MESHLET_MESH_MATERIAL_PASS)
+import bevy_pbr::render::mesh_functions::get_tag;
 @if(VISIBILITY_RANGE_DITHER)
 import bevy_pbr::render::pbr_functions::visibility_range_dither;
 
@@ -14,6 +16,37 @@ import bevy_pbr::render::pbr_functions::visibility_range_dither;
 @group(constants::MATERIAL_BIND_GROUP) @binding(100) var<uniform> frost_bounds: vec4<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(101) var frost_mask: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(102) var frost_sampler: sampler;
+
+// E281: one header per planting, followed by small spatially bounded
+// groups of world-space hit points. Unmarked trees stay entirely frosted.
+@group(constants::MATERIAL_BIND_GROUP) @binding(103) var<storage, read> tree_marks: array<vec4<f32>>;
+
+fn tree_coverage(world: vec3<f32>, slot: u32) -> f32 {
+    let size = arrayLength(&tree_marks);
+    if slot == 0u || slot >= size {
+        return 1.0;
+    }
+    let header = tree_marks[slot];
+    var cursor = u32(header.x);
+    let limit = min(u32(header.y), size);
+    var amount = 1.0;
+    while cursor + 2u < limit {
+        let lo = tree_marks[cursor];
+        let hi = tree_marks[cursor + 1u];
+        cursor += 2u;
+        let stop = min(cursor + u32(lo.w), limit);
+        if all(world >= lo.xyz) && all(world <= hi.xyz) {
+            for (var i = cursor; i < stop; i++) {
+                let mark = tree_marks[i];
+                let axes = vec3<f32>(mark.w, min(mark.w, 0.42), mark.w);
+                let d = length((world - mark.xyz) / axes);
+                amount = min(amount, smoothstep(0.65, 1.0, d));
+            }
+        }
+        cursor = stop;
+    }
+    return amount;
+}
 
 // Broad, continuous regional variation only for living frost coloration.
 // Value noise is spatially coherent (metres, not pixels): it cannot cut holes
@@ -51,7 +84,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let nearest_xy = vec2<i32>(clamp(floor(uv * vec2<f32>(dimensions)), vec2<f32>(0.0), vec2<f32>(dimensions - vec2<u32>(1u))));
     let nearest_mask = textureLoad(frost_mask, nearest_xy, 0).r;
     let is_overlay = frost_bounds.y < 0.5;
-    let amount = select(1.0, nearest_mask, inside);
+    var amount = select(1.0, nearest_mask, inside);
+@if(VERTEX_OUTPUT_INSTANCE_INDEX && !MESHLET_MESH_MATERIAL_PASS)
+    if frost_bounds.z > 1.5 {
+        amount = tree_coverage(world, get_tag(in.instance_index));
+    }
     var input = pbr_input_from_standard_material(in, is_front);
     input.material.base_color = alpha_discard(input.material.flags, input.material.alpha_cutoff, input.material.base_color);
     if is_overlay {

@@ -95,31 +95,42 @@ fn breath(m: &mut Sculpt, j: &Jet, r: f32) {
         }
     }
 
-    // Only the confirmed contact can lift little curls from the surface.
-    if j.hot && j.normal.is_some() {
+    // A tiny pair of curling lobes starts at the *receipt*, not a fixed
+    // delay after pressing the button. Leave a gap over the first bare spot.
+    if j.hot && j.normal.is_some() && j.flash > 0. {
+        let lift = (normal + rise).normalize_or(normal);
+        let across = tangent.reject_from_normalized(lift).normalize_or(j.side);
+        let back = lift.cross(across);
+        let age = 1. - j.flash;
         for (i, sign) in [1., -1.].into_iter().enumerate() {
             if i != 0 && !detail {
                 break;
             }
-            let t = (j.age - 0.235 - 0.065 * i as f32) / 0.30;
-            if !(0.0..1.0).contains(&t) || t == 0. {
+            let t = (age - 0.18 * i as f32) / (1. - 0.18 * i as f32);
+            if t < 0. {
                 continue;
             }
-            let alpha = j.alpha * 0.32 * smooth(t * 5.) * (1. - smooth(t));
-            let lift = (normal + rise).normalize_or(normal);
-            let across = tangent.reject_from_normalized(lift).normalize_or(j.side);
-            let back = lift.cross(across);
-            let radius = r * (0.18 + 0.36 * t);
+            let opacity = j.alpha * (1. - smooth(t));
+            let radius = r * (0.13 + 0.21 * t);
             let center = j.end
-                + tangent * (sign * r * (0.48 + 0.82 * t))
-                + lift * (radius + 1.28 * r * t * motion);
+                + tangent * (sign * r * (0.64 + 0.46 * t))
+                + lift * (radius + r * 0.79 * t * motion);
             m.oval(
                 center,
                 across * radius,
-                lift * (radius * 1.24),
-                back * (radius * 0.91),
-                [0.88, 0.96, 1., alpha],
+                lift * (radius * 1.17),
+                back * (radius * 0.84),
+                [0.52, 0.79, 0.97, 0.42 * opacity],
             );
+            if detail {
+                m.oval(
+                    center + (lift * 0.64 - across * sign * 0.45) * radius,
+                    across * (radius * 0.82),
+                    lift * (radius * 0.89),
+                    back * (radius * 0.73),
+                    [0.94, 0.99, 1., 0.46 * opacity],
+                );
+            }
         }
     }
 }
@@ -162,5 +173,44 @@ fn sparks(m: &mut Sculpt, j: &Jet, r: f32) {
         let radius = r * (0.014 + 0.015 * speed) * (0.55 + 0.45 * heat);
         let tail = (t - (0.16 + 0.09 * speed) * (1. - 0.65 * t)).max(0.);
         m.line(arc(tail), arc(t), radius, color);
+    }
+
+    // The stone strike stays at the tool. A separate, much smaller fan
+    // rebounds from freshly hit snow, never from the open aim endpoint.
+    let Some(n) = j.normal.filter(|_| j.hot && j.flash > 0.) else {
+        return;
+    };
+    let side = j
+        .side
+        .reject_from_normalized(n)
+        .normalize_or(n.any_orthonormal_vector());
+    let forward = n.cross(side);
+    let chips = if j.reduced { 2 } else { 2 + j.quality as usize };
+    for i in 0..chips {
+        let seed = i as f32;
+        let t = (j.age + 0.016 - 0.007 * seed) / (0.14 + 0.019 * seed);
+        if !(0.0..1.0).contains(&t) {
+            continue;
+        }
+        let (s, c) = (2.40 * seed + 0.54).sin_cos();
+        let outward = side * c + forward * s;
+        let arc = |u: f32| {
+            j.end
+                + r * motion
+                    * (outward * ((0.92 + 0.14 * seed) * u)
+                        + n * (0.05 + (2.16 + 0.75 * c) * u * (1. - u)))
+        };
+        let alpha = j.alpha * j.flash * (1. - smooth(t));
+        let color = if i % 2 == 0 {
+            [1., 0.76 - 0.42 * t, 0.13, alpha]
+        } else {
+            [1., 0.95 - 0.36 * t, 0.53, alpha]
+        };
+        m.line(
+            arc((t - 0.18).max(0.)),
+            arc(t),
+            r * (0.043 - 0.024 * t),
+            color,
+        );
     }
 }

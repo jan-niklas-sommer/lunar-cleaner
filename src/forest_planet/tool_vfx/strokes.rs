@@ -60,12 +60,29 @@ pub struct Stroke {
 
 #[derive(Resource, Default)]
 pub struct Extra {
-    samples: [Option<Stroke>; CAP],
+    samples: [Option<(Stroke, Option<(Vec3, f32)>)>; CAP],
 }
 impl Extra {
     pub fn submit(&mut self, stroke: Stroke) -> bool {
+        self.push(stroke, None)
+    }
+    /// Surface feedback for a confirmed external impact only. Pass zero
+    /// intensity for a dry surface. Nothing is retained between frames.
+    pub fn submit_impact(&mut self, stroke: Stroke, normal: Vec3, flash: f32) -> bool {
+        let Some(mut n) = normal.try_normalize() else {
+            return false;
+        };
+        if !flash.is_finite() || !(0. ..=1.).contains(&flash) {
+            return false;
+        }
+        if n.dot(stroke.end - stroke.start) > 0. {
+            n = -n;
+        }
+        self.push(stroke, Some((n, flash)))
+    }
+    fn push(&mut self, stroke: Stroke, impact: Option<(Vec3, f32)>) -> bool {
         if let Some(slot) = self.samples.iter_mut().find(|s| s.is_none()) {
-            *slot = Some(stroke);
+            *slot = Some((stroke, impact));
             true
         } else {
             false
@@ -116,6 +133,7 @@ fn jet(f: &Frame, q: Quality, s: Stroke, local: bool) -> Option<Jet> {
             None
         },
         hot: local && f.hot,
+        flash: if local { f.flash } else { 0. },
     })
 }
 
@@ -191,8 +209,8 @@ pub(super) fn draw(
     let poses = std::mem::take(&mut extra.samples)
         .into_iter()
         .flatten()
-        .filter_map(|s| {
-            jet(
+        .filter_map(|(s, impact)| {
+            let mut j = jet(
                 &f,
                 *quality,
                 Stroke {
@@ -200,7 +218,13 @@ pub(super) fn draw(
                     ..s
                 },
                 false,
-            )
+            )?;
+            if let Some((n, flash)) = impact {
+                j.normal = Some(n);
+                j.hot = flash > 0.;
+                j.flash = flash;
+            }
+            Some(j)
         });
     for (slot, job) in batch.iter_mut().zip(direct.chain(poses)) {
         *slot = Some(job);

@@ -46,6 +46,7 @@ EXTRA_ROOTS = (
 EXTRA_FILES = TOOL_ASSETS | {
     "assets/balancing.toml",
     "assets/audio/tools/atem.wav",
+    "assets/audio/tools/ice_hiss.wav",
     "assets/audio/tools/feuerstock.wav",
     "assets/audio/tools/feuerzeug.wav",
     "assets/audio/tools/feuerzeug_ignite.wav",

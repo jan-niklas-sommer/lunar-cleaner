@@ -23,6 +23,7 @@ pub(super) struct Jet {
     pub reduced: bool,
     pub normal: Option<Vec3>,
     pub hot: bool,
+    pub flash: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -234,6 +235,7 @@ mod tests {
             quality: 3,
             reduced: false,
             hot: false,
+            flash: 0.,
             normal: Some(Vec3::new(0.7, 0.2, 0.6).normalize()),
         }
     }
@@ -242,9 +244,11 @@ mod tests {
     fn all_stages_have_depth_and_respect_oblique_walls() {
         let mut m = Sculpt::default();
         for row in 0..IDS.len() {
-            for quality in 1..=3 {
+            for (quality, hot) in (1..=3).flat_map(|q| [(q, false), (q, true)]) {
                 let j = Jet {
                     quality,
+                    hot,
+                    flash: if hot { 1. } else { 0. },
                     reduced: quality == 1,
                     ..specimen(row)
                 };
@@ -261,7 +265,12 @@ mod tests {
                     "flat {}",
                     IDS[row]
                 );
-                assert!(m.positions.len() < 8192);
+                assert!(
+                    m.positions.len() < 8192,
+                    "{} generated {} vertices",
+                    IDS[row],
+                    m.positions.len()
+                );
                 assert!(
                     m.positions
                         .iter()
