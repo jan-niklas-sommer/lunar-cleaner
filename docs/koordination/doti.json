@@ -583,6 +583,14 @@
       "text": "New Lasse corrections for actual flight and vehicles. UFO roof clearance and quiet auto targeting, camera fully detached. Only forest fleet code + balancing and tests. No GPU or E286 changes. Full integrated package 363e056c in E:/lunar-cleaner-playtests/Gesamtprobe-363e056c verified without running.",
       "commit": null,
       "at": "2026-12-28T22:03:24+00:00"
+    },
+    {
+      "id": "doti-77fd7fe17f47",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Camera-independent auto, smooth held targets, vertical UFO multi-roof contacts and shared single budget on main fb9eab28. Exact full package E:/lunar-cleaner-playtests/Gesamtprobe-fb9eab28/Gesamtprobe-Start.cmd, verified assets, 41 Rust + 9 Python, no further launch. See docs/abnahme/Waldflotte5.md. Heads up: tools/tickets.py rejects E286 because its title uses an en dash in place of middle dot, please normalize the delimiter on your next E286 change. Fleet ticket graphs independently valid.",
+      "commit": "466f0d03",
+      "at": "2026-12-28T22:18:54+00:00"
     }
   ],
   "claims": [
@@ -1183,64 +1191,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E273-RUHIGE-ZIELE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/houses.rs",
-        "src/forest_planet/fleet/houses_test.rs",
-        "src/forest_planet/fleet/target.rs",
-        "src/forest_planet/fleet/work.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/joints.rs",
-        "src/forest_planet/fleet_profiles.rs",
-        "assets/balancing.toml",
-        "tools/simulation/waldflotte",
-        "tools/balancing.py",
-        "assets/forest_fleet/Liesmich.txt",
-        "docs/abnahme/Waldflotte5.md",
-        "docs/abnahme/Waldflotte5",
-        "tickets/E273.md",
-        "tickets/E274.md"
-      ],
-      "note": "Playtest Lasse. Ruhige Automatik mit Zielbindung, Nachführung und Sichtabgleich. Integration der UFO-Dachkontakte.",
-      "updated": "2026-12-28T22:03:19+00:00"
-    },
-    {
-      "task": "E273-FREIE-KAMERA",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/probe.rs",
-        "src/forest_planet/fleet/tests.rs"
-      ],
-      "note": "Automatik vollständig aus Kamerapfad entfernen. Manuelles Zielen bleibt gekoppelt.",
-      "updated": "2026-12-28T22:03:20+00:00"
-    },
-    {
-      "task": "E274-DACHSCHNEE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/ufo_roofs.rs"
-      ],
-      "note": "Senkrechte Schneekontakte auf echten Gebäuden unter der UFO-Scheibe.",
-      "updated": "2026-12-28T22:03:21+00:00"
-    },
-    {
-      "task": "E284-UFO-KONTAKT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/art.rs",
-        "src/forest_planet/fleet/effects.rs"
-      ],
-      "note": "Bestehende UFO-Säule in Dachhöhe enden lassen, Kontaktfeedback an tatsächlichen Treffern.",
-      "updated": "2026-12-28T22:03:22+00:00"
     }
   ],
   "acks": [
@@ -1278,5 +1228,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:03:24+00:00"
+  "reported_at": "2026-12-28T22:18:55+00:00"
 }
