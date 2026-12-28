@@ -1,13 +1,16 @@
 """Read-only mechanical verifier for the E244 native spherical world proof.
 
 python tools/forest_global_probe.py --proof <native-proof-directory> [--json]
+python tools/forest_global_probe.py --gameplay <directory> --exit-code 0 [--json]
 python tools/forest_global_probe.py --self-test
 
 Checks actual supplied runtime markers, camera displacement, local residency,
 and screenshot container/pixel integrity. It neither launches the game nor
-certifies subjective visuals, native process exit, GPU performance, E247 or
-E244 final acceptance. The reference expectations match the current E244
-native proof configuration, not game balancing or production quality settings.
+certifies subjective visuals, independent native process exit, GPU performance,
+E247 or E244 final acceptance. The gameplay mode requires the actual exit code
+from the external launcher and explicitly records its provenance. Reference
+expectations match the current E244/E247 proof configurations, not final quality
+settings.
 """
 from __future__ import annotations
 
@@ -41,6 +44,19 @@ MAX_PIXEL_COUNT = 8_388_608
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 SYNTHETIC = "SYNTHETIC_E244_GLOBAL_TEST_FIXTURE"
 SCREENS = ("01-world-village.png", "02-world-road.png")
+GAMEPLAY_SCREENS = ("01-frozen-globe.png", "02-before-breath.png", "03-first-thaw.png", "04-walk-thaw-buy.png")
+GAMEPLAY_MARKERS = ("E247_GLOBE_BREATH_RECEIPT", "E247_GLOBE_FIRST", "E247_GLOBE_DUPLICATE", "E247_GLOBE_PLAY")
+# Actual E247 proof uses held standard Atem (0.01 m² / 1 s) until right
+# before the first normal Feuerstock purchase; start €0.01 is spent on Atem.
+BREATH_BUDGET_M2 = Decimal("0.01")
+BREATH_MIN_M2 = Decimal("0.0099")
+BREATH_REACH_M = Decimal("0.50")
+REACH_TOL_M = Decimal("0.000000100")
+FEUERSTOCK_PRICE = Decimal("0.30")
+PRINTED_AREA_TOL = Decimal("0.000000001")
+GAMEPLAY_MIN_DISTANCE = Decimal("0.400")  # actual > 0.4, prints 3 decimals
+GAMEPLAY_MAX_DISTANCE = Decimal("200")   # crouch 1.5 m/s, 110 s proof timeout
+GAMEPLAY_MAX_RECEIPTS = 110
 MARKERS = ("E244_NATIVE_DECOR", "E244_GLOBAL_NATIVE_START", "E244_GLOBAL_NATIVE_WALK")
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 LOG_ERROR = re.compile(r"(?<![A-Za-z0-9_])(?:ERROR|FATAL)(?![A-Za-z0-9_])")
@@ -64,6 +80,22 @@ DECOR_RE = re.compile(
 )
 START_RE = re.compile(rf"E244_GLOBAL_NATIVE_START active=({I}) buildings=({I}) camera_dir={V}")
 WALK_RE = re.compile(rf"E244_GLOBAL_NATIVE_WALK distance_m=({N}) active=({I}) staged=({I}) camera_dir={V}")
+D9 = r"[0-9]{1,6}\.[0-9]{9}"  # Rust {:.9} fields, bounded before Decimal
+D3 = r"[0-9]{1,6}\.[0-9]{3}"  # Rust {:.3} distance
+GAMEPLAY_BREATH_RE = re.compile(
+    rf"E247_GLOBE_BREATH_RECEIPT newly_thawed_m2=({D9}) budget_m2=({D9}) distance_m=({D9})"
+)
+GAMEPLAY_DUPLICATE_RE = re.compile(
+    rf"E247_GLOBE_DUPLICATE area_before=({D9}) area_after=({D9}) zero_receipts=({I}) "
+    r"new_area=0 ledger_unchanged=true"
+)
+GAMEPLAY_FIRST_RE = re.compile(
+    rf"E247_GLOBE_FIRST area=({D9}) receipts=({I}) refined_triangles=({I})"
+)
+GAMEPLAY_PLAY_RE = re.compile(
+    rf"E247_GLOBE_PLAY area=({D9}) cash=({D9}) tool=([a-z0-9_]+) distance=({D3}) "
+    rf"receipts=({I}) snow_chunks=({I}) earth_unchanged=true"
+)
 
 
 class ProofError(ValueError):
@@ -192,7 +224,8 @@ def native_rows(lines: list[str], err: list[str]) -> tuple[dict, list[dict], dic
     return start, decors, walk
 
 
-def native_runtime_markers(out_lines: list[str], err_lines: list[str]) -> dict[str, object]:
+def native_runtime_markers(out_lines: list[str], err_lines: list[str],
+                           screens: tuple[str, ...] = SCREENS) -> dict[str, object]:
     """Bevy runtime/adapter/window/save log witnesses, not a GPU benchmark."""
     all_lines = out_lines + err_lines
     adapters = [line for line in all_lines if "bevy_render::renderer: AdapterInfo" in line]
@@ -215,19 +248,20 @@ def native_runtime_markers(out_lines: list[str], err_lines: list[str]) -> dict[s
                 continue
             path = line.split("Screenshot saved to ", 1)[1].strip().strip('"')
             normalized = PurePosixPath(path.replace("\\", "/"))
-            if normalized.name in SCREENS:
+            if normalized.name in screens:
                 save_rows.append((stream_name, idx, normalized))
-    for name in SCREENS:
+    for name in screens:
         require(sum(p.name == name for _, _, p in save_rows) == 1,
                 f"Missing or duplicate native screenshot save marker: {name}")
-    require(len(save_rows) == 2, "Unexpected E244 screenshot save markers")
-    first = next(r for r in save_rows if r[2].name == SCREENS[0])
-    second = next(r for r in save_rows if r[2].name == SCREENS[1])
-    require(first[0] == second[0] and first[1] < second[1], "Native screenshot saves out of sequence")
-    require(first[2].parent == second[2].parent, "Native screenshot saves point to different proof directories")
+    require(len(save_rows) == len(screens), "Unexpected native screenshot save markers")
+    ordered = [next(r for r in save_rows if r[2].name == name) for name in screens]
+    require(all(a[0] == b[0] and a[1] < b[1] for a,b in zip(ordered,ordered[1:])),
+            "Native screenshot saves out of sequence")
+    require(len({r[2].parent for r in ordered}) == 1,
+            "Native screenshot saves point to different proof directories")
     return {"adapter_name": adapter_name.group(1),
             "backend": backend.group(1), "device_type": device.group(1), "native_window_marker": True,
-            "screenshot_save_markers": list(SCREENS)}
+            "screenshot_save_markers": list(screens)}
 
 
 def paeth(a: int, b: int, c: int) -> int:
@@ -375,6 +409,149 @@ def validate(proof: Path, *, allow_synthetic: bool = False) -> dict[str, object]
         "logs":[{"path":"stdout.log","bytes":len(stdout),"sha256":digest(stdout)},
                 {"path":"stderr.log","bytes":len(stderr),"sha256":digest(stderr)}],
         "screenshots":screenshots,
+    }
+
+
+def gameplay_rows(out_lines: list[str], err_lines: list[str]) -> tuple[dict, list[dict], dict, dict, dict]:
+    """Strictly verify the committed E247 gameplay proof's exact stdout grammar.
+
+    Witness the first single receipt separately from the stationary area after
+    further caps move as the snow surface recedes. The later repeated fully
+    cleared contact must issue at least one zero receipt with unchanged ledger.
+    No independent camera vector or whole-earth hash is emitted.
+    """
+    breaths, firsts, duplicates, plays, decors = [], [], [], [], []
+    all_markers = GAMEPLAY_MARKERS + MARKERS
+    require(not any(any(marker in line for marker in all_markers) for line in err_lines),
+            "Native proof marker unexpectedly present in stderr")
+    for idx, raw in enumerate(out_lines):
+        line = raw.strip()
+        marker = line.split(maxsplit=1)[0] if line else ""
+        if any(m in line for m in all_markers):
+            require(marker in (MARKERS[0],) + GAMEPLAY_MARKERS,
+                    f"Malformed or mixed E244/E247 proof marker: {line}")
+        if marker == MARKERS[0]:
+            match = DECOR_RE.fullmatch(line)
+            require(match is not None, f"Malformed E244_NATIVE_DECOR: {line}")
+            village, homes, vegetation, roads, source = map(int, match.groups())
+            require(0 <= village <= MAX_VILLAGES and 0 <= homes <= village * MAX_STRUCTURES_PER_VILLAGE
+                    and (village == 0) == (homes == 0), "Decoration settlement/building counts disagree")
+            require(0 <= vegetation <= MAX_LOCAL_VEGETATION and 0 <= roads <= MAX_LOCAL_ROADS
+                    and 1 <= source <= MAX_LOCAL_SOURCE_CELLS, "Decoration exceeds local presentation budget")
+            decors.append({"line":idx,"villages":village,"homes_and_outbuildings":homes,
+                           "vegetation":vegetation,"roads":roads,"source_cells":source})
+        elif marker == GAMEPLAY_MARKERS[0]:
+            match=GAMEPLAY_BREATH_RE.fullmatch(line)
+            require(match is not None,f"Malformed E247_GLOBE_BREATH_RECEIPT: {line}")
+            area,budget,distance=map(Decimal,match.groups())
+            require(budget == BREATH_BUDGET_M2,"First breath budget is not the regular 0.01 m²")
+            require(BREATH_MIN_M2 <= area <= budget + PRINTED_AREA_TOL,
+                    f"First breath outside one 0.01 m² budget: {area}")
+            require(Decimal(0) < distance <= BREATH_REACH_M + REACH_TOL_M,
+                    f"First breath contact outside regular 0.5 m reach: {distance}")
+            breaths.append({"line":idx,"newly_thawed_m2":str(area),"budget_m2":str(budget),
+                            "contact_distance_m":str(distance)})
+        elif marker == GAMEPLAY_MARKERS[1]:
+            match = GAMEPLAY_FIRST_RE.fullmatch(line)
+            require(match is not None, f"Malformed E247_GLOBE_FIRST: {line}")
+            area = Decimal(match.group(1))
+            receipts, triangles = map(int,match.groups()[1:])
+            require(1 <= receipts <= 4 and BREATH_MIN_M2 <= area <= receipts*BREATH_BUDGET_M2 + PRINTED_AREA_TOL,
+                    "Stationary first-thaw area exceeds its early canonical receipt budget")
+            require(0 < triangles <= 8_388_608, "First thaw lacks a bounded visible exact contour mesh")
+            firsts.append({"line":idx,"area_m2":str(area),"receipts":receipts,"refined_triangles":triangles})
+        elif marker == GAMEPLAY_MARKERS[2]:
+            match=GAMEPLAY_DUPLICATE_RE.fullmatch(line)
+            require(match is not None,f"Malformed E247_GLOBE_DUPLICATE or missing explicit zero-area assertion: {line}")
+            before,after=map(Decimal,match.groups()[:2]);zero=int(match.group(3))
+            require(before == after and before >= BREATH_MIN_M2,
+                    "Duplicate increased stationary thaw ledger")
+            require(1 <= zero <= GAMEPLAY_MAX_RECEIPTS,
+                    "Duplicate phase did not report an actual zero-area receipt")
+            duplicates.append({"line":idx,"area_before_m2":str(before),"area_after_m2":str(after),
+                               "zero_receipts":zero,"new_area_m2":"0","reported_ledger_unchanged":True})
+        elif marker == GAMEPLAY_MARKERS[3]:
+            match = GAMEPLAY_PLAY_RE.fullmatch(line)
+            require(match is not None, f"Malformed E247_GLOBE_PLAY or missing unchanged-earth assertion: {line}")
+            area,cash,distance = map(Decimal,(match.group(1),match.group(2),match.group(4)))
+            tool = match.group(3)
+            receipts,snow = map(int,match.groups()[4:])
+            require(area.is_finite() and FEUERSTOCK_PRICE <= area <= GAMEPLAY_MAX_RECEIPTS * BREATH_BUDGET_M2,
+                    f"Final thaw does not cover the regular first upgrade or exceeds proof budget: {area}")
+            require(30 <= receipts <= GAMEPLAY_MAX_RECEIPTS
+                    and area <= receipts*BREATH_BUDGET_M2 + PRINTED_AREA_TOL,
+                    "Final canonical receipt count/budget contradicts thawed area")
+            require(tool == "feuerstock", f"Expected purchased and selected Feuerstock, got {tool}")
+            require(cash.is_finite() and Decimal(0) <= cash <= area + PRINTED_AREA_TOL
+                    and abs(cash - (area - FEUERSTOCK_PRICE)) <= PRINTED_AREA_TOL,
+                    "Regular wallet balance does not equal earned m² minus €0.30 purchase (free/sandbox or incorrect debit)")
+            require(distance.is_finite() and GAMEPLAY_MIN_DISTANCE <= distance <= GAMEPLAY_MAX_DISTANCE,
+                    f"Native reported travel distance outside gameplay range: {distance}")
+            require(20 <= snow <= MAX_RESIDENT, "Snow chunk count outside bounded native residency")
+            plays.append({"line":idx,"area_m2":str(area),"cash_eur":str(cash),"tool":tool,
+                          "distance_m":str(distance),"receipts":receipts,"snow_chunks":snow,
+                          "reported_first_ground_unchanged":True})
+    require(len(breaths) == 1, "Missing or duplicate E247_GLOBE_BREATH_RECEIPT marker")
+    require(len(firsts) == 1, "Missing or duplicate E247_GLOBE_FIRST marker")
+    require(len(duplicates) == 1, "Missing or duplicate E247_GLOBE_DUPLICATE marker")
+    require(len(plays) == 1, "Missing or duplicate E247_GLOBE_PLAY marker")
+    breath,first,duplicate,play = breaths[0],firsts[0],duplicates[0],plays[0]
+    require(breath["line"] < first["line"] < duplicate["line"] < play["line"],
+            "Native gameplay BREATH/FIRST/DUPLICATE/PLAY phases out of order")
+    first_area=Decimal(first["area_m2"]);breath_area=Decimal(breath["newly_thawed_m2"])
+    require(first_area >= breath_area and (first["receipts"]>1 or first_area==breath_area),
+            "Stationary first-thaw area contradicts actual first receipt")
+    require(Decimal(duplicate["area_before_m2"]) == first_area,
+            "Duplicate baseline does not equal stationary first-thaw ledger")
+    before = [d for d in decors if d["line"] < breath["line"]]
+    require(bool(before), "No native decor before first breath")
+    require(before[-1]["vegetation"] > 0 and before[-1]["roads"] > 0,
+            "Initial gameplay capture lacks native vegetation or roads")
+    require(Decimal(play["area_m2"]) > Decimal(first["area_m2"])
+            and play["receipts"] > first["receipts"], "No progression after first breath")
+    return breath,decors,first,duplicate,play
+
+
+def validate_gameplay(proof: Path, *, exit_code: int | None, allow_synthetic: bool = False) -> dict[str, object]:
+    """Require launcher success and the actual four-capture gameplay proof.
+
+    The caller must pass the exit code obtained by waiting for the real game
+    process. We cannot independently prove the provenance of a CLI argument.
+    """
+    require(type(exit_code) is int and exit_code == 0,
+            f"Missing or nonzero actual native launcher exit code: {exit_code}")
+    require(proof.is_dir(), f"Proof directory not found: {proof}")
+    stamps: dict[str, tuple[int,int,int]] = {}
+    stdout = read_file(proof,"stdout.log",MAX_LOG_BYTES,stamps)
+    stderr = read_file(proof,"stderr.log",MAX_LOG_BYTES,stamps)
+    out_lines,err_lines = log_lines(stdout,"stdout.log"),log_lines(stderr,"stderr.log")
+    synthetic = any(SYNTHETIC in line for line in out_lines+err_lines)
+    require(not synthetic or allow_synthetic,"Synthetic fixture is not native evidence")
+    failures = [line for line in out_lines+err_lines if LOG_ERROR.search(line) or OTHER_FAILURE.search(line)]
+    require(not failures, f"Native log reports a failure: {failures[0] if failures else ''}")
+    breath,decors,first,duplicate,play=gameplay_rows(out_lines,err_lines)
+    runtime=native_runtime_markers(out_lines,err_lines,GAMEPLAY_SCREENS)
+    shots=[png_info(read_file(proof,n,MAX_PNG_BYTES,stamps),n) for n in GAMEPLAY_SCREENS]
+    require(len({(p["width"],p["height"],p["pixel_encoding"]) for p in shots})==1,
+            "Native screenshot viewport dimensions or encoding changed")
+    require(len({p["sha256"] for p in shots})==len(shots),"Native screenshot files are identical")
+    require(len({p["decoded_pixel_sha256"] for p in shots})==len(shots),
+            "Native screenshot decoded pixels are identical")
+    for name,before in stamps.items():
+        require(file_stamp(proof/name)==before,f"Proof changed during verification: {name}")
+    return {
+        "status":"pass",
+        "scope":"synthetic self-test only" if synthetic else "supplied native gameplay log and four PNG captures",
+        "visual_acceptance":False,"gpu_performance_measured":False,
+        "process_exit_verified":False,"launcher_supplied_exit_code":exit_code,
+        "duplicate_receipt_witnessed":True,"independent_spherical_displacement_verified":False,
+        "entire_earth_geometry_verified":False,"save_rejoin_verified":False,"coop_verified":False,
+        "runtime":runtime,"breath_receipt":breath,"first":first,"duplicate":duplicate,"decor":decors,"play":play,
+        "reference":{"breath_budget_m2":str(BREATH_BUDGET_M2),
+                     "first_upgrade_eur":str(FEUERSTOCK_PRICE),"max_resident_snow_chunks":MAX_RESIDENT},
+        "logs":[{"path":"stdout.log","bytes":len(stdout),"sha256":digest(stdout)},
+                {"path":"stderr.log","bytes":len(stderr),"sha256":digest(stderr)}],
+        "screenshots":shots,
     }
 
 
@@ -593,26 +770,171 @@ class ProbeSelfTests(unittest.TestCase):
             self.verify()
 
 
+def synthetic_gameplay_fixture(root: Path) -> None:
+    (root/"stdout.log").write_text("\n".join([
+        SYNTHETIC,
+        "E244_NATIVE_DECOR villages=1 homes_and_outbuildings=4 vegetation=500 roads=14 source_cells=53",
+        "E247_GLOBE_BREATH_RECEIPT newly_thawed_m2=0.009977955 budget_m2=0.010000000 distance_m=0.377000000",
+        "E247_GLOBE_FIRST area=0.013846742 receipts=2 refined_triangles=8",
+        "E247_GLOBE_DUPLICATE area_before=0.013846742 area_after=0.013846742 zero_receipts=2 new_area=0 ledger_unchanged=true",
+        "E247_GLOBE_PLAY area=0.309286178 cash=0.009286178 tool=feuerstock distance=43.700 receipts=31 snow_chunks=195 earth_unchanged=true",
+    ])+"\n",encoding="utf-8")
+    (root/"stderr.log").write_text("\n".join([
+        'INFO bevy_render::renderer: AdapterInfo { name: "SyntheticTestGPU", device_type: DiscreteGpu, backend: Vulkan }',
+        "INFO bevy_winit::system: Creating new window Eisplanet - Waldplanet / Kugel-Streamingprobe (E244)",
+        *[f"INFO bevy_render::view::window::screenshot: Screenshot saved to SYNTHETIC/{name}" for name in GAMEPLAY_SCREENS],
+    ])+"\n",encoding="utf-8")
+    for i,name in enumerate(GAMEPLAY_SCREENS):
+        (root/name).write_bytes(synthetic_png(31+i,mode=i+1))
+
+
+class GameplaySelfTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp=tempfile.TemporaryDirectory(prefix="SYNTHETIC-E247-GLOBE-")
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        synthetic_gameplay_fixture(self.root)
+
+    def verify(self,code: int | None=0)->dict[str,object]:
+        return validate_gameplay(self.root,exit_code=code,allow_synthetic=True)
+
+    def change(self,old:str,new:str,file:str="stdout.log")->None:
+        path=self.root/file
+        raw=path.read_text(encoding="utf-8")
+        self.assertIn(old,raw)
+        path.write_text(raw.replace(old,new,1),encoding="utf-8")
+
+    def test_gameplay_mechanical_witness_only(self)->None:
+        result=self.verify()
+        self.assertEqual(result["status"],"pass")
+        self.assertEqual(result["breath_receipt"]["newly_thawed_m2"],"0.009977955")
+        self.assertEqual(result["first"]["area_m2"],"0.013846742")
+        self.assertTrue(result["duplicate_receipt_witnessed"])
+        self.assertEqual(result["duplicate"]["zero_receipts"],2)
+        self.assertEqual(result["play"]["tool"],"feuerstock")
+        self.assertEqual(result["launcher_supplied_exit_code"],0)
+        self.assertTrue(result["play"]["reported_first_ground_unchanged"])
+        for field in ("visual_acceptance","gpu_performance_measured","process_exit_verified",
+                      "independent_spherical_displacement_verified",
+                      "entire_earth_geometry_verified","save_rejoin_verified","coop_verified"):
+            self.assertFalse(result[field],field)
+        self.assertEqual(result,self.verify())
+        with self.assertRaisesRegex(ProofError,"Synthetic"):
+            validate_gameplay(self.root,exit_code=0)
+
+    def test_launcher_exit_must_be_supplied_success(self)->None:
+        for code in (None,1,-1,False):
+            with self.assertRaisesRegex(ProofError,"launcher exit code"):
+                self.verify(code)
+
+    def test_first_breath_budget_and_mesh(self)->None:
+        for old,new in (("0.009977955","0.010500000"),("0.009977955","0.001000000"),
+                        ("receipts=2 refined","receipts=1 refined"),
+                        ("budget_m2=0.010000000","budget_m2=0.020000000"),
+                        ("distance_m=0.377000000","distance_m=0.501000000"),
+                        ("refined_triangles=8","refined_triangles=0")):
+            synthetic_gameplay_fixture(self.root);self.change(old,new)
+            with self.assertRaisesRegex(ProofError,"budget|receipt|contour|reach"):
+                self.verify()
+
+    def test_malformed_numeric_fields_fail_as_proof_errors(self)->None:
+        for malformed in ("NaN","1e99999999999999999999999","-0.009977955","0.01","0.0099779559"):
+            synthetic_gameplay_fixture(self.root);self.change("0.009977955",malformed)
+            with self.assertRaisesRegex(ProofError,"Malformed E247_GLOBE_BREATH_RECEIPT"):
+                self.verify()
+
+    def test_duplicate_zero_receipt_and_exact_ledger_required(self)->None:
+        for old,new in (("E247_GLOBE_DUPLICATE","DUPLICATE"),
+                        ("area_after=0.013846742","area_after=0.013846743"),
+                        ("zero_receipts=2","zero_receipts=0"),("new_area=0","new_area=1"),
+                        ("ledger_unchanged=true","ledger_unchanged=false"),
+                        ("area=0.013846742 receipts=2","area=0.014846742 receipts=2")):
+            synthetic_gameplay_fixture(self.root);self.change(old,new)
+            with self.subTest(new=new),self.assertRaises(ProofError):
+                self.verify()
+
+    def test_final_earned_purchase_ledger_and_travel(self)->None:
+        for old,new in (("area=0.309286178","area=0.290000000"),("receipts=31","receipts=30"),
+                        ("cash=0.009286178","cash=0.309286178"),("tool=feuerstock","tool=atem"),
+                        ("distance=43.700","distance=0.399"),("snow_chunks=195","snow_chunks=0"),
+                        ("earth_unchanged=true","earth_unchanged=false")):
+            synthetic_gameplay_fixture(self.root);self.change(old,new)
+            with self.subTest(new=new),self.assertRaises(ProofError):
+                self.verify()
+
+    def test_markers_required_once_ordered_and_no_mixed_walking_run(self)->None:
+        self.change("E247_GLOBE_FIRST","GLOBE_FIRST")
+        with self.assertRaisesRegex(ProofError,"Missing or duplicate"):
+            self.verify()
+        synthetic_gameplay_fixture(self.root)
+        path=self.root/"stdout.log";lines=path.read_text(encoding="utf-8").splitlines()
+        path.write_text("\n".join(lines+[lines[-1]])+"\n",encoding="utf-8")
+        with self.assertRaisesRegex(ProofError,"Missing or duplicate"):
+            self.verify()
+        path.write_text("\n".join(lines[:2]+[lines[3],lines[2]]+lines[4:])+"\n",encoding="utf-8")
+        with self.assertRaisesRegex(ProofError,"out of order"):
+            self.verify()
+        synthetic_gameplay_fixture(self.root)
+        path.write_text(path.read_text(encoding="utf-8")+"E244_GLOBAL_NATIVE_WALK distance_m=20.0 active=195 staged=0 camera_dir=DVec3(1.0,0.0,0.0)\n",encoding="utf-8")
+        with self.assertRaisesRegex(ProofError,"mixed"):
+            self.verify()
+
+    def test_gameplay_screenshot_and_runtime_markers(self)->None:
+        self.change("SYNTHETIC/04-walk-thaw-buy.png","OTHER/04-walk-thaw-buy.png","stderr.log")
+        with self.assertRaisesRegex(ProofError,"different proof directories"):
+            self.verify()
+        synthetic_gameplay_fixture(self.root)
+        (self.root/GAMEPLAY_SCREENS[2]).unlink()
+        with self.assertRaisesRegex(ProofError,"Missing or nonregular"):
+            self.verify()
+        synthetic_gameplay_fixture(self.root)
+        (self.root/GAMEPLAY_SCREENS[1]).write_bytes(synthetic_png(31,mode=4,metadata=b"changed encoding only"))
+        with self.assertRaisesRegex(ProofError,"decoded pixels are identical"):
+            self.verify()
+        synthetic_gameplay_fixture(self.root)
+        (self.root/GAMEPLAY_SCREENS[1]).write_bytes(synthetic_png(32,blank=True))
+        with self.assertRaisesRegex(ProofError,"uniform/blank"):
+            self.verify()
+
+    def test_native_error_after_complete_marker_fails(self)->None:
+        path=self.root/"stderr.log"
+        path.write_text(path.read_text(encoding="utf-8")+"thread 'main' panicked at src/main.rs:123\n",encoding="utf-8")
+        with self.assertRaisesRegex(ProofError,"reports a failure"):
+            self.verify()
+
+
 def main() -> int:
     parser=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     source=parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--proof",type=Path,help="directory with real native stdout/stderr and two PNGs")
+    source.add_argument("--gameplay",type=Path,help="directory with native E247 gameplay stdout/stderr and four PNGs")
     source.add_argument("--self-test",action="store_true",help="run explicitly synthetic unit tests")
+    parser.add_argument("--exit-code",type=int,help="actual native process exit code from launcher (required in gameplay mode)")
     parser.add_argument("--json",action="store_true",help="print deterministic detailed JSON")
     args=parser.parse_args()
     if args.self_test:
-        suite=unittest.defaultTestLoader.loadTestsFromTestCase(ProbeSelfTests)
+        suite=unittest.TestSuite(unittest.defaultTestLoader.loadTestsFromTestCase(cls)
+                                 for cls in (ProbeSelfTests,GameplaySelfTests))
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
     try:
-        report=validate(args.proof)
+        report=(validate_gameplay(args.gameplay,exit_code=args.exit_code) if args.gameplay
+                else validate(args.proof))
     except (ProofError,OSError) as exc:
         if args.json:
             print(json.dumps({"status":"fail","error":str(exc)},sort_keys=True))
         else:
-            print(f"E244_GLOBAL_PROBE_FAIL {exc}")
+            print(f"{'E247_GLOBE_GAMEPLAY_PROBE' if args.gameplay else 'E244_GLOBAL_PROBE'}_FAIL {exc}")
         return 1
     if args.json:
         print(json.dumps(report,indent=2,sort_keys=True))
+    elif args.gameplay:
+        print("E247_GLOBE_GAMEPLAY_PROBE_PASS mechanical checks only; visual/performance and independent exit approval separate")
+        breath,first,duplicate,play=report["breath_receipt"],report["first"],report["duplicate"],report["play"]
+        print(f"Native {report['runtime']['adapter_name']} ({report['runtime']['backend']}); launcher exit={report['launcher_supplied_exit_code']}; first breath {breath['newly_thawed_m2']} m² within {breath['contact_distance_m']} m reach")
+        print(f"Stationary thaw {first['area_m2']} m² from {first['receipts']} nonempty receipts and {first['refined_triangles']} refined triangles; {duplicate['zero_receipts']} repeated zero-area receipts, ledger unchanged asserted")
+        print(f"Earned {play['area_m2']} m² / €{play['cash_eur']} remaining after Feuerstock; reported travel {play['distance_m']} m; {play['receipts']} receipts, {play['snow_chunks']} snow chunks; first ground unchanged asserted")
+        for item in report["screenshots"]:
+            print(f"{item['path']} {item['width']}x{item['height']} sha256={item['sha256']}")
     else:
         print("E244_GLOBAL_PROBE_PASS mechanical checks only; visual/performance/exit approval separate")
         print(f"Native {report['runtime']['adapter_name']} ({report['runtime']['backend']}); "
