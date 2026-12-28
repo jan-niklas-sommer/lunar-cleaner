@@ -162,7 +162,8 @@ fn main() {
     #[cfg(all(debug_assertions, feature = "dev-tools"))]
     dev::install(&mut app);
     if context.mode() == test_world::Mode::Sandbox
-        && std::env::var("EISPLANET_COZY_REVIEW").as_deref() == Ok("1")
+        && (std::env::var("EISPLANET_COZY_REVIEW").as_deref() == Ok("1")
+            || std::env::var("EISPLANET_COZY_PLAY").as_deref() == Ok("1"))
         && std::env::var("EISPLANET_COZY_REVIEW_SWEEP").as_deref() != Ok("1")
     {
         app.add_systems(Update, start_cozy_asset_sandbox);
