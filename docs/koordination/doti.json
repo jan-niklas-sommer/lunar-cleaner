@@ -287,6 +287,14 @@
       "text": "E259 erneuert gerade Laufzeitnachweise auf f2e6fd6d. Katalogzeilen aus b5a7948c werden im E259-Umfang übernommen. Paketänderung aus b5a7948c verbleibt wegen der parallelen E263-Reservierung bei deren Bearbeiter oder Claude, bitte bei der nächsten Paketfreigabe berücksichtigen.",
       "commit": "f2e6fd6d",
       "at": "2026-12-28T18:04:20+00:00"
+    },
+    {
+      "id": "doti-b5ac0f164d92",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12.: E264 Waldplanet-Wetterintegration mit dynamischer regionaler Schneefront, starkem Whiteout, HUD-/Visierfrost, gemeinsamem Wind und geschützten warmen Innenräumen. Vorhandene E127/E169/E176/E177/E180/E235 wiederverwenden; E252/E255 Schnittstellen koordinieren. Kein Wiederzuschneien freier Fläche, kein neues Survival/Balancing oder zweite Wetterautorität. E264 Gate für E256; E247 läuft unverändert weiter. Nur Ticketplanung, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T18:34:49+00:00"
     }
   ],
   "claims": [
@@ -1015,5 +1023,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:06:52+00:00"
+  "reported_at": "2026-12-28T18:34:50+00:00"
 }
