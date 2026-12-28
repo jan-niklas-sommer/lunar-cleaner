@@ -25,11 +25,11 @@ def g_schal(P): t = st(1.45, 1.62, P[:, 1])*.62; return _w(len(P), {'Wurzel': 1-
 def g_rumpf_sitz(P): t = st(.95, .80, P[:, 1])*.96; r = st(-.09, .09, P[:, 0]); return _w(len(P), {'Wurzel': 1-t, 'Joint_Hip_L': t*(1-r), 'Joint_Hip_R': t*r})
 def g_rumpf(P):
     t = st(.95, .70, P[:, 1])*.80; r = st(-.09, .09, P[:, 0]); return _w(len(P), {'Wurzel': 1-t, 'Joint_Hip_L': t*(1-r), 'Joint_Hip_R': t*r})
-def g_arm(s):
+def g_arm(s, sitz=False):
     q = 'R' if s > 0 else 'L'; S, E, H = (np.array(ORT[f'Joint_{k}_{q}']) for k in ('Shoulder', 'Elbow', 'Hand')); G = np.array(hand_welt(s, (s*.070, -.047, .105)))
     a = (E-S)/np.linalg.norm(E-S); b = (G-E)/np.linalg.norm(G-E); L = np.linalg.norm(G-E)
     def f(P):
-        d = (P-S)@a; quer = (P[:, 0]-S[0])*s; k = st(-.13, .05, np.maximum(d*.9, quer*.9)); e = st(-.075, .075, (P-E)@norm_(a+b)); h = st(L-.085, L-.012, (P-E)@b)
+        d = (P-S)@a; quer = (P[:, 0]-S[0])*s; k = st(-.13, .05, np.maximum(d*.9, quer*.9)); e = st(-.075, .075, (P-E)@norm_(a+b)); h = st(L-.085, L-.012, (P-E)@b) if sitz else .5*st(L-.075, L-.012, (P-E)@b)                   # das Aermelende teilt den Knick zwischen Unterarm und Hand (grip::tool_arm); im Sitz fuehrt transport.rs die Haende um den Handknoten
         return _w(len(P), {'Wurzel': 1-k, 'Joint_Shoulder_'+q: k*(1-e), 'Joint_Elbow_'+q: k*e*(1-h), 'Joint_Hand_'+q: k*e*h})
     return f
 norm_ = lambda v: v/np.linalg.norm(v)
@@ -37,7 +37,8 @@ def g_bein(s):
     q = 'R' if s > 0 else 'L'; h = 'Joint_Hip_'+q; k = 'Joint_Knee_'+q
     def f(P): t = st(.545, .375, P[:, 1]); o = st(.96, .84, P[:, 1]); return _w(len(P), {'Wurzel': 1-o, h: o*(1-t), k: o*t})
     return f
-GEW = {'Rumpf': g_rumpf, 'Oben': fest('Wurzel'), 'Rucksack': fest('Wurzel'), 'Hals': g_hals, 'Schal': g_schal, 'Kopf': fest('Joint_Head'), **{f'{n}_{q}': f(s) for q, s in (('L', -1), ('R', 1)) for n, f in (('Arm', g_arm), ('Bein', g_bein), ('Stiefel', lambda s, q=q: fest('Joint_Knee_'+q)))}}
+GEW = {'Rumpf': g_rumpf, 'Oben': fest('Wurzel'), 'Rucksack': fest('Wurzel'), 'Hals': g_hals, 'Schal': g_schal, 'Kopf': fest('Joint_Head'), **{f'{n}_{q}': f(s) for q, s in (('L', -1), ('R', 1)) for n, f in (('Arm', g_arm), ('Bund', lambda s, q=q: lambda P: _w(len(P), {'Joint_Elbow_'+q: np.full(len(P), .5), 'Joint_Hand_'+q: np.full(len(P), .5)})), ('Bein', g_bein), ('Stiefel', lambda s, q=q: fest('Joint_Knee_'+q)))}}
+SITZ = {'Rumpf': g_rumpf_sitz, **{f'{n}_{q}': g_arm(s, True) for q, s in (('L', -1), ('R', 1)) for n in ('Arm', 'Bund')}}
 
 class Figur(Cozy):
     def __init__(self, lod):
@@ -139,7 +140,7 @@ def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, handhaut=None, 
         kn = D['nodes'][name[g]]; leer.add(name[g])
         for c in kn.get('children', []):
             leer.add(c)
-            for p in D['meshes'][D['nodes'][c]['mesh']]['primitives']: gew = g_rumpf_sitz if versatz and g == 'Rumpf' else GEW[g]; A = {k: acc(D, B, v).astype(float) for k, v in p['attributes'].items()}; prim.setdefault((g == 'Rucksack', p['material']), []).append((A, gew(A['POSITION']), acc(D, B, p['indices']).astype(np.int64)))
+            for p in D['meshes'][D['nodes'][c]['mesh']]['primitives']: gew = SITZ.get(g, GEW[g]) if versatz else GEW[g]; A = {k: acc(D, B, v).astype(float) for k, v in p['attributes'].items()}; prim.setdefault((g == 'Rucksack', p['material']), []).append((A, gew(A['POSITION']), acc(D, B, p['indices']).astype(np.int64)))
     def put(a, typ, comp, target=None, mm=False):
         while len(buf) % 4: buf.append(0)
         v = dict(buffer=0, byteOffset=len(buf), byteLength=a.nbytes); buf.extend(a.tobytes())

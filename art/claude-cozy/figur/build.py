@@ -58,7 +58,7 @@ def aermel(m, s):
         w1 = winkel(.50, (s, 0, 0)); f = lambda u, v, h: A.ort(.50+v/A.L, w1+u/.093, h); auflage(m, 'Rahmen', f, .036, .036, .005, 2.2, 32, kissen=.5)
         if m.lod == 0:
             o = f(0, 0, .0045); N = norm(sub(f(0, 0, .05), f(0, 0, 0))); V = norm(sub(f(0, -.01, .0), f(0, .01, .0))); U = norm(cross(V, N)); V = cross(N, U); flocke(m, o, U, V, N, .025, 'Naht')
-    B = [A.ort(.985, TAU*i/40, .001) for i in range(40)]; T = A.rahmen(1)[0]; pelz(m, bahn_ring(B, achse=T), [(-.75, .001, 0, .8), (-.2, .002, 1, 1.), (.35, .002, 2, 1.), (.9, 0, 1, .9)], 36, .038, .0125, 21+s)
+    m.use('Bund_'+q); B = [A.ort(.985, TAU*i/40, .001) for i in range(40)]; T = A.rahmen(1)[0]; pelz(m, bahn_ring(B, achse=T), [(-.75, .001, 0, .8), (-.2, .002, 1, 1.), (.35, .002, 2, 1.), (.9, 0, 1, .9)], 36, .038, .0125, 21+s)
 def flocke(m, o, U, V, N, r, mat):
     for k in range(6):
         a = TAU*k/6+TAU/12; D = add(mul(U, math.cos(a)), mul(V, math.sin(a))); P = lambda x, h=.0012: add(o, add(mul(D, r*x), mul(N, h))); m.tube(mat, [o, P(1)], r*.075, 5)

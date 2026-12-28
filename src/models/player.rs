@@ -240,7 +240,7 @@ fn pose_partner_grips(
                 let relative = body.rotation.inverse() * tool.rotation;
                 let origin = body.rotation.inverse() * (prop_pos.0 - body_pos.0).as_vec3();
                 (
-                    Some(arm_pose(right, origin + relative * grip.local, relative)),
+                    Some(tool_arm(right, origin + relative * grip.local, relative)),
                     Some(grip),
                 )
             } else {
@@ -267,6 +267,7 @@ fn pose_partner_grips(
                         .map_or(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2), |a| {
                             a.hand
                         });
+                    tr.translation = arm.map_or(grip::LOWER, |a| a.hand_at);
                     hand_root = Some(entity);
                 }
             }
@@ -455,7 +456,7 @@ fn measure_world(
     let permit = VerifiedHandRig::from_loaded(HandRigMeasurement {
         shoulder: st.translation,
         elbow_child: et.translation,
-        wrist_child: wt.translation,
+        wrist_child: grip::hand_rest_translation(true, wt),
         palm_support: support,
         support_normal: normal,
         other_mesh_clearance_m: clearance,
@@ -488,6 +489,9 @@ fn blend_arm(r: GestureRig, p: GesturePose, joints: &mut JointWrite, children: &
     ] {
         if let Ok((_, mut tr)) = joints.get_mut(id) {
             tr.rotation = tr.rotation.slerp(target, p.blend);
+            if id == r.wrist {
+                tr.translation = tr.translation.lerp(p.arm.hand_at, p.blend);
+            }
         }
     }
     open_fingers(r.wrist, p, children, joints);

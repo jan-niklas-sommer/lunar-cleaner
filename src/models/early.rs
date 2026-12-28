@@ -4,7 +4,7 @@ mod trim_mips;
 
 use super::{
     animation::{ToolAnimationPlugin, ToolMotion},
-    grip::{ego_origin, partner_origin},
+    grip::{ego_origin, held_pitch, partner_origin},
     heavy,
     registry::{ModelFallback, ModelSlot},
 };
@@ -215,7 +215,7 @@ fn sync_mounts(
         } else if let Some((_, avatar_pos, avatar)) =
             avatars.iter().find(|(a, _, _)| a.player == p.id)
         {
-            let relative = Quat::from_rotation_x(view.pitch as f32) * animation.rotate;
+            let relative = Quat::from_rotation_x(held_pitch(spec, view.pitch as f32)) * animation.rotate;
             let local = partner_origin(&p.tool, spec, relative, animation);
             (
                 avatar_pos.0 + (avatar.rotation * local).as_dvec3(),
