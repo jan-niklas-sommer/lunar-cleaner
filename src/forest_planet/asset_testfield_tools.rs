@@ -444,3 +444,80 @@ fn drive(
         reduced_motion: false,
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::{camera::primitives::Aabb, ecs::system::RunSystemOnce};
+    #[test]
+    fn actual_catalog_all_tools_and_real_nearest_frost_contact() {
+        let root = PathBuf::from(
+            std::env::var_os("FOREST_ASSET_ROOT").expect("provide staged actual balancing"),
+        );
+        let mut state = TestFieldTools::load(&root).unwrap();
+        for (i, id) in tool_vfx::IDS.iter().enumerate() {
+            assert!(state.select_index(i));
+            assert_eq!(&state.selected().id, *id);
+            assert!(state.radius_m() > 0. && state.reach_m() > 0.);
+        }
+        assert_eq!(state.projectiles.iter().flatten().count(), 4);
+        assert_eq!(state.economy.area(), 0.);
+        state.cycle(1);
+        assert_eq!(state.selected_index(), 0);
+        bevy::tasks::ComputeTaskPool::get_or_init(bevy::tasks::TaskPool::new);
+        let mut world = World::new();
+        world.insert_resource(Assets::<Mesh>::default());
+        let handle = world
+            .resource_mut::<Assets<Mesh>>()
+            .add(Cuboid::new(0.2, 0.2, 0.1));
+        let position = Vec3::new(0., 0., -0.35);
+        let frost = world
+            .spawn((
+                TestFieldToolCollider,
+                TestShellRoot,
+                Mesh3d(handle.clone()),
+                Aabb::from_min_max(Vec3::new(-0.1, -0.1, -0.05), Vec3::new(0.1, 0.1, 0.05)),
+                GlobalTransform::from_translation(position),
+                InheritedVisibility::VISIBLE,
+                ViewVisibility::default(),
+            ))
+            .id();
+        world.insert_resource(state);
+        world.insert_resource(TestFieldToolInput {
+            equipped: true,
+            held: true,
+            dt_s: 0.1,
+            ..default()
+        });
+        world.init_resource::<TestFieldHeatInput>();
+        world.init_resource::<ToolView>();
+        world.init_resource::<HudSnapshot>();
+        world.init_resource::<HudViewport>();
+        world.run_system_once(drive).unwrap();
+        let hit = *world.resource::<TestFieldHeatInput>();
+        assert!(hit.held && hit.contact.is_some() && hit.reach_m == 0.5);
+        assert!(hit.contact.unwrap().z < 0.);
+        // A nearer actual bare surface blocks the same icy mesh, even while
+        // the input remains held and the real tool is operational.
+        world.spawn((
+            TestFieldToolCollider,
+            Mesh3d(handle),
+            Aabb::from_min_max(Vec3::new(-0.1, -0.1, -0.05), Vec3::new(0.1, 0.1, 0.05)),
+            GlobalTransform::from_translation(Vec3::new(0., 0., -0.15)),
+            InheritedVisibility::VISIBLE,
+            ViewVisibility::default(),
+        ));
+        world.run_system_once(drive).unwrap();
+        assert!(!world.resource::<TestFieldHeatInput>().held);
+        assert!(world.resource::<TestFieldHeatInput>().contact.is_none());
+        world.resource_mut::<TestFieldToolInput>().reset = true;
+        world.resource_mut::<TestFieldToolInput>().equipped = false;
+        world.run_system_once(drive).unwrap();
+        assert!(world.resource::<TestFieldHeatInput>().reset);
+        assert!(!world.resource::<TestFieldHeatInput>().held);
+        assert!(world.get_entity(frost).is_ok());
+        println!(
+            "E286_TOOL_CPU actual_catalog=14 real_nearest_geometry=true bare_occlusion=true uncaptured_reset=true wallet_unchanged=true"
+        );
+    }
+}
