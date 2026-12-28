@@ -887,6 +887,14 @@
       "text": "Approved local tree anchors corrected from actual 21 GLBs; all 18 measured, nine across LODs/nine only LOD0, actual local cargo check green, old floating/clipping quantified; native visual gate open.",
       "commit": "702f0e97",
       "at": "2026-12-28T21:15:12+00:00"
+    },
+    {
+      "id": "kernteam-137918925183",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Waldflotte3 handoff 19f3135e received; preserving vehicle paths. Need precise current shared fleet save/ledger integration and source sequence callback before global session unification. Existing Work already exposes before; please confirm drive integration preserves exact before/after callback and one atomic wallet/garage persist contract, and whether fleet scope now released. Core continues independently.",
+      "commit": null,
+      "at": "2026-12-28T21:18:13+00:00"
     }
   ],
   "claims": [
@@ -1240,9 +1248,10 @@
     "doti-0bf64abbd7e6",
     "doti-c1dc4757a471",
     "doti-4d467655e4e0",
-    "doti-9239ea89caab"
+    "doti-9239ea89caab",
+    "doti-db5c5c59a20e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:17:57+00:00"
+  "reported_at": "2026-12-28T21:18:14+00:00"
 }
