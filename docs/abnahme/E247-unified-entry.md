@@ -169,3 +169,37 @@ Restkoordinaten-Endpunkt). Kein zusätzlicher Kontakt-/Payout-Pfad und keine
 Änderung am alten Fleet-Restore-API vor der abgestimmten Übergabe.
 
 Exakter Native-Check auf a432ad66: `cargo check --locked --offline --example forest_planet_global_play -j1` Exit 0 (1m 35s inkl. Cache-Lock). Nur zwei bereits bestehende Importwarnungen, kein GPU-Lauf.
+
+## Gemeinsame native Gesamtprobe
+
+`forest_planet_global_play.exe --gesamtprobe --fahrzeuge --probefahrt` nutzt
+**einen** bestehenden GlobePlay, kanonische FrostSurface, ForestEconomy, Fleet,
+Terrain/DecorStream und lokal autorisierte Object-Marks. Gesamtprobe impliziert
+Sandbox (unbegrenzter Einkauf/all echte Fahrzeuge, keine Migration oder
+Überschreibung regulärer Saves), beginnt tatsächlich zu Fuß neben dem
+geparkten Startfahrzeug und richtet die Kamera zur Homebase. Die separaten
+bisherigen Proof-/Review-/Normalmodi bleiben unverändert.
+
+Die neueste echte Homebase-GLB wird direkt als WorldAssetRoot aus dem
+abgenommenen festen Gebäudeframe geladen, bei Rebase nachgeführt, und
+WorldSupport nutzt deren echte Rampen/Innenraum-Unterstützung sowohl initial
+als auch nach Decor-Supportwechsel. Der bestehende HomebaseLifePlugin bindet
+Katze, Körbchen, Feuer und Dampf an dasselbe echte Haus, kein Proxy. Die
+Eingabe-Freigabe wartet auf dessen echte WorldInstance-Bereitschaft. Die
+bestehende freigegebene Natur-Asset-Quelle und die stabilen lokalen
+Schnee-/Objekt-Coverage-Owner bleiben aktiv.
+
+F6 schaltet auf Fuß zwischen echter Egoperspektive und einer Chase-Ansicht mit
+neuester vollständiger Winterfigur in der tatsächlichen Body-Space-Pose um.
+Bei Chase-/Fahrzeugansicht ist die Ego-Hand-/Werkzeugdarstellung verborgen;
+Auftauen auf Fuß ist nur bei echtem First-Person-Aim freigegeben. G bleibt
+Fahrzeugmenü, F Ein-/Aussteigen, V reale Fahrzeugkamera, B tatsächlicher
+Werkzeugkauf. Die native Cozy-Feldtasche erhält echtes Wallet, kanonische
+Fläche, tatsächlich ausgewähltes Werkzeug und realen Ground-Scan, nicht einen
+zweiten Economy-/Story-Owner. Fleet behält seine eigenen Instrumente und
+Garage; der alte Debug-Text ist verborgen, außer beim noch real textbasierten
+Werkzeugshop. Kein erfundener Story- oder Koop-Status in dieser Sandbox.
+
+Exakter Native-Check auf ecb2b6d8: `cargo check --locked --offline --example forest_planet_global_play -j1` Exit 0 (37,64 s, E-Cache, ein Job, Debug0, kein Inkremental). Nur zwei bereits vorhandene Importwarnungen.
+Der endgültige native Paket-/GPU-Start und visuelle gemeinsame Playtest sind
+separate Gates des Kernteams; diese Bindung startet keine weitere Spielprobe.
