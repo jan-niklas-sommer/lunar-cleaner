@@ -13,32 +13,6 @@ use crate::{
 };
 use bevy::prelude::*;
 
-/// The first exposed surface still supports the sound of an already
-/// burning tool. It can never start a cue or stand in for a thaw receipt.
-/// Losing the ray, switching or releasing clears the continuation.
-#[derive(Default)]
-pub struct LoopContact(Option<(usize, u64)>);
-impl LoopContact {
-    pub fn valid(&mut self, hot: bool, aim: Aim, id: usize, revision: u64) -> bool {
-        let key = (id, revision);
-        let continued = aim == Aim::Exposed && self.0 == Some(key);
-        if !hot && !continued {
-            self.0 = None;
-        }
-        hot || continued
-    }
-
-    pub fn started(&mut self, id: usize, revision: u64, playing: bool) {
-        self.0 = playing.then_some((id, revision));
-    }
-
-    pub fn advance(&mut self, id: usize, revision: u64) {
-        if self.0.is_some_and(|(old, _)| old == id) {
-            self.0 = Some((id, revision));
-        }
-    }
-}
-
 pub struct ToolVfx;
 impl Plugin for ToolVfx {
     fn build(&self, app: &mut App) {
@@ -112,26 +86,4 @@ fn observe(
             - 0.15,
     });
     view.set_surface(state.tool_surface);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn dry_surface_can_only_continue_the_current_confirmed_voice() {
-        let mut c = LoopContact::default();
-        assert!(!c.valid(false, Aim::Exposed, 8, 11));
-        assert!(c.valid(true, Aim::Contact(Vec3::Y), 8, 12));
-        c.started(8, 12, true);
-        c.advance(8, 13);
-        assert!(c.valid(false, Aim::Exposed, 8, 13));
-        assert!(!c.valid(false, Aim::Exposed, 8, 14));
-        c.started(8, 14, true);
-        assert!(!c.valid(false, Aim::Exposed, 7, 14));
-        for loss in [Aim::Blocked, Aim::Free, Aim::Idle] {
-            c.started(8, 14, true);
-            assert!(!c.valid(false, loss, 8, 14));
-            assert!(!c.valid(false, Aim::Exposed, 8, 14));
-        }
-    }
 }

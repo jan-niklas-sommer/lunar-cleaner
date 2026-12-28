@@ -261,6 +261,7 @@ struct Control {
     tool_aim: tool_vfx::Aim,
     tool_surface: Option<(Vec3, Vec3)>,
     tool_receipt: bool,
+    use_cycle: preview_economy::ToolUse,
     capture: bool,
     delay: f32,
     warm_elapsed: f32,
@@ -288,6 +289,7 @@ struct PreviewAudio {
     ground: Handle<pcm::PcmClip>,
     heat: Handle<pcm::PcmClip>,
     ignite: Handle<pcm::PcmClip>,
+    melt: Handle<pcm::PcmClip>,
     tool_cues: std::collections::HashMap<String, Handle<pcm::PcmClip>>,
 }
 #[derive(Resource)]
@@ -579,6 +581,7 @@ fn setup(
         ground: clip("audio/world/step_ground.wav"),
         heat: clip("audio/world/burner.wav"),
         ignite: clip("audio/tools/feuerzeug_ignite.wav"),
+        melt: clip("audio/tools/ice_hiss.wav"),
     };
     commands.insert_resource(audio);
     commands.spawn((
@@ -896,7 +899,7 @@ fn warm(
         });
         state.tool_aim = match outcome {
             ContactOutcome::Target(t) => tool_vfx::Aim::Contact(t.point),
-            // A dry impact can deflect the jet without paying or starting audio.
+            // A dry impact deflects the jet without a melt receipt.
             ContactOutcome::Miss => tool_vfx::Aim::Free,
             ContactOutcome::BareTerrain => tool_vfx::Aim::Exposed,
             _ => tool_vfx::Aim::Blocked,
@@ -960,6 +963,14 @@ fn warm(
     } else {
         let _ = economy.tick_heat(time.delta_secs_f64(), held, false);
     }
+    let receipt = state.tool_receipt;
+    state.use_cycle.advance(
+        economy.selected_index(),
+        held && !debug && economy.selected().supported,
+        time.delta_secs_f64(),
+        economy.selected().pulse_s,
+        receipt,
+    );
 }
 fn update_hud(
     state: Res<Control>,
@@ -1008,7 +1019,7 @@ fn sound(
     mut commands: Commands,
     mut step: Local<preview_local_footsteps::PreviewLocalFootsteps>,
     mut heat: Local<preview_audio::PreviewHeatAudio>,
-    mut contact: Local<tool_vfx::LoopContact>,
+    mut melt: Local<preview_audio::MeltVoice>,
     mut ignition: Local<Option<Entity>>,
     clips: Res<Assets<pcm::PcmClip>>,
 ) {
@@ -1041,17 +1052,36 @@ fn sound(
     let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
     let cue = clips.get(handle).map(|c| (handle, c.seconds()));
     let index = economy.selected_index();
-    let valid = contact.valid(state.hot, state.tool_aim, index, patch.revision)
-        || (state.capture && !shop.open && heat.finishing_local_impulse(&tool.id, patch.revision));
-    if state.tool_receipt {
-        heat.confirm_local_pulse(patch.revision);
+    let enabled = state.capture && state.delay <= 0. && !shop.open && tool.supported;
+    let action = &state.use_cycle;
+    let valid =
+        enabled && (action.active() || heat.finishing_local_impulse(&tool.id, action.serial));
+    if action.trigger {
+        heat.confirm_local_pulse(action.serial);
+    }
+    if let Some(hiss) = clips.get(&audio.melt) {
+        let level = match tool.id.as_str() {
+            "atem" => 0.013,
+            "feuerstock" | "feuerzeug" => 0.026,
+            _ => 0.046,
+        };
+        melt.tick(
+            &mut commands,
+            enabled,
+            index,
+            state.tool_receipt,
+            time.delta_secs(),
+            &audio.melt,
+            hiss.seconds(),
+            level,
+        );
     }
     let gain = 0.12;
     let cue_decision = heat.tick(
         &mut commands,
         time.delta_secs(),
-        valid && tool.supported,
-        patch.revision,
+        valid,
+        action.serial,
         &tool.id,
         tool.pulse_s,
         cue,
@@ -1076,13 +1106,6 @@ fn sound(
                     .id(),
             );
         }
-        contact.started(
-            index,
-            patch.revision,
-            cue_decision.play == Some(preview_audio::HeatPlayback::ContinuousLoop),
-        );
-    } else if state.hot {
-        contact.advance(index, patch.revision);
     }
     if cue_decision.play.is_some() {
         info!(
