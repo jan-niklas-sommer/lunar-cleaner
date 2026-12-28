@@ -119,3 +119,37 @@ keinen Heat-Intent, Source bleibt 0; danach 31 echte Host-Receipts,
 Peer-Sitzung 2, identischer Frost/Story/Wallet/Source; Gast hat keine lokale
 Objekt-Autoritaet. Kein GPU-Lauf. Die real empfangenen bestaetigten Host-/Gast-
 Posen/Expiry-Rejoin sind im separaten Coop-Pose-Wire-Test zu belegen.
+## Gemeinsame Szenen-Objektmarken und authentifizierte Gast-Lesefrontier
+
+`tick_solo_scene` verwendet denselben `GlobalGameplayRuntime::tick_dispatched`
+mit der einzigen Solo-Autoritaet fuer FrostSurface, ForestEconomy, Story und
+GlobalObjectMarks. Der jeweils aktuelle Bewegungskamera-/Standkontakt geht
+in den bestehenden SceneContactQuery/Objekt-Dispatcher, nicht in eine zweite
+Heat-Uhr. Ausschliesslich Ground-Receipts gehen in die Story-Frontier;
+Objekt-Treffer liefern lokalisierte visuelle Marks ohne Flaechen-/Wallet-Bonus.
+`tick` bleibt als bisheriger Ground-only Einstieg erhalten. Host-Szenen-Heat
+benoetigt den separaten akzeptierten Host-Pulse-Anschluss; es wird hier kein
+Host-Objekttreffer simuliert.
+
+Die Host-Session liefert auf v4-Opt-in vom authentifizierten Binding genau den
+bestehenden kanonischen Mark-Snapshot und monotone Delta-Nachfolger. Der Cache
+enthaelt nur die zuletzt erfolgreich eingereihte Frontier, keine neue
+Autoritaet. Guest-Opt-in verwendet die bereits vorhandenen Arc-Terrain/Layout
+und denselben `GuestObjectReplica`, bindet beim Ready und rebindet beim Rejoin;
+`confirmed_object_read`/`confirmed_object_snapshot` sind nur bei aktuell
+akzeptierter Frontier sichtbar. Legacy `object_marks` bleibt Guest-None.
+Ungueltige Daten werden nicht als lokale Marks installiert.
+
+Direkter bestehender E-Cache Rust-Link Exit 0; bisherige Session-Tests **2/2**
+(39,02 s): Solo und tatsaechlicher TCP-Host/Gast inkl. Opt-in leerer Snapshot,
+bezahlter Bodenfolge (31 Receipts), Host-Save mit stabiler kanonischer
+Checkpunkt-Fixture-Mark, kalter Host-Neustart, Guest-Rejoin, Read-Gating und
+exakte wiederhergestellte Marks ohne Gast-Autoritaet. Live Host-Szenenhit und
+produktiv-native Session-Migration bleiben offen. Der neue reale GLB-Solo-Test
+installiert tatsaechliche Blockhuette/Frost-Geometrie (66094/8350 Vertices),
+prueft unbezahlte wiederholte Dach-Marks und exakten Save/Restore; der
+nachfolgende reale Stand-Atem-Bodenpfad deckte eine offene Regression auf:
+Story `validate_pulse` verwirft den erlaubten effektiven Stand-Reach weil
+Receipt bisher nur den nominalen Tool-Reach enthaelt. **Nicht als gruen
+gewertet**; gemeinsamer expliziter Ground-Reach-Zeuge muss vor Gesamt-Abnahme
+integriert und der Test erneut ausgefuehrt werden. Kein GPU-Lauf.
