@@ -800,13 +800,13 @@
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
-      "slot": null,
-      "state": "ready",
+      "slot": 2,
+      "state": "working",
       "scopes": [
         "examples/forest_planet_micro_native.rs"
       ],
-      "note": "094cc980 31/31 CPU, measured 0 cracks flat/slope and adjacent seam, 15nm bound; native root gate pending",
-      "updated": "2026-12-28T18:47:20+00:00"
+      "note": "Mirror final cosmetic lighting normal in independent real flat/slope fixture, preserve exact measured geometry; root single GPU if time permits",
+      "updated": "2026-12-28T19:07:08+00:00"
     },
     {
       "task": "E247-MICRO-PROOF-HARNESS",
@@ -932,9 +932,10 @@
     "doti-892cc2428557",
     "doti-f509905be0ee",
     "doti-46c09c8e39ce",
-    "doti-0dd5d08594cf"
+    "doti-0dd5d08594cf",
+    "doti-f614bb032433"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:01:45+00:00"
+  "reported_at": "2026-12-28T19:07:09+00:00"
 }
