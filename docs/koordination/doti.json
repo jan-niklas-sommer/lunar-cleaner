@@ -933,6 +933,19 @@
       ],
       "note": "E257 Messung und Feinprüfung, Beispiel bereits freigegeben",
       "updated": "2026-12-28T17:12:59+00:00"
+    },
+    {
+      "task": "E260-E263-VFX",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx",
+        "tools/tool_vfx",
+        "assets/tool_vfx",
+        "docs/abnahme/tool_vfx"
+      ],
+      "note": "Lasse: E260–263. Reine Darstellung. tools/tool_vfx/e{260,261,262}.py render(id, phase 0..1) -> PIL RGBA 256x128, Ursprung links mittig, Ziel rechts. E263 Atlas, Bevy Pool und Eingang aus bestätigten Zuständen. Kernteam behält Einstieg.",
+      "updated": "2026-12-28T17:23:23+00:00"
     }
   ],
   "acks": [
@@ -963,5 +976,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T17:20:07+00:00"
+  "reported_at": "2026-12-28T17:23:23+00:00"
 }
