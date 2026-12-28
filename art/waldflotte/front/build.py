@@ -1,4 +1,4 @@
-"""Waldflotte E272. Run python -B art/waldflotte/front/build.py [model ...].
+"""Waldflotte E272 / E282 / E283. Run python -B art/waldflotte/front/build.py [model ...].
 
 Derive each variant from the approved meshkit builder, leaving the original
 source, art GLBs and E226 exports untouched. Node 22+ as for tools/models/lod_e226.py.
@@ -48,10 +48,7 @@ def variant(name, work):
     # Work in a private copy. Never run the original builder in its directory.
     source = (ROOT / "art" / name / "build.py").read_text(encoding="utf-8")
     source = source[:source.index("\nout = os.path.join(")]
-    if name == "gelaendewagen":
-        # The old winch, tow eyes and foglamps occupy the recess for the lenses.
-        source = between(source, "m.box('Dark', (0, .70, -2.475)",
-                         "    m.tube('Accent', [(s*.55, .62, 2.38)", "for s in (-1, 1):\n")
+    # G-Class uses the unmodified original winch, tow eyes and bumper.
     if name == "unimog":
         source = between(source, "    m.disc('Cream', (s*.86, 1.045, -3.175)",
                          "    m.tube('Accent', [(s*.60, 1.05, 2.96)")
@@ -94,6 +91,16 @@ LOCKS = """
             for (let i=0;i<locks.length;i++) maxX=Math.max(maxX,Math.abs(P[3*i]));
             for (let i=0;i<locks.length;i++)
                 if (Math.abs(P[3*i]) >= maxX - (farTruck ? .020 : 0)) locks[i]|=1;
+        }
+        // Preserve the two fan hubs even when the vanes collapse to the
+        // backing disc. Keep a tiny axial cap, not the full turbine detail.
+        if (name==='Aux_TidalFans' && budget===3000) {
+            if (flags.includes('Prune')) flags.splice(flags.indexOf('Prune'),1);
+            for (let i=0;i<locks.length;i++) {
+                const x=Math.abs(P[3*i])-1.57, y=P[3*i+1]-2.25;
+                if (P[3*i+2]<-.28 && x*x+y*y<.008 && Math.abs(x*y)<.00001)
+                    locks[i]|=1;
+            }
         }
         if (name.startsWith('Joint_Wheel_')) {
             let lowY=Infinity;

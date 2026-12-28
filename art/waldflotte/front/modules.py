@@ -1,6 +1,7 @@
-"""Original E272 fittings in meshkit coordinates (metres, +Y up, -Z forward)."""
+"""E272 front fittings, E282 transport and E283 attachments in meshkit coordinates (metres, +Y up, -Z forward)."""
 from math import cos, sin, tau
 
+import devices
 from meshkit import X, Y, Z, add, fillet, norm, rect
 
 FWD = (0, 0, -1)
@@ -38,12 +39,10 @@ def plate(m, mat, x, y, face, w, h, depth, corner):
            -face-depth, -face, W=FWD, bevel=min(.01, depth*.3), seg=2)
 
 
-def road(m, truck):
-    # Both original bumpers are wrap-around mouldings with sloping corners.
-    # This warm edge replaces their front inserts, not the structural bumper.
-    width, cy, z, h, end = ((1.22, 1.045, -3.25, .234, -3.01) if truck else
-                           (1.06, .68, -2.50, .186, -2.28))
-    shoulder = width - (.18 if truck else .16)
+def road(m):
+    # The truck's moulded bumper remains the structural support.
+    width, cy, z, h, end = 1.22, 1.045, -3.25, .234, -3.01
+    shoulder = width - .18
     path = [(0, cy, z+.012), (shoulder-.04, cy, z+.012),
             (shoulder, cy, z+.019), (width-.054, cy, z+.102, .94),
             (width-.018, cy, z+.139, .83), (width-.004, cy, end-.034, .77),
@@ -57,31 +56,6 @@ def road(m, truck):
         m.disc("Steel", (s*(shoulder-.04), cy, z+.024), FWD, .024, .031, .005, 8)
         m.disc("Dark", (s*(shoulder-.04), cy, z-.004), FWD, .009, .007, .002, 6)
     return cy, z
-
-
-def rover(m, parent):
-    cy, z = road(m, False)
-    # The clay-coloured housings repeat the height of the old tow eyes.
-    for s in SIDES:
-        for i in range(5):
-            x = s*(.355+i*.091)
-            m.box("Copper", (x, cy, z+.002), (.056, .089, .022), .008,
-                  U=norm((1, -.32*s, 0)), V=norm((.32*s, 1, 0)))
-            m.box("Amber", (x, cy, z-.009), (.023, .074, .008), .003,
-                  U=norm((1, -.32*s, 0)), V=norm((.32*s, 1, 0)))
-    m.node("Aux_TwinLens", parent)
-    plate(m, "Trim", 0, cy, z-.025, .571, .211, .071, .095)
-    for s in SIDES:
-        x = s*.148
-        bezel(m, "Copper", (x, cy, z-.007), .109, .080, .044)
-        bezel(m, "Cream", (x, cy, z-.025), .082, .068, .024)
-        m.lathe("Honey", [(0, 0), (.073, 0), (.073, .021), (.059, .030),
-                          (.029, .037), (0, .039)], (x, cy, z-.018), FWD, 28, 62)
-        # Three small highlights are moulded as a single crescent on each lens.
-        m.tube("Lamp", [(x+.05*cos(t), cy+.05*sin(t), z-.051)
-                        for t in (1.64, 1.89, 2.14, 2.39, 2.64)], .007, 6)
-    m.disc("Copper", (0, cy, z-.016), FWD, .034, .035, .006, 12)
-    m.disc("Amber", (0, cy, z-.049), FWD, .022, .011, .004, 12)
 
 
 def plane(m, parent):
@@ -101,7 +75,7 @@ def plane(m, parent):
                2.69, 2.858, W=FWD, bevel=.016)
         m.disc("Cream", (s*.43, .943, -2.883), FWD, .041, .04, .006, 16)
         m.disc("Copper", (s*.43, .943, -2.92), FWD, .022, .009, .002, 8)
-    m.node("Aux_Aurora", parent)
+    m.node("Front_Aurora", parent)
     # Offset, opalescent facets inside a blue enamel frame. The prism is
     # captured by two warm-metal end shoes and clear of the propeller plane.
     frame = [(-.244, .88), (-.18, .909), (.18, .909), (.244, .88),
@@ -118,7 +92,7 @@ def plane(m, parent):
 
 
 def truck(m, parent):
-    cy, z = road(m, True)
+    cy, z = road(m)
     # Low, rounded heat exchangers in the restored original bumper.
     for s in SIDES:
         plate(m, "Tank", s*.623, cy, z-.012, .592, .149, .037, .058)
@@ -126,7 +100,7 @@ def truck(m, parent):
             x = s*(.403+k*.087)
             plate(m, "Dark", x, cy, z-.021, .055, .113, .024, .025)
             plate(m, "Honey", x, cy, z-.027, .026, .082, .013, .012)
-    m.node("Aux_Steam", parent)
+    m.node("Front_Steam", parent)
     plate(m, "Copper", 0, cy, z-.033, .582, .255, .075, .093)
     plate(m, "Trim", 0, cy, z-.041, .536, .211, .04, .076)
     for j in (-1, 0, 1):
@@ -168,7 +142,7 @@ def hover(m, parent):
             base = add((s*1.15, cy, -2.45), (s*1.386*sin(t), 0, -1.386*cos(t)))
             m.disc("Copper", base, axis, .056, .048, .012, 16)
             m.disc("Cream", add(base, tuple(.030*v for v in axis)), axis, .037, .028, .007, 16)
-    m.node("Aux_ThermalRing", parent)
+    m.node("Front_ThermalRing", parent)
     m.disc("Dark", (0, cy, -3.762), FWD, .192, .105, .02, 32)
     bezel(m, "Accent", (0, cy, -3.787), .196, .151, .099, 40)
     bezel(m, "Cream", (0, cy, -3.822), .159, .136, .068, 40)
@@ -189,28 +163,33 @@ def hover(m, parent):
 # Mesh attachment coordinates only. Effect size, range, pricing and performance
 # belong to the game configuration and never drive geometry scaling here.
 FLEET = {
-    "gelaendewagen": (rover, (1.06, .68, -2.28), -2.50, (0, .68, -2.56)),
-    "buschflugzeug": (plane, (.52, .88, -2.85), -2.94, (0, .76, -2.94)),
-    "unimog": (truck, (1.22, 1.045, -3.01), -3.25, (0, 1.045, -3.30)),
-    "hovercraft": (hover, (2.30, .59, -3.26), -3.86, (0, .59, -3.90)),
+    "gelaendewagen": None,
+    "buschflugzeug": (plane, (.52, .88, -2.85), -2.94, devices.prism),
+    "unimog": (truck, (1.22, 1.045, -3.01), -3.25, devices.steam),
+    "hovercraft": (hover, (2.30, .59, -3.26), -3.86, devices.vortices),
 }
 
 
 def mount(name, m, mats):
-    draw, (x, y, z), front, aux = FLEET[name]
+    # Retain driver and camera transforms, move the helper to the other seat.
+    sx, sy, sz = m.nodes["Seat_Driver"]["at"]
+    m.nodes["Seat_Helper"]["at"] = (-sx, sy, sz)
+    legacy = ("Nozzle", "Effect", "NozzlePivot")
+    if name == "gelaendewagen":
+        for key in legacy:
+            assert not m.nodes.pop(key)["prims"]
+            m.order.remove(key)
+        return
+    draw, (x, y, z), front, device = FLEET[name]
     mats.update(Copper=("C27A4E", .60, .38), Honey=("FFB458", .14, .26, dict(glow=.28)),
                 Aurora=("79EDC2", .1, .17, dict(glow=.28)), Ice=("BDDBFF", .1, .24, dict(glow=.23)),
                 SeaGlass=("57D8CA", .24, .24, dict(glow=.25)))
     parent = "Joint_Chassis" if "Joint_Chassis" in m.nodes else "Ground"
     m.node("Front_Heat", parent)
     draw(m, parent)
+    device(m, parent)
     for side, sign in zip(("L", "R"), SIDES):
-        m.node("Heat_Front_" + side, parent, (sign*x, y, z))
-    m.node("Heat_Front", parent, (0, y, front))
-    m.node("Heat_Aux", parent, aux)
-    for legacy in ("Nozzle", "Effect", "NozzlePivot"):
-        m.nodes[legacy]["at"] = (0, y, front)
-    # In the authoring files both seats point at the driver. Place the helper
-    # on the matching visible seat, retaining camera and driver transforms.
-    sx, sy, sz = m.nodes["Seat_Driver"]["at"]
-    m.nodes["Seat_Helper"]["at"] = (-sx, sy, sz)
+        m.node("Heat_Front_" + side, "Ground", (sign*x, y, z))
+    m.node("Heat_Front", "Ground", (0, y, front))
+    for key in legacy:
+        m.nodes[key]["at"] = (0, y, front)
