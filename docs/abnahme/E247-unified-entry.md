@@ -142,3 +142,17 @@ Bodeneffekt: die Oberfläche sank beim echten Puls aus der alten Punkt-
 Distanz-Toleranz. Cues vergleichen deshalb die kanonische radiale Adresse
 statt der veränderlichen Höhe, niemals einen erfundenen Receipt. Erneuter
 exakter Native-Cargo-Check inklusive des Fahrzeug-Witness: Exit 0 (10,85 s).
+
+Der korrigierte tatsächliche native CPU-Test
+`cargo test --locked --offline --example forest_planet_global_play -j1 native_foot_dispatch_consumes_queue_once_and_respects_blocker -- --nocapture --test-threads=1`
+war **1/1 grün** (8,19 s, 176 andere Tests gefiltert, E-Cache). Marker:
+
+```text
+E245_NATIVE_FOOT_DISPATCH paid_m2=0.009976857 visual_seq=1 blocker=true queue_once=true repeat_no_pay=true object_marks=0
+E245_NATIVE_VEHICLE_WITNESS fresh=true malformed_rejected=true no_extra_pay=true
+```
+
+Das Testfixture verwendet echte FrostSurface, ForestEconomy, Terrain und
+ECS-Blocker; die tatsächliche Vehicle-Disc-Witness-Bilanz wird ohne zusätzliche
+Auszahlung bestätigt und ein manipuliertes Delta vor Render-Notice verworfen.
+Dies ersetzt keine live GPU-/Objekt-Playtest-Abnahme.
