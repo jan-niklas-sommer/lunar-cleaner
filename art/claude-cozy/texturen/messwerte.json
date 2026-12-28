@@ -1,0 +1,1100 @@
+{
+ "infrastructure/base/models/homebase_lod0.glb": {
+  "uv_dreiecke": 215586,
+  "streckung": {
+   "anteil_ueber_2": 0.0008
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "hirnholz",
+   "holz",
+   "lackholz",
+   "lava",
+   "metall",
+   "moos",
+   "putz",
+   "schindel",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/base/models/homebase_lod1.glb": {
+  "uv_dreiecke": 116906,
+  "streckung": {
+   "anteil_ueber_2": 0.001
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "lackholz",
+   "lava",
+   "metall",
+   "moos",
+   "putz",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/base/models/homebase_lod2.glb": {
+  "uv_dreiecke": 55782,
+  "streckung": {
+   "anteil_ueber_2": 0.0007
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "lackholz",
+   "lava",
+   "metall",
+   "moos",
+   "putz",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_left.glb": {
+  "uv_dreiecke": 69234,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_left_lod1.glb": {
+  "uv_dreiecke": 37336,
+  "streckung": {
+   "anteil_ueber_2": 0.0001
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_left_lod2.glb": {
+  "uv_dreiecke": 19940,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_rear_left.glb": {
+  "uv_dreiecke": 69234,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_rear_left_lod1.glb": {
+  "uv_dreiecke": 37336,
+  "streckung": {
+   "anteil_ueber_2": 0.0001
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_rear_left_lod2.glb": {
+  "uv_dreiecke": 19940,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_rear_right.glb": {
+  "uv_dreiecke": 69234,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_rear_right_lod1.glb": {
+  "uv_dreiecke": 37336,
+  "streckung": {
+   "anteil_ueber_2": 0.0001
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_rear_right_lod2.glb": {
+  "uv_dreiecke": 19940,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_right.glb": {
+  "uv_dreiecke": 69234,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_right_lod1.glb": {
+  "uv_dreiecke": 37336,
+  "streckung": {
+   "anteil_ueber_2": 0.0001
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/hangar/hangar_right_lod2.glb": {
+  "uv_dreiecke": 19940,
+  "streckung": {
+   "anteil_ueber_2": 0.0002
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "metall",
+   "putz",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/supply/coupling_lod0.glb": {
+  "uv_dreiecke": 1296,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall"
+  ]
+ },
+ "infrastructure/supply/coupling_lod1.glb": {
+  "uv_dreiecke": 720,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall"
+  ]
+ },
+ "infrastructure/supply/coupling_lod2.glb": {
+  "uv_dreiecke": 576,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall"
+  ]
+ },
+ "infrastructure/supply/gasanschluss_lod0.glb": {
+  "uv_dreiecke": 12196,
+  "streckung": {
+   "anteil_ueber_2": 0.0005
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/gasanschluss_lod1.glb": {
+  "uv_dreiecke": 6640,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/gasanschluss_lod2.glb": {
+  "uv_dreiecke": 3032,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/gasfeld_lod0.glb": {
+  "uv_dreiecke": 3748,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "moos",
+   "schnee",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/gasfeld_lod1.glb": {
+  "uv_dreiecke": 3020,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "moos",
+   "schnee",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/gasfeld_lod2.glb": {
+  "uv_dreiecke": 1524,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "moos",
+   "schnee",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/pipe_lod0.glb": {
+  "uv_dreiecke": 1296,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall"
+  ]
+ },
+ "infrastructure/supply/pipe_lod1.glb": {
+  "uv_dreiecke": 720,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall"
+  ]
+ },
+ "infrastructure/supply/pipe_lod2.glb": {
+  "uv_dreiecke": 432,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall"
+  ]
+ },
+ "infrastructure/supply/pipe_support_lod0.glb": {
+  "uv_dreiecke": 1108,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/pipe_support_lod1.glb": {
+  "uv_dreiecke": 460,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/pipe_support_lod2.glb": {
+  "uv_dreiecke": 300,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/pipeline_lod0.glb": {
+  "uv_dreiecke": 6264,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/pipeline_lod1.glb": {
+  "uv_dreiecke": 2820,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/pipeline_lod2.glb": {
+  "uv_dreiecke": 1694,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/solarzelle_lod0.glb": {
+  "uv_dreiecke": 13982,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "solar",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/solarzelle_lod1.glb": {
+  "uv_dreiecke": 4572,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "solar",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/solarzelle_lod2.glb": {
+  "uv_dreiecke": 1542,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "solar",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/speicher_lod0.glb": {
+  "uv_dreiecke": 14128,
+  "streckung": {
+   "anteil_ueber_2": 0.0013
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/speicher_lod1.glb": {
+  "uv_dreiecke": 7648,
+  "streckung": {
+   "anteil_ueber_2": 0.001
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/supply/speicher_lod2.glb": {
+  "uv_dreiecke": 3568,
+  "streckung": {
+   "anteil_ueber_2": 0.0008
+  },
+  "texturen": [
+   "email",
+   "metall",
+   "stein"
+  ]
+ },
+ "infrastructure/workshop/workshop_left_lod0.glb": {
+  "uv_dreiecke": 109074,
+  "streckung": {
+   "anteil_ueber_2": 0.0004
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "lava",
+   "metall",
+   "putz",
+   "schindel",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/workshop/workshop_left_lod1.glb": {
+  "uv_dreiecke": 38278,
+  "streckung": {
+   "anteil_ueber_2": 0.0004
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "lava",
+   "metall",
+   "putz",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/workshop/workshop_left_lod2.glb": {
+  "uv_dreiecke": 20026,
+  "streckung": {
+   "anteil_ueber_2": 0.0004
+  },
+  "texturen": [
+   "email",
+   "fenster",
+   "holz",
+   "lava",
+   "metall",
+   "putz",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/workshop/workshop_right_lod0.glb": {
+  "uv_dreiecke": 109074,
+  "streckung": {
+   "anteil_ueber_2": 0.0004
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "lava",
+   "metall",
+   "putz",
+   "schindel",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/workshop/workshop_right_lod1.glb": {
+  "uv_dreiecke": 38278,
+  "streckung": {
+   "anteil_ueber_2": 0.0004
+  },
+  "texturen": [
+   "eis",
+   "email",
+   "fenster",
+   "holz",
+   "lava",
+   "metall",
+   "putz",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "infrastructure/workshop/workshop_right_lod2.glb": {
+  "uv_dreiecke": 20026,
+  "streckung": {
+   "anteil_ueber_2": 0.0004
+  },
+  "texturen": [
+   "email",
+   "fenster",
+   "holz",
+   "lava",
+   "metall",
+   "putz",
+   "schindelfeld",
+   "schnee",
+   "stein",
+   "stoff"
+  ]
+ },
+ "vegetation/conifers/creeping_mountain_pine_lod0.glb": {
+  "uv_dreiecke": 3314,
+  "streckung": {
+   "anteil_ueber_2": 0.0112
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/creeping_mountain_pine_lod1.glb": {
+  "uv_dreiecke": 1354,
+  "streckung": {
+   "anteil_ueber_2": 0.0134
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/creeping_mountain_pine_lod2.glb": {
+  "uv_dreiecke": 886,
+  "streckung": {
+   "anteil_ueber_2": 0.0284
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_a_lod0.glb": {
+  "uv_dreiecke": 9932,
+  "streckung": {
+   "anteil_ueber_2": 0.0053
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_a_lod1.glb": {
+  "uv_dreiecke": 6126,
+  "streckung": {
+   "anteil_ueber_2": 0.0074
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_a_lod2.glb": {
+  "uv_dreiecke": 2272,
+  "streckung": {
+   "anteil_ueber_2": 0.0099
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_b_lod0.glb": {
+  "uv_dreiecke": 10296,
+  "streckung": {
+   "anteil_ueber_2": 0.0048
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_b_lod1.glb": {
+  "uv_dreiecke": 6280,
+  "streckung": {
+   "anteil_ueber_2": 0.0066
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_b_lod2.glb": {
+  "uv_dreiecke": 2316,
+  "streckung": {
+   "anteil_ueber_2": 0.0102
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_sapling_lod0.glb": {
+  "uv_dreiecke": 8920,
+  "streckung": {
+   "anteil_ueber_2": 0.0122
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_sapling_lod1.glb": {
+  "uv_dreiecke": 5664,
+  "streckung": {
+   "anteil_ueber_2": 0.0174
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_sapling_lod2.glb": {
+  "uv_dreiecke": 2140,
+  "streckung": {
+   "anteil_ueber_2": 0.0498
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_sparse_lod0.glb": {
+  "uv_dreiecke": 5576,
+  "streckung": {
+   "anteil_ueber_2": 0.0085
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_sparse_lod1.glb": {
+  "uv_dreiecke": 3492,
+  "streckung": {
+   "anteil_ueber_2": 0.0113
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/conifers/pine_sparse_lod2.glb": {
+  "uv_dreiecke": 1342,
+  "streckung": {
+   "anteil_ueber_2": 0.015
+  },
+  "texturen": [
+   "nadelzweig",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/rocks-deadwood/fallen_log_lod0.glb": {
+  "uv_dreiecke": 828,
+  "streckung": {
+   "anteil_ueber_2": 0.007
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/rocks-deadwood/fallen_log_lod1.glb": {
+  "uv_dreiecke": 312,
+  "streckung": {
+   "anteil_ueber_2": 0.0074
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/rocks-deadwood/fallen_log_lod2.glb": {
+  "uv_dreiecke": 128,
+  "streckung": {
+   "anteil_ueber_2": 0.0139
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/rocks-deadwood/root_stump_lod0.glb": {
+  "uv_dreiecke": 560,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/rocks-deadwood/root_stump_lod1.glb": {
+  "uv_dreiecke": 192,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/rocks-deadwood/root_stump_lod2.glb": {
+  "uv_dreiecke": 96,
+  "streckung": {
+   "anteil_ueber_2": 0.0
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_kiefer"
+  ]
+ },
+ "vegetation/trees/birch_a_lod0.glb": {
+  "uv_dreiecke": 5612,
+  "streckung": {
+   "anteil_ueber_2": 0.0148
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/birch_a_lod1.glb": {
+  "uv_dreiecke": 2406,
+  "streckung": {
+   "anteil_ueber_2": 0.0124
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/birch_a_lod2.glb": {
+  "uv_dreiecke": 1446,
+  "streckung": {
+   "anteil_ueber_2": 0.0105
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/birch_b_lod0.glb": {
+  "uv_dreiecke": 8848,
+  "streckung": {
+   "anteil_ueber_2": 0.0136
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/birch_b_lod1.glb": {
+  "uv_dreiecke": 3738,
+  "streckung": {
+   "anteil_ueber_2": 0.0111
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/birch_b_lod2.glb": {
+  "uv_dreiecke": 2266,
+  "streckung": {
+   "anteil_ueber_2": 0.0083
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/broadleaf_canopy_lod0.glb": {
+  "uv_dreiecke": 10356,
+  "streckung": {
+   "anteil_ueber_2": 0.006
+  },
+  "texturen": [
+   "eichenlaub",
+   "rinde_eiche"
+  ]
+ },
+ "vegetation/trees/broadleaf_canopy_lod1.glb": {
+  "uv_dreiecke": 4350,
+  "streckung": {
+   "anteil_ueber_2": 0.0048
+  },
+  "texturen": [
+   "eichenlaub",
+   "rinde_eiche"
+  ]
+ },
+ "vegetation/trees/broadleaf_canopy_lod2.glb": {
+  "uv_dreiecke": 2662,
+  "streckung": {
+   "anteil_ueber_2": 0.0062
+  },
+  "texturen": [
+   "eichenlaub",
+   "rinde_eiche"
+  ]
+ },
+ "vegetation/trees/dead_tree_lod0.glb": {
+  "uv_dreiecke": 1080,
+  "streckung": {
+   "anteil_ueber_2": 0.0647
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_eiche"
+  ]
+ },
+ "vegetation/trees/dead_tree_lod1.glb": {
+  "uv_dreiecke": 690,
+  "streckung": {
+   "anteil_ueber_2": 0.063
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_eiche"
+  ]
+ },
+ "vegetation/trees/dead_tree_lod2.glb": {
+  "uv_dreiecke": 442,
+  "streckung": {
+   "anteil_ueber_2": 0.0671
+  },
+  "texturen": [
+   "hirnholz",
+   "rinde_eiche"
+  ]
+ },
+ "vegetation/trees/frost_willow_a_lod0.glb": {
+  "uv_dreiecke": 5730,
+  "streckung": {
+   "anteil_ueber_2": 0.0369
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_a_lod1.glb": {
+  "uv_dreiecke": 2484,
+  "streckung": {
+   "anteil_ueber_2": 0.0323
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_a_lod2.glb": {
+  "uv_dreiecke": 1432,
+  "streckung": {
+   "anteil_ueber_2": 0.0253
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_b_lod0.glb": {
+  "uv_dreiecke": 7424,
+  "streckung": {
+   "anteil_ueber_2": 0.0449
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_b_lod1.glb": {
+  "uv_dreiecke": 3194,
+  "streckung": {
+   "anteil_ueber_2": 0.0379
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_b_lod2.glb": {
+  "uv_dreiecke": 1842,
+  "streckung": {
+   "anteil_ueber_2": 0.0285
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_c_lod0.glb": {
+  "uv_dreiecke": 9118,
+  "streckung": {
+   "anteil_ueber_2": 0.0455
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_c_lod1.glb": {
+  "uv_dreiecke": 3904,
+  "streckung": {
+   "anteil_ueber_2": 0.0352
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/frost_willow_c_lod2.glb": {
+  "uv_dreiecke": 2252,
+  "streckung": {
+   "anteil_ueber_2": 0.0248
+  },
+  "texturen": [
+   "rinde_eiche",
+   "weidenlaub"
+  ]
+ },
+ "vegetation/trees/mountain_birch_lod0.glb": {
+  "uv_dreiecke": 7524,
+  "streckung": {
+   "anteil_ueber_2": 0.0276
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/mountain_birch_lod1.glb": {
+  "uv_dreiecke": 3306,
+  "streckung": {
+   "anteil_ueber_2": 0.0242
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ },
+ "vegetation/trees/mountain_birch_lod2.glb": {
+  "uv_dreiecke": 2030,
+  "streckung": {
+   "anteil_ueber_2": 0.0191
+  },
+  "texturen": [
+   "birkenlaub",
+   "rinde_birke"
+  ]
+ }
+}

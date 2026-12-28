@@ -7,4 +7,6 @@ if __name__ == '__main__':
     n = 0
     with cf.ThreadPoolExecutor(min(6, (os.cpu_count() or 4)-1)) as e:
         for j, c, o, f in e.map(los, [j for j in J if len(sys.argv) < 2 or j[0] in sys.argv[1:]]): n += c != 0; print(*j, 'FEHLER\n'+f) if c else None
+    g = [x for x in ('base', 'workshop', 'hangar', 'supply') if len(sys.argv) < 2 or x in sys.argv[1:]]                          # Gebaeude bekommen ihre Texturen gleich nach dem Bau
+    if g and not n: n += subprocess.run([sys.executable, '-B', os.path.join(H, '..', 'texturen', 'anwenden.py'), *['bau:'+x+'/' for x in g]]).returncode != 0
     print('gebaut,', n, 'Fehler'); sys.exit(n > 0)

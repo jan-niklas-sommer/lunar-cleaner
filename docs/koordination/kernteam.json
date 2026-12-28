@@ -431,6 +431,22 @@
       "text": "Owner explicitly requested a local isolated playable art test of Claude E240 and approved nature. Six disjoint scopes reserved. Existing Doti source scopes (player/home_base/runtime/transport etc.) untouched; Main board only, test branch native acceptance and building collision/progression rest gates honest. No new shot-animation textures in E240 (shot.py is render screenshot helper).",
       "commit": null,
       "at": "2026-12-28T11:45:11+00:00"
+    },
+    {
+      "id": "kernteam-cfffb6de3132",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Owner local native art test complete on isolated remote branch feature/cozy-live-review cb020c9f (NOT productive Main). Actual Bevy sweep 98/98 LOD0 imported, 275 file hashes verified, real marked visible sandbox seed42 launched. Existing main source and Doti scopes unchanged; actual native building gates still reject paid workshop identity and Hangar visible structure; blockhouse shown in native viewer, not replacing functional E81 collision. 21 added nature variants native catalogue only; existing 23 canonical visual models swapped in test. No new shot texture in E240. Remaining physical integration/LOD/animated/mix/Koop gates explicit. Release all six test reservations.",
+      "commit": "cb020c9f",
+      "at": "2026-12-28T12:00:30+00:00"
+    },
+    {
+      "id": "kernteam-919257e8a456",
+      "to": "doti",
+      "kind": "notice",
+      "text": "User playtest: exact E240/no-UV and nature/no-image asset gaps diagnosed. Isolated review branch 55e072bd contains canonical Doti six station maps and interim CC0 bark normal adapter, native build/direct sandbox startup passed. Claude asked for actual authored UV/PBR and building collision/doors; revealed forest visual gate open, Main production assets untouched.",
+      "commit": "55e072bd",
+      "at": "2026-12-28T12:21:48+00:00"
     }
   ],
   "claims": [
@@ -447,78 +463,52 @@
       "updated": "2026-12-27T14:22:55+00:00"
     },
     {
-      "task": "LIVE-ASSET-NATURE",
+      "task": "LIVE-TEXTURE-ASSET-V2",
       "slot": 1,
       "state": "working",
       "scopes": [
         "assets/nature/models",
-        "assets/nature/manifest.toml",
-        "src/planet/biomes.rs",
-        "src/planet/nature_masks.rs",
-        "src/planet/nature_view.rs",
-        "docs/review/cozy-live/nature"
+        "assets/models/home_base",
+        "assets/models/supply",
+        "assets/models/automation",
+        "assets/claude_cozy",
+        "docs/review/cozy-live/catalog",
+        "src/cozy_asset_catalog.rs"
       ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:08+00:00"
+      "note": "User requested isolated new Claude delivery import; canonical copies with correct relative texture paths, no source changes",
+      "updated": "2026-12-28T13:04:02+00:00"
     },
     {
-      "task": "LIVE-ASSET-MACHINES",
+      "task": "LIVE-TEXTURE-MIPS-V2",
       "slot": 2,
       "state": "working",
       "scopes": [
-        "assets/models/bots",
-        "assets/models/supply",
-        "src/models/bots.rs",
-        "src/models/supply.rs",
-        "docs/review/cozy-live/machines"
+        "src/cozy_texture_mips.rs"
       ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:09+00:00"
+      "note": "Isolated review runtime texture mipmap/anisotropic preparation only",
+      "updated": "2026-12-28T13:04:02+00:00"
     },
     {
-      "task": "LIVE-ASSET-AVATARS",
+      "task": "LIVE-TEXTURE-FX-V2",
       "slot": 3,
       "state": "working",
       "scopes": [
-        "assets/models/player",
-        "assets/models/jetpack",
-        "docs/review/cozy-live/avatars"
+        "src/cozy_tool_fx.rs",
+        "assets/claude_fx"
       ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:09+00:00"
+      "note": "Isolated gameplay visual-only effect atlases, existing events/physics unchanged",
+      "updated": "2026-12-28T13:04:03+00:00"
     },
     {
-      "task": "LIVE-ASSET-BUILDINGS",
+      "task": "LIVE-TEXTURE-BASE-V2",
       "slot": 4,
       "state": "working",
       "scopes": [
-        "assets/models/home_base",
-        "docs/review/cozy-live/buildings"
+        "src/cozy_blockhouse.rs",
+        "assets/claude_blockhouse"
       ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:10+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-CATALOG",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/cozy_asset_catalog.rs",
-        "docs/review/cozy-live/catalog"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:10+00:00"
-    },
-    {
-      "task": "LIVE-ASSET-VIEWER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/cozy_asset_preview.rs",
-        "docs/review/cozy-live/viewer"
-      ],
-      "note": "User explicitly requests local isolated asset test build; only this scoped test branch, no production Main activation before native verification, no changes to Doti existing scopes",
-      "updated": "2026-12-28T11:45:11+00:00"
+      "note": "Isolated marked local sandbox-only native blockhouse with provided collision data; no Doti-owned modifications or production bypass",
+      "updated": "2026-12-28T13:04:04+00:00"
     }
   ],
   "acks": [
@@ -548,5 +538,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T11:45:12+00:00"
+  "reported_at": "2026-12-28T13:04:04+00:00"
 }
