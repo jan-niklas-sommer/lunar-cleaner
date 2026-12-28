@@ -3,7 +3,10 @@
 //! No cadence clock here: the accepted host runtime consumes its sole
 //! ForestEconomy HeatPulse and passes it exactly once to dispatch.
 use crate::{
-    global_heat::{GlobalHeatReceipt, GroundContact, first_ground_contact, standing_ground_reach},
+    global_heat::{
+        GlobalHeatReceipt, GroundContact, GroundReachWitness, first_ground_contact,
+        standing_ground_reach,
+    },
     global_object_frost::{
         GlobalObjectMarks, GroundWitness, ObjectContactOutcome, ObjectFrostContact,
         ObjectFrostError, ObjectMarkResult, resolve_object_contact,
@@ -244,6 +247,15 @@ pub fn dispatch_consumed_pulse(
     let resolved = resolve(world, scene, terrain, frost, tool, aim, thickness)?;
     match resolved.target {
         HeatTarget::Ground(contact) => {
+            let ground_reach = GroundReachWitness::for_contact(
+                &tool.id,
+                pulse,
+                contact,
+                Some(aim.eye_height_m),
+                aim.origin,
+                aim.forward,
+            )
+            .ok_or(ObjectHeatError::InvalidGround)?;
             let (delta, before) = frost
                 .apply_budgeted_disc_with_before(
                     contact.direction,
@@ -255,6 +267,7 @@ pub fn dispatch_consumed_pulse(
             Ok(PulseOutcome::Ground(GlobalHeatReceipt {
                 contact,
                 pulse,
+                ground_reach,
                 delta,
                 before,
             }))
