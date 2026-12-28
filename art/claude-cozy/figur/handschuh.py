@@ -124,7 +124,8 @@ def handhaut(D, B, put):
     """Huelle und Naht je Hand an Handgelenk und Fingergelenke haengen; Punkte bleiben im Handraum der offenen Hand"""
     N = D['nodes']; I0 = matrizen(D, {k: (0, 0, 0, 1) for k in GELENK if k != 'Joint_Thumb'} | {f'Joint_Finger_{i}_Tip': (0, 0, 0, 1) for i in range(1, 5)} | {'Joint_Thumb': (0, 0, 0, 1)}); W = I0
     for q, s in (('R', 1), ('L', -1)):
-        h = next(i for i, n in enumerate(N) if n['name'] == 'Joint_Hand_'+q); unter = []
+        h = next((i for i, n in enumerate(N) if n['name'] in ('Joint_Hand_'+q, 'Grip_'+q)), None); unter = []
+        if h is None: continue
         def go(i): unter.append(i); [go(c) for c in N[i].get('children', [])]
         go(h); J_ = [h]+[next(i for i in unter if N[i]['name'] == k) for k in KNOCHEN[1:]]; Mi = np.linalg.inv(W[h]); IB = np.stack([np.linalg.inv(Mi@W[j]) for j in J_]).transpose(0, 2, 1).reshape(-1, 16)
         D.setdefault('skins', []).append(dict(name='Handschuh_'+q, joints=J_, inverseBindMatrices=put(IB.astype('<f4'), 'MAT4', 5126)))
@@ -136,7 +137,7 @@ def handhaut(D, B, put):
 def gelenke(D):
     """Fingergelenke des Skeletts an den neuen Handschuh setzen"""
     def go(i, s):
-        n = D['nodes'][i]; k = n['name']; s = 1 if k.startswith('Joint_') and k.endswith('_R') else -1 if k.startswith('Joint_') and k.endswith('_L') else s; q = lambda a: [0, math.sin(s*a/2), 0, math.cos(s*a/2)]
+        n = D['nodes'][i]; k = n['name']; s = 1 if k.startswith(('Joint_', 'Grip_')) and k.endswith('_R') else -1 if k.startswith(('Joint_', 'Grip_')) and k.endswith('_L') else s; q = lambda a: [0, math.sin(s*a/2), 0, math.cos(s*a/2)]
         if k in GELENK: x = GELENK[k]; n['translation'] = [float(s*x[0]), float(x[1]), float(x[2])]; n['rotation'] = q(RUHE_W[k])
         elif k.startswith('Joint_Finger_') and k.endswith('_Tip'): f = Z if '_1_' in k else F; v = f['d1']*f['l1']; n['translation'] = [float(s*v[0]), float(v[1]), float(v[2])]; n['rotation'] = q(RUHE_W[k])
         for c in n.get('children', []): go(c, s)
@@ -148,7 +149,9 @@ def freiraum(datei):
     """wie die Messung im Spiel: Abstand aller uebrigen Handteile hinter dem Handflaechenpunkt bei offener Hand, verlangt sind ueber 4 mm und mindestens 5 Teile"""
     d, b = load(datei); W = matrizen(d, {n['name']: (0, 0, 0, 1) for n in d['nodes'] if n['name'].startswith('Joint_Finger_')}); o = {}; N = d['nodes']
     for q, s in (('R', 1), ('L', -1)):
-        h = next(i for i, n in enumerate(N) if n['name'] == 'Joint_Hand_'+q); Mi = np.linalg.inv(W[h]); n_ = NORMALE*[s, 1, 1]; pm, an = [], []
+        h = next((i for i, n in enumerate(N) if n['name'] in ('Joint_Hand_'+q, 'Grip_'+q)), None)
+        if h is None: continue
+        Mi = np.linalg.inv(W[h]); n_ = NORMALE*[s, 1, 1]; pm, an = [], []
         def go(i, palm):
             palm |= N[i]['name'] == 'Palm'
             for p in d['meshes'][N[i]['mesh']]['primitives'] if 'mesh' in N[i] else []: v = acc(d, b, p['attributes']['POSITION']).astype(float); M = Mi@W[i]; (pm if palm else an).append(v@M[:3, :3].T+M[:3, 3])
