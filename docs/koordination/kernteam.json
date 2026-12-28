@@ -1108,6 +1108,18 @@
       ],
       "note": "Correct both local and global stable model picker to approved overnight forest/nature aliases; preserve frost classification, remove wrong active staged alias; exact map icon staging compatibility; root separately fixes legacy globe example",
       "updated": "2026-12-28T21:02:31+00:00"
+    },
+    {
+      "task": "E281-APPROVED-TREE-ANCHORS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs",
+        "tools/test_forest_tree_anchors.py",
+        "docs/abnahme/E281-approved-tree-anchors.md"
+      ],
+      "note": "Validate existing local authored icicle anchors and scale against actual overnight-approved tree LOD0 geometry, correct floating/clipping only as measured, no art/renderer edits",
+      "updated": "2026-12-28T21:04:07+00:00"
     }
   ],
   "acks": [
@@ -1177,5 +1189,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:03:38+00:00"
+  "reported_at": "2026-12-28T21:04:07+00:00"
 }
