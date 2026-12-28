@@ -73,7 +73,7 @@
   "dreiecke_frost": [
    2236,
    1500,
-   804
+   840
   ],
   "huelle": [
    [
@@ -104,7 +104,7 @@
   ],
   "dreiecke_frost": [
    4186,
-   2850,
+   2890,
    1536
   ],
   "huelle": [
@@ -163,8 +163,8 @@
   "ordner": "details",
   "dreiecke": [
    792,
-   384,
-   384
+   704,
+   704
   ],
   "dreiecke_frost": [
    260,
@@ -259,12 +259,12 @@
   "ordner": "details",
   "dreiecke": [
    11776,
-   4852,
-   1588
+   9140,
+   2996
   ],
   "dreiecke_frost": [
    1084,
-   720,
+   740,
    380
   ],
   "huelle": [
@@ -291,17 +291,17 @@
   "ordner": "haeuser",
   "dreiecke": [
    72632,
-   37746,
-   16296
+   43250,
+   21160
   ],
   "dreiecke_frost": [
-   10428,
-   7088,
-   4052
+   10818,
+   7358,
+   4322
   ],
   "huelle": [
    [
-    -3.67,
+    -3.71,
     -0.95,
     -4.46
    ],
@@ -311,7 +311,7 @@
     3.4
    ]
   ],
-  "anker": 82,
+  "anker": 85,
   "eiszapfen": 50,
   "ohne_collider": 0.0,
   "wege": {
@@ -320,96 +320,21 @@
    "Kaminplatz": true,
    "Bett": true
   },
-  "flimmern": [
-   [
-    "Mustard",
-    "StoneDark",
-    -3.1,
-    4.8,
-    -0.3,
-    64.8,
-    1.94
-   ],
-   [
-    "Holz2",
-    "WoodDark",
-    -0.3,
-    1.6,
-    2.1,
-    56.5,
-    3.54
-   ],
-   [
-    "Holz2",
-    "WoodDark",
-    0.6,
-    1.0,
-    2.1,
-    56.5,
-    3.54
-   ],
-   [
-    "Mustard",
-    "StoneDark",
-    -3.1,
-    4.8,
-    0.4,
-    49.4,
-    1.94
-   ],
-   [
-    "Mustard",
-    "StoneDark",
-    -3.1,
-    4.8,
-    0.3,
-    23.6,
-    1.94
-   ],
-   [
-    "Himmel",
-    "Putz_Hirnholz",
-    -2.2,
-    1.8,
-    -2.6,
-    22.3,
-    1.0
-   ],
-   [
-    "Holz2",
-    "WoodDark",
-    0.6,
-    1.9,
-    2.1,
-    21.9,
-    3.54
-   ],
-   [
-    "Holz2",
-    "WoodDark",
-    -0.3,
-    0.7,
-    2.1,
-    21.9,
-    3.54
-   ]
-  ],
+  "flimmern": [],
   "schwebend": [],
-  "fehler": [
-   "Z-Fighting 8 Stellen"
-  ]
+  "fehler": []
  },
  "huette_baecker": {
   "ordner": "haeuser",
   "dreiecke": [
    76768,
-   40380,
-   16214
+   44860,
+   20694
   ],
   "dreiecke_frost": [
-   11648,
-   7780,
-   4394
+   12078,
+   8070,
+   4676
   ],
   "huelle": [
    [
@@ -423,7 +348,7 @@
     3.213
    ]
   ],
-  "anker": 89,
+  "anker": 92,
   "eiszapfen": 51,
   "ohne_collider": 0.0,
   "wege": {
@@ -432,69 +357,21 @@
    "Kaminplatz": true,
    "Bett": true
   },
-  "flimmern": [
-   [
-    "Holz2",
-    "WoodDark",
-    -3.3,
-    1.0,
-    -0.4,
-    54.9,
-    3.54
-   ],
-   [
-    "Fels",
-    "StoneDark",
-    -4.2,
-    -0.1,
-    -2.3,
-    33.4,
-    2.72
-   ],
-   [
-    "Stone",
-    "StoneDark",
-    -5.7,
-    0.3,
-    -2.3,
-    28.6,
-    1.66
-   ],
-   [
-    "Holz2",
-    "WoodDark",
-    -3.3,
-    1.8,
-    -0.4,
-    21.3,
-    3.54
-   ],
-   [
-    "Putz",
-    "Wood",
-    -2.8,
-    0.3,
-    -2.4,
-    21.0,
-    3.0
-   ]
-  ],
+  "flimmern": [],
   "schwebend": [],
-  "fehler": [
-   "Z-Fighting 5 Stellen"
-  ]
+  "fehler": []
  },
  "huette_fischer": {
   "ordner": "haeuser",
   "dreiecke": [
    62710,
-   32826,
-   14104
+   36794,
+   18072
   ],
   "dreiecke_frost": [
-   9656,
-   6424,
-   3392
+   10086,
+   6714,
+   3674
   ],
   "huelle": [
    [
@@ -508,7 +385,7 @@
     3.71
    ]
   ],
-  "anker": 72,
+  "anker": 75,
   "eiszapfen": 44,
   "ohne_collider": 0.0067,
   "wege": {
@@ -526,13 +403,13 @@
   "ordner": "haeuser",
   "dreiecke": [
    64086,
-   32060,
-   13280
+   37756,
+   17888
   ],
   "dreiecke_frost": [
-   8532,
-   5804,
-   3220
+   8962,
+   6094,
+   3514
   ],
   "huelle": [
    [
@@ -546,7 +423,7 @@
     3.57
    ]
   ],
-  "anker": 69,
+  "anker": 72,
   "eiszapfen": 46,
   "ohne_collider": 0.0,
   "wege": {
@@ -563,13 +440,13 @@
   "ordner": "haeuser",
   "dreiecke": [
    54650,
-   33758,
-   12712
+   37918,
+   16872
   ],
   "dreiecke_frost": [
-   8068,
-   5376,
-   2954
+   8458,
+   5666,
+   3284
   ],
   "huelle": [
    [
@@ -583,7 +460,7 @@
     3.16
    ]
   ],
-  "anker": 63,
+  "anker": 66,
   "eiszapfen": 39,
   "ohne_collider": 0.0034,
   "wege": {
@@ -600,13 +477,13 @@
   "ordner": "haeuser",
   "dreiecke": [
    71712,
-   37218,
-   16768
+   44066,
+   23616
   ],
   "dreiecke_frost": [
-   9638,
-   6482,
-   3492
+   10668,
+   7172,
+   3954
   ],
   "huelle": [
    [
@@ -620,7 +497,7 @@
     3.113
    ]
   ],
-  "anker": 75,
+  "anker": 80,
   "eiszapfen": 47,
   "ohne_collider": 0.0026,
   "wege": {
@@ -706,8 +583,8 @@
    6288
   ],
   "dreiecke_frost": [
-   8764,
-   5680,
+   8804,
+   5760,
    2868
   ],
   "huelle": [
@@ -738,11 +615,11 @@
   "ordner": "nebengebaeude",
   "dreiecke": [
    27980,
-   12802,
-   3600
+   18690,
+   5008
   ],
   "dreiecke_frost": [
-   3208,
+   3228,
    2100,
    1060
   ],
@@ -773,8 +650,8 @@
   "ordner": "details",
   "dreiecke": [
    1328,
-   828,
-   348
+   956,
+   476
   ],
   "dreiecke_frost": [
    1716,
@@ -937,9 +814,9 @@
    352
   ],
   "dreiecke_frost": [
-   770,
-   570,
-   282
+   1250,
+   930,
+   426
   ],
   "huelle": [
    [
@@ -953,7 +830,7 @@
     0.125
    ]
   ],
-  "anker": 5,
+  "anker": 8,
   "eiszapfen": 0,
   "ohne_collider": 0.0,
   "wege": {},

@@ -27,7 +27,7 @@ def zaun(m):
     """Zaunfeld 2,0 m entlang X, Pfosten nur am Anfang; Reihe mit zaun_pfosten abschliessen"""
     pf(m, -1.0); z = random.Random(3)
     for y in (.30, .72): strebe(m, (-1.0, y, .05), (1.0, y, .05), .10, .06, 'Holz2', Z)
-    for i in range(7): x = -.79+i*.262; h = .96+z.uniform(-.05, .04); m.extr('Cream', [(x-.08, .05), (x+.08, .05), (x+.08, h-.10), (x, h), (x-.08, h-.10)], -.035, .012, bevel=.012, seg=1); schneefeld(m, 'Latte', (x-.075, h-.085, -.045), X, Z, Y, [(0, 0), (.15, 0), (.15, .07), (0, .07)], .11, i, .03, .012) if i % 2 == 0 else None
+    for i in range(7): x = -.79+i*.262; h = .96+z.uniform(-.05, .04); m.extr('Cream', [(x-.08, .05), (x+.08, .05), (x+.08, h-.10), (x, h), (x-.08, h-.10)], -.035, .012, bevel=.012, seg=1); schneefeld(m, 'Latte', (x-.075, h-.085, -.045), X, Z, Y, [(0, 0), (.15, 0), (.15, .07), (0, .07)], .11, i, .03, .012)
     m.K('Zaun', -1.06, 1.0, 0, 1.0, -.07, .10)
 def pf(m, x): wuerfel(m, 'Wood', (x-.075, -.55, -.03), (x+.075, 1.08, .12), .03); m.ball('Accent', (x, 1.12, .045), .085, 12, 8); haube(m, 'Pfosten', (x, 1.17, .045), .075, .07, 3)
 @detail
@@ -62,13 +62,13 @@ def bank(m):
 def holzlager(m):
     """ueberdachter Brennholzstapel"""
     for x in (-1.12, 1.12): [wuerfel(m, 'Wood', (x-.06, -.4, z-.06), (x+.06, 1.62 if z > 0 else 1.42, z+.06), .02, seg=1) for z in (-.34, .34)]; strebe(m, (x, 1.36, -.55), (x, 1.68, .58), .10, .10, 'WoodDark', X)
-    [wuerfel(m, 'WoodDark', (-1.10, .06, z-.05), (1.10, .16, z+.05), .02, seg=1) for z in (-.24, .24)]; holzstapel(m, 0, .15, 0, 10, 7, .62, .10, Z, 5); V_ = norm((0, .32, 1.13)); N = norm((0, 1.13, -.32)); O = (-1.36, 1.41, -.60); L = 1.24; m.extr('WoodDark', rect(0, 0, 2.72, L), 0, .06, O, X, V_, N, bevel=.015, seg=1); schindeln(m, add(O, mul(N, .04)), X, 2.72, V_, N, L, 'Tank', 'DachTeal', .5, .5, 7, .08); schneefeld(m, 'Dach', add(O, mul(N, .07)), X, V_, N, [(-.02, -.06), (2.74, -.06), (2.74, L), (-.02, L)], .28, 8, .1); zapfen_reihe(m, add(O, (.1, .0, 0)), add(O, (2.62, .0, 0)), 3, .24, 6); m.K('Holzlager', -1.20, 1.20, 0, 1.7, -.42, .42)
+    [wuerfel(m, 'WoodDark', (-1.10, .06, z-.05), (1.10, .16, z+.05), .02, seg=1) for z in (-.24, .24)]; holzstapel(m, 0, .15, 0, 10, 7, .62, .10, Z, 5); V_ = norm((0, .32, 1.13)); N = norm((0, 1.13, -.32)); O = (-1.36, 1.41, -.60); L = 1.24; m.extr('WoodDark', rect(0, 0, 2.72, L), 0, .06, O, X, V_, N, bevel=.015, seg=1); schindeln(m, add(O, mul(N, .04)), X, 2.72, V_, N, L, 'Tank', 'DachTeal', .5, .5, 7, .08); schneefeld(m, 'Dach', add(O, mul(N, .085)), X, V_, N, [(-.05, -.07), (2.77, -.07), (2.77, L+.05), (-.05, L+.05)], .28, 8, .06); zapfen_reihe(m, add(O, (.1, .0, 0)), add(O, (2.62, .0, 0)), 3, .24, 6); m.K('Holzlager', -1.20, 1.20, 0, 1.7, -.42, .42)
 @detail
 def hackklotz(m):
     """Hackklotz mit Beil und Scheiten"""
     stamm(m, (0, -.08, 0), (0, .50, 0), .30, 'WoodDark'); m.tube('Holz2', [(.02, .58, 0), (-.42, .98, .04)], .024, 8); D = norm((-.74, .67, .07)); U = norm(cross(D, Z)); m.extr('Steel', [(-.03, -.05), (.08, -.05), (.20, -.10), (.20, .10), (.08, .05), (-.03, .05)], -.022, .022, (.03, .575, 0), mul(U, 1 if U[1] < 0 else -1), D, norm(cross(U, D)), bevel=.008, seg=1)
-    for x, z, a in ((.62, .14, .4), (.55, -.38, 1.2), (-.52, -.42, 2.3), (-.62, .34, .2)): d = (math.cos(a), 0, math.sin(a)); stamm(m, add((x, .08, z), mul(d, -.21)), add((x, .08, z), mul(d, .21)), .09, 'Holz2')
-    m.Z('Klotz', 0, 0, .32, 0, .5); haube(m, 'Klotz', (-.08, .495, .05), (.20, .17), .12, 2); haube(m, 'Scheit', (.62, .15, .14), (.17, .07), .08, 3, norm((.92, 0, .39)))
+    for x, z, a in ((.62, .14, .4), (.55, -.38, 1.2), (-.52, -.42, 2.3), (-.62, .34, .2)): d = (math.cos(a), 0, math.sin(a)); p, q = add((x, .08, z), mul(d, -.21)), add((x, .08, z), mul(d, .21)); stamm(m, p, q, .09, 'Holz2')
+    m.Z('Klotz', 0, 0, .32, 0, .5); haube(m, 'Klotz', (-.10, .495, .11), (.13, .10), .09, 2); haube(m, 'Scheit', (.62, .15, .14), (.17, .07), .08, 3, norm((.92, 0, .39)))
 @detail
 def handkarren(m):
     """Handkarren mit Milchkannen"""
