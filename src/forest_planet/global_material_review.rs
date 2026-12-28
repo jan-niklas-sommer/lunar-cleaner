@@ -148,6 +148,7 @@ struct Shot {
     stride: f64,
     lateral: Option<DVec3>,
     lod: Option<(f64, [ChunkLod; 2])>,
+    watched: Option<(ChunkId, ChunkLod)>,
     frames: u32,
 }
 impl Shot {
@@ -161,6 +162,7 @@ impl Shot {
             stride: 0.,
             lateral: None,
             lod: None,
+            watched: None,
             frames: 1,
         }
     }
@@ -268,6 +270,50 @@ fn route(proof: &GlobalProof) -> Vec<Shot> {
     ]
 }
 
+// View the same bank at the same distance twice, arriving from opposite
+// directions. Hysteresis selects a different *real* mesh for the second
+// image. The pilot and the stream observer always travel together.
+fn distance_route() -> Vec<Shot> {
+    use ChunkLod::{Far, Mid, Near};
+    let mut shots = Vec::new();
+    for (point, uphill, metres, pitch, cell, levels, names) in [
+        (
+            DVec3::new(-0.3396751949639215, 0.9135, 0.22391630562829035),
+            DVec3::new(
+                -0.08197370647259981,
+                -0.26591886964559497,
+                0.960503756480709,
+            ),
+            120.5,
+            -0.1493,
+            8193,
+            [Near, Mid],
+            ["rise", "out-near", "descend", "back-mid", "home-near"],
+        ),
+        (
+            DVec3::new(-0.03867070963964783, 0.803076923076923, 0.5946192326499941),
+            DVec3::new(0.9128621332795689, -0.2136425726964743, 0.34790742555442333),
+            217.1,
+            -0.1392,
+            8986,
+            [Mid, Far],
+            ["climb", "out-mid", "returning", "back-far", "home-mid"],
+        ),
+    ] {
+        for (i, offset) in [-11., 0., 11., 0., -11.].into_iter().enumerate() {
+            let at = step_dir(point, uphill, metres + offset);
+            let mut s = Shot::new(names[i], at, point, pitch);
+            s.watched = Some((ChunkId(cell), levels[usize::from(matches!(i, 2 | 3))]));
+            if i < 4 {
+                s = s.walk(45, 0.25);
+                s.lateral = Some(if i < 2 { uphill } else { -uphill });
+            }
+            shots.push(s);
+        }
+    }
+    shots
+}
+
 fn pose(
     mut commands: Commands,
     mut r: ResMut<Route>,
@@ -288,6 +334,8 @@ fn pose(
                 s.stride *= f64::from(s.frames - 1) / 119.;
                 s.frames = 120;
             }
+        } else if std::env::var("FOREST_MATERIAL_GLOBE").as_deref() == Ok("distance") {
+            r.shots = distance_route();
         } else {
             // Visit the other native building families on genuine occupied plots.
             // The first home village alone does not request these LOD0 pairs.
@@ -327,7 +375,7 @@ fn pose(
             commands.entity(p.parent()).insert(Visibility::Hidden);
         }
     }
-    if meter.is_none() && r.index == 0 && r.ticks == 1 {
+    if r.index == 0 && r.ticks == 1 && r.shots[0].name == "village" {
         // The middle grass LOD exists at the initial village but is
         // outside the lens on the way to the pond. Turn to the actual clump.
         let grass = grass_target(&models, pilot.dir, "grass_a_lod1.glb");
@@ -481,9 +529,26 @@ fn capture(
             );
         }
         let id = grid.cell_for(pilot.dir).unwrap();
-        let reference = grid
-            .cell_for(r.shots.iter().find(|v| v.name == "path").unwrap().dir)
-            .unwrap();
+        let reference = if let Some((cell, wanted)) = s.watched {
+            assert_eq!(grid.cell_for(s.aim), Some(cell));
+            if r.frame == 0 {
+                let active = stream.active_request(cell).expect("resident bank").spec.lod;
+                assert_eq!(active, wanted, "unexpected level at {}", s.name);
+                println!(
+                    "GLOBE_DISTANCE {} cell={} metres={:.3} lower={:.3} level={active:?}",
+                    s.name,
+                    cell.0,
+                    crate::arc(pilot.dir, s.aim),
+                    grid.bounds(cell)
+                        .unwrap()
+                        .lower_distance_m(pilot.dir, crate::RADIUS),
+                );
+            }
+            cell
+        } else {
+            grid.cell_for(r.shots.iter().find(|v| v.name == "path").unwrap().dir)
+                .unwrap()
+        };
         let lod = stream.active_request(reference).map(|p| p.spec.lod);
         if let Some((metres, wanted)) = s.lod {
             let actual = [5152, 11424].map(|id| {
@@ -557,4 +622,47 @@ fn support_plane(mesh: &Mesh, ground: &GlobalTransform, plant: &GlobalTransform)
         }
     }
     panic!("plant pivot outside its active earth triangles")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::streaming::{ChunkGrid, StreamingSettings};
+
+    #[test]
+    fn distances_use_live_observer_and_identical_return_lenses() {
+        let config = StreamingSettings::default();
+        let grid = ChunkGrid::new(config.graph_face_side).unwrap();
+        let route = distance_route();
+        assert_eq!(route.len(), 10);
+        for (shots, threshold) in route.chunks_exact(5).zip([config.near_m, config.mid_m]) {
+            assert_eq!(shots[1].dir, shots[3].dir);
+            assert_eq!(shots[0].dir, shots[4].dir);
+            let (id, _) = shots[0].watched.unwrap();
+            let lower = |s: &Shot| {
+                grid.bounds(id)
+                    .unwrap()
+                    .lower_distance_m(s.dir, crate::RADIUS)
+            };
+            assert!(lower(&shots[0]) < threshold);
+            assert!(lower(&shots[1]) > threshold);
+            assert!(lower(&shots[1]) < threshold + config.lod_hysteresis_m);
+            assert!(lower(&shots[2]) > threshold + config.lod_hysteresis_m);
+            for s in shots {
+                assert!(s.lod.is_none(), "must not override the pilot observer");
+                assert_eq!(s.aim, shots[0].aim);
+                assert_eq!(s.pitch, shots[0].pitch);
+                assert_eq!(grid.cell_for(s.aim), Some(id));
+            }
+            for pair in shots.windows(2) {
+                let s = pair[0];
+                let end = step_dir(
+                    s.dir,
+                    s.lateral.unwrap(),
+                    s.stride * f64::from(s.frames - 1),
+                );
+                assert!(end.distance(pair[1].dir) < 1e-12);
+            }
+        }
+    }
 }
