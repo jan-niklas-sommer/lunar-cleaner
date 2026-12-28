@@ -1,0 +1,61 @@
+FLEET_PROBE id=g_klasse shot=vorher t=0.627 mode=Off active=false speed=0.00 altitude=0.00 area_m2=0.000000 rate=0.000 kwh=6.000000 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=g_klasse shot=fahrt t=1.833 mode=Off active=false speed=4.65 altitude=0.00 area_m2=0.000000 rate=0.000 kwh=5.992004 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=g_klasse shot=cockpit t=2.245 mode=Off active=false speed=1.77 altitude=0.00 area_m2=0.000000 rate=0.000 kwh=5.989141 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=g_klasse shot=zurueck t=3.451 mode=Off active=false speed=-5.86 altitude=0.00 area_m2=0.000000 rate=0.000 kwh=5.980764 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE EXIT distance_m=11.399 receipts=0 area_m2=0 frost_m2=0 balance=0.01
+FLEET_PROBE id=g_klasse shot=einstieg t=4.964 mode=Off active=false speed=0.00 altitude=0.00 area_m2=0.000000 rate=0.000 kwh=5.974912 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=g_klasse shot=garage t=5.188 mode=Off active=false speed=0.00 altitude=0.00 area_m2=0.000000 rate=0.000 kwh=5.974912 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=cessna shot=vorher t=0.625 mode=Off active=false speed=5.63 altitude=16.00 area_m2=0.000000 rate=0.000 kwh=11.988707 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=cessna shot=vorher yaw_deg=-0.00 pitch_deg=50.74 error_deg=0.020
+FLEET_PROBE id=cessna shot=front t=1.190 mode=Auto active=true speed=10.71 altitude=16.00 area_m2=28.799945 rate=96.000 kwh=11.969366 contacts=2 last_m2=9.599984 status=
+FLEET_HEAD id=cessna shot=front yaw_deg=0.00 pitch_deg=50.67 error_deg=0.000
+FLEET_PROBE id=cessna shot=arbeit t=1.854 mode=Auto active=true speed=16.00 altitude=16.00 area_m2=91.578641 rate=91.579 kwh=11.939824 contacts=2 last_m2=9.599991 status=
+FLEET_HEAD id=cessna shot=arbeit yaw_deg=0.00 pitch_deg=52.48 error_deg=0.000
+FLEET_PROBE id=cessna shot=pause t=2.438 mode=Manual active=false speed=10.89 altitude=14.78 area_m2=128.935497 rate=0.000 kwh=11.918849 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=cessna shot=pause yaw_deg=-27.97 pitch_deg=41.95 error_deg=0.000
+FLEET_PROBE id=cessna shot=manuell t=3.061 mode=Manual active=true speed=5.28 altitude=9.17 area_m2=156.846621 rate=69.778 kwh=11.895779 contacts=1 last_m2=2.120359 status=
+FLEET_HEAD id=cessna shot=manuell yaw_deg=-88.40 pitch_deg=22.20 error_deg=0.000
+FLEET_PROBE id=cessna shot=schwenk t=4.532 mode=Manual active=true speed=0.00 altitude=0.00 area_m2=167.830236 rate=1.482 kwh=11.838515 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=cessna shot=schwenk yaw_deg=77.73 pitch_deg=-0.00 error_deg=1.075
+FLEET_PROBE id=cessna shot=trocken t=6.602 mode=Manual active=true speed=0.00 altitude=0.00 area_m2=167.830236 rate=0.000 kwh=11.783886 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=cessna shot=trocken yaw_deg=77.73 pitch_deg=-0.00 error_deg=1.075
+FLEET_PROBE id=cessna shot=aus t=7.053 mode=Off active=false speed=0.00 altitude=0.00 area_m2=167.830236 rate=0.000 kwh=11.778709 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=cessna shot=aus yaw_deg=39.87 pitch_deg=-0.00 error_deg=1.075
+FLEET_PROBE id=unimog shot=vorher t=0.631 mode=Off active=false speed=0.00 altitude=0.00 area_m2=167.830236 rate=0.000 kwh=22.000000 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=unimog shot=vorher yaw_deg=-0.23 pitch_deg=-19.11 error_deg=0.000
+FLEET_PROBE id=unimog shot=front t=1.197 mode=Auto active=true speed=1.75 altitude=0.00 area_m2=221.830206 rate=180.000 kwh=21.974338 contacts=2 last_m2=17.999979 status=
+FLEET_HEAD id=unimog shot=front yaw_deg=-0.27 pitch_deg=-19.59 error_deg=0.020
+FLEET_PROBE id=unimog shot=arbeit t=1.832 mode=Auto active=true speed=4.93 altitude=0.00 area_m2=292.248943 rate=138.243 kwh=21.927759 contacts=2 last_m2=5.725346 status=
+FLEET_HEAD id=unimog shot=arbeit yaw_deg=-0.31 pitch_deg=-19.34 error_deg=0.000
+FLEET_PROBE id=unimog shot=pause t=2.442 mode=Manual active=false speed=7.98 altitude=0.00 area_m2=329.128019 rate=0.000 kwh=21.894525 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=unimog shot=pause yaw_deg=-28.30 pitch_deg=-19.88 error_deg=0.000
+FLEET_PROBE id=unimog shot=manuell t=3.070 mode=Manual active=true speed=4.84 altitude=0.00 area_m2=401.127958 rate=180.000 kwh=21.858913 contacts=1 last_m2=17.999977 status=
+FLEET_HEAD id=unimog shot=manuell yaw_deg=-90.54 pitch_deg=-28.61 error_deg=0.000
+FLEET_PROBE id=unimog shot=schwenk t=4.520 mode=Manual active=true speed=0.00 altitude=0.00 area_m2=632.353466 rate=157.373 kwh=21.758334 contacts=1 last_m2=17.999992 status=
+FLEET_HEAD id=unimog shot=schwenk yaw_deg=78.28 pitch_deg=-16.64 error_deg=0.000
+FLEET_PROBE id=unimog shot=trocken t=6.608 mode=Manual active=true speed=0.00 altitude=0.00 area_m2=667.955450 rate=0.000 kwh=21.630726 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=unimog shot=trocken yaw_deg=78.28 pitch_deg=-16.64 error_deg=0.000
+FLEET_PROBE id=unimog shot=aus t=7.041 mode=Off active=false speed=0.00 altitude=0.00 area_m2=667.955450 rate=0.000 kwh=21.619061 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=unimog shot=aus yaw_deg=42.12 pitch_deg=-13.35 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=vorher t=0.629 mode=Off active=false speed=0.00 altitude=0.00 area_m2=667.955450 rate=0.000 kwh=32.000000 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=hovercraft shot=vorher yaw_deg=-0.27 pitch_deg=-15.31 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=front t=1.192 mode=Auto active=true speed=2.76 altitude=0.00 area_m2=678.189176 rate=34.112 kwh=31.965488 contacts=1 last_m2=0.457355 status=
+FLEET_HEAD id=hovercraft shot=front yaw_deg=-0.28 pitch_deg=-15.21 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=arbeit t=1.829 mode=Auto active=true speed=7.86 altitude=0.00 area_m2=691.830719 rate=26.528 kwh=31.901796 contacts=2 last_m2=3.560526 status=
+FLEET_HEAD id=hovercraft shot=arbeit yaw_deg=-0.31 pitch_deg=-14.20 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=pause t=2.465 mode=Manual active=false speed=12.28 altitude=0.00 area_m2=723.902274 rate=0.000 kwh=31.855944 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=hovercraft shot=pause yaw_deg=34.40 pitch_deg=-16.04 error_deg=0.020
+FLEET_PROBE id=hovercraft shot=manuell t=3.060 mode=Manual active=true speed=7.52 altitude=0.00 area_m2=783.424276 rate=148.805 kwh=31.808263 contacts=1 last_m2=4.878524 status=
+FLEET_HEAD id=hovercraft shot=manuell yaw_deg=89.85 pitch_deg=-26.13 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=schwenk t=4.529 mode=Manual active=true speed=0.00 altitude=0.00 area_m2=1223.594093 rate=360.000 kwh=31.673658 contacts=1 last_m2=35.999984 status=
+FLEET_HEAD id=hovercraft shot=schwenk yaw_deg=-75.63 pitch_deg=-11.84 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=trocken t=6.603 mode=Manual active=true speed=0.00 altitude=0.00 area_m2=1311.266007 rate=0.000 kwh=31.515189 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=hovercraft shot=trocken yaw_deg=-75.63 pitch_deg=-11.84 error_deg=0.000
+FLEET_PROBE id=hovercraft shot=aus t=7.043 mode=Off active=false speed=0.00 altitude=0.00 area_m2=1311.266007 rate=0.000 kwh=31.500794 contacts=0 last_m2=0.000000 status=
+FLEET_HEAD id=hovercraft shot=aus yaw_deg=-38.38 pitch_deg=-11.21 error_deg=0.000
+FLEET_PROBE id=ufo shot=vorher t=0.628 mode=Off active=false speed=0.00 altitude=24.00 area_m2=1311.266007 rate=0.000 kwh=47.979061 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=ufo shot=arbeit t=1.927 mode=Auto active=true speed=19.52 altitude=24.00 area_m2=2086.210366 rate=774.944 kwh=47.809228 contacts=1 last_m2=5.702194 status=
+FLEET_PROBE id=ufo shot=cockpit t=3.560 mode=Manual active=false speed=35.59 altitude=24.00 area_m2=2535.053079 rate=0.000 kwh=47.633066 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=ufo shot=manuell t=5.004 mode=Manual active=true speed=43.25 altitude=24.00 area_m2=3035.053006 rate=1000.000 kwh=47.525459 contacts=1 last_m2=99.999999 status=
+FLEET_PROBE id=ufo shot=trocken t=8.351 mode=Manual active=true speed=0.00 altitude=24.00 area_m2=4974.952848 rate=0.000 kwh=47.023392 contacts=0 last_m2=0.000000 status=
+FLEET_PROBE id=ufo shot=aus t=8.966 mode=Off active=false speed=0.00 altitude=24.00 area_m2=4974.952848 rate=0.000 kwh=46.974055 contacts=0 last_m2=0.000000 status=
