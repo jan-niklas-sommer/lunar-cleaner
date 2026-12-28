@@ -18,7 +18,7 @@ pub(super) fn setup(
     mut commands: Commands,
     root: Res<AssetDirectory>,
     quality: Res<Quality>,
-    mut meshes: ResMut<Assets<Mesh>>,
+    meshes: Res<Assets<Mesh>>,
     mut materials: ResMut<Assets<Paint>>,
 ) {
     let path = root.0.join("tool_vfx/paint.wesl");
@@ -32,7 +32,9 @@ pub(super) fn setup(
     for i in 0..CAP {
         commands.spawn((
             Slot(i),
-            Mesh3d(meshes.add(Sculpt::mesh())),
+            // Creating an empty GPU mesh for a hidden slot produces a
+            // renderer warning. Upload only on the first nonempty frame.
+            Mesh3d(meshes.reserve_handle()),
             MeshMaterial3d(handle.clone()),
             Aabb::default(),
             Visibility::Hidden,
@@ -207,7 +209,9 @@ pub(super) fn draw(
         let visible = batch[slot.0].and_then(|j| {
             sculpt(&mut shape, &j);
             let aabb = shape.bounds()?;
-            let mut mesh = meshes.get_mut(&handle.0)?;
+            let mut mesh = meshes
+                .get_or_insert_with(handle.0.id(), Sculpt::mesh)
+                .expect("live effect slot owns its reserved mesh handle");
             shape.upload(&mut mesh);
             *bounds = aabb;
             Some(Visibility::Inherited)
