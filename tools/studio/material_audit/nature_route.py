@@ -3,12 +3,24 @@ import argparse
 from collections import defaultdict
 import json
 import math
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def plan(log, manifest):
+def layout_obstacles(src):
+    """Conservative bounds in metres, read only from the actual layout."""
+    for body in re.findall(r'Building\s*\{([^{}]*model:\s*"[^{}]+)\}', src):
+        fields = dict(re.findall(r"\b(x|z|xmin|xmax|zmin|zmax):\s*([-\d.]+),", body))
+        if len(fields) != 6:
+            raise ValueError(f"Unknown building bounds: {body}")
+        x, z, xmin, xmax, zmin, zmax = (float(fields[k]) for k in
+                                          ("x", "z", "xmin", "xmax", "zmin", "zmax"))
+        yield x, z, math.hypot(max(abs(xmin), abs(xmax)), max(abs(zmin), abs(zmax)))
+
+
+def plan(log, manifest, buildings=()):
     sites = defaultdict(list)
     obstacles = []
     for row in sorted(log.splitlines()):
@@ -24,7 +36,7 @@ def plan(log, manifest):
         raise ValueError(f"Unmatched plant sites {sites.keys() ^ manifest.keys()}")
     for i, (stem, members) in enumerate(sorted(sites.items())):
         # Prefer open sightlines away from the edge. The proximity score
-        # does not detect occlusion by terrain, props or buildings.
+        # does not detect all occlusion by terrain, props or buildings.
         # The renderer still chooses the LOD of each placed instance.
         def options():
             for size, x, z, tree, height, radius in sorted(members, reverse=True)[:10]:
@@ -47,6 +59,10 @@ def plan(log, manifest):
                     if max(abs(ex), abs(ez)) > 136:
                         continue
                     cost = -size + max(abs(x), abs(z))*0.003
+                    for a, b, r in buildings:
+                        t = min(distances[-1], max(0, dx*(a-x) + dz*(b-z)))
+                        gap = math.hypot(a-x-dx*t, b-z-dz*t) - r
+                        cost += max(0, 0.6-gap)*20
                     for a,b,r,h in nearby:
                         t = dx*a + dz*b
                         side = abs(dx*b - dz*a)
@@ -71,6 +87,11 @@ if __name__ == "__main__":
     p.add_argument("out", type=Path)
     a = p.parse_args()
     models = ROOT / "art/claude-cozy/nature/manifest.json"
-    lines = plan(a.log.read_text(encoding="utf-8-sig"), json.loads(models.read_text(encoding="utf8"))["modelle"])
+    layout = (ROOT / "src/forest_planet/preview_layout.rs").read_text(encoding="utf8")
+    buildings = list(layout_obstacles(layout))
+    if not buildings:
+        raise ValueError("Missing village bounds")
+    lines = plan(a.log.read_text(encoding="utf-8-sig"),
+                 json.loads(models.read_text(encoding="utf8"))["modelle"], buildings)
     with a.out.open("w", encoding="utf8", newline="") as out:
         print(a.route.read_text(encoding="utf-8-sig").strip(), *lines, sep="\n", file=out)
