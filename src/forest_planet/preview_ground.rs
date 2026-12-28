@@ -1434,16 +1434,41 @@ fn bevel_contour(
         if coarse_edge(p) {
             return base;
         }
-        // Smooth continuous shared point-height derivative, not a separate
-        // normal per triangle. Use one-sided derivatives at support seams.
-        let e = 0.004;
-        let dx = position_at(p + Vec2::X * e) - position_at(p - Vec2::X * e);
-        let dz = position_at(p + Vec2::Y * e) - position_at(p - Vec2::Y * e);
-        let mut n = dz.cross(dx).normalize_or_zero();
-        if n.dot(base) < 0. {
-            n = -n;
+        // Snow diffuses directional light strongly. Shade the unchanged,
+        // exact opaque shell with a wider point-height derivative on the
+        // *shared* canonical field, not the steep individual bevel faces.
+        // This is only a cosmetic normal: position_at and the covered/clear
+        // topology are untouched. Sampling on both sides of a refined seam
+        // gives identical gradients instead of a one-sided tile derivative.
+        let e = 0.018;
+        let dh = |axis: Vec2| {
+            SNOW_DEPTH_M
+                * (field.point_height(patch, p + axis * e)
+                    - field.point_height(patch, p - axis * e))
+                / (2. * e)
+        };
+        let gradient = Vec3::new(dh(Vec2::X), 0., dh(Vec2::Y));
+        let tangent = gradient - base * gradient.dot(base);
+        // Fade only the shading gradient into the unrefined coarse border,
+        // where the actual vertex normal must match the untouched shell.
+        let q = p - min;
+        let distances = [q.x, STEP_M - q.x, q.y, STEP_M - q.y];
+        let mut fade = 1f32;
+        for (is_coarse, distance) in cell.edges.into_iter().zip(distances) {
+            if is_coarse {
+                fade = fade.min(smooth(0., 0.035, distance));
+            }
         }
-        if n == Vec3::ZERO { base } else { n }
+        // Limit the lighting tilt to atan(.30) = 16.7 degrees relative to
+        // the earth normal while retaining relief. This avoids near-black
+        // shoulders and thin specular facets at a 15 cm deep tiny contour.
+        let tilt = (tangent * (0.38 * fade)).clamp_length_max(0.30);
+        let n = (base - tilt).normalize_or_zero();
+        if n.is_finite() && n != Vec3::ZERO {
+            n
+        } else {
+            base
+        }
     };
     // Weld identical chart positions inside a cell: one exact height,
     // position, and smooth lighting normal shared by every incident face.
@@ -2336,8 +2361,18 @@ mod tests {
             let geometry = cells[&key].build(&patch, &field).unwrap();
             assert!((uv_triangle_area(&geometry) - geometry.covered_planar_m2).abs() < 2e-6);
             let (hanging, gap) = assert_conformed_depth(&geometry);
+            let base = Vec3::new(-slope, 1., 0.).normalize();
+            let mut min_dot = 1f32;
+            for n in geometry.normals.iter().copied().map(Vec3::from_array) {
+                assert!(n.is_finite() && (n.length() - 1.).abs() < 1e-5);
+                min_dot = min_dot.min(n.dot(base));
+            }
+            // No matte shoulder can tilt more than the stated cosmetic cap;
+            // the gradient must still give the bevel some shading relief.
+            assert!(min_dot >= 1. / (1f32 + 0.30 * 0.30).sqrt() - 1e-5);
+            assert!(min_dot < 0.9995, "bevel shading was flattened entirely");
             println!(
-                "FOREST_LOCAL_CONFORM slope={slope:.3} hanging={hanging} max_gap_m={gap:.9} covered={:.8}",
+                "FOREST_LOCAL_CONFORM slope={slope:.3} hanging={hanging} max_gap_m={gap:.9} min_normal_dot={min_dot:.6} covered={:.8}",
                 geometry.covered_planar_m2
             );
         }
