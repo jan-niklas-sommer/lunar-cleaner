@@ -1,0 +1,993 @@
+//! E249 CPU transport contract for ForestSurfaceV1. The existing net Transport
+//! moves complete binary WebSocket messages over TCP; this module is the
+//! bounded versioned payload to pass to `Transport::send` / decode on Message.
+//! It does not open a production socket, authenticate invitations, replace
+//! legacy protocol, authorize player reach, or pay economy receipts.
+//!
+//! Host connection handling MUST supply the authenticated SessionBinding
+//! (stable peer and fresh session assigned by host); a guest's header never
+//! grants those credentials. Only the trusted host connection may supply host
+//! packets. A guest reports an aim intent, never a thaw radius/area/equipment.
+use super::{
+    replica::{
+        AuthorizedThaw, CommandId, FrostGuest, FrostHost, REPLICA_VERSION, Replay, ReplicaDelta,
+        ReplicaError, ReplicaSnapshot, WorldIdentity,
+    },
+    thaw::{FrostSnapshot, FrostSurface, FrostTileSnapshot, FrostTileState},
+};
+use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
+use std::fmt;
+
+pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
+pub const FOREST_WIRE_VERSION: u32 = 1;
+/// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
+/// Includes this header; not a claim that the final whole-world snapshot fits.
+pub const MAX_FOREST_WIRE_BYTES: usize = 64 << 20;
+pub const MAX_GUEST_WIRE_BYTES: usize = 256;
+const MAX_SNAPSHOT_TILES: usize = 1_000_000;
+const MAX_DELTA_TILES: usize = 400_000;
+const MAX_PEERS: usize = 64;
+const HEADER_LEN: usize = 8 + 4 + 1 + 3 + 8 + 8 + 8 + 8 + 4;
+const GUEST_ROLE: u8 = 1;
+const HOST_ROLE: u8 = 2;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SessionBinding {
+    pub world: WorldIdentity,
+    pub peer: u64,
+    pub session: u64,
+}
+impl SessionBinding {
+    pub fn new(world: WorldIdentity, peer: u64, session: u64) -> Result<Self, WireError> {
+        let binding = Self {
+            world,
+            peer,
+            session,
+        };
+        binding.validate()?;
+        Ok(binding)
+    }
+    fn validate(self) -> Result<(), WireError> {
+        if self.world.epoch == 0 || self.world.profile == 0 {
+            return Err(WireError::ForeignWorld);
+        }
+        if self.peer == 0 || self.session == 0 {
+            return Err(WireError::ForeignSession);
+        }
+        Ok(())
+    }
+    fn ensure_expected(self, expected: Self) -> Result<(), WireError> {
+        expected.validate()?;
+        if self.world != expected.world {
+            return Err(WireError::ForeignWorld);
+        }
+        if self.peer != expected.peer || self.session != expected.session {
+            return Err(WireError::ForeignSession);
+        }
+        Ok(())
+    }
+}
+
+/// The wire contains direction and client sequence only. A direction is an
+/// intent/hint, NOT evidence of a valid contact, reach, equipped tool or heat.
+/// The host must independently check actual player pose/line of sight/reach,
+/// cooldown and current equipped profile, and may replace/reject the hint.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GuestHeatIntent {
+    pub sequence: u64,
+    pub target_direction: [f64; 3],
+}
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum GuestRequest {
+    Heat(GuestHeatIntent),
+    /// Highest contiguous authoritative sequence already applied locally.
+    Resume {
+        after_sequence: u64,
+    },
+}
+
+/// Every payload is addressed to the header's current guest session, even a
+/// Delta for a different peer's host-authorized command. Ack only acknowledges
+/// a duplicate frontier; it cannot be converted into a fresh AreaReceipt.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum HostPacket {
+    /// First trusted packet after native connection authentication; assigns
+    /// the binding and carries the current exact snapshot for join/rejoin.
+    Welcome(ReplicaSnapshot),
+    Snapshot(ReplicaSnapshot),
+    Delta(ReplicaDelta),
+    Ack {
+        accepted_through: u64,
+        host_sequence: u64,
+    },
+    ReplayComplete {
+        host_sequence: u64,
+    },
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum WireError {
+    ForeignProtocol,
+    WrongVersion { received: u32 },
+    WrongDirection,
+    ForeignWorld,
+    ForeignSession,
+    Oversize,
+    Malformed(String),
+    UnexpectedPacket,
+    HostAuthorization(String),
+    Replica(ReplicaError),
+}
+impl From<ReplicaError> for WireError {
+    fn from(e: ReplicaError) -> Self {
+        Self::Replica(e)
+    }
+}
+impl fmt::Display for WireError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Forest wire {self:?}")
+    }
+}
+impl std::error::Error for WireError {}
+
+fn malformed(s: impl Into<String>) -> WireError {
+    WireError::Malformed(s.into())
+}
+fn unit_direction(direction: DVec3) -> bool {
+    direction.is_finite() && (direction.length_squared() - 1.0).abs() <= 1e-6
+}
+fn validate_guest(request: &GuestRequest) -> Result<(), WireError> {
+    match request {
+        GuestRequest::Heat(intent) => {
+            if intent.sequence == 0 || !unit_direction(DVec3::from_array(intent.target_direction)) {
+                return Err(malformed("invalid guest heat sequence/target direction"));
+            }
+        }
+        GuestRequest::Resume { .. } => {} // Future/missing sequence checked by FrostHost::replay_after.
+    }
+    Ok(())
+}
+
+/// Trusted host-only grant. Never Serialize or Deserialize; the adapter cannot
+/// turn arbitrary guest bytes into these fields. A verified missed contact can
+/// grant radius/budget zero to advance the command frontier without payout.
+#[derive(Clone, Copy, Debug)]
+pub struct HostHeatGrant {
+    pub center: DVec3,
+    pub radius_m: f64,
+    pub budget_m2: f64,
+}
+
+/// Only the trusted decode path creates this value. The claimed header has
+/// already matched the expected authenticated connection/session, and the
+/// guest payload has been structurally checked. Replica still owns its actual
+/// persisted sequence frontier and exactly-once receipt semantics.
+#[derive(Clone, Copy, Debug)]
+pub struct VerifiedGuestRequest {
+    binding: SessionBinding,
+    request: GuestRequest,
+}
+impl VerifiedGuestRequest {
+    pub fn binding(&self) -> SessionBinding {
+        self.binding
+    }
+    pub fn request(&self) -> &GuestRequest {
+        &self.request
+    }
+    /// Caller supplies a read-only host authorization closure. It must derive
+    /// all heat values from the authoritative equipped profile + real reach/
+    /// pose/cadence. Do not spend heat, advance cooldown or award anything in
+    /// this closure: FrostHost may return Duplicate or CommandGap; commit
+    /// host-side gameplay effects only after HostResult::Accepted.
+    pub fn authorize_heat(
+        self,
+        derive: impl FnOnce(SessionBinding, GuestHeatIntent) -> Result<HostHeatGrant, String>,
+    ) -> Result<AuthorizedThaw, WireError> {
+        let GuestRequest::Heat(intent) = self.request else {
+            return Err(WireError::UnexpectedPacket);
+        };
+        let grant = derive(self.binding, intent).map_err(WireError::HostAuthorization)?;
+        if !unit_direction(grant.center)
+            || !grant.radius_m.is_finite()
+            || grant.radius_m < 0.0
+            || !grant.budget_m2.is_finite()
+            || grant.budget_m2 < 0.0
+        {
+            return Err(WireError::HostAuthorization(
+                "non-finite or invalid trusted heat grant".into(),
+            ));
+        }
+        Ok(AuthorizedThaw {
+            world: self.binding.world,
+            id: CommandId {
+                peer: self.binding.peer,
+                session: self.binding.session,
+                sequence: intent.sequence,
+            },
+            center: grant.center,
+            radius_m: grant.radius_m,
+            budget_m2: grant.budget_m2,
+        })
+    }
+}
+
+fn check_tiles(tiles: &[FrostTileSnapshot], limit: usize) -> Result<(), WireError> {
+    if tiles.len() > limit {
+        return Err(WireError::Oversize);
+    }
+    // Conservative bound before cloning / postcard allocation. Varint field
+    // overhead of each tile is at most 24, plus scalar values and base packet.
+    let estimated = tiles
+        .iter()
+        .try_fold(4096usize, |sum, t| {
+            let raw = match &t.state {
+                FrostTileState::Clear => 0,
+                FrostTileState::Mixed(v) => v.len(),
+            };
+            sum.checked_add(24)?.checked_add(raw)
+        })
+        .ok_or(WireError::Oversize)?;
+    if estimated > MAX_FOREST_WIRE_BYTES - HEADER_LEN {
+        return Err(WireError::Oversize);
+    }
+    Ok(())
+}
+fn verify_snapshot_binding(
+    snapshot: &ReplicaSnapshot,
+    binding: SessionBinding,
+) -> Result<(), WireError> {
+    if snapshot.world != binding.world || snapshot.version != REPLICA_VERSION {
+        return Err(WireError::ForeignWorld);
+    }
+    if snapshot.peers.len() > MAX_PEERS {
+        return Err(WireError::Oversize);
+    }
+    if !snapshot
+        .peers
+        .iter()
+        .any(|p| p.peer == binding.peer && p.session == binding.session)
+    {
+        return Err(WireError::ForeignSession);
+    }
+    Ok(())
+}
+fn verify_host(packet: &HostPacket, binding: SessionBinding) -> Result<(), WireError> {
+    match packet {
+        HostPacket::Welcome(snapshot) | HostPacket::Snapshot(snapshot) => {
+            verify_snapshot_binding(snapshot, binding)?;
+            check_tiles(&snapshot.frost.tiles, MAX_SNAPSHOT_TILES)?;
+            // Actual replica validation checks canonical peer frontiers, tile
+            // structure/schema, geometry and authoritative area consistency.
+            let _ = FrostGuest::join(snapshot.clone())?;
+        }
+        HostPacket::Delta(delta) => {
+            if delta.world != binding.world || delta.version != REPLICA_VERSION {
+                return Err(WireError::ForeignWorld);
+            }
+            if delta.sequence == 0
+                || delta.accepted.peer == 0
+                || delta.accepted.session == 0
+                || delta.accepted.sequence == 0
+                || delta.accepted.sequence > delta.sequence
+            {
+                return Err(malformed("invalid host delta sequence or command ID"));
+            }
+            check_tiles(&delta.frost.changed_tiles, MAX_DELTA_TILES)?;
+            // Validate shape/schema/canonical ordering using the real frost
+            // decoder, independent of the receiving guest's current state.
+            // Delta amount vs *prior* guest ledger and sequence is still
+            // checked by FrostGuest::apply; this check cannot mint receipts.
+            let surface = FrostSurface::from_snapshot(FrostSnapshot {
+                version: delta.frost.version,
+                radius_m: delta.frost.radius_m,
+                face_resolution: delta.frost.face_resolution,
+                tiles: delta.frost.changed_tiles.clone(),
+            })
+            .map_err(malformed)?;
+            let delta_area = delta.frost.newly_thawed_m2;
+            let total_area = delta.authoritative_area_m2;
+            let edge = u64::from(surface.tile_edge());
+            let max_changed = delta.frost.changed_tiles.len() as u64 * edge * edge;
+            // Changed snapshots are cumulative states of their tiles. New
+            // receipt area cannot exceed all thaw represented there, and the
+            // global thaw ledger must include at least that local total. A
+            // malicious or corrupted numeric field cannot advertise more
+            // area than its tiles even before the guest sequence check.
+            let represented = surface.thawed_area_m2();
+            let cell_edge = 2.0 * surface.radius_m() / f64::from(surface.face_resolution());
+            let changed_area_cap = (delta.frost.changed_cells as f64) * cell_edge * cell_edge;
+            let tolerance = (represented.abs() * 2e-12).max(1e-10);
+            if !delta_area.is_finite()
+                || delta_area < 0.0
+                || !total_area.is_finite()
+                || total_area < delta_area
+                || total_area > surface.total_area_m2() * (1.0 + 1e-8)
+                || (delta_area == 0.0) != delta.frost.changed_tiles.is_empty()
+                || (delta.frost.changed_cells == 0) != delta.frost.changed_tiles.is_empty()
+                || delta.frost.changed_cells > max_changed
+                || !represented.is_finite()
+                || delta_area > represented + tolerance
+                || total_area + tolerance < represented
+                || delta_area > changed_area_cap + tolerance
+            {
+                return Err(malformed(
+                    "inconsistent host delta area or changed-cell count",
+                ));
+            }
+        }
+        HostPacket::Ack {
+            accepted_through,
+            host_sequence,
+        } => {
+            if *accepted_through == 0 || accepted_through > host_sequence {
+                return Err(malformed("invalid duplicate acknowledgement frontier"));
+            }
+        }
+        HostPacket::ReplayComplete { .. } => {}
+    }
+    Ok(())
+}
+
+/// Fixed unencoded identity/version header, like the existing sync protocol;
+/// body is canonical postcard. Existing Transport supplies message boundaries,
+/// fragmentation, timeouts and authentication. No extra production TCP frame.
+fn frame<T: Serialize>(
+    binding: SessionBinding,
+    role: u8,
+    message: &T,
+) -> Result<Vec<u8>, WireError> {
+    binding.validate()?;
+    let body =
+        postcard::to_stdvec(message).map_err(|e| malformed(format!("postcard encode: {e}")))?;
+    let limit = if role == GUEST_ROLE {
+        MAX_GUEST_WIRE_BYTES
+    } else {
+        MAX_FOREST_WIRE_BYTES
+    };
+    if body.len() > limit - HEADER_LEN {
+        return Err(WireError::Oversize);
+    }
+    let mut bytes = Vec::with_capacity(HEADER_LEN + body.len());
+    bytes.extend(FOREST_WIRE_MAGIC);
+    bytes.extend(FOREST_WIRE_VERSION.to_le_bytes());
+    bytes.push(role);
+    bytes.extend([0u8; 3]);
+    bytes.extend(binding.world.epoch.to_le_bytes());
+    bytes.extend(binding.world.profile.to_le_bytes());
+    bytes.extend(binding.peer.to_le_bytes());
+    bytes.extend(binding.session.to_le_bytes());
+    bytes.extend((body.len() as u32).to_le_bytes());
+    bytes.extend(body);
+    Ok(bytes)
+}
+
+fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireError> {
+    let limit = if role == GUEST_ROLE {
+        MAX_GUEST_WIRE_BYTES
+    } else {
+        MAX_FOREST_WIRE_BYTES
+    };
+    if bytes.len() > limit {
+        return Err(WireError::Oversize);
+    }
+    if bytes.len() < HEADER_LEN {
+        return Err(malformed("truncated Forest wire header"));
+    }
+    if bytes[..8] != FOREST_WIRE_MAGIC {
+        return Err(WireError::ForeignProtocol);
+    }
+    let version = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    if version != FOREST_WIRE_VERSION {
+        return Err(WireError::WrongVersion { received: version });
+    }
+    if bytes[12] != role {
+        return Err(WireError::WrongDirection);
+    }
+    if bytes[13..16] != [0; 3] {
+        return Err(malformed("nonzero Forest wire reserved header flags"));
+    }
+    let binding = SessionBinding::new(
+        WorldIdentity {
+            epoch: u64::from_le_bytes(bytes[16..24].try_into().unwrap()),
+            profile: u64::from_le_bytes(bytes[24..32].try_into().unwrap()),
+        },
+        u64::from_le_bytes(bytes[32..40].try_into().unwrap()),
+        u64::from_le_bytes(bytes[40..48].try_into().unwrap()),
+    )?;
+    let length = u32::from_le_bytes(bytes[48..52].try_into().unwrap()) as usize;
+    if length > limit - HEADER_LEN {
+        return Err(WireError::Oversize);
+    }
+    if length != bytes.len() - HEADER_LEN {
+        return Err(malformed("Forest wire body length mismatch"));
+    }
+    Ok((binding, &bytes[HEADER_LEN..]))
+}
+fn body_decode<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, WireError> {
+    let (message, tail) =
+        postcard::take_from_bytes(bytes).map_err(|e| malformed(format!("postcard decode: {e}")))?;
+    if !tail.is_empty() {
+        return Err(malformed("trailing bytes in Forest wire body"));
+    }
+    Ok(message)
+}
+pub fn encode_guest(binding: SessionBinding, request: &GuestRequest) -> Result<Vec<u8>, WireError> {
+    validate_guest(request)?;
+    frame(binding, GUEST_ROLE, request)
+}
+pub fn decode_guest(
+    expected: SessionBinding,
+    bytes: &[u8],
+) -> Result<VerifiedGuestRequest, WireError> {
+    let (binding, body) = parse_header(bytes, GUEST_ROLE)?;
+    // Reject foreign world/session before any body decoding/allocations.
+    binding.ensure_expected(expected)?;
+    let request = body_decode(body)?;
+    validate_guest(&request)?;
+    Ok(VerifiedGuestRequest { binding, request })
+}
+pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u8>, WireError> {
+    binding.validate()?;
+    verify_host(packet, binding)?;
+    frame(binding, HOST_ROLE, packet)
+}
+pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket, WireError> {
+    let (binding, body) = parse_header(bytes, HOST_ROLE)?;
+    binding.ensure_expected(expected)?;
+    let packet = body_decode(body)?;
+    verify_host(&packet, binding)?;
+    Ok(packet)
+}
+/// Use exclusively on the already authenticated trusted host connection's
+/// first binary message, when the fresh peer/session assignment is unknown.
+/// Expected world still comes from the explicit join metadata. Once returned,
+/// use decode_host(expected binding) for all subsequent native traffic.
+pub fn decode_welcome(
+    expected_world: WorldIdentity,
+    bytes: &[u8],
+) -> Result<(SessionBinding, ReplicaSnapshot), WireError> {
+    let (binding, body) = parse_header(bytes, HOST_ROLE)?;
+    if binding.world != expected_world {
+        return Err(WireError::ForeignWorld);
+    }
+    let packet = body_decode(body)?;
+    verify_host(&packet, binding)?;
+    let HostPacket::Welcome(snapshot) = packet else {
+        return Err(WireError::UnexpectedPacket);
+    };
+    Ok((binding, snapshot))
+}
+
+/// Host should call authorize_session(peer,session) on the trusted connection
+/// first. This helper proves the new binding is in that snapshot; guest does
+/// not get to claim/advance a session via wire input.
+pub fn welcome_packet(host: &FrostHost, binding: SessionBinding) -> Result<HostPacket, WireError> {
+    binding.validate()?;
+    let snapshot = host.snapshot();
+    verify_snapshot_binding(&snapshot, binding)?;
+    Ok(HostPacket::Welcome(snapshot))
+}
+/// Recover from a verified guest Resume. Existing replica history is the sole
+/// replay source and snapshot fallback; no new heat or AreaReceipt is issued.
+/// The packet batch is bounded by the existing history window, or one bounded
+/// snapshot, followed by ReplayComplete (even on no missing updates).
+pub fn recovery_packets(
+    host: &FrostHost,
+    binding: SessionBinding,
+    after_sequence: u64,
+) -> Result<Vec<HostPacket>, WireError> {
+    binding.validate()?;
+    // Snapshot once only on explicit recovery; verifies current binding even
+    // on an empty history. No clone is done for normal incoming heat commands.
+    let snapshot = host.snapshot();
+    verify_snapshot_binding(&snapshot, binding)?;
+    let mut packets = match host.replay_after(after_sequence)? {
+        Replay::Deltas(deltas) => deltas
+            .into_iter()
+            .map(|p| HostPacket::Delta((*p).clone()))
+            .collect::<Vec<_>>(),
+        Replay::SnapshotRequired => vec![HostPacket::Snapshot(snapshot)],
+    };
+    packets.push(HostPacket::ReplayComplete {
+        host_sequence: host.sequence(),
+    });
+    Ok(packets)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{
+        replica::{AreaReceipt, GuestResult, HostResult},
+        thaw::FINE_FACE_RESOLUTION,
+    };
+    use super::*;
+    use std::{
+        net::{Ipv4Addr, TcpListener, TcpStream},
+        thread,
+        time::{Duration, Instant},
+    };
+    use tungstenite::{Message, WebSocket};
+
+    const WORLD: WorldIdentity = WorldIdentity {
+        epoch: 11,
+        profile: 72,
+    };
+    const PEER: u64 = 2;
+    fn binding(session: u64) -> SessionBinding {
+        SessionBinding::new(WORLD, PEER, session).unwrap()
+    }
+    fn host() -> FrostHost {
+        let mut h = FrostHost::new(
+            WORLD,
+            FrostSurface::new(2000.0, FINE_FACE_RESOLUTION).unwrap(),
+        )
+        .unwrap();
+        h.authorize_session(1, 1).unwrap();
+        h.authorize_session(PEER, 1).unwrap();
+        h
+    }
+    fn intent(sequence: u64, target: DVec3) -> GuestRequest {
+        GuestRequest::Heat(GuestHeatIntent {
+            sequence,
+            target_direction: target.to_array(),
+        })
+    }
+    fn authorized(binding: SessionBinding, request: GuestRequest, center: DVec3) -> AuthorizedThaw {
+        let bytes = encode_guest(binding, &request).unwrap();
+        decode_guest(binding, &bytes)
+            .unwrap()
+            .authorize_heat(|_, _| {
+                Ok(HostHeatGrant {
+                    center,
+                    radius_m: (0.01 / std::f64::consts::PI).sqrt(),
+                    budget_m2: 0.01,
+                })
+            })
+            .unwrap()
+    }
+    fn apply(host: &mut FrostHost, command: AuthorizedThaw) -> (HostPacket, f64) {
+        let HostResult::Accepted { delta, receipt } = host.apply(command).unwrap() else {
+            panic!("expected new host command")
+        };
+        (
+            HostPacket::Delta((*delta).clone()),
+            receipt.map_or(0.0, AreaReceipt::into_area_m2),
+        )
+    }
+    fn send(ws: &mut WebSocket<TcpStream>, bytes: Vec<u8>) {
+        ws.send(Message::Binary(bytes.into())).unwrap();
+    }
+    fn recv(ws: &mut WebSocket<TcpStream>) -> Vec<u8> {
+        match ws.read().unwrap() {
+            Message::Binary(bytes) => bytes.to_vec(),
+            other => panic!("expected binary message, got {other:?}"),
+        }
+    }
+    fn stream_timeouts(stream: &TcpStream) {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+    }
+    fn accept_local(listener: &TcpListener) -> WebSocket<TcpStream> {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match listener.accept() {
+                Ok((stream, address)) => {
+                    assert!(address.ip().is_loopback());
+                    stream.set_nonblocking(false).unwrap();
+                    stream_timeouts(&stream);
+                    return tungstenite::accept(stream).unwrap();
+                }
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                Err(e) => panic!("loopback accept: {e}"),
+            }
+        }
+    }
+    fn connect_local(addr: std::net::SocketAddr) -> WebSocket<TcpStream> {
+        assert!(addr.ip().is_loopback());
+        let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).unwrap();
+        stream_timeouts(&stream);
+        tungstenite::client(format!("ws://{addr}/"), stream)
+            .unwrap()
+            .0
+    }
+
+    #[test]
+    fn actual_loopback_websocket_rejoin_sessions_and_duplicate_no_payout() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let mut h = host();
+            let s1 = binding(1);
+            let mut ws = accept_local(&listener);
+            send(
+                &mut ws,
+                encode_host(s1, &welcome_packet(&h, s1).unwrap()).unwrap(),
+            );
+            let first = decode_guest(s1, &recv(&mut ws)).unwrap();
+            // Test host fixture's equipped breath and actual contact at X;
+            // client's non-authoritative hint cannot prescribe a different
+            // area/radius, and the grant originates entirely on this side.
+            let cmd = first
+                .authorize_heat(|peer, hint| {
+                    assert_eq!(peer, s1);
+                    assert_eq!(hint.sequence, 1);
+                    Ok(HostHeatGrant {
+                        center: DVec3::X,
+                        radius_m: (0.01 / std::f64::consts::PI).sqrt(),
+                        budget_m2: 0.01,
+                    })
+                })
+                .unwrap();
+            let (delta, first_paid) = apply(&mut h, cmd);
+            assert!((0.0099..=0.01).contains(&first_paid));
+            send(&mut ws, encode_host(s1, &delta).unwrap());
+            let duplicate = decode_guest(s1, &recv(&mut ws))
+                .unwrap()
+                .authorize_heat(|_, _| {
+                    Ok(HostHeatGrant {
+                        center: DVec3::X,
+                        radius_m: (0.01 / std::f64::consts::PI).sqrt(),
+                        budget_m2: 0.01,
+                    })
+                })
+                .unwrap();
+            assert!(matches!(
+                h.apply(duplicate),
+                Ok(HostResult::Duplicate {
+                    accepted_through: 1
+                })
+            ));
+            assert_eq!(h.area_m2(), first_paid);
+            send(
+                &mut ws,
+                encode_host(
+                    s1,
+                    &HostPacket::Ack {
+                        accepted_through: 1,
+                        host_sequence: h.sequence(),
+                    },
+                )
+                .unwrap(),
+            );
+            // End first real connection. Host works while guest is absent.
+            drop(ws);
+            let local = AuthorizedThaw {
+                world: WORLD,
+                id: CommandId {
+                    peer: 1,
+                    session: 1,
+                    sequence: 1,
+                },
+                center: DVec3::Y,
+                radius_m: (0.01 / std::f64::consts::PI).sqrt(),
+                budget_m2: 0.01,
+            };
+            let (_, local_paid) = apply(&mut h, local);
+            assert!((0.0099..=0.01).contains(&local_paid));
+            h.authorize_session(PEER, 2).unwrap();
+            let s2 = binding(2);
+            let mut ws = accept_local(&listener);
+            send(
+                &mut ws,
+                encode_host(s2, &welcome_packet(&h, s2).unwrap()).unwrap(),
+            );
+            // Stale first-session bytes on this genuinely new connection fail
+            // before host authorization can even run again.
+            assert_eq!(
+                decode_guest(s2, &recv(&mut ws)).unwrap_err(),
+                WireError::ForeignSession
+            );
+            let resume = decode_guest(s2, &recv(&mut ws)).unwrap();
+            let GuestRequest::Resume { after_sequence } = *resume.request() else {
+                panic!("resume expected")
+            };
+            for packet in recovery_packets(&h, s2, after_sequence).unwrap() {
+                send(&mut ws, encode_host(s2, &packet).unwrap());
+            }
+            let next = decode_guest(s2, &recv(&mut ws))
+                .unwrap()
+                .authorize_heat(|_, _| {
+                    Ok(HostHeatGrant {
+                        center: DVec3::Z,
+                        radius_m: (0.01 / std::f64::consts::PI).sqrt(),
+                        budget_m2: 0.01,
+                    })
+                })
+                .unwrap();
+            let (delta, next_paid) = apply(&mut h, next);
+            assert!((0.0099..=0.01).contains(&next_paid));
+            send(&mut ws, encode_host(s2, &delta).unwrap());
+            let paid = first_paid + local_paid + next_paid;
+            assert_eq!(paid.to_bits(), h.area_m2().to_bits());
+            (h.snapshot(), paid)
+        });
+        let mut ws = connect_local(address);
+        let (s1, snapshot) = decode_welcome(WORLD, &recv(&mut ws)).unwrap();
+        assert_eq!(s1, binding(1));
+        let mut guest = FrostGuest::join(snapshot).unwrap();
+        let initial = encode_guest(s1, &intent(1, DVec3::NEG_Z)).unwrap(); // host replaces aim hint in fixture
+        send(&mut ws, initial.clone());
+        let HostPacket::Delta(delta) = decode_host(s1, &recv(&mut ws)).unwrap() else {
+            panic!("delta expected")
+        };
+        assert_eq!(guest.apply(&delta).unwrap(), GuestResult::Applied);
+        assert_eq!(guest.sequence(), 1);
+        send(&mut ws, initial.clone());
+        assert_eq!(
+            decode_host(s1, &recv(&mut ws)).unwrap(),
+            HostPacket::Ack {
+                accepted_through: 1,
+                host_sequence: 1
+            }
+        );
+        drop(ws);
+        let before = guest.sequence();
+        let mut ws = connect_local(address);
+        let (s2, snapshot) = decode_welcome(WORLD, &recv(&mut ws)).unwrap();
+        assert_eq!(s2, binding(2));
+        guest.resync(snapshot).unwrap();
+        assert_eq!(guest.sequence(), 2);
+        send(&mut ws, initial);
+        send(
+            &mut ws,
+            encode_guest(
+                s2,
+                &GuestRequest::Resume {
+                    after_sequence: before,
+                },
+            )
+            .unwrap(),
+        );
+        let HostPacket::Delta(replay) = decode_host(s2, &recv(&mut ws)).unwrap() else {
+            panic!("history delta expected")
+        };
+        assert_eq!(replay.sequence, 2);
+        assert_eq!(guest.apply(&replay).unwrap(), GuestResult::Duplicate);
+        assert_eq!(
+            decode_host(s2, &recv(&mut ws)).unwrap(),
+            HostPacket::ReplayComplete { host_sequence: 2 }
+        );
+        send(&mut ws, encode_guest(s2, &intent(1, DVec3::Z)).unwrap());
+        let HostPacket::Delta(delta) = decode_host(s2, &recv(&mut ws)).unwrap() else {
+            panic!("new session delta expected")
+        };
+        assert_eq!(guest.apply(&delta).unwrap(), GuestResult::Applied);
+        let (host, paid) = server.join().unwrap();
+        assert_eq!(guest.sequence(), 3);
+        assert_eq!(guest.surface().snapshot(), host.frost);
+        assert_eq!(guest.area_m2().to_bits(), paid.to_bits());
+        println!(
+            "FOREST_WIRE_LOOPBACK connections=2 host_seq=3 area_m2={paid:.9} stale_session_rejected=true duplicate_payout=0"
+        );
+    }
+
+    #[test]
+    fn guest_malformed_legacy_wrong_role_world_session_and_budget_tail_reject() {
+        let b = binding(1);
+        let bytes = encode_guest(b, &intent(1, DVec3::X)).unwrap();
+        assert!(bytes.len() <= MAX_GUEST_WIRE_BYTES);
+        assert!(decode_guest(b, &bytes).is_ok());
+        let mut foreign = bytes.clone();
+        foreign[..8].copy_from_slice(b"EISPLAN1");
+        assert_eq!(
+            decode_guest(b, &foreign).unwrap_err(),
+            WireError::ForeignProtocol
+        );
+        let mut wrong = bytes.clone();
+        wrong[8..12].copy_from_slice(&99u32.to_le_bytes());
+        assert_eq!(
+            decode_guest(b, &wrong).unwrap_err(),
+            WireError::WrongVersion { received: 99 }
+        );
+        let mut wrong = bytes.clone();
+        wrong[12] = HOST_ROLE;
+        assert_eq!(
+            decode_guest(b, &wrong).unwrap_err(),
+            WireError::WrongDirection
+        );
+        let mut wrong = bytes.clone();
+        wrong[13] = 1;
+        assert!(decode_guest(b, &wrong).is_err());
+        let mut wrong = bytes.clone();
+        wrong[16..24].copy_from_slice(&99u64.to_le_bytes());
+        assert_eq!(
+            decode_guest(b, &wrong).unwrap_err(),
+            WireError::ForeignWorld
+        );
+        let mut wrong = bytes.clone();
+        wrong[32..40].copy_from_slice(&88u64.to_le_bytes());
+        assert_eq!(
+            decode_guest(b, &wrong).unwrap_err(),
+            WireError::ForeignSession
+        );
+        assert_eq!(
+            decode_guest(binding(2), &bytes).unwrap_err(),
+            WireError::ForeignSession
+        );
+        assert!(decode_guest(b, &bytes[..bytes.len() - 1]).is_err());
+        let mut wrong = bytes.clone();
+        wrong[48..52].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert_eq!(decode_guest(b, &wrong).unwrap_err(), WireError::Oversize);
+        assert_eq!(
+            decode_guest(b, &vec![0; MAX_GUEST_WIRE_BYTES + 1]).unwrap_err(),
+            WireError::Oversize
+        );
+        // Trying to append encoded forged budget/radius fields cannot be
+        // interpreted as valid HeatIntent even with a corrected body length.
+        let mut forged = bytes.clone();
+        forged.extend(1e9_f64.to_le_bytes());
+        forged.extend(500.0_f64.to_le_bytes());
+        let forged_length = (forged.len() - HEADER_LEN) as u32;
+        forged[48..52].copy_from_slice(&forged_length.to_le_bytes());
+        assert!(
+            matches!(decode_guest(b,&forged),Err(WireError::Malformed(s)) if s.contains("trailing bytes"))
+        );
+        for invalid in [
+            intent(0, DVec3::X),
+            intent(1, DVec3::ZERO),
+            intent(1, DVec3::new(f64::NAN, 0., 0.)),
+            intent(1, DVec3::new(100., 0., 0.)),
+        ] {
+            assert!(encode_guest(b, &invalid).is_err());
+            let malicious = frame(b, GUEST_ROLE, &invalid).unwrap();
+            assert!(decode_guest(b, &malicious).is_err());
+        }
+        let denied = decode_guest(b, &bytes)
+            .unwrap()
+            .authorize_heat(|_, _| Err("host reach denied".into()));
+        assert!(matches!(denied, Err(WireError::HostAuthorization(_))));
+    }
+
+    #[test]
+    fn host_snapshot_delta_binding_and_semantics_are_checked_before_application() {
+        let b = binding(1);
+        let mut h = host();
+        let welcome = welcome_packet(&h, b).unwrap();
+        let bytes = encode_host(b, &welcome).unwrap();
+        assert_eq!(decode_host(b, &bytes).unwrap(), welcome);
+        assert!(
+            decode_welcome(
+                WorldIdentity {
+                    epoch: 99,
+                    profile: 72
+                },
+                &bytes
+            )
+            .is_err()
+        );
+        let HostPacket::Welcome(mut bad) = welcome.clone() else {
+            panic!()
+        };
+        bad.world.epoch += 1;
+        let packet = HostPacket::Welcome(bad);
+        assert!(encode_host(b, &packet).is_err());
+        assert!(decode_host(b, &frame(b, HOST_ROLE, &packet).unwrap()).is_err());
+        let HostPacket::Welcome(mut bad) = welcome.clone() else {
+            panic!()
+        };
+        bad.peers.retain(|p| p.peer != PEER);
+        assert_eq!(
+            encode_host(b, &HostPacket::Welcome(bad)).unwrap_err(),
+            WireError::ForeignSession
+        );
+        let HostPacket::Welcome(mut bad) = welcome else {
+            panic!()
+        };
+        bad.authoritative_area_m2 = 9.0;
+        let packet = HostPacket::Welcome(bad);
+        assert!(decode_host(b, &frame(b, HOST_ROLE, &packet).unwrap()).is_err());
+        let (packet, _) = apply(&mut h, authorized(b, intent(1, DVec3::X), DVec3::X));
+        let HostPacket::Delta(mut invalid) = packet.clone() else {
+            panic!()
+        };
+        invalid.frost.changed_cells = 0;
+        assert!(encode_host(b, &HostPacket::Delta(invalid.clone())).is_err());
+        assert!(
+            decode_host(
+                b,
+                &frame(b, HOST_ROLE, &HostPacket::Delta(invalid)).unwrap()
+            )
+            .is_err()
+        );
+        let HostPacket::Delta(mut invalid) = packet.clone() else {
+            panic!()
+        };
+        invalid.frost.newly_thawed_m2 *= 100.0;
+        invalid.authoritative_area_m2 *= 100.0;
+        assert!(
+            decode_host(
+                b,
+                &frame(b, HOST_ROLE, &HostPacket::Delta(invalid)).unwrap()
+            )
+            .is_err()
+        );
+        let HostPacket::Delta(mut invalid) = packet.clone() else {
+            panic!()
+        };
+        invalid.frost.changed_tiles[0].key.x = u32::MAX;
+        assert!(
+            decode_host(
+                b,
+                &frame(b, HOST_ROLE, &HostPacket::Delta(invalid)).unwrap()
+            )
+            .is_err()
+        );
+        let bytes = encode_host(b, &packet).unwrap();
+        assert_eq!(
+            decode_host(binding(2), &bytes).unwrap_err(),
+            WireError::ForeignSession
+        );
+        assert_eq!(
+            decode_welcome(WORLD, &bytes).unwrap_err(),
+            WireError::UnexpectedPacket
+        );
+        assert!(
+            encode_host(
+                b,
+                &HostPacket::Ack {
+                    accepted_through: 4,
+                    host_sequence: 2
+                }
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn history_gap_and_restart_snapshot_recovery_without_new_receipts() {
+        let b = binding(1);
+        let mut h = host();
+        let mut guest = FrostGuest::join(h.snapshot()).unwrap();
+        let (first, a) = apply(&mut h, authorized(b, intent(1, DVec3::X), DVec3::X));
+        let (second, c) = apply(&mut h, authorized(b, intent(2, DVec3::Y), DVec3::Y));
+        let HostPacket::Delta(delta) = second else {
+            panic!()
+        };
+        assert!(matches!(
+            guest.apply(&delta),
+            Err(ReplicaError::DeltaGap { .. })
+        ));
+        assert_eq!(guest.sequence(), 0);
+        let packets = recovery_packets(&h, b, 0).unwrap();
+        assert_eq!(packets.len(), 3);
+        assert_eq!(packets[0], first);
+        for packet in packets {
+            if let HostPacket::Delta(delta) =
+                decode_host(b, &encode_host(b, &packet).unwrap()).unwrap()
+            {
+                assert_eq!(guest.apply(&delta).unwrap(), GuestResult::Applied);
+            }
+        }
+        assert_eq!(guest.surface().snapshot(), h.surface().snapshot());
+        let old = h.snapshot();
+        let h = FrostHost::restore(old.clone()).unwrap();
+        let packets = recovery_packets(&h, b, 0).unwrap();
+        assert_eq!(packets.len(), 2);
+        let HostPacket::Snapshot(snapshot) =
+            decode_host(b, &encode_host(b, &packets[0]).unwrap()).unwrap()
+        else {
+            panic!()
+        };
+        guest.resync(snapshot).unwrap();
+        assert_eq!(guest.area_m2().to_bits(), (a + c).to_bits());
+        assert_eq!(h.snapshot(), old);
+        assert!(matches!(
+            recovery_packets(&h, b, 3),
+            Err(WireError::Replica(ReplicaError::FutureSequence))
+        ));
+        assert_eq!(
+            recovery_packets(&h, binding(2), 2).unwrap_err(),
+            WireError::ForeignSession
+        );
+    }
+}
