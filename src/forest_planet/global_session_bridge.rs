@@ -1,0 +1,740 @@
+//! E249 single spherical session owner for the eventual unified gameplay
+//! entry point. Mutually exclusive Solo / Host / Guest authorities, one player
+//! controller, one shared checkpoint. No component registration, second game
+//! mode, renderer, fake transport pose, fleet migration, or bonus payments.
+use crate::{
+    global_checkpoint::{
+        self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
+        LoadedAuthority,
+    },
+    global_coop_adapter::{
+        GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GuestFrameResult, HostFrameInput,
+        HostFrameResult, HostView, TrustedGuestView,
+    },
+    global_gameplay_runtime::{
+        GlobalGameplayRuntime, RuntimeInput, RuntimeTick, ShopAction, ShopOutcome,
+    },
+    global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
+    global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
+    global_story_adapter::GlobalStoryAdapter,
+    layout::ForestLayout,
+    preview_coop::JoinTicket,
+    preview_economy::ForestEconomy,
+    preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
+    preview_streaming_mesh::LocalFrame,
+    preview_world_support::WorldSupport,
+    replica::WorldIdentity,
+    terrain::ForestTerrain,
+    thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+};
+use bevy::{math::DVec3, prelude::Resource};
+use std::{
+    net::SocketAddrV4,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionRole {
+    Solo,
+    Host,
+    Guest,
+}
+
+/// The gameplay entry already determines this stable home spawn and actual
+/// movement settings. Existing FORESTV1 checkpoint has no arbitrary pose; a
+/// cold restart validates this caller-owned deterministic spawn.
+#[derive(Clone, Copy, Debug)]
+pub struct SessionSpawn {
+    pub direction: DVec3,
+    pub heading: DVec3,
+    pub pitch: f64,
+    pub movement_settings: MovementSettings,
+}
+/// Native setup context (read-only existing terrain/layout/support resources).
+/// Never allocate alternate terrain or mask from render state.
+pub struct SessionStart<'a> {
+    pub profile: &'a GlobalSaveProfile,
+    pub terrain: &'a ForestTerrain,
+    pub layout: &'a ForestLayout,
+    pub support: &'a WorldSupport,
+    pub spawn: SessionSpawn,
+    pub story_settings: &'a StorySettings,
+    pub asset_root: &'a Path,
+    pub sandbox: bool,
+}
+impl SessionStart<'_> {
+    fn context(&self) -> CheckpointContext<'_> {
+        CheckpointContext {
+            profile: self.profile,
+            layout: self.layout,
+            story_settings: self.story_settings,
+            asset_root: self.asset_root,
+            sandbox: self.sandbox,
+        }
+    }
+    fn runtime(&self) -> Result<GlobalGameplayRuntime, String> {
+        restart_global_runtime(
+            self.profile,
+            self.terrain,
+            self.layout,
+            self.support,
+            self.spawn.direction,
+            self.spawn.heading,
+            self.spawn.pitch,
+            self.spawn.movement_settings,
+        )
+    }
+    fn empty_authority(&self) -> Result<(FrostSurface, ForestEconomy, GlobalStoryAdapter), String> {
+        // Existing fine globe identity only. New fleet-profile raster support
+        // must be explicit, not an implicit conversion or second paid mask.
+        let frost = FrostSurface::new(self.profile.identity().radius_m, FINE_FACE_RESOLUTION)?;
+        let economy = ForestEconomy::load(self.asset_root, self.sandbox)?;
+        let story = GlobalStoryAdapter::new(self.layout, &frost, self.story_settings)
+            .map_err(|e| e.to_string())?;
+        Ok((frost, economy, story))
+    }
+}
+
+/// Exactly one mutable authority owns the real mask and wallet. In the Host
+/// variant both live *inside* the existing transport adapter. Guest contains
+/// only its read-only replica; never install a fabricated zero balance/HUD.
+#[allow(clippy::large_enum_variant)]
+enum SessionAuthority {
+    Solo {
+        frost: FrostSurface,
+        economy: ForestEconomy,
+        story: GlobalStoryAdapter,
+    },
+    Host {
+        host: GlobalCoopHost,
+        story: GlobalStoryAdapter,
+    },
+    Guest {
+        guest: GlobalCoopGuest,
+    },
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SessionFrameInput {
+    pub local: RuntimeInput,
+    /// Supplied only by host-authorized simulated remote movement/equipment
+    /// and actual scene query; never derived from an untrusted guest packet.
+    pub trusted_guest: Option<TrustedGuestView>,
+    /// Trigger one guest intent from the caller's existing configured display
+    /// cadence (not every frame). The server retains true aim, tool and timing.
+    pub guest_intent_display_reach_m: Option<f64>,
+}
+
+#[derive(Debug)]
+pub enum SessionFrameAuthority {
+    Solo(RuntimeTick),
+    Host {
+        network: HostFrameResult,
+        shop: Option<Result<ShopOutcome, String>>,
+    },
+    Guest {
+        network: GuestFrameResult,
+        heat_request: Option<Result<Option<u64>, String>>,
+        shop_denied: bool,
+    },
+}
+#[derive(Debug)]
+pub struct SessionTick {
+    pub movement: MovementStep,
+    pub camera: CameraPose,
+    pub grounded_distance_m: f64,
+    pub authority: SessionFrameAuthority,
+    /// Only actual observer outcomes, for UI presentation, not payouts.
+    pub story_outcomes: Vec<StoryReceiptOutcome>,
+    /// A post-receipt observer/ledger failure cannot undo paid authoritative
+    /// thaw. Return the actual resulting frame, stop all future gameplay/save.
+    pub authority_fault: Option<String>,
+}
+
+/// Bevy entry installs this ONE Resource and calls tick once in the existing
+/// simulation order. Do not separately schedule solo runtime heat, host poll,
+/// wallet mutation or story tick. F5 calls save_checkpoint *after* tick.
+#[derive(Resource)]
+pub struct GlobalSessionBridge {
+    profile: GlobalSaveProfile,
+    story_settings: StorySettings,
+    asset_root: PathBuf,
+    sandbox: bool,
+    runtime: GlobalGameplayRuntime,
+    authority: SessionAuthority,
+    fault: Option<String>,
+}
+impl GlobalSessionBridge {
+    fn new(
+        start: &SessionStart<'_>,
+        runtime: GlobalGameplayRuntime,
+        authority: SessionAuthority,
+    ) -> Self {
+        Self {
+            profile: start.profile.clone(),
+            story_settings: start.story_settings.clone(),
+            asset_root: start.asset_root.to_path_buf(),
+            sandbox: start.sandbox,
+            runtime,
+            authority,
+            fault: None,
+        }
+    }
+    pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
+        let runtime = start.runtime()?;
+        let (frost, economy, story) = start.empty_authority()?;
+        Ok(Self::new(
+            start,
+            runtime,
+            SessionAuthority::Solo {
+                frost,
+                economy,
+                story,
+            },
+        ))
+    }
+    pub fn fresh_host(start: &SessionStart<'_>, address: SocketAddrV4) -> Result<Self, String> {
+        let runtime = start.runtime()?;
+        let (frost, economy, story) = start.empty_authority()?;
+        let world =
+            GlobalCoopWorld::fresh_with_story(start.profile, &economy, start.story_settings)?;
+        let host = GlobalCoopHost::bind_fresh(
+            address,
+            world,
+            start.profile,
+            start.terrain,
+            frost,
+            economy,
+        )?;
+        Ok(Self::new(
+            start,
+            runtime,
+            SessionAuthority::Host { host, story },
+        ))
+    }
+    pub fn join_guest(start: &SessionStart<'_>, ticket: JoinTicket) -> Result<Self, String> {
+        let runtime = start.runtime()?;
+        // Disposable config reader for immutable fingerprint only. Never keep
+        // a wallet/earnings in the guest state, even in sandbox.
+        let config = ForestEconomy::load(start.asset_root, start.sandbox)?;
+        let world = GlobalCoopWorld::for_network_with_story(
+            start.profile,
+            &config,
+            start.story_settings,
+            ticket.world,
+        )?;
+        drop(config);
+        let guest = GlobalCoopGuest::connect(world, ticket)?;
+        Ok(Self::new(start, runtime, SessionAuthority::Guest { guest }))
+    }
+    pub fn resume_solo(
+        start: &SessionStart<'_>,
+        path: &Path,
+        minimum_source_sequence: u64,
+    ) -> Result<Self, String> {
+        let runtime = start.runtime()?;
+        let loaded = global_checkpoint::load_global_checkpoint(
+            path,
+            &start.context(),
+            CheckpointExpectation {
+                authority: AuthorityExpectation::Solo,
+                minimum_source_sequence,
+            },
+        )?;
+        let LoadedAuthority::Solo(frost) = loaded.authority else {
+            return Err("not a solo checkpoint".into());
+        };
+        Ok(Self::new(
+            start,
+            runtime,
+            SessionAuthority::Solo {
+                frost,
+                economy: loaded.economy,
+                story: loaded.story,
+            },
+        ))
+    }
+    pub fn resume_host(
+        start: &SessionStart<'_>,
+        path: &Path,
+        address: SocketAddrV4,
+        expected_world: Option<WorldIdentity>,
+        minimum_source_sequence: u64,
+    ) -> Result<Self, String> {
+        let runtime = start.runtime()?;
+        let loaded = global_checkpoint::load_global_checkpoint(
+            path,
+            &start.context(),
+            CheckpointExpectation::host(expected_world, minimum_source_sequence),
+        )?;
+        let LoadedAuthority::Host(host) = loaded.authority else {
+            return Err("not a host checkpoint".into());
+        };
+        // Preserve the exact stored epoch/frontier. No second mutable mask or
+        // fresh network authority allowed to replace a checkpoint session.
+        let network = host.snapshot().world;
+        let world = GlobalCoopWorld::for_network_with_story(
+            start.profile,
+            &loaded.economy,
+            start.story_settings,
+            network,
+        )?;
+        let host = GlobalCoopHost::restore_checkpoint(
+            address,
+            world,
+            start.profile,
+            start.terrain,
+            host,
+            loaded.economy,
+        )?;
+        Ok(Self::new(
+            start,
+            runtime,
+            SessionAuthority::Host {
+                host,
+                story: loaded.story,
+            },
+        ))
+    }
+    pub fn role(&self) -> SessionRole {
+        match self.authority {
+            SessionAuthority::Solo { .. } => SessionRole::Solo,
+            SessionAuthority::Host { .. } => SessionRole::Host,
+            SessionAuthority::Guest { .. } => SessionRole::Guest,
+        }
+    }
+    pub fn profile(&self) -> &GlobalSaveProfile {
+        &self.profile
+    }
+    pub fn runtime(&self) -> &GlobalGameplayRuntime {
+        &self.runtime
+    }
+    pub fn camera(&self) -> CameraPose {
+        self.runtime.camera()
+    }
+    pub fn camera_in_frame(
+        &self,
+        frame: LocalFrame,
+    ) -> crate::global_gameplay_runtime::RenderCameraPose {
+        self.runtime.camera_in_frame(frame)
+    }
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+    /// Guest returns None while disconnected/awaiting validated Welcome. Do
+    /// not substitute a separate frozen mask to make the view look ready.
+    pub fn surface(&self) -> Option<&FrostSurface> {
+        match &self.authority {
+            SessionAuthority::Solo { frost, .. } => Some(frost),
+            SessionAuthority::Host { host, .. } => Some(host.surface()),
+            SessionAuthority::Guest { guest } => guest.surface(),
+        }
+    }
+    pub fn economy(&self) -> Option<&ForestEconomy> {
+        match &self.authority {
+            SessionAuthority::Solo { economy, .. } => Some(economy),
+            SessionAuthority::Host { host, .. } => Some(host.economy()),
+            SessionAuthority::Guest { .. } => None,
+        }
+    }
+    pub fn area_m2(&self) -> Option<f64> {
+        if let Some(e) = self.economy() {
+            Some(e.area())
+        } else if let SessionAuthority::Guest { guest } = &self.authority {
+            guest.area_m2()
+        } else {
+            None
+        }
+    }
+    pub fn story(&self) -> Option<&GlobalStoryAdapter> {
+        match &self.authority {
+            SessionAuthority::Solo { story, .. } | SessionAuthority::Host { story, .. } => {
+                Some(story)
+            }
+            SessionAuthority::Guest { .. } => None,
+        }
+    }
+    pub fn story_hud(&self, direction: DVec3) -> Option<StoryHud> {
+        if self.fault.is_some() {
+            None
+        } else {
+            self.story().map(|s| s.hud(direction))
+        }
+    }
+    pub fn source_sequence(&self) -> Option<u64> {
+        self.story()
+            .map(GlobalStoryAdapter::last_source_sequence)
+            .or_else(|| {
+                if let SessionAuthority::Guest { guest } = &self.authority {
+                    guest.sequence()
+                } else {
+                    None
+                }
+            })
+    }
+    pub fn network_world(&self) -> Option<WorldIdentity> {
+        match &self.authority {
+            SessionAuthority::Host { host, .. } => Some(host.world().network()),
+            SessionAuthority::Guest { guest } => Some(guest.world().network()),
+            _ => None,
+        }
+    }
+    pub fn join_ticket(&self) -> Option<JoinTicket> {
+        if let SessionAuthority::Host { host, .. } = &self.authority {
+            Some(host.join_ticket())
+        } else {
+            None
+        }
+    }
+    pub fn guest_session(&self) -> Option<u64> {
+        if let SessionAuthority::Guest { guest } = &self.authority {
+            guest.session()
+        } else {
+            None
+        }
+    }
+    pub fn reconnect_guest(&mut self, ticket: JoinTicket) -> Result<(), String> {
+        if let SessionAuthority::Guest { guest } = &mut self.authority {
+            guest.reconnect(ticket)
+        } else {
+            Err("only guest reconnect is valid".into())
+        }
+    }
+    pub fn disconnect_guest(&mut self) -> Result<(), String> {
+        if let SessionAuthority::Guest { guest } = &mut self.authority {
+            guest.disconnect();
+            Ok(())
+        } else {
+            Err("only guest disconnect is valid".into())
+        }
+    }
+    /// Native authenticated input cadence, before the matching heat intent.
+    /// No client position; pass the same focus/shop-gated motion used by tick.
+    pub fn send_guest_movement(&mut self, movement: MovementInput) -> Result<u64, String> {
+        if let SessionAuthority::Guest { guest } = &mut self.authority {
+            if guest.surface().is_none() {
+                return Err("guest movement requires a current replica".into());
+            }
+            guest.send_movement(movement)
+        } else {
+            Err("only guest may send peer movement".into())
+        }
+    }
+    pub fn retry_guest_movement(&self) -> Result<(), String> {
+        if let SessionAuthority::Guest { guest } = &self.authority {
+            guest.retry_last_movement()
+        } else {
+            Err("only guest may retry peer movement".into())
+        }
+    }
+    pub fn retry_guest_intent(&self) -> Result<(), String> {
+        if let SessionAuthority::Guest { guest } = &self.authority {
+            guest.retry_last_heat()
+        } else {
+            Err("only guest retry is valid".into())
+        }
+    }
+
+    /// Native simulation boundary. Solo calls real GlobalGameplayRuntime once;
+    /// host / guest use its movement-only path, not its solo thaw/economy path.
+    /// The one host transport then authorizes, applies and pays deltas exactly
+    /// once; its optional synchronous observer advances story before another
+    /// delta can invalidate the previous-cell witness.
+    pub fn tick(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<SessionTick, String> {
+        if let Some(e) = &self.fault {
+            return Err(format!("global session stopped after authority fault: {e}"));
+        }
+        if !dt_s.is_finite() || dt_s < 0. {
+            return Err("invalid global session frame time".into());
+        }
+        let frozen = self.profile.identity();
+        if terrain.seed() != frozen.seed
+            || terrain.radius_m().to_bits() != frozen.radius_m.to_bits()
+            || crate::save::FrozenTerrainSettings::from(terrain.settings()) != frozen.terrain
+        {
+            return Err("foreign session terrain profile".into());
+        }
+        let mut outcomes = Vec::new();
+        let mut fault = None;
+        let frame = match &mut self.authority {
+            SessionAuthority::Solo {
+                frost,
+                economy,
+                story,
+            } => {
+                let mut paid = economy.area();
+                let runtime = self.runtime.tick(
+                    terrain,
+                    support,
+                    frost,
+                    economy,
+                    input.local,
+                    dt_s,
+                    &mut obstacle,
+                    &mut scene_blocker,
+                    |after, receipt| {
+                        paid += receipt.delta.newly_thawed_m2;
+                        if fault.is_some() {
+                            return;
+                        }
+                        let observed = story.next_source_sequence().and_then(|sequence| {
+                            story
+                                .accept_global_receipt_with_frontier(sequence, after, receipt, paid)
+                        });
+                        match observed {
+                            Ok(outcome) => outcomes.push(outcome),
+                            Err(e) => fault = Some(e.to_string()),
+                        }
+                    },
+                )?;
+                if fault.is_none() {
+                    if let Err(e) = story.validate_confirmed_area(economy.area()) {
+                        fault = Some(e.to_string());
+                    }
+                }
+                SessionTick {
+                    movement: runtime.movement,
+                    camera: runtime.camera,
+                    grounded_distance_m: runtime.grounded_distance_m,
+                    authority: SessionFrameAuthority::Solo(runtime),
+                    story_outcomes: outcomes,
+                    authority_fault: fault.clone(),
+                }
+            }
+            SessionAuthority::Host { host, story } => {
+                let enabled = input.local.controls_enabled && !input.local.shop_open;
+                let motion = if enabled {
+                    input.local.movement
+                } else {
+                    MovementInput {
+                        crouch: self.runtime.movement().crouched(),
+                        ..Default::default()
+                    }
+                };
+                let evidence = self.runtime.step_movement_only_with_evidence(
+                    terrain,
+                    support,
+                    motion,
+                    dt_s,
+                    &mut obstacle,
+                )?;
+                let movement = evidence.movement;
+                let camera = evidence.camera;
+                let grounded_distance = evidence.grounded_distance_m;
+                let host_input = HostFrameInput {
+                    host: Some(HostView {
+                        camera,
+                        scene_blocker_m: if enabled {
+                            scene_blocker(camera, f64::from(host.economy().selected().reach_m))
+                        } else {
+                            None
+                        },
+                        controls_enabled: enabled,
+                    }),
+                    guest: input.trusted_guest,
+                    host_heat_held: enabled && input.local.heat_held,
+                };
+                let prior_sequence = host.sequence();
+                let network_result = host.tick_observed(
+                    terrain,
+                    host_input,
+                    movement.simulated_dt_s,
+                    |after, delta, before| {
+                        if fault.is_some() {
+                            return;
+                        }
+                        match story.accept_host_delta_with_frontier(
+                            delta.sequence,
+                            after,
+                            &delta.frost,
+                            before,
+                            delta.authoritative_area_m2,
+                        ) {
+                            Ok(outcome) => outcomes.push(outcome),
+                            Err(e) => fault = Some(e.to_string()),
+                        }
+                    },
+                );
+                let network = match network_result {
+                    Ok(value) => value,
+                    Err(e) => {
+                        if host.sequence() != prior_sequence || fault.is_some() {
+                            self.fault =
+                                Some(format!("host tick failed after accepted receipt: {e}"));
+                        }
+                        return Err(e);
+                    }
+                };
+                if fault.is_none() {
+                    if let Err(e) = story.validate_confirmed_area(host.economy().area()) {
+                        fault = Some(e.to_string());
+                    }
+                }
+                if fault.is_none() && story.last_source_sequence() != host.sequence() {
+                    fault =
+                        Some("host story source frontier diverged from authority sequence".into());
+                }
+                // No purchases after a broken story frontier; earlier paid
+                // receipts are returned, never falsely rolled back.
+                let shop = input.local.shop.map(|action| {
+                    if fault.is_some() {
+                        Err("shop blocked after authority fault".into())
+                    } else {
+                        host_shop(
+                            host,
+                            action,
+                            input.local.shop_open && input.local.shop_allowed,
+                        )
+                    }
+                });
+                SessionTick {
+                    movement,
+                    camera,
+                    grounded_distance_m: grounded_distance,
+                    authority: SessionFrameAuthority::Host { network, shop },
+                    story_outcomes: outcomes,
+                    authority_fault: fault.clone(),
+                }
+            }
+            SessionAuthority::Guest { guest } => {
+                let network = guest.poll();
+                let enabled = guest.surface().is_some()
+                    && input.local.controls_enabled
+                    && !input.local.shop_open;
+                let motion = if enabled {
+                    input.local.movement
+                } else {
+                    MovementInput {
+                        crouch: self.runtime.movement().crouched(),
+                        ..Default::default()
+                    }
+                };
+                let evidence = self.runtime.step_movement_only_with_evidence(
+                    terrain,
+                    support,
+                    motion,
+                    dt_s,
+                    &mut obstacle,
+                )?;
+                let movement = evidence.movement;
+                let camera = evidence.camera;
+                let grounded_distance = evidence.grounded_distance_m;
+                let heat_request = input
+                    .guest_intent_display_reach_m
+                    .filter(|_| enabled && input.local.heat_held)
+                    .map(|reach| {
+                        if !reach.is_finite() || reach <= 0. {
+                            return Err("invalid guest display reach".into());
+                        }
+                        guest.request_visible_heat(
+                            terrain,
+                            HostView {
+                                camera,
+                                scene_blocker_m: scene_blocker(camera, reach),
+                                controls_enabled: true,
+                            },
+                            reach,
+                        )
+                    });
+                SessionTick {
+                    movement,
+                    camera,
+                    grounded_distance_m: grounded_distance,
+                    authority: SessionFrameAuthority::Guest {
+                        network,
+                        heat_request,
+                        shop_denied: input.local.shop.is_some(),
+                    },
+                    story_outcomes: outcomes,
+                    authority_fault: None,
+                }
+            }
+        };
+        if fault.is_some() {
+            self.fault = fault;
+        }
+        Ok(frame)
+    }
+
+    fn checkpoint_context<'a>(&'a self, layout: &'a ForestLayout) -> CheckpointContext<'a> {
+        CheckpointContext {
+            profile: &self.profile,
+            layout,
+            story_settings: &self.story_settings,
+            asset_root: &self.asset_root,
+            sandbox: self.sandbox,
+        }
+    }
+    /// Read-after-tick durable state from the real one live authority. Guest
+    /// cannot write a checkpoint. Do not use a previous render/frame snapshot.
+    pub fn capture_checkpoint(&self, layout: &ForestLayout) -> Result<GlobalCheckpoint, String> {
+        if let Some(e) = &self.fault {
+            return Err(format!("checkpoint blocked after authority fault: {e}"));
+        }
+        let context = self.checkpoint_context(layout);
+        match &self.authority {
+            SessionAuthority::Solo {
+                frost,
+                economy,
+                story,
+            } => {
+                global_checkpoint::capture_global_checkpoint(&context, frost, economy, story, None)
+            }
+            SessionAuthority::Host { host, story } => global_checkpoint::capture_global_checkpoint(
+                &context,
+                host.surface(),
+                host.economy(),
+                story,
+                Some(&host.snapshot()),
+            ),
+            SessionAuthority::Guest { .. } => {
+                Err("read-only guest cannot capture host checkpoint".into())
+            }
+        }
+    }
+    /// F5 integration hook: run synchronously after the accepted gameplay
+    /// tick on that same resource. Existing codec writes exactly one atomic
+    /// checkpoint, including story and host frontier, never a second paid save.
+    pub fn save_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
+        let checkpoint = self.capture_checkpoint(layout)?;
+        global_checkpoint::write_global_checkpoint(
+            path,
+            &self.checkpoint_context(layout),
+            &checkpoint,
+        )
+    }
+}
+fn host_shop(
+    host: &mut GlobalCoopHost,
+    action: ShopAction,
+    allowed: bool,
+) -> Result<ShopOutcome, String> {
+    if !allowed {
+        return Err("host shop action outside authorized access".into());
+    }
+    let (index, purchase, select) = match action {
+        ShopAction::Purchase(i) => (i, true, false),
+        ShopAction::Select(i) => (i, false, true),
+        ShopAction::PurchaseAndSelect(i) => (i, true, true),
+    };
+    let purchased = if purchase {
+        host.purchase(index, true)?
+    } else {
+        false
+    };
+    if select {
+        host.select_host(index, true)?;
+    }
+    Ok(ShopOutcome {
+        purchased,
+        selected_index: host.economy().selected_index(),
+    })
+}
