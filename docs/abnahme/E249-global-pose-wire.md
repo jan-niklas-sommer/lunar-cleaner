@@ -18,3 +18,10 @@
 `cargo test --locked --offline --example forest_global_pose_wire_cpu global_pose_wire_tests -- --nocapture --test-threads=1`
 
 Die zweite integrierte Protokollprobe `pose_opt_in_and_discontinuous_lane_fail_closed_actual_socket` deckt zusätzlich den echten v3 Opt-in und Abbruch einer tatsächlich übertragenen Sequenzlücke ab. Reale TCP-Controller-Probe fährt beide Figuren, vergleicht bestätigte Gastposition exakt mit Host-Peer und bestätigten Remote-Avatar exakt mit Host-Runtime, prüft Kamerabasis, Rate, Stale-Ausblendung, neue Session-Sequenz 1 und unveränderte Receipt-/Wallet-Autorität. Native GPU-/Zwei-Fenster-Abnahme bleibt separat.
+
+**CPU-Abnahme: 2/2 fokussierte tatsächliche TCP-Tests erfolgreich** (7,81 s und 0,16 s, 132 übrige Tests nicht erneut ausgeführt). Gekoppelte Main-Basis 5298e722 plus echte Bridge-Weiterleitungen (982e5a10), vorhandener E-Drive-Cache, kein GPU-Lauf. Die Position und der Kameraursprung des stationären Peer-/Hostkörpers sind bitgenau gleich; die Basis darf bei späteren zusätzlichen Idle-Normalisierungsticks höchstens 1e-12 abweichen (beobachtet ~2e-16). Wire-Encode/Decode des eigentlichen bestätigten Snapshots ist exakt wertgleich.
+
+```
+E249_HOST_POSE_WIRE bytes=349 pose_sequence=13 host_peer_distance=0.540000 exact_guest_body=true exact_host_avatar=true stale_hidden=true rejoin_sequence=1 epoch_session_version_rejected=true no_receipt=true
+E249_POSE_WIRE_COMPAT opt_in_required=true discontinuity_closed=true stale_pose_hidden=true no_receipt=true
+```

@@ -3,12 +3,18 @@
 mod global_checkpoint;
 #[path = "../src/forest_planet/global_coop_adapter.rs"]
 mod global_coop_adapter;
+#[path = "../src/forest_planet/global_decor_render.rs"]
+mod global_decor_render;
+#[path = "../src/forest_planet/global_decor_stream.rs"]
+mod global_decor_stream;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
 mod global_gameplay_runtime;
 #[path = "../src/forest_planet/global_heat.rs"]
 mod global_heat;
 #[path = "../src/forest_planet/global_movement.rs"]
 mod global_movement;
+#[path = "../src/forest_planet/global_object_frost.rs"]
+mod global_object_frost;
 #[path = "../src/forest_planet/global_peer_movement.rs"]
 mod global_peer_movement;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
@@ -21,12 +27,20 @@ mod global_session_controls;
 mod global_story_adapter;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
+#[path = "../src/forest_planet/preview_aim.rs"]
+mod preview_aim;
 #[path = "../src/forest_planet/preview_coop.rs"]
 mod preview_coop;
 #[path = "../src/forest_planet/preview_economy.rs"]
 mod preview_economy;
+#[path = "../src/forest_planet/preview_global_layout.rs"]
+mod preview_global_layout;
 #[path = "../src/forest_planet/preview_persistence.rs"]
 mod preview_persistence;
+#[path = "../src/forest_planet/preview_scene_contact.rs"]
+mod preview_scene_contact;
+#[path = "../src/forest_planet/preview_snow_coverage.rs"]
+mod preview_snow_coverage;
 #[path = "../src/forest_planet/preview_story.rs"]
 mod preview_story;
 #[path = "../src/forest_planet/preview_streaming_mesh.rs"]
@@ -57,13 +71,12 @@ fn main() {}
 mod global_pose_wire_tests {
     use super::*;
     use global_coop_adapter::{body_pose_camera, body_pose_from_movement, body_pose_from_peer};
-    use global_gameplay_runtime::{RuntimeInput, ShopAction};
+    use global_gameplay_runtime::RuntimeInput;
     use global_movement::{MovementInput, MovementSettings};
     use global_save_adapter::global_save_profile;
     use global_session_bridge::*;
     use global_session_controls::*;
     use layout::{ForestLayout, ForestLayoutSettings};
-    use preview_coop::HostEvent;
     use preview_story::StorySettings;
     use preview_world_support::WorldSupport;
     use progression::{VillageMilestone, VillageStatus};
@@ -76,7 +89,7 @@ mod global_pose_wire_tests {
         time::{Duration, Instant},
     };
     use terrain::ForestTerrain;
-    use transport::{BodyPose, HostPacket, HostPoseSnapshot, SessionBinding};
+    use transport::{BodyPose, HostPacket, SessionBinding};
 
     struct Temp(PathBuf);
     impl Temp {
@@ -240,6 +253,27 @@ mod global_pose_wire_tests {
         assert!(c.fault().is_none(), "{:?}", c.fault());
         f
     }
+    fn assert_stationary_body(actual: BodyPose, expected: BodyPose) {
+        // The wire codec itself is bit-exact below. Later stationary native
+        // movement ticks can re-normalize the camera basis at f64 roundoff.
+        assert_eq!(actual.foot_body, expected.foot_body);
+        assert_eq!(actual.camera_origin, expected.camera_origin);
+        assert_eq!(
+            (actual.grounded, actual.crouched),
+            (expected.grounded, expected.crouched)
+        );
+        for (a, b) in [
+            (actual.heading, expected.heading),
+            (actual.camera_forward, expected.camera_forward),
+            (actual.camera_up, expected.camera_up),
+            (actual.camera_right, expected.camera_right),
+        ] {
+            assert!(
+                (bevy::math::DVec3::from_array(a) - bevy::math::DVec3::from_array(b)).length()
+                    <= 1e-12
+            );
+        }
+    }
     #[test]
     fn actual_controller_confirmed_pose_camera_avatar_rejoin() {
         let temp = Temp::new();
@@ -313,16 +347,13 @@ mod global_pose_wire_tests {
         }
         let settled = gc.hud(&guest).unwrap();
         let actual_remote = hc.hud(&host).unwrap().authoritative_remote_pose.unwrap();
-        assert_eq!(
-            settled.confirmed_local_pose,
-            Some(body_pose_from_peer(&actual_remote))
+        assert_stationary_body(
+            settled.confirmed_local_pose.unwrap(),
+            body_pose_from_peer(&actual_remote),
         );
-        assert_eq!(
-            settled.confirmed_remote_pose,
-            Some(body_pose_from_movement(
-                host.runtime().movement(),
-                host.runtime().settings()
-            ))
+        assert_stationary_body(
+            settled.confirmed_remote_pose.unwrap(),
+            body_pose_from_movement(host.runtime().movement(), host.runtime().settings()),
         );
         assert!(actual_remote.distance_m > 0.1);
         assert_ne!(initial.confirmed_local_pose, settled.confirmed_local_pose);
