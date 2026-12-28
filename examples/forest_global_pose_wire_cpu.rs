@@ -15,6 +15,8 @@ mod global_heat;
 mod global_movement;
 #[path = "../src/forest_planet/global_object_frost.rs"]
 mod global_object_frost;
+#[path = "../src/forest_planet/global_object_heat.rs"]
+mod global_object_heat;
 #[path = "../src/forest_planet/global_object_replica.rs"]
 mod global_object_replica;
 #[path = "../src/forest_planet/global_peer_movement.rs"]
@@ -938,5 +940,602 @@ mod global_pose_wire_tests {
         assert_eq!(host.sequence(), 0);
         assert_eq!(economy.area(), 0.);
         println!("E249_OBJECT_TCP guest_host_frame_rejected=true no_receipt=true");
+    }
+    #[test]
+    fn routed_host_and_authenticated_guest_actual_roof_ground_single_clock() {
+        use bevy::{
+            app::TaskPoolPlugin,
+            asset::{AssetPlugin, RenderAssetUsages},
+            ecs::system::SystemState,
+            gltf::gltf,
+            math::DVec3,
+            mesh::{Indices, PrimitiveTopology},
+            prelude::*,
+            world_serialization::WorldAsset,
+        };
+        use global_coop_adapter::{
+            GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, HostRouteQuery,
+            HostView, RoutedGuestView, RoutedHeatContact, RoutedHostFrameInput, RoutedHostView,
+        };
+        use global_decor_render::{
+            DecorBodyPose, DecorCurrentLod, DecorMaterials, DecorScene, GlobalDecorRender,
+        };
+        use global_decor_stream::{DecorAnchor, DecorDelta, DecorLod, DecorResident};
+        use global_movement::CameraPose;
+        use global_object_frost::{
+            GlobalObjectMarks, GroundWitness, ObjectContactOutcome, ObjectFrostContact,
+            frost_contact_tag,
+        };
+        use global_object_heat::{BodyHeatAim, HeatTarget, resolve_heat_target};
+        use preview_aim::AimRay;
+        use preview_coop::{AcceptedObjectPulse, GuestEvent, HeatDenial, HostEvent};
+        use preview_economy::{ForestEconomy, ForestTool};
+        use preview_scene_contact::SceneContactQuery;
+        use preview_snow_coverage::SnowCoverageMode;
+        use preview_streaming_mesh::LocalFrame;
+        use thaw::{FINE_FACE_RESOLUTION, FrostSurface};
+        let temp = Temp::new();
+        let (terrain, layout, profile, _) = world();
+        let assets = std::env::var_os("FOREST_ASSET_ROOT")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("assets"));
+        let home = layout.villages().iter().find(|h| h.is_homebase).unwrap();
+        let village = preview_world_placements::place_village(layout, terrain, home.id).unwrap();
+        let mut support = WorldSupport::default();
+        support.load_for_layout(terrain, layout, &village).unwrap();
+        let building = village
+            .buildings
+            .iter()
+            .find(|b| b.model.contains("haeuser/huette_"))
+            .unwrap()
+            .clone();
+        let resident = DecorResident {
+            anchor: DecorAnchor::Building(building),
+            lod: DecorLod::Lod0,
+        };
+        let frame = LocalFrame::from_radial(home.ground_position, home.direction).unwrap();
+        let mut app = App::new();
+        app.add_plugins((
+            TaskPoolPlugin::default(),
+            AssetPlugin {
+                file_path: assets.to_string_lossy().into_owned(),
+                ..Default::default()
+            },
+        ));
+        app.init_asset::<WorldAsset>().init_asset::<Mesh>();
+        let mut render = GlobalDecorRender::default();
+        render
+            .apply(
+                app.world_mut(),
+                &DecorDelta {
+                    added: vec![resident.clone()],
+                    ..Default::default()
+                },
+                &support,
+                terrain,
+                frame,
+                &DecorMaterials {
+                    cube: Handle::default(),
+                    step: Handle::default(),
+                },
+                |_, _, _| Err("roads not requested".into()),
+            )
+            .unwrap();
+        let root = render.root(resident.id()).unwrap();
+        let slot = render.frost_slot(resident.id()).unwrap();
+        let scene = app
+            .world()
+            .get::<Children>(slot)
+            .unwrap()
+            .iter()
+            .find(|&e| {
+                app.world()
+                    .get::<DecorScene>(e)
+                    .is_some_and(|s| s.lod == DecorLod::Lod0)
+            })
+            .unwrap();
+        // Actual authored frost GLB roof primitive, explicitly published as visible
+        // in this CPU scene (not claiming async native GLB or GPU readiness).
+        let path = assets.join(app.world().get::<Name>(scene).unwrap().as_str());
+        let data = gltf::Gltf::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let node = data
+            .nodes()
+            .find(|n| n.mesh().is_some() && n.name().is_some_and(|n| n.starts_with("Frost_Dach_")))
+            .unwrap();
+        let primitive = node.mesh().unwrap().primitives().next().unwrap();
+        let reader = primitive.reader(|_| data.blob.as_deref());
+        let positions = reader.read_positions().unwrap().collect::<Vec<_>>();
+        let indices = reader
+            .read_indices()
+            .map(|r| r.into_u32().collect::<Vec<_>>())
+            .unwrap_or_else(|| (0..positions.len() as u32).collect());
+        let mut matrix = Mat4::from_cols_array_2d(&node.transform().matrix());
+        let mut ni = node.index();
+        while let Some(parent) = data.nodes().find(|n| n.children().any(|c| c.index() == ni)) {
+            matrix = Mat4::from_cols_array_2d(&parent.transform().matrix()) * matrix;
+            ni = parent.index();
+        }
+        let tr = Transform::from_matrix(matrix);
+        let global = GlobalTransform::from(
+            app.world()
+                .get::<DecorBodyPose>(root)
+                .unwrap()
+                .transform(frame),
+        );
+        app.world_mut().entity_mut(root).insert((
+            global,
+            InheritedVisibility::VISIBLE,
+            DecorCurrentLod(DecorLod::Lod0),
+        ));
+        app.world_mut()
+            .entity_mut(slot)
+            .insert((Visibility::Inherited, InheritedVisibility::VISIBLE));
+        app.world_mut()
+            .entity_mut(scene)
+            .insert((Visibility::Inherited, InheritedVisibility::VISIBLE));
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::MAIN_WORLD,
+        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, positions.clone());
+        mesh.insert_indices(Indices::U32(indices.clone()));
+        let handle = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh);
+        let mesh_global = global.mul_transform(tr);
+        let e = app
+            .world_mut()
+            .spawn((
+                Mesh3d(handle),
+                tr,
+                mesh_global,
+                Visibility::Inherited,
+                InheritedVisibility::VISIBLE,
+                ChildOf(scene),
+            ))
+            .id();
+        let tag = frost_contact_tag(app.world(), e, SnowCoverageMode::Opaque)
+            .unwrap()
+            .unwrap();
+        app.world_mut().entity_mut(e).insert(tag);
+        let make_view = |origin: DVec3, forward: DVec3, height: f64| {
+            let up = origin.normalize();
+            let right = forward
+                .cross(up)
+                .try_normalize()
+                .unwrap_or(home.access_heading);
+            RoutedHostView {
+                view: HostView {
+                    camera: CameraPose {
+                        origin_body: origin,
+                        forward: forward.normalize(),
+                        up,
+                        right,
+                    },
+                    scene_blocker_m: None,
+                    controls_enabled: true,
+                },
+                eye_height_m: height,
+            }
+        };
+        let mut candidates = Vec::new();
+        for tri in indices.chunks_exact(3) {
+            let a = Vec3::from_array(positions[tri[0] as usize]);
+            let b = Vec3::from_array(positions[tri[1] as usize]);
+            let c = Vec3::from_array(positions[tri[2] as usize]);
+            let Some(n) = (b - a).cross(c - a).try_normalize() else {
+                continue;
+            };
+            let model_n = matrix.transform_vector3(n).normalize();
+            if model_n.y.abs() < 0.25 {
+                continue;
+            }
+            let centre = (a + b + c) / 3.;
+            let point = mesh_global.transform_point(centre);
+            let outward = mesh_global
+                .affine()
+                .transform_vector3(if model_n.y > 0. { n } else { -n })
+                .normalize();
+            candidates.push((point, outward));
+        }
+        candidates.sort_by(|a, b| b.0.y.total_cmp(&a.0.y));
+        let initial_frost = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let economy = ForestEconomy::load(&temp.0, false).unwrap();
+        let tool = economy.selected();
+        let mut rays = Vec::new();
+        for (p, n) in candidates.into_iter().take(1000) {
+            let view = make_view(
+                frame.local_to_body((p + n * 0.25).as_dvec3()),
+                frame.local_to_body((-n).as_dvec3()) - frame.origin_body(),
+                0.43,
+            );
+            let aim = BodyHeatAim {
+                frame,
+                origin: view.view.camera.origin_body,
+                forward: view.view.camera.forward,
+                eye_height_m: view.eye_height_m,
+            };
+            let mut state = SystemState::<SceneContactQuery>::new(app.world_mut());
+            let q = state.get(app.world()).unwrap();
+            if let Ok(HeatTarget::Object(hit)) =
+                resolve_heat_target(app.world(), &q, terrain, &initial_frost, tool, aim, 0.15)
+            {
+                if hit.site.id == resident.id()
+                    && rays
+                        .iter()
+                        .all(|(_, old): &(RoutedHostView, ObjectFrostContact)| {
+                            old.site.object_point_m.distance(hit.site.object_point_m) > 0.25
+                        })
+                {
+                    rays.push((view, hit));
+                    if rays.len() == 2 {
+                        break;
+                    }
+                }
+            }
+        }
+        assert_eq!(rays.len(), 2, "two actual roof points must resolve");
+        let (roof_guest, guest_hit) = rays[0];
+        let (roof_local, _) = rays[1];
+        struct Owner<'a> {
+            app: App,
+            frame: LocalFrame,
+            terrain: &'a ForestTerrain,
+            marks: GlobalObjectMarks,
+            committed: usize,
+            fail_resolve: bool,
+        }
+        impl GlobalRoutedHeat for Owner<'_> {
+            fn resolve(
+                &mut self,
+                query: HostRouteQuery,
+                frost: &FrostSurface,
+                tool: &ForestTool,
+            ) -> Result<Option<RoutedHeatContact>, String> {
+                if self.fail_resolve {
+                    return Err("test: scene unavailable after original accepted pulse".into());
+                }
+                let aim = BodyHeatAim {
+                    frame: self.frame,
+                    origin: query.view.view.camera.origin_body,
+                    forward: query.view.view.camera.forward,
+                    eye_height_m: query.view.eye_height_m,
+                };
+                let mut state = SystemState::<SceneContactQuery>::new(self.app.world_mut());
+                let q = state.get(self.app.world()).unwrap();
+                match resolve_heat_target(
+                    self.app.world(),
+                    &q,
+                    self.terrain,
+                    frost,
+                    tool,
+                    aim,
+                    0.15,
+                )
+                .map_err(|e| format!("{e:?}"))?
+                {
+                    HeatTarget::Ground(g) => Ok(Some(RoutedHeatContact::Ground(g))),
+                    HeatTarget::Object(o) => Ok(Some(RoutedHeatContact::Object(o))),
+                    _ => Ok(None),
+                }
+            }
+            fn commit_object(
+                &mut self,
+                query: HostRouteQuery,
+                accepted: AcceptedObjectPulse,
+                contact: ObjectFrostContact,
+                frost: &FrostSurface,
+            ) -> Result<bool, String> {
+                assert_eq!(accepted.binding(), query.binding);
+                let pulse = accepted.pulse();
+                let cam = query.view.view.camera;
+                let aim = AimRay::new(
+                    self.frame.body_to_local(cam.origin_body).as_vec3(),
+                    self.frame.vector_to_local(cam.forward).as_vec3(),
+                    pulse.reach_m,
+                )
+                .unwrap();
+                let ground = global_heat::first_ground_contact(
+                    self.terrain,
+                    frost,
+                    0.15,
+                    cam.origin_body,
+                    cam.forward,
+                    f64::from(pulse.reach_m),
+                    None,
+                );
+                let witness = ground.map_or(GroundWitness::Miss, |g| GroundWitness::Hit {
+                    distance_m: g.distance_m,
+                    body_point: g.point,
+                });
+                let mut state = SystemState::<SceneContactQuery>::new(self.app.world_mut());
+                let q = state.get(self.app.world()).unwrap();
+                let result = self
+                    .marks
+                    .confirm_reachable(
+                        self.app.world(),
+                        &q,
+                        self.frame,
+                        aim,
+                        witness,
+                        pulse.radius_m,
+                        pulse.budget_m2,
+                    )
+                    .map_err(|e| format!("{e:?}"))?;
+                let ObjectContactOutcome::Object(hit) = result.outcome else {
+                    return Err("actual accepted object no longer reachable".into());
+                };
+                assert_eq!(hit.site.id, contact.site.id);
+                assert!(
+                    hit.site
+                        .object_point_m
+                        .distance(contact.site.object_point_m)
+                        < 0.001
+                );
+                self.committed += 1;
+                Ok(result.changed)
+            }
+        }
+        let world = GlobalCoopWorld::fresh(profile, &economy).unwrap();
+        let mut host = GlobalCoopHost::bind_fresh(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world.clone(),
+            profile,
+            terrain,
+            initial_frost,
+            economy,
+        )
+        .unwrap();
+        let ticket = host.join_ticket();
+        let mut guest = GlobalCoopGuest::connect(world, ticket).unwrap();
+        let mut owner = Owner {
+            app,
+            frame,
+            terrain,
+            marks: GlobalObjectMarks::default(),
+            committed: 0,
+            fail_resolve: false,
+        };
+        let mut observed = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let binding = loop {
+            host.tick_routed_observed(
+                terrain,
+                RoutedHostFrameInput::default(),
+                0.05,
+                &mut owner,
+                |_, _, _| {},
+            )
+            .unwrap();
+            let events = guest.poll().events;
+            if let Some(b) = events.iter().find_map(|e| {
+                if let GuestEvent::Ready(b) = e {
+                    Some(*b)
+                } else {
+                    None
+                }
+            }) {
+                break b;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        };
+        let guest_view = |b, view| RoutedGuestView {
+            binding: b,
+            view,
+            tool_index: 0,
+        };
+        guest
+            .request_routed_heat_hint(guest_hit.live_body_point.normalize())
+            .unwrap()
+            .unwrap();
+        let wait_guest = |host: &mut GlobalCoopHost,
+                              guest: &mut GlobalCoopGuest,
+                              owner: &mut Owner<'_>,
+                              view: RoutedGuestView,
+                              wanted: u64,
+                              observed: &mut Vec<(u64, f64)>| {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                let r = host
+                    .tick_routed_observed(
+                        terrain,
+                        RoutedHostFrameInput {
+                            guest: Some(view),
+                            ..Default::default()
+                        },
+                        0.05,
+                        owner,
+                        |_, d, _| observed.push((d.sequence, d.frost.newly_thawed_m2)),
+                    )
+                    .unwrap();
+                let _ = guest.poll();
+                for e in r.network_events {
+                    if let HostEvent::Heat(action) = e {
+                        if action.delta.as_ref().unwrap().accepted.sequence == wanted {
+                            return action;
+                        }
+                    }
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "routed heat request not accepted"
+                );
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+        let a = wait_guest(
+            &mut host,
+            &mut guest,
+            &mut owner,
+            guest_view(binding, roof_guest),
+            1,
+            &mut observed,
+        );
+        assert!(a.accepted_object && a.object_changed);
+        assert_eq!(a.credited_m2, 0.);
+        assert_eq!(owner.committed, 1);
+        assert_eq!(host.economy().area(), 0.);
+        assert_eq!(host.surface().thawed_area_m2(), 0.);
+        owner.fail_resolve = true;
+        guest.retry_last_heat().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let r = host
+                .tick_routed_observed(
+                    terrain,
+                    RoutedHostFrameInput {
+                        guest: Some(guest_view(binding, roof_guest)),
+                        ..Default::default()
+                    },
+                    0.05,
+                    &mut owner,
+                    |_, d, _| observed.push((d.sequence, d.frost.newly_thawed_m2)),
+                )
+                .unwrap();
+            let _ = guest.poll();
+            if r.network_events
+                .iter()
+                .any(|e| matches!(e, HostEvent::Duplicate { .. }))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        owner.fail_resolve = false;
+        assert_eq!(owner.committed, 1);
+        assert_eq!(host.sequence(), 1);
+        let local = host
+            .tick_routed_observed(
+                terrain,
+                RoutedHostFrameInput {
+                    host: Some(roof_local),
+                    host_heat_held: true,
+                    ..Default::default()
+                },
+                0.05,
+                &mut owner,
+                |_, d, _| observed.push((d.sequence, d.frost.newly_thawed_m2)),
+            )
+            .unwrap()
+            .local_action
+            .unwrap()
+            .unwrap();
+        assert!(local.accepted_object && local.object_changed);
+        assert_eq!(owner.committed, 2);
+        assert_eq!(host.economy().area(), 0.);
+        // Same host clock: a second accepted local request immediately after a
+        // true object pulse cannot invoke the mark owner again.
+        let local = host
+            .tick_routed_observed(
+                terrain,
+                RoutedHostFrameInput {
+                    host: Some(roof_local),
+                    host_heat_held: true,
+                    ..Default::default()
+                },
+                0.,
+                &mut owner,
+                |_, d, _| observed.push((d.sequence, d.frost.newly_thawed_m2)),
+            )
+            .unwrap()
+            .local_action
+            .unwrap()
+            .unwrap();
+        assert_eq!(local.denial, Some(HeatDenial::Cooldown));
+        assert_eq!(owner.committed, 2);
+        let marks = owner.marks.snapshot();
+        for _ in 0..30 {
+            host.tick_routed_observed(
+                terrain,
+                RoutedHostFrameInput::default(),
+                0.1,
+                &mut owner,
+                |_, _, _| {},
+            )
+            .unwrap();
+            let _ = guest.poll();
+        }
+        let ground = terrain.ground_position(home.direction).unwrap();
+        let ground_view = make_view(ground + home.direction * 1.68, -home.direction, 1.68);
+        let hint = home.direction;
+        guest.request_routed_heat_hint(hint).unwrap().unwrap();
+        let g = wait_guest(
+            &mut host,
+            &mut guest,
+            &mut owner,
+            guest_view(binding, ground_view),
+            2,
+            &mut observed,
+        );
+        assert!(!g.accepted_object && g.denial.is_none() && g.credited_m2 > 0.);
+        assert_eq!(owner.marks.snapshot(), marks);
+        assert_eq!(host.economy().area().to_bits(), g.credited_m2.to_bits());
+        assert!((host.surface().thawed_area_m2() - g.credited_m2).abs() < 1e-10);
+        // Actual far-roof scan must be blocked/miss, never object-heated using
+        // the standing floor envelope. Also wrong and stale authenticated aim.
+        for _ in 0..30 {
+            host.tick_routed_observed(
+                terrain,
+                RoutedHostFrameInput::default(),
+                0.1,
+                &mut owner,
+                |_, _, _| {},
+            )
+            .unwrap();
+            let _ = guest.poll();
+        }
+        let far_view = make_view(
+            roof_guest.view.camera.origin_body - roof_guest.view.camera.forward * 4.,
+            roof_guest.view.camera.forward,
+            0.43,
+        );
+        guest
+            .request_routed_heat_hint(guest_hit.live_body_point.normalize())
+            .unwrap();
+        let far = wait_guest(
+            &mut host,
+            &mut guest,
+            &mut owner,
+            guest_view(binding, far_view),
+            3,
+            &mut observed,
+        );
+        assert!(!far.accepted_object && far.credited_m2 == 0. && far.denial.is_some());
+        guest
+            .request_routed_heat_hint(-guest_hit.live_body_point.normalize())
+            .unwrap();
+        let bad = wait_guest(
+            &mut host,
+            &mut guest,
+            &mut owner,
+            guest_view(binding, roof_guest),
+            4,
+            &mut observed,
+        );
+        assert_eq!(bad.denial, Some(HeatDenial::WrongAim));
+        let mut stale = binding;
+        stale.session += 1;
+        guest
+            .request_routed_heat_hint(guest_hit.live_body_point.normalize())
+            .unwrap();
+        let stale = wait_guest(
+            &mut host,
+            &mut guest,
+            &mut owner,
+            guest_view(stale, roof_guest),
+            5,
+            &mut observed,
+        );
+        assert_eq!(stale.denial, Some(HeatDenial::NoTrustedContact));
+        assert_eq!(owner.marks.snapshot(), marks);
+        assert_eq!(owner.committed, 2);
+        assert_eq!(host.economy().area().to_bits(), g.credited_m2.to_bits());
+        assert_eq!(observed.iter().filter(|(_, a)| *a > 0.).count(), 1);
+        println!(
+            "E249_ROUTED_PULSE actual_roof={:?} accepted_objects={} exact_ground_area={:.9} duplicate_no_change=true cooldown_shared=true far_wrong_stale_denied=true",
+            resident.id(),
+            owner.committed,
+            g.credited_m2
+        );
     }
 }

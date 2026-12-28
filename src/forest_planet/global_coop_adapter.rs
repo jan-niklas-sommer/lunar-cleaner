@@ -10,17 +10,18 @@
 use crate::{
     global_checkpoint::global_checkpoint_network_profile,
     global_decor_stream::DecorId,
-    global_heat::{GroundContact, first_ground_contact},
+    global_heat::{GroundContact, first_ground_contact, standing_ground_reach},
     global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings},
-    global_object_frost::{ObjectMarkEntry, ObjectMarkSnapshot},
+    global_object_frost::{ObjectFrostContact, ObjectMarkEntry, ObjectMarkSnapshot, ObjectSurface},
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent, PeerPoseSnapshot},
     global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
     layout::{VegetationId, VillageId},
     preview_coop::{
-        GUEST_PEER, GuestEvent, HOST_PEER, HostAction, HostEvent, JoinTicket, PeerAim,
-        PreviewCoopGuest, PreviewCoopHost, fresh_world,
+        AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
+        HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,
+        RoutedPeerAim, fresh_world,
     },
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy, ForestTool},
     preview_story::StorySettings,
     preview_world_placements::PlacementId,
     preview_world_support::WorldSupport,
@@ -341,6 +342,231 @@ pub struct HostFrameInput {
     /// Actual host held input, not a second heat timer. PreviewCoopHost owns
     /// cooldown/receipt gating and is called once per bounded simulated frame.
     pub host_heat_held: bool,
+}
+/// Actual host-owned current camera and stance. Scene blocker in the existing
+/// view is not sufficient for this path: the caller's resolver must scan the
+/// true full scene and supply its first actual Ground/Object target.
+#[derive(Clone, Copy, Debug)]
+pub struct RoutedHostView {
+    pub view: HostView,
+    pub eye_height_m: f64,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct RoutedGuestView {
+    pub binding: SessionBinding,
+    pub view: RoutedHostView,
+    pub tool_index: usize,
+}
+#[derive(Clone, Copy, Debug, Default)]
+pub struct RoutedHostFrameInput {
+    pub host: Option<RoutedHostView>,
+    pub guest: Option<RoutedGuestView>,
+    pub host_heat_held: bool,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct HostRouteQuery {
+    pub binding: SessionBinding,
+    pub view: RoutedHostView,
+    pub tool_index: usize,
+}
+#[derive(Clone, Copy, Debug)]
+pub enum RoutedHeatContact {
+    Ground(GroundContact),
+    Object(ObjectFrostContact),
+}
+/// Session owner's actual scene/mark bridge. The host calculates query camera
+/// and equipment from trusted simulation; NO client direction is supplied to
+/// `resolve`. `commit_object` is called exactly once only for a newly accepted
+/// zero-ground-area pulse. Recheck real object geometry on that current ray;
+/// the immutable frost and canonical consumed pulse are the only data granted.
+pub trait GlobalRoutedHeat {
+    fn resolve(
+        &mut self,
+        query: HostRouteQuery,
+        frost: &FrostSurface,
+        tool: &ForestTool,
+    ) -> Result<Option<RoutedHeatContact>, String>;
+    fn commit_object(
+        &mut self,
+        query: HostRouteQuery,
+        accepted: AcceptedObjectPulse,
+        contact: ObjectFrostContact,
+        frost: &FrostSurface,
+    ) -> Result<bool, String>;
+}
+struct GlobalRouteBridge<'a> {
+    world: &'a GlobalCoopWorld,
+    terrain: &'a ForestTerrain,
+    input: RoutedHostFrameInput,
+    owner: &'a mut dyn GlobalRoutedHeat,
+    last_object: Option<(HostRouteQuery, ObjectFrostContact)>,
+    guest_ground: Option<GroundContact>,
+    host_ground: Option<GroundContact>,
+}
+impl RoutedHostHeat for GlobalRouteBridge<'_> {
+    fn resolve(
+        &mut self,
+        binding: SessionBinding,
+        frost: &FrostSurface,
+        economy: &ForestEconomy,
+    ) -> Result<Option<RoutedPeerAim>, String> {
+        self.last_object = None;
+        if !self.world.surface_ok(frost) || binding.world != self.world.network {
+            return Err("foreign routed heat world".into());
+        }
+        let local = binding.peer == HOST_PEER;
+        if local {
+            self.host_ground = None;
+        } else {
+            self.guest_ground = None;
+        }
+        let query = if local {
+            self.input.host.map(|view| HostRouteQuery {
+                binding,
+                view,
+                tool_index: economy.selected_index(),
+            })
+        } else if binding.peer == GUEST_PEER {
+            self.input
+                .guest
+                .filter(|g| g.binding == binding)
+                .map(|g| HostRouteQuery {
+                    binding,
+                    view: g.view,
+                    tool_index: g.tool_index,
+                })
+        } else {
+            None
+        };
+        let Some(query) = query else {
+            return Ok(None);
+        };
+        let camera = query.view.view.camera;
+        if !query.view.view.controls_enabled
+            || !query.view.eye_height_m.is_finite()
+            || !(0.0..=3.0).contains(&query.view.eye_height_m)
+            || !camera.origin_body.is_finite()
+            || camera.origin_body.length_squared() == 0.
+            || !camera.forward.is_finite()
+            || (camera.forward.length_squared() - 1.).abs() > 1e-6
+        {
+            return Ok(None);
+        }
+        let Some((pulse, _)) = economy.server_pulse_profile(query.tool_index) else {
+            return Ok(None);
+        };
+        let tool = &economy.tools()[query.tool_index];
+        let Some(contact) = self.owner.resolve(query, frost, tool)? else {
+            return Ok(None);
+        };
+        let base = f64::from(pulse.reach_m);
+        let (point, reported, kind, reach) = match contact {
+            RoutedHeatContact::Ground(g) => {
+                let reach = standing_ground_reach(
+                    &tool.id,
+                    base,
+                    query.view.eye_height_m,
+                    camera.origin_body,
+                    camera.forward,
+                );
+                // Confirm exact canonical ground surface independently of
+                // caller's object/solid scene query. Never accept exposed earth.
+                let Some(actual) = first_ground_contact(
+                    self.terrain,
+                    frost,
+                    self.world.snow_depth_m(),
+                    camera.origin_body,
+                    camera.forward,
+                    reach,
+                    None,
+                ) else {
+                    return Ok(None);
+                };
+                if actual.point.distance(g.point) > 0.001
+                    || actual.direction.distance(g.direction) * self.terrain.radius_m() > 0.001
+                    || frost.frost_at(actual.direction).is_none_or(|v| v == 0)
+                {
+                    return Ok(None);
+                }
+                (
+                    actual.point,
+                    actual.distance_m,
+                    HeatRouteKind::Ground,
+                    reach,
+                )
+            }
+            RoutedHeatContact::Object(o) => {
+                if o.site.id != o.geometry.id
+                    || o.site.surface != o.geometry.surface
+                    || !matches!(
+                        o.site.surface,
+                        ObjectSurface::BuildingShell | ObjectSurface::VegetationSnow
+                    )
+                {
+                    return Ok(None);
+                }
+                (
+                    o.live_body_point,
+                    f64::from(o.distance_m),
+                    HeatRouteKind::Object,
+                    base,
+                )
+            }
+        };
+        let offset = point - camera.origin_body;
+        let dist = offset.length();
+        if !point.is_finite()
+            || !dist.is_finite()
+            || dist <= 0.
+            || !reported.is_finite()
+            || (reported - dist).abs() > 0.005
+            || dist > reach + 1e-7
+            || offset.normalize().dot(camera.forward) < 1. - 1e-6
+        {
+            return Ok(None);
+        }
+        let Some(direction) = point.try_normalize() else {
+            return Ok(None);
+        };
+        match contact {
+            RoutedHeatContact::Ground(g) => {
+                if local {
+                    self.host_ground = Some(g);
+                } else {
+                    self.guest_ground = Some(g);
+                }
+            }
+            RoutedHeatContact::Object(o) => self.last_object = Some((query, o)),
+        }
+        Ok(Some(RoutedPeerAim {
+            aim: PeerAim {
+                eye_m: camera.origin_body,
+                contact_m: point,
+                ground_direction: direction,
+                visible_ground: kind == HeatRouteKind::Ground,
+                tool_index: query.tool_index,
+            },
+            kind,
+            permitted_reach_m: reach,
+        }))
+    }
+    fn commit_object(
+        &mut self,
+        accepted: AcceptedObjectPulse,
+        frost: &FrostSurface,
+    ) -> Result<bool, String> {
+        let (query, contact) = self
+            .last_object
+            .take()
+            .ok_or("accepted object pulse without actual routed scene contact")?;
+        if query.binding != accepted.binding()
+            || query.tool_index != accepted.aim().tool_index
+            || contact.live_body_point.distance(accepted.aim().contact_m) > 1e-6
+        {
+            return Err("stale/mismatched accepted object pulse witness".into());
+        }
+        self.owner.commit_object(query, accepted, contact, frost)
+    }
 }
 fn resolve_contact(
     world: &GlobalCoopWorld,
@@ -771,6 +997,60 @@ impl GlobalCoopHost {
         })
     }
 
+    /// Real object OR ground through the existing single host cadence and
+    /// authenticated command frontier. No runtime/economy.tick_heat in parallel.
+    /// Object callback sees only immutable frost + exact consumed pulse; paid
+    /// ground remains exclusively FrostHost/ForestEconomy with usual witness.
+    pub fn tick_routed_observed(
+        &mut self,
+        terrain: &ForestTerrain,
+        input: RoutedHostFrameInput,
+        simulated_dt_s: f64,
+        owner: &mut dyn GlobalRoutedHeat,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Result<HostFrameResult, String> {
+        if !self.world.terrain_ok(terrain) {
+            return Err("foreign global coop terrain".into());
+        }
+        if !simulated_dt_s.is_finite() || simulated_dt_s < 0. {
+            return Err("invalid global coop frame time".into());
+        }
+        let dt = simulated_dt_s.min(MAX_FRAME_SECONDS);
+        // Clear legacy cached aims so switching paths cannot reuse old ground
+        // geometry. Trusted current per-command resolver owns this frame only.
+        self.network.set_peer_aim(HOST_PEER, None)?;
+        self.network.set_peer_aim(GUEST_PEER, None)?;
+        let mut router = GlobalRouteBridge {
+            world: &self.world,
+            terrain,
+            input,
+            owner,
+            last_object: None,
+            guest_ground: None,
+            host_ground: None,
+        };
+        let events =
+            self.network
+                .poll_routed_observed(dt, &mut self.economy, &mut router, &mut observe);
+        let local_action = if input.host_heat_held
+            && input.host.is_some()
+            && !events.iter().any(|e| matches!(e, HostEvent::Error(_)))
+        {
+            Some(self.network.submit_local_routed_observed(
+                &mut self.economy,
+                &mut router,
+                &mut observe,
+            ))
+        } else {
+            None
+        };
+        Ok(HostFrameResult {
+            network_events: events,
+            local_action,
+            guest_contact: router.guest_ground,
+            host_contact: router.host_ground,
+        })
+    }
     /// Capture one immutable host tick into a global save and separate exact
     /// network-frontier witness. Do not write old local preview identity here.
     pub fn capture_resume(
@@ -958,6 +1238,19 @@ impl GlobalCoopGuest {
             return Err("global coop guest has no current trusted replica".into());
         }
         self.network.send_heat(hint)
+    }
+    /// Existing GuestHeatIntent, for the actual guest-presented first scene
+    /// contact (ground OR object). It carries ONLY a radial direction hint;
+    /// host resolves its own current authenticated camera/geometry/tool. No
+    /// guest object ID, budget, pose, radius or mark authority.
+    pub fn request_routed_heat_hint(&mut self, direction: DVec3) -> Result<Option<u64>, String> {
+        if self.surface().is_none() {
+            return Ok(None);
+        }
+        if !direction.is_finite() || (direction.length_squared() - 1.).abs() > 1e-6 {
+            return Err("invalid routed heat display hint".into());
+        }
+        self.network.send_heat(direction).map(Some)
     }
     pub fn retry_last_heat(&self) -> Result<(), String> {
         self.network.retry_last_heat()
