@@ -116,7 +116,7 @@ fn earth_palette(x: f32, z: f32, normal: Vec3, near_water: bool) -> Palette {
     let edge_width = 0.46 + 0.36 * mid;
     let path_weight = 1.0 - smooth(width - 0.25, width + edge_width, d + (fine - 0.5) * 0.30);
     let path_earth = mix(rgb(151, 112, 78), rgb(191, 157, 111), tint);
-    let path_snow = mix(rgb(183, 196, 198), rgb(216, 223, 220), tint);
+    let path_snow = mix(rgb(146, 161, 168), rgb(187, 199, 199), tint);
     Palette {
         xy: Vec2::new(x, z),
         summer: mix(green, path_earth, path_weight),
@@ -232,9 +232,22 @@ pub fn spawn_ground(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
+    assets: &AssetServer,
     patch: &Patch,
 ) {
+    let snow_texture = assets
+        .load_builder()
+        .with_settings(|s: &mut bevy::image::ImageLoaderSettings| {
+            s.sampler =
+                bevy::image::ImageSampler::Descriptor(bevy::image::ImageSamplerDescriptor {
+                    address_mode_u: bevy::image::ImageAddressMode::Repeat,
+                    address_mode_v: bevy::image::ImageAddressMode::Repeat,
+                    ..bevy::image::ImageSamplerDescriptor::linear()
+                });
+        })
+        .load("forest/claude/texturen/schnee_basecolor.png");
     let ground_mat = materials.add(StandardMaterial {
+        base_color_texture: Some(snow_texture),
         base_color: Color::WHITE,
         perceptual_roughness: 0.91,
         metallic: 0.0,

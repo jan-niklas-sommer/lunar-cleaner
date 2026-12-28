@@ -277,7 +277,15 @@ fn authored(
     frost: bool,
     claude: bool,
 ) -> WorldAssetRoot {
-    let prefix = if claude {
+    let prefix = if claude
+        && (stem.starts_with("conifers/")
+            || stem.starts_with("trees/")
+            || stem.starts_with("rocks-deadwood/"))
+    {
+        "forest/claude/vegetation"
+    } else if claude && (stem.starts_with("supply/") || stem.starts_with("robots/")) {
+        "forest/claude/infrastructure"
+    } else if claude {
         "forest/claude"
     } else {
         "forest/nature"
@@ -816,7 +824,9 @@ pub fn animate_frost(
                     }
                 }
             }
-            frost.initialized = !frost.scale_nodes.is_empty() || !frost.tint_nodes.is_empty();
+            frost.initialized = !frost.scale_nodes.is_empty()
+                || !frost.tint_nodes.is_empty()
+                || (frost.kind == FrostKind::Overlay && children.get(root).is_ok());
             if !frost.initialized {
                 continue;
             }
@@ -876,6 +886,15 @@ pub fn animate_frost(
                 if let Ok((_, mut tr, mut visibility)) = named.get_mut(*e) {
                     tr.scale = Vec3::new(base.x, base.y * shown.max(0.001), base.z);
                     *visibility = if shown < 0.012 {
+                        Visibility::Hidden
+                    } else {
+                        Visibility::Inherited
+                    };
+                }
+            }
+            if frost.kind == FrostKind::Overlay {
+                if let Ok((_, _, mut visible)) = named.get_mut(root) {
+                    *visible = if shown < 0.012 {
                         Visibility::Hidden
                     } else {
                         Visibility::Inherited
