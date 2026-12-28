@@ -1087,6 +1087,14 @@
       "text": "Permanent E286 testfield catalog and typed snow/vegetation modules integrated; 129 actual models 29 frost shells 44 original vegetation, dedicated snow/lake. Main product unaffected; native example/shell final check pending.",
       "commit": "c64abc37",
       "at": "2026-12-28T22:03:06+00:00"
+    },
+    {
+      "id": "kernteam-27cfddd5232c",
+      "to": "doti",
+      "kind": "notice",
+      "text": "E286 dedicated permanent native asset-testfield source now typechecked, all 129 current families in strict ordered rows including boat lake and shared R reset. Root single actual build then user visible launch. Not product world, no fleet changes.",
+      "commit": "f5af2e1f",
+      "at": "2026-12-28T22:06:19+00:00"
     }
   ],
   "claims": [
@@ -1429,14 +1437,14 @@
     },
     {
       "task": "E286-TESTFIELD-ENTRY",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_asset_testfield.rs",
         "docs/abnahme/E286.md"
       ],
-      "note": "Native actual begehbar organized asset rows, labels, simple WASD and flight/teleport, use shared catalog+snow/shell/cap modules, no production world edits",
-      "updated": "2026-12-28T21:58:17+00:00"
+      "note": "Exact native cargo check Exit0; 129 actual current asset families +29 authored shell siblings, 25 sections, actual Homebase life, WASD/fly/teleport, R all snow; final build and load gate pending",
+      "updated": "2026-12-28T22:06:17+00:00"
     },
     {
       "task": "E286-TESTFIELD-CATALOG",
@@ -1570,5 +1578,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:05:05+00:00"
+  "reported_at": "2026-12-28T22:06:19+00:00"
 }
