@@ -16,6 +16,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 ART = ROOT / "art" / "vegetation"
 RUST = ROOT / "src" / "forest_planet" / "preview_layout.rs"
+SHARED = ROOT / "src" / "forest_planet" / "vegetation_icicle_anchors.rs"
+GLOBAL = ROOT / "src" / "forest_planet" / "global_vegetation_icicles.rs"
 # Original target positions are preserved as search preferences, NOT geometry.
 OLD = {
     "conifers/pine_a": (0.24, [(1.56, 0.998, 0.496), (-1.005, 1.046, 1.251), (-0.578, 0.961, -1.511)]),
@@ -247,7 +249,9 @@ def f32(value):
 
 def parse_runtime():
     text=RUST.read_text(encoding="utf-8")
-    table=text.split("const TREES:",1)[1].split("\n];",1)[0]
+    shared=SHARED.read_text(encoding="utf-8")
+    glob=GLOBAL.read_text(encoding="utf-8")
+    table=shared.split("const TREES:",1)[1].split("\n];",1)[0]
     result={}
     for stem,r,lod0,anchors in re.findall(r'\(\s*"([^"\n]+)",\s*([0-9.]+),\s*(true|false),\s*&\[(.*?)\],?\s*\)',table,re.S):
         rows=[tuple(float(t.strip()) for t in entry.split(",") if t.strip()) for entry in re.findall(r'\[([^\[\]]*)\]',anchors)]
@@ -256,8 +260,13 @@ def parse_runtime():
     assert list(result)==list(OLD),f"Runtime species changed: {result.keys()}"
     # Guard the data-to-real-cone contract and independent parent visibility;
     # local frost still controls its original child anchor.
-    for code in ("Cone::new(0.060, 1.0)","Transform::from_xyz(a[0], a[1], a[2])","a[3] / 0.060, length, a[3] / 0.060","ChildOf(ice_support)","With<nature_lod::SnowDerived>","!support.lod0_only || tree.active.0 == 0",".before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)"):
+    for code in ('#[path = "vegetation_icicle_anchors.rs"]','use tree_ice::TREES;',"Cone::new(tree_ice::ICE_CONE_RADIUS_M, 1.0)","Transform::from_xyz(a[0], a[1], a[2])","tree_ice::hanging_transform(Vec3::ZERO, a[3], length, 1.)","ChildOf(ice_support)","With<nature_lod::SnowDerived>","!support.lod0_only || tree.active.0 == 0",".before(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)"):
         assert code in text,code
+    for code in ("ICE_CONE_RADIUS_M: f32 = 0.060", "ICE_LENGTH_MIN_M: f32 = 0.22", "ICE_LENGTH_SPAN_M: f32 = 0.23", "base - Vec3::Y * h * 0.5", "radius / ICE_CONE_RADIUS_M", "Color::srgb(0.67, 0.85, 0.94)"):
+        assert code in shared,code
+    assert 'const TREES:' not in text and 'const TREES:' not in glob,"duplicate runtime table"
+    for code in ('#[path = "vegetation_icicle_anchors.rs"]','anchors::TREES.iter()',"anchors::hanging_transform(","anchors::ICE_CONE_RADIUS_M", "VegetationFrostAttachment", "SnowCoverageMode::Opaque"):
+        assert code in glob,code
     return result
 
 
