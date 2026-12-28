@@ -92,6 +92,18 @@ impl Sculpt {
     /// Build smooth, elliptic sections along a curved spine. Both handednesses
     /// occur in the emitter frames, so choose the winding per strip.
     pub fn loft(&mut self, steps: usize, sides: usize, f: impl Fn(f32) -> Ring) {
+        self.loft_surface(steps, sides, f, |ring, _, _| ring.color);
+    }
+
+    /// The closed seam shares one set of vertices. The optional surface
+    /// coordinates follow the same cross section through every deformation.
+    pub fn loft_surface(
+        &mut self,
+        steps: usize,
+        sides: usize,
+        f: impl Fn(f32) -> Ring,
+        surface: impl Fn(&Ring, f32, f32) -> [f32; 4],
+    ) {
         let mut ring = f(0.);
         let mut prev = ring;
         let (sin, cos) = (TAU / sides as f32).sin_cos();
@@ -123,7 +135,7 @@ impl Sculpt {
                 }
                 self.positions.push(p.to_array());
                 self.normals.push(n.to_array());
-                self.colors.push(ring.color);
+                self.colors.push(surface(&ring, c, s));
                 if row < steps {
                     let a = base + i as u32;
                     let b = base + ((i + 1) % sides) as u32;
@@ -285,6 +297,48 @@ mod tests {
                 assert!(m.colors.iter().flatten().all(|c| c.is_finite()));
             }
         }
+    }
+
+    #[test]
+    fn lava_gun_keeps_a_thick_core_and_casts_occasional_side_clumps() {
+        let mut m = Sculpt::default();
+        let base = Jet {
+            normal: None,
+            radius: 0.20,
+            start: Vec3::Z * 4.,
+            ..specimen(9)
+        };
+        let mut quiet = false;
+        let mut detached = false;
+        for tick in 0..48 {
+            let j = Jet {
+                age: tick as f32 / 30.,
+                ..base
+            };
+            m.reset(None);
+            molten::emit(&mut m, &j);
+            let lateral = m.positions.iter().map(|p| p[0].abs()).fold(0., f32::max);
+            quiet |= lateral < j.radius * 1.1;
+            detached |= lateral > j.radius * 1.7;
+            // Each middle slice has a dense body even between the travelling lobes.
+            for step in 1..9 {
+                let z = 4. * step as f32 / 10.;
+                let (lo, hi) = m
+                    .positions
+                    .iter()
+                    .filter(|p| (p[2] - z).abs() < 0.06)
+                    .fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| {
+                        (lo.min(p[0]), hi.max(p[0]))
+                    });
+                assert!(
+                    hi - lo > 0.70 * j.radius,
+                    "pinched liquid at t={} z={z}",
+                    j.age
+                );
+            }
+            assert!(m.colors.iter().all(|c| c.iter().all(|v| v.is_finite())));
+        }
+        assert!(quiet && detached);
     }
 
     #[test]
