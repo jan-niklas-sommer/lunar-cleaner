@@ -20,6 +20,10 @@ const STEPS: usize = 28;
 const CELLS: usize = TILES * STEPS;
 const STEP_M: f32 = 2.0 * HALF / CELLS as f32;
 const WATER_BIAS: f32 = 0.018;
+// Presentation only: a full-byte visual fade takes this long. The authoritative
+// frost quantity/heat radius is unchanged. Coalesce GPU colour updates to ~30 Hz.
+const MELT_SECONDS: f32 = 0.34;
+const COLOUR_INTERVAL: f32 = 1.0 / 30.0;
 
 type Rgba = [f32; 4];
 
@@ -36,6 +40,44 @@ impl Palette {
     }
 }
 
+/// The displayed value is local to this exact vertex. A vertex whose
+/// authoritative frost byte never changed cannot melt merely because another
+/// vertex (even in the same tile) changed.
+#[derive(Clone, Copy, Debug)]
+struct VisualFrost {
+    target: u8,
+    visible: f32,
+    uploaded: u8,
+}
+impl VisualFrost {
+    fn new(frost: u8) -> Self {
+        Self {
+            target: frost,
+            visible: frost as f32,
+            uploaded: frost,
+        }
+    }
+    fn set_target(&mut self, frost: u8) {
+        self.target = frost;
+    }
+    fn active(self) -> bool {
+        self.visible != self.target as f32
+    }
+    fn advance(&mut self, dt: f32) -> bool {
+        let target = self.target as f32;
+        let amount = dt.max(0.0) * 255.0 / MELT_SECONDS;
+        self.visible = if self.visible > target {
+            (self.visible - amount).max(target)
+        } else {
+            (self.visible + amount).min(target)
+        };
+        let byte = self.visible.round().clamp(0.0, 255.0) as u8;
+        let dirty = self.uploaded != byte;
+        self.uploaded = byte;
+        dirty
+    }
+}
+
 /// Visual cache only. `Patch` owns the authoritative sparse frost state.
 #[derive(Component)]
 pub struct GroundMesh {
@@ -43,7 +85,8 @@ pub struct GroundMesh {
     min: Vec2,
     max: Vec2,
     palette: Vec<Palette>,
-    sampled: Vec<u8>,
+    frost: Vec<VisualFrost>,
+    animating: bool,
 }
 
 fn frost_byte(patch: &Patch, xy: Vec2) -> u8 {
@@ -96,27 +139,34 @@ fn earth_palette(x: f32, z: f32, normal: Vec3, near_water: bool) -> Palette {
     let broad = grain(x, z, 17.0);
     let mid = grain(x + 132.1, z - 92.4, 5.2);
     let fine = grain(x - 9.2, z + 28.3, 1.15);
-    let tint = broad * 0.58 + mid * 0.30 + fine * 0.12;
+    // Saturated spring foliage with understated, non-periodic patches.
+    let tint = broad * 0.42 + mid * 0.38 + fine * 0.20;
     let slope = smooth(0.07, 0.38, 1.0 - normal.y);
-    let mut green = mix(rgb(91, 128, 62), rgb(154, 181, 91), tint);
-    green = mix(green, rgb(105, 121, 71), slope * 0.42);
+    let mut green = mix(rgb(70, 111, 53), rgb(132, 166, 76), tint);
+    // Warm grass tips over richer shady moss, instead of one flat lime plane.
+    green = mix(green, rgb(164, 174, 87), smooth(0.66, 0.92, fine) * 0.20);
+    green = mix(green, rgb(91, 112, 62), slope * 0.45);
     if near_water {
-        green = mix(green, rgb(110, 125, 83), 0.42);
+        green = mix(green, rgb(94, 120, 71), 0.38);
     }
     let mut snow = mix(
-        rgb(213, 230, 238),
-        rgb(246, 245, 237),
-        broad * 0.64 + mid * 0.22 + fine * 0.14,
+        rgb(211, 227, 236),
+        rgb(248, 247, 241),
+        broad * 0.48 + mid * 0.32 + fine * 0.20,
     );
     snow = mix(snow, rgb(183, 210, 225), slope * 0.35);
     let d = path_distance(x, z);
     let width = path_width(x, z).max(0.01);
     // Organic irregular path shoulders, visibly packed snow in winter and
     // warm earth after heating. Underlying heights remain identical.
-    let edge_width = 0.46 + 0.36 * mid;
-    let path_weight = 1.0 - smooth(width - 0.25, width + edge_width, d + (fine - 0.5) * 0.30);
-    let path_earth = mix(rgb(151, 112, 78), rgb(191, 157, 111), tint);
-    let path_snow = mix(rgb(146, 161, 168), rgb(187, 199, 199), tint);
+    let edge_width = 0.34 + 0.26 * mid;
+    let irregular_distance = d + (fine - 0.5) * 0.26;
+    let path_weight = 1.0 - smooth(width - 0.22, width + edge_width, irregular_distance);
+    let centre = 1.0 - smooth(width * 0.25, width * 0.94, irregular_distance);
+    let path_earth = mix(rgb(123, 87, 56), rgb(177, 139, 94), tint);
+    let path_earth = mix(path_earth, rgb(186, 152, 108), centre * 0.18);
+    let path_snow = mix(rgb(141, 160, 173), rgb(190, 202, 205), tint);
+    let path_snow = mix(path_snow, rgb(166, 184, 197), centre * 0.18);
     Palette {
         xy: Vec2::new(x, z),
         summer: mix(green, path_earth, path_weight),
@@ -158,13 +208,17 @@ fn build_cache(
     min: Vec2,
     max: Vec2,
 ) -> GroundMesh {
-    let sampled = palette.iter().map(|p| frost_byte(patch, p.xy)).collect();
+    let frost = palette
+        .iter()
+        .map(|p| VisualFrost::new(frost_byte(patch, p.xy)))
+        .collect();
     GroundMesh {
         handle,
         min,
         max,
         palette,
-        sampled,
+        frost,
+        animating: false,
     }
 }
 fn colours(patch: &Patch, palette: &[Palette]) -> Vec<Rgba> {
@@ -422,46 +476,89 @@ pub fn spawn_ground(
     );
 }
 
+#[derive(Default)]
+pub struct GroundUpdate {
+    last_revision: Option<u64>,
+    elapsed: f32,
+    animating: bool,
+}
+
 /// Exact dirty bounds are supplied by the authoritative warmth action. If an
 /// importer replaces the whole frost state, `changed=None` invalidates every
-/// tile. Neither unchanged cached colours nor geometry are submitted again.
+/// tile. If several actions happened before this tick, the most recent AABB is
+/// insufficient and we conservatively resample all vertices. Subsequent
+/// animation visits only changing tiles and never edits the terrain geometry.
 pub fn update_ground(
     patch: Res<Patch>,
+    time: Res<Time>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut grounds: Query<&mut GroundMesh>,
-    mut last: Local<Option<u64>>,
+    mut update: Local<GroundUpdate>,
 ) {
-    if *last == Some(patch.revision) {
+    let revision_changed = update.last_revision != Some(patch.revision);
+    if revision_changed {
+        let bounds = if update
+            .last_revision
+            .is_some_and(|last| last.wrapping_add(1) == patch.revision)
+        {
+            patch.changed
+        } else {
+            None
+        };
+        update.last_revision = Some(patch.revision);
+        for mut ground in &mut grounds {
+            if let Some((min, max)) = bounds {
+                // Both copies of tile-boundary vertices must receive the same
+                // samples and subsequent time step.
+                let margin = Vec2::splat(STEP_M);
+                if ground.max.x < min.x - margin.x
+                    || ground.max.y < min.y - margin.y
+                    || ground.min.x > max.x + margin.x
+                    || ground.min.y > max.y + margin.y
+                {
+                    continue;
+                }
+            }
+            let ground = &mut *ground;
+            for (p, state) in ground.palette.iter().zip(&mut ground.frost) {
+                state.set_target(frost_byte(&patch, p.xy));
+                ground.animating |= state.active();
+            }
+            update.animating |= ground.animating;
+        }
+    }
+    if !update.animating {
+        update.elapsed = 0.0;
         return;
     }
-    *last = Some(patch.revision);
+    update.elapsed += time.delta_secs();
+    if update.elapsed < COLOUR_INTERVAL {
+        return;
+    }
+    let dt = update.elapsed.min(0.25);
+    update.elapsed = 0.0;
+    update.animating = false;
     for mut ground in &mut grounds {
-        if let Some((min, max)) = patch.changed {
-            let margin = Vec2::splat(STEP_M);
-            if ground.max.x < min.x - margin.x
-                || ground.max.y < min.y - margin.y
-                || ground.min.x > max.x + margin.x
-                || ground.min.y > max.y + margin.y
-            {
-                continue;
-            }
+        if !ground.animating {
+            continue;
         }
         let ground = &mut *ground;
         let mut dirty = false;
-        for (p, previous) in ground.palette.iter().zip(&mut ground.sampled) {
-            let current = frost_byte(&patch, p.xy);
-            if current != *previous {
-                *previous = current;
-                dirty = true;
+        ground.animating = false;
+        for state in &mut ground.frost {
+            if state.active() {
+                dirty |= state.advance(dt);
+                ground.animating |= state.active();
             }
         }
+        update.animating |= ground.animating;
         if dirty {
             if let Some(mut m) = meshes.get_mut(&ground.handle) {
                 let colour: Vec<Rgba> = ground
                     .palette
                     .iter()
-                    .zip(&ground.sampled)
-                    .map(|(p, f)| p.colour(*f))
+                    .zip(&ground.frost)
+                    .map(|(p, f)| p.colour(f.uploaded))
                     .collect();
                 // Only the colour vertex attribute changes. No collision or
                 // terrain rebuilding, index regeneration, or position edits.
@@ -492,6 +589,47 @@ mod tests {
         }
         assert_eq!(grain(-10.0, -20.0, 1.15), grain(-10.0, -20.0, 1.15));
     }
+    #[test]
+    fn local_melt_is_monotone_and_never_touches_other_side() {
+        let mut hit = VisualFrost::new(255);
+        let mut untouched = VisualFrost::new(255);
+        hit.set_target(0);
+        // The opposite side remains frozen even while sharing the same tile.
+        for _ in 0..15 {
+            let previous = hit.uploaded;
+            hit.advance(COLOUR_INTERVAL);
+            assert!(hit.uploaded <= previous);
+            assert!(!untouched.advance(COLOUR_INTERVAL));
+            assert_eq!(untouched.uploaded, 255);
+        }
+        assert_eq!(hit.uploaded, 0);
+        assert!(!hit.active());
+        assert!(!hit.advance(COLOUR_INTERVAL));
+    }
+
+    #[test]
+    fn partial_heat_ends_at_exact_sample_and_tile_edges_match() {
+        let mut a = VisualFrost::new(255);
+        let mut b = a;
+        a.set_target(151);
+        b.set_target(151);
+        for _ in 0..12 {
+            a.advance(COLOUR_INTERVAL);
+            b.advance(COLOUR_INTERVAL);
+            assert_eq!(a.uploaded, b.uploaded);
+            assert!(a.uploaded >= 151);
+        }
+        assert_eq!(a.uploaded, 151);
+        assert!(!a.active());
+        assert!(!a.advance(COLOUR_INTERVAL));
+        a.set_target(80);
+        b.set_target(80);
+        a.advance(0.05);
+        b.advance(0.05);
+        assert!(a.uploaded < 151 && a.uploaded > 80);
+        assert_eq!(a.uploaded, b.uploaded);
+    }
+
     #[test]
     fn shore_clip_keeps_winding_and_dry_triangles_absent() {
         let wet = Sample {
