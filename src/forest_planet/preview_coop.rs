@@ -11,7 +11,10 @@ use super::{
     },
     save::{ForestSave, ForestWallet, ForestWorldIdentity},
     thaw::{BeforeTiles, FrostSurface},
-    transport::{self, GuestHeatIntent, GuestRequest, HostHeatGrant, HostPacket, SessionBinding},
+    transport::{
+        self, GuestHeatIntent, GuestMovementIntent, GuestRequest, HostHeatGrant, HostPacket,
+        SessionBinding,
+    },
 };
 use bevy::{math::DVec3, prelude::Resource};
 use std::{
@@ -34,6 +37,7 @@ const AUTH_BYTES: usize = 8 + 16 + 16;
 const QUEUE_MESSAGES: usize = 80; // one 64-packet replica recovery + control
 const QUEUE_BYTES: usize = transport::MAX_FOREST_WIRE_BYTES + (1 << 20);
 const MAX_POLL_EVENTS: usize = 12;
+const MAX_MOVEMENT_IN_FLIGHT: u64 = 4;
 const MAX_POLL_BYTES: usize = 4 << 20;
 const IO_TICK: Duration = Duration::from_millis(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -594,7 +598,13 @@ pub enum HostEvent {
     Connected(SessionBinding),
     Disconnected(String),
     Heat(HostAction),
-    Duplicate { accepted_through: u64 },
+    Movement {
+        binding: SessionBinding,
+        intent: GuestMovementIntent,
+    },
+    Duplicate {
+        accepted_through: u64,
+    },
     Error(String),
 }
 #[derive(Debug)]
@@ -604,6 +614,7 @@ pub enum GuestEvent {
     Recovered { sequence: u64 },
     Duplicate { sequence: u64 },
     Acknowledged { accepted_through: u64 },
+    MovementAcknowledged { accepted_through: u64 },
     Disconnected(String),
     Error(String),
 }
@@ -630,6 +641,7 @@ pub struct PreviewCoopHost {
     local_session: u64,
     local_sequence: u64,
     last_guest_session: u64,
+    guest_movement_sequence: u64,
     clock_s: f64,
     local_gate: Gate,
     guest_gate: Gate,
@@ -780,6 +792,7 @@ impl PreviewCoopHost {
             local_session,
             local_sequence: 0,
             last_guest_session,
+            guest_movement_sequence: 0,
             clock_s: 0.0,
             local_gate: Gate {
                 aim: None,
@@ -985,6 +998,7 @@ impl PreviewCoopHost {
         self.last_guest_session = session;
         let binding = SessionBinding::new(self.ticket.world, GUEST_PEER, session).map_err(error)?;
         self.active = Some((id, binding));
+        self.guest_movement_sequence = 0;
         self.guest_gate.aim = None;
         let packet = transport::welcome_packet(&self.replica, binding).map_err(error)?;
         self.send_active(&packet)?;
@@ -1005,6 +1019,22 @@ impl PreviewCoopHost {
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
         match *request.request() {
+            GuestRequest::Movement(intent) => {
+                if intent.sequence <= self.guest_movement_sequence {
+                    self.send_active(&HostPacket::MovementAck {
+                        accepted_through: self.guest_movement_sequence,
+                    })?;
+                    return Ok(None);
+                }
+                if self.guest_movement_sequence.checked_add(1) != Some(intent.sequence) {
+                    return Err("Forest guest movement sequence gap".into());
+                }
+                self.send_active(&HostPacket::MovementAck {
+                    accepted_through: intent.sequence,
+                })?;
+                self.guest_movement_sequence = intent.sequence;
+                Ok(Some(HostEvent::Movement { binding, intent }))
+            }
             GuestRequest::Resume { after_sequence } => {
                 let packets = transport::recovery_packets(&self.replica, binding, after_sequence)
                     .map_err(error)?;
@@ -1148,6 +1178,9 @@ pub struct PreviewCoopGuest {
     last_session: u64,
     next_sequence: u64,
     last_heat: Option<GuestRequest>,
+    last_movement: Option<GuestRequest>,
+    next_movement: u64,
+    movement_acked: u64,
     recovering: bool,
     dead_reported: bool,
     explicitly_disconnected: bool,
@@ -1162,6 +1195,9 @@ impl PreviewCoopGuest {
             last_session: 0,
             next_sequence: 1,
             last_heat: None,
+            last_movement: None,
+            next_movement: 1,
+            movement_acked: 0,
             recovering: false,
             dead_reported: false,
             explicitly_disconnected: false,
@@ -1178,6 +1214,9 @@ impl PreviewCoopGuest {
         self.binding = None;
         self.next_sequence = 1;
         self.last_heat = None;
+        self.last_movement = None;
+        self.next_movement = 1;
+        self.movement_acked = 0;
         self.recovering = false;
         self.dead_reported = false;
         self.explicitly_disconnected = false;
@@ -1235,6 +1274,33 @@ impl PreviewCoopGuest {
                 .ok_or("no Forest heat request in this session")?,
         )
     }
+    /// One independent ordered movement lane. Backpressure never advances the
+    /// next sequence or drops already-enqueued heat/recovery commands.
+    pub fn send_movement(&mut self, mut intent: GuestMovementIntent) -> Result<u64, String> {
+        if self.recovering {
+            return Err("Forest guest is recovering authoritative state".into());
+        }
+        let sequence = self.next_movement;
+        if sequence.saturating_sub(self.movement_acked) > MAX_MOVEMENT_IN_FLIGHT {
+            return Err("Forest movement lane backpressure".into());
+        }
+        let next = sequence
+            .checked_add(1)
+            .ok_or("Forest movement sequence exhausted")?;
+        intent.sequence = sequence;
+        let request = GuestRequest::Movement(intent);
+        self.send(&request)?;
+        self.next_movement = next;
+        self.last_movement = Some(request);
+        Ok(sequence)
+    }
+    pub fn retry_last_movement(&self) -> Result<(), String> {
+        self.send(
+            self.last_movement
+                .as_ref()
+                .ok_or("no Forest movement request in this session")?,
+        )
+    }
     pub fn request_resume(&mut self) -> Result<(), String> {
         if self.recovering {
             return Ok(());
@@ -1262,6 +1328,9 @@ impl PreviewCoopGuest {
             self.last_session = binding.session;
             self.next_sequence = 1;
             self.last_heat = None;
+            self.last_movement = None;
+            self.next_movement = 1;
+            self.movement_acked = 0;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
@@ -1300,6 +1369,14 @@ impl PreviewCoopGuest {
                     );
                 }
                 Ok(Some(GuestEvent::Acknowledged { accepted_through }))
+            }
+            HostPacket::MovementAck { accepted_through } => {
+                if accepted_through >= self.next_movement || accepted_through < self.movement_acked
+                {
+                    return Err("invalid Forest movement ACK frontier".into());
+                }
+                self.movement_acked = accepted_through;
+                Ok(Some(GuestEvent::MovementAcknowledged { accepted_through }))
             }
             HostPacket::ReplayComplete { host_sequence } => {
                 self.recovering = false;
@@ -1468,6 +1545,52 @@ mod tests {
             thread::sleep(Duration::from_millis(2));
         }
     }
+    #[test]
+    fn actual_socket_movement_gap_closes_session_without_heat_or_event() {
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, false).unwrap();
+        let mut host = host(&money);
+        let ticket = host.join_ticket();
+        let mut guest = PreviewCoopGuest::connect(ticket).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.binding().is_some()
+        });
+        // Bypass normal sender sequence intentionally; this is a genuine wire frame.
+        let request = GuestRequest::Movement(GuestMovementIntent {
+            sequence: 2,
+            forward: 1.,
+            right: 0.,
+            sprint: false,
+            crouch: false,
+            jump_pressed: false,
+            yaw_rad: 0.,
+            pitch_rad: 0.,
+        });
+        guest.send(&request).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let events = host.poll(0., &mut money);
+            assert!(
+                !events
+                    .iter()
+                    .any(|e| matches!(e, HostEvent::Movement { .. } | HostEvent::Heat(_)))
+            );
+            let _ = guest.poll();
+            if events
+                .iter()
+                .any(|e| matches!(e,HostEvent::Error(s) if s.contains("movement sequence gap")))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert!(host.active_binding().is_none());
+        assert_eq!(host.sequence(), 0);
+        assert_eq!(money.area(), 0.);
+        println!("E249_MOVEMENT_GAP actual_socket=true closed=true movement_event=0 heat_seq=0");
+    }
+
     #[test]
     fn actual_socket_observer_is_once_per_authority_sequence_not_recovery() {
         let assets = TempBalance::new();

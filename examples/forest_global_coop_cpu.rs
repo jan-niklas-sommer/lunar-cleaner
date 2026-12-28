@@ -2,6 +2,8 @@
 //! listener, legacy save or production path. Starts true local TCP/WebSocket
 //! workers, uses real immutable globe terrain and trusted body-space camera.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_checkpoint.rs"]
+mod global_checkpoint;
 #[path = "../src/forest_planet/global_coop_adapter.rs"]
 mod global_coop_adapter;
 #[path = "../src/forest_planet/global_gameplay_runtime.rs"]
@@ -10,6 +12,8 @@ mod global_gameplay_runtime;
 mod global_heat;
 #[path = "../src/forest_planet/global_movement.rs"]
 mod global_movement;
+#[path = "../src/forest_planet/global_peer_movement.rs"]
+mod global_peer_movement;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
 mod global_save_adapter;
 #[path = "../src/forest_planet/global_story_adapter.rs"]
@@ -310,6 +314,344 @@ mod global_coop_tests {
         let theta = metres / 2000.;
         (start * theta.cos() + heading * theta.sin()).normalize()
     }
+    #[test]
+    fn actual_movement_lane_host_owned_and_rejoin() {
+        use global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy};
+        use transport::{GuestMovementIntent, GuestRequest, SessionBinding};
+        let assets = TempRoot::new();
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let profile = global_save_profile(&terrain, &layout, 0.15).unwrap();
+        let economy = assets.economy();
+        let world = GlobalCoopWorld::fresh(&profile, &economy).unwrap();
+        let mut host = GlobalCoopHost::bind_fresh(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world.clone(),
+            &profile,
+            &terrain,
+            FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap(),
+            economy,
+        )
+        .unwrap();
+        let ticket = host.join_ticket();
+        let mut guest = GlobalCoopGuest::connect(world.clone(), ticket).unwrap();
+        let home = *layout.villages().iter().find(|h| h.is_homebase).unwrap();
+        let endpoint = layout
+            .roads()
+            .iter()
+            .find_map(|r| {
+                if r.from == home.node {
+                    Some(r.end)
+                } else if r.to == home.node {
+                    Some(r.start)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        let direction = step_dir(home.direction, endpoint, 10.);
+        let spawn = HostSpawn {
+            direction,
+            heading: (endpoint - direction * direction.dot(endpoint)).normalize(),
+            pitch: -1.20,
+        };
+        let support = WorldSupport::default();
+        let settings = settings();
+        let mut movement = GlobalPeerMovement::new(
+            world.network(),
+            &terrain,
+            settings,
+            PeerMovementPolicy::default(),
+        )
+        .unwrap();
+        let mut binding = None;
+        let mut clock = 0u64;
+        let mut accepted = 0usize;
+        let mut drive = |host: &mut GlobalCoopHost,
+                         guest: &mut GlobalCoopGuest,
+                         movement: &mut GlobalPeerMovement,
+                         binding: &mut Option<SessionBinding>,
+                         predicate: &mut dyn FnMut(
+            &GlobalCoopGuest,
+            &GuestFrameResult,
+            &Option<SessionBinding>,
+        ) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                let h = host.tick(&terrain, Default::default(), 0.).unwrap();
+                let g = guest.poll();
+                assert_events(&h, &g);
+                accepted += h
+                    .network_events
+                    .iter()
+                    .filter(|e| matches!(e, HostEvent::Movement { .. }))
+                    .count();
+                h.dispatch_movement(movement, binding, &terrain, &support, spawn, |_, _, _| {
+                    false
+                })
+                .unwrap();
+                clock += 1;
+                movement
+                    .tick(&terrain, &support, clock, 0.02, |_, _, _| false)
+                    .unwrap();
+                if predicate(guest, &g, binding) {
+                    break;
+                }
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+        drive(
+            &mut host,
+            &mut guest,
+            &mut movement,
+            &mut binding,
+            &mut |g, _, b| g.session() == Some(1) && b.is_some(),
+        );
+        let initial = binding.unwrap();
+        let start = movement.snapshot(initial).unwrap();
+        // Independent, versioned and authenticated movement lane; no pose field.
+        let input = MovementInput {
+            forward: 1.,
+            yaw_rad: 0.01,
+            ..Default::default()
+        };
+        for seq in 1..=4 {
+            assert_eq!(guest.send_movement(input).unwrap(), seq);
+        }
+        assert!(guest.send_movement(input).is_err());
+        guest.retry_last_movement().unwrap();
+        drive(
+            &mut host,
+            &mut guest,
+            &mut movement,
+            &mut binding,
+            &mut |_, g, _| {
+                g.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        GuestEvent::MovementAcknowledged {
+                            accepted_through: 4
+                        }
+                    )
+                })
+            },
+        );
+        assert_eq!(movement.snapshot(initial).unwrap().accepted_through, 4);
+        assert!(movement.snapshot(initial).unwrap().distance_m > start.distance_m);
+        assert_eq!(host.sequence(), 0);
+        assert_eq!(host.economy().area(), 0.);
+        // The guest may not turn a movement packet into a heat/pose or mixed v1 packet.
+        let req = GuestRequest::Movement(GuestMovementIntent {
+            sequence: 1,
+            forward: 1.,
+            right: 0.,
+            sprint: false,
+            crouch: false,
+            jump_pressed: false,
+            yaw_rad: 0.,
+            pitch_rad: 0.,
+        });
+        let mut raw = transport::encode_guest(initial, &req).unwrap();
+        assert!(
+            transport::decode_guest(
+                SessionBinding::new(initial.world, initial.peer, 2).unwrap(),
+                &raw
+            )
+            .is_err()
+        );
+        raw[8..12].copy_from_slice(&1u32.to_le_bytes());
+        assert!(transport::decode_guest(initial, &raw).is_err());
+        let bad = GuestRequest::Movement(GuestMovementIntent {
+            sequence: 2,
+            forward: f64::NAN,
+            right: 0.,
+            sprint: false,
+            crouch: false,
+            jump_pressed: false,
+            yaw_rad: 0.,
+            pitch_rad: 0.,
+        });
+        assert!(transport::encode_guest(initial, &bad).is_err());
+        // Heat sequence remains untouched after movement seq 4.
+        assert_eq!(guest.send_heat_hint(direction).unwrap(), 1);
+        drive(
+            &mut host,
+            &mut guest,
+            &mut movement,
+            &mut binding,
+            &mut |g, _, _| g.sequence() == Some(1),
+        );
+        assert_eq!(host.economy().area(), 0.);
+        guest.disconnect();
+        guest.reconnect(ticket).unwrap();
+        drive(
+            &mut host,
+            &mut guest,
+            &mut movement,
+            &mut binding,
+            &mut |g, _, b| g.session() == Some(2) && b.is_some_and(|b| b.session == 2),
+        );
+        assert!(movement.snapshot(initial).is_err());
+        let fresh = binding.unwrap();
+        assert_eq!(guest.send_movement(input).unwrap(), 1);
+        drive(
+            &mut host,
+            &mut guest,
+            &mut movement,
+            &mut binding,
+            &mut |_, g, _| {
+                g.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        GuestEvent::MovementAcknowledged {
+                            accepted_through: 1
+                        }
+                    )
+                })
+            },
+        );
+        drop(drive);
+        assert_eq!(accepted, 5);
+        assert_eq!(movement.snapshot(fresh).unwrap().accepted_through, 1);
+        assert_eq!(host.sequence(), 1);
+        assert_eq!(host.economy().area(), 0.);
+        println!(
+            "E249_MOVEMENT_WIRE received=5 duplicate=0 backpressure=true heat_seq=1 sessions=2 old_session=denied bad_axes=denied version_mismatch=denied host_owned_distance_m={:.6}",
+            movement.snapshot(fresh).unwrap().distance_m
+        );
+    }
+
+    #[test]
+    fn checkpoint_profile_and_frost_host_restore_exact() {
+        use global_checkpoint::{
+            CheckpointContext, CheckpointExpectation, LoadedAuthority, capture_global_checkpoint,
+            restore_global_checkpoint,
+        };
+        use global_story_adapter::GlobalStoryAdapter;
+        use preview_story::StorySettings;
+        use progression::{VillageMilestone, VillageStatus};
+        let assets = TempRoot::new();
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let profile = global_save_profile(&terrain, &layout, 0.15).unwrap();
+        let settings = StorySettings {
+            village_region_extra_m: 0.,
+            village_milestones: vec![
+                VillageMilestone {
+                    id: 8,
+                    threshold_ppm: 1,
+                    status: VillageStatus::LightsOn,
+                    reward: 3,
+                },
+                VillageMilestone {
+                    id: 9,
+                    threshold_ppm: 8,
+                    status: VillageStatus::Habitable,
+                    reward: 5,
+                },
+                VillageMilestone {
+                    id: 10,
+                    threshold_ppm: 1_000_000,
+                    status: VillageStatus::Restored,
+                    reward: 7,
+                },
+            ],
+            planet_completion_reward: 13,
+        };
+        let economy = assets.economy();
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+        let world = GlobalCoopWorld::fresh_with_story(&profile, &economy, &settings).unwrap();
+        assert!(GlobalCoopWorld::for_network(&profile, &economy, world.network()).is_err());
+        let mut wrong = settings.clone();
+        wrong.planet_completion_reward += 1;
+        assert!(
+            GlobalCoopWorld::for_network_with_story(&profile, &economy, &wrong, world.network())
+                .is_err()
+        );
+        let mut host = GlobalCoopHost::bind_fresh(
+            address,
+            world.clone(),
+            &profile,
+            &terrain,
+            FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap(),
+            economy,
+        )
+        .unwrap();
+        let mut guest = GlobalCoopGuest::connect(
+            GlobalCoopWorld::for_network_with_story(
+                &profile,
+                &assets.economy(),
+                &settings,
+                world.network(),
+            )
+            .unwrap(),
+            host.join_ticket(),
+        )
+        .unwrap();
+        pump(
+            &mut host,
+            &mut guest,
+            &terrain,
+            Default::default(),
+            |_, g, _, _| g.session() == Some(1),
+        );
+        let story = GlobalStoryAdapter::new(&layout, host.surface(), &settings).unwrap();
+        let context = CheckpointContext {
+            profile: &profile,
+            layout: &layout,
+            story_settings: &settings,
+            asset_root: &assets.0,
+            sandbox: false,
+        };
+        let checkpoint = capture_global_checkpoint(
+            &context,
+            host.surface(),
+            host.economy(),
+            &story,
+            Some(&host.snapshot()),
+        )
+        .unwrap();
+        let expected = host.snapshot();
+        drop(host);
+        guest.disconnect();
+        let loaded = restore_global_checkpoint(
+            &context,
+            &checkpoint,
+            CheckpointExpectation::host(Some(world.network()), 0),
+        )
+        .unwrap();
+        let LoadedAuthority::Host(frost_host) = loaded.authority else {
+            panic!("checkpoint did not return exclusively host authority")
+        };
+        let mut restored = GlobalCoopHost::restore_checkpoint(
+            address,
+            world,
+            &profile,
+            &terrain,
+            frost_host,
+            loaded.economy,
+        )
+        .unwrap();
+        assert_eq!(restored.snapshot().frost, expected.frost);
+        assert_eq!(restored.snapshot().world, expected.world);
+        guest.reconnect(restored.join_ticket()).unwrap();
+        pump(
+            &mut restored,
+            &mut guest,
+            &terrain,
+            Default::default(),
+            |_, g, _, _| g.session() == Some(2),
+        );
+        assert_eq!(
+            guest.surface().unwrap().snapshot(),
+            restored.surface().snapshot()
+        );
+        println!(
+            "E249_CHECKPOINT_COOP matching_profile=true old_profile=denied changed_story=denied host_authority=true rejoin_session=2 exact_mask=true"
+        );
+    }
+
     #[test]
     fn observed_spherical_coop_exact_story_frontier_and_no_replay() {
         use global_story_adapter::GlobalStoryAdapter;

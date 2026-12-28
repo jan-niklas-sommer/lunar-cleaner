@@ -5,21 +5,26 @@
 //!
 //! Host-side poses MUST come from actual trusted GlobalMovement/scene queries,
 //! never from a guest's supplied target direction. Current transport carries
-//! heat intents, not authenticated movement or wallet/purchase packets; the
-//! native binding must supply the simulated guest camera and equipment.
+//! heat and authenticated input intents, not wallet/purchase or camera packets;
+//! the native binding derives guest camera and equipment from host simulation.
 use crate::{
+    global_checkpoint::global_checkpoint_network_profile,
     global_heat::{GroundContact, first_ground_contact},
-    global_movement::CameraPose,
+    global_movement::{CameraPose, MovementInput},
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementIntent},
     global_save_adapter::{GlobalSaveProfile, LoadedGlobal, capture_global},
     preview_coop::{
         GUEST_PEER, GuestEvent, HOST_PEER, HostAction, HostEvent, JoinTicket, PeerAim,
         PreviewCoopGuest, PreviewCoopHost, fresh_world,
     },
     preview_economy::ForestEconomy,
-    replica::{ReplicaDelta, ReplicaSnapshot, WorldIdentity},
+    preview_story::StorySettings,
+    preview_world_support::WorldSupport,
+    replica::{FrostHost, ReplicaDelta, ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
     terrain::ForestTerrain,
     thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
+    transport::{GuestMovementIntent, SessionBinding},
 };
 use bevy::{math::DVec3, prelude::Resource};
 use std::net::SocketAddrV4;
@@ -74,6 +79,7 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
 pub struct GlobalCoopWorld {
     network: WorldIdentity,
     save_world: ForestWorldIdentity,
+    story_settings: Option<StorySettings>,
 }
 impl GlobalCoopWorld {
     pub fn fresh(profile: &GlobalSaveProfile, economy: &ForestEconomy) -> Result<Self, String> {
@@ -96,6 +102,35 @@ impl GlobalCoopWorld {
         Ok(Self {
             network,
             save_world: profile.identity().clone(),
+            story_settings: None,
+        })
+    }
+    /// New checkpoint-compatible globe; legacy isolated preview epochs remain separate.
+    pub fn fresh_with_story(
+        profile: &GlobalSaveProfile,
+        economy: &ForestEconomy,
+        settings: &StorySettings,
+    ) -> Result<Self, String> {
+        let network = fresh_world(global_checkpoint_network_profile(
+            profile, economy, settings,
+        )?)?;
+        Self::for_network_with_story(profile, economy, settings, network)
+    }
+    pub fn for_network_with_story(
+        profile: &GlobalSaveProfile,
+        economy: &ForestEconomy,
+        settings: &StorySettings,
+        network: WorldIdentity,
+    ) -> Result<Self, String> {
+        if network.epoch == 0
+            || network.profile != global_checkpoint_network_profile(profile, economy, settings)?
+        {
+            return Err("checkpoint globe coop profile mismatch".into());
+        }
+        Ok(Self {
+            network,
+            save_world: profile.identity().clone(),
+            story_settings: Some(settings.clone()),
         })
     }
     pub fn network(&self) -> WorldIdentity {
@@ -122,7 +157,10 @@ impl GlobalCoopWorld {
         economy: &ForestEconomy,
     ) -> Result<(), String> {
         if profile.identity() != &self.save_world
-            || profile_id(profile.identity(), economy)? != self.network.profile
+            || match &self.story_settings {
+                Some(settings) => global_checkpoint_network_profile(profile, economy, settings)?,
+                None => profile_id(profile.identity(), economy)?,
+            } != self.network.profile
         {
             return Err("global coop save/authority profile mismatch".into());
         }
@@ -208,6 +246,80 @@ pub struct HostFrameResult {
     pub host_contact: Option<GroundContact>,
 }
 impl HostFrameResult {
+    /// Deliver authenticated movement and connection lifecycle in actual socket
+    /// order to the existing host-owned bridge. The caller retains `binding`
+    /// with that bridge, ticks it on trusted host time, then uses only its
+    /// validated camera witness for the next heat frame. ACK means ingress, not
+    /// pose simulation. No world/pose/dt comes from a guest.
+    pub fn dispatch_movement(
+        &self,
+        movement: &mut GlobalPeerMovement,
+        binding: &mut Option<SessionBinding>,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        fallback: HostSpawn,
+        mut obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
+    ) -> Result<(), String> {
+        let result = (|| {
+            for event in &self.network_events {
+                match event {
+                    HostEvent::Connected(b) => {
+                        if let Some(old) = binding.take() {
+                            movement
+                                .disconnect(old)
+                                .map_err(|e| format!("peer movement disconnect: {e:?}"))?;
+                        }
+                        movement
+                            .connect(*b, terrain, support, fallback, &mut obstacle)
+                            .map_err(|e| format!("peer movement connect: {e:?}"))?;
+                        *binding = Some(*b);
+                    }
+                    HostEvent::Movement {
+                        binding: b,
+                        intent: i,
+                    } => {
+                        if *binding != Some(*b) {
+                            return Err(
+                                "movement event without matching authenticated connection".into()
+                            );
+                        }
+                        movement
+                            .submit(
+                                *b,
+                                PeerMovementIntent {
+                                    sequence: i.sequence,
+                                    movement: MovementInput {
+                                        forward: i.forward,
+                                        right: i.right,
+                                        sprint: i.sprint,
+                                        crouch: i.crouch,
+                                        jump_pressed: i.jump_pressed,
+                                        yaw_rad: i.yaw_rad,
+                                        pitch_rad: i.pitch_rad,
+                                    },
+                                },
+                            )
+                            .map_err(|e| format!("peer movement submit: {e:?}"))?;
+                    }
+                    HostEvent::Disconnected(_) | HostEvent::Error(_) => {
+                        if let Some(old) = binding.take() {
+                            movement
+                                .disconnect(old)
+                                .map_err(|e| format!("peer movement disconnect: {e:?}"))?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            if let Some(old) = binding.take() {
+                let _ = movement.disconnect(old);
+            }
+        }
+        result
+    }
     /// Ordered actual new authority deltas for render dirtiness and confirmed
     /// cues. Replay/ACK never appears here. This AFTER-only interface is NOT a
     /// previous-cell witness for E248; do not pass it as story partition proof.
@@ -278,6 +390,37 @@ impl GlobalCoopHost {
             return Err("fresh global coop needs exact unplayed canonical globe authority".into());
         }
         let network = PreviewCoopHost::bind(address, world.network, frost, &economy)?;
+        Ok(Self {
+            world,
+            network,
+            economy,
+        })
+    }
+    /// Consume the authoritative host reconstructed by the atomic checkpoint loader.
+    pub fn restore_checkpoint(
+        address: SocketAddrV4,
+        world: GlobalCoopWorld,
+        profile: &GlobalSaveProfile,
+        terrain: &ForestTerrain,
+        host: FrostHost,
+        economy: ForestEconomy,
+    ) -> Result<Self, String> {
+        world.profile_ok(profile, &economy)?;
+        let snapshot = host.snapshot();
+        if world.story_settings.is_none()
+            || !world.terrain_ok(terrain)
+            || !world.surface_ok(host.surface())
+            || snapshot.world != world.network
+        {
+            return Err("foreign checkpoint globe coop authority".into());
+        }
+        let save = capture_global(profile, host.surface(), &economy)?;
+        if save.frost != snapshot.frost
+            || save.wallet.paid_area_m2.to_bits() != snapshot.authoritative_area_m2.to_bits()
+        {
+            return Err("checkpoint globe coop frost/paid area mismatch".into());
+        }
+        let network = PreviewCoopHost::restore(address, snapshot, &economy)?;
         Ok(Self {
             world,
             network,
@@ -575,6 +718,22 @@ impl GlobalCoopGuest {
     }
     pub fn retry_last_heat(&self) -> Result<(), String> {
         self.network.retry_last_heat()
+    }
+    /// Sends only bounded controls; the host derives simulation time and pose.
+    pub fn send_movement(&mut self, input: MovementInput) -> Result<u64, String> {
+        self.network.send_movement(GuestMovementIntent {
+            sequence: 0,
+            forward: input.forward,
+            right: input.right,
+            sprint: input.sprint,
+            crouch: input.crouch,
+            jump_pressed: input.jump_pressed,
+            yaw_rad: input.yaw_rad,
+            pitch_rad: input.pitch_rad,
+        })
+    }
+    pub fn retry_last_movement(&self) -> Result<(), String> {
+        self.network.retry_last_movement()
     }
     pub fn request_resume(&mut self) -> Result<(), String> {
         self.network.request_resume()
