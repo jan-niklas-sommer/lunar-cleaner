@@ -1,6 +1,8 @@
 //! E244 global, walkable streaming preview; deliberately separate from the
 //! local E247 gameplay/save prototype. No legacy worlds, no fake gameplay.
 #![allow(dead_code)]
+#[path = "../src/forest_planet/global_material_review.rs"]
+mod global_material_review;
 #[path = "../src/forest_planet/global_streaming_render.rs"]
 mod global_streaming_render;
 #[path = "../src/forest_planet/layout.rs"]
@@ -210,6 +212,7 @@ fn main() -> AppExit {
                 }),
         )
         .add_plugins(GlobalStreamingRenderPlugin)
+        .add_plugins(global_material_review::MaterialReview)
         .add_systems(Startup, setup)
         .add_systems(
             Update,
@@ -218,7 +221,7 @@ fn main() -> AppExit {
                 refresh_decor,
                 rebase_decor,
                 open_doors,
-                proof_tick,
+                proof_tick.run_if(not(resource_exists::<global_material_review::Route>)),
             )
                 .chain()
                 .before(GlobalStreamingRenderSet),
@@ -405,6 +408,7 @@ fn vegetation_stem(k: VegetationKind, id: u64) -> &'static str {
     }
 }
 fn scene(assets: &AssetServer, path: String) -> WorldAssetRoot {
+    global_material_review::trace(&path);
     WorldAssetRoot(assets.load(GltfAssetLabel::Scene(0).from_asset(path)))
 }
 fn refresh_decor(
