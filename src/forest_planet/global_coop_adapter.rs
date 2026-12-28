@@ -19,7 +19,7 @@ use crate::{
     replica::{ReplicaDelta, ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
     terrain::ForestTerrain,
-    thaw::{FINE_FACE_RESOLUTION, FrostSurface},
+    thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
 };
 use bevy::{math::DVec3, prelude::Resource};
 use std::net::SocketAddrV4;
@@ -42,6 +42,7 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
     };
     add(b"ForestGlobalCoopV1\0");
     add(&FINE_FACE_RESOLUTION.to_le_bytes());
+    add(&FINE_FROST_VERSION.to_le_bytes());
     add(&postcard::to_stdvec(world).map_err(|e| format!("global coop profile: {e}"))?);
     let (start, rate, _) = economy.persistence_terms();
     add(&[u8::from(economy.sandbox())]);
@@ -236,6 +237,19 @@ pub struct GlobalCoopResume {
     world: ForestWorldIdentity,
     wallet: ForestWallet,
 }
+impl GlobalCoopResume {
+    /// Read-only checkpoint pairing hooks; the private host writer can compare
+    /// exact sequence/world/wallet without opening or replaying a session.
+    pub fn snapshot(&self) -> &ReplicaSnapshot {
+        &self.replica
+    }
+    pub fn save_world(&self) -> &ForestWorldIdentity {
+        &self.world
+    }
+    pub fn wallet(&self) -> &ForestWallet {
+        &self.wallet
+    }
+}
 
 #[derive(Resource)]
 pub struct GlobalCoopHost {
@@ -315,6 +329,31 @@ impl GlobalCoopHost {
         input: HostFrameInput,
         simulated_dt_s: f64,
     ) -> Result<HostFrameResult, String> {
+        self.tick_inner(terrain, input, simulated_dt_s, &mut None)
+    }
+
+    /// Opt-in host-only synchronous exact E248 witness. The existing transport
+    /// observes every *new accepted* command (including zero-area/denied
+    /// commands) after the wallet credit and before the next accepted mutation.
+    /// Retries/replay/ACK/Welcome are never observed. The observer is not the
+    /// payout owner, must not mutate frost or economy, and may capture errors
+    /// for the caller to stop future gameplay without pretending rollback.
+    pub fn tick_observed(
+        &mut self,
+        terrain: &ForestTerrain,
+        input: HostFrameInput,
+        simulated_dt_s: f64,
+        mut observe: impl FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles),
+    ) -> Result<HostFrameResult, String> {
+        self.tick_inner(terrain, input, simulated_dt_s, &mut Some(&mut observe))
+    }
+    fn tick_inner(
+        &mut self,
+        terrain: &ForestTerrain,
+        input: HostFrameInput,
+        simulated_dt_s: f64,
+        observe: &mut Option<&mut dyn FnMut(&FrostSurface, &ReplicaDelta, &BeforeTiles)>,
+    ) -> Result<HostFrameResult, String> {
         if !self.world.terrain_ok(terrain) {
             return Err("foreign global coop terrain".into());
         }
@@ -334,7 +373,11 @@ impl GlobalCoopHost {
         });
         self.network
             .set_peer_aim(GUEST_PEER, guest.map(|(aim, _)| aim))?;
-        let events = self.network.poll(dt, &mut self.economy);
+        let events = if let Some(observer) = observe.as_deref_mut() {
+            self.network.poll_observed(dt, &mut self.economy, observer)
+        } else {
+            self.network.poll(dt, &mut self.economy)
+        };
         let local = input.host.and_then(|view| {
             trusted_aim(
                 &self.world,
@@ -350,8 +393,16 @@ impl GlobalCoopHost {
         let local_action =
             if input.host_heat_held && !events.iter().any(|e| matches!(e, HostEvent::Error(_))) {
                 local.map(|(aim, _)| {
-                    self.network
-                        .submit_local(&mut self.economy, aim.ground_direction)
+                    if let Some(observer) = observe.as_deref_mut() {
+                        self.network.submit_local_observed(
+                            &mut self.economy,
+                            aim.ground_direction,
+                            observer,
+                        )
+                    } else {
+                        self.network
+                            .submit_local(&mut self.economy, aim.ground_direction)
+                    }
                 })
             } else {
                 None
