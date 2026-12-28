@@ -1,0 +1,2754 @@
+{
+ "ticket": "E246",
+ "eigentum": "Eigene prozedurale Geometrie und eigene Texturen aus diesem Repository, ohne Fremdmodelle oder fremde Marken.",
+ "einheiten": "Meter, +X rechts, +Y oben, -Z vorn. Root = Bodenmitte auf Gelaendehoehe",
+ "kollision": "kaesten = [x0,x1,y0,y1,z0,z1], zylinder = [x,z,r,y0,y1], Tuerblatt = [a0,a1,h0,h1] ab Gelenk, Winkel in Grad um +Y",
+ "modelle": {
+  "bank": {
+   "beschreibung": "Dorfbank mit Lehne, blickt nach -Z",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.78,
+     -0.12,
+     -0.243
+    ],
+    [
+     0.78,
+     0.964,
+     0.344
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/bank_lod0.glb",
+     "sha256": "c2ce7d18074282add4591f0ad76e8b201bc2c2a61793970592c36dddd0027702",
+     "bytes": 53980,
+     "dreiecke": 828
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/bank_lod1.glb",
+     "sha256": "6ed8ca0996b91db6d43e5823f9ac3b73554a44a36743932f9aaa09b8b5603398",
+     "bytes": 38472,
+     "dreiecke": 540
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/bank_lod2.glb",
+     "sha256": "1c9c4c2858a196bee710917d4de3ed204a90f50b181dae9d17f6de031dec46eb",
+     "bytes": 16216,
+     "dreiecke": 108
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/bank_frost_lod0.glb",
+     "sha256": "3251cb04e6ba9f91495a9ce80fb93791442e82e028bf5b3294a6e3452ba92d62",
+     "bytes": 24216,
+     "dreiecke": 420
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/bank_frost_lod1.glb",
+     "sha256": "8ed74760cbe83bd3a37e4dabb3fb5b471a81406499b593d4d626a945f4a3bc43",
+     "bytes": 17516,
+     "dreiecke": 280
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/bank_frost_lod2.glb",
+     "sha256": "3bb33dc587d15be4b8c2115844289963deada4d0a58f5c00010ca02b4d06f182",
+     "bytes": 9768,
+     "dreiecke": 96
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 2,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {
+    "Anker_Sitz_0": "sitzen",
+    "Anker_Sitz_1": "sitzen"
+   },
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/bank.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "briefkasten": {
+   "beschreibung": "Briefkasten auf Pfosten",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.16,
+     -0.5,
+     -0.296
+    ],
+    [
+     0.185,
+     1.44,
+     0.26
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/briefkasten_lod0.glb",
+     "sha256": "19caa32c898f992200e1c9ebe5a3573a4e99d15ac5d7ad08b98d82621df3571f",
+     "bytes": 34736,
+     "dreiecke": 412
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/briefkasten_lod1.glb",
+     "sha256": "70b13e04e86846e263635b006bf87beb42563526893b51e22df5571796b096bc",
+     "bytes": 30664,
+     "dreiecke": 344
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/briefkasten_lod2.glb",
+     "sha256": "ecd6af420f0578ba94cfa321c84fc9fc3bd747a8ca7168636d52bfd71a35e2ba",
+     "bytes": 26232,
+     "dreiecke": 248
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/briefkasten_frost_lod0.glb",
+     "sha256": "26495548f3da4c775827c9b245db2aa996c037bd96247a17f5fcfcae39ae6da7",
+     "bytes": 8892,
+     "dreiecke": 130
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/briefkasten_frost_lod1.glb",
+     "sha256": "0ebbac26b64af4b8d3b98427c88b3d6f1420bf73e505f31dd96a74bb1632ee2c",
+     "bytes": 7112,
+     "dreiecke": 90
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/briefkasten_frost_lod2.glb",
+     "sha256": "0ebbac26b64af4b8d3b98427c88b3d6f1420bf73e505f31dd96a74bb1632ee2c",
+     "bytes": 7112,
+     "dreiecke": 90
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 1,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/briefkasten.json",
+    "kaesten": 0,
+    "zylinder": 1
+   },
+   "wege": {},
+   "texturen": [
+    "email_basecolor.png",
+    "email_normal.png",
+    "email_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "brunnen": {
+   "beschreibung": "Dorfbrunnen mit Schindeldach, Winde und Eimer",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.43,
+     -0.5,
+     -1.147
+    ],
+    [
+     1.43,
+     3.422,
+     1.147
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/brunnen_lod0.glb",
+     "sha256": "cffa200c7c39e8f07208cdb77dcba3339f595f43a7d9e837b45f82ac5fda7dc9",
+     "bytes": 468252,
+     "dreiecke": 7680
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/brunnen_lod1.glb",
+     "sha256": "4ff27cf0dc474b03bea5f04e08efe7d8e5c8b0c3e211c09ceff5982a77fe3c1f",
+     "bytes": 272444,
+     "dreiecke": 4230
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/brunnen_lod2.glb",
+     "sha256": "5a84f84cdc312af4fc0f30d53661c4b7e510684c74a3a091173e1b747cdc006f",
+     "bytes": 165344,
+     "dreiecke": 1894
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/brunnen_frost_lod0.glb",
+     "sha256": "c0c9b574d088b6c645e0281c7447e012e0784731a72865c56ddba6f8c0c0b079",
+     "bytes": 80716,
+     "dreiecke": 2236
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/brunnen_frost_lod1.glb",
+     "sha256": "4893985c0a4c39a934f592e803e3e650a70e842b3f3017e15d8b685efc5164e2",
+     "bytes": 60408,
+     "dreiecke": 1500
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/brunnen_frost_lod2.glb",
+     "sha256": "89f969f0fbced9e4a317cea161a4e6e69b19b00ebe07d7381fdefa3b1e7566ee",
+     "bytes": 42152,
+     "dreiecke": 840
+    }
+   },
+   "clips": {
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 5,
+    "eiszapfen": 12
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/brunnen.json",
+    "kaesten": 0,
+    "zylinder": 1
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png"
+   ]
+  },
+  "dorfbogen": {
+   "beschreibung": "Ortseingang mit Schild und Laternen, lichte Breite 4,0 m; Schriftflaeche als Anker Schrift_0 und Schrift_1",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -3.162,
+     -0.6,
+     -0.789
+    ],
+    [
+     3.162,
+     5.142,
+     0.789
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/dorfbogen_lod0.glb",
+     "sha256": "e315cd7aba72923f76ca7c155c09279a8f04c05c37ee0b130a18b1c09da222c6",
+     "bytes": 484992,
+     "dreiecke": 8384
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/dorfbogen_lod1.glb",
+     "sha256": "4c869641f496cdf7983db3e0344621a444b6f08f067d1ee62987011b2e4e0607",
+     "bytes": 249400,
+     "dreiecke": 3776
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/dorfbogen_lod2.glb",
+     "sha256": "8e17a2ffdbae00c04a3a085a99de197d7720fb0dc02b420966646663568a73df",
+     "bytes": 140624,
+     "dreiecke": 1452
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/dorfbogen_frost_lod0.glb",
+     "sha256": "aee446534d79f5636a0d6db99f3be1fa114b93ca32639d7c0b8382bef4b7c34b",
+     "bytes": 110392,
+     "dreiecke": 4186
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/dorfbogen_frost_lod1.glb",
+     "sha256": "3f2e8c7b2f36bf934c5687e12c4ab73199add67b56bfb77cf6129f2afa08967d",
+     "bytes": 83148,
+     "dreiecke": 2890
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/dorfbogen_frost_lod2.glb",
+     "sha256": "6544513285a369d3ab9182a0bf81eb57b867d250b1f0729850145db9dba535fc",
+     "bytes": 54204,
+     "dreiecke": 1536
+    }
+   },
+   "clips": {
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 7,
+    "eiszapfen": 27
+   },
+   "lichtanker": [
+    "Licht_Laterne_0",
+    "Licht_Laterne_1"
+   ],
+   "weitere_anker": {
+    "Schrift_0": "Dorfname",
+    "Schrift_1": "Dorfname"
+   },
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/dorfbogen.json",
+    "kaesten": 2,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png"
+   ]
+  },
+  "gartentor": {
+   "beschreibung": "Gartentor mit Bogen, lichte Breite 1,3 m",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.066,
+     -0.55,
+     -0.113
+    ],
+    [
+     1.066,
+     2.22,
+     0.1
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/gartentor_lod0.glb",
+     "sha256": "b2ac0bab0ea08e7224c01e48211c140498de86f0beb8d7adddc518be9aafdc46",
+     "bytes": 89168,
+     "dreiecke": 1352
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/gartentor_lod1.glb",
+     "sha256": "37f87677f5a7548c89ca0a2a59ac258df6a02ecda05de223b09e99bffd804f66",
+     "bytes": 70892,
+     "dreiecke": 1028
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/gartentor_lod2.glb",
+     "sha256": "2f6912c747f1da1d56476cc23c58feba2ad713c71d61979f05707d1527a33767",
+     "bytes": 52040,
+     "dreiecke": 548
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/gartentor_frost_lod0.glb",
+     "sha256": "4711699eeb69a36ad57ab7419ceac7372ec94418586dd7ac143085db56144390",
+     "bytes": 32768,
+     "dreiecke": 710
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/gartentor_frost_lod1.glb",
+     "sha256": "161af7b1ec88c71408e577292848d86ec0d13bcb33c9764eb6cc2918c8536cfe",
+     "bytes": 26920,
+     "dreiecke": 490
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/gartentor_frost_lod2.glb",
+     "sha256": "996abab857b79b0caefacc2f537ca14c589123f2b4c991ada7fc22d495d0bd1f",
+     "bytes": 17652,
+     "dreiecke": 248
+    }
+   },
+   "clips": {
+    "Tuer": 0.65
+   },
+   "frostanker": {
+    "schnee": 1,
+    "eiszapfen": 5
+   },
+   "lichtanker": [],
+   "weitere_anker": {
+    "Anker_Tor": "Tor benutzen"
+   },
+   "tueren": {
+    "Tor": {
+     "gelenk": [
+      -0.61,
+      0.1,
+      -0.02
+     ],
+     "geschlossen": 0,
+     "offen": -86,
+     "blatt": [
+      0,
+      1.28,
+      0,
+      0.95
+     ]
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/gartentor.json",
+    "kaesten": 2,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "hackklotz": {
+   "beschreibung": "Hackklotz mit Beil und Scheiten",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.847,
+     -0.089,
+     -0.625
+    ],
+    [
+     0.846,
+     0.997,
+     0.463
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/hackklotz_lod0.glb",
+     "sha256": "63343a225ab7b48869fe6119faa0bf283bca0359c619abf602b548571f0b204a",
+     "bytes": 49600,
+     "dreiecke": 792
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/hackklotz_lod1.glb",
+     "sha256": "b4f4c0d857dbe8e21014972397ce4d83220bc0ba9783ed4182fdae230dae8d36",
+     "bytes": 45136,
+     "dreiecke": 704
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/hackklotz_lod2.glb",
+     "sha256": "b4f4c0d857dbe8e21014972397ce4d83220bc0ba9783ed4182fdae230dae8d36",
+     "bytes": 45136,
+     "dreiecke": 704
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/hackklotz_frost_lod0.glb",
+     "sha256": "e21f632d8a3c2246035dd9413425968d7804cbb892a29fae6780e5780cd3ac79",
+     "bytes": 16780,
+     "dreiecke": 260
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/hackklotz_frost_lod1.glb",
+     "sha256": "4dd86e02e85e46a04a0f801edf72d3158f83fcfefcb8815bfa6191421dd35586",
+     "bytes": 13168,
+     "dreiecke": 180
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/hackklotz_frost_lod2.glb",
+     "sha256": "4dd86e02e85e46a04a0f801edf72d3158f83fcfefcb8815bfa6191421dd35586",
+     "bytes": 13168,
+     "dreiecke": 180
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 2,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/hackklotz.json",
+    "kaesten": 0,
+    "zylinder": 1
+   },
+   "wege": {},
+   "texturen": [
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "handkarren": {
+   "beschreibung": "Handkarren mit Milchkannen",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.68,
+     -0.005,
+     -0.82
+    ],
+    [
+     0.68,
+     1.095,
+     1.432
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/handkarren_lod0.glb",
+     "sha256": "e704b76d5b9a2a25d3ee94046ea5025fd8f2d88abbb0130ddd57eb8458059d01",
+     "bytes": 173636,
+     "dreiecke": 3078
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/handkarren_lod1.glb",
+     "sha256": "b13513c0f0f19f963f3ec67ff41dee37985cf927851e4cd4865d3fb0907ccd5f",
+     "bytes": 114616,
+     "dreiecke": 1972
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/handkarren_lod2.glb",
+     "sha256": "8aa2517ce2ca62b7cfe5a7b899fc8c4cabc7ecedd153bb2a8a0967dc7597e4cf",
+     "bytes": 74776,
+     "dreiecke": 1144
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/handkarren_frost_lod0.glb",
+     "sha256": "fb77b835762efd9fbab300471b2cb55517d618c456eb2b0903141a022b75443e",
+     "bytes": 34440,
+     "dreiecke": 570
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/handkarren_frost_lod1.glb",
+     "sha256": "bff27bf0c37878ba665a453ed87c07fc227fb0b9f96490aac072bd4c7008ece6",
+     "bytes": 26424,
+     "dreiecke": 390
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/handkarren_frost_lod2.glb",
+     "sha256": "459e38db12bda54bb50efb1fa45acdf993db151a33c901591b6ec38fab2b5f89",
+     "bytes": 23540,
+     "dreiecke": 318
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 4,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/handkarren.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "hochbeet": {
+   "beschreibung": "Hochbeet mit Kohl und Blumen",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.895,
+     -0.3,
+     -0.475
+    ],
+    [
+     0.895,
+     0.632,
+     0.475
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/hochbeet_lod0.glb",
+     "sha256": "833ceab45f4235985f64b9379431648f105583fcda8e7cab90dceb5ec7f96a63",
+     "bytes": 214020,
+     "dreiecke": 3762
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/hochbeet_lod1.glb",
+     "sha256": "24a4660c47d1483c7dfa724468519dbba196b1b097a86989230e7e7abf025756",
+     "bytes": 189440,
+     "dreiecke": 3314
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/hochbeet_lod2.glb",
+     "sha256": "27de5741cb9f7319b57621db227dd26303b481fd430be259effae1107c09320c",
+     "bytes": 77652,
+     "dreiecke": 1116
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/hochbeet_frost_lod0.glb",
+     "sha256": "108d0073de4d0c4e66c622afb552da162bf4e2ba978b2d4b6bde784851405129",
+     "bytes": 43136,
+     "dreiecke": 720
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/hochbeet_frost_lod1.glb",
+     "sha256": "f0e90cc8c6815d12c93c16a7a18856e2738c7ea829d406864bfb09c2a8394f4b",
+     "bytes": 33444,
+     "dreiecke": 500
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/hochbeet_frost_lod2.glb",
+     "sha256": "5d46437c165b479aebb2ce076ebcac4c49cb63c4a0953861ac86f2fc10c274d5",
+     "bytes": 29472,
+     "dreiecke": 408
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 5,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/hochbeet.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "holzlager": {
+   "beschreibung": "ueberdachter Brennholzstapel",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.36,
+     -0.4,
+     -0.665
+    ],
+    [
+     1.36,
+     1.904,
+     0.589
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/holzlager_lod0.glb",
+     "sha256": "df52b7311bdeb24376e60374f3724f53e63bd429f15e0103df935484ba37657c",
+     "bytes": 613516,
+     "dreiecke": 11776
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/holzlager_lod1.glb",
+     "sha256": "1b7d8127f9612573cd61cf9f9ae57ce26dcf67e98272f41bb50ce6147367928c",
+     "bytes": 495476,
+     "dreiecke": 9140
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/holzlager_lod2.glb",
+     "sha256": "0988efdc2590fbcca8af00827ef27a9344a98e007e7372e209bee602127f82c1",
+     "bytes": 175088,
+     "dreiecke": 2996
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/holzlager_frost_lod0.glb",
+     "sha256": "1e7cec9a7a7b6eff632d0e8eae48b0ee420197877da80076b930ea7beeef9cc7",
+     "bytes": 37432,
+     "dreiecke": 1084
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/holzlager_frost_lod1.glb",
+     "sha256": "edd2f4ac1619a09a5c437e10ef9e15d151649cb08eecafc235713856c2f73f35",
+     "bytes": 29044,
+     "dreiecke": 740
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/holzlager_frost_lod2.glb",
+     "sha256": "5d8d410e2a806bdf9b961e67a59615b9d874c2b85986261676ce7b2d61b441ad",
+     "bytes": 19220,
+     "dreiecke": 380
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 1,
+    "eiszapfen": 8
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/holzlager.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "huette_ausguck": {
+   "beschreibung": "schmales zweigeschossiges Haus: Blockbau unten, auskragendes Fachwerk oben, Balkon ueber der Veranda",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -3.71,
+     -0.95,
+     -4.46
+    ],
+    [
+     3.248,
+     10.115,
+     3.4
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_ausguck_lod0.glb",
+     "sha256": "460b5a08ef499f94c35a2c69aae8c101187c5a790b25c2f6c6b366c0b361f63b",
+     "bytes": 4281408,
+     "dreiecke": 72632
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_ausguck_lod1.glb",
+     "sha256": "550073823816df0a4a01d13b6ee8f2d4a0e619eb22eb8096380cac2ea201b1a7",
+     "bytes": 2536128,
+     "dreiecke": 43250
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_ausguck_lod2.glb",
+     "sha256": "dad35d62bc79d64bcd72c6b6a44ee91324874599d9d702912e6d179098535ac2",
+     "bytes": 1434248,
+     "dreiecke": 21160
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_ausguck_frost_lod0.glb",
+     "sha256": "df4170ffd88af5f429789098fa3853d90714ade636cd4f82649e7a208a2671e6",
+     "bytes": 367888,
+     "dreiecke": 10818
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_ausguck_frost_lod1.glb",
+     "sha256": "bec45792a18413ab664db23ddbc9c05a4d68ce2a20991d410cf0fd77d479bf98",
+     "bytes": 268192,
+     "dreiecke": 7358
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_ausguck_frost_lod2.glb",
+     "sha256": "0db585f7e8c0a8016294d5e640a248dd5b911ae1e32ae34f54a5db8697105f4b",
+     "bytes": 197236,
+     "dreiecke": 4322
+    }
+   },
+   "clips": {
+    "Tuer": 0.65,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 29,
+    "eiszapfen": 50
+   },
+   "lichtanker": [
+    "Licht_Kamin",
+    "Licht_innen",
+    "Licht_Laterne_0"
+   ],
+   "weitere_anker": {
+    "Anker_Haustuer": "Tuer benutzen",
+    "Anker_Bett_0": "schlafen"
+   },
+   "tueren": {
+    "Haustuer": {
+     "gelenk": [
+      1.475,
+      0.385,
+      -1.955
+     ],
+     "geschlossen": 0,
+     "offen": 105,
+     "blatt": [
+      -1.25,
+      0,
+      0,
+      2.0
+     ],
+     "lichte_breite": 1.15,
+     "lichte_hoehe": 1.98
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/huette_ausguck.json",
+    "kaesten": 23,
+    "zylinder": 2
+   },
+   "wege": {
+    "vor_Haustuer": true,
+    "hinter_Haustuer": true,
+    "Kaminplatz": true,
+    "Bett": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "email_basecolor.png",
+    "email_normal.png",
+    "email_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "lava_basecolor.png",
+    "lava_normal.png",
+    "lava_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "putz_basecolor.png",
+    "putz_normal.png",
+    "putz_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "huette_baecker": {
+   "beschreibung": "breites Traufenhaus mit geschlepptem Verandadach, zwei Gauben und Backofen",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -5.798,
+     -0.95,
+     -4.763
+    ],
+    [
+     4.61,
+     7.142,
+     3.213
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_baecker_lod0.glb",
+     "sha256": "fb34f36cb87a6f3db101da94094f7f84f1534e7314effd64af5ce9e79d4f2158",
+     "bytes": 4479072,
+     "dreiecke": 76768
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_baecker_lod1.glb",
+     "sha256": "c5abf021058d14b8b3415d8428aad268982c6aa687555f74bbeedc9c1de6e236",
+     "bytes": 2650212,
+     "dreiecke": 44860
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_baecker_lod2.glb",
+     "sha256": "b3b20247bb7d519191c1115851e47a1c57dcc30f0cfe316cbce0fc2a943801cf",
+     "bytes": 1398260,
+     "dreiecke": 20694
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_baecker_frost_lod0.glb",
+     "sha256": "4f7520b6c55a843ee120fc1d3abfc1c35b35dbad66c5a74e9c337c928a30acba",
+     "bytes": 425924,
+     "dreiecke": 12078
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_baecker_frost_lod1.glb",
+     "sha256": "111feeaf58d80a565a9390be2ec92e4376724abb8b4c2f2a485d920f912212db",
+     "bytes": 304752,
+     "dreiecke": 8070
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_baecker_frost_lod2.glb",
+     "sha256": "7cb7c517982f502ab38625ba808fc38d23d83ffaf93365bd1d9f7d64eebc9297",
+     "bytes": 218552,
+     "dreiecke": 4676
+    }
+   },
+   "clips": {
+    "Tuer": 0.65,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 33,
+    "eiszapfen": 51
+   },
+   "lichtanker": [
+    "Licht_Kamin",
+    "Licht_Backofen",
+    "Licht_innen",
+    "Licht_Laterne_0",
+    "Licht_Laterne_1"
+   ],
+   "weitere_anker": {
+    "Anker_Haustuer": "Tuer benutzen",
+    "Anker_Bett_0": "schlafen"
+   },
+   "tueren": {
+    "Haustuer": {
+     "gelenk": [
+      -0.625,
+      0.385,
+      -2.055
+     ],
+     "geschlossen": -180,
+     "offen": -285,
+     "blatt": [
+      -1.25,
+      0,
+      0,
+      1.92
+     ],
+     "lichte_breite": 1.15,
+     "lichte_hoehe": 1.9
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/huette_baecker.json",
+    "kaesten": 25,
+    "zylinder": 3
+   },
+   "wege": {
+    "vor_Haustuer": true,
+    "hinter_Haustuer": true,
+    "Kaminplatz": true,
+    "Bett": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "email_basecolor.png",
+    "email_normal.png",
+    "email_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "lava_basecolor.png",
+    "lava_normal.png",
+    "lava_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "putz_basecolor.png",
+    "putz_normal.png",
+    "putz_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "huette_fischer": {
+   "beschreibung": "Fischerhuette mit ungleichem Holzschindeldach und Veranda ueber Eck",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -3.246,
+     -0.95,
+     -4.97
+    ],
+    [
+     4.516,
+     6.892,
+     3.71
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_fischer_lod0.glb",
+     "sha256": "64448cf7d9d3994056eb118eeacc49096df791908323a0b3f83de739352550f8",
+     "bytes": 3628308,
+     "dreiecke": 62710
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_fischer_lod1.glb",
+     "sha256": "356c694ed34ffd00fa4b1a1be2c0eff3cb45a31ac990f2566e63ad7abf9d1df8",
+     "bytes": 2181056,
+     "dreiecke": 36794
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_fischer_lod2.glb",
+     "sha256": "fb7ea49f13e2cbe3d4bf92046820fa359827cd951303290c4637a88c34b5c06c",
+     "bytes": 1210240,
+     "dreiecke": 18072
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_fischer_frost_lod0.glb",
+     "sha256": "dff13c336e1f96020608953f36487d53561317b713900edaedfcbd41111a27ce",
+     "bytes": 346308,
+     "dreiecke": 10086
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_fischer_frost_lod1.glb",
+     "sha256": "f8dc9b4af94fc881df18d0651089c165fc3ad2bbffdefc7cf6f9b09ee8b0ee8b",
+     "bytes": 243032,
+     "dreiecke": 6714
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_fischer_frost_lod2.glb",
+     "sha256": "40725f4999425721802ea615e27e331746c13ff81e3d8d7e64a5fbe7d9e8a3ac",
+     "bytes": 164364,
+     "dreiecke": 3674
+    }
+   },
+   "clips": {
+    "Tuer": 0.65,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 24,
+    "eiszapfen": 44
+   },
+   "lichtanker": [
+    "Licht_Kamin",
+    "Licht_innen",
+    "Licht_Laterne_0",
+    "Licht_Laterne_1"
+   ],
+   "weitere_anker": {
+    "Anker_Haustuer": "Tuer benutzen",
+    "Anker_Bett_0": "schlafen"
+   },
+   "tueren": {
+    "Haustuer": {
+     "gelenk": [
+      1.575,
+      0.385,
+      -2.255
+     ],
+     "geschlossen": 0,
+     "offen": 105,
+     "blatt": [
+      -1.25,
+      0,
+      0,
+      2.0
+     ],
+     "lichte_breite": 1.15,
+     "lichte_hoehe": 1.98
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/huette_fischer.json",
+    "kaesten": 26,
+    "zylinder": 4
+   },
+   "wege": {
+    "vor_Haustuer": true,
+    "hinter_Haustuer": true,
+    "Kaminplatz": true,
+    "Bett": true,
+    "Seitendeck": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "lava_basecolor.png",
+    "lava_normal.png",
+    "lava_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "putz_basecolor.png",
+    "putz_normal.png",
+    "putz_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "huette_foerster": {
+   "beschreibung": "giebelstaendige Forsthuette mit tiefem Vordach",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -3.309,
+     -0.95,
+     -5.1
+    ],
+    [
+     3.61,
+     7.042,
+     3.57
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_foerster_lod0.glb",
+     "sha256": "72f06ca44f4b6f6029af4e6ade4a1720b7c4a6b09cc7e72b8fb453274c76cea3",
+     "bytes": 3650140,
+     "dreiecke": 64086
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_foerster_lod1.glb",
+     "sha256": "ffcddde13ee87a41244725e431486c8a5fb890b2e6ca6b939eea1473d767a573",
+     "bytes": 2195764,
+     "dreiecke": 37756
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_foerster_lod2.glb",
+     "sha256": "cdb63a55c019e2d215dfc5ef9ef53eaf8a29cd271ed7074813760b56cbbd770f",
+     "bytes": 1170472,
+     "dreiecke": 17888
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_foerster_frost_lod0.glb",
+     "sha256": "0324566a8feeb439448a9d3fa2689bf07c3f427d7ecb3d2036a6d1291245ccb8",
+     "bytes": 277672,
+     "dreiecke": 8962
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_foerster_frost_lod1.glb",
+     "sha256": "17307bf0a28039b3387a788756394e841bd1c7e8adb1761788ce5868832582c4",
+     "bytes": 201768,
+     "dreiecke": 6094
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_foerster_frost_lod2.glb",
+     "sha256": "bd2da5432c7d8074b7b7fd4c36780049c5cf0fca0c5d7f7cdfcd1fae5a722729",
+     "bytes": 144396,
+     "dreiecke": 3514
+    }
+   },
+   "clips": {
+    "Tuer": 0.65,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 20,
+    "eiszapfen": 46
+   },
+   "lichtanker": [
+    "Licht_Kamin",
+    "Licht_innen",
+    "Licht_Laterne_0"
+   ],
+   "weitere_anker": {
+    "Anker_Haustuer": "Tuer benutzen",
+    "Anker_Bett_0": "schlafen"
+   },
+   "tueren": {
+    "Haustuer": {
+     "gelenk": [
+      -1.575,
+      0.385,
+      -2.255
+     ],
+     "geschlossen": 0,
+     "offen": -105,
+     "blatt": [
+      0,
+      1.25,
+      0,
+      2.0
+     ],
+     "lichte_breite": 1.15,
+     "lichte_hoehe": 1.98
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/huette_foerster.json",
+    "kaesten": 22,
+    "zylinder": 3
+   },
+   "wege": {
+    "vor_Haustuer": true,
+    "hinter_Haustuer": true,
+    "Kaminplatz": true,
+    "Bett": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "lava_basecolor.png",
+    "lava_normal.png",
+    "lava_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "putz_basecolor.png",
+    "putz_normal.png",
+    "putz_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "huette_kraeuter": {
+   "beschreibung": "niedrige Kraeuterhuette mit bluehendem Grasdach",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -3.81,
+     -0.95,
+     -4.61
+    ],
+    [
+     3.599,
+     6.242,
+     3.16
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_kraeuter_lod0.glb",
+     "sha256": "a3e4d83ce491da0dfc36b53737f4157938b058384df6b96bf1c1c49ebdfcb9b9",
+     "bytes": 3252548,
+     "dreiecke": 54650
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_kraeuter_lod1.glb",
+     "sha256": "b50a056bee31d007bba1e044cd25e1ad5474a5fd70292e57c70e0f5d44065ff6",
+     "bytes": 2207972,
+     "dreiecke": 37918
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_kraeuter_lod2.glb",
+     "sha256": "4e9092d4c8442c9151a88eedec7c89f4a055085e533701ed57f5da1c08436946",
+     "bytes": 1118596,
+     "dreiecke": 16872
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_kraeuter_frost_lod0.glb",
+     "sha256": "86d64cc3ccab5922e6e3158a52e2df35f91cc7c1ad43dd900ef1acd04f880a25",
+     "bytes": 283240,
+     "dreiecke": 8458
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_kraeuter_frost_lod1.glb",
+     "sha256": "0d26fd0040c82c6382ec0905ca4fb38634b677d5d7726fc3ef8547368359feca",
+     "bytes": 202372,
+     "dreiecke": 5666
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_kraeuter_frost_lod2.glb",
+     "sha256": "866f8258780ab0f63a2cb606c51c82bdbe67c4f8eadd18b212b4292ceac60142",
+     "bytes": 145044,
+     "dreiecke": 3284
+    }
+   },
+   "clips": {
+    "Tuer": 0.65,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 21,
+    "eiszapfen": 39
+   },
+   "lichtanker": [
+    "Licht_Kamin",
+    "Licht_innen",
+    "Licht_Laterne_0"
+   ],
+   "weitere_anker": {
+    "Anker_Haustuer": "Tuer benutzen",
+    "Anker_Bett_0": "schlafen"
+   },
+   "tueren": {
+    "Haustuer": {
+     "gelenk": [
+      -0.625,
+      0.385,
+      -2.055
+     ],
+     "geschlossen": 0,
+     "offen": -105,
+     "blatt": [
+      0,
+      1.25,
+      0,
+      1.96
+     ],
+     "lichte_breite": 1.15,
+     "lichte_hoehe": 1.94
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/huette_kraeuter.json",
+    "kaesten": 22,
+    "zylinder": 4
+   },
+   "wege": {
+    "vor_Haustuer": true,
+    "hinter_Haustuer": true,
+    "Kaminplatz": true,
+    "Bett": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "email_basecolor.png",
+    "email_normal.png",
+    "email_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "lava_basecolor.png",
+    "lava_normal.png",
+    "lava_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "putz_basecolor.png",
+    "putz_normal.png",
+    "putz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "huette_weber": {
+   "beschreibung": "Winkelhaus: Traufenhaus mit Giebelfluegel und Hofveranda in der Ecke",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -4.27,
+     -0.95,
+     -5.4
+    ],
+    [
+     4.41,
+     7.002,
+     3.113
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_weber_lod0.glb",
+     "sha256": "73956b32a3a54e1253ef9d5368255cf14d335beb5404e11b9bbb9258cee7ec89",
+     "bytes": 4113364,
+     "dreiecke": 71712
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_weber_lod1.glb",
+     "sha256": "b4ecdf24e4e3c17e5a6d67092c58ac3007a45ea543479406191a5847f1cb296d",
+     "bytes": 2580564,
+     "dreiecke": 44066
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_weber_lod2.glb",
+     "sha256": "c0b4ec252aab96abf494e6dfc75efe6b3a41f6e5d5eabc75e3906af74a628141",
+     "bytes": 1527360,
+     "dreiecke": 23616
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_weber_frost_lod0.glb",
+     "sha256": "a454ef587e0c7687bb94b66c818adc49ada4f6df43e4216831351a77d9268fde",
+     "bytes": 363096,
+     "dreiecke": 10668
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_weber_frost_lod1.glb",
+     "sha256": "12b8e51d9d04eb1b8fc98625924efe7c91993d74eced0ec825f755c7a8fa30f9",
+     "bytes": 261164,
+     "dreiecke": 7172
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/haeuser/huette_weber_frost_lod2.glb",
+     "sha256": "475b8fe589e52b9b053e8f1143e90d70a3e0eb213431501f9ae9b97a3f125f9d",
+     "bytes": 175956,
+     "dreiecke": 3954
+    }
+   },
+   "clips": {
+    "Tuer": 0.65,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 26,
+    "eiszapfen": 47
+   },
+   "lichtanker": [
+    "Licht_Kamin",
+    "Licht_innen",
+    "Licht_Fluegel_Laterne_9"
+   ],
+   "weitere_anker": {
+    "Anker_Haustuer": "Tuer benutzen",
+    "Anker_Bett_0": "schlafen",
+    "Anker_Bett_1": "schlafen"
+   },
+   "tueren": {
+    "Haustuer": {
+     "gelenk": [
+      1.075,
+      0.385,
+      -1.955
+     ],
+     "geschlossen": -180,
+     "offen": -285,
+     "blatt": [
+      -1.25,
+      0,
+      0,
+      1.92
+     ],
+     "lichte_breite": 1.15,
+     "lichte_hoehe": 1.9
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/huette_weber.json",
+    "kaesten": 24,
+    "zylinder": 3
+   },
+   "wege": {
+    "vor_Haustuer": true,
+    "hinter_Haustuer": true,
+    "Kaminplatz": true,
+    "Bett": true,
+    "Fluegel_Webstuhl": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "lava_basecolor.png",
+    "lava_normal.png",
+    "lava_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "moos_basecolor.png",
+    "moos_normal.png",
+    "moos_orm.png",
+    "putz_basecolor.png",
+    "putz_normal.png",
+    "putz_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "laternenmast": {
+   "beschreibung": "Wegelaterne",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.262,
+     -0.55,
+     -0.285
+    ],
+    [
+     0.762,
+     2.9,
+     0.285
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/laternenmast_lod0.glb",
+     "sha256": "c2a0109543c2b36605a310ab1d98de7f53afda139933443b5ce472dc6527088c",
+     "bytes": 73912,
+     "dreiecke": 1126
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/laternenmast_lod1.glb",
+     "sha256": "f8712b6749e50560a5701c9761d5c4dbb2b7906d00d63887185e1e02b060f10d",
+     "bytes": 56304,
+     "dreiecke": 788
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/laternenmast_lod2.glb",
+     "sha256": "9c5328756ba0de5407e28737e9a0fe6a1da887a72287c702030c000492eee4f8",
+     "bytes": 33744,
+     "dreiecke": 324
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/laternenmast_frost_lod0.glb",
+     "sha256": "9d6a9c57c2c5c73fa5363821c77d3bb28442764777aa89ce46ca87c804be1b8d",
+     "bytes": 25924,
+     "dreiecke": 420
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/laternenmast_frost_lod1.glb",
+     "sha256": "7bec0730b6fcda9210b2d3d0fef1f297e5206753b357a5d82b846d3125109767",
+     "bytes": 20728,
+     "dreiecke": 300
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/laternenmast_frost_lod2.glb",
+     "sha256": "efcd715a30a31f85c6a9aba993fcaca44c642f02099d465f900365151b313792",
+     "bytes": 17548,
+     "dreiecke": 228
+    }
+   },
+   "clips": {
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 3,
+    "eiszapfen": 0
+   },
+   "lichtanker": [
+    "Licht_Laterne_0"
+   ],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/laternenmast.json",
+    "kaesten": 0,
+    "zylinder": 1
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png"
+   ]
+  },
+  "ruderboot": {
+   "beschreibung": "Ruderboot der Fischerhuette, Bug nach -Z",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.575,
+     0.025,
+     -1.468
+    ],
+    [
+     0.575,
+     0.565,
+     1.18
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/ruderboot_lod0.glb",
+     "sha256": "ebf36dd9c3e5887b3ac9c1c8d69898e1a5f88491796ea0999218aac263f910ec",
+     "bytes": 55852,
+     "dreiecke": 888
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/ruderboot_lod1.glb",
+     "sha256": "7c3d91bb56b8f34f9bd7d6758ef2ed2e3a1bbe0130e12175dadc14f3362f46a2",
+     "bytes": 47548,
+     "dreiecke": 720
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/ruderboot_lod2.glb",
+     "sha256": "eb29d650158de1da2cd604248a66cdfe63bd957b77dc21c294e96b7b42c556ee",
+     "bytes": 35344,
+     "dreiecke": 480
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/ruderboot_frost_lod0.glb",
+     "sha256": "12f46b000f6795db5951556a48eeedb6640e686f67b7fc1a021f8eb3bdb92363",
+     "bytes": 31448,
+     "dreiecke": 540
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/ruderboot_frost_lod1.glb",
+     "sha256": "62603b417c7caeece6e5f75dd8a806c1e018e1be4298ad285a98ea970848713e",
+     "bytes": 23296,
+     "dreiecke": 360
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/ruderboot_frost_lod2.glb",
+     "sha256": "b595e03afd8e1e0f48102046edcdce3826ecd2d4ad173fe88b752e2b429a8e30",
+     "bytes": 18412,
+     "dreiecke": 252
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 3,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/ruderboot.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "scheune": {
+   "beschreibung": "Scheune mit Mansarddach, Schiebeluke, Heuboden und offenem Fluegeltor",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -4.572,
+     -0.95,
+     -6.034
+    ],
+    [
+     4.571,
+     7.71,
+     5.55
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/scheune_lod0.glb",
+     "sha256": "b7f93f0735fa5b0ae032b2fe6482d7aa7f719da44ddaac965457d93ef7a2564e",
+     "bytes": 2573612,
+     "dreiecke": 44366
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/scheune_lod1.glb",
+     "sha256": "4356f0acb4f32a1146cd08df5ec3a0b7d87f564228bb2e278cb70ae125cdd1eb",
+     "bytes": 1233468,
+     "dreiecke": 19644
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/scheune_lod2.glb",
+     "sha256": "09e6d4c05b82fd3f76106424c6a44bb1cd912f60dc146555807bf22b1448b244",
+     "bytes": 548572,
+     "dreiecke": 6288
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/scheune_frost_lod0.glb",
+     "sha256": "91930d763447414219c27da162caa7aff7122b2343562cea753a0f324362848d",
+     "bytes": 234580,
+     "dreiecke": 8804
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/scheune_frost_lod1.glb",
+     "sha256": "45432e8663fb1e9d8a21ab9b45485a178a078172736d2597d17d9e39fd334595",
+     "bytes": 156348,
+     "dreiecke": 5760
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/scheune_frost_lod2.glb",
+     "sha256": "69e2a33b4a0c4c1848fe9cc27aa82764704599346ec6c19b68ef2336eb18e385",
+     "bytes": 87200,
+     "dreiecke": 2868
+    }
+   },
+   "clips": {
+    "Tuer": 1.1,
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 9,
+    "eiszapfen": 48
+   },
+   "lichtanker": [
+    "Licht_Laterne_0",
+    "Licht_Laterne_1"
+   ],
+   "weitere_anker": {
+    "Anker_Tor": "Tor benutzen"
+   },
+   "tueren": {
+    "Tor_L": {
+     "gelenk": [
+      -1.49,
+      0.16,
+      -4.74
+     ],
+     "geschlossen": 0,
+     "offen": 118,
+     "blatt": [
+      0,
+      1.46,
+      0,
+      2.86
+     ]
+    },
+    "Tor_R": {
+     "gelenk": [
+      1.49,
+      0.16,
+      -4.74
+     ],
+     "geschlossen": 0,
+     "offen": -118,
+     "blatt": [
+      -1.46,
+      0,
+      0,
+      2.86
+     ]
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/scheune.json",
+    "kaesten": 20,
+    "zylinder": 2
+   },
+   "wege": {
+    "vor_Tor": true,
+    "Tenne": true,
+    "hinten": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "schuppen": {
+   "beschreibung": "Geraeteschuppen mit angeschlepptem Holzlager",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -2.021,
+     -0.95,
+     -2.685
+    ],
+    [
+     3.291,
+     4.362,
+     1.96
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/schuppen_lod0.glb",
+     "sha256": "177e0912a73b01a03207b14b9b07c430134b597a10449659e0880a169acb1614",
+     "bytes": 1556160,
+     "dreiecke": 27980
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/schuppen_lod1.glb",
+     "sha256": "c3ee1a1bfccc6beb84ea4b6f79902474052639ee2af651c48d539b6eeb53e923",
+     "bytes": 1066112,
+     "dreiecke": 18690
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/schuppen_lod2.glb",
+     "sha256": "6849db51aa8a38599a22e17d385bc3fa0fabd956df5a054daf68b0a43fca9d87",
+     "bytes": 350072,
+     "dreiecke": 5008
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/schuppen_frost_lod0.glb",
+     "sha256": "0da6005488e9035d4ba67830aae71357f2a60364121db8a131ca6807a1bc8cf6",
+     "bytes": 110400,
+     "dreiecke": 3228
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/schuppen_frost_lod1.glb",
+     "sha256": "c2fa45b463cb01f9702083f3d87931e6af205ff1e32386c3374f973c723a648a",
+     "bytes": 77660,
+     "dreiecke": 2100
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/nebengebaeude/schuppen_frost_lod2.glb",
+     "sha256": "aa5d74b95b08d033ee275bbb877349cafc149337d2a4a2a10166aa8eeda15c32",
+     "bytes": 48048,
+     "dreiecke": 1060
+    }
+   },
+   "clips": {
+    "Tuer": 1.1
+   },
+   "frostanker": {
+    "schnee": 6,
+    "eiszapfen": 16
+   },
+   "lichtanker": [],
+   "weitere_anker": {
+    "Anker_Tuer": "Tuer benutzen"
+   },
+   "tueren": {
+    "Tuer_Schuppen": {
+     "gelenk": [
+      -0.6,
+      0.15,
+      -1.57
+     ],
+     "geschlossen": 0,
+     "offen": 112,
+     "blatt": [
+      0,
+      1.2,
+      0,
+      2.08
+     ]
+    }
+   },
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/schuppen.json",
+    "kaesten": 12,
+    "zylinder": 1
+   },
+   "wege": {
+    "vor_Tuer": true,
+    "innen": true
+   },
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "fenster_basecolor.png",
+    "fenster_emissive.png",
+    "fenster_normal.png",
+    "fenster_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "steg": {
+   "beschreibung": "Stegmodul 2,0 m entlang Z, 1,8 m breit, Laufflaeche y 0,30; aneinanderreihbar fuer Bach und Teich",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.054,
+     -1.409,
+     -1.002
+    ],
+    [
+     1.054,
+     1.029,
+     1.002
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/steg_lod0.glb",
+     "sha256": "7f6c9dc696074c2441013fa19cea82b03854c547fe2b6b0dad3fcbb6a2f0c042",
+     "bytes": 85184,
+     "dreiecke": 1328
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/steg_lod1.glb",
+     "sha256": "fc041490d7c9b3f6fae31979777fde2660a0963d96d4c169c6d02ebd02f7b5a3",
+     "bytes": 66056,
+     "dreiecke": 956
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/steg_lod2.glb",
+     "sha256": "828d9c6f0f26c0de51b989611e47609cc1858e94945886683ef8996c0aaa2e6d",
+     "bytes": 42416,
+     "dreiecke": 476
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/steg_frost_lod0.glb",
+     "sha256": "47f29559f879350e8b92e26072d7d1d7cb3534c58a6596b273ac97449c6821c2",
+     "bytes": 53256,
+     "dreiecke": 1716
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/steg_frost_lod1.glb",
+     "sha256": "c9a0e7d52d6951015744fb510bfaf7f4c01112eef68b1a79562dead4a219eb70",
+     "bytes": 42076,
+     "dreiecke": 1180
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/steg_frost_lod2.glb",
+     "sha256": "342e677190af8f3c7ecd633cb83f752c0d277f03b4378eb0b26223093b84355f",
+     "bytes": 31780,
+     "dreiecke": 708
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 3,
+    "eiszapfen": 12
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/steg.json",
+    "kaesten": 3,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "hirnholz_basecolor.png",
+    "hirnholz_normal.png",
+    "hirnholz_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "veranda_modul": {
+   "beschreibung": "freies Verandamodul 3,0 x 1,9 m mit Pultdach zum Anbau an eine Wand bei z=+0,95; Stufe vorn, Modulraster 3,0 m entlang X",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.73,
+     -0.95,
+     -1.41
+    ],
+    [
+     1.73,
+     3.479,
+     0.999
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/veranda_modul_lod0.glb",
+     "sha256": "fa270a66c8a49e946fd72d75ed55b969c00a2be8743dcd30d401a0ec2bb57adc",
+     "bytes": 430532,
+     "dreiecke": 7036
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/veranda_modul_lod1.glb",
+     "sha256": "1f964e35195d052e2a28765e2826a6ef8d843d582a866b5f9d948ca763bc3f2f",
+     "bytes": 236720,
+     "dreiecke": 3696
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/veranda_modul_lod2.glb",
+     "sha256": "2c8d45cb4a13ff2f86ba6a1baa15171eebb868ba83b63546ec753ffbf44a1fff",
+     "bytes": 117308,
+     "dreiecke": 1284
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/veranda_modul_frost_lod0.glb",
+     "sha256": "b7884ebed741870468931dc71afc4da381d7db837ae9824b7d702cc052e94cc7",
+     "bytes": 107796,
+     "dreiecke": 2266
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/veranda_modul_frost_lod1.glb",
+     "sha256": "72c5cb9e60cfdfb689f445d0ea37afcb9305b18aac1228480445443a736cae71",
+     "bytes": 80688,
+     "dreiecke": 1550
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/veranda_modul_frost_lod2.glb",
+     "sha256": "0806b9b6b4a8babcf29bb70eb8bb1d46ed0113eb74467a500697532e41e9344d",
+     "bytes": 45936,
+     "dreiecke": 640
+    }
+   },
+   "clips": {
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 7,
+    "eiszapfen": 7
+   },
+   "lichtanker": [
+    "Licht_Laterne_0"
+   ],
+   "weitere_anker": {
+    "Anbau": "Wandanschluss"
+   },
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/veranda_modul.json",
+    "kaesten": 8,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "metall_basecolor.png",
+    "metall_normal.png",
+    "metall_orm.png",
+    "schindel_basecolor.png",
+    "schindel_normal.png",
+    "schindel_orm.png",
+    "schindelfeld_basecolor.png",
+    "schindelfeld_normal.png",
+    "schindelfeld_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png"
+   ]
+  },
+  "vogelhaus": {
+   "beschreibung": "Futterhaus auf Pfahl",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.348,
+     -0.5,
+     -0.32
+    ],
+    [
+     0.348,
+     2.041,
+     0.32
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/vogelhaus_lod0.glb",
+     "sha256": "d9a05d20558af7810462492b741a88813d34eab9bdf4e589b9cd385505a0ab94",
+     "bytes": 79780,
+     "dreiecke": 1296
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/vogelhaus_lod1.glb",
+     "sha256": "b3da680380db09fa9c85ecec3f026ba59e149f580704b42bbbcc6b92d4d853a2",
+     "bytes": 46872,
+     "dreiecke": 688
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/vogelhaus_lod2.glb",
+     "sha256": "d58ad118e808f4e9e711e1eb62f17420e64156e5baf62d3682304c468e677ae8",
+     "bytes": 26216,
+     "dreiecke": 208
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/vogelhaus_frost_lod0.glb",
+     "sha256": "df890173f921a0eaad561e16837baee89b87ea0cd30a162dc48e6898cecde6cf",
+     "bytes": 19864,
+     "dreiecke": 320
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/vogelhaus_frost_lod1.glb",
+     "sha256": "f6fa19d33c6cea94d355775cb8ef86f8fdca390ecce8cc9eb56985329fafea6a",
+     "bytes": 15924,
+     "dreiecke": 240
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/vogelhaus_frost_lod2.glb",
+     "sha256": "1fccbe3f2c9994dcb7f70e569bf663f7ea14e64b474161cb88efa9c19823d273",
+     "bytes": 10096,
+     "dreiecke": 96
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 2,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/vogelhaus.json",
+    "kaesten": 0,
+    "zylinder": 1
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "waescheleine": {
+   "beschreibung": "Waescheleine mit Tuch, Decke und Socken; Stoffe wehen im Clip Leben",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.66,
+     -0.55,
+     -0.36
+    ],
+    [
+     1.66,
+     1.95,
+     0.36
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/waescheleine_lod0.glb",
+     "sha256": "6accf0319e1eed3cd2fd148ff1481a8a216da93aea6b4dff1f9b1acc6c8ce082",
+     "bytes": 115376,
+     "dreiecke": 1768
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/waescheleine_lod1.glb",
+     "sha256": "ea1c473cce0b23fde99428db8f026ecfabf7903369a8c6dd30fdf39384af7e9d",
+     "bytes": 93748,
+     "dreiecke": 1348
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/waescheleine_lod2.glb",
+     "sha256": "96b59df33dd4cf971af7e8b1f91e9f78c484d9839ebfcffd41362c344ed2a22f",
+     "bytes": 66424,
+     "dreiecke": 772
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/waescheleine_frost_lod0.glb",
+     "sha256": "aee93a778613ad941539ce430a936f629b5ba337d5d95df90cf420e4d61b7644",
+     "bytes": 38824,
+     "dreiecke": 1436
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/waescheleine_frost_lod1.glb",
+     "sha256": "33f57f2222c5d67932207f127d2692ec1858f801c2cdae68f1312cdafe51d3dd",
+     "bytes": 33064,
+     "dreiecke": 1020
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/waescheleine_frost_lod2.glb",
+     "sha256": "36abe8f88f6dd16e77fcb1fe5aa82122ea6115f9eccc7c9fe11aefcf967320b0",
+     "bytes": 27824,
+     "dreiecke": 660
+    }
+   },
+   "clips": {
+    "Leben": 12.0
+   },
+   "frostanker": {
+    "schnee": 2,
+    "eiszapfen": 12
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/waescheleine.json",
+    "kaesten": 0,
+    "zylinder": 2
+   },
+   "wege": {},
+   "texturen": [
+    "eis_basecolor.png",
+    "eis_normal.png",
+    "eis_orm.png",
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stoff_basecolor.png",
+    "stoff_normal.png",
+    "stoff_orm.png"
+   ]
+  },
+  "wegweiser": {
+   "beschreibung": "Wegweiser mit drei Pfeilbrettern; Schriftflaechen als Anker Schrift_0..2",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.827,
+     -0.55,
+     -0.251
+    ],
+    [
+     0.827,
+     2.62,
+     0.25
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/wegweiser_lod0.glb",
+     "sha256": "7445ec54ac6f56d406c7846bff437c0fbf4e095689535d7c614bdda2b3022a23",
+     "bytes": 56400,
+     "dreiecke": 696
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/wegweiser_lod1.glb",
+     "sha256": "ba7c14c8f75c19c42035c1e371677a269755916247c06222e5a9e85222c29a81",
+     "bytes": 47548,
+     "dreiecke": 536
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/wegweiser_lod2.glb",
+     "sha256": "7874f7aa5901775ab16b1982a8170ad50e6ea61500c98c81bee39d6381e5db80",
+     "bytes": 35512,
+     "dreiecke": 296
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/wegweiser_frost_lod0.glb",
+     "sha256": "5f54f30a482714554044d918b70c01733c9c0771a2ce0e89845f72170b815a51",
+     "bytes": 39192,
+     "dreiecke": 670
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/wegweiser_frost_lod1.glb",
+     "sha256": "8cbc309f484b990c7818103991bd22c279f21ba7307d8adfc5435817a6e0c92b",
+     "bytes": 29700,
+     "dreiecke": 450
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/wegweiser_frost_lod2.glb",
+     "sha256": "c5b0bb438a00efa596f080c1c61c1bedae3659fe11a4e064bfc5be19a6db9cab",
+     "bytes": 19920,
+     "dreiecke": 234
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 4,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {
+    "Schrift_0": "Ortsname",
+    "Schrift_1": "Ortsname",
+    "Schrift_2": "Ortsname"
+   },
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/wegweiser.json",
+    "kaesten": 0,
+    "zylinder": 1
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png",
+    "stein_basecolor.png",
+    "stein_normal.png",
+    "stein_orm.png"
+   ]
+  },
+  "zaun": {
+   "beschreibung": "Zaunfeld 2,0 m entlang X, Pfosten nur am Anfang; Reihe mit zaun_pfosten abschliessen",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -1.084,
+     -0.55,
+     -0.04
+    ],
+    [
+     1.0,
+     1.205,
+     0.125
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/zaun_lod0.glb",
+     "sha256": "a7100d4fa24b56d20e56cfaafa46e9ef51b0f0eb94d954fbfab1f4f43012b049",
+     "bytes": 44756,
+     "dreiecke": 618
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/zaun_lod1.glb",
+     "sha256": "3f55b6728039af18e5bda49c251d833f080dc3ee31a42a9a7b507d77f69d3603",
+     "bytes": 36380,
+     "dreiecke": 496
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/zaun_lod2.glb",
+     "sha256": "9e1ac02b9eaf3658fae3c120a2d342e9c7eebc5a4ce2638c33c5ec582c380231",
+     "bytes": 31472,
+     "dreiecke": 352
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/zaun_frost_lod0.glb",
+     "sha256": "c0c5593140ca58c58f1db821d55e63145b2a29a014e56a63b38511c2f6c48069",
+     "bytes": 73656,
+     "dreiecke": 1250
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/zaun_frost_lod1.glb",
+     "sha256": "337bd6d5572ed346fda749edeb93f997e550a78ef7ada8e1480bd53a141cd524",
+     "bytes": 58620,
+     "dreiecke": 930
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/zaun_frost_lod2.glb",
+     "sha256": "2b7094adfe9dd79a1190f9c04a599be8aa0058f7b0a4f179d9d6e8422116adaf",
+     "bytes": 36916,
+     "dreiecke": 426
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 8,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/zaun.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  },
+  "zaun_pfosten": {
+   "beschreibung": "Endpfosten fuer Zaunreihen",
+   "geprueft": true,
+   "fehler": [],
+   "huelle_m": [
+    [
+     -0.084,
+     -0.55,
+     -0.04
+    ],
+    [
+     0.084,
+     1.205,
+     0.125
+    ]
+   ],
+   "dateien": {
+    "grund_lod0": {
+     "pfad": "art/claude-cozy/villages/details/zaun_pfosten_lod0.glb",
+     "sha256": "6a9e12dddf68e3c9f7c50a7d0e23d7b8ee47ae10dd9324fafefb84692e3d6194",
+     "bytes": 13676,
+     "dreiecke": 182
+    },
+    "grund_lod1": {
+     "pfad": "art/claude-cozy/villages/details/zaun_pfosten_lod1.glb",
+     "sha256": "fdfdb61a77ad96a1288d1486477b6a1e8562de4c448ded003f762f229c43ac19",
+     "bytes": 10492,
+     "dreiecke": 124
+    },
+    "grund_lod2": {
+     "pfad": "art/claude-cozy/villages/details/zaun_pfosten_lod2.glb",
+     "sha256": "a1d2098e25f3b28fb8a9eb9bd7c50629f6fe06bcdc7701acb0e5e774e4dd4653",
+     "bytes": 8664,
+     "dreiecke": 76
+    },
+    "frost_lod0": {
+     "pfad": "art/claude-cozy/villages/details/zaun_pfosten_frost_lod0.glb",
+     "sha256": "dd33d4cce2cb6a1708cce19189c6791eafe00f23f4bd9649d0f4cf55e1ffe01c",
+     "bytes": 8900,
+     "dreiecke": 130
+    },
+    "frost_lod1": {
+     "pfad": "art/claude-cozy/villages/details/zaun_pfosten_frost_lod1.glb",
+     "sha256": "2dd939f02a0168cc6f420ad1d939f45ee01fdbabffce6981a835313ab7b0d791",
+     "bytes": 7216,
+     "dreiecke": 90
+    },
+    "frost_lod2": {
+     "pfad": "art/claude-cozy/villages/details/zaun_pfosten_frost_lod2.glb",
+     "sha256": "2dd939f02a0168cc6f420ad1d939f45ee01fdbabffce6981a835313ab7b0d791",
+     "bytes": 7216,
+     "dreiecke": 90
+    }
+   },
+   "clips": {},
+   "frostanker": {
+    "schnee": 1,
+    "eiszapfen": 0
+   },
+   "lichtanker": [],
+   "weitere_anker": {},
+   "tueren": {},
+   "kollision": {
+    "datei": "art/claude-cozy/villages/daten/zaun_pfosten.json",
+    "kaesten": 1,
+    "zylinder": 0
+   },
+   "wege": {},
+   "texturen": [
+    "holz_basecolor.png",
+    "holz_normal.png",
+    "holz_orm.png",
+    "lackholz_basecolor.png",
+    "lackholz_normal.png",
+    "lackholz_orm.png",
+    "schnee_basecolor.png",
+    "schnee_normal.png",
+    "schnee_orm.png"
+   ]
+  }
+ }
+}

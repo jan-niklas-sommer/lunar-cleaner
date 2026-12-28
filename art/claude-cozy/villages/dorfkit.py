@@ -8,6 +8,11 @@ import cozykit
 from cozykit import _n
 F = .36                                    # Fussboden und Veranda ueber Gelaende: zwei Stufen zu 18 cm
 R0 = 'Root'
+import haus
+def stamm(m, a, b, r, f, ende='Putz_Hirnholz', _alt=haus.stamm):
+    """haus.stamm mit hellen Hirnflaechen auch auf LOD1/2, damit Hausecken und Stapel beim Umschalten nicht dunkler werden"""
+    _alt(m, a, b, r, f, ende); A = norm(sub(b, a)); [m.lathe(ende, [(0, -.012), (r*.70, -.012), (r*.70, .01)], p, d, 8, 40) for p, d in ((a, A), (b, mul(A, -1)))] if m.lod and ende else None
+haus.stamm = stamm
 class Dorf(Cozy):
     def __init__(self, lod):
         super().__init__(lod); self.f = Cozy(lod); self.extras = {}; self.kasten, self.rund, self.tueren, self.ziele, self.masse = {}, {}, {}, {}, {}; self.zapf = {}; self.sc = {}
@@ -35,13 +40,13 @@ def schneefeld(m, n, O, U, V, N, poly, h=.15, seed=1, r=.30, wulst=.05):
     cu, cv = [sum(p[i] for p in poly)/len(poly) for i in (0, 1)]; at = add(O, add(mul(U, cu), mul(V, cv))); _frost(m, n, at, U, N, h, 'schnee'); f = m.f; z = random.Random(seed); W = cross(U, N); s = 1 if dot(W, V) > 0 else -1
     P = [(a-cu, s*(b-cv)) for a, b in poly]
     if sum(P[i-1][0]*P[i][1]-P[i][0]*P[i-1][1] for i in range(len(P))) < 0: P = P[::-1]
-    P = fillet(P, min(r, min(math.dist(P[i-1], P[i]) for i in range(len(P)))*.45), 4); st = (.42, .8, 1.6)[m.lod]; D = []; ph = [z.uniform(0, 6.28) for _ in range(4)]
+    r *= (1, .7, .4)[m.lod]; P = fillet(P, min(r, min(math.dist(P[i-1], P[i]) for i in range(len(P)))*.45), 4); st = (.42, .8, 1.6)[m.lod]; D = []; ph = [z.uniform(0, 6.28) for _ in range(4)]
     for i, p in enumerate(P):
         q = P[(i+1) % len(P)]; k = max(1, round(math.dist(p, q)/st)); D += [(p[0]+(q[0]-p[0])*j/k, p[1]+(q[1]-p[1])*j/k) for j in range(k)]
     n_ = len(D); No = []
     for i in range(n_): a, b = D[i-1], D[(i+1) % n_]; l = math.dist(a, b) or 1; No.append(((b[1]-a[1])/l, -(b[0]-a[0])/l))
-    w = [.55*math.sin(p[0]*2.7+p[1]*2.1+ph[0])+.45*math.sin(p[0]*5.3-p[1]*4.1+ph[1]) for p in D]; kl = min(r, .3); ring_ = lambda y, e, g=0: [(p[0]-q[0]*(e+wulst*.5*x), y*(1+g*math.sin(p[0]*1.9+ph[2])*math.cos(p[1]*1.7+ph[3])), p[1]-q[1]*(e+wulst*.5*x)) for p, q, x in zip(D, No, w)]
-    H = [(-.03, .02), (h*.35, -wulst*.6), (h*.72, .0), (h*.93, kl*.26), (h, kl*.62)] if m.lod < 2 else [(-.03, .02), (h*.6, -.01), (h, kl*.5)]; f.loft('Snow', [ring_(y, e, .10 if y > h*.5 else 0) for y, e in H], 80)
+    w = [.55*math.sin(p[0]*2.7+p[1]*2.1+ph[0])+.45*math.sin(p[0]*5.3-p[1]*4.1+ph[1]) for p in D] if m.lod < 2 else [0]*n_; kl = min(r, .3); ring_ = lambda y, e, g=0: [(p[0]-q[0]*(e+wulst*.5*x), y*(1+g*math.sin(p[0]*1.9+ph[2])*math.cos(p[1]*1.7+ph[3])), p[1]-q[1]*(e+wulst*.5*x)) for p, q, x in zip(D, No, w)]
+    H = [(-.03, .02), (h*.35, -wulst*.6), (h*.72, .0), (h*.93, kl*.26), (h, kl*.62)] if m.lod < 2 else [(-.03, -.01), (h*.6, -.03), (h, kl*.4)]; f.loft('Snow', [ring_(y, e, .10 if y > h*.5 else 0) for y, e in H], 80)
 def haube(m, n, c, r, h=.13, seed=1, U=X, N=Y):
     """Schneepolster auf Pfosten, Fensterbank, Stapel"""
     _frost(m, n, c, U, N, h, 'schnee'); r = r if isinstance(r, tuple) else (r, r); schnee(m.f, (0, 0, 0), r, h, seed)
@@ -119,7 +124,7 @@ def dach(m, n, seiten, Z0, Z1, f1='Paint', f2='DachRot', kz=0., rand='Cream', tr
             if i == 0:
                 if art == 'schindel': strebe(m, (a[0]+s*.05, a[1]-.03, Z0), (a[0]+s*.05, a[1]-.03, Z1), .20, .13, traufe)
                 if zapf: zapfen_reihe(m, (a[0]+s*.05, a[1]-(.11 if art == 'schindel' else .06), Z0+.12), (a[0]+s*.05, a[1]-(.11 if art == 'schindel' else .06), Z1-.12), 2.3, zapf, sd)
-            if schnee_: q = .10 if art == 'schindel' else .16; schneefeld(m, 'Dach', add(O, mul(N, q)), Z, V_, N, tr(-.05 if i == 0 else .04, L-(.16 if first else .02), .0, .0), .33 if art == 'schindel' else .28, sd, .16)
+            if schnee_: q = .10 if art == 'schindel' else .16; schneefeld(m, 'Dach', add(O, mul(N, q)), Z, V_, N, tr(-.05 if i == 0 else -.15, L+.03 if i < len(P)-2 else L-.02, .0, .0), .33 if art == 'schindel' else .28, sd, .16)
     a = seiten[0][-1]
     if first: m.tube(first, [(a[0], a[1]+.24, Z0-.11), (a[0], a[1]+.24, Z1+.11+kz*(math.dist(*seiten[0][-2:])))], .17, 12); schneefeld(m, 'First', (a[0], a[1]+.30, Z0), Z, X, Y, [(0, -.24), (Z1-Z0+kz*math.dist(*seiten[0][-2:]), -.24), (Z1-Z0+kz*math.dist(*seiten[0][-2:]), .24), (0, .24)], .27, seed+77, .2) if schnee_ else None
     if first and kugel: [m.ball('Brass', (a[0], a[1]+.24, z), .22, 14, 9) for z, on in ((Z0-.13, ende[0]), (Z1+.13, ende[1])) if on]
@@ -170,7 +175,7 @@ def esse(m, B, T, w, u, yo, s=1., tief=.92):
     bx('StoneDark', -b+.013, b-.013, -.9, 2.55, .02, tief, seg=1); y = -.30; i = 0
     while y < 2.45:
         h = min(.40, 2.55-y); steinreihe(m, P(-b, 0, tief), U, W, -.10, 2*b+.10, y, y+h, .10, z, .3, .62); [steinreihe(m, P(e*b, 0, .20), W, mul(U, e), 0, tief-.20, y+.007, y+h-.007, .10, z, .31, .62) for e in (-1, 1)]; y += h; i += 1
-    q = lambda y, a, c0, c1: [P(-a, y, c0), P(a, y, c0), P(a, y, c1), P(-a, y, c1)]; m.loft('Stone', [q(2.46, b+.10, .16, tief+.10), q(2.62, b+.10, .16, tief+.10), q(3.12, .46, tief-.75, tief+.09)], 10); c = P(0, 0, tief-.33); kamin(m, 'Rauch', R0, c[0], c[2], 3.05, yo, s); m.use(R0); haube(m, 'Kaminkopf', (c[0]-.02, yo+.16*s, c[2]-.42*s), (.40*s, .10*s), .10, 5)
+    q = lambda y, a, c0, c1: [P(-a, y, c0), P(a, y, c0), P(a, y, c1), P(-a, y, c1)]; m.loft('Stone', [q(2.46, b+.10, .16, tief+.10), q(2.62, b+.10, .16, tief+.10), q(3.12, .46, tief-.75, tief+.09)], 10); c = P(0, 0, tief-.33); kamin(m, 'Rauch', R0, c[0], c[2], 3.05, yo, s); m.use(R0); [haube(m, 'Kaminkopf', (c[0]+a*s, yo+.16*s, c[2]+b*s), (.43*s, .115*s) if b else (.27*s, .115*s), .11, i+5, X if b else Z) for i, (a, b) in enumerate(((0, -.40), (0, .40), (-.40, 0), (.40, 0)))]
     # innen: Koerper mit Rundbogen
     n = _n(12, 5); A = [(.50*math.cos(a), F+.55+.36*math.sin(a)) for a in (math.pi*i/n for i in range(n+1))]; Q = [(b, F-.05), (b, F+1.42), (-b, F+1.42), (-b, F-.05), (-.50, F-.05)]+A[::-1]+[(.50, F-.05)]; o = P(0, 0, 0); KO = dict(O=(o[0], 0, o[2]), U=U, V=Y, W=I)
     m.extr('StoneDark', Q, .16, .62, bevel=.02, seg=1, **KO); bx('StoneDark', -.62, .62, F-.05, F+1.40, -.15, .1, .01, seg=1, cs=1); bx('Dark', -.56, .56, F-.02, F+.98, -.155, -.166, .003, seg=1, cs=1); bx('Fels', -.98, .98, F-.05, F+.045, -.60, -1.0); bx('Dark', -.52, .52, F-.02, F+.04, -.17, -.60, .008, seg=1, cs=1)
@@ -188,10 +193,12 @@ def esse(m, B, T, w, u, yo, s=1., tief=.92):
     feuer(m, 'Kaminfeuer', R0, P(0, F+.045, -.40), .74); m.use(R0); m.anker('Licht_Kamin', P(0, F+.5, -.75), licht='feuer', farbe=[1., .55, .22], reichweite_m=5.)
     a, c = P(-b-.12, 0, tief+.12), P(b+.12, 0, .1); m.K('Kamin_aussen', a[0], c[0], -.9, 3.1, a[2], c[2]); a, c = P(-1.04, 0, -.1), P(1.04, 0, -.88); m.K('Kamin_innen', a[0], c[0], F, F+2.5, a[2], c[2]); a, c = P(-.98, 0, -.1), P(.98, 0, -1.02); m.K('Kamin_Vorplatte', a[0], c[0], F-.1, F+.045, a[2], c[2]); m.ziele['Kaminplatz'] = P(0, 0, -1.55)
 def holzstapel(m, x, y, z, n, reihen, l=.42, r=.095, achse=Z, seed=3):
-    """auf LOD2 halb so viele, doppelt so dicke Scheite"""
-    import haus
-    if m.lod < 2 or n < 4: return haus.holzstapel(m, x, y, z, n, reihen, l, r, achse, seed)
-    k = max(1, round(reihen/2)); h = r*2+(reihen-1)*r*1.74; r2 = h/(2+(k-1)*1.74); haus.holzstapel(m, x, y, z, max(2, round(n*r/r2)), k, l, r2, achse, seed)
+    """wie haus.holzstapel, auf LOD2 halb so viele, doppelt so dicke Scheite"""
+    if m.lod == 2 and n >= 4: k = max(1, round(reihen/2)); r2 = (r*2+(reihen-1)*r*1.74)/(2+(k-1)*1.74); n, reihen, r = max(2, round(n*r/r2)), k, r2
+    q = random.Random(seed); U = X if achse == Z else Z
+    for j in range(reihen):
+        for i in range(n-j % 2):
+            c = add((x, y+r+j*r*1.74, z), mul(U, (i-(n-1-j % 2)/2)*2*r*.99)); e = q.uniform(-.03, .03); a, b = add(c, mul(achse, -l/2+e)), add(c, mul(achse, l/2+e)); stamm(m, a, b, r, ('Wood', 'Holz2', 'WoodDark')[q.randrange(3)])
 # ---------------------------------------------------------------- Umformen und Ausgeben
 def dreh90(m):
     """ganzes Modell so drehen, dass die Wand 'l' nach vorn (-Z) zeigt. Knoten drehen als Ganzes, ihre lokalen Netze bleiben."""
@@ -206,7 +213,7 @@ def dreh90(m):
     return m
 def anfuegen(m, o, vor):
     """zweites Modell o (gleiche Stufe) mit Namenspraefix einfuegen"""
-    nm = lambda k: k if k == R0 else vor+k
+    nm = lambda k: k if k == R0 else next((a+vor+k[len(a):] for a in ('Frost_', 'Eiszapfen_', 'Licht_') if k.startswith(a)), vor+k)          # Ankerart bleibt vorn, das Spiel sucht danach
     for M, Q_ in ((m, o), (m.f, o.f)):
         for k in Q_.order:
             n = Q_.nodes[k]

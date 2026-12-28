@@ -68,6 +68,7 @@ def eins(j):
             r = D['nodes'][D['scenes'][0]['nodes'][0]]
             if len(D['scenes'][0]['nodes']) != 1 or r['name'] != 'Root' or any(q in r for q in ('translation', 'rotation', 'scale')) and any(abs(v) > 1e-9 for v in r.get('translation', [0])): F.append(t+' Root')
             (fr if frost else dr).append(sum(D['accessors'][q['indices']]['count']//3 for n in D['nodes'] if 'mesh' in n for q in D['meshes'][n['mesh']]['primitives']))
+            F += [f'{t} Frostname {n}' for n, x in N.items() if x.get('extras', {}).get('frost') and not n.startswith(('Frost_', 'Eiszapfen_'))]
             if not frost: an.append({n: (x.get('translation'), x.get('rotation'), json.dumps(x.get('extras'), sort_keys=True)) for n, x in N.items() if x.get('extras', {}).get('art') in ('anker', 'tuer')})
             else:
                 for n, x in N.items():

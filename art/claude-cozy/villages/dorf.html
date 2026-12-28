@@ -1,0 +1,26 @@
+<!DOCTYPE html><html lang="de"><meta charset="utf-8"><title>Dorfszene</title>
+<script>window.onerror=(m,f,l)=>fetch('/fehler',{method:'POST',body:m+' '+f+':'+l});window.addEventListener('unhandledrejection',e=>fetch('/fehler',{method:'POST',body:String(e.reason&&e.reason.stack||e.reason)}))</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+// Arbeiter fuer belege.py: ganze Dorfszene aus echten GLBs. Auftrag {modelle:[{g,frost,pos,ry,s,nur_licht}],ansichten:[[px,py,pz,tx,ty,tz,fov]],zeit:'abend'|'tag',schmelze,wege,teich}
+// zeit 'abend' = bewohnt (Fenster, Feuer, Rauch und Lichtanker an), 'tag' = unbewohnt und vereist. schmelze skaliert jede Frostlage entlang ihrer lokalen Y-Achse.
+import * as T from 'three';import{GLTFLoader}from'three/addons/loaders/GLTFLoader.js';import{RoomEnvironment}from'three/addons/environments/RoomEnvironment.js';
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.toneMapping=T.NeutralToneMapping;
+const env=new T.PMREMGenerator(r).fromScene(new RoomEnvironment(),.04).texture,L=new GLTFLoader(),C={};const lade=g=>C[g]||=L.loadAsync('/'+g);
+async function bild(S){const w=S.w||1600,h=S.h||900,A=S.zeit=='abend',s=new T.Scene();r.setSize(w,h*S.ansichten.length);r.setScissorTest(true);r.toneMappingExposure=A?1.15:1.0;
+s.background=new T.Color(A?'#d9917f':'#b4d7ea');s.fog=new T.Fog(A?'#c98f86':'#c9e3f0',45,150);s.environment=env;s.environmentIntensity=A?.16:.42;s.add(new T.HemisphereLight(A?'#a9a2d8':'#cfeaff',A?'#8a6a50':'#dfe9f2',A?.85:1.15));
+const l=new T.DirectionalLight(A?'#ffb27a':'#fff4e4',A?1.5:2.3);l.position.set(-38,A?20:46,-26);l.castShadow=true;l.shadow.mapSize.set(8192,8192);l.shadow.radius=3;l.shadow.bias=-.0002;l.shadow.normalBias=.05;Object.assign(l.shadow.camera,{left:-42,right:42,top:42,bottom:-42,near:1,far:140});s.add(l);
+// Gelaende nur fuer das Bild: im Dorf eben, aussen Huegel, Wege als Farbe
+const N=260,G=new T.PlaneGeometry(220,220,N,N);G.rotateX(-Math.PI/2);const p=G.attributes.position,c=[],gr=new T.Color(A?'#7da554':'#eef5fa'),g2=new T.Color(A?'#5f8f49':'#dfebf4'),we=new T.Color(A?'#b98d5c':'#d9e4ec'),k=new T.Color();
+const seg=(x,z,[a,b,e,f])=>{const u=e-a,v=f-b,t=Math.max(0,Math.min(1,((x-a)*u+(z-b)*v)/(u*u+v*v||1)));return Math.hypot(x-a-t*u,z-b-t*v)};
+for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),d=Math.hypot(x,z-6),t=Math.max(0,(d-36)/40);let y=t*t*(3.5+2.6*Math.sin(x*.07+1)*Math.cos(z*.06))*.6;const q=S.teich?Math.hypot(x-S.teich[0],(z-S.teich[1])*1.1)/S.teich[2]:9;if(q<1.15)y-=.9*Math.min(1,(1.15-q)*3);p.setY(i,y);
+const e=Math.min(...S.wege.map(a=>seg(x,z,a)))+.25*Math.sin(x*1.7+z*1.1);k.copy(gr).lerp(g2,.5+.5*Math.sin(x*.31+Math.sin(z*.23)*2)).lerp(we,Math.max(0,Math.min(1,(1.7-e)/.7)));c.push(k.r,k.g,k.b)}
+G.setAttribute('color',new T.Float32BufferAttribute(c,3));G.computeVertexNormals();const bo=new T.Mesh(G,new T.MeshStandardMaterial({vertexColors:true,roughness:1}));bo.receiveShadow=true;s.add(bo);
+if(S.teich){const t=new T.Mesh(new T.CircleGeometry(S.teich[2]*1.12,48),new T.MeshStandardMaterial({color:A?'#3f86a8':'#cfeaf6',roughness:A?.12:.35,metalness:.0}));t.rotation.x=-Math.PI/2;t.position.set(S.teich[0],-.30,S.teich[1]);t.receiveShadow=true;s.add(t)}
+const li=[];for(const z of S.modelle)for(const g of[z.g,z.frost&&S.schmelze>0?z.frost:0]){if(!g)continue;const D=await lade(g),m=D.scene.clone(true),cl=D.animations.find(a=>a.name=='Leben');if(cl&&A){const x=new T.AnimationMixer(m);x.clipAction(cl).play();x.setTime(5.3)}m.position.set(...z.pos);m.rotation.y=z.ry||0;m.scale.setScalar(z.s||1);
+m.traverse(n=>{const u=n.userData;if(g==z.frost&&u.frost)n.scale.y*=S.schmelze;if(!A&&/^(Rauch|Kaminfeuer|Backofen_Glut)/.test(n.name))n.visible=false;if(A&&u.licht&&g==z.g&&z.lampen)li.push([n,u]);
+if(n.isMesh){n.material=n.material.clone();const t=n.material;t.envMapIntensity=1;if(A&&t.name.startsWith('Lamp'))t.emissiveIntensity*=1.35;if(!A&&t.name.startsWith('Lamp')){t.emissiveIntensity=0;t.color.set('#7f97a8')}if(!A&&t.name.startsWith('Glow')){t.emissiveIntensity=0;t.color.set('#222')}n.castShadow=n.receiveShadow=!t.transparent;n.frustumCulled=false}});s.add(m)}
+s.updateMatrixWorld(true);const mi=new T.Vector3(...S.ansichten[0].slice(0,3));li.map(([n,u])=>[n.getWorldPosition(new T.Vector3()),u]).sort((a,b)=>a[0].distanceTo(mi)-b[0].distanceTo(mi)).slice(0,S.lichter||34).forEach(([o,u])=>{const q=new T.PointLight(new T.Color(...u.farbe),u.licht=='feuer'?22:18,u.reichweite_m*2,1.7);q.position.copy(o);s.add(q)});
+S.ansichten.forEach((v,i)=>{const a=new T.PerspectiveCamera(v[6]||34,w/h,.1,400);a.position.set(...v.slice(0,3));a.lookAt(...v.slice(3,6));const y=(S.ansichten.length-1-i)*h;r.setViewport(0,y,w,h);r.setScissor(0,y,w,h);r.render(s,a)});return new Promise(f=>r.domElement.toBlob(f))}
+for(;;){const j=await(await fetch('/auftrag')).json();if(!j)continue;try{const b=await bild(j.spec);await fetch('/fertig?'+j.id,{method:'POST',body:b})}catch(e){await fetch('/fertig?'+j.id+'&fehler',{method:'POST',body:String(e.stack||e)})}}
+</script></html>

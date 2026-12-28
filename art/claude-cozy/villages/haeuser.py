@@ -6,6 +6,19 @@ def m_bett(m, x, z, decke): bett(m, x, z, F-.005, decke, 1.95, .98); m.K('Bett',
 def m_tisch(m, x, z, r=.52): tisch(m, x, z, F-.005, r); m.Z('Tisch', x, z, r, F, F+.8); becher(m, x+.18, F+.753, z-.10, 'Tank', 1.1) if m.lod < 2 else None; m.lathe('Cream', [(0, 0), (.09, 0), (.19, .05), (.18, .06), (.08, .02), (0, .02)], (x-.12, F+.752, z+.08), Y, 18, 60) if m.lod < 2 else None; [m.ball('Wood', (x-.12+a, F+.80, z+.08+b), (.075, .045, .05), 9, 5) for a, b in ((-.05, .03), (.05, -.03))] if m.lod < 2 else None
 def m_hocker(m, x, z, f='Accent'): hocker(m, x, z, F-.005, f); m.Z('Hocker', x, z, .22, F, F+.5)
 def m_sessel(m, x, z, a, f='Accent', k='Mustard'): sessel(m, x, z, F-.005, a, f, k); m.Z('Sessel', x, z, .50, F, F+1.1)
+def regal(m, O, U, W, b, h, y, seed=1):
+    """wie haus.regal, Rueckwand 2 cm eingerueckt (dort lagen Rueckwand und Seiten fast in einer Ebene)"""
+    P = lambda u, v, w: add((O[0], y+v, O[2]), add(mul(U, u), mul(W, w))); K = dict(U=U, V=Y, W=W); z = random.Random(seed); d = .32
+    m.box('WoodDark', P(b/2, h/2, .045), (b-.04, h-.12, .05), .01, seg=1, **K); n = 4
+    for u in (.035, b-.035): m.box('Holz2', P(u, h/2, d/2), (.07, h, d), .02, seg=1, **K)
+    for i in range(n+1): m.box('Holz2', P(b/2, .05+(h-.09)*i/n, d/2-.005), (b-.10, .055, d-.03), .012, seg=1, **K)
+    for i in range(n):
+        u = .11; v = .075+(h-.09)*i/n
+        while u < b-.22:
+            w = z.uniform(.05, .085)*(1, 2, 4)[m.lod]; q = z.uniform(.24, .33)*(h/2.0); f = ('Accent', 'Tank', 'Mustard', 'Cream', 'Violet', 'TankDeep', 'Leather')[z.randrange(7)]
+            if u+w > b-.10: break
+            if z.random() < .10: m.ball(('Brass', 'Tank')[i % 2], P(u+.09, v+.085, .17), (.075, .09, .075), 12, 8); u += .20; continue
+            m.box(f, P(u+w/2, v+q/2, .165+z.uniform(-.01, .02)), (w-.006, q, .21), .008, seg=1, cs=1, **K); u += w
 def m_regal(m, B, T, w, u, b=1.2, h=1.9, seed=1):
     O, U, W, L = rahmenlage(B, T, w); I = mul(W, -1); p = add(add(O, mul(U, L/2+u-b/2)), mul(I, .165)); regal(m, p, U, I, b, h, F-.01, seed); q = add(add(p, mul(U, b)), mul(I, .34)); m.K('Regal', p[0], q[0], F, F+h, p[2], q[2])
 def m_kueche(m, B, T, w, u, b=1.7, f='Tank'):
@@ -58,7 +71,7 @@ def huette_foerster(lod):
     schild(m, (0, hw+.92, zb-.10), (0, 0, -1), 1.15, .44); flake(m, (0, hw+.92, zb-.155), X, Y, (0, 0, -1), 1.25, 0) if lod < 2 else None; aussen[0] = False; return m
 def backofen(m, x, z, s=1.):
     """gemauerter Aussenofen, Oeffnung nach -X"""
-    c = m.cur; sockel_ = random.Random(3); e = lambda U: .012 if U == X else 0; wuerfel(m, 'StoneDark', (x-.703, -.8, z-.703), (x+.703, .77, z+.703), .05, seg=1); [steinreihe(m, O, U, W, -.10, 1.54, -.25+.36*i+e(U), .10+.36*i-e(U), .08, sockel_, .3, .55) for i in range(3) for O, U, W in (((x-.72, 0, z-.72), Z, (-1, 0, 0)), ((x-.72, 0, z+.72), X, Z), ((x-.72, 0, z-.72), X, (0, 0, -1)))]
+    c = m.cur; sockel_ = random.Random(3); e = lambda U: .012 if U == X else 0; wuerfel(m, 'StoneDark', (x-.69, -.8, z-.69), (x+.69, .77, z+.69), .05, seg=1); [steinreihe(m, O, U, W, -.10+3*e(U), 1.54-3*e(U), -.25+.36*i+e(U), .10+.36*i-e(U), .08, sockel_, .3, .55) for i in range(3) for O, U, W in (((x-.72, 0, z-.72), Z, (-1, 0, 0)), ((x-.72, 0, z+.72), X, Z), ((x-.72, 0, z-.72), X, (0, 0, -1)))]
     m.extr('Fels', rect(x-.88, z-.84, x+.80, z+.84, .12, 4), .80, .93, (0, 0, 0), X, Z, Y, bevel=.035, seg=2); n = 9; K = [(.70, 0), (.70, .26), (.62, .52), (.44, .72), (.20, .82), (0, .84)]; m.lathe('Putz', [(0, 0)]+K, (x+.06, .900, z), Y, 26, 60)
     A = [(.36*math.cos(a), .92+.10+.34*math.sin(a)) for a in (math.pi*i/_n(12, 6) for i in range(_n(12, 6)+1))]; Q = [(.36, .908)]+A+[(-.36, .908)]; m.extr('Paint_Email', [(u*1.36, .892+(v-.908)*1.28) for u, v in Q], .42, .80, (x+.06, 0, z), Z, Y, (-1, 0, 0), bevel=.03, seg=2); m.extr('Dark', Q, .70, .806, (x+.06, 0, z), Z, Y, (-1, 0, 0), bevel=.005, seg=1); m.extr('Glow', [(u*.8, .916+(v-.908)*.62) for u, v in Q], .75, .815, (x+.06, 0, z), Z, Y, (-1, 0, 0), bevel=.004, seg=1)
     m.tube('Trim', [(x+.30, 1.60, z), (x+.30, 2.45, z)], .11, 14); m.lathe('Copper', [(0, .02), (.08, .02), (.23, -.06), (.23, 0), (0, .15)], (x+.30, 2.56, z), Y, 18, 50); [m.tube('Trim', [(x+.30+.08*math.cos(a), 2.42, z+.08*math.sin(a)), (x+.30+.09*math.cos(a), 2.58, z+.09*math.sin(a))], .013, 6) for a in (0, 2.1, 4.2)]
@@ -66,7 +79,7 @@ def backofen(m, x, z, s=1.):
 def huette_baecker(lod):
     """breites Traufenhaus mit geschlepptem Verandadach, zwei Gauben und Backofen"""
     m = Dorf(lod); B, T, hw, p = 4.8, 7.0, 2.90, 1.0; V = 1.85; xv = -B/2-V; R = zug(B, hw, p); L = [(xv-.30, 2.36), (-B/2-.35, hw+.32-.35), (0, R[-1][1])]
-    sockel(m, -B/2, B/2, -T/2, T/2, seiten='vhr'); deck(m, xv, -B/2, -T/2, T/2, 'x', 'vlh'); m.K('Boden', -B/2, B/2+.2, -.95, F, -T/2-.2, T/2+.2); boden(m, B, T, hw, balken=4)
+    sockel(m, -B/2, B/2, -T/2, T/2, seiten='vhr'); deck(m, xv, -B/2-.02, -T/2, T/2, 'x', 'vlh'); m.K('Boden', -B/2, B/2+.2, -.95, F, -T/2-.2, T/2+.2); boden(m, B, T, hw, balken=4)
     koerper(m, B, T, hw, dict(l=[(.0, 1.35, F, 2.32), (-2.15, 1.25, F+.92, F+1.92), (2.15, 1.25, F+.92, F+1.92)], r=[(-1.6, 1.0, F+.92, F+1.92), (1.5, 1.0, F+.92, F+1.92)], h=[(.55, .9, F+.92, F+1.92)], v=[(.3, 1.24, F, F+1.2)]), tuer=dict(l=[(0, 1.35, F, 2.32)]), seed=2)
     tuer(m, 'Haustuer', B, T, 'l', 0, oben=2.32, f='Mustard', seite=-1); [fen(m, B, T, 'l', u, 1.25, laden='Mustard', kasten=True, vorhang='Tank', seed=int(u)+9) for u in (-2.15, 2.15)]; [fen(m, B, T, 'r', u, laden='Mustard', vorhang='Tank', seed=int(u)+13) for u in (-1.6, 1.5)]; fen(m, B, T, 'h', .55, .9, laden='Mustard', vorhang='Tank', seed=17)
     giebel(m, L[1:], R, -T/2, (0, 0, -1), B, hw+.12, None, 21); giebel(m, L[1:], R, T/2, Z, B, hw+.12, (0, hw+1.18, .42), 22); xb = xv+.16
@@ -88,6 +101,8 @@ def huette_weber(lod):
     [fen(m, B, T, 'r', u, laden='Plum', vorhang='Mustard', seed=int(u)+23) for u in (-1.7, 1.5)]; fen(m, B, T, 'h', -.2, laden='Plum', vorhang='Mustard', seed=27); giebel(m, L, R, -T/2, (0, 0, -1), B, hw+.12, None, 31); giebel(m, L, R, T/2, Z, B, hw+.12, (0, hw+1.12, .40), 32)
     # Dach: hinten durchgehend, vorn drei Felder, damit im Fluegel kein Dachueberstand haengt
     K = dict(f1='Violet', f2='Plum', rand='Cream', traufe='Mustard'); a, b = xf-bw/2, xf+bw/2; dach(m, 'Dach', [R], -T/2-.62, T/2+.62, seed=7, first=None, **K); dach(m, 'Dach', [L], -T/2-.62, a-.02, seed=8, first=None, ende=(1, 0), **K); dach(m, 'Dach', [L], b+.02, T/2+.62, seed=9, first=None, ende=(0, 1), **K); dach(m, 'Dach', [[(-B/2-.05, hw+.27), L[1]]], a+.02, b-.02, seed=10, first=None, ende=(0, 0), zapf=0, schnee_=False, **K)
+    p0, p1 = (-B/2-.05, hw+.27), L[1]; Lm = math.dist(p0, p1); vx, vy = (p1[0]-p0[0])/Lm, (p1[1]-p0[1])/Lm; tk = lambda q: (hw+.32+p*(bw/2-q)-p0[1])/vy                     # Schnee ueber der Kehle: zwei Felder beiderseits des Fluegelfirsts
+    [schneefeld(m, 'Dach', (p0[0]-vy*.10, p0[1]+vx*.10, xf), Z, (vx, vy, 0), (-vy, vx, 0), [(-s*.09, tk(0)), (s*(bw/2+.16), tk(bw/2+.16)), (s*(bw/2+.16), Lm-.02), (-s*.09, Lm-.02)], .33, 105+s, .16) for s in (-1, 1)]
     m.tube('Cream', [(0, yr+.24, -T/2-.73), (0, yr+.24, T/2+.73)], .17, 12); [m.ball('Brass', (0, yr+.24, z), .22, 14, 9) for z in (-T/2-.75, T/2+.75)]; schneefeld(m, 'First', (0, yr+.30, -T/2-.62), Z, X, Y, [(0, -.24), (T+1.24, -.24), (T+1.24, .24), (0, .24)], .27, 71, .2)
     esse(m, B, T, 'v', .03, 6.31); m_bett(m, 1.49, 2.02, 'Violet'); m_bett(m, .30, 2.02, 'Mustard'); m_kueche(m, B, T, 'r', 0, 1.5, 'Plum'); m_tisch(m, .55, -.95, .46); m_hocker(m, .60, -1.66, 'Violet'); innenlicht(m, (-.2, hw-.18, -.3)); m.ziele['Bett'] = (-.75, 0, 2.2)
     aussen[0] = True; xv = -B/2-1.75; deck(m, xv, -B/2, -T/2, a-.18, 'x', 'vl'); gelaender(m, (xv+.12, -T/2+.10), (xv+.12, -2.62)) ; gelaender(m, (xv+.26, -T/2+.10), (-B/2-.42, -T/2+.10)); stufen(m, xv-.05, -1.45, 1.9, W=(-1, 0, 0)); m_fass(m, -B/2-.50, -2.92, r=.25, h=.62); aussen[0] = False
@@ -118,8 +133,8 @@ def huette_ausguck(lod):
     """schmales zweigeschossiges Haus: Blockbau unten, auskragendes Fachwerk oben, Balkon ueber der Veranda"""
     m = Dorf(lod); B, T, hw, p = 4.6, 4.6, 2.80, 1.25; Bo, To, y2, ho = 5.0, 5.0, 3.06, 5.25; V = 1.7; zv = -T/2-V; L, R = zug(Bo, ho, p, .55, s=-1), zug(Bo, ho, p, .55)
     sockel(m, -B/2, B/2, -T/2, T/2, seiten='hlr'); deck(m, -B/2, B/2, zv, -T/2); m.K('Boden', -B/2-.2, B/2+.2, -.95, F, -T/2, T/2+.2); boden(m, B, T, hw)
-    koerper(m, B, T, hw, dict(v=[(.85, 1.35, F, 2.4), (-1.15, 1.0, F+.90, F+1.90)], l=[(0, 1.24, F, F+1.2)], r=[(-.4, 1.0, F+.90, F+1.90)], h=[(-.95, .9, F+.90, F+1.90)]), tuer=dict(v=[(.85, 1.35, F, 2.4)]), seed=4, ueber=.26)
-    tuer(m, 'Haustuer', B, T, 'v', .85, f='Mustard', seite=-1); fen(m, B, T, 'v', -1.15, laden='Himmel', kasten=True, vorhang='Cream', seed=33); fen(m, B, T, 'r', -.4, laden='Himmel', vorhang='Cream', seed=34); fen(m, B, T, 'h', -.95, .9, laden='Himmel', vorhang='Cream', seed=35)
+    koerper(m, B, T, hw, dict(v=[(.85, 1.35, F, 2.4), (-1.10, 1.0, F+.90, F+1.90)], l=[(0, 1.24, F, F+1.2)], r=[(-.4, 1.0, F+.90, F+1.90)], h=[(-.95, .9, F+.90, F+1.90)]), tuer=dict(v=[(.85, 1.35, F, 2.4)]), seed=4, ueber=.26)
+    tuer(m, 'Haustuer', B, T, 'v', .85, f='Mustard', seite=-1); fen(m, B, T, 'v', -1.10, laden='Himmel', kasten=True, vorhang='Cream', seed=33); fen(m, B, T, 'r', -.4, laden='Himmel', vorhang='Cream', seed=34); fen(m, B, T, 'h', -.95, .9, laden='Himmel', vorhang='Cream', seed=35)
     # Obergeschoss
     wuerfel(m, 'WoodDark', (-Bo/2+.02, hw+.06, -To/2+.02), (Bo/2-.02, y2+.03, To/2-.02), .02, seg=1); [wuerfel(m, 'Wood', (x-.09, hw+.03, -To/2-.10), (x+.09, hw+.20, To/2+.10), .025, seg=1) for x in (-2.0, -1., 0, 1., 2.0)]
     FW = dict(v=[(Bo/2-.95, 1.0, y2+.72, 1.0), (Bo/2+1.05, 1.0, y2+.05, 1.98)], h=[(Bo/2, 1.1, y2+.72, 1.0)], l=[], r=[(To/2, 1.0, y2+.72, 1.0)])
@@ -134,7 +149,7 @@ def huette_ausguck(lod):
     gelaender(m, (-2.04, zb), (-.19, zb)); gelaender(m, (-2.18, zb+.14), (-2.18, -T/2-.42)); gelaender(m, (2.18, zb+.14), (2.18, -T/2-.42)); gelaender(m, (-2.18, zb-.02), (2.18, zb-.02), y2, .95, kol=False); [gelaender(m, (s*2.18, zb+.12), (s*2.18, -To/2-.12), y2, .95, kol=False) for s in (-1, 1)]; schneefeld(m, 'Balkon', (-B/2, y2-.012, zv+.02), X, Z, Y, [(.12, .24), (B-.12, .24), (B-.12, V-.48), (.12, V-.48)], .14, 61, .15, .03); zapfen_reihe(m, (-2.2, hw-.02, zb-.10), (2.2, hw-.02, zb-.10), 2.3, .34, 62); stufen(m, .95, zv-.05, 1.8)
     # Vordach mit Pfetten
     dach(m, 'Dach', [L, R], -To/2-1.25, To/2+.55, 'Himmel', 'HimmelTief', seed=13, traufe='Mustard'); [strebe(m, (s*Bo/2, ho-.75, -To/2-.10), (s*Bo/2, ho-.02, -To/2-.92), .13, .13, 'Holz2', X) or wuerfel(m, 'Wood', (s*Bo/2-.12, ho-.05, -To/2-1.15), (s*Bo/2+.12, ho+.12, -To/2-.1), .03) for s in (-1, 1)]
-    esse(m, B, T, 'l', 0, 9.15, tief=1.18); m.K('Obergeschoss', -Bo/2-.15, Bo/2+.15, hw+.05, ho+.3, -To/2-.15, To/2+.15); m.K('Balkon', -B/2-.1, B/2+.1, hw, y2, zv, -To/2)
+    esse(m, B, T, 'l', 0, 9.30, tief=1.22); m.K('Obergeschoss', -Bo/2-.15, Bo/2+.15, hw+.05, ho+.3, -To/2-.15, To/2+.15); m.K('Balkon', -B/2-.1, B/2+.1, hw, y2, zv, -To/2)
     p0 = (-.95, y2+1.12, zv+.72); D = norm((-.25, .30, -1)); [m.tube('Wood', [p0, (p0[0]+.30*math.cos(a), y2-.01, p0[2]+.30*math.sin(a))], .022, 7) for a in (0, 2.09, 4.19)]; m.ball('Trim', p0, .06, 10, 7); m.lathe('Brass', [(0, -.38), (.045, -.38), (.045, -.08), (.058, -.08), (.058, .22), (.075, .22), (.075, .52), (.06, .52), (.06, .49), (0, .49)], add(p0, (0, .07, 0)), D, 16, 40)
     m_bett(m, 1.48, 1.0, 'Tank'); m_regal(m, B, T, 'h', .15, 1.0, 1.9, 6); m_tisch(m, -1.35, -1.45, .42); m_hocker(m, -.62, -1.62, 'Himmel'); teppich(m, -.1, .15, .70, 'Himmel', 'Cream', 'Mustard'); innenlicht(m, (.1, hw-.18, 0)); m.ziele['Bett'] = (.42, 0, 1.0)
     aussen[0] = True; lampe(m, 0, (1.0, hw-.03, zb), .56); stapel(m, -1.1, -T/2-.46, 6, 3); aussen[0] = False
