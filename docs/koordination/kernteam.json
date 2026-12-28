@@ -671,6 +671,14 @@
       "text": "Known E247 terrain hitch first large Lava: ~2.85–2.92s independent of VFX high/off; Lasse informed, keep 1292de35 beta frozen, follow-up after playtest only. All agent slots idle.",
       "commit": null,
       "at": "2026-12-28T19:27:31+00:00"
+    },
+    {
+      "id": "kernteam-2f462a81ab1d",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Beta 0.2 source 4815edf4 rebuilt from latest Main with E263 lazy mesh buffers; existing player model retained per Lasse (Claude quota exhausted). 687 exact tracked assets, package Normal/Sandbox pass; native local exit0 breath .009977, repeated 0, 34 pulses, .30 purchase, 27 cabin steps and saved proof. New desktop launchers isolated from 0.1 saves; Sandbox started. No formal new ticket closure or Koop/restore acceptance; known Lava hitch pending. All slots free.",
+      "commit": "4815edf4",
+      "at": "2026-12-28T19:39:13+00:00"
     }
   ],
   "claims": [
@@ -973,5 +981,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:36:15+00:00"
+  "reported_at": "2026-12-28T19:39:13+00:00"
 }
