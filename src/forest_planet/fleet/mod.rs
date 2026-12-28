@@ -41,6 +41,7 @@ pub(super) struct Fleet {
     tilt: f64,
     charging: bool,
     cockpit: bool,
+    framing: f64,
     msg: String,
     gamepad: bool,
     travel: f64,
@@ -84,6 +85,7 @@ impl Fleet {
             tilt: 0.,
             charging: false,
             cockpit: false,
+            framing: 0.,
             msg: String::new(),
             gamepad: false,
             travel: 0.,
@@ -125,15 +127,40 @@ impl Fleet {
     fn station(&self, pos: DVec3, play: &GlobePlay) -> bool {
         play.economy.sandbox() || self.near(pos)
     }
-    fn board(&mut self, i: usize, pilot: &Pilot, play: &mut GlobePlay) -> Result<(), String> {
+    fn board(
+        &mut self,
+        i: usize,
+        pilot: &Pilot,
+        play: &mut GlobePlay,
+        world: &WorldView,
+    ) -> Result<(), String> {
         if !self.station(pilot.dir, play) {
             return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
         }
         self.garage.buy(&self.profiles, &mut play.economy, i)?;
+        if self.index != Some(i) {
+            self.travel = 0.;
+        }
         if self.index != Some(i) || !self.driven {
             self.dir = pilot.dir;
             self.heading = pilot.heading;
-            if self.near(pilot.dir) {
+            // A sandbox swap from a plane above a forest must never put
+            // the next chassis inside a tree. Fall back to the home pad.
+            let p = &self.profiles.tiers[i];
+            let blocked = p.climb_m_s == 0.
+                && [0., -p.front_z_m, -p.wheel_base_m / 2.]
+                    .into_iter()
+                    .any(|z| {
+                        !drive::allowed(
+                            world,
+                            step_dir(self.dir, self.heading, z),
+                            0.,
+                            i,
+                            p,
+                            &self.profiles,
+                        )
+                    });
+            if self.near(pilot.dir) || blocked {
                 self.dir = self.home;
                 self.heading = self.home_heading
             }
@@ -157,6 +184,7 @@ impl Fleet {
         self.work.switch(Mode::Off);
         self.charging = false;
         self.cockpit = false;
+        self.framing = 0.;
         self.orbit = 0.;
         self.tilt = 0.;
         self.recall = 0.;
@@ -306,7 +334,7 @@ impl Fleet {
         if let Some(i) = digit {
             self.choice = i;
             if play.economy.sandbox() && !self.menu {
-                if let Err(e) = self.board(i, pilot, play) {
+                if let Err(e) = self.board(i, pilot, play, world) {
                     self.msg = e
                 }
             } else {
@@ -325,7 +353,7 @@ impl Fleet {
                 self.msg.clear()
             }
             if hit(Enter, B::South) {
-                if let Err(e) = self.board(self.choice, pilot, play) {
+                if let Err(e) = self.board(self.choice, pilot, play, world) {
                     self.msg = e
                 }
             }

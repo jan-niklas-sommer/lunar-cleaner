@@ -60,7 +60,7 @@ impl Fleet {
                 }
                 input.drive = if (0.85..4.65).contains(&t) { 1. } else { 0. };
                 input.manual = t >= 4.5;
-                if t < 0.85 || t >= 7.4 {
+                if t < 0.85 || t >= 8.6 {
                     Mode::Off
                 } else if t < 3.0 {
                     Mode::Auto
@@ -82,6 +82,10 @@ impl Fleet {
                 } else {
                     0.
                 };
+                if i == PLANE {
+                    // A gentle turn keeps the landing strip clear of the forest.
+                    input.steer = if (1.84..3.25).contains(&t) { -0.67 } else { 0. };
+                }
                 if t > 2.65 {
                     self.orbit = if i == HOVER { 0.34 } else { -0.34 };
                 }
@@ -107,6 +111,7 @@ pub(super) fn record(
     mut f: ResMut<Fleet>,
     mut play: ResMut<GlobePlay>,
     pilot: Res<Pilot>,
+    world: Res<WorldView>,
     mut exit: MessageWriter<AppExit>,
     mut clip: Local<Option<bool>>,
     mut last: Local<(usize, u32)>,
@@ -128,8 +133,8 @@ pub(super) fn record(
             (1.82, "arbeit"),
             (3.55, "cockpit"),
             (4.94, "manuell"),
-            (7.23, "trocken"),
-            (7.68, "aus"),
+            (8.35, "trocken"),
+            (8.96, "aus"),
         ],
         _ => &[
             (0.62, "vorher"),
@@ -140,7 +145,11 @@ pub(super) fn record(
             (7.04, "aus"),
         ],
     };
-    if t > 0. && *clip.get_or_insert_with(|| std::env::var_os("FOREST_FLEET_CLIP").is_some()) {
+    let still = takes.get(f.demo_shot).is_some_and(|(at, _)| t >= *at);
+    if !still
+        && t > 0.
+        && *clip.get_or_insert_with(|| std::env::var_os("FOREST_FLEET_CLIP").is_some())
+    {
         let tick = (t * 8.) as u32;
         if *last != (i, tick) {
             *last = (i, tick);
@@ -177,7 +186,11 @@ pub(super) fn record(
             exit.write(AppExit::Success);
             return;
         }
-        f.board(i + 1, &pilot, &mut play).unwrap();
+        f.board(i + 1, &pilot, &mut play, &world).unwrap();
+        // Begin each leg at the same station. Never clear or replace the
+        // frost ledger between vehicles, including overlapping work.
+        f.dir = f.home;
+        f.heading = f.home_heading;
         f.demo_time = 0.;
         f.demo_shot = 0;
     }
