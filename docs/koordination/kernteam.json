@@ -455,6 +455,14 @@
       "text": "Claude 3eb63519 integrated in isolated playable review branch e0738666: 90 mapped GLB stages, 70 verified maps, 98/98 native LOD0 whole-catalog sweep; 21 FX atlases registered, 16 wired, real Solo Sandbox blockhouse 290 meshes/176 collision bodies/authored open doors/main portal route passed. Native initial 46 full mip preparations. Remaining production E81, E129/E130, dynamic doors, old ceiling/rails, actual effect pixel and Coop gates still open; Doti-owned source untouched.",
       "commit": "e0738666",
       "at": "2026-12-28T13:19:43+00:00"
+    },
+    {
+      "id": "kernteam-6b1fe6701a88",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12. 14:24: Voxel-/Volume-Ausbau pausiert. Main 821f77c2: neue bindende docs/waldplanet.md, alte E112/E203/E227/E229 pausiert, E241 erledigt, E247 erster Vertical Slice / E250 Gesamtziel. Feste Erdhuegel, einheitliche duenne Schneedecke, Wald/Weg/Dorf/Gewaesser und flaechenbasierte warme Spielwelt. Alte Code-/Save-/Proof-Staende erhalten, keine alten Restabnahmen starten. Claude E246 nur Asset-Produktion; Studio/HUD/UI Grenzen bleiben.",
+      "commit": "821f77c2",
+      "at": "2026-12-28T13:31:32+00:00"
     }
   ],
   "claims": [
@@ -469,6 +477,28 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E242-FOREST-CORE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/terrain.rs",
+        "docs/abnahme/E242.md"
+      ],
+      "note": "Fixed earth CPU foundation, no legacy volume engine edits; new forest direction",
+      "updated": "2026-12-28T13:31:33+00:00"
+    },
+    {
+      "task": "E243-FOREST-CORE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/thaw.rs",
+        "docs/abnahme/E243.md"
+      ],
+      "note": "Sparse 2D frost mask CPU foundation, no legacy volume engine edits",
+      "updated": "2026-12-28T13:31:33+00:00"
     }
   ],
   "acks": [
@@ -498,5 +528,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T13:19:45+00:00"
+  "reported_at": "2026-12-28T13:31:34+00:00"
 }
