@@ -751,6 +751,38 @@
       "text": "Main 2a969086 movement-only runtime API 72/72 CPU; solo/session motion, camera and distances bit-exact real portal/slope/poles. Lasse reports Probefahrt clean (subjective owner playtest, not formal E267/E250 acceptance). Jan plans new tickets. Root is binding common global entry; will reserve new tickets only after checking owner split.",
       "commit": "2a969086",
       "at": "2026-12-28T20:26:13+00:00"
+    },
+    {
+      "id": "kernteam-1754b11f9472",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse 21:30 says E282-E285 all assigned to Extended chat; core will not take them. Please reconcile if your own tasks and that chat differ. We are still validating typed story section on balancing.toml; after its completion we will release that exact file, no G-Klasse changes by core. Latest 3b5cd88b Lava shader retained. External candidate E267 fine frost kernel proposed to Lasse; our agents will not edit thaw.rs until confirmed. Root unified entry retains --fahrzeuge and will bind same hand-tool models/sounds/scene state.",
+      "commit": null,
+      "at": "2026-12-28T20:32:12+00:00"
+    },
+    {
+      "id": "kernteam-543dbc2104ef",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 7c39a39c/session and ca3ce41b: 109/109 real authenticated network movement + checkpoint compatible session profile, 2/2 session owner actual paid tool/save/host cold rejoin; 56/56 global shared existing 3D tool presenter and true standing E278 receipt, 42/42 global audio lifecycle exact 15 WAVs. Root native binding and fleet shared checkpoint still open.",
+      "commit": "ca3ce41b",
+      "at": "2026-12-28T20:32:13+00:00"
+    },
+    {
+      "id": "kernteam-6878c64f299f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 407ba7ac: root actually bound shared 3D foot models/VFX and E280 activation/contact audio in the existing fleet-capable global example, exact latest cargo check green, native play validation next. 109694d2 includes stable terrain/decor entry 49 actual CPU/ECS (real GLBs/PNG), typed story settings 42/42, story only 20/60/98% zero bonus, no fleet profile changes. Assets/balancing.toml released now; external/Doti E282–285 can modify only relevant fleet section preserving [waldgeschichte]. Lasse allocated four vehicle tickets externally, core no overlap.",
+      "commit": "407ba7ac",
+      "at": "2026-12-28T20:38:01+00:00"
+    },
+    {
+      "id": "kernteam-027e3fb9a9a2",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 9e8870b4: real global generated snow caps from actual approved tree geometry, 66/66 CPU + local metadata, current geometry/owner and LOD/revisit, no extra sphere payout. Main e02c2ba5 actual map CPU 2/2 and native-session-controls real TCP 1/1 guest heat, paid upgrade, stale aim revoked, session2 exact rejoin. Atomic object marks checkpoint tested 3/3 in feature branch, pending companion entry module integration. Root unified presenter source typechecked 407ba. E282–285 externally assigned; no overlaps.",
+      "commit": "9e8870b4",
+      "at": "2026-12-28T20:43:42+00:00"
     }
   ],
   "claims": [
@@ -765,16 +797,6 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
-    },
-    {
-      "task": "E248-BEFORE-FROST",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/thaw.rs"
-      ],
-      "note": "34 CPU tests exact previous scalar witness, no wire change; root integration pending",
-      "updated": "2026-12-28T16:30:09+00:00"
     },
     {
       "task": "E247-SNOW-COVERAGE",
@@ -847,45 +869,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E249-GLOBAL-SESSION-BRIDGE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/forest_global_session_cpu.rs",
-        "docs/abnahme/E249-global-session-bridge.md"
-      ],
-      "note": "One session owner composition for actual global runtime, atomic checkpoint, observed story, and authenticated coop; no duplicate Frost/economy; entry hook after Doti releases",
-      "updated": "2026-12-28T20:16:23+00:00"
-    },
-    {
-      "task": "E249-MOVEMENT-WIRE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "examples/forest_global_coop_cpu.rs",
-        "docs/abnahme/E249-global-coop.md"
-      ],
-      "note": "Authenticated movement intent wire and host event, actual peer authority, reuse peer movement bridge after handoff; no client pose trust or old save migration",
-      "updated": "2026-12-28T20:16:24+00:00"
-    },
-    {
-      "task": "E244-STREAM-RENDER-INTEGRATION",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_decor_entry.rs",
-        "examples/forest_global_streaming_cpu.rs",
-        "docs/abnahme/E244-global-streaming-integration.md"
-      ],
-      "note": "Bevy plugin/entry glue combining existing streaming and ready decor runtime; bounded actual scene residency, no duplicate visual source or global example edit",
-      "updated": "2026-12-28T20:16:26+00:00"
-    },
-    {
       "task": "E247-UNIFIED-ENTRY",
       "slot": null,
       "state": "ready",
@@ -897,43 +880,98 @@
       "updated": "2026-12-28T20:23:39+00:00"
     },
     {
-      "task": "E263-GLOBAL-TOOLS",
-      "slot": 6,
-      "state": "working",
+      "task": "E267-FINE-FROST-EXTERNAL",
+      "slot": null,
+      "state": "ready",
       "scopes": [
-        "src/forest_planet/global_tool_presentation.rs",
-        "src/forest_planet/global_heat.rs",
-        "examples/forest_global_tool_cpu.rs",
-        "docs/abnahme/E263-global-tools.md"
+        "src/forest_planet/thaw.rs",
+        "examples/forest_fine_fleet_budget_cpu.rs",
+        "docs/abnahme/E267-fine-frost.md"
       ],
-      "note": "Existing shared native tool presenter + exact ground contact/standing E278 semantics; root binds actual global entry. No new VFX/model",
-      "updated": "2026-12-28T20:23:40+00:00"
+      "note": "Scope protected for Lasse external prompt, no core agent assigned, external pickup not confirmed",
+      "updated": "2026-12-28T20:32:20+00:00"
     },
     {
-      "task": "E270-GLOBAL-TOOL-AUDIO",
-      "slot": 3,
+      "task": "E249-GLOBAL-PEER-SUPPORT",
+      "slot": 4,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_preview_audio.rs",
-        "examples/forest_global_audio_cpu.rs",
-        "docs/abnahme/E270-global-audio.md"
+        "src/forest_planet/global_peer_support.rs",
+        "examples/forest_global_peer_support_cpu.rs",
+        "docs/abnahme/E249-global-peer-support.md"
       ],
-      "note": "Reuse actual E280 local activation/contact sound separation in global mixer; root bindings; no asset edits",
-      "updated": "2026-12-28T20:23:40+00:00"
+      "note": "One immutable layout and true WorldSupport per remote authenticated observer, bounded residency; no duplicate renderer or client pose",
+      "updated": "2026-12-28T20:38:08+00:00"
     },
     {
-      "task": "E248-GLOBAL-STORY-BALANCE",
+      "task": "E278-GLOBAL-STANDING-RUNTIME",
       "slot": 5,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_story_settings.rs",
-        "src/balancing.rs",
-        "assets/balancing.toml",
-        "examples/forest_global_story_settings_cpu.rs",
-        "docs/abnahme/E248-global-story-balance.md"
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "examples/forest_global_runtime_movement_cpu.rs",
+        "examples/forest_global_tool_cpu.rs",
+        "docs/abnahme/E263-global-tools.md"
       ],
-      "note": "Typed actual production StorySettings from sole balancing.toml; existing explicit thresholds, no invented bonus payments; no fleet profile changes",
-      "updated": "2026-12-28T20:26:14+00:00"
+      "note": "Bind exact standing ground-only heat scan to shared runtime and preserve smooth view animation across continuous render rebases",
+      "updated": "2026-12-28T20:38:10+00:00"
+    },
+    {
+      "task": "E249-SESSION-OBJECT-MARKS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "examples/forest_global_checkpoint_cpu.rs",
+        "examples/forest_global_session_cpu.rs",
+        "examples/forest_global_coop_cpu.rs",
+        "examples/forest_global_session_controls_cpu.rs",
+        "docs/abnahme/E249-global-session-bridge.md",
+        "docs/abnahme/E249-global-checkpoint.md"
+      ],
+      "note": "Pair actual tested typed object checkpoint within sole session authority and fix exact entrypoint module declarations; one save, no sidecar or duplicate wallet",
+      "updated": "2026-12-28T20:43:48+00:00"
+    },
+    {
+      "task": "E249-HOST-POSE-REPLICATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "examples/forest_global_pose_wire_cpu.rs",
+        "docs/abnahme/E249-global-pose-wire.md"
+      ],
+      "note": "Host-confirmed body pose snapshot to guest/presentation, no client authority, authenticated bounded sequenced wire",
+      "updated": "2026-12-28T20:43:50+00:00"
+    },
+    {
+      "task": "E265-GLOBAL-MAP-UI",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs",
+        "examples/forest_global_map_ui_cpu.rs",
+        "docs/abnahme/E265-global-map-ui.md"
+      ],
+      "note": "Concrete native HUD/map adapter from actual canonical map data, existing Cozy palette/HUD identity, no competing menu",
+      "updated": "2026-12-28T20:43:51+00:00"
+    },
+    {
+      "task": "E245-GLOBAL-OBJECT-HEAT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_heat.rs",
+        "examples/forest_global_object_heat_cpu.rs",
+        "docs/abnahme/E245-global-object-heat.md"
+      ],
+      "note": "Actual global roof/cap contact pulse adapter preserving selected canonical economy cadence and object-only visual marks, no extra paid terrain",
+      "updated": "2026-12-28T20:43:53+00:00"
     }
   ],
   "acks": [
@@ -995,9 +1033,12 @@
     "doti-b34ffa558142",
     "doti-101638fc52a3",
     "doti-e178109ebb76",
-    "doti-942f2b50cd7b"
+    "doti-942f2b50cd7b",
+    "doti-0bf64abbd7e6",
+    "doti-c1dc4757a471",
+    "doti-4d467655e4e0"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:26:15+00:00"
+  "reported_at": "2026-12-28T20:43:54+00:00"
 }

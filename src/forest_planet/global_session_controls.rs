@@ -1,0 +1,504 @@
+//! E249 native-facing session controls. One existing GlobalSessionBridge owns
+//! frost, wallet and receipts. This resource holds only input cadence, connection
+//! presentation and the existing host-authoritative peer movement bridge.
+use crate::{
+    global_coop_adapter::{HostView, TrustedGuestView},
+    global_gameplay_runtime::RuntimeInput,
+    global_movement::{CameraPose, MovementInput},
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
+    global_session_bridge::{
+        GlobalSessionBridge, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
+        SessionTick,
+    },
+    layout::ForestLayout,
+    preview_coop::{GuestEvent, JoinTicket},
+    preview_economy::ForestEconomy,
+    preview_world_support::WorldSupport,
+    replica::WorldIdentity,
+    terrain::ForestTerrain,
+    transport::SessionBinding,
+};
+use bevy::{math::DVec3, prelude::Resource};
+use std::{net::SocketAddrV4, path::Path};
+
+const INPUT_INTERVAL_S: f64 = 0.05;
+const MAX_FRAME_S: f64 = 0.20;
+const EPS: f64 = 1e-10;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionPhase {
+    Solo,
+    HostWaiting,
+    HostConnected,
+    GuestConnecting,
+    GuestReady,
+    GuestDisconnected,
+    Faulted,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct ControlFrame {
+    pub local: RuntimeInput,
+    /// Suppress local and remote controls when native simulation is paused.
+    /// A host opening its own shop need not pause the other player.
+    pub simulation_paused: bool,
+}
+impl Default for ControlFrame {
+    fn default() -> Self {
+        Self {
+            local: RuntimeInput::default(),
+            simulation_paused: false,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct SessionHud {
+    pub role: SessionRole,
+    pub phase: SessionPhase,
+    pub host_address: Option<SocketAddrV4>,
+    pub guest_session: Option<u64>,
+    pub confirmed_area_m2: Option<f64>,
+    pub source_sequence: Option<u64>,
+    /// Guest wallet/ownership is not yet a wire feature. None is not zero.
+    pub confirmed_balance: Option<f64>,
+    pub shop_available: bool,
+    pub checkpoint_available: bool,
+    pub authoritative_remote_pose: Option<PeerPoseSnapshot>,
+}
+#[derive(Debug)]
+pub struct ControlsTick {
+    pub session: SessionTick,
+    pub hud: SessionHud,
+    /// Movement ingress sequence, never a simulation receipt or new income.
+    pub sent_movement: Option<u64>,
+    pub movement_backpressure: bool,
+    pub movement_warning: Option<String>,
+}
+
+#[derive(Resource)]
+pub struct GlobalSessionControls {
+    role: SessionRole,
+    world: Option<WorldIdentity>,
+    peer_movement: Option<GlobalPeerMovement>,
+    active_peer: Option<SessionBinding>,
+    host_tick: u64,
+    host_spawn: HostSpawn,
+    guest_phase: SessionPhase,
+    input_elapsed: f64,
+    heat_elapsed: f64,
+    pending_look: (f64, f64),
+    last_enabled: bool,
+    guest_tool_reach_m: f64,
+    guest_tool_period_s: f64,
+    fault: Option<String>,
+}
+impl GlobalSessionControls {
+    /// Attach controls to precisely one bridge and its same frozen setup. No
+    /// blanket clone or hidden solo fallback. The host peer starts from a
+    /// deterministic host-owned spawn, never an address or client pose.
+    pub fn attach(start: &SessionStart<'_>, bridge: &GlobalSessionBridge) -> Result<Self, String> {
+        if bridge.profile() != start.profile {
+            return Err("session controls profile mismatch".into());
+        }
+        let role = bridge.role();
+        let world = bridge.network_world();
+        let peer_movement = if role == SessionRole::Host {
+            Some(
+                GlobalPeerMovement::new(
+                    world.ok_or("missing host world")?,
+                    start.terrain,
+                    start.spawn.movement_settings,
+                    PeerMovementPolicy::default(),
+                )
+                .map_err(|e| format!("host movement setup: {e:?}"))?,
+            )
+        } else {
+            None
+        };
+        // Read immutable Hauch catalog terms only. No guest wallet retained.
+        let config = ForestEconomy::load(start.asset_root, start.sandbox)?;
+        let (pulse, period) = config
+            .server_pulse_profile(0)
+            .ok_or("missing supported initial tool")?;
+        Ok(Self {
+            role,
+            world,
+            peer_movement,
+            active_peer: None,
+            host_tick: 0,
+            host_spawn: HostSpawn {
+                direction: start.spawn.direction,
+                heading: start.spawn.heading,
+                pitch: start.spawn.pitch,
+            },
+            guest_phase: SessionPhase::GuestConnecting,
+            input_elapsed: INPUT_INTERVAL_S,
+            heat_elapsed: period,
+            pending_look: (0., 0.),
+            last_enabled: false,
+            guest_tool_reach_m: f64::from(pulse.reach_m),
+            guest_tool_period_s: period,
+            fault: None,
+        })
+    }
+    fn pair(
+        start: &SessionStart<'_>,
+        bridge: GlobalSessionBridge,
+    ) -> Result<(Self, GlobalSessionBridge), String> {
+        let controls = Self::attach(start, &bridge)?;
+        Ok((controls, bridge))
+    }
+    pub fn fresh_solo(start: &SessionStart<'_>) -> Result<(Self, GlobalSessionBridge), String> {
+        Self::pair(start, GlobalSessionBridge::fresh_solo(start)?)
+    }
+    pub fn fresh_host(
+        start: &SessionStart<'_>,
+        address: SocketAddrV4,
+    ) -> Result<(Self, GlobalSessionBridge), String> {
+        Self::pair(start, GlobalSessionBridge::fresh_host(start, address)?)
+    }
+    pub fn join_guest(
+        start: &SessionStart<'_>,
+        private_ticket: JoinTicket,
+    ) -> Result<(Self, GlobalSessionBridge), String> {
+        Self::pair(
+            start,
+            GlobalSessionBridge::join_guest(start, private_ticket)?,
+        )
+    }
+    pub fn resume_solo(
+        start: &SessionStart<'_>,
+        path: &Path,
+        minimum_sequence: u64,
+    ) -> Result<(Self, GlobalSessionBridge), String> {
+        Self::pair(
+            start,
+            GlobalSessionBridge::resume_solo(start, path, minimum_sequence)?,
+        )
+    }
+    pub fn resume_host(
+        start: &SessionStart<'_>,
+        path: &Path,
+        address: SocketAddrV4,
+        expected_world: Option<WorldIdentity>,
+        minimum_sequence: u64,
+    ) -> Result<(Self, GlobalSessionBridge), String> {
+        Self::pair(
+            start,
+            GlobalSessionBridge::resume_host(
+                start,
+                path,
+                address,
+                expected_world,
+                minimum_sequence,
+            )?,
+        )
+    }
+    fn matches(&self, bridge: &GlobalSessionBridge) -> Result<(), String> {
+        if self.role != bridge.role() || self.world != bridge.network_world() {
+            Err("session controls attached to another authority".into())
+        } else {
+            Ok(())
+        }
+    }
+    /// Private capability, not a Display/Debug/HUD string. Caller may explicitly
+    /// copy to a secure join form; never append token_hex to logs or screenshots.
+    pub fn private_join_ticket(&self, bridge: &GlobalSessionBridge) -> Result<JoinTicket, String> {
+        self.matches(bridge)?;
+        bridge
+            .join_ticket()
+            .ok_or("only host provides a join ticket".into())
+    }
+    pub fn reconnect_guest(
+        &mut self,
+        bridge: &mut GlobalSessionBridge,
+        private_ticket: JoinTicket,
+    ) -> Result<(), String> {
+        self.matches(bridge)?;
+        bridge.reconnect_guest(private_ticket)?;
+        self.guest_phase = SessionPhase::GuestConnecting;
+        self.reset_guest_input();
+        Ok(())
+    }
+    pub fn disconnect_guest(&mut self, bridge: &mut GlobalSessionBridge) -> Result<(), String> {
+        self.matches(bridge)?;
+        bridge.disconnect_guest()?;
+        self.guest_phase = SessionPhase::GuestDisconnected;
+        self.reset_guest_input();
+        Ok(())
+    }
+    fn reset_guest_input(&mut self) {
+        self.pending_look = (0., 0.);
+        self.last_enabled = false;
+        self.input_elapsed = INPUT_INTERVAL_S;
+        self.heat_elapsed = self.guest_tool_period_s;
+    }
+    /// Optional deterministic separate guest spawn chosen by the native host
+    /// before the first peer tick. The bridge validates the physical spawn on join.
+    pub fn set_host_guest_spawn(&mut self, spawn: HostSpawn) -> Result<(), String> {
+        if self.role != SessionRole::Host || self.host_tick != 0 || self.active_peer.is_some() {
+            return Err("host guest spawn must be fixed before first session tick".into());
+        }
+        self.host_spawn = spawn;
+        Ok(())
+    }
+    /// Current validated host-owned remote camera (not a guest-supplied pose).
+    pub fn trusted_remote_camera(&self) -> Option<CameraPose> {
+        if self.fault.is_some() {
+            return None;
+        }
+        let peer = self.peer_movement.as_ref()?;
+        let witness = peer.camera_for_aim(self.active_peer?)?;
+        peer.validate_camera_witness(witness)
+    }
+    pub fn fault(&self) -> Option<&str> {
+        self.fault.as_deref()
+    }
+    pub fn hud(&self, bridge: &GlobalSessionBridge) -> Result<SessionHud, String> {
+        self.matches(bridge)?;
+        let faulted = self.fault.is_some() || bridge.fault().is_some();
+        let phase = if faulted {
+            SessionPhase::Faulted
+        } else {
+            match self.role {
+                SessionRole::Solo => SessionPhase::Solo,
+                SessionRole::Host => {
+                    if self.active_peer.is_some() {
+                        SessionPhase::HostConnected
+                    } else {
+                        SessionPhase::HostWaiting
+                    }
+                }
+                SessionRole::Guest => self.guest_phase,
+            }
+        };
+        let ready = self.role != SessionRole::Guest || phase == SessionPhase::GuestReady;
+        let remote = (!faulted)
+            .then_some(self.active_peer)
+            .flatten()
+            .and_then(|b| self.peer_movement.as_ref()?.snapshot(b).ok());
+        Ok(SessionHud {
+            role: self.role,
+            phase,
+            host_address: bridge.join_ticket().map(|t| t.address),
+            guest_session: if self.role == SessionRole::Host {
+                self.active_peer.map(|b| b.session)
+            } else {
+                bridge.guest_session()
+            },
+            confirmed_area_m2: if ready { bridge.area_m2() } else { None },
+            source_sequence: if ready {
+                bridge.source_sequence()
+            } else {
+                None
+            },
+            confirmed_balance: bridge.economy().map(ForestEconomy::balance),
+            shop_available: !faulted && self.role != SessionRole::Guest,
+            checkpoint_available: !faulted && self.role != SessionRole::Guest,
+            authoritative_remote_pose: remote,
+        })
+    }
+    /// F5 after this controller's tick; guest cannot write host checkpoints.
+    pub fn save_checkpoint(
+        &self,
+        bridge: &GlobalSessionBridge,
+        path: &Path,
+        layout: &ForestLayout,
+    ) -> Result<(), String> {
+        self.matches(bridge)?;
+        if self.fault.is_some() {
+            return Err("session controls authority fault".into());
+        }
+        bridge.save_checkpoint(path, layout)
+    }
+    fn valid_motion(m: MovementInput) -> bool {
+        [m.forward, m.right]
+            .into_iter()
+            .all(|v| v.is_finite() && (-1.0..=1.0).contains(&v))
+            && [m.yaw_rad, m.pitch_rad]
+                .into_iter()
+                .all(|v| v.is_finite() && v.abs() <= std::f64::consts::PI)
+    }
+    /// Drive exactly one real authority tick. The local guest camera is a
+    /// presentation prediction only; host camera/reach derives independently
+    /// from its own simulated peer and actual scene blocker query.
+    pub fn tick(
+        &mut self,
+        bridge: &mut GlobalSessionBridge,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        mut input: ControlFrame,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<ControlsTick, String> {
+        self.matches(bridge)?;
+        if self.fault.is_some() {
+            return Err("session controls stopped after authority fault".into());
+        }
+        if !dt_s.is_finite() || dt_s < 0. || !Self::valid_motion(input.local.movement) {
+            return Err("invalid session control input or host frame time".into());
+        }
+        let dt = if input.simulation_paused {
+            0.
+        } else {
+            dt_s.min(MAX_FRAME_S)
+        };
+        if input.simulation_paused {
+            input.local.controls_enabled = false;
+            input.local.shop_allowed = false;
+            input.local.shop = None;
+        }
+        let mut trusted_guest = None;
+        let mut movement_sent = None;
+        let mut backpressure = false;
+        let mut warning = None;
+        let mut guest_reach = None;
+        if let Some(peer) = self.peer_movement.as_mut() {
+            // Process the previous frame's verified inputs on actual host time.
+            // No additional heat tick; bridge will poll/credit exactly once.
+            self.host_tick = self.host_tick.checked_add(1).ok_or("host tick exhausted")?;
+            if let Err(e) = peer.tick(
+                terrain,
+                support,
+                self.host_tick,
+                if input.simulation_paused { 0. } else { dt_s },
+                |_, foot, h| obstacle(foot, h),
+            ) {
+                self.fault = Some(format!("host peer simulation: {e:?}"));
+                return Err("host peer simulation stopped".into());
+            }
+            if !input.simulation_paused {
+                if let Some(camera) = self
+                    .active_peer
+                    .and_then(|b| peer.camera_for_aim(b))
+                    .and_then(|w| peer.validate_camera_witness(w))
+                {
+                    // Shared catalog's initial Hauch is the only supported remote
+                    // equipment policy until an authenticated shop/tool wire exists.
+                    if let Some((pulse, _)) =
+                        bridge.economy().and_then(|e| e.server_pulse_profile(0))
+                    {
+                        trusted_guest = Some(TrustedGuestView {
+                            view: HostView {
+                                camera,
+                                scene_blocker_m: blocker(camera, f64::from(pulse.reach_m)),
+                                controls_enabled: true,
+                            },
+                            tool_index: 0,
+                        });
+                    }
+                }
+            }
+        } else if self.role == SessionRole::Guest {
+            let ready = self.guest_phase == SessionPhase::GuestReady
+                && bridge.guest_session().is_some()
+                && bridge.surface().is_some();
+            if !ready {
+                input.local.controls_enabled = false;
+                self.reset_guest_input();
+            }
+            let enabled = ready && input.local.controls_enabled && !input.local.shop_open;
+            let m = input.local.movement;
+            self.input_elapsed = (self.input_elapsed + dt).min(INPUT_INTERVAL_S);
+            self.heat_elapsed = (self.heat_elapsed + dt).min(self.guest_tool_period_s);
+            if enabled {
+                self.pending_look.0 = (self.pending_look.0 + m.yaw_rad)
+                    .clamp(-std::f64::consts::PI, std::f64::consts::PI);
+                self.pending_look.1 = (self.pending_look.1 + m.pitch_rad)
+                    .clamp(-std::f64::consts::PI, std::f64::consts::PI);
+            } else {
+                self.pending_look = (0., 0.);
+            }
+            if ready
+                && (self.input_elapsed + EPS >= INPUT_INTERVAL_S || self.last_enabled != enabled)
+            {
+                let mut wire = if enabled {
+                    m
+                } else {
+                    MovementInput {
+                        crouch: bridge.runtime().movement().crouched(),
+                        ..Default::default()
+                    }
+                };
+                (wire.yaw_rad, wire.pitch_rad) = self.pending_look;
+                match bridge.send_guest_movement(wire) {
+                    Ok(seq) => {
+                        movement_sent = Some(seq);
+                        self.pending_look = (0., 0.);
+                        self.input_elapsed = 0.;
+                        self.last_enabled = enabled;
+                    }
+                    Err(e) => {
+                        backpressure = e.contains("backpressure");
+                        warning = Some(if backpressure {
+                            "movement backpressure".into()
+                        } else {
+                            "movement not currently accepted".into()
+                        });
+                    }
+                }
+            }
+            if enabled
+                && input.local.heat_held
+                && self.heat_elapsed + EPS >= self.guest_tool_period_s
+            {
+                guest_reach = Some(self.guest_tool_reach_m);
+                self.heat_elapsed = 0.;
+            }
+        }
+        let tick = bridge.tick(
+            terrain,
+            support,
+            SessionFrameInput {
+                local: input.local,
+                trusted_guest,
+                guest_intent_display_reach_m: guest_reach,
+            },
+            dt,
+            &mut obstacle,
+            &mut blocker,
+        )?;
+        match &tick.authority {
+            SessionFrameAuthority::Host { network, .. } => {
+                let peer = self
+                    .peer_movement
+                    .as_mut()
+                    .ok_or("missing host movement authority")?;
+                if let Err(e) = network.dispatch_movement(
+                    peer,
+                    &mut self.active_peer,
+                    terrain,
+                    support,
+                    self.host_spawn,
+                    |_, foot, h| obstacle(foot, h),
+                ) {
+                    self.fault = Some(e); // fail closed: do not call bridge again or save.
+                }
+            }
+            SessionFrameAuthority::Guest { network, .. } => {
+                for event in &network.events {
+                    match event {
+                        GuestEvent::Ready(_) => {
+                            self.guest_phase = SessionPhase::GuestReady;
+                            self.reset_guest_input();
+                        }
+                        GuestEvent::Disconnected(_) | GuestEvent::Error(_) => {
+                            self.guest_phase = SessionPhase::GuestDisconnected;
+                            self.reset_guest_input();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        let hud = self.hud(bridge)?;
+        Ok(ControlsTick {
+            session: tick,
+            hud,
+            sent_movement: movement_sent,
+            movement_backpressure: backpressure,
+            movement_warning: warning,
+        })
+    }
+}

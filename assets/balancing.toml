@@ -774,3 +774,31 @@ aux_y_m = 0.00
 aux_z_m = 0.00
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
+
+# E248 Waldplanet: vorläufige rein visuelle Meilensteine.
+# Auszahlung bleibt bis zur freigegebenen gemeinsamen Wallet-Integration null.
+# Planetensieg bleibt exakt die vollständig aufgetaute Referenzkugel.
+[waldgeschichte]
+version = 1
+
+[waldgeschichte.settings]
+village_region_extra_m = 0.0
+planet_completion_reward = 0
+
+[[waldgeschichte.settings.village_milestones]]
+id = 8
+threshold_ppm = 200000
+status = "LightsOn"
+reward = 0
+
+[[waldgeschichte.settings.village_milestones]]
+id = 9
+threshold_ppm = 600000
+status = "Habitable"
+reward = 0
+
+[[waldgeschichte.settings.village_milestones]]
+id = 10
+threshold_ppm = 980000
+status = "Restored"
+reward = 0
