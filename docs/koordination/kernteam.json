@@ -570,13 +570,13 @@
     },
     {
       "task": "E244-STREAM-RENDER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs"
       ],
-      "note": "Native Bevy ECS installation/removal of bounded streamed actual earth/water chunk geometry, CPU and typecheck",
-      "updated": "2026-12-28T16:19:53+00:00"
+      "note": "23 Bevy ECS CPU tests, camera chunk visible over 720m; actual GPU proof root running",
+      "updated": "2026-12-28T16:31:26+00:00"
     },
     {
       "task": "E244-WORLD-SUPPORT",
@@ -640,13 +640,13 @@
     },
     {
       "task": "E244-GLOBAL-DECOR-RESIDENCY",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_decor_stream.rs"
       ],
-      "note": "Stable ID bounded native-facing resident vegetation/building selection and local rebase deltas, no asset edits",
-      "updated": "2026-12-28T16:26:44+00:00"
+      "note": "Two actual seed CPU tests stable ID add/remove/LOD and revisit; native adapter pending",
+      "updated": "2026-12-28T16:31:27+00:00"
     },
     {
       "task": "E247-SNOW-COVERAGE",
@@ -657,6 +657,36 @@
       ],
       "note": "Independent actual animated triangle coverage check, reject shader-discarded snow hits; no material or contact-file conflict",
       "updated": "2026-12-28T16:28:15+00:00"
+    },
+    {
+      "task": "E244-GLOBAL-VIDEO-PROBE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "tools/forest_global_probe.py"
+      ],
+      "note": "Read-only real global native log/screenshot integrity and readiness/streaming verification harness",
+      "updated": "2026-12-28T16:31:28+00:00"
+    },
+    {
+      "task": "E244-DECOR-RENDER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_decor_render.rs"
+      ],
+      "note": "Native Bevy stable-ID actual approved GLB decoration lifecycle and rebase adapter; caller material/road support",
+      "updated": "2026-12-28T16:31:29+00:00"
+    },
+    {
+      "task": "E247-GLOBAL-HEAT",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_heat.rs"
+      ],
+      "note": "Native-facing authority adapter for actual fixed spherical terrain local thaw with source economy receipt, no second state",
+      "updated": "2026-12-28T16:31:29+00:00"
     }
   ],
   "acks": [
@@ -690,5 +720,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:30:09+00:00"
+  "reported_at": "2026-12-28T16:31:30+00:00"
 }
