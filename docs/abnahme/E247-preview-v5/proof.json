@@ -1,0 +1,92 @@
+{
+  "breath": {
+    "budget_m2": "0.010000",
+    "changed_m2": "0.009977",
+    "radius_m": "0.056419",
+    "reach_m": "0.3810",
+    "repeat_new_area_m2": "0E-8",
+    "unchanged_earth": true
+  },
+  "cabin": {
+    "inside_xz": [
+      "-8.65",
+      "-42.95"
+    ],
+    "outside_xz": [
+      "-4.62",
+      "-42.45"
+    ],
+    "route_points": 28,
+    "verified": true,
+    "walked_steps": 27
+  },
+  "complete": {
+    "area_m2": "0.339190",
+    "balance": "0.039190",
+    "revision": 34
+  },
+  "logs": [
+    {
+      "bytes": 772,
+      "path": "stdout.log",
+      "sha256": "f348cc94899a626b51d038f910f8e23569f1eb519e4fc43d8e002fd0ac79bf8a"
+    },
+    {
+      "bytes": 19600,
+      "path": "stderr.log",
+      "sha256": "c02b049324be8125aefce1838b71c87fb4075baf3da5ebc69c9be67ec152ddd5"
+    }
+  ],
+  "progression": {
+    "area_m2": "0.339190",
+    "balance": "0.339190",
+    "pulses": 34
+  },
+  "scope": "supplied native log and PNG integrity",
+  "screenshots": [
+    {
+      "bytes": 1112905,
+      "height": 900,
+      "path": "01-breath-before.png",
+      "sha256": "b68a95f3448218e47845860dfa7d2eeb85882801dd90b69e4078d3ed9a6beb2d",
+      "width": 1440
+    },
+    {
+      "bytes": 1110207,
+      "height": 900,
+      "path": "02-breath-after.png",
+      "sha256": "d927fd3cbadc16cddf77ed5061ecb31284297dd1f823bc188d0094245a52945d",
+      "width": 1440
+    },
+    {
+      "bytes": 726397,
+      "height": 900,
+      "path": "03-shop-purchased.png",
+      "sha256": "a38a71d45d897d98fabc81a648efdb76df972ec498f60386dbea9f1a95b0f1e6",
+      "width": 1440
+    },
+    {
+      "bytes": 1443772,
+      "height": 900,
+      "path": "04-cabin-exterior.png",
+      "sha256": "3a3264a1fa1c28726e779694685d1e32ea0f0c8faedd92ed56b6805731d9dd61",
+      "width": 1440
+    },
+    {
+      "bytes": 1512819,
+      "height": 900,
+      "path": "05-cabin-interior.png",
+      "sha256": "f352587f97b88193f525c60d46e29d414b054447adc0a7cc794f887f9e5ecbab",
+      "width": 1440
+    }
+  ],
+  "shop": {
+    "balance": "0.039190",
+    "index": 1,
+    "owned": "feuerstock",
+    "price": "0.30",
+    "selected": "feuerstock"
+  },
+  "status": "pass",
+  "visual_acceptance": false
+}
