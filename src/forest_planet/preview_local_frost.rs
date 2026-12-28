@@ -6,6 +6,8 @@ use bevy::{
     asset::{AssetId, RenderAssetUsages},
     image::{ImageSampler, ImageSamplerDescriptor},
     material::OpaqueRendererMethod,
+    math::Affine3A,
+    mesh::{PrimitiveTopology, VertexAttributeValues},
     pbr::{ExtendedMaterial, MaterialExtension, MaterialPlugin},
     prelude::*,
     render::render_resource::{AsBindGroup, Extent3d, TextureDimension, TextureFormat},
@@ -90,6 +92,7 @@ impl Plugin for LocalFrostPlugin {
             (
                 refresh_mask,
                 localize_overlay_materials,
+                update_normal_snow,
                 register_icicles,
                 update_icicles,
             )
@@ -189,11 +192,18 @@ fn refresh_mask(
 fn localize_overlay_materials(
     mut commands: Commands,
     candidates: Query<
-        (Entity, &MeshMaterial3d<StandardMaterial>),
+        (
+            Entity,
+            &Mesh3d,
+            &MeshMaterial3d<StandardMaterial>,
+            &GlobalTransform,
+        ),
         (With<Mesh3d>, Without<ClassifiedFrostMesh>),
     >,
     parents: Query<&ChildOf>,
     names: Query<&Name>,
+    globals: Query<&GlobalTransform>,
+    meshes: Res<Assets<Mesh>>,
     original: Res<Assets<StandardMaterial>>,
     mut materials: ResMut<Assets<LocalFrostMaterial>>,
     mut tint_materials: ResMut<Assets<LocalTintMaterial>>,
@@ -201,16 +211,20 @@ fn localize_overlay_materials(
 ) {
     let mut converted = 0;
     let mut tinted = 0;
-    for (entity, base_handle) in &candidates {
+    for (entity, mesh_handle, base_handle, mesh_global) in &candidates {
         let mut current = entity;
         let mut overlay = false;
         let mut tint = false;
         let mut icicle = false;
+        let mut support_node: Option<(String, Entity)> = None;
         // GLTF scenes may be loaded asynchronously, so walk the current
         // ancestor chain instead of assuming all descendants exist at startup.
         for _ in 0..24 {
             if let Ok(name) = names.get(current) {
                 let name = name.as_str();
+                if name.starts_with("Frost_") && support_node.is_none() {
+                    support_node = Some((name.to_owned(), current));
+                }
                 icicle |= name.starts_with("Eiszapfen_")
                     || name == "Canopy icicle anchor"
                     || name == "Canopy icicle";
@@ -264,11 +278,39 @@ fn localize_overlay_materials(
             tinted += 1;
             continue;
         }
-        // Render the authored thin frost shell as an ordinary transparent PBR
-        // layer. It keeps depth-testing against the opaque, shadow-casting
-        // base roof, but never writes an opaque depth for partially melted
-        // fragments. Authored frost materials use opaque, single-sided meshes.
-        base.alpha_mode = AlphaMode::Blend;
+        // This is an actual Frost_* plane, not a whole building centroid. The
+        // authored node's local Y is its support normal, including tilted roofs.
+        let Some((label, support_entity)) = support_node else {
+            commands.entity(entity).insert(ClassifiedFrostMesh);
+            warn!("FOREST_NORMAL_SNOW missing authored Frost_* support node");
+            continue;
+        };
+        let Ok(support_global) = globals.get(support_entity) else {
+            continue;
+        };
+        let Some(source_mesh) = meshes.get(&mesh_handle.0) else {
+            continue;
+        };
+        let world_from_support = support_global.affine();
+        let support_from_mesh = world_from_support.inverse() * mesh_global.affine();
+        let Some((lo, hi)) = projected_bounds(source_mesh, support_from_mesh, world_from_support)
+        else {
+            warn!("FOREST_NORMAL_SNOW unsupported positions: {label}");
+            commands.entity(entity).insert(ClassifiedFrostMesh);
+            continue;
+        };
+        let normal_snow = LocalSnowMesh {
+            label,
+            source: mesh_handle.0.clone(),
+            support_from_mesh,
+            mesh_from_support: support_from_mesh.inverse(),
+            world_from_support,
+            lo,
+            hi,
+            revision: 0,
+            animated: None,
+        };
+        base.alpha_mode = AlphaMode::Opaque;
         let handle = if let Some(h) = state.materials.get(&id) {
             h.clone()
         } else {
@@ -285,7 +327,7 @@ fn localize_overlay_materials(
         commands
             .entity(entity)
             .remove::<MeshMaterial3d<StandardMaterial>>()
-            .insert((MeshMaterial3d(handle), ClassifiedFrostMesh));
+            .insert((MeshMaterial3d(handle), ClassifiedFrostMesh, normal_snow));
         converted += 1;
     }
     if converted > 0 || tinted > 0 {
@@ -293,6 +335,399 @@ fn localize_overlay_materials(
             "FOREST_LOCAL_FROST converted_overlay_primitives={converted} tinted_primitives={tinted} shared_materials={}",
             state.materials.len() + state.tint_materials.len()
         );
+    }
+}
+
+// Only heat-touched authored shells get a private visual mesh. The frozen
+// scene still uses shared authored geometry. Fixed support planes and source
+// assets are never edited, so this cannot change physics or the source GLB.
+#[derive(Component)]
+struct LocalSnowMesh {
+    label: String,
+    source: Handle<Mesh>,
+    support_from_mesh: Affine3A,
+    mesh_from_support: Affine3A,
+    world_from_support: Affine3A,
+    lo: Vec2,
+    hi: Vec2,
+    revision: u64,
+    animated: Option<AnimatedSnow>,
+}
+#[derive(Clone, Copy)]
+struct SnowVertex {
+    p: Vec3,
+    n: Vec3,
+    uv: Vec2,
+    tangent: Vec4,
+}
+impl SnowVertex {
+    fn midpoint(self, other: Self) -> Self {
+        let t = self
+            .tangent
+            .truncate()
+            .lerp(other.tangent.truncate(), 0.5)
+            .normalize_or_zero();
+        Self {
+            p: self.p.lerp(other.p, 0.5),
+            n: self.n.lerp(other.n, 0.5).normalize_or_zero(),
+            uv: self.uv.lerp(other.uv, 0.5),
+            tangent: t.extend(if self.tangent.w + other.tangent.w >= 0. {
+                1.
+            } else {
+                -1.
+            }),
+        }
+    }
+}
+struct AnimatedSnow {
+    handle: Handle<Mesh>,
+    rest: Vec<SnowVertex>,
+    anchors: Vec<Vec2>,
+    shown: Vec<f32>,
+    target: Vec<f32>,
+    active: bool,
+}
+const MAX_EDGE_M: f32 = 0.35;
+const MAX_TESSELLATED_VERTICES: usize = 180_000;
+
+fn projected_anchor(p: Vec3, support_from_mesh: Affine3A, world_from_support: Affine3A) -> Vec2 {
+    let mut on = support_from_mesh.transform_point3(p);
+    on.y = 0.;
+    world_from_support.transform_point3(on).xz()
+}
+fn projected_bounds(
+    mesh: &Mesh,
+    support_from_mesh: Affine3A,
+    world_from_support: Affine3A,
+) -> Option<(Vec2, Vec2)> {
+    let VertexAttributeValues::Float32x3(p) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)? else {
+        return None;
+    };
+    if p.is_empty() {
+        return None;
+    }
+    let (mut lo, mut hi) = (Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY));
+    for &pos in p {
+        let a = projected_anchor(Vec3::from_array(pos), support_from_mesh, world_from_support);
+        lo = lo.min(a);
+        hi = hi.max(a);
+    }
+    Some((lo, hi))
+}
+// Partition any overlong edge. Shared original edges are subdivided on the
+// same dyadic abscissae independently of neighbouring face orientation.
+// This prevents a broad fan-triangle from interpolating across a whole roof.
+fn split_triangle(
+    tri: [SnowVertex; 3],
+    world_from_mesh: Affine3A,
+    out: &mut Vec<SnowVertex>,
+    depth: u8,
+) -> bool {
+    if out.len() + 3 > MAX_TESSELLATED_VERTICES {
+        return false;
+    }
+    let wp = tri.map(|v| world_from_mesh.transform_point3(v.p));
+    let edges = [
+        wp[0].distance_squared(wp[1]),
+        wp[1].distance_squared(wp[2]),
+        wp[2].distance_squared(wp[0]),
+    ];
+    let mut e = 0;
+    if edges[1] > edges[e] {
+        e = 1;
+    }
+    if edges[2] > edges[e] {
+        e = 2;
+    }
+    if edges[e] <= MAX_EDGE_M * MAX_EDGE_M || depth >= 15 {
+        out.extend_from_slice(&tri);
+        return true;
+    }
+    let a = tri[e];
+    let b = tri[(e + 1) % 3];
+    let c = tri[(e + 2) % 3];
+    let m = a.midpoint(b);
+    split_triangle([a, m, c], world_from_mesh, out, depth + 1)
+        && split_triangle([m, b, c], world_from_mesh, out, depth + 1)
+}
+fn tessellate(mesh: &Mesh, world_from_mesh: Affine3A) -> Option<Vec<SnowVertex>> {
+    if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
+        return None;
+    }
+    let VertexAttributeValues::Float32x3(p) = mesh.attribute(Mesh::ATTRIBUTE_POSITION)? else {
+        return None;
+    };
+    let VertexAttributeValues::Float32x3(n) = mesh.attribute(Mesh::ATTRIBUTE_NORMAL)? else {
+        return None;
+    };
+    let VertexAttributeValues::Float32x2(uv) = mesh.attribute(Mesh::ATTRIBUTE_UV_0)? else {
+        return None;
+    };
+    let VertexAttributeValues::Float32x4(t) = mesh.attribute(Mesh::ATTRIBUTE_TANGENT)? else {
+        return None;
+    };
+    let src: Vec<_> = (0..p.len())
+        .map(|i| SnowVertex {
+            p: Vec3::from_array(p[i]),
+            n: Vec3::from_array(n[i]),
+            uv: Vec2::from_array(uv[i]),
+            tangent: Vec4::from_array(t[i]),
+        })
+        .collect();
+    let indices: Vec<_> = mesh
+        .indices()
+        .map_or_else(|| (0..src.len()).collect(), |i| i.iter().collect());
+    let mut out = Vec::new();
+    for t in indices.chunks_exact(3) {
+        if !split_triangle(
+            [src[t[0]], src[t[1]], src[t[2]]],
+            world_from_mesh,
+            &mut out,
+            0,
+        ) {
+            return None;
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+fn make_snow_mesh(rest: &[SnowVertex]) -> Mesh {
+    let mut mesh = Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_POSITION,
+        rest.iter().map(|v| v.p.to_array()).collect::<Vec<_>>(),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_NORMAL,
+        rest.iter().map(|v| v.n.to_array()).collect::<Vec<_>>(),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_UV_0,
+        rest.iter().map(|v| v.uv.to_array()).collect::<Vec<_>>(),
+    );
+    mesh.insert_attribute(
+        Mesh::ATTRIBUTE_TANGENT,
+        rest.iter()
+            .map(|v| v.tangent.to_array())
+            .collect::<Vec<_>>(),
+    );
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, vec![[1., 1., 1., 1.]; rest.len()]);
+    mesh
+}
+fn bilinear_mask(bytes: &[u8], world: Vec2) -> f32 {
+    if world.x < -HALF || world.x >= HALF || world.y < -HALF || world.y >= HALF {
+        return 1.;
+    }
+    // Same texel centres and reconstruction as the visual atlas. All samples
+    // derive from the authoritative frost field; no local random holes.
+    let p = ((world + Vec2::splat(HALF)) / STEP - Vec2::splat(0.5))
+        .clamp(Vec2::ZERO, Vec2::splat((MASK_SIDE - 1) as f32));
+    let x = p.x.floor() as usize;
+    let z = p.y.floor() as usize;
+    let x1 = (x + 1).min(MASK_SIDE - 1);
+    let z1 = (z + 1).min(MASK_SIDE - 1);
+    let fx = p.x.fract();
+    let fz = p.y.fract();
+    let a = bytes[z * MASK_SIDE + x] as f32;
+    let b = bytes[z * MASK_SIDE + x1] as f32;
+    let c = bytes[z1 * MASK_SIDE + x] as f32;
+    let d = bytes[z1 * MASK_SIDE + x1] as f32;
+    ((a + (b - a) * fx) * (1. - fz) + (c + (d - c) * fx) * fz) / 255.
+}
+fn shrink_point(
+    p: Vec3,
+    amount: f32,
+    support_from_mesh: Affine3A,
+    mesh_from_support: Affine3A,
+) -> Vec3 {
+    let mut local = support_from_mesh.transform_point3(p);
+    // Keep x/z of each projected anchor exactly fixed. Both top and tiny
+    // embedded underside move toward y=0 along the authored support normal.
+    local.y *= amount.clamp(0., 1.);
+    mesh_from_support.transform_point3(local)
+}
+fn update_normal_snow(
+    time: Res<Time>,
+    patch: Res<Patch>,
+    atlas: Res<LocalFrostMask>,
+    images: Res<Assets<Image>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut snow: Query<(&mut Mesh3d, &mut LocalSnowMesh)>,
+) {
+    let Some(bytes) = images.get(&atlas.handle).and_then(|i| i.data.as_ref()) else {
+        return;
+    };
+    let mut touched = 0;
+    let mut vertices = 0;
+    for (mut mesh3d, mut s) in &mut snow {
+        let (plane, from_plane) = (s.support_from_mesh, s.mesh_from_support);
+        if s.revision != patch.revision {
+            let dirty = if patch.revision == s.revision + 1 {
+                patch.changed
+            } else {
+                None
+            };
+            s.revision = patch.revision;
+            if dirty.is_none_or(|(lo, hi)| {
+                s.lo.x <= hi.x + STEP
+                    && s.hi.x >= lo.x - STEP
+                    && s.lo.y <= hi.y + STEP
+                    && s.hi.y >= lo.y - STEP
+            }) {
+                if s.animated.is_none() {
+                    let Some(rest) = meshes
+                        .get(&s.source)
+                        .and_then(|m| tessellate(m, s.world_from_support * s.support_from_mesh))
+                    else {
+                        warn!(
+                            "FOREST_NORMAL_SNOW tessellation unsupported/cap: {}",
+                            s.label
+                        );
+                        continue;
+                    };
+                    let anchors: Vec<_> = rest
+                        .iter()
+                        .map(|v| projected_anchor(v.p, plane, s.world_from_support))
+                        .collect();
+                    let targets: Vec<_> =
+                        anchors.iter().map(|&a| bilinear_mask(bytes, a)).collect();
+                    if targets.iter().all(|&a| a >= 0.99999) {
+                        continue;
+                    }
+                    let h = meshes.add(make_snow_mesh(&rest));
+                    mesh3d.0 = h.clone();
+                    let count = rest.len();
+                    s.animated = Some(AnimatedSnow {
+                        handle: h,
+                        rest,
+                        anchors,
+                        shown: vec![1.; count],
+                        target: targets,
+                        active: true,
+                    });
+                } else if let Some(a) = s.animated.as_mut() {
+                    for (dst, &anchor) in a.target.iter_mut().zip(&a.anchors) {
+                        *dst = bilinear_mask(bytes, anchor);
+                    }
+                    a.active = true;
+                }
+                if let Some(a) = &s.animated {
+                    let min = a.target.iter().copied().fold(1., f32::min);
+                    let max = a.target.iter().copied().fold(0., f32::max);
+                    let mean = a.target.iter().sum::<f32>() / a.target.len() as f32;
+                    if s.label.contains("Dach") {
+                        info!(
+                            "FOREST_NORMAL_SNOW plane={} revision={} vertices={} target_thickness_ratio_min={min:.3} max={max:.3} mean={mean:.3}",
+                            s.label,
+                            s.revision,
+                            a.rest.len()
+                        );
+                    }
+                }
+            }
+        }
+        if !s.animated.as_ref().is_some_and(|a| a.active) {
+            continue;
+        }
+        let label = s.label.clone();
+        let revision = s.revision;
+        let anchor = s.world_from_support.translation;
+        let anchor = Vec3::from(anchor).xz();
+        let Some(a) = s.animated.as_mut() else {
+            continue;
+        };
+        if !a.active {
+            continue;
+        }
+        let mut moving = false;
+        let dt = (time.delta_secs().min(0.08) * 3.).max(0.);
+        for (f, &t) in a.shown.iter_mut().zip(&a.target) {
+            let delta = t - *f;
+            if delta.abs() > 0.00001 {
+                *f += delta.signum() * dt.min(delta.abs());
+                moving |= (*f - t).abs() > 0.00001;
+            }
+        }
+        let mut pos: Vec<_> = a
+            .rest
+            .iter()
+            .zip(&a.shown)
+            .map(|(v, &amount)| shrink_point(v.p, amount, plane, from_plane))
+            .collect();
+        // Re-orient the original smooth normals and tangents with each
+        // deformed triangle's geometric normal. Original UV coordinates and
+        // tangent handedness stay unchanged. Fully collapsed faces need no
+        // lighting; the fragment coverage channel clips them.
+        let mut normal = Vec::with_capacity(pos.len());
+        let mut tangents = Vec::with_capacity(pos.len());
+        for (rest, deformed) in a.rest.chunks_exact(3).zip(pos.chunks_exact(3)) {
+            let old = (rest[1].p - rest[0].p)
+                .cross(rest[2].p - rest[0].p)
+                .normalize_or_zero();
+            let new = (deformed[1] - deformed[0])
+                .cross(deformed[2] - deformed[0])
+                .normalize_or_zero();
+            let q = if old.length_squared() > 0.5 && new.length_squared() > 0.5 {
+                Quat::from_rotation_arc(old, new)
+            } else {
+                Quat::IDENTITY
+            };
+            for v in rest {
+                normal.push((q * v.n).normalize_or_zero().to_array());
+                tangents.push(
+                    (q * v.tangent.truncate())
+                        .normalize_or_zero()
+                        .extend(v.tangent.w)
+                        .to_array(),
+                );
+            }
+        }
+        if !moving && label.contains("Dach") {
+            let mut min_ratio = 1.0f32;
+            let mut max_ratio = 0.0f32;
+            let mut max_before = 0.0f32;
+            let mut max_after = 0.0f32;
+            let mut tangential_error = 0.0f32;
+            for (v, &p) in a.rest.iter().zip(&pos) {
+                let before = plane.transform_point3(v.p);
+                let after = plane.transform_point3(p);
+                max_before = max_before.max(before.y.abs());
+                max_after = max_after.max(after.y.abs());
+                tangential_error = tangential_error.max((before.xz() - after.xz()).length());
+                if before.y.abs() > 0.012 {
+                    let r = (after.y / before.y).abs();
+                    min_ratio = min_ratio.min(r);
+                    max_ratio = max_ratio.max(r);
+                }
+            }
+            info!(
+                "FOREST_NORMAL_SNOW settled plane={} revision={} anchor_xz={:.2},{:.2} actual_thickness_ratio_min={min_ratio:.3} max={max_ratio:.3} max_authored_m={max_before:.3} max_remaining_m={max_after:.3} tangential_error_m={tangential_error:.7}",
+                label, revision, anchor.x, anchor.y
+            );
+        }
+        let Some(mut mesh) = meshes.get_mut(&a.handle) else {
+            continue;
+        };
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            pos.drain(..).map(|p| p.to_array()).collect::<Vec<_>>(),
+        );
+        mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, normal);
+        mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
+        // Alpha is not transparency. The opaque shader reads this value only
+        // to discard fully collapsed surfaces at the support plane.
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_COLOR,
+            a.shown.iter().map(|&f| [1., 1., 1., f]).collect::<Vec<_>>(),
+        );
+        a.active = moving;
+        touched += 1;
+        vertices += a.rest.len();
+    }
+    if touched > 0 {
+        trace!("FOREST_NORMAL_SNOW updated={touched} vertices={vertices}");
     }
 }
 fn register_icicles(
@@ -348,6 +783,45 @@ fn update_icicles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tilted_surface_shrinks_only_along_support_normal() {
+        let transform = Affine3A::from_scale_rotation_translation(
+            Vec3::ONE,
+            Quat::from_rotation_x(0.65),
+            Vec3::new(4., 8., 12.),
+        );
+        let support_from_mesh = transform.inverse();
+        let base = Vec3::new(1.7, 0., -0.8);
+        let snow = transform.transform_point3(base + Vec3::Y * 0.3);
+        let world_base = transform.transform_point3(base);
+        let normal = transform.transform_vector3(Vec3::Y).normalize();
+        for (f, want) in [(1., 0.3), (0.5, 0.15), (0., 0.)] {
+            let result = shrink_point(snow, f, support_from_mesh, transform);
+            let displacement = result - world_base;
+            assert!((displacement.dot(normal) - want).abs() < 0.00001);
+            assert!((displacement - normal * want).length() < 0.00001);
+        }
+        let v = |p| SnowVertex {
+            p,
+            n: Vec3::Y,
+            uv: Vec2::ZERO,
+            tangent: Vec4::X,
+        };
+        let mut out = Vec::new();
+        assert!(split_triangle(
+            [v(Vec3::ZERO), v(Vec3::X * 4.), v(Vec3::Z * 5.)],
+            Affine3A::IDENTITY,
+            &mut out,
+            0
+        ));
+        assert!(out.len() > 3);
+        assert!(
+            out.chunks_exact(3)
+                .all(|t| t[0].p.distance(t[1].p) <= MAX_EDGE_M + 0.00001
+                    && t[1].p.distance(t[2].p) <= MAX_EDGE_M + 0.00001
+                    && t[2].p.distance(t[0].p) <= MAX_EDGE_M + 0.00001)
+        );
+    }
     #[test]
     fn one_house_side_melts_without_other_side() {
         let mut frost = vec![255; MASK_SIDE * MASK_SIDE];

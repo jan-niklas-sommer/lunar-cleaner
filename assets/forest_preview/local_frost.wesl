@@ -1,4 +1,4 @@
-// E247: a continuous local melt of authored snow shells, in fixed preview
+// E247: opaque, geometrically shrunk snow shells in fixed preview
 // world coordinates. No dither/hash holes; no whole-building material switch.
 import bevy_pbr::render::{
     pbr_fragment::pbr_input_from_standard_material,
@@ -22,30 +22,26 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     let world = in.world_position.xyz;
     let uv = (world.xz + vec2<f32>(frost_bounds.x)) * frost_bounds.w;
     let inside = all(uv >= vec2<f32>(0.0)) && all(uv < vec2<f32>(1.0));
-    // Bilinearly reconstruct just the local overlay edge between atlas texels.
-    // The tree tint-only path still uses the former nearest texel sampling;
-    // neither its original alpha mode nor its colour treatment is changed.
-    let linear_mask = textureSample(frost_mask, frost_sampler, uv).r;
+    // Tint stays exactly the former nearest-texel material treatment. For
+    // snow shells, CPU tessellation uses the projected anchor point to
+    // deform the real geometry and provides geometric coverage as vertex A.
     let dimensions = textureDimensions(frost_mask, 0);
     let nearest_xy = vec2<i32>(clamp(floor(uv * vec2<f32>(dimensions)), vec2<f32>(0.0), vec2<f32>(dimensions - vec2<u32>(1u))));
     let nearest_mask = textureLoad(frost_mask, nearest_xy, 0).r;
     let is_overlay = frost_bounds.y < 0.5;
-    let mask = select(nearest_mask, linear_mask, is_overlay);
-    let amount = select(1.0, mask, inside);
+    let amount = select(1.0, nearest_mask, inside);
     var input = pbr_input_from_standard_material(in, is_front);
     input.material.base_color = alpha_discard(input.material.flags, input.material.alpha_cutoff, input.material.base_color);
     if is_overlay {
-        // Fully frozen retains 100% authored snow; fully melted leaves no
-        // transparent fragments. At intermediate values every texel fades
-        // continuously (smoothstep), rather than generating visible holes.
-        let opacity = smoothstep(0.0, 1.0, amount);
-        if opacity <= 0.0001 {
+        // Always opaque, including half thickness. Fully collapsed fragments
+        // at the support plane alone are removed to prevent z-fighting.
+        // Untouched authored meshes have no added coverage attribute and
+        // therefore retain their original complete frost shell.
+@if(VERTEX_COLORS)
+        if in.color.a <= 0.0001 {
             discard;
         }
-        input.material.base_color = vec4<f32>(
-            input.material.base_color.rgb * mix(0.90, 1.0, amount),
-            input.material.base_color.a * opacity
-        );
+        input.material.base_color.a = 1.0;
     } else {
         let original = input.material.base_color.rgb;
         let luminance = dot(original, vec3<f32>(0.2126, 0.7152, 0.0722));
