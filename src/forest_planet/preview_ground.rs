@@ -122,7 +122,9 @@ fn snow_colour(palette: Palette, frost: u8) -> Rgba {
     let mut colour = palette.winter;
     // Not an opacity ramp. Bevy's AlphaMode::Mask discards the fully clear
     // sample, and every remaining snow sample renders as opaque PBR.
-    colour[3] = if frost == 0 { 0.0 } else { 1.0 };
+    if frost == 0 {
+        colour[3] = 0.;
+    }
     colour
 }
 
@@ -420,7 +422,7 @@ fn lake_palette(x: f32, z: f32, depth: f32) -> Palette {
         summer: {
             let mut c = mix(rgb(52, 127, 141), rgb(101, 182, 183), tint);
             // Soften the contact edge using the existing bed, never a second shoreline.
-            c[3] = 0.04 + 0.60 * smooth(0., 1.15, depth);
+            c[3] = 0.04 + 0.44 * smooth(0., 1.65, depth);
             c
         },
         winter: mix(rgb(139, 191, 212), rgb(203, 231, 234), tint),
@@ -599,7 +601,29 @@ fn detail_array() -> Image {
     image
 }
 
+// Stamp habitat coverage only in a local neighbourhood. Stamps use max
+// rather than addition so the result does not depend on placement order.
+fn habitat_mask(cover: &crate::preview_layout::GroundCover) -> Vec<[f32; 2]> {
+    let mut values = vec![[0.0_f32; 2]; (CELLS + 1).pow(2)];
+    for (channel, sites, radius) in [(0, &cover.trees, 3.8_f32), (1, &cover.moss, 2.4)] {
+        for &p in sites {
+            let at = ((p + Vec2::splat(HALF)) / STEP_M).round().as_ivec2();
+            let span = (radius / STEP_M).ceil() as i32;
+            for row in (at.y - span).max(0)..=(at.y + span).min(CELLS as i32) {
+                for col in (at.x - span).max(0)..=(at.x + span).min(CELLS as i32) {
+                    let q = Vec2::new(col as f32, row as f32) * STEP_M - Vec2::splat(HALF);
+                    let weight = 1. - smooth(0.35, radius, p.distance(q));
+                    let v = &mut values[row as usize * (CELLS + 1) + col as usize][channel];
+                    *v = v.max(weight);
+                }
+            }
+        }
+    }
+    values
+}
+
 pub fn spawn_ground(
+    cover: &crate::preview_layout::GroundCover,
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
@@ -660,6 +684,8 @@ pub fn spawn_ground(
     }
     // Overlap tile edges in the cache rather than querying heights twice.
     // Central differences give continuous, world-space vertex normals.
+    let habitat = habitat_mask(cover);
+    let banks = shore_material::ShoreField::new(patch, &field);
     let mut global_normals = Vec::with_capacity(field.len());
     let mut global_palette = Vec::with_capacity(field.len());
     for iz in 0..=CELLS {
@@ -698,7 +724,13 @@ pub fn spawn_ground(
                 || (ix < CELLS && field[k + 1].water.is_some())
                 || (iz > 0 && field[k - stride].water.is_some())
                 || (iz < CELLS && field[k + stride].water.is_some());
-            global_palette.push(earth_palette(s.p.x, s.p.z, normal, shoreline));
+            let mut palette = earth_palette(s.p.x, s.p.z, normal, shoreline);
+            // Ice is on the lake surface. A second snow shell on the submerged
+            // bed otherwise appears as a hard white polygon under clear water.
+            if s.water.is_some() {
+                palette.winter[3] = 0.;
+            }
+            global_palette.push(palette);
         }
     }
     let mut water_tiles = 0;
@@ -714,6 +746,7 @@ pub fn spawn_ground(
             let mut normals = Vec::with_capacity(n * n);
             let mut uv = Vec::with_capacity(n * n);
             let mut palette = Vec::with_capacity(n * n);
+            let mut coverage = Vec::with_capacity(n * n);
             let mut earth_colour = Vec::with_capacity(n * n);
             let mut indices = Vec::with_capacity(STEPS * STEPS * 6);
             for dz in 0..=STEPS {
@@ -724,7 +757,8 @@ pub fn spawn_ground(
                     normals.push(global_normals[k]);
                     uv.push([p.x * 0.25, p.z * 0.25]);
                     palette.push(global_palette[k]);
-                    earth_colour.push(shore_material::weights(&field, k));
+                    earth_colour.push(banks.weights(k));
+                    coverage.push(habitat[k]);
                 }
             }
             let mut water_positions = Vec::new();
@@ -759,13 +793,16 @@ pub fn spawn_ground(
                 }
             }
             let base_uv = positions.iter().map(|p| earth_uv(p[0], p[2])).collect();
-            let earth_handle = meshes.add(mesh(
-                positions.clone(),
-                normals.clone(),
-                base_uv,
-                earth_colour,
-                indices.clone(),
-            ));
+            let earth_handle = meshes.add(
+                mesh(
+                    positions.clone(),
+                    normals.clone(),
+                    base_uv,
+                    earth_colour,
+                    indices.clone(),
+                )
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, coverage),
+            );
             // Earth is a separate immutable mesh, no GroundMesh/Frost cache.
             commands.spawn((
                 Name::new("ForestSurfaceV1 fixed earth tile"),
@@ -955,15 +992,19 @@ fn micro_vertex(
             corners[i].base + corners[i].normal * (SNOW_DEPTH_M * coarse[i].uploaded as f32 / 255.)
         });
         let colors = std::array::from_fn(|i| {
-            corners[i]
-                .winter
-                .with_w(if coarse[i].uploaded == 0 { 0. } else { 1. })
+            corners[i].winter.with_w(if coarse[i].uploaded == 0 {
+                0.
+            } else {
+                corners[i].winter.w
+            })
         });
         (weighted_vec3(displaced, w), weighted_vec4(colors, w))
     } else {
         let base = weighted_vec3(corners.map(|c| c.base), w);
-        let color =
-            weighted_vec4(corners.map(|c| c.winter), w).with_w(if frost == 0 { 0. } else { 1. });
+        let mut color = weighted_vec4(corners.map(|c| c.winter), w);
+        if frost == 0 {
+            color.w = 0.;
+        }
         (base + normal * (SNOW_DEPTH_M * frost as f32 / 255.), color)
     };
     MicroVertex {
@@ -1561,6 +1602,39 @@ mod tests {
         for colour in variants.iter().chain([grass, dirt].iter()) {
             assert_eq!(colour[3], 255);
         }
+    }
+
+    #[test]
+    fn habitat_stamps_clip_at_patch_edge_and_keep_channels_independent() {
+        let mut cover = crate::preview_layout::GroundCover {
+            trees: vec![Vec2::ZERO, Vec2::ONE],
+            moss: vec![Vec2::splat(-HALF)],
+        };
+        let m = habitat_mask(&cover);
+        assert_eq!(m[0], [0., 1.]);
+        assert_eq!(m[CELLS], [0.; 2]);
+        assert_eq!(m[m.len() / 2], [1., 0.]);
+        cover.trees.reverse();
+        assert_eq!(m, habitat_mask(&cover));
+    }
+
+    #[test]
+    fn submerged_bed_has_no_second_snow_surface() {
+        let corners = test_corners().map(|mut c| {
+            c.winter.w = 0.;
+            c
+        });
+        let frost = [VisualFrost::new(255); 4];
+        for i in [0, MICRO_STEPS / 2, MICRO_STEPS] {
+            assert_eq!(
+                micro_vertex(&corners, &frost, 255, [true; 4], i, i).colour[3],
+                0.
+            );
+        }
+        let mut bed = earth_palette(0., 0., Vec3::Y, true);
+        bed.winter[3] = 0.;
+        assert_eq!(snow_colour(bed, 255)[3], 0.);
+        assert_eq!(lake_palette(0., 0., 2.).colour(255)[3], 1.);
     }
 
     #[test]

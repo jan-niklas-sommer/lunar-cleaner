@@ -1,0 +1,506 @@
+//! E244 native local road surface, generated from the persistent spherical road
+//! graph. The rendered footprint is a single tessellated approximation of the union of spherical
+//! capsules: no independent overlapping segment quads at junctions, no invented
+//! road width or flattening of the canonical earth.
+use crate::{
+    layout::{ForestLayout, RoadSegment},
+    preview_global_layout::{LocalLayout, PatchBasis},
+    preview_streaming_mesh::LocalFrame,
+    terrain::{ForestTerrain, WaterKind},
+};
+use bevy::{
+    asset::RenderAssetUsages,
+    math::{DVec2, DVec3},
+    mesh::{Indices, PrimitiveTopology},
+    prelude::Mesh,
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Rendering-only spacing and tiny normal bias; neither changes the saved road
+/// graph, collision/support, elevation, or width in the world profile.
+const GRID_M: f64 = 0.5;
+const ROAD_BIAS_M: f64 = 0.030;
+const MAX_CELLS: usize = 180_000;
+const MAX_VERTICES: usize = 400_000;
+const UV_REPEAT_M: f64 = 4.;
+const CONTOUR_STEPS: usize = 14;
+
+type Grid = (i32, i32);
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum VertexKey {
+    Corner(Grid),
+    Crossing(Grid, Grid),
+}
+#[derive(Clone, Copy)]
+struct Route {
+    road: RoadSegment,
+    tangent: DVec3,
+    axis: DVec3,
+    length: f64,
+}
+impl Route {
+    fn new(road: RoadSegment) -> Option<Self> {
+        let axis = road.start.cross(road.end).try_normalize()?;
+        let tangent = axis.cross(road.start).try_normalize()?;
+        let length = road
+            .start
+            .cross(road.end)
+            .length()
+            .atan2(road.start.dot(road.end));
+        Some(Self {
+            road,
+            tangent,
+            axis,
+            length,
+        })
+    }
+    fn near(self, q: DVec3, radius: f64) -> RoadPoint {
+        let along = q.dot(self.tangent).atan2(q.dot(self.road.start));
+        let station = along.clamp(0., self.length);
+        let foot = self.road.start * station.cos() + self.tangent * station.sin();
+        let distance = q.cross(foot).length().atan2(q.dot(foot)) * radius;
+        let across = q.dot(self.axis).clamp(-1., 1.).asin() * radius;
+        RoadPoint {
+            edge: distance - self.road.half_width_m,
+            u: (0.5 + across / (2. * self.road.half_width_m)).clamp(0., 1.),
+            v: station * radius / UV_REPEAT_M,
+        }
+    }
+}
+#[derive(Clone, Copy)]
+struct RoadPoint {
+    edge: f64,
+    u: f64,
+    v: f64,
+}
+
+fn nearest(routes: &[Route], p: DVec2, basis: PatchBasis) -> Option<RoadPoint> {
+    let d = basis.direction(p)?;
+    // Sorted persistence IDs give deterministic ownership of exact ties.
+    routes
+        .iter()
+        .map(|r| r.near(d, basis.radius_m))
+        .min_by(|a, b| a.edge.total_cmp(&b.edge))
+}
+fn xy(g: Grid) -> DVec2 {
+    DVec2::new(g.0 as f64, g.1 as f64) * GRID_M
+}
+
+#[derive(Default)]
+pub struct RoadGeometry {
+    /// Canonical body-space positions/normal retained until projection to f32.
+    pub positions: Vec<DVec3>,
+    pub normals: Vec<DVec3>,
+    pub directions: Vec<DVec3>,
+    pub uv: Vec<[f32; 2]>,
+    pub indices: Vec<u32>,
+    pub sampled_cells: usize,
+    /// Should be zero for an accepted layout. Never place a road over lake or
+    /// wetland even if the layout's coarser clearance check missed a tiny inlet.
+    pub rejected_wet_triangles: usize,
+}
+
+fn sparse_grid(local: &LocalLayout) -> Option<BTreeSet<Grid>> {
+    let mut keys = BTreeSet::new();
+    let radius = local.basis.radius_m;
+    let far = local.bounds.min.abs().max(local.bounds.max.abs()).length();
+    let scale = 1. + (far / radius).powi(2);
+    for road in &local.roads {
+        let pad = road.half_width_m * scale + GRID_M * 2.;
+        for pair in road.points.windows(2) {
+            let a = DVec2::new(pair[0].x, pair[0].z);
+            let b = DVec2::new(pair[1].x, pair[1].z);
+            let lo = (a.min(b) - DVec2::splat(pad)).max(local.bounds.min - DVec2::splat(pad));
+            let hi = (a.max(b) + DVec2::splat(pad)).min(local.bounds.max + DVec2::splat(pad));
+            if !lo.is_finite() || !hi.is_finite() {
+                return None;
+            }
+            if lo.x > hi.x || lo.y > hi.y {
+                continue;
+            }
+            let i0 = (lo.x / GRID_M).floor() as i32;
+            let i1 = (hi.x / GRID_M).ceil() as i32;
+            let j0 = (lo.y / GRID_M).floor() as i32;
+            let j1 = (hi.y / GRID_M).ceil() as i32;
+            if (i1 as i64 - i0 as i64 + 1) * (j1 as i64 - j0 as i64 + 1) > MAX_CELLS as i64 {
+                return None;
+            }
+            for z in j0..j1 {
+                for x in i0..i1 {
+                    keys.insert((x, z));
+                    if keys.len() > MAX_CELLS {
+                        return None;
+                    }
+                }
+            }
+        }
+    }
+    Some(keys)
+}
+
+struct Builder<'a> {
+    terrain: &'a ForestTerrain,
+    basis: PatchBasis,
+    routes: Vec<Route>,
+    samples: BTreeMap<Grid, RoadPoint>,
+    vertices: BTreeMap<VertexKey, Option<u32>>,
+    out: RoadGeometry,
+}
+impl Builder<'_> {
+    fn sample(&mut self, g: Grid) -> Option<RoadPoint> {
+        if let Some(&v) = self.samples.get(&g) {
+            return Some(v);
+        }
+        let v = nearest(&self.routes, xy(g), self.basis)?;
+        self.samples.insert(g, v);
+        Some(v)
+    }
+    fn crossing(&self, a: Grid, b: Grid) -> Option<DVec2> {
+        // Canonical endpoint order: adjacent triangles always use bit-identical
+        // projected intersections on their shared edge.
+        let (a, b) = if a <= b { (a, b) } else { (b, a) };
+        let (mut lo, mut hi) = (xy(a), xy(b));
+        let inside = nearest(&self.routes, lo, self.basis)?.edge <= 0.;
+        for _ in 0..CONTOUR_STEPS {
+            let mid = (lo + hi) * 0.5;
+            if (nearest(&self.routes, mid, self.basis)?.edge <= 0.) == inside {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        // Select the certified inside side, never make a road wider than its
+        // exact spherical capsule by rounding the edge outward.
+        Some(if inside { lo } else { hi })
+    }
+    fn vertex(&mut self, key: VertexKey) -> Option<Option<u32>> {
+        if let Some(&v) = self.vertices.get(&key) {
+            return Some(v);
+        }
+        let p = match key {
+            VertexKey::Corner(g) => xy(g),
+            VertexKey::Crossing(a, b) => self.crossing(a, b)?,
+        };
+        let q = self.basis.direction(p)?;
+        let s = self.terrain.sample(q)?;
+        if s.water != WaterKind::Dry {
+            self.vertices.insert(key, None);
+            return Some(None);
+        }
+        if self.out.positions.len() >= MAX_VERTICES {
+            return None;
+        }
+        let rp = nearest(&self.routes, p, self.basis)?;
+        let i = self.out.positions.len() as u32;
+        self.out
+            .positions
+            .push(s.ground_position() + s.normal * ROAD_BIAS_M);
+        self.out.normals.push(s.normal);
+        self.out.directions.push(q);
+        self.out.uv.push([rp.u as f32, rp.v as f32]);
+        self.vertices.insert(key, Some(i));
+        Some(Some(i))
+    }
+    fn triangle(&mut self, g: [Grid; 3]) -> Option<()> {
+        let inside = g.map(|q| self.sample(q).is_some_and(|s| s.edge <= 0.));
+        if !inside.iter().any(|&v| v) {
+            return Some(());
+        }
+        let mut polygon = Vec::with_capacity(4);
+        for j in 0..3 {
+            let i = (j + 2) % 3;
+            if inside[i] != inside[j] {
+                let (a, b) = if g[i] <= g[j] {
+                    (g[i], g[j])
+                } else {
+                    (g[j], g[i])
+                };
+                polygon.push(VertexKey::Crossing(a, b));
+            }
+            if inside[j] {
+                polygon.push(VertexKey::Corner(g[j]));
+            }
+        }
+        let mut ids = Vec::with_capacity(polygon.len());
+        for v in polygon {
+            let Some(id) = self.vertex(v)? else {
+                self.out.rejected_wet_triangles += 1;
+                return Some(());
+            };
+            ids.push(id);
+        }
+        for i in 1..ids.len() - 1 {
+            let mut t = [ids[0], ids[i], ids[i + 1]];
+            let [a, b, c] = t.map(|v| self.out.positions[v as usize]);
+            let cross = (b - a).cross(c - a);
+            if cross.length_squared() < 1e-14 {
+                continue;
+            }
+            let normal = self.out.normals[t[0] as usize];
+            if cross.dot(normal) < 0. {
+                t.swap(1, 2);
+            }
+            // Verify the exact canonical dry support also at the triangle's
+            // interior; route generation only sampled at coarser intervals.
+            let center = (self.out.directions[t[0] as usize]
+                + self.out.directions[t[1] as usize]
+                + self.out.directions[t[2] as usize])
+                .normalize();
+            if self.terrain.sample(center)?.water != WaterKind::Dry {
+                self.out.rejected_wet_triangles += 1;
+                continue;
+            }
+            self.out.indices.extend(t);
+        }
+        Some(())
+    }
+}
+
+/// The graph owns the original road IDs, widths, endpoints and direction. The
+/// local view owns only selection; e.g. recentering will not restart UV phase.
+pub fn build_roads(
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    local: &LocalLayout,
+) -> Option<RoadGeometry> {
+    if layout.seed() != terrain.seed()
+        || layout.seed() != local.seed
+        || layout.settings() != local.settings
+        || layout.radius_m() != terrain.radius_m()
+        || layout.radius_m() != local.basis.radius_m
+    {
+        return None;
+    }
+    let selected: BTreeSet<_> = local.roads.iter().map(|r| r.id).collect();
+    let routes: Vec<Route> = layout
+        .roads()
+        .iter()
+        .filter(|r| selected.contains(&r.id))
+        .copied()
+        .map(Route::new)
+        .collect::<Option<_>>()?;
+    if routes.len() != selected.len() {
+        return None;
+    }
+    let grid = sparse_grid(local)?;
+    let mut b = Builder {
+        terrain,
+        basis: local.basis,
+        routes,
+        samples: BTreeMap::new(),
+        vertices: BTreeMap::new(),
+        out: RoadGeometry {
+            sampled_cells: grid.len(),
+            ..Default::default()
+        },
+    };
+    for (x, z) in grid {
+        let (a, c, d, e) = ((x, z), (x, z + 1), (x + 1, z), (x + 1, z + 1));
+        b.triangle([a, c, d])?;
+        b.triangle([d, c, e])?;
+    }
+    Some(b.out)
+}
+
+pub fn road_mesh(
+    terrain: &ForestTerrain,
+    layout: &ForestLayout,
+    local: &LocalLayout,
+    frame: LocalFrame,
+) -> Option<Mesh> {
+    let g = build_roads(terrain, layout, local)?;
+    if g.indices.is_empty() {
+        return None;
+    }
+    Some(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            g.positions
+                .into_iter()
+                .map(|p| frame.body_to_local(p).as_vec3().to_array())
+                .collect::<Vec<_>>(),
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_NORMAL,
+            g.normals
+                .into_iter()
+                .map(|n| frame.vector_to_local(n).as_vec3().to_array())
+                .collect::<Vec<_>>(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, g.uv)
+        .with_inserted_indices(Indices::U32(g.indices)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        layout::ForestLayoutSettings,
+        preview_global_layout::{PatchBounds, project_patch},
+    };
+    fn test_patch(
+        terrain: &ForestTerrain,
+        layout: &ForestLayout,
+        dir: DVec3,
+        half: f64,
+    ) -> (LocalLayout, RoadGeometry) {
+        let basis = PatchBasis::new(dir, terrain.radius_m()).unwrap();
+        let local = project_patch(
+            layout,
+            terrain,
+            basis,
+            PatchBounds::symmetric(half).unwrap(),
+        )
+        .unwrap();
+        let g = build_roads(terrain, layout, &local).unwrap();
+        assert!(!g.indices.is_empty());
+        (local, g)
+    }
+    fn verify(
+        terrain: &ForestTerrain,
+        layout: &ForestLayout,
+        local: &LocalLayout,
+        g: &RoadGeometry,
+    ) {
+        let routes: Vec<_> = layout
+            .roads()
+            .iter()
+            .filter(|r| local.roads.iter().any(|q| q.id == r.id))
+            .copied()
+            .map(|r| Route::new(r).unwrap())
+            .collect();
+        assert_eq!(g.rejected_wet_triangles, 0);
+        let mut edges: BTreeMap<(u32, u32), u8> = BTreeMap::new();
+        let mut min_height = f64::INFINITY;
+        let mut max_height = f64::NEG_INFINITY;
+        for (i, &p) in g.positions.iter().enumerate() {
+            let s = terrain.sample(g.directions[i]).unwrap();
+            assert_eq!(s.water, WaterKind::Dry);
+            assert!((p - s.ground_position() - s.normal * ROAD_BIAS_M).length() < 1e-10);
+            assert!(s.normal.dot(g.normals[i]) > 1. - 1e-10);
+            let near = routes
+                .iter()
+                .map(|r| r.near(g.directions[i], terrain.radius_m()).edge)
+                .fold(f64::INFINITY, f64::min);
+            assert!(near <= 1e-8, "road exceeds width by {near}");
+        }
+        for t in g.indices.chunks_exact(3) {
+            let p = [
+                g.positions[t[0] as usize],
+                g.positions[t[1] as usize],
+                g.positions[t[2] as usize],
+            ];
+            let center = (p[0] + p[1] + p[2]) / 3.;
+            let s = terrain.sample(center.normalize()).unwrap();
+            let offset = (center - s.ground_position()).dot(s.normal);
+            min_height = min_height.min(offset);
+            max_height = max_height.max(offset);
+            assert!((p[1] - p[0]).cross(p[2] - p[0]).dot(s.normal) > 0.);
+            for j in 0..3 {
+                let (a, b) = (t[j], t[(j + 1) % 3]);
+                *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        assert!(
+            edges.values().all(|&n| n <= 2),
+            "overlapping triangle topology"
+        );
+        // Away from the streaming cut, every open edge is the outer exact
+        // road contour, never a disconnected gap between segments/junctions.
+        for (&(a, b), &count) in &edges {
+            if count != 1 {
+                continue;
+            }
+            for k in [a, b] {
+                let d = g.directions[k as usize];
+                let p = local.basis.project(d).unwrap();
+                if p.x.abs() < local.bounds.max.x - 1. && p.y.abs() < local.bounds.max.y - 1. {
+                    let edge = routes
+                        .iter()
+                        .map(|r| r.near(d, terrain.radius_m()).edge)
+                        .fold(f64::INFINITY, f64::min);
+                    assert!(edge.abs() < 0.001, "interior disconnected edge {edge}");
+                }
+            }
+        }
+        println!(
+            "native road cells={} vertices={} triangles={} min_support_bias={min_height:.5} max_support_bias={max_height:.5}",
+            g.sampled_cells,
+            g.positions.len(),
+            g.indices.len() / 3
+        );
+        // Verify actual positive clearance and less than 6cm at triangle centers;`n        // the sampler uses metre-scale normals, so denser triangles alone do not`n        // eliminate the small difference between normal bias and radial query.`n        assert!(min_height > 0.004 && max_height < 0.060);
+        assert!(g.sampled_cells < MAX_CELLS && g.positions.len() < MAX_VERTICES);
+    }
+
+    #[test]
+    fn actual_seed_join_width_support_and_mesh() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        // Select a real multibranch node, rather than a synthetic straight road.
+        let mut nodes: BTreeMap<_, (usize, DVec3)> = BTreeMap::new();
+        for r in layout.roads() {
+            nodes.entry(r.from).or_insert((0, r.start)).0 += 1;
+            nodes.entry(r.to).or_insert((0, r.end)).0 += 1;
+        }
+        let (_, (_, dir)) = nodes.into_iter().max_by_key(|(_, v)| v.0).unwrap();
+        let (local, g) = test_patch(&terrain, &layout, dir, 25.);
+        assert!(local.roads.len() >= 3);
+        verify(&terrain, &layout, &local, &g);
+        let frame = LocalFrame::from_radial(terrain.ground_position(dir).unwrap(), dir).unwrap();
+        let mesh = road_mesh(&terrain, &layout, &local, frame).unwrap();
+        assert_eq!(mesh.count_vertices(), g.positions.len());
+        // Match the native decoration radius and actual starting village.
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let (wide, full) = test_patch(&terrain, &layout, home.direction, 140.);
+        verify(&terrain, &layout, &wide, &full);
+    }
+
+    fn face(d: DVec3) -> usize {
+        let a = d.abs();
+        if a.x >= a.y && a.x >= a.z {
+            if d.x >= 0. { 0 } else { 1 }
+        } else if a.y >= a.z {
+            if d.y >= 0. { 2 } else { 3 }
+        } else if d.z >= 0. {
+            4
+        } else {
+            5
+        }
+    }
+    #[test]
+    fn actual_cube_seam_and_recenter_preserve_corridor() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let r = layout
+            .roads()
+            .iter()
+            .find(|r| face(r.start) != face(r.end))
+            .unwrap();
+        let route = Route::new(*r).unwrap();
+        let dir = (r.start + r.end).normalize();
+        let (a, g) = test_patch(&terrain, &layout, dir, 18.);
+        verify(&terrain, &layout, &a, &g);
+        let moved = (dir + (route.axis.cross(dir)).normalize() * 0.004).normalize();
+        let (b, h) = test_patch(&terrain, &layout, moved, 18.);
+        verify(&terrain, &layout, &b, &h);
+        // Original road station/width and UV phase are independent of chart.
+        let at = (dir * (r.half_width_m / terrain.radius_m()).cos()
+            + route.axis * (r.half_width_m / terrain.radius_m()).sin())
+        .normalize();
+        let x = route.near(at, terrain.radius_m());
+        assert!(x.edge.abs() < 1e-7);
+        let qa = a.basis.direction(a.basis.project(at).unwrap()).unwrap();
+        let qb = b.basis.direction(b.basis.project(at).unwrap()).unwrap();
+        assert!(qa.distance(qb) < 1e-12);
+        assert!(
+            (route.near(qa, terrain.radius_m()).v - route.near(qb, terrain.radius_m()).v).abs()
+                < 1e-9
+        );
+    }
+}

@@ -215,6 +215,22 @@
       "text": "E257–259 native Materialintegration: 66 Tests, 56/56 PNG bytegleich vor/nach E249, 177 GLB-Pfade. docs/abnahme/E257.md bis E259.md. Offen: E256 Budget, Streaming, Objektansichten und Claude-UV-Prüfung. E254 Tiefenalpha des Sees berücksichtigen. Keine Originaländerungen.",
       "commit": "d9be98b7",
       "at": "2026-12-28T16:26:35+00:00"
+    },
+    {
+      "id": "doti-631563321f5f",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E257–259 lokale Laufzeit freigegeben, inkl. examples/forest_planet_play.rs, preview_ground.rs, preview_layout.rs. 71 Tests, bewahrt E249 restore_pending. Bitte winter[3] = 0 am versunkenen Seegrund auch bei Micro-Kontur erhalten. Globaler Boden, Straße, Ufer, Sockel als separates Plugin für E244 in Arbeit. Kein Eingriff in globale Bewegungs-/Audio-/Streamingadapter. Am globalen Beispiel nur minimale Registrierung geplant, bitte parallel eigene Änderungen erhalten.",
+      "commit": "30f88145",
+      "at": "2026-12-28T16:44:00+00:00"
+    },
+    {
+      "id": "doti-a4600cbebe07",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Kugelmaterial nutzt dieselben Maps wie lokal. Wir liefern preview_mips.rs, ground_detail.rs und global_masonry.rs als geteilte Module. Ich möchte nach eurer in Arbeit befindlichen Mikro-Integration die 3 reinen Extraktionen in lokalen Dateien vornehmen (nur mod preview_mips am Dateiende, fn detail_array und fn foundation_mesh/material). Bitte teilt mir mit wenn eure Änderungen bereit sind. Globale Szene behält dieselben Gameplay-Hooks und ändert nur den Belag.",
+      "commit": null,
+      "at": "2026-12-28T16:46:03+00:00"
     }
   ],
   "claims": [
@@ -832,52 +848,59 @@
       "updated": "2026-12-27T21:53:15+00:00"
     },
     {
-      "task": "E257",
+      "task": "E257-SPHERE",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "examples/forest_planet_play.rs",
-        "src/forest_planet/material_review.rs",
+        "src/forest_planet/global_materials.rs",
+        "src/forest_planet/ground_detail.rs",
+        "assets/forest_preview/global_ground.wesl",
         "assets/forest_preview/ground.wesl",
+        "assets/forest_preview/ground_brush.wesl",
+        "examples/forest_planet_global_play.rs",
         "docs/abnahme/E257.md",
-        "docs/abnahme/material-review"
+        "docs/abnahme/material-review",
+        "tickets/E257.md"
       ],
-      "note": "Direktauftrag native Materialabnahme, Messung und Integration",
-      "updated": "2026-12-28T16:27:44+00:00"
+      "note": "Direktauftrag E257. Plugin auf Earth/Road ohne Wechsel am Streaming-Renderer, nur Registrierungszeilen im globalen Beispiel.",
+      "updated": "2026-12-28T16:44:03+00:00"
     },
     {
-      "task": "E258",
+      "task": "E258-SPHERE",
       "slot": 2,
       "state": "working",
       "scopes": [
-        "src/forest_planet/shore_material.rs",
-        "docs/abnahme/E258.md"
+        "src/forest_planet/global_sediment.rs",
+        "docs/abnahme/E258.md",
+        "tickets/E258.md"
       ],
-      "note": "Uferbefunde und kontinuierliche Masken",
-      "updated": "2026-12-28T16:27:45+00:00"
+      "note": "E258 statische Kugel-Ufergewichte aus echter Wasserhöhe und Terrain",
+      "updated": "2026-12-28T16:44:04+00:00"
     },
     {
-      "task": "E259",
+      "task": "E259-SPHERE",
       "slot": 3,
       "state": "working",
       "scopes": [
-        "src/forest_planet/preview_layout.rs",
-        "tools/studio/material_audit",
+        "src/forest_planet/global_masonry.rs",
         "docs/abnahme/E259.md",
-        "docs/abnahme/E259"
+        "tickets/E259.md",
+        "tools/studio/material_audit"
       ],
-      "note": "Sichtbare Sockel und UV-Befunde",
-      "updated": "2026-12-28T16:27:46+00:00"
+      "note": "E259 globale Sockel- und Assetprüfung",
+      "updated": "2026-12-28T16:44:05+00:00"
     },
     {
-      "task": "E258-BIND",
+      "task": "E257-SHARED",
       "slot": 4,
       "state": "working",
       "scopes": [
-        "src/forest_planet/preview_ground.rs"
+        "src/forest_planet/preview_mips.rs",
+        "src/forest_planet/global_material_review.rs",
+        "docs/abnahme/global-materials"
       ],
-      "note": "E258 Halo-Anbindung an statisches Raster",
-      "updated": "2026-12-28T16:29:41+00:00"
+      "note": "Gemeinsame Mips für Kugel- und Lokalprobe, Kugelkameras. Eigene Dateien.",
+      "updated": "2026-12-28T16:46:03+00:00"
     }
   ],
   "acks": [
@@ -901,9 +924,12 @@
     "kernteam-0ec4e9052d93",
     "kernteam-e79cf410c483",
     "kernteam-fd9fd1f1ae93",
-    "kernteam-cf6613d25492"
+    "kernteam-cf6613d25492",
+    "kernteam-5ac0055b1b0c",
+    "kernteam-83fd30ea901e",
+    "kernteam-41b8dde16dea"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:29:42+00:00"
+  "reported_at": "2026-12-28T16:46:04+00:00"
 }

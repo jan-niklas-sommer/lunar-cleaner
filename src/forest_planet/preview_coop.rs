@@ -1,0 +1,1575 @@
+//! E249 local-only Forest preview session backend. Reuses the versioned Forest
+//! wire codec/replica; does not open or modify legacy transport, user saves,
+//! tunnels or external services. Native systems must supply *trusted* host-side
+//! visible contact/pose/equipment. Guest requests never set those.
+use super::{
+    preview_economy::ForestEconomy,
+    replica::{
+        AuthorizedThaw, CommandId, FrostGuest, FrostHost, GuestResult, HostResult, ReplicaDelta,
+        ReplicaError, ReplicaSnapshot, WorldIdentity,
+    },
+    thaw::FrostSurface,
+    transport::{self, GuestHeatIntent, GuestRequest, HostHeatGrant, HostPacket, SessionBinding},
+};
+use bevy::{math::DVec3, prelude::Resource};
+use std::{
+    fmt, io,
+    net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        mpsc::{self, Receiver, SyncSender, TryRecvError},
+    },
+    thread,
+    time::Duration,
+};
+use tungstenite::{Error as WsError, Message, WebSocket, protocol::WebSocketConfig};
+
+pub const HOST_PEER: u64 = 1;
+pub const GUEST_PEER: u64 = 2;
+const AUTH_MAGIC: [u8; 8] = *b"FSTJOIN1";
+const AUTH_BYTES: usize = 8 + 16 + 16;
+const QUEUE_MESSAGES: usize = 80; // one 64-packet replica recovery + control
+const QUEUE_BYTES: usize = transport::MAX_FOREST_WIRE_BYTES + (1 << 20);
+const MAX_POLL_EVENTS: usize = 12;
+const MAX_POLL_BYTES: usize = 4 << 20;
+const IO_TICK: Duration = Duration::from_millis(10);
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
+const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+// Server-state freshness and hint agreement are fail-closed protocol guards,
+// not heat strength, reach or economy balance parameters.
+const MAX_AIM_AGE_S: f64 = 0.35;
+const MAX_HINT_ERROR_M: f64 = 0.08;
+const TIME_EPS: f64 = 1e-10;
+
+fn unit(p: DVec3) -> bool {
+    p.is_finite() && (p.length_squared() - 1.0).abs() <= 1e-6
+}
+fn area_matches(a: f64, b: f64) -> bool {
+    a.is_finite()
+        && b.is_finite()
+        && a >= 0.0
+        && b >= 0.0
+        && (a - b).abs() <= (a.abs().max(b.abs()) * 2e-12).clamp(1e-10, 1e-4)
+}
+fn error(e: impl fmt::Display) -> String {
+    e.to_string()
+}
+fn replica_error(e: ReplicaError) -> String {
+    format!("Forest replica: {e:?}")
+}
+fn loopback(addr: SocketAddrV4) -> Result<(), String> {
+    if *addr.ip() != Ipv4Addr::LOCALHOST {
+        Err("Forest preview accepts only explicit 127.0.0.1 endpoints".into())
+    } else {
+        Ok(())
+    }
+}
+
+/// Private capability from the explicitly started local host. Do not log or
+/// put the token into public game UI/chat logs. It authenticates the local
+/// preview connection, not external network security or a real relay.
+#[derive(Clone, Copy)]
+pub struct JoinTicket {
+    pub address: SocketAddrV4,
+    pub world: WorldIdentity,
+    token: [u8; 16],
+}
+impl fmt::Debug for JoinTicket {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JoinTicket")
+            .field("address", &self.address)
+            .field("world", &self.world)
+            .field("token", &"<private>")
+            .finish()
+    }
+}
+impl JoinTicket {
+    pub fn from_hex(
+        address: SocketAddrV4,
+        world: WorldIdentity,
+        hex: &str,
+    ) -> Result<Self, String> {
+        loopback(address)?;
+        if address.port() == 0 {
+            return Err("Forest join endpoint needs an actual port".into());
+        }
+        SessionBinding::new(world, GUEST_PEER, 1).map_err(error)?;
+        if hex.len() != 32 || !hex.as_bytes().iter().all(u8::is_ascii_hexdigit) {
+            return Err("invalid private Forest join token".into());
+        }
+        let mut token = [0; 16];
+        for (i, byte) in token.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[2 * i..2 * i + 2], 16)
+                .map_err(|_| "invalid private Forest join token")?;
+        }
+        Ok(Self {
+            address,
+            world,
+            token,
+        })
+    }
+    pub fn token_hex(self) -> String {
+        self.token.iter().map(|b| format!("{b:02x}")).collect()
+    }
+    fn auth(self) -> Vec<u8> {
+        let mut b = Vec::with_capacity(AUTH_BYTES);
+        b.extend(AUTH_MAGIC);
+        b.extend(self.token);
+        b.extend(self.world.epoch.to_le_bytes());
+        b.extend(self.world.profile.to_le_bytes());
+        b
+    }
+    fn matches(self, bytes: &[u8]) -> bool {
+        let expected = self.auth();
+        bytes.len() == expected.len()
+            && bytes
+                .iter()
+                .zip(expected)
+                .fold(0u8, |acc, (a, b)| acc | (*a ^ b))
+                == 0
+    }
+}
+pub fn fresh_world(profile: u64) -> Result<WorldIdentity, String> {
+    if profile == 0 {
+        return Err("Forest world profile must be nonzero".into());
+    }
+    loop {
+        let mut raw = [0; 8];
+        getrandom::fill(&mut raw).map_err(error)?;
+        let epoch = u64::from_le_bytes(raw);
+        if epoch != 0 {
+            return Ok(WorldIdentity { epoch, profile });
+        }
+    }
+}
+
+/// Byte-accounted bounded queue. Dropping a frame (processed, disconnected or
+/// rejected) immediately releases its reservation. Worker queue overflow is a
+/// connection failure, never an invisible dropped paid delta.
+struct Budget {
+    used: AtomicUsize,
+}
+impl Budget {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            used: AtomicUsize::new(0),
+        })
+    }
+    fn reserve(self: &Arc<Self>, bytes: Vec<u8>) -> Result<Charged, String> {
+        let size = bytes.len();
+        self.used
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                n.checked_add(size).filter(|v| *v <= QUEUE_BYTES)
+            })
+            .map_err(|_| "Forest wire byte queue full")?;
+        Ok(Charged {
+            bytes,
+            budget: self.clone(),
+            size,
+        })
+    }
+}
+struct Charged {
+    bytes: Vec<u8>,
+    budget: Arc<Budget>,
+    size: usize,
+}
+impl Drop for Charged {
+    fn drop(&mut self) {
+        self.budget.used.fetch_sub(self.size, Ordering::AcqRel);
+    }
+}
+struct Outgoing {
+    connection: u64,
+    frame: Charged,
+}
+enum NetEvent {
+    Connected(u64),
+    Packet(u64, Charged),
+    Closed(u64, String),
+    Fault(String),
+}
+struct Link {
+    tx: SyncSender<Outgoing>,
+    rx: Mutex<Receiver<NetEvent>>,
+    outbound: Arc<Budget>,
+    stop: Arc<AtomicBool>,
+    disconnect: Arc<AtomicU64>,
+    running: Arc<AtomicBool>,
+}
+struct Worker {
+    tx: SyncSender<NetEvent>,
+    rx: Receiver<Outgoing>,
+    inbound: Arc<Budget>,
+    stop: Arc<AtomicBool>,
+    disconnect: Arc<AtomicU64>,
+    running: Arc<AtomicBool>,
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Release);
+    }
+}
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+fn link_pair() -> (Link, Worker) {
+    let (to_worker, from_main) = mpsc::sync_channel(QUEUE_MESSAGES);
+    let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
+    let stop = Arc::new(AtomicBool::new(false));
+    let disconnect = Arc::new(AtomicU64::new(0));
+    let running = Arc::new(AtomicBool::new(true));
+    (
+        Link {
+            tx: to_worker,
+            rx: Mutex::new(from_worker),
+            outbound: Budget::new(),
+            stop: stop.clone(),
+            disconnect: disconnect.clone(),
+            running: running.clone(),
+        },
+        Worker {
+            tx: to_main,
+            rx: from_main,
+            inbound: Budget::new(),
+            stop,
+            disconnect,
+            running,
+        },
+    )
+}
+impl Link {
+    fn send(&self, connection: u64, bytes: Vec<u8>) -> Result<(), String> {
+        let result = self.outbound.reserve(bytes).and_then(|frame| {
+            self.tx
+                .try_send(Outgoing { connection, frame })
+                .map_err(|_| "Forest outgoing queue unavailable/full".into())
+        });
+        if result.is_err() {
+            self.close(connection);
+        }
+        result
+    }
+    fn close(&self, connection: u64) {
+        self.disconnect.store(connection, Ordering::Release);
+    }
+    fn event(&self) -> Option<NetEvent> {
+        self.rx.lock().ok()?.try_recv().ok()
+    }
+    fn alive(&self) -> bool {
+        self.running.load(Ordering::Acquire)
+    }
+}
+impl Worker {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+    fn event(&self, event: NetEvent) -> Result<(), String> {
+        self.tx.try_send(event).map_err(|_| {
+            self.stop.store(true, Ordering::Release);
+            "Forest incoming event queue unavailable/full".into()
+        })
+    }
+}
+fn configure_stream(stream: &TcpStream, read: Duration, write: Duration) -> Result<(), String> {
+    stream.set_nonblocking(false).map_err(error)?;
+    stream.set_nodelay(true).map_err(error)?;
+    stream.set_read_timeout(Some(read)).map_err(error)?;
+    stream.set_write_timeout(Some(write)).map_err(error)
+}
+fn ws_config(max_recv: usize) -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(max_recv))
+        .max_frame_size(Some(max_recv))
+        .max_write_buffer_size(transport::MAX_FOREST_WIRE_BYTES + (1 << 20))
+}
+fn server_handshake(stream: TcpStream, ticket: JoinTicket) -> Result<WebSocket<TcpStream>, String> {
+    configure_stream(&stream, HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)?;
+    let mut ws =
+        tungstenite::accept_with_config(stream, Some(ws_config(transport::MAX_GUEST_WIRE_BYTES)))
+            .map_err(error)?;
+    match ws.read().map_err(error)? {
+        Message::Binary(bytes) if ticket.matches(&bytes) => {}
+        _ => return Err("Forest preview local capability/world rejected".into()),
+    }
+    configure_stream(ws.get_mut(), IO_TICK, WRITE_TIMEOUT)?;
+    Ok(ws)
+}
+fn client_handshake(ticket: JoinTicket) -> Result<WebSocket<TcpStream>, String> {
+    loopback(ticket.address)?;
+    let server = std::net::SocketAddr::V4(ticket.address);
+    let stream = TcpStream::connect_timeout(&server, HANDSHAKE_TIMEOUT).map_err(error)?;
+    configure_stream(&stream, HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)?;
+    let (mut ws, _) = tungstenite::client::client_with_config(
+        format!("ws://{server}/"),
+        stream,
+        Some(ws_config(transport::MAX_FOREST_WIRE_BYTES)),
+    )
+    .map_err(error)?;
+    ws.send(Message::Binary(ticket.auth().into()))
+        .map_err(error)?;
+    configure_stream(ws.get_mut(), IO_TICK, WRITE_TIMEOUT)?;
+    Ok(ws)
+}
+fn connection_loop(
+    worker: &Worker,
+    connection: u64,
+    mut ws: WebSocket<TcpStream>,
+    receive_limit: usize,
+) -> String {
+    while !worker.stopped() && worker.disconnect.load(Ordering::Acquire) != connection {
+        // Bounded write batch before each read. Stale queued frames are never
+        // delivered onto the next authenticated connection.
+        for _ in 0..8 {
+            match worker.rx.try_recv() {
+                Ok(mut outgoing) => {
+                    if outgoing.connection == connection {
+                        let bytes = std::mem::take(&mut outgoing.frame.bytes);
+                        if let Err(e) = ws.send(Message::Binary(bytes.into())) {
+                            return format!("Forest send: {e}");
+                        }
+                    }
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return "Forest preview stopped".into(),
+            }
+        }
+        match ws.read() {
+            Ok(Message::Binary(bytes)) => {
+                if bytes.len() > receive_limit {
+                    return "Forest receive message exceeds role limit".into();
+                }
+                let frame = match worker.inbound.reserve(bytes.to_vec()) {
+                    Ok(f) => f,
+                    Err(e) => return e,
+                };
+                if let Err(e) = worker.event(NetEvent::Packet(connection, frame)) {
+                    return e;
+                }
+            }
+            Ok(Message::Ping(_)) | Ok(Message::Pong(_)) => {
+                if let Err(e) = ws.flush() {
+                    return format!("Forest WS flush: {e}");
+                }
+            }
+            Ok(Message::Close(_)) => return "Forest peer closed connection".into(),
+            Ok(_) => return "Forest preview accepts binary packets only".into(),
+            Err(WsError::Io(e))
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                ) => {}
+            Err(e) => return format!("Forest disconnect: {e}"),
+        }
+    }
+    "Forest connection stopped".into()
+}
+fn spawn_host_socket(
+    address: SocketAddrV4,
+    world: WorldIdentity,
+) -> Result<(Link, JoinTicket), String> {
+    loopback(address)?;
+    SessionBinding::new(world, GUEST_PEER, 1).map_err(error)?;
+    let listener = TcpListener::bind(address).map_err(error)?;
+    listener.set_nonblocking(true).map_err(error)?;
+    let std::net::SocketAddr::V4(actual) = listener.local_addr().map_err(error)? else {
+        return Err("unexpected Forest bind address".into());
+    };
+    let mut token = [0; 16];
+    getrandom::fill(&mut token).map_err(error)?;
+    let ticket = JoinTicket {
+        address: actual,
+        world,
+        token,
+    };
+    let (link, worker) = link_pair();
+    thread::Builder::new()
+        .name("forest-preview-host-local".into())
+        .spawn(move || {
+            let mut generation = 0u64;
+            while !worker.stopped() {
+                match listener.accept() {
+                    Ok((stream, peer)) => {
+                        if !peer.ip().is_loopback() {
+                            continue;
+                        }
+                        let ws = match server_handshake(stream, ticket) {
+                            Ok(ws) => ws,
+                            Err(_) => continue,
+                        }; // never emit a claimed identity from unauthenticated bytes
+                        let Some(next) = generation.checked_add(1) else {
+                            let _ = worker.event(NetEvent::Fault(
+                                "Forest connection generation exhausted".into(),
+                            ));
+                            return;
+                        };
+                        generation = next;
+                        if worker.event(NetEvent::Connected(generation)).is_err() {
+                            return;
+                        }
+                        let reason = connection_loop(
+                            &worker,
+                            generation,
+                            ws,
+                            transport::MAX_GUEST_WIRE_BYTES,
+                        );
+                        if worker.event(NetEvent::Closed(generation, reason)).is_err() {
+                            return;
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::WouldBlock => thread::sleep(IO_TICK),
+                    Err(e) => {
+                        let _ = worker.event(NetEvent::Fault(format!("Forest accept: {e}")));
+                        return;
+                    }
+                }
+            }
+        })
+        .map_err(error)?;
+    Ok((link, ticket))
+}
+fn spawn_guest_socket(ticket: JoinTicket) -> Result<Link, String> {
+    loopback(ticket.address)?;
+    if ticket.address.port() == 0 {
+        return Err("Forest guest needs actual loopback port".into());
+    }
+    SessionBinding::new(ticket.world, GUEST_PEER, 1).map_err(error)?;
+    let (link, worker) = link_pair();
+    thread::Builder::new()
+        .name("forest-preview-guest-local".into())
+        .spawn(move || match client_handshake(ticket) {
+            Ok(ws) => {
+                if worker.event(NetEvent::Connected(1)).is_ok() {
+                    let reason = connection_loop(&worker, 1, ws, transport::MAX_FOREST_WIRE_BYTES);
+                    let _ = worker.event(NetEvent::Closed(1, reason));
+                }
+            }
+            Err(e) => {
+                let _ = worker.event(NetEvent::Fault(format!("Forest local join failed: {e}")));
+            }
+        })
+        .map_err(error)?;
+    Ok(link)
+}
+
+/// State supplied exclusively by the *host's* actual movement/visible
+/// first-contact logic. Local metres must share the same world frame. This
+/// adapter grants only ground frost contacts, not roof/tree local overlays.
+/// A guest wire direction is compared with this independently resolved contact.
+#[derive(Clone, Copy, Debug)]
+pub struct PeerAim {
+    pub eye_m: DVec3,
+    pub contact_m: DVec3,
+    pub ground_direction: DVec3,
+    pub visible_ground: bool,
+    pub tool_index: usize,
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HeatDenial {
+    NoTrustedContact,
+    StalePose,
+    NotVisibleGround,
+    InvalidPose,
+    UnownedTool,
+    OutOfReach,
+    WrongAim,
+    Cooldown,
+    InvalidLedger,
+}
+#[derive(Default)]
+struct Gate {
+    aim: Option<(PeerAim, f64)>,
+    ready_s: f64,
+}
+struct Grant {
+    heat: HostHeatGrant,
+    step_s: f64,
+    denial: Option<HeatDenial>,
+}
+fn gate_grant(
+    gate: &Gate,
+    now: f64,
+    world_radius: f64,
+    economy: &ForestEconomy,
+    hint: DVec3,
+) -> Grant {
+    let no = |denial| Grant {
+        heat: HostHeatGrant {
+            center: if unit(hint) { hint } else { DVec3::Y },
+            radius_m: 0.0,
+            budget_m2: 0.0,
+        },
+        step_s: 0.0,
+        denial: Some(denial),
+    };
+    let Some((aim, updated)) = gate.aim else {
+        return no(HeatDenial::NoTrustedContact);
+    };
+    if now - updated > MAX_AIM_AGE_S {
+        return no(HeatDenial::StalePose);
+    }
+    if !aim.visible_ground {
+        return no(HeatDenial::NotVisibleGround);
+    }
+    if !aim.eye_m.is_finite()
+        || !aim.contact_m.is_finite()
+        || !unit(aim.ground_direction)
+        || !unit(hint)
+    {
+        return no(HeatDenial::InvalidPose);
+    }
+    let Some((pulse, step)) = economy.server_pulse_profile(aim.tool_index) else {
+        return no(HeatDenial::UnownedTool);
+    };
+    let distance = aim.eye_m.distance(aim.contact_m);
+    if !distance.is_finite() || distance > f64::from(pulse.reach_m) + 1e-7 {
+        return no(HeatDenial::OutOfReach);
+    }
+    if hint.distance(aim.ground_direction) * world_radius > MAX_HINT_ERROR_M {
+        return no(HeatDenial::WrongAim);
+    }
+    if now + TIME_EPS < gate.ready_s {
+        return no(HeatDenial::Cooldown);
+    }
+    let (start, rate, _) = economy.persistence_terms();
+    if !(economy.area() + pulse.budget_m2).is_finite()
+        || !(start + (economy.area() + pulse.budget_m2) * rate).is_finite()
+    {
+        return no(HeatDenial::InvalidLedger);
+    }
+    Grant {
+        heat: HostHeatGrant {
+            center: aim.ground_direction,
+            radius_m: f64::from(pulse.radius_m),
+            budget_m2: pulse.budget_m2,
+        },
+        step_s: step,
+        denial: None,
+    }
+}
+// Freeze actual config identity for the running host, excluding legitimate
+// changes to ownership, selected tool, area and spending. Root must separately
+// match the saved WorldIdentity when restoring a joint frost/economy save.
+fn economy_profile(economy: &ForestEconomy) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut add = |bytes: &[u8]| {
+        for &b in bytes {
+            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    let (start, rate, _) = economy.persistence_terms();
+    add(&[u8::from(economy.sandbox())]);
+    add(&start.to_bits().to_le_bytes());
+    add(&rate.to_bits().to_le_bytes());
+    for t in economy.tools() {
+        add(t.id.as_bytes());
+        add(&[0]);
+        add(&t.price.to_bits().to_le_bytes());
+        add(&t.area_per_s.to_bits().to_le_bytes());
+        add(&t.reach_m.to_bits().to_le_bytes());
+        add(&t.pulse_s.to_bits().to_le_bytes());
+        add(&t.width_m.map(f32::to_bits).unwrap_or(0).to_le_bytes());
+        add(&[u8::from(t.supported)]);
+    }
+    h
+}
+
+#[derive(Debug)]
+pub struct HostAction {
+    /// None means local request denied before issuing a sequence. Guest
+    /// denials are accepted zero-area deltas to advance its command frontier.
+    pub delta: Option<Arc<ReplicaDelta>>,
+    pub credited_m2: f64,
+    pub denial: Option<HeatDenial>,
+    /// A transport failure never rolls back an already authoritative receipt.
+    pub send_failure: Option<String>,
+}
+#[derive(Debug)]
+pub enum HostEvent {
+    Connected(SessionBinding),
+    Disconnected(String),
+    Heat(HostAction),
+    Duplicate { accepted_through: u64 },
+    Error(String),
+}
+#[derive(Debug)]
+pub enum GuestEvent {
+    Ready(SessionBinding),
+    Delta { sequence: u64, area_m2: f64 },
+    Recovered { sequence: u64 },
+    Duplicate { sequence: u64 },
+    Acknowledged { accepted_through: u64 },
+    Disconnected(String),
+    Error(String),
+}
+
+#[derive(Resource)]
+pub struct PreviewCoopHost {
+    link: Link,
+    ticket: JoinTicket,
+    replica: FrostHost,
+    active: Option<(u64, SessionBinding)>,
+    local_session: u64,
+    local_sequence: u64,
+    last_guest_session: u64,
+    clock_s: f64,
+    local_gate: Gate,
+    guest_gate: Gate,
+    dead_reported: bool,
+    profile: u64,
+}
+impl PreviewCoopHost {
+    pub fn bind(
+        address: SocketAddrV4,
+        world: WorldIdentity,
+        surface: FrostSurface,
+        economy: &ForestEconomy,
+    ) -> Result<Self, String> {
+        let mut replica = FrostHost::new(world, surface).map_err(replica_error)?;
+        replica
+            .authorize_session(HOST_PEER, 1)
+            .map_err(replica_error)?;
+        Self::start(address, world, replica, 1, 0, economy, false)
+    }
+    /// Restore the persisted replica frontier from the *same* authority save
+    /// as the already-restored economy. Never combine with an older wallet.
+    /// New sessions on both peers, old epoch must NOT be reused for a new world.
+    pub fn restore(
+        address: SocketAddrV4,
+        snapshot: ReplicaSnapshot,
+        economy: &ForestEconomy,
+    ) -> Result<Self, String> {
+        let world = snapshot.world;
+        let local_session =
+            snapshot
+                .peers
+                .iter()
+                .find(|p| p.peer == HOST_PEER)
+                .map_or(Ok(1), |p| {
+                    p.session
+                        .checked_add(1)
+                        .ok_or("Forest host session exhausted")
+                })?;
+        let last_guest_session = snapshot
+            .peers
+            .iter()
+            .find(|p| p.peer == GUEST_PEER)
+            .map_or(0, |p| p.session);
+        let mut replica = FrostHost::restore(snapshot).map_err(replica_error)?;
+        replica
+            .authorize_session(HOST_PEER, local_session)
+            .map_err(replica_error)?;
+        Self::start(
+            address,
+            world,
+            replica,
+            local_session,
+            last_guest_session,
+            economy,
+            true,
+        )
+    }
+    fn start(
+        address: SocketAddrV4,
+        world: WorldIdentity,
+        replica: FrostHost,
+        local_session: u64,
+        last_guest_session: u64,
+        economy: &ForestEconomy,
+        restored: bool,
+    ) -> Result<Self, String> {
+        if !area_matches(replica.area_m2(), economy.area()) {
+            return Err("Forest host wallet is not the matching paid authority ledger".into());
+        }
+        let (link, ticket) = spawn_host_socket(address, world)?;
+        // Restore/restart cannot reset a pending cooldown early. Use maximum
+        // actual owned configured tool period, no hardcoded heat interval.
+        let ready = if restored {
+            economy
+                .tools()
+                .iter()
+                .enumerate()
+                .filter_map(|(i, _)| economy.server_pulse_profile(i).map(|(_, step)| step))
+                .fold(0.0_f64, f64::max)
+        } else {
+            0.0
+        };
+        Ok(Self {
+            link,
+            ticket,
+            replica,
+            active: None,
+            local_session,
+            local_sequence: 0,
+            last_guest_session,
+            clock_s: 0.0,
+            local_gate: Gate {
+                aim: None,
+                ready_s: ready,
+            },
+            guest_gate: Gate {
+                aim: None,
+                ready_s: ready,
+            },
+            dead_reported: false,
+            profile: economy_profile(economy),
+        })
+    }
+    pub fn join_ticket(&self) -> JoinTicket {
+        self.ticket
+    }
+    pub fn surface(&self) -> &FrostSurface {
+        self.replica.surface()
+    }
+    pub fn sequence(&self) -> u64 {
+        self.replica.sequence()
+    }
+    pub fn area_m2(&self) -> f64 {
+        self.replica.area_m2()
+    }
+    pub fn snapshot(&self) -> ReplicaSnapshot {
+        self.replica.snapshot()
+    }
+    pub fn active_binding(&self) -> Option<SessionBinding> {
+        self.active.map(|(_, b)| b)
+    }
+    pub fn set_peer_aim(&mut self, peer: u64, aim: Option<PeerAim>) -> Result<(), String> {
+        let gate = match peer {
+            HOST_PEER => &mut self.local_gate,
+            GUEST_PEER => &mut self.guest_gate,
+            _ => return Err("unknown Forest preview peer".into()),
+        };
+        // Caller updates this from authoritative simulation. Every accepted
+        // connection clears old guest pose to prevent stale remote authority.
+        gate.aim = aim.map(|a| (a, self.clock_s));
+        Ok(())
+    }
+    fn close_current(&mut self) {
+        if let Some((id, _)) = self.active.take() {
+            self.link.close(id);
+        }
+        self.guest_gate.aim = None;
+    }
+    fn send_active(&mut self, packet: &HostPacket) -> Result<(), String> {
+        let Some((id, binding)) = self.active else {
+            return Ok(());
+        };
+        let result = transport::encode_host(binding, packet)
+            .map_err(error)
+            .and_then(|bytes| self.link.send(id, bytes));
+        if result.is_err() {
+            self.close_current();
+        }
+        result
+    }
+    fn assert_ledger(&self, economy: &ForestEconomy) -> Result<(), String> {
+        if self.profile != economy_profile(economy) {
+            return Err("Forest host economy profile/mode changed during session".into());
+        }
+        if area_matches(self.replica.area_m2(), economy.area()) {
+            Ok(())
+        } else {
+            Err("Forest host economy/frost ledger diverged; independent heat or wrong wallet must not be mixed".into())
+        }
+    }
+    fn finish_accepted(
+        &mut self,
+        delta: Arc<ReplicaDelta>,
+        receipt: Option<super::replica::AreaReceipt>,
+        grant: &Grant,
+        economy: &mut ForestEconomy,
+        peer: u64,
+    ) -> Result<HostAction, String> {
+        let area = receipt.map_or(0.0, |r| r.into_area_m2());
+        economy.record_area(area); // the single payout point; no snapshots/replay/ACK ever call this
+        if grant.denial.is_none() {
+            let gate = if peer == HOST_PEER {
+                &mut self.local_gate
+            } else {
+                &mut self.guest_gate
+            };
+            gate.ready_s = self.clock_s + grant.step_s;
+        }
+        self.assert_ledger(economy)?;
+        let send_failure = self.send_active(&HostPacket::Delta((*delta).clone())).err();
+        Ok(HostAction {
+            delta: Some(delta),
+            credited_m2: area,
+            denial: grant.denial,
+            send_failure,
+        })
+    }
+    pub fn submit_local(
+        &mut self,
+        economy: &mut ForestEconomy,
+        hint: DVec3,
+    ) -> Result<HostAction, String> {
+        self.assert_ledger(economy)?;
+        let grant = gate_grant(
+            &self.local_gate,
+            self.clock_s,
+            self.replica.surface().radius_m(),
+            economy,
+            hint,
+        );
+        if grant.denial.is_some() {
+            return Ok(HostAction {
+                delta: None,
+                credited_m2: 0.0,
+                denial: grant.denial,
+                send_failure: None,
+            });
+        }
+        let sequence = self
+            .local_sequence
+            .checked_add(1)
+            .ok_or("Forest host command exhausted")?;
+        let command = AuthorizedThaw {
+            world: self.ticket.world,
+            id: CommandId {
+                peer: HOST_PEER,
+                session: self.local_session,
+                sequence,
+            },
+            center: grant.heat.center,
+            radius_m: grant.heat.radius_m,
+            budget_m2: grant.heat.budget_m2,
+        };
+        let HostResult::Accepted { delta, receipt } =
+            self.replica.apply(command).map_err(replica_error)?
+        else {
+            return Err("Forest local command unexpectedly duplicated".into());
+        };
+        self.local_sequence = sequence;
+        self.finish_accepted(delta, receipt, &grant, economy, HOST_PEER)
+    }
+    fn connected(&mut self, id: u64) -> Result<SessionBinding, String> {
+        if let Some((old, _)) = self.active.take() {
+            self.link.close(old);
+        }
+        let session = self
+            .last_guest_session
+            .checked_add(1)
+            .ok_or("Forest guest session exhausted")?;
+        self.replica
+            .authorize_session(GUEST_PEER, session)
+            .map_err(replica_error)?;
+        self.last_guest_session = session;
+        let binding = SessionBinding::new(self.ticket.world, GUEST_PEER, session).map_err(error)?;
+        self.active = Some((id, binding));
+        self.guest_gate.aim = None;
+        let packet = transport::welcome_packet(&self.replica, binding).map_err(error)?;
+        self.send_active(&packet)?;
+        Ok(binding)
+    }
+    fn incoming(
+        &mut self,
+        id: u64,
+        bytes: &[u8],
+        economy: &mut ForestEconomy,
+    ) -> Result<Option<HostEvent>, String> {
+        let Some((active, binding)) = self.active else {
+            return Ok(None);
+        };
+        if id != active {
+            return Ok(None);
+        }
+        let request = transport::decode_guest(binding, bytes).map_err(error)?;
+        match *request.request() {
+            GuestRequest::Resume { after_sequence } => {
+                let packets = transport::recovery_packets(&self.replica, binding, after_sequence)
+                    .map_err(error)?;
+                for packet in packets {
+                    self.send_active(&packet)?;
+                }
+                Ok(None)
+            }
+            GuestRequest::Heat(GuestHeatIntent {
+                target_direction, ..
+            }) => {
+                self.assert_ledger(economy)?;
+                let grant = gate_grant(
+                    &self.guest_gate,
+                    self.clock_s,
+                    self.replica.surface().radius_m(),
+                    economy,
+                    DVec3::from_array(target_direction),
+                );
+                // The verified request only gets the host-calculated values.
+                let command = request
+                    .authorize_heat(|_, _| Ok(grant.heat))
+                    .map_err(error)?;
+                match self.replica.apply(command).map_err(replica_error)? {
+                    HostResult::Accepted { delta, receipt } => Ok(Some(HostEvent::Heat(
+                        self.finish_accepted(delta, receipt, &grant, economy, GUEST_PEER)?,
+                    ))),
+                    HostResult::Duplicate { accepted_through } => {
+                        let packet = HostPacket::Ack {
+                            accepted_through,
+                            host_sequence: self.replica.sequence(),
+                        };
+                        self.send_active(&packet)?;
+                        Ok(Some(HostEvent::Duplicate { accepted_through }))
+                    }
+                }
+            }
+        }
+    }
+    /// Main/Bevy update. No socket wait or blocking send. Limits frame count
+    /// and bytes per tick (one large bounded snapshot/recovery is indivisible
+    /// until streaming is implemented). Server time is trusted local dt only.
+    pub fn poll(&mut self, dt_s: f64, economy: &mut ForestEconomy) -> Vec<HostEvent> {
+        let mut events = Vec::new();
+        if !dt_s.is_finite() || dt_s < 0.0 || !(self.clock_s + dt_s).is_finite() {
+            events.push(HostEvent::Error("invalid Forest server time".into()));
+            return events;
+        }
+        self.clock_s += dt_s;
+        if let Err(e) = self.assert_ledger(economy) {
+            self.close_current();
+            events.push(HostEvent::Error(e));
+            return events;
+        }
+        let mut bytes = 0;
+        let mut drained = false;
+        for _ in 0..MAX_POLL_EVENTS {
+            let Some(event) = self.link.event() else {
+                drained = true;
+                break;
+            };
+            match event {
+                NetEvent::Connected(id) => match self.connected(id) {
+                    Ok(b) => events.push(HostEvent::Connected(b)),
+                    Err(e) => {
+                        self.link.close(id);
+                        self.active = None;
+                        events.push(HostEvent::Error(e));
+                    }
+                },
+                NetEvent::Packet(id, frame) => {
+                    bytes += frame.size;
+                    match self.incoming(id, &frame.bytes, economy) {
+                        Ok(Some(event)) => events.push(event),
+                        Ok(None) => {}
+                        Err(e) => {
+                            self.close_current();
+                            events.push(HostEvent::Error(e));
+                        }
+                    }
+                }
+                NetEvent::Closed(id, reason) => {
+                    if self.active.is_some_and(|(active, _)| active == id) {
+                        self.active = None;
+                        self.guest_gate.aim = None;
+                        events.push(HostEvent::Disconnected(reason));
+                    }
+                }
+                NetEvent::Fault(reason) => {
+                    self.close_current();
+                    events.push(HostEvent::Error(reason));
+                }
+            }
+            if bytes >= MAX_POLL_BYTES {
+                break;
+            }
+        }
+        if drained && !self.link.alive() && !self.dead_reported {
+            self.dead_reported = true;
+            self.close_current();
+            events.push(HostEvent::Error("Forest local host worker stopped".into()));
+        }
+        events
+    }
+}
+
+#[derive(Resource)]
+pub struct PreviewCoopGuest {
+    link: Link,
+    ticket: JoinTicket,
+    binding: Option<SessionBinding>,
+    replica: Option<FrostGuest>,
+    last_session: u64,
+    next_sequence: u64,
+    last_heat: Option<GuestRequest>,
+    recovering: bool,
+    dead_reported: bool,
+    explicitly_disconnected: bool,
+}
+impl PreviewCoopGuest {
+    pub fn connect(ticket: JoinTicket) -> Result<Self, String> {
+        Ok(Self {
+            link: spawn_guest_socket(ticket)?,
+            ticket,
+            binding: None,
+            replica: None,
+            last_session: 0,
+            next_sequence: 1,
+            last_heat: None,
+            recovering: false,
+            dead_reported: false,
+            explicitly_disconnected: false,
+        })
+    }
+    pub fn reconnect(&mut self, ticket: JoinTicket) -> Result<(), String> {
+        if ticket.world != self.ticket.world {
+            return Err("Forest reconnect must keep exact world epoch/profile; create a new guest for another world".into());
+        }
+        let link = spawn_guest_socket(ticket)?;
+        self.link.stop.store(true, Ordering::Release);
+        self.link = link;
+        self.ticket = ticket;
+        self.binding = None;
+        self.next_sequence = 1;
+        self.last_heat = None;
+        self.recovering = false;
+        self.dead_reported = false;
+        self.explicitly_disconnected = false;
+        Ok(())
+    }
+    pub fn disconnect(&mut self) {
+        self.explicitly_disconnected = true;
+        self.link.stop.store(true, Ordering::Release);
+        self.binding = None;
+        self.last_heat = None;
+        self.recovering = false;
+    }
+    pub fn binding(&self) -> Option<SessionBinding> {
+        self.binding
+    }
+    pub fn surface(&self) -> Option<&FrostSurface> {
+        self.replica.as_ref().map(FrostGuest::surface)
+    }
+    pub fn sequence(&self) -> Option<u64> {
+        self.replica.as_ref().map(FrostGuest::sequence)
+    }
+    pub fn area_m2(&self) -> Option<f64> {
+        self.replica.as_ref().map(FrostGuest::area_m2)
+    }
+    fn send(&self, request: &GuestRequest) -> Result<(), String> {
+        let binding = self
+            .binding
+            .ok_or("Forest guest has not received trusted Welcome")?;
+        let bytes = transport::encode_guest(binding, request).map_err(error)?;
+        self.link.send(1, bytes)
+    }
+    pub fn send_heat(&mut self, direction: DVec3) -> Result<u64, String> {
+        if self.recovering {
+            return Err("Forest guest is recovering authoritative state".into());
+        }
+        let sequence = self.next_sequence;
+        let next = sequence
+            .checked_add(1)
+            .ok_or("Forest guest command sequence exhausted")?;
+        let request = GuestRequest::Heat(GuestHeatIntent {
+            sequence,
+            target_direction: direction.to_array(),
+        });
+        self.send(&request)?;
+        self.next_sequence = next;
+        self.last_heat = Some(request);
+        Ok(sequence)
+    }
+    /// Retries the same immutable heat command ID. Does not advance a frontier
+    /// or invent a new budget; authoritative ACK/dedupe handles lost response.
+    pub fn retry_last_heat(&self) -> Result<(), String> {
+        self.send(
+            self.last_heat
+                .as_ref()
+                .ok_or("no Forest heat request in this session")?,
+        )
+    }
+    pub fn request_resume(&mut self) -> Result<(), String> {
+        if self.recovering {
+            return Ok(());
+        }
+        let after_sequence = self
+            .sequence()
+            .ok_or("Forest guest has no authoritative replica")?;
+        self.send(&GuestRequest::Resume { after_sequence })?;
+        self.recovering = true;
+        Ok(())
+    }
+    fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
+        let Some(binding) = self.binding else {
+            let (binding, snapshot) =
+                transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
+            if binding.peer != GUEST_PEER || binding.session <= self.last_session {
+                return Err("Forest welcome assigned stale/unexpected session".into());
+            }
+            if let Some(replica) = self.replica.as_mut() {
+                replica.resync(snapshot).map_err(replica_error)?;
+            } else {
+                self.replica = Some(FrostGuest::join(snapshot).map_err(replica_error)?);
+            }
+            self.binding = Some(binding);
+            self.last_session = binding.session;
+            self.next_sequence = 1;
+            self.last_heat = None;
+            self.recovering = false;
+            return Ok(Some(GuestEvent::Ready(binding)));
+        };
+        match transport::decode_host(binding, bytes).map_err(error)? {
+            HostPacket::Welcome(_) => Err("unexpected repeated Forest welcome".into()),
+            HostPacket::Snapshot(snapshot) => {
+                let replica = self.replica.as_mut().unwrap();
+                replica.resync(snapshot).map_err(replica_error)?;
+                Ok(Some(GuestEvent::Recovered {
+                    sequence: replica.sequence(),
+                }))
+            }
+            HostPacket::Delta(delta) => {
+                let replica = self.replica.as_mut().unwrap();
+                match replica.apply(&delta) {
+                    Ok(GuestResult::Applied) => Ok(Some(GuestEvent::Delta {
+                        sequence: replica.sequence(),
+                        area_m2: replica.area_m2(),
+                    })),
+                    Ok(GuestResult::Duplicate) => Ok(Some(GuestEvent::Duplicate {
+                        sequence: delta.sequence,
+                    })),
+                    Err(ReplicaError::DeltaGap { .. }) => {
+                        self.request_resume()?;
+                        Ok(None)
+                    }
+                    Err(e) => Err(replica_error(e)),
+                }
+            }
+            HostPacket::Ack {
+                accepted_through, ..
+            } => {
+                if accepted_through >= self.next_sequence {
+                    return Err(
+                        "Forest acknowledgement exceeds locally sent command sequence".into(),
+                    );
+                }
+                Ok(Some(GuestEvent::Acknowledged { accepted_through }))
+            }
+            HostPacket::ReplayComplete { host_sequence } => {
+                self.recovering = false;
+                let seq = self.sequence().unwrap();
+                if seq < host_sequence {
+                    self.request_resume()?;
+                    Ok(None)
+                } else {
+                    Ok(Some(GuestEvent::Recovered { sequence: seq }))
+                }
+            }
+        }
+    }
+    /// Nonblocking bounded network poll, no guest-side heat/money authority.
+    pub fn poll(&mut self) -> Vec<GuestEvent> {
+        // Explicit disconnect/rejoin never decodes queued frames from the old session.
+        if self.explicitly_disconnected {
+            return Vec::new();
+        }
+        let mut events = Vec::new();
+        let mut bytes = 0;
+        let mut drained = false;
+        for _ in 0..MAX_POLL_EVENTS {
+            let Some(event) = self.link.event() else {
+                drained = true;
+                break;
+            };
+            match event {
+                NetEvent::Connected(_) => {} // no authority until authenticated Welcome parsed
+                NetEvent::Packet(_, frame) => {
+                    bytes += frame.size;
+                    match self.incoming(&frame.bytes) {
+                        Ok(Some(e)) => events.push(e),
+                        Ok(None) => {}
+                        Err(e) => {
+                            self.disconnect();
+                            events.push(GuestEvent::Error(e));
+                            break;
+                        }
+                    }
+                }
+                NetEvent::Closed(_, reason) => {
+                    self.dead_reported = true;
+                    self.binding = None;
+                    self.recovering = false;
+                    self.last_heat = None;
+                    events.push(GuestEvent::Disconnected(reason));
+                }
+                NetEvent::Fault(reason) => {
+                    self.dead_reported = true;
+                    self.binding = None;
+                    self.recovering = false;
+                    events.push(GuestEvent::Error(reason));
+                }
+            }
+            if bytes >= MAX_POLL_BYTES {
+                break;
+            }
+        }
+        if drained && !self.link.alive() && !self.dead_reported {
+            self.dead_reported = true;
+            self.binding = None;
+            self.recovering = false;
+            events.push(GuestEvent::Disconnected(
+                "Forest local guest worker stopped".into(),
+            ));
+        }
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::thaw::FINE_FACE_RESOLUTION;
+    use super::*;
+    use std::{
+        fs,
+        path::PathBuf,
+        process::Command,
+        sync::atomic::{AtomicU64, Ordering},
+        time::Instant,
+    };
+    static UNIQUE: AtomicU64 = AtomicU64::new(0);
+    struct TempBalance(PathBuf);
+    impl TempBalance {
+        fn new() -> Self {
+            let folder = std::env::temp_dir().join(format!(
+                "forest-coop-balance-{}-{}",
+                std::process::id(),
+                UNIQUE.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&folder).unwrap();
+            let output = Command::new("git")
+                .args([
+                    "-C",
+                    env!("CARGO_MANIFEST_DIR"),
+                    "show",
+                    "HEAD:assets/balancing.toml",
+                ])
+                .output()
+                .unwrap();
+            assert!(output.status.success());
+            fs::write(folder.join("balancing.toml"), output.stdout).unwrap();
+            Self(folder)
+        }
+    }
+    impl Drop for TempBalance {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(self.0.join("balancing.toml"));
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+    fn aim(direction: DVec3, reach: f64, index: usize) -> PeerAim {
+        PeerAim {
+            eye_m: DVec3::new(0.0, reach, 0.0),
+            contact_m: DVec3::ZERO,
+            ground_direction: direction,
+            visible_ground: true,
+            tool_index: index,
+        }
+    }
+    fn world() -> WorldIdentity {
+        WorldIdentity {
+            epoch: 7,
+            profile: 42,
+        }
+    }
+    fn host(balance: &ForestEconomy) -> PreviewCoopHost {
+        PreviewCoopHost::bind(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world(),
+            FrostSurface::new(2000.0, FINE_FACE_RESOLUTION).unwrap(),
+            balance,
+        )
+        .unwrap()
+    }
+    fn pump(
+        host: &mut PreviewCoopHost,
+        guest: &mut PreviewCoopGuest,
+        economy: &mut ForestEconomy,
+        mut done: impl FnMut(&PreviewCoopHost, &PreviewCoopGuest, &[HostEvent], &[GuestEvent]) -> bool,
+    ) {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let h = host.poll(0.0, economy);
+            let g = guest.poll();
+            assert!(
+                !h.iter().any(|e| matches!(e, HostEvent::Error(_))),
+                "host events {h:?}"
+            );
+            assert!(
+                !g.iter().any(|e| matches!(e, GuestEvent::Error(_))),
+                "guest events {g:?}"
+            );
+            if done(host, guest, &h, &g) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "Forest local preview poll timed out: host={:?} guest={:?} h={h:?} g={g:?}",
+                host.active_binding(),
+                guest.binding()
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+    #[test]
+    fn real_host_guest_sessions_use_trusted_contact_profile_cadence_and_receipts() {
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, false).unwrap();
+        let mut host = host(&money);
+        let ticket = host.join_ticket();
+        let mut guest = PreviewCoopGuest::connect(ticket).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.binding().is_some()
+        });
+        let first = guest.binding().unwrap();
+        assert_eq!(first.session, 1);
+        // No independently tracked server pose/contact yet: accepted zero, even
+        // a valid wire aim may not create authority by itself.
+        guest.send_heat(DVec3::X).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 1 && g.sequence() == Some(1)
+        });
+        assert_eq!(money.area(), 0.0);
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::X, 0.7, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::X).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 2 && g.sequence() == Some(2)
+        });
+        assert_eq!(money.area(), 0.0);
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::X, 0.4, 1)))
+            .unwrap();
+        guest.send_heat(DVec3::X).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 3 && g.sequence() == Some(3)
+        });
+        assert_eq!(money.area(), 0.0); // unowned server equipment denied
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::X, 0.4, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::Y).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 4 && g.sequence() == Some(4)
+        });
+        assert_eq!(money.area(), 0.0); // wrong aim
+        guest.send_heat(DVec3::X).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 5 && g.sequence() == Some(5)
+        });
+        let paid = money.area();
+        assert!((0.0099..=0.01).contains(&paid));
+        // Same immutable command retry produces explicit ACK and no new ledger.
+        guest.retry_last_heat().unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, _, _, g| {
+            g.iter().any(|e| {
+                matches!(
+                    e,
+                    GuestEvent::Acknowledged {
+                        accepted_through: 5
+                    }
+                )
+            })
+        });
+        assert_eq!(money.area(), paid);
+        assert_eq!(host.sequence(), 5);
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::Y, 0.4, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::Y).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 6 && g.sequence() == Some(6)
+        });
+        assert_eq!(money.area(), paid); // rapid new ID denied by server clock
+        // Host's independently authorized tool is another player cadence.
+        host.set_peer_aim(HOST_PEER, Some(aim(DVec3::Z, 0.4, 0)))
+            .unwrap();
+        let local = host.submit_local(&mut money, DVec3::Z).unwrap();
+        assert!((0.0099..=0.01).contains(&local.credited_m2));
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 7 && g.sequence() == Some(7)
+        });
+        let total = money.area();
+        assert_eq!(
+            guest.surface().unwrap().snapshot(),
+            host.surface().snapshot()
+        );
+        guest.disconnect();
+        pump(&mut host, &mut guest, &mut money, |h, _, _, _| {
+            h.active_binding().is_none()
+        });
+        guest.reconnect(ticket).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.active_binding().is_some_and(|x| x.session == 2)
+                && g.binding().is_some_and(|x| x.session == 2)
+        });
+        assert_eq!(guest.sequence(), Some(7));
+        assert_eq!(guest.area_m2(), Some(total));
+        // Fresh socket/session doesn't reset the existing peer cooldown.
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::Y, 0.4, 0)))
+            .unwrap();
+        assert_eq!(guest.send_heat(DVec3::Y).unwrap(), 1);
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 8 && g.sequence() == Some(8)
+        });
+        assert_eq!(money.area(), total);
+        host.poll(1.0, &mut money);
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::Y, 0.4, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::Y).unwrap();
+        pump(&mut host, &mut guest, &mut money, |h, g, _, _| {
+            h.sequence() == 9 && g.sequence() == Some(9)
+        });
+        assert!((0.0099..=0.01).contains(&(money.area() - total)));
+        assert_eq!(money.area().to_bits(), host.area_m2().to_bits());
+        assert_eq!(Some(host.area_m2()), guest.area_m2());
+        assert_eq!(
+            guest.surface().unwrap().snapshot(),
+            host.surface().snapshot()
+        );
+        guest.request_resume().unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, _, _, g| {
+            g.iter()
+                .any(|e| matches!(e, GuestEvent::Recovered { sequence: 9 }))
+        });
+        assert_eq!(money.area(), host.area_m2());
+        println!(
+            "FOREST_PREVIEW_COOP sessions=2 seq={} paid_m2={:.9} duplicate=0 wrong_reach=0 wrong_aim=0 unowned=0 cooldown=0",
+            host.sequence(),
+            money.area()
+        );
+    }
+    #[test]
+    fn upgraded_profile_limits_server_interval_stale_pose_and_queue_bytes() {
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, true).unwrap();
+        let mut host = host(&money);
+        assert_eq!(money.purchase(2), Ok(true)); // actual staged Feuerzeug, sandbox free
+        let (pulse, step) = money.server_pulse_profile(2).unwrap();
+        host.set_peer_aim(HOST_PEER, Some(aim(DVec3::X, 0.7, 2)))
+            .unwrap();
+        let first = host.submit_local(&mut money, DVec3::X).unwrap();
+        assert!(first.credited_m2 > 0.0 && first.credited_m2 <= pulse.budget_m2);
+        host.set_peer_aim(HOST_PEER, Some(aim(DVec3::Y, 0.7, 2)))
+            .unwrap();
+        assert_eq!(
+            host.submit_local(&mut money, DVec3::Y).unwrap().denial,
+            Some(HeatDenial::Cooldown)
+        );
+        host.poll(step - 0.001, &mut money);
+        assert_eq!(
+            host.submit_local(&mut money, DVec3::Y).unwrap().denial,
+            Some(HeatDenial::Cooldown)
+        );
+        host.poll(0.001, &mut money);
+        let second = host.submit_local(&mut money, DVec3::Y).unwrap();
+        assert!(second.credited_m2 > 0.0 && second.credited_m2 <= pulse.budget_m2);
+        host.poll(MAX_AIM_AGE_S + 0.01, &mut money);
+        assert_eq!(
+            host.submit_local(&mut money, DVec3::Y).unwrap().denial,
+            Some(HeatDenial::StalePose)
+        );
+        let mut blocked = aim(DVec3::Z, 0.2, 2);
+        blocked.visible_ground = false;
+        host.set_peer_aim(HOST_PEER, Some(blocked)).unwrap();
+        assert_eq!(
+            host.submit_local(&mut money, DVec3::Z).unwrap().denial,
+            Some(HeatDenial::NotVisibleGround)
+        );
+        assert_eq!(host.area_m2().to_bits(), money.area().to_bits());
+        let budget = Arc::new(Budget {
+            used: AtomicUsize::new(QUEUE_BYTES - 4),
+        });
+        assert!(budget.reserve(vec![0; 5]).is_err());
+        let frame = budget.reserve(vec![0; 4]).unwrap();
+        assert_eq!(budget.used.load(Ordering::Acquire), QUEUE_BYTES);
+        drop(frame);
+        assert_eq!(budget.used.load(Ordering::Acquire), QUEUE_BYTES - 4);
+        println!(
+            "FOREST_PREVIEW_COOP_UPGRADE configured_step_s={step} budget_m2={} paid_m2={}",
+            pulse.budget_m2,
+            money.area()
+        );
+    }
+    #[test]
+    fn private_ticket_and_same_world_restore_guard() {
+        let assets = TempBalance::new();
+        let mut money = ForestEconomy::load(&assets.0, true).unwrap();
+        assert!(
+            PreviewCoopHost::bind(
+                SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0),
+                world(),
+                FrostSurface::new(2000.0, FINE_FACE_RESOLUTION).unwrap(),
+                &money
+            )
+            .is_err()
+        );
+        let mut host = host(&money);
+        let ticket = host.join_ticket();
+        let hex = ticket.token_hex();
+        assert_eq!(hex.len(), 32);
+        assert!(!format!("{ticket:?}").contains(&hex));
+        let wrong = JoinTicket::from_hex(ticket.address, ticket.world, &"00".repeat(16)).unwrap();
+        let mut unauth = PreviewCoopGuest::connect(wrong).unwrap();
+        let end = Instant::now() + Duration::from_secs(5);
+        while unauth.link.alive() && Instant::now() < end {
+            host.poll(0.0, &mut money);
+            unauth.poll();
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(host.active_binding().is_none() && unauth.binding().is_none());
+        let mut guest = PreviewCoopGuest::connect(ticket).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.binding().is_some()
+        });
+        host.set_peer_aim(GUEST_PEER, Some(aim(DVec3::X, 0.3, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::X).unwrap();
+        pump(&mut host, &mut guest, &mut money, |_, g, _, _| {
+            g.sequence() == Some(1)
+        });
+        let snapshot = host.snapshot();
+        let paid = money.area();
+        guest.disconnect();
+        drop(host);
+        let wrong_wallet = ForestEconomy::load(&assets.0, true).unwrap();
+        assert!(
+            PreviewCoopHost::restore(
+                SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+                snapshot.clone(),
+                &wrong_wallet
+            )
+            .is_err()
+        );
+        let mut restored =
+            PreviewCoopHost::restore(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0), snapshot, &money)
+                .unwrap();
+        let new_ticket = restored.join_ticket();
+        guest.reconnect(new_ticket).unwrap();
+        pump(&mut restored, &mut guest, &mut money, |h, g, _, _| {
+            h.active_binding().is_some_and(|x| x.session == 2)
+                && g.binding().is_some_and(|x| x.session == 2)
+        });
+        assert_eq!(guest.area_m2(), Some(paid));
+        restored
+            .set_peer_aim(GUEST_PEER, Some(aim(DVec3::Y, 0.3, 0)))
+            .unwrap();
+        guest.send_heat(DVec3::Y).unwrap();
+        pump(&mut restored, &mut guest, &mut money, |_, g, _, _| {
+            g.sequence() == Some(2)
+        });
+        assert_eq!(money.area(), paid); // restarted cooldown is conservatively locked
+        assert!(
+            guest
+                .reconnect(JoinTicket {
+                    world: WorldIdentity {
+                        epoch: 99,
+                        profile: 42
+                    },
+                    ..new_ticket
+                })
+                .is_err()
+        );
+        println!(
+            "FOREST_PREVIEW_COOP_RESTORE old_session=1 new_session=2 area_unchanged={paid:.9} invalid_token_rejected=true"
+        );
+    }
+}

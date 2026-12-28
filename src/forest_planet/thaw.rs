@@ -93,6 +93,47 @@ pub struct ThawDelta {
     pub changed_cells: u64,
     pub changed_tiles: Vec<FrostTileSnapshot>,
 }
+/// Host-local witness of old scalar values for exactly the tiles changed by one
+/// operation. Omitted prior tile state means entirely frozen, not unknown.
+/// No serialization: the existing ThawDelta remains the replication contract.
+#[derive(Clone, Debug)]
+pub struct BeforeTiles {
+    face_resolution: u32,
+    tiles: BTreeMap<FrostTileKey, Option<FrostTileState>>,
+}
+impl BeforeTiles {
+    fn new(face_resolution: u32) -> Self {
+        Self {
+            face_resolution,
+            tiles: BTreeMap::new(),
+        }
+    }
+    pub fn len(&self) -> usize {
+        self.tiles.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.tiles.is_empty()
+    }
+    /// Exact pre-operation scalar, including unchanged cells in changed tiles.
+    /// None means invalid cell or a tile outside this operation's witness.
+    pub fn frost_cell(&self, cell: FrostCell) -> Option<u8> {
+        if cell.x >= self.face_resolution || cell.y >= self.face_resolution {
+            return None;
+        }
+        let edge = self.face_resolution.min(TILE_EDGE);
+        let key = FrostTileKey {
+            face: cell.face,
+            x: cell.x / edge,
+            y: cell.y / edge,
+        };
+        let idx = ((cell.y % edge) * edge + cell.x % edge) as usize;
+        Some(match self.tiles.get(&key)? {
+            None => FULL_FROST,
+            Some(FrostTileState::Clear) => 0,
+            Some(FrostTileState::Mixed(v)) => v[idx],
+        })
+    }
+}
 #[derive(Debug)]
 pub struct FrostSurface {
     radius_m: f64,
@@ -293,12 +334,28 @@ impl FrostSurface {
     pub fn frost_at(&self, direction: DVec3) -> Option<u8> {
         self.frost_cell(self.cell_at(direction)?)
     }
-    fn thaw_cell(
+    fn mark_changed<const WITNESS: bool>(
+        &self,
+        key: FrostTileKey,
+        changed: &mut BTreeSet<FrostTileKey>,
+        before: &mut Option<BeforeTiles>,
+    ) {
+        let first = changed.insert(key);
+        if WITNESS && first {
+            before
+                .as_mut()
+                .expect("witness enabled")
+                .tiles
+                .insert(key, self.tiles.get(&key).cloned());
+        }
+    }
+    fn thaw_cell<const WITNESS: bool>(
         &mut self,
         cell: FrostCell,
         amount: u8,
         delta: &mut ThawDelta,
         changed: &mut BTreeSet<FrostTileKey>,
+        before: &mut Option<BeforeTiles>,
     ) {
         let from = self.frost_cell(cell).unwrap();
         let to = from.saturating_sub(amount);
@@ -308,6 +365,7 @@ impl FrostSurface {
         let area = self.cell_area_m2(cell).unwrap();
         let (key, i) = self.tile_index(cell);
         let len = (self.tile_edge() * self.tile_edge()) as usize;
+        self.mark_changed::<WITNESS>(key, changed, before);
         let state = self
             .tiles
             .entry(key)
@@ -317,7 +375,6 @@ impl FrostSurface {
         }
         delta.changed_cells += 1;
         delta.newly_thawed_m2 += area * f64::from(from - to) / f64::from(FULL_FROST);
-        changed.insert(key);
     }
     /// Search only cube quadtree nodes whose enclosing chord ball overlaps the
     /// cap. Normalization of raw face points is 1-Lipschitz along the whole
@@ -394,6 +451,26 @@ impl FrostSurface {
         radius_m: f64,
         amount: u8,
     ) -> Result<ThawDelta, String> {
+        self.apply_disc_inner::<false>(center, radius_m, amount, &mut None)
+    }
+    /// Same authoritative operation with an opt-in, exact pre-change witness.
+    pub fn apply_disc_with_before(
+        &mut self,
+        center: DVec3,
+        radius_m: f64,
+        amount: u8,
+    ) -> Result<(ThawDelta, BeforeTiles), String> {
+        let mut before = Some(BeforeTiles::new(self.face_resolution));
+        let delta = self.apply_disc_inner::<true>(center, radius_m, amount, &mut before)?;
+        Ok((delta, before.expect("witness enabled")))
+    }
+    fn apply_disc_inner<const WITNESS: bool>(
+        &mut self,
+        center: DVec3,
+        radius_m: f64,
+        amount: u8,
+        before: &mut Option<BeforeTiles>,
+    ) -> Result<ThawDelta, String> {
         let center = unit(center).ok_or("invalid brush direction")?;
         if !radius_m.is_finite() || radius_m < 0.0 {
             return Err("invalid brush radius".into());
@@ -444,10 +521,10 @@ impl FrostSurface {
             // exact rectangular solid angle is the sum of its cell areas.
             if full && amount == FULL_FROST && !self.tiles.contains_key(&key) {
                 hit_any = true;
+                self.mark_changed::<WITNESS>(key, &mut changed, before);
                 self.tiles.insert(key, FrostTileState::Clear);
                 delta.changed_cells += u64::from(edge * edge);
                 delta.newly_thawed_m2 += self.square_area_m2(key.x * edge, key.y * edge, edge);
-                changed.insert(key);
                 continue;
             }
             for y in key.y * edge..(key.y + 1) * edge {
@@ -460,17 +537,18 @@ impl FrostSurface {
                     if full || self.cell_direction(cell).unwrap().distance(center) <= chord + 1e-14
                     {
                         hit_any = true;
-                        self.thaw_cell(cell, amount, &mut delta, &mut changed);
+                        self.thaw_cell::<WITNESS>(cell, amount, &mut delta, &mut changed, before);
                     }
                 }
             }
         }
         if !hit_any {
-            self.thaw_cell(
+            self.thaw_cell::<WITNESS>(
                 self.cell_at(center).unwrap(),
                 amount,
                 &mut delta,
                 &mut changed,
+                before,
             );
         }
         // Canonical compression and sorted delta representation. No dense
@@ -578,13 +656,14 @@ impl FrostSurface {
             .floor()
             .clamp(0.0, f64::from(FULL_FROST))) as u8
     }
-    fn take_budgeted(
+    fn take_budgeted<const WITNESS: bool>(
         &mut self,
         cell: FrostCell,
         available: u8,
         budget: f64,
         delta: &mut ThawDelta,
         changed: &mut BTreeSet<FrostTileKey>,
+        before: &mut Option<BeforeTiles>,
     ) {
         if available == 0 || delta.newly_thawed_m2 >= budget {
             return;
@@ -603,7 +682,7 @@ impl FrostSurface {
         while n < available && delta.newly_thawed_m2 + cost(n + 1) <= budget {
             n += 1;
         }
-        self.thaw_cell(cell, n, delta, changed);
+        self.thaw_cell::<WITNESS>(cell, n, delta, changed, before);
     }
 
     /// Mathematical lower bound on the scalar quantum of every cell in these
@@ -814,12 +893,13 @@ impl FrostSurface {
             cache.boundary_coverage.insert(key, values);
         }
     }
-    fn run_partial_cap(
+    fn run_partial_cap<const WITNESS: bool>(
         &mut self,
         cache: &mut PartialCapCache,
         budget: f64,
         delta: &mut ThawDelta,
         changed: &mut BTreeSet<FrostTileKey>,
+        before: &mut Option<BeforeTiles>,
     ) {
         if cache.exhausted {
             return;
@@ -843,7 +923,7 @@ impl FrostSurface {
             cursor += 1;
             let from = self.frost_cell(cell).unwrap();
             let available = from.saturating_sub(FULL_FROST - cover);
-            self.take_budgeted(cell, available, budget, delta, changed);
+            self.take_budgeted::<WITNESS>(cell, available, budget, delta, changed, before);
         }
         // Remove all candidates fully exhausted for this cap; monotonic
         // authority means they can never become payable on any later pulse.
@@ -875,6 +955,27 @@ impl FrostSurface {
         center: DVec3,
         radius_m: f64,
         budget_m2: f64,
+    ) -> Result<ThawDelta, String> {
+        self.apply_budgeted_disc_inner::<false>(center, radius_m, budget_m2, &mut None)
+    }
+    /// Same authoritative operation with an opt-in, exact pre-change witness.
+    pub fn apply_budgeted_disc_with_before(
+        &mut self,
+        center: DVec3,
+        radius_m: f64,
+        budget_m2: f64,
+    ) -> Result<(ThawDelta, BeforeTiles), String> {
+        let mut before = Some(BeforeTiles::new(self.face_resolution));
+        let delta =
+            self.apply_budgeted_disc_inner::<true>(center, radius_m, budget_m2, &mut before)?;
+        Ok((delta, before.expect("witness enabled")))
+    }
+    fn apply_budgeted_disc_inner<const WITNESS: bool>(
+        &mut self,
+        center: DVec3,
+        radius_m: f64,
+        budget_m2: f64,
+        before: &mut Option<BeforeTiles>,
     ) -> Result<ThawDelta, String> {
         let center = unit(center).ok_or("invalid brush direction")?;
         if !radius_m.is_finite() || radius_m < 0.0 {
@@ -912,7 +1013,13 @@ impl FrostSurface {
         };
         let mut changed = BTreeSet::new();
         if let Some(mut cache) = same_cache.take() {
-            self.run_partial_cap(&mut cache, budget_m2, &mut delta, &mut changed);
+            self.run_partial_cap::<WITNESS>(
+                &mut cache,
+                budget_m2,
+                &mut delta,
+                &mut changed,
+                before,
+            );
             if cache.can_retain() {
                 self.partial_cache = Some(cache);
             }
@@ -936,7 +1043,13 @@ impl FrostSurface {
             let edge = self.tile_edge();
             if !whole_cap {
                 let mut cache = self.prepare_partial_cap(center, chord, budget_m2, candidates);
-                self.run_partial_cap(&mut cache, budget_m2, &mut delta, &mut changed);
+                self.run_partial_cap::<WITNESS>(
+                    &mut cache,
+                    budget_m2,
+                    &mut delta,
+                    &mut changed,
+                    before,
+                );
                 if cache.can_retain() {
                     self.partial_cache = Some(cache);
                 } else {
@@ -952,10 +1065,10 @@ impl FrostSurface {
                     if whole_cap && full && !self.tiles.contains_key(&key) {
                         let a = self.square_area_m2(key.x * edge, key.y * edge, edge);
                         if delta.newly_thawed_m2 + a <= budget_m2 {
+                            self.mark_changed::<WITNESS>(key, &mut changed, before);
                             self.tiles.insert(key, FrostTileState::Clear);
                             delta.changed_cells += u64::from(edge * edge);
                             delta.newly_thawed_m2 += a;
-                            changed.insert(key);
                             continue;
                         }
                     }
@@ -979,12 +1092,13 @@ impl FrostSurface {
                             if available == 0 {
                                 continue;
                             }
-                            self.take_budgeted(
+                            self.take_budgeted::<WITNESS>(
                                 cell,
                                 available,
                                 budget_m2,
                                 &mut delta,
                                 &mut changed,
+                                before,
                             );
                         }
                     }
@@ -1294,7 +1408,7 @@ mod tests {
         };
         let mut changed = BTreeSet::new();
         for (_, c, n) in pending {
-            s.take_budgeted(c, n, budget, &mut d, &mut changed);
+            s.take_budgeted::<false>(c, n, budget, &mut d, &mut changed, &mut None);
             if d.newly_thawed_m2 >= budget {
                 break;
             }
@@ -1531,6 +1645,125 @@ mod tests {
             4096
         );
     }
+    fn verify_before(
+        old: &FrostSurface,
+        after: &FrostSurface,
+        delta: &ThawDelta,
+        before: &BeforeTiles,
+    ) {
+        assert_eq!(before.len(), delta.changed_tiles.len());
+        let edge = after.tile_edge();
+        let mut count = 0;
+        let mut area = 0.0;
+        for tile in &delta.changed_tiles {
+            for y in tile.key.y * edge..(tile.key.y + 1) * edge {
+                for x in tile.key.x * edge..(tile.key.x + 1) * edge {
+                    let c = FrostCell {
+                        face: tile.key.face,
+                        x,
+                        y,
+                    };
+                    let prior = before.frost_cell(c).unwrap();
+                    assert_eq!(Some(prior), old.frost_cell(c));
+                    let current = after.frost_cell(c).unwrap();
+                    if prior != current {
+                        count += 1;
+                        area += after.cell_area_m2(c).unwrap() * f64::from(prior - current) / 255.0;
+                    }
+                }
+            }
+        }
+        assert_eq!(count, delta.changed_cells);
+        close(area, delta.newly_thawed_m2);
+        assert_eq!(
+            before.frost_cell(FrostCell {
+                face: FrostFace::PosX,
+                x: after.face_resolution(),
+                y: 0
+            }),
+            None
+        );
+    }
+
+    #[test]
+    fn exact_before_witness_budget_repeated_overlap_seam_and_default_bits() {
+        let mut host = FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap();
+        let mut standard = host.clone();
+        let seam = DVec3::new(1.0, 0.0, 1.0);
+        for (center, reach, budget) in [
+            (seam, 0.13, 0.01),
+            (seam, 0.13, 0.01),
+            (seam, 0.13, 0.01),
+            (DVec3::new(1., 0.00004, 1.), 0.20, 0.01),
+            (seam, 0.35, 2.0),
+            (seam, 0.35, 2.0),
+            (DVec3::Y, 2.5, 1.0),
+        ] {
+            let old = host.clone();
+            let (delta, before) = host
+                .apply_budgeted_disc_with_before(center, reach, budget)
+                .unwrap();
+            let normal_delta = standard.apply_budgeted_disc(center, reach, budget).unwrap();
+            assert_eq!(
+                delta.newly_thawed_m2.to_bits(),
+                normal_delta.newly_thawed_m2.to_bits()
+            );
+            assert_eq!(delta, normal_delta);
+            assert_eq!(host.snapshot(), standard.snapshot());
+            verify_before(&old, &host, &delta, &before);
+            assert!(
+                before
+                    .frost_cell(host.cell_at(DVec3::NEG_Y).unwrap())
+                    .is_none()
+            );
+        }
+        let old = host.snapshot();
+        assert!(
+            host.apply_budgeted_disc_with_before(seam, f64::NAN, 1.)
+                .is_err()
+        );
+        assert!(
+            host.apply_budgeted_disc_with_before(seam, 2000. * std::f64::consts::PI, 0.01)
+                .is_err()
+        );
+        assert_eq!(host.snapshot(), old);
+        assert!(
+            host.apply_budgeted_disc_with_before(seam, 0., 1.)
+                .unwrap()
+                .1
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn exact_before_witness_debug_owner_fallback_full_tiles_and_legacy() {
+        for resolution in [8, 32, FINE_FACE_RESOLUTION] {
+            let mut s = FrostSurface::new(20., resolution).unwrap();
+            let mut standard = s.clone();
+            let whole_reach = if resolution == FINE_FACE_RESOLUTION {
+                0.015
+            } else {
+                std::f64::consts::PI * 20.
+            };
+            for (reach, amount) in [(0.00000000001, 51), (whole_reach, 255), (whole_reach, 255)] {
+                let old = s.clone();
+                let (d, b) = s.apply_disc_with_before(DVec3::X, reach, amount).unwrap();
+                assert_eq!(d, standard.apply_disc(DVec3::X, reach, amount).unwrap());
+                assert_eq!(s.snapshot(), standard.snapshot());
+                verify_before(&old, &s, &d, &b);
+            }
+            let old = s.snapshot();
+            assert!(s.apply_disc_with_before(DVec3::NAN, 1., 255).is_err());
+            if resolution == FINE_FACE_RESOLUTION {
+                assert!(
+                    s.apply_disc_with_before(DVec3::X, 20. * std::f64::consts::PI, 255)
+                        .is_err()
+                );
+            }
+            assert_eq!(s.snapshot(), old);
+        }
+    }
+
     #[test]
     fn full_planet_uses_only_clear_markers() {
         let mut s = FrostSurface::new(12.0, 32).unwrap();

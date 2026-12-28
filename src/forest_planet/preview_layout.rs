@@ -1282,13 +1282,39 @@ fn foundation_material(assets: &AssetServer) -> StandardMaterial {
     }
 }
 
+/// Actual habitat anchors for the earth material. No second placement pass.
+pub struct GroundCover {
+    pub trees: Vec<Vec2>,
+    pub moss: Vec<Vec2>,
+}
+
+// Native LOD1 seated helper faces -Z. These are local contact points on
+// the original boots, trouser seat and LOD0 bench, not collision extents.
+fn service_seat(patch: &Patch, x: f32, z: f32, yaw: f32) -> (f32, Transform) {
+    let rotate = Quat::from_rotation_y(yaw);
+    let at = |side, back| Vec2::new(x, z) + (rotate * Vec3::new(side, 0., back)).xz();
+    let seat = at(0., 0.17);
+    let sole_y = [-0.125, 0.125]
+        .map(|side| {
+            let p = at(side, -0.38);
+            patch.height(p.x, p.y)
+        })
+        .into_iter()
+        .fold(f32::NEG_INFINITY, f32::max);
+    let pelvis = sole_y + 0.583;
+    // Front board top starts at local z = -0.222, hence -0.052 in
+    // helper space. Both trouser legs reach y = -0.18923 there.
+    let bench_y = pelvis - 0.18923 - 0.465;
+    (pelvis, yaw_transform(seat.x, bench_y, seat.y, yaw, 1.))
+}
+
 pub fn spawn_layout(
     commands: &mut Commands,
     assets: &AssetServer,
     meshes: &mut Assets<Mesh>,
     materials: &mut Assets<StandardMaterial>,
     patch: &Patch,
-) {
+) -> GroundCover {
     let mut blocks = Vec::new();
     let mut habitat_decor = Vec::new();
     let mut tree_sites = Vec::new();
@@ -1417,7 +1443,23 @@ pub fn spawn_layout(
         if !can_place(patch, x, z, 0.2) {
             continue;
         }
-        let y = patch.height(x, z) + if stem.ends_with("/helper") { 0.60 } else { 0. };
+        let y = if stem == "robots/helper" {
+            let (y, seat) = service_seat(patch, x, z, yaw);
+            // Reuse the already loaded village bench. The service layout is
+            // visual only and keeps its existing footprint and terrain anchor.
+            spawn_pair(
+                commands,
+                assets,
+                "villages/details/bank",
+                0,
+                seat.translation.x,
+                seat.translation.z,
+                seat,
+            );
+            y
+        } else {
+            patch.height(x, z)
+        };
         commands.spawn((
             Name::new(format!("Parked service art {stem}")),
             authored(assets, stem, 1, false),
@@ -1697,11 +1739,29 @@ pub fn spawn_layout(
         understory_lods[1],
         understory_lods[2]
     );
+    GroundCover {
+        trees: tree_sites,
+        moss: plants
+            .iter()
+            .filter(|s| s.species.habitat == Habitat::Moss)
+            .map(|s| s.p)
+            .collect(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn parked_helper_sits_on_bench_clear_of_backrest() {
+        let patch = Patch::new(crate::default_up());
+        let (y, seat) = service_seat(&patch, -27.7, 8., -0.5);
+        let local = seat.rotation.inverse() * (Vec3::new(-27.7, y, 8.) - seat.translation);
+        assert!((local.y - 0.18923 - 0.465).abs() < 1e-5);
+        assert!(local.z.abs() < 0.243);
+        assert!(local.z + 0.344 < 0.20);
+        assert!(local.z - 0.30 < -0.243);
+    }
     #[test]
     fn spawn_and_village_road_clearance() {
         for (x, z) in [

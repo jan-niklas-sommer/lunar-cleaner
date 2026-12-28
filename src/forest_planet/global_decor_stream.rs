@@ -1,0 +1,597 @@
+//! E244 deterministic body-space decor residency. The entities are owned by
+//! the caller; this module selects immutable world anchors and returns only
+//! identity/LOD differences. A render origin rebase is not a despawn event.
+use crate::layout::{
+    ForestLayout, ForestLayoutSettings, RoadId, RoadSegment, VegetationAnchor, VegetationId,
+    VillageId,
+};
+use crate::preview_global_layout::{PatchBasis, PatchBounds, project_patch};
+use crate::preview_world_placements::{
+    PlacementId, VillageBuildings, WorldBuilding, place_village,
+};
+use crate::terrain::{ForestTerrain, ForestTerrainSettings};
+use bevy::math::DVec3;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum DecorId {
+    Vegetation(VegetationId),
+    Building(PlacementId),
+    Road(RoadId),
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum DecorLod {
+    Lod0,
+    Lod1,
+    Lod2,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub enum DecorAnchor {
+    Vegetation(VegetationAnchor),
+    Building(WorldBuilding),
+    Road(RoadSegment),
+}
+impl DecorAnchor {
+    pub fn id(&self) -> DecorId {
+        match self {
+            Self::Vegetation(v) => DecorId::Vegetation(v.id),
+            Self::Building(b) => DecorId::Building(b.id),
+            Self::Road(r) => DecorId::Road(r.id),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct DecorResident {
+    pub anchor: DecorAnchor,
+    pub lod: DecorLod,
+}
+impl DecorResident {
+    pub fn id(&self) -> DecorId {
+        self.anchor.id()
+    }
+}
+
+/// All distances/capacity supplied by the caller's frozen streaming profile;
+/// no asset-specific generation or production balance constants.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecorBand {
+    pub enter_m: f64,
+    pub exit_m: f64,
+    pub lod0_m: f64,
+    pub lod1_m: f64,
+    pub lod_hysteresis_m: f64,
+    pub max_resident: usize,
+}
+impl DecorBand {
+    fn validate(self, radius: f64) -> bool {
+        [
+            self.enter_m,
+            self.exit_m,
+            self.lod0_m,
+            self.lod1_m,
+            self.lod_hysteresis_m,
+        ]
+        .into_iter()
+        .all(f64::is_finite)
+            && self.lod0_m > 0.
+            && self.lod_hysteresis_m > 0.
+            && self.lod0_m > self.lod_hysteresis_m
+            && self.lod1_m - self.lod0_m > 2. * self.lod_hysteresis_m
+            && self.enter_m > self.lod1_m + self.lod_hysteresis_m
+            && self.exit_m > self.enter_m
+            && self.exit_m < radius * std::f64::consts::FRAC_PI_4
+            && self.max_resident > 0
+    }
+    fn limit(self, was_resident: bool) -> f64 {
+        if was_resident {
+            self.exit_m
+        } else {
+            self.enter_m
+        }
+    }
+    fn lod(self, d: f64, old: Option<DecorLod>) -> DecorLod {
+        let h = self.lod_hysteresis_m;
+        match old {
+            Some(DecorLod::Lod0) if d <= self.lod0_m + h => DecorLod::Lod0,
+            Some(DecorLod::Lod2) if d >= self.lod1_m - h => DecorLod::Lod2,
+            Some(DecorLod::Lod1) if d >= self.lod0_m - h && d <= self.lod1_m + h => DecorLod::Lod1,
+            _ if d <= self.lod0_m => DecorLod::Lod0,
+            _ if d <= self.lod1_m => DecorLod::Lod1,
+            _ => DecorLod::Lod2,
+        }
+    }
+    fn rank(self, d: f64, existing: bool) -> f64 {
+        d - if existing {
+            (self.exit_m - self.enter_m).min(self.lod_hysteresis_m)
+        } else {
+            0.
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DecorSettings {
+    pub vegetation: DecorBand,
+    pub roads: DecorBand,
+    /// A village is resident as a group; max_resident limits villages, not
+    /// individual buildings. All authored buildings and their shared support
+    /// geometry travel together (currently 3 homes + 1 outbuilding per site).
+    pub villages: DecorBand,
+    /// Skip selection until this body-space movement, independent of render
+    /// origin. Zero permits updates for any nonzero movement.
+    pub refresh_distance_m: f64,
+}
+impl DecorSettings {
+    fn validate(self, radius: f64) -> bool {
+        self.refresh_distance_m.is_finite()
+            && self.refresh_distance_m >= 0.
+            && [self.vegetation, self.roads, self.villages]
+                .into_iter()
+                .all(|b| {
+                    b.validate(radius)
+                        && self.refresh_distance_m
+                            <= 0.5 * (b.exit_m - b.enter_m).min(b.lod_hysteresis_m)
+                })
+    }
+}
+#[derive(Clone, Debug, Default)]
+pub struct DecorDelta {
+    pub added: Vec<DecorResident>,
+    pub removed: Vec<DecorId>,
+    /// Same anchor ID, only select new mesh LOD. Do not respawn the root,
+    /// recreate frost attachment IDs, or reset local thaw animation.
+    pub lod_changed: Vec<DecorResident>,
+    /// Load/unload collision together with the corresponding building roots.
+    pub loaded_villages: Vec<VillageBuildings>,
+    pub unloaded_villages: Vec<VillageId>,
+}
+impl DecorDelta {
+    pub fn is_empty(&self) -> bool {
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && self.lod_changed.is_empty()
+            && self.loaded_villages.is_empty()
+            && self.unloaded_villages.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WorldProfile {
+    seed: u64,
+    radius_bits: u64,
+    layout: ForestLayoutSettings,
+    terrain: ForestTerrainSettings,
+}
+impl WorldProfile {
+    fn new(layout: &ForestLayout, terrain: &ForestTerrain) -> Option<Self> {
+        (layout.seed() == terrain.seed()
+            && layout.radius_m().to_bits() == terrain.radius_m().to_bits())
+        .then(|| Self {
+            seed: layout.seed(),
+            radius_bits: layout.radius_m().to_bits(),
+            layout: layout.settings(),
+            terrain: terrain.settings(),
+        })
+    }
+}
+/// Stable sparse local selection. Cached storage is bounded by caller caps and
+/// four authored building plots per selected settlement, not planet size.
+pub struct GlobalDecorStream {
+    settings: DecorSettings,
+    world: WorldProfile,
+    last_direction: Option<DVec3>,
+    residents: BTreeMap<DecorId, DecorResident>,
+    villages: BTreeMap<VillageId, VillageBuildings>,
+}
+fn angle(a: DVec3, b: DVec3) -> f64 {
+    a.cross(b).length().atan2(a.dot(b))
+}
+fn point_distance(a: DVec3, b: DVec3, r: f64) -> f64 {
+    angle(a, b) * r
+}
+/// Exact closest distance to the finite minor great-circle arc, not midpoint.
+fn road_distance(dir: DVec3, road: &RoadSegment, r: f64) -> f64 {
+    let (a, b) = (road.start, road.end);
+    let mut distance = point_distance(dir, a, r).min(point_distance(dir, b, r));
+    if let Some(n) = a.cross(b).try_normalize() {
+        if let Some(q) = (dir - n * dir.dot(n)).try_normalize() {
+            // With short minor arcs, these oriented tests avoid acos seam
+            // cancellation and never mistake the opposite hemisphere.
+            if a.cross(q).dot(n) >= -1e-12 && q.cross(b).dot(n) >= -1e-12 {
+                distance = distance.min(point_distance(dir, q, r));
+            }
+        }
+    }
+    (distance - road.half_width_m).max(0.)
+}
+fn ranked<T: Copy + Ord>(
+    rows: impl Iterator<Item = (T, f64, bool)>,
+    band: DecorBand,
+) -> Vec<(T, f64)> {
+    let mut rows = rows
+        .filter(|(_, d, old)| d.is_finite() && *d <= band.limit(*old))
+        .collect::<Vec<_>>();
+    rows.sort_by(|(a, d, old), (b, e, prior)| {
+        band.rank(*d, *old)
+            .total_cmp(&band.rank(*e, *prior))
+            .then(a.cmp(b))
+    });
+    rows.truncate(band.max_resident);
+    rows.into_iter().map(|(id, d, _)| (id, d)).collect()
+}
+impl GlobalDecorStream {
+    pub fn new(
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+        settings: DecorSettings,
+    ) -> Result<Self, String> {
+        let world = WorldProfile::new(layout, terrain).ok_or("decor world profile mismatch")?;
+        if !settings.validate(layout.radius_m()) {
+            return Err("invalid decor streaming bands/caps".into());
+        }
+        Ok(Self {
+            settings,
+            world,
+            last_direction: None,
+            residents: BTreeMap::new(),
+            villages: BTreeMap::new(),
+        })
+    }
+    pub fn residents(&self) -> impl Iterator<Item = &DecorResident> {
+        self.residents.values()
+    }
+    pub fn resident(&self, id: DecorId) -> Option<&DecorResident> {
+        self.residents.get(&id)
+    }
+    pub fn village(&self, id: VillageId) -> Option<&VillageBuildings> {
+        self.villages.get(&id)
+    }
+    pub fn last_direction(&self) -> Option<DVec3> {
+        self.last_direction
+    }
+    pub fn update(
+        &mut self,
+        layout: &ForestLayout,
+        terrain: &ForestTerrain,
+        body_direction: DVec3,
+    ) -> Result<DecorDelta, String> {
+        if WorldProfile::new(layout, terrain) != Some(self.world) {
+            return Err("foreign decor profile".into());
+        }
+        let dir = body_direction
+            .try_normalize()
+            .filter(|d| d.is_finite())
+            .ok_or("invalid decor observer direction")?;
+        let r = layout.radius_m();
+        if self
+            .last_direction
+            .is_some_and(|p| point_distance(p, dir, r) <= self.settings.refresh_distance_m + 1e-8)
+        {
+            return Ok(DecorDelta::default());
+        }
+        let mut next = BTreeMap::<DecorId, DecorResident>::new();
+        let mut delta = DecorDelta::default();
+        let lod = |id, d, band: DecorBand| band.lod(d, self.residents.get(&id).map(|p| p.lod));
+        // Existing E244 lazy cell culling and deterministic vegetation recipe.
+        // Chart centered on actual observer (not the mutable render origin);
+        // square conservatively encloses the exit geodesic disk.
+        let w = r * (self.settings.vegetation.exit_m / r).tan() + 0.001;
+        let local = project_patch(
+            layout,
+            terrain,
+            PatchBasis::new(dir, r).ok_or("invalid observer basis")?,
+            PatchBounds::symmetric(w).ok_or("invalid decor patch")?,
+        )?;
+        let plants = local
+            .vegetation
+            .into_iter()
+            .map(|v| (v.anchor.id, v.anchor))
+            .collect::<BTreeMap<_, _>>();
+        for (id, d) in ranked(
+            plants.iter().map(|(&id, v)| {
+                (
+                    id,
+                    point_distance(dir, v.direction, r),
+                    self.residents.contains_key(&DecorId::Vegetation(id)),
+                )
+            }),
+            self.settings.vegetation,
+        ) {
+            let key = DecorId::Vegetation(id);
+            next.insert(
+                key,
+                DecorResident {
+                    anchor: DecorAnchor::Vegetation(plants[&id]),
+                    lod: lod(key, d, self.settings.vegetation),
+                },
+            );
+        }
+        // Road anchor payload is full stable E244 segment, not a chart-clipped
+        // polyline whose end geometry would churn as the camera moves.
+        let road_ids = ranked(
+            layout.roads().iter().map(|road| {
+                (
+                    road.id,
+                    road_distance(dir, road, r),
+                    self.residents.contains_key(&DecorId::Road(road.id)),
+                )
+            }),
+            self.settings.roads,
+        );
+        let selected = road_ids.into_iter().collect::<BTreeMap<_, _>>();
+        for road in layout.roads() {
+            if let Some(&d) = selected.get(&road.id) {
+                let key = DecorId::Road(road.id);
+                next.insert(
+                    key,
+                    DecorResident {
+                        anchor: DecorAnchor::Road(*road),
+                        lod: lod(key, d, self.settings.roads),
+                    },
+                );
+            }
+        }
+        let villages = ranked(
+            layout.villages().iter().map(|v| {
+                (
+                    v.id,
+                    (point_distance(dir, v.direction, r) - v.clearing_radius_m).max(0.),
+                    self.villages.contains_key(&v.id),
+                )
+            }),
+            self.settings.villages,
+        );
+        let selected = villages
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<BTreeSet<_>>();
+        let mut next_villages = BTreeMap::new();
+        for id in selected {
+            let v = if let Some(v) = self.villages.get(&id) {
+                v.clone()
+            } else {
+                let v = place_village(layout, terrain, id)?;
+                delta.loaded_villages.push(v.clone());
+                v
+            };
+            for b in &v.buildings {
+                let key = DecorId::Building(b.id);
+                next.insert(
+                    key,
+                    DecorResident {
+                        anchor: DecorAnchor::Building(b.clone()),
+                        lod: lod(
+                            key,
+                            point_distance(dir, b.direction, r),
+                            self.settings.villages,
+                        ),
+                    },
+                );
+            }
+            next_villages.insert(id, v);
+        }
+        delta.unloaded_villages = self
+            .villages
+            .keys()
+            .filter(|id| !next_villages.contains_key(id))
+            .copied()
+            .collect();
+        for (&id, p) in &next {
+            match self.residents.get(&id) {
+                None => delta.added.push(p.clone()),
+                Some(old) if old.anchor != p.anchor => {
+                    return Err("stable decor anchor changed under immutable world profile".into());
+                }
+                Some(old) if old.lod != p.lod => delta.lod_changed.push(p.clone()),
+                _ => {}
+            }
+        }
+        delta.removed = self
+            .residents
+            .keys()
+            .filter(|id| !next.contains_key(id))
+            .copied()
+            .collect();
+        self.residents = next;
+        self.villages = next_villages;
+        self.last_direction = Some(dir);
+        Ok(delta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn settings() -> DecorSettings {
+        let band = DecorBand {
+            enter_m: 120.,
+            exit_m: 140.,
+            lod0_m: 30.,
+            lod1_m: 70.,
+            lod_hysteresis_m: 5.,
+            max_resident: 100,
+        };
+        DecorSettings {
+            vegetation: band,
+            roads: DecorBand {
+                max_resident: 12,
+                ..band
+            },
+            villages: DecorBand {
+                max_resident: 2,
+                ..band
+            },
+            refresh_distance_m: 1.,
+        }
+    }
+    #[test]
+    fn band_lod_hysteresis_cap_and_minor_arc() {
+        let b = settings().vegetation;
+        assert_eq!(b.lod(32., Some(DecorLod::Lod0)), DecorLod::Lod0);
+        assert_eq!(b.lod(36., Some(DecorLod::Lod0)), DecorLod::Lod1);
+        assert_eq!(b.lod(28., Some(DecorLod::Lod1)), DecorLod::Lod1);
+        assert_eq!(b.lod(24., Some(DecorLod::Lod1)), DecorLod::Lod0);
+        assert_eq!(b.lod(67., Some(DecorLod::Lod2)), DecorLod::Lod2);
+        assert_eq!(b.lod(64., Some(DecorLod::Lod2)), DecorLod::Lod1);
+        assert_eq!(
+            ranked(
+                [
+                    (1, 121., true),
+                    (2, 121., false),
+                    (3, 141., true),
+                    (4, 118., false)
+                ]
+                .into_iter(),
+                DecorBand {
+                    max_resident: 1,
+                    ..b
+                }
+            ),
+            vec![(1, 121.)]
+        );
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        for road in layout.roads() {
+            let mid = (road.start + road.end).normalize();
+            assert!(road_distance(mid, road, 2000.) < 1e-8);
+            assert!(road_distance(-mid, road, 2000.) > 1000.);
+        }
+    }
+    #[test]
+    fn actual_seed_rebase_movement_revisit_preserves_stable_ids_and_caps() {
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let mut stream = GlobalDecorStream::new(&layout, &terrain, settings()).unwrap();
+        let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+        let dir = home.direction;
+        let first = stream.update(&layout, &terrain, dir).unwrap();
+        assert!(!first.added.is_empty());
+        assert!(first.removed.is_empty());
+        assert!(first.lod_changed.is_empty());
+        assert!(
+            first
+                .loaded_villages
+                .iter()
+                .any(|v| v.village == home.id && v.homes == 3 && v.outbuilding)
+        );
+        let initial = stream
+            .residents()
+            .map(|p| (p.id(), p.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let counts = |s: &GlobalDecorStream| {
+            let mut a = [0; 3];
+            for p in s.residents() {
+                match p.id() {
+                    DecorId::Vegetation(_) => a[0] += 1,
+                    DecorId::Road(_) => a[1] += 1,
+                    DecorId::Building(_) => a[2] += 1,
+                }
+            }
+            assert!(a[0] <= 100 && a[1] <= 12 && a[2] <= 8);
+            a
+        };
+        let a = counts(&stream);
+        assert!(a[0] > 0 && a[1] > 0 && a[2] >= 4);
+        // Same observer body point regardless of origin or radial scaling.
+        assert!(
+            stream
+                .update(&layout, &terrain, dir * 2073.)
+                .unwrap()
+                .is_empty()
+        );
+        // 0.1m camera micro-movement falls below configured refresh-distance.
+        let tangent = home.access_heading;
+        assert!(
+            stream
+                .update(&layout, &terrain, (dir + tangent * 0.00005).normalize())
+                .unwrap()
+                .is_empty()
+        );
+        let mut updates = 0;
+        let mut additions = 0;
+        let mut removals = 0;
+        for metres in [10., 20., 30., 50., 75., 110., 150.] {
+            let d = (dir + tangent * (metres / 2000.)).normalize();
+            let before = stream
+                .residents()
+                .map(|p| (p.id(), p.clone()))
+                .collect::<BTreeMap<_, _>>();
+            let delta = stream.update(&layout, &terrain, d).unwrap();
+            let after = stream
+                .residents()
+                .map(|p| (p.id(), p.clone()))
+                .collect::<BTreeMap<_, _>>();
+            for id in before.keys().filter(|id| after.contains_key(id)) {
+                assert_eq!(before[id].anchor, after[id].anchor);
+            }
+            assert_eq!(
+                delta.removed.iter().copied().collect::<BTreeSet<_>>(),
+                before
+                    .keys()
+                    .filter(|id| !after.contains_key(id))
+                    .copied()
+                    .collect()
+            );
+            assert_eq!(
+                delta
+                    .added
+                    .iter()
+                    .map(DecorResident::id)
+                    .collect::<BTreeSet<_>>(),
+                after
+                    .keys()
+                    .filter(|id| !before.contains_key(id))
+                    .copied()
+                    .collect()
+            );
+            assert_eq!(
+                delta
+                    .lod_changed
+                    .iter()
+                    .map(DecorResident::id)
+                    .collect::<BTreeSet<_>>(),
+                after
+                    .keys()
+                    .filter(|id| before.get(id).is_some_and(|p| p.lod != after[id].lod))
+                    .copied()
+                    .collect()
+            );
+            updates += delta.lod_changed.len();
+            additions += delta.added.len();
+            removals += delta.removed.len();
+            counts(&stream);
+        }
+        assert!(updates > 0 && additions > 0 && removals > 0);
+        stream.update(&layout, &terrain, -dir).unwrap();
+        counts(&stream);
+        assert!(stream.village(home.id).is_none());
+        let revisit = stream.update(&layout, &terrain, dir).unwrap();
+        assert_eq!(
+            stream
+                .residents()
+                .map(|p| (p.id(), p.clone()))
+                .collect::<BTreeMap<_, _>>(),
+            initial
+        );
+        assert!(revisit.loaded_villages.iter().any(|v| v.village == home.id));
+        // Actual cube seam: nearby positions on opposite faces retain all
+        // common body anchors, never recreate the overlap on chart changes.
+        let seam_a = DVec3::new(1., 0.9999, 0.2).normalize();
+        let seam_b = DVec3::new(0.9999, 1., 0.2).normalize();
+        stream.update(&layout, &terrain, seam_a).unwrap();
+        let ids = stream
+            .residents()
+            .map(DecorResident::id)
+            .collect::<BTreeSet<_>>();
+        assert!(stream.update(&layout, &terrain, seam_b).unwrap().is_empty());
+        assert_eq!(
+            stream
+                .residents()
+                .map(DecorResident::id)
+                .collect::<BTreeSet<_>>(),
+            ids
+        );
+        println!(
+            "DECOR_STREAM_OK first={a:?}, lod_updates={updates}, additions={additions}, removals={removals}, revisit=true"
+        );
+    }
+}
