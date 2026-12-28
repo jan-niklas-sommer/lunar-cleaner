@@ -1,0 +1,822 @@
+{
+  "workshop_left": {
+    "variants": [
+      {
+        "file": "workshop_left_lod0.glb",
+        "sha256": "bded64efa11fedddbbc843432c24a432cc6875732ea31b9af4ba6d053863fc32",
+        "anchors": 38,
+        "max_anchor_error_m": 0.0,
+        "collider_shapes": [
+          {
+            "name": "COL_Deck",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 6.675720101156912e-07,
+            "corners": 8
+          },
+          {
+            "name": "COL_Ramp",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 3.1428375422137833e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Roof",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 5.1670074789456066e-05,
+            "corners": 8
+          },
+          {
+            "name": "COL_Workbench",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 2.74658236487646e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_0",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_1",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_2",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_3",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          }
+        ],
+        "visible_triangles": 10532,
+        "visible_nodes": 203,
+        "visible_bounds": [
+          [
+            -26.25,
+            -0.6180241107940674,
+            -7.0
+          ],
+          [
+            -6.699999809265137,
+            9.57500000140071,
+            23.300260543823242
+          ]
+        ],
+        "door_neutral_bounds": [
+          [
+            -25.339999771118165,
+            9.154000000335275,
+            0.26850000119209216
+          ],
+          [
+            -7.610000228881837,
+            9.313499997913837,
+            6.7099999993294475
+          ]
+        ],
+        "lift_neutral_bounds": [
+          [
+            -12.600000095367431,
+            0.9499999761581419,
+            -6.550000095367432
+          ],
+          [
+            -7.799999904632568,
+            2.8,
+            -1.7499999046325687
+          ]
+        ],
+        "closed_door_bounds": [
+          [
+            -25.339999771118165,
+            2.83350000119209,
+            6.611500002086164
+          ],
+          [
+            -7.610000228881837,
+            9.274999999329447,
+            6.770999999664724
+          ]
+        ],
+        "raised_lift_bounds": [
+          [
+            -12.600000095367431,
+            2.1749999761581424,
+            -6.550000095367432
+          ],
+          [
+            -7.799999904632568,
+            4.025,
+            -1.7499999046325687
+          ]
+        ],
+        "animation_pose_samples": 37,
+        "duplicate_visible_triangles": 0,
+        "lift_telescoping_design": {
+          "sleeve_inner_radius_m": 0.124,
+          "rod_radius_m": 0.107,
+          "radial_clearance_m": 0.017,
+          "engagement_when_raised_m": 0.205
+        },
+        "native_bevy_import_pending": true
+      },
+      {
+        "file": "workshop_left_lod1.glb",
+        "sha256": "6b26f8a4cc32a6fc5b30089c4c3bd3f29fc21cddd8f53e6f7403163f692f3cb9",
+        "anchors": 38,
+        "max_anchor_error_m": 0.0,
+        "collider_shapes": [
+          {
+            "name": "COL_Deck",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 6.675720101156912e-07,
+            "corners": 8
+          },
+          {
+            "name": "COL_Ramp",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 3.1428375422137833e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Roof",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 5.1670074789456066e-05,
+            "corners": 8
+          },
+          {
+            "name": "COL_Workbench",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 2.74658236487646e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_0",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_1",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_2",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_3",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          }
+        ],
+        "visible_triangles": 5252,
+        "visible_nodes": 181,
+        "visible_bounds": [
+          [
+            -26.25,
+            -0.6180241107940674,
+            -7.0
+          ],
+          [
+            -6.699999809265137,
+            9.57500000140071,
+            23.300260543823242
+          ]
+        ],
+        "door_neutral_bounds": [
+          [
+            -25.339999771118165,
+            9.168500002086162,
+            0.26850000119209216
+          ],
+          [
+            -7.610000228881837,
+            9.313499997913837,
+            6.7099999993294475
+          ]
+        ],
+        "lift_neutral_bounds": [
+          [
+            -12.600000095367431,
+            0.9499999761581419,
+            -6.550000095367432
+          ],
+          [
+            -7.799999904632568,
+            2.8,
+            -1.7499999046325687
+          ]
+        ],
+        "closed_door_bounds": [
+          [
+            -25.339999771118165,
+            2.83350000119209,
+            6.611500002086164
+          ],
+          [
+            -7.610000228881837,
+            9.274999999329447,
+            6.7564999979138385
+          ]
+        ],
+        "raised_lift_bounds": [
+          [
+            -12.600000095367431,
+            2.1749999761581424,
+            -6.550000095367432
+          ],
+          [
+            -7.799999904632568,
+            4.025,
+            -1.7499999046325687
+          ]
+        ],
+        "animation_pose_samples": 37,
+        "duplicate_visible_triangles": 0,
+        "lift_telescoping_design": {
+          "sleeve_inner_radius_m": 0.124,
+          "rod_radius_m": 0.107,
+          "radial_clearance_m": 0.017,
+          "engagement_when_raised_m": 0.205
+        },
+        "native_bevy_import_pending": true
+      },
+      {
+        "file": "workshop_left_lod2.glb",
+        "sha256": "7de48cb2abe91e22387aedb5b0bdafb67dbf1d2ea2c47863a4c0f43d6bb77a00",
+        "anchors": 38,
+        "max_anchor_error_m": 0.0,
+        "collider_shapes": [
+          {
+            "name": "COL_Deck",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 6.675720101156912e-07,
+            "corners": 8
+          },
+          {
+            "name": "COL_Ramp",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 3.1428375422137833e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Roof",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 5.1670074789456066e-05,
+            "corners": 8
+          },
+          {
+            "name": "COL_Workbench",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 2.74658236487646e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_0",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_1",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_2",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_3",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          }
+        ],
+        "visible_triangles": 2948,
+        "visible_nodes": 167,
+        "visible_bounds": [
+          [
+            -26.25,
+            -0.6180241107940674,
+            -7.0
+          ],
+          [
+            -6.699999809265137,
+            9.57500000140071,
+            23.300260543823242
+          ]
+        ],
+        "door_neutral_bounds": [
+          [
+            -25.339999771118165,
+            9.168500002086162,
+            0.26850000119209216
+          ],
+          [
+            -7.610000228881837,
+            9.313499997913837,
+            6.7099999993294475
+          ]
+        ],
+        "lift_neutral_bounds": [
+          [
+            -12.600000095367431,
+            0.9499999761581419,
+            -6.550000095367432
+          ],
+          [
+            -7.799999904632568,
+            2.8,
+            -1.7499999046325687
+          ]
+        ],
+        "closed_door_bounds": [
+          [
+            -25.339999771118165,
+            2.83350000119209,
+            6.611500002086164
+          ],
+          [
+            -7.610000228881837,
+            9.274999999329447,
+            6.7564999979138385
+          ]
+        ],
+        "raised_lift_bounds": [
+          [
+            -12.600000095367431,
+            2.1749999761581424,
+            -6.550000095367432
+          ],
+          [
+            -7.799999904632568,
+            4.025,
+            -1.7499999046325687
+          ]
+        ],
+        "animation_pose_samples": 37,
+        "duplicate_visible_triangles": 0,
+        "lift_telescoping_design": {
+          "sleeve_inner_radius_m": 0.124,
+          "rod_radius_m": 0.107,
+          "radial_clearance_m": 0.017,
+          "engagement_when_raised_m": 0.205
+        },
+        "native_bevy_import_pending": true
+      }
+    ],
+    "combined_sha256": "f082a990623cab30ed93ea05095ce4b7bd55d9ed246a3879bb40a0c8a2700b20"
+  },
+  "workshop_right": {
+    "variants": [
+      {
+        "file": "workshop_right_lod0.glb",
+        "sha256": "b3b032daee896b2713fbca41a00bedd6d482825bae918d49dd3afffeaa52531b",
+        "anchors": 38,
+        "max_anchor_error_m": 0.0,
+        "collider_shapes": [
+          {
+            "name": "COL_Deck",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 6.675720101156912e-07,
+            "corners": 8
+          },
+          {
+            "name": "COL_Ramp",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 3.1428375422137833e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Roof",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 5.1670074789456066e-05,
+            "corners": 8
+          },
+          {
+            "name": "COL_Workbench",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 2.74658236487646e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_0",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_1",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_2",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.6496750571137753e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_3",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          }
+        ],
+        "visible_triangles": 10532,
+        "visible_nodes": 202,
+        "visible_bounds": [
+          [
+            6.699999809265137,
+            -0.6180241107940674,
+            -7.0
+          ],
+          [
+            26.25,
+            9.57500000140071,
+            23.300260543823242
+          ]
+        ],
+        "door_neutral_bounds": [
+          [
+            7.610000228881837,
+            9.154000000335275,
+            0.26850000119209216
+          ],
+          [
+            25.339999771118165,
+            9.313499997913837,
+            6.7099999993294475
+          ]
+        ],
+        "lift_neutral_bounds": [
+          [
+            7.799999904632568,
+            0.9499999761581419,
+            -6.550000095367432
+          ],
+          [
+            12.600000095367431,
+            2.8,
+            -1.7499999046325687
+          ]
+        ],
+        "closed_door_bounds": [
+          [
+            7.610000228881837,
+            2.83350000119209,
+            6.611500002086164
+          ],
+          [
+            25.339999771118165,
+            9.274999999329447,
+            6.770999999664724
+          ]
+        ],
+        "raised_lift_bounds": [
+          [
+            7.799999904632568,
+            2.1749999761581424,
+            -6.550000095367432
+          ],
+          [
+            12.600000095367431,
+            4.025,
+            -1.7499999046325687
+          ]
+        ],
+        "animation_pose_samples": 37,
+        "duplicate_visible_triangles": 0,
+        "lift_telescoping_design": {
+          "sleeve_inner_radius_m": 0.124,
+          "rod_radius_m": 0.107,
+          "radial_clearance_m": 0.017,
+          "engagement_when_raised_m": 0.205
+        },
+        "native_bevy_import_pending": true
+      },
+      {
+        "file": "workshop_right_lod1.glb",
+        "sha256": "199a102462779452967f4bdf716c8265501d4bd24d8a4702401cfeb34c4b32bc",
+        "anchors": 38,
+        "max_anchor_error_m": 0.0,
+        "collider_shapes": [
+          {
+            "name": "COL_Deck",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 6.675720101156912e-07,
+            "corners": 8
+          },
+          {
+            "name": "COL_Ramp",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 3.1428375422137833e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Roof",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 5.1670074789456066e-05,
+            "corners": 8
+          },
+          {
+            "name": "COL_Workbench",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 2.74658236487646e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_0",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_1",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_2",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.6496750571137753e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_3",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          }
+        ],
+        "visible_triangles": 5252,
+        "visible_nodes": 180,
+        "visible_bounds": [
+          [
+            6.699999809265137,
+            -0.6180241107940674,
+            -7.0
+          ],
+          [
+            26.25,
+            9.57500000140071,
+            23.300260543823242
+          ]
+        ],
+        "door_neutral_bounds": [
+          [
+            7.610000228881837,
+            9.168500002086162,
+            0.26850000119209216
+          ],
+          [
+            25.339999771118165,
+            9.313499997913837,
+            6.7099999993294475
+          ]
+        ],
+        "lift_neutral_bounds": [
+          [
+            7.799999904632568,
+            0.9499999761581419,
+            -6.550000095367432
+          ],
+          [
+            12.600000095367431,
+            2.8,
+            -1.7499999046325687
+          ]
+        ],
+        "closed_door_bounds": [
+          [
+            7.610000228881837,
+            2.83350000119209,
+            6.611500002086164
+          ],
+          [
+            25.339999771118165,
+            9.274999999329447,
+            6.7564999979138385
+          ]
+        ],
+        "raised_lift_bounds": [
+          [
+            7.799999904632568,
+            2.1749999761581424,
+            -6.550000095367432
+          ],
+          [
+            12.600000095367431,
+            4.025,
+            -1.7499999046325687
+          ]
+        ],
+        "animation_pose_samples": 37,
+        "duplicate_visible_triangles": 0,
+        "lift_telescoping_design": {
+          "sleeve_inner_radius_m": 0.124,
+          "rod_radius_m": 0.107,
+          "radial_clearance_m": 0.017,
+          "engagement_when_raised_m": 0.205
+        },
+        "native_bevy_import_pending": true
+      },
+      {
+        "file": "workshop_right_lod2.glb",
+        "sha256": "617f5e4ce113913a0fa9afafbb45b7d39bb5531635dd51f52bc6be1e61f18400",
+        "anchors": 38,
+        "max_anchor_error_m": 0.0,
+        "collider_shapes": [
+          {
+            "name": "COL_Deck",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 6.675720101156912e-07,
+            "corners": 8
+          },
+          {
+            "name": "COL_Ramp",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 3.1428375422137833e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Roof",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 5.1670074789456066e-05,
+            "corners": 8
+          },
+          {
+            "name": "COL_Workbench",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 2.74658236487646e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_0",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_1",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.0823094107603737e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_2",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.6496750571137753e-06,
+            "corners": 8
+          },
+          {
+            "name": "COL_Post_3",
+            "triangles": 12,
+            "welded_edges": 18,
+            "volume_error_m3": 1.649675057002753e-06,
+            "corners": 8
+          }
+        ],
+        "visible_triangles": 2948,
+        "visible_nodes": 166,
+        "visible_bounds": [
+          [
+            6.699999809265137,
+            -0.6180241107940674,
+            -7.0
+          ],
+          [
+            26.25,
+            9.57500000140071,
+            23.300260543823242
+          ]
+        ],
+        "door_neutral_bounds": [
+          [
+            7.610000228881837,
+            9.168500002086162,
+            0.26850000119209216
+          ],
+          [
+            25.339999771118165,
+            9.313499997913837,
+            6.7099999993294475
+          ]
+        ],
+        "lift_neutral_bounds": [
+          [
+            7.799999904632568,
+            0.9499999761581419,
+            -6.550000095367432
+          ],
+          [
+            12.600000095367431,
+            2.8,
+            -1.7499999046325687
+          ]
+        ],
+        "closed_door_bounds": [
+          [
+            7.610000228881837,
+            2.83350000119209,
+            6.611500002086164
+          ],
+          [
+            25.339999771118165,
+            9.274999999329447,
+            6.7564999979138385
+          ]
+        ],
+        "raised_lift_bounds": [
+          [
+            7.799999904632568,
+            2.1749999761581424,
+            -6.550000095367432
+          ],
+          [
+            12.600000095367431,
+            4.025,
+            -1.7499999046325687
+          ]
+        ],
+        "animation_pose_samples": 37,
+        "duplicate_visible_triangles": 0,
+        "lift_telescoping_design": {
+          "sleeve_inner_radius_m": 0.124,
+          "rod_radius_m": 0.107,
+          "radial_clearance_m": 0.017,
+          "engagement_when_raised_m": 0.205
+        },
+        "native_bevy_import_pending": true
+      }
+    ],
+    "combined_sha256": "b6023dd3208ffa5f0d7d521eca4f2e169fe89af6a99da26bdeec03b7e3825235"
+  }
+}
