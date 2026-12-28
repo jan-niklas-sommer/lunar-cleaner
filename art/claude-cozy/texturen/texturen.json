@@ -56,6 +56,17 @@
    "emissive"
   ]
  },
+ "gewebe": {
+  "groesse": 512,
+  "mittel_linear": [
+   0.6623,
+   0.6701,
+   0.6709
+  ],
+  "rauheit": 0.95,
+  "metall": 0.0,
+  "extra": []
+ },
  "hirnholz": {
   "groesse": 512,
   "mittel_linear": [
@@ -97,6 +108,17 @@
    0.4467
   ],
   "rauheit": 0.844,
+  "metall": 0.0,
+  "extra": []
+ },
+ "leder": {
+  "groesse": 512,
+  "mittel_linear": [
+   0.7482,
+   0.7549,
+   0.7517
+  ],
+  "rauheit": 0.8095,
   "metall": 0.0,
   "extra": []
  },

@@ -81,6 +81,14 @@ def metall():
 def stoff():
     """grobes Strickgewebe mit Rippen"""
     n = 512; U, V = gitter(n); k = 24; x = U*k; y = V*k; z = np.abs((x % 1)-.5)*2; ph = (y+.9*np.where((x % 1) < .5, x % 1, 1-(x % 1))) % 1; m = np.sin(np.pi*ph)**.7*(1-.55*z**3); w = rau(n, 103, 3); C = np.ones((n, n, 3))*(.74+.24*m+.015*w+.012*rau(n, 104, 120))[..., None]; C *= misch(WARM*1.02, KUEHL*1.02, stufe(w, -1.6, 1.6)); return sichern('stoff', C, m*1.3, 1.8, .97)
+def leder():
+    """weiches Glattleder: feine Narbung, Knitterfalten, abgegriffene helle Stellen"""
+    n = 512; e, ix, _, _ = zellen(n, 401, 46, 46, .95); g = stufe(e, .0, .45); f1 = np.abs(rau(n, 402, 5, 9)); f2 = np.abs(rau(n, 403, 11, 7)); knick = weich(np.maximum(1-stufe(f1, .0, .16), .6*(1-stufe(f2, .0, .14)))*stufe(rau(n, 404, 3), .0, 1.4), 2.5)
+    w = rau(n, 405, 3); C = np.ones((n, n, 3))*(.87+.035*g+.035*w)[..., None]; C = misch(C, C*[.86, .80, .75], .30*knick); C = misch(C, [1., .97, .90], .30*stufe(rau(n, 406, 5), .7, 2.)); C *= misch(WARM*1.02, KUEHL*1.01, stufe(rau(n, 407, 3), -1.5, 1.5)); return sichern('leder', C, .22*g-.40*knick+.10*w, 1.7, np.clip(.86-.10*g+.10*knick, 0, 1))
+def gewebe():
+    """robustes Koepergewebe: dicke schraege Faeden, leicht verblichen"""
+    n = 512; U, V = gitter(n); k = 24; x, y = U*k, V*k; i, j = np.floor(x), np.floor(y); oben = ((i+j) % 4) < 2; fx, fy = x-i-.5, y-j-.5; quer = np.where(oben, fy, fx); laengs = np.where(oben, fx, fy); h = np.sqrt(np.clip(1-(quer*2)**2, 0, 1))*(1-.35*(laengs*2)**2)
+    t = np.random.default_rng(411).uniform(-1, 1, (k, k))[j.astype(int), i.astype(int)]; w = rau(n, 412, 4); C = np.ones((n, n, 3))*(.66+.26*h+.035*t+.04*w)[..., None]; C *= np.where(oben, 1.04, .95)[..., None]; C *= misch(WARM*1.02, KUEHL*1.02, stufe(rau(n, 413, 3), -1.5, 1.5)); return sichern('gewebe', C, h+.15*oben, 1.9, .95)
 def hirnholz():
     """Stammende: Jahresringe, Trockenriss, Rindenrand. Einmal auf die Scheibe gelegt."""
     n = 512; U, V = gitter(n); x, y = (U-.5)*2, (V-.5)*2; r = np.hypot(x, y); a = np.arctan2(y, x); q = r*(1+.035*np.sin(2*a+.6)+.02*np.sin(5*a))+.012*rau(n, 111, 5); f = (q*7.5) % 1; l = np.exp(-((f-.8)/.12)**2); C = misch(np.array([1., .93, .80]), np.array([.86, .70, .52]), np.clip(q, 0, 1)**1.5*.7); C = misch(C, [.58, .40, .27], .6*l*stufe(q, .04, .12)); C = misch(C, [.50, .34, .23], stufe(q, .90, .97)*.85)
@@ -153,7 +161,7 @@ def nadelzweig(): return laubwerk('nadelzweig', 301, 4200, .170, .0085, .26, .8,
 def birkenlaub(): return laubwerk('birkenlaub', 311, 520, .20, .060, .62, 1., GR)
 def eichenlaub(): return laubwerk('eichenlaub', 321, 620, .20, .052, .70, .85, GR)
 def weidenlaub(): return laubwerk('weidenlaub', 331, 900, .25, .026, .42, 1.05, GR)
-ALLE = [holz, lackholz, email, stein, schindel, schindelfeld, putz, metall, stoff, hirnholz, schnee, eis, lava, moos, fenster, zellenpanel, rinde_kiefer, rinde_eiche, rinde_birke, nadelzweig, birkenlaub, eichenlaub, weidenlaub]
+ALLE = [holz, lackholz, email, stein, schindel, schindelfeld, putz, metall, stoff, leder, gewebe, hirnholz, schnee, eis, lava, moos, fenster, zellenpanel, rinde_kiefer, rinde_eiche, rinde_birke, nadelzweig, birkenlaub, eichenlaub, weidenlaub]
 def eine(n): return next(f for f in ALLE if f.__name__ == n)()
 if __name__ == '__main__':
     W = sys.argv[1:] or [f.__name__ for f in ALLE]; p = os.path.join(H, 'texturen.json'); D = json.load(open(p, encoding='utf-8')) if os.path.exists(p) else {}

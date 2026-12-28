@@ -149,6 +149,35 @@
     }
    }
   },
+  "gewebe": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.6623,
+    0.6701,
+    0.6709
+   ],
+   "kachel_m": [
+    0.19,
+    0.19
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/gewebe_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "6d7c0ca1bfe6efe6e01b16f3ee0a2c9dba0f22d808e73224d66f47a8c9d14ee6"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/gewebe_normal.png",
+     "farbraum": "linear",
+     "sha256": "9825cdc2853b705ad23d73dce887e522679dd085fb8ad9d19762518e1a8d5dcc"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/gewebe_orm.png",
+     "farbraum": "linear",
+     "sha256": "fd94b18f2d987412bc69de7d0c0f22341fce38f8f3efc09069cc0ec9ad503eb0"
+    }
+   }
+  },
   "hirnholz": {
    "groesse_px": 512,
    "mittel_linear": [
@@ -259,6 +288,35 @@
      "pfad": "art/claude-cozy/texturen/lava_orm.png",
      "farbraum": "linear",
      "sha256": "64b30685f35fff17b7ae9df6c8c3a07f4b04e31dc0e707c4f8a23faf9e004589"
+    }
+   }
+  },
+  "leder": {
+   "groesse_px": 512,
+   "mittel_linear": [
+    0.7482,
+    0.7549,
+    0.7517
+   ],
+   "kachel_m": [
+    0.34,
+    0.34
+   ],
+   "dateien": {
+    "basecolor": {
+     "pfad": "art/claude-cozy/texturen/leder_basecolor.png",
+     "farbraum": "sRGB",
+     "sha256": "21e509b4a4feb059f573873bd8345fc03692aa7e85229848279ce4aff78e5399"
+    },
+    "normal": {
+     "pfad": "art/claude-cozy/texturen/leder_normal.png",
+     "farbraum": "linear",
+     "sha256": "d765dd30592eb7949da29a2f3c815fa93682b4e076f0ff44e8bca8810de7091f"
+    },
+    "orm": {
+     "pfad": "art/claude-cozy/texturen/leder_orm.png",
+     "farbraum": "linear",
+     "sha256": "2469432a7e0aa8fbcf0f834d136be8f5182346f4872e70d8da29ecb7c94721f5"
     }
    }
   },

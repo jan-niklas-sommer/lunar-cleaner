@@ -1,10 +1,10 @@
 """Winterfigur: farbiger Parka mit Pelzkapuze, Strickmuetze, Schneebrille und Schal. python -B build.py [host|guest] [--lod N]"""
 from figurkit import *
 from figurkit import _haut
-from handschuh import handschuh, gelenke
-MATS.update({'Jacke': ('DB6A2B', .0, .82), 'JackeTief': ('B4501F', .0, .85), 'Naht': ('8F3C18', .0, .85), 'Futter': ('6B4A3A', .0, .95), 'Schal': ('2F7F80', .0, .92), 'SchalHell': ('F1E4CB', .0, .92), 'Muetze': ('DDA032', .0, .92), 'MuetzeTief': ('C4871F', .0, .94), 'Haube': ('2E3A47', .0, .92),
+from handschuh import handschuh, gelenke, handhaut
+MATS.update({'Handstoff': ('2A6C72', .0, .92), 'HandLeder': ('4A4F5C', .0, .70), 'HandRiemen': ('7A4630', .0, .75), 'HandNaht': ('F4E8CF', .0, .9), 'HandPaspel': ('E9D9B8', .0, .8), 'Jacke': ('DB6A2B', .0, .82), 'JackeTief': ('B4501F', .0, .85), 'Naht': ('8F3C18', .0, .85), 'Futter': ('6B4A3A', .0, .95), 'Schal': ('2F7F80', .0, .92), 'SchalHell': ('F1E4CB', .0, .92), 'Muetze': ('DDA032', .0, .92), 'MuetzeTief': ('C4871F', .0, .94), 'Haube': ('2E3A47', .0, .92),
  'Pelz': ('EAD9B9', .0, .97), 'PelzHell': ('FBF3E2', .0, .97), 'PelzTief': ('CDAE82', .0, .97), 'Hose': ('3D5563', .0, .88), 'HoseTief': ('2F424E', .0, .9), 'Leder': ('8A4F33', .0, .72), 'LederTief': ('63382A', .0, .78), 'LederHell': ('B9794A', .0, .7), 'Glas': ('1F6E86', .2, .12), 'GlasHell': ('7CC7D6', .1, .16), 'Rahmen': ('F1E4CB', .0, .45), 'Segel': ('8C8A5C', .0, .9), 'SegelTief': ('6C6C48', .0, .9)})
-GAST = {'Jacke': '7A5FB0', 'JackeTief': '5C4590', 'Naht': '463372', 'Schal': 'D99A2C', 'Muetze': '3F8F8B', 'MuetzeTief': '2F7472', 'Glas': '8A4B1C', 'GlasHell': 'F0B45A'}
+GAST = {'Handstoff': 'C08A22', 'Jacke': '7A5FB0', 'JackeTief': '5C4590', 'Naht': '463372', 'Schal': 'D99A2C', 'Muetze': '3F8F8B', 'MuetzeTief': '2F7472', 'Glas': '8A4B1C', 'GlasHell': 'F0B45A'}
 sm = lambda a, b, x: (lambda t: t*t*(3-2*t))(min(1, max(0, (x-a)/(b-a))))
 gl = lambda x, w: math.exp(-(x/w)**2)
 # ---------------------------------------------------------------- Rumpf
@@ -188,4 +188,4 @@ if __name__ == '__main__':
             for a in A:
                 alt = dict(MATS)
                 if a == 'guest': [MATS.__setitem__(k, (v,)+tuple(MATS[k][1:])) for k, v in GAST.items()]
-                schreiben(m, os.path.join(HIER, f'{a}{z}_lod{l}.glb'), os.path.join(ALT, f'{a}{z}_lod{l}.glb'), farbe, .92 if z else 0., gelenke); MATS.clear(); MATS.update(alt)
+                schreiben(m, os.path.join(HIER, f'{a}{z}_lod{l}.glb'), os.path.join(ALT, f'{a}{z}_lod{l}.glb'), farbe, .92 if z else 0., gelenke, handhaut); MATS.clear(); MATS.update(alt)

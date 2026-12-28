@@ -109,7 +109,7 @@ def wulst(m, mat, P, r, n=10, muster=None):
         o, T, A, V = B((i % s)/s); R.append([add(o, add(mul(A, ru*q*math.cos(w)), mul(V, rv*q*math.sin(w)))) for w, q in ((TAU*j/n, muster((i % s)/s, TAU*j/n) if muster else 1.) for j in range(n))])
     A = np.array(R); fl(m, mat, R)
 # ---------------------------------------------------------------- Ausgabe
-STOFF = dict(Brass='metall', **{k: 'stoff' for k in ('Schal', 'SchalHell', 'Muetze', 'MuetzeTief', 'Haube')})
+STOFF = dict(Brass='metall', HandLeder='leder', HandRiemen='leder', Handstoff='gewebe', **{k: 'stoff' for k in ('Schal', 'SchalHell', 'Muetze', 'MuetzeTief', 'Haube')})
 def verdichten(D, B):
     """nur benutzte Daten behalten"""
     buf = bytearray(); views, accs, neu = [], [], {}
@@ -126,7 +126,7 @@ def verdichten(D, B):
         for p in m['primitives']: p['attributes'] = {x: k(y) for x, y in p['attributes'].items()}; p['indices'] = k(p['indices'])
     for s in D.get('skins', []): s['inverseBindMatrices'] = k(s['inverseBindMatrices'])
     D.update(accessors=accs, bufferViews=views); return D, buf
-def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, gen='art/claude-cozy/figur'):
+def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, handhaut=None, gen='art/claude-cozy/figur'):
     """Haende ueber den Vertrag, alles andere als eine gemeinsame gewichtete Haut. versatz = Hoehe der Wurzel ueber dem Boden der Grundhaltung"""
     from auflegen import auflegen
     tmp = os.path.join(tempfile.gettempdir(), f'figur_{os.getpid()}.glb'); export(m, tmp, vertrag, weg=lambda p, n: n['name'] in ('Palm', 'Flexible elbow sleeve', 'Segmented finger fabric'), farbe=farbe, gen=gen)
@@ -151,6 +151,7 @@ def schreiben(m, ziel, vertrag, farbe, versatz=0., gelenke=None, gen='art/claude
         A = {k: np.concatenate([l[0][k] for l in L]) for k in L[0][0]}; W = np.concatenate([l[1] for l in L]); of = np.cumsum([0]+[len(l[1]) for l in L]); F = np.concatenate([l[2]+o for l, o in zip(L, of)]); ges += len(F)//3
         o = np.argsort(-W, 1)[:, :4]; G = np.take_along_axis(W, o, 1); G[G < .004] = 0; G /= G.sum(1, keepdims=True); o = np.where(G > 0, o, 0)
         at = {k: put(v.astype('<f4'), f'VEC{v.shape[1]}', 5126, 34962, k == 'POSITION') for k, v in A.items()}; at.update(JOINTS_0=put(o.astype('u1'), 'VEC4', 5121, 34962), WEIGHTS_0=put(G.astype('<f4'), 'VEC4', 5126, 34962)); pr.append(dict(attributes=at, indices=put(F.astype('<u4').reshape(-1, 1), 'SCALAR', 5125, 34963), material=mt))
+    if handhaut: handhaut(D, B, put)
     W0 = np.eye(4); W0[1, 3] = versatz; IB = np.stack([np.linalg.inv(RUHE.get(j, W0)) for j in JOINTS]).transpose(0, 2, 1).reshape(-1, 16)
     D.setdefault('skins', []).append(dict(name='Kleidung', joints=[wi if j == 'Wurzel' else name[j] for j in JOINTS], inverseBindMatrices=put(IB.astype('<f4'), 'MAT4', 5126)))
     D['meshes'].append(dict(name='Kleidung', primitives=pr)); D['nodes'].append(dict(name='Kleidung', mesh=len(D['meshes'])-1, skin=len(D['skins'])-1)); D['nodes'][wi].setdefault('children', []).append(len(D['nodes'])-1)

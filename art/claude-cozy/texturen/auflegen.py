@@ -6,7 +6,7 @@ from geo import np, load, acc, paths, matrizen
 from cozykit import SZ, DIM, MATS
 INFO = json.load(open(os.path.join(HIER, 'texturen.json'), encoding='utf-8'))
 # Textur: (Projektion, Kachel u [m], Kachel v [m])
-ART = dict(holz=('faser', .9, 1.8), lackholz=('faser', .9, 1.8), email=('kasten', 1.2, 1.2), stein=('kasten', 1.5, 1.5), schindel=('hang', .95, 1.25), schindelfeld=('feld', 3.4, .95), putz=('kasten', 2., 2.), metall=('faser', .7, .7), stoff=('kasten', .55, .55), hirnholz=('einmal', 0, 0), schnee=('kasten', 2., 2.), eis=('kasten', .9, .9), lava=('kasten', .8, .8), moos=('kasten', .5, .5), fenster=('einmal', 0, 0), solar=('kasten', .5, .5),
+ART = dict(holz=('faser', .9, 1.8), lackholz=('faser', .9, 1.8), email=('kasten', 1.2, 1.2), stein=('kasten', 1.5, 1.5), schindel=('hang', .95, 1.25), schindelfeld=('feld', 3.4, .95), putz=('kasten', 2., 2.), metall=('faser', .7, .7), stoff=('kasten', .55, .55), leder=('kasten', .34, .34), gewebe=('kasten', .19, .19), hirnholz=('einmal', 0, 0), schnee=('kasten', 2., 2.), eis=('kasten', .9, .9), lava=('kasten', .8, .8), moos=('kasten', .5, .5), fenster=('einmal', 0, 0), solar=('kasten', .5, .5),
  rinde_kiefer=('rund', .62, .9), rinde_eiche=('rund', .7, 1.1), rinde_birke=('rund', .55, .7), nadelzweig=('zweig', .55, .55), birkenlaub=('zweig', .42, .42), eichenlaub=('zweig', .75, .75), weidenlaub=('zweig', .34, .34))
 eins = lambda v: v/(np.linalg.norm(v, axis=-1, keepdims=True)+1e-30)
 def teile(P, I):
