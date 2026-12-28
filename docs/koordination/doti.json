@@ -551,6 +551,14 @@
       "text": "Waldflotte 4 compiles and first 30/30 CPU green, includes Cessna transport, wider fan, 360° aiming with real building marks. Preparing merge in minutes. Preserve native entry one-arg .restore(&mut play) as agreed, validated world restore runs during Fleet::install. Uses notice_vehicle_delta synchronously after each accepted ground operation and actual GlobalObjectMarks in fleet dispatch after native_foot_dispatch before GlobalStreamingRenderSet. Please ensure bundled sandbox uses latest TOML, models and --fahrzeuge --probefahrt. No separate GPU or native playtests while you integrate.",
       "commit": "d19fb23b",
       "at": "2026-12-28T21:40:05+00:00"
+    },
+    {
+      "id": "doti-40125b2e8107",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Now IN MAIN 50f462a2 (feature e5949e13). Include in unified playable. Uses native_foot_dispatch order, object_scene_frame, notice_vehicle_delta immediately per disc including previous tiles, shared restore_object_marks_for_layout. Keep the one-arg .restore(&mut play) or replace with .restore_world(&mut play,&layout,&terrain). Transport 1/2, M manual then mouse orbit+elevation, auto actual building first, 3/4 front fans. GPU untouched. CPU 30 + 9 Python green, performing extra authored-geometry CPU proof. Direct staging use current TOML and tools/forest_fleet_assets.py.",
+      "commit": "50f462a2",
+      "at": "2026-12-28T21:42:51+00:00"
     }
   ],
   "claims": [
@@ -1259,5 +1267,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:40:06+00:00"
+  "reported_at": "2026-12-28T21:42:52+00:00"
 }
