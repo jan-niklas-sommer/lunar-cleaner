@@ -609,3 +609,168 @@ scanner_min_level = 3
 [expedition.achievements]
 mundgeruch_direct_m3 = 1000.0  # eigener bestätigter direkter Atemabtrag
 final_max_covered_m2 = 1.0     # tatsächliche Referenzeisfläche; nicht aus Restvolumen schätzen
+
+# ForestSurfaceV1 · E272–E275. Die fünf IDs definieren zugleich die Kaufreihenfolge.
+# Eine gemeinsame Arbeitsfläche in m²/s ergibt sich aus width_m × work_speed_m_s.
+# front_share ist der Budgetanteil der Stoßstange. Ihre Geometrie liefern die Anker.
+# aim_m begrenzt das manuelle Bodenziel. Das UFO wirkt ausschließlich senkrecht.
+# work_altitude_m und max_altitude_m beziehen sich auf das lokale Relief.
+# front_* und aux_* sind lokale Modellanker (+Y oben, −Z vorwärts).
+# wheel_base_m misst den Radstand, wheel_radius_m den Hauptradradius.
+# Fahrt und Heizung verbrauchen unabhängig kW. Ladepreis in Spielgeld je kWh.
+[waldflotte]
+version = 1
+face_resolution = 32768       # Kantenraster nur für neu erstellte Waldflottenwelten
+pulse_s = 0.1                 # Zeit zwischen zwei Wärmeaufträgen
+max_grade = 0.7               # Höhenunterschied je Meter horizontaler Weg
+clearance_m = 1.5             # Flugreserve über Hindernissen
+entry_radius_m = 2.5          # Einstiegsabstand ab Karosserie
+station_recall_s = 8.0        # Wartezeit bei Rückholung mit leerem Akku
+min_flight_speed_m_s = 12.0   # Mindestflugtempo der Cessna
+manual_slew_rad_s = 2.6       # Schwenkgeschwindigkeit des Zusatzgeräts
+service_radius_m = 15.0       # Reichweite der Ladestation
+
+[[waldflotte.tiers]]
+id = "g_klasse"
+name = "Geländewagen"
+device = "Kupfer-Doppellinsen"
+price = 3600.0
+work_speed_m_s = 11.0
+travel_speed_m_s = 18.0
+turn_rad_s = 1.65
+acceleration_m_s2 = 7.0
+climb_m_s = 0.0
+work_altitude_m = 0.0
+max_altitude_m = 0.0
+width_m = 4.0
+aim_m = 9.0
+front_share = 0.24
+capacity_kwh = 6.0
+drive_kw = 25.0
+heat_kw = 65.0
+charge_kw = 900.0
+price_per_kwh = 18.0
+camera_m = 9.0
+front_width_m = 2.12
+front_y_m = 0.68
+front_z_m = -2.50
+aux_y_m = 0.68
+aux_z_m = -2.56
+wheel_base_m = 2.84
+wheel_radius_m = 0.48
+
+[[waldflotte.tiers]]
+id = "cessna"
+name = "Cessna"
+device = "Polarlicht-Prisma"
+price = 8000.0
+work_speed_m_s = 16.0
+travel_speed_m_s = 45.0
+turn_rad_s = 0.8
+acceleration_m_s2 = 9.0
+climb_m_s = 9.0
+work_altitude_m = 16.0
+max_altitude_m = 120.0
+width_m = 6.0
+aim_m = 24.0
+front_share = 0.12
+capacity_kwh = 12.0
+drive_kw = 65.0
+heat_kw = 95.0
+charge_kw = 1800.0
+price_per_kwh = 18.0
+camera_m = 19.0
+front_width_m = 1.04
+front_y_m = 0.88
+front_z_m = -2.94
+aux_y_m = 0.76
+aux_z_m = -2.94
+wheel_base_m = 2.67
+wheel_radius_m = 0.37
+
+[[waldflotte.tiers]]
+id = "unimog"
+name = "Unimog"
+device = "Dampfdiffusor"
+price = 24000.0
+work_speed_m_s = 15.0
+travel_speed_m_s = 21.0
+turn_rad_s = 1.1
+acceleration_m_s2 = 5.0
+climb_m_s = 0.0
+work_altitude_m = 0.0
+max_altitude_m = 0.0
+width_m = 12.0
+aim_m = 16.0
+front_share = 0.16
+capacity_kwh = 22.0
+drive_kw = 44.0
+heat_kw = 220.0
+charge_kw = 2700.0
+price_per_kwh = 18.0
+camera_m = 12.0
+front_width_m = 2.44
+front_y_m = 1.045
+front_z_m = -3.25
+aux_y_m = 1.045
+aux_z_m = -3.30
+wheel_base_m = 3.10
+wheel_radius_m = 0.70
+
+[[waldflotte.tiers]]
+id = "hovercraft"
+name = "Hovercraft"
+device = "Turbinen-Wärmering"
+price = 72000.0
+work_speed_m_s = 20.0
+travel_speed_m_s = 32.0
+turn_rad_s = 1.38
+acceleration_m_s2 = 8.0
+climb_m_s = 0.0
+work_altitude_m = 0.0
+max_altitude_m = 0.0
+width_m = 18.0
+aim_m = 22.0
+front_share = 0.1
+capacity_kwh = 32.0
+drive_kw = 85.0
+heat_kw = 275.0
+charge_kw = 3200.0
+price_per_kwh = 18.0
+camera_m = 14.0
+front_width_m = 4.60
+front_y_m = 0.59
+front_z_m = -3.86
+aux_y_m = 0.59
+aux_z_m = -3.90
+wheel_base_m = 0.00
+wheel_radius_m = 0.00
+
+[[waldflotte.tiers]]
+id = "ufo"
+name = "UFO"
+device = "Senkrechter Heizstrahl"
+price = 240000.0
+work_speed_m_s = 25.0
+travel_speed_m_s = 80.0
+turn_rad_s = 2.0
+acceleration_m_s2 = 18.0
+climb_m_s = 22.0
+work_altitude_m = 24.0
+max_altitude_m = 90.0
+width_m = 40.0
+aim_m = 0.0
+front_share = 0.0
+capacity_kwh = 48.0
+drive_kw = 120.0
+heat_kw = 420.0
+charge_kw = 3600.0
+price_per_kwh = 18.0
+camera_m = 30.0
+front_width_m = 0.00
+front_y_m = 0.00
+front_z_m = 0.00
+aux_y_m = 0.00
+aux_z_m = 0.00
+wheel_base_m = 0.00
+wheel_radius_m = 0.00
