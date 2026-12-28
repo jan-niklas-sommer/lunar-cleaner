@@ -1,0 +1,407 @@
+{
+  "kleiner_roboter": {
+    "lods": [
+      {
+        "tris": 8688,
+        "bounds_min": [
+          -0.5359999996125698,
+          0.012999998480081557,
+          -0.8499999988079071
+        ],
+        "bounds_max": [
+          0.5359999996125698,
+          0.6075000007301569,
+          0.46000000834465027
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 5,
+        "skinned_primitives": 0,
+        "skins": 0,
+        "anchors_match": true,
+        "sha256": "558cf8defb550f9a15f550eb25f24abe2a25126de574d1d31d1381330f16b9e2",
+        "runtime_semantics_preserved": [
+          "E151_Enamel",
+          "E151_ExteriorPanel",
+          "E151_OpticalRing_Warm",
+          "E154_HeatFinish",
+          "E154_SootExterior_tech"
+        ],
+        "sweep": {
+          "poses": 5,
+          "min_module_fork_gap_m": 0.005000000298023222,
+          "min_module_beam_gap_m": 0.02029787861022181,
+          "belt_closure": [
+            {
+              "welded_edges": 264,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.017773963410236897
+            },
+            {
+              "welded_edges": 264,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.0177739634102369
+            }
+          ],
+          "hull_deck_shared_edge_closure": {
+            "welded_edges": 282,
+            "bad_oriented_edges": 0,
+            "signed_volume_m3": 0.14616994048411908
+          },
+          "max_wheel_spoke_radius_m": 0.055598021620846615,
+          "min_wheel_spoke_track_x_gap_m": 0.02799999085068705,
+          "note": "Actual connected axle/collar interfaces excluded; no full arbitrary collision or native terrain proof."
+        }
+      },
+      {
+        "tris": 5696,
+        "bounds_min": [
+          -0.5359999996125698,
+          0.012999998480081557,
+          -0.8499999988079071
+        ],
+        "bounds_max": [
+          0.5359999996125698,
+          0.6075000007301569,
+          0.46000000834465027
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 5,
+        "skinned_primitives": 0,
+        "skins": 0,
+        "anchors_match": true,
+        "sha256": "591feabb62316b1ffbabc959f9bc46d974d1d95834ed5dbb9784862213b7eb48",
+        "runtime_semantics_preserved": [
+          "E151_Enamel",
+          "E151_ExteriorPanel",
+          "E151_OpticalRing_Warm",
+          "E154_HeatFinish",
+          "E154_SootExterior_tech"
+        ],
+        "sweep": {
+          "poses": 5,
+          "min_module_fork_gap_m": 0.005000000298023222,
+          "min_module_beam_gap_m": 0.02029787861022181,
+          "belt_closure": [
+            {
+              "welded_edges": 168,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.017587441039034927
+            },
+            {
+              "welded_edges": 168,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.017587441039034927
+            }
+          ],
+          "hull_deck_shared_edge_closure": {
+            "welded_edges": 186,
+            "bad_oriented_edges": 0,
+            "signed_volume_m3": 0.14581995016055163
+          },
+          "max_wheel_spoke_radius_m": 0.05649999985959282,
+          "min_wheel_spoke_track_x_gap_m": 0.02799999085068705,
+          "note": "Actual connected axle/collar interfaces excluded; no full arbitrary collision or native terrain proof."
+        }
+      },
+      {
+        "tris": 3312,
+        "bounds_min": [
+          -0.5359999996125698,
+          0.012999998480081557,
+          -0.8499999988079071
+        ],
+        "bounds_max": [
+          0.5359999996125698,
+          0.6075000007301569,
+          0.46000000834465027
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 5,
+        "skinned_primitives": 0,
+        "skins": 0,
+        "anchors_match": true,
+        "sha256": "0a329a2584f486a6b43b8a1359a7c7d09cc819c5d8e90f131620ea79e4944a1d",
+        "runtime_semantics_preserved": [
+          "E151_Enamel",
+          "E151_ExteriorPanel",
+          "E151_OpticalRing_Warm",
+          "E154_HeatFinish",
+          "E154_SootExterior_tech"
+        ],
+        "sweep": {
+          "poses": 5,
+          "min_module_fork_gap_m": 0.005000000298023222,
+          "min_module_beam_gap_m": 0.02029787861022181,
+          "belt_closure": [
+            {
+              "welded_edges": 96,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.016756038602842877
+            },
+            {
+              "welded_edges": 96,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.016756038602842877
+            }
+          ],
+          "hull_deck_shared_edge_closure": {
+            "welded_edges": 138,
+            "bad_oriented_edges": 0,
+            "signed_volume_m3": 0.1451539980098421
+          },
+          "max_wheel_spoke_radius_m": 0.03590264637196661,
+          "min_wheel_spoke_track_x_gap_m": 0.02799999085068705,
+          "note": "Actual connected axle/collar interfaces excluded; no full arbitrary collision or native terrain proof."
+        }
+      }
+    ],
+    "model_hash": "2bea0d14044f2d1ae88a6473e6589f825a1d5132956040a91c77d4a5e0a4c6dc",
+    "original": {
+      "sha256": "376da71852cbd77076c239a1fea384e42a0bed5dc5bffe28480ec9b847790635",
+      "tris": 3748,
+      "bounds_min": [
+        -0.5369999996125698,
+        0.012999998480081557,
+        -0.8499999988079071
+      ],
+      "bounds_max": [
+        0.5369999996125698,
+        0.6074999998509883,
+        0.46000000834465027
+      ],
+      "degenerate": 0,
+      "duplicate_triangles": 0,
+      "textured_primitives": 5,
+      "skinned_primitives": 0,
+      "skins": 0
+    }
+  },
+  "grosser_roboter": {
+    "lods": [
+      {
+        "tris": 11500,
+        "bounds_min": [
+          -1.6080000007003543,
+          0.03899999916553498,
+          -2.550000026226044
+        ],
+        "bounds_max": [
+          1.6080000007003543,
+          1.8224999966025353,
+          1.3799999952316284
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 11,
+        "skinned_primitives": 0,
+        "skins": 0,
+        "anchors_match": true,
+        "sha256": "88827dd1683bd8d9f868651aa6ee7a6440abc8a3be45b1cb2ea308b43318c3ec",
+        "runtime_semantics_preserved": [
+          "E151_Enamel",
+          "E151_ExteriorPanel",
+          "E151_OpticalRing_Warm",
+          "E154_HeatFinish",
+          "E154_SootExterior_tech"
+        ],
+        "sweep": {
+          "poses": 15,
+          "min_module_fork_gap_m": 0.014999993443489068,
+          "min_module_beam_gap_m": 0.0608936428497755,
+          "belt_closure": [
+            {
+              "welded_edges": 264,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.4798969772807327
+            },
+            {
+              "welded_edges": 264,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.4798969772807327
+            }
+          ],
+          "hull_deck_shared_edge_closure": {
+            "welded_edges": 282,
+            "bad_oriented_edges": 0,
+            "signed_volume_m3": 3.946588144594894
+          },
+          "max_wheel_spoke_radius_m": 0.16679406300317876,
+          "min_wheel_spoke_track_x_gap_m": 0.08399997068941567,
+          "note": "Actual connected axle/collar interfaces excluded; no full arbitrary collision or native terrain proof."
+        }
+      },
+      {
+        "tris": 7324,
+        "bounds_min": [
+          -1.6080000007003543,
+          0.03899999916553498,
+          -2.550000026226044
+        ],
+        "bounds_max": [
+          1.6080000007003543,
+          1.8224999966025353,
+          1.3799999952316284
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 11,
+        "skinned_primitives": 0,
+        "skins": 0,
+        "anchors_match": true,
+        "sha256": "77fc8efe1eef0c9cf634d211c86fef0e12fc374ee5587a36c8251cb5a2091bfb",
+        "runtime_semantics_preserved": [
+          "E151_Enamel",
+          "E151_ExteriorPanel",
+          "E151_OpticalRing_Warm",
+          "E154_HeatFinish",
+          "E154_SootExterior_tech"
+        ],
+        "sweep": {
+          "poses": 15,
+          "min_module_fork_gap_m": 0.014999993443489068,
+          "min_module_beam_gap_m": 0.0608936428497755,
+          "belt_closure": [
+            {
+              "welded_edges": 168,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.47486086740534467
+            },
+            {
+              "welded_edges": 168,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.47486086740534467
+            }
+          ],
+          "hull_deck_shared_edge_closure": {
+            "welded_edges": 186,
+            "bad_oriented_edges": 0,
+            "signed_volume_m3": 3.937138410441994
+          },
+          "max_wheel_spoke_radius_m": 0.16949999976421878,
+          "min_wheel_spoke_track_x_gap_m": 0.08399997068941567,
+          "note": "Actual connected axle/collar interfaces excluded; no full arbitrary collision or native terrain proof."
+        }
+      },
+      {
+        "tris": 4084,
+        "bounds_min": [
+          -1.6080000007003543,
+          0.03899999916553498,
+          -2.550000026226044
+        ],
+        "bounds_max": [
+          1.6080000007003543,
+          1.8224999966025353,
+          1.3799999952316284
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 11,
+        "skinned_primitives": 0,
+        "skins": 0,
+        "anchors_match": true,
+        "sha256": "c05bb50027c60aa251c62876b41c90d0615ce61d2503abaed0c5d4de824ff8cc",
+        "runtime_semantics_preserved": [
+          "E151_Enamel",
+          "E151_ExteriorPanel",
+          "E151_OpticalRing_Warm",
+          "E154_HeatFinish",
+          "E154_SootExterior_tech"
+        ],
+        "sweep": {
+          "poses": 15,
+          "min_module_fork_gap_m": 0.014999993443489068,
+          "min_module_beam_gap_m": 0.0608936428497755,
+          "belt_closure": [
+            {
+              "welded_edges": 96,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.45241291922491644
+            },
+            {
+              "welded_edges": 96,
+              "bad_oriented_edges": 0,
+              "signed_volume_m3": 0.4524129192249166
+            }
+          ],
+          "hull_deck_shared_edge_closure": {
+            "welded_edges": 138,
+            "bad_oriented_edges": 0,
+            "signed_volume_m3": 3.9191576779091104
+          },
+          "max_wheel_spoke_radius_m": 0.1077079352767471,
+          "min_wheel_spoke_track_x_gap_m": 0.08399997068941567,
+          "note": "Actual connected axle/collar interfaces excluded; no full arbitrary collision or native terrain proof."
+        }
+      }
+    ],
+    "model_hash": "cd8d1ff58227bd2a3512038b2453520ce0df9e189ca7112a01b119e995e2c164",
+    "original": {
+      "sha256": "8429af4763d63194c1dd4b06e055d17ace60d25576935615c41a9e6715a1d66b",
+      "tris": 5148,
+      "bounds_min": [
+        -1.6110000007003544,
+        0.03899999916553498,
+        -2.550000026226044
+      ],
+      "bounds_max": [
+        1.6110000007003544,
+        1.8225000032782552,
+        1.3799999952316284
+      ],
+      "degenerate": 0,
+      "duplicate_triangles": 0,
+      "textured_primitives": 11,
+      "skinned_primitives": 0,
+      "skins": 0
+    }
+  },
+  "helper": {
+    "lods": [
+      {
+        "tris": 10216,
+        "bounds_min": [
+          -0.4082929261246569,
+          -0.5780427246971966,
+          -0.6794862152199596
+        ],
+        "bounds_max": [
+          0.4082929261246569,
+          0.9819999986886978,
+          0.3315000007301569
+        ],
+        "degenerate": 0,
+        "duplicate_triangles": 0,
+        "textured_primitives": 0,
+        "skinned_primitives": 10,
+        "skins": 10,
+        "anchors_match": true,
+        "sha256": "5f6932ab7e18157aff31700da2eb45185ad73d5b4ba0274c4aeeb1112f407cea",
+        "skin_joints_inverse_bind_weights_exact": true
+      }
+    ],
+    "model_hash": "f83cd5ae6450eed8461e1c15a6131fc7958371429e7ea91ea084e25614e2a92d",
+    "original": {
+      "sha256": "1750d5ed8de908b155b4238ddad99697a31b17a63a98cc7d41a477381e26d659",
+      "tris": 9320,
+      "bounds_min": [
+        -0.4102673846927547,
+        -0.5780427246971966,
+        -0.6794862152199596
+      ],
+      "bounds_max": [
+        0.4102673846927547,
+        0.9819999986886978,
+        0.33250000089406967
+      ],
+      "degenerate": 0,
+      "duplicate_triangles": 0,
+      "textured_primitives": 0,
+      "skinned_primitives": 10,
+      "skins": 10
+    }
+  }
+}
