@@ -15,7 +15,9 @@ use std::collections::{BTreeMap, HashMap};
 
 const TILE_M: f32 = 24.0;
 const ROOTS_PER_FRAME: usize = 16;
-const MAX_VERTICES: usize = 420_000;
+const MAX_VERTICES: usize = 560_000;
+// Keep the last 40k vertices available for small deposits on late-loaded roots.
+const DETAIL_BUDGET: usize = 520_000;
 const RATE: f32 = 1.0 / 30.0;
 const THAW_SECONDS: f32 = 0.34;
 
@@ -116,7 +118,7 @@ fn style(name: &str) -> Option<SnowStyle> {
         SnowStyle {
             tree,
             grid: 0.32,
-            cap: [320, 220, 95][lod],
+            cap: [320, 205, 76][lod],
             depth: if wood { 0.064 } else { 0.082 },
         }
     } else {
@@ -124,9 +126,9 @@ fn style(name: &str) -> Option<SnowStyle> {
             tree,
             grid: if short { 0.075 } else { 0.13 },
             cap: if short {
-                [20, 16, 10][lod]
+                [18, 14, 8][lod]
             } else {
-                [90, 60, 25][lod]
+                [84, 55, 22][lod]
             },
             depth: if short {
                 0.027
@@ -408,6 +410,10 @@ struct SnowTiles {
     revision: u64,
     elapsed: f32,
     reported: usize,
+    ineligible_trees: usize,
+    ineligible_plants: usize,
+    budget_skipped: usize,
+    budget_reduced: usize,
 }
 
 fn collect_snow(
@@ -427,10 +433,6 @@ fn collect_snow(
         };
         if completed >= ROOTS_PER_FRAME {
             break;
-        }
-        if snow.vertices >= MAX_VERTICES {
-            commands.entity(root).insert(Scanned);
-            continue;
         }
         let mut stack = vec![root];
         let mut found = false;
@@ -464,10 +466,38 @@ fn collect_snow(
         commands.entity(root).insert(Scanned);
         let faces = choose_faces(faces, origin, st);
         if faces.is_empty() {
+            if st.tree {
+                snow.ineligible_trees += 1
+            } else {
+                snow.ineligible_plants += 1
+            }
             continue;
         }
-        let s = surface(&faces, st.depth, |x, z| patch.frost(x, z));
+        let mut s = surface(&faces, st.depth, |x, z| patch.frost(x, z));
+        if s.anchors.is_empty() {
+            if st.tree {
+                snow.ineligible_trees += 1
+            } else {
+                snow.ineligible_plants += 1
+            }
+            continue;
+        }
+        // Detail allowance can fill quickly when many near assets arrive first.
+        // Fall back to a small actual supported snow patch rather than deprive
+        // later eligible trees/plants of snow. Never fabricate a proxy surface.
+        if snow.vertices + s.anchors.len() > DETAIL_BUDGET {
+            snow.budget_reduced += 1;
+            let fit = ((MAX_VERTICES.saturating_sub(snow.vertices)) / 15)
+                .min(3)
+                .min(faces.len());
+            if fit == 0 {
+                snow.budget_skipped += 1;
+                continue;
+            }
+            s = surface(&faces[..fit], st.depth, |x, z| patch.frost(x, z));
+        }
         if s.anchors.is_empty() || snow.vertices + s.anchors.len() > MAX_VERTICES {
+            snow.budget_skipped += 1;
             continue;
         }
         snow.vertices += s.anchors.len();
@@ -483,17 +513,24 @@ fn collect_snow(
         );
         snow.tiles.entry(key).or_default().append(s);
     }
-    if snow.trees + snow.plants >= snow.reported + 100
-        || (completed == 0 && snow.reported != snow.trees + snow.plants)
-    {
-        snow.reported = snow.trees + snow.plants;
+    let scanned = snow.trees
+        + snow.plants
+        + snow.ineligible_trees
+        + snow.ineligible_plants
+        + snow.budget_skipped;
+    if scanned >= snow.reported + 100 || (completed == 0 && snow.reported != scanned) {
+        snow.reported = scanned;
         info!(
-            "FOREST_VEGETATION_SNOW trees={} plants={} vertices={} triangles={} batches={}",
+            "FOREST_VEGETATION_SNOW trees={} plants={} vertices={} triangles={} batches={} no_exposed_trees={} no_exposed_plants={} budget_reduced={} budget_skipped={} max_vertices={MAX_VERTICES}",
             snow.trees,
             snow.plants,
             snow.vertices,
             snow.triangles,
-            snow.tiles.len()
+            snow.tiles.len(),
+            snow.ineligible_trees,
+            snow.ineligible_plants,
+            snow.budget_reduced,
+            snow.budget_skipped
         );
     }
 }
