@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import wave
 
 APPROVED = "art/vegetation/"
 CLAUDE = "art/claude-cozy/nature/"
@@ -251,7 +252,39 @@ def runtime_for(source):
     raise ValueError(f"Unknown nature source: {source}")
 
 
-def hash_stage(repo, target, root, source_data, blobhash, errors):
+FLEET_MODELS = {f"assets/models/waldflotte/{stem}_lod{lod}.glb"
+                for stem in ("front/gelaendewagen", "front/buschflugzeug", "front/unimog", "front/hovercraft", "ufo/ufo")
+                for lod in LODS}
+MAP_ICONS = {f"assets/studio/cozy/icons/status/raster/{name}-48.png" for name in ("nav-map", "nav-homebase", "ice-snow")}
+FLEET_AUDIO = {f"assets/audio/engines/{family}_{state}_outside.wav"
+               for family in ("road/g_klasse", "air/cessna", "road/unimog", "air/hovercraft") for state in ("idle", "load")}
+FLEET_AUDIO |= {f"assets/audio/waldflotte/ufo_{voice}.wav" for voice in ("hover", "flight", "beam")}
+FLEET_AUDIO |= {f"assets/audio/tools/{stem}.wav" for stem in ("bunsenbrenner", "grosser_flammenwerfer", "lava_gun", "ice_hiss")}
+
+
+def verify_fleet_ancillary(repo, stage_rev, root, files):
+    """Optional exact release-package checks for actual fleet, icon and WAV bytes."""
+    inv=tree(repo,stage_rev,"assets/models/waldflotte/","assets/studio/cozy/icons/status/raster/","assets/studio/ambience/","assets/audio/")
+    all_audio={src for src in files if src.startswith("assets/") and src.endswith(".wav")}
+    require(FLEET_MODELS | MAP_ICONS | FLEET_AUDIO <= files.keys(), "Missing required fleet/icon/audio assets")
+    require({"assets/audio/world/step_ice.wav","assets/audio/world/step_ground.wav"} <= all_audio, "Missing canonical footstep audio")
+    for src in sorted(FLEET_MODELS | MAP_ICONS | all_audio):
+        entry=files[src]; rel=src[len("assets/"):]; oid=inv.get(src)
+        require(entry["path"]==rel and oid==entry["git_blob"],f"Fleet/icon/audio manifest source mismatch: {src}")
+        path=safe_file(root,rel); data=path.read_bytes()
+        obj=hashlib.new("sha1" if len(oid)==40 else "sha256")
+        obj.update(f"blob {len(data)}\0".encode("ascii"));obj.update(data)
+        require((len(data),hashlib.sha256(data).hexdigest(),obj.hexdigest())==(entry["bytes"],entry["sha256"],oid),f"Fleet/icon/audio bytes mismatch: {src}")
+        if src in FLEET_MODELS: check_glb(data[:12],len(data),src)
+        elif src in MAP_ICONS:
+            require(data[:8]==b"\x89PNG\r\n\x1a\n" and data[12:16]==b"IHDR" and int.from_bytes(data[16:20],"big")==48 and int.from_bytes(data[20:24],"big")==48,f"Invalid exact 48px status PNG: {src}")
+        else:
+            with wave.open(str(path),"rb") as wav:
+                require(wav.getnframes()>0 and wav.getframerate()>0 and wav.getnchannels()>0,f"Invalid WAV: {src}")
+    print(f"FLEET_ANCILLARY_OK models={len(FLEET_MODELS)}/15 map_icons={len(MAP_ICONS)}/3 fleet_audio={len(FLEET_AUDIO)}/15 all_wav={len(all_audio)} exact_git_manifest_disk=true")
+
+
+def hash_stage(repo, target, root, source_data, blobhash, errors, fleet=False):
     root = root.resolve(strict=True)
     manifest_file = safe_file(root, "forest/asset-manifest.json")
     manifest = parse_json(manifest_file.read_text(encoding="utf-8-sig"))
@@ -320,9 +353,11 @@ def hash_stage(repo, target, root, source_data, blobhash, errors):
         errors.append(f"{root.name}: expected exactly current approved 132 GLBs and no competing Claude bank")
     if stage_rev != target:
         errors.append(f"{root.name}: historical source {stage_rev[:8]} != requested {target[:8]}; rebuild for release")
+    if fleet:
+        verify_fleet_ancillary(repo,stage_rev,root,files)
 
 
-def audit(repo, rev, stages):
+def audit(repo, rev, stages, fleet=False):
     target = revision(repo, rev)
     approval = parse_json(source_text(repo, target, APPROVAL))
     require(approval["schema"] == 1 and len(approval["models"]) == 44, "Owner approval ledger not exactly 44 chains")
@@ -366,7 +401,7 @@ def audit(repo, rev, stages):
         fleet = source_text(repo,target,"tools/forest_fleet_assets.py")
         require("import forest_preview_assets as base" in fleet and "base.main()" in fleet, "Fleet no longer delegates audited preview packager")
         for stage in stages:
-            hash_stage(repo,target,stage,data,blobs,errors)
+            hash_stage(repo,target,stage,data,blobs,errors,fleet)
     try:
         refs = git(repo,"grep","-n","-I","-e",CLAUDE_RUNTIME,"-e",CLAUDE_OLD,"-e",CLAUDE,target,"--","src","examples","tools").decode("utf-8",errors="replace")
     except subprocess.CalledProcessError as e:
@@ -403,10 +438,12 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--repo",type=Path,default=Path(__file__).resolve().parents[1]);p.add_argument("--rev",default="HEAD")
     p.add_argument("--stage",type=Path,action="append",default=[]);p.add_argument("--self-test",action="store_true")
+    p.add_argument("--fleet",action="store_true",help="Also require exact actual staged fleet GLBs, map PNGs and WAV bank")
     args=p.parse_args()
+    if args.fleet and not args.stage: p.error("--fleet requires --stage")
     if args.self_test:
         return 0 if unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SelfTest)).wasSuccessful() else 1
-    try: return audit(args.repo,args.rev,args.stage)
+    try: return audit(args.repo,args.rev,args.stage,args.fleet)
     except (ValueError,KeyError,OSError,subprocess.CalledProcessError) as e:
         print(f"FOREST_APPROVED_NATURE_FAIL: {e}",file=sys.stderr); return 1
 
