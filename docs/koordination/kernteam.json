@@ -903,6 +903,14 @@
       "text": "Actual native globe entry stable decor now connected to existing sole terrain stream, published support compatibility retained for fleet, real scene asset readiness and road/habitat acknowledgement. Exact cargo check and corrected approved stage CPU 1/1 green; no native visual gate.",
       "commit": "cc0a97a6",
       "at": "2026-12-28T21:18:48+00:00"
+    },
+    {
+      "id": "kernteam-dc967817c8ff",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native map actual PNG/font AssetServer gate 1/1 complete on exact approved stage, all 3 icons and 2 fonts real loaded, missing required asset closes map, layout and teardown confirmed. Root native binding pending.",
+      "commit": "28d75c98",
+      "at": "2026-12-28T21:19:31+00:00"
     }
   ],
   "claims": [
@@ -1071,15 +1079,15 @@
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_ui.rs",
         "examples/forest_global_map_ui_cpu.rs",
         "docs/abnahme/E265-global-map-ui.md"
       ],
-      "note": "Actual native headless decode of 3 real staged map icons and two fonts, existing map ECS/UI proof with real AssetServer, no GPU",
-      "updated": "2026-12-28T21:13:59+00:00"
+      "note": "1/1 real headless ImageLoader+FontLoader actual three staged PNGs pixel exact, two Fira TTF bytes exact, safe UI and missing asset fail closed; central native input gate open",
+      "updated": "2026-12-28T21:19:30+00:00"
     },
     {
       "task": "E245-GLOBAL-OBJECT-HEAT",
@@ -1191,6 +1199,18 @@
       ],
       "note": "Reuse actual measured original tree anchors in local and global; native stable decor generated icicles shrink along exact base, confirmed marks only, no duplicate snow authority or terrain payout. Pure update existing geometry test to shared table source, preserve strict actual GLB measurements.",
       "updated": "2026-12-28T21:17:56+00:00"
+    },
+    {
+      "task": "E265-GLOBAL-MAP-CONTROLLER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_controller.rs",
+        "examples/forest_global_map_controller_cpu.rs",
+        "docs/abnahme/E265-global-map-controller.md"
+      ],
+      "note": "Caller-owned real read-only map focus/cursor controller using canonical GlobalSessionBridge story+pose/area, no extra state owner or native entry changes; real CPU/ECS host+guest test",
+      "updated": "2026-12-28T21:19:32+00:00"
     }
   ],
   "acks": [
@@ -1261,5 +1281,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:18:49+00:00"
+  "reported_at": "2026-12-28T21:19:33+00:00"
 }
