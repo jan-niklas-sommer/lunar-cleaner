@@ -50,6 +50,9 @@ def variant(name, work):
     source = source[:source.index("\nout = os.path.join(")]
     # G-Class uses the unmodified original winch, tow eyes and bumper.
     if name == "unimog":
+        # Shift the existing roof horn beside the stationary kingpost.
+        source = source.replace("(.0, YR+.19, -1.60)", "(.63, YR+.19, -1.60)")
+        source = source.replace("(0, YR+.15, -1.42)", "(.63, YR+.15, -1.42)")
         source = between(source, "    m.disc('Cream', (s*.86, 1.045, -3.175)",
                          "    m.tube('Accent', [(s*.60, 1.05, 2.96)")
         source = between(source, " Brennertraeger: feste Fuehrungsschiene", "HX, HY = -.70",
@@ -61,6 +64,8 @@ def variant(name, work):
                          "for z in (-1.02, -2.12)")
         source = between(source, "m.box('Trim', (0, .815, -3.305)", " Innenraum", "#")
     if name == "hovercraft":
+        # Shorter aft-raked whip clears the swept volume of the roof fans.
+        source = source.replace("(.55, RY+.95, -.72)", "(.82, RY+.504, -.54)")
         # The orange deck line now terminates in the collector at the bow.
         source = between(source, "(-.45, .84, -3.42)", "], .028, 14, .14)",
                          "(0, .84, -3.42), (0, .84, -3.575), (0, .64, -3.62)")
@@ -97,7 +102,7 @@ LOCKS = """
         if (name==='Aux_TidalFans' && budget===3000) {
             if (flags.includes('Prune')) flags.splice(flags.indexOf('Prune'),1);
             for (let i=0;i<locks.length;i++) {
-                const x=Math.abs(P[3*i])-1.57, y=P[3*i+1]-2.25;
+                const x=Math.abs(P[3*i])-.61, y=P[3*i+1];
                 if (P[3*i+2]<-.28 && x*x+y*y<.008 && Math.abs(x*y)<.00001)
                     locks[i]|=1;
             }
