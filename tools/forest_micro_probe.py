@@ -1,13 +1,16 @@
 """Read-only E247 native micro-snow geometry fixture verifier.
 
-python -B tools/forest_micro_probe.py --proof <native-proof-directory> [--json]
+python -B tools/forest_micro_probe.py --proof <native-proof-directory> [--require-bevel] [--json]
 python -B tools/forest_micro_probe.py --self-test
 
 The seven original native screenshots and two logs must satisfy the agreed
 forest_planet_micro_native fixture schema. This mechanically checks the
 0.01 m² standard breath, initially opaque snow, partial depth, repeat/overlap
-accounting, immutable support and persistent return. It is not a subjective
-image review, GPU performance benchmark, proof of process exit, or E247 acceptance.
+accounting, immutable support and persistent return. With --require-bevel it
+also requires measured top-only contour geometry, zero vertical skirt triangles
+and a bounded tapered fringe on both sites. Old mechanical proofs remain
+readable, but do not pass that stronger gate. This is not a subjective image
+review, production-renderer proof, GPU benchmark, process exit, or E247 acceptance.
 """
 from __future__ import annotations
 
@@ -43,7 +46,7 @@ SHOTS = (
 MARKERS = (
     "MICRO_NATIVE_SITE", "MICRO_NATIVE_BREATH", "MICRO_NATIVE_REPEAT",
     "MICRO_NATIVE_OVERLAP", "MICRO_NATIVE_PARTIAL", "MICRO_NATIVE_RETURN",
-    "MICRO_NATIVE_SHOT", "MICRO_NATIVE_COMPLETE",
+    "MICRO_NATIVE_SHOT", "MICRO_NATIVE_COMPLETE", "MICRO_NATIVE_BEVEL",
 )
 # Recorded numerical reference, deliberately not used to configure the game.
 BUDGET = Decimal("0.01")
@@ -75,6 +78,8 @@ SCHEMA = {
     "MICRO_NATIVE_RETURN": {"site","same_mesh","same_snapshot","earth_unchanged","clear_m2"},
     "MICRO_NATIVE_SHOT": {"file"},
     "MICRO_NATIVE_COMPLETE": {"area_m2","balance","shots"},
+    "MICRO_NATIVE_BEVEL": {"site","top_triangles","skirt_triangles","tapered_vertices",
+                           "full_vertices","clear_m2","max_tangent_m","opaque","earth_unchanged"},
 }
 # Exact sequence agreed with native fixture author. Slope BREATH records the
 # computed settled geometry metrics before it is displayed; PARTIAL witnesses
@@ -88,6 +93,13 @@ ORDER = (
     ("MICRO_NATIVE_PARTIAL","slope"), ("MICRO_NATIVE_SHOT",SHOTS[4]),
     ("MICRO_NATIVE_SHOT",SHOTS[5]), ("MICRO_NATIVE_RETURN","flat"),
     ("MICRO_NATIVE_SHOT",SHOTS[6]), ("MICRO_NATIVE_COMPLETE",""),
+)
+# A bevel-aware fixture reports geometry immediately after each measured breath.
+# Require both sites, never accept a single site's evidence as complete.
+BEVEL_ORDER = tuple(
+    entry for pair in ORDER
+    for entry in ((pair, ("MICRO_NATIVE_BEVEL", pair[1]))
+                  if pair[0] == "MICRO_NATIVE_BREATH" else (pair,))
 )
 NUMBER = re.compile(r"[+-]?(?:[0-9]{1,12}(?:\.[0-9]{0,20})?|\.[0-9]{1,20})(?:[eE][+-]?[0-9]{1,3})?")
 FIELD = re.compile(r"([a-z][a-z0-9_]*)=([^=\s]+)")
@@ -115,7 +127,7 @@ def true(row: dict[str,str],*keys:str)->None:
         require(row[key]=="true",f"Native geometry witness {key} was not true")
 
 
-def read_markers(out_lines:list[str],err_lines:list[str])->dict[tuple[str,str],dict[str,str]]:
+def read_markers(out_lines:list[str],err_lines:list[str],*,require_bevel:bool=False)->dict[tuple[str,str],dict[str,str]]:
     require(not any(line.strip().startswith(MARKERS) for line in err_lines),
             "Native proof marker unexpectedly present in stderr")
     observed:list[tuple[str,str]]=[]
@@ -141,8 +153,12 @@ def read_markers(out_lines:list[str],err_lines:list[str])->dict[tuple[str,str],d
         require(identity not in rows,f"Duplicate native marker: {identity}")
         rows[identity]=values
         observed.append(identity)
-    require(tuple(observed)==ORDER,
-            f"Missing, extra, or out-of-sequence native markers: expected {ORDER}; observed {observed}")
+    bevel_present=any(marker=="MICRO_NATIVE_BEVEL" for marker,_ in observed)
+    require(not require_bevel or bevel_present,
+            "No measured bevel geometry: legacy mechanical proof cannot satisfy --require-bevel")
+    expected=BEVEL_ORDER if bevel_present else ORDER
+    require(tuple(observed)==expected,
+            f"Missing, extra, or out-of-sequence native markers: expected {expected}; observed {observed}")
     return rows
 
 
@@ -178,6 +194,32 @@ def check_breath(row:dict[str,str])->dict[str,object]:
             "partial_vertices":partial,"earth_unchanged":True,"opaque":True}
 
 
+def check_bevel(row:dict[str,str],breath:dict[str,object])->dict[str,object]:
+    """Verify fixture geometry witnesses, not the appearance of a screenshot.
+
+    This is deliberately separate from both ordinary area accounting and
+    subjective review. Counts come from the rendered fixture mesh, which
+    cannot certify production renderer wiring by itself.
+    """
+    top=integer(row,"top_triangles")
+    skirt=integer(row,"skirt_triangles")
+    tapered=integer(row,"tapered_vertices")
+    full=integer(row,"full_vertices")
+    clear=number(row,"clear_m2")
+    tangent=number(row,"max_tangent_m")
+    require(0<top<=524288,"Bevel must contain a bounded nonempty top mesh")
+    require(skirt==0,"Bevel contains vertical skirt triangles")
+    require(0<tapered<=3*top and 0<full<=3*top and tapered+full<=3*top,
+            "Bevel needs both genuinely tapered and untouched full-depth vertices")
+    require(abs(clear-Decimal(breath["clear_planar_m2"]))<=CLEAR_SINGLE_TOL,
+            "Bevel changes the certified exact clear area")
+    require(0<=tangent<=TANGENT_TOL,"Bevel displacement is not support-normal-only")
+    true(row,"opaque","earth_unchanged")
+    return {"site":row["site"],"top_triangles":top,"skirt_triangles":skirt,
+            "tapered_vertices":tapered,"full_vertices":full,"clear_planar_m2":str(clear),
+            "max_tangent_m":str(tangent),"opaque":True,"earth_unchanged":True}
+
+
 def check_geometry(rows:dict[tuple[str,str],dict[str,str]])->dict[str,object]:
     flat_site=check_site(rows[("MICRO_NATIVE_SITE","flat")])
     slope_site=check_site(rows[("MICRO_NATIVE_SITE","slope")])
@@ -185,6 +227,10 @@ def check_geometry(rows:dict[tuple[str,str],dict[str,str]])->dict[str,object]:
             "Flat and slope support hashes unexpectedly identify the same fixture")
     flat=check_breath(rows[("MICRO_NATIVE_BREATH","flat")])
     slope=check_breath(rows[("MICRO_NATIVE_BREATH","slope")])
+    bevels=[]
+    if ("MICRO_NATIVE_BEVEL","flat") in rows:
+        bevels=[check_bevel(rows[("MICRO_NATIVE_BEVEL","flat")],flat),
+                check_bevel(rows[("MICRO_NATIVE_BEVEL","slope")],slope)]
     flat_credit=Decimal(flat["changed_m2"])
     slope_credit=Decimal(slope["changed_m2"])
     flat_clear=Decimal(flat["clear_planar_m2"])
@@ -231,6 +277,7 @@ def check_geometry(rows:dict[tuple[str,str],dict[str,str]])->dict[str,object]:
     require(integer(complete,"shots")==len(SHOTS),"Native fixture did not complete seven screenshot phases")
     return {
         "sites":[flat_site,slope_site],"breaths":[flat,slope],
+        "bevel_geometry_witnessed":bool(bevels),"bevels":bevels,
         "repeat_new_area_m2":str(repeat),
         "overlap":{"changed_m2":str(overlap_credit),"shift_m":str(shift),
                    "clear_before_planar_m2":str(before_clear),"clear_after_planar_m2":str(after_clear)},
@@ -274,7 +321,7 @@ def check_runtime(out_lines:list[str],err_lines:list[str])->dict[str,object]:
             "native_window_marker":True,"screenshot_save_markers":list(SHOTS)}
 
 
-def validate(proof:Path,*,allow_synthetic:bool=False)->dict[str,object]:
+def validate(proof:Path,*,allow_synthetic:bool=False,require_bevel:bool=False)->dict[str,object]:
     """Fail closed on missing/conflicting native evidence without any writes."""
     require(proof.is_dir(),f"Proof directory not found: {proof}")
     stamps:dict[str,tuple[int,int,int]]={}
@@ -285,7 +332,7 @@ def validate(proof:Path,*,allow_synthetic:bool=False)->dict[str,object]:
     require(not synthetic or allow_synthetic,"Synthetic fixture is not native evidence")
     failures=[line for line in out_lines+err_lines if LOG_ERROR.search(line) or OTHER_FAILURE.search(line)]
     require(not failures,f"Native log reports a failure: {failures[0] if failures else ''}")
-    witnesses=check_geometry(read_markers(out_lines,err_lines))
+    witnesses=check_geometry(read_markers(out_lines,err_lines,require_bevel=require_bevel))
     runtime=check_runtime(out_lines,err_lines)
     screens=[png_info(read_file(proof,n,MAX_PNG_BYTES,stamps),n) for n in SHOTS]
     require(len({(p["width"],p["height"],p["pixel_encoding"]) for p in screens})==1,
@@ -305,6 +352,8 @@ def validate(proof:Path,*,allow_synthetic:bool=False)->dict[str,object]:
         "status":"pass",
         "scope":"synthetic self-test only" if synthetic else "supplied native micro log and original PNG integrity",
         "visual_acceptance":False,
+        "production_renderer_verified":False,
+        "bevel_required":require_bevel,
         "gpu_performance_measured":False,
         "process_exit_verified":False,
         "runtime":runtime,
@@ -325,7 +374,7 @@ def fixture_png(index:int)->bytes:
     return synthetic_png(20+index,mode=index%5)
 
 
-def synthetic_fixture(root:Path)->None:
+def synthetic_fixture(root:Path,*,bevel:bool=False)->None:
     """Explicit synthetic fixture; never a source of native evidence."""
     lines=[
         SYNTHETIC,
@@ -346,6 +395,12 @@ def synthetic_fixture(root:Path)->None:
         f"MICRO_NATIVE_SHOT file={SHOTS[6]}",
         "MICRO_NATIVE_COMPLETE area_m2=0.026167000 balance=0.026167000 shots=7",
     ]
+    if bevel:
+        for site,clear in (("flat","0.006200000"),("slope","0.006500000")):
+            breath_at=next(i for i,line in enumerate(lines) if line.startswith(f"MICRO_NATIVE_BREATH site={site} "))
+            lines.insert(breath_at+1,f"MICRO_NATIVE_BEVEL site={site} top_triangles=3840 skirt_triangles=0 "
+                         f"tapered_vertices=1020 full_vertices=7240 clear_m2={clear} "
+                         "max_tangent_m=0.0000005 opaque=true earth_unchanged=true")
     (root/"stdout.log").write_text("\n".join(lines)+"\n",encoding="utf-8")
     (root/"stderr.log").write_text("\n".join([
         'INFO bevy_render::renderer: AdapterInfo { name: "SyntheticTestGPU", device_type: DiscreteGpu, backend: Vulkan }',
@@ -382,6 +437,42 @@ class ProbeSelfTests(unittest.TestCase):
         self.assertFalse(report["process_exit_verified"])
         self.assertTrue(report["pixel_comparisons"]["return_pixels_equal_overlap"])
         self.assertEqual(report,self.verify())
+
+    def test_legacy_mechanical_pass_does_not_pass_stronger_bevel_gate(self)->None:
+        self.assertFalse(self.verify()["bevel_geometry_witnessed"])
+        with self.assertRaisesRegex(ProofError,"No measured bevel geometry"):
+            validate(self.root,allow_synthetic=True,require_bevel=True)
+
+    def test_both_measured_bevel_sites_preserve_clear_area_not_visual_approval(self)->None:
+        synthetic_fixture(self.root,bevel=True)
+        report=validate(self.root,allow_synthetic=True,require_bevel=True)
+        self.assertTrue(report["bevel_geometry_witnessed"])
+        self.assertFalse(report["visual_acceptance"])
+        self.assertFalse(report["production_renderer_verified"])
+        self.assertEqual([v["site"] for v in report["bevels"]],["flat","slope"])
+        self.assertTrue(self.verify()["bevel_geometry_witnessed"])
+
+    def test_bevel_requires_both_sites_even_when_optional(self)->None:
+        synthetic_fixture(self.root,bevel=True)
+        log=self.root/"stdout.log"
+        log.write_text("\n".join(l for l in log.read_text(encoding="utf-8").splitlines()
+                                 if not l.startswith("MICRO_NATIVE_BEVEL site=slope"))+"\n",encoding="utf-8")
+        with self.assertRaisesRegex(ProofError,"out-of-sequence"):
+            self.verify()
+
+    def test_bevel_geometry_rejects_vertical_skirts_untapered_or_exaggerated_fringe(self)->None:
+        cases=(("top_triangles=3840","top_triangles=0","top mesh"),
+               ("skirt_triangles=0","skirt_triangles=1","vertical skirt"),
+               ("tapered_vertices=1020","tapered_vertices=0","genuinely tapered"),
+               ("full_vertices=7240","full_vertices=0","untouched"),
+               ("tapered_vertices=1020","tapered_vertices=10000000","genuinely tapered"),
+               ("full_vertices=7240 clear_m2=0.006200000","full_vertices=7240 clear_m2=0.009000000","clear area"),
+               ("max_tangent_m=0.0000005","max_tangent_m=0.001","support-normal"),
+               ("max_tangent_m=0.0000005 opaque=true","max_tangent_m=0.0000005 opaque=false","not true"))
+        for old,new,msg in cases:
+            synthetic_fixture(self.root,bevel=True);self.change(old,new)
+            with self.assertRaisesRegex(ProofError,msg):
+                self.verify()
 
     def test_synthetic_not_native_evidence(self)->None:
         with self.assertRaisesRegex(ProofError,"Synthetic"):
@@ -494,13 +585,14 @@ def main()->int:
     source=parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--proof",type=Path,help="directory with real native stdout/stderr and seven PNGs")
     source.add_argument("--self-test",action="store_true",help="run explicitly synthetic unit tests")
+    parser.add_argument("--require-bevel",action="store_true",help="require both measured top-only bevel witnesses; reject the old skirt fixture")
     parser.add_argument("--json",action="store_true",help="print deterministic detailed JSON")
     args=parser.parse_args()
     if args.self_test:
         suite=unittest.defaultTestLoader.loadTestsFromTestCase(ProbeSelfTests)
         return 0 if unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1
     try:
-        report=validate(args.proof)
+        report=validate(args.proof,require_bevel=args.require_bevel)
     except (ProofError,OSError) as exc:
         if args.json:print(json.dumps({"status":"fail","error":str(exc)},sort_keys=True))
         else:print(f"E247_MICRO_PROBE_FAIL {exc}")
@@ -509,6 +601,13 @@ def main()->int:
         print(json.dumps(report,indent=2,sort_keys=True))
     else:
         print("E247_MICRO_PROBE_PASS mechanical checks only; visual/performance/exit approval separate")
+        if report["bevel_geometry_witnessed"]:
+            print("Bevel geometry witnessed on both fixture sites; production renderer and visual approval remain separate")
+            for bevel in report["bevels"]:
+                print(f"{bevel['site']} bevel: top={bevel['top_triangles']} skirts={bevel['skirt_triangles']} "
+                      f"tapered={bevel['tapered_vertices']} full={bevel['full_vertices']}")
+        else:
+            print("No bevel geometry witness: legacy mechanical proof only (use --require-bevel to fail closed)")
         for breath,site in zip(report["breaths"],report["sites"]):
             print(f"{site['site']} slope={site['slope_deg']}°: standard credit={breath['changed_m2']} m², "
                   f"clear opaque shell={breath['clear_planar_m2']} m²")
