@@ -26,9 +26,13 @@ PREVIEW = "examples/forest_planet_play.rs"
 ECONOMY = "src/forest_planet/preview_economy.rs"
 DECODER = "src/audio/pcm.rs"
 ADAPTER = "src/forest_planet/preview_audio.rs"
+FOOTSTEPS = "src/forest_planet/preview_local_footsteps.rs"
+VFX = "src/forest_planet/tool_vfx/mod.rs"
+SOURCES = (PREVIEW, ECONOMY, DECODER, ADAPTER, FOOTSTEPS, VFX)
+IGNITION = "audio/tools/feuerzeug_ignite.wav"
 MIX_ROLES = {
     "wind": "audio/ice_layers/forest_wind.wav",
-    "snow_step": "audio/ice_layers/step_schnee.wav",
+    "snow_step": "audio/world/step_ice.wav",
     "ground_step": "audio/world/step_ground.wav",
     "heat_fallback": "audio/world/burner.wav",
 }
@@ -282,9 +286,12 @@ def catalog_and_balance(economy_src: str, balancing: dict) -> tuple[list[dict], 
     return supported, unsupported
 
 
-def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_src: str) -> dict:
+def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_src: str,
+                 footsteps_src: str, vfx_src: str) -> dict:
     """Fail closed if the currently audited Rust cue wiring changes structurally."""
-    src = compact(preview_src)
+    src = compact(preview_src.split("#[cfg(test)]", 1)[0])
+    foot = compact(footsteps_src.split("#[cfg(test)]", 1)[0])
+    vfx = compact(vfx_src.split("#[cfg(test)]", 1)[0])
     decoder = compact(decoder_src)
     # Exclude tests from source-token checks: test assertions must never make
     # a missing production branch appear to be wired.
@@ -298,36 +305,87 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
     literal(src, 'letpath=format!("audio/tools/{}.wav",t.id)', "cue identity/path mapping")
     literal(src, '.is_file().then(||(t.id.clone(),clip(&path)))', "cue inserted by exact tool ID")
     literal(src, 'letaudio=PreviewAudio{tool_cues,', "tool cue map stored")
-    literal(src, 'snow:clip("audio/ice_layers/step_schnee.wav")', "snow-step source")
+    literal(src, 'snow:clip("audio/world/step_ice.wav")', "snow-step source")
     literal(src, 'ground:clip("audio/world/step_ground.wav")', "ground-step source")
     literal(src, 'heat:clip("audio/world/burner.wav")', "heat fallback source")
     literal(src, "commands.insert_resource(audio)", "audio resource installed")
     literal(src, "AudioPlayer(wind),PlaybackSettings::LOOP.with_volume", "wind loop")
-    require(re.search(r"\.add_systems\(Update,\([^)]*\bsound\b", preview_src, flags=re.DOTALL)
-            or re.search(r"\.add_systems\(\s*Update,\s*\([^)]*\bsound\b", preview_src, flags=re.DOTALL),
+    require(re.search(r"\.add_systems\(Update,\([^)]*,sound,", src),
             "Native sound update system not registered")
-    literal(src, "letcue=ifpatch.frost(p.x,p.z)>0.4{audio.snow.clone()}else{audio.ground.clone()}", "surface-dependent step selection")
-    literal(src, "AudioPlayer(cue),PlaybackSettings::DESPAWN.with_volume", "step playback")
+    literal(src, '#[path="../src/forest_planet/preview_local_footsteps.rs"]modpreview_local_footsteps;',
+            "local step adapter module loaded")
+    literal(src, '#[path="../src/forest_planet/tool_vfx/mod.rs"]modtool_vfx;', "loop contact module loaded")
+    literal(src, "ContactOutcome::Miss=>tool_vfx::Aim::Free,"
+                 "ContactOutcome::BareTerrain=>tool_vfx::Aim::Exposed,"
+                 "_=>tool_vfx::Aim::Blocked,", "exposed ground distinct from miss or blocker")
+    literal(src, f'ignite:clip("{IGNITION}")', "E226 lighter ignition source")
+    sound_match = re.search(r"fnsound\(.*?(?=fn[a-zA-Z_])", src)
+    require(sound_match is not None, "Native sound update body not found")
+    assert sound_match is not None
+    sound_body = sound_match.group(0)
+    literal(sound_body, "mutstep:Local<preview_local_footsteps::PreviewLocalFootsteps>",
+            "persistent step adapter")
+    literal(sound_body, "step.tick(&mutcommands,FootstepFrame{position:transform.translation.xz(),"
+                        "dt_s:time.delta_secs(),grounded:body.altitude<=0.01,"
+                        "active:state.capture&&state.delay<=0.0&&!shop.open,stance,rebase_serial:0,},"
+                        "&FootstepConfig::default(),&clips,&audio.snow,&audio.ground,"
+                        "|xz|Some(patch.frost(xz.x,xz.y)),);", "accepted movement and frost sample")
+    literal(foot, "letdecision=self.cadence.tick(frame,config,frost_at);"
+                  "ifdecision.stop_voice{self.stop_voice(commands);}ifletSome(event)=decision.event{"
+                  "lethandle=matchevent.material{FootstepMaterial::Snow=>snow,FootstepMaterial::Ground=>ground,};",
+            "step cadence and surface-dependent cue selection")
+    literal(foot, "letmaterial=iffrost>config.snow_threshold{FootstepMaterial::Snow}else{FootstepMaterial::Ground};",
+            "step snow threshold")
+    literal(foot, "ifletSome(entity)=self.voice.take(){commands.entity(entity).try_despawn();}",
+            "stop previous step entity")
+    literal(foot, "letusable=clips.get(handle).is_some_and(|c|{letduration=c.seconds();"
+                  "duration.is_finite()&&duration>0.&&duration<=2.});"
+                  "ifusable&&event.gain>0.{self.stop_voice(commands);self.voice=Some(commands.spawn(("
+                  "AudioPlayer(handle.clone()),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(event.gain))"
+                  ".with_speed(event.pitch),)).id(),);", "bounded step playback")
+    require(foot.count("AudioPlayer(") == 1 and sound_body.count("step.tick(") == 1,
+            "Duplicate step playback")
+    defaults = re.search(r"implDefaultforFootstepConfig.*?snow_threshold:([0-9.]+),gain:([0-9.]+),", foot)
+    require(defaults is not None, "Native step configuration missing")
+    assert defaults is not None
+    threshold = number(float(defaults.group(1)), "step threshold")
+    step_gain = number(float(defaults.group(2)), "step gain")
+    require(threshold <= 1.0 and step_gain <= 1.0, "Invalid step threshold or gain")
+    literal(vfx, "letkey=(id,revision);letcontinued=aim==Aim::Exposed&&self.0==Some(key);"
+                 "if!hot&&!continued{self.0=None;}hot||continued}", "continuation requires same exposed contact")
+    literal(vfx, "self.0=playing.then_some((id,revision));", "only playing loop retains contact")
+    literal(vfx, "ifself.0.is_some_and(|(old,_)|old==id){self.0=Some((id,revision));}",
+            "only existing matching loop can advance")
+    literal(sound_body, "mutcontact:Local<tool_vfx::LoopContact>", "persistent loop contact")
+    literal(sound_body, "letindex=economy.selected_index();"
+                        "letvalid=contact.valid(state.hot,state.tool_aim,index,patch.revision);",
+            "loop contact/receipt forwarding")
     literal(src, '#[path="../src/forest_planet/preview_audio.rs"]modpreview_audio;', "native heat adapter module loaded")
-    literal(src, "mutheat:Local<preview_audio::PreviewHeatAudio>", "one persistent native heat adapter")
-    literal(src, "clips:Res<Assets<pcm::PcmClip>>", "actual loaded PCM durations available")
-    literal(src, "lettool=economy.selected();", "selected native tool")
-    literal(src, "lethandle=audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);",
+    literal(sound_body, "mutheat:Local<preview_audio::PreviewHeatAudio>", "one persistent native heat adapter")
+    literal(sound_body, "clips:Res<Assets<pcm::PcmClip>>", "actual loaded PCM durations available")
+    literal(sound_body, "lettool=economy.selected();", "selected native tool")
+    literal(sound_body, "lethandle=audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);",
             "heat lookup uses selected tool ID and original fallback")
-    literal(src, "letcue=clips.get(handle).map(|c|(handle,c.seconds()));",
+    literal(sound_body, "letcue=clips.get(handle).map(|c|(handle,c.seconds()));",
             "actual loaded cue duration forwarded")
     call = re.search(
-        r"heat\.tick\(&mutcommands,time\.delta_secs\(\),state\.hot&&tool\.supported,"
-        r"patch\.revision,&tool\.id,tool\.pulse_s,cue,([0-9.]+),?\);", src,
+        r"letgain=([0-9.]+);letcue_decision=heat\.tick\(&mutcommands,time\.delta_secs\(\),valid&&tool\.supported,"
+        r"patch\.revision,&tool\.id,tool\.pulse_s,cue,gain,?\);", sound_body,
     )
     require(call is not None, "Native heat adapter contact/receipt/selected cue/cadence forwarding mismatch")
     assert call is not None
     heat_gain = number(float(call.group(1)), "heat adapter gain")
     require(heat_gain <= 1.0, "Native heat playback gain > 1")
-    sound_match = re.search(r"fnsound\(.*?(?=fn[a-zA-Z_])", src)
-    require(sound_match is not None, "Native sound update body not found")
-    assert sound_match is not None
-    sound_body = sound_match.group(0)
+    literal(sound_body, "mutignition:Local<Option<Entity>>", "single ignition entity")
+    literal(sound_body, "ifcue_decision.stop||cue_decision.play.is_some(){"
+                        "ifletSome(old)=ignition.take(){commands.entity(old).try_despawn();}"
+                        "ifcue_decision.play==Some(preview_audio::HeatPlayback::ContinuousLoop)"
+                        '&&tool.id=="feuerzeug"{*ignition=Some(commands.spawn(('
+                        "AudioPlayer(audio.ignite.clone()),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(gain)),"
+                        ")).id(),);}contact.started(index,patch.revision,"
+                        "cue_decision.play==Some(preview_audio::HeatPlayback::ContinuousLoop),);"
+                        "}elseifstate.hot{contact.advance(index,patch.revision);}",
+            "bounded lighter-only ignition and loop contact lifecycle")
     require(sound_body.count("AudioPlayer(") == 1 and sound_body.count("heat.tick(") == 1,
             "Native sound bypasses bounded adapter or has duplicate heat playback")
     require("ifstate.hot&&patch.revision!=*heat" not in sound_body,
@@ -404,13 +462,18 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
     return {
         "static_source_contract": "pass",
         "wind_loop_gain": gain_after("AudioPlayer(wind)"),
-        "step_one_shot_gain": gain_after("AudioPlayer(cue)"),
+        "step_one_shot_gain": step_gain,
+        "step_gain_is_nominal_before_stance_and_variation": True,
+        "step_snow_threshold": threshold,
+        "ignition": IGNITION,
+        "ignition_gain": heat_gain,
+        "max_tracked_ignition_entities": 1,
         "heat_voice_gain": heat_gain,
         "max_tracked_heat_voice_entities": 1,
         "min_source_start_gap_s": cadence_constants["MIN_START_GAP_S"],
         "scheduler_time_epsilon_s": cadence_constants["TIME_EPS"],
         "runtime_fallback": MIX_ROLES["heat_fallback"],
-        "note": "Original decoder, selected-tool forwarding and one-voice lifecycle are source-checked. "
+        "note": "Original decoder, selected-tool forwarding and one heat voice plus a separate lighter ignition are source-checked. "
                 "Actual device playback, mixer and listening are not measured.",
     }
 
@@ -418,7 +481,7 @@ def check_wiring(preview_src: str, economy_src: str, decoder_src: str, adapter_s
 def audit(candidate: Path, runtime: Path) -> dict:
     require(candidate.is_dir() and runtime.is_dir(), "Candidate or staged asset root missing")
     head = git_text(candidate, "rev-parse", "--verify", "HEAD")
-    source_snapshot = {name: read(under(candidate, name)) for name in (PREVIEW, ECONOMY, DECODER, ADAPTER)}
+    source_snapshot = {name: read(under(candidate, name)) for name in SOURCES}
     sources = {name: decode_utf8(data, name) for name, data in source_snapshot.items()}
     manifest_bytes = read(under(runtime, "forest/asset-manifest.json"))
     try:
@@ -437,9 +500,10 @@ def audit(candidate: Path, runtime: Path) -> dict:
     except tomllib.TOMLDecodeError as exc:
         raise AuditError(f"Invalid staged tool balancing: {exc}") from exc
     supported, unsupported = catalog_and_balance(sources[ECONOMY], balancing)
-    wiring = check_wiring(sources[PREVIEW], sources[ECONOMY], sources[DECODER], sources[ADAPTER])
+    wiring = check_wiring(*(sources[name] for name in SOURCES))
 
     required = {f"assets/{tool['cue']}" for tool in supported}
+    required.add(f"assets/{IGNITION}")
     required.update(f"assets/{path}" for path in MIX_ROLES.values())
     staged_wavs = {name for name in files if name.startswith("assets/") and name.lower().endswith(".wav")}
     require(required <= staged_wavs, f"Missing supported tool/ambient/step cue in manifest: {sorted(required - staged_wavs)}")
@@ -477,13 +541,19 @@ def audit(candidate: Path, runtime: Path) -> dict:
             impulses.append(tool["id"])
         if estimate > 1:
             legacy_overlaps.append(tool["id"])
+    require("feuerzeug" in loops, "Ignition requires the actual lighter cue in continuous-loop mode")
+    require(audio[IGNITION]["sha256"] != audio["audio/tools/feuerzeug.wav"]["sha256"],
+            "Ignition must be distinct from the sustained lighter cue")
+    for role in ("snow_step", "ground_step"):
+        wav = audio[MIX_ROLES[role]]
+        require(wav["frames"] <= 2 * wav["sample_rate_hz"], f"Step exceeds native adapter limit: {role}")
     by_hash: dict[str, list[str]] = {}
     for path, stats in audio.items():
         by_hash.setdefault(stats["sha256"], []).append(path)
 
     # Read candidate source hashes and ensure files weren't changing under us.
     source_proof = []
-    for name in (PREVIEW, ECONOMY, DECODER, ADAPTER):
+    for name in SOURCES:
         data = source_snapshot[name]
         require(data == read(under(candidate, name)), f"Candidate source changed during audit: {name}")
         tracked = git(candidate, "show", f"{head}:{name}")
@@ -527,35 +597,6 @@ def synthetic_wav(samples: list[int], channels: int = 1, rate: int = 48000, alig
 
 
 # Synthetic source contract excerpt used solely to exercise rejection paths.
-SYNTHETIC_PREVIEW = '''
-#[path = "../src/forest_planet/preview_audio.rs"]
-mod preview_audio;
-ForestEconomy::load(&PathBuf::from(&asset_root), sandbox);
-.add_audio_source::<pcm::PcmClip>()
-.add_systems(Update, (control, warm, sound, proof))
-let mut clip = |path: &str| {
- pcm::PcmClip::from_wav(&std::fs::read(root.0.join(path)).unwrap()).unwrap()
-};
-let wind = clip("audio/ice_layers/forest_wind.wav");
-let tool_cues = economy.tools().iter().filter(|t| t.supported).filter_map(|t| {
- let path=format!("audio/tools/{}.wav", t.id);
- root.0.join(&path).is_file().then(|| (t.id.clone(), clip(&path)))
-}).collect();
-let audio=PreviewAudio{tool_cues,snow:clip("audio/ice_layers/step_schnee.wav"),
- ground:clip("audio/world/step_ground.wav"),heat:clip("audio/world/burner.wav")};
-commands.insert_resource(audio);
-AudioPlayer(wind),PlaybackSettings::LOOP.with_volume(bevy::audio::Volume::Linear(0.15));
-fn sound(mut heat: Local<preview_audio::PreviewHeatAudio>, clips: Res<Assets<pcm::PcmClip>>) {
- let cue = if patch.frost(p.x,p.z)>0.4 {audio.snow.clone()}else{audio.ground.clone()};
- AudioPlayer(cue), PlaybackSettings::DESPAWN.with_volume(bevy::audio::Volume::Linear(0.2));
- let tool = economy.selected();
- let handle = audio.tool_cues.get(&tool.id).unwrap_or(&audio.heat);
- let cue = clips.get(handle).map(|c| (handle, c.seconds()));
- heat.tick(&mut commands, time.delta_secs(), state.hot && tool.supported,
-           patch.revision, &tool.id, tool.pulse_s, cue, 0.12,);
-}
-fn next_system() {}
-'''
 SYNTHETIC_ADAPTER = '''
 const MIN_START_GAP_S: f64 = 0.05;
 const TIME_EPS: f64 = 0.00001;
@@ -621,12 +662,6 @@ let supported = match (&raw.projektil, raw.m2_pro_s) {
     (Some(projectile), None) => { false }
 };
 '''
-SYNTHETIC_DECODER = '''
-if bytes.get(..4)!=Some(b"RIFF"){}
-sum += sample.clamp(-1.0,1.0);
-data.push(sum/channels as f32);
-impl Decodable for PcmClip {}
-'''
 
 
 class AudioProbeSelfTests(unittest.TestCase):
@@ -656,21 +691,51 @@ class AudioProbeSelfTests(unittest.TestCase):
         with self.assertRaisesRegex(AuditError, "tracked bytes"):
             verify_asset_bytes(source, wav, wav[:-1]+b"!", entry)
 
+    def wiring_sources(self):
+        # Exercise the actual production shapes with explicit in-memory
+        # mutations. No assets, device, Git or compiled binary are required.
+        root = Path(__file__).resolve().parents[1]
+        return {name: decode_utf8(read(root / name), name) for name in SOURCES}
+
     def test_source_wiring_mismatch(self):
-        result = check_wiring(SYNTHETIC_PREVIEW, SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
+        sources = self.wiring_sources()
+        result = check_wiring(*sources.values())
         self.assertEqual(result["static_source_contract"], "pass")
         self.assertEqual(result["max_tracked_heat_voice_entities"], 1)
-        with self.assertRaisesRegex(AuditError, "identity/path"):
-            check_wiring(SYNTHETIC_PREVIEW.replace("audio/tools/{}.wav", "audio/tools/wrong.wav"),
-                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
-        with self.assertRaisesRegex(AuditError, "selected tool ID"):
-            check_wiring(SYNTHETIC_PREVIEW.replace(".get(&tool.id)", ".get(&other.id)"),
-                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
-        with self.assertRaisesRegex(AuditError, "contact/receipt"):
-            check_wiring(SYNTHETIC_PREVIEW.replace("state.hot && tool.supported", "state.hot"),
-                         SYNTHETIC_ECONOMY, SYNTHETIC_DECODER, SYNTHETIC_ADAPTER)
+        self.assertEqual(result["max_tracked_ignition_entities"], 1)
+        for file, old, new, error in (
+            (PREVIEW, "audio/tools/{}.wav", "audio/tools/wrong.wav", "identity/path"),
+            (PREVIEW, ".get(&tool.id)", ".get(&other.id)", "selected tool ID"),
+            (PREVIEW, "valid && tool.supported", "state.hot", "contact/receipt"),
+            (PREVIEW, "step_ice.wav", "step_schnee.wav", "snow-step source"),
+            (PREVIEW, "patch.frost(xz.x, xz.y)),", "0.5),", "accepted movement"),
+            (FOOTSTEPS, "FootstepMaterial::Snow => snow", "FootstepMaterial::Snow => ground", "surface-dependent"),
+            (FOOTSTEPS, "PlaybackSettings::DESPAWN", "PlaybackSettings::LOOP", "bounded step"),
+            (FOOTSTEPS, "try_despawn()", "ignore()", "stop previous step"),
+            (PREVIEW, "contact.valid(state.hot", "contact.valid(true", "contact/receipt"),
+            (PREVIEW, "contact.advance(index", "contact.advance(0", "loop contact lifecycle"),
+            (PREVIEW, "contact.started(", "ignore(", "loop contact lifecycle"),
+            (VFX, "aim == Aim::Exposed", "aim == Aim::Free", "same exposed contact"),
+            (VFX, "playing.then_some", "true.then_some", "playing loop"),
+            (VFX, "old == id", "true", "matching loop"),
+            (PREVIEW, "feuerzeug_ignite.wav", "feuerzeug.wav", "ignition source"),
+            (PREVIEW, 'tool.id == "feuerzeug"', 'tool.id == "atem"', "lighter-only"),
+            (PREVIEW, "ignition.take()", "ignition.clone()", "lighter-only"),
+            (PREVIEW, "Volume::Linear(gain)", "Volume::Linear(1.0)", "lighter-only"),
+            (PREVIEW, "commands.entity(old).try_despawn()", "ignore()", "lighter-only"),
+            (PREVIEW, "AudioPlayer(audio.ignite.clone())", "AudioPlayer(audio.heat.clone())", "lighter-only"),
+        ):
+            with self.subTest(file=file, old=old):
+                self.assertIn(old, sources[file])
+                changed = sources.copy()
+                changed[file] = changed[file].replace(old, new)
+                with self.assertRaisesRegex(AuditError, error):
+                    check_wiring(*changed.values())
 
     def test_adapter_cadence_and_lifecycle_mismatch(self):
+        sources = self.wiring_sources()
+        sources[ADAPTER] = SYNTHETIC_ADAPTER
+        check_wiring(*sources.values())
         for old, new, error in (
             ("try_despawn()", "do_nothing()", "stop old voice"),
             ("ContinuousLoop=>PlaybackSettings::LOOP", "ContinuousLoop=>PlaybackSettings::DESPAWN", "single loop"),
@@ -681,8 +746,8 @@ class AudioProbeSelfTests(unittest.TestCase):
             with self.subTest(old=old):
                 self.assertIn(old, SYNTHETIC_ADAPTER)
                 with self.assertRaisesRegex(AuditError, error):
-                    check_wiring(SYNTHETIC_PREVIEW, SYNTHETIC_ECONOMY, SYNTHETIC_DECODER,
-                                 SYNTHETIC_ADAPTER.replace(old, new, 1))
+                    sources[ADAPTER] = SYNTHETIC_ADAPTER.replace(old, new, 1)
+                    check_wiring(*sources.values())
 
     def test_catalog_mode_and_mismatch(self):
         balancing = {"werkzeuge": {
@@ -708,7 +773,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--candidate", type=Path, help="native preview worktree to audit read-only")
-    source.add_argument("--self-test", action="store_true", help="explicitly synthetic CPU unit tests only")
+    source.add_argument("--self-test", action="store_true", help="in-memory source mutation and synthetic PCM tests only")
     parser.add_argument("--runtime", type=Path, help="staged asset root (default <candidate>/runtime-assets)")
     parser.add_argument("--json", action="store_true", help="detailed deterministic JSON output")
     args = parser.parse_args()
@@ -738,7 +803,7 @@ def main() -> int:
         print(f"Legacy nominal overlap candidates addressed by one-voice scheduler (not actual mix measurement): "
               f"{', '.join(report['legacy_overlap_candidates_avoided_by_scheduler_contract'])}")
         print(f"Scheduled modes: {len(report['scheduled_continuous_loop_tools'])} continuous loops, "
-              f"{len(report['scheduled_impulse_tools'])} impulses; one tracked heat voice")
+              f"{len(report['scheduled_impulse_tools'])} impulses; one tracked heat voice plus lighter ignition")
     return 0
 
 
