@@ -1,0 +1,187 @@
+warmup 1 day 0 1.15 22 0 0 20 0 0
+dock 1 day -39.4 1.65 -58.6 -42.6 0.08 -60 0 0
+rope 1 day -42.05 1.09 -57.0 -42 0.86 -59.03 0 0
+landing 1 warm -46.6 1.36 -59.55 -41.7 0.65 -60 0 0
+span 1 day -43.0 1.6 -64.7 -43 0.42 -60 0 0
+plank 1 day -41.32 0.95 -60.33 -42.35 0.35 -60 0 0
+anchor 1 warm -41.7 1.15 -61.7 -42.0 0.93 -60.97 0 0
+jetty 30 day -39.65 1.67 -60.45 -42.5 0.54 -60 -4.6 0
+bank-close 1 day -25 0.62 -88.8 -27 0 -90 0 0
+bank-sun 1 warm -25 0.62 -88.8 -27 0 -90 0 0
+grassedge 1 day 0 0.64 21.3 0 0 20 0 0
+grasscold 1 warm 0 0.64 21.3 0 0 20 0 0
+moss 1 day -2.35 0.75 -48.55 -2.85 0 -49.72 0 0
+grove 1 warm -8.7 1.3 24 -6.6 0.5 21.72 0 0
+steps 1 day 11.0 0.96 -63.8 12.85 0.27 -64.45 0 0
+cart 1 day 13.5 0.95 -55.65 11.3 0.5 -57 0 0
+wheel 24 warm 12.75 0.8 -56.62 11.35 0.56 -57 0 1.1
+wagon 1 day 75.6 0.84 -34.66 74.0 0.46 -34 0 0
+helper 1 day -26.4 0.29 8.5 -27.7 0.32 8 0 0
+seat 1 day -26.35 1.1 6.05 -27.7 0.83 8 0 0
+pack 1 day -29.05 0.75 8.35 -27.7 0.85 8 0 0
+schilf 1 day -67.7 0.9 -41.7 -67.65 0.16 -42.97 0 0
+sumpf 1 warm -89.85 1.1 -49.45 -89.84 0.06 -50.81 0 0
+underwater 1 day -36 -2.35 -89 -37 -3.1 -90 0 0
+interior 1 day -9.1 1.95 -42 -11 1.35 -42 0 0
+inside 1 warm -9.1 1.95 -42 -11 1.35 -42 0 0
+contact 1 day -28.92 0.40 7.38 -27.7 0.36 8.0 0 0
+gravel 1 day -57 1.1 -47.6 -57 0 -50 0 0
+shore 1 day -92 1.2 -52 -91 0 -54 0 0
+sand 1 day -113 1.25 -77 -111 0 -77 0 0
+mud 1 day -36 2.5 -88 -38 0 -90 0 0
+sign 1 day 3.4 1.5 -6.2 3 1.45 -4 0 0
+laundry 1 day 25.3 1.55 -59.4 24 1.35 -63 0 0
+robot 1 day -27 1.8 12.7 -29 1 11 0 0
+barn 1 day 68 2.1 -31 68 2 -41 0 0
+pier 1 day 57.4 0.35 -14.5 55.21 0.18 -13.65 0 0
+cap 1 day 3.45 2.67 -5.15 3 2.46 -4 0 0
+rim 1 day 12.42 0.6 -56.2 11.35 0.56 -57 0 0
+forest 1 day -6.6 1.35 25 -6.58 0.18 21.72 0 0
+understory 1 warm 8.15 0.72 -39.08 8.9 0 -40.26 0 0
+waterline 1 warm -25.3 1.65 -87.9 -27 0 -90 0 0
+birch-a 1 day -5.50 1.6 -22.88 13.50 4.5 -22.88 0 0
+pine-b 1 day -29.68 1.6 -16.01 -10.68 4.5 -16.01 0 0
+birch-b 1 day -36.34 1.6 -9.20 -17.34 4.5 -9.20 0 0
+pine-sparse 1 day 9.14 1.6 -0.98 28.14 4.5 -0.98 0 0
+dead-tree 1 day 2.19 1.6 7.10 21.19 4.5 7.10 0 0
+broadleaf-canopy 1 day 20.03 1.6 25.65 39.03 4.5 25.65 0 0
+kiefer-auf 1 day 9.14 1.6 -0.98 14.14 2.2 -0.98 0 0
+laub-auf 1 day 20.03 1.6 25.65 25.03 2.6 25.65 0 0
+busch 1 day 6.2 1.1 -37.2 8.9 0.3 -40.26 0 0
+trail 1 day 0 1.65 22 0 0 20 0 0
+newgrove 24 warm -9.60 1.28 24.0 -6.60 0.28 21.72 4.5 0
+wallstone 1 day 46.74 0.66 -27.13 46.81 0.34 -29.19 0 0
+wallstone-side 1 warm 45.22 0.78 -29.61 46.82 0.32 -28.98 0 0
+root-shadow 1 day -5.51 0.62 24.7 -6.6 0.17 25.8 0 0
+family-00-2 1 day conifers/creeping_mountain_pine 2 23.20946 2.40000 12.18311 39.36048 0.21113 18.87308 0 0
+family-00-1 1 day conifers/creeping_mountain_pine 1 32.58747 2.40000 16.06761 39.36048 0.21113 18.87308 0 0
+family-00-0 1 day conifers/creeping_mountain_pine 0 37.00868 1.28027 17.89894 39.36048 0.21113 18.87308 0 0
+family-01-2 1 day conifers/pine_a 2 4.56340 2.40000 -37.70988 -49.24096 3.04708 16.09447 0 0
+family-01-1 1 day conifers/pine_a 1 -27.32067 2.40000 -5.82582 -49.24096 3.04708 16.09447 0 0
+family-01-0 1 day conifers/pine_a 0 -41.61004 1.72000 8.46355 -49.24096 3.04708 16.09447 0 0
+family-02-2 1 day conifers/pine_b 2 11.59065 2.40000 83.30919 42.04431 4.88999 9.78756 0 0
+family-02-1 1 day conifers/pine_b 1 29.63726 2.40000 39.74082 42.04431 4.88999 9.78756 0 0
+family-02-0 1 day conifers/pine_b 0 35.41673 1.72000 25.78795 42.04431 4.88999 9.78756 0 0
+family-03-2 1 day conifers/pine_sapling 2 -56.74558 2.40000 -62.97132 -51.92293 0.45828 -51.32842 0 0
+family-03-1 1 day conifers/pine_sapling 1 -53.94533 1.90252 -56.21093 -51.92293 0.45828 -51.32842 0 0
+family-03-0 1 day conifers/pine_sapling 0 -52.54406 1.13998 -52.82796 -51.92293 0.45828 -51.32842 0 0
+family-04-2 1 day conifers/pine_sparse 2 102.65983 2.40000 -20.26752 49.18984 2.89082 33.20246 0 0
+family-04-1 1 day conifers/pine_sparse 1 70.97391 2.40000 11.41839 49.18984 2.89082 33.20246 0 0
+family-04-0 1 day conifers/pine_sparse 0 56.42944 1.72000 25.96286 49.18984 2.89082 33.20246 0 0
+family-05-2 1 day fungi/fungus_canopy 2 -45.58548 0.98142 21.82604 -43.06684 0.13403 22.86930 0 0
+family-05-1 1 day fungi/fungus_canopy 1 -44.12304 0.41156 22.43181 -43.06684 0.13403 22.86930 0 0
+family-05-0 1 day fungi/fungus_canopy 0 -43.50963 0.33533 22.68589 -43.06684 0.13403 22.86930 0 0
+family-06-2 1 day fungi/fungus_cluster 2 -19.97164 2.40000 34.91219 -8.59069 0.15987 34.91219 0 0
+family-06-1 1 day fungi/fungus_cluster 1 -13.36335 1.71816 34.91219 -8.59069 0.15987 34.91219 0 0
+family-06-0 1 day fungi/fungus_cluster 0 -9.22614 0.42676 34.91219 -8.59069 0.15987 34.91219 0 0
+family-07-2 1 day fungi/fungus_coral_cluster 2 -35.36739 2.40000 4.64303 -29.97153 0.13536 -8.38373 0 0
+family-07-1 1 day fungi/fungus_coral_cluster 1 -32.23431 2.12865 -2.92090 -29.97153 0.13536 -8.38373 0 0
+family-07-0 1 day fungi/fungus_coral_cluster 0 -30.20512 0.39173 -7.81980 -29.97153 0.13536 -8.38373 0 0
+family-08-2 1 day fungi/fungus_low_mat 2 -40.98625 2.40000 -15.54759 -26.41676 0.08573 -15.54759 0 0
+family-08-1 1 day fungi/fungus_low_mat 1 -32.52654 2.19952 -15.54759 -26.41676 0.08573 -15.54759 0 0
+family-08-0 1 day fungi/fungus_low_mat 0 -27.43451 0.51318 -15.54759 -26.41676 0.08573 -15.54759 0 0
+family-09-2 1 day fungi/fungus_luminous_group 2 12.86726 2.40000 13.21310 16.96352 0.09613 3.32386 0 0
+family-09-1 1 day fungi/fungus_luminous_group 1 15.24573 1.61596 7.47096 16.96352 0.09613 3.32386 0 0
+family-09-0 1 day fungi/fungus_luminous_group 0 16.76604 0.31287 3.80062 16.96352 0.09613 3.32386 0 0
+family-10-2 1 day fungi/fungus_spire 2 52.02070 1.16293 -60.32129 52.02070 0.19159 -57.09094 0 0
+family-10-1 1 day fungi/fungus_spire 1 52.02070 0.48768 -58.44560 52.02070 0.19159 -57.09094 0 0
+family-10-0 1 day fungi/fungus_spire 0 52.02070 0.43012 -57.65886 52.02070 0.19159 -57.09094 0 0
+family-11-2 1 day groundcover/models/alpine_cushion_a 2 102.18514 2.40000 -28.98604 79.52549 0.10172 -6.32639 0 0
+family-11-1 1 day groundcover/models/alpine_cushion_a 1 89.02792 2.40000 -15.82883 79.52549 0.10172 -6.32639 0 0
+family-11-0 1 day groundcover/models/alpine_cushion_a 0 80.41726 0.63140 -7.21816 79.52549 0.10172 -6.32639 0 0
+family-12-2 1 day groundcover/models/coastal_reed 2 -74.04529 2.40000 -54.96970 -48.37718 0.19483 -54.96970 0 0
+family-12-1 1 day groundcover/models/coastal_reed 1 -59.14123 2.40000 -54.96970 -48.37718 0.19483 -54.96970 0 0
+family-12-0 1 day groundcover/models/coastal_reed 0 -49.38734 0.61910 -54.96970 -48.37718 0.19483 -54.96970 0 0
+family-13-2 1 day groundcover/models/dry_tuft 2 -21.78976 2.40000 -54.57532 -21.78976 0.13564 -27.76958 0 0
+family-13-1 1 day groundcover/models/dry_tuft 1 -21.78976 2.40000 -39.01070 -21.78976 0.13564 -27.76958 0 0
+family-13-0 1 day groundcover/models/dry_tuft 0 -21.78976 0.57871 -28.82451 -21.78976 0.13564 -27.76958 0 0
+family-14-2 1 day groundcover/models/grass_a 2 -11.37011 2.40000 -2.13684 4.03902 0.17063 13.27229 0 0
+family-14-1 1 day groundcover/models/grass_a 1 -2.42288 2.40000 6.81040 4.03902 0.17063 13.27229 0 0
+family-14-0 1 day groundcover/models/grass_a 0 3.31009 0.60359 12.54337 4.03902 0.17063 13.27229 0 0
+family-15-2 1 day groundcover/models/grass_sparse 2 -31.84227 2.40000 0.59529 -5.21705 0.16020 0.59529 0 0
+family-15-1 1 day groundcover/models/grass_sparse 1 -16.38247 2.40000 0.59529 -5.21705 0.16020 0.59529 0 0
+family-15-0 1 day groundcover/models/grass_sparse 0 -6.26488 0.60029 0.59529 -5.21705 0.16020 0.59529 0 0
+family-16-2 1 day groundcover/models/lichen_mat_a 2 25.34946 2.40000 -37.15847 36.77493 0.01942 -64.74198 0 0
+family-16-1 1 day groundcover/models/lichen_mat_a 1 31.98360 2.40000 -53.17470 36.77493 0.01942 -64.74198 0 0
+family-16-0 1 day groundcover/models/lichen_mat_a 0 36.32528 0.51291 -63.65644 36.77493 0.01942 -64.74198 0 0
+family-17-2 1 day groundcover/models/marsh_plant_low_a 2 -88.62140 2.40000 -50.97827 -56.00951 0.15149 -50.97827 0 0
+family-17-1 1 day groundcover/models/marsh_plant_low_a 1 -69.68547 2.40000 -50.97827 -56.00951 0.15149 -50.97827 0 0
+family-17-0 1 day groundcover/models/marsh_plant_low_a 0 -57.29295 0.69053 -50.97827 -56.00951 0.15149 -50.97827 0 0
+family-18-2 1 day groundcover/models/moss_patch_a 2 -18.44599 2.40000 -28.92845 8.91541 0.03031 -40.26191 0 0
+family-18-1 1 day groundcover/models/moss_patch_a 1 -2.55872 2.40000 -35.50917 8.91541 0.03031 -40.26191 0 0
+family-18-0 1 day groundcover/models/moss_patch_a 0 7.83861 0.51983 -39.81589 8.91541 0.03031 -40.26191 0 0
+family-19-2 1 day groundcover/models/succulent_rosette_a 2 16.07108 2.40000 -7.54292 41.52982 0.09264 -7.54292 0 0
+family-19-1 1 day groundcover/models/succulent_rosette_a 1 30.85357 2.40000 -7.54292 41.52982 0.09264 -7.54292 0 0
+family-19-0 1 day groundcover/models/succulent_rosette_a 0 40.52789 0.51345 -7.54292 41.52982 0.09264 -7.54292 0 0
+family-20-2 1 day rocks-deadwood/basalt_cluster 2 -25.47302 2.40000 -93.51965 -8.99998 0.28096 -93.51965 0 0
+family-20-1 1 day rocks-deadwood/basalt_cluster 1 -15.90803 2.40000 -93.51965 -8.99998 0.28096 -93.51965 0 0
+family-20-0 1 day rocks-deadwood/basalt_cluster 0 -10.29787 0.82607 -93.51965 -8.99998 0.28096 -93.51965 0 0
+family-21-2 1 day rocks-deadwood/basalt_spire 2 -32.31329 2.40000 -101.12651 -19.44480 0.42866 -101.12651 0 0
+family-21-1 1 day rocks-deadwood/basalt_spire 1 -24.84126 1.94273 -101.12651 -19.44480 0.42866 -101.12651 0 0
+family-21-0 1 day rocks-deadwood/basalt_spire 0 -20.96295 1.06628 -101.12651 -19.44480 0.42866 -101.12651 0 0
+family-22-2 1 day rocks-deadwood/fallen_log 2 -71.88598 2.40000 20.40154 -46.62706 0.25031 20.40154 0 0
+family-22-1 1 day rocks-deadwood/fallen_log 1 -57.21951 2.40000 20.40154 -46.62706 0.25031 20.40154 0 0
+family-22-0 1 day rocks-deadwood/fallen_log 0 -50.15598 1.72000 20.40154 -46.62706 0.25031 20.40154 0 0
+family-23-2 1 day rocks-deadwood/mossy_glacial_boulder 2 -2.53461 2.40000 -46.11122 -2.53461 0.30158 -78.04085 0 0
+family-23-1 1 day rocks-deadwood/mossy_glacial_boulder 1 -2.53461 2.40000 -64.65100 -2.53461 0.30158 -78.04085 0 0
+family-23-0 1 day rocks-deadwood/mossy_glacial_boulder 0 -2.53461 1.58141 -74.99363 -2.53461 0.30158 -78.04085 0 0
+family-24-2 1 day rocks-deadwood/root_stump 2 -48.91200 2.40000 9.84505 -35.30677 0.24429 23.45029 0 0
+family-24-1 1 day rocks-deadwood/root_stump 1 -41.01219 2.40000 17.74487 -35.30677 0.24429 23.45029 0 0
+family-24-0 1 day rocks-deadwood/root_stump 0 -36.29732 0.83265 22.45974 -35.30677 0.24429 23.45029 0 0
+family-25-2 1 day rocks-deadwood/stone_a 2 -32.87375 2.40000 -39.03638 -20.71562 0.19910 -34.00032 0 0
+family-25-1 1 day rocks-deadwood/stone_a 1 -25.81419 1.98672 -36.11221 -20.71562 0.19910 -34.00032 0 0
+family-25-0 1 day rocks-deadwood/stone_a 0 -21.43454 0.52592 -34.29810 -20.71562 0.19910 -34.00032 0 0
+family-26-2 1 day rocks-deadwood/stone_b 2 -34.44958 2.40000 -40.86931 -18.89836 0.26152 -34.42778 0 0
+family-26-1 1 day rocks-deadwood/stone_b 1 -25.41984 2.40000 -37.12907 -18.89836 0.26152 -34.42778 0 0
+family-26-0 1 day rocks-deadwood/stone_b 0 -20.10709 0.81101 -34.92845 -18.89836 0.26152 -34.42778 0 0
+family-27-2 1 day rocks-deadwood/stone_cluster 2 -68.32789 2.40000 -47.06486 -57.59405 0.26474 -47.06486 0 0
+family-27-1 1 day rocks-deadwood/stone_cluster 1 -62.09534 1.62046 -47.06486 -57.59405 0.26474 -47.06486 0 0
+family-27-0 1 day rocks-deadwood/stone_cluster 0 -58.61580 0.69388 -47.06486 -57.59405 0.26474 -47.06486 0 0
+family-28-2 1 day rocks-deadwood/stone_tall 2 42.18677 2.40000 -18.44597 46.54811 0.34294 -28.97518 0 0
+family-28-1 1 day rocks-deadwood/stone_tall 1 44.71916 1.72054 -24.55970 46.54811 0.34294 -28.97518 0 0
+family-28-0 1 day rocks-deadwood/stone_tall 0 46.08331 0.85307 -27.85304 46.54811 0.34294 -28.97518 0 0
+family-29-2 1 day rocks-deadwood/twig_pebble_group 2 -54.19722 2.40000 -83.10998 -27.25252 0.09179 -83.10998 0 0
+family-29-1 1 day rocks-deadwood/twig_pebble_group 1 -38.55191 2.40000 -83.10998 -27.25252 0.09179 -83.10998 0 0
+family-29-0 1 day rocks-deadwood/twig_pebble_group 0 -28.79011 0.73757 -83.10998 -27.25252 0.09179 -83.10998 0 0
+family-30-2 1 day shrub-flower/alpine_flower_carpet 2 -31.92008 2.40000 -14.27919 -11.28789 0.10617 -34.91138 0 0
+family-30-1 1 day shrub-flower/alpine_flower_carpet 1 -19.94010 2.40000 -26.25917 -11.28789 0.10617 -34.91138 0 0
+family-30-0 1 day shrub-flower/alpine_flower_carpet 0 -12.54645 0.85372 -33.65281 -11.28789 0.10617 -34.91138 0 0
+family-31-2 1 day shrub-flower/berry_bush 2 -17.08694 2.40000 -2.68655 3.28129 0.23639 -23.05478 0 0
+family-31-1 1 day shrub-flower/berry_bush 1 -5.26022 2.40000 -14.51326 3.28129 0.23639 -23.05478 0 0
+family-31-0 1 day shrub-flower/berry_bush 0 2.29935 0.81963 -22.07283 3.28129 0.23639 -23.05478 0 0
+family-32-2 1 day shrub-flower/bush_a 2 -39.19176 2.40000 -32.40238 -14.19087 0.25756 -22.04667 0 0
+family-32-1 1 day shrub-flower/bush_a 1 -24.67511 2.40000 -26.38939 -14.19087 0.25756 -22.04667 0 0
+family-32-0 1 day shrub-flower/bush_a 0 -15.60769 0.90166 -22.63354 -14.19087 0.25756 -22.04667 0 0
+family-33-2 1 day shrub-flower/bush_flowering 2 -7.91839 2.40000 -90.05147 9.07185 0.25362 -73.06123 0 0
+family-33-1 1 day shrub-flower/bush_flowering 1 1.94691 2.40000 -80.18617 9.07185 0.25362 -73.06123 0 0
+family-33-0 1 day shrub-flower/bush_flowering 0 8.08276 0.84112 -74.05033 9.07185 0.25362 -73.06123 0 0
+family-34-2 1 day shrub-flower/fern 2 12.14364 2.40000 3.28277 24.39048 0.16627 15.52961 0 0
+family-34-1 1 day shrub-flower/fern 1 19.25471 2.40000 10.39384 24.39048 0.16627 15.52961 0 0
+family-34-0 1 day shrub-flower/fern 0 23.57112 0.65294 14.71026 24.39048 0.16627 15.52961 0 0
+family-35-2 1 day shrub-flower/plant_flowering 2 -27.75701 2.40000 -1.27272 -9.12265 0.17814 -8.99132 0 0
+family-35-1 1 day shrub-flower/plant_flowering 1 -16.93706 2.40000 -5.75449 -9.12265 0.17814 -8.99132 0 0
+family-35-0 1 day shrub-flower/plant_flowering 0 -10.33140 0.72764 -8.49064 -9.12265 0.17814 -8.99132 0 0
+family-36-2 1 day trees/birch_a 2 -95.88250 2.40000 18.61682 -22.13745 2.98169 49.16302 0 0
+family-36-1 1 day trees/birch_a 1 -52.18173 2.40000 36.71827 -22.13745 2.98169 49.16302 0 0
+family-36-0 1 day trees/birch_a 0 -31.89376 1.72000 45.12183 -22.13745 2.98169 49.16302 0 0
+family-37-2 1 day trees/birch_b 2 -115.06150 2.40000 -98.19594 -57.95359 3.95429 -41.08803 0 0
+family-37-1 1 day trees/birch_b 1 -81.21977 2.40000 -64.35421 -57.95359 3.95429 -41.08803 0 0
+family-37-0 1 day trees/birch_b 0 -67.85646 1.72000 -50.99090 -57.95359 3.95429 -41.08803 0 0
+family-38-2 1 day trees/broadleaf_canopy 2 20.71622 2.40000 109.19706 -8.47358 3.55958 38.72665 0 0
+family-38-1 1 day trees/broadleaf_canopy 1 3.41856 2.40000 67.43682 -8.47358 3.55958 38.72665 0 0
+family-38-0 1 day trees/broadleaf_canopy 0 -3.36266 1.72000 51.06550 -8.47358 3.55958 38.72665 0 0
+family-39-2 1 day trees/dead_tree 2 -1.81201 2.40000 -61.36308 26.18037 2.56829 6.21651 0 0
+family-39-1 1 day trees/dead_tree 1 14.77606 2.40000 -21.31592 26.18037 2.56829 6.21651 0 0
+family-39-0 1 day trees/dead_tree 0 22.69946 1.72000 -2.18714 26.18037 2.56829 6.21651 0 0
+family-40-2 1 day trees/frost_willow_a 2 -6.27563 2.40000 -0.20175 6.90115 0.35202 12.97502 0 0
+family-40-1 1 day trees/frost_willow_a 1 1.37540 2.40000 7.44928 6.90115 0.35202 12.97502 0 0
+family-40-0 1 day trees/frost_willow_a 0 5.53990 1.16056 11.61378 6.90115 0.35202 12.97502 0 0
+family-41-2 1 day trees/frost_willow_b 2 -47.70500 2.40000 39.56567 -34.34106 0.39420 45.10119 0 0
+family-41-1 1 day trees/frost_willow_b 1 -39.94529 2.18375 42.77984 -34.34106 0.39420 45.10119 0 0
+family-41-0 1 day trees/frost_willow_b 0 -36.02405 1.15929 44.40407 -34.34106 0.39420 45.10119 0 0
+family-42-2 1 day trees/frost_willow_c 2 64.18911 2.40000 -47.12546 68.81418 0.45287 -58.29138 0 0
+family-42-1 1 day trees/frost_willow_c 1 66.87463 1.82458 -53.60890 68.81418 0.45287 -58.29138 0 0
+family-42-0 1 day trees/frost_willow_c 0 68.09976 1.23696 -56.56660 68.81418 0.45287 -58.29138 0 0
+family-43-2 1 day trees/mountain_birch 2 11.57197 2.40000 15.53663 17.15823 0.42493 2.05022 0 0
+family-43-1 1 day trees/mountain_birch 1 14.81560 2.20376 7.70581 17.15823 0.42493 2.05022 0 0
+family-43-0 1 day trees/mountain_birch 0 16.37777 1.28149 3.93440 17.15823 0.42493 2.05022 0 0

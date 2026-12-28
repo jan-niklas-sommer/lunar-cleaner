@@ -1,0 +1,16 @@
+costbase GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=665 instances=4098 standard_materials=308 cpu_images=54
+costbase GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=455 instances=3865 standard_materials=179 cpu_images=11
+costnew GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=671 instances=4098 standard_materials=306 cpu_images=56
+costnew GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=454 instances=3865 standard_materials=177 cpu_images=16
+costfinal GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=671 instances=4098 standard_materials=306 cpu_images=56
+costfinal GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=454 instances=3865 standard_materials=177 cpu_images=16
+costpackage GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=671 instances=4098 standard_materials=306 cpu_images=56
+costpackage GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=454 instances=3865 standard_materials=177 cpu_images=16
+costnaturebase GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=674 instances=4202 standard_materials=314 cpu_images=63
+costnaturebase GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=453 instances=4036 standard_materials=173 cpu_images=26
+costnature GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=680 instances=4202 standard_materials=312 cpu_images=65
+costnature GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=452 instances=4036 standard_materials=171 cpu_images=31
+idlebase GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=674 instances=4202 standard_materials=314 cpu_images=63
+idlebase GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=453 instances=4036 standard_materials=173 cpu_images=26
+idlefine GLOBE_SCENE walk 1920x1080 AutoNoVsync meshes=680 instances=4202 standard_materials=312 cpu_images=65
+idlefine GLOBE_SCENE seam 1920x1080 AutoNoVsync meshes=452 instances=4036 standard_materials=171 cpu_images=31

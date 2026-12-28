@@ -1,0 +1,8 @@
+warmup 1 day 0 1.15 22 0 0 20 0 0
+family-02-2 1 day conifers/pine_b 2 -14.22671 2.40000 -46.48347 42.04431 4.88999 9.78756 0 0
+family-10-0 1 day fungi/fungus_spire 0 52.02070 0.43012 -57.65886 52.02070 0.19159 -57.09094 0 0
+family-13-2 1 day groundcover/models/dry_tuft 2 -36.42644 2.40000 14.79748 -11.86950 0.13450 24.96930 0 0
+family-13-1 1 day groundcover/models/dry_tuft 1 -22.16757 2.40000 20.70370 -11.86950 0.13450 24.96930 0 0
+family-13-0 1 day groundcover/models/dry_tuft 0 -12.83593 0.57385 24.56899 -11.86950 0.13450 24.96930 0 0
+family-14-2 1 day groundcover/models/grass_a 2 -17.75278 2.40000 13.27229 4.03902 0.17063 13.27229 0 0
+family-35-0 1 day shrub-flower/plant_flowering 0 -10.33140 0.72764 -8.49064 -9.12265 0.17814 -8.99132 0 0
