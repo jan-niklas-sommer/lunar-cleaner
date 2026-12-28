@@ -25,6 +25,8 @@ pub const FOREST_WIRE_VERSION: u32 = 1;
 pub const MOVEMENT_WIRE_VERSION: u32 = 2;
 /// Version 3 is an opt-in pose lane, not a save or frost protocol change.
 pub const POSE_WIRE_VERSION: u32 = 3;
+/// Opt-in, fixed-record host object coating replication (not postcard v1–3).
+pub const OBJECT_WIRE_VERSION: u32 = 4;
 const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
 /// Includes this header; not a claim that the final whole-world snapshot fits.
@@ -104,6 +106,7 @@ pub enum GuestRequest {
     },
     Movement(GuestMovementIntent),
     EnablePoseReplication,
+    EnableObjectReplication,
 }
 
 /// Host-authored body/camera evidence. All vectors are body-space f64,
@@ -229,7 +232,7 @@ fn validate_guest(request: &GuestRequest) -> Result<(), WireError> {
                 return Err(malformed("invalid guest movement input sequence/axes/look"));
             }
         }
-        GuestRequest::EnablePoseReplication => {}
+        GuestRequest::EnablePoseReplication | GuestRequest::EnableObjectReplication => {}
         GuestRequest::Resume { .. } => {} // Future/missing sequence checked by FrostHost::replay_after.
     }
     Ok(())
@@ -482,6 +485,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
     if version != FOREST_WIRE_VERSION
         && version != MOVEMENT_WIRE_VERSION
         && version != POSE_WIRE_VERSION
+        && version != OBJECT_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -522,6 +526,7 @@ pub fn encode_guest(binding: SessionBinding, request: &GuestRequest) -> Result<V
     let version = match request {
         GuestRequest::Movement(_) => MOVEMENT_WIRE_VERSION,
         GuestRequest::EnablePoseReplication => POSE_WIRE_VERSION,
+        GuestRequest::EnableObjectReplication => OBJECT_WIRE_VERSION,
         _ => FOREST_WIRE_VERSION,
     };
     bytes[8..12].copy_from_slice(&version.to_le_bytes());
@@ -539,6 +544,7 @@ pub fn decode_guest(
     let version = match request {
         GuestRequest::Movement(_) => MOVEMENT_WIRE_VERSION,
         GuestRequest::EnablePoseReplication => POSE_WIRE_VERSION,
+        GuestRequest::EnableObjectReplication => OBJECT_WIRE_VERSION,
         _ => FOREST_WIRE_VERSION,
     };
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) != version {
@@ -564,6 +570,9 @@ pub fn encode_host(binding: SessionBinding, packet: &HostPacket) -> Result<Vec<u
 pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket, WireError> {
     let (binding, body) = parse_header(bytes, HOST_ROLE)?;
     binding.ensure_expected(expected)?;
+    if is_object_frame(bytes) {
+        return Err(WireError::UnexpectedPacket);
+    }
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == POSE_WIRE_VERSION
         && bytes.len() > MAX_POSE_WIRE_BYTES
     {
@@ -579,6 +588,300 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) != version {
         return Err(malformed("host packet version mismatch"));
     }
+    Ok(packet)
+}
+// The v4 lane uses fixed width records and prevalidates count/length before
+// allocation. Do NOT add these Vec payloads to the legacy postcard enum:
+// malformed v1 traffic must not reach an unbounded Vec decoder. These limits
+// mirror canonical GlobalObjectMarks/GuestObjectReplica. Legacy CPU examples
+// deliberately do not depend on the object renderer modules.
+pub const MAX_OBJECT_WIRE_MARKS: usize = 262_144;
+pub const MAX_OBJECT_WIRE_EDITS: usize = 4096;
+const MAX_OBJECT_WIRE_MARKS_PER_ID: usize = 1024;
+const OBJECT_RECORD: usize = 30;
+const OBJECT_EDIT_RECORD: usize = 32;
+const OBJECT_SNAPSHOT_HEADER: usize = 21;
+const OBJECT_DELTA_HEADER: usize = 29;
+pub const MAX_OBJECT_WIRE_BYTES: usize =
+    HEADER_LEN + OBJECT_SNAPSHOT_HEADER + MAX_OBJECT_WIRE_MARKS * OBJECT_RECORD;
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ObjectWireId {
+    Vegetation(u64),
+    Building { seed: u64, village: u32, slot: u8 },
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectWireMark {
+    pub id: ObjectWireId,
+    pub point_m: [f32; 3],
+    pub radius_m: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectWireEdit {
+    pub index: u16,
+    pub mark: ObjectWireMark,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectWireSnapshot {
+    pub revision: u64,
+    pub entries: Vec<ObjectWireMark>,
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct ObjectWireDelta {
+    pub base_revision: u64,
+    pub revision: u64,
+    pub edits: Vec<ObjectWireEdit>,
+}
+/// Host-only object packets are separate from v1/v2/v3 postcard HostPacket.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ObjectHostPacket {
+    Snapshot {
+        sequence: u64,
+        snapshot: ObjectWireSnapshot,
+    },
+    Delta {
+        sequence: u64,
+        delta: ObjectWireDelta,
+    },
+}
+impl ObjectHostPacket {
+    pub fn sequence(&self) -> u64 {
+        match self {
+            Self::Snapshot { sequence, .. } | Self::Delta { sequence, .. } => *sequence,
+        }
+    }
+    pub fn revision(&self) -> u64 {
+        match self {
+            Self::Snapshot { snapshot, .. } => snapshot.revision,
+            Self::Delta { delta, .. } => delta.revision,
+        }
+    }
+}
+/// Routing hint only, no authentication. Decoder verifies complete header and role.
+pub fn is_object_frame(bytes: &[u8]) -> bool {
+    bytes.len() >= 12
+        && bytes[..8] == FOREST_WIRE_MAGIC
+        && u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == OBJECT_WIRE_VERSION
+}
+fn valid_object_mark(m: ObjectWireMark) -> bool {
+    m.point_m
+        .into_iter()
+        .all(|v| v.is_finite() && v.abs() <= 4096.)
+        && m.radius_m.is_finite()
+        && (0.10..=128.).contains(&m.radius_m)
+}
+fn verify_object_packet(packet: &ObjectHostPacket) -> Result<(), WireError> {
+    match packet {
+        ObjectHostPacket::Snapshot { sequence, snapshot } => {
+            if snapshot.entries.len() > MAX_OBJECT_WIRE_MARKS {
+                return Err(WireError::Oversize);
+            }
+            if *sequence != 0
+                || snapshot.revision == u64::MAX
+                || snapshot.revision < snapshot.entries.len() as u64
+                || (snapshot.entries.is_empty() && snapshot.revision != 0)
+            {
+                return Err(malformed("invalid object snapshot frontier"));
+            }
+            let mut last = None;
+            let mut per = 0;
+            for m in &snapshot.entries {
+                if !valid_object_mark(*m) || last.is_some_and(|id| id > m.id) {
+                    return Err(malformed("invalid object snapshot row"));
+                }
+                if last != Some(m.id) {
+                    per = 0;
+                    last = Some(m.id);
+                }
+                per += 1;
+                if per > MAX_OBJECT_WIRE_MARKS_PER_ID {
+                    return Err(WireError::Oversize);
+                }
+            }
+        }
+        ObjectHostPacket::Delta { sequence, delta } => {
+            if delta.edits.len() > MAX_OBJECT_WIRE_EDITS {
+                return Err(WireError::Oversize);
+            }
+            if *sequence == 0
+                || *sequence == u64::MAX
+                || delta.revision == u64::MAX
+                || delta.revision <= delta.base_revision
+                || delta.edits.is_empty()
+                || delta.revision - delta.base_revision < delta.edits.len() as u64
+            {
+                return Err(malformed("invalid object delta frontier"));
+            }
+            let mut last = None;
+            for e in &delta.edits {
+                if !valid_object_mark(e.mark)
+                    || usize::from(e.index) >= MAX_OBJECT_WIRE_MARKS_PER_ID
+                    || last.is_some_and(|p| p >= (e.mark.id, e.index))
+                {
+                    return Err(malformed("invalid object delta row"));
+                }
+                last = Some((e.mark.id, e.index));
+            }
+        }
+    }
+    Ok(())
+}
+fn pack_object_mark(bytes: &mut Vec<u8>, m: ObjectWireMark) {
+    let (tag, key, village, slot) = match m.id {
+        ObjectWireId::Vegetation(id) => (0, id, 0, 0),
+        ObjectWireId::Building {
+            seed,
+            village,
+            slot,
+        } => (1, seed, village, slot),
+    };
+    bytes.push(tag);
+    bytes.extend(key.to_le_bytes());
+    bytes.extend(village.to_le_bytes());
+    bytes.push(slot);
+    for value in [m.point_m[0], m.point_m[1], m.point_m[2], m.radius_m] {
+        bytes.extend(value.to_bits().to_le_bytes());
+    }
+}
+fn unpack_object_mark(row: &[u8]) -> Result<ObjectWireMark, WireError> {
+    debug_assert_eq!(row.len(), OBJECT_RECORD);
+    let key = u64::from_le_bytes(row[1..9].try_into().unwrap());
+    let village = u32::from_le_bytes(row[9..13].try_into().unwrap());
+    let slot = row[13];
+    let id = match row[0] {
+        0 if village == 0 && slot == 0 => ObjectWireId::Vegetation(key),
+        1 => ObjectWireId::Building {
+            seed: key,
+            village,
+            slot,
+        },
+        _ => return Err(malformed("invalid object mark ID kind/reserved bits")),
+    };
+    let field = |at: usize| f32::from_bits(u32::from_le_bytes(row[at..at + 4].try_into().unwrap()));
+    Ok(ObjectWireMark {
+        id,
+        point_m: [field(14), field(18), field(22)],
+        radius_m: field(26),
+    })
+}
+/// Host-only encoder, existing authenticated binding supplied out of band.
+pub fn encode_object_host(
+    binding: SessionBinding,
+    packet: &ObjectHostPacket,
+) -> Result<Vec<u8>, WireError> {
+    binding.validate()?;
+    verify_object_packet(packet)?;
+    let body_len = match packet {
+        ObjectHostPacket::Snapshot { snapshot, .. } => {
+            OBJECT_SNAPSHOT_HEADER + snapshot.entries.len() * OBJECT_RECORD
+        }
+        ObjectHostPacket::Delta { delta, .. } => {
+            OBJECT_DELTA_HEADER + delta.edits.len() * OBJECT_EDIT_RECORD
+        }
+    };
+    let mut bytes = Vec::with_capacity(HEADER_LEN + body_len);
+    bytes.extend(FOREST_WIRE_MAGIC);
+    bytes.extend(OBJECT_WIRE_VERSION.to_le_bytes());
+    bytes.push(HOST_ROLE);
+    bytes.extend([0u8; 3]);
+    bytes.extend(binding.world.epoch.to_le_bytes());
+    bytes.extend(binding.world.profile.to_le_bytes());
+    bytes.extend(binding.peer.to_le_bytes());
+    bytes.extend(binding.session.to_le_bytes());
+    bytes.extend((body_len as u32).to_le_bytes());
+    match packet {
+        ObjectHostPacket::Snapshot { sequence, snapshot } => {
+            bytes.push(0);
+            bytes.extend(sequence.to_le_bytes());
+            bytes.extend(snapshot.revision.to_le_bytes());
+            bytes.extend((snapshot.entries.len() as u32).to_le_bytes());
+            for m in &snapshot.entries {
+                pack_object_mark(&mut bytes, *m);
+            }
+        }
+        ObjectHostPacket::Delta { sequence, delta } => {
+            bytes.push(1);
+            bytes.extend(sequence.to_le_bytes());
+            bytes.extend(delta.base_revision.to_le_bytes());
+            bytes.extend(delta.revision.to_le_bytes());
+            bytes.extend((delta.edits.len() as u32).to_le_bytes());
+            for e in &delta.edits {
+                bytes.extend(e.index.to_le_bytes());
+                pack_object_mark(&mut bytes, e.mark);
+            }
+        }
+    }
+    debug_assert_eq!(bytes.len(), HEADER_LEN + body_len);
+    Ok(bytes)
+}
+/// Validated framing and typed rows; exact world IDs and monotone mark growth
+/// are subsequently checked by the existing GuestObjectReplica. Length/count
+/// are checked BEFORE allocating any decoded records. Never use for guest input.
+pub fn decode_object_host(
+    expected: SessionBinding,
+    bytes: &[u8],
+) -> Result<ObjectHostPacket, WireError> {
+    if bytes.len() > MAX_OBJECT_WIRE_BYTES {
+        return Err(WireError::Oversize);
+    }
+    let (binding, body) = parse_header(bytes, HOST_ROLE)?;
+    binding.ensure_expected(expected)?;
+    if !is_object_frame(bytes) {
+        return Err(WireError::UnexpectedPacket);
+    }
+    let Some(tag) = body.first() else {
+        return Err(malformed("empty object lane"));
+    };
+    let (header, width, cap) = match tag {
+        0 => (OBJECT_SNAPSHOT_HEADER, OBJECT_RECORD, MAX_OBJECT_WIRE_MARKS),
+        1 => (
+            OBJECT_DELTA_HEADER,
+            OBJECT_EDIT_RECORD,
+            MAX_OBJECT_WIRE_EDITS,
+        ),
+        _ => return Err(malformed("unknown object lane kind")),
+    };
+    if body.len() < header {
+        return Err(malformed("truncated object lane header"));
+    }
+    let count = u32::from_le_bytes(body[header - 4..header].try_into().unwrap()) as usize;
+    if count > cap {
+        return Err(WireError::Oversize);
+    }
+    if header + count * width != body.len() {
+        return Err(malformed("object lane count/length mismatch"));
+    }
+    let value = |at: usize| u64::from_le_bytes(body[at..at + 8].try_into().unwrap());
+    let sequence = value(1);
+    let packet = if *tag == 0 {
+        let mut entries = Vec::with_capacity(count);
+        for row in body[header..].chunks_exact(width) {
+            entries.push(unpack_object_mark(row)?);
+        }
+        ObjectHostPacket::Snapshot {
+            sequence,
+            snapshot: ObjectWireSnapshot {
+                revision: value(9),
+                entries,
+            },
+        }
+    } else {
+        let mut edits = Vec::with_capacity(count);
+        for row in body[header..].chunks_exact(width) {
+            edits.push(ObjectWireEdit {
+                index: u16::from_le_bytes(row[..2].try_into().unwrap()),
+                mark: unpack_object_mark(&row[2..])?,
+            });
+        }
+        ObjectHostPacket::Delta {
+            sequence,
+            delta: ObjectWireDelta {
+                base_revision: value(9),
+                revision: value(17),
+                edits,
+            },
+        }
+    };
+    verify_object_packet(&packet)?;
     Ok(packet)
 }
 /// Use exclusively on the already authenticated trusted host connection's

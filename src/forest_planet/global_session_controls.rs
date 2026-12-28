@@ -18,7 +18,7 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    transport::{BodyPose, SessionBinding},
+    transport::{BodyPose, ObjectHostPacket, SessionBinding},
 };
 use bevy::{math::DVec3, prelude::Resource};
 use std::{net::SocketAddrV4, path::Path};
@@ -81,6 +81,23 @@ pub struct ControlsTick {
     pub movement_warning: Option<String>,
 }
 
+impl ControlsTick {
+    /// Ordered authenticated wire events only. Caller must apply each through
+    /// GuestObjectReplica before sampling marks and disconnect on rejection.
+    /// A v4 object event never changes ground frost/story/wallet counters.
+    pub fn received_object_packets(
+        &self,
+    ) -> impl Iterator<Item = (SessionBinding, &ObjectHostPacket)> {
+        let events: &[GuestEvent] = match &self.session.authority {
+            SessionFrameAuthority::Guest { network, .. } => &network.events,
+            _ => &[],
+        };
+        events.iter().filter_map(|e| match e {
+            GuestEvent::ObjectPacket { binding, packet } => Some((*binding, packet)),
+            _ => None,
+        })
+    }
+}
 #[derive(Resource)]
 pub struct GlobalSessionControls {
     role: SessionRole,

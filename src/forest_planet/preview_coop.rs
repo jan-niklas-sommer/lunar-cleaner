@@ -13,7 +13,7 @@ use super::{
     thaw::{BeforeTiles, FrostSurface},
     transport::{
         self, GuestHeatIntent, GuestMovementIntent, GuestRequest, HostHeatGrant, HostPacket,
-        HostPoseSnapshot, SessionBinding,
+        HostPoseSnapshot, ObjectHostPacket, ObjectWireDelta, ObjectWireSnapshot, SessionBinding,
     },
 };
 use bevy::{math::DVec3, prelude::Resource};
@@ -643,12 +643,32 @@ pub enum HostEvent {
 #[derive(Debug)]
 pub enum GuestEvent {
     Ready(SessionBinding),
-    Delta { sequence: u64, area_m2: f64 },
-    Recovered { sequence: u64 },
-    Duplicate { sequence: u64 },
-    Acknowledged { accepted_through: u64 },
-    MovementAcknowledged { accepted_through: u64 },
-    PoseConfirmed { sequence: u64, host_tick: u64 },
+    Delta {
+        sequence: u64,
+        area_m2: f64,
+    },
+    Recovered {
+        sequence: u64,
+    },
+    Duplicate {
+        sequence: u64,
+    },
+    Acknowledged {
+        accepted_through: u64,
+    },
+    MovementAcknowledged {
+        accepted_through: u64,
+    },
+    PoseConfirmed {
+        sequence: u64,
+        host_tick: u64,
+    },
+    /// Framing/session/frontier verified, canonical world-mark validation is
+    /// required by the existing GuestObjectReplica before presentation.
+    ObjectPacket {
+        binding: SessionBinding,
+        packet: ObjectHostPacket,
+    },
     Disconnected(String),
     Error(String),
 }
@@ -677,6 +697,8 @@ pub struct PreviewCoopHost {
     last_guest_session: u64,
     guest_movement_sequence: u64,
     pose_enabled: bool,
+    object_enabled: bool,
+    object_sent: Option<(u64, u64)>,
     pose_sequence: u64,
     last_pose_tick: u64,
     last_pose_at: Option<f64>,
@@ -832,6 +854,8 @@ impl PreviewCoopHost {
             last_guest_session,
             guest_movement_sequence: 0,
             pose_enabled: false,
+            object_enabled: false,
+            object_sent: None,
             pose_sequence: 0,
             last_pose_tick: 0,
             last_pose_at: None,
@@ -918,7 +942,83 @@ impl PreviewCoopHost {
         gate.aim = aim.map(|a| (a, self.clock_s));
         Ok(())
     }
+    pub fn object_replication_requested(&self) -> bool {
+        self.active.is_some() && self.object_enabled
+    }
+    pub fn object_sent_frontier(&self) -> Option<(u64, u64)> {
+        self.object_replication_requested()
+            .then_some(self.object_sent)
+            .flatten()
+    }
+    /// Existing host-only reliable bounded queue. No lossy pose channel and
+    /// no payment/ground sequence. Advance only after successful enqueue.
+    fn send_object_active(
+        &mut self,
+        id: u64,
+        binding: SessionBinding,
+        packet: ObjectHostPacket,
+    ) -> Result<(), String> {
+        let frontier = (packet.sequence(), packet.revision());
+        let bytes = transport::encode_object_host(binding, &packet).map_err(error)?;
+        if let Err(e) = self.link.send(id, bytes) {
+            self.close_current();
+            return Err(e);
+        }
+        self.object_sent = Some(frontier);
+        Ok(())
+    }
+    pub fn publish_object_snapshot(
+        &mut self,
+        binding: SessionBinding,
+        snapshot: ObjectWireSnapshot,
+    ) -> Result<bool, String> {
+        let Some((id, current)) = self.active else {
+            return Ok(false);
+        };
+        if current != binding {
+            return Err("foreign object session binding".into());
+        }
+        if !self.object_enabled {
+            return Ok(false);
+        }
+        if self.object_sent.is_some() {
+            return Err("repeated object snapshot in live session".into());
+        }
+        self.send_object_active(
+            id,
+            current,
+            ObjectHostPacket::Snapshot {
+                sequence: 0,
+                snapshot,
+            },
+        )?;
+        Ok(true)
+    }
+    pub fn publish_object_delta(
+        &mut self,
+        binding: SessionBinding,
+        delta: ObjectWireDelta,
+    ) -> Result<bool, String> {
+        let Some((id, current)) = self.active else {
+            return Ok(false);
+        };
+        if current != binding {
+            return Err("foreign object session binding".into());
+        }
+        if !self.object_enabled {
+            return Ok(false);
+        }
+        let (seq, revision) = self.object_sent.ok_or("object snapshot not sent")?;
+        if delta.base_revision != revision {
+            return Err("host object delta base revision mismatch".into());
+        }
+        let sequence = seq.checked_add(1).ok_or("object sequence exhausted")?;
+        self.send_object_active(id, current, ObjectHostPacket::Delta { sequence, delta })?;
+        Ok(true)
+    }
     fn close_current(&mut self) {
+        self.object_enabled = false;
+        self.object_sent = None;
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -1083,6 +1183,8 @@ impl PreviewCoopHost {
         self.active = Some((id, binding));
         self.guest_movement_sequence = 0;
         self.pose_enabled = false;
+        self.object_enabled = false;
+        self.object_sent = None;
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -1106,6 +1208,10 @@ impl PreviewCoopHost {
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
         match *request.request() {
+            GuestRequest::EnableObjectReplication => {
+                self.object_enabled = true;
+                Ok(None)
+            }
             GuestRequest::EnablePoseReplication => {
                 self.pose_enabled = true;
                 Ok(None)
@@ -1273,6 +1379,8 @@ pub struct PreviewCoopGuest {
     next_movement: u64,
     movement_acked: u64,
     pose_requested: bool,
+    object_requested: bool,
+    object_received: Option<(u64, u64)>,
     confirmed_pose: Option<HostPoseSnapshot>,
     recovering: bool,
     dead_reported: bool,
@@ -1292,6 +1400,8 @@ impl PreviewCoopGuest {
             next_movement: 1,
             movement_acked: 0,
             pose_requested: false,
+            object_requested: false,
+            object_received: None,
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -1313,6 +1423,8 @@ impl PreviewCoopGuest {
         self.next_movement = 1;
         self.movement_acked = 0;
         self.pose_requested = false;
+        self.object_requested = false;
+        self.object_received = None;
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -1324,6 +1436,8 @@ impl PreviewCoopGuest {
         self.link.stop.store(true, Ordering::Release);
         self.binding = None;
         self.pose_requested = false;
+        self.object_requested = false;
+        self.object_received = None;
         self.confirmed_pose = None;
         self.last_heat = None;
         self.recovering = false;
@@ -1355,6 +1469,24 @@ impl PreviewCoopGuest {
             self.pose_requested = true;
         }
         Ok(())
+    }
+    /// Explicit authenticated opt-in; legacy clients receive no v4 frames.
+    pub fn enable_object_replication(&mut self) -> Result<(), String> {
+        if !self.object_requested {
+            self.send(&GuestRequest::EnableObjectReplication)?;
+            self.object_requested = true;
+        }
+        Ok(())
+    }
+    pub fn object_replication_enabled(&self) -> bool {
+        self.binding.is_some() && self.object_requested
+    }
+    /// Transport frontier only. Not a canonical presentation acceptance;
+    /// caller applies ObjectPacket to GuestObjectReplica, and fails closed on error.
+    pub fn object_received_frontier(&self) -> Option<(u64, u64)> {
+        self.object_replication_enabled()
+            .then_some(self.object_received)
+            .flatten()
     }
     pub fn confirmed_pose(&self) -> Option<&HostPoseSnapshot> {
         self.binding?;
@@ -1447,10 +1579,29 @@ impl PreviewCoopGuest {
             self.next_movement = 1;
             self.movement_acked = 0;
             self.pose_requested = false;
+            self.object_requested = false;
+            self.object_received = None;
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_object_frame(bytes) {
+            if !self.object_requested {
+                return Err("unsolicited object replication packet".into());
+            }
+            let packet = transport::decode_object_host(binding, bytes).map_err(error)?;
+            match (&packet, self.object_received) {
+                (ObjectHostPacket::Snapshot { sequence: 0, .. }, None) => {}
+                (ObjectHostPacket::Delta { sequence, delta }, Some((old, revision)))
+                    if old.checked_add(1) == Some(*sequence) && delta.base_revision == revision => {
+                }
+                _ => {
+                    return Err("stale/discontinuous guest object lane or repeated snapshot".into());
+                }
+            }
+            self.object_received = Some((packet.sequence(), packet.revision()));
+            return Ok(Some(GuestEvent::ObjectPacket { binding, packet }));
+        }
         match transport::decode_host(binding, bytes).map_err(error)? {
             HostPacket::Welcome(_) => Err("unexpected repeated Forest welcome".into()),
             HostPacket::Snapshot(snapshot) => {
@@ -1581,6 +1732,11 @@ impl PreviewCoopGuest {
             events.push(GuestEvent::Disconnected(
                 "Forest local guest worker stopped".into(),
             ));
+        }
+        if self.binding.is_none() {
+            self.object_requested = false;
+            self.object_received = None;
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }));
         }
         events
     }

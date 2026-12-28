@@ -15,6 +15,8 @@ mod global_heat;
 mod global_movement;
 #[path = "../src/forest_planet/global_object_frost.rs"]
 mod global_object_frost;
+#[path = "../src/forest_planet/global_object_replica.rs"]
+mod global_object_replica;
 #[path = "../src/forest_planet/global_peer_movement.rs"]
 mod global_peer_movement;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
@@ -395,11 +397,35 @@ mod global_pose_wire_tests {
         let mut malformed = snapshot;
         malformed.guest.camera_up = [0., 0., 0.];
         assert!(transport::encode_host(binding, &HostPacket::PoseSnapshot(malformed)).is_err());
-        // Stop host ticks entirely; guest UI must hide both former confirmed poses.
-        for _ in 0..8 {
-            frame(&mut gc, &mut guest, &ctx, crouch, 0.1);
-            thread::sleep(Duration::from_millis(2));
+        // Stop host ticks entirely. A final already-queued pose may arrive
+        // after that boundary on real TCP; prove >0.5s of simulated guest age
+        // since the *last actual receipt*, rather than assume 8 fast polls
+        // drained the worker at a particular wall-clock instant.
+        let mut since_last_pose = 0.0;
+        for _ in 0..32 {
+            let tick = frame(&mut gc, &mut guest, &ctx, crouch, 0.1);
+            let received = match &tick.session.authority {
+                SessionFrameAuthority::Guest { network, .. } => network
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, preview_coop::GuestEvent::PoseConfirmed { .. })),
+                _ => false,
+            };
+            if received {
+                since_last_pose = 0.0;
+            } else {
+                since_last_pose += 0.1;
+            }
+            if since_last_pose > 0.50 + 1e-10 {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
         }
+        assert!(
+            since_last_pose > 0.50 + 1e-10,
+            "old host pose queue did not become idle"
+        );
+        assert_eq!(gc.hud(&guest).unwrap().guest_session, initial.guest_session);
         assert!(gc.presentation_camera(&guest).is_none());
         assert!(gc.hud(&guest).unwrap().confirmed_remote_pose.is_none());
         assert_eq!(host.source_sequence(), Some(0));
@@ -438,5 +464,479 @@ mod global_pose_wire_tests {
             snapshot.sequence,
             actual_remote.distance_m
         );
+    }
+    fn object_fixture() -> (
+        std::sync::Arc<ForestTerrain>,
+        std::sync::Arc<ForestLayout>,
+        global_object_frost::ObjectMarkSnapshot,
+        global_object_frost::ObjectMarkSnapshot,
+    ) {
+        use bevy::prelude::Vec3;
+        use global_decor_stream::DecorId;
+        use global_object_frost::{GlobalObjectMarks, ObjectMarkEntry, ObjectMarkSnapshot};
+        let t = std::sync::Arc::new(ForestTerrain::new(42, 2000.).unwrap());
+        let l =
+            std::sync::Arc::new(ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap());
+        let plant = (0..l.coarse_cell_count())
+            .find_map(|i| {
+                l.vegetation_for_cell(&t, layout::NodeId(i as u32))
+                    .first()
+                    .map(|a| DecorId::Vegetation(a.id))
+            })
+            .unwrap();
+        let home = l.villages().iter().find(|h| h.is_homebase).unwrap();
+        let v = preview_world_placements::place_village(&l, &t, home.id).unwrap();
+        let house = DecorId::Building(v.buildings[0].id);
+        let row = |id, p, r| ObjectMarkEntry {
+            id,
+            point_m: p,
+            radius_m: r,
+        };
+        let old = GlobalObjectMarks::from_snapshot(
+            ObjectMarkSnapshot {
+                revision: 2,
+                entries: vec![
+                    row(plant, Vec3::ZERO, 0.2),
+                    row(house, Vec3::new(0., -0., 0.), 0.2),
+                ],
+            },
+            |_| true,
+        )
+        .unwrap()
+        .snapshot();
+        let new = GlobalObjectMarks::from_snapshot(
+            ObjectMarkSnapshot {
+                revision: 4,
+                entries: vec![
+                    row(plant, Vec3::ZERO, 0.2),
+                    row(house, Vec3::new(0., -0., 0.), 0.8),
+                    row(house, Vec3::X, 0.1),
+                ],
+            },
+            |_| true,
+        )
+        .unwrap()
+        .snapshot();
+        (t, l, old, new)
+    }
+    fn wire_delta(d: &global_object_replica::ObjectReplicaDelta) -> transport::ObjectWireDelta {
+        global_coop_adapter::object_delta_to_wire(
+            d.base_revision,
+            d.revision,
+            d.edits.iter().map(|e| {
+                (
+                    e.index,
+                    global_object_frost::ObjectMarkEntry {
+                        id: e.id,
+                        point_m: e.point_m,
+                        radius_m: e.radius_m,
+                    },
+                )
+            }),
+        )
+        .unwrap()
+    }
+    fn apply_wire(
+        replica: &mut global_object_replica::GuestObjectReplica,
+        binding: SessionBinding,
+        packet: transport::ObjectHostPacket,
+    ) {
+        use global_object_replica::{ObjectMarkEdit, ObjectReplicaDelta};
+        match packet {
+            transport::ObjectHostPacket::Snapshot { sequence, snapshot } => replica
+                .install_snapshot(
+                    binding,
+                    sequence,
+                    global_coop_adapter::object_snapshot_from_wire(snapshot),
+                )
+                .unwrap(),
+            transport::ObjectHostPacket::Delta { sequence, delta } => replica
+                .apply_delta(
+                    binding,
+                    sequence,
+                    ObjectReplicaDelta {
+                        base_revision: delta.base_revision,
+                        revision: delta.revision,
+                        edits: delta
+                            .edits
+                            .into_iter()
+                            .map(|e| {
+                                let row = global_coop_adapter::object_mark_from_wire(e.mark);
+                                ObjectMarkEdit {
+                                    id: row.id,
+                                    index: e.index,
+                                    point_m: row.point_m,
+                                    radius_m: row.radius_m,
+                                }
+                            })
+                            .collect(),
+                    },
+                )
+                .unwrap(),
+        }
+    }
+    #[test]
+    fn object_v4_exact_fixed_codec_and_bounds_preserve_legacy_packet_lane() {
+        use transport::*;
+        let (_t, _l, old, new) = object_fixture();
+        let b = SessionBinding::new(
+            replica::WorldIdentity {
+                epoch: 42,
+                profile: 88,
+            },
+            2,
+            1,
+        )
+        .unwrap();
+        assert_eq!(MAX_OBJECT_WIRE_MARKS, global_object_frost::MAX_OBJECT_MARKS);
+        assert_eq!(
+            MAX_OBJECT_WIRE_EDITS,
+            global_object_replica::MAX_OBJECT_REPLICA_EDITS
+        );
+        let packet = ObjectHostPacket::Snapshot {
+            sequence: 0,
+            snapshot: global_coop_adapter::object_snapshot_to_wire(&old).unwrap(),
+        };
+        let encoded = encode_object_host(b, &packet).unwrap();
+        assert_eq!(encoded.len(), 52 + 21 + 2 * 30);
+        assert!(is_object_frame(&encoded));
+        assert_eq!(decode_object_host(b, &encoded).unwrap(), packet);
+        let decoded = decode_object_host(b, &encoded).unwrap();
+        let ObjectHostPacket::Snapshot { snapshot, .. } = decoded else {
+            panic!()
+        };
+        let decoded = global_coop_adapter::object_snapshot_from_wire(snapshot);
+        assert_eq!(decoded, old);
+        assert_eq!(decoded.entries[1].point_m.y.to_bits(), (-0.0f32).to_bits());
+        assert!(decode_host(b, &encoded).is_err());
+        assert!(decode_guest(b, &encoded).is_err());
+        let mut wrong = b;
+        wrong.session += 1;
+        assert!(decode_object_host(wrong, &encoded).is_err());
+        wrong = b;
+        wrong.world.epoch += 1;
+        assert!(decode_object_host(wrong, &encoded).is_err());
+        let mut count_attack = encoded.clone();
+        count_attack[69..73].copy_from_slice(&((MAX_OBJECT_WIRE_MARKS + 1) as u32).to_le_bytes());
+        assert_eq!(
+            decode_object_host(b, &count_attack),
+            Err(WireError::Oversize)
+        );
+        let mut count_mismatch = encoded.clone();
+        count_mismatch[69..73].copy_from_slice(&1u32.to_le_bytes());
+        assert!(decode_object_host(b, &count_mismatch).is_err());
+        let mut reserved = encoded.clone();
+        reserved[73 + 9] = 1;
+        assert!(decode_object_host(b, &reserved).is_err());
+        let mut wrong_version = encoded.clone();
+        wrong_version[8..12].copy_from_slice(&FOREST_WIRE_VERSION.to_le_bytes());
+        assert!(decode_object_host(b, &wrong_version).is_err());
+        let mut guest_write = encoded.clone();
+        guest_write[12] = 1;
+        assert!(decode_guest(b, &guest_write).is_err());
+        let delta = wire_delta(
+            &global_object_replica::ObjectReplicaDelta::between(&old, &new)
+                .unwrap()
+                .unwrap(),
+        );
+        let dp = ObjectHostPacket::Delta {
+            sequence: 1,
+            delta: delta.clone(),
+        };
+        let dbytes = encode_object_host(b, &dp).unwrap();
+        assert_eq!(dbytes.len(), 52 + 29 + 2 * 32);
+        assert_eq!(decode_object_host(b, &dbytes).unwrap(), dp);
+        let mut malformed = delta.clone();
+        malformed.edits.push(malformed.edits[0]);
+        malformed.revision += 1;
+        assert!(
+            encode_object_host(
+                b,
+                &ObjectHostPacket::Delta {
+                    sequence: 1,
+                    delta: malformed
+                }
+            )
+            .is_err()
+        );
+        let mut invalid_count = dbytes.clone();
+        invalid_count[77..81].copy_from_slice(&((MAX_OBJECT_WIRE_EDITS + 1) as u32).to_le_bytes());
+        assert_eq!(
+            decode_object_host(b, &invalid_count),
+            Err(WireError::Oversize)
+        );
+        let opt = encode_guest(b, &GuestRequest::EnableObjectReplication).unwrap();
+        assert_eq!(
+            decode_guest(b, &opt).unwrap().request(),
+            &GuestRequest::EnableObjectReplication
+        );
+        let legacy = encode_guest(b, &GuestRequest::Resume { after_sequence: 0 }).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(legacy[8..12].try_into().unwrap()),
+            FOREST_WIRE_VERSION
+        );
+        assert_eq!(
+            decode_guest(b, &legacy).unwrap().request(),
+            &GuestRequest::Resume { after_sequence: 0 }
+        );
+        let pose = encode_guest(b, &GuestRequest::EnablePoseReplication).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(pose[8..12].try_into().unwrap()),
+            POSE_WIRE_VERSION
+        );
+        assert_eq!(
+            decode_guest(b, &pose).unwrap().request(),
+            &GuestRequest::EnablePoseReplication
+        );
+        println!(
+            "E249_OBJECT_V4_CODEC snapshot_bytes={} delta_bytes={} exact_bits=true bounds_before_records=true legacy_optin_versions=1,3,4",
+            encoded.len(),
+            dbytes.len()
+        );
+    }
+    #[test]
+    fn object_v4_actual_tcp_opt_in_exact_snapshot_delta_and_rejoin_no_paid_area() {
+        use bevy::{math::DVec3, prelude::Vec3};
+        use global_object_frost::{ConfirmedObjectFrostRead, ObjectFrostSite, ObjectSurface};
+        use global_object_replica::GuestObjectReplica;
+        use preview_coop::{GuestEvent, HostEvent, PreviewCoopGuest, PreviewCoopHost};
+        let temp = Temp::new();
+        let (t, l, old, new) = object_fixture();
+        let mut economy = preview_economy::ForestEconomy::load(&temp.0, false).unwrap();
+        let world = replica::WorldIdentity {
+            epoch: 42,
+            profile: 88,
+        };
+        let mut host = PreviewCoopHost::bind(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world,
+            thaw::FrostSurface::new(2000., thaw::FINE_FACE_RESOLUTION).unwrap(),
+            &economy,
+        )
+        .unwrap();
+        let ticket = host.join_ticket();
+        let mut guest = PreviewCoopGuest::connect(ticket).unwrap();
+        let wait = |host: &mut PreviewCoopHost,
+                    guest: &mut PreviewCoopGuest,
+                    economy: &mut preview_economy::ForestEconomy,
+                    condition: &mut dyn FnMut(
+            &PreviewCoopHost,
+            &PreviewCoopGuest,
+            &[GuestEvent],
+        ) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(8);
+            loop {
+                let he = host.poll(0.02, economy);
+                assert!(
+                    !he.iter().any(|e| matches!(e, HostEvent::Error(_))),
+                    "{he:?}"
+                );
+                let ge = guest.poll();
+                assert!(
+                    !ge.iter().any(|e| matches!(e, GuestEvent::Error(_))),
+                    "{ge:?}"
+                );
+                if condition(host, guest, &ge) {
+                    break;
+                }
+                assert!(Instant::now() < deadline, "object lane timeout");
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+        wait(&mut host, &mut guest, &mut economy, &mut |_, g, _| {
+            g.binding().is_some()
+        });
+        let b = guest.binding().unwrap();
+        let mut replica = GuestObjectReplica::new(b, t, l).unwrap();
+        assert!(!host.object_replication_requested());
+        assert!(
+            !host
+                .publish_object_snapshot(
+                    b,
+                    global_coop_adapter::object_snapshot_to_wire(&old).unwrap()
+                )
+                .unwrap()
+        );
+        assert_eq!(host.object_sent_frontier(), None);
+        guest.enable_object_replication().unwrap();
+        guest.enable_object_replication().unwrap();
+        wait(&mut host, &mut guest, &mut economy, &mut |h, _, _| {
+            h.object_replication_requested()
+        });
+        assert!(
+            host.publish_object_snapshot(
+                b,
+                global_coop_adapter::object_snapshot_to_wire(&old).unwrap()
+            )
+            .unwrap()
+        );
+        assert!(
+            host.publish_object_snapshot(
+                b,
+                global_coop_adapter::object_snapshot_to_wire(&old).unwrap()
+            )
+            .is_err()
+        );
+        let receive = |r: &mut GuestObjectReplica, ev: &[GuestEvent]| {
+            for e in ev {
+                if let GuestEvent::ObjectPacket { binding, packet } = e {
+                    apply_wire(r, *binding, packet.clone());
+                }
+            }
+        };
+        wait(&mut host, &mut guest, &mut economy, &mut |_, _, events| {
+            receive(&mut replica, events);
+            replica.ready()
+        });
+        assert_eq!(replica.snapshot(), Some(old.clone()));
+        assert_eq!(guest.object_received_frontier(), Some((0, 2)));
+        assert_eq!(host.object_sent_frontier(), Some((0, 2)));
+        let delta = wire_delta(
+            &global_object_replica::ObjectReplicaDelta::between(&old, &new)
+                .unwrap()
+                .unwrap(),
+        );
+        assert!(host.publish_object_delta(b, delta.clone()).unwrap());
+        assert!(host.publish_object_delta(b, delta.clone()).is_err());
+        wait(&mut host, &mut guest, &mut economy, &mut |_, _, events| {
+            receive(&mut replica, events);
+            replica.accepted_sequence() == Some(1)
+        });
+        assert_eq!(replica.snapshot(), Some(new.clone()));
+        assert_eq!(guest.object_received_frontier(), Some((1, 4)));
+        assert_eq!(host.object_sent_frontier(), Some((1, 4)));
+        let site = ObjectFrostSite {
+            id: new.entries[1].id,
+            surface: ObjectSurface::BuildingShell,
+            model_point: DVec3::ZERO,
+            object_point_m: Vec3::new(0.6, 0., 0.),
+            body_point: DVec3::X * 2000.,
+        };
+        assert!(replica.scalar_at(&site).unwrap() < 255);
+        assert_eq!(guest.sequence(), Some(0));
+        assert_eq!(host.sequence(), 0);
+        assert_eq!(economy.area(), 0.);
+        assert_eq!(guest.area_m2(), Some(0.));
+        guest.disconnect();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while host.active_binding().is_some() {
+            host.poll(0.02, &mut economy);
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        guest.reconnect(ticket).unwrap();
+        wait(&mut host, &mut guest, &mut economy, &mut |_, g, _| {
+            g.binding().is_some()
+        });
+        let b2 = guest.binding().unwrap();
+        assert!(b2.session > b.session);
+        assert_eq!(host.object_sent_frontier(), None);
+        assert_eq!(guest.object_received_frontier(), None);
+        replica.begin_session(b2).unwrap();
+        assert!(replica.read().is_none());
+        assert!(
+            host.publish_object_snapshot(
+                b,
+                global_coop_adapter::object_snapshot_to_wire(&new).unwrap()
+            )
+            .is_err()
+        );
+        guest.enable_object_replication().unwrap();
+        wait(&mut host, &mut guest, &mut economy, &mut |h, _, _| {
+            h.object_replication_requested()
+        });
+        assert!(
+            host.publish_object_snapshot(
+                b2,
+                global_coop_adapter::object_snapshot_to_wire(&new).unwrap()
+            )
+            .unwrap()
+        );
+        wait(&mut host, &mut guest, &mut economy, &mut |_, _, events| {
+            receive(&mut replica, events);
+            replica.ready()
+        });
+        assert_eq!(replica.snapshot(), Some(new));
+        assert_eq!(replica.accepted_sequence(), Some(0));
+        assert_eq!(replica.revision(), 4);
+        assert_eq!(host.sequence(), 0);
+        assert_eq!(guest.sequence(), Some(0));
+        assert_eq!(economy.area(), 0.);
+        println!(
+            "E249_OBJECT_TCP optin=true actual_snapshot_delta=true rejoin_session={} object_frontier=0,4 ground_frontier=0 wallet_area=0",
+            b2.session
+        );
+    }
+    #[test]
+    fn object_v4_actual_authenticated_guest_cannot_send_host_object_frame() {
+        use preview_coop::{HostEvent, PreviewCoopHost};
+        use std::net::TcpStream;
+        use tungstenite::Message;
+        let temp = Temp::new();
+        let mut economy = preview_economy::ForestEconomy::load(&temp.0, false).unwrap();
+        let world = replica::WorldIdentity {
+            epoch: 72,
+            profile: 88,
+        };
+        let mut host = PreviewCoopHost::bind(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world,
+            thaw::FrostSurface::new(2000., thaw::FINE_FACE_RESOLUTION).unwrap(),
+            &economy,
+        )
+        .unwrap();
+        let ticket = host.join_ticket();
+        let client = thread::spawn(move || {
+            let stream = TcpStream::connect(ticket.address).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            stream
+                .set_write_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let (mut ws, _) =
+                tungstenite::client(format!("ws://{}", ticket.address), stream).unwrap();
+            let hex = ticket.token_hex();
+            let mut auth = b"FSTJOIN1".to_vec();
+            for i in 0..16 {
+                auth.push(u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap());
+            }
+            auth.extend(ticket.world.epoch.to_le_bytes());
+            auth.extend(ticket.world.profile.to_le_bytes());
+            ws.send(Message::Binary(auth.into())).unwrap();
+            let Message::Binary(welcome) = ws.read().unwrap() else {
+                panic!("expected authenticated welcome")
+            };
+            let (binding, _) = transport::decode_welcome(ticket.world, &welcome).unwrap();
+            let attack = transport::encode_object_host(
+                binding,
+                &transport::ObjectHostPacket::Snapshot {
+                    sequence: 0,
+                    snapshot: transport::ObjectWireSnapshot {
+                        revision: 0,
+                        entries: vec![],
+                    },
+                },
+            )
+            .unwrap();
+            ws.send(Message::Binary(attack.into())).unwrap();
+            thread::sleep(Duration::from_millis(100));
+        });
+        let deadline = Instant::now() + Duration::from_secs(8);
+        let mut rejected = false;
+        while Instant::now() < deadline {
+            let events = host.poll(0.02, &mut economy);
+            if events.iter().any(|e| matches!(e, HostEvent::Error(_))) {
+                rejected = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        client.join().unwrap();
+        assert!(rejected, "real authenticated guest write was not rejected");
+        assert!(host.active_binding().is_none());
+        assert_eq!(host.sequence(), 0);
+        assert_eq!(economy.area(), 0.);
+        println!("E249_OBJECT_TCP guest_host_frame_rejected=true no_receipt=true");
     }
 }
