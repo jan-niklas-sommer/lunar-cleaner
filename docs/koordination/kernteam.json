@@ -831,6 +831,22 @@
       "text": "Verified actual incorrect vegetation provenance in both native loaders despite approved manifest count. Core fixes preview packager and runtime source selectors, not tools/forest_fleet_assets.py. Fleet delegates base; use approved forest/nature path exclusively. Also exact existing three map icon assets needed in base.",
       "commit": null,
       "at": "2026-12-28T21:02:32+00:00"
+    },
+    {
+      "id": "kernteam-3f5d0e5af718",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native global session pose and marks proof integrated: real TCP 2/2, real coupled restore/session 2/2, 31 paid receipts and exact checkpoint, stale peer hidden, no extra payout. Native renderer/guest object mark replication still open.",
+      "commit": "5928e5ab",
+      "at": "2026-12-28T21:03:35+00:00"
+    },
+    {
+      "id": "kernteam-a7c8a9ef7386",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Studio audit also hardcodes obsolete forest/claude/nature alias under tools/studio/material_audit/{audit.py,global_trace.py,nature_route.py,runtime.py,test_nature_route.py,test_runtime.py}; please align to verified owner-approved forest/nature after E244-APPROVED-NATURE-FIX handoff. No core edit under tools/studio.",
+      "commit": null,
+      "at": "2026-12-28T21:03:37+00:00"
     }
   ],
   "claims": [
@@ -979,13 +995,13 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Linked 2/2 CPU at c3194396 + 982e5a10 (dependent coop 3c47ddc0), cold exact marks/wallet/story/frost/rejoin; awaiting coupled pose final integration",
-      "updated": "2026-12-28T21:01:17+00:00"
+      "note": "Real linked CPU 2/2 cold exact marks/story/wallet/frost/source + paid tool/31 receipts, confirmed guest pose authority; integrated with TCP pose source",
+      "updated": "2026-12-28T21:03:34+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/transport.rs",
         "src/forest_planet/preview_coop.rs",
@@ -994,8 +1010,8 @@
         "examples/forest_global_pose_wire_cpu.rs",
         "docs/abnahme/E249-global-pose-wire.md"
       ],
-      "note": "Host-confirmed body pose snapshot to guest/presentation, no client authority, authenticated bounded sequenced wire",
-      "updated": "2026-12-28T20:43:50+00:00"
+      "note": "Real TCP 2/2 v3 host confirmed both poses, 349 bytes, rejoin sequence1, stale/opt-in/epoch+session rejection, no receipt; native two-window gate open",
+      "updated": "2026-12-28T21:03:32+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-UI",
@@ -1161,5 +1177,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:02:32+00:00"
+  "reported_at": "2026-12-28T21:03:38+00:00"
 }
