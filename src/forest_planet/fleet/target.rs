@@ -90,6 +90,7 @@ pub(super) struct Tracker {
     pub pitch: f64,
     pub sweeping: bool,
     pub cursor: usize,
+    pub house_cursor: usize,
     // Points occluded by a nearer wall, roof edge or tree are reconsidered
     // after moving. They must not starve nearby exposed patches.
     rejected: Vec<DVec3>,
@@ -135,6 +136,7 @@ impl Tracker {
         {
             self.last_origin = Some(head.pivot);
             self.rejected.clear();
+            self.house_cursor = 0;
         }
         self.scan_in = cfg.auto_scan_s;
     }
@@ -199,5 +201,72 @@ impl Tracker {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f64::consts::PI;
+
+    #[test]
+    fn auto_prefers_snow_ahead_then_surroundings_and_keeps_turning_when_clear() {
+        let cfg =
+            FleetProfiles::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")).unwrap();
+        for p in &cfg.tiers[2..=HOVER] {
+            let at = DVec3::Y;
+            let forward = DVec3::NEG_Z;
+            let head = Mount {
+                pivot: at * (RADIUS + p.aux_y_m),
+                front: at * RADIUS,
+                forward,
+                up: at,
+            };
+            let shot = Shot {
+                dir: at,
+                heading: forward,
+                yaw: 0.,
+                pitch: 0.,
+            };
+            let mut t = Tracker::default();
+            let first = t
+                .ground(p, head, shot, |d| Some(d * RADIUS))
+                .expect("Spur voraus");
+            assert!(first.z < 0. && first.x.abs() < 1e-8);
+            for side in [-1., 1.] {
+                let found = t
+                    .ground(p, head, shot, |d| {
+                        (side * d.x > 0. && d.z.abs() < d.x.abs() * 0.25).then_some(d * RADIUS)
+                    })
+                    .expect("seitlich erreichbarer Schnee");
+                t.select(Some(found), false, head, shot, p);
+                assert!(side * t.yaw > 1.3);
+                let mut yaw = 0.;
+                let mut pitch = 0.;
+                t.advance(&mut yaw, &mut pitch, &cfg, PI / cfg.auto_slew_rad_s);
+                assert!((yaw - t.yaw).abs() < 1e-8 && pitch < 0.);
+            }
+            assert!(t.ground(p, head, shot, |_| None).is_none());
+            t.select(None, false, head, shot, p);
+            let mut yaw = 0.;
+            let mut pitch = 0.;
+            let mut distance = 0.;
+            for _ in 0..80 {
+                let start = yaw;
+                t.advance(
+                    &mut yaw,
+                    &mut pitch,
+                    &cfg,
+                    TAU / (80. * cfg.auto_slew_rad_s),
+                );
+                distance += wrap_yaw(yaw - start);
+            }
+            assert!((distance - TAU).abs() < 1e-8);
+            t.yaw = (-179_f64).to_radians();
+            t.sweeping = false;
+            yaw = 179_f64.to_radians();
+            t.advance(&mut yaw, &mut pitch, &cfg, 0.02);
+            assert!((t.yaw - yaw).abs() < 1e-8);
+        }
     }
 }
