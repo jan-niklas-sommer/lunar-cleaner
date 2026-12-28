@@ -1,0 +1,88 @@
+{
+  "decor": [
+    {
+      "homes_and_outbuildings": 4,
+      "line": 0,
+      "roads": 14,
+      "source_cells": 53,
+      "vegetation": 500,
+      "villages": 1
+    }
+  ],
+  "gpu_performance_measured": false,
+  "logs": [
+    {
+      "bytes": 362,
+      "path": "stdout.log",
+      "sha256": "b411664f5be2b9b032df5c022743d4b54814e4dea777763eb152077c6c0e1863"
+    },
+    {
+      "bytes": 1771,
+      "path": "stderr.log",
+      "sha256": "ca29316026fb1ab74122a93476f2aca6890fe9cf6b2ef3b49fbc7e2a9a949e45"
+    }
+  ],
+  "process_exit_verified": false,
+  "reference": {
+    "arc_tolerance_m": 0.005,
+    "max_resident_chunks": 240,
+    "minimum_walk_m": "5",
+    "planet_radius_m": 2000.0
+  },
+  "runtime": {
+    "adapter_name": "NVIDIA GeForce RTX 2070 SUPER",
+    "backend": "Vulkan",
+    "device_type": "DiscreteGpu",
+    "native_window_marker": true,
+    "screenshot_save_markers": [
+      "01-world-village.png",
+      "02-world-road.png"
+    ]
+  },
+  "scope": "supplied native log and PNG integrity",
+  "screenshots": [
+    {
+      "bytes": 901041,
+      "decoded_pixel_sha256": "5cd82f3567410fcbdf6735311dc0152cf6b5b2326f1ea8e23ca22bf9eadafdd6",
+      "height": 800,
+      "path": "01-world-village.png",
+      "pixel_encoding": "RGB8",
+      "sha256": "66033b81b4ee2f275bc3673090b29ee3203056b9286a29d14835316d60a6746f",
+      "width": 1280
+    },
+    {
+      "bytes": 948538,
+      "decoded_pixel_sha256": "0f527cdf69ca32a927398642d4bb054f6411b4ddabb0d3871305bcd3e12fed31",
+      "height": 800,
+      "path": "02-world-road.png",
+      "pixel_encoding": "RGB8",
+      "sha256": "b2a26fdb2b30fdf13f911a6706738391dd73c6161e46ec3b789588947ec8d499",
+      "width": 1280
+    }
+  ],
+  "start": {
+    "active": 195,
+    "buildings": 4,
+    "camera_dir": [
+      0.756427645690562,
+      -0.2823303480112859,
+      -0.5900057554184198
+    ],
+    "line": 1
+  },
+  "status": "pass",
+  "visual_acceptance": false,
+  "walk": {
+    "active": 207,
+    "camera_dir": [
+      0.7498593207225117,
+      -0.28649514274786975,
+      -0.5963484990401596
+    ],
+    "distance_disagreement_m": 0.000164,
+    "distance_m": "20.072",
+    "independent_spherical_displacement_m": 20.071836,
+    "line": 2,
+    "staged": 0
+  }
+}

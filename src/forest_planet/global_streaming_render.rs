@@ -1,0 +1,1174 @@
+//! Native Bevy-facing local streaming adapter. The StreamingState owns logical
+//! reservations; exact static ChunkGeometry owns CPU mesh construction. This
+//! module installs just resident terrain/water mesh assets and entities, using
+//! caller-provided materials. It does not own player/collision, frost, layout,
+//! save/network, lighting, or global render settings.
+use crate::{
+    preview_streaming_mesh::{ChunkGeometry, ChunkMeshRequest, LocalFrame, build_chunk_mesh},
+    streaming::{ChunkEdge, ChunkGrid, ChunkId, ChunkLod, StreamingSettings, StreamingState},
+    terrain::ForestTerrain,
+};
+use bevy::{
+    math::{DVec3, Mat3},
+    prelude::*,
+};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    sync::Arc,
+};
+
+#[derive(Clone, Debug)]
+pub struct GlobalStreamMaterials {
+    pub earth: Handle<StandardMaterial>,
+    pub water: Handle<StandardMaterial>,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlobalStreamBudget {
+    /// Actual single-chunk CPU geometry builds, not a full-world mesh.
+    pub max_builds_per_tick: usize,
+    /// CPU-to-Bevy Mesh asset stages, one earth and at most one water per chunk.
+    pub max_stages_per_tick: usize,
+    /// Small groups of compatible hidden staging entities can be activated
+    /// atomically. Total group members are bounded by max_resident_chunks.
+    pub max_activation_groups_per_tick: usize,
+    /// Default deterministic native preview build path. External CPU workers
+    /// can instead request jobs and submit finished results on the main thread.
+    pub inline_builds: bool,
+}
+impl Default for GlobalStreamBudget {
+    fn default() -> Self {
+        Self {
+            max_builds_per_tick: 4,
+            max_stages_per_tick: 4,
+            max_activation_groups_per_tick: 8,
+            inline_builds: true,
+        }
+    }
+}
+impl GlobalStreamBudget {
+    fn validate(self, s: StreamingSettings) -> Result<(), &'static str> {
+        if self.max_builds_per_tick == 0
+            || self.max_builds_per_tick > s.max_resident_chunks
+            || self.max_stages_per_tick == 0
+            || self.max_stages_per_tick > s.max_resident_chunks
+            || self.max_activation_groups_per_tick == 0
+            || self.max_activation_groups_per_tick > s.max_resident_chunks
+        {
+            return Err("invalid global stream build/stage/activation budget");
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StreamSurfaceLayer {
+    Earth,
+    Water,
+}
+/// Every mesh asset referenced here is created/owned by this adapter. An
+/// unrelated entity/material/mesh is never removed during stream recycling.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GlobalStreamChunkPart {
+    pub request: ChunkMeshRequest,
+    pub layer: StreamSurfaceLayer,
+    pub staged: bool,
+}
+#[derive(Clone, Debug, Default)]
+pub struct GlobalStreamStats {
+    pub ticks: u64,
+    pub built_this_tick: usize,
+    pub staged_this_tick: usize,
+    pub activated_this_tick: usize,
+    pub activation_groups_this_tick: usize,
+    pub largest_activation_group_this_tick: usize,
+    pub unloaded_this_tick: usize,
+    pub deferred_edge_groups_this_tick: usize,
+    pub active_chunks: usize,
+    pub staged_chunks: usize,
+    pub desired_chunks: usize,
+    pub finished_cpu_chunks: usize,
+    pub inflight_chunks: usize,
+    pub owned_mesh_assets: usize,
+    pub inspected_chunks: usize,
+    pub coverage_limited: bool,
+    pub pending_logical_loads: usize,
+    pub pending_logical_lod_changes: usize,
+    pub total_built: u64,
+    pub total_staged: u64,
+    pub total_activated: u64,
+    pub total_stale_jobs: u64,
+    pub total_rebases: u64,
+    pub total_released_meshes: u64,
+    pub total_errors: u64,
+    pub last_error: Option<String>,
+}
+impl GlobalStreamStats {
+    fn begin_tick(&mut self) {
+        self.ticks = self.ticks.saturating_add(1);
+        self.built_this_tick = 0;
+        self.staged_this_tick = 0;
+        self.activated_this_tick = 0;
+        self.activation_groups_this_tick = 0;
+        self.largest_activation_group_this_tick = 0;
+        self.unloaded_this_tick = 0;
+        self.deferred_edge_groups_this_tick = 0;
+        self.last_error = None;
+    }
+    fn error(&mut self, error: impl Into<String>) {
+        self.total_errors = self.total_errors.saturating_add(1);
+        self.last_error = Some(error.into());
+    }
+}
+
+/// A detached, CPU-only job. Only the main-thread renderer can allocate Mesh
+/// assets or entities. Result signatures are checked again after a move/rebase,
+/// neighbor LOD change, eviction, or native world epoch change.
+pub struct GlobalChunkMeshJob {
+    pub request: ChunkMeshRequest,
+    terrain: Arc<ForestTerrain>,
+    grid: ChunkGrid,
+}
+pub struct GlobalChunkMeshResult {
+    pub request: ChunkMeshRequest,
+    pub geometry: ChunkGeometry,
+}
+impl GlobalChunkMeshJob {
+    pub fn build(self) -> Result<GlobalChunkMeshResult, (ChunkMeshRequest, &'static str)> {
+        let geometry = build_chunk_mesh(&self.terrain, self.grid, self.request.spec)
+            .map_err(|error| (self.request, error))?;
+        Ok(GlobalChunkMeshResult {
+            request: self.request,
+            geometry,
+        })
+    }
+}
+#[derive(Clone)]
+struct Part {
+    entity: Entity,
+    mesh: Handle<Mesh>,
+}
+struct ChunkParts {
+    request: ChunkMeshRequest,
+    origin_body: DVec3,
+    earth: Part,
+    water: Option<Part>,
+}
+impl ChunkParts {
+    fn parts(&self) -> impl Iterator<Item = &Part> {
+        std::iter::once(&self.earth).chain(self.water.iter())
+    }
+    fn count_meshes(&self) -> usize {
+        1 + usize::from(self.water.is_some())
+    }
+}
+
+#[derive(Resource)]
+pub struct GlobalStreamRender {
+    terrain: Arc<ForestTerrain>,
+    state: StreamingState,
+    frame: LocalFrame,
+    applied_frame: Option<LocalFrame>,
+    observers: Vec<DVec3>,
+    materials: GlobalStreamMaterials,
+    materials_dirty: bool,
+    budget: GlobalStreamBudget,
+    /// Old active compatible set can remain visible during a replacement.
+    active: BTreeMap<ChunkId, ChunkParts>,
+    /// Staged meshes are already allocated but invisible. Adjacent edge groups
+    /// become visible together in a single exclusive ECS tick.
+    staged: BTreeMap<ChunkId, ChunkParts>,
+    finished: BTreeMap<ChunkId, GlobalChunkMeshResult>,
+    inflight: BTreeMap<ChunkId, ChunkMeshRequest>,
+    initialized: bool,
+    stats: GlobalStreamStats,
+}
+impl GlobalStreamRender {
+    pub fn new(
+        stream_epoch: u64,
+        terrain: Arc<ForestTerrain>,
+        settings: StreamingSettings,
+        frame: LocalFrame,
+        materials: GlobalStreamMaterials,
+        budget: GlobalStreamBudget,
+    ) -> Result<Self, &'static str> {
+        budget.validate(settings)?;
+        Ok(Self {
+            state: StreamingState::for_world(stream_epoch, terrain.radius_m(), settings)?,
+            terrain,
+            frame,
+            applied_frame: None,
+            observers: Vec::new(),
+            materials,
+            materials_dirty: false,
+            budget,
+            active: BTreeMap::new(),
+            staged: BTreeMap::new(),
+            finished: BTreeMap::new(),
+            inflight: BTreeMap::new(),
+            initialized: false,
+            stats: GlobalStreamStats::default(),
+        })
+    }
+    pub fn terrain(&self) -> &ForestTerrain {
+        &self.terrain
+    }
+    pub fn state(&self) -> &StreamingState {
+        &self.state
+    }
+    pub fn stats(&self) -> &GlobalStreamStats {
+        &self.stats
+    }
+    pub fn frame(&self) -> LocalFrame {
+        self.frame
+    }
+    pub fn budget(&self) -> GlobalStreamBudget {
+        self.budget
+    }
+    pub fn active_count(&self) -> usize {
+        self.active.len()
+    }
+    pub fn staged_count(&self) -> usize {
+        self.staged.len()
+    }
+    /// Native player may gate entry into a newly streamed region on this
+    /// status. An instantaneous teleport cannot guarantee immediate GPU/CPU
+    /// geometry under a deliberately small per-tick stage budget.
+    pub fn observers_ready(&self) -> bool {
+        self.observers.iter().all(|&q| {
+            self.state
+                .grid()
+                .cell_for(q)
+                .is_some_and(|id| self.active.contains_key(&id))
+        })
+    }
+    pub fn active_request(&self, id: ChunkId) -> Option<ChunkMeshRequest> {
+        self.active.get(&id).map(|p| p.request)
+    }
+    pub fn active_entities(&self, id: ChunkId) -> Option<(Entity, Option<Entity>)> {
+        self.active
+            .get(&id)
+            .map(|p| (p.earth.entity, p.water.as_ref().map(|w| w.entity)))
+    }
+    pub fn set_observers(&mut self, dirs: &[DVec3]) -> Result<(), &'static str> {
+        if dirs.len() > self.state.settings().max_observers as usize {
+            return Err("too many stream observers");
+        }
+        if dirs
+            .iter()
+            .any(|q| !q.is_finite() || q.abs().max_element() == 0.)
+        {
+            return Err("invalid stream observer");
+        }
+        self.observers.clear();
+        self.observers.extend_from_slice(dirs);
+        Ok(())
+    }
+    pub fn set_frame(&mut self, frame: LocalFrame) {
+        self.frame = frame;
+    }
+    pub fn set_materials(&mut self, materials: GlobalStreamMaterials) {
+        self.materials = materials;
+        self.materials_dirty = true;
+    }
+    /// Empty observers free all renderer-owned assets during the next tick.
+    pub fn deactivate(&mut self) {
+        self.observers.clear();
+    }
+
+    /// Request work for a current logical reservation only if a matching
+    /// active/staged/completed/inflight mesh does not already exist. Public
+    /// external workers should cancel failed/abandoned job signatures.
+    pub fn request_job(&mut self, id: ChunkId) -> Option<GlobalChunkMeshJob> {
+        let r = ChunkMeshRequest::from_streaming(&self.state, id)?;
+        if self.active.get(&id).is_some_and(|p| p.request == r)
+            || self.staged.get(&id).is_some_and(|p| p.request == r)
+            || self.finished.get(&id).is_some_and(|p| p.request == r)
+            || self.inflight.get(&id) == Some(&r)
+        {
+            return None;
+        }
+        self.inflight.insert(id, r);
+        Some(GlobalChunkMeshJob {
+            request: r,
+            terrain: self.terrain.clone(),
+            grid: self.state.grid(),
+        })
+    }
+    pub fn cancel_job(&mut self, request: ChunkMeshRequest) {
+        if self.inflight.get(&request.spec.id) == Some(&request) {
+            self.inflight.remove(&request.spec.id);
+        }
+    }
+    /// Main-thread result gate, before any asset insertion. Stale completions
+    /// cannot touch even an entity for the same stable chunk ID on revisit.
+    pub fn submit_finished(&mut self, result: GlobalChunkMeshResult) -> bool {
+        let r = result.request;
+        let id = r.spec.id;
+        self.cancel_job(r);
+        if !r.is_current(&self.state) || result.geometry.spec != r.spec {
+            self.stats.total_stale_jobs = self.stats.total_stale_jobs.saturating_add(1);
+            return false;
+        }
+        if self.active.get(&id).is_some_and(|p| p.request == r)
+            || self.staged.get(&id).is_some_and(|p| p.request == r)
+            || self.finished.get(&id).is_some_and(|p| p.request == r)
+        {
+            return false;
+        }
+        self.finished.insert(id, result);
+        true
+    }
+    fn priority_ids(&self) -> Vec<ChunkId> {
+        let mut ids: Vec<_> = self.state.residents().map(|r| r.id()).collect();
+        let grid = self.state.grid();
+        let pinned: BTreeSet<_> = self
+            .observers
+            .iter()
+            .filter_map(|&q| grid.cell_for(q))
+            .collect();
+        // Prepopulate ahead of a moving player rather than spending every
+        // small budget on changing already-visible near chunk LODs. A staged
+        // dependency blocker also gets elevated to finish atomic groups.
+        let mut blockers = BTreeSet::new();
+        for p in self.staged.values() {
+            for edge in ChunkEdge::ALL {
+                let Some(n) = grid.neighbor(p.request.spec.id, edge) else {
+                    continue;
+                };
+                if let Some(active) = self.active.get(&n) {
+                    if !p.request.compatible_edge(active.request, grid, edge)
+                        && !self.staged.contains_key(&n)
+                    {
+                        blockers.insert(n);
+                    }
+                }
+            }
+        }
+        let score = |id: ChunkId| {
+            let lod = self.state.resident(id).unwrap().lod;
+            let missing = !self.active.contains_key(&id);
+            let priority = if pinned.contains(&id) {
+                0
+            } else if blockers.contains(&id) {
+                1
+            } else if missing && lod == ChunkLod::Near {
+                2
+            } else if missing && lod == ChunkLod::Mid {
+                3
+            } else if !missing && lod == ChunkLod::Near {
+                4
+            } else if missing {
+                5
+            } else {
+                6
+            };
+            let center = grid.center(id).unwrap();
+            let dist = self
+                .observers
+                .iter()
+                .filter_map(|&q| {
+                    let max = q.abs().max_element();
+                    (max > 0.).then(|| center.distance_squared((q / max).normalize()))
+                })
+                .fold(f64::INFINITY, f64::min);
+            (priority, lod, dist)
+        };
+        ids.sort_by(|&a, &b| {
+            let sa = score(a);
+            let sb = score(b);
+            sa.0.cmp(&sb.0)
+                .then_with(|| sa.1.cmp(&sb.1))
+                .then_with(|| sa.2.total_cmp(&sb.2))
+                .then_with(|| a.cmp(&b))
+        });
+        ids
+    }
+
+    fn tick(&mut self, world: &mut World) -> Result<(), &'static str> {
+        self.stats.begin_tick();
+        if !world.contains_resource::<Assets<Mesh>>() {
+            return Err("native stream requires Assets<Mesh>");
+        }
+        if !self.initialized {
+            // A replacement resource/world epoch cannot leave old renderer
+            // entities behind. This marker is exclusive to this adapter.
+            self.remove_orphan_parts(world);
+            self.initialized = true;
+        }
+        let delta = self.state.update(&self.observers)?;
+        self.stats.inspected_chunks = delta.inspected_chunks;
+        self.stats.coverage_limited = delta.coverage_limited;
+        self.stats.pending_logical_loads = delta.pending_loads;
+        self.stats.pending_logical_lod_changes = delta.pending_lod_changes;
+        self.reconcile(world);
+        self.apply_frame_and_materials(world)?;
+        let order = self.priority_ids();
+        if self.budget.inline_builds {
+            for id in order.iter().copied() {
+                if self.stats.built_this_tick >= self.budget.max_builds_per_tick {
+                    break;
+                }
+                let Some(job) = self.request_job(id) else {
+                    continue;
+                };
+                self.stats.built_this_tick += 1;
+                self.stats.total_built = self.stats.total_built.saturating_add(1);
+                match job.build() {
+                    Ok(result) => {
+                        self.submit_finished(result);
+                    }
+                    Err((request, error)) => {
+                        self.cancel_job(request);
+                        self.stats.error(error);
+                    }
+                }
+            }
+        }
+        let mut stage_attempts = 0usize;
+        for id in order.iter().copied() {
+            if stage_attempts >= self.budget.max_stages_per_tick {
+                break;
+            }
+            let Some(result) = self.finished.remove(&id) else {
+                continue;
+            };
+            // Revalidate immediately before actual native asset creation.
+            if !result.request.is_current(&self.state)
+                || result.geometry.spec != result.request.spec
+            {
+                self.stats.total_stale_jobs = self.stats.total_stale_jobs.saturating_add(1);
+                continue;
+            }
+            if self
+                .staged
+                .get(&id)
+                .is_some_and(|p| p.request == result.request)
+            {
+                continue;
+            }
+            if let Some(old) = self.staged.remove(&id) {
+                self.release(world, old);
+            }
+            stage_attempts += 1;
+            match self.stage(world, result) {
+                Ok(parts) => {
+                    self.staged.insert(id, parts);
+                    self.stats.staged_this_tick += 1;
+                    self.stats.total_staged = self.stats.total_staged.saturating_add(1);
+                }
+                Err(error) => self.stats.error(error),
+            }
+        }
+        // Only cheap visibility/handle swaps in this phase. All expensive
+        // geometry builds and Mesh insertions have separate small budgets.
+        // Each group is bounded by the local residency budget, never global.
+        let mut attempted = BTreeSet::new();
+        for id in order {
+            if self.stats.activation_groups_this_tick >= self.budget.max_activation_groups_per_tick
+            {
+                break;
+            }
+            if attempted.contains(&id) || !self.staged.contains_key(&id) {
+                continue;
+            }
+            match self.compatible_group(id) {
+                Some(group) => {
+                    attempted.extend(group.iter().copied());
+                    self.activate_group(world, &group);
+                }
+                None => {
+                    attempted.insert(id);
+                    self.stats.deferred_edge_groups_this_tick += 1;
+                }
+            }
+        }
+        self.refresh_stats();
+        debug_assert!(self.active.len() <= self.state.settings().max_resident_chunks);
+        debug_assert!(self.staged.len() <= self.state.settings().max_resident_chunks);
+        debug_assert!(self.finished.len() <= self.state.settings().max_resident_chunks);
+        Ok(())
+    }
+
+    fn remove_orphan_parts(&mut self, world: &mut World) {
+        let orphaned: Vec<_> = {
+            let mut query = world.query::<(Entity, &GlobalStreamChunkPart, &Mesh3d)>();
+            query
+                .iter(world)
+                .map(|(entity, _, mesh)| Part {
+                    entity,
+                    mesh: mesh.0.clone(),
+                })
+                .collect()
+        };
+        // A newly inserted resource has no active/staged records. All these
+        // marker-owned parts are old orphaned stream results, not caller assets.
+        for part in orphaned {
+            self.release_part(world, &part);
+        }
+    }
+    fn release_part(&mut self, world: &mut World, part: &Part) {
+        world.despawn(part.entity);
+        if world
+            .resource_mut::<Assets<Mesh>>()
+            .remove(part.mesh.id())
+            .is_some()
+        {
+            self.stats.total_released_meshes = self.stats.total_released_meshes.saturating_add(1);
+        }
+    }
+    fn release(&mut self, world: &mut World, parts: ChunkParts) {
+        for part in parts.parts() {
+            self.release_part(world, part);
+        }
+    }
+    fn reconcile(&mut self, world: &mut World) {
+        let removed: Vec<_> = self
+            .active
+            .iter()
+            .filter_map(|(&id, p)| {
+                (self.state.resident(id).is_none()
+                    || p.parts().any(|part| world.get_entity(part.entity).is_err()))
+                .then_some(id)
+            })
+            .collect();
+        for id in removed {
+            let record = self.active.remove(&id).unwrap();
+            self.release(world, record);
+            self.stats.unloaded_this_tick += 1;
+        }
+        let stale: Vec<_> = self
+            .staged
+            .iter()
+            .filter_map(|(&id, p)| {
+                (!p.request.is_current(&self.state)
+                    || p.parts().any(|part| world.get_entity(part.entity).is_err()))
+                .then_some(id)
+            })
+            .collect();
+        for id in stale {
+            let record = self.staged.remove(&id).unwrap();
+            self.release(world, record);
+            self.stats.total_stale_jobs = self.stats.total_stale_jobs.saturating_add(1);
+        }
+        let before = self.finished.len();
+        self.finished
+            .retain(|_, r| r.request.is_current(&self.state));
+        self.stats.total_stale_jobs = self
+            .stats
+            .total_stale_jobs
+            .saturating_add((before - self.finished.len()) as u64);
+        // Old external jobs may still finish. Their result gate rejects them
+        // even after a new job for that same stable chunk has been requested.
+        self.inflight.retain(|_, r| r.is_current(&self.state));
+    }
+    fn apply_frame_and_materials(&mut self, world: &mut World) -> Result<(), &'static str> {
+        if self.applied_frame != Some(self.frame) {
+            // Validate every translation/rotation before mutating any entity.
+            let moves: Result<Vec<_>, &'static str> = self
+                .active
+                .values()
+                .chain(self.staged.values())
+                .map(|p| Ok((p, entity_transform(self.frame, p.origin_body)?)))
+                .collect();
+            for (parts, tr) in moves? {
+                for part in parts.parts() {
+                    if let Some(mut entity_tr) = world.get_mut::<Transform>(part.entity) {
+                        *entity_tr = tr;
+                    }
+                }
+            }
+            if self.applied_frame.is_some() {
+                self.stats.total_rebases = self.stats.total_rebases.saturating_add(1);
+            }
+            self.applied_frame = Some(self.frame);
+        }
+        if self.materials_dirty {
+            for p in self.active.values().chain(self.staged.values()) {
+                if let Some(mut m) =
+                    world.get_mut::<MeshMaterial3d<StandardMaterial>>(p.earth.entity)
+                {
+                    m.0 = self.materials.earth.clone();
+                }
+                if let Some(w) = &p.water {
+                    if let Some(mut m) = world.get_mut::<MeshMaterial3d<StandardMaterial>>(w.entity)
+                    {
+                        m.0 = self.materials.water.clone();
+                    }
+                }
+            }
+            self.materials_dirty = false;
+        }
+        Ok(())
+    }
+    fn stage(
+        &self,
+        world: &mut World,
+        result: GlobalChunkMeshResult,
+    ) -> Result<ChunkParts, &'static str> {
+        let r = result.request;
+        if !r.is_current(&self.state) || r.spec != result.geometry.spec {
+            return Err("stale native chunk stage");
+        }
+        let origin = result.geometry.chunk_origin_body;
+        // The native mesh itself is always chunk-relative in BODY axes.
+        // On camera frame rebase/rotation only its entity transform changes.
+        let chunk_frame = LocalFrame::from_axes(origin, DVec3::X, DVec3::Y, DVec3::Z)?;
+        let tr = entity_transform(self.frame, origin)?;
+        let earth_mesh = result.geometry.earth_mesh(chunk_frame)?;
+        let water_mesh = result.geometry.water_mesh(chunk_frame)?;
+        let earth = spawn_part(
+            world,
+            r,
+            StreamSurfaceLayer::Earth,
+            earth_mesh,
+            self.materials.earth.clone(),
+            tr,
+        );
+        let water = water_mesh.map(|m| {
+            spawn_part(
+                world,
+                r,
+                StreamSurfaceLayer::Water,
+                m,
+                self.materials.water.clone(),
+                tr,
+            )
+        });
+        Ok(ChunkParts {
+            request: r,
+            origin_body: origin,
+            earth,
+            water,
+        })
+    }
+    /// Return a complete dependency component of ready replacement chunks.
+    /// A staged chunk may be shown only if every still-active incompatible
+    /// neighbour is also replaced in the same exclusive activation step.
+    fn compatible_group(&self, start: ChunkId) -> Option<BTreeSet<ChunkId>> {
+        let mut group = BTreeSet::new();
+        let mut queue = VecDeque::from([start]);
+        let grid = self.state.grid();
+        while let Some(id) = queue.pop_front() {
+            if !group.insert(id) {
+                continue;
+            }
+            let next = self.staged.get(&id)?.request;
+            if !next.is_current(&self.state) {
+                return None;
+            }
+            for edge in ChunkEdge::ALL {
+                let neighbor = grid.neighbor(id, edge)?;
+                if let Some(active) = self.active.get(&neighbor) {
+                    if next.compatible_edge(active.request, grid, edge) {
+                        continue;
+                    }
+                    // The currently visible old neighbor would disagree.
+                    let replacement = self.staged.get(&neighbor)?.request;
+                    if !replacement.is_current(&self.state)
+                        || !next.compatible_edge(replacement, grid, edge)
+                    {
+                        return None;
+                    }
+                    queue.push_back(neighbor);
+                }
+            }
+        }
+        Some(group)
+    }
+    fn activate_group(&mut self, world: &mut World, group: &BTreeSet<ChunkId>) {
+        // No Bevy extraction occurs between these operations: exclusive ECS
+        // system replaces the complete dependency group in one Update step.
+        // Mesh assets were already staged in bounded previous steps.
+        for &id in group {
+            if let Some(old) = self.active.remove(&id) {
+                self.release(world, old);
+            }
+        }
+        for &id in group {
+            let parts = self.staged.remove(&id).expect("preverified staged group");
+            for part in parts.parts() {
+                if let Some(mut visibility) = world.get_mut::<Visibility>(part.entity) {
+                    *visibility = Visibility::Visible;
+                }
+                if let Some(mut marker) = world.get_mut::<GlobalStreamChunkPart>(part.entity) {
+                    marker.staged = false;
+                }
+            }
+            self.active.insert(id, parts);
+        }
+        self.stats.activated_this_tick += group.len();
+        self.stats.activation_groups_this_tick += 1;
+        self.stats.largest_activation_group_this_tick = self
+            .stats
+            .largest_activation_group_this_tick
+            .max(group.len());
+        self.stats.total_activated = self
+            .stats
+            .total_activated
+            .saturating_add(group.len() as u64);
+    }
+    fn refresh_stats(&mut self) {
+        self.stats.active_chunks = self.active.len();
+        self.stats.staged_chunks = self.staged.len();
+        self.stats.desired_chunks = self.state.resident_count();
+        self.stats.finished_cpu_chunks = self.finished.len();
+        self.stats.inflight_chunks = self.inflight.len();
+        self.stats.owned_mesh_assets = self
+            .active
+            .values()
+            .chain(self.staged.values())
+            .map(ChunkParts::count_meshes)
+            .sum();
+    }
+}
+
+fn entity_transform(frame: LocalFrame, origin_body: DVec3) -> Result<Transform, &'static str> {
+    let translation = frame.body_to_local(origin_body).as_vec3();
+    let rotation = Quat::from_mat3(&Mat3::from_cols(
+        frame.vector_to_local(DVec3::X).as_vec3(),
+        frame.vector_to_local(DVec3::Y).as_vec3(),
+        frame.vector_to_local(DVec3::Z).as_vec3(),
+    ))
+    .normalize();
+    if !translation.is_finite() || !rotation.is_finite() {
+        return Err("global stream transform overflow");
+    }
+    Ok(Transform::from_translation(translation).with_rotation(rotation))
+}
+fn spawn_part(
+    world: &mut World,
+    request: ChunkMeshRequest,
+    layer: StreamSurfaceLayer,
+    mesh: Mesh,
+    material: Handle<StandardMaterial>,
+    transform: Transform,
+) -> Part {
+    let handle = world.resource_mut::<Assets<Mesh>>().add(mesh);
+    let entity = world
+        .spawn((
+            Name::new(format!(
+                "Global forest {:?} {} {:?}",
+                layer, request.spec.id.0, request.spec.lod
+            )),
+            Mesh3d(handle.clone()),
+            MeshMaterial3d(material),
+            transform,
+            Visibility::Hidden,
+            GlobalStreamChunkPart {
+                request,
+                layer,
+                staged: true,
+            },
+        ))
+        .id();
+    Part {
+        entity,
+        mesh: handle,
+    }
+}
+
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GlobalStreamingRenderSet;
+#[derive(Default)]
+pub struct GlobalStreamingRenderPlugin;
+impl Plugin for GlobalStreamingRenderPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(
+            Update,
+            global_stream_render_tick.in_set(GlobalStreamingRenderSet),
+        );
+    }
+}
+/// Exclusive main-world system, safe to order after camera movement/rebase.
+/// Callers may also explicitly schedule this system instead of the plugin.
+pub fn global_stream_render_tick(world: &mut World) {
+    if !world.contains_resource::<GlobalStreamRender>() {
+        return;
+    }
+    world.resource_scope(|world, mut renderer: Mut<GlobalStreamRender>| {
+        if let Err(error) = renderer.tick(world) {
+            renderer.stats.error(error);
+            renderer.refresh_stats();
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terrain::WaterKind;
+    use bevy::mesh::VertexAttributeValues;
+
+    fn settings() -> StreamingSettings {
+        StreamingSettings {
+            near_m: 60.,
+            mid_m: 110.,
+            far_m: 175.,
+            lod_hysteresis_m: 8.,
+            retain_hysteresis_m: 20.,
+            max_resident_chunks: 80,
+            max_query_chunks: 400,
+            max_loads_per_update: 8,
+            max_lod_updates_per_update: 8,
+            ..Default::default()
+        }
+    }
+    fn budget() -> GlobalStreamBudget {
+        GlobalStreamBudget {
+            max_builds_per_tick: 3,
+            max_stages_per_tick: 2,
+            max_activation_groups_per_tick: 4,
+            inline_builds: true,
+        }
+    }
+    fn material_assets() -> (Assets<StandardMaterial>, GlobalStreamMaterials) {
+        let mut mats = Assets::<StandardMaterial>::default();
+        let earth = mats.add(StandardMaterial {
+            base_color: Color::srgb(0.25, 0.44, 0.21),
+            ..default()
+        });
+        let water = mats.add(StandardMaterial {
+            base_color: Color::srgb(0.19, 0.5, 0.61),
+            ..default()
+        });
+        (mats, GlobalStreamMaterials { earth, water })
+    }
+    fn make_app(terrain: Arc<ForestTerrain>, q: DVec3, budget: GlobalStreamBudget) -> App {
+        let f = LocalFrame::from_radial(terrain.ground_position(q).unwrap(), q).unwrap();
+        let (mats, materials) = material_assets();
+        let mut stream =
+            GlobalStreamRender::new(1, terrain, settings(), f, materials, budget).unwrap();
+        stream.set_observers(&[q]).unwrap();
+        let mut app = App::new();
+        app.insert_resource(Assets::<Mesh>::default());
+        app.insert_resource(mats);
+        app.insert_resource(stream);
+        app.add_plugins(GlobalStreamingRenderPlugin);
+        app
+    }
+    fn assert_invariants(app: &App) {
+        let world = app.world();
+        let r = world.resource::<GlobalStreamRender>();
+        let cap = r.state.settings().max_resident_chunks;
+        assert!(r.active.len() <= cap && r.staged.len() <= cap && r.finished.len() <= cap);
+        assert!(r.stats.built_this_tick <= r.budget.max_builds_per_tick);
+        assert!(r.stats.staged_this_tick <= r.budget.max_stages_per_tick);
+        assert!(r.stats.activation_groups_this_tick <= r.budget.max_activation_groups_per_tick);
+        assert!(r.stats.activated_this_tick <= cap);
+        assert!(r.stats.owned_mesh_assets <= cap * 4);
+        assert!(r.stats.last_error.is_none(), "{:?}", r.stats.last_error);
+        let assets = world.resource::<Assets<Mesh>>();
+        let mut mesh_ids = BTreeSet::new();
+        for (is_staged, records) in [(false, &r.active), (true, &r.staged)] {
+            for p in records.values() {
+                for part in p.parts() {
+                    let marker = world.get::<GlobalStreamChunkPart>(part.entity).unwrap();
+                    assert_eq!(marker.request, p.request);
+                    assert_eq!(marker.staged, is_staged);
+                    let visible = world.get::<Visibility>(part.entity).unwrap();
+                    assert_eq!(
+                        *visible,
+                        if is_staged {
+                            Visibility::Hidden
+                        } else {
+                            Visibility::Visible
+                        }
+                    );
+                    assert_eq!(
+                        world.get::<Mesh3d>(part.entity).unwrap().0.id(),
+                        part.mesh.id()
+                    );
+                    let mesh = assets.get(&part.mesh).unwrap();
+                    assert!(mesh.count_vertices() > 0 && mesh.indices().unwrap().len() > 0);
+                    assert!(mesh_ids.insert(part.mesh.id()));
+                    let mat = world
+                        .get::<MeshMaterial3d<StandardMaterial>>(part.entity)
+                        .unwrap();
+                    assert_eq!(
+                        mat.0.id(),
+                        match marker.layer {
+                            StreamSurfaceLayer::Earth => r.materials.earth.id(),
+                            StreamSurfaceLayer::Water => r.materials.water.id(),
+                        }
+                    );
+                }
+            }
+        }
+        assert_eq!(mesh_ids.len(), r.stats.owned_mesh_assets);
+        // All *visible existing* adjacent chunks agree on common boundary
+        // segmentation, including a partial staging queue during movement.
+        for (&id, p) in &r.active {
+            for edge in ChunkEdge::ALL {
+                let n = r.state.grid().neighbor(id, edge).unwrap();
+                if let Some(other) = r.active.get(&n) {
+                    assert!(
+                        p.request
+                            .compatible_edge(other.request, r.state.grid(), edge),
+                        "visible edge mismatch {id:?} {n:?}"
+                    );
+                }
+            }
+        }
+    }
+    fn settle(app: &mut App) {
+        for _ in 0..180 {
+            app.update();
+            assert_invariants(app);
+            let r = app.world().resource::<GlobalStreamRender>();
+            if r.active.len() == r.state.resident_count()
+                && r.staged.is_empty()
+                && r.finished.is_empty()
+                && r.stats.pending_logical_loads == 0
+                && r.stats.pending_logical_lod_changes == 0
+                && r.active.values().all(|p| p.request.is_current(&r.state))
+            {
+                return;
+            }
+        }
+        let r = app.world().resource::<GlobalStreamRender>();
+        panic!(
+            "stream failed to settle: {:?} active={} staged={}",
+            r.stats,
+            r.active.len(),
+            r.staged.len()
+        );
+    }
+
+    #[test]
+    fn actual_ecs_earth_water_meshes_and_rebase_without_rebuild() {
+        let terrain = Arc::new(ForestTerrain::new(42, 2000.).unwrap());
+        let grid = ChunkGrid::new(settings().graph_face_side).unwrap();
+        let lake = (0..grid.chunk_count())
+            .map(|i| grid.center(ChunkId(i as u32)).unwrap())
+            .find(|&q| terrain.sample(q).unwrap().water == WaterKind::Lake)
+            .unwrap();
+        let mut app = make_app(terrain.clone(), lake, budget());
+        settle(&mut app);
+        let (id, old_frame, old_entities, old_total, old_body, old_mesh_id) = {
+            let world = app.world();
+            let r = world.resource::<GlobalStreamRender>();
+            let id = r.state.grid().cell_for(lake).unwrap();
+            let parts = r.active.get(&id).unwrap();
+            assert!(
+                parts.water.is_some(),
+                "lake must be actual visible water mesh"
+            );
+            let mesh = world
+                .resource::<Assets<Mesh>>()
+                .get(&parts.earth.mesh)
+                .unwrap();
+            let VertexAttributeValues::Float32x3(p) =
+                mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+            else {
+                panic!("invalid native vertex layout");
+            };
+            let tr = world.get::<Transform>(parts.earth.entity).unwrap();
+            let point = tr.translation + tr.rotation * Vec3::from_array(p[0]);
+            (
+                id,
+                r.frame,
+                r.active
+                    .values()
+                    .flat_map(|p| p.parts().map(|p| p.entity))
+                    .collect::<Vec<_>>(),
+                r.stats.total_built,
+                r.frame.local_to_body(point.as_dvec3()),
+                parts.earth.mesh.id(),
+            )
+        };
+        let q = (lake + DVec3::Y * 0.018 + DVec3::Z * 0.012).normalize();
+        let frame = LocalFrame::from_radial(terrain.ground_position(q).unwrap(), q).unwrap();
+        assert_ne!(frame, old_frame);
+        app.world_mut()
+            .resource_mut::<GlobalStreamRender>()
+            .set_frame(frame);
+        app.update();
+        assert_invariants(&app);
+        let world = app.world();
+        let r = world.resource::<GlobalStreamRender>();
+        let parts = r.active.get(&id).unwrap();
+        assert_eq!(parts.earth.mesh.id(), old_mesh_id);
+        assert_eq!(r.stats.total_built, old_total);
+        assert_eq!(r.stats.built_this_tick, 0);
+        assert_eq!(r.stats.staged_this_tick, 0);
+        assert_eq!(r.stats.total_rebases, 1);
+        assert_eq!(
+            r.active
+                .values()
+                .flat_map(|p| p.parts().map(|p| p.entity))
+                .collect::<Vec<_>>(),
+            old_entities
+        );
+        let mesh = world
+            .resource::<Assets<Mesh>>()
+            .get(&parts.earth.mesh)
+            .unwrap();
+        let VertexAttributeValues::Float32x3(p) = mesh.attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+        else {
+            panic!("invalid position");
+        };
+        let tr = world.get::<Transform>(parts.earth.entity).unwrap();
+        let body =
+            frame.local_to_body((tr.translation + tr.rotation * Vec3::from_array(p[0])).as_dvec3());
+        let error = body.distance(old_body);
+        assert!(error < 0.001);
+        assert_eq!(
+            world.resource::<Assets<Mesh>>().len(),
+            r.stats.owned_mesh_assets
+        );
+        println!(
+            "GLOBAL_STREAM_ECS active={} true_mesh_assets={} water_chunks={} rebase_body_error_m={error:.9}",
+            r.active.len(),
+            r.stats.owned_mesh_assets,
+            r.active.values().filter(|p| p.water.is_some()).count()
+        );
+    }
+
+    #[test]
+    fn walk_across_cube_seam_only_compatible_visible_groups_and_bounded_staging() {
+        let terrain = Arc::new(ForestTerrain::new(95, 2000.).unwrap());
+        let direction = |i: usize| {
+            let a = std::f64::consts::FRAC_PI_4 - 0.18 + i as f64 * 0.001;
+            DVec3::new(a.cos(), 0.05, a.sin()).normalize()
+        };
+        let mut app = make_app(terrain, direction(0), budget());
+        settle(&mut app);
+        let (mut largest, mut deferred, mut max_active, mut max_meshes) = (0, 0, 0, 0);
+        let mut faces = BTreeSet::new();
+        for i in 1..=360 {
+            let q = direction(i);
+            app.world_mut()
+                .resource_mut::<GlobalStreamRender>()
+                .set_observers(&[q])
+                .unwrap();
+            app.update();
+            assert_invariants(&app);
+            let r = app.world().resource::<GlobalStreamRender>();
+            let id = r.state.grid().cell_for(q).unwrap();
+            assert!(
+                r.observers_ready(),
+                "walking camera chunk went absent at step {i}, stats={:?}",
+                r.stats
+            );
+            faces.insert(r.state.grid().cell_coords(id).unwrap().0);
+            largest = largest.max(r.stats.largest_activation_group_this_tick);
+            deferred += r.stats.deferred_edge_groups_this_tick;
+            max_active = max_active.max(r.active.len());
+            max_meshes = max_meshes.max(r.stats.owned_mesh_assets);
+        }
+        settle(&mut app);
+        let r = app.world().resource::<GlobalStreamRender>();
+        assert_eq!(faces.len(), 2);
+        assert!(
+            largest >= 2,
+            "test must exercise a true grouped replacement"
+        );
+        assert!(deferred > 0, "test must exercise part-ready edge wait");
+        println!(
+            "GLOBAL_STREAM_WALK steps=360 distance=720m faces={} max_active={max_active} max_mesh_assets={max_meshes} largest_atomic_group={largest} deferred_groups={deferred} total_built={}",
+            faces.len(),
+            r.stats.total_built
+        );
+    }
+
+    #[test]
+    fn stale_external_result_rejected_and_deactivate_frees_only_owned_assets() {
+        let terrain = Arc::new(ForestTerrain::new(237, 2000.).unwrap());
+        let q = DVec3::X;
+        let mut b = budget();
+        b.inline_builds = false;
+        let mut app = make_app(terrain.clone(), q, b);
+        let sentinel = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::from(Cuboid::new(1., 1., 1.)));
+        app.update();
+        let job = {
+            let mut r = app.world_mut().resource_mut::<GlobalStreamRender>();
+            let id = r.state.grid().cell_for(q).unwrap();
+            r.request_job(id).unwrap()
+        };
+        let old = job.build().unwrap();
+        let old_ticket = old.request.ticket;
+        app.world_mut()
+            .resource_mut::<GlobalStreamRender>()
+            .set_observers(&[-q])
+            .unwrap();
+        app.update();
+        assert_invariants(&app);
+        let job = {
+            let mut r = app.world_mut().resource_mut::<GlobalStreamRender>();
+            assert!(!r.state.accepts(old_ticket));
+            assert!(!r.submit_finished(old));
+            let id = r.state.grid().cell_for(-q).unwrap();
+            r.request_job(id).unwrap()
+        };
+        let result = job.build().unwrap();
+        assert!(
+            app.world_mut()
+                .resource_mut::<GlobalStreamRender>()
+                .submit_finished(result)
+        );
+        app.update();
+        assert_invariants(&app);
+        let active = {
+            let r = app.world().resource::<GlobalStreamRender>();
+            assert_eq!(r.active_count(), 1);
+            assert!(r.stats.total_stale_jobs >= 1);
+            let id = r.state.grid().cell_for(-q).unwrap();
+            r.active_entities(id).unwrap().0
+        };
+        app.world_mut()
+            .resource_mut::<GlobalStreamRender>()
+            .deactivate();
+        app.update();
+        assert_invariants(&app);
+        let r = app.world().resource::<GlobalStreamRender>();
+        assert_eq!(r.active_count(), 0);
+        assert_eq!(r.staged_count(), 0);
+        assert_eq!(r.stats.owned_mesh_assets, 0);
+        assert!(app.world().get_entity(active).is_err());
+        let assets = app.world().resource::<Assets<Mesh>>();
+        assert_eq!(assets.len(), 1);
+        assert!(assets.get(&sentinel).is_some());
+    }
+
+    #[test]
+    fn replacement_world_resource_cleans_old_epoch_entities_and_meshes() {
+        let terrain = Arc::new(ForestTerrain::new(42, 2000.).unwrap());
+        let mut app = make_app(terrain.clone(), DVec3::X, budget());
+        settle(&mut app);
+        let (old_entities, materials) = {
+            let r = app.world().resource::<GlobalStreamRender>();
+            (
+                r.active
+                    .values()
+                    .flat_map(|p| p.parts().map(|p| p.entity))
+                    .collect::<Vec<_>>(),
+                r.materials.clone(),
+            )
+        };
+        let q = -DVec3::X;
+        let frame = LocalFrame::from_radial(terrain.ground_position(q).unwrap(), q).unwrap();
+        let mut fresh =
+            GlobalStreamRender::new(2, terrain, settings(), frame, materials, budget()).unwrap();
+        fresh.set_observers(&[q]).unwrap();
+        app.insert_resource(fresh);
+        app.update();
+        assert_invariants(&app);
+        assert!(
+            old_entities
+                .iter()
+                .all(|&e| app.world().get_entity(e).is_err())
+        );
+        let r = app.world().resource::<GlobalStreamRender>();
+        assert!(
+            r.active
+                .values()
+                .all(|p| p.request.ticket.stream_epoch == 2)
+        );
+        assert_eq!(
+            app.world().resource::<Assets<Mesh>>().len(),
+            r.stats.owned_mesh_assets
+        );
+    }
+}

@@ -1,0 +1,513 @@
+//! E244 dynamic settlement collision/support. Transform and stairs here are
+//! the single placement contract for rendering and movement; never separately
+//! reorient a GLB from the WorldBuilding's heading inside the renderer.
+use crate::layout::VillageId;
+use crate::preview_world_placements::{PlacementId, VillageBuildings, WorldBuilding};
+use crate::terrain::{ForestTerrain, ForestTerrainSettings, WaterKind};
+use bevy::math::{DVec2, DVec3};
+#[path = "preview_building_data.rs"]
+mod building_data;
+use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
+use std::collections::BTreeMap;
+
+// Same existing preview walking envelope and stair geometry contract.
+const BODY_RADIUS: f64 = 0.30;
+const BODY_HEIGHT: f64 = 1.74;
+const LOW_STEP: f64 = 0.20;
+const MAX_STEP: f64 = 0.23;
+const RISER: f64 = 0.18;
+const TREAD: f64 = 0.43;
+const CLEARANCE: f64 = 0.03;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BuildingFrame {
+    pub origin: DVec3,
+    pub right: DVec3,
+    pub up: DVec3,
+    /// Local +Z points away from the authored front (-Z).
+    pub back: DVec3,
+}
+impl BuildingFrame {
+    pub fn to_body(self, local: DVec3) -> DVec3 {
+        self.origin + self.right * local.x + self.up * local.y + self.back * local.z
+    }
+    pub fn to_local(self, body: DVec3) -> DVec3 {
+        let d = body - self.origin;
+        DVec3::new(d.dot(self.right), d.dot(self.up), d.dot(self.back))
+    }
+    /// Radial ray intersection with horizontal authored model plane.
+    fn ray_plane(self, dir: DVec3, y: f64) -> Option<(f64, DVec2)> {
+        let w = dir.dot(self.up);
+        if w <= 0. {
+            return None;
+        }
+        let r = (self.origin.dot(self.up) + y) / w;
+        if r <= 0. || !r.is_finite() {
+            return None;
+        }
+        let p = self.to_local(dir * r);
+        Some((r, DVec2::new(p.x, p.z)))
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ApproachStep {
+    /// Exact model-local x_min/max,y_min/max,z_min/max; render as cuboid at
+    /// `(min+max)/2` with building frame orientation (same as collision).
+    pub bounds: [f64; 6],
+}
+#[derive(Clone, Debug)]
+pub struct SupportedBuilding {
+    pub id: PlacementId,
+    pub model: &'static str,
+    pub frame: BuildingFrame,
+    pub approach: Vec<ApproachStep>,
+    pub route: Vec<DVec3>,
+    data: &'static CabinData,
+    broad_radius: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DoorOpening {
+    pub name: &'static str,
+    pub degrees: f32,
+}
+
+fn bounds(b: &BoxData) -> [f64; 6] {
+    b.bounds.map(f64::from)
+}
+fn is_support(b: &BoxData) -> bool {
+    b.name == "Boden"
+        || b.name == "Fluegel_Boden"
+        || b.name.starts_with("Veranda")
+        || b.name.starts_with("Stufe")
+        || b.name == "Kamin_Vorplatte"
+}
+fn in_rect(p: DVec2, a: [f64; 6]) -> bool {
+    p.x >= a[0] - 0.001 && p.x <= a[1] + 0.001 && p.y >= a[4] - 0.001 && p.y <= a[5] + 0.001
+}
+fn circle_rect(p: DVec2, x0: f64, x1: f64, z0: f64, z1: f64, r: f64) -> bool {
+    let dx = (x0 - p.x).max(p.x - x1).max(0.);
+    let dz = (z0 - p.y).max(p.y - z1).max(0.);
+    dx * dx + dz * dz < r * r
+}
+fn door_blocks(d: &DoorData, p: DVec2, foot: f64) -> bool {
+    let h0 = f64::from(d.hinge[1] + d.leaf[2]);
+    let h1 = f64::from(d.hinge[1] + d.leaf[3]);
+    if h0 >= foot + BODY_HEIGHT || h1 <= foot + LOW_STEP {
+        return false;
+    }
+    let p = p - DVec2::new(d.hinge[0] as f64, d.hinge[2] as f64);
+    let (sin, cos) = f64::from(d.open_degrees).to_radians().sin_cos();
+    let q = DVec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y);
+    circle_rect(
+        q,
+        d.leaf[0] as f64,
+        d.leaf[1] as f64,
+        d.depth[0] as f64,
+        d.depth[1] as f64,
+        BODY_RADIUS,
+    )
+}
+fn entry_footprint(data: &CabinData) -> [f64; 6] {
+    if let Some(step) = data.boxes.iter().find(|b| b.name == "Stufe") {
+        return bounds(step);
+    }
+    let f = bounds(
+        data.boxes
+            .iter()
+            .find(|b| b.name == "Boden")
+            .expect("authored ground floor"),
+    );
+    let half = if data.doors.len() == 2 { 1.38 } else { 0.56 };
+    [-half, half, f[2], f[3], f[4], f[5]]
+}
+
+/// Earth height along the building's vertical line, not sampled atop a snow
+/// layer. Iterate a few times to recover exact x/z on curved earth.
+fn earth_local(terrain: &ForestTerrain, frame: BuildingFrame, x: f64, z: f64) -> Option<f64> {
+    let radial = frame.origin.dot(frame.up);
+    let mut y = 0.;
+    for _ in 0..5 {
+        let direction = frame.to_body(DVec3::new(x, y, z)).try_normalize()?;
+        let radius = terrain.ground_radius_m(direction)?;
+        let r = radius * radius - x * x - z * z;
+        if r <= 0. {
+            return None;
+        }
+        y = r.sqrt() - radial;
+    }
+    Some(y)
+}
+impl SupportedBuilding {
+    pub fn new(terrain: &ForestTerrain, building: &WorldBuilding) -> Result<Self, String> {
+        if building.id.seed != terrain.seed() {
+            return Err("foreign building seed".into());
+        }
+        let data = CABIN_DATA
+            .iter()
+            .find(|c| c.model == building.model)
+            .ok_or("unknown authored building")?;
+        let up = building
+            .direction
+            .try_normalize()
+            .ok_or("invalid building direction")?;
+        let back = (-building.front_heading + up * building.front_heading.dot(up))
+            .try_normalize()
+            .ok_or("invalid heading")?;
+        let right = up.cross(back).try_normalize().ok_or("invalid body frame")?;
+        let mut frame = BuildingFrame {
+            origin: terrain.ground_position(up).ok_or("missing earth sample")?,
+            right,
+            up,
+            back,
+        };
+        if frame.origin.distance(building.ground_position) > 1e-6 {
+            return Err("building earth profile mismatch".into());
+        }
+        // Sample actual authored floor/veranda/stair footprints. Raise only the
+        // model root, never earth, until every tested support is above ground.
+        let mut lift: f64 = 0.;
+        for b in data.boxes.iter().filter(|b| is_support(b)) {
+            let a = bounds(b);
+            let nx = ((a[1] - a[0]) * 2.).ceil().max(1.) as usize;
+            let nz = ((a[5] - a[4]) * 2.).ceil().max(1.) as usize;
+            for i in 0..=nx {
+                for j in 0..=nz {
+                    let x = a[0] + (a[1] - a[0]) * i as f64 / nx as f64;
+                    let z = a[4] + (a[5] - a[4]) * j as f64 / nz as f64;
+                    lift = lift.max(
+                        earth_local(terrain, frame, x, z).ok_or("missing footprint earth")? - a[3]
+                            + CLEARANCE,
+                    );
+                }
+            }
+        }
+        frame.origin += up * lift;
+        let e = entry_footprint(data);
+        let center = (e[0] + e[1]) * 0.5;
+        let (mut front, mut top) = (e[4], e[3]);
+        let mut approach = Vec::new();
+        for _ in 0..20 {
+            let ground =
+                earth_local(terrain, frame, center, front - 0.085).ok_or("missing entry earth")?;
+            if top - ground <= MAX_STEP {
+                break;
+            }
+            let new_top = top - RISER;
+            let new_front = front - TREAD;
+            let mut bottom = f64::INFINITY;
+            for x in [e[0], center, e[1]] {
+                for z in [new_front, (new_front + front) * 0.5, front] {
+                    bottom =
+                        bottom.min(earth_local(terrain, frame, x, z).ok_or("missing step earth")?);
+                }
+            }
+            if new_top < bottom + 0.02 {
+                break;
+            }
+            approach.push(ApproachStep {
+                bounds: [
+                    e[0],
+                    e[1],
+                    (bottom - 0.06).min(new_top - 0.12),
+                    new_top,
+                    new_front,
+                    front,
+                ],
+            });
+            front = new_front;
+            top = new_top;
+        }
+        let inside = data
+            .targets
+            .iter()
+            .find(|(n, _)| matches!(*n, "hinter_Haustuer" | "Tenne" | "innen"))
+            .map(|(_, xyz)| DVec2::new(xyz[0] as f64, xyz[2] as f64))
+            .unwrap_or(DVec2::ZERO);
+        // Start on the road and reach outside via the stable placement entry,
+        // then use the exact authored stair centre and actual interior target.
+        let mut route = building
+            .entry_directions
+            .iter()
+            .rev()
+            .copied()
+            .collect::<Vec<_>>();
+        route.extend(
+            [
+                DVec2::new(center, front - 0.42),
+                DVec2::new(center, e[4]),
+                inside,
+            ]
+            .into_iter()
+            .map(|p| frame.to_body(DVec3::new(p.x, 0., p.y)).normalize()),
+        );
+        let broad_radius = building
+            .footprint
+            .min
+            .abs()
+            .max(building.footprint.max.abs())
+            .length()
+            .max(DVec2::new(e[0].abs().max(e[1].abs()), front.abs()).length())
+            + BODY_RADIUS
+            + 1.;
+        Ok(Self {
+            id: building.id,
+            model: building.model,
+            frame,
+            approach,
+            route,
+            data,
+            broad_radius,
+        })
+    }
+    pub fn door_openings(&self) -> impl Iterator<Item = DoorOpening> + '_ {
+        self.data.doors.iter().map(|d| DoorOpening {
+            name: d.name,
+            degrees: d.open_degrees,
+        })
+    }
+    fn nearby(&self, dir: DVec3) -> bool {
+        // Conservative chart broad phase; never crosses the opposite face.
+        self.frame
+            .ray_plane(dir, 0.)
+            .is_some_and(|(_, p)| p.length_squared() <= self.broad_radius.powi(2))
+    }
+    pub fn support_radius(&self, dir: DVec3) -> Option<f64> {
+        let dir = dir.try_normalize()?;
+        if !self.nearby(dir) {
+            return None;
+        }
+        self.data
+            .boxes
+            .iter()
+            .filter(|b| is_support(b))
+            .map(bounds)
+            .chain(self.approach.iter().map(|s| s.bounds))
+            .filter_map(|b| {
+                let (r, p) = self.frame.ray_plane(dir, b[3])?;
+                in_rect(p, b).then_some(r)
+            })
+            .reduce(f64::max)
+    }
+    /// `foot_body` is the actual supported radial point (same as terrain or
+    /// floor query below). Testing body height avoids snap-to-roof collisions.
+    pub fn blocked(&self, foot_body: DVec3) -> bool {
+        let Some(dir) = foot_body.try_normalize() else {
+            return true;
+        };
+        if !self.nearby(dir) {
+            return false;
+        }
+        let q = self.frame.to_local(foot_body);
+        let p = DVec2::new(q.x, q.z);
+        let foot = q.y;
+        self.data.boxes.iter().any(|b| {
+            let a = bounds(b);
+            !is_support(b)
+                && a[2] < foot + BODY_HEIGHT
+                && a[3] > foot + LOW_STEP
+                && circle_rect(p, a[0], a[1], a[4], a[5], BODY_RADIUS)
+        }) || self.data.cylinders.iter().any(|c| {
+            let [x, z, r, y0, y1] = c.bounds.map(f64::from);
+            y0 < foot + BODY_HEIGHT
+                && y1 > foot + LOW_STEP
+                && p.distance_squared(DVec2::new(x, z)) < (r + BODY_RADIUS).powi(2)
+        }) || self.data.doors.iter().any(|d| door_blocks(d, p, foot))
+    }
+}
+
+#[derive(Default)]
+pub struct WorldSupport {
+    villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
+    profile: Option<(u64, u64, ForestTerrainSettings)>,
+}
+impl WorldSupport {
+    /// Idempotent deterministic replacement. Error leaves prior village intact.
+    pub fn load(
+        &mut self,
+        terrain: &ForestTerrain,
+        village: &VillageBuildings,
+    ) -> Result<(), String> {
+        let profile = (
+            terrain.seed(),
+            terrain.radius_m().to_bits(),
+            terrain.settings(),
+        );
+        if self.profile.is_some_and(|p| p != profile)
+            || village.seed != terrain.seed()
+            || village
+                .buildings
+                .iter()
+                .any(|b| b.id.village != village.village)
+        {
+            return Err("foreign village".into());
+        }
+        let mut buildings = village
+            .buildings
+            .iter()
+            .map(|b| SupportedBuilding::new(terrain, b))
+            .collect::<Result<Vec<_>, _>>()?;
+        buildings.sort_by_key(|b| b.id);
+        if buildings.windows(2).any(|w| w[0].id == w[1].id) {
+            return Err("duplicate building ID".into());
+        }
+        self.villages.insert(village.village, buildings);
+        self.profile = Some(profile);
+        Ok(())
+    }
+    pub fn unload(&mut self, id: VillageId) -> bool {
+        self.villages.remove(&id).is_some()
+    }
+    pub fn buildings(&self) -> impl Iterator<Item = &SupportedBuilding> {
+        self.villages.values().flatten()
+    }
+    pub fn village(&self, id: VillageId) -> Option<&[SupportedBuilding]> {
+        self.villages.get(&id).map(Vec::as_slice)
+    }
+    pub fn support_radius(&self, terrain: &ForestTerrain, dir: DVec3) -> Option<f64> {
+        if self.profile.is_some_and(|p| {
+            p != (
+                terrain.seed(),
+                terrain.radius_m().to_bits(),
+                terrain.settings(),
+            )
+        }) {
+            return None;
+        }
+        let ground = terrain.ground_radius_m(dir)?;
+        Some(
+            self.buildings()
+                .filter_map(|b| b.support_radius(dir))
+                .fold(ground, f64::max),
+        )
+    }
+    pub fn blocked(&self, foot_body: DVec3) -> bool {
+        !foot_body.is_finite()
+            || foot_body.length_squared() <= 0.
+            || self.buildings().any(|b| b.blocked(foot_body))
+    }
+    pub fn walkable_ground(&self, terrain: &ForestTerrain, dir: DVec3) -> Option<DVec3> {
+        let dir = dir.try_normalize()?;
+        if terrain.sample(dir)?.water != WaterKind::Dry {
+            return None;
+        }
+        let foot = dir * self.support_radius(terrain, dir)?;
+        (!self.blocked(foot)).then_some(foot)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        layout::{ForestLayout, ForestLayoutSettings},
+        preview_world_placements::place_village,
+    };
+    #[test]
+    fn actual_global_support_and_entry_routes() {
+        let mut count = 0;
+        let mut failures = Vec::new();
+        let mut max_step: f64 = 0.;
+        for seed in [42, 95, 237] {
+            let terrain = ForestTerrain::new(seed, 2000.).unwrap();
+            let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+            for anchor in layout.villages() {
+                let v = place_village(&layout, &terrain, anchor.id).unwrap();
+                assert_eq!(v.homes, 3);
+                assert!(v.outbuilding);
+                let mut world = WorldSupport::default();
+                world.load(&terrain, &v).unwrap();
+                let stable = world
+                    .village(anchor.id)
+                    .unwrap()
+                    .iter()
+                    .map(|b| (b.id, b.frame, b.approach.clone()))
+                    .collect::<Vec<_>>();
+                for b in world.buildings() {
+                    count += 1;
+                    assert!((b.frame.right.cross(b.frame.up) - b.frame.back).length() < 1e-10);
+                    let p = DVec3::new(1.2, 0.3, -1.7);
+                    assert!(b.frame.to_local(b.frame.to_body(p)).distance(p) < 1e-10);
+                    assert!(b.door_openings().count() > 0);
+                    let wall = b
+                        .data
+                        .boxes
+                        .iter()
+                        .find(|w| w.name.starts_with("Wand"))
+                        .unwrap();
+                    let w = bounds(wall);
+                    let foot =
+                        b.frame
+                            .to_body(DVec3::new((w[0] + w[1]) * 0.5, w[2], (w[4] + w[5]) * 0.5));
+                    assert!(b.blocked(foot));
+                    for support in b.data.boxes.iter().filter(|b| is_support(b)) {
+                        let a = bounds(support);
+                        for x in [a[0], (a[0] + a[1]) * 0.5, a[1]] {
+                            for z in [a[4], (a[4] + a[5]) * 0.5, a[5]] {
+                                let d = b.frame.to_body(DVec3::new(x, a[3], z)).normalize();
+                                let r = b.support_radius(d).unwrap();
+                                assert!(
+                                    r >= terrain.ground_radius_m(d).unwrap() - 1e-6,
+                                    "floor below ground {}",
+                                    b.model
+                                );
+                            }
+                        }
+                    }
+                    let last = *b.route.last().unwrap();
+                    assert!(
+                        world.walkable_ground(&terrain, last).is_some(),
+                        "interior {}",
+                        b.model
+                    );
+                    // Validate stable road→entry and interior by sampling the
+                    // route densely enough to catch door leaf/frame clipping.
+                    for pair in b.route.windows(2) {
+                        let n = (pair[0].distance(pair[1]) * 2000. / 0.05).ceil().max(1.) as usize;
+                        let mut prev: Option<f64> = None;
+                        for i in 0..=n {
+                            let d = pair[0].lerp(pair[1], i as f64 / n as f64).normalize();
+                            let Some(foot) = world.walkable_ground(&terrain, d) else {
+                                failures.push((
+                                    seed,
+                                    b.id,
+                                    b.model,
+                                    "blocked",
+                                    b.frame.to_local(d * terrain.ground_radius_m(d).unwrap()),
+                                ));
+                                break;
+                            };
+                            if let Some(old) = prev {
+                                let step: f64 = (foot.length() - old).abs();
+                                max_step = max_step.max(step);
+                                if step > 0.28 {
+                                    failures.push((
+                                        seed,
+                                        b.id,
+                                        b.model,
+                                        "step",
+                                        b.frame.to_local(foot),
+                                    ));
+                                    break;
+                                }
+                            }
+                            prev = Some(foot.length());
+                        }
+                    }
+                }
+                assert!(world.unload(anchor.id));
+                assert_eq!(world.buildings().count(), 0);
+                world.load(&terrain, &v).unwrap();
+                assert_eq!(
+                    world
+                        .village(anchor.id)
+                        .unwrap()
+                        .iter()
+                        .map(|b| (b.id, b.frame, b.approach.clone()))
+                        .collect::<Vec<_>>(),
+                    stable
+                );
+            }
+        }
+        println!("WORLD_SUPPORT placements={count} max_step={max_step:.6} failures={failures:?}");
+        assert!(failures.is_empty());
+    }
+}
