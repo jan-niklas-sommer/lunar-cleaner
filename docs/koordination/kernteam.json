@@ -383,6 +383,14 @@
       "text": "Main 86f09b7: 44 original candidate models / 132 GLBs, all six assigned packages and six complementary variants completed. Exact old IDs/anchors retained, actual root three-angle/LOD images and independently checked GLB hashes/geometry all pass candidate-level; scoped validators include real junction/clearance and full geology SAT. Five groups revised after visual rejection, original assets/nature and production code untouched. Reproducible local HTML approval gallery under art/vegetation/review (source + QA); final human approval, native Bevy import/reveal/contact/LOD/performance still open. No gameplay/ticket status changes. All six agents finished; claims released. Further asset/model activation requires coordinated scope after Lasse review.",
       "commit": "86f09b7",
       "at": "2026-12-27T22:27:25+00:00"
+    },
+    {
+      "id": "kernteam-aea27dfb6aee",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Next owner-approved work: six separate candidate-only robot/supply/player/equipment/workshop/hangar art packages in art/infrastructure; no changes to active assets or Doti runtime/Studio. Workshop and hangar use existing exact E129/E130 authoring export. Nature owner approved all 44 at ba87e67. Native runtime gates still open.",
+      "commit": null,
+      "at": "2026-12-28T09:47:45+00:00"
     }
   ],
   "claims": [
@@ -397,6 +405,66 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "ART-NEXT-ROBOTS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/robots"
+      ],
+      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
+      "updated": "2026-12-28T09:47:41+00:00"
+    },
+    {
+      "task": "ART-NEXT-SUPPLY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/supply"
+      ],
+      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
+      "updated": "2026-12-28T09:47:42+00:00"
+    },
+    {
+      "task": "ART-NEXT-PLAYER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/player"
+      ],
+      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
+      "updated": "2026-12-28T09:47:42+00:00"
+    },
+    {
+      "task": "ART-NEXT-EQUIPMENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/equipment"
+      ],
+      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
+      "updated": "2026-12-28T09:47:43+00:00"
+    },
+    {
+      "task": "ART-NEXT-WORKSHOP",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/workshop"
+      ],
+      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
+      "updated": "2026-12-28T09:47:43+00:00"
+    },
+    {
+      "task": "ART-NEXT-HANGAR",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "art/infrastructure/hangar"
+      ],
+      "note": "User explicitly requested next Cozy asset pass; isolated candidate geometry only, existing runtime/Studio/Claude files unchanged",
+      "updated": "2026-12-28T09:47:44+00:00"
     }
   ],
   "acks": [
@@ -426,5 +494,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-27T22:27:25+00:00"
+  "reported_at": "2026-12-28T09:47:45+00:00"
 }
