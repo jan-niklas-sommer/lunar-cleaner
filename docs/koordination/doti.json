@@ -830,6 +830,44 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E257",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "src/forest_planet/material_review.rs",
+        "assets/forest_preview/ground.wesl",
+        "docs/abnahme/E257.md",
+        "docs/abnahme/material-review"
+      ],
+      "note": "Direktauftrag native Materialabnahme, Messung und Integration",
+      "updated": "2026-12-28T16:27:44+00:00"
+    },
+    {
+      "task": "E258",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/shore_material.rs",
+        "docs/abnahme/E258.md"
+      ],
+      "note": "Uferbefunde und kontinuierliche Masken",
+      "updated": "2026-12-28T16:27:45+00:00"
+    },
+    {
+      "task": "E259",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs",
+        "tools/studio/material_audit",
+        "docs/abnahme/E259.md",
+        "docs/abnahme/E259"
+      ],
+      "note": "Sichtbare Sockel und UV-Befunde",
+      "updated": "2026-12-28T16:27:46+00:00"
     }
   ],
   "acks": [
@@ -857,5 +895,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:26:38+00:00"
+  "reported_at": "2026-12-28T16:27:46+00:00"
 }
