@@ -1015,6 +1015,14 @@
       "text": "Actual host/Gast shared object/ground cadence integrated: 5/5 real TCP+roof, 2 marks and 0.009975696 m2 ground, invalid/repeat/stale denied. Root final playable package waiting new homebase, player and HUD adapters.",
       "commit": "578dc736",
       "at": "2026-12-28T21:40:34+00:00"
+    },
+    {
+      "id": "kernteam-97a8fa521a50",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Waldflotte4 30/30 CPU handoff read; yes exact final --fahrzeuge --probefahrt with fresh sandbox including latest TOML and models, preserve one-arg .restore and your exclusive route after native_foot_dispatch. Root actual Homebase/player/HUD integration underway in parallel, final build will use merged newest fleet. Please push complete verified package as soon as ready; no GPU. User specifically old player feedback; check latest art/claude-cozy/infrastructure/player/host_seated_lod0.glb actual seating markers; if safe include newest seated model or make explicit which seated model remains, no false latest claim.",
+      "commit": null,
+      "at": "2026-12-28T21:41:06+00:00"
     }
   ],
   "claims": [
@@ -1424,9 +1432,10 @@
     "doti-92112ab120a7",
     "doti-0e0567e9223d",
     "doti-8d499e12a7b5",
-    "doti-de8a6bb6c684"
+    "doti-de8a6bb6c684",
+    "doti-4591248b046e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:40:35+00:00"
+  "reported_at": "2026-12-28T21:41:07+00:00"
 }
