@@ -893,8 +893,9 @@ mod real_scene_tests {
     }
     #[test]
     fn real_solo_roof_scene_heat_and_ground_share_checkpoint_authority() {
-        let t = ForestTerrain::new(42, 2000.).unwrap();
-        let layout = ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap();
+        let t = std::sync::Arc::new(ForestTerrain::new(42, 2000.).unwrap());
+        let layout =
+            std::sync::Arc::new(ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap());
         let profile = global_save_profile(&t, &layout, 0.15).unwrap();
         let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
         let village = place_village(&layout, &t, home.id).unwrap();
@@ -1152,9 +1153,164 @@ mod real_scene_tests {
         let cp = solo.capture_checkpoint(&layout).unwrap();
         let restored = GlobalSessionBridge::resume_solo(&ctx, &path, observed as u64).unwrap();
         assert_eq!(restored.capture_checkpoint(&layout).unwrap(), cp);
-        fs::remove_file(path).unwrap();
+        fs::remove_file(&path).unwrap();
         println!(
             "E249_SOLO_REAL_SCENE object_consumed={consumed} changed={changed} object_paid=0 ground={paid:.9} story={observed} atomic_exact=true"
+        );
+        // Same measured GLB scene, same actual shared session bridge. This
+        // is not a fabricated checkpoint mark: host's accepted network pulse
+        // is the only writer and the authenticated guest consumes real delta.
+        use std::{
+            net::{Ipv4Addr, SocketAddrV4, TcpListener},
+            thread,
+            time::{Duration, Instant},
+        };
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0);
+        let socket = TcpListener::bind(address).unwrap();
+        let address = match socket.local_addr().unwrap() {
+            std::net::SocketAddr::V4(a) => a,
+            _ => unreachable!(),
+        };
+        drop(socket);
+        let mut host = GlobalSessionBridge::fresh_host(&ctx, address).unwrap();
+        let mut guest = GlobalSessionBridge::join_guest(&ctx, host.join_ticket().unwrap()).unwrap();
+        guest
+            .enable_guest_object_replication(t.clone(), layout.clone())
+            .unwrap();
+        let host_frame =
+            |host: &mut GlobalSessionBridge, w: &mut World, input: RuntimeInput, dt: f64| {
+                let mut query_state = SystemState::<SceneContactQuery>::new(w);
+                let q = query_state.get(w).unwrap();
+                let f = host
+                    .tick_host_scene(
+                        w,
+                        &q,
+                        frame,
+                        &t,
+                        &support,
+                        SessionFrameInput {
+                            local: input,
+                            ..Default::default()
+                        },
+                        dt,
+                        |_, _| false,
+                        None,
+                    )
+                    .unwrap();
+                assert!(f.authority_fault.is_none(), "{:?}", f.authority_fault);
+                f
+            };
+        let sync_host =
+            |host: &mut GlobalSessionBridge, guest: &mut GlobalSessionBridge, w: &mut World| {
+                let deadline = Instant::now() + Duration::from_secs(8);
+                loop {
+                    host_frame(host, w, Default::default(), 0.);
+                    guest
+                        .tick(
+                            &t,
+                            &support,
+                            Default::default(),
+                            0.,
+                            |_, _| false,
+                            |_, _| None,
+                        )
+                        .unwrap();
+                    if guest.confirmed_object_snapshot().is_some()
+                        && guest.confirmed_object_snapshot() == host.confirmed_object_snapshot()
+                    {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < deadline,
+                        "host {:?} guest error {:?}",
+                        host.host_object_sent_frontier(),
+                        guest.object_wire_error()
+                    );
+                    thread::sleep(Duration::from_millis(2));
+                }
+            };
+        sync_host(&mut host, &mut guest, app.world_mut());
+        assert_eq!(guest.confirmed_object_snapshot().unwrap().revision, 0);
+        let f = host_frame(
+            &mut host,
+            app.world_mut(),
+            RuntimeInput {
+                shop_open: true,
+                shop_allowed: true,
+                shop: Some(ShopAction::PurchaseAndSelect(8)),
+                ..Default::default()
+            },
+            0.,
+        );
+        assert!(
+            matches!(f.authority,SessionFrameAuthority::Host{shop:Some(Ok(ref x)),..} if x.purchased)
+        );
+        let host_wallet = host.economy().unwrap().balance();
+        let host_ground = host.surface().unwrap().snapshot();
+        for _ in 0..14 {
+            host_frame(&mut host, app.world_mut(), hold, 0.2);
+            guest
+                .tick(
+                    &t,
+                    &support,
+                    Default::default(),
+                    0.,
+                    |_, _| false,
+                    |_, _| None,
+                )
+                .unwrap();
+        }
+        sync_host(&mut host, &mut guest, app.world_mut());
+        let live_marks = host.confirmed_object_snapshot().unwrap();
+        assert!(live_marks.revision > 0 && live_marks.entries.iter().all(|e| e.id == id));
+        assert_eq!(guest.confirmed_object_snapshot(), Some(live_marks.clone()));
+        assert!(host.host_object_sent_frontier().unwrap().0 > 0);
+        assert_eq!(host.area_m2(), Some(0.));
+        assert_eq!(host.surface().unwrap().snapshot(), host_ground);
+        assert_eq!(host.economy().unwrap().balance(), host_wallet);
+        assert!(guest.object_marks().is_none() && guest.economy().is_none());
+        let game_source = host.source_sequence().unwrap();
+        let old_world = host.network_world().unwrap();
+        let generation = guest.guest_object_generation().unwrap();
+        let host_path = path.with_file_name(format!(
+            "E249-host-scene-{}.forest-globe-checkpoint",
+            std::process::id()
+        ));
+        host.save_checkpoint(&host_path, &layout).unwrap();
+        let cp = host.capture_checkpoint(&layout).unwrap();
+        guest.disconnect_guest().unwrap();
+        assert!(guest.confirmed_object_read().is_none());
+        drop(host);
+        let mut host = GlobalSessionBridge::resume_host(
+            &ctx,
+            &host_path,
+            address,
+            Some(old_world),
+            game_source,
+        )
+        .unwrap();
+        assert_eq!(host.confirmed_object_snapshot(), Some(live_marks.clone()));
+        assert_eq!(
+            host.capture_checkpoint(&layout).unwrap().forest(),
+            cp.forest()
+        );
+        assert_eq!(
+            host.capture_checkpoint(&layout).unwrap().story(),
+            cp.story()
+        );
+        guest.reconnect_guest(host.join_ticket().unwrap()).unwrap();
+        assert!(guest.confirmed_object_read().is_none());
+        sync_host(&mut host, &mut guest, app.world_mut());
+        assert_eq!(guest.confirmed_object_snapshot(), Some(live_marks.clone()));
+        assert!(guest.guest_object_generation().unwrap() > generation);
+        assert_eq!(
+            host.host_object_sent_frontier(),
+            Some((0, live_marks.revision))
+        );
+        fs::remove_file(host_path).unwrap();
+        println!(
+            "E249_HOST_REAL_SCENE marks_rev={} source={} object_paid=0 tcp_delta_rejoin=true",
+            live_marks.revision, game_source
         );
     }
 }
