@@ -65,3 +65,36 @@ Checkpoint, identische Wiederholung und Restore. Host: 31 Receipts,
 Peer-Sitzung, die neue Gastsitzung 2 erhält dieselben Frost-/Area-Daten.
 Story, Frost und Wallet stimmen exakt, kein zusätzlicher Fortschritt; Gast
 kann keine Datei erzeugen. Native GPU-/Zwei-Rechner-Probe ausstehend.
+
+## Stabile Objektmarken im selben Spielzustand
+
+Solo und Host besitzen je **eine** GlobalObjectMarks-Instanz in ihrer bestehenden
+SessionAuthority. Fresh startet leer. Resume installiert ausschliesslich den
+vollstaendig validierten `LoadedGlobalCheckpoint.object_marks`-Zustand. F5 und
+read-after-tick-Capture verwenden `capture_global_checkpoint_with_objects` mit
+demselben live Frost-/Wallet-/Story-/Host-Frontier; Schema 1 bleibt fuer leere
+Marks exakt, Schema 2 speichert den typisierten Markabschnitt atomar.
+
+`object_marks() -> Option<&GlobalObjectMarks>` ist die rein lesende
+Renderer-Schnittstelle. Guest liefert None, auch nach Rejoin: kein lokal
+erratener/alter autoritativer Objektzustand. `confirm_object_reachable` ist
+nur fuer Solo/Host zugaenglich und verweigert bei einem Session-Fault. Uebergeben
+werden tatsaechliche World-/Scene-Query, Frame, AimRay, GroundWitness, Radius
+und bereits vom **bestehenden autoritativen Heat-Takt konsumiertes positives
+visuelles Budget**. Es wird kein zweiter Heat-Takt, kein Ground-Pulse-Replay,
+keine Wallet-Aenderung und keine Area-/Story-Fortschreibung erzeugt. Die native
+Aufrufstelle muss den Budgetverbrauch und die exklusive Objekt-/Ground-Wahl
+vorher korrekt binden; der Bridge selbst startet keine separaten Pulse.
+
+Session-Lifecycle-Fixture erweitert den echten Upgrade-/Solo-/Host-Rejoin-Test
+um den typisierten Markzustand eines real erzeugten Cabin-IDs. Dieser wird aus
+dem echten bereits bezahlten Checkpoint als kontrollierte Persistenzfixture
+gebildet, nicht als vorgetaeuschter live Heat-Hit. Das separate E249-Checkpoint-
+Gate 3793641d prueft echte GLB-Dach-/Baumkoordinaten, monotone Nachfolger und
+malformed/foreign rejection. Installierte Marks muessen aus der Session gelesen
+und nach Resume neu gerendert werden; Gast-Mark-Replikation bleibt ausstehend.
+Aktueller Nachweis: rustc --test --emit metadata fuer die drei betroffenen
+Beispiel-Einstiege forest_global_session_cpu, forest_global_coop_cpu und
+forest_global_session_controls_cpu: 3/3 Exit 0. Vollstaendiger erneuter Link/
+Lauf der erweiterten Session-Tests wegen freiem Datentraegerplatz zurueckgestellt;
+keine native Aufnahme und keine vorgetaeuschte CPU-Laufabnahme.

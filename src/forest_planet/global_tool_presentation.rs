@@ -21,7 +21,7 @@ impl Plugin for ToolPresentation {
             .init_resource::<GlobalToolFrame>()
             .add_systems(
                 Update,
-                clear_rebased
+                rebase_before_animate
                     .before(runtime::Stage::Animate)
                     .in_set(Present),
             );
@@ -30,15 +30,76 @@ impl Plugin for ToolPresentation {
 /// Tracks only the presentation coordinate frame, never a gameplay contact.
 #[derive(Resource, Default)]
 pub struct GlobalToolFrame {
-    previous: Option<LocalFrame>,
+    rendered: Option<LocalFrame>,
+    submitted: Option<LocalFrame>,
     reset: bool,
 }
-fn clear_rebased(mut tracking: ResMut<GlobalToolFrame>, mut animated: ResMut<runtime::Frame>) {
+
+// Vectors do not carry the floating origin. Reconstruct in double precision
+// before mapping into the new basis. Position conversions use the full origin.
+fn rebase_vector(old: LocalFrame, new: LocalFrame, v: Vec3) -> Option<Vec3> {
+    local_vec(new.vector_to_local(old.local_to_body(v.as_dvec3()) - old.origin_body()))
+}
+
+fn rebase_point(old: LocalFrame, new: LocalFrame, p: Vec3) -> Option<Vec3> {
+    local_vec(new.body_to_local(old.local_to_body(p.as_dvec3())))
+}
+
+fn rebase_animation(animated: &mut runtime::Frame, old: LocalFrame, new: LocalFrame) {
+    // Animate uses the old eye for release-relative endpoint transport.
+    // Transform that eye too: otherwise every moving origin would falsely
+    // sweep the released paint across the camera.
+    let old_eye = animated.eye;
+    let eye = rebase_point(old, new, old_eye.translation)
+        .zip(
+            rebase_vector(old, new, old_eye.rotation * Vec3::X)
+                .zip(rebase_vector(old, new, old_eye.rotation * Vec3::Y))
+                .zip(rebase_vector(old, new, old_eye.rotation * Vec3::Z)),
+        )
+        .map(|(translation, ((x, y), z))| Transform {
+            translation,
+            rotation: Quat::from_mat3(&Mat3::from_cols(x, y, z)).normalize(),
+            scale: old_eye.scale,
+        });
+    if let Some(eye) = eye.filter(|e| e.rotation.is_finite()) {
+        animated.eye = eye;
+        animated.end = animated.end.and_then(|p| rebase_point(old, new, p));
+        animated.splash = animated
+            .splash
+            .and_then(|(p, t)| rebase_point(old, new, p).map(|p| (p, t)));
+        animated.surface = animated.surface.and_then(|(p, n)| {
+            rebase_point(old, new, p).zip(rebase_vector(old, new, n)?.try_normalize())
+        });
+    } else {
+        // Invalid coordinate cache cannot produce a stale world hit, but
+        // motion of the origin alone never restarts the shared animation.
+        animated.end = None;
+        animated.splash = None;
+        animated.surface = None;
+    }
+    if animated.splash.is_none() {
+        animated.hot = false;
+        animated.flash = 0.;
+    }
+}
+
+fn rebase_before_animate(
+    mut tracking: ResMut<GlobalToolFrame>,
+    mut animated: ResMut<runtime::Frame>,
+) {
     if std::mem::take(&mut tracking.reset) {
         let reduced = animated.reduced;
         *animated = runtime::Frame::default();
         animated.reduced = reduced;
+        tracking.rendered = None;
     }
+    let Some(new) = tracking.submitted.take() else {
+        return;
+    };
+    if let Some(old) = tracking.rendered.filter(|old| *old != new) {
+        rebase_animation(&mut animated, old, new);
+    }
+    tracking.rendered = Some(new);
 }
 
 /// Real body-space geometry from the trusted current scene/ground picker.
@@ -221,18 +282,16 @@ pub fn prepare_tool_view(economy: &ForestEconomy, input: ToolFrameInput) -> Opti
         trigger: equipped && input.held && input.trigger,
     })
 }
-/// Invoke after the host frame and before Present. The reset occurs immediately
-/// before shared Animate, so stale splash/endpoints cannot survive a rebase.
+/// Invoke after host frame and before Present. Cached world-space animation
+/// data is transformed immediately before Animate, preserving its clock.
+/// Invalid submissions still cancel all stale contact/activation.
 pub fn submit_tool_view(
     tracking: &mut GlobalToolFrame,
     view: &mut ToolView,
     economy: &ForestEconomy,
     input: ToolFrameInput,
 ) -> bool {
-    if tracking.previous.is_some_and(|old| old != input.frame) {
-        tracking.reset = true;
-    }
-    tracking.previous = Some(input.frame);
+    tracking.submitted = Some(input.frame);
     let Some(s) = prepare_tool_view(economy, input) else {
         *view = ToolView::default();
         tracking.reset = true;
@@ -248,26 +307,82 @@ pub fn submit_tool_view(
 mod adapter_tests {
     use super::*;
     #[test]
-    fn rebase_resets_shared_world_endpoints_and_preserves_quality() {
+    fn rebase_preserves_body_endpoints_animation_and_quality() {
+        let old = LocalFrame::from_radial(DVec3::Y * 2008., DVec3::Y).unwrap();
         let mut app = App::new();
+        let p = Vec3::new(0., 2., -3.);
+        let n = Vec3::Y;
         let mut animator = runtime::Frame::default();
         animator.reduced = true;
-        animator.end = Some(Vec3::new(0., 2., -3.));
-        animator.splash = Some((Vec3::new(0., 2., -3.), 0.1));
+        animator.eye = Transform::from_xyz(0.2, 1.68, 0.1).looking_to(Vec3::NEG_Z, Vec3::Y);
+        animator.end = Some(p);
+        animator.splash = Some((p, 0.1));
+        animator.surface = Some((p, n));
         animator.active = true;
+        animator.id = "feuerstock";
+        animator.age = 0.07;
+        animator.opacity = 0.75;
+        animator.hot = true;
+        animator.flash = 0.42;
+        let body = old.local_to_body(p.as_dvec3());
+        let eye_body = old.local_to_body(animator.eye.translation.as_dvec3());
+        let normal_body = old.local_to_body(n.as_dvec3()) - old.origin_body();
+        let forward_body = old.local_to_body(animator.eye.forward().as_dvec3()) - old.origin_body();
         app.insert_resource(animator)
             .insert_resource(GlobalToolFrame {
-                previous: None,
-                reset: true,
+                rendered: Some(old),
+                ..Default::default()
             })
-            .add_systems(Update, clear_rebased);
+            .add_systems(Update, rebase_before_animate);
+        // Actual rotating radial frames while a player moves across a sphere.
+        // Include multiple submissions before one Animate: final frame only.
+        let mut max_error: f64 = 0.;
+        for i in 1..=120 {
+            let a = i as f64 * 0.03 / 2000.;
+            let dir = DVec3::new(a.sin(), a.cos(), 0.);
+            let f = LocalFrame::from_radial(dir * 2008., dir).unwrap();
+            app.world_mut().resource_mut::<GlobalToolFrame>().submitted =
+                Some(f.with_origin(f.origin_body() + DVec3::Z).unwrap());
+            app.world_mut().resource_mut::<GlobalToolFrame>().submitted = Some(f);
+            app.update();
+            let a = app.world().resource::<runtime::Frame>();
+            assert_eq!(a.id, "feuerstock");
+            assert!(a.active && a.reduced && a.hot && a.splash.is_some());
+            assert_eq!((a.age, a.opacity, a.flash), (0.07, 0.75, 0.42));
+            assert_eq!(a.splash.unwrap().1, 0.1);
+            let error = f.local_to_body(a.end.unwrap().as_dvec3()).distance(body);
+            max_error = max_error.max(error);
+            assert!(error < 2e-5);
+            assert!(
+                f.local_to_body(a.splash.unwrap().0.as_dvec3())
+                    .distance(body)
+                    < 2e-5
+            );
+            let (point, normal) = a.surface.unwrap();
+            assert!(f.local_to_body(point.as_dvec3()).distance(body) < 2e-5);
+            assert!(
+                (f.local_to_body(normal.as_dvec3()) - f.origin_body()).distance(normal_body) < 2e-5
+            );
+            assert!(
+                f.local_to_body(a.eye.translation.as_dvec3())
+                    .distance(eye_body)
+                    < 2e-5
+            );
+            assert!(
+                (f.local_to_body(a.eye.forward().as_dvec3()) - f.origin_body())
+                    .distance(forward_body)
+                    < 2e-5
+            );
+        }
+        println!(
+            "GLOBAL_TOOL_REBASE frames=120 max_body_error_m={max_error:.9} age_preserved=true impulse_preserved=true"
+        );
+        // Invalid submissions still clear active/old targets, preserving quality.
+        app.world_mut().resource_mut::<GlobalToolFrame>().reset = true;
         app.update();
-        let animator = app.world().resource::<runtime::Frame>();
+        let a = app.world().resource::<runtime::Frame>();
         assert!(
-            animator.reduced
-                && !animator.active
-                && animator.end.is_none()
-                && animator.splash.is_none()
+            a.reduced && !a.active && a.end.is_none() && a.splash.is_none() && a.surface.is_none()
         );
         assert!(!app.world().resource::<GlobalToolFrame>().reset);
     }

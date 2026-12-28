@@ -56,3 +56,52 @@ let restored = load_global_checkpoint(
 Zielfall: echte 31 entlohnte, räumlich getrennte Atemimpulse zweier autorisierter Peerfrontiers, bezahlter erster Upgrade-Kauf, Story im realen Dorf, zusammengesetztes Checkpoint-Frame, identische Rekonstruktion des Host/Gast-/Wallet-/Story-Standes, identischer Byte-Roundtrip, echtes rejoin zum selben bereits bezahlten Cap ohne Neuauszahlung; alte und gleiche Sequenz mit älterem Wallet/Peer-Frontier, Header-/Abschnittlängen, Checksum/Corruption, fremder Profil-/Epochenwert und eigene Solo-Variante. **Tatsächlicher CPU-Nachweis: 2/2 fokussierte Tests grün (34,03 s).** Dorf-ID 353, 31 entlohnte Impulse und Wiederholungsfrontier 32 nach neuer Peer-Session; unveränderte autoritative Fläche 0,309262005 m², bezahlter Feuerstock, Restgeld 0,009262005. Exakter Checkpoint-Roundtrip: FORESTV1-Section 19.826 Bytes, StorySnapshot 901 Bytes, Netzwerk-Metadaten nur 20 Bytes (keine Frost-/Wallet-Kopie). Erneuter akzeptierter gleicher Cap 0 m², keine Auszahlung, exakter Gast-/Host-Rejoin; ältere und gleich-sequente Wallet-/Peer-Rücksetzung verweigert. Gleichflächige Fremddorf-Story, falsche Welt/Epoche/Profil/Source/Peer, kaputte Abschnitte/Checksum und Legacy-Overwrite nachweislich verweigert; Solo-Variante korrekt ohne Network-Section.
 
 **Native Restgates:** Produktions-/Preview-Einstieg an diese API und expliziten Slot binden, Story-/Host-Aufbau auf demselben Tick, tatsächlicher Host↔Gast-Neustart und echte Spielansicht. Meilensteinbonus bleibt nicht ausgezahlt, bis der separate autoritative keyed Wallet-Hook tatsächlich implementiert ist. Kein formales E249-Abschließen durch CPU-Codec allein.
+
+## Erweiterung E245/E281: stabile Objekt-Waermemarken, Schema 2
+
+`capture_global_checkpoint_with_objects(context, frost, economy, story, replica,
+objects)` erfasst denselben autoritativen Spielstand mit dem echten
+`GlobalObjectMarks`-Snapshot. Ein leeres Default-Objekt schreibt weiterhin das
+bitgleiche Schema 1; vorhandene Schema-1-Dateien laden mit leeren Marks/Revision
+0. Nur tatsaechlich vorhandene Marks fuehren zu Schema 2: ein vierter Abschnitt
+im gleichen CRC-geprueften, atomaren Envelope; keine Sidecar-Datei, kein neuer
+Wallet-, Story- oder Frostmaskenbesitzer. Die Netzwerk-Profil-ID aendert sich
+nicht. `LoadedGlobalCheckpoint.object_marks` wird zusammen mit der Welt
+installiert; veraltete Objekt-Darstellungscaches invalidieren.
+
+Schema 2 speichert maximal 262144 geordnete Marks und eine Revision, mit
+festen 30-Byte-Records und einem vor Allocation geprueften 12-Byte-Header;
+Floats behalten ihre Bits. Vegetations-IDs werden ueber tatsaechliche generierte
+Anker ihrer exakten groben Zelle validiert, Gebaeude ueber `place_village` im
+exakten eingefrorenen Layout und Seed. Weder beliebige IDs aus dem Wertebereich
+noch nicht erzeugte Slots, Roads, falscher Seed oder unbekannte Dorf-ID sind
+zulässig. Bestehende `GlobalObjectMarks::from_snapshot` validiert endliche und
+begrenzte lokale Koordinaten/Radien, Reihenfolge, Menge und Duplikate.
+
+Das atomare Ueberschreiben/Warm-Resume verweigert aeltere Revision, verlorene,
+verschobene, verkleinerte oder umsortierte fruehere Marks sowie Schema-2-zu-1
+Downgrade. Neue Marks werden je Objekt angehaengt; eine vergroessere bestehende
+Marke braucht eine hoehere Revision. Visuelle Marks duerfen sich beim selben
+bezahlten Quell-/Host-Frontier aendern, ohne eine Zahlung zu erzeugen.
+Cold-Start-Rollback ohne vertrauenswuerdigen frueheren Anker bleibt prinzipiell
+nicht belegbar, wie bei bestehenden Checkpoints.
+
+Fokussierter CPU-Test `actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier`
+liest GLB-Surface-Punkte des real erzeugten Dachs und Baumkronenmodells (bei
+sparse checkout: `FOREST_OBJECT_MARK_ASSET_ROOT` auf echte gestagte Assets setzen).
+Die Marks werden als Persistenzfixture aufgebaut, nicht als vorgetaeuschter
+Schuss oder neue Kontaktautoritaet. E245 besitzt die echte Ray-/Contact-Abnahme.
+Erwartet: lokalisierte lesende Coverage, bitgleiche v1-Leerrepräsentation,
+exakte v2-Wiederherstellung mit Story- und Host-Frontier, monotoner atomarer
+Nachfolger, no-clobber bei Rollback sowie gepruefte malformed/unknown IDs und
+Laengen. Native Save-/Rejoin- und Renderer-Installation bleiben eigene Gates.
+CPU-Nachweis: **3/3 bestanden, 56,82 s** (direkter rustc-Link gegen den
+vorhandenen gemeinsamen Bevy-Cache, echte gestagte GLBs). Objekt-Paket: 2309
+Byte Schema 1, 2389 Byte Schema 2, Dach seed42/village353/slot1, Baum-ID
+37814272, Source 1 unveraendert. Exakte Marken, Coverage, Wallet/Masken-/Story-
+und Host-Frontier, Rollback verweigert. Beide vorherigen Baseline-Tests weiterhin
+gruen, darunter echte Paid-/Zero-Receipt-/Rejoin-Pruefung bei Source 32.
+Session-Anschluss: `GlobalSessionBridge` besitzt die typisierten Marks direkt
+in Solo/Host, liest sie aus `LoadedGlobalCheckpoint` und speichert sie ueber den
+neuen Capture-Hook. Ein Guest hat keine eigene Mark-Autoritaet. F5-Rejoin-
+Einbindung und native Renderer-/Heat-Takt-Aufrufstelle bleiben separat zu pruefen.

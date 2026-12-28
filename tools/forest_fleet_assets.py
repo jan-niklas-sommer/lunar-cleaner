@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage or verify ForestSurfaceV1 with the five E272–E275 vehicle families.
+"""Stage or verify ForestSurfaceV1 with the five E282–E285 vehicle families.
 
 python tools/forest_fleet_assets.py --out E:/path/to/isolated/assets --rev HEAD
 Append --verify-only to check the staged files without writing to them.
@@ -20,15 +20,14 @@ ENGINE_AUDIO = {
     f"assets/audio/engines/{engine}_{state}_outside.wav"
     for engine in (
         "road/g_klasse", "air/cessna", "road/unimog", "air/hovercraft",
-        "plasma/raumschiff",
     )
     for state in ("idle", "load")
 }
+ENGINE_AUDIO.update(f"assets/audio/waldflotte/ufo_{voice}.wav" for voice in ("hover","flight","beam"))
 TOOL_AUDIO = {
     f"assets/audio/tools/{stem}.wav"
     for stem in (
-        "doppel_unkrautbrenner", "plasmapistole", "ice_hiss", "plasmagewehr",
-        "plasmawerfer",
+        "bunsenbrenner", "grosser_flammenwerfer", "lava_gun", "ice_hiss",
     )
 }
 FONTS = {"assets/fonts/FiraSans-Bold.ttf", "assets/fonts/FiraSans-Regular.ttf"}
