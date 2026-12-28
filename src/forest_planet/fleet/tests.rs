@@ -329,3 +329,22 @@ fn single_front_contact_stays_on_vehicle_axis_when_roof_crosses_it() {
         assert!(work.contacts.is_empty() && !work.active);
     }
 }
+
+#[test]
+fn showcase_parks_the_unlocked_vehicle_beside_the_pilot_in_boarding_range() {
+    let (cfg, _, _) = setup();
+    let mut demo = Fleet::new(cfg.clone(), DVec3::Y, DVec3::NEG_Z, true);
+    assert!(demo.driven);
+    demo.showcase_on_foot();
+    assert!(!demo.driven && !demo.menu);
+    assert_eq!(demo.index, Some(0));
+    assert!(demo.garage.owned.into_iter().all(|owned| owned));
+    let distance = arc(demo.home, demo.dir);
+    assert!(distance > cfg.tiers[0].front_width_m / 2.);
+    assert!(distance <= cfg.entry_radius_m + movement_settings().max_substep_distance_m);
+    assert!(demo.heading.dot(demo.dir).abs() < 1e-10);
+    let mut career = Fleet::new(cfg, DVec3::Y, DVec3::NEG_Z, false);
+    career.showcase_on_foot();
+    assert_eq!(career.index, None);
+    assert!(!career.driven);
+}
