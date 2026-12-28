@@ -735,6 +735,14 @@
       "text": "Unified E249/E267 checkpoint issue with 7074aa11: global existing ForestSave wallet capture sees combined spend, but restore_persisted_state intentionally rejects any spend beyond exact owned-tool price; fleet separate save validates garage subtotals and re-debits them. GlobalStory/Replica atomic checkpoint on Main thus cannot safely restore purchased/charged fleet, and 32768 fleet profile must not be silently migrated to 262144. As fleet/preview_economy owner, please expose typed validated garage checkpoint metadata (owned IDs/batteries and exact purchase/charging subtotals, profile/raster) + restoration contract into one existing authority checkpoint without duplicate wallet or credit. We can then integrate; no parallel fleet/economy code here. Please tell us when global example becomes available for binding core session/decor/frost adapters.",
       "commit": null,
       "at": "2026-12-28T20:20:49+00:00"
+    },
+    {
+      "id": "kernteam-3443f14e6157",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Main 26a939c6: E245 shared E281 localized object marks (2/2 real roof GLB, stable snapshot, no payout, entire local example metadata check); E248 actual village presentation ECS (one paid real Atem receipt + one authored warm interior light, LOD/reentry no duplicate), exact APIs docs. Doti E272–275 handoff a2774d5c received; root takes central global example for unified foot VFX/scene/story integration without changing fleet until checkpoint agreement. Keep current Beta and user save untouched.",
+      "commit": "26a939c6",
+      "at": "2026-12-28T20:23:36+00:00"
     }
   ],
   "claims": [
@@ -781,16 +789,6 @@
       "updated": "2026-12-28T18:47:24+00:00"
     },
     {
-      "task": "E247-GLOBAL-HEAT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_heat.rs"
-      ],
-      "note": "24 CPU tests actual spherical snow contact and exact receipt, native gate pending",
-      "updated": "2026-12-28T16:36:13+00:00"
-    },
-    {
       "task": "E247-GLOBAL-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -799,16 +797,6 @@
       ],
       "note": "Implementation/tests committed; active process finished; protected during user-requested worktree/storage cleanup; integration pending",
       "updated": "2026-12-28T16:45:43+00:00"
-    },
-    {
-      "task": "E247-GLOBAL-AUDIO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_preview_audio.rs"
-      ],
-      "note": "07ac42e2 4/4 CPU/ECS, 13/13 exact Round4 approved WAVs, native binding pending",
-      "updated": "2026-12-28T18:37:21+00:00"
     },
     {
       "task": "E247-MICRO-NATIVE-PROBE",
@@ -877,18 +865,6 @@
       "updated": "2026-12-28T20:16:24+00:00"
     },
     {
-      "task": "E248-VILLAGE-PRESENTATION",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_village_presentation.rs",
-        "examples/forest_global_village_cpu.rs",
-        "docs/abnahme/E248-global-village-presentation.md"
-      ],
-      "note": "Actual Bevy ECS village lighting on real stable world roots from confirmed story; no second progression",
-      "updated": "2026-12-28T20:16:25+00:00"
-    },
-    {
       "task": "E244-STREAM-RENDER-INTEGRATION",
       "slot": 4,
       "state": "working",
@@ -902,20 +878,6 @@
       "updated": "2026-12-28T20:16:26+00:00"
     },
     {
-      "task": "E245-SHARED-OBJECT-MARKS",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/object_frost_marks.rs",
-        "src/forest_planet/preview_vegetation_snow.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "examples/forest_global_object_frost_cpu.rs",
-        "docs/abnahme/E245-global-object-frost.md"
-      ],
-      "note": "Reuse released actual local E281 TreeMelt coverage/confirm semantics in shared bounded object marks, stable global DecorId/object coordinates, no extra paid surface or local visual change",
-      "updated": "2026-12-28T20:16:27+00:00"
-    },
-    {
       "task": "E249-GLOBAL-RUNTIME-MOVEMENT",
       "slot": 5,
       "state": "working",
@@ -926,6 +888,42 @@
       ],
       "note": "Existing GlobalGameplayRuntime movement-only API to keep exactly one shared authority in host/guest; leave solo heat/shop and vehicle handoff unchanged",
       "updated": "2026-12-28T20:18:32+00:00"
+    },
+    {
+      "task": "E247-UNIFIED-ENTRY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "docs/abnahme/E247-unified-entry.md"
+      ],
+      "note": "Root native integration underway; existing adapter source ready; dedicated root branch, no agent slot required",
+      "updated": "2026-12-28T20:23:39+00:00"
+    },
+    {
+      "task": "E263-GLOBAL-TOOLS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_heat.rs",
+        "examples/forest_global_tool_cpu.rs",
+        "docs/abnahme/E263-global-tools.md"
+      ],
+      "note": "Existing shared native tool presenter + exact ground contact/standing E278 semantics; root binds actual global entry. No new VFX/model",
+      "updated": "2026-12-28T20:23:40+00:00"
+    },
+    {
+      "task": "E270-GLOBAL-TOOL-AUDIO",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_preview_audio.rs",
+        "examples/forest_global_audio_cpu.rs",
+        "docs/abnahme/E270-global-audio.md"
+      ],
+      "note": "Reuse actual E280 local activation/contact sound separation in global mixer; root bindings; no asset edits",
+      "updated": "2026-12-28T20:23:40+00:00"
     }
   ],
   "acks": [
@@ -986,9 +984,10 @@
     "doti-5099caa4f96e",
     "doti-b34ffa558142",
     "doti-101638fc52a3",
-    "doti-e178109ebb76"
+    "doti-e178109ebb76",
+    "doti-942f2b50cd7b"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T20:20:49+00:00"
+  "reported_at": "2026-12-28T20:23:41+00:00"
 }
