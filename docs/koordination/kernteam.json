@@ -560,13 +560,13 @@
     },
     {
       "task": "E247-SCENE-CONTACT",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "9 real CPU mesh/contact tests; actual tagging and warm integration required",
-      "updated": "2026-12-28T16:21:59+00:00"
+      "note": "Bind exact shader-discard coverage in actual mesh intersection, original scope retained",
+      "updated": "2026-12-28T16:32:36+00:00"
     },
     {
       "task": "E244-STREAM-RENDER",
@@ -650,13 +650,13 @@
     },
     {
       "task": "E247-SNOW-COVERAGE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_snow_coverage.rs"
       ],
-      "note": "Independent actual animated triangle coverage check, reject shader-discarded snow hits; no material or contact-file conflict",
-      "updated": "2026-12-28T16:28:15+00:00"
+      "note": "4 actual Bevy hit/alpha CPU tests; adapter binding needed",
+      "updated": "2026-12-28T16:32:35+00:00"
     },
     {
       "task": "E244-GLOBAL-VIDEO-PROBE",
@@ -720,5 +720,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:31:30+00:00"
+  "reported_at": "2026-12-28T16:32:36+00:00"
 }
