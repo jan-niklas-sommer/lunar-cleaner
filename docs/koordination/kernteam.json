@@ -520,24 +520,24 @@
     },
     {
       "task": "E247-FINE-AUTH",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/thaw.rs"
       ],
-      "note": "Budgeted sparse fine spherical frost, Atem <=0.01m2, no duplicate, snapshot/delta invariants",
-      "updated": "2026-12-28T15:43:06+00:00"
+      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
+      "updated": "2026-12-28T15:54:38+00:00"
     },
     {
       "task": "E247-FINE-RENDER",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_ground.rs",
         "src/forest_planet/preview_micro_ground.rs"
       ],
-      "note": "Actual local fine-resolution opaque snow thickness, no global dense mesh, coarse triangle replacement at small brush",
-      "updated": "2026-12-28T15:43:07+00:00"
+      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
+      "updated": "2026-12-28T15:54:38+00:00"
     },
     {
       "task": "E244-GLOBAL-LAYOUT",
@@ -551,36 +551,86 @@
     },
     {
       "task": "E247-CABIN-COLLISION",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_layout.rs",
         "src/forest_planet/preview_building_data.rs",
         "tools/forest_preview_building_data.py"
       ],
-      "note": "Final E246 authored collisions, doors, floor/stair support and exterior/interior navigation",
-      "updated": "2026-12-28T15:43:08+00:00"
+      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
+      "updated": "2026-12-28T15:54:39+00:00"
     },
     {
       "task": "E247-TOOL-ECONOMY",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_economy.rs",
         "tools/forest_preview_assets.py"
       ],
-      "note": "Read original balancing, finite pulse budget and area income, unlock/purchase, sandbox flag",
-      "updated": "2026-12-28T15:43:09+00:00"
+      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
+      "updated": "2026-12-28T15:54:40+00:00"
     },
     {
       "task": "E247-SHOP-HUD",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_shop.rs"
       ],
-      "note": "Native functional preview shop and tool/wallet HUD, reuse approved Cozy resources, actual purchases",
-      "updated": "2026-12-28T15:43:09+00:00"
+      "note": "Implemented in isolated branch and integrated into local E247 candidate, 42 tests passed; native proof pending, file scope retained",
+      "updated": "2026-12-28T15:54:40+00:00"
+    },
+    {
+      "task": "E247-TOOL-PROOF",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_tool_budget_cpu.rs"
+      ],
+      "note": "Independent actual balancing and fine area regression across early and wide thermal tools",
+      "updated": "2026-12-28T15:54:41+00:00"
+    },
+    {
+      "task": "E247-PROOF-HARNESS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_e247_probe.py"
+      ],
+      "note": "Repeatable native proof log and screenshot verifier; no extra GPU run",
+      "updated": "2026-12-28T15:54:42+00:00"
+    },
+    {
+      "task": "E248-PROGRESSION-PREP",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/progression.rs"
+      ],
+      "note": "Independent deterministic milestone/reward CPU contract preparation, E248 status not closed before E247",
+      "updated": "2026-12-28T15:54:42+00:00"
+    },
+    {
+      "task": "E249-SAVE-PREP",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/save.rs"
+      ],
+      "note": "Independent versioned forest save envelope CPU prep, no runtime/legacy changes",
+      "updated": "2026-12-28T15:54:43+00:00"
+    },
+    {
+      "task": "E249-REPLICA-PREP",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/replica.rs"
+      ],
+      "note": "Independent authoritative fine-frost delta and rejoin CPU contract prep, no actual network",
+      "updated": "2026-12-28T15:54:44+00:00"
     }
   ],
   "acks": [
@@ -611,5 +661,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:43:10+00:00"
+  "reported_at": "2026-12-28T15:54:44+00:00"
 }
