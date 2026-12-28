@@ -560,13 +560,13 @@
     },
     {
       "task": "E247-SCENE-CONTACT",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_scene_contact.rs"
       ],
-      "note": "Bind exact shader-discard coverage in actual mesh intersection, original scope retained",
-      "updated": "2026-12-28T16:32:36+00:00"
+      "note": "15 CPU tests new coverage-aware actual contact, root integration pending",
+      "updated": "2026-12-28T16:35:19+00:00"
     },
     {
       "task": "E244-STREAM-RENDER",
@@ -610,13 +610,13 @@
     },
     {
       "task": "E247-CONTACT-TAGS",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/forest_planet/preview_local_frost.rs"
       ],
-      "note": "13 Bevy CPU tests, exact asset tagging; root native registration after Doti handoff",
-      "updated": "2026-12-28T16:28:14+00:00"
+      "note": "Mark only actual animated vertex-alpha LocalSnowMesh after animation coverage attribute generation",
+      "updated": "2026-12-28T16:35:20+00:00"
     },
     {
       "task": "E248-BEFORE-FROST",
@@ -630,13 +630,13 @@
     },
     {
       "task": "E244-WORLD-ROADS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_global_roads.rs"
       ],
-      "note": "Actual spherical road ribbon geometry, joined edges and sampler-aligned support, native-facing; no Doti soil/road materials",
-      "updated": "2026-12-28T16:26:43+00:00"
+      "note": "2 actual seed CPU mesh tests; native joined road integration root running",
+      "updated": "2026-12-28T16:35:20+00:00"
     },
     {
       "task": "E244-GLOBAL-DECOR-RESIDENCY",
@@ -730,5 +730,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:34:32+00:00"
+  "reported_at": "2026-12-28T16:35:20+00:00"
 }
