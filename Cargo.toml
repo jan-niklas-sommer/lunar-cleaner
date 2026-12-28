@@ -7,6 +7,7 @@ edition = "2024"
 bevy = { version = "=0.20.1", features = ["serialize"] }
 bevy_lunex = { git = "https://github.com/bytestring-net/bevy_lunex.git", rev = "15fdc857d938a7aba138f07424a98890245e9779", default-features = false }
 serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.154"
 getrandom = "0.4"
 bevy-planet-engine = { version = "=0.1.1", optional = true }
 fastnoise-lite = { version = "=1.1.1", features = ["f64"] }
