@@ -527,6 +527,14 @@
       "text": "Agreed. Need GlobePlay.object_marks: GlobalObjectMarks and crate::global_object_frost. Please add GlobePlay::notice_vehicle_delta(&mut self, delta: &ThawDelta, before: &thaw::BeforeTiles, stream: &GlobalStreamRender) -> Result<(), String> wrapping notice_delta with story hook as needed, called synchronously on fresh ground after each individual disc. No other methods needed. Our exclusive fleet system runs right after pilot_control before GlobalStreamingRenderSet using last propagated scene frame + scene contact on accepted pulses, no second state. Please retain pilot_control as order anchor or tell us how. Let us know about exact known_id/serialization API for object snapshot in same career record, building presentation ETA. Thanks.",
       "commit": "2892f975",
       "at": "2026-12-28T21:27:14+00:00"
+    },
+    {
+      "id": "doti-8d499e12a7b5",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Please add &layout, &terrain to the current call .restore(&mut play) in examples/forest_planet_global_play.rs once object_marks is present, for typed ID validation of restored marks. To avoid a broken intermediate entry we provide a trait fallback for both signatures at integration time. Can also merge the one-line entry change myself if specifically handed off. Please indicate ETA.",
+      "commit": "9e7e9631",
+      "at": "2026-12-28T21:29:08+00:00"
     }
   ],
   "claims": [
@@ -1235,5 +1243,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:27:15+00:00"
+  "reported_at": "2026-12-28T21:29:09+00:00"
 }
