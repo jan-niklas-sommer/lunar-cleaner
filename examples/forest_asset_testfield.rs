@@ -368,7 +368,7 @@ fn setup(
     commands.spawn((Node {position_type:PositionType::Absolute,bottom:px(12.),left:percent(29.),right:percent(29.),
         padding:UiRect::all(px(8.)),border_radius:BorderRadius::all(px(10.)),..default()},BackgroundColor(PAPER)))
         .with_children(|p| {p.spawn((Text::new("WASD · Shift · F: Inspektionsflug · E: Fahrzeug · Maus-Rad: Werkzeug · LMT: auftauen · R: Schnee zurücksetzen
-Tab: Abschnitt · Pos1/Ende: Start/See · T: Fahrzeuge zurücksetzen · Esc: Maus frei"),
+Tab: Abschnitt · N: Feinschnee (Atem) · Pos1/Ende: Start/See · T: Fahrzeuge zurücksetzen · Esc: Maus frei"),
             TextFont::from_font_size(13.).with_font(font),TextColor(WARM_INK)));});
 }
 
@@ -449,6 +449,9 @@ fn controls(
         if keys.just_pressed(KeyCode::End) {
             teleport = Some(catalog.zones.len() - 1);
         }
+        if keys.just_pressed(KeyCode::KeyN) {
+            teleport = Some(catalog.zones.len() - 2);
+        }
         if keys.just_pressed(KeyCode::Tab) {
             let backwards = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
             teleport = Some(if backwards {
@@ -484,10 +487,18 @@ fn controls(
     }
     if let Some(i) = teleport {
         inspector.zone = i;
-        camera.translation = Vec3::from_array(catalog.zones[i].center);
+        camera.translation = if keys.just_pressed(KeyCode::KeyN) {
+            Vec3::new(catalog.snow_center[0], EYE_M, catalog.snow_center[1] - 1.)
+        } else {
+            Vec3::from_array(catalog.zones[i].center)
+        };
         camera.translation.y = camera.translation.y.max(EYE_M);
         inspector.yaw = 0.;
-        inspector.pitch = -0.07;
+        inspector.pitch = if keys.just_pressed(KeyCode::KeyN) {
+            -0.85
+        } else {
+            -0.07
+        };
     }
     if window.focused && keys.just_pressed(KeyCode::Home) {
         camera.translation = Vec3::from_array(catalog.spawn);
