@@ -453,7 +453,7 @@ pub fn blocked(x: f32, z: f32) -> bool {
     }) || BLOCKERS.get().is_some_and(|blocks| {
         blocks
             .iter()
-            .any(|(p, r)| (*p - Vec2::new(x, z)).length_squared() < (r + BODY_RADIUS).powi(2))
+            .any(|(p, r)| (*p - Vec2::new(x, z)).length_squared() < (r + 0.35).powi(2))
     })
 }
 
