@@ -1,0 +1,546 @@
+//! E247 isolated ForestSurfaceV1 tool/economy authority adapter.
+//!
+//! The existing `assets/balancing.toml` is the only gameplay value source.
+//! Heat offers are budgets, not credited progress: the frost authority returns
+//! the exact newly thawed fraction, and only that receipt pays money.
+use bevy::prelude::Resource;
+use serde::Deserialize;
+use std::{collections::BTreeMap, f64::consts::PI, fs, path::Path};
+
+// Catalog identity/order mirrors the existing game. This only describes the
+// current preview's known UI names, not prices, strength or range.
+const CATALOG: [(&str, &str); 14] = [
+    ("atem", "Atem"),
+    ("feuerstock", "Feuerstein und Stahl"),
+    ("feuerzeug", "Feuerzeug"),
+    ("sturmfeuerzeug", "Sturmfeuerzeug"),
+    ("bunsenbrenner", "Bunsenbrenner"),
+    ("unkrautbrenner", "Unkrautbrenner"),
+    ("doppel_unkrautbrenner", "Doppelter Unkrautbrenner"),
+    ("flammenwerfer", "Flammenwerfer"),
+    ("grosser_flammenwerfer", "Großer Flammenwerfer"),
+    ("lava_gun", "Lava-Gun"),
+    ("lavawerfer", "Lavawerfer"),
+    ("plasmapistole", "Plasmapistole"),
+    ("plasmagewehr", "Plasmagewehr"),
+    ("plasmawerfer", "Plasmawerfer"),
+];
+// A numerical integration step, not a configurable heat or economy value.
+// Continuous heat accumulates only valid contact time, independent of render
+// FPS. A slow/stalled frame may never submit more than one second of offers.
+const CONTINUOUS_STEP_S: f64 = 0.05;
+const MAX_ACTIVE_DT_S: f64 = 1.0;
+const MAX_PULSES_PER_TICK: usize = 128;
+const TIME_EPS: f64 = 1e-10;
+
+#[derive(Debug, Deserialize)]
+struct PreviewBalance {
+    wirtschaft: EconomySettings,
+    werkzeuge: BTreeMap<String, ToolSettings>,
+}
+#[derive(Debug, Deserialize)]
+struct EconomySettings {
+    startgeld: f64,
+    geld_pro_m2: f64,
+}
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToolSettings {
+    preis: f64,
+    reichweite_m: f64,
+    m2_pro_s: Option<f64>,
+    breite_m: Option<f64>,
+    intervall_s: Option<f64>,
+    projektil: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ForestTool {
+    pub id: String,
+    pub name: String,
+    pub price: f64,
+    pub area_per_s: f64,
+    pub reach_m: f32,
+    /// Effective cadence: configured interval, or numerical continuous step.
+    pub pulse_s: f32,
+    pub width_m: Option<f32>,
+    /// Only direct thermal tools are implemented in this slice. Projectiles
+    /// have their real catalog identity/price, but no invented heat rate.
+    pub supported: bool,
+    interval: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeatPulse {
+    pub budget_m2: f64,
+    pub reach_m: f32,
+    pub radius_m: f32,
+}
+
+#[derive(Resource, Debug)]
+pub struct ForestEconomy {
+    tools: Vec<ForestTool>,
+    owned: Vec<bool>,
+    selected: usize,
+    sandbox: bool,
+    startgeld: f64,
+    money_per_m2: f64,
+    spent: f64,
+    area: f64,
+    clock_s: f64,
+    // Explicit tool cooldowns persist across mouse release, missed reach and
+    // selection changes. Clicking faster cannot create extra heat budgets.
+    next_ready: Vec<f64>,
+    continuous_carry_s: f64,
+}
+
+fn positive(path: &str, value: f64) -> Result<f64, String> {
+    if value.is_finite() && value > 0.0 {
+        Ok(value)
+    } else {
+        Err(format!(
+            "{path}: muss endlich und positiv sein, ist {value}"
+        ))
+    }
+}
+fn positive_f32(path: &str, value: f64) -> Result<f32, String> {
+    positive(path, value)?;
+    let v = value as f32;
+    if v.is_finite() && v > 0.0 {
+        Ok(v)
+    } else {
+        Err(format!(
+            "{path}: außerhalb des darstellbaren f32-Bereichs ({value})"
+        ))
+    }
+}
+
+impl ForestEconomy {
+    /// `asset_root` is the runtime asset directory used by this isolated
+    /// native playtest. Staging copies the tracked TOML byte-for-byte from Git.
+    pub fn load(asset_root: &Path, sandbox: bool) -> Result<Self, String> {
+        let path = asset_root.join("balancing.toml");
+        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::from_toml(&source, sandbox).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn from_toml(source: &str, sandbox: bool) -> Result<Self, String> {
+        let mut cfg: PreviewBalance = toml::from_str(source).map_err(|e| e.to_string())?;
+        let startgeld = positive("wirtschaft.startgeld", cfg.wirtschaft.startgeld)?;
+        let money_per_m2 = positive("wirtschaft.geld_pro_m2", cfg.wirtschaft.geld_pro_m2)?;
+        let mut tools = Vec::with_capacity(CATALOG.len());
+        for (id, name) in CATALOG {
+            let key = |field: &str| format!("werkzeuge.{id}.{field}");
+            let raw = cfg
+                .werkzeuge
+                .remove(id)
+                .ok_or_else(|| format!("werkzeuge.{id}: fehlt"))?;
+            let price = positive(&key("preis"), raw.preis)?;
+            let reach_m = positive_f32(&key("reichweite_m"), raw.reichweite_m)?;
+            let interval = raw
+                .intervall_s
+                .map(|v| positive(&key("intervall_s"), v))
+                .transpose()?;
+            let width_m = raw
+                .breite_m
+                .map(|v| positive_f32(&key("breite_m"), v))
+                .transpose()?;
+            let supported = match (&raw.projektil, raw.m2_pro_s) {
+                (Some(_), Some(_)) | (None, None) => {
+                    return Err(format!(
+                        "{}: genau eines von Projektil oder m2_pro_s erforderlich",
+                        key("m2_pro_s")
+                    ));
+                }
+                (None, Some(_)) => true,
+                (Some(projectile), None) => {
+                    if projectile.trim().is_empty() || interval.is_none() || width_m.is_some() {
+                        return Err(format!(
+                            "{}: Projektil braucht Namen und Intervall, aber keine Breite",
+                            key("projektil")
+                        ));
+                    }
+                    false
+                }
+            };
+            if id == "atem" && (!supported || interval.is_none() || width_m.is_some()) {
+                return Err(format!(
+                    "werkzeuge.{id}: Atem muss direktes Intervallwerkzeug ohne Breite sein"
+                ));
+            }
+            if supported && id != "atem" && width_m.is_none() {
+                return Err(format!(
+                    "{}: bei direktem Flächenwerkzeug erforderlich",
+                    key("breite_m")
+                ));
+            }
+            let area_per_s = match raw.m2_pro_s {
+                Some(v) => positive(&key("m2_pro_s"), v)?,
+                None => 0.0,
+            };
+            let effective_interval = interval.unwrap_or(CONTINUOUS_STEP_S);
+            let pulse_s = positive_f32(&key("intervall_s"), effective_interval)?;
+            if supported {
+                let area = positive(
+                    &key("m2_pro_s × intervall_s"),
+                    area_per_s * effective_interval,
+                )?;
+                positive_f32(&key("Impulsradius"), (area / PI).sqrt())?;
+                // The per-tick safety bound must never truncate normal
+                // integration of a configured interval. Fail explicitly.
+                if MAX_ACTIVE_DT_S / effective_interval > MAX_PULSES_PER_TICK as f64 {
+                    return Err(format!(
+                        "{}: zu klein für den begrenzten Preview-Takt",
+                        key("intervall_s")
+                    ));
+                }
+            }
+            tools.push(ForestTool {
+                id: id.into(),
+                name: name.into(),
+                price,
+                area_per_s,
+                reach_m,
+                pulse_s,
+                width_m,
+                supported,
+                interval,
+            });
+        }
+        if !cfg.werkzeuge.is_empty() {
+            return Err(format!(
+                "Unbekannte Werkzeug-IDs für ForestSurfaceV1: {:?}",
+                cfg.werkzeuge.keys().collect::<Vec<_>>()
+            ));
+        }
+        if startgeld < tools[0].price {
+            return Err(format!(
+                "wirtschaft.startgeld: reicht nicht für werkzeuge.atem.preis ({})",
+                tools[0].price
+            ));
+        }
+        let count = tools.len();
+        let mut economy = Self {
+            tools,
+            owned: vec![false; count],
+            selected: 0,
+            sandbox,
+            startgeld,
+            money_per_m2,
+            spent: 0.0,
+            area: 0.0,
+            clock_s: 0.0,
+            next_ready: vec![0.0; count],
+            continuous_carry_s: 0.0,
+        };
+        economy.purchase(0)?; // actual start purchase, not an unexplained gift
+        Ok(economy)
+    }
+
+    pub fn tools(&self) -> &[ForestTool] {
+        &self.tools
+    }
+    pub fn selected(&self) -> &ForestTool {
+        &self.tools[self.selected]
+    }
+    pub fn selected_index(&self) -> usize {
+        self.selected
+    }
+    pub fn balance(&self) -> f64 {
+        // Area is the single earning ledger. Recompute from it rather than
+        // summing potentially differently rounded per-frame monetary amounts.
+        (self.startgeld + self.area * self.money_per_m2 - self.spent).max(0.0)
+    }
+    pub fn area(&self) -> f64 {
+        self.area
+    }
+    pub fn sandbox(&self) -> bool {
+        self.sandbox
+    }
+    pub fn is_owned(&self, index: usize) -> bool {
+        self.owned.get(index).copied().unwrap_or(false)
+    }
+
+    /// Shop purchase is idempotent and only direct thermal tools may be
+    /// acquired. `Ok(false)` is an already completed purchase; no rebooking.
+    pub fn purchase(&mut self, index: usize) -> Result<bool, String> {
+        let tool = self
+            .tools
+            .get(index)
+            .ok_or_else(|| format!("Unbekannter Werkzeugindex {index}"))?;
+        if !tool.supported {
+            return Err(format!(
+                "{}: Projektilmechanik in dieser Waldplanet-Probe noch nicht verfügbar",
+                tool.name
+            ));
+        }
+        if self.owned[index] {
+            return Ok(false);
+        }
+        if !self.sandbox {
+            let available = self.balance();
+            // Avoid losing a purchase to one representational ULP while
+            // never offering genuinely unearned cents.
+            let rounding = 16.0 * f64::EPSILON * available.abs().max(tool.price.abs());
+            if available + rounding < tool.price {
+                return Err(format!(
+                    "Nicht genug Geld für {} ({:.2})",
+                    tool.name, tool.price
+                ));
+            }
+            let spent = self.spent + tool.price;
+            if !spent.is_finite() {
+                return Err("Kaufsumme außerhalb des Zahlenbereichs".into());
+            }
+            self.spent = spent;
+        }
+        self.owned[index] = true;
+        Ok(true)
+    }
+
+    pub fn select(&mut self, index: usize) -> bool {
+        if !self.is_owned(index) || !self.tools[index].supported {
+            return false;
+        }
+        if self.selected != index {
+            self.selected = index;
+            // Fractional continuous work belongs to the old contact/tool;
+            // never bank it on switching or restarting at a different target.
+            self.continuous_carry_s = 0.0;
+        }
+        true
+    }
+
+    /// Call exclusively with the actual authoritative newly thawed receipt.
+    /// Zero, negative and non-finite invalid deltas never pay. The frost state
+    /// is responsible for subtracting prior/overlapping coverage before this
+    /// adapter sees the receipt; no offer, click or visual state yields money.
+    pub fn record_area(&mut self, new_m2: f64) {
+        if new_m2 <= 0.0 || !new_m2.is_finite() {
+            return;
+        }
+        let area = self.area + new_m2;
+        if area.is_finite() && (self.startgeld + area * self.money_per_m2).is_finite() {
+            self.area = area;
+        }
+    }
+
+    fn pulse(tool: &ForestTool, dt: f64) -> HeatPulse {
+        let budget = tool.area_per_s * dt;
+        let equivalent = (budget / PI).sqrt() as f32;
+        HeatPulse {
+            budget_m2: budget,
+            reach_m: tool.reach_m,
+            // A wide tool can distribute a limited budget over its footprint;
+            // a narrow high-throughput tool still offers at least the ideal
+            // equivalent disk, so the precise frost sampler can spend it.
+            radius_m: tool
+                .width_m
+                .map(|w| (w * 0.5).max(equivalent))
+                .unwrap_or(equivalent),
+        }
+    }
+
+    /// Produce offers for the half-open interval [start,end). Explicit tools
+    /// can act immediately if ready and have a persistent real-time cooldown.
+    /// Continuous tools only offer completed fixed steps of valid contact;
+    /// missed reach, release and selection changes cannot accumulate a burst.
+    pub fn tick_heat(&mut self, dt: f64, holding: bool, in_reach: bool) -> Vec<HeatPulse> {
+        if !dt.is_finite() || dt <= 0.0 || !(self.clock_s + dt).is_finite() {
+            return Vec::new();
+        }
+        let start = self.clock_s;
+        self.clock_s += dt;
+        let active_dt = dt.min(MAX_ACTIVE_DT_S);
+        let end = start + active_dt;
+        if !holding || !in_reach {
+            self.continuous_carry_s = 0.0;
+            return Vec::new();
+        }
+        let tool = &self.tools[self.selected];
+        if !tool.supported || !self.owned[self.selected] {
+            return Vec::new();
+        }
+        if let Some(interval) = tool.interval {
+            let next = &mut self.next_ready[self.selected];
+            let mut due = next.max(start);
+            let mut out = Vec::new();
+            while due < end - TIME_EPS && out.len() < MAX_PULSES_PER_TICK {
+                out.push(Self::pulse(tool, interval));
+                due += interval;
+                *next = due;
+            }
+            out
+        } else {
+            self.continuous_carry_s += active_dt;
+            let count = ((self.continuous_carry_s + TIME_EPS) / CONTINUOUS_STEP_S).floor() as usize;
+            self.continuous_carry_s =
+                (self.continuous_carry_s - count as f64 * CONTINUOUS_STEP_S).max(0.0);
+            vec![Self::pulse(tool, CONTINUOUS_STEP_S); count.min(MAX_PULSES_PER_TICK)]
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Test fixture only. Production reads the real tracked TOML, never these
+    // literal numbers; the first-tool reference mirrors E247's acceptance.
+    fn fixture() -> String {
+        let mut text = String::from("[wirtschaft]\nstartgeld=0.01\ngeld_pro_m2=1.0\n[werkzeuge]\n");
+        for (i, (id, _)) in CATALOG.iter().enumerate() {
+            let values = match i {
+                0 => "preis=0.01, m2_pro_s=0.01, reichweite_m=0.5, intervall_s=1.0".into(),
+                1 => "preis=0.30, m2_pro_s=0.06, reichweite_m=0.7, intervall_s=0.25, breite_m=0.15"
+                    .into(),
+                2 => "preis=2.40, m2_pro_s=0.18, reichweite_m=0.8, breite_m=0.20".into(),
+                3..=9 => format!(
+                    "preis={}.0, m2_pro_s=1.0, reichweite_m=2.0, breite_m=0.4",
+                    i * 10
+                ),
+                _ => format!(
+                    "preis={}.0, projektil=\"plasma\", reichweite_m=60.0, intervall_s=0.5",
+                    i * 100
+                ),
+            };
+            text.push_str(&format!("{id}={{ {values} }}\n"));
+        }
+        text
+    }
+    fn new(sandbox: bool) -> ForestEconomy {
+        ForestEconomy::from_toml(&fixture(), sandbox).unwrap()
+    }
+    fn near(a: f64, b: f64) {
+        assert!((a - b).abs() < 1e-9, "{a} != {b}");
+    }
+    fn offered(e: &mut ForestEconomy, steps: &[f64]) -> f64 {
+        steps
+            .iter()
+            .flat_map(|&dt| e.tick_heat(dt, true, true))
+            .map(|p| p.budget_m2)
+            .sum()
+    }
+
+    #[test]
+    fn breath_reference_first_impulse_and_cooldown() {
+        let mut e = new(false);
+        assert_eq!(e.selected().id, "atem");
+        assert!(e.is_owned(0));
+        near(e.balance(), 0.0);
+        let p = e.tick_heat(0.001, true, true);
+        assert_eq!(p.len(), 1);
+        near(p[0].budget_m2, 0.01);
+        near(p[0].reach_m as f64, 0.5);
+        assert!((p[0].radius_m as f64 - (0.01 / PI).sqrt()).abs() < 1e-8);
+        assert!(e.tick_heat(0.4, false, true).is_empty());
+        assert!(e.tick_heat(0.4, true, true).is_empty()); // rapid click can't reset cooldown
+        assert!(e.tick_heat(0.19, false, true).is_empty());
+        assert_eq!(e.tick_heat(0.02, true, true).len(), 1);
+        near(e.area(), 0.0);
+        near(e.balance(), 0.0); // merely offering pulses pays nothing
+    }
+    #[test]
+    fn explicit_and_continuous_cadence_match_frame_partitions() {
+        let mut e = new(true);
+        let mut f = new(true);
+        near(offered(&mut e, &[0.01; 300]), 0.03);
+        near(offered(&mut f, &[0.75; 4]), 0.03);
+        e = new(true);
+        f = new(true);
+        e.purchase(1).unwrap();
+        e.select(1);
+        f.purchase(1).unwrap();
+        f.select(1);
+        near(offered(&mut e, &[0.02; 100]), 0.12);
+        near(offered(&mut f, &[0.5; 4]), 0.12);
+        e = new(true);
+        f = new(true);
+        e.purchase(2).unwrap();
+        e.select(2);
+        f.purchase(2).unwrap();
+        f.select(2);
+        near(offered(&mut e, &[0.01; 200]), 0.36);
+        near(offered(&mut f, &[0.4; 5]), 0.36);
+    }
+    #[test]
+    fn missed_reach_no_bank_and_catchup_bounded() {
+        let mut e = new(true);
+        assert!(e.tick_heat(100.0, true, false).is_empty());
+        assert_eq!(e.tick_heat(0.02, true, true).len(), 1);
+        assert!(e.tick_heat(0.3, false, true).is_empty());
+        assert!(e.tick_heat(0.2, true, true).is_empty());
+        e.purchase(2).unwrap();
+        e.select(2);
+        assert!(e.tick_heat(0.04, true, true).is_empty());
+        assert!(e.tick_heat(0.04, true, false).is_empty());
+        assert!(e.tick_heat(0.02, true, true).is_empty());
+        assert_eq!(e.tick_heat(0.03, true, true).len(), 1);
+        assert_eq!(e.tick_heat(100.0, true, true).len(), 20);
+    }
+    #[test]
+    fn receipts_purchases_and_projectile_rejection() {
+        let mut e = new(false);
+        assert!(e.purchase(1).is_err());
+        assert!(!e.select(1));
+        e.record_area(0.12);
+        e.record_area(0.18);
+        near(e.area(), 0.3);
+        near(e.balance(), 0.3);
+        assert_eq!(e.purchase(1), Ok(true));
+        near(e.balance(), 0.0);
+        assert_eq!(e.purchase(1), Ok(false));
+        near(e.balance(), 0.0);
+        assert!(e.select(1));
+        assert_eq!(e.selected_index(), 1);
+        e.record_area(0.0);
+        e.record_area(-1.0);
+        e.record_area(f64::NAN);
+        near(e.area(), 0.3);
+        e.record_area(0.02);
+        near(e.balance(), 0.02);
+        let mut sandbox = new(true);
+        assert!(sandbox.sandbox());
+        assert_eq!(sandbox.purchase(9), Ok(true));
+        assert!(sandbox.select(9));
+        assert!(!sandbox.tools()[10].supported);
+        assert!(sandbox.purchase(10).is_err());
+        assert!(!sandbox.select(10));
+        assert!(sandbox.purchase(999).is_err());
+        assert!(!sandbox.is_owned(999));
+        near(sandbox.balance(), 0.01);
+    }
+    #[test]
+    fn invalid_config_reports_named_value() {
+        for (s, key) in [
+            (
+                fixture().replace("startgeld=0.01", "startgeld=0.001"),
+                "wirtschaft.startgeld",
+            ),
+            (
+                fixture().replace("reichweite_m=0.5", "reichweite_m=0.0"),
+                "werkzeuge.atem.reichweite_m",
+            ),
+            (
+                fixture().replace("m2_pro_s=0.01", "m2_pro_s=-0.01"),
+                "werkzeuge.atem.m2_pro_s",
+            ),
+            (
+                fixture().replace("intervall_s=1.0", "intervall_s=0.0"),
+                "werkzeuge.atem.intervall_s",
+            ),
+        ] {
+            assert!(
+                ForestEconomy::from_toml(&s, false)
+                    .unwrap_err()
+                    .contains(key)
+            );
+        }
+        let missing = fixture().replace(", breite_m=0.20", "");
+        assert!(
+            ForestEconomy::from_toml(&missing, false)
+                .unwrap_err()
+                .contains("werkzeuge.feuerzeug.breite_m")
+        );
+    }
+}

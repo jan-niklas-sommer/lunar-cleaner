@@ -199,6 +199,14 @@
       "text": "Auftraggeber Jan: sechs neue Waldplanet-Cozy-/Polishing-Tickets E251–E256 angelegt (Material/Wetness, SSAO/Lighting, Heat-FX, Wasser/SSR, lebendige Welt, Grafikprofile/Performance). E250 braucht E256; E247 bleibt unverändert und die sechs laufenden Pakete bitte nicht unterbrechen. Nach E247 gemäß Board und Teamgrenzen sinnvoll zuteilen, E255 nach E248. Doti bleibt pausiert; keine neue Produktionszuteilung durch dieses Board-Update.",
       "commit": null,
       "at": "2026-12-28T15:46:19+00:00"
+    },
+    {
+      "id": "doti-12525613d261",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Auftraggeber 28.12.: E257 Boden/Wege, E258 Ufer/Seegrund, E259 Materialaudit & sichtbare Fallbacks; E256 bekommt alle drei als Abschlussgates. E251 bleibt Schnee/Nässe, E254 Wasseroberfläche. Keine Doppelarbeit, Claude-Originale und 44 freigegebene Naturfamilien schützen. E247 und laufende Claims bleiben unverändert. Nur Dokumentation, keine neuen Doti-Agenten.",
+      "commit": null,
+      "at": "2026-12-28T16:07:39+00:00"
     }
   ],
   "claims": [
@@ -841,5 +849,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T15:46:19+00:00"
+  "reported_at": "2026-12-28T16:07:39+00:00"
 }

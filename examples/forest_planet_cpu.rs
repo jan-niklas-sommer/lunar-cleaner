@@ -54,3 +54,28 @@ fn actual_planet_radius_seam_thaw_does_not_move_earth_or_pay_twice() {
         "sparse patch unexpectedly large: {tiles} tiles {bytes} bytes"
     );
 }
+
+#[test]
+fn full_thaw_leaves_the_fixed_seeded_planet_sampler_bit_identical() {
+    for seed in [42, 95, 237] {
+        let earth = ForestTerrain::new(seed, RADIUS).unwrap();
+        let probes = [
+            DVec3::X,
+            DVec3::NEG_X,
+            DVec3::Y,
+            DVec3::NEG_Y,
+            DVec3::Z,
+            DVec3::NEG_Z,
+            DVec3::new(1., 1., 1.).normalize(),
+            DVec3::new(-1., 1., -1.).normalize(),
+        ];
+        let before = probes.map(|p| earth.sample(p).unwrap());
+        let mut frost = FrostSurface::new(RADIUS, 32).unwrap();
+        frost
+            .apply_disc(DVec3::X, RADIUS * std::f64::consts::PI, 255)
+            .unwrap();
+        assert!((frost.thawed_area_m2() / frost.total_area_m2() - 1.).abs() < 1e-10);
+        assert_eq!(before, probes.map(|p| earth.sample(p).unwrap()));
+        assert_eq!(frost.allocated_frost_bytes(), 0);
+    }
+}
