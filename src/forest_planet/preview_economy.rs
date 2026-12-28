@@ -386,6 +386,17 @@ impl ForestEconomy {
         }
     }
 
+    /// Host-side read-only heat profile for its validated equipped tool.
+    /// A guest request cannot specify a budget, cadence or reach.
+    pub fn server_pulse_profile(&self, index: usize) -> Option<(HeatPulse, f64)> {
+        let tool = self.tools.get(index)?;
+        if !self.is_owned(index) || !tool.supported {
+            return None;
+        }
+        let step = tool.interval.unwrap_or(CONTINUOUS_STEP_S);
+        Some((Self::pulse(tool, step), step))
+    }
+
     fn pulse(tool: &ForestTool, dt: f64) -> HeatPulse {
         let budget = tool.area_per_s * dt;
         let equivalent = (budget / PI).sqrt() as f32;
@@ -609,6 +620,19 @@ mod tests {
         assert_eq!(loaded.purchase(1), Ok(false));
         assert!(loaded.tick_heat(0.24, true, true).is_empty());
         assert_eq!(loaded.tick_heat(0.02, true, true).len(), 1);
+    }
+
+    #[test]
+    fn server_profile_is_owned_supported_and_exact_cadence() {
+        let mut e = new(true);
+        assert_eq!(e.server_pulse_profile(0).unwrap().1, 1.0);
+        assert!(e.server_pulse_profile(1).is_none());
+        e.purchase(2).unwrap();
+        let (p, step) = e.server_pulse_profile(2).unwrap();
+        assert_eq!(step.to_bits(), CONTINUOUS_STEP_S.to_bits());
+        near(p.budget_m2, 0.18 * CONTINUOUS_STEP_S);
+        assert!(e.server_pulse_profile(10).is_none());
+        assert!(e.server_pulse_profile(999).is_none());
     }
 
     #[test]
