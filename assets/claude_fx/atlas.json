@@ -1,0 +1,427 @@
+{
+ "farbraum": "sRGB",
+ "alpha": "gerade (nicht vormultipliziert)",
+ "hinweis": "Drehpunkt in Kachelanteilen von links oben. groesse_m = Kantenlaenge des Quads; beim Projektil entspricht der Kern dem bisherigen Radius.",
+ "blaetter": {
+  "flamme_feuer": {
+   "datei": "flamme_feuer.png",
+   "sha256": "ffca84fdc5e1a9c16beb7a0ff736e886058e8e402a3f6128ffaccf1ceb5deff1",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 16,
+   "ablauf": "Schleife",
+   "drehpunkt": [
+    0.5,
+    0.95
+   ],
+   "richtung": "hoch",
+   "mischmodus": "Blend",
+   "groesse_m": 0.9,
+   "fuer": "Flammenwerfer, Lagerfeuer, Feuerstock, Feuerzeuge"
+  },
+  "flamme_gas": {
+   "datei": "flamme_gas.png",
+   "sha256": "3a41004fc32f9fab745aaf9b940d8f6e0beb5cb9d9e508701e69a46567e2b3ad",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 16,
+   "ablauf": "Schleife",
+   "drehpunkt": [
+    0.5,
+    0.95
+   ],
+   "richtung": "hoch",
+   "mischmodus": "Blend",
+   "groesse_m": 0.5,
+   "fuer": "Bunsenbrenner, Unkrautbrenner"
+  },
+  "muendung_feuer": {
+   "datei": "muendung_feuer.png",
+   "sha256": "3d3b3c9f79fc0fcf054d8d66da22499f7a078f26c0580e4dc8b191364d5ca16c",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 30,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.07,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 0.9,
+   "fuer": "Flammenwerfer beim Anzuenden"
+  },
+  "muendung_lava": {
+   "datei": "muendung_lava.png",
+   "sha256": "bd92c3b1e0a3f6dde607577bd4ead3f06cfcf800e8238462ebf635ebc3371919",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 30,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.07,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 0.8,
+   "fuer": "Lava Gun, Lavawerfer"
+  },
+  "muendung_plasma": {
+   "datei": "muendung_plasma.png",
+   "sha256": "c262ae3b85a36c933ee03944c2afaaff90dd525607a3b01ae3e0ff26370968ce",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 30,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.07,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 0.5,
+   "fuer": "Plasmapistole, Plasmagewehr"
+  },
+  "muendung_plasmaball": {
+   "datei": "muendung_plasmaball.png",
+   "sha256": "ae92f7f8d368b650683e35009daf652e738f698e4d493a6616d35288d2440ff2",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 30,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.07,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 1.4,
+   "fuer": "Plasmawerfer"
+  },
+  "projektil_lava": {
+   "datei": "projektil_lava.png",
+   "sha256": "9c1557af6e153f5b6e2a90377696a0bf29df4d31e50cef31d2f392692a3ff3a4",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 14,
+   "ablauf": "Schleife",
+   "drehpunkt": [
+    0.66,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 1.75,
+   "fuer": "Lava Gun, Lavawerfer"
+  },
+  "einschlag_lava": {
+   "datei": "einschlag_lava.png",
+   "sha256": "4a1748670d245f16ffdbc20ce1a986b9b1cffc73a6a92261246ec35f2ed712f1",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 28,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "frei",
+   "mischmodus": "Blend",
+   "groesse_m": 2.35,
+   "fuer": "Lava Gun, Lavawerfer"
+  },
+  "bodenring_lava": {
+   "datei": "bodenring_lava.png",
+   "sha256": "42dec6b0a847a94fa650b5b1f27d5cdfacf96027ae77ca0b75d085291e0a9e3d",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 18,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "boden",
+   "mischmodus": "Blend",
+   "groesse_m": 2.7,
+   "fuer": "Lava Gun, Lavawerfer"
+  },
+  "funken_lava": {
+   "datei": "funken_lava.png",
+   "sha256": "fe7da9494a97449f67464895a0d3f9cb49ab4b9124093a29595e495e4071f25e",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 0,
+   "ablauf": "Varianten",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Add",
+   "groesse_m": 0.12,
+   "fuer": "Lava Gun, Lavawerfer"
+  },
+  "projektil_plasma": {
+   "datei": "projektil_plasma.png",
+   "sha256": "c422c1fb89e6c086285f5d4e0351c293eb905a57f93d1e0662efdf5ce4c4cb4e",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 14,
+   "ablauf": "Schleife",
+   "drehpunkt": [
+    0.66,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 0.9,
+   "fuer": "Plasmapistole, Plasmagewehr"
+  },
+  "einschlag_plasma": {
+   "datei": "einschlag_plasma.png",
+   "sha256": "c03bc1f34cf585cbfd101dd427eab3ad45f800fad7f1adefc4630f6a878fb91d",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 28,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "frei",
+   "mischmodus": "Blend",
+   "groesse_m": 1.5,
+   "fuer": "Plasmapistole, Plasmagewehr"
+  },
+  "bodenring_plasma": {
+   "datei": "bodenring_plasma.png",
+   "sha256": "52ec5cecb629c60fd422c4ec1b3fd47a1547882e582e26b81f7a02e6541b1b7c",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 18,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "boden",
+   "mischmodus": "Blend",
+   "groesse_m": 1.68,
+   "fuer": "Plasmapistole, Plasmagewehr"
+  },
+  "funken_plasma": {
+   "datei": "funken_plasma.png",
+   "sha256": "d08c580b1ecc8a621e2177d502966db0f1fbd15d936285e37d7288d36dc6c286",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 0,
+   "ablauf": "Varianten",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Add",
+   "groesse_m": 0.12,
+   "fuer": "Plasmapistole, Plasmagewehr"
+  },
+  "projektil_plasmaball": {
+   "datei": "projektil_plasmaball.png",
+   "sha256": "a02ddbbe6e4a9e6b4ac5bdb454df2037eda2a70e647a3743835a8e58f0a9ce0d",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 14,
+   "ablauf": "Schleife",
+   "drehpunkt": [
+    0.66,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Blend",
+   "groesse_m": 5.0,
+   "fuer": "Plasmawerfer"
+  },
+  "einschlag_plasmaball": {
+   "datei": "einschlag_plasmaball.png",
+   "sha256": "42235c213f8903f3fbc2a0861b0e90a5f135d16284880f820b158ecf2ec0edd9",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 28,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "frei",
+   "mischmodus": "Blend",
+   "groesse_m": 5.6,
+   "fuer": "Plasmawerfer"
+  },
+  "bodenring_plasmaball": {
+   "datei": "bodenring_plasmaball.png",
+   "sha256": "2ed62d9edf3a8f6751ca56f26ad5b6af0919f54461bbdcf2ecc01e36c1087893",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 18,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "boden",
+   "mischmodus": "Blend",
+   "groesse_m": 6.6,
+   "fuer": "Plasmawerfer"
+  },
+  "funken_plasmaball": {
+   "datei": "funken_plasmaball.png",
+   "sha256": "61864369884276ba62647dec10696c1d4bbd89c3c51e634a14433a91487cfaa9",
+   "breite": 1024,
+   "hoehe": 512,
+   "spalten": 4,
+   "zeilen": 2,
+   "kachel_px": 256,
+   "bilder": 8,
+   "fps": 0,
+   "ablauf": "Varianten",
+   "drehpunkt": [
+    0.5,
+    0.5
+   ],
+   "richtung": "rechts",
+   "mischmodus": "Add",
+   "groesse_m": 0.12,
+   "fuer": "Plasmawerfer"
+  },
+  "dampf": {
+   "datei": "dampf.png",
+   "sha256": "42b9e139ad14e36e9a97fedc3ddafc3cdbfbc974d672506d59c6220cc2a3d51a",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 14,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.85
+   ],
+   "richtung": "hoch",
+   "mischmodus": "Blend",
+   "groesse_m": 1.6,
+   "fuer": "Schmelzstelle, alle Werkzeuge"
+  },
+  "rauch": {
+   "datei": "rauch.png",
+   "sha256": "b91c58530bb324daa412bd1bc650299f65483324d37d8f01e9522139dc07f9ad",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 14,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.85
+   ],
+   "richtung": "hoch",
+   "mischmodus": "Blend",
+   "groesse_m": 1.2,
+   "fuer": "Fehlschlag, Abkuehlen"
+  },
+  "schmelzspritzer": {
+   "datei": "schmelzspritzer.png",
+   "sha256": "d27d5cb9721b52f92e147e9dbf7dd73055891549d8c9ba83da1b4793f6697d3a",
+   "breite": 1024,
+   "hoehe": 1024,
+   "spalten": 4,
+   "zeilen": 4,
+   "kachel_px": 256,
+   "bilder": 16,
+   "fps": 24,
+   "ablauf": "einmal",
+   "drehpunkt": [
+    0.5,
+    0.9
+   ],
+   "richtung": "hoch",
+   "mischmodus": "Blend",
+   "groesse_m": 1.0,
+   "fuer": "Eis und Schnee getroffen"
+  }
+ }
+}
