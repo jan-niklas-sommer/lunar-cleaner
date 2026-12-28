@@ -107,6 +107,16 @@ LOCKS = """
                     locks[i]|=1;
             }
         }
+        if (name==='Aux_SteamBell' && budget===3000) {
+            // Centre and four compass points keep the orange aperture on
+            // the optical axis when the small decorative waves drop out.
+            if (flags.includes('Prune')) flags.splice(flags.indexOf('Prune'),1);
+            for (let i=0;i<locks.length;i++) {
+                const x=P[3*i], y=P[3*i+1];
+                if (P[3*i+2]<-.88 && x*x+y*y<.043 && Math.abs(x*y)<.00001)
+                    locks[i]|=1;
+            }
+        }
         if (name.startsWith('Joint_Wheel_')) {
             let lowY=Infinity;
             for (let i=0;i<locks.length;i++) lowY=Math.min(lowY,P[3*i+1]);
