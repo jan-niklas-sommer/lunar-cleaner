@@ -1,0 +1,422 @@
+//! Actual Bevy mesh contacts for the woodland preview's fictional thaw surface.
+//! Only explicitly tagged rendered mesh entities participate. Ground is handled
+//! by the terrain sampler and ephemeral visuals are untagged/ignored.
+
+use crate::preview_aim::{AimRay, SceneHit, SceneKind};
+use bevy::{
+    camera::primitives::{Aabb, MeshAabb},
+    ecs::system::SystemParam,
+    math::Affine3A,
+    mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
+    picking::mesh_picking::ray_cast::{Backfaces, ray_aabb_intersection_3d, ray_mesh_intersection},
+    prelude::*,
+    shape::{Aabb3d, Ray3d},
+};
+
+/// Insert directly on the actual Mesh3d entity after asset classification.
+/// Ancestor names are deliberately not inferred here. A SnowSurface ID belongs
+/// to the local authored patch, never a whole house or opposite wall.
+#[derive(Component, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SceneContactTag {
+    SolidBlocker,
+    SnowSurface(u64),
+    Ignore,
+}
+
+impl SceneContactTag {
+    fn kind(self) -> Option<SceneKind> {
+        match self {
+            Self::SolidBlocker => Some(SceneKind::SolidBlocker),
+            Self::SnowSurface(id) => Some(SceneKind::SnowSurface(id)),
+            Self::Ignore => None,
+        }
+    }
+}
+
+/// Conservative per-contact work cap; abort rather than guess through a
+/// partially examined mesh. Only broad-phase candidates within configured
+/// local reach consume this budget.
+const MAX_CONTACT_TRIANGLES: usize = 1_500_000;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SceneContactError {
+    MissingMesh(Entity),
+    InvalidMesh(Entity),
+    InvalidTransform(Entity),
+    WorkLimit,
+}
+
+#[derive(SystemParam)]
+pub struct SceneContactQuery<'w, 's> {
+    meshes: Res<'w, Assets<Mesh>>,
+    tagged: Query<
+        'w,
+        's,
+        (
+            Entity,
+            &'static Mesh3d,
+            &'static GlobalTransform,
+            Option<&'static InheritedVisibility>,
+            Option<&'static Aabb>,
+            &'static SceneContactTag,
+        ),
+    >,
+}
+
+impl SceneContactQuery<'_, '_> {
+    /// Returns actual triangle hits within configured reach. On Err, suppress
+    /// thaw for this frame; missing/unsupported visible geometry must not
+    /// silently allow a contact behind a wall.
+    pub fn collect(&self, aim: AimRay) -> Result<Vec<SceneHit>, SceneContactError> {
+        let ray = Ray3d::new(
+            aim.origin(),
+            Dir3::new(aim.direction()).expect("validated AimRay"),
+        );
+        let mut budget = MAX_CONTACT_TRIANGLES;
+        let mut hits = Vec::new();
+        for (entity, mesh3d, global, visibility, aabb, tag) in &self.tagged {
+            let Some(kind) = tag.kind() else {
+                continue;
+            };
+            if visibility.is_some_and(|v| !v.get()) {
+                continue;
+            }
+            let transform = global.affine();
+            if !transform.is_finite() {
+                return Err(SceneContactError::InvalidTransform(entity));
+            }
+            // Fully collapsed geometry (e.g. melted icicle) has no rendered
+            // triangle area. Do not inverse a singular transform.
+            if transform.matrix3.determinant().abs() <= f32::MIN_POSITIVE {
+                continue;
+            }
+            let current_mesh = self.meshes.get(&mesh3d.0);
+
+            // Static SOLID meshes can use Bevy's model-space bounds, while
+            // animated snow changes positions under the same entity/handle
+            // and requires its CURRENT bounds, not Bevy's stale cached AABB.
+            let dynamic = matches!(tag, SceneContactTag::SnowSurface(_));
+            let bounds = if dynamic {
+                current_mesh.and_then(live_bounds)
+            } else {
+                aabb.copied()
+                    .or_else(|| current_mesh.and_then(MeshAabb::get_aabb))
+            };
+            let Some(bounds) = bounds.or_else(|| aabb.copied()) else {
+                return Err(if current_mesh.is_none() {
+                    SceneContactError::MissingMesh(entity)
+                } else {
+                    SceneContactError::InvalidMesh(entity)
+                });
+            };
+            let Some(near) = ray_aabb_intersection_3d(
+                ray,
+                &Aabb3d::new(bounds.center, bounds.half_extents),
+                &transform,
+            ) else {
+                continue;
+            };
+            if !near.is_finite() || near > aim.reach_m() {
+                continue;
+            }
+            let mesh = current_mesh.ok_or(SceneContactError::MissingMesh(entity))?;
+            if let Some(distance_m) = mesh_contact(aim, ray, mesh, &transform, &mut budget)
+                .map_err(|e| match e {
+                    MeshContactError::Malformed => SceneContactError::InvalidMesh(entity),
+                    MeshContactError::WorkLimit => SceneContactError::WorkLimit,
+                })?
+            {
+                hits.push(SceneHit { distance_m, kind });
+            }
+        }
+        // Stable ordering, including coincident blocker/snow contacts. The
+        // final ground/scene priority remains in preview_aim::first_contact.
+        hits.sort_by(|a, b| {
+            a.distance_m
+                .total_cmp(&b.distance_m)
+                .then_with(|| kind_key(a.kind).cmp(&kind_key(b.kind)))
+        });
+        Ok(hits)
+    }
+}
+
+fn kind_key(kind: SceneKind) -> (u8, u64) {
+    match kind {
+        SceneKind::SolidBlocker => (0, 0),
+        SceneKind::SnowSurface(id) => (1, id),
+    }
+}
+
+fn live_bounds(mesh: &Mesh) -> Option<Aabb> {
+    let VertexAttributeValues::Float32x3(p) = mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()?
+    else {
+        return None;
+    };
+    Aabb::enclosing(p.iter().copied().map(Vec3::from_array))
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum MeshContactError {
+    Malformed,
+    WorkLimit,
+}
+
+/// Use Bevy's actual mesh triangle intersection, not its SimplifiedMesh or
+/// bounds as a hit. Both front and back faces block local thaw contact, which
+/// is important for interior cabin walls; no hit is invented for empty bounds.
+fn mesh_contact(
+    aim: AimRay,
+    ray: Ray3d,
+    mesh: &Mesh,
+    affine: &Affine3A,
+    budget: &mut usize,
+) -> Result<Option<f32>, MeshContactError> {
+    if mesh.primitive_topology() != PrimitiveTopology::TriangleList {
+        return Err(MeshContactError::Malformed);
+    }
+    let Ok(VertexAttributeValues::Float32x3(positions)) =
+        mesh.try_attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return Err(MeshContactError::Malformed);
+    };
+    let indices = mesh
+        .try_indices_option()
+        .map_err(|_| MeshContactError::Malformed)?;
+    let len = match indices {
+        Some(Indices::U16(i)) => i.len(),
+        Some(Indices::U32(i)) => i.len(),
+        None => positions.len(),
+    };
+    if len % 3 != 0 {
+        return Err(MeshContactError::Malformed);
+    }
+    let triangles = len / 3;
+    *budget = budget
+        .checked_sub(triangles)
+        .ok_or(MeshContactError::WorkLimit)?;
+    if positions.iter().any(|p| !Vec3::from_array(*p).is_finite()) {
+        return Err(MeshContactError::Malformed);
+    }
+    let hit = match indices {
+        Some(Indices::U16(i)) => {
+            if i.iter().any(|&v| v as usize >= positions.len()) {
+                return Err(MeshContactError::Malformed);
+            }
+            ray_mesh_intersection(
+                ray,
+                affine,
+                positions,
+                None,
+                Some(i),
+                None,
+                Backfaces::Include,
+            )
+        }
+        Some(Indices::U32(i)) => {
+            if i.iter().any(|&v| v as usize >= positions.len()) {
+                return Err(MeshContactError::Malformed);
+            }
+            ray_mesh_intersection(
+                ray,
+                affine,
+                positions,
+                None,
+                Some(i),
+                None,
+                Backfaces::Include,
+            )
+        }
+        None => ray_mesh_intersection::<u32>(
+            ray,
+            affine,
+            positions,
+            None,
+            None,
+            None,
+            Backfaces::Include,
+        ),
+    };
+    Ok(hit.and_then(|h| {
+        // Return the metric coordinate on the actual normalized local ray.
+        let d = (h.point - aim.origin()).dot(aim.direction());
+        let sideways = (h.point - aim.point_at(d)).length();
+        (d.is_finite() && d >= 0. && d <= aim.reach_m() && sideways <= 0.0003).then_some(d)
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::preview_aim::{ContactKind, first_contact, pick_thaw_surface};
+    use bevy::{asset::RenderAssetUsages, ecs::system::SystemState};
+
+    fn panel(indexed: bool) -> Mesh {
+        // Real triangle surface, with a triangular empty area inside its AABB.
+        let mut mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::MAIN_WORLD,
+        );
+        mesh.insert_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            vec![[0., 0., 0.], [0.8, 0., 0.], [0., 0.8, 0.]],
+        );
+        if indexed {
+            mesh.insert_indices(Indices::U16(vec![0, 1, 2]));
+        }
+        mesh
+    }
+    fn aim(origin: Vec3, reach: f32) -> AimRay {
+        AimRay::new(origin, Vec3::Z, reach).unwrap()
+    }
+    fn query_hits(world: &mut World, aim: AimRay) -> Result<Vec<SceneHit>, SceneContactError> {
+        let mut state = SystemState::<SceneContactQuery>::new(world);
+        state.get(world).unwrap().collect(aim)
+    }
+    fn spawn(
+        world: &mut World,
+        mesh: Handle<Mesh>,
+        translation: Vec3,
+        tag: Option<SceneContactTag>,
+        visible: bool,
+    ) -> Entity {
+        let mut e = world.spawn((
+            Mesh3d(mesh),
+            GlobalTransform::from_translation(translation),
+            if visible {
+                InheritedVisibility::VISIBLE
+            } else {
+                InheritedVisibility::HIDDEN
+            },
+        ));
+        if let Some(tag) = tag {
+            e.insert(tag);
+        }
+        e.id()
+    }
+
+    #[test]
+    fn actual_triangle_not_bounds_and_exact_local_reach() {
+        let mut world = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let solid = assets.add(panel(true));
+        let near = assets.add(panel(false));
+        world.insert_resource(assets);
+        spawn(
+            &mut world,
+            solid,
+            Vec3::new(0., 0., 0.3),
+            Some(SceneContactTag::SolidBlocker),
+            true,
+        );
+        spawn(
+            &mut world,
+            near,
+            Vec3::new(0.5, 0.5, 0.5),
+            Some(SceneContactTag::SnowSurface(44)),
+            true,
+        );
+        // Inside panel AABB but outside its triangle. Far snow really hit.
+        let r = aim(Vec3::new(0.65, 0.65, 0.), 0.5);
+        let hits = query_hits(&mut world, r).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].kind, SceneKind::SnowSurface(44));
+        assert_eq!(hits[0].distance_m, 0.5);
+        assert!(
+            query_hits(&mut world, aim(Vec3::new(0.65, 0.65, 0.), 0.4999))
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn near_solid_blocks_far_snow_hidden_fx_and_ground_never_participate() {
+        let mut world = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mesh = assets.add(panel(true));
+        world.insert_resource(assets);
+        spawn(&mut world, mesh.clone(), Vec3::new(0., 0., 0.1), None, true); // ground/FX not tagged
+        spawn(
+            &mut world,
+            mesh.clone(),
+            Vec3::new(0., 0., 0.12),
+            Some(SceneContactTag::Ignore),
+            true,
+        );
+        spawn(
+            &mut world,
+            mesh.clone(),
+            Vec3::new(0., 0., 0.15),
+            Some(SceneContactTag::SnowSurface(9)),
+            false,
+        );
+        spawn(
+            &mut world,
+            mesh.clone(),
+            Vec3::new(0., 0., 0.3),
+            Some(SceneContactTag::SolidBlocker),
+            true,
+        );
+        spawn(
+            &mut world,
+            mesh,
+            Vec3::new(0., 0., 0.45),
+            Some(SceneContactTag::SnowSurface(2)),
+            true,
+        );
+        let r = aim(Vec3::new(0.1, 0.1, 0.), 0.5);
+        let hits = query_hits(&mut world, r).unwrap();
+        assert_eq!(hits.len(), 2);
+        let hit = first_contact(r, |_| Some(-2.), hits.clone()).unwrap();
+        assert_eq!(hit.kind, ContactKind::SolidBlocker);
+        assert!(pick_thaw_surface(r, |_| Some(-2.), hits).is_none());
+    }
+
+    #[test]
+    fn current_snow_positions_not_stale_aabb_and_nonuniform_transform() {
+        let mut world = World::new();
+        let mut assets = Assets::<Mesh>::default();
+        let mesh = assets.add(panel(false));
+        world.insert_resource(assets);
+        let e = spawn(
+            &mut world,
+            mesh.clone(),
+            Vec3::ZERO,
+            Some(SceneContactTag::SnowSurface(7)),
+            true,
+        );
+        world.entity_mut(e).insert(Aabb::from_min_max(
+            Vec3::new(10., 10., 10.),
+            Vec3::new(11., 11., 11.),
+        ));
+        world.entity_mut(e).insert(GlobalTransform::from(
+            Transform::from_xyz(0., 0., 0.1).with_scale(Vec3::new(2., 0.5, 2.)),
+        ));
+        let r = aim(Vec3::new(0.1, 0.1, 0.), 0.5);
+        assert!((query_hits(&mut world, r).unwrap()[0].distance_m - 0.1).abs() < 1e-6);
+        world
+            .resource_mut::<Assets<Mesh>>()
+            .get_mut(&mesh)
+            .unwrap()
+            .insert_attribute(
+                Mesh::ATTRIBUTE_POSITION,
+                vec![[0., 0., 0.15], [0.8, 0., 0.15], [0., 0.8, 0.15]],
+            );
+        assert!((query_hits(&mut world, r).unwrap()[0].distance_m - 0.4).abs() < 1e-6);
+    }
+
+    #[test]
+    fn malformed_triangle_fail_closed_and_work_budget() {
+        let mut mesh = panel(false);
+        mesh.insert_indices(Indices::U32(vec![0, 1, 9]));
+        let r = aim(Vec3::new(0.1, 0.1, -0.1), 0.5);
+        let ray = Ray3d::new(r.origin(), Dir3::Z);
+        assert_eq!(
+            mesh_contact(r, ray, &mesh, &Affine3A::IDENTITY, &mut 10),
+            Err(MeshContactError::Malformed)
+        );
+        assert_eq!(
+            mesh_contact(r, ray, &panel(false), &Affine3A::IDENTITY, &mut 0),
+            Err(MeshContactError::WorkLimit)
+        );
+    }
+}
