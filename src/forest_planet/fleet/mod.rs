@@ -100,6 +100,23 @@ impl Fleet {
             rate: 0.,
         }
     }
+    /// Opt-in combined sandbox. Leave the existing foot runtime, its camera
+    /// and the unlocked garage intact. Park alongside the spawn within F range
+    /// so the pilot does not start inside the chassis.
+    pub fn showcase_on_foot(&mut self) {
+        if self.index != Some(0) || !self.garage.owned[0] {
+            return;
+        }
+        self.driven = false;
+        self.menu = false;
+        self.reset();
+        self.dir = step_dir(
+            self.home,
+            self.home_heading.cross(self.home),
+            self.profiles.entry_radius_m,
+        );
+        self.heading = tangent(self.home_heading, self.dir);
+    }
     pub fn restore(&mut self, play: &mut GlobePlay) -> Result<(), String> {
         // The global entry creates WorldView after this compatibility call.
         // Defer reading until the seeded layout can validate every object ID.
