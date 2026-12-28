@@ -22,11 +22,113 @@ pub struct GroundContact {
     pub distance_m: f64,
 }
 
+/// Local-only evidence for a canonical ground contact. The catalog pulse is
+/// unchanged; only the trusted standing camera may extend the floor sweep.
+/// Private evidence prevents other consumers from supplying an arbitrary reach.
+#[derive(Clone, Copy, Debug)]
+pub struct GroundReachWitness(ReachProof);
+
+#[derive(Clone, Copy, Debug)]
+enum ReachProof {
+    Nominal,
+    Standing {
+        id: &'static str,
+        nominal_m: f32,
+        eye_height_m: f64,
+        origin: DVec3,
+        forward: DVec3,
+    },
+}
+
+impl GroundReachWitness {
+    pub(crate) const fn nominal() -> Self {
+        Self(ReachProof::Nominal)
+    }
+
+    /// Only call after the authoritative first-contact/blocker query. The
+    /// derivation accepts no caller-supplied effective distance. It cannot
+    /// provide an object contact or be serialized into transport commands.
+    pub(crate) fn for_contact(
+        selected_id: &str,
+        pulse: HeatPulse,
+        contact: GroundContact,
+        eye_height_m: Option<f64>,
+        origin: DVec3,
+        forward: DVec3,
+    ) -> Option<Self> {
+        if contact.distance_m <= f64::from(pulse.reach_m) {
+            let nominal = Self::nominal();
+            return nominal.validates(pulse, contact).then_some(nominal);
+        }
+        let id = match selected_id {
+            "atem" => "atem",
+            "feuerstock" => "feuerstock",
+            _ => return None,
+        };
+        let witness = Self(ReachProof::Standing {
+            id,
+            nominal_m: pulse.reach_m,
+            eye_height_m: eye_height_m?,
+            origin,
+            forward,
+        });
+        witness.validates(pulse, contact).then_some(witness)
+    }
+
+    /// Recompute the checked effective ground envelope, and ensure the
+    /// reported contact lies on the same downward camera ray. The receipt
+    /// still carries the original nominal tool budget/reach/cadence.
+    pub fn validates(self, pulse: HeatPulse, contact: GroundContact) -> bool {
+        let base = f64::from(pulse.reach_m);
+        if !base.is_finite()
+            || base <= 0.
+            || !contact.distance_m.is_finite()
+            || contact.distance_m < 0.
+            || !contact.point.is_finite()
+            || !contact.direction.is_finite()
+        {
+            return false;
+        }
+        match self.0 {
+            ReachProof::Nominal => contact.distance_m <= base,
+            ReachProof::Standing {
+                id,
+                nominal_m,
+                eye_height_m,
+                origin,
+                forward,
+            } => {
+                if nominal_m.to_bits() != pulse.reach_m.to_bits()
+                    || !matches!(id, "atem" | "feuerstock")
+                    || !eye_height_m.is_finite()
+                    || eye_height_m < 0.
+                    || contact.distance_m <= base
+                {
+                    return false;
+                }
+                let (Some(up), Some(ray), Some(radial)) =
+                    (unit(origin), unit(forward), unit(contact.point))
+                else {
+                    return false;
+                };
+                if -up.dot(ray) <= 0. {
+                    return false;
+                }
+                let reach = standing_ground_reach(id, base, eye_height_m, origin, forward);
+                contact.distance_m <= reach
+                    && (origin + ray * contact.distance_m - contact.point).length() <= 1e-8
+                    && (radial - contact.direction).length() <= 1e-8
+            }
+        }
+    }
+}
+
 /// Local server/runtime output, not a guest command or serialized receipt.
 #[derive(Debug)]
 pub struct GlobalHeatReceipt {
     pub contact: GroundContact,
     pub pulse: HeatPulse,
+    pub ground_reach: GroundReachWitness,
     pub delta: ThawDelta,
     pub before: BeforeTiles,
 }
@@ -337,6 +439,16 @@ fn tick_global_heat_at_reach(
         if contact.distance_m > pulse_reach {
             continue;
         }
+        let Some(ground_reach) = GroundReachWitness::for_contact(
+            selected_id,
+            pulse,
+            contact,
+            eye_height_m,
+            origin,
+            forward,
+        ) else {
+            continue;
+        };
         match frost.apply_budgeted_disc_with_before(
             contact.direction,
             f64::from(pulse.radius_m),
@@ -347,6 +459,7 @@ fn tick_global_heat_at_reach(
                 let receipt = GlobalHeatReceipt {
                     contact,
                     pulse,
+                    ground_reach,
                     delta,
                     before,
                 };
