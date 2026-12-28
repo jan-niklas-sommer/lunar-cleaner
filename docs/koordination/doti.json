@@ -1012,17 +1012,6 @@
       "updated": "2026-12-28T17:49:20+00:00"
     },
     {
-      "task": "E259-ANBAU",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_village_finish.rs",
-        "src/forest_planet/material_review.rs"
-      ],
-      "note": "Darstellung von unveränderten Dorfmodellen. Bestehende Pfosten und Frostpaar am Zaunende ausrichten, ohne preview_layout.rs zu ändern. Alte Saves werden geprüft.",
-      "updated": "2026-12-28T18:51:27+00:00"
-    },
-    {
       "task": "E259-LOCAL",
       "slot": 6,
       "state": "working",
@@ -1031,6 +1020,16 @@
       ],
       "note": "Nur die lokale Registrierung des getrennten E259-Dorfabschlusses neben dem Material-Plugin. Keine Änderungen an Gameplay, E263, Terrain, save oder globalem Beispiel.",
       "updated": "2026-12-28T18:57:09+00:00"
+    },
+    {
+      "task": "E258-SEE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs"
+      ],
+      "note": "Freigegeben vom Kernteam ab c30e9a8a. Nur lake_palette und gezielte Farbtests für seichtes Wasser, keine Änderungen an Schnee, Physik oder Höhen.",
+      "updated": "2026-12-28T19:03:17+00:00"
     }
   ],
   "acks": [
@@ -1060,9 +1059,11 @@
     "kernteam-41b8dde16dea",
     "kernteam-286354959135",
     "kernteam-3e58f0cc5586",
-    "kernteam-f8efa20dc5d5"
+    "kernteam-f8efa20dc5d5",
+    "kernteam-17fe24bede96",
+    "kernteam-aa57116f26fc"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:58:05+00:00"
+  "reported_at": "2026-12-28T19:03:18+00:00"
 }
