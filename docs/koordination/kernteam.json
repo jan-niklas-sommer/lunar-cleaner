@@ -493,6 +493,50 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "E247-LOCAL-FROST",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_local_frost.rs",
+        "assets/forest_preview"
+      ],
+      "note": "Per-surface scalar mask, authored frost overlays, exact local heat radius, native preview only",
+      "updated": "2026-12-28T14:59:03+00:00"
+    },
+    {
+      "task": "E247-NATURE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_layout.rs",
+        "tools/forest_preview_assets.py"
+      ],
+      "note": "Inspect newest committed Claude asset delivery, near LOD0, ensure all actual paths and separate original fallback",
+      "updated": "2026-12-28T14:59:03+00:00"
+    },
+    {
+      "task": "E247-MELT-GROUND",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_ground.rs"
+      ],
+      "note": "Smooth snow-to-ground visual fade and improve natural palette, no collision changes",
+      "updated": "2026-12-28T14:59:04+00:00"
+    },
+    {
+      "task": "E247-PREVIEW-INTEGRATE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_play.rs",
+        "docs/abnahme/E247.md",
+        "docs/abnahme/E247-preview-v2"
+      ],
+      "note": "Root integrates spatial overlay, native fixed-radius proof and fresh user game",
+      "updated": "2026-12-28T14:59:05+00:00"
     }
   ],
   "acks": [
@@ -522,5 +566,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T14:52:53+00:00"
+  "reported_at": "2026-12-28T14:59:05+00:00"
 }
