@@ -67,3 +67,78 @@ freigegebener Naturwahl und aktuellem Fleet-Stand), obiger exakter Check Exit 0,
 bereits vorhandener ungenutzter Import `volume::melt_mesh` in tool_vfx/runtime.rs.
 Kein GPU-Prozess gestartet, CPU-Proof-EXE entfernt. Native Bedienungs-/Visuallauf
 als eigenständige Abnahme ausstehend.
+
+## Native Objekt-Frost-Anschluss (gemeinsamer Foot-/Fleet-GlobePlay)
+
+Der aktuelle tatsächlich gestartete Solo-/Fleet-Einstieg besitzt genau ein
+`GlobePlay.object_marks: GlobalObjectMarks` neben der bisherigen FrostSurface
+und ForestEconomy. Kein zweiter Marks-Resource und noch kein paralleler
+GlobalSessionBridge im nativen Einstieg. Die bestehenden Fleet-Save-Dateien
+und Ledger bleiben unverändert; dauerhafte gemeinsame Object-Mark-/Session-
+Koop-Persistenz ist damit **nicht** behauptet.
+
+Die bisherige `pilot_control`-Eingabeentscheidung (Focus, Shop, Besitz, Snow-
+Ready, Fahrzeugpfad) bleibt erhalten. Der Fleet-Control-Branch kehrt wie zuvor
+zurück, bevor ein Foot-Frame in `GlobePlay.queued_foot` eingereiht wird. Nur
+Foot stellt das tatsächliche freigegebene RuntimeInput/dt bereit; der unmittelbar
+verkettete exklusive `native_foot_dispatch` verbraucht diesen Queue-Slot genau
+einmal vor dem einen vorhandenen Stream-Tick. Vorhandene Ressourcen werden
+kurz scoped, die SceneContactQuery liest tatsächliche ECS-Meshes/World und
+verwendet deren bereits propagierten LocalFrame. Die echte post-movement
+Body-Kamera wird in diesen Frame projiziert, nicht in eine zukünftige Kamera-
+Matrix. Der autoritative `tick_dispatched` taktet **einmal** den vorhandenen
+ForestEconomy-Clock. `resolve_heat_target`/`dispatch_consumed_pulse` entscheiden
+mit echtem Collider/Ray/GroundWitness und echter Reach; nur Ground führt zu
+kanonischer bezahlter Area, Object nur zu bestätigten lokalen Marks.
+Blocked/Exposed/Miss erlauben keine zweite Auszahlung. Objektänderungen dürfen
+frische visuelle/Audio-Cues mit eigener Präsentationssequenz auslösen, niemals
+einen Ground-Receipt, DirtyGround oder weiteres Geld. Der stationäre Native-
+Proof zählt echte Zero-Receipts getrennt von bereits freiliegenden Ground-
+Frames ohne verbrauchten Pulse; in beiden Fällen muss Area exakt gleich bleiben.
+
+`native_object_scene` läuft nach tatsächlicher Transform- und Visibility-
+Propagation und vor Sichtbarkeitsprüfung, nach bestehender Decor-Aktivierung.
+Die bestehende `GlobalFrostScene` liest bestätigte Marks auf derselben aktiven
+Globe-DecorRuntime. `GlobalVegetationCaps` erzeugt die tatsächlichen
+Baumschneekappen; `GlobalBuildingFrostDeform` übernimmt bestätigte Roof-/Icicle-
+Mesh-Reads, unveränderliche Source-Vertices und deren opake lokale geometrische
+Normal-Schrumpfung; `GlobalVegetationIcicles` verkürzt die echten Kronenzapfen
+entsprechend derselben bestätigten Marks. Unvorbereitete/unsupported Roof-
+Primitives bleiben vor dem Picker SolidBlocker, bis der Deform-Owner einen
+unveränderlichen Vertex-Witness besitzt. Base-GLBs bleiben unverändert echte
+Blocker. Es wird kein Solid-Blocker maskiert, um einen Hit hinter der Fassade
+oder am Boden zu erzwingen. Fehlgeschlagene Scene-Aktualisierung setzt den
+aktuellen ObjectSceneFrame nicht bereit; Foot-Heat wartet auf den tatsächlichen
+aktuellen propagierten SceneFrame. Die separate autoritative wiederholte
+Kontaktabbildung auf bereits geschrumpftem Mesh und gemeinsamer Save/Koop-
+Anschluss bleiben getrennte Integrationsgates.
+
+Exact native check auf Main 43376730 (shared dispatch, Roof-Deform und
+Kronen-Icicle-Module): `cargo check --locked --offline --example forest_planet_global_play -j 1`
+**Exit 0, 11,18 s**, E-Cache, ein Job/Debug0/kein Inkremental. Bestehende
+Warnungen in tool_vfx/runtime und global_vegetation_caps; keine Fremddatei
+repariert. Separates natives CPU-Minimalfixture verwendet den wirklich
+registrierten exklusiven Foot-Queue-Consumer, echtes Terrain und echten ECS-
+Triangle-Blocker; die realen GLB-Roof-/Tree-Contact- und Presenter-Gates bleiben
+in den jeweils bereits abgenommenen E245/E281-Modulen. Kein GPU-Lauf.
+
+### Synchroner Fahrzeug-Witness
+
+`GlobePlay::notice_vehicle_delta(delta, before, stream)` ist ausschließlich ein
+synchroner Host-Read- und Render-Notice-Hook unmittelbar nach jedem echten
+Disc. Er validiert Rasterprofil, geänderte Tiles gegen den tatsächlichen
+Nachzustand, monotone alte Skalare, Zellanzahl und kanonische Flächenbilanz.
+Ungültige Witnesses führen nicht zu `notice_delta`. Die letzte echte Delta-
+und BeforeTiles-Kopie bleibt lokal für den späteren Story-Anschluss erhalten;
+ein Story-Observer muss hier jeden Empfang synchron verarbeiten. Keine
+Wiederholungs-/Persistenzhistorie, keine neue Auszahlung, keine Fleet- oder
+Story-Save-Migration. Ein zukünftiges exklusives Fleet-System muss nach
+`native_foot_dispatch` und vor `GlobalStreamingRenderSet` laufen; die bisherige
+Fleet-Control-Invocation muss dazu explizit übertragen und nicht zusätzlich
+registriert werden. Fahrzeugsteuerung stellt weiterhin keinen Foot-Queue-Slot.
+
+Der erste verlinkte Native-CPU-Lauf zeigte einen unterdrückten bestätigten
+Bodeneffekt: die Oberfläche sank beim echten Puls aus der alten Punkt-
+Distanz-Toleranz. Cues vergleichen deshalb die kanonische radiale Adresse
+statt der veränderlichen Höhe, niemals einen erfundenen Receipt. Erneuter
+exakter Native-Cargo-Check inklusive des Fahrzeug-Witness: Exit 0 (10,85 s).
