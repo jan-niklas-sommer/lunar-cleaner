@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Stage exact versioned source art for the isolated ForestSurfaceV1 playtest.
+
+Usage: python tools/forest_preview_assets.py --out C:/path/to/runtime-assets
+Works from a sparse worktree: reads blobs from Git, never changes source art.
+"""
+
+import argparse
+import hashlib
+import json
+import posixpath
+import struct
+import subprocess
+from collections import Counter, deque
+from pathlib import Path, PurePosixPath
+from urllib.parse import unquote, urlsplit
+
+
+ROOTS = {"art/claude-cozy/": "forest/claude/", "art/vegetation/": "forest/nature/"}
+EXTRA_ROOTS = (
+    "assets/fonts/",
+    "assets/audio/ice_layers/",
+    "assets/audio/world/",
+    "assets/studio/ambience/",
+    "assets/studio/skybox-probe/",
+    "assets/studio/cozy/hud/",
+)
+EXTRA_FILES = {
+    "assets/fonts/FiraSans-Regular.ttf",
+    "assets/fonts/FiraSans-Bold.ttf",
+    "assets/fonts/FiraMono-Medium.ttf",
+    "assets/audio/ice_layers/forest_wind.wav",
+    "assets/audio/ice_layers/forest_call_0.wav",
+    "assets/audio/ice_layers/forest_call_1.wav",
+    "assets/audio/ice_layers/forest_call_2.wav",
+    "assets/audio/ice_layers/step_schnee.wav",
+    "assets/audio/world/step_ground.wav",
+    "assets/audio/world/step_ice.wav",
+    "assets/audio/world/burner.wav",
+    "assets/audio/world/wind.wav",
+    "assets/studio/ambience/released_forest.wav",
+    "assets/studio/ambience/ice_wind.wav",
+    "assets/studio/skybox-probe/cloud-relief.png",
+}
+
+
+def run_git(repo, *args):
+    return subprocess.check_output(["git", "-C", str(repo), *args])
+
+
+def blob_inventory(repo, commit):
+    tree = run_git(repo, "ls-tree", "-r", "-z", commit, "--", *ROOTS, *EXTRA_ROOTS)
+    files = {}
+    for entry in tree.split(b"\0"):
+        if not entry:
+            continue
+        header, name = entry.split(b"\t", 1)
+        mode, kind, oid = header.decode("ascii").split()
+        if kind == "blob" and mode in ("100644", "100755"):
+            files[name.decode("utf-8")] = oid
+    return files
+
+
+def runtime_path(source):
+    for prefix, destination in ROOTS.items():
+        if source.startswith(prefix):
+            return destination + source[len(prefix):]
+    if source.startswith("assets/"):
+        return source[len("assets/"):]
+    raise ValueError(f"Not a supported asset path: {source}")
+
+
+def selected(path):
+    extension = PurePosixPath(path).suffix.lower()
+    if path.startswith(tuple(ROOTS)):
+        return extension == ".glb" or (
+            extension == ".png"
+            and path.startswith(("art/claude-cozy/texturen/", "art/claude-cozy/effekte/"))
+            and "/review/" not in path
+        )
+    return path in EXTRA_FILES or (path.startswith("assets/studio/cozy/hud/") and extension == ".png")
+
+
+class GitBlobs:
+    """One cat-file process, avoiding a subprocess for every texture/model."""
+
+    def __init__(self, repo):
+        self.proc = subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+
+    def __enter__(self):
+        return self
+
+    def read(self, oid):
+        self.proc.stdin.write(oid.encode("ascii") + b"\n")
+        self.proc.stdin.flush()
+        header = self.proc.stdout.readline().decode("ascii").strip().split()
+        if len(header) != 3 or header[:2] != [oid, "blob"]:
+            raise ValueError(f"Git blob read failed: {oid}: {header}")
+        size = int(header[2])
+        blob = self.proc.stdout.read(size)
+        if len(blob) != size or self.proc.stdout.read(1) != b"\n":
+            raise ValueError(f"Incomplete git blob: {oid}")
+        digest = hashlib.new("sha256" if len(oid) == 64 else "sha1")
+        digest.update(f"blob {size}\0".encode("ascii"))
+        digest.update(blob)
+        if digest.hexdigest() != oid:
+            raise ValueError(f"Git object digest mismatch: {oid}")
+        return blob
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.proc.stdin.close()
+        self.proc.stdout.close()
+        result = self.proc.wait()
+        if exc_type is None and result:
+            raise RuntimeError(f"git cat-file failed: {result}")
+
+
+def glb_document(blob, source):
+    if len(blob) < 20:
+        raise ValueError(f"Truncated GLB: {source}")
+    magic, version, length, json_size, json_type = struct.unpack_from("<4sIIII", blob)
+    if magic != b"glTF" or version != 2 or length != len(blob) or json_type != 0x4E4F534A or json_size > length - 20:
+        raise ValueError(f"Invalid GLB header: {source}")
+    doc = json.loads(blob[20:20 + json_size])
+    if not doc.get("scenes"):
+        raise ValueError(f"No loadable scene: {source}")
+    return doc
+
+
+def glb_dependencies(blob, source):
+    doc = glb_document(blob, source)
+    for resource in doc.get("images", []) + doc.get("buffers", []):
+        uri = resource.get("uri")
+        if not uri or uri.startswith("data:"):
+            continue
+        parsed = urlsplit(uri)
+        path = unquote(parsed.path)
+        if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment or path.startswith("/") or "\\" in path:
+            raise ValueError(f"Non-local GLB dependency: {source}: {uri}")
+        dep = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
+        prefix = next((root for root in ROOTS if source.startswith(root)), None)
+        if prefix is None or not dep.startswith(prefix):
+            raise ValueError(f"GLB dependency escapes the art source root: {source}: {uri}")
+        # Prove the same URI resolves under the staged asset root as in source.
+        resolved = posixpath.normpath(posixpath.join(posixpath.dirname(runtime_path(source)), path))
+        if resolved != runtime_path(dep):
+            raise ValueError(f"Staged relative path mismatch: {source}: {uri}")
+        yield dep
+
+
+def destination_path(out, path):
+    dest = (out / runtime_path(path)).resolve()
+    if not dest.is_relative_to(out):
+        raise ValueError(f"Destination escapes staging root: {path}")
+    return dest
+
+
+def stage(repo, commit, out, verify_only=False):
+    inventory = blob_inventory(repo, commit)
+    missing = EXTRA_FILES - inventory.keys()
+    if missing:
+        raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")
+    queue = deque(sorted(p for p in inventory if selected(p)))
+    files = {}
+    refs = []
+    counts = Counter()
+    with GitBlobs(repo) as blobs:
+        while queue:
+            source = queue.popleft()
+            if source in files:
+                continue
+            oid = inventory.get(source)
+            if oid is None:
+                raise ValueError(f"Missing tracked dependency: {source}")
+            data = blobs.read(oid)
+            if source.endswith(".glb"):
+                dependencies = sorted(set(glb_dependencies(data, source)))
+                refs.extend((source, dep) for dep in dependencies)
+                queue.extend(dependencies)
+                counts["glb"] += 1
+                if dependencies:
+                    counts["glb_external_textures"] += 1
+            else:
+                counts[PurePosixPath(source).suffix.lower().lstrip(".")] += 1
+            dest = destination_path(out, source)
+            sha256 = hashlib.sha256(data).hexdigest()
+            if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == sha256:
+                pass
+            elif verify_only:
+                raise ValueError(f"Missing or altered staged file: {dest}")
+            else:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(data)
+                if hashlib.sha256(dest.read_bytes()).hexdigest() != sha256:
+                    raise ValueError(f"Staged hash mismatch: {dest}")
+            files[source] = {"path": runtime_path(source), "git_blob": oid, "sha256": sha256, "bytes": len(data)}
+    for model, dep in refs:
+        if dep not in files or not destination_path(out, dep).is_file():
+            raise ValueError(f"Unclosed GLB dependency: {model}: {dep}")
+    report = {
+        "source_commit": commit,
+        "files": files,
+        "summary": dict(sorted(counts.items())),
+        "external_dependencies": len(refs),
+        "unique_dependencies": len({d for _, d in refs}),
+        "total_bytes": sum(file["bytes"] for file in files.values()),
+        "notes": "Exact tracked bytes, including source relative GLB image references. Stage/verify only; native rendering and all model visual gates are separate.",
+    }
+    if not verify_only:
+        manifest = (out / "forest/asset-manifest.json").resolve()
+        if not manifest.is_relative_to(out):
+            raise ValueError("Manifest path escapes staging root")
+        manifest.parent.mkdir(parents=True, exist_ok=True)
+        manifest.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"FOREST_ASSET_{'VERIFY' if verify_only else 'STAGE'}_OK files={len(files)} bytes={report['total_bytes']} {dict(counts)} external_refs={len(refs)} unique={report['unique_dependencies']} source={commit}")
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", required=True, type=Path, help="Isolated Bevy asset root")
+    parser.add_argument("--rev", default="HEAD", help="Tracked source revision (default HEAD)")
+    parser.add_argument("--verify-only", action="store_true", help="Verify staged bytes and dependencies without writes")
+    args = parser.parse_args()
+    repo = Path(__file__).resolve().parent.parent
+    commit = run_git(repo, "rev-parse", "--verify", args.rev + "^{commit}").decode("ascii").strip()
+    stage(repo, commit, args.out.resolve(), args.verify_only)
+
+
+if __name__ == "__main__":
+    main()
