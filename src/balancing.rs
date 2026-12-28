@@ -4,6 +4,8 @@ pub mod freeplay;
 pub mod campaign;
 pub mod catalog;
 pub mod strata;
+#[path = "forest_planet/fleet_profiles.rs"]
+pub mod fleet_profiles;
 
 use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
@@ -283,6 +285,9 @@ impl Balancing {
             campaign: Option<campaign::CampaignSettings>,
             #[serde(default)]
             expedition: Option<campaign::ExpeditionSettings>,
+            // Versioned at the TOML boundary. Do not change positional save or wire fields.
+            #[serde(default)]
+            waldflotte: Option<fleet_profiles::FleetProfiles>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -299,6 +304,9 @@ impl Balancing {
         }
         if let Some(settings) = &bundle.expedition {
             settings.validate(f64::from(values.welt.radius_m))?;
+        }
+        if let Some(settings) = &bundle.waldflotte {
+            settings.validate()?;
         }
         Ok(campaign::CampaignBundle {
             values,
