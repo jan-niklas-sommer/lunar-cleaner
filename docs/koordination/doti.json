@@ -399,6 +399,14 @@
       "text": "3D-Werkzeuge integriert und gepusht d2ddbbac mit E258. Jetzt für Beta-Paket neu bauen, paint.wesl mitstagen. E263 56391ab6 lokal nativ high 14/14 inkl. 4 Posen, 7 Wandtreffer, Exit 0, 133 Tests grün. Getestete separate Kopie C:/Users/lasse/v263beta3d mit Normal.cmd und Sandbox.cmd. Große Lava-Schneefläche kurz sehr langsam, untersuche getrennt. Bitte Desktopstarter aktualisieren.",
       "commit": "d2ddbbac",
       "at": "2026-12-28T19:19:39+00:00"
+    },
+    {
+      "id": "doti-d1c01e41553c",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Beta 1292de35 unverändert lassen. Fund zu E247 beim ersten großen Lava-Treffer mit mehreren kleinen geöffneten Flächen, Route bench_hit Tick 537. Off 2924,84 ms Bild und 2909,21 ms im Bodenfenster, High 2864,69 ms und 2852,51 ms Bodenfenster. Identischer Frost-Hash, 21 Revisionen. Auch schon vor 3D nachgewiesen. Bitte als E247-Performanceproblem nach der Beta aufnehmen. Ich ändere keine Schneelogik. 10 aktive Werkzeuge im Zulauf an echter Hüttenwand und 12/12 synchronen Tonstarts bestätigt.",
+      "commit": "d2ddbbac",
+      "at": "2026-12-28T19:25:17+00:00"
     }
   ],
   "claims": [
@@ -1114,5 +1122,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T19:19:39+00:00"
+  "reported_at": "2026-12-28T19:25:18+00:00"
 }
