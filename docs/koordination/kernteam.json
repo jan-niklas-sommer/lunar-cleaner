@@ -644,13 +644,13 @@
     },
     {
       "task": "E247-TARGET-PREP",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_aim.rs"
       ],
-      "note": "Independent preview hit/range and local surface targeting CPU contract, fictional non-combat thaw tools",
-      "updated": "2026-12-28T16:00:04+00:00"
+      "note": "5 tested CPU contacts, real scene adapter still required",
+      "updated": "2026-12-28T16:04:55+00:00"
     },
     {
       "task": "E247-AUDIO-PROOF",
@@ -681,6 +681,16 @@
       ],
       "note": "Independent adapter between native preview economy and versioned save, verified CPU contract, no actual user saves",
       "updated": "2026-12-28T16:03:46+00:00"
+    },
+    {
+      "task": "E244-LOCAL-LAYOUT-ADAPTER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_global_layout.rs"
+      ],
+      "note": "Prepare bridge from global stable E244 village and road anchors to native local patch generation; CPU-only",
+      "updated": "2026-12-28T16:04:56+00:00"
     }
   ],
   "acks": [
@@ -712,5 +722,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T16:03:47+00:00"
+  "reported_at": "2026-12-28T16:04:56+00:00"
 }
