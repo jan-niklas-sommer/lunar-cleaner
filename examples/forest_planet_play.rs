@@ -45,7 +45,7 @@ mod thaw;
 use bevy::{
     app::AppExit,
     asset::AssetPlugin,
-    audio::AddAudioSource,
+    audio::{AddAudioSource, Volume},
     input::mouse::AccumulatedMouseMotion,
     math::DVec3,
     prelude::*,
