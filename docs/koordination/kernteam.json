@@ -453,6 +453,17 @@
       ],
       "note": "Doti bestaetigte ebenfalls Audioinput nicht unterstuetzt, keine Schluessel gelesen/kein Hoerurteil. Owner echte kurze Host/Gast Blindprobe angeboten, unabhaengige Entwicklung weiter.",
       "updated": "2026-12-27T14:22:55+00:00"
+    },
+    {
+      "task": "LIVE-TEXTURE-NATURE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/planet/nature_view.rs",
+        "src/planet/nature_trunk_detail.rs"
+      ],
+      "note": "User feedback; existing CC0 bark normal texture only via renderer adapter, no authored GLB edits; isolated review branch",
+      "updated": "2026-12-28T12:11:23+00:00"
     }
   ],
   "acks": [
@@ -482,5 +493,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T12:00:33+00:00"
+  "reported_at": "2026-12-28T12:11:24+00:00"
 }
