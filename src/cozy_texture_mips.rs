@@ -162,13 +162,13 @@ fn prepare(
         let Some(kind) = usage(path.path()) else {
             continue;
         };
-        // Assets::get_mut emits Modified even when the caller doesn't mutate.
         // Check the completed chain (and every other guard) immutably first.
-        // Never generate another event for our own already processed assets.
+        // AssetMut reports mutable access; do not generate another event for
+        // our own already processed assets.
         if !images.get(id).is_some_and(|img| eligible(img, kind)) {
             continue;
         }
-        let Some(img) = images.get_mut(id) else {
+        let Some(mut img) = images.get_mut(id) else {
             continue;
         };
         let size = img.texture_descriptor.size.width as usize;
