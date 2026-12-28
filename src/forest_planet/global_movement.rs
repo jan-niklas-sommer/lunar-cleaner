@@ -1,0 +1,675 @@
+//! E247 body-space first-person controller for the immutable spherical earth.
+//! Streamed meshes never determine collision, heading, or player position.
+use crate::{
+    preview_world_support::WorldSupport,
+    terrain::{ForestTerrain, ForestTerrainSettings, WaterKind},
+};
+use bevy::math::DVec3;
+
+// Numeric safety ceiling, not a gameplay speed or cadence.
+const MAX_SUBSTEPS: usize = 4096;
+const EPS: f64 = 1e-8;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MovementSettings {
+    pub walk_speed_m_s: f64,
+    pub sprint_speed_m_s: f64,
+    pub crouch_speed_m_s: f64,
+    pub stand_eye_m: f64,
+    pub crouch_eye_m: f64,
+    pub stand_body_m: f64,
+    pub crouch_body_m: f64,
+    pub gravity_m_s2: f64,
+    pub jump_speed_m_s: f64,
+    pub step_height_m: f64,
+    pub max_dt_s: f64,
+    pub max_substep_s: f64,
+    pub max_substep_distance_m: f64,
+    pub max_pitch_rad: f64,
+}
+impl MovementSettings {
+    pub fn validate(self) -> Result<(), &'static str> {
+        for v in [
+            self.walk_speed_m_s,
+            self.sprint_speed_m_s,
+            self.crouch_speed_m_s,
+            self.stand_eye_m,
+            self.crouch_eye_m,
+            self.stand_body_m,
+            self.crouch_body_m,
+            self.gravity_m_s2,
+            self.jump_speed_m_s,
+            self.max_dt_s,
+            self.max_substep_s,
+            self.max_substep_distance_m,
+            self.max_pitch_rad,
+        ] {
+            if !v.is_finite() || v <= 0. {
+                return Err("invalid movement settings");
+            }
+        }
+        if !self.step_height_m.is_finite()
+            || self.step_height_m < 0.
+            || self.crouch_eye_m > self.stand_eye_m
+            || self.stand_eye_m > self.stand_body_m
+            || self.crouch_eye_m > self.crouch_body_m
+            || self.crouch_body_m > self.stand_body_m
+            || self.max_pitch_rad >= std::f64::consts::FRAC_PI_2
+            || self.max_dt_s / self.max_substep_s > MAX_SUBSTEPS as f64
+        {
+            return Err("invalid movement geometry or simulation bound");
+        }
+        Ok(())
+    }
+    pub fn eye(self, crouched: bool) -> f64 {
+        if crouched {
+            self.crouch_eye_m
+        } else {
+            self.stand_eye_m
+        }
+    }
+    pub fn body(self, crouched: bool) -> f64 {
+        if crouched {
+            self.crouch_body_m
+        } else {
+            self.stand_body_m
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MovementInput {
+    pub forward: f64,
+    pub right: f64,
+    pub sprint: bool,
+    pub crouch: bool,
+    pub jump_pressed: bool,
+    /// Positive yaw turns towards camera-right; positive pitch looks up.
+    pub yaw_rad: f64,
+    pub pitch_rad: f64,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CameraPose {
+    pub origin_body: DVec3,
+    pub forward: DVec3,
+    /// Radial camera-up for look_to and horizon preservation.
+    pub up: DVec3,
+    pub right: DVec3,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MovementStep {
+    pub advanced_m: f64,
+    pub simulated_dt_s: f64,
+    pub blocked: bool,
+    pub jumped: bool,
+    pub landed: bool,
+    pub substeps: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlobalMovement {
+    radius_m: f64,
+    seed: u64,
+    terrain_settings: ForestTerrainSettings,
+    direction: DVec3,
+    heading: DVec3,
+    pitch: f64,
+    foot_radius_m: f64,
+    vertical_speed_m_s: f64,
+    grounded: bool,
+    crouched: bool,
+    distance_m: f64,
+}
+fn unit(v: DVec3) -> Option<DVec3> {
+    let m = v.abs().max_element();
+    (v.is_finite() && m > 0.).then(|| (v / m).normalize())
+}
+fn tangent(v: DVec3, up: DVec3) -> Option<DVec3> {
+    unit(v - up * v.dot(up))
+}
+fn dry_support(terrain: &ForestTerrain, support: &WorldSupport, dir: DVec3) -> Option<f64> {
+    if terrain.sample(dir)?.water != WaterKind::Dry {
+        return None;
+    }
+    support
+        .support_radius(terrain, dir)
+        .filter(|r| r.is_finite() && *r > 0.)
+}
+
+/// Exact great-circle advance, with heading parallel-transported through the
+/// same rotation. Unlike a longitude or projected compass, no seam/pole reset.
+fn advance(dir: DVec3, heading: DVec3, motion: DVec3, angle: f64) -> (DVec3, DVec3) {
+    let (sin, cos) = angle.sin_cos();
+    let next = (dir * cos + motion * sin).normalize();
+    let next_motion = motion * cos - dir * sin;
+    let binormal = dir.cross(motion);
+    let next_heading = next_motion * heading.dot(motion) + binormal * heading.dot(binormal);
+    (next, tangent(next_heading, next).unwrap())
+}
+impl GlobalMovement {
+    pub fn new(
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        direction: DVec3,
+        heading: DVec3,
+        pitch: f64,
+        settings: &MovementSettings,
+    ) -> Result<Self, &'static str> {
+        settings.validate()?;
+        let direction = unit(direction).ok_or("invalid player direction")?;
+        let heading = tangent(heading, direction).ok_or("invalid tangent heading")?;
+        if !pitch.is_finite() {
+            return Err("invalid pitch");
+        }
+        let foot = support
+            .walkable_ground(terrain, direction)
+            .ok_or("spawn not on dry walkable support")?;
+        Ok(Self {
+            radius_m: terrain.radius_m(),
+            seed: terrain.seed(),
+            terrain_settings: terrain.settings(),
+            direction,
+            heading,
+            pitch: pitch.clamp(-settings.max_pitch_rad, settings.max_pitch_rad),
+            foot_radius_m: foot.length(),
+            vertical_speed_m_s: 0.,
+            grounded: true,
+            crouched: false,
+            distance_m: 0.,
+        })
+    }
+    pub fn direction(self) -> DVec3 {
+        self.direction
+    }
+    pub fn heading(self) -> DVec3 {
+        self.heading
+    }
+    pub fn pitch(self) -> f64 {
+        self.pitch
+    }
+    pub fn foot_body(self) -> DVec3 {
+        self.direction * self.foot_radius_m
+    }
+    pub fn distance_m(self) -> f64 {
+        self.distance_m
+    }
+    pub fn grounded(self) -> bool {
+        self.grounded
+    }
+    pub fn crouched(self) -> bool {
+        self.crouched
+    }
+    pub fn vertical_speed_m_s(self) -> f64 {
+        self.vertical_speed_m_s
+    }
+    pub fn camera_pose(self, settings: &MovementSettings) -> CameraPose {
+        CameraPose {
+            origin_body: self.direction * (self.foot_radius_m + settings.eye(self.crouched)),
+            forward: self.heading * self.pitch.cos() + self.direction * self.pitch.sin(),
+            up: self.direction,
+            right: self.heading.cross(self.direction).normalize(),
+        }
+    }
+
+    /// The caller provides a native decoration/body-collision callback for
+    /// trunks and other non-building obstacles. True means blocked. Cabin
+    /// collision is always WorldSupport's actual conservative authored
+    /// standing envelope; crouch lowers eye/body for additional obstacles,
+    /// never grants permission to pass through an authored cabin wall.
+    pub fn step(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        settings: &MovementSettings,
+        input: MovementInput,
+        dt_s: f64,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<MovementStep, &'static str> {
+        settings.validate()?;
+        if terrain.radius_m().to_bits() != self.radius_m.to_bits()
+            || terrain.seed() != self.seed
+            || terrain.settings() != self.terrain_settings
+        {
+            return Err("foreign movement terrain profile");
+        }
+        if !dt_s.is_finite()
+            || dt_s < 0.
+            || !input.forward.is_finite()
+            || !input.right.is_finite()
+            || !input.yaw_rad.is_finite()
+            || !input.pitch_rad.is_finite()
+        {
+            return Err("invalid movement input");
+        }
+        let dt = dt_s.min(settings.max_dt_s);
+        // Decide timestep bound before mutating state. Both radial and
+        // horizontal movement are included, even on a large falling frame.
+        let speed = if input.crouch {
+            settings.crouch_speed_m_s
+        } else if input.sprint {
+            settings.sprint_speed_m_s
+        } else {
+            settings.walk_speed_m_s
+        };
+        let vertical_bound = (self.vertical_speed_m_s.abs().max(settings.jump_speed_m_s)
+            + settings.gravity_m_s2 * dt)
+            * dt;
+        let n = (dt / settings.max_substep_s)
+            .max(speed * dt / settings.max_substep_distance_m)
+            .max(vertical_bound / settings.max_substep_distance_m)
+            .ceil() as usize;
+        if n > MAX_SUBSTEPS || speed * dt / self.radius_m >= std::f64::consts::PI {
+            return Err("movement step exceeds bounded simulation");
+        }
+        let right = self.heading.cross(self.direction).normalize();
+        self.heading = tangent(
+            self.heading * input.yaw_rad.cos() + right * input.yaw_rad.sin(),
+            self.direction,
+        )
+        .unwrap();
+        self.pitch =
+            (self.pitch + input.pitch_rad).clamp(-settings.max_pitch_rad, settings.max_pitch_rad);
+        // Standing up into extra native geometry is not allowed.
+        if input.crouch || !obstacle(self.foot_body(), settings.stand_body_m) {
+            self.crouched = input.crouch;
+        }
+        let body = settings.body(self.crouched);
+        let speed = if self.crouched {
+            settings.crouch_speed_m_s
+        } else {
+            speed
+        };
+        let f = input.forward.clamp(-1., 1.);
+        let r = input.right.clamp(-1., 1.);
+        let strength = f.hypot(r).min(1.);
+        let mut result = MovementStep {
+            simulated_dt_s: dt,
+            substeps: n,
+            ..Default::default()
+        };
+        if n == 0 {
+            return Ok(result);
+        }
+        let h = dt / n as f64;
+        let blocked = |point: DVec3, obstacle: &mut dyn FnMut(DVec3, f64) -> bool| {
+            support.blocked(point) || obstacle(point, body)
+        };
+        for i in 0..n {
+            let Some(current_support) = dry_support(terrain, support, self.direction) else {
+                result.blocked = true;
+                break;
+            };
+            // Support can be reloaded by streaming, but cannot teleport the
+            // player through a newly arrived wall or high floor.
+            if self.grounded {
+                let dr = current_support - self.foot_radius_m;
+                if dr.abs() <= settings.step_height_m + EPS
+                    && !blocked(self.direction * current_support, &mut obstacle)
+                {
+                    self.foot_radius_m = current_support;
+                } else if dr < -settings.step_height_m {
+                    self.grounded = false;
+                    self.vertical_speed_m_s = 0.;
+                } else if dr > settings.step_height_m || blocked(self.foot_body(), &mut obstacle) {
+                    result.blocked = true;
+                    break;
+                }
+            }
+            if i == 0 && input.jump_pressed && self.grounded {
+                self.grounded = false;
+                self.vertical_speed_m_s = settings.jump_speed_m_s;
+                result.jumped = true;
+            }
+            if strength > 0. {
+                let motion = tangent(
+                    self.heading * f + self.heading.cross(self.direction) * r,
+                    self.direction,
+                )
+                .unwrap();
+                let metres = speed * h * strength;
+                let (next, next_heading) =
+                    advance(self.direction, self.heading, motion, metres / self.radius_m);
+                if let Some(target_support) = dry_support(terrain, support, next) {
+                    let rise = target_support - self.foot_radius_m;
+                    let (target_foot, stays_grounded) =
+                        if self.grounded && rise.abs() <= settings.step_height_m + EPS {
+                            (target_support, true)
+                        } else {
+                            (self.foot_radius_m, false)
+                        };
+                    let too_high = if self.grounded {
+                        rise > settings.step_height_m + EPS
+                    } else {
+                        rise > EPS
+                    };
+                    if !too_high && !blocked(next * target_foot, &mut obstacle) {
+                        self.direction = next;
+                        self.heading = next_heading;
+                        self.foot_radius_m = target_foot;
+                        self.grounded = stays_grounded;
+                        self.distance_m += metres;
+                        result.advanced_m += metres;
+                    } else {
+                        result.blocked = true;
+                    }
+                } else {
+                    result.blocked = true;
+                }
+            }
+            if !self.grounded {
+                let Some(floor) = dry_support(terrain, support, self.direction) else {
+                    result.blocked = true;
+                    break;
+                };
+                let old = self.foot_radius_m;
+                let v = self.vertical_speed_m_s;
+                let target = old + v * h - 0.5 * settings.gravity_m_s2 * h * h;
+                let next_v = v - settings.gravity_m_s2 * h;
+                let landing = next_v <= 0. && target <= floor;
+                let new_r = if landing { floor } else { target };
+                if blocked(self.direction * new_r, &mut obstacle) {
+                    result.blocked = true;
+                    // Stop rising at a ceiling or retain a safe last pose
+                    // if an obstacle prevents landing. Never tunnel through.
+                    self.vertical_speed_m_s = if v > 0. { 0. } else { next_v };
+                } else {
+                    self.foot_radius_m = new_r;
+                    self.vertical_speed_m_s = if landing { 0. } else { next_v };
+                    if landing {
+                        self.grounded = true;
+                        result.landed = true;
+                    }
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        layout::{ForestLayout, ForestLayoutSettings},
+        preview_world_placements::place_village,
+    };
+    fn settings() -> MovementSettings {
+        MovementSettings {
+            walk_speed_m_s: 3.5,
+            sprint_speed_m_s: 6.,
+            crouch_speed_m_s: 1.5,
+            stand_eye_m: 1.68,
+            crouch_eye_m: 0.43,
+            stand_body_m: 1.74,
+            crouch_body_m: 0.65,
+            gravity_m_s2: 9.81,
+            jump_speed_m_s: 4.5,
+            step_height_m: 0.25,
+            max_dt_s: 0.2,
+            max_substep_s: 0.025,
+            max_substep_distance_m: 0.1,
+            max_pitch_rad: 1.35,
+        }
+    }
+    fn flat() -> ForestTerrain {
+        ForestTerrain::with_settings(
+            42,
+            2000.,
+            ForestTerrainSettings {
+                broad_amplitude_m: 0.,
+                hill_amplitude_m: 0.,
+                detail_amplitude_m: 0.,
+                mean_elevation_m: 8.,
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    }
+    fn arc(a: DVec3, b: DVec3, r: f64) -> f64 {
+        a.cross(b).length().atan2(a.dot(b)) * r
+    }
+    #[test]
+    fn actual_spherical_720m_seam_and_pole_walk_parallel_transport() {
+        let t = flat();
+        let support = WorldSupport::default();
+        let cfg = settings();
+        let start = DVec3::new(0.82, 0., 0.57).normalize();
+        let heading = tangent(DVec3::Z, start).unwrap();
+        let mut a = GlobalMovement::new(&t, &support, start, heading, 0., &cfg).unwrap();
+        let mut b = a;
+        let input = MovementInput {
+            forward: 1.,
+            sprint: true,
+            ..Default::default()
+        };
+        for _ in 0..1200 {
+            a.step(&t, &support, &cfg, input, 0.1, |_, _| false)
+                .unwrap();
+        }
+        for _ in 0..4800 {
+            b.step(&t, &support, &cfg, input, 0.025, |_, _| false)
+                .unwrap();
+        }
+        let expected = advance(start, heading, heading, 720. / t.radius_m());
+        assert!(a.direction().distance(expected.0) < 1e-10);
+        assert!(a.heading().distance(expected.1) < 1e-10);
+        assert!((a.distance_m() - 720.).abs() < 1e-8);
+        assert!((arc(start, a.direction(), t.radius_m()) - 720.).abs() < 1e-7);
+        assert!(a.direction().z > a.direction().x);
+        assert!(a.foot_body().distance(b.foot_body()) < 1e-7);
+        assert!(a.heading().distance(b.heading()) < 1e-9);
+        let start = DVec3::new(0.08, 1., 0.).normalize();
+        let heading = tangent(DVec3::Y, start).unwrap();
+        let mut pole = GlobalMovement::new(&t, &support, start, heading, 0., &cfg).unwrap();
+        for _ in 0..400 {
+            pole.step(&t, &support, &cfg, input, 0.1, |_, _| false)
+                .unwrap();
+        }
+        assert!(pole.direction().x < 0.);
+        assert!(pole.heading().dot(pole.direction()).abs() < 1e-12);
+        assert!(
+            pole.heading()
+                .distance(advance(start, heading, heading, 240. / t.radius_m()).1)
+                < 1e-10
+        );
+        assert!(pole.grounded());
+        println!(
+            "GLOBAL_MOVEMENT_ROUTE seam_distance_m={:.8} pole_distance_m={:.8}",
+            a.distance_m(),
+            pole.distance_m()
+        );
+    }
+
+    #[test]
+    fn obstacle_stance_jump_landing_and_dt_bounds() {
+        let t = flat();
+        let support = WorldSupport::default();
+        let cfg = settings();
+        let mut p = GlobalMovement::new(&t, &support, DVec3::X, DVec3::Z, 0., &cfg).unwrap();
+        let input = MovementInput {
+            forward: 1.,
+            ..Default::default()
+        };
+        let mut hit = false;
+        for _ in 0..25 {
+            let r = p
+                .step(&t, &support, &cfg, input, 0.1, |body, _| body.z > 3.)
+                .unwrap();
+            hit |= r.blocked;
+        }
+        assert!(hit && p.foot_body().z <= 3. && p.foot_body().z > 2.8);
+        let old = p.foot_body();
+        p.step(
+            &t,
+            &support,
+            &cfg,
+            MovementInput {
+                crouch: true,
+                ..Default::default()
+            },
+            0.1,
+            |_, _| false,
+        )
+        .unwrap();
+        assert!(p.crouched());
+        assert!((p.camera_pose(&cfg).origin_body.distance(old) - cfg.crouch_eye_m).abs() < 1e-8);
+        p.step(&t, &support, &cfg, MovementInput::default(), 0.1, |_, h| {
+            h > cfg.crouch_body_m
+        })
+        .unwrap();
+        assert!(p.crouched());
+        p.step(&t, &support, &cfg, MovementInput::default(), 0.1, |_, _| {
+            false
+        })
+        .unwrap();
+        assert!(!p.crouched());
+        let start = p.foot_body().length();
+        let mut q = p;
+        let jump = MovementInput {
+            jump_pressed: true,
+            ..Default::default()
+        };
+        assert!(
+            p.step(&t, &support, &cfg, jump, 0.1, |_, _| false)
+                .unwrap()
+                .jumped
+        );
+        assert!(
+            q.step(&t, &support, &cfg, jump, 0.025, |_, _| false)
+                .unwrap()
+                .jumped
+        );
+        for _ in 0..3 {
+            q.step(
+                &t,
+                &support,
+                &cfg,
+                MovementInput::default(),
+                0.025,
+                |_, _| false,
+            )
+            .unwrap();
+        }
+        assert!((p.foot_body().length() - q.foot_body().length()).abs() < 1e-9);
+        assert!(p.foot_body().length() > start);
+        let mut landed = false;
+        for _ in 0..15 {
+            landed |= p
+                .step(&t, &support, &cfg, MovementInput::default(), 0.1, |_, _| {
+                    false
+                })
+                .unwrap()
+                .landed;
+        }
+        assert!(landed && p.grounded() && (p.foot_body().length() - start).abs() < 1e-9);
+        let res = p
+            .step(&t, &support, &cfg, input, 50., |_, _| false)
+            .unwrap();
+        assert_eq!(res.simulated_dt_s, cfg.max_dt_s);
+        assert!(res.advanced_m <= cfg.walk_speed_m_s * cfg.max_dt_s + EPS);
+        let old = p;
+        assert!(
+            p.step(&t, &support, &cfg, input, f64::NAN, |_, _| false)
+                .is_err()
+        );
+        assert_eq!(old, p);
+        let t2 = ForestTerrain::new(43, 2000.).unwrap();
+        assert!(
+            p.step(&t2, &support, &cfg, input, 0.1, |_, _| false)
+                .is_err()
+        );
+        assert_eq!(old, p);
+    }
+
+    #[test]
+    fn actual_authored_stair_step_limit_and_drop_gravity() {
+        let t = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&t, ForestLayoutSettings::default()).unwrap();
+        let mut support = WorldSupport::default();
+        let mut pair = None;
+        for village in layout.villages().iter().take(6) {
+            let v = place_village(&layout, &t, village.id).unwrap();
+            support.load(&t, &v).unwrap();
+            'building: for b in support.buildings() {
+                for route in b.route.windows(2) {
+                    let n = (arc(route[0], route[1], t.radius_m()) / 0.04)
+                        .ceil()
+                        .max(1.) as usize;
+                    let dirs = (0..=n)
+                        .map(|i| route[0].lerp(route[1], i as f64 / n as f64).normalize())
+                        .collect::<Vec<_>>();
+                    for w in dirs.windows(2) {
+                        let Some(a) = support.walkable_ground(&t, w[0]) else {
+                            continue;
+                        };
+                        let Some(b) = support.walkable_ground(&t, w[1]) else {
+                            continue;
+                        };
+                        let diff = b.length() - a.length();
+                        if diff.abs() > 0.10 && diff.abs() < 0.23 {
+                            pair = Some(if diff > 0. {
+                                (w[0], w[1])
+                            } else {
+                                (w[1], w[0])
+                            });
+                            break 'building;
+                        }
+                    }
+                }
+            }
+            if pair.is_some() {
+                break;
+            }
+        }
+        let (low, high) = pair.expect("actual authored stair transition");
+        let d = arc(low, high, t.radius_m());
+        let mut cfg = settings();
+        cfg.max_substep_distance_m = 0.1;
+        cfg.walk_speed_m_s = 1.;
+        let mut fail = cfg;
+        fail.step_height_m = 0.02;
+        let mut p =
+            GlobalMovement::new(&t, &support, low, tangent(high, low).unwrap(), 0., &cfg).unwrap();
+        let mut q = p;
+        let input = MovementInput {
+            forward: 1.,
+            ..Default::default()
+        };
+        let accepted = p.step(&t, &support, &cfg, input, d, |_, _| false).unwrap();
+        assert!(!accepted.blocked && p.grounded());
+        assert!(p.direction().distance(high) < 1e-9);
+        assert!(p.foot_body().length() > q.foot_body().length() + 0.1);
+        let denied = q.step(&t, &support, &fail, input, d, |_, _| false).unwrap();
+        assert!(denied.blocked);
+        assert!(q.direction().distance(high) > 1e-8);
+        let mut fall =
+            GlobalMovement::new(&t, &support, high, tangent(low, high).unwrap(), 0., &fail)
+                .unwrap();
+        let rose = fall.foot_body().length();
+        fall.step(&t, &support, &fail, input, d, |_, _| false)
+            .unwrap();
+        assert!(!fall.grounded() && fall.foot_body().length() < rose);
+        let mut landed = false;
+        for _ in 0..8 {
+            landed |= fall
+                .step(
+                    &t,
+                    &support,
+                    &fail,
+                    MovementInput::default(),
+                    0.05,
+                    |_, _| false,
+                )
+                .unwrap()
+                .landed;
+        }
+        assert!(landed && fall.grounded());
+        assert!(
+            (fall.foot_body().length() - support.support_radius(&t, low).unwrap()).abs() < 1e-7
+        );
+        println!(
+            "GLOBAL_MOVEMENT_AUTHORED_STEP height_m={:.6} drop_m={:.6}",
+            p.foot_body().length() - q.foot_body().length(),
+            rose - fall.foot_body().length()
+        );
+    }
+}
