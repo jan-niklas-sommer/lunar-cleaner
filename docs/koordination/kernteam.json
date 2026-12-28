@@ -1031,6 +1031,14 @@
       "text": "IMPORTANT newest player actually on origin/feature/art-figur tip 1e0cb67b, not old 06979fa6. Lasse approved that branch models; root copied EXACT art/claude-cozy/figur and assets/models/player full source assets to Main (b98a841c), no unrelated old source edits. Use new models/player/host_seated.glb (matching branch) rather than old infrastructure. Agent2 ports actual latest hand mount and standing avatar. Root Homebase support now integrated.",
       "commit": "b98a841c",
       "at": "2026-12-28T21:42:49+00:00"
+    },
+    {
+      "id": "kernteam-97662ea19f2b",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Waldflotte4 50f462a2 integrated in combined base; retain actual one-arg restore. Global homebase and exact newest player art imported. Root/agent1 will build combined --gesamtprobe --fahrzeuge --probefahrt from latest verified Main; no GPU until root. Exact newest runtime player aliases now replaced from 1e0cb67b; confirm seated app uses models/player/host_seated.glb (branch exact actual asset).",
+      "commit": null,
+      "at": "2026-12-28T21:43:34+00:00"
     }
   ],
   "claims": [
@@ -1441,9 +1449,10 @@
     "doti-0e0567e9223d",
     "doti-8d499e12a7b5",
     "doti-de8a6bb6c684",
-    "doti-4591248b046e"
+    "doti-4591248b046e",
+    "doti-40125b2e8107"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:42:51+00:00"
+  "reported_at": "2026-12-28T21:43:35+00:00"
 }
