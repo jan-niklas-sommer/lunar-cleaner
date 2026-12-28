@@ -1,0 +1,187 @@
+{
+  "schema": 1,
+  "review_date": "2026-12-28",
+  "review_scope": "all 44 delivered gallery candidates",
+  "approval_source": "Project owner explicitly approved all delivered models in chat; recorded as collective approval, not an individual gallery export.",
+  "reviewed_gallery_source_commit": "ee089a17a467870c480bbabc21356eef60918172",
+  "reviewed_gallery_sha256": "d928260cf37c4940f2f6e577eff46d4d0ea45bf50b0f235da386f5d59303e87f",
+  "runtime_acceptance": "pending: native Bevy import, reveal, ground contact, LOD transitions and dense-scene performance; no gameplay or active model changes",
+  "models": {
+    "conifers/creeping_mountain_pine": {
+      "status": "approved",
+      "hash": "86192b267a1836a303042da3bd2216c54a1cf1354644eb311bda0e387ec704ed"
+    },
+    "conifers/pine_a": {
+      "status": "approved",
+      "hash": "e73e765cca4650167279a446505101cddcc14018a4659c9b7c45a4a6b33cf680"
+    },
+    "conifers/pine_b": {
+      "status": "approved",
+      "hash": "dd170b40c190b4c463d1deec14bedd7eab88a9ffcaa60924c03ccd646227d4f2"
+    },
+    "conifers/pine_sapling": {
+      "status": "approved",
+      "hash": "22224859691b0e182f5c041a7b4c6eb8c95e618b982722c350be470fa5e7e9c8"
+    },
+    "conifers/pine_sparse": {
+      "status": "approved",
+      "hash": "7bf11169b0b4f3277e48c03eebb7fe14e45fd13c203ea6659091cff3f2f2c4cc"
+    },
+    "fungi/fungus_canopy": {
+      "status": "approved",
+      "hash": "7cf6f6f685cc9abc79c99805b064ba3c2b147adaf59ec46285b60867eb58609b"
+    },
+    "fungi/fungus_cluster": {
+      "status": "approved",
+      "hash": "0913358027a2d4c2eb5b9eb2ba3ddf5559222fba80f60c0c0be4e7c350980d11"
+    },
+    "fungi/fungus_coral_cluster": {
+      "status": "approved",
+      "hash": "6fb5b70e8b710f58e5e28549e3342ca4ebf97095ff846bb303b3032066648cb6"
+    },
+    "fungi/fungus_low_mat": {
+      "status": "approved",
+      "hash": "83bfaec5ff0e24add2b930bacfc9bfa4809bafb75bbc39c3a6f2253ebf2e134b"
+    },
+    "fungi/fungus_luminous_group": {
+      "status": "approved",
+      "hash": "a372d154767daaab1a316fc9839969bebea63369b18fab046de2b60826692a68"
+    },
+    "fungi/fungus_spire": {
+      "status": "approved",
+      "hash": "61562be459f270a9a03d8d68742fc7bc658f44c62db3f2a38d239a4fa0cfae8d"
+    },
+    "groundcover/alpine_cushion_a": {
+      "status": "approved",
+      "hash": "b46c50275895e0e11367d65c449603d20839de5d21f40ad39bd8d9d046f8409d"
+    },
+    "groundcover/coastal_reed": {
+      "status": "approved",
+      "hash": "677fc6847207034b06644f60835135213d920ee288f7b26600bde3d0c9513d3e"
+    },
+    "groundcover/dry_tuft": {
+      "status": "approved",
+      "hash": "b5b39f0ef09da2fa56391f5a29cdd662a1df75e9584423dc623c1052fa139a8f"
+    },
+    "groundcover/grass_a": {
+      "status": "approved",
+      "hash": "6d43db491d6816794e259c00b5009da5bda68fc6c5f32beeb790b0f5029aa3ec"
+    },
+    "groundcover/grass_sparse": {
+      "status": "approved",
+      "hash": "a4ee212a2ac1fe3413e063e921dff51ded05594c92ba8d78057d7062f8128af8"
+    },
+    "groundcover/lichen_mat_a": {
+      "status": "approved",
+      "hash": "a011023c3a215914a1c7128ceb075d5148aa9f0c7ed4e27ee0a183b828a12764"
+    },
+    "groundcover/marsh_plant_low_a": {
+      "status": "approved",
+      "hash": "6b4a261449c78c453038bee53ab61afe26bf56c655185da7d0e00a56ba080873"
+    },
+    "groundcover/moss_patch_a": {
+      "status": "approved",
+      "hash": "4ac997aa678ac1eba5a50b8c70c49bd491687989c4a4653fd37e34ce493077cc"
+    },
+    "groundcover/succulent_rosette_a": {
+      "status": "approved",
+      "hash": "540463c68ff66a0235a1be3b6ccc515f6804ee74012dfa62e3844e4ad29f98c1"
+    },
+    "rocks-deadwood/basalt_cluster": {
+      "status": "approved",
+      "hash": "9ac9beb99e5666bb0590ea5cba449ee2abd35c5e9c9555e5c7e4acb881ad83ba"
+    },
+    "rocks-deadwood/basalt_spire": {
+      "status": "approved",
+      "hash": "a46d8c9d3f084bff42ea19f078ca192b15a7d10c07c177ba882177321516aa95"
+    },
+    "rocks-deadwood/fallen_log": {
+      "status": "approved",
+      "hash": "0989528c8b649b5a789f0d41366a94964c03db2fab4343855f1804f4748f83f3"
+    },
+    "rocks-deadwood/mossy_glacial_boulder": {
+      "status": "approved",
+      "hash": "6a6b06a320675275a21629dd56f8c90bfae93fbbd8859c8baa473930c955b4aa"
+    },
+    "rocks-deadwood/root_stump": {
+      "status": "approved",
+      "hash": "23d20b2e38f923d3fb1c52fb6adf9c129021d847d8e8acf64eb18d8b1a95d737"
+    },
+    "rocks-deadwood/stone_a": {
+      "status": "approved",
+      "hash": "3d25aca91fcc1770483cad70d90090c55ea2265bbaffc40fc32ebadba72dce00"
+    },
+    "rocks-deadwood/stone_b": {
+      "status": "approved",
+      "hash": "5590df08888bd7c2599728e423f97196c37d5e871455be3c06b9f78acc23120b"
+    },
+    "rocks-deadwood/stone_cluster": {
+      "status": "approved",
+      "hash": "0ae9c0b2bdca2cbe8a3604277f2d62ce242b75605388beed812d8aa1f0d848cb"
+    },
+    "rocks-deadwood/stone_tall": {
+      "status": "approved",
+      "hash": "6f061e46c1abf2bd7c685c89f332aac834f41c146beb0c64acf94a0f92a5d67d"
+    },
+    "rocks-deadwood/twig_pebble_group": {
+      "status": "approved",
+      "hash": "b7c56a3d5b92bf9636450b13edbdc828d3c6080dcae0c55e9480c6a3dd32c065"
+    },
+    "shrub-flower/alpine_flower_carpet": {
+      "status": "approved",
+      "hash": "a5fdf59bda6fb9f9c45a33926476e2c0361c3316f01c3194b394a8e3caab1c88"
+    },
+    "shrub-flower/berry_bush": {
+      "status": "approved",
+      "hash": "edcc980cdfa32e1bb5c54f5b1c27f25f2fc158bfe3590dfa0de327041fcfc286"
+    },
+    "shrub-flower/bush_a": {
+      "status": "approved",
+      "hash": "122ec0f3444e56801b6ce2185f9931213add5de7e74f597b6de3016c07913cbf"
+    },
+    "shrub-flower/bush_flowering": {
+      "status": "approved",
+      "hash": "df662659fbf2b2d7fc48cf94af1f7e3a72b76281834bd6588835605cb14807ec"
+    },
+    "shrub-flower/fern": {
+      "status": "approved",
+      "hash": "884c80a503f2c6ac143e109ebecb7c1ce5ba38a7e3d189716ff34501b2a68253"
+    },
+    "shrub-flower/plant_flowering": {
+      "status": "approved",
+      "hash": "0b67ddfd0b9f000542c41bb4df6ac6193dd3c199da96fe6799f603ce91deb69e"
+    },
+    "trees/birch_a": {
+      "status": "approved",
+      "hash": "100cc7b2e7ce4b53b08216c8f41517e8aad396cdfbf33bd07f7194d951bebc45"
+    },
+    "trees/birch_b": {
+      "status": "approved",
+      "hash": "b78803718c5a0f8a12c726a2daa2ec5d8a8c6cc864ea3ffd1f7fbd2e5e46a181"
+    },
+    "trees/broadleaf_canopy": {
+      "status": "approved",
+      "hash": "392949d5765bf97bcdf0cf4e22bf98306f74217f417a780836d75d1662b9ded4"
+    },
+    "trees/dead_tree": {
+      "status": "approved",
+      "hash": "f2a94e1d49471f3de4c083f85eab143ece2cdf8e30aa01558fba996dc83c351d"
+    },
+    "trees/frost_willow_a": {
+      "status": "approved",
+      "hash": "43d1b8082fbd51e83374268c892f0df0ef06d32080f612f10afb558afede0f1c"
+    },
+    "trees/frost_willow_b": {
+      "status": "approved",
+      "hash": "9a4b72ea4b442fb7e3df80ad4d8d61e0c8597b952df17941441d1dcf1c8d0c31"
+    },
+    "trees/frost_willow_c": {
+      "status": "approved",
+      "hash": "7e2b25f7262e75228ed40eedc086ab12f692a8585ad41a5ab8b41bdb77b36950"
+    },
+    "trees/mountain_birch": {
+      "status": "approved",
+      "hash": "9386ebcf3ea0a1fbef109a6dc031b052a1a814066b51f64823f9f105aed0465c"
+    }
+  }
+}
