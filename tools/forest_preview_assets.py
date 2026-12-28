@@ -26,6 +26,15 @@ MAP_ICONS = {
     f"assets/studio/cozy/icons/status/raster/{name}.png"
     for name in ("nav-map-48", "nav-homebase-48", "ice-snow-48")
 }
+# Existing approved 48px HUD icon semantics used by the native FieldHudPlugin.
+HUD_EQUIPMENT_ICONS = {
+    f"assets/studio/cozy/icons/equipment/raster/{name}-48.png"
+    for name in ("atem", "feuerstock", "feuerzeug", "sturmfeuerzeug", "bunsenbrenner",
+                 "unkrautbrenner", "doppel_unkrautbrenner", "flammenwerfer",
+                 "grosser_flammenwerfer", "lava_gun", "lavawerfer", "plasmapistole",
+                 "plasmagewehr", "plasmawerfer", "cessna", "g_klasse", "hovercraft",
+                 "raumschiff", "unimog")
+}
 # E263 uses the original named grip and emitter nodes, even on Low.
 TOOL_MODELS = {
     f"assets/models/e226/{tool}_lod0.glb" for tool in (
@@ -35,12 +44,27 @@ TOOL_MODELS = {
         "plasmapistole", "plasmagewehr", "plasmawerfer",
     )
 }
+# Actual latest separated winter figures. The canonical runtime aliases stay
+# under assets/models/player, with the exact relative material dependencies.
+PLAYER_MODELS = {
+    f"assets/models/player/{name}{lod}.glb"
+    for name in ("host", "guest", "host_seated", "guest_seated")
+    for lod in ("", "_lod1", "_lod2")
+} | {
+    f"assets/models/player/{name}.glb"
+    for name in ("hand_l", "hand_r", "hand_l_gast", "hand_r_gast")
+}
+PLAYER_TEXTURES = {
+    f"assets/models/player/texturen/{name}_{channel}.png"
+    for name in ("gewebe", "leder", "metall", "stoff")
+    for channel in ("basecolor", "normal", "orm")
+}
 TOOL_ASSETS = TOOL_MODELS | {
     "assets/models/player/hand_l.glb", "assets/models/player/hand_r.glb",
     "assets/tool_vfx/frames.png", "assets/tool_vfx/paint.wesl",
 }
 EXTRA_ROOTS = (
-    *sorted(TOOL_ASSETS | MAP_ICONS),
+    *sorted(TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | PLAYER_MODELS | PLAYER_TEXTURES),
     "assets/balancing.toml",
     "assets/audio/tools/",
     "assets/fonts/",
@@ -51,7 +75,7 @@ EXTRA_ROOTS = (
     "assets/studio/cozy/hud/",
     "assets/forest_preview/",
 )
-EXTRA_FILES = TOOL_ASSETS | MAP_ICONS | {
+EXTRA_FILES = TOOL_ASSETS | MAP_ICONS | HUD_EQUIPMENT_ICONS | PLAYER_MODELS | PLAYER_TEXTURES | {
     "assets/balancing.toml",
     "assets/audio/tools/atem.wav",
     "assets/audio/tools/ice_hiss.wav",
@@ -185,9 +209,11 @@ def glb_dependencies(blob, source):
         if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment or path.startswith("/") or "\\" in path:
             raise ValueError(f"Non-local GLB dependency: {source}: {uri}")
         dep = posixpath.normpath(posixpath.join(posixpath.dirname(source), path))
-        prefix = next((root for root in ROOTS if source.startswith(root)), None)
+        prefix = next((root for root in (*ROOTS, "assets/models/player/") if source.startswith(root)), None)
         if prefix is None or not dep.startswith(prefix):
             raise ValueError(f"GLB dependency escapes the art source root: {source}: {uri}")
+        if source in PLAYER_MODELS and dep not in PLAYER_TEXTURES:
+            raise ValueError(f"Unexpected latest player material dependency: {source}: {uri}")
         # Prove the same URI resolves under the staged asset root as in source.
         resolved = posixpath.normpath(posixpath.join(posixpath.dirname(runtime_path(source)), path))
         if resolved != runtime_path(dep):

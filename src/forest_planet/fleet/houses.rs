@@ -150,7 +150,7 @@ impl Scene<'_, '_, '_> {
         &self,
         play: &GlobePlay,
         p: &VehicleProfile,
-        tracker: &Tracker,
+        tracker: &mut Tracker,
         head: Mount,
         shot: Shot,
     ) -> Option<DVec3> {
@@ -170,7 +170,7 @@ impl Scene<'_, '_, '_> {
         &self,
         play: &GlobePlay,
         p: &VehicleProfile,
-        tracker: &Tracker,
+        tracker: &mut Tracker,
         head: Mount,
         shot: Shot,
         sources: impl Iterator<Item = (DecorId, Entity, Entity)>,
@@ -260,8 +260,12 @@ impl Scene<'_, '_, '_> {
             }
         }
         candidates.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+        // Resume past a blocked cluster on the next scan. A chimney, tree
+        // or ridge can occlude all early samples of the highest roof.
+        let start = std::mem::take(&mut tracker.house_cursor);
+        let start = if start < candidates.len() { start } else { 0 };
         let mut tested = Vec::<DVec3>::new();
-        for (_, q) in candidates {
+        for (index, (_, q)) in candidates.into_iter().enumerate().skip(start) {
             if tested
                 .iter()
                 .any(|a| a.distance_squared(q) < p.front_y_m.powi(2))
@@ -269,6 +273,7 @@ impl Scene<'_, '_, '_> {
                 continue;
             }
             if tested.len() == 5 {
+                tracker.house_cursor = index;
                 break;
             }
             tested.push(q);
@@ -558,3 +563,7 @@ fn dispatch(world: &mut World, contacts: &mut SystemState<SceneContactQuery>) {
         });
     });
 }
+
+#[cfg(test)]
+#[path = "houses_test.rs"]
+mod tests;

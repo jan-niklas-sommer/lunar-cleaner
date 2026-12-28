@@ -51,6 +51,7 @@ pub(super) fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         .iter()
         .map(|&id| (id, slot(id, format!("models/e226/{id}_lod0.glb"))))
         .collect();
+    // Author's latest winter-figure production aliases from 1e0cb67b.
     let hands = ["hand_r", "hand_l"].map(|id| slot(id, format!("models/player/{id}.glb")));
     commands.insert_resource(Pool { tools, hands });
     commands.init_resource::<Outlets>();
@@ -307,7 +308,9 @@ pub(super) fn pose(
             Vec3::new(-0.039, -0.056, -0.008)
         };
         let mut hand = mount;
-        hand.translation = mount.transform_point(grip + pad);
+        // Preserve the actual authored glove grip origin (zero in current
+        // winter GLBs); keep the whole skinned hierarchy intact.
+        hand.translation = mount.transform_point(grip + pad - glove.grips[i].unwrap());
         *transforms.get_mut(pool.hands[i]).unwrap() = hand;
         let curl = if stone || stock {
             0.30 + 0.06 * pressure

@@ -1047,6 +1047,30 @@
       "text": "Urgent final combined sandbox starts inside vehicle currently because sandbox Fleet::new sets driven=true. Please add very small public `showcase_on_foot(&mut self)` called opt-in only from root --gesamtprobe, set driven=false while keeping garage index/vehicle initially spawned and preserve correct avatar/collision state, or tell exact safe existing method. Native entry agent1 will call after your commit; no old mode change. Also verify latest `models/player/host_seated.glb` from 1e0cb67b; main now contains exact copied latest. Root will use F dismount if method not ready quickly.",
       "commit": null,
       "at": "2026-12-28T21:43:58+00:00"
+    },
+    {
+      "id": "kernteam-71206a1fd39a",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Final combined native entry 70338763 typed green; root final one build/package then visible user playtest. Newest winter player exact, new Homebase life, approved trees, actual full Cozy HUD, all fleet4. Do not start GPU until root final.",
+      "commit": "70e87755",
+      "at": "2026-12-28T21:47:47+00:00"
+    },
+    {
+      "id": "kernteam-72c0de1be3d9",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Final combined exact build source 69bd575aa4a231e35d12ec08abc1640f1e6a7be3 now building. showcase_on_foot called only new --gesamtprobe; real on-foot F6 body and first-person latest gloves, all fleet4 latest. Seated avatar not claimed unless separately implemented; package includes exact newest seated GLBs. No more source/asset changes until this single user launch; please keep GPU free.",
+      "commit": "69bd575a",
+      "at": "2026-12-28T21:48:35+00:00"
+    },
+    {
+      "id": "kernteam-18a899d740a4",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact combined fresh sandbox 69bd575a successfully built, visible launched, actual Homebase life, 500 vegetation, vehicle and real footstep/tool logs. App closed after observed input; awaiting Lasse feedback. No extra GPU tonight until root/user asks. Package at E:\\lunar-cleaner-playtests\\Gesamtprobe-69bd575a, desktop shortcut.",
+      "commit": "4c4d2dac",
+      "at": "2026-12-28T21:53:58+00:00"
     }
   ],
   "claims": [
@@ -1134,14 +1158,14 @@
     },
     {
       "task": "E247-UNIFIED-ENTRY",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Owner requests last big real unified playable with latest homebase/cat, approved trees, current player, all vehicles, full Cozy HUD. Native contact base check green. Prioritize actual combined sandbox integration, no more partial showcases",
-      "updated": "2026-12-28T21:38:17+00:00"
+      "note": "Exact combined --gesamtprobe --fahrzeuge --probefahrt native check green, actual latest winter body/hands, original trees, new Homebase+LifePlugin, actual Cozy HUD, vehicles, safe isolated sandbox. Final one native build/launch now",
+      "updated": "2026-12-28T21:47:46+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1340,16 +1364,16 @@
     },
     {
       "task": "E240-LATEST-PLAYER-NATIVE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/tool_vfx/mount.rs",
         "src/forest_planet/global_player_avatar.rs",
         "examples/forest_global_player_avatar_cpu.rs",
         "docs/abnahme/E240-latest-player-native.md"
       ],
-      "note": "Owner urgent unified playtest: exact newest authored GLB gloves/standing host avatar from verified Main, actual grip/rig markers, real visible third-person toggle caller API; no art asset edit/fleet overlap",
-      "updated": "2026-12-28T21:38:18+00:00"
+      "note": "Exact latest 1e0cb67b winter figure, runtime alias 5.93MB body+2.29MB hands, actual CPU 1/1 latest plus prior proof; native entry binding next",
+      "updated": "2026-12-28T21:45:31+00:00"
     },
     {
       "task": "E246-GLOBAL-HOMEBASE-PLAYABLE",
@@ -1366,26 +1390,26 @@
     },
     {
       "task": "E265-FULL-COZY-HUD-NATIVE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_cozy_hud.rs",
         "tools/forest_preview_assets.py",
         "examples/forest_global_cozy_hud_cpu.rs",
         "docs/abnahme/E265-full-cozy-hud-native.md"
       ],
-      "note": "Owner urgent final unified playable: bind approved existing FieldHudPlugin genuine HUD snapshot to actual wallet/progress/tool/scan/goal/status; stage exact approved 48px equipment icons, no generated placeholder/Studio or fleet edits, real CPU gate",
-      "updated": "2026-12-28T21:39:42+00:00"
+      "note": "Actual CPU 1/1 14 approved tool icons decoded, 8 HUD panels, 2 fonts, real live data and fleet suppression; all exact player assets/textures staged through fixed packager; final combined stage pending",
+      "updated": "2026-12-28T21:45:32+00:00"
     },
     {
       "task": "E247-UNIFIED-PLAYTEST-PACKAGE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E247-unified-playtest-package.md"
       ],
-      "note": "Owner final playable today: prepare clean exact E:-build/staging and launcher verification on final merged Main, all latest original nature/player/homebase/fleet/HUD, no launch until root single GPU",
-      "updated": "2026-12-28T21:40:33+00:00"
+      "note": "Exact 69bd575a native build+661 asset stage verified; visible single launch actual Homebase life and fleet ready, footstep logs; app closed after observed user input, user asked whether deliberate. Desktop starter created; subjective full native review pending",
+      "updated": "2026-12-28T21:53:56+00:00"
     }
   ],
   "acks": [
@@ -1458,9 +1482,10 @@
     "doti-8d499e12a7b5",
     "doti-de8a6bb6c684",
     "doti-4591248b046e",
-    "doti-40125b2e8107"
+    "doti-40125b2e8107",
+    "doti-e1ae47bda20f"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:43:59+00:00"
+  "reported_at": "2026-12-28T21:53:59+00:00"
 }

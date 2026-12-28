@@ -6,6 +6,14 @@
 mod fleet;
 #[path = "../src/forest_planet/fleet_profiles.rs"]
 mod fleet_profiles;
+#[path = "../src/forest_planet/homebase_life.rs"]
+mod homebase_life;
+#[path = "../src/forest_planet/global_player_avatar.rs"]
+mod global_player_avatar;
+#[path = "../src/studio/cozy_hud/mod.rs"]
+mod cozy_hud;
+#[path = "../src/forest_planet/global_cozy_hud.rs"]
+mod global_cozy_hud;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
 mod global_building_frost_deform;
 #[path = "../src/forest_planet/global_decor_bridge.rs"]
@@ -72,10 +80,10 @@ mod preview_streaming_mesh;
 mod preview_world_placements;
 #[path = "../src/forest_planet/preview_world_support.rs"]
 mod preview_world_support;
-#[cfg(test)]
+#[path = "../src/forest_planet/preview_story.rs"]
+mod preview_story;
 #[path = "../src/forest_planet/progression.rs"]
 mod progression;
-#[cfg(test)]
 #[path = "../src/forest_planet/receipt_regions.rs"]
 mod receipt_regions;
 #[path = "../src/forest_planet/streaming.rs"]
@@ -397,6 +405,17 @@ struct GlobalCamera;
 #[derive(Component)]
 struct GlobalHud;
 #[derive(Component)]
+struct GlobalHudPanel;
+#[derive(Resource, Default)]
+struct CompletePreview {
+    third_person: bool,
+    fleet_owns_input: bool,
+}
+#[derive(Resource)]
+struct CompleteHomebase(preview_world_support::GlobalHomebase);
+#[derive(Component)]
+struct CompleteHomebaseRoot;
+#[derive(Component)]
 struct BodyPose {
     origin: DVec3,
     x: DVec3,
@@ -494,32 +513,43 @@ fn main() -> AppExit {
     );
     let native_decor = proof.is_none();
     let mut app = App::new();
-    let vehicles =
-        std::env::args().any(|a| a == "--fahrzeuge") && proof.is_none() && game_proof.is_none();
+    let complete = std::env::args().any(|a| a == "--gesamtprobe")
+        && proof.is_none() && game_proof.is_none();
+    let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
+        && proof.is_none() && game_proof.is_none();
+    let mut initial_support = WorldSupport::default();
+    let mut initial_heading = tangent(home.direction, start);
+    if complete {
+        let base = preview_world_support::GlobalHomebase::place(&layout, &terrain, start)
+            .expect("authored complete sandbox homebase placement");
+        initial_heading = tangent(base.frame.origin.normalize(), start);
+        initial_support.install_homebase(&terrain, &base)
+            .expect("authored complete sandbox homebase support");
+        app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
+    }
     if proof.is_none() {
         let runtime = GlobalGameplayRuntime::new(
             &terrain,
-            &WorldSupport::default(),
+            &initial_support,
             start,
-            tangent(home.direction, start),
+            initial_heading,
             -0.07,
             movement_settings(),
             SNOW_M,
         )
         .expect("actual dry globe spawn");
-        let sandbox = std::env::var("FOREST_SANDBOX").as_deref() == Ok("1")
+        let sandbox = complete || std::env::var("FOREST_SANDBOX").as_deref() == Ok("1")
             || vehicles && std::env::args().any(|a| a == "--probefahrt");
         let asset_root = PathBuf::from(&root);
         let economy = ForestEconomy::load(&asset_root, sandbox).expect("forest balancing");
         let resolution = if vehicles {
             let profiles = fleet_profiles::FleetProfiles::load(&asset_root).expect("Waldflotte");
             let resolution = profiles.face_resolution;
-            app.insert_resource(fleet::Fleet::new(
-                profiles,
-                start,
-                tangent(endpoint, start),
-                sandbox,
-            ));
+            let mut fleet = fleet::Fleet::new(
+                profiles, start, tangent(endpoint, start), sandbox,
+            );
+            if complete { fleet.showcase_on_foot(); }
+            app.insert_resource(fleet);
             resolution
         } else {
             FINE_FACE_RESOLUTION
@@ -595,7 +625,7 @@ fn main() -> AppExit {
     app.insert_resource(WorldView {
         terrain,
         layout,
-        support: WorldSupport::default(),
+        support: initial_support,
         center: None,
         entities: Vec::new(),
         villages: Vec::new(),
@@ -603,7 +633,7 @@ fn main() -> AppExit {
     })
     .insert_resource(Pilot {
         dir: start,
-        heading: tangent(home.direction, start),
+        heading: initial_heading,
         pitch: -0.07,
         captured: false,
         frame,
@@ -631,7 +661,9 @@ fn main() -> AppExit {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: if vehicles {
+                    title: if complete {
+                        "Eisplanet – Waldplanet / Gesamtprobe".into()
+                    } else if vehicles {
                         "Eisplanet   ·   Waldflotte".into()
                     } else {
                         "Eisplanet – Waldplanet / Kugel-Streamingprobe (E244)".into()
@@ -693,6 +725,16 @@ fn main() -> AppExit {
     if vehicles {
         fleet::Fleet::install(&mut app);
     }
+    if complete {
+        // Fleet installs Lunex already. The actual field HUD uses that same UI
+        // tree plugin; no second UI engine or independent gameplay values.
+        app.add_plugins((homebase_life::HomebaseLifePlugin, cozy_hud::FieldHudPlugin))
+            .init_resource::<global_player_avatar::GlobalPlayerAvatar>()
+            .add_systems(Startup, setup_complete_homebase)
+            .add_systems(Update, complete_hud.after(globe_hud))
+            .add_systems(Update, (rebase_complete_homebase, complete_avatar).chain()
+                .after(native_foot_dispatch).before(GlobalStreamingRenderSet));
+    }
     if let Some(play) = app.world().get_resource::<GlobePlay>() {
         let asset_root = play.root.clone();
         app.add_plugins(global_tool_presentation::ToolPresentation(asset_root))
@@ -706,12 +748,48 @@ fn main() -> AppExit {
     }
     app.run()
 }
+fn setup_complete_homebase(
+    mut commands: Commands,
+    assets: Res<AssetServer>,
+    pilot: Res<Pilot>,
+    home: Res<CompleteHomebase>,
+) {
+    let f = home.0.frame;
+    let pose = BodyPose { origin:f.origin, x:f.right, y:f.up, z:f.back, scale:Vec3::ONE };
+    commands.spawn((Name::new("Tatsächliche Homebase"), CompleteHomebaseRoot,
+        SolidSceneRoot, pose.transform(pilot.frame), pose,
+        scene(&assets, preview_world_support::HOMEBASE_MODEL_PATH.to_string())));
+}
+fn rebase_complete_homebase(pilot: Res<Pilot>, mut root: Query<(&BodyPose, &mut Transform), With<CompleteHomebaseRoot>>) {
+    for (pose, mut transform) in &mut root {
+        *transform = pose.transform(pilot.frame);
+    }
+}
+fn complete_avatar(world: &mut World) {
+    let (third, fleet) = {let p=world.resource::<CompletePreview>();(p.third_person,p.fleet_owns_input)};
+    let (foot, heading, frame, up) = {
+        let p=world.resource::<GlobePlay>(); let pilot=world.resource::<Pilot>();
+        let m=p.runtime.movement(); (m.foot_body(), m.heading(), pilot.frame, m.direction())
+    };
+    world.resource_scope(|world, mut avatar: Mut<global_player_avatar::GlobalPlayerAvatar>| {
+        if let Err(e)=avatar.sync(world,frame,foot,heading,third,fleet) {eprintln!("E247_COMPLETE_AVATAR {e}");}
+    });
+    if third && !fleet {
+        let target=foot+up*1.35;
+        let eye=target-heading*3.0+up*0.9;
+        let tr=Transform::from_translation(frame.body_to_local(eye).as_vec3())
+            .looking_at(frame.body_to_local(target).as_vec3(),frame.vector_to_local(up).as_vec3());
+        let mut cameras=world.query_filtered::<&mut Transform, With<GlobalCamera>>();
+        if let Ok(mut camera)=cameras.single_mut(world){*camera=tr;}
+    }
+}
 fn setup(
     mut commands: Commands,
     world: Res<WorldView>,
     pilot: Res<Pilot>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     assets: Res<AssetServer>,
+    complete: Option<Res<CompletePreview>>,
 ) {
     // The streamer accepts a standard handle. GlobeMaterials installs the
     // shared extended material before extraction of every new earth mesh.
@@ -762,6 +840,8 @@ fn setup(
                 ..default()
             },
             BackgroundColor(Color::srgb(0.99, 0.93, 0.76)),
+            GlobalHudPanel,
+            if complete.is_some() { Visibility::Hidden } else { Visibility::Inherited },
         ))
         .with_children(|p| {
             p.spawn((
@@ -1112,9 +1192,17 @@ fn native_decor_tick(world: &mut World) {
         prepare_native_decor(world);
         let tick=tick?;
         mirror_native_support(&mut view,world.resource::<GlobalDecorBridge>())?;
+        if let Some(base) = world.get_resource::<CompleteHomebase>() {
+            let terrain = view.terrain.clone();
+            view.support.install_homebase(&terrain, &base.0)?;
+        }
         install_native_road_patch(world,&view,frame)?;
         let ready=world.resource::<GlobalDecorBridge>().local_ready_current(world,observer,frame,reach);
-        view.center=ready.then_some(observer);
+        let home_ready = if world.contains_resource::<CompleteHomebase>() {
+            let mut query = world.query_filtered::<&bevy::world_serialization::WorldInstance, With<CompleteHomebaseRoot>>();
+            query.iter(world).any(|i| world.resource::<bevy::world_serialization::WorldInstanceSpawner>().instance_is_ready(**i))
+        } else { true };
+        view.center=(ready && home_ready).then_some(observer);
         if !tick.delta.is_empty(){
             println!("E244_NATIVE_DECOR villages={} homes_and_outbuildings={} vegetation={} roads={} source_cells={} stable_roots={}",view.villages.len(),view.support.buildings().count(),world.resource::<GlobalDecorBridge>().decor().residents().filter(|r|matches!(r.id(),global_decor_stream::DecorId::Vegetation(_))).count(),world.resource::<GlobalDecorBridge>().decor().roads().count(),world.resource::<NativeDecorRoad>().source_cells, tick.resident_roots);
         }
@@ -1160,6 +1248,7 @@ fn pilot_control(
     mut fleet: Option<ResMut<fleet::Fleet>>,
     pads: Query<&Gamepad>,
     window: Single<&Window, With<PrimaryWindow>>,
+    mut complete: Option<ResMut<CompletePreview>>,
 ) {
     if let Some(mut play) = gameplay {
         play.foot_tool = None;
@@ -1167,6 +1256,9 @@ fn pilot_control(
         play.foot_held = false;
         play.foot_receipt = None;
         play.queued_foot = None;
+        if let Some(preview) = complete.as_deref_mut() {
+            preview.fleet_owns_input = false;
+        }
         if let Some(f) = fleet.as_deref_mut()
             && f.control(
                 &mut play,
@@ -1183,6 +1275,9 @@ fn pilot_control(
                 window.focused,
             )
         {
+            if let Some(preview) = complete.as_deref_mut() {
+                preview.fleet_owns_input = true;
+            }
             play.valid_contact = false;
             let index = play.economy.selected_index();
             let interval = play.economy.selected().pulse_s;
@@ -1191,6 +1286,11 @@ fn pilot_control(
             return;
         }
         if game_proof.is_none() {
+            if let Some(preview) = complete.as_deref_mut() {
+                if keys.just_pressed(KeyCode::F6) && !play.shop && window.focused {
+                    preview.third_person = !preview.third_person;
+                }
+            }
             if mouse.just_pressed(MouseButton::Left) && !play.shop {
                 pilot.captured = true;
                 cursor.visible = false;
@@ -1275,6 +1375,11 @@ fn pilot_control(
             }
         }
         let object_scene_current = play.object_scene_frame == Some(pilot.frame);
+        // The chase camera has a different ray: don't pretend it is the real
+        // first-person tool aim. F6 returns to genuine contact/heat controls.
+        if complete.as_deref().is_some_and(|p| p.third_person) {
+            input.heat_held = false;
+        }
         input.heat_held &=
             play.snow_ready && object_scene_current && !play.fatal_visual && window.focused;
         play.foot_controls = input.controls_enabled
@@ -1857,10 +1962,11 @@ fn globe_tool_view(
     pilot: Res<Pilot>,
     mut tracking: ResMut<GlobalToolFrame>,
     mut view: ResMut<ToolView>,
+    complete: Option<Res<CompletePreview>>,
 ) {
     // Missing frame data (driving, blocked readiness) must hide the held tool,
     // rather than keep a stale world-space endpoint or activation.
-    let input = play.foot_tool.unwrap_or_else(|| {
+    let mut input = play.foot_tool.unwrap_or_else(|| {
         let p = play.runtime.camera();
         ToolFrameInput {
             frame: pilot.frame,
@@ -1878,6 +1984,12 @@ fn globe_tool_view(
             contact: ToolContact::Unavailable,
         }
     });
+    if complete.as_deref().is_some_and(|p| p.third_person || p.fleet_owns_input) {
+        input.driving = true;
+        input.controls_enabled = false;
+        input.held = false;
+        input.fresh_pulse = false;
+    }
     let _ =
         global_tool_presentation::submit_tool_view(&mut tracking, &mut view, &play.economy, input);
 }
@@ -2258,6 +2370,7 @@ fn setup_globe_gameplay(
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut clips: ResMut<Assets<pcm::PcmClip>>,
     mut play: ResMut<GlobePlay>,
+    complete_preview: Option<Res<CompletePreview>>,
 ) {
     commands.insert_resource(GlobeSnow {
         material: materials.add(StandardMaterial {
@@ -2283,6 +2396,7 @@ fn setup_globe_gameplay(
             play.status = format!("Audio: {e}");
         }
     }
+    if complete_preview.is_some() { return; }
     let mut cross = Node::default();
     cross.position_type = PositionType::Absolute;
     cross.left = percent(50.);
@@ -2671,6 +2785,47 @@ fn globe_audio(
     );
 }
 
+fn complete_hud(
+    play: Res<GlobePlay>,
+    world: Res<WorldView>,
+    pilot: Res<Pilot>,
+    preview: Res<CompletePreview>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut hud: ResMut<cozy_hud::HudSnapshot>,
+    mut viewport: ResMut<cozy_hud::HudViewport>,
+    mut legacy: Single<&mut Visibility, With<GlobalHudPanel>>,
+) {
+    viewport.0 = Vec2::new(window.width(), window.height());
+    // The existing real tool shop is text driven; retain it when explicitly
+    // opened rather than removing the purchase UI or overlaying two HUDs.
+    **legacy = if play.shop { Visibility::Inherited } else { Visibility::Hidden };
+    let scan_direction = play.foot_tool.and_then(|t| match t.contact {
+        ToolContact::Ground { contact, .. } => Some(contact.direction), _ => None,
+    });
+    *hud = global_cozy_hud::snapshot(global_cozy_hud::GlobalHudRead {
+        active: !play.shop,
+        vehicle_mode: preview.fleet_owns_input,
+        economy: Some(&play.economy),
+        selected_tool: Some(play.economy.selected()),
+        story: None, // no fake story owner in this sandbox
+        surface: Some(&play.frost),
+        layout: &world.layout,
+        direction: pilot.dir,
+        scan_direction,
+        reticle: pilot.captured && !preview.third_person && !preview.fleet_owns_input,
+        reduced_motion: false,
+        notice: if !play.status.is_empty() {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            play.status.hash(&mut h);
+            Some(cozy_hud::NoticeView { id: h.finish(), text: play.status.clone() })
+        } else if !preview.fleet_owns_input {
+            Some(cozy_hud::NoticeView { id: if preview.third_person { 2 } else { 1 },
+                text: if preview.third_person { "F6: Ego-Ansicht und Auftauen".into() }
+                else { "F6: Spielfigur • B: Werkzeuge • G: Fahrzeuge".into() } })
+        } else { None },
+    });
+}
 fn globe_hud(
     world: Res<WorldView>,
     pilot: Res<Pilot>,
