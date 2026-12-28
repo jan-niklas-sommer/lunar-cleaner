@@ -946,10 +946,11 @@
         "tickets/E262.md",
         "tickets/E263.md",
         "tools/forest_preview_assets.py",
-        "tools/forest_preview_audio_probe.py"
+        "tools/forest_preview_audio_probe.py",
+        "src/forest_planet/preview_audio.rs"
       ],
-      "note": "E263 lokaler VFX-Anschluss. Korrigiere Cue-Prüfung für bestehende E247-Schritte und native Zündsequenz. Kein Zugriff auf den globalen Einstieg.",
-      "updated": "2026-12-28T17:55:00+00:00"
+      "note": "E263 lokaler VFX-Anschluss mit Audiokorrektur für bei 30 Hz ausfallenden bestätigten Feuerstockschlag. Kein globaler Einstieg.",
+      "updated": "2026-12-28T18:06:52+00:00"
     },
     {
       "task": "E258-SPHERE",
@@ -1014,5 +1015,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-28T18:04:21+00:00"
+  "reported_at": "2026-12-28T18:06:52+00:00"
 }
