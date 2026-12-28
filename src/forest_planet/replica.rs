@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
-use super::thaw::{FrostSnapshot, FrostSurface, FrostTileState, ThawDelta};
+use super::thaw::{BeforeTiles, FrostSnapshot, FrostSurface, FrostTileState, ThawDelta};
 
 pub const REPLICA_VERSION: u16 = 1;
 const MAX_PEERS: usize = 64;
@@ -199,7 +199,29 @@ impl FrostHost {
         self.area_m2
     }
 
+    /// Legacy authority operation: no before-witness allocation or clone. The
+    /// compile-time branch uses FrostSurface's original no-witness path.
     pub fn apply(&mut self, command: AuthorizedThaw) -> Result<HostResult, ReplicaError> {
+        self.apply_inner::<false>(command).map(|(result, _)| result)
+    }
+
+    /// Opt-in host-only pre-change witness for the synchronous story/region
+    /// observer. Every newly accepted command returns Some, even a zero-area
+    /// operation (empty witness). Duplicate/replay returns None; rejected
+    /// commands return Err. Neither wire packets nor history/snapshots contain
+    /// this witness. The caller must consume it with the corresponding accepted
+    /// delta/receipt and current surface before applying another command.
+    pub fn apply_with_before(
+        &mut self,
+        command: AuthorizedThaw,
+    ) -> Result<(HostResult, Option<BeforeTiles>), ReplicaError> {
+        self.apply_inner::<true>(command)
+    }
+
+    fn apply_inner<const WITNESS: bool>(
+        &mut self,
+        command: AuthorizedThaw,
+    ) -> Result<(HostResult, Option<BeforeTiles>), ReplicaError> {
         if command.world != self.world {
             return Err(ReplicaError::ForeignWorld);
         }
@@ -212,9 +234,12 @@ impl FrostHost {
             return Err(ReplicaError::InvalidCommand);
         }
         if id.sequence <= frontier.sequence {
-            return Ok(HostResult::Duplicate {
-                accepted_through: frontier.sequence,
-            });
+            return Ok((
+                HostResult::Duplicate {
+                    accepted_through: frontier.sequence,
+                },
+                None,
+            ));
         }
         let expected = frontier
             .sequence
@@ -240,10 +265,23 @@ impl FrostHost {
             return Err(ReplicaError::InvalidCommand);
         }
         // Thaw validates all geometry/work caps before changing any tile.
-        let frost = self
-            .surface
-            .apply_budgeted_disc(command.center, command.radius_m, command.budget_m2)
-            .map_err(ReplicaError::Malformed)?;
+        let (frost, before) = if WITNESS {
+            let (delta, before) = self
+                .surface
+                .apply_budgeted_disc_with_before(
+                    command.center,
+                    command.radius_m,
+                    command.budget_m2,
+                )
+                .map_err(ReplicaError::Malformed)?;
+            (delta, Some(before))
+        } else {
+            let delta = self
+                .surface
+                .apply_budgeted_disc(command.center, command.radius_m, command.budget_m2)
+                .map_err(ReplicaError::Malformed)?;
+            (delta, None)
+        };
         let new_area = frost.newly_thawed_m2;
         self.sequence = sequence;
         self.area_m2 += new_area;
@@ -263,7 +301,7 @@ impl FrostHost {
             id,
             area_m2: new_area,
         });
-        Ok(HostResult::Accepted { delta, receipt })
+        Ok((HostResult::Accepted { delta, receipt }, before))
     }
 
     fn remember(&mut self, packet: Arc<ReplicaDelta>) {
@@ -530,6 +568,193 @@ mod tests {
             panic!("expected accepted command")
         };
         (delta, receipt.map_or(0., AreaReceipt::into_area_m2))
+    }
+
+    #[test]
+    fn exact_before_overlap_preserves_normal_wire_geometry_and_receipts() {
+        use super::super::thaw::{FULL_FROST, FrostCell};
+        let mut plain = host();
+        let mut witnessed = host();
+        let mut guest = FrostGuest::join(plain.snapshot()).unwrap();
+        let first = command(1, 1, DVec3::X);
+        // 6 cm shifted actual overlapping cap; exercise genuine old mixed
+        // scalar values rather than merely an untouched fresh tile.
+        let second = command(2, 1, (DVec3::X + DVec3::Z * (0.06 / 2000.)).normalize());
+        let mut total = 0.;
+        let mut observed_old_frost = false;
+        for (index, input) in [first, second].into_iter().enumerate() {
+            let initial = FrostSurface::from_snapshot(witnessed.surface().snapshot()).unwrap();
+            let (plain_delta, plain_area) = accepted(&mut plain, input);
+            let (result, before) = witnessed.apply_with_before(input).unwrap();
+            let before = before.expect("every accepted command has a witness");
+            let HostResult::Accepted {
+                delta,
+                receipt: Some(receipt),
+            } = result
+            else {
+                panic!("expected a real accepted positive receipt");
+            };
+            assert_eq!(receipt.into_area_m2().to_bits(), plain_area.to_bits());
+            assert_eq!(*delta, *plain_delta);
+            // Wire serialization and history remain exactly the old payload.
+            assert_eq!(
+                postcard::to_stdvec(&*delta).unwrap(),
+                postcard::to_stdvec(&*plain_delta).unwrap()
+            );
+            assert_eq!(
+                postcard::to_stdvec(&witnessed.snapshot()).unwrap(),
+                postcard::to_stdvec(&plain.snapshot()).unwrap()
+            );
+            assert_eq!(before.len(), delta.frost.changed_tiles.len());
+            let edge = witnessed.surface().tile_edge();
+            let mut changed = 0;
+            for tile in &delta.frost.changed_tiles {
+                for y in 0..edge {
+                    for x in 0..edge {
+                        let cell = FrostCell {
+                            face: tile.key.face,
+                            x: tile.key.x * edge + x,
+                            y: tile.key.y * edge + y,
+                        };
+                        let old = initial.frost_cell(cell).unwrap();
+                        let new = witnessed.surface().frost_cell(cell).unwrap();
+                        assert_eq!(before.frost_cell(cell), Some(old));
+                        assert!(new <= old);
+                        if index == 0 {
+                            assert_eq!(old, FULL_FROST);
+                        }
+                        if old != FULL_FROST {
+                            observed_old_frost = true;
+                        }
+                        if new < old {
+                            changed += 1;
+                        }
+                    }
+                }
+            }
+            assert_eq!(changed, delta.frost.changed_cells);
+            total += plain_area;
+            assert_eq!(witnessed.area_m2().to_bits(), total.to_bits());
+            assert_eq!(guest.apply(&delta).unwrap(), GuestResult::Applied);
+        }
+        assert!(
+            observed_old_frost,
+            "overlap must test prior mixed scalar values"
+        );
+        let (Replay::Deltas(a), Replay::Deltas(b)) = (
+            plain.replay_after(0).unwrap(),
+            witnessed.replay_after(0).unwrap(),
+        ) else {
+            panic!("expected both histories");
+        };
+        assert_eq!(a, b);
+        assert_eq!(guest.surface().snapshot(), witnessed.surface().snapshot());
+        println!(
+            "REPLICA_BEFORE_WITNESS receipts=2 area_m2={total:.9} wire_and_snapshot_equal=true old_mixed_witness=true"
+        );
+    }
+
+    #[test]
+    fn empty_acceptance_and_duplicate_after_restart_have_distinct_witness_contracts() {
+        let mut h = host();
+        let fresh = h.snapshot();
+        let mut zero = command(1, 1, DVec3::X);
+        zero.budget_m2 = 0.;
+        let (result, before) = h.apply_with_before(zero).unwrap();
+        assert!(before.unwrap().is_empty());
+        let HostResult::Accepted {
+            delta,
+            receipt: None,
+        } = result
+        else {
+            panic!("zero budget still accepted without receipt");
+        };
+        assert_eq!(delta.frost.newly_thawed_m2, 0.);
+        assert_eq!(delta.frost.changed_cells, 0);
+        assert_eq!(h.surface().snapshot(), fresh.frost);
+        assert_eq!(h.sequence(), 1);
+        let mut zero_radius = command(1, 2, DVec3::X);
+        zero_radius.radius_m = 0.;
+        let (result, before) = h.apply_with_before(zero_radius).unwrap();
+        assert!(matches!(result, HostResult::Accepted { receipt: None, .. }));
+        assert!(before.unwrap().is_empty());
+        assert_eq!(h.sequence(), 2);
+        let snapshot = h.snapshot();
+        // Repeated packet even with altered invalid payload is duplicate (same
+        // preexisting semantics): no new witness or authority change.
+        zero.budget_m2 = f64::NAN;
+        let (result, before) = h.apply_with_before(zero).unwrap();
+        assert!(matches!(
+            result,
+            HostResult::Duplicate {
+                accepted_through: 2
+            }
+        ));
+        assert!(before.is_none());
+        assert_eq!(h.snapshot(), snapshot);
+        let mut restored = FrostHost::restore(snapshot.clone()).unwrap();
+        let (result, before) = restored.apply_with_before(zero_radius).unwrap();
+        assert!(matches!(
+            result,
+            HostResult::Duplicate {
+                accepted_through: 2
+            }
+        ));
+        assert!(before.is_none());
+        assert_eq!(restored.snapshot(), snapshot);
+        assert!(matches!(
+            restored.replay_after(0),
+            Ok(Replay::SnapshotRequired)
+        ));
+        let guest = FrostGuest::join(snapshot).unwrap();
+        assert_eq!(guest.sequence(), 2);
+    }
+
+    #[test]
+    fn before_rejected_commands_preserve_frontier_history_and_retry() {
+        let mut h = host();
+        let initial = h.snapshot();
+        let mut malformed = command(1, 1, DVec3::X);
+        malformed.budget_m2 = f64::NAN;
+        assert_eq!(
+            h.apply_with_before(malformed).unwrap_err(),
+            ReplicaError::InvalidCommand
+        );
+        assert_eq!(
+            h.apply_with_before(command(99, 1, DVec3::X)).unwrap_err(),
+            ReplicaError::UnknownPeer
+        );
+        assert_eq!(
+            h.apply_with_before(command(1, 2, DVec3::X)).unwrap_err(),
+            ReplicaError::CommandGap {
+                expected: 1,
+                received: 2
+            }
+        );
+        let mut foreign = command(1, 1, DVec3::X);
+        foreign.world.epoch += 1;
+        assert_eq!(
+            h.apply_with_before(foreign).unwrap_err(),
+            ReplicaError::ForeignWorld
+        );
+        let mut stale = command(1, 1, DVec3::X);
+        stale.id.session += 1;
+        assert_eq!(
+            h.apply_with_before(stale).unwrap_err(),
+            ReplicaError::StaleSession
+        );
+        assert_eq!(h.snapshot(), initial);
+        assert!(matches!(h.replay_after(0),Ok(Replay::Deltas(v)) if v.is_empty()));
+        let (accepted, witness) = h.apply_with_before(command(1, 1, DVec3::X)).unwrap();
+        assert!(matches!(
+            accepted,
+            HostResult::Accepted {
+                receipt: Some(_),
+                ..
+            }
+        ));
+        assert!(witness.is_some_and(|w| !w.is_empty()));
+        assert_eq!(h.sequence(), 1);
     }
 
     #[test]
