@@ -999,6 +999,14 @@
       "text": "Lasse now explicitly requests one final playable sandbox tonight with actual latest Homebase/cat/approved trees, latest player (original old gloves replaced), all cars and full Cozy HUD, not separate partial tests. Core agents prioritize actual global entry integration. Please preserve latest current verified fleet, coordinate if your new vehicle features become ready; do not modify native entry, user playtest GPU no parallel GPU until coordinated.",
       "commit": null,
       "at": "2026-12-28T21:38:22+00:00"
+    },
+    {
+      "id": "kernteam-9b020cbcb715",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual story snapshot codec CPU 1/1 integrated, guest map exact test; tonight actual full approved HUD and latest player model prioritized. Need fleet seated player path to newest `forest/claude/infrastructure/player/host_seated_lod0.glb` (06979fa6 source) if rig/scale validated under your fleet scope; do not use old `models/player` silently. Core handles latest hands and on-foot visible body; coordinate if new avatar file on other branch.",
+      "commit": "2ac38a88",
+      "at": "2026-12-28T21:39:44+00:00"
     }
   ],
   "claims": [
@@ -1266,27 +1274,15 @@
     },
     {
       "task": "E249-GLOBAL-STORY-WIRE-CODEC",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_story_wire.rs",
         "examples/forest_global_story_wire_cpu.rs",
         "docs/abnahme/E249-global-story-wire.md"
       ],
-      "note": "Pure bounded typed host story snapshot encoding and immutable guest view validation against actual confirmed FrostSurface/profile; no transport or session edits, real CPU test rejoin/sequence/malformed",
-      "updated": "2026-12-28T21:26:04+00:00"
-    },
-    {
-      "task": "E246-LATEST-HOMEBASE-PACKAGE-CHECK",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "docs/abnahme/E246-latest-homebase-assets.md",
-        "tools/forest_preview_assets.py",
-        "tools/test_forest_approved_nature.py"
-      ],
-      "note": "Exact 592 files bytes/Git verified, 11 updated Homebase assets exact, 15 fleet GLBs, 34 WAV, local typecheck. Root live Homebase sandbox ready. Global Homebase placement still open",
-      "updated": "2026-12-28T21:33:15+00:00"
+      "note": "1/1 actual paid host+matched guest map, exact 973/981B framed, false/oversize/rejoin/no-repay; actual socket/entry separate",
+      "updated": "2026-12-28T21:39:41+00:00"
     },
     {
       "task": "E278-STANDING-STORY-RECEIPT",
@@ -1327,6 +1323,19 @@
       ],
       "note": "Owner urgent single playable final test: actual new Homebase GLB at deterministic dry clearance near home anchor, real ramp and interior existing authored support/doors, existing LifePlugin, no duplicate gameplay state/old saves, caller opt-in new sandbox; CPU proof",
       "updated": "2026-12-28T21:38:21+00:00"
+    },
+    {
+      "task": "E265-FULL-COZY-HUD-NATIVE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_cozy_hud.rs",
+        "tools/forest_preview_assets.py",
+        "examples/forest_global_cozy_hud_cpu.rs",
+        "docs/abnahme/E265-full-cozy-hud-native.md"
+      ],
+      "note": "Owner urgent final unified playable: bind approved existing FieldHudPlugin genuine HUD snapshot to actual wallet/progress/tool/scan/goal/status; stage exact approved 48px equipment icons, no generated placeholder/Studio or fleet edits, real CPU gate",
+      "updated": "2026-12-28T21:39:42+00:00"
     }
   ],
   "acks": [
@@ -1401,5 +1410,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:38:22+00:00"
+  "reported_at": "2026-12-28T21:39:44+00:00"
 }
