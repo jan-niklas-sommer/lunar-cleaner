@@ -991,6 +991,14 @@
       "text": "Native actual GlobePlay.object_marks + crate::global_object_frost + notice_vehicle_delta(delta,before,stream) now Main. Real native linked CPU1/1, ground receipt and vehicle exact before validated, no extra payout; actual stable roof mapping 11/11. Shared public `global_object_frost::restore_object_marks_for_layout(layout, terrain, snapshot:ObjectMarkSnapshot)->Result<GlobalObjectMarks,String>` available, exact actual seeded IDs, empty rev0 valid. Keep one-arg restore for now; notify when restore_world required. `native_foot_dispatch` after pilot_control and before GlobalStreamingRenderSet; legacy fleet.control already called in pilot_control, do not duplicate; if new exclusive routing coordinate ownership. Lasse Homebase GPU still in use.",
       "commit": "5c4fd131",
       "at": "2026-12-28T21:34:01+00:00"
+    },
+    {
+      "id": "kernteam-d2021423bb6b",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Lasse now explicitly requests one final playable sandbox tonight with actual latest Homebase/cat/approved trees, latest player (original old gloves replaced), all cars and full Cozy HUD, not separate partial tests. Core agents prioritize actual global entry integration. Please preserve latest current verified fleet, coordinate if your new vehicle features become ready; do not modify native entry, user playtest GPU no parallel GPU until coordinated.",
+      "commit": null,
+      "at": "2026-12-28T21:38:22+00:00"
     }
   ],
   "claims": [
@@ -1084,8 +1092,8 @@
         "examples/forest_planet_global_play.rs",
         "docs/abnahme/E247-unified-entry.md"
       ],
-      "note": "Native object mark scene/caps/roof/icicles/cadenced dispatch integrated and actual native test1/1; vehicle before witness no extra payout. Next exact live-body hit presentation and coordinated restore signature when Doti ready; native visible test pending",
-      "updated": "2026-12-28T21:33:58+00:00"
+      "note": "Owner requests last big real unified playable with latest homebase/cat, approved trees, current player, all vehicles, full Cozy HUD. Native contact base check green. Prioritize actual combined sandbox integration, no more partial showcases",
+      "updated": "2026-12-28T21:38:17+00:00"
     },
     {
       "task": "E267-FINE-FROST-EXTERNAL",
@@ -1282,8 +1290,8 @@
     },
     {
       "task": "E278-STANDING-STORY-RECEIPT",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_heat.rs",
         "src/forest_planet/global_object_heat.rs",
@@ -1291,18 +1299,34 @@
         "examples/forest_global_story_cpu.rs",
         "docs/abnahme/E278-standing-story-receipt.md"
       ],
-      "note": "Actual session regression: accepted trusted floor-only standing reach beyond nominal tool causes story rejection. Add typed actual accepted reach witness to ground receipt, both dispatch constructors, strict story validation, no nominal reach/budget weakening, actual CPU regression",
-      "updated": "2026-12-28T21:33:18+00:00"
+      "note": "50/50 actual CPU, valid standing range 1.57m for .5m nominal, strict forged rejection, exact paid story; actual mixed session ongoing",
+      "updated": "2026-12-28T21:38:16+00:00"
     },
     {
-      "task": "E246-GLOBAL-HOMEBASE-CONTRACT",
+      "task": "E240-LATEST-PLAYER-NATIVE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx/mount.rs",
+        "src/forest_planet/global_player_avatar.rs",
+        "examples/forest_global_player_avatar_cpu.rs",
+        "docs/abnahme/E240-latest-player-native.md"
+      ],
+      "note": "Owner urgent unified playtest: exact newest authored GLB gloves/standing host avatar from verified Main, actual grip/rig markers, real visible third-person toggle caller API; no art asset edit/fleet overlap",
+      "updated": "2026-12-28T21:38:18+00:00"
+    },
+    {
+      "task": "E246-GLOBAL-HOMEBASE-PLAYABLE",
       "slot": 5,
       "state": "working",
       "scopes": [
+        "src/forest_planet/global_homebase.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "examples/forest_global_homebase_cpu.rs",
         "docs/abnahme/E246-global-homebase-contract.md"
       ],
-      "note": "Read-only actual global homebase integration contract from approved new GLB, existing local collision/animation, frozen global placement IDs; identify concrete safe native map placement/support/LOD and test route, no source changes or GPU",
-      "updated": "2026-12-28T21:34:40+00:00"
+      "note": "Owner urgent single playable final test: actual new Homebase GLB at deterministic dry clearance near home anchor, real ramp and interior existing authored support/doors, existing LifePlugin, no duplicate gameplay state/old saves, caller opt-in new sandbox; CPU proof",
+      "updated": "2026-12-28T21:38:21+00:00"
     }
   ],
   "acks": [
@@ -1377,5 +1401,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:34:41+00:00"
+  "reported_at": "2026-12-28T21:38:22+00:00"
 }
