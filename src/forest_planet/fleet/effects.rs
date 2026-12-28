@@ -125,7 +125,12 @@ impl Mounts {
                 }
             }
             for (slot, &name) in SOCKETS.iter().enumerate() {
-                if (slot < 3 || slot == 4 || i == HOVER) && self.nodes[slot].is_none() {
+                let expected = match slot {
+                    0 | 2 => i == PLANE,
+                    3 | 5 => i == HOVER,
+                    _ => true,
+                };
+                if expected && self.nodes[slot].is_none() {
                     error!("E284 {} lacks GLB node {name}", NAMES[i]);
                 }
             }
@@ -197,7 +202,7 @@ fn draw(
             .iter()
             .find(|h| h.front == front && h.area > 0.);
         let aim = if front {
-            step_dir(f.dir, f.heading, -p.front_z_m)
+            f.work.front_target(p, f.dir, f.heading)
         } else {
             f.work.target(p, f.dir, f.heading)
         };
@@ -228,7 +233,7 @@ fn draw(
         // extended tangent plane at a distant hit may cross the outlet.
         let outlets = if front { &sockets[..3] } else { &sockets[3..] };
         let clip = spread > 0.
-            && (front || dir == aim)
+            && (front && i == PLANE || dir == aim)
             && outlets
                 .iter()
                 .flatten()
@@ -256,6 +261,13 @@ fn draw(
             flow.impact(&mut shape, front, height);
             for (lamp, mut pose, mut light) in &mut lamps {
                 if lamp.front == front {
+                    if front {
+                        light.color = if i == HOVER {
+                            Color::srgb(0.23, 1., 0.72)
+                        } else {
+                            Color::srgb(1., 0.46, 0.12)
+                        };
+                    }
                     light.range = spread * 1.25 + 1.;
                     light.intensity = 620. * spread * spread;
                     pose.translation = point + normal * (height * 0.28);
@@ -367,15 +379,17 @@ impl Flow {
     }
 
     fn front(self, m: &mut Sculpt, nodes: &[Option<Transform>; 6], aim: Vec3) -> bool {
+        if matches!(self.i, 2 | HOVER) {
+            return nodes[1].is_some_and(|mount| self.fixed_jet(m, mount, aim));
+        }
         let [Some(left), Some(mid), Some(right)] = nodes[..3] else {
             return false;
         };
         let side = (right.translation - left.translation).normalize_or(mid.rotation * Vec3::X);
         let half = left.translation.distance(right.translation) * 0.5;
         let width = half.min(self.radius);
-        let n = if self.i == PLANE { 1 } else { 2 };
-        for j in -n..=n {
-            let k = j as f32 / n as f32;
+        for j in -1..=1 {
+            let k = j as f32;
             let edge = if j < 0 { left } else { right };
             let start = mid.translation.lerp(edge.translation, k.abs());
             // Front heat follows the moving bumper. Only the recorded contact
@@ -390,6 +404,89 @@ impl Flow {
                 width * 0.15,
                 k * 0.57,
                 false,
+            );
+        }
+        true
+    }
+
+    // One fixed front socket. Shells share a centreline in the vehicle's
+    // frame. Pressure waves and rolling highlights never steer the stream.
+    fn fixed_jet(self, m: &mut Sculpt, mount: Transform, aim: Vec3) -> bool {
+        let start = mount.translation;
+        let axis = mount.rotation * Vec3::NEG_Z;
+        let side = mount.rotation * Vec3::X;
+        let delta = aim - start;
+        let run = delta.dot(axis);
+        if run <= 0.001 {
+            return false;
+        }
+        let drop = delta - axis * run;
+        let hover = self.i == HOVER;
+        // E283 clear bore radii 82/120 mm. Leave the metal lip exposed.
+        let mouth = if hover { 0.103 } else { 0.071 };
+        let swell = (self.radius * 0.32).min(run * 0.11).max(mouth);
+        let (heart, mantle, edge) = if hover {
+            (
+                Vec3::new(0.82, 1., 0.93),
+                Vec3::new(0.16, 1., 0.68),
+                Vec3::new(0.04, 0.64, 0.78),
+            )
+        } else {
+            (
+                Vec3::new(1.05, 0.98, 0.68),
+                GOLD,
+                Vec3::new(1., 0.22, 0.026),
+            )
+        };
+        let phase = self.t * if hover { 8.3 } else { 10.1 };
+        let hot = self.spread > 0.;
+        let reach = if hot { 1. } else { 0.84 };
+        let q = self.detail.q;
+        for layer in 0..3 {
+            let (width, color, alpha) = match layer {
+                0 => (0.50, heart, 0.96),
+                1 => (0.82, mantle, 0.65),
+                _ => (1., edge, 0.36),
+            };
+            m.loft_surface(
+                13 + 4 * q,
+                8 + 2 * q,
+                |v| {
+                    let u = v * reach;
+                    // Straight barrel exit followed by a smooth fall into the
+                    // live front target. No reference to the roof head or cursor.
+                    let bend = ((u - Path::THROAT) / (1. - Path::THROAT)).max(0.);
+                    let center = start + axis * (u * run) + drop * (bend * bend);
+                    let tangent =
+                        (axis * run + drop * (2. * bend / (1. - Path::THROAT))).normalize_or(axis);
+                    let up = side.cross(tangent).normalize_or(mount.rotation * Vec3::Y);
+                    let right = tangent.cross(up);
+                    let wave = 17. * u - phase + 0.72 * layer as f32;
+                    let twist = if hover {
+                        wave * 0.42
+                    } else {
+                        0.35 * wave.sin()
+                    };
+                    let (s, c) = twist.sin_cos();
+                    let pulse = 1. + 0.15 * wave.cos() + 0.075 * (wave * 1.73).sin();
+                    let expansion = smooth(v * 1.67) * (swell * pulse - mouth);
+                    let taper = (1. - v.powi(4)).max(0.).sqrt();
+                    let r = width * (mouth + expansion) * taper;
+                    let fade = if hot { 1. - v.powi(8) } else { (1. - v).sqrt() };
+                    Ring {
+                        center,
+                        u: (right * c + up * s) * r,
+                        v: (up * c - right * s) * (r * (1. - 0.09 * bend)),
+                        color: color.lerp(mantle, 0.27 * v).extend(alpha * fade).to_array(),
+                    }
+                },
+                |ring, c, s| {
+                    let mut color = ring.color;
+                    // Raised, turning filaments on a single continuous mantle.
+                    let ridge = (c * c - s * s).powi(4);
+                    color[3] *= if layer == 0 { 1. } else { 0.68 + 0.32 * ridge };
+                    color
+                },
             );
         }
         true
@@ -597,7 +694,9 @@ impl Flow {
             } else {
                 lift
             };
-        let tint = if front {
+        let tint = if front && self.i == HOVER {
+            Vec3::new(0.18, 1., 0.70)
+        } else if front {
             GOLD
         } else {
             match self.i {
@@ -676,6 +775,89 @@ impl Flow {
 mod tests {
     use super::*;
     use bevy::mesh::VertexAttributeValues;
+
+    #[test]
+    fn fixed_front_uses_only_the_central_socket_and_reaches_the_live_target() {
+        for (i, start, run, opening) in [
+            (2, Vec3::new(0., 1.045, -3.31), 3., 0.082),
+            (HOVER, Vec3::new(0., 0.98, -3.91), 3.5, 0.120),
+        ] {
+            let mount = Transform::from_translation(start)
+                .with_rotation(Quat::from_rotation_y(0.75) * Quat::from_rotation_x(-0.13));
+            let axis = mount.rotation * Vec3::NEG_Z;
+            let target = mount.transform_point(Vec3::new(0., -start.y, -run));
+            let mut sockets = [None; 6];
+            sockets[1] = Some(mount);
+            let mut m = Sculpt::default();
+            for hot in [false, true] {
+                let flow = Flow {
+                    i,
+                    t: 0.34,
+                    radius: 1.2,
+                    point: Vec3::X * 5.,
+                    normal: Vec3::Y,
+                    spread: if hot { 0.5 } else { 0. },
+                    detail: Detail {
+                        q: 3,
+                        reduced: false,
+                    },
+                };
+                m.reset(None);
+                assert!(flow.front(&mut m, &sockets, target));
+                let mut mesh = Sculpt::mesh();
+                m.upload(&mut mesh);
+                let Some(VertexAttributeValues::Float32x3(vertices)) =
+                    mesh.attribute(Mesh::ATTRIBUTE_POSITION)
+                else {
+                    panic!("no fixed jet")
+                };
+                let mut at_target = false;
+                let mut at_mouth = false;
+                for &v in vertices {
+                    let p = Vec3::from_array(v);
+                    let d = p - start;
+                    let travel = d.dot(axis);
+                    assert!(travel >= -0.0001 && travel <= run + 0.0001);
+                    if travel.abs() < 0.0001 {
+                        assert!(d.length() < opening);
+                        at_mouth = true;
+                    }
+                    at_target |= p.distance(target) < 0.0001;
+                }
+                assert!(at_mouth);
+                assert_eq!(at_target, hot);
+                let mut missing = [None; 6];
+                missing[0] = Some(mount);
+                missing[2] = Some(mount);
+                assert!(!flow.front(&mut m, &missing, target));
+            }
+        }
+    }
+
+    #[test]
+    fn cessna_front_still_requires_three_sockets() {
+        let flow = Flow {
+            i: PLANE,
+            t: 0.32,
+            radius: 0.52,
+            point: Vec3::ZERO,
+            normal: Vec3::Y,
+            spread: 0.34,
+            detail: Detail {
+                q: 1,
+                reduced: false,
+            },
+        };
+        let mut m = Sculpt::default();
+        let mut sockets = [None; 6];
+        let aim = Vec3::NEG_Z * 2.94;
+        sockets[1] = Some(Transform::from_xyz(0., 0.88, -2.94));
+        assert!(!flow.front(&mut m, &sockets, aim));
+        sockets[0] = Some(Transform::from_xyz(-0.52, 0.88, -2.85));
+        sockets[2] = Some(Transform::from_xyz(0.52, 0.88, -2.85));
+        assert!(flow.front(&mut m, &sockets, aim));
+        assert!(m.bounds().unwrap().half_extents.x > 0.5);
+    }
 
     #[test]
     fn actual_socket_directions_and_receipt_only_impacts() {
