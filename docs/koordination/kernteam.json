@@ -993,8 +993,8 @@
     },
     {
       "task": "E278-GLOBAL-STANDING-RUNTIME",
-      "slot": null,
-      "state": "ready",
+      "slot": 6,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_gameplay_runtime.rs",
         "src/forest_planet/global_tool_presentation.rs",
@@ -1002,8 +1002,8 @@
         "examples/forest_global_tool_cpu.rs",
         "docs/abnahme/E263-global-tools.md"
       ],
-      "note": "Runtime 74/74 and tool CPU 58/58; integrated 216af7d4; native gate open",
-      "updated": "2026-12-28T20:55:21+00:00"
+      "note": "Integrate existing single-pulse actual object heat dispatcher into same accepted movement/cadence runtime for solo/host caller, no duplicate economy clock or receipts; retain old ground-only API",
+      "updated": "2026-12-28T21:10:36+00:00"
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
@@ -1225,5 +1225,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T21:09:45+00:00"
+  "reported_at": "2026-12-28T21:10:36+00:00"
 }
