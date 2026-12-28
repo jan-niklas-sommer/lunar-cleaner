@@ -10,6 +10,7 @@ mod cozy_asset_catalog;
 mod cozy_asset_preview;
 mod cozy_texture_mips;
 mod cozy_blockhouse;
+mod cozy_tool_fx;
 #[cfg(any(test, all(debug_assertions, feature = "dev-tools")))]
 mod dev;
 mod e226_sky_preview;
@@ -158,6 +159,7 @@ fn main() {
             fx::speed::SpeedFxPlugin,
         ))
         .add_plugins(fx::tools::ToolFxPlugin)
+        .add_plugins(cozy_tool_fx::CozyToolFxPlugin)
         .add_systems(Startup, setup);
     use_font_with_umlauts(&mut app);
     review_ui::install(&mut app);
