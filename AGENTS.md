@@ -1,6 +1,6 @@
 # Arbeitsweise für Eisplanet
 
-> **Bindende Entscheidung 28.12.2026:** Der volumetrische/Voxel-Ausbau ist pausiert; neue Entwicklung folgt [Waldplanet-E241–E250](docs/waldplanet.md). Feste Erd-Hügel, dünne einheitliche Schneedecke, sichtbare Wälder/Wege/Dörfer und flächiges Auftauen. Alte Regeln gelten nur für die unveränderte Legacy-Volume-Welt; keine Fortsetzung alter Voxel-Tickets ohne neue ausdrückliche Freigabe. Erstes neues Entwicklungsziel E247.
+> **Bindende Entscheidung 28.12.2026:** [Waldplanet (ForestSurfaceV1)](docs/waldplanet.md) ist das einzige Hauptspiel. Voxel-/Volume-Architektur als Produkt verworfen und ausschließlich historisch archiviert, kein zweiter Modus. [Altticket-Zuordnung](docs/waldplanet-ticketmigration.md), [Konzeptregal](docs/waldplanet-konzeptregal.md). Einziger aktiver Zielgraph E250, erstes Ziel E247. Keine alten Aufträge/Reste neu starten.
 
 **Spielqualität hat Vorrang vor Durchsatz.** Der Prototyp ist integriert. Jetzt zählt, was Spieler tatsächlich sehen, hören, verstehen und steuern können. Parallelisierung spart Zeit, Abkürzungen bei Gestaltung und Abnahme sind tabu. Reine Planungsaufträge bleiben in den Dokumenten.
 
@@ -9,7 +9,7 @@
 - [Game-Design-Spec](GAME_DESIGN.md) für Spielregeln, Geld und Fortschritt.
 - [Ausrüstung](docs/ausruestung.md) für die Leistungskurve, Werkzeuge, Fahrzeuge und Versorgung.
 - [Koop-Plan](docs/koop-test.md) für die erste gemeinsame Runde und die spätere Abnahme.
-- [Ticketplan](tickets/README.md) für parallele Aufträge. Neue Waldplanet-Arbeit mit `python tools/tickets.py --ziel E247` auswählen; Gesamtausbau E250. E88/E89 und E112 sind historische Ziele der alten Richtung, keine automatische Fortsetzung.
+- [Ticketplan](tickets/README.md): `python tools/tickets.py` zeigt ausschließlich den aktiven E250-Graphen, `--ziel E247` den ersten Slice. E01–E240, E238 und alte Ziele nur als historische Referenz (`--historisch`).
 - Rust und Bevy wie in `Cargo.toml` verwenden. Bestehende Systeme im laufenden Spiel prüfen und gezielt verbessern.
 
 ## Sofort anfangen und sinnvoll parallel arbeiten
@@ -60,7 +60,7 @@ Bei Modell- und Animationsaufträgen zuerst [Modellqualität](docs/modellqualita
 
 ## Abnahme vor dem Merge
 
-**Feature-complete / Sammelabnahme (Auftraggeber 27.12.2026):** Vollständig implementierte, auf Main integrierte und lokal belegte Features dürfen mit dem eigenen Status `abnahmebereit` ihre Folgeentwicklung freigeben, wenn ausschließlich eine klar benannte gemeinsame Abschlussprüfung fehlt. Diese wird mit `Featurebeleg`, `Restnachweis` und `Sammelabnahme E238` im Originalticket sowie [E238](tickets/E238.md) nachvollziehbar geführt. Kein Fehlen von Code, Assets, lokaler Pflichtprüfung oder bekannte Qualitätsabweichung delegieren. `erledigt` bleibt ausschließlich für vollständig nachgewiesene Tickets. E238 erst mit realen gemeinsamen Nachweisen abschließen; keine falsche Freigabe, keine wiederholten identischen GPU-Prüfungen im Einzelauftrag ohne Notwendigkeit.
+**Feature-complete / Sammelabnahme:** Vollständig implementierte, auf Main integrierte und lokal belegte Features dürfen Folgearbeit mit Status `abnahmebereit` freigeben, wenn ausschließlich eine klar benannte gemeinsame Abschlussprüfung fehlt. Für neue Waldplanet-Tickets E241+ mit `Featurebeleg`, `Restnachweis` und `Sammelabnahme E250` im Ticket führen. E238 bleibt ausschließlich für historische E01–E240. Keine fehlenden Features, Assets, lokale Pflichtprüfung oder bekannte Qualitätsabweichungen delegieren. `erledigt` nur für vollständig nachgewiesene Tickets. E250 erst nach echten gemeinsamen Nachweisen abschließen; keine falsche Freigabe und keine doppelten GPU-Prüfungen.
 
 **Der Hauptagent nimmt Tickets eigenverantwortlich ab.** Für beide Teams gilt auch bei bestehenden Tickets und Sammelabnahmen: Keine persönliche Freigabe, gemeinsame Spielsession oder Rückmeldung der Projektinhaber abwarten. Sind alle fachlichen und technischen Kriterien erfüllt, die vorgeschriebenen Eigenprüfungen bestanden und die Belege geprüft, das Ticket auf `erledigt` setzen, integrieren und Folgearbeiten freigeben. Das gilt auch rückwirkend nach Einzelprüfung.
 
