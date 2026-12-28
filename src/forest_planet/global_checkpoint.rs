@@ -1,0 +1,1258 @@
+//! E249 single-authority global checkpoint. An explicit new envelope wraps
+//! the existing FORESTV1 save codec, existing E248 StorySnapshot and optional
+//! compact host frontier. It never writes a second mask, wallet, sidecar or
+//! payout stream. Solo .forest-globe and historic local/Volume saves stay
+//! untouched and require their original loaders.
+use crate::{
+    global_save_adapter::{self, GlobalSaveProfile},
+    global_story_adapter::GlobalStoryAdapter,
+    layout::ForestLayout,
+    preview_economy::ForestEconomy,
+    preview_story::{StorySettings, StorySnapshot},
+    receipt_regions::{RegionAccumulator, RegionOwner, RegionPartition},
+    replica::{FrostHost, PeerFrontier, REPLICA_VERSION, ReplicaSnapshot, WorldIdentity},
+    save::{self, ForestSave},
+    terrain::ForestTerrain,
+    thaw::{FULL_FROST, FrostSurface, FrostTileState, ThawDelta},
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+pub const GLOBAL_CHECKPOINT_EXTENSION: &str = "forest-globe-checkpoint";
+pub const GLOBAL_CHECKPOINT_MAGIC: [u8; 8] = *b"FRGLBCP1";
+pub const GLOBAL_CHECKPOINT_SCHEMA: u16 = 1;
+const HEADER_LEN: usize = 26;
+const CHUNK_HEADER_LEN: usize = 40; // profile, source frontier, 3 lengths
+const MAX_FOREST_BYTES: usize = save::MAX_SAVE_PAYLOAD_BYTES + 26;
+const MAX_STORY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_NETWORK_BYTES: usize = 64 * 1024;
+const MAX_PAYLOAD_BYTES: usize =
+    CHUNK_HEADER_LEN + MAX_FOREST_BYTES + MAX_STORY_BYTES + MAX_NETWORK_BYTES;
+const MAX_FILE_BYTES: usize = HEADER_LEN + MAX_PAYLOAD_BYTES;
+const MAX_PEERS: usize = 64;
+
+pub struct CheckpointContext<'a> {
+    pub profile: &'a GlobalSaveProfile,
+    pub layout: &'a ForestLayout,
+    pub story_settings: &'a StorySettings,
+    pub asset_root: &'a Path,
+    pub sandbox: bool,
+}
+/// Caller chooses the authority mode explicitly. A cold host restart may adopt
+/// the stored epoch only with Host(None); a resume of a known session must
+/// require its exact WorldIdentity. The immutable profile is always checked.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AuthorityExpectation {
+    Solo,
+    Host(Option<WorldIdentity>),
+}
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CheckpointExpectation {
+    pub authority: AuthorityExpectation,
+    /// Reject older known checkpoints. Cold startup with no trusted prior
+    /// frontier may use zero; the file cannot prove against external rollback.
+    pub minimum_source_sequence: u64,
+}
+impl CheckpointExpectation {
+    pub fn solo() -> Self {
+        Self {
+            authority: AuthorityExpectation::Solo,
+            minimum_source_sequence: 0,
+        }
+    }
+    pub fn host(world: Option<WorldIdentity>, minimum_source_sequence: u64) -> Self {
+        Self {
+            authority: AuthorityExpectation::Host(world),
+            minimum_source_sequence,
+        }
+    }
+}
+
+/// ONLY network metadata that is not already in ForestSave. The authoritative
+/// area and frost are reconstructed from the one validated paid wallet/mask.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkFrontier {
+    pub version: u16,
+    pub world: WorldIdentity,
+    pub sequence: u64,
+    pub peers: Vec<PeerFrontier>,
+}
+impl NetworkFrontier {
+    fn from_snapshot(
+        snapshot: &ReplicaSnapshot,
+        forest: &ForestSave,
+        profile: u64,
+        sequence: u64,
+    ) -> Result<Self, String> {
+        if snapshot.version != REPLICA_VERSION
+            || snapshot.world.epoch == 0
+            || snapshot.world.profile != profile
+            || snapshot.sequence != sequence
+            || snapshot.frost != forest.frost
+            || snapshot.authoritative_area_m2.to_bits() != forest.wallet.paid_area_m2.to_bits()
+        {
+            return Err("network authority frontier differs from exact checkpoint world/story/frost/paid area".into());
+        }
+        if snapshot.peers.len() > MAX_PEERS {
+            return Err("too many checkpoint peers".into());
+        }
+        Ok(Self {
+            version: snapshot.version,
+            world: snapshot.world,
+            sequence: snapshot.sequence,
+            peers: snapshot.peers.clone(),
+        })
+    }
+    fn snapshot(&self, forest: &ForestSave) -> ReplicaSnapshot {
+        ReplicaSnapshot {
+            version: self.version,
+            world: self.world,
+            sequence: self.sequence,
+            authoritative_area_m2: forest.wallet.paid_area_m2,
+            peers: self.peers.clone(),
+            frost: forest.frost.clone(),
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlobalCheckpoint {
+    forest: ForestSave,
+    story: StorySnapshot,
+    source_sequence: u64,
+    authority_profile: u64,
+    network: Option<NetworkFrontier>,
+}
+impl GlobalCheckpoint {
+    pub fn forest(&self) -> &ForestSave {
+        &self.forest
+    }
+    pub fn story(&self) -> &StorySnapshot {
+        &self.story
+    }
+    pub fn source_sequence(&self) -> u64 {
+        self.source_sequence
+    }
+    pub fn authority_profile(&self) -> u64 {
+        self.authority_profile
+    }
+    pub fn network(&self) -> Option<&NetworkFrontier> {
+        self.network.as_ref()
+    }
+    fn expectation(&self) -> CheckpointExpectation {
+        CheckpointExpectation {
+            authority: self
+                .network
+                .as_ref()
+                .map_or(AuthorityExpectation::Solo, |n| {
+                    AuthorityExpectation::Host(Some(n.world))
+                }),
+            minimum_source_sequence: 0,
+        }
+    }
+}
+/// A loaded checkpoint retains exactly one live frost owner. The Host variant
+/// reconstructs an existing FrostHost; no parallel mutable solo mask survives.
+#[allow(clippy::large_enum_variant)]
+pub enum LoadedAuthority {
+    Solo(FrostSurface),
+    Host(FrostHost),
+}
+impl LoadedAuthority {
+    pub fn surface(&self) -> &FrostSurface {
+        match self {
+            Self::Solo(f) => f,
+            Self::Host(h) => h.surface(),
+        }
+    }
+    /// Rejoin transport can consume this exact existing ReplicaSnapshot.
+    /// This transient snapshot is NOT separately persisted.
+    pub fn replica_snapshot(&self) -> Option<ReplicaSnapshot> {
+        match self {
+            Self::Host(h) => Some(h.snapshot()),
+            Self::Solo(_) => None,
+        }
+    }
+}
+pub struct LoadedGlobalCheckpoint {
+    pub authority: LoadedAuthority,
+    pub economy: ForestEconomy,
+    pub story: GlobalStoryAdapter,
+    pub source_sequence: u64,
+    pub authority_profile: u64,
+}
+
+fn checksum(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
+    })
+}
+/// Stable non-cryptographic identity of the complete immutable globe/actual
+/// tool economy/region profile. New global network epochs must use this value
+/// as WorldIdentity.profile. No purchased-ID, wallet balance or mutable area
+/// enters it. It is an identity check, not an authentication scheme.
+pub fn global_checkpoint_network_profile(
+    profile: &GlobalSaveProfile,
+    economy: &ForestEconomy,
+    settings: &StorySettings,
+) -> Result<u64, String> {
+    let mut bytes = b"ForestSurfaceV1/global-checkpoint-profile-v1\0".to_vec();
+    let mut chunk = |data: &[u8]| {
+        bytes.extend((data.len() as u64).to_le_bytes());
+        bytes.extend(data);
+    };
+    chunk(&postcard::to_stdvec(profile.identity()).map_err(|e| e.to_string())?);
+    let mut frozen = settings.clone();
+    frozen
+        .village_milestones
+        .sort_by_key(|m| (m.threshold_ppm, m.id));
+    chunk(&postcard::to_stdvec(&frozen).map_err(|e| e.to_string())?);
+    let (start, rate, _spent) = economy.persistence_terms();
+    chunk(&[u8::from(economy.sandbox())]);
+    chunk(&start.to_bits().to_le_bytes());
+    chunk(&rate.to_bits().to_le_bytes());
+    for t in economy.tools() {
+        chunk(t.id.as_bytes());
+        chunk(&t.price.to_bits().to_le_bytes());
+        chunk(&t.area_per_s.to_bits().to_le_bytes());
+        chunk(&t.reach_m.to_bits().to_le_bytes());
+        chunk(&t.pulse_s.to_bits().to_le_bytes());
+        chunk(&[u8::from(t.width_m.is_some())]);
+        chunk(&t.width_m.map(f32::to_bits).unwrap_or(0).to_le_bytes());
+        chunk(&[u8::from(t.supported)]);
+    }
+    let h = checksum(&bytes);
+    if h == 0 {
+        return Err("zero global checkpoint frozen profile token".into());
+    }
+    Ok(h)
+}
+
+// Validate actual *regional* ownership from the one authoritative mask.
+// PreviewStory::restore already validates total paid area, world, settings and
+// its internal ledgers. This independent CPU reconstruction compares all
+// regional amounts with the physical mask, catching two valid, equal-area
+// stories/masks whose thaw was in DIFFERENT villages. No mutable host, wallet
+// or milestone progression is used: a bounded temporary existing region
+// accumulator projects the exact sparse mask against its original frozen state.
+fn validate_story_regions(
+    context: &CheckpointContext<'_>,
+    forest: &ForestSave,
+    story: &StorySnapshot,
+    surface: &FrostSurface,
+) -> Result<(), String> {
+    let partition = RegionPartition::from_layout(
+        context.layout,
+        surface,
+        context.story_settings.village_region_extra_m,
+    )
+    .map_err(|e| e.to_string())?;
+    if story.progression.config.world != partition.world() {
+        return Err("checkpoint story world/region fingerprint mismatch".into());
+    }
+    let edge = u64::from(surface.tile_edge());
+    let mut changed = 0u64;
+    for t in &forest.frost.tiles {
+        let n = match &t.state {
+            FrostTileState::Clear => edge * edge,
+            FrostTileState::Mixed(v) => v.iter().filter(|&&b| b < FULL_FROST).count() as u64,
+        };
+        changed = changed
+            .checked_add(n)
+            .ok_or("checkpoint frost cell count overflow")?;
+    }
+    let delta = ThawDelta {
+        version: forest.frost.version,
+        radius_m: forest.frost.radius_m,
+        face_resolution: forest.frost.face_resolution,
+        newly_thawed_m2: surface.thawed_area_m2(),
+        changed_cells: changed,
+        changed_tiles: forest.frost.tiles.clone(),
+    };
+    let regional = partition
+        .partition_delta(surface, &delta, |_| Some(FULL_FROST))
+        .map_err(|e| format!("checkpoint physical region reconstruction: {e}"))?;
+    let mut projected = RegionAccumulator::new(partition);
+    projected
+        .apply(1, regional)
+        .map_err(|e| format!("checkpoint region verification: {e}"))?;
+    let mut story_villages = 0u64;
+    for v in &story.progression.villages {
+        let actual = projected
+            .region_credited(RegionOwner::Village(v.id))
+            .ok_or("checkpoint unknown physical village")?;
+        // Area units are square millimetres. Legitimate f64 summation order
+        // at an exact integer boundary can round by one unit, never buckets
+        // of paid progress. Full-cap scalar steps preserve final unit rules.
+        if actual.0.abs_diff(v.thawed_area.0) > 1 {
+            return Err(format!(
+                "checkpoint physical story region differs for village {}",
+                v.id
+            ));
+        }
+        story_villages = story_villages
+            .checked_add(v.thawed_area.0)
+            .ok_or("checkpoint story region sum overflow")?;
+    }
+    let outside = story
+        .progression
+        .planet_thawed
+        .0
+        .checked_sub(story_villages)
+        .ok_or("checkpoint story outside underflow")?;
+    let actual = projected
+        .region_credited(RegionOwner::Outside)
+        .map_or(0, |v| v.0);
+    if actual.abs_diff(outside) > 1 {
+        return Err("checkpoint physical outside story region differs".into());
+    }
+    Ok(())
+}
+
+pub fn capture_global_checkpoint(
+    context: &CheckpointContext<'_>,
+    frost: &FrostSurface,
+    economy: &ForestEconomy,
+    story: &GlobalStoryAdapter,
+    replica: Option<&ReplicaSnapshot>,
+) -> Result<GlobalCheckpoint, String> {
+    if context.sandbox != economy.sandbox() {
+        return Err("checkpoint sandbox/normal role mismatch".into());
+    }
+    let forest = global_save_adapter::capture_global(context.profile, frost, economy)?;
+    let story_snapshot = story
+        .checkpoint(frost, economy.area())
+        .map_err(|e| e.to_string())?;
+    let story_sequence = story.last_source_sequence();
+    let profile =
+        global_checkpoint_network_profile(context.profile, economy, context.story_settings)?;
+    let network = replica
+        .map(|s| NetworkFrontier::from_snapshot(s, &forest, profile, story_sequence))
+        .transpose()?;
+    let checkpoint = GlobalCheckpoint {
+        forest,
+        story: story_snapshot,
+        source_sequence: story_sequence,
+        authority_profile: profile,
+        network,
+    };
+    // Prove the captured combination really can be restored using the frozen
+    // expected settings and actual balancing, before returning it to writer.
+    restore_global_checkpoint(context, &checkpoint, checkpoint.expectation())?;
+    Ok(checkpoint)
+}
+
+pub fn restore_global_checkpoint(
+    context: &CheckpointContext<'_>,
+    checkpoint: &GlobalCheckpoint,
+    expectation: CheckpointExpectation,
+) -> Result<LoadedGlobalCheckpoint, String> {
+    // Bind the caller's story layout to the actual existing GlobalSaveProfile,
+    // not merely to a same-seed/radius world with a different layout recipe.
+    let id = context.profile.identity();
+    let terrain = ForestTerrain::with_settings(id.seed, id.radius_m, id.terrain.into())
+        .map_err(|e| format!("checkpoint frozen terrain: {e}"))?;
+    if global_save_adapter::global_save_profile(
+        &terrain,
+        context.layout,
+        id.nominal_frost_thickness_m,
+    )? != *context.profile
+    {
+        return Err("checkpoint context layout differs from frozen globe save profile".into());
+    }
+    if checkpoint.source_sequence < expectation.minimum_source_sequence {
+        return Err("checkpoint older than trusted source frontier".into());
+    }
+    match (expectation.authority, checkpoint.network.as_ref()) {
+        (AuthorityExpectation::Solo, None) => {}
+        (AuthorityExpectation::Host(expected), Some(n))
+            if expected.is_none_or(|w| w == n.world) => {}
+        _ => return Err("checkpoint network/solo role or expected world/epoch mismatch".into()),
+    }
+    let loaded = global_save_adapter::restore_global_snapshot(
+        context.profile,
+        &checkpoint.forest,
+        context.asset_root,
+        context.sandbox,
+    )?;
+    let actual_profile = global_checkpoint_network_profile(
+        context.profile,
+        &loaded.economy,
+        context.story_settings,
+    )?;
+    if checkpoint.authority_profile == 0 || checkpoint.authority_profile != actual_profile {
+        return Err("checkpoint immutable authority profile differs".into());
+    }
+    let story = GlobalStoryAdapter::restore_host(
+        context.layout,
+        &loaded.frost,
+        context.story_settings,
+        checkpoint.story.clone(),
+        loaded.economy.area(),
+    )
+    .map_err(|e| e.to_string())?;
+    if story.last_source_sequence() != checkpoint.source_sequence {
+        return Err("checkpoint story source frontier mismatch".into());
+    }
+    validate_story_regions(
+        context,
+        &checkpoint.forest,
+        &checkpoint.story,
+        &loaded.frost,
+    )?;
+    let authority = if let Some(n) = &checkpoint.network {
+        if n.version != REPLICA_VERSION
+            || n.world.epoch == 0
+            || n.world.profile != actual_profile
+            || n.sequence != checkpoint.source_sequence
+            || n.peers.len() > MAX_PEERS
+        {
+            return Err("checkpoint invalid network metadata/profile/story frontier".into());
+        }
+        let replica = n.snapshot(&checkpoint.forest);
+        let host = FrostHost::restore(replica)
+            .map_err(|e| format!("checkpoint replica restore: {e:?}"))?;
+        // Exact wallet area and mask, not a reconstruction from percentages.
+        if host.area_m2().to_bits() != loaded.economy.area().to_bits() {
+            return Err("checkpoint restored replica area differs from wallet".into());
+        }
+        // loaded.frost drops here; only host's one authority remains.
+        LoadedAuthority::Host(host)
+    } else {
+        LoadedAuthority::Solo(loaded.frost)
+    };
+    Ok(LoadedGlobalCheckpoint {
+        authority,
+        economy: loaded.economy,
+        story,
+        source_sequence: checkpoint.source_sequence,
+        authority_profile: actual_profile,
+    })
+}
+
+fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
+    let forest = save::encode(&checkpoint.forest)?;
+    let story = postcard::to_stdvec(&checkpoint.story)
+        .map_err(|e| format!("checkpoint story encoding: {e}"))?;
+    let network = match &checkpoint.network {
+        Some(n) => {
+            postcard::to_stdvec(n).map_err(|e| format!("checkpoint network encoding: {e}"))?
+        }
+        None => Vec::new(),
+    };
+    if forest.len() > MAX_FOREST_BYTES
+        || story.len() > MAX_STORY_BYTES
+        || network.len() > MAX_NETWORK_BYTES
+    {
+        return Err("checkpoint section exceeds codec bounds".into());
+    }
+    let mut payload =
+        Vec::with_capacity(CHUNK_HEADER_LEN + forest.len() + story.len() + network.len());
+    for n in [
+        checkpoint.authority_profile,
+        checkpoint.source_sequence,
+        forest.len() as u64,
+        story.len() as u64,
+        network.len() as u64,
+    ] {
+        payload.extend(n.to_le_bytes());
+    }
+    payload.extend(forest);
+    payload.extend(story);
+    payload.extend(network);
+    let mut bytes = Vec::with_capacity(HEADER_LEN + payload.len());
+    bytes.extend(GLOBAL_CHECKPOINT_MAGIC);
+    bytes.extend(GLOBAL_CHECKPOINT_SCHEMA.to_le_bytes());
+    bytes.extend((payload.len() as u64).to_le_bytes());
+    bytes.extend(checksum(&payload).to_le_bytes());
+    bytes.extend(payload);
+    Ok(bytes)
+}
+pub fn encode_global_checkpoint(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
+    frame(checkpoint)
+}
+fn u64_at(bytes: &[u8], i: usize) -> u64 {
+    u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap())
+}
+fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
+    if bytes.len() < HEADER_LEN + CHUNK_HEADER_LEN || bytes.len() > MAX_FILE_BYTES {
+        return Err("checkpoint truncated header or codec size limit".into());
+    }
+    if bytes[..8] != GLOBAL_CHECKPOINT_MAGIC {
+        return Err("not a global authority checkpoint; legacy/solo formats untouched".into());
+    }
+    if u16::from_le_bytes(bytes[8..10].try_into().unwrap()) != GLOBAL_CHECKPOINT_SCHEMA {
+        return Err("unsupported global checkpoint schema".into());
+    }
+    let payload = &bytes[HEADER_LEN..];
+    if u64_at(bytes, 10) != payload.len() as u64 || payload.len() > MAX_PAYLOAD_BYTES {
+        return Err("checkpoint payload length mismatch/limit".into());
+    }
+    if checksum(payload) != u64_at(bytes, 18) {
+        return Err("checkpoint corruption checksum mismatch".into());
+    }
+    let profile = u64_at(payload, 0);
+    let seq = u64_at(payload, 8);
+    let f = u64_at(payload, 16);
+    let s = u64_at(payload, 24);
+    let n = u64_at(payload, 32);
+    if f < 26
+        || f > MAX_FOREST_BYTES as u64
+        || s == 0
+        || s > MAX_STORY_BYTES as u64
+        || n > MAX_NETWORK_BYTES as u64
+        || (CHUNK_HEADER_LEN as u64)
+            .checked_add(f)
+            .and_then(|v| v.checked_add(s))
+            .and_then(|v| v.checked_add(n))
+            != Some(payload.len() as u64)
+    {
+        return Err("checkpoint section lengths invalid".into());
+    }
+    let a = CHUNK_HEADER_LEN;
+    let b = a + f as usize;
+    let c = b + s as usize;
+    let forest = save::decode(&payload[a..b])?;
+    let (story, rest) = postcard::take_from_bytes::<StorySnapshot>(&payload[b..c])
+        .map_err(|e| format!("checkpoint story decode: {e}"))?;
+    if !rest.is_empty() {
+        return Err("trailing story checkpoint bytes".into());
+    }
+    let network = if n == 0 {
+        None
+    } else {
+        let (v, rest) = postcard::take_from_bytes::<NetworkFrontier>(&payload[c..])
+            .map_err(|e| format!("checkpoint network decode: {e}"))?;
+        if !rest.is_empty() || v.peers.len() > MAX_PEERS {
+            return Err("invalid/trailing network checkpoint metadata".into());
+        }
+        Some(v)
+    };
+    Ok(GlobalCheckpoint {
+        forest,
+        story,
+        source_sequence: seq,
+        authority_profile: profile,
+        network,
+    })
+}
+pub fn decode_global_checkpoint(
+    bytes: &[u8],
+    context: &CheckpointContext<'_>,
+    expectation: CheckpointExpectation,
+) -> Result<LoadedGlobalCheckpoint, String> {
+    let checkpoint = parse(bytes)?;
+    restore_global_checkpoint(context, &checkpoint, expectation)
+}
+
+fn explicit_path(path: &Path) -> Result<(), String> {
+    if !path
+        .extension()
+        .and_then(|s| s.to_str())
+        .is_some_and(|s| s.eq_ignore_ascii_case(GLOBAL_CHECKPOINT_EXTENSION))
+    {
+        return Err(format!(
+            "global checkpoint requires explicit .{GLOBAL_CHECKPOINT_EXTENSION} slot"
+        ));
+    }
+    Ok(())
+}
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    let m = fs::symlink_metadata(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if !m.file_type().is_file() || m.file_type().is_symlink() || m.len() > MAX_FILE_BYTES as u64 {
+        return Err("refusing nonregular/oversized checkpoint source".into());
+    }
+    let file = File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut bytes = Vec::new();
+    file.take((MAX_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err("checkpoint stream exceeds codec limit".into());
+    }
+    Ok(bytes)
+}
+pub fn load_global_checkpoint(
+    path: &Path,
+    context: &CheckpointContext<'_>,
+    expectation: CheckpointExpectation,
+) -> Result<LoadedGlobalCheckpoint, String> {
+    explicit_path(path)?;
+    decode_global_checkpoint(&read_bytes(path)?, context, expectation)
+}
+
+/// Guard a warm resume with the last trusted captured authority, including
+/// purchase-only or peer-session changes at the same source sequence. For a
+/// cold restart where no prior checkpoint is available, use the expected
+/// WorldIdentity/minimum known source frontier in ordinary load instead.
+pub fn load_global_checkpoint_successor(
+    path: &Path,
+    context: &CheckpointContext<'_>,
+    prior: &GlobalCheckpoint,
+) -> Result<LoadedGlobalCheckpoint, String> {
+    explicit_path(path)?;
+    let next = parse(&read_bytes(path)?)?;
+    let mut expectation = prior.expectation();
+    expectation.minimum_source_sequence = prior.source_sequence;
+    let loaded = restore_global_checkpoint(context, &next, expectation)?;
+    validate_successor(prior, &next)?;
+    Ok(loaded)
+}
+
+fn validate_successor(old: &GlobalCheckpoint, new: &GlobalCheckpoint) -> Result<(), String> {
+    old.forest.validate_for_world(&new.forest.world)?;
+    let a = &old.forest.wallet;
+    let b = &new.forest.wallet;
+    if old.authority_profile != new.authority_profile
+        || old.source_sequence > new.source_sequence
+        || a.sandbox != b.sandbox
+        || a.starting_balance.to_bits() != b.starting_balance.to_bits()
+        || a.money_per_m2.to_bits() != b.money_per_m2.to_bits()
+        || a.paid_area_m2 > b.paid_area_m2
+        || a.spent > b.spent
+        || a.owned_tools
+            .iter()
+            .any(|id| b.owned_tools.binary_search(id).is_err())
+    {
+        return Err(
+            "refusing checkpoint world/source/paid area/spending/ownership rollback".into(),
+        );
+    }
+    for tile in &old.forest.frost.tiles {
+        let i = new
+            .forest
+            .frost
+            .tiles
+            .binary_search_by_key(&tile.key, |t| t.key)
+            .map_err(|_| "checkpoint would re-freeze a stored tile")?;
+        match (&tile.state, &new.forest.frost.tiles[i].state) {
+            (_, FrostTileState::Clear) => {}
+            (FrostTileState::Mixed(a), FrostTileState::Mixed(b))
+                if a.len() == b.len() && a.iter().zip(b).all(|(a, b)| b <= a) => {}
+            _ => return Err("checkpoint would re-freeze existing scalar cells".into()),
+        }
+    }
+    // Source receipts advance monotonically; shop-only changes at identical
+    // source frontier are legal but must not mutate the existing story ledger.
+    let a = &old.story.progression;
+    let b = &new.story.progression;
+    if a.config != b.config
+        || a.planet_thawed.0 > b.planet_thawed.0
+        || (old.source_sequence == new.source_sequence && old.story != new.story)
+        || a.villages.iter().any(|v| {
+            b.villages
+                .iter()
+                .find(|w| w.id == v.id)
+                .is_none_or(|w| w.thawed_area.0 < v.thawed_area.0)
+        })
+        || a.earned.iter().any(|r| !b.earned.contains(r))
+    {
+        return Err("refusing checkpoint story/milestone rollback".into());
+    }
+    match (&old.network, &new.network) {
+        (None, None) => {}
+        (Some(a), Some(b)) if a.world == b.world && a.sequence <= b.sequence => {
+            if a.peers.iter().any(|p| {
+                b.peers
+                    .binary_search_by_key(&p.peer, |q| q.peer)
+                    .ok()
+                    .is_none_or(|i| {
+                        let q = &b.peers[i];
+                        q.session < p.session || (q.session == p.session && q.sequence < p.sequence)
+                    })
+            }) {
+                return Err("refusing checkpoint peer/session frontier rollback".into());
+            }
+        }
+        _ => return Err("refusing checkpoint network mode/world/epoch/frontier rollback".into()),
+    }
+    Ok(())
+}
+static TEMP_NONCE: AtomicU64 = AtomicU64::new(0);
+struct OwnedTemp(PathBuf);
+impl Drop for OwnedTemp {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+fn create_temp(parent: &Path) -> Result<(OwnedTemp, File), io::Error> {
+    for _ in 0..32 {
+        let nonce = TEMP_NONCE.fetch_add(1, Ordering::Relaxed);
+        let ns = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let p = parent.join(format!(
+            ".forest-globe-checkpoint-{}-{ns}-{nonce}.tmp",
+            std::process::id()
+        ));
+        match OpenOptions::new().write(true).create_new(true).open(&p) {
+            Ok(f) => return Ok((OwnedTemp(p), f)),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "could not reserve unique checkpoint temporary file",
+    ))
+}
+/// Existing same-destination writes require the one trusted host serializer.
+/// Match save.rs: validate before publication, sync unique sibling temp,
+/// no-clobber hard link for new slots, OS atomic rename for replacement. Never
+/// unlink the previous slot first or overwrite legacy/foreign/corrupt bytes.
+pub fn write_global_checkpoint(
+    path: &Path,
+    context: &CheckpointContext<'_>,
+    checkpoint: &GlobalCheckpoint,
+) -> Result<(), String> {
+    explicit_path(path)?;
+    restore_global_checkpoint(context, checkpoint, checkpoint.expectation())?;
+    let bytes = frame(checkpoint)?;
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let existing = match fs::symlink_metadata(path) {
+        Ok(m) => {
+            if !m.file_type().is_file() || m.file_type().is_symlink() {
+                return Err("refusing nonregular checkpoint destination".into());
+            }
+            let old_bytes = read_bytes(path)?;
+            let old = parse(&old_bytes)?;
+            restore_global_checkpoint(context, &old, checkpoint.expectation())?;
+            validate_successor(&old, checkpoint)?;
+            Some(old_bytes)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    let (temp, mut file) =
+        create_temp(parent).map_err(|e| format!("reserve checkpoint temp: {e}"))?;
+    file.write_all(&bytes)
+        .and_then(|_| file.sync_all())
+        .map_err(|e| format!("write/sync checkpoint temp: {e}"))?;
+    drop(file);
+    if let Some(old) = existing {
+        if read_bytes(path)? != old {
+            return Err("checkpoint destination changed during atomic write".into());
+        }
+        fs::rename(&temp.0, path)
+            .map_err(|e| format!("atomic checkpoint replacement (old retained on failure): {e}"))?;
+    } else {
+        fs::hard_link(&temp.0, path)
+            .map_err(|e| format!("publish checkpoint without clobber: {e}"))?;
+    }
+    drop(temp);
+    #[cfg(unix)]
+    File::open(parent)
+        .and_then(|d| d.sync_all())
+        .map_err(|e| format!("checkpoint published but parent sync failed: {e}"))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        global_story_adapter::GlobalStoryView,
+        layout::ForestLayoutSettings,
+        progression::{VillageMilestone, VillageStatus},
+        replica::{AuthorizedThaw, CommandId, FrostGuest, HostResult},
+        terrain::ForestTerrain,
+        thaw::FINE_FACE_RESOLUTION,
+    };
+    use bevy::math::DVec3;
+    use std::sync::OnceLock;
+    const R: f64 = 2000.;
+    fn world() -> &'static (ForestLayout, GlobalSaveProfile, StorySettings) {
+        static WORLD: OnceLock<(ForestLayout, GlobalSaveProfile, StorySettings)> = OnceLock::new();
+        WORLD.get_or_init(|| {
+            let terrain = ForestTerrain::new(42, R).unwrap();
+            let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+            let profile =
+                global_save_adapter::global_save_profile(&terrain, &layout, 0.15).unwrap();
+            // Explicit test-only rules, no production defaults/bonus payout.
+            let settings = StorySettings {
+                village_region_extra_m: 0.,
+                village_milestones: vec![
+                    VillageMilestone {
+                        id: 8,
+                        threshold_ppm: 1,
+                        status: VillageStatus::LightsOn,
+                        reward: 3,
+                    },
+                    VillageMilestone {
+                        id: 9,
+                        threshold_ppm: 8,
+                        status: VillageStatus::Habitable,
+                        reward: 5,
+                    },
+                    VillageMilestone {
+                        id: 10,
+                        threshold_ppm: 1_000_000,
+                        status: VillageStatus::Restored,
+                        reward: 7,
+                    },
+                ],
+                planet_completion_reward: 13,
+            };
+            (layout, profile, settings)
+        })
+    }
+    fn assets() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets")
+    }
+    fn context(asset_root: &Path) -> CheckpointContext<'_> {
+        let (layout, profile, story_settings) = world();
+        CheckpointContext {
+            profile,
+            layout,
+            story_settings,
+            asset_root,
+            sandbox: false,
+        }
+    }
+    fn fresh() -> FrostSurface {
+        FrostSurface::new(R, FINE_FACE_RESOLUTION).unwrap()
+    }
+    fn home() -> crate::layout::VillageAnchor {
+        *world().0.villages().iter().find(|v| v.is_homebase).unwrap()
+    }
+    fn new_host(
+        ctx: &CheckpointContext<'_>,
+        epoch: u64,
+    ) -> (FrostHost, ForestEconomy, GlobalStoryAdapter, WorldIdentity) {
+        let eco = ForestEconomy::load(ctx.asset_root, false).unwrap();
+        let world = WorldIdentity {
+            epoch,
+            profile: global_checkpoint_network_profile(ctx.profile, &eco, ctx.story_settings)
+                .unwrap(),
+        };
+        let frost = fresh();
+        let story = GlobalStoryAdapter::new(ctx.layout, &frost, ctx.story_settings).unwrap();
+        let mut host = FrostHost::new(world, frost).unwrap();
+        host.authorize_session(1, 1).unwrap();
+        host.authorize_session(2, 1).unwrap();
+        (host, eco, story, world)
+    }
+    fn apply(
+        host: &mut FrostHost,
+        eco: &mut ForestEconomy,
+        story: &mut GlobalStoryAdapter,
+        cmd: AuthorizedThaw,
+    ) -> f64 {
+        // Actual already-integrated host opt-in before witness, not a
+        // reconstructed synthetic prior state. Only its once-takeable paid
+        // AreaReceipt may change the existing canonical wallet.
+        let (result, before) = host.apply_with_before(cmd).unwrap();
+        match result {
+            HostResult::Accepted { delta, receipt } => {
+                let a = receipt.map_or(0., |r| {
+                    assert_eq!(r.world(), delta.world);
+                    assert_eq!(r.sequence(), delta.sequence);
+                    let a = r.into_area_m2();
+                    eco.record_area(a);
+                    a
+                });
+                assert_eq!(host.area_m2().to_bits(), eco.area().to_bits());
+                let out = story
+                    .accept_host_delta_with_frontier(
+                        delta.sequence,
+                        host.surface(),
+                        &delta.frost,
+                        &before.expect("real exact host before witness"),
+                        eco.area(),
+                    )
+                    .unwrap();
+                assert_eq!(out.authority_new_area_m2.to_bits(), a.to_bits());
+                story.validate_confirmed_area(eco.area()).unwrap();
+                a
+            }
+            HostResult::Duplicate { .. } => {
+                assert!(before.is_none());
+                0.
+            }
+        }
+    }
+    fn command(
+        eco: &mut ForestEconomy,
+        world: WorldIdentity,
+        peer: u64,
+        session: u64,
+        sequence: u64,
+        center: DVec3,
+    ) -> AuthorizedThaw {
+        let pulse = eco.tick_heat(1., true, true)[0];
+        AuthorizedThaw {
+            world,
+            id: CommandId {
+                peer,
+                session,
+                sequence,
+            },
+            center,
+            radius_m: f64::from(pulse.radius_m),
+            budget_m2: pulse.budget_m2,
+        }
+    }
+    struct TempRoot(PathBuf);
+    impl TempRoot {
+        fn new() -> Self {
+            let p = std::env::temp_dir().join(format!(
+                "E249-global-checkpoint-{}-{}",
+                std::process::id(),
+                TEMP_NONCE.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir(&p).unwrap();
+            Self(p)
+        }
+        fn slot(&self) -> PathBuf {
+            self.0.join("world.forest-globe-checkpoint")
+        }
+    }
+    impl Drop for TempRoot {
+        fn drop(&mut self) {
+            for name in [
+                "world.forest-globe-checkpoint",
+                "legacy.forest-globe",
+                "foreign.forest-globe-checkpoint",
+                "corrupt.forest-globe-checkpoint",
+            ] {
+                let _ = fs::remove_file(self.0.join(name));
+            }
+            let _ = fs::remove_dir(&self.0);
+        }
+    }
+
+    #[test]
+    fn actual_authority_paid_upgrade_story_single_checkpoint_and_rejoin() {
+        let assets = assets();
+        let ctx = context(&assets);
+        let home = home();
+        let (mut host, mut eco, mut story, identity) = new_host(&ctx, 101);
+        let root = TempRoot::new();
+        let mut old = None;
+        let mut last = None;
+        let mut peer_seq = [0u64; 2];
+        for i in 0..31 {
+            let peer = (i % 2) + 1;
+            let index = peer as usize - 1;
+            peer_seq[index] += 1;
+            let d = (home.direction + home.access_heading * (i as f64 * 0.2 / R)).normalize();
+            let cmd = command(&mut eco, identity, peer, 1, peer_seq[index], d);
+            let paid = apply(&mut host, &mut eco, &mut story, cmd);
+            assert!((0.0099..=0.01).contains(&paid));
+            if i == 0 {
+                let cp = capture_global_checkpoint(
+                    &ctx,
+                    host.surface(),
+                    &eco,
+                    &story,
+                    Some(&host.snapshot()),
+                )
+                .unwrap();
+                write_global_checkpoint(&root.slot(), &ctx, &cp).unwrap();
+                old = Some(cp);
+            }
+            last = Some(cmd);
+        }
+        let before_purchase =
+            capture_global_checkpoint(&ctx, host.surface(), &eco, &story, Some(&host.snapshot()))
+                .unwrap();
+        assert_eq!(eco.purchase(1), Ok(true));
+        assert!(eco.select(1));
+        assert_eq!(host.sequence(), 31);
+        assert_eq!(story.last_source_sequence(), 31);
+        assert_eq!(
+            story.village(home.id.0).unwrap().progress.status,
+            VillageStatus::Habitable
+        );
+        let original_host = host.snapshot();
+        let original_wallet = eco.balance();
+        let checkpoint =
+            capture_global_checkpoint(&ctx, host.surface(), &eco, &story, Some(&original_host))
+                .unwrap();
+        let encoded = encode_global_checkpoint(&checkpoint).unwrap();
+        assert_eq!(&encoded[..8], &GLOBAL_CHECKPOINT_MAGIC);
+        let payload = &encoded[HEADER_LEN..];
+        let f = u64_at(payload, 16) as usize;
+        let s = u64_at(payload, 24) as usize;
+        let n = u64_at(payload, 32) as usize;
+        assert_eq!(f, save::encode(checkpoint.forest()).unwrap().len());
+        assert_eq!(s, postcard::to_stdvec(checkpoint.story()).unwrap().len());
+        assert_eq!(
+            n,
+            postcard::to_stdvec(checkpoint.network().unwrap())
+                .unwrap()
+                .len()
+        );
+        assert_eq!(encoded.len(), HEADER_LEN + CHUNK_HEADER_LEN + f + s + n);
+        assert!(
+            n < 128,
+            "frontier should contain metadata only, not a frost or wallet copy"
+        );
+        assert_eq!(parse(&encoded).unwrap(), checkpoint);
+        write_global_checkpoint(&root.slot(), &ctx, &checkpoint).unwrap();
+        assert_eq!(fs::read(root.slot()).unwrap(), encoded);
+        // Same sequence, but a paid upgrade was committed: neither a stale
+        // purchase-only snapshot nor an older peer frontier may replace it.
+        assert_eq!(
+            before_purchase.source_sequence(),
+            checkpoint.source_sequence()
+        );
+        assert!(write_global_checkpoint(&root.slot(), &ctx, &before_purchase).is_err());
+        let mut rolled_peer = checkpoint.clone();
+        rolled_peer.network.as_mut().unwrap().peers[0].sequence -= 1;
+        assert!(write_global_checkpoint(&root.slot(), &ctx, &rolled_peer).is_err());
+        assert_eq!(fs::read(root.slot()).unwrap(), encoded);
+        let stale_path = root.0.join("foreign.forest-globe-checkpoint");
+        fs::write(&stale_path, frame(&before_purchase).unwrap()).unwrap();
+        assert!(load_global_checkpoint_successor(&stale_path, &ctx, &checkpoint).is_err());
+
+        let mut loaded = load_global_checkpoint(
+            &root.slot(),
+            &ctx,
+            CheckpointExpectation::host(Some(identity), 31),
+        )
+        .unwrap();
+        assert_eq!(
+            loaded.economy.balance().to_bits(),
+            original_wallet.to_bits()
+        );
+        assert_eq!(loaded.economy.area().to_bits(), eco.area().to_bits());
+        assert_eq!(loaded.economy.selected().id, eco.selected().id);
+        assert_eq!(loaded.economy.persistence_terms(), eco.persistence_terms());
+        assert_eq!(loaded.economy.purchase(1), Ok(false));
+        assert_eq!(loaded.story.hud(home.direction), story.hud(home.direction));
+        assert_eq!(loaded.authority.replica_snapshot().unwrap(), original_host);
+        let guest = FrostGuest::join(loaded.authority.replica_snapshot().unwrap()).unwrap();
+        let guest_story = GlobalStoryView::from_host_snapshot(
+            ctx.layout,
+            guest.surface(),
+            ctx.story_settings,
+            checkpoint.story().clone(),
+        )
+        .unwrap();
+        assert_eq!(guest.sequence(), 31);
+        assert_eq!(guest_story.last_source_sequence(), 31);
+        assert_eq!(
+            guest_story.hud(home.direction),
+            loaded.story.hud(home.direction)
+        );
+        let recaptured = capture_global_checkpoint(
+            &ctx,
+            loaded.authority.surface(),
+            &loaded.economy,
+            &loaded.story,
+            loaded.authority.replica_snapshot().as_ref(),
+        )
+        .unwrap();
+        assert_eq!(encode_global_checkpoint(&recaptured).unwrap(), encoded);
+        // Loading an older trusted-frontier checkpoint is refused; older slot
+        // replacement cannot undo the upgrade, thaw, story or peer frontier.
+        let old = old.unwrap();
+        assert!(
+            decode_global_checkpoint(
+                &encode_global_checkpoint(&old).unwrap(),
+                &ctx,
+                CheckpointExpectation::host(Some(identity), 31)
+            )
+            .is_err()
+        );
+        assert!(write_global_checkpoint(&root.slot(), &ctx, &old).is_err());
+        assert_eq!(fs::read(root.slot()).unwrap(), encoded);
+        assert!(load_global_checkpoint(&root.slot(), &ctx, CheckpointExpectation::solo()).is_err());
+        assert!(
+            load_global_checkpoint(
+                &root.slot(),
+                &ctx,
+                CheckpointExpectation::host(
+                    Some(WorldIdentity {
+                        epoch: 102,
+                        ..identity
+                    }),
+                    0
+                )
+            )
+            .is_err()
+        );
+        let LoadedAuthority::Host(mut restored) = loaded.authority else {
+            panic!("host expected")
+        };
+        let last = last.unwrap();
+        assert_eq!(
+            apply(&mut restored, &mut loaded.economy, &mut loaded.story, last),
+            0.
+        );
+        assert_eq!(restored.sequence(), 31);
+        assert_eq!(
+            loaded.economy.balance().to_bits(),
+            original_wallet.to_bits()
+        );
+        // Reconnect as a new authorized session: the exact previous cap
+        // earned once, a new accepted empty receipt moves only the frontier.
+        let peer = last.id.peer;
+        restored.authorize_session(peer, 2).unwrap();
+        assert!(loaded.economy.select(0)); // actual original Atem, same cap
+        // The existing restore deliberately imposes a full cooldown. Confirm
+        // idle time rather than manufacturing a receipt at its boundary.
+        assert!(loaded.economy.tick_heat(1., false, true).is_empty());
+        let repeat = command(&mut loaded.economy, identity, peer, 2, 1, last.center);
+        assert_eq!(
+            apply(
+                &mut restored,
+                &mut loaded.economy,
+                &mut loaded.story,
+                repeat
+            ),
+            0.
+        );
+        assert_eq!(restored.sequence(), 32);
+        assert_eq!(loaded.story.last_source_sequence(), 32);
+        assert_eq!(
+            loaded.economy.balance().to_bits(),
+            original_wallet.to_bits()
+        );
+        let resumed = capture_global_checkpoint(
+            &ctx,
+            restored.surface(),
+            &loaded.economy,
+            &loaded.story,
+            Some(&restored.snapshot()),
+        )
+        .unwrap();
+        write_global_checkpoint(&root.slot(), &ctx, &resumed).unwrap();
+        assert!(write_global_checkpoint(&root.slot(), &ctx, &checkpoint).is_err());
+        fs::write(
+            root.0.join("legacy.forest-globe"),
+            save::encode(checkpoint.forest()).unwrap(),
+        )
+        .unwrap();
+        let legacy = fs::read(root.0.join("legacy.forest-globe")).unwrap();
+        assert!(
+            write_global_checkpoint(&root.0.join("legacy.forest-globe"), &ctx, &resumed).is_err()
+        );
+        assert_eq!(
+            fs::read(root.0.join("legacy.forest-globe")).unwrap(),
+            legacy
+        );
+        println!(
+            "E249_CHECKPOINT_REAL_HOST village={} sequence={} paid_m2={:.9} balance={:.9} selected={} forest_bytes={f} story_bytes={s} network_metadata_bytes={n} duplicate_zero=true exact_rejoin=true rollback_refused=true",
+            home.id.0,
+            restored.sequence(),
+            eco.area(),
+            original_wallet,
+            eco.selected().id
+        );
+    }
+
+    #[test]
+    fn rejects_wrong_world_equal_area_story_and_corrupt_frames_and_preserves_solo() {
+        let assets = assets();
+        let ctx = context(&assets);
+        let home = home();
+        // Antipodal real host pulses are equal physical area (within the
+        // canonical numerical bound) but a completely different region.
+        let one = |direction: DVec3| {
+            let (mut host, mut eco, mut story, identity) = new_host(&ctx, 201);
+            let cmd = command(&mut eco, identity, 1, 1, 1, direction);
+            apply(&mut host, &mut eco, &mut story, cmd);
+            capture_global_checkpoint(&ctx, host.surface(), &eco, &story, Some(&host.snapshot()))
+                .unwrap()
+        };
+        let a = one(home.direction);
+        let b = one(-home.direction);
+        assert!((a.forest.wallet.paid_area_m2 - b.forest.wallet.paid_area_m2).abs() < 2e-6);
+        assert_ne!(a.forest.frost, b.forest.frost);
+        let mut mixed = a.clone();
+        mixed.story = b.story.clone();
+        let frost = a.forest.restore_frost().unwrap();
+        let err = validate_story_regions(&ctx, &mixed.forest, &mixed.story, &frost).unwrap_err();
+        assert!(err.contains("physical story region differs"), "{err}");
+        let expect = CheckpointExpectation::host(Some(a.network.as_ref().unwrap().world), 1);
+        assert!(decode_global_checkpoint(&frame(&mixed).unwrap(), &ctx, expect).is_err());
+        let mut wrong = a.clone();
+        wrong.source_sequence = 2;
+        assert!(decode_global_checkpoint(&frame(&wrong).unwrap(), &ctx, expect).is_err());
+        let mut wrong = a.clone();
+        wrong.network.as_mut().unwrap().sequence = 2;
+        assert!(decode_global_checkpoint(&frame(&wrong).unwrap(), &ctx, expect).is_err());
+        let mut wrong = a.clone();
+        wrong.network.as_mut().unwrap().world.profile ^= 1;
+        assert!(
+            decode_global_checkpoint(
+                &frame(&wrong).unwrap(),
+                &ctx,
+                CheckpointExpectation::host(None, 0)
+            )
+            .is_err()
+        );
+        let mut wrong = a.clone();
+        wrong.network.as_mut().unwrap().peers[0].sequence = 2;
+        assert!(decode_global_checkpoint(&frame(&wrong).unwrap(), &ctx, expect).is_err());
+        let mut wrong = a.clone();
+        wrong.authority_profile ^= 1;
+        assert!(decode_global_checkpoint(&frame(&wrong).unwrap(), &ctx, expect).is_err());
+        let raw = frame(&a).unwrap();
+        let mut corrupt = raw.clone();
+        let last = corrupt.len() - 1;
+        corrupt[last] ^= 1;
+        assert!(decode_global_checkpoint(&corrupt, &ctx, expect).is_err());
+        assert!(decode_global_checkpoint(&raw[..raw.len() - 1], &ctx, expect).is_err());
+        let mut bad = raw.clone();
+        bad[8..10].copy_from_slice(&0u16.to_le_bytes());
+        assert!(decode_global_checkpoint(&bad, &ctx, expect).is_err());
+        let mut bad = raw.clone();
+        bad[10..18].copy_from_slice(&u64::MAX.to_le_bytes());
+        assert!(decode_global_checkpoint(&bad, &ctx, expect).is_err());
+        let mut bad = raw.clone();
+        bad[HEADER_LEN + 16..HEADER_LEN + 24].copy_from_slice(&u64::MAX.to_le_bytes());
+        let sum = checksum(&bad[HEADER_LEN..]);
+        bad[18..26].copy_from_slice(&sum.to_le_bytes());
+        assert!(decode_global_checkpoint(&bad, &ctx, expect).is_err());
+        assert!(
+            decode_global_checkpoint(&save::encode(a.forest()).unwrap(), &ctx, expect).is_err()
+        );
+        let root = TempRoot::new();
+        let invalid = root.0.join("corrupt.forest-globe-checkpoint");
+        fs::write(&invalid, &corrupt).unwrap();
+        assert!(write_global_checkpoint(&invalid, &ctx, &a).is_err());
+        assert_eq!(fs::read(&invalid).unwrap(), corrupt);
+        let foreign = root.0.join("foreign.forest-globe-checkpoint");
+        let legacy = save::encode(a.forest()).unwrap();
+        fs::write(&foreign, &legacy).unwrap();
+        assert!(write_global_checkpoint(&foreign, &ctx, &a).is_err());
+        assert_eq!(fs::read(&foreign).unwrap(), legacy);
+        // Actual independent solo capture: no invented network sequence,
+        // still exact real frost/economy/story; mode cannot become a host
+        // checkpoint without explicit fresh authority policy/migration.
+        let mut frost = fresh();
+        let mut eco = ForestEconomy::load(ctx.asset_root, false).unwrap();
+        let mut story = GlobalStoryAdapter::new(ctx.layout, &frost, ctx.story_settings).unwrap();
+        let p = eco.tick_heat(1., true, true)[0];
+        let (d, before) = frost
+            .apply_budgeted_disc_with_before(home.direction, f64::from(p.radius_m), p.budget_m2)
+            .unwrap();
+        eco.record_area(d.newly_thawed_m2);
+        story
+            .accept_host_delta_with_frontier(1, &frost, &d, &before, eco.area())
+            .unwrap();
+        let solo = capture_global_checkpoint(&ctx, &frost, &eco, &story, None).unwrap();
+        assert!(solo.network().is_none());
+        let bytes = frame(&solo).unwrap();
+        assert_eq!(u64_at(&bytes[HEADER_LEN..], 32), 0);
+        let loaded = decode_global_checkpoint(&bytes, &ctx, CheckpointExpectation::solo()).unwrap();
+        assert!(matches!(loaded.authority, LoadedAuthority::Solo(_)));
+        assert_eq!(loaded.story.hud(home.direction), story.hud(home.direction));
+        assert!(decode_global_checkpoint(&bytes, &ctx, expect).is_err());
+        println!(
+            "E249_CHECKPOINT_FAIL_CLOSED equal_area_different_region=true wrong_epoch_profile_sequence_peer=true legacy_refused=true malformed_bounds_crc=true standalone_solo=true"
+        );
+    }
+}

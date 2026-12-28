@@ -12,6 +12,8 @@ mod global_heat;
 mod global_movement;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
 mod global_save_adapter;
+#[path = "../src/forest_planet/global_story_adapter.rs"]
+mod global_story_adapter;
 #[path = "../src/forest_planet/layout.rs"]
 mod layout;
 #[path = "../src/forest_planet/preview_coop.rs"]
@@ -20,6 +22,8 @@ mod preview_coop;
 mod preview_economy;
 #[path = "../src/forest_planet/preview_persistence.rs"]
 mod preview_persistence;
+#[path = "../src/forest_planet/preview_story.rs"]
+mod preview_story;
 #[path = "../src/forest_planet/preview_streaming_mesh.rs"]
 mod preview_streaming_mesh;
 #[path = "../src/forest_planet/preview_world_placements.rs"]
@@ -96,7 +100,12 @@ mod global_coop_tests {
     }
     impl Drop for TempRoot {
         fn drop(&mut self) {
-            for path in ["balancing.toml", "world.forest-globe", "session.bin"] {
+            for path in [
+                "balancing.toml",
+                "world.forest-globe",
+                "session.bin",
+                "story.bin",
+            ] {
                 let _ = fs::remove_file(self.0.join(path));
             }
             let _ = fs::remove_dir(&self.0);
@@ -301,6 +310,286 @@ mod global_coop_tests {
         let theta = metres / 2000.;
         (start * theta.cos() + heading * theta.sin()).normalize()
     }
+    #[test]
+    fn observed_spherical_coop_exact_story_frontier_and_no_replay() {
+        use global_story_adapter::GlobalStoryAdapter;
+        use preview_story::StorySettings;
+        use progression::{VillageMilestone, VillageStatus};
+        let assets = TempRoot::new();
+        let terrain = ForestTerrain::new(42, 2000.).unwrap();
+        let layout = ForestLayout::new(&terrain, ForestLayoutSettings::default()).unwrap();
+        let profile = global_save_profile(&terrain, &layout, 0.15).unwrap();
+        let economy = assets.economy();
+        let world = GlobalCoopWorld::fresh(&profile, &economy).unwrap();
+        let mut host = GlobalCoopHost::bind_fresh(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world.clone(),
+            &profile,
+            &terrain,
+            FrostSurface::new(2000., FINE_FACE_RESOLUTION).unwrap(),
+            economy,
+        )
+        .unwrap();
+        let mut guest = GlobalCoopGuest::connect(world, host.join_ticket()).unwrap();
+        pump(
+            &mut host,
+            &mut guest,
+            &terrain,
+            Default::default(),
+            |_, g, _, _| g.session() == Some(1),
+        );
+        let story_settings = StorySettings {
+            village_region_extra_m: 0.,
+            village_milestones: vec![
+                VillageMilestone {
+                    id: 8,
+                    threshold_ppm: 1,
+                    status: VillageStatus::LightsOn,
+                    reward: 3,
+                },
+                VillageMilestone {
+                    id: 9,
+                    threshold_ppm: 8,
+                    status: VillageStatus::Habitable,
+                    reward: 5,
+                },
+                VillageMilestone {
+                    id: 10,
+                    threshold_ppm: 1_000_000,
+                    status: VillageStatus::Restored,
+                    reward: 7,
+                },
+            ],
+            planet_completion_reward: 13,
+        };
+        let mut story = GlobalStoryAdapter::new(&layout, host.surface(), &story_settings).unwrap();
+        let mut witnessed = Vec::new();
+        // Observe the actual host's authoritative before values, not a copied
+        // later frost or a new guessed sequence. The adapter processes zero
+        // accepted commands so the Story source frontier never skips them.
+        let mut observed_tick = |host: &mut GlobalCoopHost, input: HostFrameInput| {
+            host.tick_observed(&terrain, input, 0., |after, delta, before| {
+                assert_eq!(before.len(), delta.frost.changed_tiles.len());
+                let result = story
+                    .accept_host_delta_with_frontier(
+                        delta.sequence,
+                        after,
+                        &delta.frost,
+                        before,
+                        delta.authoritative_area_m2,
+                    )
+                    .unwrap();
+                assert!(!result.replay);
+                assert_eq!(
+                    result.authority_new_area_m2.to_bits(),
+                    delta.frost.newly_thawed_m2.to_bits()
+                );
+                witnessed.push((delta.sequence, delta.frost.newly_thawed_m2));
+            })
+            .unwrap()
+        };
+        guest.send_heat_hint(DVec3::Y).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while guest.sequence() != Some(1) {
+            let h = observed_tick(&mut host, Default::default());
+            let g = guest.poll();
+            assert_events(&h, &g);
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        let a = *layout.villages().iter().find(|h| h.is_homebase).unwrap();
+        let endpoint = layout
+            .roads()
+            .iter()
+            .find_map(|r| {
+                if r.from == a.node {
+                    Some(r.end)
+                } else if r.to == a.node {
+                    Some(r.start)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        let support = WorldSupport::default();
+        let settings = settings();
+        let make = |metres: f64| {
+            let start = step_dir(a.direction, endpoint, metres);
+            let mut m = GlobalMovement::new(
+                &terrain,
+                &support,
+                start,
+                (endpoint - start * start.dot(endpoint)).normalize(),
+                -1.20,
+                &settings,
+            )
+            .unwrap();
+            m.step(
+                &terrain,
+                &support,
+                &settings,
+                MovementInput {
+                    crouch: true,
+                    ..Default::default()
+                },
+                0.02,
+                |_, _| false,
+            )
+            .unwrap();
+            view(m, &settings)
+        };
+        let hv = make(10.);
+        let gv = make(13.);
+        assert!(
+            guest
+                .request_visible_heat(&terrain, gv, 0.50)
+                .unwrap()
+                .is_some()
+        );
+        thread::sleep(Duration::from_millis(40));
+        let h = observed_tick(
+            &mut host,
+            HostFrameInput {
+                host: Some(hv),
+                guest: Some(TrustedGuestView {
+                    view: gv,
+                    tool_index: 0,
+                }),
+                host_heat_held: true,
+            },
+        );
+        assert!(h.local_action.unwrap().unwrap().credited_m2 > 0.0099);
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while guest.sequence() != Some(3) {
+            let h = observed_tick(&mut host, guest_frame(gv));
+            let g = guest.poll();
+            assert_events(&h, &g);
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        guest.retry_last_heat().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let h = observed_tick(&mut host, guest_frame(gv));
+            let g = guest.poll();
+            assert_events(&h, &g);
+            if g.events
+                .iter()
+                .any(|e| matches!(e, GuestEvent::Acknowledged { .. }))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        drop(observed_tick);
+        assert_eq!(witnessed.len(), 3);
+        assert_eq!(witnessed[0], (1, 0.));
+        assert_eq!(witnessed[1].0, 2);
+        assert_eq!(witnessed[2].0, 3);
+        assert!(witnessed[1].1 > 0.0099 && witnessed[2].1 > 0.0099);
+        assert_eq!(host.sequence(), 3);
+        assert_eq!(story.last_source_sequence(), 3);
+        story
+            .validate_confirmed_area(host.economy().area())
+            .unwrap();
+        let snapshot = story
+            .checkpoint(host.surface(), host.economy().area())
+            .unwrap();
+        // Save all three real host views at the same authority frontier. This
+        // adapter test uses explicit test files; the separate central atomic
+        // checkpoint writer will own one durable production transaction.
+        let paid = host.economy().area();
+        let balance = host.economy().balance();
+        let mask = host.surface().snapshot();
+        let world = host.world().clone();
+        let (record, resume) = host.capture_resume(&profile).unwrap();
+        assert_eq!(resume.snapshot().sequence, story.last_source_sequence());
+        assert_eq!(resume.wallet().paid_area_m2.to_bits(), paid.to_bits());
+        let save_path = assets.0.join("world.forest-globe");
+        let resume_path = assets.0.join("session.bin");
+        let story_path = assets.0.join("story.bin");
+        save::write_atomic(&save_path, &record).unwrap();
+        fs::write(&resume_path, postcard::to_stdvec(&resume).unwrap()).unwrap();
+        fs::write(&story_path, postcard::to_stdvec(&snapshot).unwrap()).unwrap();
+        guest.disconnect();
+        drop(host);
+        drop(story);
+        let loaded = load_global(&save_path, &profile, &assets.0, false).unwrap();
+        let witness: GlobalCoopResume =
+            postcard::from_bytes(&fs::read(&resume_path).unwrap()).unwrap();
+        let restored_story = postcard::from_bytes(&fs::read(&story_path).unwrap()).unwrap();
+        let mut host = GlobalCoopHost::restore_resume(
+            SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0),
+            world,
+            &profile,
+            &terrain,
+            witness,
+            loaded,
+        )
+        .unwrap();
+        let story = GlobalStoryAdapter::restore_host(
+            &layout,
+            host.surface(),
+            &story_settings,
+            restored_story,
+            host.economy().area(),
+        )
+        .unwrap();
+        guest.reconnect(host.join_ticket()).unwrap();
+        let mut rejoin_callbacks = 0usize;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while guest.session() != Some(2) || guest.sequence() != Some(3) {
+            let h = host
+                .tick_observed(&terrain, Default::default(), 0., |_, _, _| {
+                    rejoin_callbacks += 1
+                })
+                .unwrap();
+            let g = guest.poll();
+            assert_events(&h, &g);
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        guest.request_resume().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            let h = host
+                .tick_observed(&terrain, Default::default(), 0., |_, _, _| {
+                    rejoin_callbacks += 1
+                })
+                .unwrap();
+            let g = guest.poll();
+            assert_events(&h, &g);
+            if g.events
+                .iter()
+                .any(|e| matches!(e, GuestEvent::Recovered { .. }))
+            {
+                break;
+            }
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(rejoin_callbacks, 0);
+        assert_eq!(guest.surface().unwrap().snapshot(), mask);
+        assert_eq!(host.surface().snapshot(), mask);
+        assert_eq!(host.economy().area().to_bits(), paid.to_bits());
+        assert_eq!(host.economy().balance().to_bits(), balance.to_bits());
+        assert_eq!(
+            story
+                .checkpoint(host.surface(), host.economy().area())
+                .unwrap(),
+            snapshot
+        );
+        assert_eq!(story.last_source_sequence(), host.sequence());
+        println!(
+            "E249_GLOBAL_COOP_STORY accepted_witnesses={} denied_zero_observed=true positive_observed=2 replay_callbacks=0 story_seq={} host_seq={} paid_m2={:.9} exact_story_disk_restore=true rejoin_session=2 rejoin_recovery_callbacks={rejoin_callbacks}",
+            witnessed.len(),
+            story.last_source_sequence(),
+            host.sequence(),
+            host.economy().area()
+        );
+    }
+
     #[test]
     fn actual_spherical_global_coop_earned_wallet_duplicate_and_disk_rejoin() {
         let assets = TempRoot::new();

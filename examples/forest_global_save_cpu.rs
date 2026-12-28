@@ -376,6 +376,158 @@ mod global_save_tests {
     }
 
     #[test]
+    fn identical_seed_radius_and_ground_anchors_cannot_hide_different_moisture_or_normals() {
+        let (terrain, layout, profile) = world();
+        let exact = global_save_profile(terrain, layout, 0.15).unwrap();
+        assert_eq!(exact, *profile);
+        assert!(layout.matches_terrain(terrain));
+        let frozen = terrain.settings();
+        // Both changes keep all actual village ground positions/dry sites
+        // identical in this world, so the former anchor-only check passed.
+        for changed in [
+            ForestTerrainSettings {
+                moisture_wavelength_m: frozen.moisture_wavelength_m * 1.01,
+                ..frozen
+            },
+            ForestTerrainSettings {
+                normal_probe_step_m: frozen.normal_probe_step_m * 1.01,
+                ..frozen
+            },
+        ] {
+            let altered =
+                ForestTerrain::with_settings(terrain.seed(), terrain.radius_m(), changed).unwrap();
+            assert_eq!(altered.seed(), terrain.seed());
+            assert_eq!(altered.radius_m().to_bits(), terrain.radius_m().to_bits());
+            for v in layout.villages() {
+                let a = altered.sample(v.direction).unwrap();
+                assert_eq!(
+                    a.water,
+                    terrain::WaterKind::Dry,
+                    "former anchor check precondition"
+                );
+                assert!(
+                    a.ground_position().distance(v.ground_position) <= 1e-8,
+                    "former anchor check precondition"
+                );
+            }
+            assert!(!layout.matches_terrain(&altered));
+            assert_eq!(
+                global_save_profile(&altered, layout, 0.15).unwrap_err(),
+                "globe layout/terrain frozen profile mismatch"
+            );
+            let home = layout.villages().iter().find(|v| v.is_homebase).unwrap();
+            assert!(
+                restart_global_runtime(
+                    profile,
+                    &altered,
+                    layout,
+                    &WorldSupport::default(),
+                    home.direction,
+                    home.access_heading,
+                    0.,
+                    settings()
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(global_save_profile(terrain, layout, 0.15).unwrap(), exact);
+        println!(
+            "GLOBAL_SAVE_PROFILE_EXACT same_seed_radius_anchors=true moisture_mismatch=rejected normal_probe_mismatch=rejected valid_identity_unchanged=true"
+        );
+    }
+
+    #[test]
+    fn actual_fleet_balancing_addition_preserves_existing_normal_and_sandbox_save_profile() {
+        let (_, _, profile) = world();
+        // Read exact tracked TOML via the existing isolated fixture. The new
+        // waldflotte section is not silently allowed to change this live
+        // tool-only wallet or replace its fine frost profile.
+        for sandbox in [false, true] {
+            let root = TempRoot::new();
+            let conf = root.0.join("balancing.toml");
+            let config = fs::read_to_string(&conf).unwrap();
+            let parsed: toml::Value = toml::from_str(&config).unwrap();
+            let fleet = parsed.get("waldflotte").expect("current Main fleet table");
+            assert_eq!(
+                fleet
+                    .get("tiers")
+                    .and_then(toml::Value::as_array)
+                    .unwrap()
+                    .len(),
+                5
+            );
+            let fleet_resolution = u32::try_from(
+                fleet
+                    .get("face_resolution")
+                    .and_then(toml::Value::as_integer)
+                    .unwrap(),
+            )
+            .unwrap();
+            assert_ne!(fleet_resolution, FINE_FACE_RESOLUTION);
+            let (without_fleet, _added) = config
+                .split_once("\n[waldflotte]")
+                .expect("tracked appended fleet table");
+            let mut frost = fresh_frost();
+            let mut economy = ForestEconomy::load(&root.0, sandbox).unwrap();
+            assert!(
+                capture_global(
+                    profile,
+                    &FrostSurface::new(world().0.radius_m(), fleet_resolution).unwrap(),
+                    &economy
+                )
+                .is_err()
+            );
+            // Valid existing fine profile made with the currently staged full
+            // fleet-containing config; normal earns real area, sandbox stays
+            // free purchase. Snapshot comparisons use exact values/bytes.
+            if sandbox {
+                assert_eq!(economy.purchase(9), Ok(true));
+                assert!(economy.select(9));
+            }
+            let pulse = economy
+                .tick_heat(if sandbox { 0.05 } else { 1. }, true, true)
+                .pop()
+                .unwrap();
+            let d = frost
+                .apply_budgeted_disc(DVec3::Y, f64::from(pulse.radius_m), pulse.budget_m2)
+                .unwrap();
+            assert!(d.newly_thawed_m2 > 0.);
+            economy.record_area(d.newly_thawed_m2);
+            save_global(&root.slot(), profile, &frost, &economy).unwrap();
+            let bytes = fs::read(root.slot()).unwrap();
+            let original = capture_global(profile, &frost, &economy).unwrap();
+            // Old config without the newly appended unrelated fleet table
+            // produces the same snapshot. Re-adding exact original full table
+            // is not a migration or silent wallet/frost replacement.
+            // Keep the final LF: a CRLF checkout's prefix otherwise ends in a bare CR.
+            fs::write(&conf, format!("{without_fleet}\n")).unwrap();
+            let legacy = load_global(&root.slot(), profile, &root.0, sandbox).unwrap();
+            assert_eq!(
+                capture_global(profile, &legacy.frost, &legacy.economy).unwrap(),
+                original
+            );
+            save_global(&root.slot(), profile, &legacy.frost, &legacy.economy).unwrap();
+            assert_eq!(fs::read(root.slot()).unwrap(), bytes);
+            fs::write(&conf, &config).unwrap();
+            let restored = load_global(&root.slot(), profile, &root.0, sandbox).unwrap();
+            assert_eq!(
+                capture_global(profile, &restored.frost, &restored.economy).unwrap(),
+                original
+            );
+            assert!(load_global(&root.slot(), profile, &root.0, !sandbox).is_err());
+            let wrong = ForestEconomy::load(&root.0, !sandbox).unwrap();
+            assert!(save_global(&root.slot(), profile, &fresh_frost(), &wrong).is_err());
+            assert_eq!(fs::read(root.slot()).unwrap(), bytes);
+            println!(
+                "GLOBAL_SAVE_FLEET_CONFIG mode={} tiers=5 existing_mask_resolution={} fleet_raster={} byteidentical=true wrong_role=rejected",
+                if sandbox { "sandbox" } else { "normal" },
+                FINE_FACE_RESOLUTION,
+                fleet_resolution
+            );
+        }
+    }
+
+    #[test]
     fn atomic_slot_keeps_foreign_legacy_and_never_regresses() {
         let root = TempRoot::new();
         let (_, _, profile) = world();
