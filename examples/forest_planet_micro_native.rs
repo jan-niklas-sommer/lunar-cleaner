@@ -510,6 +510,103 @@ fn measures(g: &ContourMesh, s: &ContourSupport) -> GeometryMetrics {
     );
     m
 }
+// A projected edge is watertight only when every other vertex that lies
+// strictly on it has the same 3-D position as the edge interpolation. A
+// different-height hanging midpoint is a real crack, even though its UV area
+// sums correctly. Count coincident endpoints separately for the same reason.
+#[derive(Default, Debug)]
+struct TjunctionMetrics {
+    hanging_candidates: usize,
+    cracked_edges: usize,
+    endpoint_mismatches: usize,
+    max_gap_m: f32,
+}
+const T_JUNCTION_EPS: f64 = 0.0000003;
+const CRACK_TOL_M: f32 = 0.00002;
+fn tjunction_metrics(g: &ContourMesh) -> TjunctionMetrics {
+    let mut m = TjunctionMetrics::default();
+    let mut bins = BTreeMap::<(i32, i32), Vec<usize>>::new();
+    let mut points = Vec::<(DVec2, Vec3)>::new();
+    let mut keys = BTreeMap::<[u32; 2], Vec<Vec3>>::new();
+    let bin = |p: DVec2| {
+        let q = (p / BEVEL_MAX_EDGE as f64).floor().as_ivec2();
+        (q.x, q.y)
+    };
+    for (uv, pos) in g.uv.iter().zip(&g.positions) {
+        let key = uv.map(f32::to_bits);
+        let p = DVec2::new(uv[0] as f64, uv[1] as f64) * 4.;
+        let xyz = Vec3::from_array(*pos);
+        let seen = keys.entry(key).or_default();
+        if seen.iter().any(|v| *v == xyz) {
+            continue;
+        }
+        for old in seen.iter() {
+            let gap = old.distance(xyz);
+            m.max_gap_m = m.max_gap_m.max(gap);
+            if gap > CRACK_TOL_M {
+                m.endpoint_mismatches += 1;
+            }
+        }
+        seen.push(xyz);
+        bins.entry(bin(p)).or_default().push(points.len());
+        points.push((p, xyz));
+    }
+    let mut edges = std::collections::BTreeSet::<[[u32; 5]; 2]>::new();
+    for tri in g.indices.chunks_exact(3) {
+        for j in 0..3 {
+            let a = tri[j] as usize;
+            let b = tri[(j + 1) % 3] as usize;
+            let mut key = [a, b].map(|i| {
+                let uv = g.uv[i].map(f32::to_bits);
+                let p = g.positions[i].map(f32::to_bits);
+                [uv[0], uv[1], p[0], p[1], p[2]]
+            });
+            key.sort();
+            if !edges.insert(key) {
+                continue;
+            }
+            let [u, v] = [a, b].map(|i| DVec2::new(g.uv[i][0] as f64, g.uv[i][1] as f64) * 4.);
+            let ab = v - u;
+            let len = ab.length();
+            if len < 4. * T_JUNCTION_EPS {
+                continue;
+            }
+            let pa = Vec3::from_array(g.positions[a]);
+            let pb = Vec3::from_array(g.positions[b]);
+            let (x0, y0) = bin(u.min(v) - DVec2::splat(T_JUNCTION_EPS));
+            let (x1, y1) = bin(u.max(v) + DVec2::splat(T_JUNCTION_EPS));
+            let mut cracked = false;
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    for &i in bins.get(&(x, y)).into_iter().flatten() {
+                        let (p, xyz) = points[i];
+                        let t = ((p - u).dot(ab)) / (len * len);
+                        if t * len <= T_JUNCTION_EPS || (1. - t) * len <= T_JUNCTION_EPS {
+                            continue;
+                        }
+                        if (p - u).perp_dot(ab).abs() / len > T_JUNCTION_EPS {
+                            continue;
+                        }
+                        m.hanging_candidates += 1;
+                        let gap = pa.lerp(pb, t as f32).distance(xyz);
+                        m.max_gap_m = m.max_gap_m.max(gap);
+                        cracked |= gap > CRACK_TOL_M;
+                    }
+                }
+            }
+            m.cracked_edges += usize::from(cracked);
+        }
+    }
+    m
+}
+fn report_tjunction(site: &Site, g: &ContourMesh) -> TjunctionMetrics {
+    let m = tjunction_metrics(g);
+    println!(
+        "MICRO_NATIVE_TJUNCTION site={} hanging_vertices={} cracked_edges={} endpoint_mismatches={} max_gap_m={:.9}",
+        site.label, m.hanging_candidates, m.cracked_edges, m.endpoint_mismatches, m.max_gap_m
+    );
+    m
+}
 fn same_mesh(a: &ContourMesh, b: &ContourMesh) -> bool {
     a.positions == b.positions
         && a.normals == b.normals
@@ -604,6 +701,7 @@ fn report_breath(terrain: &ForestTerrain, site: &Site, r: Receipt, g: &ContourMe
         m.opaque
     );
     report_bevel(terrain, site, g);
+    report_tjunction(site, g);
 }
 fn report_bevel(terrain: &ForestTerrain, site: &Site, g: &ContourMesh) {
     let m = measures(g, &site.support);
@@ -1069,6 +1167,22 @@ fn main() -> AppExit {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn legacy_bevel_reproduces_measured_hanging_edge_crack() {
+        let terrain = ForestTerrain::new(42, RADIUS).unwrap();
+        let [flat, slope] = find_sites(&terrain);
+        let mut economy = ForestEconomy::load(&asset_root(), false).unwrap();
+        let mut mask = FrostSurface::new(RADIUS, FINE_FACE_RESOLUTION).unwrap();
+        for site in [&flat, &slope] {
+            pulse(&mut mask, &mut economy, site, DVec2::ZERO);
+            let g = contour(&mask, site, false);
+            let m = report_tjunction(site, &g);
+            assert!(
+                m.cracked_edges > 0 && m.max_gap_m > CRACK_TOL_M,
+                "expected known legacy crack witness, got {m:?}"
+            );
+        }
+    }
     #[test]
     fn actual_seed_balance_contour_and_return() {
         let terrain = ForestTerrain::new(42, RADIUS).unwrap();
