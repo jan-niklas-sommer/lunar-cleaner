@@ -19,6 +19,8 @@ from urllib.parse import unquote, urlsplit
 
 ROOTS = {"art/claude-cozy/": "forest/claude/", "art/vegetation/": "forest/nature/"}
 EXTRA_ROOTS = (
+    "assets/balancing.toml",
+    "assets/audio/tools/",
     "assets/fonts/",
     "assets/audio/ice_layers/",
     "assets/audio/world/",
@@ -28,6 +30,17 @@ EXTRA_ROOTS = (
     "assets/forest_preview/",
 )
 EXTRA_FILES = {
+    "assets/balancing.toml",
+    "assets/audio/tools/atem.wav",
+    "assets/audio/tools/feuerstock.wav",
+    "assets/audio/tools/feuerzeug.wav",
+    "assets/audio/tools/sturmfeuerzeug.wav",
+    "assets/audio/tools/bunsenbrenner.wav",
+    "assets/audio/tools/unkrautbrenner.wav",
+    "assets/audio/tools/doppel_unkrautbrenner.wav",
+    "assets/audio/tools/flammenwerfer.wav",
+    "assets/audio/tools/grosser_flammenwerfer.wav",
+    "assets/audio/tools/lava_gun.wav",
     "assets/fonts/FiraSans-Regular.ttf",
     "assets/fonts/FiraSans-Bold.ttf",
     "assets/fonts/FiraMono-Medium.ttf",
