@@ -1959,17 +1959,6 @@
       "updated": "2026-12-29T17:56:03+00:00"
     },
     {
-      "task": "E259-ACTUAL-MIPS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_mips.rs",
-        "docs/abnahme/E259-current-native-materials.md"
-      ],
-      "note": "Exact allowlisted 34 actual new approved map paths, existing color-correct mip generator, correct sRGB/linear and no blanket filename matches, no asset rewrite",
-      "updated": "2026-12-29T17:56:55+00:00"
-    },
-    {
       "task": "E268-INDUSTRY-V15-STRUCTURAL",
       "slot": 6,
       "state": "working",
@@ -1995,6 +1984,19 @@
       ],
       "note": "Exact authored actual auxiliary normal/base/station roof candidate only, original COL coordinates/inside inset and real currently installed paid wings, no sealed/collider/weather authority; actual visible roof proof later",
       "updated": "2026-12-29T17:58:33+00:00"
+    },
+    {
+      "task": "E259-ORIGINAL-DRY-WEAR",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_dry_wear.rs",
+        "src/forest_planet/fleet/art.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "docs/abnahme/E259-current-native-materials.md"
+      ],
+      "note": "Exact original UV-free factor-only local tool/Fleet exterior material candidate using existing WearMaterial and immutable original masks, bounded reversible, no remote/original geometry or thermal/optical/contact change; central & package later",
+      "updated": "2026-12-29T18:00:21+00:00"
     }
   ],
   "acks": [
@@ -2056,5 +2058,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:58:34+00:00"
+  "reported_at": "2026-12-29T18:00:24+00:00"
 }
