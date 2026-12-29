@@ -69,13 +69,13 @@ pub(super) fn install(app:&mut App,root:&Path) {
 fn setup(mut commands:Commands, assets:Res<AssetServer>) {
     // Identical actual original path/settings as the E281 cap PBR material.
     // Existing CozyTextureMipsPlugin prepares the color-correct mip chains.
-    let load=|path:&'static str,is_srgb:bool| assets.load_with_settings(path, move |settings:&mut ImageLoaderSettings| {
+    let load=|path:&'static str,is_srgb:bool| assets.load_builder().with_settings(move |settings:&mut ImageLoaderSettings| {
         settings.is_srgb=is_srgb;
         settings.sampler=ImageSampler::Descriptor(ImageSamplerDescriptor {
             address_mode_u:ImageAddressMode::Repeat,address_mode_v:ImageAddressMode::Repeat,
             ..ImageSamplerDescriptor::linear()
         });
-    });
+    }).load(path);
     commands.insert_resource(GroundSnowState {maps:[load(PATHS[0],true),load(PATHS[1],false),load(PATHS[2],false)],
         material:None,source:None,chart:None});
 }
