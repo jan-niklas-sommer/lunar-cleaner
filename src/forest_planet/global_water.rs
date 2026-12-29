@@ -150,7 +150,7 @@ fn animate_water(
         || previous.extension.horizon != next.horizon
         || previous.extension.zenith != next.zenith
     {
-        if let Some(material) = materials.get_mut(&palette.0) {
+        if let Some(mut material) = materials.get_mut(&palette.0) {
             material.extension = next;
         }
     }
