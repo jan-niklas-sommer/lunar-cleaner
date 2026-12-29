@@ -118,6 +118,28 @@ foreach($entry in $a.files.GetEnumerator()){
     Require-File $relative
     if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Runtime source-to-package row mismatch: $relative"}
 }
+# All explicit Fieldbook profiles use the eight exact approved original
+# cabin loops. The original source verifier already checked the copied bytes;
+# independently require the concrete immutable destinations and source rows.
+$cabinPins=@{
+    'audio/engines/air/cessna_idle_cabin.wav'='28e2e4e81ce43e084a8719e2cc6461585e42d130'
+    'audio/engines/air/cessna_load_cabin.wav'='59453357a0e41c8e0bfbaff05a8b100a95654dcb'
+    'audio/engines/air/hovercraft_idle_cabin.wav'='53476e85bf198f76063df668129766a1920bb6f9'
+    'audio/engines/air/hovercraft_load_cabin.wav'='743119d0e5f6f3e594e48a8fefb6c7a71c3bf4bf'
+    'audio/engines/road/g_klasse_idle_cabin.wav'='73363bbe87f08f630a42fdf76779dcab80f95088'
+    'audio/engines/road/g_klasse_load_cabin.wav'='ddc2b20374fe3189b574c628979924597130f55f'
+    'audio/engines/road/unimog_idle_cabin.wav'='500ced8e9071a798e239b8cebdbe13bab5cae355'
+    'audio/engines/road/unimog_load_cabin.wav'='4ee0d429573f44827b7ff29e327684c746748216'
+}
+if($r.fleet_engine_cabin_cues -ne $cabinPins.Count -or @($r.fleet_engine_cabin_original_pins).Count -ne $cabinPins.Count){
+    throw 'Original Firing Order cabin PCM source report differs.'}
+foreach($path in $cabinPins.Keys){
+    $source='assets/'+$path;$asset=$a.files[$source]
+    $rows=@($r.fleet_engine_cabin_original_pins|Where-Object {$_.source_path -ceq $source})
+    if(!$asset -or $asset.path -cne $path -or $asset.git_blob -cne $cabinPins[$path] -or $asset.bytes -ne 259244 -or $rows.Count -ne 1 -or
+        $rows[0].runtime_path -cne $path -or $rows[0].git_blob -cne $cabinPins[$path] -or $rows[0].bytes -ne 259244){
+        throw "Missing or altered exact original cabin runtime cue: $path"}
+}
 # The mixed profile uses the same verified fieldbook asset contract but its
 # actual industry closure is not optional. Independently require the concrete
 # runtime destinations and their immutable source rows, not just a count.

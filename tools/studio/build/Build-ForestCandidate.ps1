@@ -218,6 +218,8 @@ try {
     # contract verifies their immutable bytes and actual GLB dependencies.
     if(($combined -or $network) -and $assetReport.industry_original_payloads -ne 19){throw 'Exact combined Station industry asset closure failed.'}
     if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
+    if($assetReport.fleet_engine_cabin_cues -ne 8 -or @($assetReport.fleet_engine_cabin_original_pins).Count -ne 8){
+        throw 'Exact eight original Firing Order cabin PCM source rows missing.'}
     Assert-Source $repo $commit
     $cargoVersion=(& cargo -V);if($LASTEXITCODE -ne 0){throw 'Cargo version unavailable.'}
     $rustVersion=(& rustc -Vv);if($LASTEXITCODE -ne 0){throw 'Rust version unavailable.'}

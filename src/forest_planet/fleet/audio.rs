@@ -60,7 +60,12 @@ impl Perspective {
             right: level * (1. + self.pan).sqrt(),
             speed,
             filter: self.filter,
+            cabin:0.,
         }
+    }
+    fn engine_layer(self,gain:f32,speed:f32,original_cabin:bool)->Layer{
+        let mut layer=self.layer(gain,speed);
+        layer.cabin=if original_cabin{1.}else{0.};layer
     }
 }
 
@@ -195,7 +200,11 @@ pub(super) fn sound(
     if mix.target.is_none() {
         if seat.is_none(){return;}
         let Some(root)=local.as_ref().map(|p|p.root).or_else(||remote.and_then(|_|native.as_deref().map(|p|p.root.as_path())))else{return;};
-        let source = SeatSource::load(root);
+        // A single native Fieldbook source can survive Guest -> later local
+        // Solo/Host. Load the exact optional cabin pairs once here, but use
+        // them only in the actual local cockpit below. Legacy proof keeps
+        // the prior original outside/LP bank without extra PCM loads.
+        let source = SeatSource::load(root,native.is_some()&&book.is_some());
         mix.target = Some(source.target.clone());
         mix.capture = source.capture();
         // One streaming source for the local or confirmed remote seat. The decoder
@@ -222,8 +231,9 @@ pub(super) fn sound(
         };
         let seat = perspective(drive::surface(&world, play.frost, f.dir) + f.dir * f.altitude);
         let layers = &mut target[i];
-        layers[0] = seat.layer(0.085 * (1. - load).sqrt(), 0.96 + 0.11 * load);
-        layers[1] = seat.layer(0.115 * load.sqrt(), 0.85 + 0.26 * load);
+        let original_cabin=f.cockpit&&i!=UFO&&!play.legacy&&native.is_some()&&book.is_some();
+        layers[0] = seat.engine_layer(0.085 * (1. - load).sqrt(), 0.96 + 0.11 * load,original_cabin);
+        layers[1] = seat.engine_layer(0.115 * load.sqrt(), 0.85 + 0.26 * load,original_cabin);
         let gain = device_gain(i, p.can_heat() && f.work.active);
         if gain > 0. {
             layers[2] = seat.layer(gain, if i == UFO { 1. } else { 0.82 });

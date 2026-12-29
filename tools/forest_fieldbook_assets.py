@@ -39,6 +39,20 @@ FIELDBOOK_JETPACK_AUDIO = frozenset(
     f"assets/audio/world/jetpack_{cue}.wav" for cue in ("ignite", "thrust", "cool")
 )
 FIELDBOOK_JETPACK_ASSETS = FIELDBOOK_JETPACK_CATALOG | FIELDBOOK_JETPACK_AUDIO
+# Current approved Firing Order cabin counterparts, not regenerated audio or
+# broad engine directory selection. The outside/UFO bank remains separate.
+FIELDBOOK_ENGINE_CABIN_PINS = {
+    "assets/audio/engines/air/cessna_idle_cabin.wav": "28e2e4e81ce43e084a8719e2cc6461585e42d130",
+    "assets/audio/engines/air/cessna_load_cabin.wav": "59453357a0e41c8e0bfbaff05a8b100a95654dcb",
+    "assets/audio/engines/air/hovercraft_idle_cabin.wav": "53476e85bf198f76063df668129766a1920bb6f9",
+    "assets/audio/engines/air/hovercraft_load_cabin.wav": "743119d0e5f6f3e594e48a8fefb6c7a71c3bf4bf",
+    "assets/audio/engines/road/g_klasse_idle_cabin.wav": "73363bbe87f08f630a42fdf76779dcab80f95088",
+    "assets/audio/engines/road/g_klasse_load_cabin.wav": "ddc2b20374fe3189b574c628979924597130f55f",
+    "assets/audio/engines/road/unimog_idle_cabin.wav": "500ced8e9071a798e239b8cebdbe13bab5cae355",
+    "assets/audio/engines/road/unimog_load_cabin.wav": "4ee0d429573f44827b7ff29e327684c746748216",
+}
+FIELDBOOK_ENGINE_CABIN_AUDIO = frozenset(FIELDBOOK_ENGINE_CABIN_PINS)
+FIELDBOOK_ENGINE_CABIN_BYTES = 259244
 # E259 uses the unchanged original E154 shader and its original packed mask.
 # Only the shader is a runtime payload. The same mask is compiled into the
 # native adapter with include_bytes!, never duplicated in runtime-assets.
@@ -76,7 +90,7 @@ FIELDBOOK_ASSETS = frozenset(
         "icon-settings", "icon-back", "glutchen-sticker", "postcard-radio",
         "postcard-camp", "postcard-thaw", "postcard-field",
     )
-) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS | FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_DRY_WEAR_ASSETS
+) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS | FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_DRY_WEAR_ASSETS | FIELDBOOK_ENGINE_CABIN_AUDIO
 
 def check_fieldbook_manifest(manifest, enabled):
     files = manifest.get("files", {})
@@ -89,13 +103,19 @@ def check_fieldbook_manifest(manifest, enabled):
     found.update(FIELDBOOK_INDUSTRY_AUDIO.intersection(files))
     found.update(FIELDBOOK_JETPACK_ASSETS.intersection(files))
     found.update(FIELDBOOK_DRY_WEAR_ASSETS.intersection(files))
+    found.update(FIELDBOOK_ENGINE_CABIN_AUDIO.intersection(files))
     # Shared trim textures may be used independently of fieldbook in future.
     if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
         if FIELDBOOK_DRY_WEAR_MASK_SOURCE in files:
             raise ValueError("E154 packed mask is an embedded original source, not a duplicate runtime payload")
+        for source, oid in FIELDBOOK_ENGINE_CABIN_PINS.items():
+            row = files.get(source)
+            if (not isinstance(row, dict) or row.get("path") != source.removeprefix("assets/")
+                    or row.get("git_blob") != oid or row.get("bytes") != FIELDBOOK_ENGINE_CABIN_BYTES):
+                raise ValueError(f"Missing or altered original Firing Order cabin PCM: {source}")
         if (manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS
                 or not FIELDBOOK_JETPACK_MODELS <= files.keys()):
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, seven exact trim dependencies, two original robot cues, original Jetpack catalog/three PCM cues, all three approved Cozy Jetpack LODs, and exact original E154 WESL shader")
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, seven exact trim dependencies, two original robot cues, original Jetpack catalog/three PCM cues, all three approved Cozy Jetpack LODs, exact original E154 WESL shader, and eight original Firing Order cabin PCM loops")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")

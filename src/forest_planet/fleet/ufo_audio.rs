@@ -30,6 +30,9 @@ pub(super) struct Layer {
     pub right: f32,
     pub speed: f32,
     pub filter: f32,
+    // Only the real local Fieldbook cockpit requests original cabin PCM.
+    // All outside/device/contact/UFO/legacy targets leave this zero.
+    pub cabin: f32,
 }
 
 pub(super) type Target = [[Layer; 4]; 5];
@@ -39,6 +42,9 @@ type Bank = [[Option<Clip>; 4]; 5];
 struct Clip {
     samples: Arc<[f32]>,
     step: f64,
+    // Original corresponding cabin take, sharing the SAME phase index and
+    // loop period, not an independently started engine voice.
+    cabin: Option<Arc<[f32]>>,
 }
 
 fn load(path: &Path) -> Option<Clip> {
@@ -56,7 +62,35 @@ fn load(path: &Path) -> Option<Clip> {
     Some(Clip {
         step: stream.sample_rate().get() as f64 / RATE as f64,
         samples: stream.collect(),
+        cabin: None,
     })
+}
+
+// The eight actual original Firing Order idle/load cabin/outside pairs each
+// have PCM16 mono 48 kHz, 129600 samples, full 2.7 s loop and identical
+// state RPM/throttle metadata (not a claim of live simulated engine RPM).
+const ENGINE_PAIR_FRAMES:usize=129_600;
+const ENGINE_PAIR_BYTES:u64=259_244;
+fn engine_pair(root:&Path,engine:&str,state:&str,original_cabin:bool)->Option<Clip>{
+    let mut outside=load(&root.join(format!("engines/{engine}_{state}_outside.wav")))?;
+    if !original_cabin{return Some(outside);}
+    let path=root.join(format!("engines/{engine}_{state}_cabin.wav"));
+    // Preserve the deployed original outside clip and historical cockpit LP
+    // whenever the matching bounded cabin payload is absent/incompatible.
+    if !std::fs::metadata(&path).is_ok_and(|m|m.is_file()&&m.len()==ENGINE_PAIR_BYTES){
+        warn!("Originaler Kabinenklang fehlt oder hat andere Groesse: {}",path.display());
+        return Some(outside);
+    }
+    if outside.step!=1.||outside.samples.len()!=ENGINE_PAIR_FRAMES{
+        warn!("Originaler Aussenklang passt nicht zum Kabinenpaar: {engine}/{state}");
+        return Some(outside);
+    }
+    if let Some(cabin)=load(&path).filter(|c|c.step==outside.step&&c.samples.len()==outside.samples.len()){
+        outside.cabin=Some(cabin.samples);
+    }else{
+        warn!("Originaler Kabinenklang passt nicht zum Aussenloop: {}",path.display());
+    }
+    Some(outside)
 }
 
 #[derive(Asset, TypePath, Clone)]
@@ -67,7 +101,7 @@ pub(in super::super) struct SeatSource {
 }
 
 impl SeatSource {
-    pub(super) fn load(root: &Path) -> Self {
+    pub(super) fn load(root: &Path, original_cabin:bool) -> Self {
         let root = root.join("audio");
         let contact = load(&root.join("tools/ice_hiss.wav"));
         let bank = std::array::from_fn(|i| {
@@ -75,8 +109,7 @@ impl SeatSource {
                 let read = |name| load(&root.join(format!("waldflotte/ufo_{name}.wav")));
                 return [read("hover"), read("flight"), read("beam"), contact.clone()];
             }
-            let engine =
-                |name| load(&root.join(format!("engines/{}_{name}_outside.wav", ENGINES[i])));
+            let engine=|name|engine_pair(&root,ENGINES[i],name,original_cabin);
             [
                 engine("idle"),
                 engine("load"),
@@ -126,19 +159,37 @@ impl Voice {
         }
         // Keep playing at the last speed while fading, never pitch down to DC.
         if audible {
+            let cabin=if clip.cabin.is_some()&&goal.cabin>0.5{1.}else{0.};
+            // The authored cabin file already contains the separate cabin
+            // transfer/engine coloration. Do not double-filter it with the
+            // old simulated cockpit LP. No pair -> exact old filter path.
+            let filter=if cabin>0.{1.}else{goal.filter};
             if v.speed == 0. {
                 v.speed = goal.speed;
-                v.filter = goal.filter;
+                v.filter = filter;
+                v.cabin = cabin;
             }
             v.speed += (goal.speed - v.speed) * slew;
-            v.filter += (goal.filter - v.filter) * slew;
+            v.filter += (filter - v.filter) * slew;
+            v.cabin += (cabin - v.cabin) * slew;
+            if (v.cabin-cabin).abs()<0.00001{v.cabin=cabin;}
         }
         v.left += (goal.left - v.left) * slew;
         v.right += (goal.right - v.right) * slew;
         let data = &clip.samples;
         let i = self.at as usize;
         let next = if i + 1 == data.len() { 0 } else { i + 1 };
-        let x = data[i] + (data[next] - data[i]) * (self.at - i as f64) as f32;
+        let fraction=(self.at-i as f64) as f32;
+        let outside=data[i]+(data[next]-data[i])*fraction;
+        // Convex sample blend on the one existing playhead. During a real
+        // camera transition both original takes use this same interpolation
+        // index; no extra decoder, rate, stereo source or second loop onset.
+        let x=if v.cabin>0.{
+            if let Some(cabin)=clip.cabin.as_ref(){
+                let inside=cabin[i]+(cabin[next]-cabin[i])*fraction;
+                if v.cabin>=1.{inside}else{outside+(inside-outside)*v.cabin}
+            }else{outside}
+        }else{outside};
         self.at += clip.step * v.speed as f64;
         if self.at >= data.len() as f64 {
             self.at %= data.len() as f64;
@@ -286,12 +337,14 @@ mod tests {
         let clip = Clip {
             samples: Arc::from([1., 1., 1.]),
             step: 1.,
+            cabin:None,
         };
         let goal = Layer {
             left: 0.1,
             right: 0.2,
             speed: 1.11,
             filter: 1.,
+            cabin:0.,
         };
         let mut voice = Voice::default();
         for _ in 0..2 {
@@ -310,6 +363,28 @@ mod tests {
         }
     }
 
+    #[test]
+    fn original_cabin_uses_same_playhead_and_bounded_transition() {
+        let clip=Clip{samples:Arc::from([0.8,0.8,0.8,0.8]),step:1.,
+            cabin:Some(Arc::from([0.2,0.2,0.2,0.2]))};
+        let outside=Layer{left:0.1,right:0.1,speed:1.,filter:1.,cabin:0.};
+        let mut inside=outside;inside.cabin=1.;
+        let mut voice=Voice::default();
+        voice.next(&clip,outside,0.5);
+        assert_eq!(voice.at,1.);assert_eq!(voice.now.cabin,0.);
+        voice.next(&clip,inside,0.5);
+        assert_eq!(voice.at,2.);assert_eq!(voice.now.cabin,0.5);
+        voice.next(&clip,inside,0.5);
+        assert_eq!(voice.at,3.);assert_eq!(voice.now.cabin,0.75);
+        voice.next(&clip,outside,0.5);
+        assert_eq!(voice.at,0.);assert_eq!(voice.now.cabin,0.375);
+        // Missing pair, including all historical/device/UFO clips: use the
+        // previous cockpit filter and unchanged original outside samples.
+        let old=Clip{samples:clip.samples.clone(),step:1.,cabin:None};
+        let mut fallback=Voice::default();inside.filter=0.25;
+        fallback.next(&old,inside,0.5);
+        assert_eq!(fallback.now.cabin,0.);assert_eq!(fallback.now.filter,0.25);
+    }
     #[test]
     fn transport_has_no_device_or_contact_clip() {
         assert!(DEVICES[..2].iter().all(Option::is_none));
