@@ -1948,17 +1948,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-NATIVE-OPTICAL-SOURCE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_peer_optical_sources.rs",
-        "docs/abnahme/E249-native-peer-optical-sources.md"
-      ],
-      "note": "Exact isolated one-at-time native original measured sources + actual read lease/current remote frontier, no retained 181 scenes, no renderer/authority/optical grant",
-      "updated": "2026-12-29T19:37:26+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-ASSET-CLOSURE",
       "slot": 5,
       "state": "working",
@@ -2026,6 +2015,20 @@
       ],
       "note": "Exact concrete regression after real special robot merge: preserve actual six fixed robot ranges and only exact owned primitive lease exempt from three existing dither admission checks, no new ranges",
       "updated": "2026-12-29T19:51:52+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-ICE-OPTICAL-COMPAT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_peer_open_ground.rs",
+        "src/forest_planet/global_peer_structure_envelopes.rs",
+        "src/forest_planet/ice_shell/mod.rs",
+        "examples/support/forest_session_peer_optical_sources.rs",
+        "docs/abnahme/E249-native-peer-optical-sources.md"
+      ],
+      "note": "Exact necessary real new active ice conservative source envelope and private actual current coating source read for direct remote heat, no disable current ice or broad grant; prior source hashes reviewed",
+      "updated": "2026-12-29T19:52:14+00:00"
     }
   ],
   "acks": [
@@ -2090,5 +2093,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:51:54+00:00"
+  "reported_at": "2026-12-29T19:52:15+00:00"
 }
