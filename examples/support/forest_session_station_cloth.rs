@@ -118,7 +118,7 @@ struct Chain{mount:Entity,mount_pose:Affine3A,sign:f32,sock:bool,segments:Vec<Se
 /// One owned, exact originally admitted live scene. No mesh/asset copies.
 /// Only this owner's committed dynamic pose can satisfy its exception to the
 /// original immutable neutral transform table.
-pub(super) struct StationCloth{root:Entity,path:String,chains:Vec<Chain>}
+pub(crate) struct StationCloth{root:Entity,path:String,chains:Vec<Chain>}
 fn part(world:&World,e:Entity,parent:Entity)->Option<Part>{
     let rest=*world.get::<Transform>(e)?;
     (world.get::<ChildOf>(e)?.parent()==parent&&rest.compute_affine().is_finite()&&visible(world,e))
@@ -154,7 +154,7 @@ impl StationCloth {
     /// proof. The callback must match its actual stored neutral sealed
     /// primitive (entity, shared exact source handles, unchanged affine).
     /// Failed optional cloth admission leaves the approved original static.
-    pub(super) fn bind(world:&World,root:Entity,path:&str,root_pose:Affine3A,
+    pub(crate) fn bind(world:&World,root:Entity,path:&str,root_pose:Affine3A,
         mut sealed:impl FnMut(Entity,AssetId<Mesh>,AssetId<StandardMaterial>,Affine3A)->bool)->Option<Self>{
         let specs=specifications(path)?;
         if !original_root(world,root,path)||!visible(world,root)
@@ -229,7 +229,7 @@ impl StationCloth {
     /// live mesh. None means ordinary untouched original neutral check still
     /// required. Some means exact neutral seal retained and independent
     /// owner-computed current pose; never accept an arbitrary actual affine.
-    pub(super) fn expected_pose(&self,world:&World,root:Entity,entity:Entity,
+    pub(crate) fn expected_pose(&self,world:&World,root:Entity,entity:Entity,
         neutral_seal:Affine3A)->Result<Option<Affine3A>,String>{
         for chain in &self.chains{
             if !chain.segments.iter().any(|s|s.primitives.iter().any(|p|p.part.entity==entity)){continue;}
@@ -253,7 +253,7 @@ impl StationCloth {
     /// real ray/contact meshes, are preflighted before any mutation.
     /// No current scene/time input = original neutral rest; caller may hold
     /// rendering closed during rebase/loading until root is actually current.
-    pub(super) fn drive(&mut self,world:&mut World,root:Entity,root_pose:Affine3A,
+    pub(crate) fn drive(&mut self,world:&mut World,root:Entity,root_pose:Affine3A,
         input:Option<(u64,&LivingNatureInput<'_>)>)->Result<bool,String>{
         if !self.verify_all(world,root){return Err("actual original cloth source lost".into());}
         if !world.get::<Transform>(root).is_some_and(|t|affine_matches(t.compute_affine(),root_pose))
@@ -266,7 +266,7 @@ impl StationCloth {
             let mut old=mount_global;let mut next=mount_global;let mut local_rotations=Vec::with_capacity(chain.segments.len());
             let phase_input=input.filter(|(_,i)|!i.reduced_motion&&i.visual_time_s.is_finite()&&i.visual_time_s>=0.
                 &&i.wind_body_mps.is_finite()&&!matches!(i.quality,LivingNatureQuality::Disabled|LivingNatureQuality::Low));
-            let (wind,phase)=if let Some((seed,i))=phase_input{
+            let (wind,phase,near)=if let Some((seed,i))=phase_input{
                 let base=chain.segments.first().ok_or("actual original cloth empty chain")?;
                 let anchor=i.frame.local_to_body(mount_global.transform_point3(base.joint.rest.translation).as_dvec3());
                 let wind=wind_at(seed,anchor,i);
@@ -274,10 +274,13 @@ impl StationCloth {
                 if !inverse.is_finite(){return Ok(false);}
                 let w=inverse.transform_vector3(i.frame.vector_to_local(wind).as_vec3());
                 let phase=(anchor.dot(DVec3::new(0.071,0.053,-0.063))+i.visual_time_s*2.7).rem_euclid(std::f64::consts::TAU);
-                (w,phase as f32)
-            }else{(Vec3::ZERO,0.)};
+                let distance=anchor.distance(i.observer_body);
+                if !distance.is_finite(){return Ok(false);}
+                let near=((64.-distance)/16.).clamp(0.,1.)as f32;
+                (w,phase as f32,near*near*(3.-2.*near))
+            }else{(Vec3::ZERO,0.,0.)};
             let speed=wind.length();if !speed.is_finite(){return Ok(false);}
-            let strength=(speed/8.).clamp(0.,1.);
+            let strength=(speed/8.).clamp(0.,1.)*near;
             let yaw=(-wind.z*chain.sign).atan2(wind.x*chain.sign).clamp(-0.49,0.49);
             for (i,s) in chain.segments.iter().enumerate(){
                 let rest=s.joint.rest;let mut wanted=rest;

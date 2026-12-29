@@ -11,6 +11,9 @@ use replica::WorldIdentity;
 use global_extended_owner::ExtendedSessionOwner;
 use global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank;
 use std::{io::Read as _,sync::Arc,time::SystemTime};
+#[path="forest_session_station_cloth.rs"]
+pub(super) mod station_cloth;
+use station_cloth::StationCloth;
 const MAX_VERTICES:usize=500_000;
 const MAX_DESCENDANTS:usize=4096;
 // The pinned source has 306 GLB primitives. Permit a small importer margin,
@@ -86,6 +89,7 @@ struct NativeNormalHomebase{
     file:PathBuf,stamp:BaseFileStamp,source_meshes:Vec<BaseOriginalPrimitive>,
     station_vehicle:bool,vehicle_surface:Option<Arc<NormalBaseVehicleSurface>>,
     revealed:bool,ready:bool,visible_confirmed:bool,live_meshes:Vec<LiveBasePrimitive>,
+    cloth:Option<StationCloth>,cloth_attempted:bool,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum NormalHomebaseStatus{NotSelected,Loading,Ready}
@@ -260,7 +264,7 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
     }
     world.insert_resource(NativeNormalHomebase{world:selected.world,plan:selected.prepared.plan,homebase_selection,tree_profile,
         scene:selected.prepared.scene,root:None,file:selected.prepared.file,stamp:selected.prepared.stamp,source_meshes:Vec::new(),
-        station_vehicle,vehicle_surface:None,revealed:false,ready:false,visible_confirmed:false,live_meshes:Vec::new()});Ok(())
+        station_vehicle,vehicle_surface:None,revealed:false,ready:false,visible_confirmed:false,live_meshes:Vec::new(),cloth:None,cloth_attempted:false});Ok(())
 }
 /// Actual materialized source instance must match the pinned original
 /// primitives one-to-one (shared handles and exact neutral structure).
@@ -350,7 +354,15 @@ fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,fr
             ||!world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|m.0.id()==original.material)||materials.get(original.material).is_none(){
             return Err("actual normal Homebase original live mesh/material handle changed".into());}
         let local=relative_pose(world,e,root,!original.collider).ok_or("normal Homebase original mesh hierarchy changed")?;
-        if !propagated_affine_matches(local,original.pose){return Err("normal Homebase original neutral structural pose changed".into());}
+        // The entire original neutral seal remains immutable. Only the exact
+        // locally owned and already admitted cloth may supply its independently
+        // computed dynamic pose; every structural/COL/other node is identical.
+        let cloth_pose=if original.collider{None}else{
+            s.cloth.as_ref().map(|cloth|cloth.expected_pose(world,root,e,original.pose)).transpose()?.flatten()
+        };
+        if !propagated_affine_matches(local,cloth_pose.unwrap_or(original.pose)){
+            return Err("normal Homebase original neutral/owned cloth structural pose changed".into());
+        }
         if original.collider{
             if world.get::<Visibility>(e)!=Some(&Visibility::Hidden)||world.get::<SceneContactTag>(e)!=Some(&SceneContactTag::Ignore){
                 return Err("normal Homebase transparent original pot helper became a visible/ray collider".into());}
@@ -364,7 +376,7 @@ fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,fr
                 if s.visible_confirmed{return Err("normal Homebase visible mesh disappeared".into());}pending=true;
             }
         }
-        pending|=!check_global(e,root_pose*local)?;
+        pending|=!check_global(e,root_pose*cloth_pose.unwrap_or(local))?;
     }
     Ok(!pending)
 }
@@ -429,16 +441,61 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             view.support.install_normal_homebase(&view.terrain,&view.layout,&state.plan)?;
             if state.station_vehicle{let actual=state.vehicle_surface.as_ref().ok_or("actual selected Base structural vehicle surface unavailable")?;
                 view.support.install_normal_base_vehicle_surface(&state.plan,actual)?;}
-            state.ready=true;state.visible_confirmed=true;Ok(NormalHomebaseStatus::Ready)
+            state.ready=true;state.visible_confirmed=true;
+            // Bind once, only after the actual originally verified visible
+            // model and its exact original physical support are admitted.
+            if !state.cloth_attempted{
+                state.cloth_attempted=true;
+                let cloth=StationCloth::bind(world,root,HOMEBASE_MODEL_PATH,pose.transform(frame).compute_affine(),
+                    |entity,mesh,material,neutral|state.live_meshes.iter().any(|m|m.entity==entity&&!m.original.collider
+                        &&m.original.mesh==mesh&&m.original.material==material&&propagated_affine_matches(m.original.pose,neutral)));
+                if cloth.is_none(){eprintln!("E255_CLOTH original Homebase fabric unavailable; keeping neutral original");}
+                state.cloth=cloth;
+            }
+            Ok(NormalHomebaseStatus::Ready)
         })();
         if !matches!(&result,Ok(NormalHomebaseStatus::Ready)){
             let cleared=view.support.clear_normal_homebase(&state.plan);state.ready=false;
-            if result.is_err()||cleared.is_err(){if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
-                world.entity_mut(root).insert(Visibility::Hidden);
-            }state.revealed=false;state.live_meshes.clear();}
+            if result.is_err()||cleared.is_err(){
+                if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
+                    if state.cloth.is_some()&&world.get::<NormalHomebaseRoot>(root).is_some()
+                        &&world.get::<WorldAssetRoot>(root).is_some_and(|a|a.0==state.scene){
+                        // Never re-seal an old dynamic cloth as a new neutral
+                        // original. Retire only our own original scene; any
+                        // fresh staging must pass the complete neutral source
+                        // proof again, with no concurrent duplicate root.
+                        let _=world.despawn(root);state.root=None;state.cloth=None;
+                        state.cloth_attempted=false;state.visible_confirmed=false;
+                    }else{world.entity_mut(root).insert(Visibility::Hidden);}
+                }
+                state.revealed=false;state.live_meshes.clear();
+            }
             cleared?;
         }
         result
+    })
+}
+/// Drive the one actual admitted Homebase original's fabric from the current
+/// native presentation owner. No current wind/phase means neutral rest; no
+/// current selected scene/propagation means no mutation and no new permit.
+/// A later native visual hook must invoke this after the true scene/transform
+/// phase; the original live readiness observes the same stored pose.
+pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_nature::LivingNatureInput<'_>)>)->Result<bool,String>{
+    if !world.contains_resource::<NativeNormalHomebase>(){return Ok(false);}
+    world.resource_scope(|world,mut state:Mut<NativeNormalHomebase>|{
+        if !state.ready||!state.visible_confirmed||!state.revealed||state.cloth.is_none(){return Ok(false);}
+        let Some(root)=state.root else{return Ok(false);};
+        let Some(play)=world.get_resource::<NativeSessionPlay>()else{return Ok(false);};
+        let Some(frame)=world.get_resource::<Pilot>().map(|p|p.frame)else{return Ok(false);};
+        if !binding_current(world,&state,&play.bridge)||!base_root_current(world,&state,root){return Ok(false);}
+        let accepted=input.filter(|(seed,i)|*seed==play.bridge.profile().identity().seed
+            &&i.frame==frame&&!play.fatal_visual&&!play.shop&&!play.bridge.station_solo_pending()
+            &&play.history_ready&&play.snow_ready&&play.object_scene_frame==Some(frame)&&play.object_stamp.is_some()
+            &&play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
+            &&play.bridge.confirmed_world_time().is_some_and(|t|
+                (t.phase_tick as f64/f64::from(global_world_time::WORLD_TICK_HZ)-i.visual_time_s).abs()<=1e-8));
+        let root_pose=actual_pose(&state.plan).transform(frame).compute_affine();
+        state.cloth.as_mut().expect("checked owned actual base cloth").drive(world,root,root_pose,accepted)
     })
 }
 /// Read-only actual original base availability. A future paid wing quote

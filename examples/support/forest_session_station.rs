@@ -13,6 +13,7 @@ use crate::global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndu
 use global_research::ResearchTrack;
 use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport};
 use replica::WorldIdentity;
+use native_homebase::station_cloth::StationCloth;
 use std::{collections::BTreeSet,io::Read as _,sync::Arc,time::SystemTime};
 const MAX_SCENE_VERTICES:usize=800_000;
 const MAX_COLLIDER_INDICES:usize=150_000;
@@ -45,12 +46,13 @@ struct ModelEntry{
     target:StationStage,scene:Handle<WorldAsset>,file:PathBuf,stamp:FileStamp,geometry:Option<VerifiedStationGeometry>,
     source_nodes:Vec<SourceNodeStamp>,
     root:Option<Entity>,live:Option<LiveStationModel>,published:bool,visible_confirmed:bool,
+    cloth:Option<StationCloth>,cloth_attempted:bool,
 }
 fn prepare_source_entries(asset_root:&Path,server:&AssetServer,selection:&FrozenStationSelection)->Result<[ModelEntry;2],String>{
     let mut models=Vec::new();for target in [StationStage::Workshop,StationStage::Hangar]{
         let pin=selection.reference(target).ok_or("missing actual selected station reference")?.asset();
         let (file,stamp)=verify_bytes(asset_root,pin)?;let scene=server.load(GltfAssetLabel::Scene(0).from_asset(pin.path));
-        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),root:None,live:None,published:false,visible_confirmed:false});
+        models.push(ModelEntry{target,scene,file,stamp,geometry:None,source_nodes:Vec::new(),root:None,live:None,published:false,visible_confirmed:false,cloth:None,cloth_attempted:false});
     }models.try_into().map_err(|_|"station source entry count changed".into())
 }
 /// Exact selected source cache independent of any wallet/owner/session.
@@ -385,11 +387,24 @@ impl NativeStationInspection {
         // stale mesh-ray coordinates. Existing support is not permission
         // to move: central must pause all movement/heat until this is true.
         if !ready{return Ok(false);}
-        for entry in self.models.iter().filter(|e|e.target<=paid){
-            let geometry=entry.live.as_ref().ok_or("actual paid station contact missing")?.geometry.physical_support();
+        for entry in self.models.iter_mut().filter(|e|e.target<=paid){
+            let live=entry.live.as_ref().ok_or("actual paid station contact missing")?;
+            let geometry=live.geometry.physical_support();
             let (path,pin)=geometry.source();let wing=geometry.wing();
             if !view.support.normal_station_support_matches(plan,wing,path,pin){
                 view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,geometry)?.publish();
+            }
+            // Only already paid, actually visible, originally admitted
+            // station originals receive the optional cloth binding. The
+            // detached source and paid physical geometry are never changed.
+            if !entry.cloth_attempted&&entry.visible_confirmed{
+                entry.cloth_attempted=true;
+                let root=entry.root.ok_or("actual paid station cloth root missing")?;
+                let cloth=StationCloth::bind(world,root,path,station_pose(plan).transform(frame).compute_affine(),
+                    |entity,mesh,material,neutral|live.meshes.iter().any(|m|m.entity==entity&&!m.collider
+                        &&m.mesh==mesh&&m.material==Some(material)&&native_homebase::propagated_affine_matches(m.pose,neutral)));
+                if cloth.is_none(){eprintln!("E255_CLOTH original paid station fabric unavailable: {:?}; keeping neutral original",entry.target);}
+                entry.cloth=cloth;
             }
         }Ok(true)
     }
@@ -434,7 +449,7 @@ impl NativeStationInspection {
     /// Clear only roots belonging to this selected inspection; its support
     /// is cleared alongside the selected original base by the native owner.
     pub(super) fn clear_roots(&mut self,world:&mut World){
-        for entry in &mut self.models{if let Some(root)=entry.root.take(){let _=world.despawn(root);}entry.live=None;entry.published=false;entry.visible_confirmed=false;}
+        for entry in &mut self.models{if let Some(root)=entry.root.take(){let _=world.despawn(root);}entry.live=None;entry.published=false;entry.visible_confirmed=false;entry.cloth=None;entry.cloth_attempted=false;}
         self.terrain_fit=[None,None];self.frost_scan=None;
     }
     /// Actual current native read only. The future external paid ledger must
@@ -715,6 +730,46 @@ pub(super) fn combined_live_ready(world:&World,view:&WorldView,play:&NativeSessi
 fn station_pose(plan:&NormalHomebasePlan)->BodyPose{
     let f=plan.base().frame;BodyPose{origin:f.origin,x:f.right,y:f.up,z:f.back,scale:Vec3::ONE}
 }
+/// Current paid native presentation owner only. No hidden or merely quoted
+/// wing, no change to physical support/ledger/activation, no new scene.
+pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_nature::LivingNatureInput<'_>)>)->Result<bool,String>{
+    if !world.contains_resource::<NativeStationInspection>(){return Ok(false);}
+    world.resource_scope(|world,mut station:Mut<NativeStationInspection>|{
+        let station=&mut *station;
+        let (plan,paid,frame,accepted,support)={
+            let Some(play)=world.get_resource::<NativeSessionPlay>()else{return Ok(false);};
+            let Some(actual)=world.get_resource::<ExtendedSessionOwner>()else{return Ok(false);};
+            let Some(view)=world.get_resource::<WorldView>()else{return Ok(false);};
+            let Some(frame)=world.get_resource::<Pilot>().map(|p|p.frame)else{return Ok(false);};
+            let Ok(authority)=actual.station_read(&play.bridge)else{return Ok(false);};
+            if actual.station_activation_pending()||play.bridge.station_solo_pending()
+                ||authority.world()!=station.world||!Arc::ptr_eq(authority.authority_lifetime(),&station.authority_lifetime)
+                ||authority.selected_station_terms()!=Some(station.selection.frozen_bytes())||play.bridge.fault().is_some(){return Ok(false);}
+            let Some(plan)=native_homebase::selected_station_reservation(world,&play.bridge).cloned()else{return Ok(false);};
+            if !station.selection.matches_plan(&plan)||!plan.matches(&view.terrain,&view.layout){return Ok(false);}
+            let accepted=input.filter(|(seed,i)|*seed==play.bridge.profile().identity().seed
+                &&i.frame==frame&&!play.fatal_visual&&!play.shop&&!play.bridge.station_solo_pending()
+            &&play.history_ready&&play.snow_ready&&play.object_scene_frame==Some(frame)&&play.object_stamp.is_some()
+            &&play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
+                &&play.bridge.confirmed_world_time().is_some_and(|t|
+                    (t.phase_tick as f64/f64::from(global_world_time::WORLD_TICK_HZ)-i.visual_time_s).abs()<=1e-8));
+            let support=station.models.each_ref().map(|entry|entry.live.as_ref().is_some_and(|live|{
+                let geometry=live.geometry.physical_support();let (path,pin)=geometry.source();
+                view.support.normal_station_support_matches(&plan,geometry.wing(),path,pin)
+            }));
+            (plan,authority.paid_stage(),frame,accepted,support)
+        };
+        let mut drove=false;
+        for (index,entry) in station.models.iter_mut().enumerate(){
+            if entry.target>paid||!entry.published||!entry.visible_confirmed||!support[index]||entry.cloth.is_none(){continue;}
+            if !root_binding(world,entry,station.world,&plan){return Err("actual paid original cloth root changed".into());}
+            let root=entry.root.ok_or("actual paid original cloth root lost")?;
+            let root_pose=station_pose(&plan).transform(frame).compute_affine();
+            drove|=entry.cloth.as_mut().expect("checked owned paid cloth").drive(world,root,root_pose,accepted)?;
+        }
+        Ok(drove)
+    })
+}
 fn root_binding(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan)->bool{
     let Some(root)=entry.root else{return false;};let expected=station_pose(plan);
     w.get::<NativeOriginalStationRoot>(root).is_some_and(|s|s.world==world&&s.target==entry.target)
@@ -734,6 +789,12 @@ fn live_mesh_stamp(w:&World,root:Entity,role:MeasuredMeshRole)->Result<LiveStati
     }
     Ok(LiveStationMesh{entity,mesh,material,pose,collider:role.collider})
 }
+fn station_cloth_pose(w:&World,entry:&ModelEntry,root:Entity,m:&LiveStationMesh)->Result<Option<Affine3A>,String>{
+    // The full neutral original mesh seal is immutable. No unpaid/staged
+    // scene or physical helper can ever admit a cloth pose.
+    if m.collider||!entry.published{return Ok(None);}
+    entry.cloth.as_ref().map(|cloth|cloth.expected_pose(w,root,m.entity,m.pose)).transpose().map(Option::flatten)
+}
 /// Structural/local proof also valid for an intentionally hidden staged
 /// instance. Published movement/ray readiness additionally requires its
 /// actual current propagated root and every measured mesh below.
@@ -745,11 +806,16 @@ fn live_station_local_ready(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:
         ||!w.get::<Transform>(root).is_some_and(|t|t.translation==expected.translation&&t.rotation==expected.rotation&&t.scale==expected.scale)
         ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry)){return false;}
     !live.meshes.is_empty()&&live.meshes.iter().all(|m|{
+        let local_current=match station_cloth_pose(w,entry,root,m){
+            Ok(Some(expected))=>local_pose(w,m.entity,Some(root)).is_some_and(|actual|native_homebase::propagated_affine_matches(actual,expected)),
+            Ok(None)=>local_pose(w,m.entity,Some(root))==Some(m.pose),
+            Err(_)=>false,
+        };
         w.get::<Mesh3d>(m.entity).is_some_and(|s|s.0.id()==m.mesh)
             &&w.get_resource::<Assets<Mesh>>().is_some_and(|a|a.get(m.mesh).is_some())
             &&w.get::<MeshMaterial3d<StandardMaterial>>(m.entity).map(|s|s.0.id())==m.material
             &&m.material.is_none_or(|id|w.get_resource::<Assets<StandardMaterial>>().is_some_and(|a|a.get(id).is_some()))
-            &&local_pose(w,m.entity,Some(root))==Some(m.pose)
+            &&local_current
             &&if m.collider{w.get::<Visibility>(m.entity)==Some(&Visibility::Hidden)&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::Ignore)}
                 else{visible(w,m.entity,Some(root))&&w.get::<SceneContactTag>(m.entity)==Some(&SceneContactTag::SolidBlocker)}
     })
@@ -776,7 +842,8 @@ fn paid_station_presentation_current(w:&World,entry:&ModelEntry,plan:&NormalHome
         if entry.visible_confirmed{return Err("previously visible paid station root disappeared".into());}pending=true;
     }
     for mesh in &live.meshes{
-        pending|=!check_global(mesh.entity,expected*mesh.pose)?;
+        let current=station_cloth_pose(w,entry,root,mesh)?.unwrap_or(mesh.pose);
+        pending|=!check_global(mesh.entity,expected*current)?;
         // COL remains a hidden physical helper, never an actual visible
         // scene ray target. Its propagated visibility must also settle.
         let wanted=!mesh.collider;
