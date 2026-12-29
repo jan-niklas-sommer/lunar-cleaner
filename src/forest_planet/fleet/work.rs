@@ -266,6 +266,23 @@ pub struct Garage {
     pub charge_cost: f64,
 }
 impl Garage {
+    /// Already-paid legacy garage data; validation has no economy side effect.
+    pub(super) fn validated_normal_ledger(
+        &self,
+        profiles: &FleetProfiles,
+        saved_profile_version: u32,
+        saved_face_resolution: u32,
+    ) -> Result<crate::fleet_profiles::ValidatedGarageLedger, String> {
+        profiles.validate_normal_garage_ledger(
+            saved_profile_version,
+            saved_face_resolution,
+            self.owned,
+            self.battery,
+            self.paid,
+            self.charge_cost,
+        )
+    }
+
     pub fn new(profiles: &FleetProfiles, sandbox: bool) -> Self {
         Self {
             owned: [sandbox; 5],

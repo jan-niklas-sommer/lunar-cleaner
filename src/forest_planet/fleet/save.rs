@@ -61,27 +61,17 @@ impl Save {
         if self.starting_balance != start || self.per_m2 != rate {
             return Err("Fahrstand benötigt das ursprüngliche Wirtschaftsprofil".into());
         }
-        let g = &self.garage;
-        let mut purchase_total = 0.0;
-        for (i, p) in f.profiles.tiers.iter().enumerate() {
-            if g.owned[i] {
-                if i > 0 && !g.owned[i - 1] {
-                    return Err(format!("Fehlende Vorstufe für {}", p.name));
-                }
-                purchase_total += p.price;
-            }
-            if !(0.0..=p.capacity_kwh).contains(&g.battery[i])
-                || (!g.owned[i] && g.battery[i] != 0.0)
-            {
-                return Err(format!("Ungültiger Akkustand für {}", p.name));
-            }
-        }
+        let garage = self.garage.validated_normal_ledger(
+            &f.profiles,
+            self.fleet_version,
+            self.frost.face_resolution,
+        )?;
         let gross = start + rate * self.paid_area_m2;
-        let spent = self.tools_spent + g.paid + g.charge_cost;
-        if purchase_total != g.paid
-            || g.charge_cost < 0.0
-            || (!g.owned[0] && g.charge_cost != 0.0)
-            || !gross.is_finite()
+        // Keep the original accumulation order and budget validation. The
+        // typed proof covers only the already-booked fleet subtotal; the
+        // tool ledger remains independently checked during restore.
+        let spent = self.tools_spent + garage.purchase_spent() + garage.charge_spent();
+        if !gross.is_finite()
             || !spent.is_finite()
             || spent > gross + (64.0 * f64::EPSILON * gross.abs()).max(1e-10)
         {

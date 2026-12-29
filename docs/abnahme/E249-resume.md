@@ -18,3 +18,9 @@ Die integrierte Session-Bridge hat einen einzigen autoritativen Frost-/Mark-/Kon
 ## Ergänzter Scene-Controls-Anschluss (Quellcode)
 
 `GlobalSessionControls::tick_scene` nutzt nun denselben Bewegungs-/Heat-Takt wie das bestehende `tick`. Solo nutzt tatsächliche Scene-Ergebnisse; Host nutzt validierte aktuelle Peer-Kamera und passende autoritative Standpose; Gast darf nach aktuellem bestätigtem Objekt- und Posezustand ausschließlich radialen Hint des real präsentierten ersten Treffers senden. Der Host löst selbst auf; kein zusätzlich mutierbarer Zustand. `received_object_packets` nur beobachten (Bridge verarbeitet sie bereits). Fokusregression `guest_scene_hint_uses_live_hit_not_rest_and_denies_dry_or_blocked` geschrieben, nicht ausgeführt. Der native Einstieg benutzt diesen Pfad noch nicht; bestehende ground-only API bleibt erhalten.
+
+## Gemeinsamer typisierter Fahrzeug-Kostenvertrag (Quellcode)
+
+`FleetProfiles::validate_normal_garage_ledger` erstellt `ValidatedGarageLedger` mit privaten Feldern, aus exakt validiertem Fünfer-Katalog (Version/Raster, IDs/Tierfolge, Ownership, Akkugrenzen, Kauf- und Ladebeträge). Der Beleg bindet Preis-/Kapazitäts-/Ladepreis-Vektoren und kann nicht per Deserialisierung direkt erzeugt werden. Der vorhandene normale Fleet-Save nutzt denselben Validator; alter V1/V2-Codec, Byte-Layout und bisherige Restore-Reihenfolge bleiben erhalten. Keine direkte neue Welt-/Flottenmigration; der spätere einheitliche Checkpoint muss diesen Ledger genau einmal validiert installieren. Alter Slot speichert historisch nur die Kaufsumme, nicht alle früheren einzelnen Preise.
+
+Zwei neue Garage-Ledger-Regressionen geschrieben, nicht ausgeführt. Nur Diff-/Quellprüfung.

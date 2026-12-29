@@ -320,7 +320,114 @@ fn required_if(path: &str, key: &str, value: f64, enabled: bool) -> Result<(), S
     }
 }
 
+/// Proof of an already-booked normal-mode garage ledger, bound to the exact
+/// validated fleet catalog. No Deserialize or public fields: a checkpoint
+/// must obtain this proof from the real fleet profile, never arbitrary cost.
+/// The old binary saves store the purchase aggregate, not historical per-tier
+/// prices; the proof binds that aggregate to the supplied frozen price terms.
+#[derive(Clone, Debug)]
+pub struct ValidatedGarageLedger {
+    profile_version: u32,
+    face_resolution: u32,
+    vehicle_prices: [f64; 5],
+    battery_capacities_kwh: [f64; 5],
+    charge_prices_per_kwh: [f64; 5],
+    owned: [bool; 5],
+    battery_kwh: [f64; 5],
+    purchase_spent: f64,
+    charge_spent: f64,
+}
+
+impl ValidatedGarageLedger {
+    pub fn purchase_spent(&self) -> f64 {
+        self.purchase_spent
+    }
+
+    pub fn charge_spent(&self) -> f64 {
+        self.charge_spent
+    }
+
+    pub fn total_spent(&self) -> f64 {
+        self.purchase_spent + self.charge_spent
+    }
+
+    pub fn owned(&self) -> &[bool; 5] {
+        &self.owned
+    }
+
+    pub fn battery_kwh(&self) -> &[f64; 5] {
+        &self.battery_kwh
+    }
+
+    /// Reject reuse with even a same-version catalog whose economic terms
+    /// changed, including offsetting price changes with the same aggregate.
+    pub fn matches_profile(&self, profiles: &FleetProfiles) -> bool {
+        profiles.validate().is_ok()
+            && self.profile_version == profiles.version
+            && self.face_resolution == profiles.face_resolution
+            && profiles.tiers.iter().enumerate().all(|(i, tier)| {
+                self.vehicle_prices[i].to_bits() == tier.price.to_bits()
+                    && self.battery_capacities_kwh[i].to_bits() == tier.capacity_kwh.to_bits()
+                    && self.charge_prices_per_kwh[i].to_bits() == tier.price_per_kwh.to_bits()
+            })
+    }
+}
+
 impl FleetProfiles {
+    /// Validate the complete normal-mode garage subtotal without mutating a
+    /// wallet, replaying a purchase, or accepting a generic external debit.
+    /// FleetProfiles::validate also fixes the five stable IDs and tier order.
+    pub fn validate_normal_garage_ledger(
+        &self,
+        saved_profile_version: u32,
+        saved_face_resolution: u32,
+        owned: [bool; 5],
+        battery_kwh: [f64; 5],
+        purchase_spent: f64,
+        charge_spent: f64,
+    ) -> Result<ValidatedGarageLedger, String> {
+        self.validate()?;
+        if saved_profile_version != self.version || saved_face_resolution != self.face_resolution {
+            return Err("Fahrstand hat ein unpassendes Flottenprofil".into());
+        }
+        let mut purchase_total = 0.0;
+        for (i, tier) in self.tiers.iter().enumerate() {
+            if owned[i] {
+                if i > 0 && !owned[i - 1] {
+                    return Err(format!("Fehlende Vorstufe für {}", tier.name));
+                }
+                purchase_total += tier.price;
+            }
+            if !(0.0..=tier.capacity_kwh).contains(&battery_kwh[i])
+                || (!owned[i] && battery_kwh[i] != 0.0)
+            {
+                return Err(format!("Ungültiger Akkustand für {}", tier.name));
+            }
+        }
+        if !purchase_total.is_finite()
+            || !purchase_spent.is_finite()
+            || purchase_spent < 0.0
+            || purchase_total != purchase_spent
+            || !charge_spent.is_finite()
+            || charge_spent < 0.0
+            || (!owned[0] && charge_spent != 0.0)
+            || !(purchase_spent + charge_spent).is_finite()
+        {
+            return Err("Fahrstand hat eine ungültige Kauf- oder Ladebilanz".into());
+        }
+        Ok(ValidatedGarageLedger {
+            profile_version: self.version,
+            face_resolution: self.face_resolution,
+            vehicle_prices: std::array::from_fn(|i| self.tiers[i].price),
+            battery_capacities_kwh: std::array::from_fn(|i| self.tiers[i].capacity_kwh),
+            charge_prices_per_kwh: std::array::from_fn(|i| self.tiers[i].price_per_kwh),
+            owned,
+            battery_kwh,
+            purchase_spent,
+            charge_spent,
+        })
+    }
+
     pub fn load(asset_root: &Path) -> Result<Self, String> {
         let path = asset_root.join("balancing.toml");
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -396,6 +503,85 @@ impl FleetProfiles {
 mod tests {
     use super::*;
     const SOURCE: &str = include_str!("../../assets/balancing.toml");
+
+    #[test]
+    fn garage_ledger_binds_paid_amounts_to_exact_fleet_terms() {
+        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        let owned = [true, true, false, false, false];
+        let battery = [
+            fleet.tiers[0].capacity_kwh * 0.5,
+            fleet.tiers[1].capacity_kwh,
+            0.0,
+            0.0,
+            0.0,
+        ];
+        let paid = fleet.tiers[0].price + fleet.tiers[1].price;
+        let charge = fleet.tiers[0].price_per_kwh * 0.25;
+        let proof = fleet
+            .validate_normal_garage_ledger(
+                fleet.version, fleet.face_resolution, owned, battery, paid, charge,
+            )
+            .unwrap();
+        assert_eq!(proof.purchase_spent(), paid);
+        assert_eq!(proof.charge_spent(), charge);
+        assert_eq!(proof.total_spent(), paid + charge);
+        assert_eq!(proof.owned(), &owned);
+        assert_eq!(proof.battery_kwh(), &battery);
+        assert!(proof.matches_profile(&fleet));
+
+        // Even offsetting price changes cannot reuse an old validated proof.
+        let mut changed = fleet.clone();
+        changed.tiers[0].price += 1.0;
+        changed.tiers[1].price -= 1.0;
+        assert!(changed.validate().is_ok());
+        assert!(!proof.matches_profile(&changed));
+        changed = fleet.clone();
+        changed.tiers[0].price_per_kwh += 1.0;
+        assert!(!proof.matches_profile(&changed));
+    }
+
+    #[test]
+    fn garage_ledger_rejects_invalid_tiers_battery_costs_and_profile() {
+        let fleet = FleetProfiles::from_toml(SOURCE).unwrap();
+        let empty = [false; 5];
+        let first = [true, false, false, false, false];
+        let no_charge = [0.0; 5];
+        let price = fleet.tiers[0].price;
+        let check = |owned, battery, paid, charge| {
+            fleet.validate_normal_garage_ledger(
+                fleet.version, fleet.face_resolution, owned, battery, paid, charge,
+            )
+        };
+        assert!(check(empty, no_charge, 0.0, 0.0).is_ok());
+        assert!(check(first, no_charge, price, 0.0).is_ok());
+        assert!(check(empty, no_charge, 0.0, 1.0).is_err());
+        assert!(check([false, true, false, false, false], no_charge, fleet.tiers[1].price, 0.0).is_err());
+        for battery in [
+            [fleet.tiers[0].capacity_kwh + 1.0, 0.0, 0.0, 0.0, 0.0],
+            [f64::NAN, 0.0, 0.0, 0.0, 0.0],
+            [-1.0, 0.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0, 0.0],
+        ] {
+            assert!(check(first, battery, price, 0.0).is_err());
+        }
+        for paid in [f64::NAN, -1.0, price - 1.0, price + 1.0, f64::INFINITY] {
+            assert!(check(first, no_charge, paid, 0.0).is_err());
+        }
+        for charge in [f64::NAN, -1.0, f64::INFINITY] {
+            assert!(check(first, no_charge, price, charge).is_err());
+        }
+        assert!(fleet.validate_normal_garage_ledger(
+            fleet.version + 1, fleet.face_resolution, empty, no_charge, 0.0, 0.0,
+        ).is_err());
+        assert!(fleet.validate_normal_garage_ledger(
+            fleet.version, fleet.face_resolution / 2, empty, no_charge, 0.0, 0.0,
+        ).is_err());
+        let mut wrong_order = fleet.clone();
+        wrong_order.tiers.swap(0, 1);
+        assert!(wrong_order.validate_normal_garage_ledger(
+            fleet.version, fleet.face_resolution, empty, no_charge, 0.0, 0.0,
+        ).is_err());
+    }
 
     #[test]
     fn one_budget_and_separate_energy_costs() {
