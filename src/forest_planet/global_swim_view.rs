@@ -316,6 +316,15 @@ pub struct Figure {
     was_wet: bool,
 }
 impl Figure {
+    /// Dispose only our ring and cosmetic state. The figure's root and joints
+    /// belong to its avatar presenter, which may be a different owner.
+    pub fn clear(&mut self, world: &mut World) {
+        if let Some(ring) = self.ring.take() {
+            let _ = world.despawn(ring);
+        }
+        *self = Self::default();
+    }
+
     /// `root` is the loaded figure, already placed for this frame by its
     /// owner. Without a visible root the ring disappears with the body.
     pub fn present(
@@ -381,8 +390,26 @@ impl Figure {
 #[derive(Default)]
 pub struct EgoView {
     parts: Option<[Entity; 4]>,
+    guest: bool,
 }
 impl EgoView {
+    /// These are exclusively first-person swim presentation roots.
+    pub fn clear(&mut self, world: &mut World) {
+        if let Some(parts) = self.parts.take() {
+            for part in parts {
+                let _ = world.despawn(part);
+            }
+        }
+        *self = Self::default();
+    }
+
+    fn select_role(&mut self, world: &mut World, guest: bool) {
+        if self.guest != guest {
+            self.clear(world);
+            self.guest = guest;
+        }
+    }
+
     pub fn present(
         &mut self,
         world: &mut World,
@@ -394,6 +421,7 @@ impl EgoView {
         guest: bool,
         visible: bool,
     ) {
+        self.select_role(world, guest);
         let base = body_transform(frame, body.foot, body.heading)
             .filter(|_| visible && motion.wet > 0.);
         if base.is_some() && self.parts.is_none() {
@@ -485,6 +513,15 @@ fn ripple_mesh() -> Mesh {
         .with_inserted_indices(Indices::U32(indices))
 }
 impl Ripples {
+    /// Remove all old water effects (including hidden pooled entities). Their
+    /// material and mesh handles are released with their owners.
+    pub fn clear(&mut self, world: &mut World) {
+        for ripple in self.pool.drain(..) {
+            let _ = world.despawn(ripple.entity);
+        }
+        self.next = 0;
+    }
+
     fn drop_at(&mut self, world: &mut World, at: DVec3, strength: f32) {
         if self.pool.is_empty() {
             let mesh = world.resource_mut::<Assets<Mesh>>().add(ripple_mesh());
@@ -602,6 +639,62 @@ mod tests {
             crouched: false,
         }
     }
+    #[test]
+    fn lifecycle_clear_despawns_owned_roots_and_preserves_foreign_figure() {
+        let mut world = World::new();
+        let foreign = world.spawn_empty().id();
+        let joint = world.spawn(ChildOf(foreign)).id();
+        let ring = world.spawn_empty().id();
+        let ring_child = world.spawn(ChildOf(ring)).id();
+        let mut figure = Figure {
+            motion: Motion { wet: 1., ..default() },
+            joints: Some(Joints {
+                root: foreign, head: joint, shoulders: [joint; 2], elbows: [joint; 2],
+                hands: [joint; 2], hips: [joint; 2], knees: [joint; 2],
+                rest: [Transform::IDENTITY; 4],
+            }),
+            ring: Some(ring), was_wet: true,
+        };
+        let parts = std::array::from_fn(|_| world.spawn_empty().id());
+        let mut ego = EgoView { parts: Some(parts), guest: false };
+        let water = world.spawn_empty().id();
+        let mut ripples = Ripples { pool: vec![Ripple {
+            entity: water, material: Handle::default(), at: DVec3::Y, age: 0., strength: 1.,
+        }], next: 7 };
+        figure.clear(&mut world);
+        ego.clear(&mut world);
+        ripples.clear(&mut world);
+        // Re-running on a menu frame must not despawn unrelated objects.
+        figure.clear(&mut world);
+        ego.clear(&mut world);
+        ripples.clear(&mut world);
+        for old in [ring, ring_child, water].into_iter().chain(parts) {
+            assert!(world.get_entity(old).is_err());
+        }
+        assert!(world.get_entity(foreign).is_ok() && world.get_entity(joint).is_ok());
+        assert!(figure.joints.is_none() && figure.ring.is_none() && !figure.was_wet);
+        assert_eq!(figure.motion.wet, 0.);
+        assert!(ego.parts.is_none() && ripples.pool.is_empty());
+        assert_eq!(ripples.next, 0);
+    }
+
+    #[test]
+    fn ego_role_change_releases_old_parts_but_same_role_preserves_them() {
+        let mut world = World::new();
+        let parts = std::array::from_fn(|_| world.spawn_empty().id());
+        let mut ego = EgoView { parts: Some(parts), guest: false };
+        ego.select_role(&mut world, false);
+        assert_eq!(ego.parts, Some(parts));
+        ego.select_role(&mut world, true);
+        assert!(ego.guest && ego.parts.is_none());
+        assert!(parts.into_iter().all(|e| world.get_entity(e).is_err()));
+        let guest_parts = std::array::from_fn(|_| world.spawn_empty().id());
+        ego.parts = Some(guest_parts);
+        ego.select_role(&mut world, false);
+        assert!(!ego.guest && ego.parts.is_none());
+        assert!(guest_parts.into_iter().all(|e| world.get_entity(e).is_err()));
+    }
+
     #[test]
     fn paddling_floating_and_leaving_the_water_blend_without_jumps() {
         let p = profile();
