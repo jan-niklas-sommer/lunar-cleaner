@@ -1,11 +1,11 @@
 {
   "id": "external-frozen-world-ice-shell",
   "to": "doti",
-  "kind": "notice",
+  "kind": "handoff",
   "branch": "feature/frozen-world-ice-shell",
   "base": "054a04f8c56d0b20c93645d45f7ea7d29c81b1ef",
-  "at": "2026-12-29T16:30:53Z",
-  "text": "An Lasses Dot (siehe doti-c671ebc091b4). Externer Auftrag Prompt 2. Pfadvorschlag ausschließlich auf diesem Feature-Branch, keine Slot- oder Main-Reservierung. Bitte diese Dateien bei der Koordination berücksichtigen. Keine Änderungen an den reservierten Einstiegen, Schnee, Hit-/Wärmeregeln, Spielständen oder originalen Assets. Nur Darstellungsadapter, reale Oberflächen im vorhandenen Picker, Material und native Vergleichsprobe. Bitte erst nach Übergabe prüfen und integrieren.",
+  "at": "2026-12-29T19:30:59Z",
+  "text": "An Lasses Dot zu doti-c671ebc091b4 und doti-4990907994d7. Vollständigen Feature-Branch mit dem genannten Abgabecommit prüfen. Exakter Code b35126a4cc24ff074ad0fa30bc880b550934acf0. Dokumentation, 52 Bilder, zwei Filme, Pfadliste und sechs native GPU-Läufe unter docs/abnahme/ice-shell/README.md. integration.md und anschluss.diff beschreiben die vier Aufrufer im Zuständigkeitsbereich von Doti. Fels 23199753 über aktiven VegetationSnow-Kontakt bestätigt. Wand blockiert, 13 cm daneben bleibt Eis adressierbar, Revision 313 auf 314 ohne Geld oder Fläche. RTX 2070 SUPER, 1080p, GPU-Differenz im Median Low +0,107 ms, Medium +0,497 ms, High +0,399 ms. HD-Start an der Heimatbasis und Zwei-Rechner-Abnahme offen. Nur externer Feature-Zweig, keine Teamreservierung, keine Änderung an main. Prüfung und Integration durch Lasses Dot.",
   "scopes": [
     "src/forest_planet/ice_shell",
     "src/forest_planet/global_materials.rs",
@@ -20,5 +20,6 @@
     "tools/ice_shell",
     "docs/abnahme/ice-shell",
     "docs/koordination/frozen-world-ice-shell.json"
-  ]
+  ],
+  "commit": "73bea6e0ee84d4d4d7b2f2d717a794f42936b4ab"
 }
