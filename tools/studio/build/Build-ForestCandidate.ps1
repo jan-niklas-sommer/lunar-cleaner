@@ -77,7 +77,8 @@ if($network){
     $bridge=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_session_bridge.rs'))
     if($v16){
         foreach($term in @('FOREST_FIELDBOOK_HD_NETWORK_V16','open_hd_network','fresh_compact_hd_network_host_scoped',
-            'resume_selected_compact_hd_network_host_scoped','join_compact_hd_network_guest','finish_hd_network_quarantined','hd_network_scene_selection')){
+            'resume_selected_compact_hd_network_host_scoped','join_compact_hd_network_guest','finish_hd_network_quarantined','hd_network_scene_selection',
+            'tick_scene_with_verified_peer_support')){
             if(!$entry.Contains($term)){throw "Selected HD V16 native route missing: $term"}
         }
         foreach($term in @('FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT','COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION',
@@ -97,7 +98,8 @@ if($network){
         $hdIdentity=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_coop_adapter.rs'))
         if(!$hdActivation.Contains('NativeHdNetworkActivationRead') -or !$hdActivation.Contains('bind_hd_peer_support') -or
             !$hdActivation.Contains('current_local_foot') -or !$hdControls.Contains('fn poll_hd_network_guest_bootstrap(') -or
-            !$hdPeer.Contains('install_normal_homebase') -or !$hdIdentity.Contains('fn with_hd_network_scene_v16(')){
+            !$hdControls.Contains('fn tick_scene_with_verified_peer_support(') -or !$hdPeer.Contains('install_normal_homebase') -or
+            !$hdIdentity.Contains('fn with_hd_network_scene_v16(')){
             throw 'Selected HD V16 actual original scene/peer support/profile identity source missing.'}
     }else{
         foreach($term in @('FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK','fresh_compact_host_scoped','resume_selected_compact_host_scoped',
