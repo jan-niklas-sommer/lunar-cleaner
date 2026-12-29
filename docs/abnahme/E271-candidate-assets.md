@@ -75,3 +75,19 @@ Der isolierte Kandidat enthält einen einzigen ausdrücklich auswählenden Windo
 ### Lokale Sprache des expliziten Windows-Kandidaten
 
 Der bestehende getrennte `Start-ForestCandidate.ps1` übergibt im neuen Child-Environment zusätzlich `FOREST_BOOK_LANGUAGE_FILE` auf `language.forest-language` im bereits vorhandenen privaten kandidatenbezogenen `$saveDir`. Das ist eine vom eindeutigen Spielcheckpoint getrennte Datei, ihr Pfad erhält die bestehende No-Reparse-/Regular-File-Prüfung. Das Native-Feldbuch prüft den eigenen kleinen exakten Marker und schreibt erstmals ausschließlich nach einem tatsächlich akzeptierten Sprachwechsel. Der Starter schreibt weder den Marker noch alte Einstellungen/Spielstände. Kandidaten-ID, Asset-/EXE-/Manifestverträge und explizite Solo-Auswahl bleiben unverändert. Quellarbeit ohne Start/Build/Test; reale sichere Wiederaufnahme der lokalen Sprache als Teil von E265/E271/E250 prüfen.
+
+
+### Explizite kombinierte Originalstations-Kandidaten (Solo-V6)
+
+Zusätzlich zu `NormalStationHd` und `CompactStationHd` selektieren die zwei neuen Kandidatenprofile ausschließlich die tatsächlich vorhandene Normal+HD+Station-Solo-Route mit kombiniertem Industrie-/Speicherstrom-Owner. Der Starter prüft das neu ausgewählte Profil in Descriptor, Paket-ID und Manifest wie bisher, entfernt alle geerbten `FOREST_*`-Überschreibungen im Kindprozess und setzt explizit gemeinsam `FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY=1`, `FOREST_FIELDBOOK_INDUSTRY=1` und `FOREST_FIELDBOOK_STORAGE_POWER=1`. Die beiden bisherigen reinen Stationsprofile setzen dieselben drei Flags auf `0`. Normaler Produktstart und historische Kandidaten bleiben unverändert.
+
+| Kandidatenprofil | Exakter privater Solo-Slot-Schlüssel | Dateierweiterung |
+| --- | --- | --- |
+| `NormalStationHd` | `FOREST_BOOK_NORMAL_STATION_SOLO_SLOT` | `.forest-globe-checkpoint` |
+| `CompactStationHd` | `FOREST_BOOK_COMPACT_STATION_SOLO_SLOT` | `.forest-globe-compact-extended-checkpoint` |
+| `CombinedStationHd` | `FOREST_BOOK_COMBINED_STATION_SOLO_SLOT` | `.forest-globe-checkpoint` |
+| `CompactCombinedStationHd` | `FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT` | `.forest-globe-compact-extended-checkpoint` |
+
+Die Paket-ID enthält ausdrücklich den exakten ausgewählten Profilnamen. Ihr eigener privater Home-Unterordner hält `world.<Erweiterung>` und optional `language.forest-language` getrennt. Auch gleichlautende V5-/V6-Dateierweiterungen führen deshalb weder zu Slot-Wiederverwendung noch zu einer Migration; der tatsächliche Native-Owner prüft die eingefrorene Identität. Keine Netzwerk-/Gast-, Sandbox-, Legacy- oder alternativen Speicherpfade aktiv. Die zusätzliche Physik-/Industrie-/Fahrzeug-/Fortschrittslogik ist die bestehende tatsächliche Native-Session, kein zweiter Launcher-Modus oder Ersatzmodell. Die Kandidatenwahl erfolgt ausdrücklich beim isolierten Paketbau; kein Standardwechsel.
+
+Quellarbeit: Starter und Selektionsvertrag angepasst, kein Build, Start, Schreiben eines Spielstands, Paketieren oder technischer/nativer Test ausgeführt. Tatsächlicher Fresh/Continue/Checkpoint, Industrie-/Station-/Fleet-/Research-Pfad, Originalasset-Schließung und native Bild-/Ton-/Input-/Performance-Abnahme bleiben reale E250/E271-Nachweise.

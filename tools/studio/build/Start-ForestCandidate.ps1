@@ -28,16 +28,21 @@ try {
     $selected=[string]$descriptor.profile
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
        $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $manifest.commit -cne $commit -or
-       $selected -cnotin @('NormalStationHd','CompactStationHd') -or $manifest.candidate_profile -cne $selected -or
-       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd)-[a-f0-9]{12}$' -or
+       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd') -or $manifest.candidate_profile -cne $selected -or
+       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd)-[a-f0-9]{12}$' -or
        !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$selected+'-'),[StringComparison]::Ordinal) -or
        $manifest.package_id -cne $id -or $descriptor.release_approved -ne $false -or $manifest.release_approved -ne $false -or
        $descriptor.solo_only -ne $true -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
         throw 'Invalid or non-local Forest candidate profile.'
     }
-    $compact=$selected -ceq 'CompactStationHd'
+    $compact=$selected -cin @('CompactStationHd','CompactCombinedStationHd')
+    $combined=$selected -cin @('CombinedStationHd','CompactCombinedStationHd')
     $extension=if($compact){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
-    $slotKey=if($compact){'FOREST_BOOK_COMPACT_STATION_SOLO_SLOT'}else{'FOREST_BOOK_NORMAL_STATION_SOLO_SLOT'}
+    # The combined owner has a separate exact schema/profile and slot binding.
+    # Do not resolve an earlier V5 key even when the file extension is shared.
+    $slotKey=if($combined){
+        if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
+    }elseif($compact){'FOREST_BOOK_COMPACT_STATION_SOLO_SLOT'}else{'FOREST_BOOK_NORMAL_STATION_SOLO_SLOT'}
     if($descriptor.checkpoint_extension -cne $extension){throw 'Candidate save extension/profile mismatch.'}
     $row=@($manifest.files|Where-Object {$_.path -ceq 'candidate-profile.json'})
     if($row.Count -ne 1 -or $row[0].bytes -ne (Get-Item -LiteralPath $profilePath).Length -or
@@ -83,7 +88,9 @@ try {
         FOREST_ASSET_ROOT=$assets;FOREST_FIELDBOOK='1';FOREST_FIELDBOOK_EXTENDED='1';FOREST_FIELDBOOK_NORMAL_WORLD='1';
         FOREST_FIELDBOOK_NORMAL_STATION='1';FOREST_OWNER_TREE_BANK='1';FOREST_FIELDBOOK_CONFIGURED_HEAT='1';FOREST_WEATHER='1';
         FOREST_FIELDBOOK_NORMAL_STATION_COMPACT=$(if($compact){'1'}else{'0'});FOREST_FIELDBOOK_COMPACT_SOLO='0';
-        FOREST_FIELDBOOK_INDUSTRY='0';FOREST_FIELDBOOK_STORAGE_POWER='0';FOREST_FIELDBOOK_HOST_FLEET='0';
+        FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY=$(if($combined){'1'}else{'0'});
+        FOREST_FIELDBOOK_INDUSTRY=$(if($combined){'1'}else{'0'});FOREST_FIELDBOOK_STORAGE_POWER=$(if($combined){'1'}else{'0'});
+        FOREST_FIELDBOOK_HOST_FLEET='0';
         FOREST_FIELDBOOK_GUEST_ACTION_V8='0';FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9='0';FOREST_FIELDBOOK_GUEST_CONFIGURED_V10='0';
         FOREST_FIELDBOOK_HOST_BREATH_V11='0';FOREST_SESSION_NETWORK_SCOPE='local';FOREST_VISUAL_PROFILE='balanced'
     }
