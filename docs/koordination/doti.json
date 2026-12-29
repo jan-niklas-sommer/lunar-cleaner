@@ -1797,19 +1797,6 @@
       "updated": "2026-12-29T15:08:18+00:00"
     },
     {
-      "task": "E249-COMPACT-TILE-STORE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/frost_tile_store.rs",
-        "src/forest_planet/frost_clear_runs.rs",
-        "src/forest_planet/thaw.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Exact canonical compact tile storage explicit alternative, legacy bytes and action deltas unchanged; new mode unselected until full compact save/transport",
-      "updated": "2026-12-29T15:07:11+00:00"
-    },
-    {
       "task": "E248-VICTORY-HUD",
       "slot": null,
       "state": "ready",
@@ -1871,6 +1858,19 @@
       ],
       "note": "Exact original mounted root getter and local owner-confirmed emission; new module and docs only, no central V9 edits",
       "updated": "2026-12-29T15:13:13+00:00"
+    },
+    {
+      "task": "E249-COMPACT-CODEC-REGIONS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/compact_frost_codec.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact bounded compact binary codec and physical region projection over original canonical sums; old saves/deltas untouched; no activation",
+      "updated": "2026-12-29T15:13:56+00:00"
     }
   ],
   "acks": [
@@ -1932,5 +1932,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:13:13+00:00"
+  "reported_at": "2026-12-29T15:13:57+00:00"
 }
