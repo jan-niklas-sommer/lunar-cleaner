@@ -4271,6 +4271,11 @@ fn prune_snow_rows(commands:&mut Commands,meshes:&mut Assets<Mesh>,rows:&mut BTr
 }
 /// The actual native row's optional mesh must still be parented to its
 /// exact Earth request. Successful empty canonical shells need no entity.
+/// Exact full original Snow row only; no refined/empty/masked/fake shell.
+fn terrain_fade_snow_row_matches(row:&SnowResident,source:&global_streaming_render::TerrainFadeSource)->bool{
+    row.request==source.request&&row.parent==source.earth&&row.refined==0&&row.refined_original.is_empty()
+        &&row.part.as_ref().is_some_and(|(e,m)|*e==source.shell&&*m==source.shell_mesh)
+}
 fn snow_row_actual(row:&SnowResident,meshes:&Assets<Mesh>,shells:&Query<(&ChildOf,&Mesh3d,&Visibility)>)->bool{
     row.part.as_ref().is_none_or(|(e,mesh)|shells.get(*e).is_ok_and(|(parent,m,visibility)|
         parent.parent()==row.parent&&m.0==*mesh&&*visibility==Visibility::Inherited)&&meshes.get(mesh).is_some())
@@ -4376,13 +4381,30 @@ fn prepare_paired_snow(
     if let Err(e)=stream.submit_snow_permits(tick,valid,permits){
         *play.status=format!("Schnee-/Terrain-Freigabe: {e}");*play.fatal_visual=true;*play.snow_ready=false;
         let _=stream.submit_snow_permits(tick,false,Vec::new());
+    }else if stream.terrain_fade_enabled(){
+        // Same actual canonical Frost read, same current SnowCandidate rows
+        // and dirty receipt frontier as the real E245 publication. The old
+        // prior visual admission alone never certifies this new frame.
+        let mut lookup=ResidentFrostLookup::new(play.frost);
+        let grid=stream.state().grid();
+        let rows=if valid&&play.strict_session&&play.coverage.is_none(){
+            stream.terrain_fade_admissions().into_iter().filter(|a|{
+                let id=a.chunk();
+                !play.pending.contains(&id)&&!snow.staged_dirty.contains(&id)
+                    &&snow.resident.get(&id).is_some_and(|r|terrain_fade_snow_row_matches(r,&a.old)&&snow_row_actual(r,&meshes,&shells))
+                    &&snow.staged.get(&id).is_some_and(|r|r.built_tick<tick&&terrain_fade_snow_row_matches(r,&a.new)&&snow_row_actual(r,&meshes,&shells))
+                    &&lookup.intersects_chunk(grid,id)==Ok(Some(false))
+            }).collect()
+        }else{Vec::new()};
+        // Optional retirement cannot fail the established atomic publication.
+        let _=stream.submit_terrain_fade_pristine(tick,rows);
     }
 }
 /// Existing post-stream system remains the dependency for HUD, tools, weather
 /// and Fleet. Paired mode only adopts the exact just-published staged rows;
 /// old historical proof callers continue the original active-only path.
 fn sync_snow(
-    mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,stream:Res<GlobalStreamRender>,world:Res<WorldView>,pilot:Res<Pilot>,
+    mut commands:Commands,mut meshes:ResMut<Assets<Mesh>>,mut stream:ResMut<GlobalStreamRender>,world:Res<WorldView>,pilot:Res<Pilot>,
     mut legacy:Option<ResMut<GlobePlay>>,mut session:Option<ResMut<NativeSessionPlay>>,fleet:Option<Res<fleet::Fleet>>,
     mut snow:ResMut<GlobeSnow>,parts:Query<(Entity,&GlobalStreamChunkPart)>,mut images:ResMut<Assets<Image>>,mut materials:ResMut<Assets<StandardMaterial>>,
 ){
@@ -4397,7 +4419,16 @@ fn sync_snow(
         let published:Vec<_>=snow.staged.iter().filter(|(id,r)|wanted.get(id)==Some(&(r.parent,r.request))).map(|(&id,_)|id).collect();
         for id in published{
             let row=snow.staged.remove(&id).expect("actual paired staged row");snow.staged_dirty.remove(&id);
-            if let Some(old)=snow.resident.insert(id,row){drop_snow(&mut commands,&mut meshes,old);}
+            if let Some(old)=snow.resident.insert(id,row){
+                let claim=snow.resident.get(&id).and_then(|next|old.part.as_ref().zip(next.part.as_ref())
+                    .and_then(|(old_shell,new_shell)|stream.claim_terrain_fade_shell(old.request,old.parent,old_shell,
+                        next.request,next.parent,new_shell)));
+                if let Some(marker)=claim{
+                    // The retired stream lease now owns the exact old shell
+                    // handle and root. Drop only the row, not its Mesh asset.
+                    commands.entity(marker.old_earth).insert(marker);
+                }else{drop_snow(&mut commands,&mut meshes,old);}
+            }
         }
         prune_snow_rows(&mut commands,&mut meshes,&mut snow.resident,&wanted);
         let staged_wanted:BTreeMap<_,_>=stream.staged_snow_jobs().into_iter().map(|(id,parent,request)|(id,(parent,request))).collect();

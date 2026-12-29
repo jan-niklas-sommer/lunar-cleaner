@@ -4,6 +4,8 @@ import bevy_pbr::render::{
     forward_io::{VertexOutput, FragmentOutput},
 };
 import bevy_pbr::decal::clustered::apply_decals;
+@if(VISIBILITY_RANGE_DITHER)
+import bevy_pbr::render::pbr_functions::visibility_range_dither;
 
 import package::forest_preview::ground_brush::{Cover, footprint, pigment, dry_grain, colour, relief};
 import package::forest_preview::global_melt_wetness::melt_wet_optics;
@@ -204,5 +206,10 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     }
     var out: FragmentOutput;
     out.color = main_pass_post_lighting_processing(input,lit);
+    // Exact same stock complementary mask as the already existing opaque
+    // snow shader / PBR prepass; after all derivative-based ground pigment.
+    // No change on the default pipeline without a VisibilityRange.
+    @if(VISIBILITY_RANGE_DITHER)
+    visibility_range_dither(in.position,in.visibility_range_dither);
     return out;
 }

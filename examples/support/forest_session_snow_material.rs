@@ -36,6 +36,8 @@ impl MaterialExtension for SnowPigment {
     fn fragment_shader()->ShaderRef { SHADER.into() }
 }
 type GroundSnow=ExtendedMaterial<StandardMaterial,SnowPigment>;
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) struct TerrainSnowPaintReady;
 
 #[derive(Resource)]
 struct GroundSnowState {
@@ -62,7 +64,7 @@ pub(super) fn install(app:&mut App,root:&Path) {
     }
     app.add_plugins(MaterialPlugin::<GroundSnow>::default())
         .add_systems(Startup,setup)
-        .add_systems(PostUpdate,synchronize.after(TransformSystems::Propagate)
+        .add_systems(PostUpdate,synchronize.in_set(TerrainSnowPaintReady).after(TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .before(bevy::asset::AssetEventSystems)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -167,6 +169,31 @@ fn canonical(world:&World,stream:&GlobalStreamRender,source:&Handle<StandardMate
 // Only undo material substitutions made by this one adapter. Preserve foreign
 // handles/components; if the same original mesh is gone, never install its old
 // material on a different mesh. Scene unload owns despawning and mesh assets.
+/// Exact already painted original source. Shared material retains its real
+/// chart/quality and actual original handles; no substitute snow shader.
+fn terrain_source_painted(world:&World,s:&global_streaming_render::TerrainFadeSource,source:&Handle<StandardMaterial>,material:&Handle<GroundSnow>)->bool{
+    let Some(tag)=world.get::<PaintedGroundSnow>(s.shell)else{return false;};
+    tag.original.id()==source.id()&&tag.mesh==s.shell_mesh.id()&&tag.parent==s.earth&&tag.request==s.request
+        &&tag.origin_body.is_finite()
+        &&world.get::<Mesh3d>(s.shell).is_some_and(|m|m.0==s.shell_mesh)
+        &&world.get::<Mesh3d>(s.earth).is_some_and(|m|m.0==s.earth_mesh)
+        &&world.get::<ChildOf>(s.shell).is_some_and(|p|p.parent()==s.earth)
+        &&world.get::<Transform>(s.shell)==Some(&Transform::IDENTITY)
+        &&world.get::<MeshMaterial3d<GroundSnow>>(s.shell).is_some_and(|m|m.0==*material)
+        &&world.get::<MeshMaterial3d<StandardMaterial>>(s.shell).is_none()
+        &&world.get_resource::<Assets<Mesh>>().is_some_and(|m|m.get(&s.shell_mesh).is_some())
+        &&world.get_resource::<Assets<GroundSnow>>().is_some_and(|m|m.get(material).is_some_and(|m|
+            m.base.alpha_mode==AlphaMode::Opaque&&m.base.specular_transmission==0.))
+}
+pub(super) fn terrain_paint_current(world:&World,s:&global_streaming_render::TerrainFadeSource)->bool{
+    let Some(state)=world.get_resource::<GroundSnowState>()else{return false;};
+    let Some(material)=state.material.as_ref()else{return false;};
+    let Some(source)=world.get_resource::<GlobeSnow>().map(|s|&s.material)else{return false;};
+    let Some(frame)=world.get_resource::<GlobalStreamRender>().map(|s|s.frame())else{return false;};
+    let Some(quality)=world.get_resource::<NativeVisualRig>().map(|r|r.options.quality)else{return false;};
+    state.source==Some(source.id())&&state.chart==Some((frame,quality))&&quality!=CozyQuality::Low
+        &&maps_ready(world,&state.maps)&&terrain_source_painted(world,s,source,material)
+}
 fn restore_unwanted(world:&mut World,owner:Option<&Handle<GroundSnow>>,wanted:&BTreeSet<Entity>) {
     let remove= {
         let mut q=world.query::<(Entity,&PaintedGroundSnow,Option<&Mesh3d>,Option<&MeshMaterial3d<GroundSnow>>,Option<&MeshMaterial3d<StandardMaterial>>)>() ;
@@ -232,7 +259,17 @@ fn synchronize(world:&mut World) {
                 .chain(snow.staged.iter().filter_map(|(&id,r)|canonical(world,stream,&source,id,r,true,&material)))
                 .collect::<Vec<_>>()
         };
-        let wanted=candidates.iter().map(|(e,_,_)|*e).collect::<BTreeSet<_>>();
+        let mut wanted=candidates.iter().map(|(e,_,_)|*e).collect::<BTreeSet<_>>();
+        // A precisely acknowledged retired shell remains an original visual
+        // using THIS same already current opaque material. No unclaimed,
+        // foreign, stale or replacement entity can keep the paint lease.
+        if let Some(pair)=world.get_resource::<GlobalStreamRender>().and_then(|s|s.terrain_fade_pair()){
+            if world.get::<global_streaming_render::RetiredTerrainVisual>(pair.old.earth)==Some(&pair.marker())
+                &&world.get::<GlobalStreamChunkPart>(pair.old.earth).is_none()
+                &&terrain_source_painted(world,&pair.old,&source,&material){
+                wanted.insert(pair.old.shell);
+            }
+        }
         restore_unwanted(world,Some(&material),&wanted);
         for (e,tag,already) in candidates {
             if already{continue;}

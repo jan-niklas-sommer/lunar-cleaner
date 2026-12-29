@@ -25,6 +25,8 @@ mod native_snow_material;
 mod object_wetness;
 #[path="forest_session_decor_fade.rs"]
 mod decor_fade;
+#[path="forest_session_terrain_fade.rs"]
+mod terrain_fade;
 #[path="forest_session_water_rings.rs"]
 mod water_rings;
 #[path="forest_session_wet_reflection.rs"]
@@ -308,6 +310,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     native_snow_material::install(app,&root);
     object_wetness::install(app,&root);
     decor_fade::install_if_requested(app).expect("valid explicit native decor fade candidate setting");
+    terrain_fade::install_if_requested(app).expect("valid explicit native terrain pair fade candidate setting");
     water_rings::install(app);
     tracks::install(app);
     wet_reflection::install(app);
@@ -393,6 +396,7 @@ fn setup_visor(world:&mut World) {
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     decor_fade::clear(world);
+    terrain_fade::clear(world);
     remote_tool_fx::clear(world);
     remote_player::clear(world);
     remote_breath::clear(world);
