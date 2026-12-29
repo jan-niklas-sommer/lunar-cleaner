@@ -1287,18 +1287,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E249-COMMON-CHECKPOINT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_save_adapter.rs",
-        "src/forest_planet/preview_economy.rs",
-        "src/forest_planet/global_fleet_checkpoint.rs"
-      ],
-      "note": "One-checkout fast source mode; typed Garage proof and shared restore seam, no legacy activation or compile.",
-      "updated": "2026-12-29T11:56:15+00:00"
-    },
-    {
       "task": "E251-WETNESS-MATERIAL",
       "slot": 3,
       "state": "working",
@@ -1313,16 +1301,6 @@
       "updated": "2026-12-29T11:56:47+00:00"
     },
     {
-      "task": "E249-LEGACY-RESTORE-ATOMIC",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/save.rs"
-      ],
-      "note": "Static QA found old two-step wallet restore may mutate before late debit error. Keep same file format and validate detached state before single live install.",
-      "updated": "2026-12-29T11:58:52+00:00"
-    },
-    {
       "task": "E254-WATER-PRESENTATION",
       "slot": 4,
       "state": "working",
@@ -1334,6 +1312,19 @@
       ],
       "note": "Source-only stylized water pass with stable fallback, separate from E251 wet ground and E252 camera/lighting. No extra renderer or GPU. Existing default preserved until integrated.",
       "updated": "2026-12-29T12:01:06+00:00"
+    },
+    {
+      "task": "E268-WALD-AUTOMATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_automation.rs",
+        "src/forest_planet/global_supply.rs",
+        "examples/forest_global_automation_cpu.rs",
+        "docs/abnahme/E268.md"
+      ],
+      "note": "Source-only automation/job and supply logic on canonical ForestSurfaceV1 state; reuse existing balancing and contracts, no second payout or old Voxel.",
+      "updated": "2026-12-29T12:02:46+00:00"
     }
   ],
   "acks": [
@@ -1371,5 +1362,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:02:05+00:00"
+  "reported_at": "2026-12-29T12:02:47+00:00"
 }
