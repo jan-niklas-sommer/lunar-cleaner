@@ -1159,6 +1159,14 @@
       "text": "Requested post-move Host swim gate and runtime entered_water OR shipped 98c6fd53; local confirmed swimmer visual/configured event suppression shipped bbf003d1 (no replay, no canonical cancellation, no touching your own audio/peer files). Please include those exact source pins in existing swim regression lane. Current E260 source codefertig 23/46.",
       "commit": "bbf003d1",
       "at": "2026-12-29T16:19:48+00:00"
+    },
+    {
+      "id": "doti-c671ebc091b4",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Four isolated feature source packages pushed: E254 native wet mirror 212512f7, E263 optional V11 wire 80505a93, E248 exact compact story source 211af2a6, E268 quarantined prepared station owner 9f64bee3. No local builds; native activation remains in progress. Please include source in grouped compiler lane. External separate Codex agents may propose independent original robot/ice shell and concept feature branches; do not merge until scoped handoff.",
+      "commit": "9f64bee3",
+      "at": "2026-12-29T16:24:10+00:00"
     }
   ],
   "claims": [
@@ -1836,34 +1844,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E252-REAL-CABIN-FILL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_cabin_fill.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "docs/abnahme/E252-cabin-fill.md"
-      ],
-      "note": "59a04da0 bounded actual source, hook 8ccbe796, static QA no blocker, native E250 proof pending",
-      "updated": "2026-12-29T16:05:46+00:00"
-    },
-    {
-      "task": "E267-HD-NATIVE-FLEET",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "src/forest_planet/owner_tree_bank.rs",
-        "src/forest_planet/hd_fleet_model_bank.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "docs/abnahme/E267-HD-native-fleet.md"
-      ],
-      "note": "14e3cb22 actual original 15 GLBs and current native selected seat readiness; static QA no blocker, central activation pending",
-      "updated": "2026-12-29T16:13:55+00:00"
-    },
-    {
       "task": "E260-NEUTRAL-CLEARANCE",
       "slot": null,
       "state": "ready",
@@ -1875,73 +1855,47 @@
     },
     {
       "task": "E268-STATION-PREPARED-OWNER",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_station.rs",
         "src/forest_planet/global_extended_owner.rs",
         "examples/support/forest_session_station.rs",
         "docs/abnahme/E268-native-station-support.md"
       ],
-      "note": "Exact mandatory actual verified Fleet model bank frozen station terms, single prepared owner/garage and real already-paid hidden station root staging; no activation until typed scene proof",
-      "updated": "2026-12-29T16:12:58+00:00"
+      "note": "9f64bee3 actual prepared owner/paid support source; final combined proof pending",
+      "updated": "2026-12-29T16:23:54+00:00"
     },
     {
       "task": "E267-CANONICAL-SEATED-SOLO",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_controls.rs",
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_gameplay_runtime.rs",
         "docs/abnahme/E267-seated-solo.md"
       ],
-      "note": "Actual same timed selected Solo owner frame/cooldown while actual seat owns movement; no duplicate parked foot movement/heat or new owner; existing swim/default unchanged",
-      "updated": "2026-12-29T16:13:55+00:00"
-    },
-    {
-      "task": "E254-NATIVE-WET-REFLECTION",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_wetness.rs",
-        "src/forest_planet/global_materials.rs",
-        "examples/support/forest_session_wet_reflection.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "docs/abnahme/E254-wet-reflection.md"
-      ],
-      "note": "At most4 actual current wet Earth draw proxies reusing exact original Mesh3d, actual published atlas/camera, stable palette fallback, no extra camera/geometry/physics; native hook follows",
-      "updated": "2026-12-29T16:15:00+00:00"
-    },
-    {
-      "task": "E260-SWIM-VISUAL-SUPPRESSION",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_configured_fx.rs",
-        "docs/abnahme/E260-remote-breath.md"
-      ],
-      "note": "Peer requested exact local swim visual suppression and clear guest pending/tail without replay, preserve actual already committed lifecycle/other actors; no audio/peer swim source edits",
-      "updated": "2026-12-29T16:16:41+00:00"
+      "note": "98c6fd53 actual seat quarantine/time bridge, combined test pending",
+      "updated": "2026-12-29T16:23:50+00:00"
     },
     {
       "task": "E263-HOST-BREATH-V11-WIRE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_remote_breath_wire.rs",
         "src/forest_planet/transport.rs",
         "src/forest_planet/preview_coop.rs",
         "docs/abnahme/E263-remote-host-breath.md"
       ],
-      "note": "Explicit compatible optional V11 actual Host accepted Hauch read observation, same real canonical source/applied proof; no activation/new physics, legacy V1–10 unchanged",
-      "updated": "2026-12-29T16:16:59+00:00"
+      "note": "80505a93 explicit V11 optional observation source; central adapter/native pending",
+      "updated": "2026-12-29T16:23:55+00:00"
     },
     {
       "task": "E249-COMPACT-STORY-WIRE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_story_wire.rs",
         "src/forest_planet/global_story_adapter.rs",
@@ -1950,8 +1904,48 @@
         "src/forest_planet/frost_tile_store.rs",
         "docs/abnahme/E248-compact-frost.md"
       ],
-      "note": "Exact authenticated explicit compact story codec/current physical region proof, legacy V7 stable, no transport activation; exact adapter scope released",
-      "updated": "2026-12-29T16:18:06+00:00"
+      "note": "211af2a6 compact exact physical source; native transport and integration pending",
+      "updated": "2026-12-29T16:23:56+00:00"
+    },
+    {
+      "task": "E268-NORMAL-STATION-ACTIVATION",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_fleet.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "docs/abnahme/E268-normal-station-native.md"
+      ],
+      "note": "One explicit quarantined actual normal Solo V5 native pair and paid scene/Fleet proof; no activation without real collision evidence",
+      "updated": "2026-12-29T16:23:57+00:00"
+    },
+    {
+      "task": "E268-FLEET-STATION-COLLISION",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_vehicle_contact.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/preview_station_contact.rs",
+        "docs/abnahme/E268-fleet-station-collision.md"
+      ],
+      "note": "Exact convex paid station COL vehicle contact and immutable shared support source, not a second solver or invented geometry",
+      "updated": "2026-12-29T16:24:08+00:00"
+    },
+    {
+      "task": "E254-WET-MIRROR-HOOK",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E254-wet-reflection.md"
+      ],
+      "note": "Only install existing native reflection plugin once in actual active visual path",
+      "updated": "2026-12-29T16:24:09+00:00"
     }
   ],
   "acks": [
@@ -2013,5 +2007,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:19:48+00:00"
+  "reported_at": "2026-12-29T16:24:10+00:00"
 }
