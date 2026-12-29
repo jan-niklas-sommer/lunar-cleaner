@@ -1974,21 +1974,6 @@
       "updated": "2026-12-29T19:46:48+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-PROFILE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "docs/abnahme/E268-gas-generator-profile.md"
-      ],
-      "note": "Exact distinct selected verified original Generator Solo combined V7 terms/actual two-link scene witnesses, capture restore quote live and same owner, old bytes and V17 unchanged; native integration later",
-      "updated": "2026-12-29T19:47:54+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-COMBINED-WINGS",
       "slot": 4,
       "state": "working",
@@ -2029,6 +2014,19 @@
       ],
       "note": "Exact necessary real new active ice conservative source envelope and private actual current coating source read for direct remote heat, no disable current ice or broad grant; prior source hashes reviewed",
       "updated": "2026-12-29T19:52:14+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-SELECT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "docs/abnahme/E268-gas-generator-profile.md"
+      ],
+      "note": "Exact actual native selected generator existing combined tracks Solo, explicit new private slot and actual source installer/current selected profile/restore gates; no old migration or default, no V17",
+      "updated": "2026-12-29T19:53:13+00:00"
     }
   ],
   "acks": [
@@ -2093,5 +2091,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:52:15+00:00"
+  "reported_at": "2026-12-29T19:53:14+00:00"
 }
