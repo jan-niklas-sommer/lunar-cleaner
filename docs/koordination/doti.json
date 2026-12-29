@@ -1964,19 +1964,6 @@
       "updated": "2026-12-29T19:28:32+00:00"
     },
     {
-      "task": "E271-ACTUAL-HD-REMOTE-OPTION",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Actual optional selected HD V16 independent movement launcher and sealed exact source guard, default unchanged, no far heat or migration",
-      "updated": "2026-12-29T19:28:33+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-TERMS",
       "slot": 3,
       "state": "working",
@@ -2015,6 +2002,19 @@
       ],
       "note": "Exact distinct actual same-bank combined Host/Guest role identity and private checkpoint proof, existing original source terms and owner ledger, no old migration or unproved active network registration; gas profile serialization separate",
       "updated": "2026-12-29T19:32:13+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-TYPED-ASSET-START",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/owner_tree_bank.rs",
+        "src/forest_planet/product_startup.rs",
+        "examples/forest_planet_global_play.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Exact typed verified root and original bank selection prerequisites for eventual single normal binary, explicit actual swim asset root with no fallback only selected product; old review route compatibility and approval None",
+      "updated": "2026-12-29T19:32:38+00:00"
     }
   ],
   "acks": [
@@ -2079,5 +2079,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:32:14+00:00"
+  "reported_at": "2026-12-29T19:32:38+00:00"
 }
