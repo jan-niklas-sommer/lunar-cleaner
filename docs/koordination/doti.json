@@ -1335,6 +1335,18 @@
       ],
       "note": "Bounded local heat illumination and contact/glow presentation adapter to existing canonical signals and E263 VFX. No central entry, no second logic, no tests/compiles.",
       "updated": "2026-12-29T12:08:52+00:00"
+    },
+    {
+      "task": "E269-AREA-FORECAST",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/simulation/forest_m2.py",
+        "tools/simulation/test_forest_m2.py",
+        "docs/abnahme/E269.md"
+      ],
+      "note": "Coordinator source-only scenario planning on current ForestSurfaceV1 TOML; separate from historical volume/hex sim; explicitly not calibrated game proof; no tests/builds.",
+      "updated": "2026-12-29T12:11:18+00:00"
     }
   ],
   "acks": [
@@ -1372,5 +1384,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:10:28+00:00"
+  "reported_at": "2026-12-29T12:11:19+00:00"
 }
