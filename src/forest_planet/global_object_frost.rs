@@ -192,6 +192,15 @@ fn geometry_from_chain(
     })
 }
 
+/// Read-only identity check for other presentations of this original plant.
+/// A scene root is never returned as a mesh, a picker token or a heat site.
+pub(crate) fn current_vegetation_root(world: &World, id: DecorId, scene: Entity) -> Option<Entity> {
+    let chain = chain_to_root(world, scene).ok()?;
+    let g = geometry_from_chain(world, scene, &chain).ok()?;
+    (g.scene == scene && g.id == id && g.surface == ObjectSurface::VegetationSource)
+        .then_some(g.root)
+}
+
 /// Resolve the *live* geometry and its stable root. On a pending/old LOD or a
 /// removed/revisited entity token, fail closed. No caching of Entity IDs.
 /// Call after current-frame transform/visibility propagation and paired LOD

@@ -12,7 +12,8 @@ use crate::{
     global_decor_stream::{DecorAnchor, DecorId},
     global_object_frost::{
         ActiveObjectGeometry, ConfirmedObjectFrostRead, DeformedObjectMesh, DeformedObjectRestMap,
-        IceFrostAttachment, ObjectMarkEntry, active_geometry, frost_contact_tag,
+        IceFrostAttachment, ObjectMarkEntry, ObjectPresentationStamp, active_geometry,
+        current_vegetation_root, frost_contact_tag,
     },
     preview_scene_contact::{SceneContactTag, TreeSurface},
     preview_snow_coverage::SnowCoverageMode,
@@ -30,6 +31,8 @@ use std::{
 };
 mod geometry;
 use geometry::{Family, Skin};
+#[cfg(test)]
+mod clearance_tests;
 
 /// These authored pieces were previously solid even after their surroundings
 /// thawed. Feed them to the *existing* Y-normal presenter. Never select
@@ -225,6 +228,9 @@ impl Coat {
         fresh: bool,
     ) -> Option<()> {
         if self.draw.is_none() {
+            // A completely retracted skin has no draw transforms or picker
+            // tokens. Retain its proof only for this exact confirmed source.
+            self.frame = frame;
             return Some(());
         }
         let draw = self.draw.as_mut()?;
@@ -266,6 +272,43 @@ pub(super) struct Coatings {
     rejected: BTreeSet<String>,
     active: BTreeMap<DecorId, Coat>,
     owners: BTreeMap<Entity, DecorId>,
+    presented: Option<LocalFrame>,
+    exempt: Vec<(DecorId, Entity)>,
+}
+
+impl super::GlobalBuildingFrostDeform {
+    /// Conjunct for wind, pollen and outgoing visual-only LOD admission.
+    /// A vanished snow cap says nothing about ice on the original foliage.
+    /// Missing, stale, unsupported or still retreating skins never certify it.
+    pub(crate) fn original_ice_clear(
+        &self,
+        world: &World,
+        id: DecorId,
+        scene: Entity,
+        frame: LocalFrame,
+        stamp: ObjectPresentationStamp,
+    ) -> bool {
+        let c = &self.coatings;
+        if self.mark_revision != Some(stamp) || c.presented != Some(frame) {
+            return false;
+        }
+        let Some(root) = current_vegetation_root(world, id, scene) else {
+            return false;
+        };
+        let Some(coat) = c.active.get(&id) else {
+            // Only a known, explicitly excluded species such as grass.
+            // A failed GLB, missing scene or unloaded shader is not an exemption.
+            return c.exempt.contains(&(id, scene));
+        };
+        coat.root == root
+            && coat.base == scene
+            && coat.frame == frame
+            && coat.draw.is_none()
+            && coat.owned.is_none()
+            && !coat.moving
+            && !coat.applied.is_empty()
+            && self.mark_cache.get(&id) == Some(&coat.applied)
+    }
 }
 impl Coatings {
     pub(super) fn clear(&mut self, w: &mut World) {
@@ -273,6 +316,8 @@ impl Coatings {
             c.remove_render(w);
         }
         self.owners.clear();
+        self.presented = None;
+        self.exempt.clear();
         // Last strong handle releases every shared Bevy asset on session reset.
         self.templates.clear();
         self.rejected.clear();
@@ -307,6 +352,8 @@ impl Coatings {
         cache: &BTreeMap<DecorId, Vec<ObjectMarkEntry>>,
         dt: f32,
     ) {
+        self.presented = None;
+        self.exempt.clear();
         let Some(palette) = w.get_resource::<IcePalette>().cloned() else {
             if !self.active.is_empty() {
                 self.clear(w);
@@ -329,9 +376,12 @@ impl Coatings {
             }) && visible_node(w, c.root)
                 && visible_node(w, c.base)
                 && c.paired.is_none_or(|e| visible_node(w, e))
-                && c.draw
-                    .as_ref()
-                    .is_none_or(|dr| w.get_entity(dr.near).is_ok() && w.get_entity(dr.far).is_ok());
+                && match c.draw.as_ref() {
+                    Some(dr) => w.get_entity(dr.near).is_ok() && w.get_entity(dr.far).is_ok(),
+                    // Re-sample a completed object if its own confirmed marks
+                    // change, even if a different frost attachment took the hit.
+                    None => cache.get(&id) == Some(&c.applied),
+                };
             if !valid {
                 if let Some(draw) = &c.draw {
                     self.owners.remove(&draw.near);
@@ -346,6 +396,13 @@ impl Coatings {
             let fresh = !self.active.contains_key(&id);
             if fresh {
                 let Some(family) = family(&r.anchor) else {
+                    if matches!(r.anchor, DecorAnchor::Vegetation(_))
+                        && let Some(p) = d.presence(id)
+                        && p.visible.is_some()
+                        && let Some(scene) = p.active_main
+                    {
+                        self.exempt.push((id, scene));
+                    }
                     continue;
                 };
                 let Some(p) = d.presence(id) else {
@@ -423,5 +480,6 @@ impl Coatings {
             }
         }
         self.templates.retain(|_, t| Arc::strong_count(t) > 1);
+        self.presented = Some(frame);
     }
 }

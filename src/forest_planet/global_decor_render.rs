@@ -13,9 +13,6 @@ use bevy::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-#[path = "ice_shell/material.rs"]
-pub(crate) mod ice_material;
-
 #[derive(Clone, Copy, Debug)]
 pub struct NatureSpecies {
     pub stem: &'static str,
@@ -206,6 +203,10 @@ pub struct DecorRequestedLod(pub DecorLod);
 pub struct DecorApproachStep;
 #[derive(Component)]
 pub struct DecorRoadMesh;
+
+#[path = "ice_shell/material.rs"]
+pub(crate) mod ice_material;
+
 #[derive(Clone)]
 pub struct DecorMaterials {
     pub cube: Handle<Mesh>,
