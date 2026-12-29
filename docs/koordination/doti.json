@@ -1858,18 +1858,6 @@
       "updated": "2026-12-29T16:06:12+00:00"
     },
     {
-      "task": "E268-STATION-DETACHED-SOURCES",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_station.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-native-station-support.md"
-      ],
-      "note": "Exact actual detached paid station original geometry/source/terrain/frost preflight, actual owner lifetime bind, no second debit or fake live scene; extended common owner deferred while Dev6",
-      "updated": "2026-12-29T15:59:39+00:00"
-    },
-    {
       "task": "E260-REAL-NATIVE-REMOTE-BREATH",
       "slot": 4,
       "state": "working",
@@ -1926,6 +1914,18 @@
       ],
       "note": "Exact distinct real typed compact Extended core/wrapper with canonical external ledger and normal/station terms, actual source detached station witness, no raw spend/old parser mutation/current activation",
       "updated": "2026-12-29T16:07:15+00:00"
+    },
+    {
+      "task": "E268-STATION-PREPARED-OWNER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_station.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact mandatory actual verified Fleet model bank frozen station terms and actual single prepared station owner/garage activation capability, no live publication until real scene token",
+      "updated": "2026-12-29T16:11:19+00:00"
     }
   ],
   "acks": [
@@ -1987,5 +1987,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:09:04+00:00"
+  "reported_at": "2026-12-29T16:11:20+00:00"
 }
