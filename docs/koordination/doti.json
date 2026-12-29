@@ -1854,19 +1854,6 @@
       "updated": "2026-12-29T16:06:12+00:00"
     },
     {
-      "task": "E268-STATION-PREPARED-OWNER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_station.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "examples/support/forest_session_station.rs",
-        "docs/abnahme/E268-native-station-support.md"
-      ],
-      "note": "9f64bee3 actual prepared owner/paid support source; final combined proof pending",
-      "updated": "2026-12-29T16:23:54+00:00"
-    },
-    {
       "task": "E249-COMPACT-STORY-WIRE",
       "slot": null,
       "state": "ready",
@@ -1912,14 +1899,14 @@
     },
     {
       "task": "E254-WET-MIRROR-HOOK",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "docs/abnahme/E254-wet-reflection.md"
       ],
-      "note": "Only install existing native reflection plugin once in actual active visual path",
-      "updated": "2026-12-29T16:24:09+00:00"
+      "note": "Native visual hook in actual owner; E250 native optics and performance proof pending",
+      "updated": "2026-12-29T16:25:42+00:00"
     },
     {
       "task": "E263-HOST-BREATH-V11-ROUTE",
@@ -1932,6 +1919,19 @@
       ],
       "note": "Actual accepted Host route read and negotiated bound V11 Guest event filter; no central effects activation",
       "updated": "2026-12-29T16:25:15+00:00"
+    },
+    {
+      "task": "E268-NATIVE-STATION-PROOF",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_station.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact currently loaded original base and paid scene proof; actual WorldSupport matching check and typed combined proof constructor; coordinate Dev1 and Dev4",
+      "updated": "2026-12-29T16:25:43+00:00"
     }
   ],
   "acks": [
@@ -1993,5 +1993,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:25:15+00:00"
+  "reported_at": "2026-12-29T16:25:44+00:00"
 }
