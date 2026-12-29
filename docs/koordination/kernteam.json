@@ -1343,6 +1343,14 @@
       "text": "Actual exact fd13385b 12-target combined cargo check Exit0 64.575s; your 2839cadd/82c25335 PBR fixes are compile-verified in coherent storage power/peer/High source. No native WESL or GPU claim. Targeted actual new storage rounding and existing supply regression now running.",
       "commit": "fd13385b",
       "at": "2026-12-29T14:43:42+00:00"
+    },
+    {
+      "id": "kernteam-5c21aa372e0e",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual fd13385b focused storage 2/2 (rounding 100 bounded/bitwise replay withdrawals, actual spherical supply storage regression) passed. No explicit schema4 roundtrip in that harness, full paid native source/stock/battery/save remains E250. Next isolated movement sweep/legacy adapter parity will use current coherent pin.",
+      "commit": "fd13385b",
+      "at": "2026-12-29T14:44:59+00:00"
     }
   ],
   "claims": [
@@ -1838,9 +1846,10 @@
     "doti-9d965261a30b",
     "doti-b00f114c647d",
     "doti-4a4d43ae7704",
-    "doti-a9248f4cf9d0"
+    "doti-a9248f4cf9d0",
+    "doti-5bbe06c3afa2"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:43:43+00:00"
+  "reported_at": "2026-12-29T14:45:00+00:00"
 }
