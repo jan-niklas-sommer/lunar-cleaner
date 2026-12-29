@@ -220,6 +220,7 @@ pub struct GlobalDecorStream {
     settings: DecorSettings,
     world: WorldProfile,
     last_direction: Option<DVec3>,
+    vegetation_cover_at_selection_m: f64,
     residents: BTreeMap<DecorId, DecorResident>,
     villages: BTreeMap<VillageId, VillageBuildings>,
 }
@@ -247,7 +248,11 @@ fn road_distance(dir: DVec3, road: &RoadSegment, r: f64) -> f64 {
 fn ranked<T: Copy + Ord>(
     rows: impl Iterator<Item = (T, f64, bool)>,
     band: DecorBand,
-) -> Vec<(T, f64)> {
+) -> Vec<(T, f64)> { ranked_with_cover(rows, band).0 }
+fn ranked_with_cover<T: Copy + Ord>(
+    rows: impl Iterator<Item = (T, f64, bool)>,
+    band: DecorBand,
+) -> (Vec<(T, f64)>, f64) {
     let mut rows = rows
         .filter(|(_, d, old)| d.is_finite() && *d <= band.limit(*old))
         .collect::<Vec<_>>();
@@ -256,8 +261,12 @@ fn ranked<T: Copy + Ord>(
             .total_cmp(&band.rank(*e, *prior))
             .then(a.cmp(b))
     });
+    // Every omitted eligible row has actual distance >= its rank, which is
+    // never smaller than the first omitted rank. Other absent rows begin at
+    // enter_m. Equality is intentionally not certified by the later reader.
+    let cover=rows.get(band.max_resident).map_or(band.enter_m,|(_,d,old)|band.rank(*d,*old).clamp(0.,band.enter_m));
     rows.truncate(band.max_resident);
-    rows.into_iter().map(|(id, d, _)| (id, d)).collect()
+    (rows.into_iter().map(|(id, d, _)| (id, d)).collect(),cover)
 }
 impl GlobalDecorStream {
     pub fn new(
@@ -273,6 +282,7 @@ impl GlobalDecorStream {
             settings,
             world,
             last_direction: None,
+            vegetation_cover_at_selection_m: 0.,
             residents: BTreeMap::new(),
             villages: BTreeMap::new(),
         })
@@ -288,6 +298,10 @@ impl GlobalDecorStream {
     }
     pub fn last_direction(&self) -> Option<DVec3> {
         self.last_direction
+    }
+    /// Complete selected vegetation prefix, not rendered/LOD0 readiness.
+    pub fn vegetation_cover_at_selection_m(&self)->Option<f64>{
+        self.last_direction.map(|_|self.vegetation_cover_at_selection_m)
     }
     pub fn update(
         &mut self,
@@ -327,7 +341,7 @@ impl GlobalDecorStream {
             .into_iter()
             .map(|v| (v.anchor.id, v.anchor))
             .collect::<BTreeMap<_, _>>();
-        for (id, d) in ranked(
+        let (ranked_plants,vegetation_cover)=ranked_with_cover(
             plants.iter().map(|(&id, v)| {
                 (
                     id,
@@ -336,7 +350,8 @@ impl GlobalDecorStream {
                 )
             }),
             self.settings.vegetation,
-        ) {
+        );
+        for (id,d) in ranked_plants {
             let key = DecorId::Vegetation(id);
             next.insert(
                 key,
@@ -434,6 +449,7 @@ impl GlobalDecorStream {
             .collect();
         self.residents = next;
         self.villages = next_villages;
+        self.vegetation_cover_at_selection_m=vegetation_cover;
         self.last_direction = Some(dir);
         Ok(delta)
     }

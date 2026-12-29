@@ -312,6 +312,21 @@ impl GlobalDecorRuntime {
     pub fn selection_direction(&self) -> Option<DVec3> {
         self.applied_direction
     }
+    /// Real published selection completeness and the unconditional requested
+    /// LOD0 prefix around this actual observer. Publication and actual visible
+    /// LOD0 instance readiness remain separate obligations. Existing ranking,
+    /// hysteresis and old movement stay unchanged.
+    pub fn owner_tree_lod0_cover_m(&self,observer:DVec3)->Option<f64>{
+        if self.pending.is_some()||self.stream.last_direction()!=self.applied_direction{return None;}
+        let selected=self.applied_direction?;
+        let observer=observer.try_normalize().filter(|v|v.is_finite())?;
+        let offset=selected.cross(observer).length().atan2(selected.dot(observer))*f64::from_bits(self.profile.radius);
+        if !offset.is_finite()||offset>self.settings.refresh_distance_m+1e-8{return None;}
+        let selected_cover=self.stream.vegetation_cover_at_selection_m()?;
+        let lod=self.settings.vegetation.lod0_m-self.settings.vegetation.lod_hysteresis_m;
+        let cover=(selected_cover.min(lod)-offset).max(0.);
+        (cover>0.).then_some(cover)
+    }
     pub fn has_pending_transaction(&self) -> bool {
         self.pending.is_some()
     }
