@@ -15,6 +15,8 @@ use global_decor_stream::DecorId;
 use global_decor_render::{DecorBaseSlot,DecorBodyPose,DecorCurrentLod,DecorIdentity,DecorScene};
 use global_object_frost::{ObjectWetChange,ObjectWetMaskPair,ObjectPresentationStamp};
 use std::{collections::{BTreeMap,BTreeSet},path::Path};
+#[path="forest_session_roof_drips.rs"]
+mod roof_drips;
 
 const SHADER:&str="forest_preview/global_object_wetness.wesl";
 const MAX_OBJECTS:usize=16;
@@ -66,6 +68,7 @@ struct WetState {
     active:BTreeMap<DecorId,Vec<TimedChange>>,
     owned:BTreeMap<Entity,WetReceiver>,
     variants:BTreeMap<MaterialKey,WetVariant>,
+    drips:roof_drips::RoofDripState,
 }
 #[derive(Clone,Copy)]
 struct CurrentRead {
@@ -343,6 +346,7 @@ fn cleanup(world:&mut World,state:&mut WetState,wanted:&BTreeSet<Entity>){
 }
 fn clear(world:&mut World,state:&mut WetState) {
     state.active.clear();state.session=None;state.stamp=None;
+    state.drips.clear(world);
     cleanup(world,state,&BTreeSet::new());
 }
 fn synchronize(world:&mut World) {
@@ -371,10 +375,13 @@ fn synchronize(world:&mut World) {
             !r.is_empty()
         });
         for c in changes {
-            if current_scene(world,c.id,read).is_none(){continue;}
+            let Some((root,scene,_))=current_scene(world,c.id,read)else{continue;};
             if !state.active.contains_key(&c.id)&&state.active.len()>=MAX_OBJECTS{continue;}
             let r=state.active.entry(c.id).or_default();
-            if r.len()<MAX_RECORDS{r.push(TimedChange{receipt:c,started:read.now});}
+            if r.len()<MAX_RECORDS{
+                r.push(TimedChange{receipt:c,started:read.now});
+                state.drips.offer(c,root,scene,read.now);
+            }
         }
         let ids=state.active.keys().copied().collect::<Vec<_>>();
         let mut wanted=BTreeSet::new();
@@ -426,6 +433,10 @@ fn synchronize(world:&mut World) {
             }
         }
         cleanup(world,&mut state,&wanted);
+        // Same source/lifetime and actual already-admitted receiver identities;
+        // never a new mark reader, global scan or second material owner.
+        let WetState{drips,owned,..}=&mut *state;
+        drips.sync(world,read,owned);
     });
 }
 

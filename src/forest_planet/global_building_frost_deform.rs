@@ -8,16 +8,16 @@ use crate::{
     global_frost_scene::cosmetics,
     global_object_frost::{
         ActiveObjectGeometry, ConfirmedObjectFrostRead, DeformedObjectMesh, DeformedObjectRestMap,
-        ObjectFrostSite, ObjectMarkEntry, ObjectPresentationStamp, ObjectSurface, ObjectVisualRead,
+        ObjectFrostSite, ObjectMarkEntry, ObjectPresentationStamp, ObjectSurface, ObjectVisualRead, ObjectWetChange,
         active_geometry, object_site_at_mesh_point, revoke_building_frost_contacts,
     },
     preview_scene_contact::SceneContactTag,
     preview_streaming_mesh::LocalFrame,
 };
 use bevy::{
-    asset::RenderAssetUsages,
+    asset::{AssetId,RenderAssetUsages},
     camera::primitives::Aabb,
-    math::Affine3A,
+    math::{Affine3A,DVec3},
     mesh::{Indices, PrimitiveTopology, VertexAttributeValues},
     prelude::*,
 };
@@ -74,6 +74,11 @@ impl Vertex {
     }
 }
 struct Support {
+    // Read-only provenance for optional local water drops. The original
+    // support height calculation and all published deformation stay intact.
+    base: Entity,
+    sources: Vec<(Entity,AssetId<Mesh>)>,
+    witnesses: Vec<(u16,u32)>,
     triangles: Vec<[Vec3; 3]>,
     bins: BTreeMap<(i32, i32), Vec<usize>>,
     ylo: f32,
@@ -422,6 +427,9 @@ fn build_support(
     let ylo = lo.y - 0.06;
     let yhi = hi.y + 0.02;
     let mut support = Support {
+        base,
+        sources: Vec::new(),
+        witnesses: Vec::new(),
         triangles: Vec::new(),
         bins: BTreeMap::new(),
         ylo,
@@ -467,7 +475,9 @@ fn build_support(
             .iter()
             .map(|&v| tr.transform_point3(Vec3::from_array(v)))
             .collect::<Vec<_>>();
-        for i in t {
+        let source_index=support.sources.len() as u16;
+        let mut source_added=false;
+        for (tri_index,i) in t.into_iter().enumerate() {
             let tri = i.map(|i| data[i as usize]);
             let a = tri[0].min(tri[1]).min(tri[2]);
             let b = tri[0].max(tri[1]).max(tri[2]);
@@ -484,6 +494,8 @@ fn build_support(
                 continue;
             }
             let j = support.triangles.len();
+            if !source_added {support.sources.push((node,h.0.id()));source_added=true;}
+            support.witnesses.push((source_index,tri_index as u32));
             support.triangles.push(tri);
             let (x0, z0) = cell(a.xz().max(lo.xz()));
             let (x1, z1) = cell(b.xz().min(hi.xz()));
@@ -781,6 +793,219 @@ pub struct BuildingVertexWitness {
     pub current_plane: Vec3,
     pub support_y: f32,
     pub shown: f32,
+}
+
+/// Disposable rendering witness; no mark, hit or resource can be committed
+/// from this read. Exact source/triangle handles invalidate on a pair/LOD swap.
+#[derive(Clone, Copy)]
+pub struct RoofDripWitness {
+    source:Entity,base:Entity,frost:Entity,root:Entity,
+    tri_index:usize,triangle:[u32;3],support_index:usize,stamp:ObjectPresentationStamp,
+    start_m:Vec3,end_m:Vec3,normal_m:Vec3,scale:Vec3,
+}
+#[derive(Clone,Copy)]
+pub struct RoofDripPath {
+    pub receiver:Entity,
+    pub start_body:DVec3,pub end_body:DVec3,pub normal_body:DVec3,
+}
+fn drip_visible(w:&World,e:Entity)->bool {
+    visible_node(w,e)&&w.get::<InheritedVisibility>(e).is_some_and(|v|v.get())
+}
+fn drip_affine_close(a:Affine3A,b:Affine3A)->bool {
+    a.is_finite()&&b.is_finite()&&a.translation.distance_squared(b.translation)<=1e-6
+        &&(a.matrix3.x_axis-b.matrix3.x_axis).abs().max_element()<=1e-4
+        &&(a.matrix3.y_axis-b.matrix3.y_axis).abs().max_element()<=1e-4
+        &&(a.matrix3.z_axis-b.matrix3.z_axis).abs().max_element()<=1e-4
+}
+fn drip_positions(mesh:&Mesh)->Option<&[[f32;3]]>{
+    match mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()?{
+        VertexAttributeValues::Float32x3(p)=>Some(p),
+        _=>None,
+    }
+}
+fn drip_indices(mesh:&Mesh,at:usize)->Option<[usize;3]>{
+    let i=at.checked_mul(3)?;
+    let end=i.checked_add(3)?;
+    match mesh.try_indices_option().ok()?{
+        Some(Indices::U16(rows))=>Some(rows.get(i..end)?.try_into().ok().map(|r:[u16;3]|r.map(usize::from))?),
+        Some(Indices::U32(rows))=>Some(rows.get(i..end)?.try_into().ok().map(|r:[u32;3]|r.map(|v|v as usize))?),
+        None=>Some([i,i+1,i+2]),
+    }
+}
+fn drip_source_ready(w:&World,d:&GlobalDecorRuntime,s:&Source,e:Entity,base:Entity,
+    frame:LocalFrame,entries:&[ObjectMarkEntry])->Option<DecorBodyPose>{
+    if s.kind!=Kind::Roof||!s.label.contains("Dach")||s.fresh||s.animating||s.last_marks.as_slice()!=entries
+        ||!current(w,d,e,s)||s.support.as_ref()?.base!=base{return None;}
+    let p=d.presence(s.id)?;
+    if p.active_main!=Some(base)||p.active_frost!=Some(s.scene)||p.root!=s.root
+        ||!cosmetics::paired_cabin(w,base,s.scene,s.id,p.visible?)
+        ||!drip_visible(w,p.root)||!drip_visible(w,base)||!drip_visible(w,s.scene)
+        ||w.get::<DeformedObjectRestMap>(e).is_none(){return None;}
+    if s.hidden_by_us {
+        if w.get::<Visibility>(e)!=Some(&Visibility::Hidden)
+            ||w.get::<InheritedVisibility>(e).is_none_or(|v|v.get())
+            ||w.get::<SceneContactTag>(e)!=Some(&SceneContactTag::Ignore){return None;}
+    }else if !drip_visible(w,e)||active_geometry(w,e).ok()!=Some(s.geometry)
+        ||w.get::<SceneContactTag>(e)!=Some(&SceneContactTag::SnowSurface(e.to_bits())){
+        return None;
+    }
+    let pose=*w.get::<DecorBodyPose>(p.root)?;
+    if !pose.scale.is_finite()||pose.scale.min_element()<=0.
+        ||LocalFrame::from_axes(pose.origin,pose.x,pose.y,pose.z).is_err(){return None;}
+    let root=pose.transform(frame).compute_affine();
+    if !drip_affine_close(w.get::<GlobalTransform>(p.root)?.affine(),root)
+        ||!drip_affine_close(w.get::<GlobalTransform>(e)?.affine(),root*relative_transform(w,e,p.root)?){
+        return None;
+    }
+    Some(pose)
+}
+fn drip_support(w:&World,s:&Source,pose:DecorBodyPose,frame:LocalFrame,index:usize)
+    ->Option<(Entity,[Vec3;3])>{
+    let support=s.support.as_ref()?;
+    let (a,t)=*support.witnesses.get(index)?;
+    let (entity,mesh_id)=*support.sources.get(usize::from(a))?;
+    let mesh3d=w.get::<Mesh3d>(entity)?;
+    if mesh3d.id()!=mesh_id||!drip_visible(w,entity)
+        ||w.get::<SceneContactTag>(entity)!=Some(&SceneContactTag::SolidBlocker){return None;}
+    // Reach exactly the paired base via the actual hierarchy and verify the
+    // selected original cached support triangle against the live mesh.
+    relative_transform(w,entity,support.base)?;
+    let local=relative_transform(w,entity,s.root)?;
+    if !drip_affine_close(w.get::<GlobalTransform>(entity)?.affine(),pose.transform(frame).compute_affine()*local){
+        return None;
+    }
+    let meshes=w.get_resource::<Assets<Mesh>>()?;
+    let mesh=meshes.get(mesh_id)?;
+    if mesh.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+    let p=drip_positions(mesh)?;
+    let ids=drip_indices(mesh,t as usize)?;
+    let mut actual=[Vec3::ZERO;3];
+    for (i,id) in ids.into_iter().enumerate(){
+        actual[i]=(s.root_to_plane*local).transform_point3(Vec3::from_array(*p.get(id)?));
+    }
+    let prior=*support.triangles.get(index)?;
+    if actual.iter().zip(prior).any(|(a,b)|!a.is_finite()||a.distance(b)>0.0001){return None;}
+    Some((entity,actual))
+}
+fn drip_removed(w:&World,s:&Source,tri:[u32;3])->Option<[Vertex;3]>{
+    let v=[*s.vertices.get(tri[0] as usize)?,*s.vertices.get(tri[1] as usize)?,*s.vertices.get(tri[2] as usize)?];
+    if v.iter().any(|v|v.shown>CLEAR||v.target!=0.){return None;}
+    let mesh=w.get_resource::<Assets<Mesh>>()?.get(s.owned.as_ref()?)?;
+    let actual=drip_positions(mesh)?;
+    for (i,v) in v.iter().enumerate(){
+        let p=Vec3::from_array(*actual.get(tri[i] as usize)?);
+        if !p.is_finite()||p.distance(projected(s,v))>0.0001{return None;}
+    }
+    Some(v)
+}
+fn drip_patch(s:&Source,pose:DecorBodyPose,verts:[Vertex;3],base:[Vec3;3],
+    marks:&dyn ConfirmedObjectFrostRead,change:&ObjectWetChange,point_m:Vec3)->bool{
+    let old=s.root_to_plane.transform_point3(point_m/pose.scale);
+    let Some(y)=triangle_y(base,old.xz())else{return false;};
+    if (y-old.y).abs()>0.0002{return false;}
+    let floor=verts.map(|v|s.mesh_to_plane.transform_point3(v.p));
+    let Some(y)=triangle_y(floor,old.xz())else{return false;};
+    let root=s.root_to_plane.inverse().transform_point3(Vec3::new(old.x,y,old.z));
+    let object=root*pose.scale;
+    let site=ObjectFrostSite{model_point:root.as_dvec3(),object_point_m:object,
+        body_point:pose.origin+pose.x*f64::from(object.x)+pose.y*f64::from(object.y)+pose.z*f64::from(object.z),
+        ..verts[0].site};
+    change.coverage_delta_at(object)>0.035&&marks.scalar_at(&site)==Some(0)
+}
+fn drip_path_valid(s:&Source,pose:DecorBodyPose,verts:[Vertex;3],base:[Vec3;3],
+    marks:&dyn ConfirmedObjectFrostRead,change:&ObjectWetChange,start:Vec3,end:Vec3,normal:Vec3)->bool{
+    let Some(tangent)=(end-start).try_normalize()else{return false;};
+    let side=normal.cross(tangent).normalize_or_zero();
+    if !normal.is_finite()||normal.y<=0.2||side.length_squared()<0.99
+        ||!start.is_finite()||!end.is_finite(){return false;}
+    // The entire small drop footprint must fit both the genuinely removed
+    // original roof triangle and its actually loaded paired support triangle.
+    for center in [start,(start+end)*0.5,end]{
+        for offset in [Vec3::ZERO,side*0.006,-side*0.006,tangent*0.006,-tangent*0.006]{
+            if !drip_patch(s,pose,verts,base,marks,change,center+offset){return false;}
+        }
+    }
+    true
+}
+impl GlobalBuildingFrostDeform {
+    /// Bounded read of this exact recent positive object change; no global
+    /// source scan. Use the already populated support bins and stop at budget.
+    pub fn roof_drip_witness(&self,w:&World,d:&GlobalDecorRuntime,marks:&dyn ConfirmedObjectFrostRead,
+        frame:LocalFrame,change:&ObjectWetChange,base:Entity,allowed:&BTreeSet<Entity>,
+        budget:&mut usize)->Option<RoofDripWitness>{
+        let stamp=marks.presentation_stamp()?;
+        if self.mark_revision!=Some(stamp)||change.revision>stamp.revision
+            ||!matches!(change.id,DecorId::Building(_)){return None;}
+        let p=d.presence(change.id)?;
+        let frost=p.active_frost?;
+        if p.active_main!=Some(base){return None;}
+        let entries=self.mark_cache.get(&change.id)?;
+        let mut todo=vec![frost];let mut visited=BTreeSet::new();let mut proofs=0usize;
+        while let Some(e)=todo.pop(){
+            if !visited.insert(e)||visited.len()>256{return None;}
+            if let Some(children)=w.get::<Children>(e){
+                if visited.len()+todo.len()+children.len()>256{return None;}
+                todo.extend(children.iter());
+            }
+            let Some(s)=self.sources.get(&e)else{continue;};
+            let Some(pose)=drip_source_ready(w,d,s,e,base,frame,entries)else{continue;};
+            let support=s.support.as_ref()?;
+            for (ti,&tri) in s.tris.iter().enumerate(){
+                *budget=budget.checked_sub(1)?;
+                let v=[s.vertices[tri[0] as usize],s.vertices[tri[1] as usize],s.vertices[tri[2] as usize]];
+                if v.iter().any(|v|v.shown>CLEAR||v.target!=0.){continue;}
+                let center=(v[0].site.object_point_m+v[1].site.object_point_m+v[2].site.object_point_m)/3.;
+                if change.coverage_delta_at(center)<=0.035 {continue;}
+                let at=(v[0].p+v[1].p+v[2].p)/3.;
+                let plane=s.mesh_to_plane.transform_point3(at);
+                let Some(bin)=support.bins.get(&cell(plane.xz()))else{continue;};
+                if bin.len()>128{continue;}
+                let mut top=None;
+                for &j in bin{
+                    *budget=budget.checked_sub(1)?;
+                    let Some(y)=triangle_y(support.triangles[j],plane.xz())else{continue;};
+                    if y>=support.ylo&&y<=support.yhi&&top.is_none_or(|(_,old)|y>old){top=Some((j,y));}
+                }
+                let Some((j,y))=top else{continue;};
+                let Some((receiver,base_tri))=drip_support(w,s,pose,frame,j)else{continue;};
+                if !allowed.contains(&receiver){continue;}
+                let root=s.root_to_plane.inverse();
+                let m=base_tri.map(|v|root.transform_point3(v)*pose.scale);
+                let Some(mut n)=(m[1]-m[0]).cross(m[2]-m[0]).try_normalize()else{continue;};
+                if n.y<0.{n=-n;} if n.y<=0.2{continue;}
+                let down=-Vec3::Y+n*n.y;
+                let Some(tangent)=down.try_normalize().filter(|_|down.length()>0.12)else{continue;};
+                let middle=root.transform_point3(Vec3::new(plane.x,y,plane.z))*pose.scale;
+                let start=middle-tangent*0.018;let end=middle+tangent*0.018;
+                let Some(verts)=drip_removed(w,s,tri)else{continue;};
+                if proofs>=8{return None;} proofs+=1;
+                if drip_path_valid(s,pose,verts,base_tri,marks,change,start,end,n){
+                    return Some(RoofDripWitness{source:e,base,frost,root:s.root,tri_index:ti,triangle:tri,
+                        support_index:j,stamp,start_m:start,end_m:end,normal_m:n,scale:pose.scale});
+                }
+            }
+        }
+        None
+    }
+    /// Exact small-path replay at the same pair/current geometry. No triangle
+    /// scan and no stale renderer frame; caller clears on any missing witness.
+    pub fn roof_drip_path(&self,w:&World,d:&GlobalDecorRuntime,marks:&dyn ConfirmedObjectFrostRead,
+        frame:LocalFrame,change:&ObjectWetChange,proof:&mut RoofDripWitness)->Option<RoofDripPath>{
+        let stamp=marks.presentation_stamp()?;
+        if self.mark_revision!=Some(stamp)||change.revision>stamp.revision{return None;}
+        let s=self.sources.get(&proof.source)?;
+        if s.id!=change.id||s.root!=proof.root||s.scene!=proof.frost
+            ||s.tris.get(proof.tri_index)!=Some(&proof.triangle){return None;}
+        let entries=self.mark_cache.get(&change.id)?;
+        let pose=drip_source_ready(w,d,s,proof.source,proof.base,frame,entries)?;
+        if pose.scale!=proof.scale{return None;}
+        let verts=drip_removed(w,s,proof.triangle)?;
+        let (receiver,base_tri)=drip_support(w,s,pose,frame,proof.support_index)?;
+        if proof.stamp!=stamp {if !drip_path_valid(s,pose,verts,base_tri,marks,change,proof.start_m,proof.end_m,proof.normal_m){return None;} proof.stamp=stamp;}
+        let vec_body=|v:Vec3|pose.x*f64::from(v.x)+pose.y*f64::from(v.y)+pose.z*f64::from(v.z);
+        Some(RoofDripPath{receiver,start_body:pose.origin+vec_body(proof.start_m),end_body:pose.origin+vec_body(proof.end_m),
+            normal_body:vec_body(proof.normal_m)})
+    }
 }
 impl GlobalBuildingFrostDeform {
     /// Real published four-piece chimney witness for E255. A habitable
