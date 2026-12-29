@@ -10,6 +10,8 @@ use crate::{
 };
 use bevy::{math::DVec3, prelude::*};
 pub use runtime::{Aim, Present, ToolView};
+// E256 live, visual-only detail of the exact same native paint pool.
+pub(crate) use runtime::{PaintDetail,set_paint_detail};
 // One fixed native paint pool for all supplied game-only effect poses.
 pub use runtime::strokes::{Extra as SharedToolEffects, Stroke as SharedToolStroke};
 #[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]

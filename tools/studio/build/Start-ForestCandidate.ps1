@@ -184,7 +184,7 @@ try {
         # profile is unchanged: the real in-game Settings selects High/Low.
         foreach($key in @('FOREST_SSAO_CANDIDATE','FOREST_WATER_REFLECTION_CANDIDATE','FOREST_HEAT_SHIMMER_CANDIDATE',
             'FOREST_OUTDOOR_IBL_CANDIDATE','FOREST_COLOR_GRADING_CANDIDATE','FOREST_CABIN_FILL_CANDIDATE',
-            'FOREST_VOLUMETRIC_FOG_CANDIDATE','FOREST_TERRAIN_FOG_CANDIDATE','FOREST_CLOUD_SHADE_CANDIDATE')){
+            'FOREST_VOLUMETRIC_FOG_CANDIDATE','FOREST_TERRAIN_FOG_CANDIDATE','FOREST_CLOUD_SHADE_CANDIDATE','FOREST_GRAPHICS_PROFILE_CANDIDATE')){
             $flags[$key]='1'
         }
         Write-Host 'Explicit visual candidate installed; initial Balanced. Use the existing Fieldbook graphics setting for High/Low. Device and scene gates still apply.'

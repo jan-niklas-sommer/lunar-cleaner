@@ -151,6 +151,21 @@ impl NativeVisualSession {
         self.weather_frame.as_ref().filter(|w|self.active&&w.shared.tick==phase_tick)
     }
 }
+/// Explicit candidate capability only; the actual current selected quality
+/// remains solely NativeVisualRig. The absent marker preserves old paint.
+#[derive(Resource)]
+struct LivePaintProfile;
+fn sync_paint_profile(world:&mut World){
+    if !world.contains_resource::<LivePaintProfile>(){return;}
+    let Some(quality)=world.get_resource::<NativeVisualRig>().map(|p|p.options.quality)else{return;};
+    use global_tool_presentation::PaintDetail;
+    let detail=match quality{
+        CozyQuality::Low=>PaintDetail::Low,CozyQuality::Balanced=>PaintDetail::Medium,CozyQuality::High=>PaintDetail::High,
+    };
+    // The existing tool owner clamps to its immutable developer startup cap;
+    // a separate explicit Off remains Off, never the ordinary Low UI level.
+    let _=global_tool_presentation::set_paint_detail(world,detail);
+}
 /// Native settings are a readback of actually installed owners, not UI wishes.
 pub(super) fn settings_read(world:&World)->Option<cozy_menu::ForestBookSettings> {
     let profile=world.get_resource::<NativeVisualRig>()?;
@@ -173,7 +188,7 @@ pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLev
         cozy_menu::ForestGraphicsLevel::Balanced=>(CozyQuality::Balanced,GlobalWaterQuality::Medium),
         cozy_menu::ForestGraphicsLevel::High=>(CozyQuality::High,GlobalWaterQuality::High),
     };
-    if profile.options.quality==quality&&world.resource::<GlobalWaterSettings>().quality==water_quality {return Ok(());}
+    if profile.options.quality==quality&&world.resource::<GlobalWaterSettings>().quality==water_quality {sync_paint_profile(world);return Ok(());}
     let mut options=profile.options;
     options.quality=quality; // preserve the actual existing capability gate; do not make High SSAO verified
     let effective=world.get_resource::<NativeVisualSession>().and_then(|v|v.rig()).unwrap_or(profile.rig);
@@ -189,6 +204,7 @@ pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLev
     world.entity_mut(sun).insert(bundle);
     world.resource_mut::<GlobalWaterSettings>().quality=water_quality;
     world.resource_mut::<NativeVisualRig>().options=options;
+    sync_paint_profile(world);
     Ok(())
 }
 pub(super) fn apply_master(world:&mut World,percent:u8)->Result<(),String> {
@@ -223,6 +239,14 @@ pub(super) fn install_remote_player_only(app:&mut App,seed:u64) {
     remote_player::install(app);
 }
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
+    let live_paint=match std::env::var_os("FOREST_GRAPHICS_PROFILE_CANDIDATE"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_GRAPHICS_PROFILE_CANDIDATE must be 0 or 1"),
+    };
+    if live_paint&&!(app.world().contains_resource::<native_book::NativeBookController>()
+        &&app.world().contains_resource::<NativeVisualRig>()){
+        panic!("live graphics candidate requires actual native Fieldbook graphics owner");
+    }
     native_snow_material::install(app,&root);
     object_wetness::install(app,&root);
     water_rings::install(app);
@@ -285,6 +309,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     outdoor_ibl::install_if_requested(app).expect("valid explicit native outdoor IBL candidate setting");
     grading::install_if_requested(app).expect("valid explicit native camera grading candidate setting");
     cloud_shade::install_if_requested(app).expect("valid explicit native cloud shade candidate setting");
+    if live_paint{app.insert_resource(LivePaintProfile);sync_paint_profile(app.world_mut());}
 }
 fn setup_visor(world:&mut World) {
     let mut query=world.query_filtered::<Entity,With<GlobalCamera>>();
@@ -310,6 +335,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     if let Some(mut tracking)=world.get_resource_mut::<GlobalToolFrame>() {*tracking=GlobalToolFrame::default();}
 }
 pub(super) fn begin_session(world:&mut World) {
+    sync_paint_profile(world);
     water_rings::clear(world);
     tracks::clear(world);
     if !world.contains_resource::<NativeVisualSession>() {return;}
@@ -602,6 +628,8 @@ fn resolve_guest_presentation(world:&World,scene:&SceneContactQuery,play:&Native
     Some((GuestPresented{stamp,command:candidate.command,changed},mapped))
 }
 fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>) {
+    // Same selected owner before the one ordinary or late tool paint draw.
+    sync_paint_profile(world);
     let reduced=world.resource::<cozy_menu::FieldState>().quiet;
     global_tool_presentation::set_reduced_motion(world,reduced);
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
