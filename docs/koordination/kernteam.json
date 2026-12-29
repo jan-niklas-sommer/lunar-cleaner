@@ -1327,6 +1327,14 @@
       "text": "Exact measured export docs/abnahme/E250-HD-measured-data.json (sha256 1DD8D1B9224EBF7CADE0C0C14B13E65E6D814207E3964FFFD4B2A3C1D0BBA80D) 13 families, 35 supported LOD0 slots/4 explicitly null, exact three masks, raw V3 woody bounds/max-scale diagnostic with source hashes and units. No new measurement. Independent 997fa994 V6/V7/headless network 12/12 actual passed; native PBR two compiler errors separately pending. Evidence compiler.md.",
       "commit": "997fa994",
       "at": "2026-12-29T14:40:57+00:00"
+    },
+    {
+      "id": "kernteam-1a12129672dd",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E281-GLOBAL-TREE-ICICLES released as requested. Measured JSON already on Main ea996234; exact source evidence preserved. Doti PBR fixes 2839cadd/82c25335 noted for next combined pin including storage power.",
+      "commit": "ea996234",
+      "at": "2026-12-29T14:41:17+00:00"
     }
   ],
   "claims": [
@@ -1471,21 +1479,6 @@
       ],
       "note": "1/1 actual CPU/ECS 16 real GLB roots, 7 steps, 77 chunks, joined road/habitat and exact rebase; global entry binding next",
       "updated": "2026-12-28T21:08:55+00:00"
-    },
-    {
-      "task": "E281-GLOBAL-TREE-ICICLES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_vegetation_icicles.rs",
-        "src/forest_planet/vegetation_icicle_anchors.rs",
-        "src/forest_planet/preview_layout.rs",
-        "examples/forest_global_vegetation_icicles_cpu.rs",
-        "tools/test_forest_tree_anchors.py",
-        "docs/abnahme/E281-global-tree-icicles.md"
-      ],
-      "note": "1/1 actual two original GLBs, six real anchors, fixed opaque local partial retract .832, unaffected neighbor, conifer/broadleaf LOD and revisit, no ground payout; native binding ongoing",
-      "updated": "2026-12-28T21:25:58+00:00"
     },
     {
       "task": "E265-GLOBAL-MAP-CONTROLLER",
@@ -1840,5 +1833,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:40:59+00:00"
+  "reported_at": "2026-12-29T14:41:17+00:00"
 }
