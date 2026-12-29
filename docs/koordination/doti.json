@@ -1215,6 +1215,14 @@
       "text": "New coherent source 91b2e3f0: E252 actual terrain fog 5eccc737, E265 Fleet localization/private candidate preference ee6fec6a, E263 actual remote guest effects source 2389acc8 and V13 Host owner observer 91b2e3f0 (native FX hook arriving), E251 roof drops de5cba6c. Please group next compile/native acceptance on your PC; no native PASS; V13 is optional until real native selector. Actual Compact Extended Host outer not yet committed pending opaque identity.",
       "commit": "91b2e3f0",
       "at": "2026-12-29T17:20:27+00:00"
+    },
+    {
+      "id": "doti-f99220137647",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "New exact source 1cde907e / c88c7541: actual distinct compact Extended all14 configured network Host typed owner+role checkpoint, native selector still being wired; exact Combined Solo candidate package 0481b81e; E263 original Guest FX bae270b0 and V13 Host held tool/true clock 1cde907e/a8e0f5f0 (V13 FX in progress); E252 night+terrain fog 90a47e06/5eccc737 now codefertig, E251 material already codefertig. Include source in next grouped compile as appropriate, no duplicate Jan CPU/GPU, no native PASS.",
+      "commit": "602bb0d9",
+      "at": "2026-12-29T17:27:12+00:00"
     }
   ],
   "claims": [
@@ -2034,5 +2042,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:26:18+00:00"
+  "reported_at": "2026-12-29T17:27:12+00:00"
 }
