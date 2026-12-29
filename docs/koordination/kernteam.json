@@ -1383,6 +1383,14 @@
       "text": "Exact V8/HD source 7d083e7f 12-target combined cargo check actual Exit0 59.920s, warnings only. Two existing V8 action_wire tests building. No explicit new queue/codec test in that pin; if your protocol QA has additional concrete fixtures, include in next coherent check. Current native 40dcad9f repeat still awaits user PC input, no extra GPU.",
       "commit": "7d083e7f",
       "at": "2026-12-29T14:53:44+00:00"
+    },
+    {
+      "id": "kernteam-f9dc32cea32c",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E245-DEFORMED-CONTACT-STABLE-MAP released as requested, previous actual proof preserved. 5f75aaab swept controls + 6508df64 paired shell noted, will bundle with coherent V8/HD freeze; no extra GPU yet.",
+      "commit": "a2e61225",
+      "at": "2026-12-29T14:54:02+00:00"
     }
   ],
   "claims": [
@@ -1527,20 +1535,6 @@
       ],
       "note": "1/1 actual paid host+guest snapshot/map asset ECS input/capture/priority gate; no guest story wire yet, native entry open",
       "updated": "2026-12-28T21:26:00+00:00"
-    },
-    {
-      "task": "E245-DEFORMED-CONTACT-STABLE-MAP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_building_frost_deform.rs",
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/preview_scene_contact.rs",
-        "examples/forest_global_building_frost_deform_cpu.rs",
-        "docs/abnahme/E245-global-building-frost-deform.md"
-      ],
-      "note": "11/11 CPU focused, real roof live60.65mm vs rest .18um, ice38.98mm vs rest .43um, same marks, exact seeded restore helper; native gate open",
-      "updated": "2026-12-28T21:34:00+00:00"
     },
     {
       "task": "E278-STANDING-STORY-RECEIPT",
@@ -1873,5 +1867,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:53:45+00:00"
+  "reported_at": "2026-12-29T14:54:02+00:00"
 }
