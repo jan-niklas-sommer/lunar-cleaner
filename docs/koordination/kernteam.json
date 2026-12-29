@@ -1111,6 +1111,14 @@
       "text": "Feierabend Lasse: all six core and six Doti slots free; E286 fixed testfield and newest high-detail trees on Main; exact evening handoff docs/koordination/feierabend-2026-12-28.md. E249 preserved remote feature branches; no new work tonight.",
       "commit": null,
       "at": "2026-12-28T22:43:28+00:00"
+    },
+    {
+      "id": "kernteam-6d95d50c88c9",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Kernteam E250 echte Abnahme: gepinnter Main c213c9bc; sechs disjunkte QA-Lanes, nur ein gemeinsamer Cargo-Runner und spaeter ein nativer Lauf pro Szenenblock. Keine produktiven Dateien ohne Befund und abgesprochene Reservierung. Doti weiter Featurecode. Keine historische oder statische Probe als eigentliche Abnahme.",
+      "commit": "c213c9bc",
+      "at": "2026-12-29T13:32:37+00:00"
     }
   ],
   "claims": [
@@ -1555,6 +1563,66 @@
       ],
       "note": "CPU2/2 actual triangle capsule wall/door/ramp/sliding/roof; 15 true static meshes registered native PID46120; user interaction review pending",
       "updated": "2026-12-28T22:40:06+00:00"
+    },
+    {
+      "task": "E250-QA-COMPILER",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-compiler.md"
+      ],
+      "note": "Ein kombinierter Rust-Typecheck und Build-Gate im gepinnten Checkout, einziger Cargo-Runner",
+      "updated": "2026-12-29T13:32:31+00:00"
+    },
+    {
+      "task": "E250-QA-GEOMETRY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-geometry.md"
+      ],
+      "note": "HD Baum Bank und Geometrie CPU/Python Nachweise",
+      "updated": "2026-12-29T13:32:32+00:00"
+    },
+    {
+      "task": "E250-QA-FINANCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-economy.md"
+      ],
+      "note": "Python Forecast und Tests E269, keine Cargo/GPU",
+      "updated": "2026-12-29T13:32:33+00:00"
+    },
+    {
+      "task": "E250-QA-ROOTS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-native-plan.md"
+      ],
+      "note": "Vorhandene native Belege und echte Solo-Abnahme-Szenenfolge, keine zweite GPU",
+      "updated": "2026-12-29T13:32:34+00:00"
+    },
+    {
+      "task": "E250-QA-SESSION",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-session.md"
+      ],
+      "note": "Session/Save/Koop CPU-Regressionen identifizieren, spaeter gemeinsamer Cache, keine konkurrierende Kompilierung",
+      "updated": "2026-12-29T13:32:35+00:00"
+    },
+    {
+      "task": "E250-QA-FLEET-AUDIO",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-fleet-audio.md"
+      ],
+      "note": "Vorhandene Flotte-/Audio-Nachweise und reale gebuendelte Proof-Matrix, kein zweiter GPU-Lauf",
+      "updated": "2026-12-29T13:32:36+00:00"
     }
   ],
   "acks": [
@@ -1633,9 +1701,34 @@
     "doti-422f36d41484",
     "doti-77fd7fe17f47",
     "doti-b56d6e45a5cd",
-    "doti-c4976a56c6e2"
+    "doti-c4976a56c6e2",
+    "doti-532214c2610b",
+    "doti-f7b44e356657",
+    "doti-94a73510b099",
+    "doti-dff598ce1e4c",
+    "doti-e928a982cf65",
+    "doti-7a5db4c972dd",
+    "doti-be59d12ce8a9",
+    "doti-05d106849a81",
+    "doti-0bf51e99367a",
+    "doti-699102bd17eb",
+    "doti-d24883204023",
+    "doti-981a2514251a",
+    "doti-90d8965ecbb2",
+    "doti-9aa505429d0e",
+    "doti-c565f6579e06",
+    "doti-4f4a36e1e059",
+    "doti-bccef1ea4b5b",
+    "doti-2a7c2f2375e7",
+    "doti-fdcf131005da",
+    "doti-c6d673b65873",
+    "doti-9b3e7593c73b",
+    "doti-1cfaa9a032a8",
+    "doti-481764eb67b3",
+    "doti-626a274b9375",
+    "doti-35569c3d5bc5"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-28T22:43:29+00:00"
+  "reported_at": "2026-12-29T13:32:38+00:00"
 }
