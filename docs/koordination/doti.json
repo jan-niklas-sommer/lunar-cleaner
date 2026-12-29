@@ -1909,30 +1909,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E263-REMOTE-OBJECT-SURFACE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_remote_tool_fx.rs",
-        "examples/support/forest_heat_volume.rs",
-        "docs/abnahme/E263-remote-held-tools.md"
-      ],
-      "note": "Exact authenticated real original object receiver, current active geometry/rest/point/normal and proven original same surface triangles behind receiver; no skipping body or unknown blockers; bounded visual only",
-      "updated": "2026-12-29T17:38:21+00:00"
-    },
-    {
-      "task": "E265-CONTINUE-ROLE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E265-native-continue.md"
-      ],
-      "note": "Existing real bilingual Lunex Continue selector when both distinct actual validated private Solo/Host saves exist, no guessing, preserve historical one-slot and explicit preference, no network launch or new mode",
-      "updated": "2026-12-29T17:39:15+00:00"
-    },
-    {
       "task": "E255-BUTTERFLY-SOURCE",
       "slot": 5,
       "state": "working",
@@ -1958,6 +1934,19 @@
       ],
       "note": "Exact explicit selected original Jetpack Solo profile/version and actual typed ledger/reserve checkpoint/owner, old bytes unchanged; bridge movement later, never free reserve or Guest write",
       "updated": "2026-12-29T17:43:18+00:00"
+    },
+    {
+      "task": "E263-LOCAL-OBJECT-AUDIO",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_audio.rs",
+        "src/forest_planet/global_preview_audio.rs",
+        "examples/support/forest_session_audio.rs",
+        "docs/abnahme/E263-local-contact.md"
+      ],
+      "note": "Exact positive current local Solo/Host direct object mark and selection source, independent monotone revision into existing one original ice hiss voice, no replay/receipt/wire changes",
+      "updated": "2026-12-29T17:43:47+00:00"
     }
   ],
   "acks": [
@@ -2019,5 +2008,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:43:19+00:00"
+  "reported_at": "2026-12-29T17:43:48+00:00"
 }
