@@ -9,7 +9,8 @@ use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
 use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::StationBounds,robot_contact_plane::FrozenRobotTrackProfile};
 use preview_world_support::NormalHomebasePlan;
 use global_extended_owner::NativeIndustryScene;
-use global_supply::{Building,BuildingId,BuildKind,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant};
+use global_supply::{Building,BuildingId,BuildKind,BuildLinks,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,
+    gas_generator::FrozenGasGeneratorTerms};
 use thaw::{FrostCell,FrostTileKey};
 use std::collections::BTreeMap;
 // The optional V14 read still cannot activate any root/collider. Mandatory
@@ -25,11 +26,12 @@ use generator_geometry::GeneratorOriginal;
 /// Only the future explicitly selected actual generator profile calls this
 /// source installer. The historical IndustryModels::ALL, default package,
 /// ordinary industry loader and sole paid renderer remain untouched.
-pub(super) fn install_generator_source(app:&mut App,actual_root:&Path)->Result<(),String>{
+pub(super) fn install_generator_source(app:&mut App,actual_root:&Path,expected:FrozenGasGeneratorTerms)->Result<(),String>{
     if app.world().contains_resource::<GeneratorOriginal>()||!app.world().contains_resource::<IndustryModels>(){
         return Err("missing or duplicate actual selected supply source owner".into());
     }
     let source=GeneratorOriginal::prepare(app.world().resource::<AssetServer>(),actual_root)?;
+    if source.terms()!=expected{return Err("actual selected generator source terms differ".into());}
     app.insert_resource(source).add_systems(PreUpdate,(GeneratorOriginal::watch_sources,refresh_generator_source).chain()
         .run_if(resource_exists::<GeneratorOriginal>));
     Ok(())
@@ -40,8 +42,9 @@ fn refresh_generator_source(world:&mut World){
         if let Err(e)=source.refresh(w){warn!("selected original generator source: {e}");}
     });
 }
-pub(super) fn generator_source_ready(world:&World,actual_root:&Path)->bool{
-    world.get_resource::<GeneratorOriginal>().and_then(|b|b.read(world,actual_root)).is_some()
+pub(super) fn generator_source_ready(world:&World,actual_root:&Path,expected:FrozenGasGeneratorTerms)->bool{
+    world.get_resource::<GeneratorOriginal>().and_then(|b|b.read(world,actual_root))
+        .is_some_and(|r|r.terms()==expected)
 }
 
 // Initial explicit near-home yard. Cold restore can certify the same loaded
@@ -186,8 +189,23 @@ fn model_frame(ground:DVec3)->Option<LocalFrame>{LocalFrame::from_radial(ground,
 /// building topology, including hidden/uninstantiated rows. No live ECS.
 pub(super) fn saved_clear_of_buildings(world:&World,buildings:&BTreeMap<BuildingId,Building>,point:DVec3,clearance:f64)->bool{
     point.is_finite()&&clearance.is_finite()&&clearance>=0.&&buildings.values().all(|b|{
-        let Some(m)=shape(world,b.kind) else{return false;};let Some(f)=model_frame(b.ground) else{return false;};
-        let p=f.body_to_local(point).as_vec3();let bound=conservative(m.bounds);
+        let Some(f)=model_frame(b.ground) else{return false;};
+        let p=f.body_to_local(point).as_vec3();
+        if let BuildKind::GasGenerator{from,speicher}=b.kind{
+            let Some(actual)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world))else{return false;};
+            if projected_overlap(conservative(actual.bounds()),p,clearance){return false;}
+            if p.length()<=MAX_LINK_M as f32+clearance as f32+3.{
+                let Some(feed)=buildings.get(&from).filter(|b|matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))else{return false;};
+                let Some(storage)=buildings.get(&speicher).filter(|b|b.kind==BuildKind::Speicher)else{return false;};
+                let Some(ports)=actual.ports(f,feed.ground,storage.ground)else{return false;};
+                let Some(upstream)=shape(world,feed.kind)else{return false;};
+                let Some(a)=model_frame(feed.ground).and_then(|f|manifold_port(upstream,f,b.ground))else{return false;};
+                let Some(path)=pipe_geometry_with_endpoints(world,f,b.ground,feed.ground,upstream.bounds,actual.bounds(),a,ports.inlet())else{return false;};
+                if path.iter().any(|piece|projected_overlap(conservative(piece.bounds),p,clearance)){return false;}
+            }
+            return true;
+        }
+        let Some(m)=shape(world,b.kind) else{return false;};let bound=conservative(m.bounds);
         if projected_overlap(bound,p,clearance){return false;}
         if let BuildKind::Pipeline{from}=b.kind{
             // Detached restore has no scene entities. Only nearby actual paid
@@ -551,6 +569,12 @@ fn generator_feed_root(world:&World,rows:&BTreeMap<BuildingId,Building>,mut id:B
 fn plan_generator_links(world:&World,actual_root:&Path,home:DVec3,ground:DVec3,
     gas_from:BuildingId,storage:BuildingId,rows:&BTreeMap<BuildingId,Building>,skip:Option<BuildingId>,
     frost:&FrostSurface,live:bool,fleet_required:bool,station_plan:Option<&NormalHomebasePlan>)->Option<GeneratorSitePlan>{
+    let actual=world.get_resource::<GeneratorOriginal>()?.read(world,actual_root)?;
+    plan_generator_links_with_read(world,&actual,home,ground,gas_from,storage,rows,skip,frost,live,fleet_required,station_plan)
+}
+fn plan_generator_links_with_read(world:&World,actual:&generator_geometry::GeneratorRead<'_>,home:DVec3,ground:DVec3,
+    gas_from:BuildingId,storage:BuildingId,rows:&BTreeMap<BuildingId,Building>,skip:Option<BuildingId>,
+    frost:&FrostSurface,live:bool,fleet_required:bool,station_plan:Option<&NormalHomebasePlan>)->Option<GeneratorSitePlan>{
     let view=world.get_resource::<WorldView>()?;
     if rows.len()>512||gas_from==storage||skip==Some(gas_from)||skip==Some(storage)
         ||frost.radius_m().to_bits()!=view.terrain.radius_m().to_bits()||frost.face_resolution()!=thaw::FINE_FACE_RESOLUTION{return None;}
@@ -560,7 +584,6 @@ fn plan_generator_links(world:&World,actual_root:&Path,home:DVec3,ground:DVec3,
     generator_feed_root(world,rows,gas_from,frost)?;
     // No exemption for the cabinet near a gas field, even when it has a
     // real pipeline link. The exact direct gas joint is route-only below.
-    let actual=world.get_resource::<GeneratorOriginal>()?.read(world,actual_root)?;
     let model=actual.bounds();
     let frame=ground_frame_for(world,home,ground,model,None,live)?;
     if !all_frost_clear(frost,frame,model)||live&&!actual_clear(world,frame,conservative(model),skip,None,None,Some(frost),fleet_required){return None;}
@@ -591,8 +614,8 @@ fn plan_generator_links(world:&World,actual_root:&Path,home:DVec3,ground:DVec3,
     for (&id,b) in rows{
         if b.id!=id{return None;}
         if Some(id)==skip{continue;}
-        let other=shape(world,b.kind)?;
-        let mapped=mapped_bounds(model_frame(b.ground)?,conservative(other.bounds),frame);
+        let other=match b.kind{BuildKind::GasGenerator{..}=>actual.bounds(),_=>shape(world,b.kind)?.bounds};
+        let mapped=mapped_bounds(model_frame(b.ground)?,conservative(other),frame);
         if !mapped.valid()||conservative(model).overlap(mapped)
             ||id!=gas_from&&gas_boxes.iter().any(|q|q.overlap(mapped))
             ||id!=storage&&power_boxes.iter().any(|q|q.overlap(mapped)){return None;}
@@ -605,6 +628,32 @@ fn plan_generator_links(world:&World,actual_root:&Path,home:DVec3,ground:DVec3,
     // immutable paid ledger and new BuildingId allocation remain in the
     // existing owner/capture/restore transaction, not this geometry helper.
     Some(GeneratorSitePlan{scene:actual.scene(),frame,bounds:model,gas_from,storage,pipe,cable})
+}
+fn same_ground(a:DVec3,b:DVec3)->bool{a.to_array().map(f64::to_bits)==b.to_array().map(f64::to_bits)}
+fn same_links(a:BuildLinks,b:BuildLinks)->bool{match (a,b){
+    (BuildLinks::None,BuildLinks::None)=>true,(BuildLinks::One(a),BuildLinks::One(b))=>same_ground(a,b),
+    (BuildLinks::Generator{gas_from:a,storage:b},BuildLinks::Generator{gas_from:x,storage:y})=>same_ground(a,x)&&same_ground(b,y),_=>false,
+}}
+fn actual_generator_links(rows:&BTreeMap<BuildingId,Building>,from:BuildingId,storage_id:BuildingId,links:BuildLinks)->bool{
+    let BuildLinks::Generator{gas_from,storage}=links else{return false;};
+    from!=storage_id&&rows.get(&from).is_some_and(|b|b.id==from&&same_ground(b.ground,gas_from)
+        &&matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))
+        &&rows.get(&storage_id).is_some_and(|b|b.id==storage_id&&same_ground(b.ground,storage)&&b.kind==BuildKind::Speicher)
+}
+fn generator_saved_plan(world:&World,home:DVec3,b:&Building,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface,
+    station:Option<&NormalHomebasePlan>)->Option<GeneratorSitePlan>{
+    let BuildKind::GasGenerator{from,speicher}=b.kind else{return None;};
+    if from>=b.id||speicher>=b.id||!actual_generator_links(rows,from,speicher,links){return None;}
+    let actual=world.get_resource::<GeneratorOriginal>()?.read_current(world)?;
+    plan_generator_links_with_read(world,&actual,home,b.ground,from,speicher,rows,Some(b.id),frost,false,false,station)
+}
+pub(super) fn generator_profile_matches(world:&World,forest:&save::ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{
+    match expected{
+        None=>!world.contains_resource::<GeneratorOriginal>(),
+        Some(terms)=>world.get_resource::<WorldView>().is_some_and(|v|
+            global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))
+            &&world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world)).is_some_and(|r|r.terms()==terms),
+    }
 }
 fn station_build_clear(world:&World,plan:&NormalHomebasePlan,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{
     let Some(frame)=model_frame(ground)else{return false;};let Some(model)=shape(world,kind)else{return false;};
@@ -627,8 +676,19 @@ pub(super) fn combined_station_topology(world:&World,plan:&NormalHomebasePlan,re
     if !plan.matches(&view.terrain,&view.layout)||!read.selection.matches_plan(plan)||read.world.epoch==0||read.world.profile==0
         ||read.frost.radius_m().to_bits()!=view.terrain.radius_m().to_bits()||read.frost.face_resolution()!=thaw::FINE_FACE_RESOLUTION
         ||read.buildings.len()>512||read.fields.len()>512||!IndustryModels::ready(world)||!native_gas::NativeGasSites::ready(world)||!native_robots::RobotModels::ready(world){return false;}
+    let actual=match read.generator_terms{
+        Some(expected)=>{
+            let Some(r)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world)).filter(|r|r.terms()==expected)else{return false;};Some(r)
+        },None=>None,
+    };
     for (&id,b) in read.buildings{
         if id!=b.id{return false;}
+        if let BuildKind::GasGenerator{from,speicher}=b.kind{
+            let Some(r)=actual.as_ref()else{return false;};
+            if from>=id||speicher>=id||plan_generator_links_with_read(world,r,home,b.ground,from,speicher,read.buildings,Some(id),
+                read.frost,false,false,Some(plan)).is_none(){return false;}
+            continue;
+        }
         let link=match b.kind{
             BuildKind::Solarzelle{speicher}=>match read.buildings.get(&speicher){Some(q) if q.kind==BuildKind::Speicher=>Some(q.ground),_=>return false},
             BuildKind::Pipeline{from}=>match read.buildings.get(&from){Some(q) if matches!(q.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})=>Some(q.ground),_=>return false},
@@ -645,6 +705,9 @@ pub(super) fn combined_station_topology(world:&World,plan:&NormalHomebasePlan,re
 /// explicit quote/confirm; caller must construct a fresh witness for each.
 #[derive(Clone,Copy)]
 pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Option<DVec3>}
+/// A distinct typed request, never encoded by the legacy single-link field.
+#[derive(Clone,Copy)]
+pub(super) struct GeneratorBuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub links:BuildLinks}
 struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
     stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>}
 /// A temporary borrow of the one actual Fleet during the same confirmed
@@ -653,6 +716,7 @@ struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
 struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::FleetStorageDemand>,frame:global_world_time::ConfirmedWorldFrame}
 pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,forest:save::ForestWorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
     station_plan:Option<&'a NormalHomebasePlan>,
+    generator_expected:Option<FrozenGasGeneratorTerms>,generator_root:Option<PathBuf>,generator_candidate:Option<GeneratorBuildCandidate>,
     allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
 impl<'a> IndustryScene<'a>{
     pub(super) fn current(world:&'a World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,home:DVec3,request:Option<BuildCandidate>)->Option<Self>{
@@ -666,7 +730,14 @@ impl<'a> IndustryScene<'a>{
         }else{None};
         let home=if let Some(plan)=station_plan{plan.base().frame.origin.try_normalize()?}else{home};
         let fleet_required=owner.fleet_profile().is_some();let fleet_active=world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play));
-        let current=IndustryModels::ready(world)&&play.history_ready&&play.snow_ready&&!play.fatal_visual
+        let generator_expected=owner.generator_terms();
+        let generator_ready=match generator_expected{
+            Some(expected)=>bridge.role()==SessionRole::Solo&&owner.storage_power_enabled()&&owner.combined_station_industry_enabled()
+                &&owner.industry().is_some_and(|i|i.generator_enabled())
+                &&world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(&play.root)&&s.loaded_current(world,expected)),
+            None=>!world.contains_resource::<GeneratorOriginal>(),
+        };
+        let current=generator_ready&&IndustryModels::ready(world)&&play.history_ready&&play.snow_ready&&!play.fatal_visual
             && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
             && bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
             && bridge.guest_session()==play.object_guest_session
@@ -692,7 +763,20 @@ impl<'a> IndustryScene<'a>{
                     _=>true,
                 }
         }));
-        Some(Self{world,home,identity,forest:bridge.profile().identity().clone(),source,scene_ready:current,actor,candidate,gas:None,station_plan,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None,storage_power:None})
+        Some(Self{world,home,identity,forest:bridge.profile().identity().clone(),source,scene_ready:current,actor,candidate,gas:None,station_plan,
+            generator_expected,generator_root:generator_expected.map(|_|play.root.clone()),generator_candidate:None,
+            allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None,storage_power:None})
+    }
+    /// The actual local selected owner prepares a fresh typed input at quote
+    /// and confirm. The full actual geometry/paid-map check occurs inside
+    /// the one owner callback; no duplicated heavy live placement scan.
+    pub(super) fn current_generator(world:&'a World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
+        home:DVec3,request:GeneratorBuildCandidate)->Option<Self>{
+        let mut scene=Self::current(world,play,owner,home,None)?;
+        if scene.generator_expected.is_none()||scene.actor.is_none()||!scene.scene_ready
+            ||!matches!(request.kind,BuildKind::GasGenerator{..})
+            ||!same_links(request.links,owner.industry()?.supply().resolved_build_links(request.kind).ok()?){return None;}
+        scene.generator_candidate=Some(request);Some(scene)
     }
     pub(super) fn with_gas(mut self,bridge:&GlobalSessionBridge,proof:native_gas::GasSiteProof)->Result<Self,String>{
         if bridge.extended_world_identity()!=Some(self.identity)||bridge.source_sequence()!=Some(self.source)||!proof.matches(bridge,proof.id,proof.ground)
@@ -742,20 +826,53 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{
         valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),Some(frost),false,false)
     }
+    fn confirmed_saved_building_links(&self,b:&Building,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
+        if matches!(b.kind,BuildKind::GasGenerator{..}){
+            self.allow_robots&&generator_saved_plan(self.world,self.home,b,links,rows,frost,None).is_some()
+        }else{links.legacy().is_some_and(|l|self.confirmed_saved_building(b,l,frost))}
+    }
+    fn confirmed_generator_profile(&self,forest:&save::ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{
+        (expected.is_none()||self.allow_robots)&&generator_profile_matches(self.world,forest,expected)
+    }
     fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{
         // Cold detached rows have not spawned any entities. Check all actual
         // immutable original model boxes and every modeled cable segment
         // against the candidate topology before a paid owner may be restored.
         if buildings.len()>512{return false;}
+        let has_generator=buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..}));
+        let original=if has_generator{
+            if !self.allow_robots{return false;}
+            let Some(actual)=self.world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(self.world))else{return false;};
+            Some(actual)
+        }else{None};
+        let paid:BTreeMap<_,_>=if has_generator{buildings.iter().map(|b|(b.id,b.clone())).collect()}else{BTreeMap::new()};
+        if has_generator&&paid.len()!=buildings.len(){return false;}
         let mut rows=Vec::with_capacity(buildings.len());
-        for b in buildings {let Some(frame)=model_frame(b.ground) else{return false;};let Some(m)=shape(self.world,b.kind) else{return false;};
-            rows.push((b,frame,conservative(m.bounds)));
+        for b in buildings {let Some(frame)=model_frame(b.ground) else{return false;};
+            let bounds=if matches!(b.kind,BuildKind::GasGenerator{..}){
+                let Some(actual)=original.as_ref()else{return false;};actual.bounds()
+            }else{let Some(m)=shape(self.world,b.kind) else{return false;};m.bounds};
+            rows.push((b,frame,conservative(bounds)));
         }
         for (i,(_,frame,bounds)) in rows.iter().enumerate(){for (_,other,box_) in rows.iter().skip(i+1){
             if bounds.overlap(mapped_bounds(*other,*box_,*frame)){return false;}
         }}
         let mut routes=Vec::new();
         for (b,frame,_) in &rows{
+            if let BuildKind::GasGenerator{from,speicher}=b.kind{
+                let Some(actual)=original.as_ref()else{return false;};
+                if from>=b.id||speicher>=b.id{return false;}
+                let Some(plan)=plan_generator_links_with_read(self.world,actual,self.home,b.ground,from,speicher,&paid,Some(b.id),frost,false,false,None)else{return false;};
+                let gas_boxes=plan.pipe.into_iter().map(|p|conservative(p.bounds)).collect::<Vec<_>>();
+                let power_boxes=cable_boxes(*frame,&plan.cable);
+                if gas_boxes.is_empty()||power_boxes.is_empty(){return false;}
+                // Earlier plan checked each path against every other paid
+                // housing; record both distinct endpoint IDs for the full
+                // old/new detached route-to-route intersection check below.
+                routes.push((b.id,from,*frame,gas_boxes));
+                routes.push((b.id,speicher,*frame,power_boxes));
+                continue;
+            }
             let Some(link)=link_id(b.kind) else{continue;};
             let Some((other,_,_))=rows.iter().find(|(s,_,_)|s.id==link) else{return false;};
             let boxes=match b.kind{
@@ -780,7 +897,7 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
             let shared=[*owner,*link].into_iter().filter(|id|id==o||id==l).filter_map(|id|
                 rows.iter().find(|(b,_,_)|b.id==id).map(|(_,f,b)|mapped_bounds(*f,*b,*frame))).collect::<Vec<_>>();
             for a in boxes{for z in other_boxes{let z=mapped_bounds(*f,*z,*frame);
-                if a.overlap(z)&&!shared.iter().any(|joint|joint.contains(a.intersection(z))){return false;}
+                if a.overlap(z)&&(owner==o||!shared.iter().any(|joint|joint.contains(a.intersection(z)))){return false;}
             }}
         }}true
     }
@@ -805,6 +922,17 @@ impl ExtendedSceneWitness for IndustryScene<'_>{
     fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_scanner_catalogue(forest)}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_building_links(&self,b:&Building,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
+        if matches!(b.kind,BuildKind::GasGenerator{..}){
+            self.generator_expected.is_some()&&generator_saved_plan(self.world,self.home,b,links,rows,frost,self.station_plan).is_some()
+        }else{links.legacy().is_some_and(|l|self.confirmed_saved_building(b,l,frost))}
+    }
+    fn confirmed_generator_profile(&self,forest:&save::ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{
+        if self.generator_expected!=expected||&self.forest!=forest{return false;}
+        match expected{None=>!self.world.contains_resource::<GeneratorOriginal>(),
+            Some(terms)=>self.allow_robots&&self.generator_root.as_deref().is_some_and(|root|
+                self.world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(root)&&s.loaded_current(self.world,terms)))}
+    }
     fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_topology(buildings,frost)}
     fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot(id,kind,ground)}
     fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot_consumer(forest)}
@@ -823,6 +951,20 @@ impl NativeIndustryScene for IndustryScene<'_>{
         (b.extended_world_identity()==Some(self.identity)&&b.source_sequence()==Some(self.source)&&b.fault().is_none()).then_some(self.actor).flatten()
     }
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.candidate.is_some_and(|c|c.kind==kind&&c.ground==ground&&c.link==link)}
+    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
+        let BuildKind::GasGenerator{from,speicher}=kind else{return links.legacy().is_some_and(|l|self.verified_build(ground,kind,l));};
+        let Some(expected)=self.generator_expected else{return false;};
+        let Some(root)=self.generator_root.as_deref()else{return false;};
+        let Some(actor)=self.actor else{return false;};
+        if !self.scene_ready||!self.generator_candidate.is_some_and(|c|c.kind==kind&&same_ground(c.ground,ground)&&same_links(c.links,links))
+            ||!actual_generator_links(rows,from,speicher,links){return false;}
+        let Some(actual)=self.world.get_resource::<GeneratorOriginal>().and_then(|s|s.read(self.world,root)).filter(|r|r.terms()==expected)else{return false;};
+        let Some(plan)=plan_generator_links_with_read(self.world,&actual,self.home,ground,from,speicher,rows,None,frost,true,true,self.station_plan)else{return false;};
+        let p=plan.frame.body_to_local(actor).as_vec3();
+        !projected_overlap(conservative(plan.bounds),p,0.30)
+            &&plan.pipe.iter().all(|q|!projected_overlap(conservative(q.bounds),p,0.30))
+            &&cable_boxes(plan.frame,&plan.cable).iter().all(|q|!projected_overlap(*q,p,0.30))
+    }
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
         match id{None=>self.robots.as_ref().is_some_and(|r|r.spawn_available(kind,ground)),Some(id)=>self.confirmed_robot(id,kind,ground)}
     }
@@ -922,7 +1064,23 @@ fn connector_pose(world:&World,root:Entity,mut e:Entity,name:&str)->Option<Affin
         e=world.get::<ChildOf>(e)?.parent();
     }None
 }
-struct Resident{root:Entity,b:Building,frame:LocalFrame,shape:Shape,cable:Option<(Entity,Handle<Mesh>)>,
+struct GeneratorPresentationContext<'a>{root:&'a Path,expected:FrozenGasGeneratorTerms,frost:&'a FrostSurface,station:&'a NormalHomebasePlan}
+enum ResidentGeometry{
+    Legacy(Shape),
+    Generator{bounds:Bounds,scene:Handle<WorldAsset>,gas_from:BuildingId,storage:BuildingId,pipe:Vec<PipePiece>},
+}
+impl ResidentGeometry{
+    fn bounds(&self)->Bounds{match self{Self::Legacy(s)=>s.bounds,Self::Generator{bounds,..}=>*bounds}}
+    fn legacy(&self)->Option<Shape>{match self{Self::Legacy(s)=>Some(*s),Self::Generator{..}=>None}}
+    fn physical_pipe_len(&self,kind:BuildKind,total:usize)->usize{match self{
+        Self::Legacy(_)=>if matches!(kind,BuildKind::Pipeline{..}){total}else{0},
+        Self::Generator{pipe,..}=>if pipe.len()<total{pipe.len()}else{total}, // fail closed on invalid split
+    }}
+    fn route_target(&self,kind:BuildKind,index:usize)->Option<BuildingId>{match self{
+        Self::Legacy(_)=>link_id(kind),Self::Generator{gas_from,storage,pipe,..}=>Some(if index<pipe.len(){*gas_from}else{*storage}),
+    }}
+}
+struct Resident{root:Entity,b:Building,frame:LocalFrame,geometry:ResidentGeometry,cable:Option<(Entity,Handle<Mesh>)>,
     route_parts:Vec<Entity>,route_bounds:Vec<Bounds>,prepared:bool,last_view:LocalFrame,connectors:Vec<ConnectorSurface>}
 #[derive(Resource,Default)]
 pub(super) struct IndustryPresentation{rows:BTreeMap<BuildingId,Resident>,material:Option<Handle<StandardMaterial>>,
@@ -941,14 +1099,60 @@ impl IndustryPresentation{
     /// cable or pipe geometry. Mutable storage amounts are not copied as
     /// pose identity; stable BuildingId/kind/ground/link are exact.
     pub(super) fn combined_rows_current(&self,world:&World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>,deep:bool)->bool{
+        self.rows_current_inner(world,home,pilot,buildings,deep,None)
+    }
+    /// Exact actual selected canonical combined station witness. The typed
+    /// checkpoint/activation read conveys the immutable generator terms,
+    /// not an inferred capability from the mere presence of render art.
+    pub(super) fn combined_rows_current_with_generator(&self,world:&World,home:DVec3,pilot:LocalFrame,
+        read:&CombinedStationIndustryRead<'_>,station:&NormalHomebasePlan,deep:bool)->bool{
+        let Some(expected)=read.generator_terms else{return self.combined_rows_current(world,home,pilot,read.buildings,deep);};
+        let Some(actual)=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read_current(world)).filter(|r|r.terms()==expected)else{return false;};
+        self.rows_current_inner(world,home,pilot,read.buildings,deep,Some((&actual,read.frost,station)))
+    }
+    fn rows_current_inner(&self,world:&World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>,deep:bool,
+        generator:Option<(&generator_geometry::GeneratorRead<'_>,&FrostSurface,&NormalHomebasePlan)>)->bool{
         if !IndustryModels::ready(world)||self.rows.len()!=buildings.len(){return false;}
         let Some(bank)=world.get_resource::<IndustryModels>()else{return false;};
         for (&id,b) in buildings{
-            let Some(r)=self.rows.get(&id)else{return false;};let Some(model)=bank.entry(world,b.kind)else{return false;};
+            let Some(r)=self.rows.get(&id)else{return false;};
+            if let BuildKind::GasGenerator{from,speicher}=b.kind{
+                let Some((actual,frost,station))=generator.as_ref().copied()else{return false;};
+                let ResidentGeometry::Generator{bounds,scene,gas_from,storage,pipe}=&r.geometry else{return false;};
+                let actual_bounds=actual.bounds();
+                if from!=*gas_from||speicher!=*storage||*scene!=actual.scene()
+                    ||bounds.min!=actual_bounds.min||bounds.max!=actual_bounds.max||pipe.len()!=r.route_parts.len()
+                    ||pipe.is_empty()||r.route_bounds.len()<=pipe.len(){return false;}
+                let Some(frame)=model_frame(b.ground)else{return false;};
+                let expected=global_decor_render::DecorBodyPose::from_frame(frame).transform(pilot).compute_affine();
+                if id!=b.id||r.b.id!=id||r.b.ground!=b.ground||r.b.kind!=b.kind||r.frame!=frame||r.last_view!=pilot||!r.prepared
+                    ||world.get::<IndustryResident>(r.root).is_none_or(|q|q.0!=id)||!current_original_instance(world,r.root,scene,expected,true,false)
+                    ||deep&&!actual.matches_instance(world,r.root,&r.route_parts,Some(expected)){return false;}
+                for (i,p) in pipe.iter().enumerate(){
+                    let e=r.route_parts[i];let b=conservative(p.bounds);let Some(source)=bank.part(world,p.model)else{return false;};
+                    if b.min!=r.route_bounds[i].min||b.max!=r.route_bounds[i].max||world.get::<ChildOf>(e).is_none_or(|q|q.parent()!=r.root)
+                        ||world.get::<Transform>(e)!=Some(&p.local)||!current_original_instance(world,e,&source.scene,expected*p.local.compute_affine(),true,deep){return false;}
+                }
+                let Some((entity,mesh))=&r.cable else{return false;};
+                if world.get::<Mesh3d>(*entity).is_none_or(|m|&m.0!=mesh)||world.get_resource::<Assets<Mesh>>().is_none_or(|a|a.get(mesh).is_none())
+                    ||!self.cable_material_current(world,*entity)||world.get::<Visibility>(*entity)!=Some(&Visibility::Inherited)
+                    ||world.get::<InheritedVisibility>(*entity)!=Some(&InheritedVisibility::VISIBLE)
+                    ||!world.get::<GlobalTransform>(*entity).is_some_and(|g|native_homebase::propagated_affine_matches(g.affine(),expected)){return false;}
+                if deep{
+                    let Some(plan)=plan_generator_links_with_read(world,actual,home,b.ground,from,speicher,buildings,Some(id),frost,false,false,Some(station))else{return false;};
+                    let boxes=cable_boxes(frame,&plan.cable);
+                    if plan.scene!=*scene||plan.frame!=frame||plan.pipe.len()!=pipe.len()
+                        ||plan.pipe.iter().zip(pipe).any(|(a,b)|a.model!=b.model||a.local!=b.local||a.bounds.min!=b.bounds.min||a.bounds.max!=b.bounds.max)
+                        ||boxes.len()!=r.route_bounds.len()-pipe.len()||boxes.iter().zip(&r.route_bounds[pipe.len()..]).any(|(a,b)|a.min!=b.min||a.max!=b.max){return false;}
+                }
+                continue;
+            }
+            let Some(model)=bank.entry(world,b.kind)else{return false;};
             let Some(shape)=model.shape else{return false;};
-            if r.shape.bounds.min!=shape.bounds.min||r.shape.bounds.max!=shape.bounds.max||r.shape.connector_center!=shape.connector_center
-                ||r.shape.connector_edge!=shape.connector_edge||r.shape.connector_bounds.min!=shape.connector_bounds.min
-                ||r.shape.connector_bounds.max!=shape.connector_bounds.max||r.shape.under_pedestal!=shape.under_pedestal{return false;}
+            let Some(original)=r.geometry.legacy()else{return false;};
+            if original.bounds.min!=shape.bounds.min||original.bounds.max!=shape.bounds.max||original.connector_center!=shape.connector_center
+                ||original.connector_edge!=shape.connector_edge||original.connector_bounds.min!=shape.connector_bounds.min
+                ||original.connector_bounds.max!=shape.connector_bounds.max||original.under_pedestal!=shape.under_pedestal{return false;}
             let Some(frame)=model_frame(b.ground)else{return false;};let expected=global_decor_render::DecorBodyPose::from_frame(frame).transform(pilot).compute_affine();
             if id!=b.id||r.b.id!=id||r.b.ground!=b.ground||r.b.kind!=b.kind||r.frame!=frame||r.last_view!=pilot||!r.prepared
                 ||world.get::<IndustryResident>(r.root).is_none_or(|q|q.0!=id)||!current_original_instance(world,r.root,&model.scene,expected,true,deep){return false;}
@@ -994,7 +1198,7 @@ impl IndustryPresentation{
     /// Call only after exact current canonical row/presentation agreement.
     pub(super) fn station_safety_clear(&self,plan:&NormalHomebasePlan,safety:&[StationBounds])->bool{
         let base=plan.base().frame;
-        self.rows.values().all(|r|std::iter::once(conservative(r.shape.bounds)).chain(r.route_bounds.iter().copied()).all(|b|{
+        self.rows.values().all(|r|std::iter::once(conservative(r.geometry.bounds())).chain(r.route_bounds.iter().copied()).all(|b|{
             if !station_bounds_clear(plan,r.frame,b){return false;}
             let mut min=DVec3::splat(f64::INFINITY);let mut max=DVec3::splat(f64::NEG_INFINITY);
             for corner in b.corners(){let p=base.to_local(r.frame.local_to_body(corner.as_dvec3()));min=min.min(p);max=max.max(p);}
@@ -1022,7 +1226,7 @@ impl IndustryPresentation{
         let source=world.get_resource::<IndustryModels>()?.entry(world,building.kind)?;
         let expected=global_decor_render::DecorBodyPose::from_frame(r.frame).transform(pilot).compute_affine();
         if !current_original_instance(world,r.root,&source.scene,expected,true,false){return None;}
-        let point=r.frame.local_to_body(r.shape.connector_center.as_dvec3());
+        let point=r.frame.local_to_body(r.geometry.legacy()?.connector_center.as_dvec3());
         point.is_finite().then_some(point)
     }
     fn cable_material_current(&self,world:&World,entity:Entity)->bool{
@@ -1086,52 +1290,92 @@ impl IndustryPresentation{
             let p=r.frame.body_to_local(point).as_vec3();
             // Actual paid pipeline parts also occupy the terrain while their
             // renderer loads. Cables are small, walkable connectors.
-            body_overlap(conservative(r.shape.bounds),p,horizontal_radius,vertical_half)
-                ||matches!(r.b.kind,BuildKind::Pipeline{..})&&p.length()<=MAX_LINK_M as f32+horizontal_radius as f32+vertical_half as f32+3.
-                    &&r.route_bounds.iter().any(|b|body_overlap(*b,p,horizontal_radius,vertical_half))
+            body_overlap(conservative(r.geometry.bounds()),p,horizontal_radius,vertical_half)
+                ||p.length()<=MAX_LINK_M as f32+horizontal_radius as f32+vertical_half as f32+3.
+                    &&r.route_bounds.iter().take(r.geometry.physical_pipe_len(r.b.kind,r.route_bounds.len()))
+                        .any(|b|body_overlap(*b,p,horizontal_radius,vertical_half))
         })
     }
     fn obstructs(&self,frame:LocalFrame,bounds:Bounds,skip:Option<BuildingId>,connected:Option<BuildingId>)->bool{
-        let joint=connected.and_then(|id|self.rows.get(&id)).map(|r|mapped_bounds(r.frame,conservative(r.shape.bounds),frame));
+        let joint=connected.and_then(|id|self.rows.get(&id)).map(|r|mapped_bounds(r.frame,conservative(r.geometry.bounds()),frame));
         self.rows.values().any(|r|{
             if Some(r.b.id)==skip{return false;}
-            if Some(r.b.id)!=connected&&bounds.overlap(mapped_bounds(r.frame,conservative(r.shape.bounds),frame)){return true;}
-            let shared=connected.is_some_and(|id|r.b.id==id||link_id(r.b.kind)==Some(id));
+            if Some(r.b.id)!=connected&&bounds.overlap(mapped_bounds(r.frame,conservative(r.geometry.bounds()),frame)){return true;}
             if r.frame.origin_body().distance(frame.origin_body())>MAX_LINK_M+footprint_radius(bounds)+4.{return false;}
-            r.route_bounds.iter().any(|b|{let b=mapped_bounds(r.frame,*b,frame);
+            r.route_bounds.iter().enumerate().any(|(i,b)|{let b=mapped_bounds(r.frame,*b,frame);
+                let shared=connected.is_some_and(|id|r.b.id==id||r.geometry.route_target(r.b.kind,i)==Some(id));
                 bounds.overlap(b)&&!(shared&&joint.is_some_and(|joint|joint.contains(bounds.intersection(b))))})
         })
     }
     /// Exact canonical paid rows, no persisted second topology. One original
     /// scene root and one optional route mesh per accepted BuildingId.
     pub(super) fn sync(&mut self,world:&mut World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>)->Result<(),String>{
-        // Do not partially publish a mixed unsupported new paid topology
-        // through the historical single-link original scene owner.
         if buildings.values().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
             return Err("selected actual generator two-link publication not registered".into());
         }
+        self.sync_inner(world,home,pilot,buildings,None)
+    }
+    /// Called only from the actual selected local owner, not the existing
+    /// Host/Guest topology, default model registry or a raw UI flag.
+    pub(super) fn sync_selected_generator(&mut self,world:&mut World,play:&NativeSessionPlay,owner:&global_extended_owner::ExtendedSessionOwner,
+        home:DVec3,pilot:LocalFrame,expected:FrozenGasGeneratorTerms)->Result<(),String>{
+        let bridge=&play.bridge;
+        let industry=owner.industry().filter(|i|i.generator_enabled()).ok_or("actual selected generator industry owner missing")?;
+        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(owner.world_identity())||owner.fault().is_some()
+            ||owner.generator_terms()!=Some(expected)||bridge.fault().is_some()||!owner.storage_power_enabled()||!owner.combined_station_industry_enabled()
+            ||!world.get_resource::<GeneratorOriginal>().is_some_and(|s|s.selected_root_matches(&play.root)&&s.loaded_current(world,expected)){
+            return Err("foreign or unavailable actual selected generator source/owner".into());
+        }
+        let plan=native_homebase::selected_station_reservation(world,bridge).ok_or("actual original selected station reservation missing")?.clone();
+        if owner.normal_homebase_selection()!=Some(plan.frozen_selection_bytes().as_slice())
+            ||home.try_normalize().is_none_or(|d|d.distance_squared(plan.base().frame.origin.normalize())>1e-16){
+            return Err("actual selected generator homebase differs".into());
+        }
+        let frost=bridge.surface().ok_or("actual selected generator frost unavailable")?;
+        self.sync_inner(world,home,pilot,industry.supply().buildings(),Some(GeneratorPresentationContext{
+            root:&play.root,expected,frost,station:&plan,
+        }))
+    }
+    fn sync_inner(&mut self,world:&mut World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>,
+        selected:Option<GeneratorPresentationContext<'_>>)->Result<(),String>{
         if self.rows.keys().any(|id|!buildings.contains_key(id)){return Err("industry owner replacement must clear prior presentation".into());}
         for (id,b) in buildings{
             if self.rows.get(id).is_some_and(|r|r.b.kind!=b.kind||r.b.ground!=b.ground){return Err("paid building identity moved".into());}
             if !self.rows.contains_key(id){
-                let m=shape(world,b.kind).ok_or("actual supply art not loaded")?;let frame=model_frame(b.ground).ok_or("bad paid ground")?;
-                let handle=world.resource::<IndustryModels>().entry(world,b.kind).ok_or("missing original scene")?.scene.clone();
-                let mut route_bounds=Vec::new();let mut path=Vec::new();
-                let cable=if let BuildKind::Solarzelle{speicher}=b.kind{
-                    let link=buildings.get(&speicher).filter(|s|s.kind==BuildKind::Speicher).ok_or("missing paid actual storage")?;
-                    let points=cable_path(world,home,b.ground,b.kind,link.ground,Some(*id),None,false,false).ok_or("actual solar connector path unavailable")?;
-                    route_bounds=cable_boxes(frame,&points);Some(self.spawn_cable(world,frame,pilot,&points)?)
-                }else if let BuildKind::Pipeline{from}=b.kind{
-                    let link=buildings.get(&from).filter(|s|matches!(s.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})).ok_or("missing paid upstream gas link")?;
-                    path=pipe_plan(world,home,b.ground,b.kind,link.ground,Some(*id),None,false,false).ok_or("actual pipe connector path unavailable")?;
-                    route_bounds=path.iter().map(|p|conservative(p.bounds)).collect();None
-                }else{None};
+                let (geometry,frame,handle,path,points,route_bounds)=if let BuildKind::GasGenerator{from,speicher}=b.kind{
+                    let selected=selected.as_ref().ok_or("actual selected generator source missing")?;
+                    let actual=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read(world,selected.root))
+                        .filter(|r|r.terms()==selected.expected).ok_or("actual selected generator original read unavailable")?;
+                    let plan=plan_generator_links_with_read(world,&actual,home,b.ground,from,speicher,buildings,Some(*id),selected.frost,false,false,Some(selected.station))
+                        .ok_or("actual paid generator two-link physical plan unavailable")?;
+                    let mut bounds:Vec<_>=plan.pipe.iter().map(|p|conservative(p.bounds)).collect();
+                    bounds.extend(cable_boxes(plan.frame,&plan.cable));
+                    let geometry=ResidentGeometry::Generator{bounds:plan.bounds,scene:plan.scene.clone(),
+                        gas_from:plan.gas_from,storage:plan.storage,pipe:plan.pipe.clone()};
+                    (geometry,plan.frame,plan.scene,plan.pipe,Some(plan.cable),bounds)
+                }else{
+                    let m=shape(world,b.kind).ok_or("actual supply art not loaded")?;let frame=model_frame(b.ground).ok_or("bad paid ground")?;
+                    let handle=world.resource::<IndustryModels>().entry(world,b.kind).ok_or("missing original scene")?.scene.clone();
+                    let mut route_bounds=Vec::new();let mut path=Vec::new();
+                    let points=if let BuildKind::Solarzelle{speicher}=b.kind{
+                        let link=buildings.get(&speicher).filter(|s|s.kind==BuildKind::Speicher).ok_or("missing paid actual storage")?;
+                        let points=cable_path(world,home,b.ground,b.kind,link.ground,Some(*id),None,false,false).ok_or("actual solar connector path unavailable")?;
+                        route_bounds=cable_boxes(frame,&points);Some(points)
+                    }else if let BuildKind::Pipeline{from}=b.kind{
+                        let link=buildings.get(&from).filter(|s|matches!(s.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})).ok_or("missing paid upstream gas link")?;
+                        path=pipe_plan(world,home,b.ground,b.kind,link.ground,Some(*id),None,false,false).ok_or("actual pipe connector path unavailable")?;
+                        route_bounds=path.iter().map(|p|conservative(p.bounds)).collect();None
+                    }else{None};
+                    (ResidentGeometry::Legacy(m),frame,handle,path,points,route_bounds)
+                };
                 // Resolve all actual original part handles before publishing
-                // the row. All roots remain hidden until ALL imports ready.
+                // the row. The original source and both routes are hidden
+                // until every required import is ready. Same single map/root.
                 let parts:Vec<_>=path.into_iter().map(|p|world.resource::<IndustryModels>().part(world,p.model).map(|m|(m.scene.clone(),p.local))).collect::<Option<Vec<_>>>().ok_or("missing authored pipe art")?;
+                let cable=points.as_deref().map(|p|self.spawn_cable(world,frame,pilot,p)).transpose()?;
                 let root=world.spawn((IndustryResident(*id),WorldAssetRoot(handle),global_decor_render::DecorBodyPose::from_frame(frame).transform(pilot),Visibility::Hidden)).id();
                 let route_parts=parts.into_iter().map(|(asset,local)|world.spawn((WorldAssetRoot(asset),ChildOf(root),local,Visibility::Inherited)).id()).collect();
-                self.rows.insert(*id,Resident{root,b:b.clone(),frame,shape:m,cable,route_parts,route_bounds,prepared:false,last_view:pilot,connectors:Vec::new()});
+                self.rows.insert(*id,Resident{root,b:b.clone(),frame,geometry,cable,route_parts,route_bounds,prepared:false,last_view:pilot,connectors:Vec::new()});
             }
         }
         for r in self.rows.values_mut(){
@@ -1141,6 +1385,20 @@ impl IndustryPresentation{
             let ready=std::iter::once(r.root).chain(r.route_parts.iter().copied()).all(|e|
                 world.get::<WorldInstance>(e).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i)));
             if ready&&!r.prepared{
+                if let ResidentGeometry::Generator{scene,pipe,..}=&r.geometry{
+                    let selected=selected.as_ref().ok_or("actual selected generator publication missing")?;
+                    let actual=world.get_resource::<GeneratorOriginal>().and_then(|s|s.read(world,selected.root))
+                        .filter(|a|a.terms()==selected.expected).ok_or("actual generator original source changed")?;
+                    if actual.scene()!=*scene||!actual.matches_instance(world,r.root,&r.route_parts,None)
+                        ||pipe.len()!=r.route_parts.len()||r.cable.as_ref().is_none_or(|(e,m)|
+                            world.get::<Mesh3d>(*e).is_none_or(|v|&v.0!=m)||world.get_resource::<Assets<Mesh>>().is_none_or(|a|a.get(m).is_none()))
+                        ||pipe.iter().zip(&r.route_parts).any(|(p,e)|
+                            world.get::<IndustryModels>().and_then(|b|b.part(world,p.model)).is_none_or(|m|
+                                world.get::<WorldAssetRoot>(*e).is_none_or(|a|a.0!=m.scene))
+                            ||world.get::<ChildOf>(*e).is_none_or(|x|x.parent()!=r.root)||world.get::<Transform>(*e)!=Some(&p.local)){
+                        return Err("actual generator original root/pipe/cable publication differs".into());
+                    }
+                }
                 let mut stack=vec![r.root];let mut mesh_count=0;let mut total=0;let mut connector_overflow=false;
                 let connector_model=Model::from_kind(r.b.kind);
                 while let Some(e)=stack.pop(){total+=1;if total>8192{return Err("industry import exceeds bounded scene".into());}

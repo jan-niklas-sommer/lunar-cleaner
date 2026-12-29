@@ -143,3 +143,51 @@ generator row before any mixed native publication, rather than treating
 it as a connectorless root or spawning only part of its topology. No
 network or old save/profile generator activation follows from the added
 enum variant.
+
+## Actual selected local owner / one native Resident / typed save witnesses
+
+The selected source installer now requires the actual selected immutable
+FrozenGasGeneratorTerms as well as the actual pinned GLB/root. The current
+profile proof compares loaded original source and terrain/layout identity,
+including the selected-but-empty topology. The normal live tick uses the
+exact already-loaded immutable source and pre-owner asset-event invalidation;
+placement, capture and detached restore use full current root/terms/file
+and actual imported source-graph checks.
+
+A distinct GeneratorBuildCandidate carries both typed actual resolved
+links. The existing actual Solo owner calls the real native two-link
+callback with its own current paid rows and Frost, rechecking exact
+source/actor/placement and both routes at quote and confirm. No generator
+enters through the old single-link BuildCandidate. Detached typed restore
+receives the actual validated prior rows, exact paid IDs, both ground
+anchors and Frost; complete candidate topology independently compares all
+model housings and both paths against other routes (shared physical
+endpoint only, no crossing inside the same generator). Combined original
+station reservation uses the actual expected generator terms and the
+same full model, pipe/cable and robot saved geometry.
+
+The explicitly selected native sync method consumes the one actual
+Solo industry owner and matching generator terms, original station plan,
+real current canonical Frost and paid rows. In the existing
+IndustryPresentation, one original Resident/root owns the generator
+cabinet, actual original pipe pieces and one existing round cable mesh.
+The real loaded source's 38 mesh primitives and authored relative
+transforms are matched to the actual sole imported instance, excluding
+separately checked original pipe roots. Both routes remain hidden until
+import/source and parts are ready, with actual paid hull and physical gas
+pipe envelopes retained as obstacles independently of visibility.
+Electrical cable is low and walkable, as the existing solar route.
+Each route has exactly its own actual connected BuildingId; the opposite
+connection does not acquire a collision exception. Deep selected live
+checkpoint/activation compares actual loaded original root, all original
+mesh dependencies, full stored pipe recipe/parts and separate cable path
+bounds to the actual canonical geometry. Legacy single-link renderer
+continues to reject this new kind; V15 network remains unsupported.
+
+The native scene source is ready for the separately selected
+Compact V7 HD Station/Industry/Storage/Fleet/Jetpack/Tracks Solo
+selector/runtime, actual station capture/activation forwarding and
+two-link menu command. No source-specific motor cue or animated
+emission is inferred without true generation receipts. Source changes
+are not native image, import, technical or gameplay acceptance.
+No local builds, tests, render or GPU workloads.
