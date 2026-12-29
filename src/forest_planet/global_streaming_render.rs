@@ -21,6 +21,10 @@ use std::{
 // no new top-level module or material plugin registration.
 #[path = "global_water.rs"]
 mod styled_water;
+#[path="global_stream_lod_fade.rs"]
+mod terrain_lod_fade;
+pub(crate) use terrain_lod_fade::{TerrainFadeSource,TerrainFadeAdmission,RetiredTerrainPair,RetiredTerrainVisual,TerrainFadeRangeLease};
+use terrain_lod_fade::TerrainFadeQueue;
 pub use styled_water::{GlobalWaterPlugin, GlobalWaterQuality, GlobalWaterSettings};
 pub(crate) use styled_water::{WaterBedRead, WaterOpticsReady, WaterRingEvents, WaterRingUpload, WaterReflectionReady, current_reflection_camera};
 
@@ -96,6 +100,10 @@ pub struct GlobalStreamStats {
     pub finished_cpu_chunks: usize,
     pub inflight_chunks: usize,
     pub owned_mesh_assets: usize,
+    /// Optional visual-only retired Earth (included in owned_mesh_assets)
+    /// and transferred snow (separate from the Earth/water count).
+    pub visual_retired_earth_assets:usize,
+    pub visual_retired_snow_assets:usize,
     pub inspected_chunks: usize,
     pub coverage_limited: bool,
     pub pending_logical_loads: usize,
@@ -208,6 +216,7 @@ pub struct GlobalStreamRender {
     inflight: BTreeMap<ChunkId, ChunkMeshRequest>,
     initialized: bool,
     snow_pairing: Option<SnowPairing>,
+    terrain_fade:Option<TerrainFadeQueue>,
     publish_order:Vec<ChunkId>,
     stats: GlobalStreamStats,
 }
@@ -236,6 +245,7 @@ impl GlobalStreamRender {
             inflight: BTreeMap::new(),
             initialized: false,
             snow_pairing:None,
+            terrain_fade:None,
             publish_order:Vec::new(),
             stats: GlobalStreamStats::default(),
         })
@@ -267,6 +277,72 @@ impl GlobalStreamRender {
         if self.snow_pairing.is_none(){self.snow_pairing=Some(SnowPairing{reset_requested:true,..default()});}
     }
     pub(crate) fn snow_pairing_enabled(&self)->bool{self.snow_pairing.is_some()}
+    /// Native graphics candidate only. No queue exists in old/default routes
+    /// and the paired Frost owner must already be selected before opt-in.
+    pub(crate) fn enable_terrain_fade(&mut self)->bool{
+        if !self.snow_pairing_enabled(){return false;}
+        if self.terrain_fade.is_none(){self.terrain_fade=Some(TerrainFadeQueue::default());}
+        true
+    }
+    pub(crate) fn terrain_fade_enabled(&self)->bool{self.terrain_fade.is_some()}
+    /// The prior native visual owner submits actual already hidden staged /
+    /// visible source pairs. This is not a Frost grant.
+    pub(crate) fn replace_terrain_fade_admissions(&mut self,rows:Vec<TerrainFadeAdmission>)->bool{
+        let valid=rows.len()<=4&&rows.iter().all(|row|{
+            let id=row.chunk();
+            self.active.get(&id).is_some_and(|p|p.water.is_none()&&p.request==row.old.request
+                &&p.earth.entity==row.old.earth&&p.earth.mesh==row.old.earth_mesh)
+            &&self.staged.get(&id).is_some_and(|p|p.water.is_none()&&p.request==row.new.request
+                &&p.earth.entity==row.new.earth&&p.earth.mesh==row.new.earth_mesh)
+        });
+        let Some(fade)=self.terrain_fade.as_mut()else{return false;};
+        if !valid{fade.clear_admissions();return false;}
+        fade.replace_admissions(self.stats.ticks,rows)
+    }
+    pub(crate) fn terrain_fade_admissions(&self)->Vec<TerrainFadeAdmission>{
+        self.terrain_fade.as_ref().map_or_else(Vec::new,|f|f.admissions(self.stats.ticks))
+    }
+    /// The SAME native current prepare which supplies actual snow permits
+    /// may re-certify the pristine canonical local chunk. A prior permit
+    /// or missing/current-dirty snow row can never retire the old pair.
+    pub(crate) fn submit_terrain_fade_pristine(&mut self,tick:u64,rows:Vec<TerrainFadeAdmission>)->bool{
+        let ready=self.snow_pairing.as_ref().is_some_and(|p|p.source_current&&p.prepared_tick==Some(tick))
+            &&tick==self.stats.ticks;
+        let Some(fade)=self.terrain_fade.as_mut()else{return false;};
+        if !ready{fade.clear_admissions();return false;}
+        fade.submit_pristine(tick,rows)
+    }
+    /// Actual current native GlobeSnow row adoption acknowledges the precise
+    /// old/new shell and transfers the old shell instead of dropping it.
+    /// Caller updates the returned original-root marker via Commands.
+    pub(crate) fn claim_terrain_fade_shell(&mut self,old_request:ChunkMeshRequest,old_earth:Entity,old_shell:&(Entity,Handle<Mesh>),
+        new_request:ChunkMeshRequest,new_earth:Entity,new_shell:&(Entity,Handle<Mesh>))->Option<RetiredTerrainVisual>{
+        if self.active.get(&new_request.spec.id).is_none_or(|p|p.request!=new_request||p.earth.entity!=new_earth){return None;}
+        let mark=self.terrain_fade.as_mut()?.claim_shell(self.stats.ticks,old_request,old_earth,old_shell,new_request,new_earth,new_shell)?;
+        self.refresh_stats();Some(mark)
+    }
+    pub(crate) fn terrain_fade_pair(&self)->Option<&RetiredTerrainPair>{self.terrain_fade.as_ref()?.claimed()}
+    pub(crate) fn terrain_fade_transform(&self,marker:RetiredTerrainVisual)->Option<Transform>{
+        let p=self.terrain_fade_pair()?;
+        (p.marker()==marker).then(||entity_transform(self.frame,p.origin_body).ok()).flatten()
+    }
+    pub(crate) fn terrain_fade_presented(&mut self,marker:RetiredTerrainVisual)->bool{
+        if self.active.get(&marker.new_request.spec.id).is_none_or(|p|p.request!=marker.new_request
+            ||p.earth.entity!=marker.new_earth||p.earth.mesh.id()!=marker.new_earth_mesh)
+            ||!marker.new_request.is_current(&self.state){return false;}
+        self.terrain_fade.as_mut().is_some_and(|f|f.presented(self.stats.ticks,marker))
+    }
+    /// Also used by immediate native focus/owner/material/camera revocation.
+    /// Claimed old snow is now owned by this exact short visual lease.
+    pub(crate) fn clear_terrain_fade(&mut self,world:&mut World){
+        let Some(fade)=self.terrain_fade.as_mut()else{return;};
+        if let Some(pair)=fade.take_retired(){
+            if terrain_lod_fade::release_retired(world,pair){
+                self.stats.total_released_meshes=self.stats.total_released_meshes.saturating_add(1);
+            }
+        }
+        self.refresh_stats();
+    }
     pub(crate) fn request_snow_pair_reset(&mut self){
         if let Some(pair)=self.snow_pairing.as_mut(){pair.reset_requested=true;pair.permits.clear();pair.source_current=false;}
     }
@@ -506,7 +582,11 @@ impl GlobalStreamRender {
         if !world.contains_resource::<Assets<Mesh>>() {
             return Err("native stream requires Assets<Mesh>");
         }
+        if reset||self.terrain_fade.as_ref().is_some_and(|f|f.should_release(self.stats.ticks)){
+            self.clear_terrain_fade(world);
+        }
         if !self.initialized {
+            terrain_lod_fade::discard_orphans(world);
             // A replacement resource/world epoch cannot leave old renderer
             // entities behind. This marker is exclusive to this adapter.
             self.remove_orphan_parts(world);
@@ -522,6 +602,12 @@ impl GlobalStreamRender {
         self.stats.pending_logical_loads = delta.pending_loads;
         self.stats.pending_logical_lod_changes = delta.pending_lod_changes;
         self.reconcile(world);
+        // A new desired request/eviction may never retain a third visual
+        // LOD or stale new canonical record.
+        let stale_fade=self.terrain_fade.as_ref().and_then(TerrainFadeQueue::retired).is_some_and(|p|
+            !p.new.request.is_current(&self.state)||self.active.get(&p.new.request.spec.id).is_none_or(|r|
+                r.request!=p.new.request||r.earth.entity!=p.new.earth||r.earth.mesh!=p.new.earth_mesh));
+        if stale_fade{self.clear_terrain_fade(world);}
         self.apply_frame_and_materials(world)?;
         let order = self.priority_ids();
         if self.budget.inline_builds {
@@ -628,6 +714,7 @@ impl GlobalStreamRender {
     /// reconnect. Water and Earth remain paired, hidden, and bounded; no
     /// provider other than this stream owns their entity/mesh lifetime.
     fn revoke_active_pairs(&mut self,world:&mut World){
+        self.clear_terrain_fade(world);
         for (id,parts) in std::mem::take(&mut self.active){
             if !parts.request.is_current(&self.state)||self.staged.contains_key(&id){
                 self.release(world,parts);self.stats.unloaded_this_tick+=1;continue;
@@ -862,9 +949,21 @@ impl GlobalStreamRender {
         // No Bevy extraction occurs between these operations: exclusive ECS
         // system replaces the complete dependency group in one Update step.
         // Mesh assets were already staged in bounded previous steps.
+        if self.terrain_fade.as_ref().and_then(TerrainFadeQueue::retired).is_some_and(|p|
+            group.contains(&p.new.request.spec.id)){self.clear_terrain_fade(world);}
         for &id in group {
             if let Some(old) = self.active.remove(&id) {
-                self.release(world, old);
+                // Only an exact singleton with that frame's real Frost
+                // permit and re-certified pristine prior can retire hidden.
+                // All other old paths still destructively replace atomically.
+                let retired=if group.len()==1{
+                    let tick=self.stats.ticks;
+                    match (self.staged.get(&id),self.snow_pairing.as_ref().and_then(|p|p.permits.get(&id)),self.terrain_fade.as_mut()){
+                        (Some(new),Some(permit),Some(fade))=>fade.try_retire(world,&old,new,permit,tick),
+                        _=>false,
+                    }
+                }else{false};
+                if !retired{self.release(world,old);}
             }
         }
         for &id in group {
@@ -896,12 +995,11 @@ impl GlobalStreamRender {
         self.stats.desired_chunks = self.state.resident_count();
         self.stats.finished_cpu_chunks = self.finished.len();
         self.stats.inflight_chunks = self.inflight.len();
-        self.stats.owned_mesh_assets = self
-            .active
-            .values()
-            .chain(self.staged.values())
-            .map(ChunkParts::count_meshes)
-            .sum();
+        let retired=self.terrain_fade.as_ref().and_then(TerrainFadeQueue::retired);
+        self.stats.visual_retired_earth_assets=usize::from(retired.is_some());
+        self.stats.visual_retired_snow_assets=usize::from(retired.is_some_and(RetiredTerrainPair::shell_claimed));
+        self.stats.owned_mesh_assets = self.active.values().chain(self.staged.values())
+            .map(ChunkParts::count_meshes).sum::<usize>()+self.stats.visual_retired_earth_assets;
     }
 }
 
