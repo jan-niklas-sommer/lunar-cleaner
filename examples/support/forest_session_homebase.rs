@@ -733,8 +733,14 @@ pub(super) fn ready_plan_with_owner<'a>(world:&'a World,bridge:&GlobalSessionBri
 /// world-bound footprint; the detached checkpoint uses its exact plan.
 pub(super) fn selected_station_reservation<'a>(world:&'a World,bridge:&GlobalSessionBridge)->Option<&'a NormalHomebasePlan>{
     let state=world.get_resource::<NativeNormalHomebase>()?;let view=world.get_resource::<WorldView>()?;
-    let identity=bridge.station_solo_world()?;
-    (state.station_vehicle&&state.world==identity&&bridge.extended_world_identity()==Some(identity)&&bridge.role()==SessionRole::Solo
+    let combined=bridge.role()==SessionRole::Host&&bridge.hd_combined_network_terms().is_some();
+    let identity=if combined{
+        let (id,plan,tag)=bridge.hd_network_scene_selection()?;
+        let (_,station,_)=bridge.hd_combined_network_terms()?;
+        if plan!=state.homebase_selection.as_slice()||tag!=state.tree_profile||station.is_empty(){return None;}
+        id
+    }else{bridge.station_solo_world()?};
+    (state.station_vehicle&&state.world==identity&&bridge.extended_world_identity()==Some(identity)&&(bridge.role()==SessionRole::Solo||combined)
         &&bridge.fault().is_none()&&state.plan.matches(&view.terrain,&view.layout)
         &&state.plan.frozen_selection_bytes()==state.homebase_selection
         &&world.get_resource::<VerifiedOwnerTreeBank>().and_then(VerifiedOwnerTreeBank::profile_tag)==Some(state.tree_profile)

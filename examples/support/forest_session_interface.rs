@@ -478,7 +478,8 @@ fn hud_snapshot(
                 // A genuinely bought local pack uses the existing device meter
                 // for its actual confirmed reserve, never a held-key guess or
                 // an additional overlay, and never during a vehicle seat/menu.
-                if !guest&&play.bridge.jetpack_solo_selected()&&play.bridge.extended_active_frame().is_none(){
+                if !guest&&(play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected())
+                    &&!play.bridge.hd_network_quarantined()&&play.bridge.extended_active_frame().is_none(){
                     if let Some(owner)=extended.as_deref().filter(|o|o.jetpack_owned()&&o.fault().is_none()
                         &&play.bridge.extended_world_identity()==Some(o.world_identity())) {
                         if let Some((device,profile,record,fraction))=snapshot.device.as_mut().zip(owner.jetpack_profile())

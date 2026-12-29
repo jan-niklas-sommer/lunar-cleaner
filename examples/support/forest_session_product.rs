@@ -80,10 +80,10 @@ pub(super) enum FieldbookPreferences{
 /// promoted here. Same existing registration order and one frame finalizer.
 pub(super) fn install_fieldbook_session(app:&mut App,root:PathBuf,start:DVec3,heading:DVec3,seed:u64,
     weather_assets:bool,preferences:FieldbookPreferences)->Result<(),String>{
-    let (jetpack,fleet,hd_network,station,industry)={let book=app.world().get_resource::<native_book::NativeBookController>()
+    let (jetpack,fleet,hd_network,station,industry,combined_v17)={let book=app.world().get_resource::<native_book::NativeBookController>()
         .ok_or("actual selected fieldbook controller missing")?;
-        (book.jetpack_enabled(),book.extended_enabled()&&!book.hd_network_enabled(),book.hd_network_enabled(),
-            book.normal_station_enabled(),book.industry_enabled())};
+        (book.jetpack_enabled(),book.extended_enabled()&&(!book.hd_network_enabled()||book.hd_combined_v17_enabled()),book.hd_network_enabled(),
+            book.normal_station_enabled(),book.industry_enabled(),book.hd_combined_v17_enabled())};
     let (product_language,product_fleet_bank)=match preferences{
         FieldbookPreferences::Candidate=>{native_audio::install(app,root.clone(),true);(None,None)},
         FieldbookPreferences::Product{files,fleet_bank}=>{
@@ -100,7 +100,7 @@ pub(super) fn install_fieldbook_session(app:&mut App,root:PathBuf,start:DVec3,he
     native_configured_fx::install(app,root.clone());
     native_story::install(app);
     if let Some(file)=product_language{native_book::install_product(app,file)?;}else{native_book::install(app);}
-    if jetpack{native_jetpack::install(app,root.clone());}
+    if combined_v17{native_jetpack::install_combined(app,root.clone())?;}else if jetpack{native_jetpack::install(app,root.clone());}
     if fleet{
         native_fleet::install(app,&root,start,heading).map_err(|e|format!("actual unified fleet presentation/catalog: {e}"))?;
         let robot_source=app.world_mut().resource_mut::<native_book::NativeBookController>().take_robot_track_source()?;

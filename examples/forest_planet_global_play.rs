@@ -38,6 +38,10 @@ mod native_station_activation;
 mod native_owner_trees;
 #[path = "support/forest_session_hd_network_activation.rs"]
 mod native_hd_network_activation;
+#[path = "support/forest_session_hd_combined_start.rs"]
+mod native_hd_combined_start;
+#[path = "support/forest_session_hd_combined_activation.rs"]
+mod native_hd_combined_activation;
 #[path = "support/forest_session_interface.rs"]
 mod native_interface;
 #[path = "support/forest_session_audio.rs"]
@@ -1510,10 +1514,16 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK must be 0 or 1"),
     };
-    let hd_network=match std::env::var_os("FOREST_FIELDBOOK_HD_NETWORK_V16"){
+    let hd_v16=match std::env::var_os("FOREST_FIELDBOOK_HD_NETWORK_V16"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_HD_NETWORK_V16 must be 0 or 1"),
     };
+    let hd_combined_v17=match std::env::var_os("FOREST_FIELDBOOK_HD_COMBINED_V17"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_V17 must be 0 or 1"),
+    };
+    assert!(!(hd_v16&&hd_combined_v17),"select exactly one original HD network profile");
+    let hd_network=hd_v16||hd_combined_v17;
     assert!(!hd_network||(fieldbook&&normal_world&&!hd_sandbox&&compact_extended_network
         &&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
         "HD network candidate requires explicit original verified matching compact Extended Fieldbook");
@@ -1521,10 +1531,12 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT must be 0 or 1"),
     };
-    assert!(!hd_remote_movement||hd_network,
+    assert!(!hd_remote_movement||hd_v16,
         "independent original remote movement requires the actual selected HD V16 network candidate");
-    assert!(hd_network||std::env::var_os("FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT").is_none(),
+    assert!(hd_v16||std::env::var_os("FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT").is_none(),
         "private HD network Host slot requires explicit HD V16 selection");
+    assert!(hd_combined_v17||std::env::var_os("FOREST_BOOK_COMPACT_HD_COMBINED_V17_HOST_SLOT").is_none(),
+        "private V17 Host slot requires explicit HD combined selection");
     assert!(u8::from(compact_solo)+u8::from(compact_network)+u8::from(compact_extended_network)<=1,
         "select one explicit compact authority candidate");
     assert!(!compact_extended_network||(fieldbook&&(!normal_world||hd_network)&&!hd_sandbox
@@ -1570,7 +1582,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_remote_movement)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_remote_movement)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
@@ -1744,6 +1756,11 @@ fn main() -> AppExit {
     .add_plugins(global_material_review::MaterialReview)
     .add_systems(Startup, setup);
     if let Some(bank)=owner_bank {native_owner_trees::install_candidate(&mut app,bank).expect("verified HD tree contact presenter");}
+    if hd_combined_v17{
+        app.add_systems(PostUpdate,native_hd_combined_activation::maintain.after(native_object_scene)
+            .after(native_owner_trees::NativeOwnerTreeReadReady).after(native_fleet::NativeFleetWoodReady)
+            .before(native_book::NativeBookVisibilityReady));
+    }
     if hd_remote_movement{
         // After actual local/root publication, prepare only the current
         // authenticated Host peer. No second renderer, stream or simulation.
@@ -2720,11 +2737,16 @@ fn normal_foot_stamp(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRe
         ||foot.try_normalize()?.distance_squared(view.observer)>1e-20{return None;}
     Some(NativeNormalFootStamp{world,source:play.bridge.source_sequence()?,view,foot,height_m})
 }
+fn selected_station_body_world(bridge:&GlobalSessionBridge)->Option<replica::WorldIdentity>{
+    bridge.station_solo_world().or_else(||{
+        (bridge.role()==SessionRole::Host&&bridge.hd_combined_network_terms().is_some()).then(||bridge.extended_world_identity()).flatten()
+    })
+}
 fn normal_foot_is_current(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStreamRender,decor:Option<&GlobalDecorBridge>,
     bank:Option<&VerifiedOwnerTreeBank>,collision:Option<&native_owner_trees::NativeOwnerTreeCollision>)->bool {
     play.normal_foot_ready.is_some()&&play.normal_foot_ready==normal_foot_stamp(play,pilot,stream,decor,bank,collision)
-        &&(play.bridge.station_solo_world().is_none()||play.normal_station_parked.is_some_and(|p|
-            Some(p.world)==play.bridge.station_solo_world()&&Some(p.source)==play.bridge.source_sequence()))
+        &&(selected_station_body_world(&play.bridge).is_none()||play.normal_station_parked.is_some_and(|p|
+            Some(p.world)==selected_station_body_world(&play.bridge)&&Some(p.source)==play.bridge.source_sequence()))
 }
 /// Exact current physical observer, no selected seated body is represented by
 /// an old parked foot. Previous optical consumers keep the foot-only read.
@@ -2733,7 +2755,7 @@ fn normal_body_current(play:&NativeSessionPlay,pilot:&Pilot,stream:&GlobalStream
     fleet:Option<&fleet::Fleet>,bank:Option<&global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>,
     models:Option<&native_fleet::NativeFleetOriginals>)->bool {
     if play.normal_tree_tag.is_none(){return true;}
-    if play.bridge.station_solo_world().is_none(){return normal_foot_is_current(play,pilot,stream,decor,tree,hd);}
+    if selected_station_body_world(&play.bridge).is_none(){return normal_foot_is_current(play,pilot,stream,decor,tree,hd);}
     let (Some(gate),Some(fleet),Some(bank))=(gate,fleet,bank)else{return false;};
     if !gate.station_attachment_current(play,fleet,bank){return false;}
     if gate.owns_seat(play,fleet){return gate.stationary_seat_current(play,fleet,pilot,stream,decor,tree,hd,Some(bank),models);}
@@ -2750,9 +2772,9 @@ fn native_session_input(
     map_frame: Option<Res<native_interface::NativeMapFrame>>,
     mut fleet_gate:Option<ResMut<native_fleet::NativeFleetFrame>>,
     mut fleet:Option<ResMut<fleet::Fleet>>,
-    (pads,decor,bank,hd,model_bank,models):(Query<(Entity,&Gamepad)>,Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,
+    (pads,decor,bank,hd,model_bank,models,combined_static):(Query<(Entity,&Gamepad)>,Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,
         Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
-        Option<Res<native_fleet::NativeFleetOriginals>>),
+        Option<Res<native_fleet::NativeFleetOriginals>>,Option<Res<native_hd_combined_activation::CombinedStaticRead>>),
 ) {
     // Never replay a physical E edge after a loading/modal/focus gap.
     play.door_offer=false;
@@ -2768,6 +2790,7 @@ fn native_session_input(
     let read_current=current_stamp.is_some()&&current_stamp==play.object_stamp&&play.bridge.guest_session()==play.object_guest_session;
     let scene_ready=stream.observers_ready()&&world.center.is_some()&&play.history_ready&&play.snow_ready
         && play.object_scene_frame==Some(pilot.frame)&&read_current&&!play.fatal_visual&&play.bridge.fault().is_none()
+        &&(play.bridge.hd_combined_network_terms().is_none()||combined_static.as_ref().is_some_and(|s|s.matches(&play,pilot.frame)))
         &&normal_body_current(&play,&pilot,&stream,decor.as_deref(),bank.as_deref(),hd.as_deref(),fleet_gate.as_deref(),fleet.as_deref(),model_bank.as_deref(),models.as_deref());
     if !scene_ready&&play.bridge.configured_heat_capability() {
         let NativeSessionPlay{controls,bridge,..}=&mut *play;
@@ -2890,7 +2913,7 @@ fn native_session_input(
     // lease. The accepted gamepad already passed central neutral/modal gates;
     // don't reinterpret an arbitrary connected pad or a menu edge. Require
     // release after scene, map, focus, seat or crouch/swim revocation.
-    if play.bridge.jetpack_solo_selected()&&scene_ready&&input.controls_enabled&&!input.shop_open&&!map_blocks
+    if (play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected())&&scene_ready&&input.controls_enabled&&!input.shop_open&&!map_blocks
         &&!input.movement.crouch&&!play.bridge.runtime().movement().crouched()&&!play.bridge.runtime().movement().swimming(){
         let pad_held=pad.is_some()&&accepted_pad.is_some_and(|(_,p)|p.pressed(bevy::input::gamepad::GamepadButton::South));
         let held=keys.pressed(KeyCode::Space)||pad_held;
@@ -2917,6 +2940,8 @@ fn native_session_dispatch(
     let hd_network_plan=world.get_resource::<NativeSessionPlay>()
         .filter(|p|p.bridge.role()==SessionRole::Host&&p.bridge.hd_network_scene_selection().is_some()&&!p.bridge.hd_network_quarantined())
         .and_then(|p|native_homebase::ready_plan_network(world,p)).cloned();
+    let combined_current=world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.hd_combined_network_terms().is_none()
+        ||native_hd_combined_activation::current_static_ready(world,p));
     let hd_remote_movement=world.get_resource::<native_book::NativeBookController>()
         .is_some_and(|b|b.hd_remote_movement_enabled());
     // Match the exact previously prepared authenticated tree read to the
@@ -2943,8 +2968,10 @@ fn native_session_dispatch(
                 if let Some((gate,fleet))=fleet_pair {
                     if let Err(e)=native_fleet::sync_host_seat(&mut play,gate,fleet){play.fatal_visual=true;play.status=format!("Host-Fahrersitz: {e}");input.simulation_paused=true;}
                 }
-                let station=play.bridge.station_solo_world().is_some();
-                if station{
+                let station_solo=play.bridge.station_solo_world().is_some();
+                let selected_combined=play.bridge.hd_combined_network_terms().is_some();
+                let station=selected_station_body_world(&play.bridge).is_some();
+                if station_solo{
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     if let Err(e)=controls.set_station_solo_seated(bridge,seated){play.fatal_visual=true;play.status=format!("Station-Sitz: {e}");return;}
                 }
@@ -2954,7 +2981,7 @@ fn native_session_dispatch(
                 // final multiplayer streamer must certify both observers.
                 let selected_hd_network=play.bridge.hd_network_scene_selection().is_some();
                 let independent_peer_movement=hd_remote_movement&&selected_hd_network;
-                if !independent_peer_movement&&play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose)
+                if !selected_combined&&!independent_peer_movement&&play.controls.hud(&play.bridge).ok().and_then(|h|h.authoritative_remote_pose)
                     .is_some_and(|p| arc(p.direction,pilot.dir) > 10.) {
                     input.simulation_paused = true;
                     play.status = "Entwicklungs-Session: Gast ausserhalb der bestaetigten Nahregion; erneut verbinden.".into();
@@ -2966,8 +2993,8 @@ fn native_session_dispatch(
                     world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>(),
                     world.get_resource::<native_fleet::NativeFleetFrame>(),world.get_resource::<fleet::Fleet>(),
                     world.get_resource::<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>(),world.get_resource::<native_fleet::NativeFleetOriginals>());
-                let parked=if station&&!seated{native_fleet::NativeFleetBodyRead::current(world,&play).ok().filter(|r|r.matches(&play.bridge))}else{None};
-                let stationary_clear=stationary_clear&&(!station||seated||parked.is_some());
+                let parked=if station&&(!seated||selected_combined){native_fleet::NativeFleetBodyRead::current_for_dispatch(world,&play,&pilot,&stream).ok().filter(|r|r.matches(&play.bridge))}else{None};
+                let stationary_clear=stationary_clear&&(!station||seated&&!selected_combined||parked.is_some());
                 if selected_hd&&!stationary_clear{
                     // The preceding actual scene proof is mandatory for the
                     // starting body too, not only for a later moved candidate.
@@ -2981,7 +3008,7 @@ fn native_session_dispatch(
                 let scene_before=stream.observers_ready()&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
                     && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
-                    && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear;
+                    && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear&&combined_current;
                 // Same exclusive canonical frame; no motion/heat/resource charge
                 // can race the original hinge + physical state publication.
                 if door_offer&&selected_hd&&!selected_hd_network&&!seated&&scene_before&&!input.simulation_paused
@@ -2997,12 +3024,17 @@ fn native_session_dispatch(
                 // scene/stance is unavailable. Never process a new peer
                 // spawn or action through an absent/stale scene query.
                 if selected_hd_network&&play.bridge.role()==SessionRole::Host&&(!scene_before||hd_network_plan.is_none()){
+                    play.revoke_jetpack_input();
+                    if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     let _=controls.invalidate_configured_scene(bridge);
                     return;
                 }
+                // A missing current combined Guest geometry may still poll
+                // authenticated bootstrap/recovery, never send stale input.
+                if selected_combined&&!scene_before{input.simulation_paused=true;input.local=RuntimeInput{controls_enabled:false,..default()};}
                 let ready_for_audio=!seated&&!play.bridge.hd_network_quarantined()&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
-                let selected_jetpack=play.bridge.jetpack_solo_selected();
+                let selected_jetpack=play.bridge.jetpack_solo_selected()||play.bridge.hd_combined_host_jetpack_selected();
                 if selected_jetpack&&!scene_before{
                     input.simulation_paused=true;input.local.controls_enabled=false;play.revoke_jetpack_input();
                 }
@@ -3029,7 +3061,7 @@ fn native_session_dispatch(
                             play.controls.hd_selected_host_spawn().map(|s|s.direction))
                     }else{(false,None)};
                     let NativeSessionPlay { controls, bridge, .. } = &mut *play;
-                    if station&&seated{
+                    if station_solo&&seated{
                         // Actual same world time/cooldown and one later Fleet
                         // dispatch, never a parked-foot gravity or heat tick.
                         controls.tick_station_solo_seat(bridge,&view.terrain,input.simulation_paused||!scene_before,dt)
@@ -3048,6 +3080,18 @@ fn native_session_dispatch(
                             if !from.is_finite()||!to.is_finite()||!height.is_finite(){return Err(E::Simulation("invalid HD near capsule"));}
                             if !near(from,read.observer)||!near(to,read.observer){return Ok(true);}
                             let margin=native_owner_trees::curve_margin(from,to,height,&settings).ok_or(E::Simulation("invalid HD near curve bound"))?;
+                            if selected_combined{
+                                let middle=(from+to)*0.5;
+                                let up=middle.try_normalize().ok_or(E::Simulation("invalid V17 capsule axis"))?;
+                                // Conservative whole swept body envelope against the exact published
+                                // paid geometry. Include current parked/driver chassis for peer/spawn.
+                                let padding=from.distance(to)*0.5+margin;
+                                let center=middle+up*(height*0.5);
+                                if industry.is_none_or(|p|p.blocks_body(center,0.30+padding,height*0.5+padding))
+                                    ||robots.is_none_or(|p|p.blocks_body(center,0.30+padding,height*0.5+padding))
+                                    ||parked.as_ref().is_none_or(|p|p.blocks_hd_foot_sweep(from,to,height,0.30,margin)){
+                                    return Ok(true);}
+                            }
                             match collision.sweep_foot(identity,read,from,to,height,0.30,margin){
                                 R::Clear=>Ok(false),R::Contact|R::ConservativeBlocked=>Ok(true),
                                 _=>Err(E::Simulation("actual current original HD near tree source unavailable")),
@@ -3097,6 +3141,11 @@ fn native_session_dispatch(
                             };
                             controls.tick_scene_with_verified_remote_peer_support(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
                                 &view.support,plan,input,dt,hd_remote_read.map(|(frontier,_)|frontier),local,remote,peer,near_optics,spawn)
+                        }else if selected_combined{
+                            let driver=if seated{parked.as_ref().map(|p|p as &dyn global_session_controls::HdCombinedDriverWitness)}else{None};
+                            if seated&&driver.is_none(){return Err("actual V17 driver source unavailable".into());}
+                            controls.tick_scene_with_verified_combined_motion(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
+                                &view.support,plan,input,dt,driver,token,local,peer,spawn)
                         }else{
                             controls.tick_scene_with_verified_peer_support(bridge,world,&scene,pilot.frame,&view.terrain,&view.layout,
                                 &view.support,plan,input,dt,local,peer,spawn)
