@@ -770,6 +770,65 @@ pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_natu
         Ok(drove)
     })
 }
+/// Actual paid, visible original wing only. Its unchanged physical support
+/// candidate is not enough: bind the same immutable owner/plan/source and
+/// exact current propagated root before accepting any optical roof triangle.
+pub(super) fn weather_roof_owner_current(station:&NativeStationInspection,source:native_homebase::OriginalRoofSource,
+    candidate:preview_world_support::OriginalShelterCandidate,bridge:&GlobalSessionBridge,actual:&ExtendedSessionOwner)->bool{
+    use preview_world_support::OriginalShelterKind;
+    let OriginalShelterKind::StationWing(wing)=candidate.kind else{return false;};
+    let target=match wing{NormalStationWing::Workshop=>StationStage::Workshop,NormalStationWing::Hangar=>StationStage::Hangar};
+    let Ok(authority)=actual.station_read(bridge)else{return false;};
+    if source.world!=station.world||bridge.scene_world_identity()!=Some(station.world)||bridge.fault().is_some()||actual.fault().is_some()
+        ||actual.station_activation_pending()||bridge.station_solo_pending()||authority.world()!=station.world
+        ||!Arc::ptr_eq(authority.authority_lifetime(),&station.authority_lifetime)||authority.paid_stage()<target
+        ||authority.selected_station_terms()!=Some(station.selection.frozen_bytes()){return false;}
+    let Some(pin)=station.selection.reference(target).map(|r|r.asset())else{return false;};
+    candidate.source_path==pin.path&&candidate.source_fnv64==pin.fnv64&&station.models.iter().any(|entry|entry.target==target
+        &&entry.root==Some(source.root)&&entry.scene.id()==source.scene&&entry.published&&entry.visible_confirmed
+        &&entry.live.as_ref().is_some_and(|live|entry.geometry.as_ref().is_some_and(|g|g.matches_loaded_original(&live.geometry))))
+}
+pub(super) fn weather_roof_source(world:&World,candidate:preview_world_support::OriginalShelterCandidate,frame:LocalFrame)
+    ->Option<native_homebase::OriginalRoofSource>{
+    use preview_world_support::OriginalShelterKind;
+    let OriginalShelterKind::StationWing(wing)=candidate.kind else{return None;};
+    let target=match wing{NormalStationWing::Workshop=>StationStage::Workshop,NormalStationWing::Hangar=>StationStage::Hangar};
+    let station=world.get_resource::<NativeStationInspection>()?;let play=world.get_resource::<NativeSessionPlay>()?;
+    let actual=world.get_resource::<ExtendedSessionOwner>()?;let view=world.get_resource::<WorldView>()?;
+    let authority=actual.station_read(&play.bridge).ok()?;let plan=native_homebase::selected_station_reservation(world,&play.bridge)?;
+    if actual.station_activation_pending()||play.bridge.station_solo_pending()||play.bridge.fault().is_some()||actual.fault().is_some()
+        ||authority.world()!=station.world||play.bridge.scene_world_identity()!=Some(station.world)
+        ||!Arc::ptr_eq(authority.authority_lifetime(),&station.authority_lifetime)||authority.paid_stage()<target
+        ||authority.selected_station_terms()!=Some(station.selection.frozen_bytes())||!station.selection.matches_plan(plan)
+        ||candidate.frame!=plan.base().frame||!plan.matches(&view.terrain,&view.layout){return None;}
+    let entry=station.models.iter().find(|e|e.target==target)?;let root=entry.root?;let live=entry.live.as_ref()?;
+    let pin=station.selection.reference(target)?.asset();
+    if candidate.source_path!=pin.path||candidate.source_fnv64!=pin.fnv64||!entry.published||!entry.visible_confirmed
+        ||entry.geometry.as_ref().is_none_or(|g|!g.matches_loaded_original(&live.geometry))
+        ||!view.support.normal_station_support_matches(plan,wing,pin.path,pin.fnv64)
+        ||!root_binding(world,entry,station.world,plan)||!instance_ready(world,root)
+        ||stamp(&entry.file).ok()!=Some(entry.stamp)||world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE)
+        ||!native_homebase::propagated_affine_matches(world.get::<GlobalTransform>(root)?.affine(),station_pose(plan).transform(frame).compute_affine()){
+        return None;
+    }
+    let server=world.get_resource::<AssetServer>()?;
+    if !server.is_loaded_with_dependencies(entry.scene.id())||!native_homebase::roof_asset_path(server,entry.scene.id(),pin.path,|l|l=="Scene0"){return None;}
+    Some(native_homebase::OriginalRoofSource{root,scene:entry.scene.id(),world:station.world})
+}
+pub(super) fn weather_roof_primitives(world:&World,source:native_homebase::OriginalRoofSource,only:Option<Entity>)
+    ->Vec<native_homebase::OriginalRoofPrimitive>{
+    let Some(station)=world.get_resource::<NativeStationInspection>().filter(|s|s.world==source.world)else{return Vec::new();};
+    let Some(entry)=station.models.iter().find(|e|e.root==Some(source.root)&&e.scene.id()==source.scene)else{return Vec::new();};
+    let Some(live)=entry.live.as_ref()else{return Vec::new();};
+    let Some(pin)=station.selection.reference(entry.target).map(|r|r.asset())else{return Vec::new();};
+    let (art,parent,index,ids):(&str,&str,usize,&[usize])=match entry.target{
+        StationStage::Workshop=>("Art / WorkshopAssembly","WorkshopAssembly",8,&[0,5,8,12]),
+        StationStage::Hangar=>("Art / Architektur","Architektur",9,&[4,5,6,7]),
+        StationStage::Base=>return Vec::new(),
+    };
+    live.meshes.iter().filter(|p|!p.collider&&only.is_none_or(|e|e==p.entity)).filter_map(|p|
+        native_homebase::roof_primitive(world,source,pin.path,p.entity,p.mesh,p.material?,p.pose,art,parent,index,ids)).collect()
+}
 fn root_binding(w:&World,entry:&ModelEntry,world:WorldIdentity,plan:&NormalHomebasePlan)->bool{
     let Some(root)=entry.root else{return false;};let expected=station_pose(plan);
     w.get::<NativeOriginalStationRoot>(root).is_some_and(|s|s.world==world&&s.target==entry.target)

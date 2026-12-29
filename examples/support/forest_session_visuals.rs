@@ -6,7 +6,8 @@ use super::*;
 mod weather_shelter;
 #[path="forest_heat_volume.rs"]
 mod heat_volume;
-pub(super) use heat_volume::{LocalConfiguredPaintScope,ObjectPaintReceiver,RemotePaintVolume};
+pub(super) use heat_volume::{LocalConfiguredPaintScope,ObjectPaintReceiver,RemotePaintVolume,
+    EffectLightRequest,EffectLightScope,EffectContactRead,EffectLightReceiver,RemoteLightScope,RemoteLightActor};
 use heat_volume::LocalDirectPaintScope;
 #[path="forest_session_sky.rs"]
 mod native_sky;
@@ -937,6 +938,7 @@ fn weather_tick(
     fleet:Option<Res<fleet::Fleet>>,
     roof:Res<weather_shelter::RoofWitnessState>,decor:Option<Res<GlobalDecorBridge>>,
     mut sky_targets:native_sky::SkyTargets,fleet_gate:Option<Res<native_fleet::NativeFleetFrame>>,
+    original_roof:weather_shelter::OriginalRoofRead,
 ) {
     let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
         && fleet.as_ref().is_none_or(|f|!f.garage_open())
@@ -946,15 +948,15 @@ fn weather_tick(
     let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
     let (render_camera,has_orbit_skybox)=*camera;
     let seated=fleet.as_ref().is_some_and(|f|f.seated());
-    let observer=if seated {
+    let (observer,grounded)=if seated {
         // No old parked foot pose in a real vehicle. Only the current actual
         // same-world Fleet owner and its rebased native camera are accepted.
         if !fleet_gate.as_ref().is_some_and(|g|g.is_active(play))||view.center!=Some(pilot.dir)
             ||!render_camera.translation.is_finite(){no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;}
-        pilot.frame.local_to_body(render_camera.translation.as_dvec3())
+        (pilot.frame.local_to_body(render_camera.translation.as_dvec3()),false)
     }else{
         let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
-        DVec3::from_array(body.camera_origin)
+        (DVec3::from_array(body.camera_origin),body.grounded)
     };
     let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
     let identity=play.bridge.profile().identity();
@@ -980,7 +982,8 @@ fn weather_tick(
         if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
         return;
     }
-    let coverage=if seated {None}else{roof.coverage(state.generation,view.support.weather_support_site(observer),observer,decor.as_deref())};
+    let coverage=if seated {None}else{roof.coverage_with_original(state.generation,view.support.weather_support_site(observer),
+        view.support.original_shelter_candidate(observer),observer,grounded,decor.as_deref(),&play.bridge,pilot.frame,&original_roof)};
     let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
     let options=ForestWeatherOptions {quality:weather_quality,flakes:state.weather_assets&&coverage==Some(0.),decorative_fog:false,
         visor_frost:true,reduced_motion:book.quiet,reduce_flashes:true};

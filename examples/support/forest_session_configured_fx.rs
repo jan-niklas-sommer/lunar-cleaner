@@ -6,7 +6,8 @@ use bevy::audio::{GlobalVolume,Volume};
 use global_coop_adapter::{ConfiguredVisualAction,ConfiguredVisualEvent,ConfiguredVisualStage};
 use global_tool_presentation::{ConfiguredPaint,LateConfiguredPaint,MountedToolRead,SharedToolEffects,SharedToolStroke};
 use global_object_frost::{ObjectFrostContact,ObjectPresentationStamp};
-use native_visuals::{LocalConfiguredPaintScope,ObjectPaintReceiver,RemotePaintVolume};
+use native_visuals::{LocalConfiguredPaintScope,ObjectPaintReceiver,RemotePaintVolume,EffectLightRequest,EffectLightScope,EffectContactRead,EffectLightReceiver};
+use global_heat_lighting::{EffectLightSource,EffectLightContact,HeatOwner};
 use transport::{ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,GuestEquipment,SessionBinding};
 use std::collections::{BTreeMap,VecDeque};
 
@@ -84,20 +85,25 @@ struct Flight {
 #[derive(Clone,Copy)]
 struct ObjectImpact{stamp:ReceivingSceneStamp,hit:ObjectFrostContact,proof:ObjectPaintReceiver,fresh:bool}
 #[derive(Clone,Copy)]
-struct Impact {action:ConfiguredVisualAction,point:DVec3,normal:DVec3,changed:bool,at:f64,guest_scene:Option<ReceivingSceneStamp>,object:Option<ObjectImpact>}
+struct Impact {action:ConfiguredVisualAction,point:DVec3,normal:DVec3,changed:bool,at:f64,guest_scene:Option<ReceivingSceneStamp>,object:Option<ObjectImpact>,
+    ground_light:Option<GroundLightRead>,light_launch_verified:bool,light_fresh:bool}
+#[derive(Clone,Copy)]
+struct GroundLightRead{stamp:ReceivingSceneStamp,point:DVec3,normal:DVec3}
+#[derive(Clone,Copy)]
+struct ContactLightCandidate{action:ConfiguredVisualAction,point:DVec3,normal:DVec3,fresh:bool,object:Option<ObjectPaintReceiver>,ground:Option<GroundLightRead>}
 struct RayReceiver{point:DVec3,normal:DVec3,object:Option<ObjectFrostContact>}
-struct Terminal{point:DVec3,normal:DVec3,changed:bool,is_object:bool,object:Option<ObjectImpact>}
+struct Terminal{point:DVec3,normal:DVec3,changed:bool,is_object:bool,object:Option<ObjectImpact>,ground_light:Option<GroundLightRead>}
 #[derive(Resource,Default)]
 struct NativeConfiguredFx {
     active:bool, read:Option<Read>,world:Option<replica::WorldIdentity>,selected:Option<usize>,guest_scope:Option<GuestScope>,
     now:Option<f64>,started:u64,flights:BTreeMap<u64,Flight>,impacts:VecDeque<Impact>,
-    voices:VecDeque<Entity>,gain:Option<f32>,
+    voices:VecDeque<Entity>,gain:Option<f32>,light:Option<EffectLightRequest>,
 }
 impl NativeConfiguredFx {
     fn stop_audio(&mut self,world:&mut World){
         for e in self.voices.drain(..){if let Ok(entity)=world.get_entity_mut(e){entity.despawn();}}
     }
-    fn drop_views(&mut self,world:&mut World){self.flights.clear();self.impacts.clear();self.stop_audio(world);}
+    fn drop_views(&mut self,world:&mut World){self.flights.clear();self.impacts.clear();self.light=None;self.stop_audio(world);}
     fn fresh(&mut self,world:&mut World,active:bool){self.drop_views(world);*self=Self{active,..default()};}
     fn cue(&mut self,world:&mut World,index:usize,gain:f32){
         let Some(handle)=world.get_resource::<ConfiguredCues>().map(|c|c.0[index].clone()) else{return;};
@@ -129,8 +135,11 @@ pub(super) fn end_session(world:&mut World){
     if world.contains_resource::<NativeConfiguredFx>(){world.resource_scope(|w,mut fx:Mut<NativeConfiguredFx>|fx.fresh(w,false));}
 }
 pub(super) fn begin_frame(world:&mut World){
-    if let Some(mut fx)=world.get_resource_mut::<NativeConfiguredFx>(){fx.read=None;}
+    if let Some(mut fx)=world.get_resource_mut::<NativeConfiguredFx>(){fx.read=None;fx.light=None;}
 }
+/// Exactly one candidate from actual accepted shared paint, taken once by
+/// the existing native E253 owner after this producer.
+pub(super) fn take_effect_light(world:&mut World)->Option<EffectLightRequest>{world.get_resource_mut::<NativeConfiguredFx>()?.light.take()}
 /// Actual owner batch once per authoritative native tick, including same-world
 /// pause. ready is the real scene/history witness, NOT the held trigger.
 pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick,ready:bool){
@@ -302,8 +311,9 @@ fn guest_terminal_contact(world:&World,contacts:&mut bevy::ecs::system::SystemSt
     let scene=contacts.get(world).ok()?;
     let actual=guest_ray_receiver(world,&scene,scope,stamp,a)?;
     if actual.object.is_some()!=object||actual.point.distance(point)>0.002||actual.normal.dot(normal)<0.9995{return None;}
+    let ground_light=(!object&&changed).then_some(GroundLightRead{stamp,point:actual.point,normal:actual.normal});
     let witness=if object&&changed{object_impact(world,stamp,actual,point,normal)}else{None};
-    Some(Terminal{point,normal,changed,is_object:object,object:witness})
+    Some(Terminal{point,normal,changed,is_object:object,object:witness,ground_light})
 }
 fn ingest_guest(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>,fx:&mut NativeConfiguredFx,
     guest:GuestRead,stamp:ReceivingSceneStamp,now:f64,mounted:MountedToolRead,visible:bool,audible:bool,object_budget:&mut usize){
@@ -339,7 +349,8 @@ fn ingest_guest(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sc
                 if !terminal.is_object||flight.object_launch_verified&&terminal.object.is_some(){
                     if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
                     fx.impacts.push_back(Impact{action:flight.action,point:terminal.point,normal:terminal.normal,changed:terminal.changed,
-                        at:observed,guest_scene:Some(stamp),object:terminal.object});
+                        at:observed,guest_scene:Some(stamp),object:terminal.object,ground_light:terminal.ground_light,
+                        light_launch_verified:flight.object_launch_verified,light_fresh:terminal.changed});
                 }
                 if audible&&voices<4{fx.cue(world,impact_cue(n),if terminal.changed{0.12}else{0.08});voices+=1;}
             }
@@ -392,6 +403,7 @@ fn consume_swimming(fx:&mut NativeConfiguredFx,world:&mut World,r:&Read){
 }
 fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     world.resource_scope(|world,mut fx:Mut<NativeConfiguredFx>|{
+        fx.light=None;
         let Some(r)=fx.read.take().filter(|_|fx.active) else{fx.drop_views(world);return;};
         let scope=r.guest.as_ref().map(|g|g.scope);
         if fx.world!=Some(r.world)||fx.guest_scope!=scope{fx.fresh(world,true);fx.world=Some(r.world);fx.guest_scope=scope;}
@@ -476,7 +488,8 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
                             }else{None};
                             if !is_object||object.is_some(){
                                 if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
-                                fx.impacts.push_back(Impact{action:a,point,normal,changed,at:observed,guest_scene:None,object});
+                                fx.impacts.push_back(Impact{action:a,point,normal,changed,at:observed,guest_scene:None,object,ground_light:None,
+                                    light_launch_verified:flight.object_launch_verified,light_fresh:changed});
                             }
                         }
                     }
@@ -511,6 +524,7 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
         let mut impacts=Vec::new();let mut pair=[None;MAX_OBJECT_PAINTS];let mut object_count=0usize;
         for i in &mut fx.impacts{
             let age=now-i.at;let alpha=(1.-age/IMPACT_S).clamp(0.,1.) as f32;
+            let light_fresh=std::mem::take(&mut i.light_fresh); // consume even if hidden, budgeted or not drawn
             let mut slot=None;let mut point=i.point;let mut normal=i.normal;let mut tail=PAINT_TAIL_M;
             if let Some(mut o)=i.object{
                 let fresh=std::mem::take(&mut o.fresh);i.object=Some(o);
@@ -543,16 +557,26 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
                 pair[slot]=Some(RemotePaintVolume{center:(s.start+s.end)*0.5,radius:s.start.distance(s.end)*0.5+s.width*3.4,ground:None,object:Some(o.proof)});
                 object_count+=1;
             }
-            impacts.push((s,n,if i.changed{alpha}else{0.},slot));
+            let light=(i.changed&&i.light_launch_verified).then_some(ContactLightCandidate{action:i.action,point,normal,fresh:light_fresh,
+                object:i.object.map(|o|o.proof),ground:i.ground_light});
+            impacts.push((s,n,if i.changed{alpha}else{0.},slot,light));
         }
         let verified=if object_count>0{
             object_stamp.zip(r.selected).map_or([false;MAX_OBJECT_PAINTS],|(stamp,index)|native_visuals::prove_local_configured_objects(world,
                 LocalConfiguredPaintScope{world:r.world,source:stamp.source,marks:stamp.marks,frame:stamp.frame,index,guest:scope.map(|s|(s.binding,s.equipped))},pair))
         }else{[false;MAX_OBJECT_PAINTS]};
+        let light_view={let mut cameras=world.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
+            cameras.single(world).ok().filter(|(c,_)|c.is_active).and_then(|(_,t)|{
+                let p=t.translation();let f=t.affine().transform_vector3(Vec3::NEG_Z).try_normalize()?;
+                p.is_finite().then_some((p,f))})};
         let Some(mut pool)=world.get_resource_mut::<SharedToolEffects>()else{return;};
-        for(s,n,flash,slot)in impacts{
+        let mut light_contact:Option<ContactLightCandidate>=None;
+        let mut light_source:Option<(ConfiguredVisualAction,EffectLightSource)>=None;
+        for(s,n,flash,slot,light)in impacts{
             if slot.is_some_and(|i|!verified[i]){continue;}
+            let drawable=pool.guaranteed_visible_next()&&light_view.is_some_and(|(p,f)|(s.start-p).dot(f)>0.||(s.end-p).dot(f)>0.);
             if !pool.submit_impact(s,n,flash){break;}
+            if drawable{if let Some(c)=light.filter(|c|light_contact.is_none_or(|old|(c.fresh,c.action.serial)>(old.fresh,old.action.serial))){light_contact=Some(c);}}
         }
         for flight in fx.flights.values() {
             let a=flight.action;if now>=a.due_owner_s{continue;}
@@ -564,8 +588,43 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
             if head<=outlet{continue;}
             let tail=(head-PAINT_TAIL_M).max(outlet);
             if let Some(s)=stroke(a,a.origin_body+axis*tail,a.origin_body+axis*head,frame,age,1.){
+                let drawable=pool.guaranteed_visible_next()&&light_view.is_some_and(|(p,f)|(s.start-p).dot(f)>0.||(s.end-p).dot(f)>0.);
                 if !pool.submit(s){break;}
+                if drawable&&flight.object_launch_verified&&light_source.is_none_or(|(old,_)|a.serial>old.serial){
+                    // The exact actually submitted flight head (not a new
+                    // elapsed clock, nozzle or extrapolated future point).
+                    light_source=Some((a,EffectLightSource{point_body:frame.local_to_body(s.end.as_dvec3()),emission:s.opacity}));
+                }
             }
         }
+        drop(pool);
+        let Some((stamp,index))=object_stamp.zip(r.selected)else{return;};
+        // At most one real receiving-light candidate. Guest current terminal
+        // uses its original same-frame first ray; an older/local ground
+        // candidate is freshly re-read once. Existing object paint already
+        // carries the actual current strict geometry witness.
+        let contact=light_contact.and_then(|c|{
+            let (point,normal,receiver)=if let Some(object)=c.object{(c.point,c.normal,EffectLightReceiver::Object(object))}
+                else if let Some(g)=c.ground.filter(|g|c.fresh&&g.stamp==stamp){(g.point,g.normal,EffectLightReceiver::Ground)}
+                else{
+                    let scene=contacts.get(world).ok()?;
+                    let hit=match scope{Some(scope)=>guest_ray_receiver(world,&scene,scope,stamp,c.action)?,None=>local_ray_receiver(world,&scene,stamp,c.action)?};
+                    if hit.object.is_some()||hit.point.distance(c.point)>0.002||hit.normal.dot(c.normal)<0.9995{return None;}
+                    (hit.point,hit.normal,EffectLightReceiver::Ground)
+                };
+            Some((c.action,EffectContactRead{actual:EffectLightContact{point_body:point,normal_body:normal,serial:c.action.serial,fresh:c.fresh},receiver}))
+        });
+        // Current configured Guest flight already passed its existing path
+        // recheck. For local, verify just the selected painted light-source
+        // path against the same real current geometry once (no heat call).
+        let source=light_source.filter(|(a,_)|scope.is_some()||contacts.get(world).ok().and_then(|scene|local_ray_receiver(world,&scene,stamp,*a))
+            .is_some_and(|hit|hit.point.distance(a.end_body)<=0.002));
+        let Some(action)=contact.map(|(a,_)|a).or(source.map(|(a,_)|a))else{return;};
+        let Some(n)=row(index)else{return;};
+        if action.tool_index!=index{return;}
+        fx.light=Some(EffectLightRequest{owner:HeatOwner{actor:1,mount:action.mount_generation},tool:IDS[n],
+            scope:EffectLightScope::LocalConfigured(LocalConfiguredPaintScope{world:r.world,source:stamp.source,marks:stamp.marks,frame:stamp.frame,index,guest:scope.map(|s|(s.binding,s.equipped))}),
+            source:source.filter(|(a,_)|a.mount_generation==action.mount_generation).map(|(_,s)|s),
+            contact:contact.map(|(_,c)|c)});
     });
 }

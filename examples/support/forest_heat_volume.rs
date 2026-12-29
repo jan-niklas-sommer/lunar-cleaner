@@ -3,7 +3,7 @@
 use super::*;
 use bevy::{asset::AssetId,camera::primitives::{Aabb,MeshAabb},math::Affine3A,
     mesh::{PrimitiveTopology,VertexAttributeValues}};
-use global_heat_lighting::required_open_radius;
+use global_heat_lighting::{required_open_radius,EffectLightSource,EffectLightContact,HeatObservation,HeatOwner};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
 use preview_scene_contact::TreeSurface;
 use global_object_frost::{ActiveObjectGeometry,ObjectFrostContact,ObjectSurface,VegetationFrostAttachment};
@@ -84,6 +84,45 @@ pub(crate) struct LocalConfiguredPaintScope{
 pub(crate) struct LocalDirectPaintScope{
     pub role:SessionRole,pub world:Option<replica::WorldIdentity>,pub source:u64,pub marks:global_object_frost::ObjectPresentationStamp,
     pub frame:LocalFrame,pub index:usize,pub guest:Option<(transport::SessionBinding,Option<transport::GuestEquipment>)>,
+}
+/// Actual remote selected actor namespace; never cast V13 Host equipment
+/// into the negotiated Guest equipment lane.
+#[derive(Clone,Copy)]
+pub(crate) enum RemoteLightActor{Guest(transport::GuestEquipment),Host{host_session:u64,equipped:transport::RemoteHostToolEquipment}}
+#[derive(Clone,Copy)]
+pub(crate) struct RemoteLightScope{
+    pub binding:transport::SessionBinding,pub actor:RemoteLightActor,pub source:u64,pub marks:global_object_frost::ObjectPresentationStamp,
+    pub frame:LocalFrame,pub primary_tip:Vec3,
+}
+#[derive(Clone,Copy)]
+pub(crate) enum EffectLightScope{LocalConfigured(LocalConfiguredPaintScope),Remote(RemoteLightScope)}
+#[derive(Clone,Copy)]
+pub(crate) enum EffectLightReceiver{Ground,Object(ObjectPaintReceiver)}
+#[derive(Clone,Copy)]
+pub(crate) struct EffectContactRead{pub actual:EffectLightContact,pub receiver:EffectLightReceiver}
+/// One genuine submitted visible source/positive receiver candidate for one
+/// selected actor, consumed once by the native shared light owner. These
+/// fields are not permissions: actual current separate art-radius proofs
+/// below must succeed before a core HeatObservation can be produced.
+#[derive(Clone,Copy)]
+pub(crate) struct EffectLightRequest{
+    pub owner:HeatOwner,pub tool:&'static str,pub scope:EffectLightScope,
+    pub source:Option<EffectLightSource>,pub contact:Option<EffectContactRead>,
+}
+/// Noncloneable current original-mount proof acquired while NativeVisualSession
+/// is still installed. Consume immediately in its exclusive cache scope;
+/// the actual scope/scene/source/marks are checked again there without
+/// looking for the deliberately scoped-out NativeVisualSession resource.
+pub(crate) struct VerifiedEffectLightRequest(EffectLightRequest);
+impl EffectLightRequest{
+    pub(crate) fn verify_original_scope(self,world:&World)->Option<VerifiedEffectLightRequest>{
+        let original=match self.scope{
+            EffectLightScope::LocalConfigured(s)=>world.get_resource::<MountedToolRead>().is_some_and(|m|m.id==Some(self.tool)&&m.frame==Some(s.frame))
+                &&global_tool_presentation::actual_mounted_root(world,self.tool).is_some(),
+            EffectLightScope::Remote(s)=>remote_effect_original_current(world,s),
+        };
+        original.then_some(VerifiedEffectLightRequest(self))
+    }
 }
 #[derive(Default,Clone,Copy)]
 pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
@@ -271,6 +310,56 @@ impl HeatVolumeProbe {
         }));
         self.prove_paint_spheres(world,scope.frame,spheres)
     }
+    /// Current independently sized art light volumes for one selected
+    /// actually presented effect. Do not copy the paint radius or use an
+    /// old contact. Same solid/terrain/cache/strict object proof as before.
+    pub(super) fn prove_effect_light(&mut self,world:&mut World,generation:u64,verified:VerifiedEffectLightRequest)->Option<HeatObservation>{
+        let req=verified.0;
+        if generation==0||req.owner.mount==0{return None;}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let(frame,index,actor)=match req.scope{
+            EffectLightScope::LocalConfigured(s)=>(s.frame,s.index,1),
+            EffectLightScope::Remote(s)=>(s.frame,match s.actor{RemoteLightActor::Guest(e)=>usize::from(e.index),RemoteLightActor::Host{equipped,..}=>usize::from(equipped.index)},2),
+        };
+        if req.owner.actor!=actor||transport::EQUIPMENT_IDS.get(index).copied()!=Some(req.tool){return None;}
+        let art=required_open_radius(req.tool)?;
+        let current=|sphere:Sphere|match req.scope{
+            EffectLightScope::LocalConfigured(s)=>local_configured_scene_current(world,s,sphere),
+            EffectLightScope::Remote(s)=>remote_effect_scene_current(world,s,sphere),
+        };
+        // Actual dry ground under the current visible source may establish
+        // only its existing conservative terrain-receiver half space, just
+        // as a local mount lamp. No decorative plane or source fabricated.
+        let source=req.source.zip(art.source_radius_m).and_then(|(read,radius)|{
+            if !read.point_body.is_finite()||!read.emission.is_finite()||!(0. ..=1.).contains(&read.emission){return None;}
+            let play=world.get_resource::<NativeSessionPlay>()?;let view=world.get_resource::<WorldView>()?;
+            let dir=read.point_body.try_normalize()?;let ground=view.terrain.sample(dir)?;
+            if ground.water!=terrain::WaterKind::Dry{return None;}
+            let snow=f64::from(play.bridge.surface()?.frost_at(dir)?)/255.*SNOW_M;
+            let plane=frame.body_to_local(dir*(ground.ground_radius_m+snow)).as_vec3();
+            let s=Sphere::new(frame.body_to_local(read.point_body).as_vec3(),radius,plane,frame.vector_to_local(ground.normal).as_vec3())?;
+            current(s).then_some(s)
+        });
+        let contact=req.contact.and_then(|read|{
+            let c=read.actual;if !c.point_body.is_finite()||c.serial==0{return None;}
+            let n=c.normal_body.try_normalize()?;
+            let point=frame.body_to_local(c.point_body).as_vec3();let normal=frame.vector_to_local(n).as_vec3().try_normalize()?;
+            let center=frame.body_to_local(c.point_body+n*art.contact_offset_m).as_vec3();
+            let s=match read.receiver{
+                EffectLightReceiver::Ground=>Sphere::new(center,art.contact_radius_m,point,normal)?,
+                EffectLightReceiver::Object(object)=>{
+                    if !object.current(world,frame){return None;}
+                    let object=object.for_stroke_plane(point,normal)?;
+                    if (center-point).dot(normal)<=RECEIVER_TOL_M{return None;}
+                    Sphere{center,radius:art.contact_radius_m+BOUND_MARGIN_M,receiver:None,object:Some(object)}
+                },
+            };
+            current(s).then_some(s)
+        });
+        let open=self.prove_paint_spheres(world,frame,[source,contact]);
+        HeatObservation::from_visible_effect(req.owner,generation,frame,req.tool,
+            req.source.filter(|_|open[0]),req.contact.filter(|_|open[1]).map(|c|c.actual))
+    }
     fn prove_paint_spheres(&mut self,world:&mut World,frame:LocalFrame,spheres:[Option<Sphere>;2])->[bool;2]{
         let mut open=solid_clearance(world,spheres);
         let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
@@ -404,6 +493,37 @@ fn remote_scene_current(world:&World,frame:LocalFrame,s:Sphere,held_tools:bool)-
         ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)||frost.frost_at(dir).is_none(){return false;}
     let reach=f64::from(s.center.length()+s.radius)+16.;
     reach.is_finite()&&bridge.local_ready_current(world,p.dir,frame,reach)
+}
+fn remote_effect_actor_current(world:&World,scope:RemoteLightScope)->bool{
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    if play.bridge.source_sequence()!=Some(scope.source)||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=Some(scope.marks)
+        ||play.object_stamp!=Some(scope.marks)||play.bridge.network_world()!=Some(scope.binding.world)
+        ||play.bridge.guest_session()!=Some(scope.binding.session)||scope.binding.peer!=preview_coop::GUEST_PEER{return false;}
+    match(scope.actor,play.bridge.role()){
+        (RemoteLightActor::Guest(eq),SessionRole::Host)=>play.bridge.host_guest_equipment(scope.binding)==Some(eq)
+            &&play.bridge.economy().is_some_and(|e|e.is_owned(usize::from(eq.index))&&e.tools().get(usize::from(eq.index)).is_some_and(|t|t.supported)),
+        (RemoteLightActor::Host{host_session,equipped},SessionRole::Guest)=>play.bridge.remote_host_tool_stamp().is_some_and(|(binding,stamp)|
+            binding==scope.binding&&stamp.host_session==host_session&&stamp.equipment()==Some(equipped)
+                &&play.controls.remote_host_display_tool(&play.bridge,binding,stamp).is_some()),
+        _=>false,
+    }
+}
+fn remote_effect_original_current(world:&World,scope:RemoteLightScope)->bool{
+    if !remote_effect_actor_current(world,scope){return false;}
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let held=match(scope.actor,play.bridge.role()){
+        (RemoteLightActor::Guest(eq),SessionRole::Host) if play.bridge.host_guest_equipment(scope.binding)==Some(eq)=>
+            remote_player::original_tool_outlets(world,scope.binding,eq),
+        (RemoteLightActor::Host{host_session,equipped},SessionRole::Guest) if play.bridge.remote_host_tool_stamp().is_some_and(|(binding,stamp)|
+            binding==scope.binding&&stamp.host_session==host_session&&stamp.equipment()==Some(equipped)
+                &&play.controls.remote_host_display_tool(&play.bridge,binding,stamp).is_some())=>
+            remote_player::original_remote_host_tool_outlets(world,scope.binding,host_session,equipped),
+        _=>None,
+    };
+    held.is_some_and(|h|h.frame==scope.frame&&h.outlets[0].is_some_and(|o|o.point==scope.primary_tip))
+}
+fn remote_effect_scene_current(world:&World,scope:RemoteLightScope,s:Sphere)->bool{
+    remote_effect_actor_current(world,scope)&&remote_tool_scene_current(world,scope.frame,s)
 }
 fn local_configured_scene_current(world:&World,scope:LocalConfiguredPaintScope,s:Sphere)->bool{
     let Some(p)=world.get_resource::<Pilot>()else{return false;};

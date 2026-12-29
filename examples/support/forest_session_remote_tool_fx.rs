@@ -5,8 +5,9 @@ use super::*;
 use bevy::audio::{AudioSink,AudioSinkPlayback,GlobalVolume,Volume};
 use bevy::ecs::system::SystemState;
 use global_tool_presentation::{SharedToolEffects,SharedToolStroke};
-use heat_volume::{ObjectPaintReceiver,RemotePaintVolume};
-use global_object_frost::ObjectFrostSite;
+use heat_volume::{ObjectPaintReceiver,RemotePaintVolume,EffectLightRequest,EffectLightScope,EffectContactRead,EffectLightReceiver,RemoteLightScope,RemoteLightActor};
+use global_heat_lighting::{EffectLightSource,EffectLightContact,HeatOwner};
+use global_object_frost::{ObjectFrostSite,ObjectPresentationStamp};
 use preview_coop::{GuestEvent,HostEvent};
 use remote_player::OriginalHeldToolOutlets;
 use transport::{ActionContact,ActionRay,ConfiguredLaunchId,ConfiguredLifecyclePhase,
@@ -74,9 +75,9 @@ struct Lifecycle{scope:Scope,launch:Launch,owner_now_s:f64,phase:ConfiguredLifec
 struct Flight{launch:Launch,origin:DVec3,end:DVec3,start:f64,due:f64,along:f64}
 #[derive(Clone,Copy)]
 struct Receiver{point:DVec3,normal:DVec3,ground:bool,changed:bool,source:u64,revision:Option<u64>,
-    object:Option<(ObjectPaintReceiver,ObjectFrostSite)>}
+    object:Option<(ObjectPaintReceiver,ObjectFrostSite)>,live_ground:Option<(DVec3,DVec3)>}
 #[derive(Clone,Copy)]
-struct Impact{flight:Flight,receiver:Receiver,at:f64}
+struct Impact{flight:Flight,receiver:Receiver,at:f64,light_fresh:bool}
 #[derive(Clone,Copy)]
 struct Voice{entity:Entity,until:Instant,looping:bool,gain:f32,at:DVec3}
 #[derive(Resource,Default)]
@@ -84,16 +85,26 @@ struct RemoteToolFx{
     scope:Option<Scope>,direct_source:u64,direct_command:u64,configured_serial:u64,
     observed:bool,ready:bool,reset:bool,direct:Option<Direct>,now:Option<f64>,pending:VecDeque<Lifecycle>,
     flights:BTreeMap<u64,Flight>,impacts:VecDeque<Impact>,action:Option<Voice>,accent:Option<Voice>,
+    light_mount:u64,light:Option<EffectLightRequest>,
 }
 impl RemoteToolFx{
     fn stop(w:&mut World,slot:&mut Option<Voice>){if let Some(v)=slot.take(){if let Ok(e)=w.get_entity_mut(v.entity){e.despawn();}}}
     fn silence(&mut self,w:&mut World){Self::stop(w,&mut self.action);Self::stop(w,&mut self.accent);}
-    fn drop_views(&mut self,w:&mut World){self.direct=None;self.pending.clear();self.flights.clear();self.impacts.clear();self.silence(w);}
-    fn fresh_scope(&mut self,w:&mut World,next:Option<Scope>){self.drop_views(w);*self=Self{scope:next,..default()};}
+    fn drop_views(&mut self,w:&mut World){self.direct=None;self.pending.clear();self.flights.clear();self.impacts.clear();self.light=None;self.silence(w);}
+    fn fresh_scope(&mut self,w:&mut World,next:Option<Scope>){
+        // Actual binding/equipment/actor replacement gets a new ephemeral
+        // presentation mount lifetime. Never let numerically repeated
+        // Guest/Host equipment generations inherit a prior actor's warmth.
+        let light_mount=self.light_mount.saturating_add(1);
+        self.drop_views(w);*self=Self{scope:next,light_mount,..default()};
+    }
 }
 pub(super) fn install(app:&mut App){app.init_resource::<RemoteToolFx>();}
 pub(super) fn clear(w:&mut World){if w.contains_resource::<RemoteToolFx>(){w.resource_scope(|w,mut s:Mut<RemoteToolFx>|s.fresh_scope(w,None));}}
-pub(super) fn begin_frame(w:&mut World){if let Some(mut s)=w.get_resource_mut::<RemoteToolFx>(){s.observed=false;s.ready=false;}}
+pub(super) fn begin_frame(w:&mut World){if let Some(mut s)=w.get_resource_mut::<RemoteToolFx>(){s.observed=false;s.ready=false;s.light=None;}}
+/// The same actual remote paint owner exposes at most one current candidate
+/// once, for the existing native E253 owner (not a second light pool).
+pub(super) fn take_effect_light(w:&mut World)->Option<EffectLightRequest>{w.get_resource_mut::<RemoteToolFx>()?.light.take()}
 pub(super) fn suspend_frame(w:&mut World){if let Some(mut s)=w.get_resource_mut::<RemoteToolFx>(){s.ready=false;}}
 fn record_direct(s:&mut RemoteToolFx,scope:Scope,command:u64,source:u64,ray:ActionRay,contact:ActionContact,frontier:u64){
     if command<=s.direct_command||source<=s.direct_source||source>frontier{return;}
@@ -176,11 +187,13 @@ pub(super) fn wants_late(w:&World)->bool{
     w.get_resource::<RemoteToolFx>().is_some_and(|s|s.observed&&s.ready&&s.scope.is_some()
         &&(s.direct.is_some()||!s.pending.is_empty()||!s.flights.is_empty()||!s.impacts.is_empty()))
 }
-struct Current{scope:Scope,source:u64,revision:u64,held:OriginalHeldToolOutlets,tool:preview_economy::ForestTool,listener:Vec3,master:f32,pilot:DVec3,host_configured_now:Option<f64>}
+struct Current{scope:Scope,source:u64,revision:u64,marks:ObjectPresentationStamp,held:OriginalHeldToolOutlets,tool:preview_economy::ForestTool,listener:Vec3,look:Vec3,master:f32,pilot:DVec3,host_configured_now:Option<f64>}
 fn current(w:&mut World,expected:Scope)->Option<Current>{
     let focused={let mut windows=w.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(w).ok().is_some_and(|x|x.focused)};
-    let listener={let mut cameras=w.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
-        cameras.single(w).ok().filter(|(c,_)|c.is_active).map(|(_,t)|t.translation()).filter(|p|p.is_finite())?};
+    let(listener,look)={let mut cameras=w.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
+        let(_,t)=cameras.single(w).ok().filter(|(c,_)|c.is_active)?;
+        let p=t.translation();let f=t.affine().transform_vector3(Vec3::NEG_Z).try_normalize()?;
+        if !p.is_finite(){return None;}(p,f)};
     if !focused{return None;}
     let play=w.get_resource::<NativeSessionPlay>()?;let p=w.get_resource::<Pilot>()?;let view=w.get_resource::<WorldView>()?;let stream=w.get_resource::<GlobalStreamRender>()?;
     let mark=play.bridge.confirmed_object_read()?.presentation_stamp()?;
@@ -204,7 +217,7 @@ fn current(w:&mut World,expected:Scope)->Option<Current>{
         f64::from(point.length())+16.){return None;}
     if tool.id!=held.id||!tool.pulse_s.is_finite()||tool.pulse_s<=0.||!tool.reach_m.is_finite()||tool.reach_m<=0.{return None;}
     let master=w.get_resource::<GlobalVolume>().map_or(1.,|v|v.volume.to_linear());
-    Some(Current{scope:expected,source:play.bridge.source_sequence()?,revision:mark.revision,held,tool,listener,master,pilot:p.dir,host_configured_now})
+    Some(Current{scope:expected,source:play.bridge.source_sequence()?,revision:mark.revision,marks:mark,held,tool,listener,look,master,pilot:p.dir,host_configured_now})
 }
 fn ray_pose(c:&Current,origin:DVec3,forward:DVec3)->bool{
     let camera=global_coop_adapter::body_pose_camera(&c.held.body);
@@ -233,13 +246,18 @@ fn receiver(w:&World,queries:&mut SystemState<SceneContactQuery>,budget:&mut usi
     };
     let n=normal.try_normalize()?;
     if point.distance(expected)>0.002{return None;}
-    Some(Receiver{point,normal:n,ground,changed:false,source:c.source,revision:(!ground).then_some(c.revision),object})
+    Some(Receiver{point,normal:n,ground,changed:false,source:c.source,revision:(!ground).then_some(c.revision),object,
+        live_ground:ground.then_some((point,n))})
 }
 fn same_receiver(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,origin:DVec3,forward:DVec3,height:f64,actual:Receiver)->Option<Receiver>{
     if actual.source!=c.source||actual.revision.is_some_and(|r|r!=c.revision){return None;}
     let mut now=receiver(w,q,budget,c,origin,forward,height,actual.point)?;
     if now.ground!=actual.ground||now.normal.dot(actual.normal)<0.9995{return None;}
-    if actual.ground{return Some(actual);} // unchanged ground receiver semantics
+    if actual.ground{
+        // Keep the accepted old paint endpoint behavior, but the light must
+        // use the actual currently revalidated receiving plane itself.
+        return Some(Receiver{live_ground:now.live_ground,..actual});
+    }
     let(current,site)=now.object?;
     if let Some((before,stable))=actual.object{
         if !current.same_geometry(before)||site.id!=stable.id||site.surface!=stable.surface
@@ -257,7 +275,7 @@ fn direct_receiver(c:&Current,d:Direct)->Option<Receiver>{
     };
     let point=DVec3::from_array(point);let normal=DVec3::from_array(normal).try_normalize()?;
     (point.is_finite()&&d.source==c.source&&revision.is_none_or(|r|r==c.revision))
-        .then_some(Receiver{point,normal,ground,changed,source:c.source,revision,object:None})
+        .then_some(Receiver{point,normal,ground,changed,source:c.source,revision,object:None,live_ground:None})
 }
 fn terminal_receiver(c:&Current,e:Lifecycle)->Option<Receiver>{
     let (source,point,n,ground,changed,revision)=match e.phase{
@@ -266,7 +284,7 @@ fn terminal_receiver(c:&Current,e:Lifecycle)->Option<Receiver>{
         _=>return None,
     };
     let point=DVec3::from_array(point);let normal=DVec3::from_array(n?).try_normalize()?;
-    (source==c.source&&revision.is_none_or(|r|r==c.revision)&&point.is_finite()).then_some(Receiver{point,normal,ground,changed,source,revision,object:None})
+    (source==c.source&&revision.is_none_or(|r|r==c.revision)&&point.is_finite()).then_some(Receiver{point,normal,ground,changed,source,revision,object:None,live_ground:None})
 }
 fn to_body(c:&Current,p:Vec3)->DVec3{c.held.frame.local_to_body(p.as_dvec3())}
 fn to_local(c:&Current,p:DVec3)->Vec3{c.held.frame.body_to_local(p).as_vec3()}
@@ -319,7 +337,13 @@ fn configured_cue(w:&mut World,s:&mut RemoteToolFx,c:&Current,at:DVec3,impact:bo
     }
 }
 #[derive(Clone,Copy)]
-struct Paint{stroke:SharedToolStroke,contact:Option<(Vec3,f32)>,volume:RemotePaintVolume}
+struct Paint{stroke:SharedToolStroke,contact:Option<(Vec3,f32)>,volume:RemotePaintVolume,light_source:Option<EffectLightSource>,light_contact:Option<EffectContactRead>}
+fn light_contact(receiver:Receiver,serial:u64,fresh:bool)->Option<EffectContactRead>{
+    if !receiver.changed||serial==0{return None;}
+    let (point,normal,kind)=if receiver.ground{let(p,n)=receiver.live_ground?;(p,n,EffectLightReceiver::Ground)}
+        else{let(proof,_)=receiver.object?;(receiver.point,receiver.normal,EffectLightReceiver::Object(proof))};
+    Some(EffectContactRead{actual:EffectLightContact{point_body:point,normal_body:normal,serial,fresh},receiver:kind})
+}
 fn paint(c:&Current,start:Vec3,end:Vec3,width:f32,phase:f32,opacity:f32,receiver:Option<Receiver>,flash:bool)->Option<Paint>{
     let len=start.distance(end);if !start.is_finite()||!end.is_finite()||!len.is_finite()||len<=0.015
         ||!width.is_finite()||width<=0.||!phase.is_finite()||!opacity.is_finite()||opacity<=0.{return None;}
@@ -338,7 +362,7 @@ fn paint(c:&Current,start:Vec3,end:Vec3,width:f32,phase:f32,opacity:f32,receiver
     }
     let volume=RemotePaintVolume{center:(start+end)*0.5,radius,ground:receiver.filter(|r|r.ground).zip(normal).map(|(r,n)|(to_local(c,r.point),n)),object};
     let contact=receiver.zip(normal).map(|(r,n)|(n,if flash&&r.changed{opacity}else{0.}));
-    Some(Paint{stroke:SharedToolStroke{id:c.held.id,start,end,width,phase,opacity},contact,volume})
+    Some(Paint{stroke:SharedToolStroke{id:c.held.id,start,end,width,phase,opacity},contact,volume,light_source:None,light_contact:None})
 }
 fn neutral(c:&Current,point:Vec3,forward:Vec3,phase:f32,alpha:f32)->Option<Paint>{
     let i=c.scope.index();
@@ -353,7 +377,7 @@ fn direct_width(c:&Current,length:f32)->f32{
     let k=match c.scope.actor.index(){1=>0.085,2=>0.053,3=>0.047,4=>0.056,5=>0.068,6=>0.045,7=>0.070,8=>0.079,_=>0.061};
     (2.*(length*k).min(c.tool.width_m.map_or(0.16,|w|w*0.46))).clamp(0.02,0.34)
 }
-fn direct_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,d:Direct,hit:Option<Receiver>,tail:f32)->Vec<Paint>{
+fn direct_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,d:Direct,hit:Option<Receiver>,tail:f32,light_fresh:bool)->Vec<Paint>{
     let age=d.seen.elapsed().as_secs_f32();let alpha=(1.-(age/tail).powi(3)).clamp(0.,1.);
     let mut out=Vec::new();let i=c.scope.actor.index();
     for (n,o) in c.held.outlets.into_iter().enumerate(){let Some(o)=o else{continue;};let phase=age+n as f32*0.19;
@@ -367,9 +391,12 @@ fn direct_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize
             let start=o.point+dir*0.012;let origin=to_body(c,start);let f=(hit.point-origin).try_normalize()?;
             let verified=same_receiver(w,q,budget,c,origin,f,0.,hit)?;
             let end=to_local(c,verified.point);
-            paint(c,start,end,direct_width(c,start.distance(end)),phase,alpha,Some(verified),n==0)
+            let mut p=paint(c,start,end,direct_width(c,start.distance(end)),phase,alpha,Some(verified),n==0)?;
+            if n==0{p.light_contact=light_contact(verified,d.source,light_fresh);}Some(p)
         })();
-        if let Some(p)=grounded_stroke.or_else(||neutral(c,o.point,o.forward,phase,alpha)){out.push(p);}
+        if let Some(mut p)=grounded_stroke.or_else(||neutral(c,o.point,o.forward,phase,alpha)){
+            p.light_source=Some(EffectLightSource{point_body:to_body(c,o.point),emission:alpha});out.push(p);
+        }
     }
     out
 }
@@ -386,8 +413,9 @@ fn current_direct(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&mut
         if s.action.is_some_and(|v|v.looping){RemoteToolFx::stop(w,&mut s.action);}return Vec::new();
     }
     let hit=direct_receiver(c,d).and_then(|r|same_receiver(w,q,budget,c,origin,forward,eye_height(c)?,r));
+    let light_fresh=d.fresh;
     if d.fresh{d.fresh=false;direct_audio(w,s,c,hit,tail);}
-    let paint=direct_paint(w,q,budget,c,d,hit,tail);s.direct=Some(d);paint
+    let paint=direct_paint(w,q,budget,c,d,hit,tail,light_fresh);s.direct=Some(d);paint
 }
 fn start_flight(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,c:&Current,e:Lifecycle,origin:DVec3,end:DVec3,due:f64)->Option<Flight>{
     let path=end-origin;let axis=path.try_normalize()?;let len=path.length();
@@ -429,7 +457,7 @@ fn ingest_configured(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&
                 if e.owner_now_s<f.due{continue;}
                 let Some(r)=terminal_receiver(c,e).and_then(|r|same_receiver(w,q,budget,c,f.origin,(f.end-f.origin).try_normalize()?,0.,r))else{continue;};
                 if !impact_cued{configured_cue(w,s,c,r.point,true,r.changed);impact_cued=true;}
-                if r.ground||r.changed&&r.object.is_some(){if s.impacts.len()>=MAX_IMPACTS{s.impacts.pop_front();}s.impacts.push_back(Impact{flight:f,receiver:r,at:e.owner_now_s});}
+                if r.ground||r.changed&&r.object.is_some(){if s.impacts.len()>=MAX_IMPACTS{s.impacts.pop_front();}s.impacts.push_back(Impact{flight:f,receiver:r,at:e.owner_now_s,light_fresh:r.changed});}
             }
         }
     }
@@ -437,13 +465,17 @@ fn ingest_configured(w:&mut World,q:&mut SystemState<SceneContactQuery>,budget:&
 fn configured_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut usize,s:&mut RemoteToolFx,c:&Current,now:f64)->Vec<Paint>{
     s.flights.retain(|_,f|now-f.due<=FLIGHT_EXPIRY_S);s.impacts.retain(|i|now>=i.at&&now-i.at<IMPACT_S&&i.receiver.source==c.source);
     let mut out=Vec::new();
-    for i in s.impacts.iter().rev(){
+    for i in s.impacts.iter_mut().rev(){
+        let light_fresh=std::mem::take(&mut i.light_fresh); // never replay an unpainted terminal
+        if out.len()>=2{continue;}
         let axis=(i.flight.end-i.flight.origin).normalize_or_zero();
         let Some(hit)=same_receiver(w,q,budget,c,i.flight.origin,axis,0.,i.receiver)else{continue;};
         let age=now-i.at;let alpha=(1.-age/IMPACT_S).clamp(0.,1.) as f32;let start=hit.point-axis*0.38;
-        if let Some(p)=paint(c,to_local(c,start),to_local(c,hit.point),0.18,age as f32,alpha,Some(hit),true){out.push(p);}
-        if out.len()>=2{return out;}
+        if let Some(mut p)=paint(c,to_local(c,start),to_local(c,hit.point),0.18,age as f32,alpha,Some(hit),true){
+            p.light_contact=light_contact(hit,i.flight.launch.serial(),light_fresh);out.push(p);
+        }
     }
+    if out.len()>=2{return out;}
     for f in s.flights.values().rev(){
         if now<f.start||now>=f.due{continue;}
         let path=f.end-f.origin;let len=path.length();let axis=path/len;
@@ -452,7 +484,9 @@ fn configured_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut u
         if head<=f.along{continue;}let tail=(head-MAX_FLIGHT_TAIL_M).max(f.along);
         // Same original sculpt and canonical travel path. A bounded neutral
         // current optical corridor (no invented receiving plane) gates paint.
-        if let Some(p)=paint(c,to_local(c,f.origin+axis*tail),to_local(c,f.origin+axis*head),0.22,(now-f.start) as f32,1.,None,false){out.push(p);}
+        if let Some(mut p)=paint(c,to_local(c,f.origin+axis*tail),to_local(c,f.origin+axis*head),0.22,(now-f.start) as f32,1.,None,false){
+            p.light_source=Some(EffectLightSource{point_body:to_body(c,p.stroke.end),emission:p.stroke.opacity});out.push(p);
+        }
         if out.len()>=2{break;}
     }
     out
@@ -464,6 +498,7 @@ fn configured_paint(w:&World,q:&mut SystemState<SceneContactQuery>,budget:&mut u
 pub(super) fn present_late(w:&mut World,q:&mut SystemState<SceneContactQuery>,mut open:impl FnMut(&mut World,LocalFrame,[Option<RemotePaintVolume>;2])->[bool;2]){
     if !w.contains_resource::<RemoteToolFx>(){return;}
     w.resource_scope(|w,mut s:Mut<RemoteToolFx>|{
+        s.light=None;
         if !s.observed||!s.ready{s.drop_views(w);return;}
         let Some(sc)=s.scope else{s.drop_views(w);return;};let Some(c)=current(w,sc)else{s.drop_views(w);return;};
         if s.reset{s.reset=false;s.flights.clear();s.impacts.clear();s.silence(w);}
@@ -477,9 +512,23 @@ pub(super) fn present_late(w:&mut World,q:&mut SystemState<SceneContactQuery>,mu
         let mut volumes=[None;2];for(i,p)in paints.iter().take(2).enumerate(){volumes[i]=Some(p.volume);}
         let verified=open(w,c.held.frame,volumes);
         let Some(mut pool)=w.get_resource_mut::<SharedToolEffects>()else{return;};
+        let(mut source,mut contact):(Option<EffectLightSource>,Option<EffectContactRead>)=(None,None);
         for (i,p) in paints.into_iter().take(2).enumerate(){if !verified[i]{continue;}
-            if let Some((normal,flash))=p.contact{if !pool.submit_impact(p.stroke,normal,flash){break;}}
-            else if !pool.submit(p.stroke){break;}
+            let drawable=pool.guaranteed_visible_next()&&((p.stroke.start-c.listener).dot(c.look)>0.||(p.stroke.end-c.listener).dot(c.look)>0.);
+            let submitted=if let Some((normal,flash))=p.contact{pool.submit_impact(p.stroke,normal,flash)}else{pool.submit(p.stroke)};
+            if !submitted{break;}
+            if drawable{
+                if source.is_none(){source=p.light_source;}
+                if let Some(read)=p.light_contact.filter(|n|contact.is_none_or(|old|(n.actual.fresh,n.actual.serial)>(old.actual.fresh,old.actual.serial))){contact=Some(read);}
+            }
+        }
+        drop(pool);
+        if (source.is_some()||contact.is_some())&&s.light_mount>0&&s.light_mount<u64::MAX{
+            let Some(primary)=c.held.outlets[0]else{return;};
+            let actor=match sc.actor{Actor::Guest(eq)=>RemoteLightActor::Guest(eq),
+                Actor::Host{host_session,equipped}=>RemoteLightActor::Host{host_session,equipped}};
+            s.light=Some(EffectLightRequest{owner:HeatOwner{actor:2,mount:s.light_mount},tool:c.held.id,
+                scope:EffectLightScope::Remote(RemoteLightScope{binding:sc.binding,actor,source:c.source,marks:c.marks,frame:c.held.frame,primary_tip:primary.point}),source,contact});
         }
     });
 }

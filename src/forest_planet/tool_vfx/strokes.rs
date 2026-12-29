@@ -71,6 +71,13 @@ pub struct Extra {
     samples: [Option<(Stroke, Option<(Vec3, f32)>)>; CAP],
 }
 impl Extra {
+    /// Existing fixed draw gives at most two local direct outlets priority.
+    /// A successful extra submit in this conservative prefix is therefore
+    /// never truncated merely by shared slot capacity. No reservation or
+    /// change to actual paint ownership/culling.
+    pub(crate) fn guaranteed_visible_next(&self)->bool{
+        self.samples.iter().flatten().count()<CAP.saturating_sub(2)
+    }
     pub fn submit(&mut self, stroke: Stroke) -> bool {
         self.push(stroke, None)
     }

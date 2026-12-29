@@ -84,7 +84,7 @@ pub(super) struct SelectedNormalHomebase{world:WorldIdentity,prepared:PreparedNo
 #[derive(Component)]
 struct NormalHomebaseRoot;
 #[derive(Resource)]
-struct NativeNormalHomebase{
+pub(super) struct NativeNormalHomebase{
     world:WorldIdentity,plan:NormalHomebasePlan,homebase_selection:Vec<u8>,tree_profile:u64,scene:Handle<WorldAsset>,root:Option<Entity>,
     file:PathBuf,stamp:BaseFileStamp,source_meshes:Vec<BaseOriginalPrimitive>,
     station_vehicle:bool,vehicle_surface:Option<Arc<NormalBaseVehicleSurface>>,
@@ -497,6 +497,80 @@ pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_natu
         let root_pose=actual_pose(&state.plan).transform(frame).compute_affine();
         state.cloth.as_mut().expect("checked owned actual base cloth").drive(world,root,root_pose,accepted)
     })
+}
+/// Read-only bounded optical evidence. The geometry/paid owners remain
+/// authoritative and publish neither an extra collider nor a weather state.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) struct OriginalRoofSource{pub root:Entity,pub scene:AssetId<WorldAsset>,pub world:WorldIdentity}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct OriginalRoofPrimitive{pub entity:Entity,pub mesh:AssetId<Mesh>,pub material:AssetId<StandardMaterial>,pub pose:Affine3A}
+pub(super) fn roof_asset_path<A:bevy::asset::Asset>(server:&AssetServer,id:AssetId<A>,path:&str,label:impl FnOnce(&str)->bool)->bool{
+    server.get_path(id).is_some_and(|p|p.source().as_str().is_none()&&p.path()==Path::new(path)&&p.label().is_some_and(label))
+}
+/// Exact visible original roof group and pinned neutral primitive. The
+/// selected materials are structural opaque art, never a hidden COL, glass,
+/// moving cloth, lamp, icicle or alpha-decorated weather receiver.
+pub(super) fn roof_primitive(world:&World,source:OriginalRoofSource,path:&str,e:Entity,mesh:AssetId<Mesh>,
+    material:AssetId<StandardMaterial>,pose:Affine3A,art:&str,parent:&str,mesh_index:usize,primitives:&[usize])->Option<OriginalRoofPrimitive>{
+    let art_entity=world.get::<ChildOf>(e)?.parent();let art_parent=world.get::<ChildOf>(art_entity)?.parent();
+    if world.get::<Name>(art_entity)?.as_str()!=art||world.get::<Name>(art_parent)?.as_str()!=parent
+        ||world.get::<Mesh3d>(e)?.0.id()!=mesh||world.get::<MeshMaterial3d<StandardMaterial>>(e)?.0.id()!=material
+        ||world.get::<SceneContactTag>(e)!=Some(&SceneContactTag::SolidBlocker)
+        ||world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::VISIBLE){return None;}
+    let current=relative_pose(world,e,source.root,true)?;
+    if !propagated_affine_matches(current,pose)||!propagated_affine_matches(world.get::<GlobalTransform>(e)?.affine(),
+        world.get::<GlobalTransform>(source.root)?.affine()*pose){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    if !roof_asset_path(server,mesh,path,|label|primitives.iter().any(|i|label==format!("Mesh{mesh_index}/Primitive{i}")))
+        ||!roof_asset_path(server,material,path,|label|label.starts_with("Material")&&label.ends_with("/std")){
+        return None;
+    }
+    let actual=world.get_resource::<Assets<StandardMaterial>>()?.get(material)?;
+    if !matches!(actual.alpha_mode,AlphaMode::Opaque)||actual.specular_transmission!=0.
+        ||world.get_resource::<Assets<Mesh>>()?.get(mesh)?.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+    Some(OriginalRoofPrimitive{entity:e,mesh,material,pose})
+}
+/// Revalidate the actual selected source owner at consumption as well as
+/// at the previous PostUpdate triangle proof. No replay across teardown or
+/// loss of the current original/world/HD selection.
+pub(super) fn weather_roof_owner_current(state:&NativeNormalHomebase,source:OriginalRoofSource,candidate:preview_world_support::OriginalShelterCandidate,
+    bridge:&GlobalSessionBridge,owner:Option<&ExtendedSessionOwner>,bank:Option<&VerifiedOwnerTreeBank>)->bool{
+    use preview_world_support::OriginalShelterKind;
+    if candidate.kind!=OriginalShelterKind::NormalBase||candidate.source_path!=HOMEBASE_MODEL_PATH
+        ||candidate.source_fnv64!=NORMAL_HOMEBASE_MODEL_FNV64||candidate.frame!=state.plan.base().frame
+        ||source.world!=state.world||bridge.scene_world_identity()!=Some(state.world)||bridge.role()!=SessionRole::Solo
+        ||bridge.fault().is_some()||state.root!=Some(source.root)||state.scene.id()!=source.scene
+        ||!state.ready||!state.visible_confirmed||!state.revealed||bank.and_then(VerifiedOwnerTreeBank::profile_tag)!=Some(state.tree_profile){return false;}
+    if bridge.hd_sandbox_world().is_some(){
+        owner.is_none()&&!state.station_vehicle&&bridge.hd_sandbox_world()==Some(state.world)
+            &&bridge.economy().is_some_and(|e|e.sandbox())&&bridge.hd_sandbox_homebase_selection()==Some(state.homebase_selection.as_slice())
+            &&bridge.hd_sandbox_tree_profile_tag()==Some(state.tree_profile)
+    }else{
+        bridge.extended_world_identity()==Some(state.world)&&owner.is_some_and(|o|o.world_identity()==state.world&&o.fault().is_none()
+            &&o.normal_homebase_selection()==Some(state.homebase_selection.as_slice())&&o.normal_tree_profile_tag()==Some(state.tree_profile)
+            &&o.station_selection().is_some()==state.station_vehicle)
+    }
+}
+pub(super) fn weather_roof_source(world:&World,candidate:preview_world_support::OriginalShelterCandidate,frame:LocalFrame)->Option<OriginalRoofSource>{
+    use preview_world_support::OriginalShelterKind;
+    let state=world.get_resource::<NativeNormalHomebase>()?;let play=world.get_resource::<NativeSessionPlay>()?;
+    let root=state.root?;let actual_pose=actual_pose(&state.plan).transform(frame).compute_affine();
+    if candidate.kind!=OriginalShelterKind::NormalBase||candidate.source_path!=HOMEBASE_MODEL_PATH
+        ||candidate.source_fnv64!=NORMAL_HOMEBASE_MODEL_FNV64||candidate.frame!=state.plan.base().frame
+        ||!state.ready||!state.visible_confirmed||!state.revealed||!binding_current(world,state,&play.bridge)
+        ||!base_root_current(world,state,root)||world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE)
+        ||!propagated_affine_matches(world.get::<GlobalTransform>(root)?.affine(),actual_pose)
+        ||file_stamp(&state.file).ok()!=Some(state.stamp){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    if !server.is_loaded_with_dependencies(state.scene.id())||!roof_asset_path(server,state.scene.id(),candidate.source_path,|l|l=="Scene0")
+        ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**world.get::<WorldInstance>(root)?){return None;}
+    Some(OriginalRoofSource{root,scene:state.scene.id(),world:state.world})
+}
+pub(super) fn weather_roof_primitives(world:&World,source:OriginalRoofSource,only:Option<Entity>)->Vec<OriginalRoofPrimitive>{
+    let Some(state)=world.get_resource::<NativeNormalHomebase>().filter(|s|s.root==Some(source.root)&&s.scene.id()==source.scene&&s.world==source.world)else{return Vec::new();};
+    state.live_meshes.iter().filter(|p|!p.original.collider&&only.is_none_or(|e|e==p.entity)).filter_map(|p|
+        roof_primitive(world,source,HOMEBASE_MODEL_PATH,p.entity,p.original.mesh,p.original.material,p.original.pose,
+            "Art / Dach","Dach",7,&[0,1,2,3,4])).collect()
 }
 /// Read-only actual original base availability. A future paid wing quote
 /// still requires actual imported/post/sweep/occupancy proof at this site.
