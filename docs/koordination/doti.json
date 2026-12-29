@@ -2016,22 +2016,6 @@
       "updated": "2026-12-29T20:15:34+00:00"
     },
     {
-      "task": "E249-V17-DYNAMIC-TRANSPORT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "docs/abnahme/E249-hd-combined-dynamic-transport.md"
-      ],
-      "note": "Mandatory V18 bound dynamic transport + existing actual no-peer paid station support read/refresh; no fake guards or additional systems",
-      "updated": "2026-12-29T20:15:35+00:00"
-    },
-    {
       "task": "E249-V17-DYNAMIC-NATIVE",
       "slot": 2,
       "state": "working",
@@ -2042,6 +2026,23 @@
       ],
       "note": "Exact necessary real V18 current native robot/body presence and liveness integrated into existing activation, no fake grants or stale blockers",
       "updated": "2026-12-29T20:18:24+00:00"
+    },
+    {
+      "task": "E249-V17-DYNAMIC-TRANSPORT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "docs/abnahme/E249-hd-combined-dynamic-transport.md"
+      ],
+      "note": "Mandatory V18 bound dynamic transport + actual selected Host robot ledger capture/restore, current verified owner no false grants or new rank system",
+      "updated": "2026-12-29T20:21:04+00:00"
     }
   ],
   "acks": [
@@ -2106,5 +2107,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:18:24+00:00"
+  "reported_at": "2026-12-29T20:21:05+00:00"
 }
