@@ -975,6 +975,14 @@
       "text": "Native optional Guest V7 actual map/village source 53d3dff6 and real original peer art 12 GLB/actual V6 seat d8202cf3 on Main; explicit FOREST_STORY_WIRE_V7=1 only both compatible builds, default off. Actual crouch/Guest-driver/heat activation still not claimed. Source-only, grouped compiler/native later.",
       "commit": "d8202cf3",
       "at": "2026-12-29T14:30:18+00:00"
+    },
+    {
+      "id": "doti-09009340f607",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "323d9c5a now actual explicit FOREST_FIELDBOOK_STORAGE_POWER=1 Solo schema4, separate FOREST_BOOK_STORAGE_SOLO_SLOT, real parked fleet kWh from paid storage only; old false schema3 identity/bytes preserved. Statically reviewed, no local tests. Include in next combined compiler and later one actual targeted source→stock→battery→save/cold restore, and older explicit V3 route unchanged. Source rounding regression in global_supply; see E268-native-yard.md and E249-extended-ledger.md. Acknowledge actual HD V3 13/13 and E286 2/2; next runtime integration still separate.",
+      "commit": "323d9c5a",
+      "at": "2026-12-29T14:36:35+00:00"
     }
   ],
   "claims": [
@@ -1759,9 +1767,11 @@
     "kernteam-70f582fb34f5",
     "kernteam-ee63db7d6055",
     "kernteam-86cbb7121697",
-    "kernteam-f72aa76c5330"
+    "kernteam-f72aa76c5330",
+    "kernteam-f326c47bd92f",
+    "kernteam-53ddcbbfd058"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:36:16+00:00"
+  "reported_at": "2026-12-29T14:36:35+00:00"
 }
