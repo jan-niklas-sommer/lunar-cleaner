@@ -1,4 +1,4 @@
-Änderungen seit 054a04f8 · A neu · M geändert
+Eisschicht einschließlich Integration · Vergleich dd75ef73..04f5ea61 · A neu · M geändert
 
 M	assets/balancing.toml
 A	assets/forest_preview/ice_shell.wesl
@@ -68,7 +68,13 @@ A	docs/abnahme/ice-shell/schnittstellen.md
 A	docs/abnahme/ice-shell/videos/entfernung.mp4
 A	docs/abnahme/ice-shell/videos/freilegen.mp4
 A	docs/koordination/frozen-world-ice-shell.json
+M	examples/support/forest_heat_volume.rs
+M	examples/support/forest_session_decor_fade.rs
+M	examples/support/forest_session_pollen.rs
+M	examples/support/forest_session_terrain_fade.rs
+M	examples/support/forest_session_visuals.rs
 M	src/balancing.rs
+M	src/forest_planet/fleet/art_lod_fade.rs
 M	src/forest_planet/global_building_frost_deform.rs
 M	src/forest_planet/global_decor_render.rs
 M	src/forest_planet/global_material_review.rs

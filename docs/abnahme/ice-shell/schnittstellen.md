@@ -25,7 +25,7 @@ Beim ersten Treffer wechselt die Instanz vom geteilten zum eigenen `Mesh3d`. Der
 
 Sie prüft die Identität vom aktiven GLB über den Slot bis zur sichtbaren Wurzel. Bei einer eisfähigen Art müssen die bestätigten Marken angewendet, der Rückzug beendet und beide Zeichenobjekte sowie das private Mesh abgebaut sein. Weitere Marken am selben Objekt lösen eine erneute Prüfung aus. Eine ausdrücklich ausgenommene Art wie Gras erfordert ebenfalls einen aktuellen, sichtbaren Szeneneintrag. Fehlende Daten, ein nicht geladenes Modell, eine alte Szene und ein veralteter Zeitstempel liefern keine Freigabe. Die [Tests](../../../src/forest_planet/ice_shell/clearance_tests.rs) wechseln hierzu Szene, Zustand, Frame und Bestätigung.
 
-Für die Anschlussstellen auf dem neueren Hauptstand ist dieses Ergebnis eine zusätzliche Bedingung zu den bestehenden Prüfungen für Bodeneis, Kappe und gegebenenfalls Zapfen. Die Prüfung gilt immer der aktiven Szene. Eine ausblendende Vorgängerinstanz bleibt ohne Trefferrecht. [Einbauvorschlag](integration.md)
+Für die integrierten Aufrufer ist dieses Ergebnis eine zusätzliche Bedingung zu den bestehenden Prüfungen für Bodeneis, Kappe und gegebenenfalls Zapfen. Die Prüfung gilt immer der aktiven Szene. Eine ausblendende Vorgängerinstanz bleibt ohne Trefferrecht. [Integrierte Aufrufer](integration.md)
 
 ## Form und Material
 
@@ -44,6 +44,8 @@ Bei einer bestätigten Änderung teilen benachbarte Dreiecke ihre gemeinsamen Ka
 
 [IcePalette](../../../src/forest_planet/ice_shell/material.rs) verwendet zwei gemeinsame Forward-Materialien ohne eigenen Schattenwurf, Spiegelkamera oder Szenenbrechung. Der [Shader](../../../assets/forest_preview/ice_shell.wesl) kombiniert das vorhandene PBR-Licht mit kühlen, winkelabhängigen Rändern. Er filtert die feinen Adern nach Pixelgröße. Am räumlichen Gefälle der Bedeckung folgt eine helle, schmale Schmelzkante der aktuellen Fläche. In der Ferne entfallen die aufwendigen Kristallberechnungen. Dort schreibt die Schicht Tiefe mit Alpha-to-Coverage unter MSAA oder einem Rastertest ohne MSAA. Bevy überblendet die beiden Bereiche am gleichen Objektursprung über komplementäre `VisibilityRange`-Masken.
 
+Die E256-Prüfungen unterscheiden die dauerhaft an der Eisschicht angebrachten Bereiche von einer zeitlich begrenzten Überblendung zweier Originalmodelle. `IcePalette::bind_pass` kennzeichnet den tatsächlich angelegten Nah- bzw. Ferneintrag. Erst wenn Entity, Material und der aktuelle Entfernungsbereich zusammenpassen, gilt er als eigener Eintrag. Ein Profilwechsel aktualisiert das Intervall am selben Eintrag. Die bisherigen Sicherheitsprüfungen für fremde und veraltete Überblendungen bleiben bestehen.
+
 ## Bereiche und Erweiterung
 
 - Die Freigabe in `nature_family` umfasst Bäume, Nadelbäume, geeignete Büsche, Totholz, Stümpfe und Felsen. Grashalme, feine Blüten, reine Karten und Straßen bleiben außen vor.
@@ -53,7 +55,7 @@ Bei einer bestätigten Änderung teilen benachbarte Dreiecke ihre gemeinsamen Ka
 
 ## Einstellen ohne Neukompilieren
 
-[`assets/balancing.toml`](../../../assets/balancing.toml) enthält die Gruppe `[eishaut]`. Der native Start liest sie aus dem verwendeten Asset-Paket und prüft sie über [IceSettings](../../../src/forest_planet/ice_shell/settings.rs). Ein unbrauchbarer Wert nennt den betroffenen Schlüssel. Nach einer Änderung das Paket aktualisieren und das Spiel neu starten. `python -B tools/balancing.py --eishaut` zeigt die aktuell berechneten Bereiche. Die Kompatibilitätsprüfung in [balancing.rs](../../../src/balancing.rs) vergleicht die positionell serialisierten Spieldaten mit und ohne Grafikabschnitt.
+[`assets/balancing.toml`](../../../assets/balancing.toml) enthält die Gruppe `[eishaut]`. Der native Start liest sie über den bereits gebundenen `NATIVE_ASSET_ROOT` aus demselben Asset-Paket wie die Originale und prüft sie über [IceSettings](../../../src/forest_planet/ice_shell/settings.rs). Ein unbrauchbarer Wert nennt den betroffenen Schlüssel. Nach einer Änderung das Paket aktualisieren und das Spiel neu starten. `python -B tools/balancing.py --eishaut` zeigt die aktuell berechneten Bereiche. Die Kompatibilitätsprüfung in [balancing.rs](../../../src/balancing.rs) vergleicht die positionell serialisierten Spieldaten mit und ohne Grafikabschnitt.
 
 | Schlüssel | Bedeutung und Stand der Aufnahmen |
 | --- | --- |

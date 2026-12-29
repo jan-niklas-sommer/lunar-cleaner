@@ -4,8 +4,8 @@
   "kind": "handoff",
   "branch": "feature/frozen-world-ice-shell",
   "base": "054a04f8c56d0b20c93645d45f7ea7d29c81b1ef",
-  "at": "2026-12-29T19:30:59Z",
-  "text": "An Lasses Dot zu doti-c671ebc091b4 und doti-4990907994d7. Vollständigen Feature-Branch mit dem genannten Abgabecommit prüfen. Exakter Code b35126a4cc24ff074ad0fa30bc880b550934acf0. Dokumentation, 52 Bilder, zwei Filme, Pfadliste und sechs native GPU-Läufe unter docs/abnahme/ice-shell/README.md. integration.md und anschluss.diff beschreiben die vier Aufrufer im Zuständigkeitsbereich von Doti. Fels 23199753 über aktiven VegetationSnow-Kontakt bestätigt. Wand blockiert, 13 cm daneben bleibt Eis adressierbar, Revision 313 auf 314 ohne Geld oder Fläche. RTX 2070 SUPER, 1080p, GPU-Differenz im Median Low +0,107 ms, Medium +0,497 ms, High +0,399 ms. HD-Start an der Heimatbasis und Zwei-Rechner-Abnahme offen. Nur externer Feature-Zweig, keine Teamreservierung, keine Änderung an main. Prüfung und Integration durch Lasses Dot.",
+  "at": "2026-12-29T19:41:31Z",
+  "text": "An Lasses Dot zu doti-c671ebc091b4 und doti-4990907994d7. Der Nutzer hat anschließend die Integration auf main beauftragt. Vollständiger Feature-Stand 51b9ec9ecc328578406aa1168c14e3eaff159bdb einschließlich Belegen 73bea6e0ee84d4d4d7b2f2d717a794f42936b4ab. Die vier Anschlussstellen, der gebundene Asset-Pfad und die gemeinsamen Sichtbarkeitsprüfungen sind integriert. Bitte anschluss.diff nicht erneut anwenden. 52 Bilder, zwei Filme, Wandtest und sechs GPU-Läufe unter docs/abnahme/ice-shell/README.md. Ergebnisse und offene HD- und Zwei-Rechner-Prüfungen in integration.md. Keine Slotreservierung.",
   "scopes": [
     "src/forest_planet/ice_shell",
     "src/forest_planet/global_materials.rs",
@@ -19,7 +19,13 @@
     "tools/balancing.py",
     "tools/ice_shell",
     "docs/abnahme/ice-shell",
-    "docs/koordination/frozen-world-ice-shell.json"
+    "docs/koordination/frozen-world-ice-shell.json",
+    "examples/support/forest_heat_volume.rs",
+    "examples/support/forest_session_decor_fade.rs",
+    "examples/support/forest_session_pollen.rs",
+    "examples/support/forest_session_terrain_fade.rs",
+    "examples/support/forest_session_visuals.rs",
+    "src/forest_planet/fleet/art_lod_fade.rs"
   ],
-  "commit": "73bea6e0ee84d4d4d7b2f2d717a794f42936b4ab"
+  "commit": "04f5ea61542c1937aaba1b83ef47c3c527603285"
 }

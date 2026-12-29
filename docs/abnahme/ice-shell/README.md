@@ -48,7 +48,7 @@ Die Bilder sind native Spielaufnahmen in 1920 × 1080, für die Ablage als WebP 
 
 ## Selbst nachstellen
 
-Im isolierten Checkout des Feature-Branches für die Aufnahmen einen frischen Ausgabeordner verwenden. Die Skripte laden ausschließlich versionierte Projektmittel und starten eine eigene lokale Solo-Probe. Ein regulärer Spielstand wird dafür nicht benötigt.
+Im Checkout des zu prüfenden Stands für die Aufnahmen einen frischen Ausgabeordner verwenden. Die Skripte laden ausschließlich versionierte Projektmittel und starten eine eigene lokale Solo-Probe. Ein regulärer Spielstand wird dafür nicht benötigt.
 
 ```powershell
 $ausgabe = Join-Path $env:TEMP ("eis-" + [guid]::NewGuid().ToString("N"))

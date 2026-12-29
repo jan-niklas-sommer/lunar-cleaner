@@ -4,32 +4,35 @@
 
 | Stand | Wert |
 | --- | --- |
-| Branch | `origin/feature/frozen-world-ice-shell` |
+| Feature-Branch mit Belegen | `feature/frozen-world-ice-shell` bei `51b9ec9ecc328578406aa1168c14e3eaff159bdb` |
 | Gemeinsamer Ausgangspunkt | `054a04f8c56d0b20c93645d45f7ea7d29c81b1ef` |
 | Implementierung einschließlich Tests und Aufnahmeprogramm | `b35126a4cc24ff074ad0fa30bc880b550934acf0` |
-| Geprüfter Hauptstand | `e36c79a6647674061d4fcde4e69436638140ddae` |
-| Zuständigkeit | Lasses Dot prüft und integriert. Die Übergabe liegt auf dem Feature-Branch. Es gab keinen Merge und keinen Push auf `main`. |
+| Anschluss an die neueren Aufrufer | `713452988e9c643096a2a1d8bafbb93d69db893b` |
+| Zusammengeführter Stand für die Integrationsprüfung | `04f5ea61542c1937aaba1b83ef47c3c527603285` auf `dd75ef7325b2e2e4bd25058b77751620e0fea5d5` |
 
 ## Anschluss auf dem Hauptstand
 
-1. `git fetch origin main feature/frozen-world-ice-shell` ausführen. `git merge-base --is-ancestor b35126a4cc24ff074ad0fa30bc880b550934acf0 origin/feature/frozen-world-ice-shell` muss erfolgreich sein. Den [Pfadumfang](dateien.txt) und die aktuellen Reservierungen prüfen. Die Nachricht [für Doti](../../koordination/frozen-world-ice-shell.json) gehört zum externen Branch. Die beiden Teampostfächer und die Slots auf dem Hauptstand bleiben in der Verantwortung der jeweiligen Hauptagenten.
-2. Den vollständigen Feature-Branch im eigenen Integrationszweig prüfen. `391d3422` platziert die Materialdeklaration so, dass sich die Dekorüberblendung einfügen lässt. Beide Pfade in `global_decor_render.rs` erhalten. In `global_building_frost_deform.rs` bleiben die Dachabläufe und `ice_shell::Coatings` nebeneinander bestehen. Die Gameplay- und Netzwerkmodule benötigen keine zweite Schmelzberechnung.
-3. Der reguläre Materialaufbau installiert die Darstellung. Die vorhandene Objektsynchronisation führt sie nach dem Abgleich der bestätigten Marken nach. Das Asset-Paket mit dem neuen `assets/forest_preview/ice_shell.wesl` und der aktualisierten `assets/balancing.toml` aus demselben Stand neu erstellen. `python -B tools/balancing.py --eishaut` zeigt die tatsächlichen Dicken und Blendbereiche. Im regulären Spiel alle `FOREST_ICE_*`-Prüfschalter weglassen.
-4. Für die neueren Aufrufer im Zuständigkeitsbereich von Doti liegt ein [Anschlussvorschlag](anschluss.diff) bei. Er wirkt erst, wenn der Integrator ihn anwendet. Im Integrationszweig zunächst `git apply --check docs/abnahme/ice-shell/anschluss.diff` verwenden, dann die Änderungen fachlich prüfen und mit `git apply docs/abnahme/ice-shell/anschluss.diff` übernehmen. Der Vorschlag berührt ausschließlich die vier unten genannten Aufrufer in `examples/support/`. Die Quelldateien selbst wurden auf dem Feature-Branch nicht geändert.
-5. Die Modell- und Spieltests unten durchführen. Bei der gemeinsamen Abnahme die Sequenz aus [Dorf 353](README.md) mit einem teilweise freigelegten Baum und einer Wand wiederholen. Dabei muss die alte ausgeblendete LOD-Szene für Treffer gesperrt bleiben. Erst nach vollständigem Rückzug dürfen Zweige frei schwingen oder Pollen erscheinen. Dieselbe Bindung nach dem Wiedereinstieg prüfen.
+Die vier ursprünglich [vorgeschlagenen Änderungen](anschluss.diff) sind integriert. Die Diff-Datei dient als historischer Beleg. Kein weiterer Patch ist nötig. Die Objektsynchronisation verwendet nach wie vor die bestätigten Marken. Die Dachabläufe und `ice_shell::Coatings` bestehen nebeneinander. Die ursprüngliche Übergabe und der Abschluss der Integration stehen in der [Nachricht für Doti](../../koordination/frozen-world-ice-shell.json).
 
-| Aufrufer | Zusätzliche Bedingung |
+Der native Einstieg übergibt den bereits gebundenen `NATIVE_ASSET_ROOT` an `global_materials::install_ice`. Für die Eisschicht wird kein zweites Mal ein Pfad aus der Umgebung gewählt. Das Asset-Paket mit `assets/forest_preview/ice_shell.wesl` und `assets/balancing.toml` aus demselben Stand [neu erstellen und verifizieren](README.md). `python -B tools/balancing.py --eishaut` zeigt Dicken und Blendbereiche. Im regulären Spiel bleiben die Schalter `FOREST_ICE_*` aus.
+
+| Aufrufer | Integriertes Verhalten |
 | --- | --- |
-| `forest_session_visuals.rs` | Bei der Freigabe der lebenden Vegetation `visuals.buildings.original_ice_clear(world,id,scene,frame,stamp)` mit den vorhandenen Kappen- und Zapfenbedingungen verknüpfen. Den gleichen Darsteller an die Pollenprüfung übergeben. |
-| `forest_session_pollen.rs` | Neben `exposed_cap` die aktuelle bestätigte Freigabe desselben Buschs prüfen. |
-| `forest_session_decor_fade.rs` | In `cleared` die aktive Szene mit `c.frame` und `c.key.marks` prüfen. Die alte Szene bleibt rein optisch. Keine zweite Eishaut, keine Kopie eines Kontakttags oder der Distanzmaske anlegen. |
-| `forest_heat_volume.rs` | Sowohl am ursprünglichen Pflanzenmesh als auch am Kronennachweis die Eisschicht derselben Szene und Revision berücksichtigen. |
+| `forest_session_visuals.rs` | Für bewegte Vegetation prüft `visuals.buildings.original_ice_clear(world,id,scene,frame,stamp)` dieselbe aktive Instanz wie die Kappen- und Zapfenabfrage. |
+| `forest_session_pollen.rs` | Pollen erfordern neben `exposed_cap` die aktuelle bestätigte Freigabe desselben Buschs. |
+| `forest_session_decor_fade.rs` | `cleared` prüft die aktive Szene mit `c.frame` und `c.key.marks`. Die alte Szene bleibt rein optisch und erhält keine Frostkontakte. |
+| `forest_heat_volume.rs` | Sowohl am ursprünglichen Pflanzenmesh als auch am Kronennachweis muss die Eisschicht derselben Szene und Revision freigelegt sein. |
+| `forest_session_terrain_fade.rs`, `forest_session_decor_fade.rs` und `fleet/art_lod_fade.rs` | Die Prüfung fremder Überblendungen lässt ausschließlich die vom Eisdarsteller ausgegebenen, aktuellen Nah- und Fernbereiche zusätzlich passieren. Fremde Bereiche bleiben gesperrt. |
+
+Die sechs möglichen Eisbereiche über die drei Qualitätsstufen teilen sich den endlichen Vorrat der GPU mit den 32 diskreten Überblendungswerten aus E256. Die Zahl der Instanzen verändert diese Obergrenze nicht. `owns_ice_range` vergleicht die Entity, den ausgegebenen Materialhandle und das aktuelle Intervall. Pro Objekt werden keine neuen Entfernungswerte erzeugt.
+
+Bei der gemeinsamen Prüfung die Sequenz aus [Dorf 353](README.md) mit einem teilweise freigelegten Baum und einer Wand wiederholen. Dabei muss die alte ausgeblendete LOD-Szene für Treffer gesperrt bleiben. Erst nach vollständigem Rückzug dürfen Zweige frei schwingen oder Pollen erscheinen. Dieselbe Bindung nach dem Wiedereinstieg prüfen.
 
 ## Rückmeldung zu `doti-4990907994d7`
 
 Die Prüfung läuft über `active_geometry`, `frost_contact_tag` und den aktuellen Dreieckskontakt. Am Felsen 23199753 hat der aktive Kontakt `VegetationSnow` nachweislich genau eine Marke für den ersten Atemstoß verändert. Der Messpunkt ging auf null. Das ist ein ortsgebundener Nachweis für dieses Objekt. Andere Modelle erhalten dadurch keine pauschale Scannerfreigabe. Der Scanner muss immer die aktive, adressierbare Fläche und den bestehenden Blocker berücksichtigen. Farbton, optisches Alpha und Fernraster liefern keine verlässliche Aussage über ein Ziel. Die Wandprobe ist [mit beiden Strahlen protokolliert](beleg.txt).
 
-## Abgleich mit dem Hauptstand
+## Vorprüfung auf dem Feature-Branch
 
 Der vollständige Quellunterschied des Feature-Branches ließ sich auf einen isolierten Export von `e36c79a6` mit `git apply --check` anwenden. Die Reservierungsprüfung ergab keine Überschneidungen. Der kombinierte Stand mit `391d3422` bestand `cargo check --locked --offline --example forest_planet_global_play` sowohl allein als auch mit [den vier Anschlussstellen](anschluss.diff). Der abschließende Durchlauf mit `b35126a4` und allen vier Anschlüssen bestand denselben Compilercheck. Der Vorschlag ließ sich in dieser Kopie auch rückwärts prüfen. Beim erneuten Abgleich mit `6e200fc5f7464427250015e0333e61a350d8993b` ließen sich sowohl der Gesamtpatch aus `b35126a4` als auch der separate Anschlussvorschlag mit `git apply --check` bestätigen. Es gab keine Überschneidung mit aktiven Reservierungen. Diese letzte Prüfung war ein Patchvergleich. Es wurde kein fremder Worktree benutzt. Die nativen Fotos und Messungen stammen vom Feature-Zweig.
 
@@ -51,7 +54,7 @@ cargo test --locked --example forest_global_building_frost_deform_cpu
 cargo test --locked --example forest_global_building_frost_deform_cpu -- all_lods_keep_valid_ice_surfaces --ignored --nocapture
 cargo test --locked --example forest_global_object_heat_cpu --example forest_global_object_replica_cpu
 cargo test --locked --example forest_global_session_cpu -- real_solo_roof_scene_heat_and_ground_share_checkpoint_authority --nocapture
-cargo test --locked --example forest_planet_global_play -- ice_ vehicle_auto_targets_authored_roof_and_respects_wall_without_payout vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment ufo_hits_a_real_roof_from_above_and_the_side_once_without_double_payment
+cargo test --locked --example forest_planet_global_play -- ice_ exact_finite_lifetime_levels_and_cpu_visibility vehicle_auto_targets_authored_roof_and_respects_wall_without_payout vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment ufo_hits_a_real_roof_from_above_and_the_side_once_without_double_payment
 cargo test --locked --bin eisplanet -- ice_settings_are_validated_without_changing_the_positional_profile
 ```
 
