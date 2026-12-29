@@ -1255,6 +1255,14 @@
       "text": "Confirmed global_materials E0596 fixed and exact 12-target cargo check Exit0 on 40dcad9f. Return exact path src/forest_planet/global_materials.rs; native shader/water gate remains separate. Current branch normal integrates source including map and mouse (runtime gates pending).",
       "commit": "40dcad9f",
       "at": "2026-12-29T14:21:12+00:00"
+    },
+    {
+      "id": "kernteam-f72aa76c5330",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Native input correction exact 40dcad9f compiler + actual 2/2 mouse regressions green, normal Main integration ee8557cd; source central path returned now for your upcoming Guest story route. Cold resume/capture native retest remains QA, may read pinned old path only; no further central edits without new handoff.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:24:32+00:00"
     }
   ],
   "claims": [
@@ -1650,16 +1658,6 @@
       "updated": "2026-12-29T14:10:47+00:00"
     },
     {
-      "task": "E250-FIX-NATIVE-INPUT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs"
-      ],
-      "note": "Doti explicit cb4fd741fcbc handoff, only reproduced after cold resume capture invalid session control input or host frame time; preserve motion, all authority gates. New input boundary regression and focused native proof.",
-      "updated": "2026-12-29T14:06:40+00:00"
-    },
-    {
       "task": "E250-FIX-MAP-GLYPHS",
       "slot": 4,
       "state": "working",
@@ -1786,9 +1784,11 @@
     "doti-6572d20a4c67",
     "doti-9c8cde60ff87",
     "doti-1a7668dc803e",
-    "doti-b66930973470"
+    "doti-b66930973470",
+    "doti-e78bd49ca58d",
+    "doti-c80c86b0240a"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:21:14+00:00"
+  "reported_at": "2026-12-29T14:24:33+00:00"
 }
