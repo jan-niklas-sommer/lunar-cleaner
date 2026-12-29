@@ -72,7 +72,7 @@ fn confirm(world:&mut World,review:Review,target:StationStage,serial:u64,identit
     let lang=local_language(world);
     let (shown,quote)=review.preview.ok_or("Originalstationsangebot noch nicht geprueft.")?;
     if review.world!=identity||review.target!=target||review.serial!=serial||!quote.physical_ready||quote.quote.status!=StationQuoteStatus::AwaitingSupportAndCheckpoint
-        ||current_stamp(world,target)?!=shown||!local_ready(world){return Err("Originalstationsangebot nicht mehr aktuell; erneut pruefen.");}
+        ||current_stamp(world,target)?!=shown||!local_ready(world){return Err("Originalstationsangebot nicht mehr aktuell; erneut pruefen.".into());}
     // Fresh actual same-frame physical witness; the old UI token cannot be
     // used as terrain, occupancy, ownership, price or payment proof.
     let (plan,frame)={let play=world.resource::<NativeSessionPlay>();

@@ -26,7 +26,7 @@ impl Material for Refract {
         desc.primitive.cull_mode=Some(Face::Back);
         if let Some(depth)=desc.depth_stencil.as_mut(){
             // Native reverse-Z opaque depth; never mask subsequent particles.
-            depth.depth_compare=Some(CompareFunction::GreaterEqual);depth.depth_write_enabled=false;
+            depth.depth_compare=Some(CompareFunction::GreaterEqual);depth.depth_write_enabled=Some(false);
         }else if let Some(fragment)=desc.fragment.as_mut(){
             for target in fragment.targets.iter_mut().flatten(){target.write_mask=ColorWrites::empty();}
         }
