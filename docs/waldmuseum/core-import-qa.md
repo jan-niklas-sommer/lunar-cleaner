@@ -33,3 +33,15 @@ Das Museum ist ein eigenständiges Beispiel, kein produktiver Spieleinstieg. Off
 Im einzigen gemeinsamen CPU-Runner auf exakt `d1b8f5e6f277b33db93a070f5b5aa8699785c79f` (vor dieser Dokumentation), sauberer isolierter Windows-Checkout `E:/lc-e250-geometry-v2-20261229`. Vor Start und nach Ende tatsächlicher administrativer Prozesscheck ohne laufendes Cargo/rustc.
 
 `cargo check --locked --offline -j1 --example forest_planet_museum` mit `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_INCREMENTAL=0`, `CARGO_TARGET_DIR=E:/lunar-cleaner-cache/target-run`. **Exit 0**, Compiler 12.27 s, Gesamtzeit 12.3630861 s. 14 Warnungen (ungenutzte Importe/veraltete Atomic-Methode), keine Fehler. Nachweise `E:/lunar-cleaner-playtests/E250-QA-d1b8f5e6/museum/check.txt`, SHA-256 `58DE63D57983C58F01644DF5D2F1BB6439FA796642CA66A135753F61E35D5EDA`; `check-meta.txt`, SHA-256 `9DFA99756A233FB65DD80D09542772F2DCCED8CA511C63EDB9BFA2E42EE9358F`. Quellpin unverändert, Arbeitsbaum sauber. Keine Tests ausgeführt, keine native/visuelle oder produktive Freigabe. Der getrennte Produkt-Compilerfehler auf `365891b1` bleibt hiervon unberührt.
+
+## Aktuelle isolierte Museum-CPU-Suite auf Main
+
+Exakter koordinierter Main-Pin `13c725bd67bb420f54520c7b8b6ad43bf5f5117a`, vorheriger Import-Branch erhalten. Nur die vorhandenen sieben originalen LOD0-GLBs und sieben Silhouettenmasken aus dem exakten Git-Stand im Sparse-Checkout materialisiert; keine neuen Assetdateien oder Quellcode. Isolierter Checkout `E:/lc-e250-geometry-v2-20261229`, ein einziger gemeinsamer CPU-Runner (Prozesscheck vor Start und nach Ende frei).
+
+`cargo test --locked --offline -j1 --example forest_planet_museum -- museum --include-ignored --test-threads=1 --nocapture` mit `CARGO_PROFILE_DEV_DEBUG=0`, `CARGO_INCREMENTAL=0`, `CARGO_TARGET_DIR=E:/lunar-cleaner-cache/target-run`. **Exit 0, 11/11 Tests bestanden**, 243 abgewählt, keine Fehler/ignorierten Tests. Compiler 3m02s, reine Tests 75.53 s, Gesamtzeit 258.5933592 s.
+
+- 16/16 Funde aus realem 204912-Byte-Standard-Globe-Save rekonstruiert; alle sieben Familien mit Pointer-Eingaben (8/6/12/17/8/5/4 Schritte), Lunex-Trefferflächen 720p/Ultrawide/DPI geprüft.
+- Tatsächlicher Localhost-Rejoin sowie Wiederholung/Restore; Solo und Host von 39.355 m auf 0.355 m herangelaufen, Sequenz 2 und ein Fund nach Cold-Restore aus 10575/10602 Byte.
+- 16 Funde aus 901570 Byte kompaktem Frost, ohne neue Save-Felder; exakte Schwellengrenze, keine Center-Abkürzung, Wiederholung und Austausch, Profilvalidierung. Seeds 42/17/91 jeweils 16 Funde, 136817/123181/119929 Footprint-Zellen.
+
+Rohlog `E:/lunar-cleaner-playtests/E250-QA-13c725bd/museum/test.txt` SHA-256 `72E5FA7269B9A8A74E3EE7F234B9EF5A6D52CE3CF5B160886CB372A5B902F248`, `test-meta.txt` SHA-256 `FBB5572E920FCEC3BE7F0A9CA65823D8F5F7029DE2834DFAC8C32F7D8A289C26`. Exakter Quellpin nach dem Lauf unverändert, Arbeitsbaum sauber. Dies ist die aktuelle CPU-Abnahme der **isolierten** 11 Museumtests, nicht des aktiven Spiels oder einer Zwei-PC-/GPU-/Audio-Runde und keine E199-E201-/E250-Ticketfreigabe.
