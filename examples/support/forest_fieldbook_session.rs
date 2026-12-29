@@ -7,6 +7,7 @@ use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
 use bevy_lunex::prelude::UiLunexPlugins;
 use cozy_menu::{BookData, CatalogActionLabel, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, Page};
 use preview_coop::TransportScope;
+use crate::locale::Language;
 use global_session_audio::MenuCue;
 use std::{net::Ipv4Addr,time::{Duration,Instant}};
 use crate::global_extended_owner::StationActivationGuard;
@@ -354,6 +355,7 @@ impl NativeBookController {
 }
 
 pub(super) fn install(app:&mut App) {
+    native_language::install(app).expect("invalid explicit private Forest language preference");
     let owner=app.world().resource::<NativeBookController>();
     let initial=ForestBookAccess {can_continue:owner.continue_candidate.is_some(),can_host:!owner.solo_only(),can_join_file:!owner.solo_only(),..default()};
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
@@ -374,12 +376,12 @@ pub(super) fn install(app:&mut App) {
     if let Some(settings)=native_visuals::settings_read(app.world()) {app.insert_resource(settings);}
     native_interface::install(app);
 }
-fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>) {
+fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>,fleet:Option<Res<fleet::Fleet>>,language:Res<cozy_menu::ForestBookLanguage>) {
     if !map.blocks_input() && state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
         && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && play.as_ref().is_some_and(|p|workbench_available(p)) {
-        if play.as_ref().is_some_and(|p|p.bridge.role()==SessionRole::Guest){state.present_workbench("Gast-Werkbank: bestaetigter Host-Katalog.");}
-        else{state.present(Page::Pause,"Werkbank im Feldbuch oeffnen.");}
+        if play.as_ref().is_some_and(|p|p.bridge.role()==SessionRole::Guest){state.present_workbench(language.0.text("Gast-Werkbank: bestaetigter Host-Katalog.","Guest workbench: confirmed host catalog."));}
+        else{state.present(Page::Pause,language.0.text("Werkbank im Feldbuch oeffnen.","Open the workbench in the fieldbook."));}
         owner.suppress_input=true;
         pad_lock.0=true;
         cues.offer(MenuCue::Activate);
@@ -397,8 +399,9 @@ pub(super) fn pad_modal(world:&mut World,pause:bool,shop:bool)->bool {
         owner.suppress_input=true;
         world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;
         release_capture(world);
-        if pause {world.resource_mut::<FieldState>().present(Page::Pause,"Runde pausiert.");}
-        else {world.resource_mut::<FieldState>().present_workbench("Werkbank.");}
+        let lang=native_language::selected(world);
+        if pause {world.resource_mut::<FieldState>().present(Page::Pause,lang.text("Runde pausiert.","Game paused."));}
+        else {world.resource_mut::<FieldState>().present_workbench(lang.text("Werkbank.","Workbench."));}
         native_audio::menu_cue(world,MenuCue::Activate);
     });
     true
@@ -427,6 +430,7 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
     world.resource_mut::<FieldState>().hide_for_gameplay();
 }
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
+    let lang=native_language::selected(world);
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()||owner.station_wait.is_some() {return Err("Eine Runde laeuft oder laedt bereits.".into());}
     if owner.compact_enabled(){
         if owner.extended||owner.normal_plan.is_some()||owner.hd_sandbox{
@@ -490,8 +494,8 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
             _=>return Err("Originalstations-Speicherplatz und Startabsicht stimmen nicht ueberein.".into())}
         let source=native_station_activation::PendingStationSource::prepare_selected_profile(world,&owner.root,plan,owner.direction,owner.heading,owner.configured_heat,owner.compact_station,owner.combined_industry,resume)?;
         owner.station_wait=Some(StationStartWait::Sources{source,slot,deadline:Instant::now()+STATION_LOAD_LIMIT});
-        owner.suppress_input=true;present(world,Page::Home,if owner.combined_industry{"Originalstation, Fahrzeug- und Industrie-Modelle laden ... Esc bricht ab (kein Speichern)."}
-            else{"Originalstation und 15 Fahrzeugmodelle laden ... Esc bricht ab (kein Speichern)."});
+        owner.suppress_input=true;present(world,Page::Home,if owner.combined_industry{lang.text("Originalstation, Fahrzeug- und Industrie-Modelle laden ... Esc bricht ab (kein Speichern).","Loading original station, vehicle and industry models ... Esc to cancel (no save).")}
+            else{lang.text("Originalstation und 15 Fahrzeugmodelle laden ... Esc bricht ab (kein Speichern).","Loading original station and 15 vehicle models ... Esc to cancel (no save).") });
         return Ok(());
     }
     let view=world.resource::<WorldView>();
@@ -570,9 +574,9 @@ fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<O
     owner.discard_confirm=false;
     owner.suppress_input=true;
     if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {wet.clear();}
-    if guest {present(world,Page::Invite,if owner.equipment_v10{
-        "Verbindung und V10-Host-Katalog werden bestaetigt. Bitte warten."
-    }else{"Verbindung wird bestaetigt. Bitte warten."});}
+    if guest {let lang=native_language::selected(world);present(world,Page::Invite,if owner.equipment_v10{
+        lang.text("Verbindung und V10-Host-Katalog werden bestaetigt. Bitte warten.","Confirming connection and V10 host catalog. Please wait.")
+    }else{lang.text("Verbindung wird bestaetigt. Bitte warten.","Confirming connection. Please wait.")});}
     else {hide_book(world,owner);}
     Ok(())
 }
@@ -712,6 +716,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     // Actual original-source/scene quarantine accepts no gameplay intent.
     // Esc cancels the exact pending start in book_sync, without a write.
     if owner.station_wait.is_some(){return Ok(());}
+    let lang=native_language::selected(world);
     let hidden=world.resource::<FieldState>().is_hidden();
     let page=world.resource::<FieldState>().page;
     let active=world.contains_resource::<NativeSessionPlay>();
@@ -753,7 +758,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         }
         Intent::Forest(ForestBookIntent::Pause) if active&&hidden=>{
             owner.purchase=None;owner.guest_queued=None;
-            present(world,Page::Pause,if owner.hd_sandbox{"HD Sandbox: Werkzeuge kostenlos ausprobieren; Verlassen verwirft diese Runde."}else{"Runde verlassen speichert bei Host/Solo zunaechst den eigenen Speicherplatz."});
+            present(world,Page::Pause,if owner.hd_sandbox{lang.text("HD Sandbox: Werkzeuge kostenlos ausprobieren; Verlassen verwirft diese Runde.","HD sandbox: try tools free; leaving discards this session.")}else{lang.text("Runde verlassen speichert bei Host/Solo zunaechst den eigenen Speicherplatz.","Leaving first saves the host/Solo owner’s current slot.")});
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         Intent::Field(FieldIntent::Resume) if active&&!hidden&&page==Page::Pause&&!owner.waiting_guest=>{
@@ -761,7 +766,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         }
         Intent::Forest(ForestBookIntent::Save) if active&&!hidden&&page==Page::Pause=>{
             save_active(world,owner)?;
-            present(world,Page::Pause,"Bestaetigter Wald-Speicherstand gesichert.");
+            present(world,Page::Pause,lang.text("Bestaetigter Wald-Speicherstand gesichert.","Confirmed forest checkpoint saved."));
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
         Intent::Forest(ForestBookIntent::Leave) if active&&!hidden&&page==Page::Pause=>{
@@ -771,12 +776,12 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             if !guest&&!sandbox&&!owner.discard_confirm {
                 if let Err(e)=save_active(world,owner) {
                     owner.discard_confirm=true;
-                    present(world,Page::Pause,format!("Speichern fehlgeschlagen: {e}. Erneut Verlassen = ungesicherten Stand verwerfen."));
+                    present(world,Page::Pause,format!("{}: {e}. {}",lang.text("Speichern fehlgeschlagen","Save failed"),lang.text("Erneut Verlassen = ungesicherten Stand verwerfen.","Leave again to discard unsaved progress.")));
                     native_audio::menu_cue(world,MenuCue::Reject);return Ok(());
                 }
             }
             clear_owner(world,owner);
-            present(world,Page::Home,if sandbox{"HD Sandbox beendet; kein Spielstand gelesen oder geschrieben."}else{"Runde beendet."});native_audio::menu_cue(world,MenuCue::Back);Ok(())
+            present(world,Page::Home,if sandbox{lang.text("HD Sandbox beendet; kein Spielstand gelesen oder geschrieben.","HD sandbox ended; no save read or written.")}else{lang.text("Runde beendet.","Session ended.")});native_audio::menu_cue(world,MenuCue::Back);Ok(())
         }
         Intent::Field(FieldIntent::Purchase{id}) if active&&!hidden&&page==Page::Shop=>{
             if owner.purchase.is_some()||owner.purchase_in_flight {return Err("Kauf bereits in Arbeit.".into());}
@@ -821,6 +826,14 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             native_visuals::apply_master(world,percent)?;
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
         }
+        Intent::Forest(ForestBookIntent::SetLanguage(language)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+            // Actual persisted/read-back selection (if explicitly configured)
+            // drives the existing Resource. Leave the prior choice untouched
+            // on error; the existing settings/error path then reports it.
+            native_language::apply(world,language)?;
+            world.resource_mut::<FieldState>().notice.clear();
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
         Intent::Field(FieldIntent::ReducedMotion(value))=>{
             if let Some(mut water)=world.get_resource_mut::<GlobalWaterSettings>() {water.reduced_motion=value;}
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
@@ -857,19 +870,20 @@ fn guest_shop_feedback(world:&mut World,play:&mut NativeSessionPlay,notice:Strin
 }
 fn observe_guest_shop(world:&mut World,play:&mut NativeSessionPlay,tick:Option<&ControlsTick>){
     if !world.contains_resource::<NativeBookController>(){return;}
+    let lang=native_language::selected(world);let t=|de:&'static str,en:&'static str|lang.text(de,en);
     let binding=GuestShopBinding::current(play);
     let core_pending=play.bridge.guest_equipment_pending();
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
         let from_book=std::mem::take(&mut owner.purchase_in_flight);
         if std::mem::take(&mut owner.guest_queue_rejected){
-            guest_shop_feedback(world,play,"Ausruestung oder Bindung geaendert; Anfrage nicht gesendet.".into(),Some(MenuCue::Reject),true);
+            guest_shop_feedback(world,play,t("Ausruestung oder Bindung geaendert; Anfrage nicht gesendet.","Equipment or session changed; request not sent.").into(),Some(MenuCue::Reject),true);
         }
         // Clear only the local presentation tracker if the actual binding was
         // lost. A transaction might already be committed on the host: unknown
         // is not a denied purchase and must never cause a local compensating debit.
         if owner.guest_pending.is_some_and(|p|Some(p.binding)!=binding){
             let old=owner.guest_pending.take().expect("actual pending read");
-            guest_shop_feedback(world,play,"Gast-Verbindung geaendert; Host-Ergebnis nicht bestaetigt.".into(),None,old.from_book);
+            guest_shop_feedback(world,play,t("Gast-Verbindung geaendert; Host-Ergebnis nicht bestaetigt.","Guest connection changed; host result not confirmed.").into(),None,old.from_book);
         }
         if let Some(tick)=tick{
             if let Some(sent)=tick.sent_guest_equipment_order(){
@@ -877,27 +891,27 @@ fn observe_guest_shop(world:&mut World,play:&mut NativeSessionPlay,tick:Option<&
                     Ok(serial)=>{
                         if let Some((binding,order))=binding.zip(core_pending).filter(|(_,o)|o.sequence==*serial){
                             owner.guest_pending=Some(GuestPendingShop{binding,order,from_book});
-                            guest_shop_feedback(world,play,"Anfrage an Host gesendet; Bestaetigung steht aus.".into(),None,from_book);
-                        }else{guest_shop_feedback(world,play,"Host-Auftrag gesendet; Ergebnis noch nicht bestaetigt.".into(),None,from_book);}
+                            guest_shop_feedback(world,play,t("Anfrage an Host gesendet; Bestaetigung steht aus.","Request sent to host; awaiting confirmation.").into(),None,from_book);
+                        }else{guest_shop_feedback(world,play,t("Host-Auftrag gesendet; Ergebnis noch nicht bestaetigt.","Host order sent; result not yet confirmed.").into(),None,from_book);}
                     }
-                    Err(e)=>guest_shop_feedback(world,play,format!("Anfrage nicht gesendet: {e}"),Some(MenuCue::Reject),from_book),
+                    Err(e)=>guest_shop_feedback(world,play,format!("{}: {e}",t("Anfrage nicht gesendet","Request not sent")),Some(MenuCue::Reject),from_book),
                 }
             }else if from_book{
                 if let Some((binding,order))=binding.zip(core_pending){owner.guest_pending=Some(GuestPendingShop{binding,order,from_book});}
-                else{guest_shop_feedback(world,play,"Anfrage nicht bestaetigt; erneut waehlen.".into(),None,from_book);}
+                else{guest_shop_feedback(world,play,t("Anfrage nicht bestaetigt; erneut waehlen.","Request not confirmed; select again.").into(),None,from_book);}
             }
             for (bound,result) in tick.received_guest_equipment_orders(){
                 let incoming=GuestShopBinding{world:bound.world,session:bound.session};
                 if Some(incoming)!=binding||!owner.guest_pending.is_some_and(|p|p.binding==incoming&&p.order==result.order){continue;}
                 let pending=owner.guest_pending.take().expect("matching actual equipment order");
                 let (notice,cue)=match result.outcome{
-                    EquipmentOrderOutcome::Granted{purchased:true,..}=>("Kauf und Ausruestung vom Host bestaetigt.".into(),MenuCue::Purchase),
-                    EquipmentOrderOutcome::Granted{..}=>("Ausruestung vom Host bestaetigt.".into(),MenuCue::Activate),
+                    EquipmentOrderOutcome::Granted{purchased:true,..}=>(t("Kauf und Ausruestung vom Host bestaetigt.","Purchase and equipment confirmed by host.").into(),MenuCue::Purchase),
+                    EquipmentOrderOutcome::Granted{..}=>(t("Ausruestung vom Host bestaetigt.","Equipment confirmed by host.").into(),MenuCue::Activate),
                     EquipmentOrderOutcome::Denied(reason)=>{
                         use transport::EquipmentDenial as D;
-                        let why=match reason{D::Access=>"aktueller Standort nicht freigegeben",D::StaleEquipment=>"Ausruestung nicht mehr aktuell",
-                            D::Unavailable=>"Werkzeug nicht verfuegbar",D::NotOwned=>"Werkzeug nicht im Besitz",
-                            D::EconomyRejected=>"Host-Wirtschaft hat Kauf abgelehnt",D::Exhausted=>"Auftragsgrenze erreicht"};
+                        let why=match reason{D::Access=>t("aktueller Standort nicht freigegeben","current location not approved"),D::StaleEquipment=>t("Ausruestung nicht mehr aktuell","equipment no longer current"),
+                            D::Unavailable=>t("Werkzeug nicht verfuegbar","tool unavailable"),D::NotOwned=>t("Werkzeug nicht im Besitz","tool not owned"),
+                            D::EconomyRejected=>t("Host-Wirtschaft hat Kauf abgelehnt","host economy rejected purchase"),D::Exhausted=>t("Auftragsgrenze erreicht","order limit reached")};
                         (format!("Host: {why}."),MenuCue::Reject)
                     },
                 };
@@ -907,11 +921,11 @@ fn observe_guest_shop(world:&mut World,play:&mut NativeSessionPlay,tick:Option<&
             // An error in the actual frame is not proof the reliable command
             // never entered the core. Preserve its exact pending ID if known.
             if let Some((binding,order))=binding.zip(core_pending){owner.guest_pending=Some(GuestPendingShop{binding,order,from_book});}
-            guest_shop_feedback(world,play,"Host-Ergebnis noch nicht bestaetigt.".into(),None,from_book);
+            guest_shop_feedback(world,play,t("Host-Ergebnis noch nicht bestaetigt.","Host result not yet confirmed.").into(),None,from_book);
         }
         if owner.guest_pending.is_some_and(|p|Some(p.order)!=core_pending){
             let old=owner.guest_pending.take().expect("no longer tracked actual order");
-            guest_shop_feedback(world,play,"Host-Ergebnis nicht bestaetigt; nur den aktuellen Host-Katalog verwenden.".into(),None,old.from_book);
+            guest_shop_feedback(world,play,t("Host-Ergebnis nicht bestaetigt; nur den aktuellen Host-Katalog verwenden.","Host result not confirmed; use the current host catalog only.").into(),None,old.from_book);
         }
         // Core retry ownership persists after book Back/Resume. Do not block
         // the whole menu (including Leave) merely because it awaits a result.
@@ -928,6 +942,7 @@ pub(super) fn accept_shop_result(world:&mut World,play:&mut NativeSessionPlay,ti
     };
     let cue=match result {Some(Ok(outcome)) if outcome.purchased=>MenuCue::Purchase,Some(Ok(_))=>MenuCue::Activate,_=>MenuCue::Reject};
     native_audio::menu_cue(world,cue);
+    let lang=native_language::selected(world);
     let notice=match result {
         Some(Ok(outcome)) if play.bridge.hd_sandbox_world().is_some()&&outcome.purchased=>{
             // Report only a genuine accepted ShopOutcome and actual current
@@ -937,33 +952,34 @@ pub(super) fn accept_shop_result(world:&mut World,play:&mut NativeSessionPlay,ti
             if let Some(e)=play.bridge.economy(){if let Some(tool)=e.tools().get(outcome.selected_index){
                 println!("E247_HD_SANDBOX_PURCHASE tool={} owned={} selected={} spent={:.9} balance={:.9} area={:.9} source={:?}",
                     tool.id,e.is_owned(outcome.selected_index),e.selected_index(),e.persistence_terms().2,e.balance(),e.area(),play.bridge.source_sequence());}}
-            "Sandbox: Werkzeug kostenlos freigeschaltet und ausgeruestet.".into()
+            lang.text("Sandbox: Werkzeug kostenlos freigeschaltet und ausgeruestet.","Sandbox: tool unlocked and equipped for free.").into()
         },
-        Some(Ok(_))=>"Werkzeug bestaetigt und ausgeruestet.".into(),
-        Some(Err(e))=>e.clone(),None=>"Kauf nicht ausgefuehrt; bitte erneut anfragen.".into(),
+        Some(Ok(_))=>lang.text("Werkzeug bestaetigt und ausgeruestet.","Tool confirmed and equipped.").into(),
+        Some(Err(e))=>e.clone(),None=>lang.text("Kauf nicht ausgefuehrt; bitte erneut anfragen.","Purchase not completed; please request again.").into(),
     };
     present(world,Page::Pause,notice);
 }
 pub(super) fn reject_shop_result(world:&mut World,play:&mut NativeSessionPlay) {
     if play.bridge.role()==SessionRole::Guest&&play.bridge.guest_equipment_v9_status().0{observe_guest_shop(world,play,None);return;}
     let in_flight=world.get_resource_mut::<NativeBookController>().is_some_and(|mut owner|std::mem::take(&mut owner.purchase_in_flight));
-    if in_flight {native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,"Kauf nicht bestaetigt.");}
+    if in_flight {let lang=native_language::selected(world);native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,lang.text("Kauf nicht bestaetigt.","Purchase not confirmed."));}
 }
 /// Next financial goal among actual supported tools and sequential vehicle
 /// purchases. Does not authorize a purchase or assume a ready service pad,
 /// workshop, research station or an unavailable guest economy.
 fn next_equipment_goal(world:&World,play:&NativeSessionPlay)->Option<(String,f64)>{
+    let lang=native_language::selected(world);
     if play.bridge.role()==SessionRole::Guest{
         let read=play.controls.guest_equipment_read(&play.bridge)?;
         return read.tools.iter().enumerate().filter(|(index,_)|!read.snapshot.owned(*index))
-            .filter_map(|(i,t)|Some((t.name.clone(),read.snapshot.offer(i)?.price)))
+            .filter_map(|(i,t)|Some((lang.equipment_name(&t.id,&t.name),read.snapshot.offer(i)?.price)))
             .min_by(|a,b|a.1.total_cmp(&b.1));
     }
     let economy=play.bridge.economy()?;
     let tool=economy.tools().iter().enumerate()
         .filter(|(i,t)|!economy.is_owned(*i)&&economy.catalog_heat_terms(*i).is_some()&&t.price.is_finite()&&t.price>=0.)
         .min_by(|(_,a),(_,b)|a.price.total_cmp(&b.price))
-        .map(|(_,t)|(t.name.clone(),t.price));
+        .map(|(_,t)|(lang.equipment_name(&t.id,&t.name),t.price));
     let vehicle=(||{
         let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
         let actual=world.get_resource::<fleet::Fleet>()?;
@@ -977,7 +993,7 @@ fn next_equipment_goal(world:&World,play:&NativeSessionPlay)->Option<(String,f64
         // vehicle's price is lower. The garage proof also checks the chain.
         if i>0&&!proof.owned()[i-1]{return None;}
         let t=profile.tiers.get(i)?;
-        Some((format!("{} (Basis)",t.name),t.price))
+        Some((format!("{} ({})",t.name,lang.text("Basis","Base")),t.price))
     })();
     match (tool,vehicle){
         (Some(t),Some(v))=>Some(if v.1<t.1{v}else{t}),
@@ -988,12 +1004,14 @@ fn next_equipment_goal(world:&World,play:&NativeSessionPlay)->Option<(String,f64
 /// bounded statistics owner. A guest without authenticated data is not zero.
 fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
     use global_progress_stats::{Rate,Eta,Scope};
+    let lang=native_language::selected(world);let t=|de:&'static str,en:&'static str|lang.text(de,en);
     let play=world.get_resource::<NativeSessionPlay>()?;
     if play.fatal_visual||play.bridge.fault().is_some(){return None;}
     let h=play.controls.hud(&play.bridge).ok()?;
     let area=h.confirmed_area_m2.filter(|v|v.is_finite()&&*v>=0.)?;
     let wallet=h.confirmed_balance.filter(|v|v.is_finite()&&*v>=0.);
-    let story=h.confirmed_local_pose.and_then(|p|DVec3::from_array(p.foot_body).try_normalize()).and_then(|d|play.bridge.story_hud(d));
+    let story=h.confirmed_local_pose.and_then(|p|DVec3::from_array(p.foot_body).try_normalize()).and_then(|d|
+        play.bridge.story_hud(d).or_else(||play.bridge.guest_story_view().map(|s|s.hud(d))));
     let next=next_equipment_goal(world,play);
     let region=story.and_then(|s|s.nearby).map(|p|(p.progress.total_area.as_m2()-p.progress.thawed_area.as_m2()).max(0.));
     let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
@@ -1001,45 +1019,50 @@ fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
     // Personal observation is not the full historical team area. Actual
     // canonical HostPlayer includes accepted local foot and fleet receipts,
     // but neither another player nor autonomous robot work.
+    let unknown=||t("Nicht bestätigt","Not confirmed").to_owned();
     let personal=owner.and_then(|o|o.progress_report(&play.bridge,Scope::HostPlayer,None,None).ok())
-        .map(|r|format!("{:.3} m²",r.observed.area_m2)).unwrap_or_else(||"Nicht bestätigt".into());
+        .map(|r|format!("{} m²",lang.plain_decimal(r.observed.area_m2,3))).unwrap_or_else(unknown);
     let eta=|v:Eta|match v {
-        Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>if seconds<60.{format!("~{seconds:.0} s")}else{format!("~{:.1} min",seconds/60.)},
-        Eta::Complete=>"Erreicht".into(),Eta::Waiting=>"Messung läuft".into(),Eta::Stopped=>"Keine aktuelle Rate".into(),
-        Eta::Unstable=>"Rate schwankt".into(),_=>"Nicht verfügbar".into(),
+        Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>if seconds<60.{format!("~{} s",lang.plain_decimal(seconds,0))}else{format!("~{} min",lang.plain_decimal(seconds/60.,1))},
+        Eta::Complete=>t("Erreicht","Reached").into(),Eta::Waiting=>t("Messung läuft","Measuring").into(),Eta::Stopped=>t("Keine aktuelle Rate","No current rate").into(),
+        Eta::Unstable=>t("Rate schwankt","Unstable rate").into(),_=>t("Nicht verfügbar","Unavailable").into(),
     };
     let rate=report.as_ref().map(|r|{
         let area=r.area_rate_m2_s.stability;let income=r.income_rate_euros_s.stability;
         match (area,income){
-            (Rate::Stable(a),Rate::Stable(e))=>format!("{a:.3} m²/s | {e:.2} €/s"),
-            (Rate::Learning{measured_seconds},Rate::Learning{..})=>format!("Messung {:.0}/30 s",measured_seconds),
-            (Rate::Idle,Rate::Idle)=>"Keine aktuelle Rate".into(),
-            (Rate::Unstable,Rate::Unstable)=>"Rate schwankt".into(),
+            (Rate::Stable(a),Rate::Stable(e))=>format!("{} m²/s | {} €/s",lang.plain_decimal(a,3),lang.plain_decimal(e,2)),
+            (Rate::Learning{measured_seconds},Rate::Learning{..})=>format!("{} {}/30 s",t("Messung","Measuring"),lang.plain_decimal(f64::from(measured_seconds),0)),
+            (Rate::Idle,Rate::Idle)=>t("Keine aktuelle Rate","No current rate").into(),
+            (Rate::Unstable,Rate::Unstable)=>t("Rate schwankt","Unstable rate").into(),
             (a,e)=>{
                 let text=|r:Rate,unit:&str|match r{
-                    Rate::Stable(v)=>format!("{v:.2} {unit}"),Rate::Learning{..}=>"Messung".into(),
-                    Rate::Idle=>"Stillstand".into(),Rate::Unstable=>"Schwankt".into(),
+                    Rate::Stable(v)=>format!("{} {unit}",lang.plain_decimal(v,2)),Rate::Learning{..}=>t("Messung","Measuring").into(),
+                    Rate::Idle=>t("Stillstand","Idle").into(),Rate::Unstable=>t("Schwankt","Unstable").into(),
                 };
                 format!("{} | {}",text(a,"m²/s"),text(e,"€/s"))
             }
         }
-    }).unwrap_or_else(||"Noch nicht bestätigt".into());
-    let next_label=next.map(|(name,price)|format!("{name} · {price:.2} €")).unwrap_or_else(||"Keine bestätigte Auswahl".into());
-    let region_label=report.as_ref().map(|r|eta(r.team_region_eta_if_focused)).unwrap_or_else(||"Nicht bestätigt".into());
-    let next_eta=report.as_ref().map(|r|eta(r.team_next_purchase_eta)).unwrap_or_else(||"Nicht bestätigt".into());
+    }).unwrap_or_else(||t("Noch nicht bestätigt","Not yet confirmed").into());
+    let next_label=next.map(|(name,price)|format!("{name} · {} €",lang.plain_decimal(price,2))).unwrap_or_else(||t("Keine bestätigte Auswahl","No confirmed selection").into());
+    let region_label=report.as_ref().map(|r|eta(r.team_region_eta_if_focused)).unwrap_or_else(unknown);
+    let next_eta=report.as_ref().map(|r|eta(r.team_next_purchase_eta)).unwrap_or_else(unknown);
     Some(cozy_menu::ForestBookJournal{rows:vec![
-        ("Teamfläche".into(),format!("{area:.3} m²")),
-        ("Du (seit Messbeginn)".into(),personal),
-        ("Teamguthaben".into(),wallet.map(|v|format!("{v:.2} €")).unwrap_or_else(||"Nicht bestätigt".into())),
-        ("Erwachte Dörfer".into(),story.map(|s|format!("{} / {} wiederhergestellt",s.villages_restored,s.villages_total)).unwrap_or_else(||"Nicht bestätigt".into())),
-        ("Teamrate / Einkommen".into(),rate),
-        ("Kaufziel (Tool/Fzg.)".into(),next_label),
-        ("Kauf-ETA (Teamtempo)".into(),next_eta),
-        ("Dorf-ETA (Team dort)".into(),region_label),
+        (t("Teamfläche","Team area").into(),format!("{} m²",lang.plain_decimal(area,3))),
+        (t("Du (seit Messbeginn)","You (since measurement)").into(),personal),
+        (t("Teamguthaben","Team balance").into(),wallet.map(|v|format!("{} €",lang.plain_decimal(v,2))).unwrap_or_else(unknown)),
+        (t("Erwachte Dörfer","Restored villages").into(),story.map(|s|format!("{} / {} {}",s.villages_restored,s.villages_total,t("wiederhergestellt","restored"))).unwrap_or_else(unknown)),
+        (t("Teamrate / Einkommen","Team rate / income").into(),rate),
+        (t("Kaufziel (Tool/Fzg.)","Purchase goal (tool/vehicle)").into(),next_label),
+        (t("Kauf-ETA (Teamtempo)","Purchase ETA (team rate)").into(),next_eta),
+        (t("Dorf-ETA (Team dort)","Village ETA (team there)").into(),region_label),
     ]})
 }
-fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogItem> {
+fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool,lang:Language)->Vec<CatalogItem> {
     let Some(play)=play else{return Vec::new();};
+    let t=|de:&'static str,en:&'static str|lang.text(de,en);
+    let price=|p:f64|format!("{} {} €",t("Preis","Price"),lang.plain_decimal(p,2));
+    let direct=|budget:f64,step:f64,reach:f64|format!("Max. {} m²/s | {} m",lang.plain_decimal(budget/step,3),lang.plain_decimal(reach,2));
+    let configured=|budget:f64,step:f64|format!("Max. {} {} | {} s",lang.plain_decimal(budget,3),t("m²/Impuls","m²/pulse"),lang.plain_decimal(step,2));
     if play.bridge.role()==SessionRole::Guest{
         let Some(read)=play.controls.guest_equipment_read(&play.bridge)else{return Vec::new();};
         let pending=guest_ui_pending||play.bridge.guest_equipment_pending().is_some();let ready=guest_shop_available(play);
@@ -1049,18 +1072,20 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogIt
             let owned=read.snapshot.owned(i);let equipped=usize::from(read.snapshot.equipped.index)==i;
             let offer=read.snapshot.offer(i);let affordable=offer.is_some_and(|o|read.snapshot.balance>=o.price);
             Some(CatalogItem{id:tool.id.clone(),name:tool.name.clone(),illustration,
-                caption:offer.map_or_else(||"Gast: noch nicht freigegeben".into(),|o|{
-                    if configured_v10&&i>=transport::DIRECT_COUNT{format!("Max. {:.3} m²/Impuls | {:.2} s",o.budget_m2,o.step_s)}
-                    else{format!("Max. {:.3} m²/s | {:.2} m",o.budget_m2/o.step_s,o.reach_m)}
+                // Canonical identity/name unchanged. Existing menu translates
+                // the stable name using E170, never the ID or price terms.
+                caption:offer.map_or_else(||t("Gast: noch nicht freigegeben","Guest: not yet available").into(),|o|{
+                    if configured_v10&&i>=transport::DIRECT_COUNT{configured(o.budget_m2,f64::from(o.step_s))}
+                    else{direct(o.budget_m2,f64::from(o.step_s),f64::from(o.reach_m))}
                 }),
-                price_label:if equipped{"Ausgeruestet".into()}else if owned{"Gemeinsamer Besitz".into()}else if let Some(o)=offer{format!("Preis {:.2} €",o.price)}else{"Nicht freigegeben".into()},
+                price_label:if equipped{t("Ausgeruestet","Equipped").into()}else if owned{t("Gemeinsamer Besitz","Shared ownership").into()}else if let Some(o)=offer{price(o.price)}else{t("Nicht freigegeben","Unavailable").into()},
                 action_label:if offer.is_none(){CatalogActionLabel::Unavailable}else if equipped{CatalogActionLabel::Equipped}
                     else if owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
                 available:ready&&!pending&&!equipped&&offer.is_some()&&(owned||affordable),
-                availability_label:if offer.is_none(){if configured_v10{"Gast-Werkzeug nicht verfuegbar".into()}else{"Gast-Direktwerkzeug nicht verfuegbar".into()}}
-                    else if pending{"Host-Bestaetigung steht aus".into()}
-                    else if equipped{"Aktuell ausgeruestet".into()}else if !ready{"Aktueller Host-Katalog/Standort nicht bestaetigt".into()}
-                    else if owned{"Ausruesten (kein Kauf)".into()}else if affordable{"Kauf beim Host anfragen".into()}else{"Bestaetigtes Guthaben reicht nicht".into()},
+                availability_label:if offer.is_none(){if configured_v10{t("Gast-Werkzeug nicht verfuegbar","Guest tool unavailable").into()}else{t("Gast-Direktwerkzeug nicht verfuegbar","Guest direct tool unavailable").into()}}
+                    else if pending{t("Host-Bestaetigung steht aus","Awaiting host confirmation").into()}
+                    else if equipped{t("Aktuell ausgeruestet","Currently equipped").into()}else if !ready{t("Aktueller Host-Katalog/Standort nicht bestaetigt","Current host catalog/location not confirmed").into()}
+                    else if owned{t("Ausruesten (kein Kauf)","Equip (no purchase)").into()}else if affordable{t("Kauf beim Host anfragen","Request purchase from host").into()}else{t("Bestaetigtes Guthaben reicht nicht","Insufficient confirmed balance").into()},
             })
         }).collect();
     }
@@ -1072,18 +1097,18 @@ fn catalog(play:Option<&NativeSessionPlay>,guest_ui_pending:bool)->Vec<CatalogIt
         let terms=economy.catalog_heat_terms(i);
         let supported=terms.is_some();
         let caption=match terms{
-            Some((offer,step,false))=>format!("Max. {:.3} m²/s | {:.2} m",offer.budget_m2/step,offer.reach_m),
-            Some((offer,step,true))=>format!("Max. {:.3} m²/Impuls | {:.2} s",offer.budget_m2,step),
-            None=>"Noch nicht freigegeben".into(),
+            Some((offer,step,false))=>direct(offer.budget_m2,f64::from(step),f64::from(offer.reach_m)),
+            Some((offer,step,true))=>configured(offer.budget_m2,f64::from(step)),
+            None=>t("Noch nicht freigegeben","Not yet available").into(),
         };
         Some(CatalogItem {id:tool.id.clone(),name:tool.name.clone(),illustration,
             caption,
-            price_label:if owned {"Im Besitz".into()}else if hd_sandbox&&supported{"Sandbox: kostenlos".into()}else{format!("Preis {:.2} €",tool.price)},
+            price_label:if owned {t("Im Besitz","Owned").into()}else if hd_sandbox&&supported{t("Sandbox: kostenlos","Sandbox: free").into()}else{price(tool.price)},
             action_label:if hd_sandbox&&!supported{CatalogActionLabel::Unavailable}else if hd_sandbox&&owned{CatalogActionLabel::Equip}else{CatalogActionLabel::PurchaseRequest},
             available:supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
-            availability_label:if !supported {"Nicht verfuegbar".into()}else if owned {"Ausruestbar".into()}
-                else if hd_sandbox{"Kostenlos freischalten (kein Spielstand)".into()}
-                else if economy.sandbox()||economy.balance()>=tool.price {"Kauf moeglich".into()}else{"Guthaben reicht nicht".into()},
+            availability_label:if !supported {t("Nicht verfuegbar","Unavailable").into()}else if owned {t("Ausruestbar","Can equip").into()}
+                else if hd_sandbox{t("Kostenlos freischalten (kein Spielstand)","Unlock free (no save)").into()}
+                else if economy.sandbox()||economy.balance()>=tool.price {t("Kauf moeglich","Purchase available").into()}else{t("Guthaben reicht nicht","Insufficient funds").into()},
         })
     }).collect()
 }
@@ -1092,9 +1117,10 @@ fn catalog_same(a:&[CatalogItem],b:&[CatalogItem])->bool {
         &&a.illustration==b.illustration&&a.price_label==b.price_label&&a.action_label==b.action_label&&a.available==b.available&&a.availability_label==b.availability_label)
 }
 fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Result<(),String>{
+    let lang=native_language::selected(world);
     let Some(wait)=owner.station_wait.take()else{return Ok(());};
     if Instant::now()>=wait.deadline()||world.resource::<ButtonInput<KeyCode>>().just_pressed(KeyCode::Escape){
-        return Err("Originalstation laden beendet oder Zeitgrenze erreicht; kein Spielstand wurde geschrieben.".into());}
+        return Err(lang.text("Originalstation laden beendet oder Zeitgrenze erreicht; kein Spielstand wurde geschrieben.","Original station loading cancelled or timed out; no save written.").into());}
     match wait{
         StationStartWait::Sources{mut source,slot,deadline}=>{
             if !source.refresh(world,&owner.root)?{owner.station_wait=Some(StationStartWait::Sources{source,slot,deadline});return Ok(());}
@@ -1109,7 +1135,7 @@ fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Resul
                 ||guard.combined_station_industry_enabled()!=owner.combined_industry{
                 return Err("Tatsaechlicher Stationsbesitzer weicht von der expliziten Auswahl ab.".into());}
             owner.station_wait=Some(StationStartWait::Quarantine{guard,slot,deadline:Instant::now()+STATION_LOAD_LIMIT});
-            present(world,Page::Home,"Originalstation, echte Schneeschicht und HD-Kollision werden bestaetigt ... Esc bricht ab.");
+            present(world,Page::Home,lang.text("Originalstation, echte Schneeschicht und HD-Kollision werden bestaetigt ... Esc bricht ab.","Confirming original station, actual snow and HD collision ... Esc to cancel."));
         },
         StationStartWait::Quarantine{guard,slot,deadline}=>{
             let Some(read)=native_station_activation::current_activation_read(world,&guard)? else{
@@ -1125,6 +1151,7 @@ fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Resul
     }Ok(())
 }
 pub(super) fn book_sync(world:&mut World) {
+    let lang=native_language::selected(world);
     world.resource_scope(|world,mut owner:Mut<NativeBookController>|{
         if owner.station_wait.is_some(){if let Err(e)=advance_station_wait(world,&mut owner){clear_owner(world,&mut owner);present(world,Page::Home,e);native_audio::menu_cue(world,MenuCue::Reject);}}
         if let Some(play)=world.get_resource::<NativeSessionPlay>().filter(|p|!p.bridge.station_solo_pending()) {
@@ -1139,13 +1166,13 @@ pub(super) fn book_sync(world:&mut World) {
                 && play.bridge.confirmed_object_read().is_some() && play.snow_ready && play.object_scene_frame==Some(world.resource::<Pilot>().frame)
                 && (!selected_v10||v10_ready&&!play.fatal_visual&&play.controls.guest_equipped_tool(&play.bridge).is_some());
             if incompatible {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);
-                present(world,Page::Home,"V10-Host-Katalog nicht kompatibel. Beide Spieler brauchen dasselbe konfigurierte V10-Profil; kein V9-Ersatz.");}
-            else if failed {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);present(world,Page::Home,"Gastverbindung getrennt; private Einladung erneut waehlen.");}
+                present(world,Page::Home,lang.text("V10-Host-Katalog nicht kompatibel. Beide Spieler brauchen dasselbe konfigurierte V10-Profil; kein V9-Ersatz.","Incompatible V10 host catalog. Both players need the same configured V10 profile; no V9 fallback."));}
+            else if failed {clear_owner(world,&mut owner);native_audio::menu_cue(world,MenuCue::ConnectionError);present(world,Page::Home,lang.text("Gastverbindung getrennt; private Einladung erneut waehlen.","Guest connection closed; select the private invitation again."));}
             else if ready {owner.waiting_guest=false;hide_book(world,&mut owner);}
         }
         if world.contains_resource::<NativeSessionPlay>() && !owner.waiting_guest && owner.station_wait.is_none()
             && !world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Home {
-            present(world,Page::Pause,"Runde laeuft bereits.");
+            present(world,Page::Pause,lang.text("Runde laeuft bereits.","Session already running."));
         }
         let play=world.get_resource::<NativeSessionPlay>();
         let active=play.is_some();
@@ -1162,7 +1189,7 @@ pub(super) fn book_sync(world:&mut World) {
         let station_loading=owner.station_wait.is_some();
         let access=ForestBookAccess {can_continue:!active&&!station_loading&&owner.continue_candidate.is_some(),can_save:can_save&&!station_loading,
             can_leave:active&&!station_loading,can_host:!owner.solo_only(),can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight)};
-        let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play,guest_ui_pending)}else{Vec::new()};
+        let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play,guest_ui_pending,native_language::selected(world))}else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
         let journal=(!world.resource::<FieldState>().is_hidden()&&world.resource::<FieldState>().page==Page::Journal)

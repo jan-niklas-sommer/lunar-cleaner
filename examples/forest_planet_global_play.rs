@@ -18,6 +18,8 @@ mod cozy_hud;
 mod cozy_menu;
 #[path = "../src/studio/locale.rs"]
 mod locale;
+#[path = "support/forest_session_language.rs"]
+mod native_language;
 #[path = "support/forest_fieldbook_session.rs"]
 mod native_book;
 #[path = "support/forest_session_homebase.rs"]
@@ -1273,6 +1275,7 @@ fn main() -> AppExit {
     let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
         && proof.is_none() && game_proof.is_none();
     let fieldbook=std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
+    assert!(fieldbook||std::env::var_os("FOREST_BOOK_LANGUAGE_FILE").is_none(),"private Forest language preference requires explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9").is_none_or(|v|v=="0"),
         "V9 equipment requires explicit compatible extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10").is_none_or(|v|v=="0"),
