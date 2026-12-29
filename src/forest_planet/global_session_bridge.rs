@@ -790,6 +790,7 @@ pub struct GlobalSessionBridge {
     story_inbox:Option<GuestStoryInbox>,
     guest_story_interest:bool,
     story_wire_error:Option<String>,
+    guest_story_context_failure:Option<(SessionBinding,String)>,
     // One bounded encoded optional frame (or proof failure) at exact source.
     // Retries of the same frontier never rescan the canonical sparse surface.
     host_story_cache:Option<(SessionBinding,u64,Result<Vec<u8>,String>)>,
@@ -825,7 +826,7 @@ impl GlobalSessionBridge {
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
-            guest_story_interest:false,story_wire_error:None,host_story_cache:None,
+            guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1575,12 +1576,14 @@ impl GlobalSessionBridge {
     /// a story request. No guessed/admitted guest story or host wallet.
     pub(crate) fn set_guest_story_interest(&mut self,interested:bool)->Result<(),String>{
         if self.role()!=SessionRole::Guest||self.story_wire_identity.is_none(){return Err("story interest requires actual extended guest".into());}
-        self.guest_story_interest=interested;
-        if !interested{if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}}
-        Ok(())
+        // Demand governs future request work, not the validity of an already
+        // confirmed read. Keep an exact current cached view until actual
+        // FrostGuest changes frontier/binding or loses authority.
+        self.guest_story_interest=interested;Ok(())
     }
+    pub(crate) fn frozen_story_settings(&self)->&StorySettings{&self.story_settings}
     pub(crate) fn guest_story_view(&self)->Option<&GlobalStoryView>{
-        if self.fault.is_some()||!self.guest_story_interest{return None;}
+        if self.fault.is_some(){return None;}
         let SessionAuthority::Guest{guest}=&self.authority else{return None;};
         self.story_inbox.as_ref()?.view(guest.story_binding()?,guest.sequence()?)
     }
@@ -1630,12 +1633,16 @@ impl GlobalSessionBridge {
                 let inbox=self.story_inbox.as_mut().expect("actual guest inbox");
                 if inbox.binding()!=binding{inbox.reset_binding(binding).map_err(|e|e.to_string())?;}
                 inbox.observe_frontier(binding,seq).map_err(|e|e.to_string())?;
-                if !self.guest_story_interest{inbox.invalidate();let _=guest.take_story_snapshot();return Ok(());}
+                if !self.guest_story_interest{let _=guest.take_story_snapshot();return Ok(());}
                 if context.as_ref().is_none_or(|c|c.binding()!=binding){
                     // Read only immutable actual config on first demand/rejoin;
-                    // no guest wallet survives this local validation.
-                    let economy=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)?;
-                    ensure_context(context,binding,&economy)?;
+                    // no guest wallet survives this local validation. A broken
+                    // selected binding does not retry TOML/partition every frame.
+                    if let Some((old,error))=&self.guest_story_context_failure{if *old==binding{return Err(error.clone());}}
+                    let built=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)
+                        .and_then(|economy|ensure_context(context,binding,&economy));
+                    if let Err(error)=built{self.guest_story_context_failure=Some((binding,error.clone()));return Err(error);}
+                    self.guest_story_context_failure=None;
                 }
                 if let Some((b,s,bytes))=guest.take_story_snapshot(){
                     if b==binding&&s==seq{

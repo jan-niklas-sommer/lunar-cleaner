@@ -6,7 +6,14 @@ use global_map_adapter::MapPlayerPose;
 use global_map_controller::{GlobalMapController, MapCaptureAction, MapConfirmedRead, MapControlDecision, MapInputFrame};
 use global_map_ui::GlobalMapUi;
 use global_pad_input::{NativePadFrame,NativePadInput,DEFAULT_FOREST_PAD_DEADZONE};
-use std::hash::{Hash,Hasher};
+use std::{hash::{Hash,Hasher},time::{Duration,Instant}};
+
+// Native map intent, NOT open UI state or a second map owner. Real controller
+// opens only after actual GuestStoryView/BodyPose and canonical frost exist.
+const GUEST_MAP_WAIT:Duration=Duration::from_secs(8);
+#[derive(Clone,Copy)]
+struct GuestMapPending{world:replica::WorldIdentity,session:u64,expires:Instant}
+impl GuestMapPending{fn matches(self,key:Option<(replica::WorldIdentity,u64)>)->bool{key==Some((self.world,self.session))}}
 
 #[derive(Resource,Default)]
 pub(super) struct NativeMapFrame {
@@ -18,12 +25,15 @@ pub(super) struct NativeMapFrame {
     pad:Option<NativePadFrame>,
     fleet_context:bool,
     fleet_garage:bool,
+    guest_pending:Option<GuestMapPending>,
+    displayed_guest_frontier:Option<(replica::WorldIdentity,u64,u64)>,
 }
 impl NativeMapFrame {
     pub(super) fn blocks_input(&self)->bool {self.decision.block_local_input}
     pub(super) fn filter(&self,input:RuntimeInput)->RuntimeInput {self.decision.filter_runtime_input(input)}
     pub(super) fn gameplay_pad(&self)->Option<NativePadFrame>{self.pad}
     pub(super) fn accepted_pad(&self)->Option<Entity>{self.accepted_pad}
+    pub(super) fn guest_story_demand(&self)->bool{self.guest_pending.is_some()||self.decision.open}
 }
 #[derive(Resource)]
 struct MapSetupFailure(String);
@@ -81,15 +91,54 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
             .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
             ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))
 }
+fn guest_map_key(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
+    if play.bridge.role()!=SessionRole::Guest||play.fatal_visual||play.bridge.fault().is_some(){return None;}
+    Some((play.bridge.extended_world_identity()?,play.bridge.guest_session()?))
+}
+fn guest_map_frontier(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64,u64)>{
+    let (world,session)=guest_map_key(play)?;
+    let seq=play.bridge.source_sequence()?;
+    (play.bridge.guest_story_view()?.last_source_sequence()==seq).then_some((world,session,seq))
+}
+/// PreUpdate draws the previously accepted map. The actual network poll may
+/// advance canonical FrostGuest during Update, before the next render. Close
+/// only an actually open superseded Guest map here, not a pending intent;
+/// never render even one stale source frame or auto-recapture the cursor.
+pub(super) fn guard_guest_map_after_poll(world:&mut World,play:&mut NativeSessionPlay){
+    if play.bridge.role()!=SessionRole::Guest||!world.get_resource::<GlobalMapUi>().is_some_and(|ui|ui.is_open()){return;}
+    let displayed=world.get_resource::<NativeMapFrame>().and_then(|m|m.displayed_guest_frontier);
+    if displayed.is_some()&&displayed==guest_map_frontier(play){return;}
+    let action=force_close(world);
+    release_or_restore(world,action,false);
+    if let Some(mut map)=world.get_resource_mut::<NativeMapFrame>(){
+        map.decision.open=false;map.decision.block_local_input=true;map.decision.block_heat_until_release=true;
+        map.decision.capture=action;map.displayed_guest_frontier=None;map.pad=None;map.accepted_pad=None;
+    }
+    if let Some(mut pad)=world.get_resource_mut::<NativePadInput>(){pad.disarm();}
+    if play.bridge.fault().is_none()&&!play.fatal_visual{
+        play.status="Gastkarte: bestaetigte Story wurde aktualisiert. Erneut M druecken.".into();
+    }
+}
 fn read_for_map(play:&NativeSessionPlay,ready:bool)->Option<MapConfirmedRead<'_>> {
-    // Guest story is not yet a validated wire feature. Do not construct a
-    // 'default' authority or feed its predicted movement to this map.
-    if !ready||play.bridge.role()==SessionRole::Guest {return None;}
+    if !ready{return None;}
     let surface=play.bridge.surface()?;
-    let story=play.bridge.story()?;
     let body=play.controls.hud(&play.bridge).ok()?.confirmed_local_pose?;
     let pose=MapPlayerPose::new(DVec3::from_array(body.foot_body),DVec3::from_array(body.heading)).ok()?;
-    Some(MapConfirmedRead::Host {surface,story,pose})
+    if play.bridge.role()==SessionRole::Guest {
+        // Exact authenticated view and real host-authored Guest BodyPose.
+        // No default story, predicted body or fabricated wallet.
+        Some(MapConfirmedRead::Guest{surface,story:play.bridge.guest_story_view()?,pose})
+    }else{Some(MapConfirmedRead::Host {surface,story:play.bridge.story()?,pose})}
+}
+fn ensure_guest_map_adapter(world:&mut World)->Result<(),String>{
+    world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
+        if play.map_adapter.is_some(){return Ok(());}
+        if !matches!(read_for_map(&play,true),Some(MapConfirmedRead::Guest{..})){return Err("Bestaetigte Gast-Kartendaten fehlen.".into());}
+        let view=world.resource::<WorldView>();
+        let surface=play.bridge.surface().ok_or("Bestaetigter Gast-Frost fehlt.")?;
+        let adapter=global_map_adapter::GlobalMapAdapter::new(&view.layout,surface,play.bridge.frozen_story_settings(),17)?;
+        play.map_adapter=Some(adapter);Ok(())
+    })
 }
 fn map_tick(world:&mut World) {
     world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=false;
@@ -97,7 +146,7 @@ fn map_tick(world:&mut World) {
     let (focused,viewport)=windows.single(world).ok().map_or((false,Vec2::ZERO),|w|(w.focused,Vec2::new(w.width(),w.height())));
     let mut menu=!world.resource::<cozy_menu::FieldState>().is_hidden();
     let captured=world.resource::<Pilot>().captured;
-    let (active,ready,shop,has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
+    let (active,ready,shop,mut has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
         (true,coherent(world,play),play.shop,play.map_adapter.is_some(),play.bridge.role()==SessionRole::Guest));
     let (fleet_context,fleet_garage)=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<native_fleet::NativeFleetFrame>())
         .zip(world.get_resource::<fleet::Fleet>()).map_or((false,false),|((play,gate),fleet)|{
@@ -111,6 +160,8 @@ fn map_tick(world:&mut World) {
     if key_escape&&fleet_garage&&!menu {world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;}
     let prior=world.resource::<NativeMapFrame>();
     let fleet_transition=prior.fleet_context!=fleet_context||prior.fleet_garage!=fleet_garage;
+    let mut pending=prior.guest_pending;
+    let was_pending=pending.is_some();
     let previous_rearm=world.resource::<NativeMapFrame>().decision.block_heat_until_release;
     let was_open=world.get_resource::<GlobalMapUi>().is_some_and(|ui|ui.is_open());
     let dt_s=world.resource::<Time>().delta_secs();
@@ -121,7 +172,7 @@ fn map_tick(world:&mut World) {
         if fleet_transition {owner.disarm();}
         let sampled=if fleet_context {
             owner.sample_fleet(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
-        }else if was_open&&!menu&&!shop {
+        }else if (was_open||was_pending)&&!menu&&!shop {
             owner.sample_map_navigation(pads.iter(world),focused,ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
         }else{
             owner.sample(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
@@ -130,17 +181,54 @@ fn map_tick(world:&mut World) {
         let heat=accepted.and_then(|e|pads.get(world,e).ok()).is_some_and(|(_,p)|p.pressed(GamepadButton::RightTrigger2));
         (sampled,accepted,heat)
     });
-    let pad_pause=!fleet_context&&!was_open&&pad.is_some_and(|p|p.pause);
+    let pad_pause=!fleet_context&&!was_open&&!was_pending&&pad.is_some_and(|p|p.pause);
     if pad_pause&&native_book::pad_modal(world,true,false) {
         menu=true;
         // Same Pause request cannot also trigger fieldbook Escape/Resume.
         if key_escape {world.resource_mut::<ButtonInput<KeyCode>>().clear_just_pressed(KeyCode::Escape);}
     }
-    let input=MapInputFrame {toggle_pressed:(!pad_pause&&key_map)||(!pad_pause&&pad.is_some_and(|p|p.open_map)),
-        escape_pressed:(!pad_pause&&key_escape)||(was_open&&pad.is_some_and(|p|p.back)),
+    let mut input=MapInputFrame {toggle_pressed:(!pad_pause&&key_map)||(!pad_pause&&pad.is_some_and(|p|p.open_map)),
+        escape_pressed:(!pad_pause&&key_escape)||((was_open||was_pending)&&pad.is_some_and(|p|p.back)),
         focused,captured,competing_modal:menu||shop,fleet_owns_toggle:fleet_context,allow_map:active,
         heat_held:pad_heat||world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
-    let mut decision=if has_adapter&&world.contains_resource::<GlobalMapUi>() {
+    let key=world.get_resource::<NativeSessionPlay>().and_then(guest_map_key);
+    let can_request=guest&&native_story::v7_enabled(world)&&key.is_some()
+        &&focused&&!input.competing_modal&&!input.fleet_owns_toggle&&world.contains_resource::<GlobalMapUi>();
+    let mut pending_decision=None;
+    // One retained actual intent, preserving all higher-priority modal/focus
+    // decisions. While waiting, gameplay is blocked locally but host never
+    // pauses and the real Gast sees an explicit notice, not an empty map.
+    if let Some(wait)=pending {
+        if !can_request||!wait.matches(key){
+            pending=None;
+            pending_decision=Some(MapControlDecision{block_local_input:true,..default()});
+        }else if input.toggle_pressed||input.escape_pressed{
+            pending=None;
+            pending_decision=Some(MapControlDecision{block_local_input:true,consumed_toggle:input.toggle_pressed,
+                consumed_escape:input.escape_pressed,..default()});
+        }else if Instant::now()>=wait.expires{
+            pending=None;
+            pending_decision=Some(MapControlDecision{block_local_input:true,error:Some("Gastkarte: bestaetigte Story noch nicht verfuegbar. Erneut M druecken.".into()),..default()});
+        }else if world.get_resource::<NativeSessionPlay>().and_then(|p|read_for_map(p,ready)).is_some(){
+            // Carry exactly the stored physical opening intent into the real
+            // controller; no separate open state or new synthetic authority.
+            pending=None;input.toggle_pressed=true;
+        }else{pending_decision=Some(MapControlDecision{block_local_input:true,..default()});}
+    }else if can_request&&!was_open&&input.toggle_pressed&&!input.escape_pressed
+        &&world.get_resource::<NativeSessionPlay>().and_then(|p|read_for_map(p,ready)).is_none(){
+        let (world_id,session)=key.expect("checked current Guest binding");
+        pending=Some(GuestMapPending{world:world_id,session,expires:Instant::now()+GUEST_MAP_WAIT});
+        pending_decision=Some(MapControlDecision{block_local_input:true,consumed_toggle:true,..default()});
+    }
+    if pending_decision.is_none()&&can_request&&input.toggle_pressed&&!was_open&& !has_adapter
+        &&world.get_resource::<NativeSessionPlay>().and_then(|p|read_for_map(p,ready)).is_some(){
+        match ensure_guest_map_adapter(world){
+            Ok(())=>has_adapter=true,
+            Err(error)=>pending_decision=Some(MapControlDecision{block_local_input:true,consumed_toggle:true,error:Some(error),..default()}),
+        }
+    }
+    let mut decision=if let Some(d)=pending_decision {d}
+    else if has_adapter&&world.contains_resource::<GlobalMapUi>() {
         world.resource_scope(|world,mut controller:Mut<GlobalMapController>| {
             world.resource_scope(|world,mut ui:Mut<GlobalMapUi>| {
                 world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
@@ -167,9 +255,9 @@ fn map_tick(world:&mut World) {
     };
     // Preserve a prior denied-open trigger latch until the same physical
     // button is released, even if an adapter becomes available meanwhile.
-    decision.block_heat_until_release|=input.heat_held&&previous_rearm;
+    decision.block_heat_until_release|=input.heat_held&&(previous_rearm||decision.block_local_input);
     release_or_restore(world,decision.capture,focused);
-    if decision.open!=was_open||decision.consumed_toggle||decision.consumed_escape||decision.capture==MapCaptureAction::Release {
+    if decision.open!=was_open||pending.is_some()!=was_pending||decision.consumed_toggle||decision.consumed_escape||decision.capture==MapCaptureAction::Release {
         world.resource_mut::<NativePadInput>().disarm();
     }
     if decision.consumed_toggle||decision.consumed_escape {
@@ -181,16 +269,23 @@ fn map_tick(world:&mut World) {
         if decision.consumed_toggle||decision.consumed_escape {native_audio::menu_cue(world,global_session_audio::MenuCue::Reject);}
         if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>() {play.status=error.clone();}
     } else if decision.open&&!was_open {
+        // Clear only our now-obsolete optional-map wait/denial text, never
+        // replace a real unrelated gameplay or authority status.
+        if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){
+            if play.status.starts_with("Gastkarte:")||play.status=="Karte: bestaetigte Gast-Story noch nicht verfuegbar."{play.status.clear();}
+        }
         native_audio::menu_cue(world,global_session_audio::MenuCue::Activate);
-    } else if was_open&&!decision.open&&(decision.consumed_toggle||decision.consumed_escape) {
+    } else if (was_open||was_pending)&&!decision.open&&pending.is_none()&&(decision.consumed_toggle||decision.consumed_escape) {
         native_audio::menu_cue(world,global_session_audio::MenuCue::Back);
     }
-    let pad_shop=!fleet_context&&!was_open&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
+    let pad_shop=!fleet_context&&!was_open&&!was_pending&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
     if pad_shop&&!decision.open&&!decision.block_local_input&&native_book::pad_modal(world,false,true) {menu=true;}
     let gameplay=!fleet_context&&!was_open&&!menu&&!decision.open&&!decision.block_local_input;
     let accepted_pad=accepted_pad.filter(|_|(fleet_context&&!menu&&!decision.open)||gameplay&&pad.is_some_and(|p|!p.pause&&!p.open_map&&!p.open_shop));
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
-    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage};
+    let displayed_guest_frontier=if decision.open{world.get_resource::<NativeSessionPlay>().and_then(guest_map_frontier)}else{None};
+    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage,
+        guest_pending:pending,displayed_guest_frontier};
 }
 /// One persistent existing Cozy notice; use only the actual E264 field
 /// classification. The partial-roof label must not persist on the smoothed
@@ -228,7 +323,14 @@ fn hud_snapshot(
 ) {
     let size=Vec2::new(window.width(),window.height());
     if viewport.0!=size {viewport.0=size;}
-    let next=if let Some(play)=play.as_deref().filter(|p|fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())&&state.is_hidden()&&!map.decision.open
+    // Loading is an actual outstanding local intent, not an invented map.
+    // Show one existing notice with no fake scan/position/wallet/reticle even
+    // while the actual scene/confirmed body is still being published.
+    let loading=map.guest_pending.filter(|wait|play.as_deref().and_then(guest_map_key).is_some_and(|key|wait.matches(Some(key))))
+        .filter(|_|state.is_hidden()&&!map.decision.open&&art.loaded(&assets));
+    let next=if loading.is_some(){HudSnapshot{active:true,reduced_motion:state.quiet,
+        notice:Some(NoticeView{id:0xe249_0700,text:"Gastkarte: bestaetigte Story laedt ... (M/Esc abbrechen)".into()}),..default()}}
+    else if let Some(play)=play.as_deref().filter(|p|fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())&&state.is_hidden()&&!map.decision.open
         && !map.decision.block_local_input && map.coherent_before_tick && p.history_ready && p.snow_ready
         && !p.fatal_visual && p.bridge.fault().is_none() && art.loaded(&assets)) {
         let read=play.controls.hud(&play.bridge).ok();
@@ -257,7 +359,8 @@ fn hud_snapshot(
                 } else {Some(NoticeView {id:1,text:"B: Werkbank | M: Karte | Esc: Pause".into()})};
                 global_cozy_hud::snapshot(global_cozy_hud::GlobalHudRead {
                     active:true,vehicle_mode:false,economy:play.bridge.economy(),selected_tool:None,
-                    story:play.bridge.story_hud(direction),surface:play.bridge.surface(),layout:&view.layout,
+                    story:play.bridge.story_hud(direction).or_else(||play.bridge.guest_story_view().map(|s|s.hud(direction))),
+                    surface:play.bridge.surface(),layout:&view.layout,
                     direction,scan_direction:None, // exact canonical frost beneath confirmed foot, not an unconfirmed ray
                     reticle:window.focused&&pilot.captured,reduced_motion:state.quiet,notice,
                 })
@@ -265,4 +368,17 @@ fn hud_snapshot(
         }else{HudSnapshot::default()}
     }else{HudSnapshot::default()};
     if *hud!=next {*hud=next;}
+}
+
+#[cfg(test)]
+mod guest_map_pending_tests{
+    use super::*;
+    #[test]
+    fn pending_intent_never_carries_over_another_world_or_binding(){
+        let world=replica::WorldIdentity{epoch:3,profile:7};
+        let p=GuestMapPending{world,session:11,expires:Instant::now()+GUEST_MAP_WAIT};
+        assert!(p.matches(Some((world,11))));assert!(!p.matches(Some((world,12))));
+        assert!(!p.matches(Some((replica::WorldIdentity{epoch:4,..world},11))));
+        assert!(!p.matches(None));
+    }
 }
