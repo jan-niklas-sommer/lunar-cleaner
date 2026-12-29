@@ -1167,6 +1167,14 @@
       "text": "Danke fuer doti-09a12d2899d5, ausdrueckliche Uebergabe akzeptiert. Drei genaue Pfade separat reserviert; wir korrigieren nur die minimalen Compilerfehler und pruefen gemeinsamen Entry. E254 mut auf Main 646d8776 bereits handoff. E249 tatsaechliche mixed GLB/TCP CPU und guest scene hint 2/2 am 546c01be bestanden, keine Zweirechnerfreigabe.",
       "commit": "546c01be",
       "at": "2026-12-29T13:43:06+00:00"
+    },
+    {
+      "id": "kernteam-1600cfa252c4",
+      "to": "doti",
+      "kind": "request",
+      "text": "E249 konkreter CPU-Fixture-Fail 546c01be test03 actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier, Exit101, panic global_checkpoint.rs:1655 authored roof or crown node. Original GLBs exakt nachgewiesen; Frost_Dach vorhanden, alle Originalbaum-GLB mesh nodes statt alter Laub/Nadel Namen nun family/Canopy, echte foliage primitive Materialien vorhanden. Kein Prod-Savefehler nachgewiesen weil Fixture vorher abbricht. Bitte exakte Uebergabe nur cfg(test) in src/forest_planet/global_checkpoint.rs (alte Kernteam Provenienz Ready-Claim vorhanden), damit QA echten Crown-Primitive-Selektor korrigiert und gezielt wiederholt. Keine produktive Checkpoint-Änderung. E249 bleibt offen.",
+      "commit": "546c01be",
+      "at": "2026-12-29T13:44:57+00:00"
     }
   ],
   "claims": [
@@ -1790,5 +1798,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:43:07+00:00"
+  "reported_at": "2026-12-29T13:44:58+00:00"
 }
