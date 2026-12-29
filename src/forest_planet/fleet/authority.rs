@@ -87,6 +87,11 @@ pub(crate) trait FleetAuthority {
     /// Legacy owns the old cooldown; a unified adapter must leave time/cooldown
     /// to the single bridge tick, which still processes host transport/guest.
     fn tick_foot_held_off(&mut self, dt: f64);
+    /// One actual unowned-tier purchase input after station verification. The
+    /// extended owner records admission even if prerequisite/funds deny it.
+    fn begin_vehicle_purchase(&mut self, _tier:usize)->Result<(),String> {Ok(())}
+    /// Close an admitted request which did not reach a successful typed debit.
+    fn finish_vehicle_purchase(&mut self)->Result<(),String> {Ok(())}
     /// Only call from locally validated garage purchase / charging path.
     fn pay_vehicle(&mut self, spend: GarageSpend, before: &Garage, profiles: &FleetProfiles) -> Result<(), String>;
     fn accept_ground(

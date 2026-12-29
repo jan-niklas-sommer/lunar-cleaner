@@ -181,7 +181,11 @@ impl Fleet {
         // The native fieldbook owns the single Lunex plugin group.
         app.add_systems(Startup, (hud::setup, art::setup))
             .add_systems(Update, (art::present, joints::animate, drive::driver_view,
-                art::effects, audio::sound, hud::paint).chain().after(native_session_hud));
+                art::effects, audio::sound, hud::paint).chain().after(sync_snow));
+    }
+
+    pub fn reset_unified_ground(world: &mut World) {
+        ready::reset(world);
     }
 
     pub fn new_unified(profiles: FleetProfiles, home: DVec3, heading: DVec3,
@@ -200,6 +204,27 @@ impl Fleet {
 
     pub fn seated(&self) -> bool { self.driven }
     pub fn garage_open(&self) -> bool { self.menu }
+    pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
+    pub fn home_pose(&self) -> (DVec3,DVec3) { (self.home,self.home_heading) }
+    /// A modal/focus/session barrier cancels only local input/work; preserve
+    /// the actual parked/occupied seat and already confirmed Garage ledger.
+    pub fn suspend_unified_controls(&mut self) {
+        self.menu = false;
+        self.charging = false;
+        self.speed = 0.;
+        self.steer = 0.;
+        self.recall = 0.;
+        self.work.stop();
+    }
+    /// The one ordinary Fleet controller's input edge, checked before the
+    /// native owner chooses between foot control and its external seat frame.
+    pub fn requests_unified_input(&self, keys: &ButtonInput<KeyCode>, pad: Option<&Gamepad>) -> bool {
+        use GamepadButton as B;
+        self.driven || self.menu || keys.pressed(KeyCode::KeyR)
+            || [KeyCode::KeyG,KeyCode::KeyF,KeyCode::Digit1,KeyCode::Digit2,KeyCode::Digit3,
+                KeyCode::Digit4,KeyCode::Digit5].into_iter().any(|k| keys.just_pressed(k))
+            || pad.is_some_and(|p| p.just_pressed(B::Start) || p.just_pressed(B::West) || p.pressed(B::Select))
+    }
 
     /// Capture only the current normal garage's already booked subtotal; no
     /// detached FrostSurface or legacy career slot is created here.
@@ -264,7 +289,16 @@ impl Fleet {
         if !self.station(pilot.dir, play) {
             return Err("Zum Fahrzeugwechsel an die Basis • R halten".into());
         }
-        self.garage.buy_via(&self.profiles, play, i)?;
+        // A genuine local order is admitted only after the station and tier
+        // identity checks, and closed even when its prerequisites/balance
+        // reject it. Existing owned-seat boarding is not another purchase.
+        if self.profiles.tiers.get(i).is_none() { return Err("Fahrzeug unbekannt".into()); }
+        let admitted = !self.garage.owned[i] && !play.economy().sandbox();
+        if admitted { play.begin_vehicle_purchase(i)?; }
+        let purchase = self.garage.buy_via(&self.profiles, play, i);
+        let finished = if admitted { play.finish_vehicle_purchase() } else { Ok(()) };
+        if let Err(e) = finished { play.notice_fault(&e); return Err(e); }
+        purchase?;
         if self.index != Some(i) {
             self.travel = 0.;
         }

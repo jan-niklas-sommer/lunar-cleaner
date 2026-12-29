@@ -1,7 +1,7 @@
 //! One seat plays at a time. The emitter follows the vehicle even on bare ground.
 //! Fresh ground and confirmed building hits place one contact voice at the impact.
 use super::*;
-use bevy::audio::AddAudioSource;
+use bevy::audio::{AddAudioSource, AudioSink, AudioSinkPlayback, GlobalVolume, Volume};
 use std::sync::{Arc, Mutex};
 
 #[path = "ufo_audio.rs"]
@@ -11,6 +11,10 @@ use renderer::{Capture, Layer, SeatSource, Target};
 pub(super) fn install(app: &mut App) {
     app.add_audio_source::<SeatSource>();
 }
+
+/// The one owned streaming seat sink, never other game or UI audio.
+#[derive(Component)]
+pub(super) struct OwnedSeatSink;
 
 #[derive(Default)]
 pub(super) struct SeatMix {
@@ -84,7 +88,18 @@ pub(super) fn sound(
     camera: Single<&Transform, With<GlobalCamera>>,
     mut clips: ResMut<Assets<SeatSource>>,
     mut mix: Local<SeatMix>,
+    master: Option<Res<GlobalVolume>>,
+    mut sinks: Query<&mut AudioSink, With<OwnedSeatSink>>,
 ) {
+    // Bevy applies GlobalVolume to *new* sinks at creation. The streaming
+    // seat source lives through seat changes, so set its actual sink to the
+    // current absolute master gain (PlaybackSettings::ONCE is unity). Never
+    // multiply its decoder target gains by master as well.
+    let gain = master.as_deref().map_or(1., |volume| volume.volume.to_linear());
+    let gain = if gain.is_finite() && gain >= 0. { gain } else { 0. };
+    for mut sink in &mut sinks {
+        if sink.volume().to_linear() != gain { sink.set_volume(Volume::Linear(gain)); }
+    }
     let Some(play) = play.view() else {
         if let Some(control) = &mix.target { *control.lock().unwrap() = Target::default(); }
         mix.seat = None;
@@ -110,7 +125,7 @@ pub(super) fn sound(
         mix.capture = source.capture();
         // One streaming source for the lifetime of the local seat. The decoder
         // handles crossfades internally, including mute, resume and re-entry.
-        commands.spawn((AudioPlayer(clips.add(source)), PlaybackSettings::ONCE));
+        commands.spawn((OwnedSeatSink, AudioPlayer(clips.add(source)), PlaybackSettings::ONCE));
     }
     if mix.seat != seat {
         mix.seat = seat;

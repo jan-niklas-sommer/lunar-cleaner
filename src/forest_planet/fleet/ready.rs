@@ -37,6 +37,17 @@ pub(super) fn install(app: &mut App) {
             .before(RenderSystems::Cleanup),
     );
 }
+/// Never reuse a previous world's render-thread acknowledgement. A delayed
+/// extraction may still set the retired Arc, but cannot open the new gate.
+pub(super) fn reset(world: &mut World) {
+    if world.contains_resource::<FirstGround>() {
+        world.insert_resource(FirstGround::default());
+        world.resource_mut::<Fleet>().ready = false;
+    } else {
+        // Same intentional no-render-app path as install (headless only).
+        world.resource_mut::<Fleet>().ready = true;
+    }
+}
 fn request(
     mut target: ResMut<FirstGround>,
     mut f: ResMut<Fleet>,
