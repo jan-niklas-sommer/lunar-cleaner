@@ -1851,18 +1851,6 @@
       "updated": "2026-12-29T16:41:37+00:00"
     },
     {
-      "task": "E268-COMBINED-INDUSTRY-CORE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E268-combined-industry.md"
-      ],
-      "note": "795a541e explicit mixed schema and canonical owner draft, actual physical witness and native activation pending",
-      "updated": "2026-12-29T16:50:52+00:00"
-    },
-    {
       "task": "E251-GROUND-MICROCRYSTALS",
       "slot": null,
       "state": "ready",
@@ -1995,16 +1983,16 @@
       "updated": "2026-12-29T17:14:24+00:00"
     },
     {
-      "task": "E249-COMPACT-EXTENDED-HOST-CHECKPOINT",
+      "task": "E249-COMPACT-EXTENDED-HOST-OUTER",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_compact_checkpoint.rs",
-        "src/forest_planet/global_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
         "docs/abnahme/E249-compact-extended-host.md"
       ],
-      "note": "Exact distinct Host-only compact extended inner framing, actual borrowed FrostHost and typed selected metadata/witness, preserve historical and Solo bytes, no bridge/adapter edits",
-      "updated": "2026-12-29T17:15:25+00:00"
+      "note": "Explicit separate Host outer compact frame and actual validated canonical domain ledger witnesses; future opaque selected profile coordinated, no bridge/adapter edits until freeze",
+      "updated": "2026-12-29T17:17:31+00:00"
     }
   ],
   "acks": [
@@ -2066,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:15:25+00:00"
+  "reported_at": "2026-12-29T17:17:32+00:00"
 }
