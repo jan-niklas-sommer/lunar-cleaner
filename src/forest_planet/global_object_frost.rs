@@ -24,7 +24,7 @@ use bevy::{
 
 #[path = "object_frost_marks.rs"]
 mod object_frost_marks;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 const MAX_ANCESTORS: usize = 64;
 pub const MAX_OBJECT_VERTEX_SAMPLES: usize = 262_144;
@@ -744,6 +744,13 @@ pub trait ConfirmedObjectFrostRead {
     /// Visit canonical marks without allocating a snapshot. False means no
     /// confirmed full enumeration; callers discard any temporary cache.
     fn visit_marks(&self, _visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool { false }
+    /// Optional recent, committed coating changes for transient wet pigment.
+    /// No snapshot history is replayed. A discontinuity/overflow/unknown
+    /// reader returns None without invoking the visitor: reset to the actual
+    /// current revision, discard transient pigment, and wait for new changes.
+    fn visit_wet_changes_since(
+        &self, _revision: u64, _visit: &mut dyn FnMut(&ObjectWetChange),
+    ) -> Option<u64> { None }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -903,11 +910,119 @@ pub struct ObjectMarkResult {
     pub outcome: ObjectContactOutcome,
     pub changed: bool,
 }
+/// Presentation-only history, deliberately bounded independently of the
+/// canonical mark ledger. A missing wet highlight never changes thaw.
+pub const MAX_OBJECT_WET_CHANGES: usize = 64;
+pub const MAX_OBJECT_WET_OVERLAPS: usize = 4;
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ObjectWetMaskPair {
+    pub point_m: Vec3,
+    /// Zero means absent in this transaction's prior revision.
+    pub old_radius_m: f32,
+    pub new_radius_m: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectWetChange {
+    pub id: DecorId,
+    /// Entire committed revision span, exact even for coalesced guest deltas.
+    /// No individual pulse order or actor is inferred from a snapshot diff.
+    pub base_revision: u64,
+    pub revision: u64,
+    pub changed: ObjectWetMaskPair,
+    pub overlaps: [ObjectWetMaskPair; MAX_OBJECT_WET_OVERLAPS],
+    pub overlap_count: usize,
+}
+fn wet_mask(p: Vec3, center: Vec3, radius: f32) -> f32 {
+    if radius > 0. {
+        object_frost_marks::coverage(&[(center, radius)], p)
+    } else {
+        1.
+    }
+}
+impl ObjectWetChange {
+    /// Actual improvement of the canonical composed (minimum) shell inside
+    /// this changed mask's new support, not pigment over an entire object.
+    /// The material may reproduce this reference calculation and decay it.
+    pub fn coverage_delta_at(&self, point_m: Vec3) -> f32 {
+        if !point_m.is_finite() { return 0.; }
+        let mut after = wet_mask(point_m, self.changed.point_m, self.changed.new_radius_m);
+        if after >= 1. { return 0.; }
+        let mut before = wet_mask(point_m, self.changed.point_m, self.changed.old_radius_m);
+        for other in self.overlaps.iter().take(self.overlap_count) {
+            before = before.min(wet_mask(point_m, other.point_m, other.old_radius_m));
+            after = after.min(wet_mask(point_m, other.point_m, other.new_radius_m));
+        }
+        (before - after).max(0.)
+    }
+}
+/// Internally derived exact insertion-row changes; never an authority input.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ObjectWetRowChange {
+    pub id: DecorId,
+    pub index: usize,
+    pub old_radius_m: f32,
+}
+#[derive(Debug)]
+struct ObjectWetBatch {
+    base_revision: u64,
+    revision: u64,
+    changes: Vec<ObjectWetChange>,
+}
+#[derive(Default, Debug)]
+struct ObjectWetJournal {
+    floor: u64,
+    current: u64,
+    count: usize,
+    batches: VecDeque<ObjectWetBatch>,
+}
+impl ObjectWetJournal {
+    fn baseline(revision: u64) -> Self {
+        Self { floor: revision, current: revision, ..Default::default() }
+    }
+    fn advance(&mut self, base: u64, revision: u64, changes: Option<Vec<ObjectWetChange>>) {
+        let Some(changes) = changes.filter(|c| c.len() <= MAX_OBJECT_WET_CHANGES) else {
+            *self = Self::baseline(revision);
+            return;
+        };
+        if self.current != base || revision <= base {
+            *self = Self::baseline(revision);
+            return;
+        }
+        // Keep only whole transactions, discarding a prefix when full.
+        // Empty cosmetic batches are bounded too (e.g. complex overlap).
+        while self.batches.len() >= MAX_OBJECT_WET_CHANGES
+            || self.count + changes.len() > MAX_OBJECT_WET_CHANGES
+        {
+            let Some(old) = self.batches.pop_front() else {
+                *self = Self::baseline(revision);
+                return;
+            };
+            self.count -= old.changes.len();
+            self.floor = old.revision;
+        }
+        self.current = revision;
+        self.count += changes.len();
+        self.batches.push_back(ObjectWetBatch { base_revision: base, revision, changes });
+    }
+    fn visit_since(&self, revision: u64, visit: &mut dyn FnMut(&ObjectWetChange)) -> Option<u64> {
+        if revision == self.current { return Some(self.current); }
+        if revision < self.floor || revision > self.current {
+            return None;
+        }
+        // A cursor inside a coalesced guest transaction was never witnessed.
+        let start = self.batches.iter().position(|b| b.base_revision == revision)?;
+        for batch in self.batches.iter().skip(start) {
+            for change in &batch.changes { visit(change); }
+        }
+        Some(self.current)
+    }
+}
 #[derive(Resource, Default)]
 pub struct GlobalObjectMarks {
     marks: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
     count: usize,
     revision: u64,
+    wet_journal: ObjectWetJournal,
 }
 fn valid_id(id: DecorId) -> bool {
     matches!(id, DecorId::Building(_) | DecorId::Vegetation(_))
@@ -953,6 +1068,7 @@ impl GlobalObjectMarks {
         }
         let mut result = Self {
             revision: snapshot.revision,
+            wet_journal: ObjectWetJournal::baseline(snapshot.revision),
             ..Default::default()
         };
         let mut last = None;
@@ -981,6 +1097,71 @@ impl GlobalObjectMarks {
             result.count += 1;
         }
         Ok(result)
+    }
+    // Build pigment records only against actual, already committed
+    // canonical rows. Every prior overlap is either unchanged or explicitly
+    // witnessed in the same contiguous change group. Never sample all world
+    // marks: at most 64 edits * 1024 rows of their own objects.
+    fn wet_changes(
+        &self, base: u64, edits: &[ObjectWetRowChange],
+    ) -> Option<Vec<ObjectWetChange>> {
+        if edits.len() > MAX_OBJECT_WET_CHANGES
+            || !edits.windows(2).all(|w| (w[0].id, w[0].index) < (w[1].id, w[1].index))
+        {
+            return None;
+        }
+        let mut result = Vec::with_capacity(edits.len());
+        'change: for edit in edits {
+            let rows = self.marks.get(&edit.id)?;
+            let &(point_m, new_radius_m) = rows.get(edit.index)?;
+            if edit.old_radius_m < 0. || !edit.old_radius_m.is_finite()
+                || edit.old_radius_m >= new_radius_m
+            {
+                return None;
+            }
+            let mut change = ObjectWetChange {
+                id: edit.id,
+                base_revision: base,
+                revision: self.revision,
+                changed: ObjectWetMaskPair { point_m, old_radius_m: edit.old_radius_m, new_radius_m },
+                overlaps: [ObjectWetMaskPair::default(); MAX_OBJECT_WET_OVERLAPS],
+                overlap_count: 0,
+            };
+            let own_extent = object_frost_marks::coat_radius(new_radius_m);
+            for (index, &(other, radius)) in rows.iter().enumerate() {
+                if index == edit.index { continue; }
+                let extent = own_extent + object_frost_marks::coat_radius(radius);
+                // Old support is a subset of new, including the canonical
+                // Y cap. Disjoint AABBs cannot affect the edited support.
+                if (other - point_m).abs().cmpgt(extent).any() { continue; }
+                if change.overlap_count == MAX_OBJECT_WET_OVERLAPS {
+                    // Unknown composed coverage: omit this cosmetic record
+                    // entirely instead of painting through other frost masks.
+                    continue 'change;
+                }
+                let old_radius_m = edits.binary_search_by_key(&(edit.id, index), |e| (e.id,e.index))
+                    .map_or(radius, |i| edits[i].old_radius_m);
+                change.overlaps[change.overlap_count] = ObjectWetMaskPair {
+                    point_m: other, old_radius_m, new_radius_m: radius,
+                };
+                change.overlap_count += 1;
+            }
+            result.push(change);
+        }
+        Some(result)
+    }
+    fn record_wetness(&mut self, base: u64, edits: Option<&[ObjectWetRowChange]>) {
+        let changes = edits.and_then(|rows| self.wet_changes(base, rows));
+        self.wet_journal.advance(base, self.revision, changes);
+    }
+    /// Replica adapter calls only after detached replacement validation,
+    /// immediately before publishing its new confirmed monotone frontier.
+    /// Snapshots/new sessions never transfer the transient journal.
+    pub(crate) fn retain_replica_wetness(
+        &mut self, previous: &mut Self, edits: Option<&[ObjectWetRowChange]>,
+    ) {
+        self.wet_journal = std::mem::take(&mut previous.wet_journal);
+        self.record_wetness(previous.revision, edits);
     }
     pub fn coverage_at(&self, site: &ObjectFrostSite) -> Option<f32> {
         if !valid_id(site.id) || !valid_point(site.object_point_m) {
@@ -1040,13 +1221,19 @@ impl GlobalObjectMarks {
             .filter(|v| *v < u64::MAX)
             .ok_or(ObjectFrostError::MarkLimit)?;
         let marks = self.marks.entry(hit.site.id).or_default();
+        let index = same.unwrap_or(marks.len());
+        let old_radius_m = marks.get(index).map_or(0., |r| r.1);
         if let Some(i) = same {
             marks[i].1 = radius;
         } else {
             marks.push((point, radius));
             self.count += 1;
         }
+        let base = self.revision;
         self.revision = revision;
+        self.record_wetness(base, Some(&[ObjectWetRowChange {
+            id: hit.site.id, index, old_radius_m,
+        }]));
         Ok(ObjectMarkResult {
             outcome,
             changed: true,
@@ -1119,6 +1306,11 @@ impl ConfirmedObjectFrostRead for GlobalObjectMarks {
     fn presentation_stamp(&self) -> Option<ObjectPresentationStamp> {
         Some(ObjectPresentationStamp { revision: self.revision, generation: 0 })
     }
+    fn visit_wet_changes_since(
+        &self, revision: u64, visit: &mut dyn FnMut(&ObjectWetChange),
+    ) -> Option<u64> {
+        self.wet_journal.visit_since(revision, visit)
+    }
     fn visit_marks(&self, visit: &mut dyn FnMut(ObjectMarkEntry)) -> bool {
         for (&id, marks) in &self.marks {
             for &(point_m, radius_m) in marks {
@@ -1126,5 +1318,89 @@ impl ConfirmedObjectFrostRead for GlobalObjectMarks {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod wet_journal_tests {
+    use super::*;
+    fn test_id() -> DecorId { DecorId::Vegetation(VegetationId(74)) }
+    fn marks(revision: u64, rows: &[(Vec3, f32)]) -> GlobalObjectMarks {
+        GlobalObjectMarks::from_snapshot(ObjectMarkSnapshot {
+            revision,
+            entries: rows.iter().map(|&(point_m,radius_m)| ObjectMarkEntry {id:test_id(),point_m,radius_m}).collect(),
+        }, |_| true).unwrap()
+    }
+    #[test]
+    fn exact_growth_uses_immutable_center_and_composed_old_new_shell() {
+        let id = test_id();
+        let prior_rows = [(Vec3::ZERO,0.2),(Vec3::X*0.25,0.2)];
+        let mut prior = marks(2,&prior_rows);
+        let new_rows = [(Vec3::ZERO,0.3),(Vec3::X*0.25,0.27)];
+        let mut next = marks(5,&new_rows);
+        // Authenticated coalesced transition: two changed rows over three
+        // actual canonical revisions; no invented intermediate ordering.
+        next.retain_replica_wetness(&mut prior, Some(&[
+            ObjectWetRowChange {id,index:0,old_radius_m:0.2},
+            ObjectWetRowChange {id,index:1,old_radius_m:0.2},
+        ]));
+        let mut seen = Vec::new();
+        assert_eq!(next.visit_wet_changes_since(2,&mut |e| seen.push(*e)),Some(5));
+        assert_eq!(seen.len(),2);
+        assert!(seen.iter().all(|e| e.base_revision==2 && e.revision==5 && e.overlap_count==1));
+        assert_eq!(seen[0].changed.point_m,Vec3::ZERO);
+        assert_eq!(seen[0].overlaps[0].old_radius_m,0.2);
+        assert_eq!(seen[0].overlaps[0].new_radius_m,0.27);
+        for i in -35..60 {
+            let p = Vec3::X*(i as f32*0.01);
+            let expected = (object_frost_marks::coverage(&prior_rows,p)
+                - object_frost_marks::coverage(&new_rows,p)).max(0.);
+            let got = seen.iter().map(|e| e.coverage_delta_at(p)).fold(0.,f32::max);
+            assert!((expected-got).abs()<0.00001);
+        }
+        assert_eq!(next.visit_wet_changes_since(3,&mut |_| panic!("interior cursor")),None);
+        assert_eq!(next.visit_wet_changes_since(5,&mut |_| panic!("duplicate")),Some(5));
+        let restored = marks(5,&new_rows);
+        assert_eq!(restored.visit_wet_changes_since(2,&mut |_| panic!("snapshot replay")),None);
+    }
+    #[test]
+    fn append_and_overflow_never_paint_unproven_history() {
+        let id = test_id();
+        let prior_rows = [(Vec3::X,0.2)];
+        let mut prior = marks(1,&prior_rows);
+        let mut next = marks(2,&[prior_rows[0],(Vec3::ZERO,0.3)]);
+        next.retain_replica_wetness(&mut prior,Some(&[ObjectWetRowChange {
+            id,index:1,old_radius_m:0.,
+        }]));
+        let mut count=0;
+        assert_eq!(next.visit_wet_changes_since(1,&mut |e| {
+            assert_eq!(e.changed.old_radius_m,0.);
+            assert_eq!(e.coverage_delta_at(Vec3::ZERO),1.);
+            assert_eq!(e.coverage_delta_at(Vec3::X),0.);
+            count+=1;
+        }),Some(2));
+        assert_eq!(count,1);
+        // Even empty cosmetic transactions have a fixed-size history.
+        for r in 3..=70 {
+            next.revision=r;
+            next.wet_journal.advance(r-1,r,Some(Vec::new()));
+        }
+        assert_eq!(next.wet_journal.batches.len(),MAX_OBJECT_WET_CHANGES);
+        assert_eq!(next.visit_wet_changes_since(1,&mut |_| panic!("evicted")),None);
+        assert_eq!(next.visit_wet_changes_since(69,&mut |_| panic!("empty")),Some(70));
+        next.wet_journal.advance(70,80,None);
+        assert_eq!(next.visit_wet_changes_since(70,&mut |_| panic!("oversize")),None);
+        assert_eq!(next.visit_wet_changes_since(80,&mut |_| panic!("baseline")),Some(80));
+    }
+    #[test]
+    fn dense_overlap_suppresses_only_unproven_cosmetic_record() {
+        let id=test_id();
+        let mut rows=vec![(Vec3::ZERO,0.3)];
+        for i in 1..=5 { rows.push((Vec3::X * (i as f32 * 0.08),0.4)); }
+        let mut next=marks(7,&rows);
+        next.wet_journal=ObjectWetJournal::baseline(6);
+        next.record_wetness(6,Some(&[ObjectWetRowChange {id,index:0,old_radius_m:0.2}]));
+        assert_eq!(next.visit_wet_changes_since(6,&mut |_| panic!("overlap capacity")),Some(7));
+        assert_eq!(next.snapshot().entries.len(),6);
     }
 }
