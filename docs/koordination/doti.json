@@ -1864,18 +1864,6 @@
       "updated": "2026-12-29T15:58:45+00:00"
     },
     {
-      "task": "E268-STATION-LIVE-OWNER-PROOF",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_station.rs",
-        "examples/support/forest_session_homebase.rs",
-        "docs/abnahme/E268-native-station-support.md"
-      ],
-      "note": "Two concrete QA corrections: scoped real owner read without World resource alias, and actual current propagated station/root transform proof before support/heat, no fake visibility",
-      "updated": "2026-12-29T15:55:45+00:00"
-    },
-    {
       "task": "E249-COMPACT-EXTENDED-COMMON",
       "slot": 6,
       "state": "working",
@@ -1911,6 +1899,18 @@
       ],
       "note": "Reuse actual existing bounded scene cache neutral open sphere proof with no contact plane exemption, no authority or swimming edits",
       "updated": "2026-12-29T15:58:46+00:00"
+    },
+    {
+      "task": "E268-STATION-DETACHED-SOURCES",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_station.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact actual detached paid station original geometry/source/terrain/frost preflight, actual owner lifetime bind, no second debit or fake live scene; extended common owner deferred while Dev6",
+      "updated": "2026-12-29T15:59:39+00:00"
     }
   ],
   "acks": [
@@ -1972,5 +1972,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:58:47+00:00"
+  "reported_at": "2026-12-29T15:59:39+00:00"
 }
