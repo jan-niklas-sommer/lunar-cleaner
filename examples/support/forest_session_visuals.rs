@@ -4,7 +4,9 @@
 use super::*;
 #[path="forest_weather_shelter.rs"]
 mod weather_shelter;
-use global_heat_lighting::{GlobalHeatLightingPlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
+#[path="forest_heat_volume.rs"]
+mod heat_volume;
+use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
 use global_weather::{ConfirmedWeatherTime,ForestWeatherField,ForestWeatherFrame,ForestWeatherOptions,ForestWeatherPresenter,
@@ -25,6 +27,8 @@ pub(super) struct NativeVisualSession {
     mounted_id:Option<&'static str>,
     tool_input:Option<ToolFrameInput>,
     prepared:Option<ToolSubmission>,
+    prepared_ground:bool,
+    heat_volume:heat_volume::HeatVolumeProbe,
     weather_assets:bool,
     weather:Option<WeatherState>,
     weather_frame:Option<ForestWeatherFrame>,
@@ -102,13 +106,14 @@ pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
 }
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
-        tool_input:None,prepared:None,weather_assets,weather:None,weather_frame:None,adjusted:None,wind:None,
+        tool_input:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,weather_frame:None,adjusted:None,wind:None,
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None})
         .init_resource::<weather_shelter::RoofWitnessState>()
-        .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPlugin))
+        .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPostUpdatePlugin))
         .add_systems(PostStartup,close_global_tool_view)
         .add_systems(Update,submit_tool.after(native_book::book_sync).after(sync_snow).before(ToolPresent))
-        .add_systems(Update,heat_submit.after(ToolPresent).before(HeatLightingPresent))
+        .add_systems(PostUpdate,heat_submit.after(native_object_scene)
+            .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
@@ -130,7 +135,7 @@ fn setup_visor(world:&mut World) {
     }
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
-    state.tool_input=None;state.prepared=None;state.mounted_id=None;state.weather=None;
+    state.tool_input=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     state.living.clear(world);
     if let Some(visor)=&state.visor {visor.sync(world,None,false);}
@@ -152,7 +157,7 @@ pub(super) fn end_session(world:&mut World) {
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {clear_owner_views(world,&mut state);state.active=false;});
 }
 pub(super) fn begin_frame(world:&mut World) {
-    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.prepared=None;}
+    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.prepared=None;state.prepared_ground=false;}
 }
 /// Actual selected catalog, confirmed post-dispatch camera and current target.
 /// No second tool pulse clock, aim query, contact authority or borrowed receipt.
@@ -212,7 +217,7 @@ fn submit_tool(world:&mut World) {
     let reduced=world.resource::<cozy_menu::FieldState>().quiet;
     global_tool_presentation::set_reduced_motion(world,reduced);
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
-        state.prepared=None;
+        state.prepared=None;state.prepared_ground=false;
         let visible=world.resource::<cozy_menu::FieldState>().is_hidden()&&!world.resource::<native_interface::NativeMapFrame>().blocks_input()
             && world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open());
         let input=state.tool_input.take().filter(|_|visible&&state.active);
@@ -220,6 +225,7 @@ fn submit_tool(world:&mut World) {
             world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
                 if let Some(e)=play.bridge.economy() {
                     state.prepared=global_tool_presentation::prepare_tool_view(e,input);
+                    state.prepared_ground=state.prepared.is_some()&&matches!(input.contact,ToolContact::Ground{..});
                     world.resource_scope(|world,mut tracking:Mut<GlobalToolFrame>| {
                         let _=global_tool_presentation::submit_tool_view(&mut tracking,&mut world.resource_mut::<ToolView>(),e,input);
                     });
@@ -232,25 +238,33 @@ fn submit_tool(world:&mut World) {
         }
     });
 }
-fn heat_submit(mut state:ResMut<NativeVisualSession>,mut heat:ResMut<HeatLightFrame>,
-    mounted:Res<MountedToolRead>,pilot:Res<Pilot>,profile:Res<NativeVisualRig>) {
-    let Some(prepared)=state.prepared.take() else {state.mounted_id=None;return;};
-    if !state.active||state.generation==0||!prepared.sample.equipped {state.mounted_id=None;return;}
-    let id=prepared.sample.id;
-    if state.mounted_id!=Some(id) {
-        let Some(next)=state.mount_generation.checked_add(1) else{return;};state.mount_generation=next;state.mounted_id=Some(id);
-    }
-    let observer=pilot.frame.local_to_body(prepared.sample.eye.translation.as_dvec3());
-    let quality=match profile.options.quality {CozyQuality::Low=>HeatQuality::Low,CozyQuality::Balanced=>HeatQuality::Medium,CozyQuality::High=>HeatQuality::High};
-    heat.begin(state.generation,pilot.frame,observer,quality,true);
-    let current=mounted.id==Some(id)&&mounted.frame==Some(pilot.frame);
-    // Both flags deliberately remain false: a first accepted contact or real
-    // mounted outlet is not proof of an unobstructed shadowless light volume.
-    // The existing pool cannot light through a wall/roof on this missing proof.
-    if let Some(obs)=HeatObservation::from_tool(HeatOwner {actor:1,mount:state.mount_generation},&prepared,pilot.frame,
-        current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},false,false) {let _=heat.submit(obs);}
+fn heat_submit(world:&mut World) {
+    // Current propagated frame, not last Update's potentially stale transforms.
+    // The existing mounted read and canonical contact remain the only sources.
+    world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
+        let Some(prepared)=state.prepared.take() else {state.mounted_id=None;return;};
+        let direct_ground=std::mem::take(&mut state.prepared_ground);
+        if !state.active||state.generation==0||!prepared.sample.equipped {state.mounted_id=None;return;}
+        let id=prepared.sample.id;
+        if state.mounted_id!=Some(id) {
+            let Some(next)=state.mount_generation.checked_add(1) else{return;};state.mount_generation=next;state.mounted_id=Some(id);
+        }
+        let frame=world.resource::<Pilot>().frame;
+        let mounted=*world.resource::<MountedToolRead>();
+        let observer=frame.local_to_body(prepared.sample.eye.translation.as_dvec3());
+        let quality=match world.resource::<NativeVisualRig>().options.quality {CozyQuality::Low=>HeatQuality::Low,CozyQuality::Balanced=>HeatQuality::Medium,CozyQuality::High=>HeatQuality::High};
+        let generation=state.generation;
+        let current=mounted.id==Some(id)&&mounted.frame==Some(frame);
+        // Independent source/receiving-ground open-volume witnesses from the
+        // actual current scene and immutable terrain handles; fail closed at
+        // unknown geometry, seams, walls or stale room/LOD/mesh data.
+        let proof=state.heat_volume.prove(world,generation,frame,&prepared,mounted,direct_ground);
+        let mut heat=world.resource_mut::<HeatLightFrame>();
+        heat.begin(generation,frame,observer,quality,true);
+        if let Some(obs)=HeatObservation::from_tool(HeatOwner {actor:1,mount:state.mount_generation},&prepared,frame,
+            current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open) {let _=heat.submit(obs);}
+    });
 }
-
 fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut WeatherPresentation>) {
     state.weather_frame=None;state.adjusted=None;state.wind=None;
     if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}

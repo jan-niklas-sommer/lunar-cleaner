@@ -50,6 +50,16 @@ fn art(id: &str) -> Option<Art> {
     Some(Art{color,source_lm,contact_lm,range,heat})
 }
 
+/// Exact art-owned volumes for a conservative caller's current scene proof.
+/// No range/reach, heat budget or gameplay contact authorization is exposed.
+#[derive(Clone,Copy,Debug)]
+pub struct HeatOpenVolume {pub source_radius_m:Option<f32>,pub contact_radius_m:f32,pub contact_offset_m:f64}
+const CONTACT_OFFSET_M:f64=0.04;
+pub fn required_open_radius(id:&str)->Option<HeatOpenVolume>{
+    let a=art(id)?;
+    Some(HeatOpenVolume{source_radius_m:(a.source_lm>0.).then_some(a.range),contact_radius_m:a.range*0.72,contact_offset_m:CONTACT_OFFSET_M})
+}
+
 /// Exact shared E263 view and optional rendered outlet. Outlet/opacity come
 /// from the actual mounted paint after its Mount/Animate stages. Without
 /// that exhibit there is no invented camera-centred nozzle light. Open
@@ -171,11 +181,23 @@ impl Plugin for GlobalHeatLightingPlugin {
             .add_systems(Update,present.in_set(HeatLightingPresent));
     }
 }
+/// Native fieldbook only: the caller supplies the observation after its real
+/// propagated/rebased object scene. Historical standalone Update stays intact.
+pub struct GlobalHeatLightingPostUpdatePlugin;
+impl Plugin for GlobalHeatLightingPostUpdatePlugin {
+    fn build(&self,app:&mut App){
+        app.init_resource::<HeatLightFrame>().init_resource::<GlobalHeatLighting>()
+            .add_systems(Startup,setup)
+            .add_systems(PostUpdate,present.in_set(HeatLightingPresent)
+                .before(bevy::light::SimulationLightSystems::UpdateBounds)
+                .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    }
+}
 fn setup(mut commands:Commands){
     for i in 0..MAX_LIGHTS {
         commands.spawn((Name::new("E253 bounded heat light"),HeatLamp(i),
             PointLight{intensity:0.,range:0.1,radius:0.04,shadow_maps_enabled:false,..default()},
-            Transform::default(),Visibility::Hidden));
+            Transform::default(),GlobalTransform::default(),Visibility::Hidden,InheritedVisibility::HIDDEN));
     }
 }
 #[derive(Clone,Copy)]
@@ -186,7 +208,7 @@ fn present(
     mut submission:ResMut<HeatLightFrame>,
     mut state:ResMut<GlobalHeatLighting>,
     time:Res<Time>,
-    mut lamps:Query<(&HeatLamp,&mut PointLight,&mut Transform,&mut Visibility)>,
+    mut lamps:Query<(&HeatLamp,&mut PointLight,&mut Transform,&mut GlobalTransform,&mut Visibility,&mut InheritedVisibility)>,
 ){
     let frame=submission.frame.take();
     let dt=time.delta_secs().clamp(0.,0.1); // visual envelope only
@@ -246,7 +268,7 @@ fn present(
             if s.contact_open {
                 if let Some(hit)=s.contact {
                     // Small offset toward the already observed exposed side.
-                    let point=hit.plane.point+hit.plane.normal*0.04;
+                    let point=hit.plane.point+hit.plane.normal*CONTACT_OFFSET_M;
                     let fraction=(hit.remaining/CONTACT_TIME_S).clamp(0.,1.);
                     add(1,point,a.contact_lm*fraction*flicker,a.range*0.72,a.color);
                 }
@@ -258,20 +280,23 @@ fn present(
         });
         candidates.truncate(submission.quality.lights());
         if submission.reduce_flashes { candidates.truncate(1); }
-        for (slot,mut light,mut transform,mut visibility) in &mut lamps {
+        for (slot,mut light,mut transform,mut global,mut visibility,mut inherited) in &mut lamps {
             if let Some(candidate)=candidates.get(slot.0) {
                 transform.translation=frame.body_to_local(candidate.point).as_vec3();
+                // Root lamp: publish the same actual current transform even
+                // in the native PostUpdate path after transform propagation.
+                *global=GlobalTransform::from(*transform);
                 light.color=candidate.color;
                 light.intensity=candidate.lm;
                 light.range=candidate.range;
-                *visibility=Visibility::Visible;
+                *visibility=Visibility::Visible;*inherited=InheritedVisibility::VISIBLE;
             }else{
-                light.intensity=0.; *visibility=Visibility::Hidden;
+                light.intensity=0.;*visibility=Visibility::Hidden;*inherited=InheritedVisibility::HIDDEN;
             }
         }
     } else {
-        for (_,mut light,_,mut visibility) in &mut lamps {
-            light.intensity=0.; *visibility=Visibility::Hidden;
+        for (_,mut light,_,_,mut visibility,mut inherited) in &mut lamps {
+            light.intensity=0.;*visibility=Visibility::Hidden;*inherited=InheritedVisibility::HIDDEN;
         }
     }
     state.visible_lights=candidates.len();

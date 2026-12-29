@@ -1,0 +1,244 @@
+//! E253 conservative present-time local shadowless light proof. No picking,
+//! thaw, model mutation or other simulation. Unknown geometry means no lamp.
+use super::*;
+use bevy::{asset::AssetId,camera::primitives::{Aabb,MeshAabb},math::Affine3A,
+    mesh::{PrimitiveTopology,VertexAttributeValues}};
+use global_heat_lighting::required_open_radius;
+use global_tool_presentation::{MountedToolRead,ToolSubmission};
+use preview_scene_contact::TreeSurface;
+use std::collections::VecDeque;
+
+const MAX_TAGGED_MESHES:usize=12_288;
+const MAX_SCANNED_MESHES:usize=24_576;
+const MAX_FALLBACK_VERTICES:usize=100_000;
+const MAX_PARENT_DEPTH:usize=48;
+const MAX_TERRAIN_TRIANGLES:usize=32_768;
+const TERRAIN_CACHE_SLOTS:usize=6;
+const TRIANGLES_PER_BLOCK:usize=64;
+const RECEIVER_TOL_M:f32=0.02;
+// Old same-point contact accent may differ by the presenter's allowed 2 mm
+// point/normal offset. Cover that whole existing visual envelope as well.
+const BOUND_MARGIN_M:f32=0.025;
+
+#[derive(Default,Clone,Copy)]
+pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool}
+#[derive(Clone,Copy)]
+struct Box3 {lo:Vec3,hi:Vec3}
+impl Box3 {
+    fn from_aabb(a:Aabb)->Option<Self>{
+        let c=Vec3::from(a.center);let h=Vec3::from(a.half_extents);
+        (c.is_finite()&&h.is_finite()&&h.min_element()>=0.).then_some(Self{lo:c-h,hi:c+h})
+    }
+    fn points(points:impl IntoIterator<Item=Vec3>)->Option<Self>{
+        let mut lo=Vec3::splat(f32::INFINITY);let mut hi=Vec3::splat(f32::NEG_INFINITY);
+        for p in points {if !p.is_finite(){return None;}lo=lo.min(p);hi=hi.max(p);}
+        (lo.is_finite()&&hi.is_finite()).then_some(Self{lo,hi})
+    }
+    fn transformed(self,a:Affine3A)->Option<Self>{
+        Self::points((0..8).map(|i|a.transform_point3(Vec3::new(
+            if i&1==0{self.lo.x}else{self.hi.x},if i&2==0{self.lo.y}else{self.hi.y},if i&4==0{self.lo.z}else{self.hi.z}))))
+    }
+    fn overlaps(self,s:Sphere)->bool{s.center.distance_squared(s.center.clamp(self.lo,self.hi))<=s.radius*s.radius}
+    fn max_plane(self,p:Vec3,n:Vec3)->f32{let center=(self.lo+self.hi)*0.5;let half=(self.hi-self.lo)*0.5;(center-p).dot(n)+half.dot(n.abs())}
+}
+#[derive(Clone,Copy)]
+struct Sphere {center:Vec3,radius:f32,receiver:Vec3,normal:Vec3}
+impl Sphere {
+    fn new(center:Vec3,radius:f32,receiver:Vec3,normal:Vec3)->Option<Self>{
+        let normal=normal.try_normalize()?;
+        (center.is_finite()&&receiver.is_finite()&&radius.is_finite()&&radius>0.
+            && (center-receiver).dot(normal)>RECEIVER_TOL_M).then_some(Self{center,radius:radius+BOUND_MARGIN_M,receiver,normal})
+    }
+}
+struct TerrainBlock {bound:Box3,triangles:Vec<[Vec3;3]>}
+struct TerrainMesh {id:AssetId<Mesh>,vertices:usize,indices:usize,blocks:Vec<TerrainBlock>}
+/// Only native stream/snow owner immutable meshes are cached. Their handles are
+/// replaced for LOD/thaw; no object, root transform or visibility is cached
+/// across frames. Cache is scoped to the real native lifetime and bounded.
+#[derive(Default)]
+pub(super) struct HeatVolumeProbe {generation:Option<u64>,terrain:VecDeque<TerrainMesh>}
+impl HeatVolumeProbe {
+    pub(super) fn clear(&mut self){*self=Self::default();}
+    fn terrain_mesh(&mut self,mesh:&Mesh,id:AssetId<Mesh>,budget:&mut usize)->Option<&TerrainMesh>{
+        let vertices=mesh.count_vertices();let indices=mesh.indices()?.len();
+        if let Some(i)=self.terrain.iter().position(|c|c.id==id&&c.vertices==vertices&&c.indices==indices){return self.terrain.get(i);}
+        if mesh.primitive_topology()!=PrimitiveTopology::TriangleList||indices%3!=0||indices==0{return None;}
+        let count=indices/3;
+        if count>MAX_TERRAIN_TRIANGLES||count>*budget{return None;}*budget-=count;
+        let VertexAttributeValues::Float32x3(positions)=mesh.try_attribute(Mesh::ATTRIBUTE_POSITION).ok()? else{return None;};
+        let mut blocks=Vec::new();let mut triangles=Vec::with_capacity(TRIANGLES_PER_BLOCK);
+        let mut ids=mesh.indices()?.iter();
+        for _ in 0..count {
+            let t=[Vec3::from_array(*positions.get(ids.next()?)?),Vec3::from_array(*positions.get(ids.next()?)?),Vec3::from_array(*positions.get(ids.next()?)?)];
+            if t.iter().any(|p|!p.is_finite()){return None;}
+            triangles.push(t);
+            if triangles.len()==TRIANGLES_PER_BLOCK {
+                let bound=Box3::points(triangles.iter().flatten().copied())?;
+                blocks.push(TerrainBlock{bound,triangles:std::mem::replace(&mut triangles,Vec::with_capacity(TRIANGLES_PER_BLOCK))});
+            }
+        }
+        if !triangles.is_empty(){let bound=Box3::points(triangles.iter().flatten().copied())?;blocks.push(TerrainBlock{bound,triangles});}
+        self.terrain.retain(|c|c.id!=id);if self.terrain.len()>=TERRAIN_CACHE_SLOTS{self.terrain.pop_front();}
+        self.terrain.push_back(TerrainMesh{id,vertices,indices,blocks});self.terrain.back()
+    }
+    /// Call in the current propagated native PostUpdate scene, after its real
+    /// object owner. direct_ground must come from the actual prepared Ground
+    /// contact (not a ray/normal reconstructed to guess a hit).
+    pub(super) fn prove(&mut self,world:&mut World,generation:u64,frame:LocalFrame,
+        prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool)->OpenHeatVolumes {
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let Some(vol)=required_open_radius(prepared.sample.id) else{return OpenHeatVolumes::default();};
+        if generation==0||!prepared.sample.equipped||mounted.id!=Some(prepared.sample.id)||mounted.frame!=Some(frame){return OpenHeatVolumes::default();}
+        let (source,contact)=match scene_spheres(world,frame,prepared,mounted,direct_ground,vol){Some(s)=>s,None=>return OpenHeatVolumes::default()};
+        let mut open=solid_clearance(world,[source,contact]);
+        let mut build_budget=MAX_TERRAIN_TRIANGLES;
+        let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
+        for (i,s) in [source,contact].into_iter().enumerate(){
+            if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget));}
+        }
+        OpenHeatVolumes{source_open:open[0],contact_open:open[1]}
+    }
+    fn terrain_clearance(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize)->bool {
+        let Some(parts)=terrain_parts(world,frame,s) else{return false;};
+        let meshes=world.resource::<Assets<Mesh>>();
+        for entity in parts.into_iter().flatten(){
+            let Some(handle)=world.get::<Mesh3d>(entity) else{return false;};
+            let Some(mesh)=meshes.get(&handle.0) else{return false;};
+            let Some(affine)=current_transform(world,entity) else{return false;};
+            let Some(cache)=self.terrain_mesh(mesh,handle.0.id(),build) else{return false;};
+            for block in &cache.blocks {
+                let Some(bound)=block.bound.transformed(affine) else{return false;};
+                if !bound.overlaps(s)||bound.max_plane(s.receiver,s.normal)<=RECEIVER_TOL_M{continue;}
+                if block.triangles.len()>*inspect{return false;}*inspect-=block.triangles.len();
+                for t in &block.triangles {
+                    let points=t.map(|p|affine.transform_point3(p));
+                    let Some(b)=Box3::points(points)else{return false;};
+                    // Triangle is linear; all vertices behind the actual
+                    // receiver plane means no terrain wall above that plane.
+                    if b.overlaps(s)&&points.iter().any(|p|(*p-s.receiver).dot(s.normal)>RECEIVER_TOL_M){return false;}
+                }
+            }
+        }
+        true
+    }
+}
+fn scene_spheres(world:&World,frame:LocalFrame,prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool,
+    vol:global_heat_lighting::HeatOpenVolume)->Option<(Option<Sphere>,Option<Sphere>)>{
+    let p=world.get_resource::<Pilot>()?;let play=world.get_resource::<NativeSessionPlay>()?;
+    let view=world.get_resource::<WorldView>()?;let bridge=world.get_resource::<GlobalDecorBridge>()?;
+    let frost=play.bridge.surface()?;
+    if p.frame!=frame||view.center!=Some(p.dir)||play.bridge.role()==SessionRole::Guest||play.shop||play.fatal_visual
+        ||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()||play.object_scene_frame!=Some(frame)
+        ||play.object_stamp.is_none()||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
+        ||play.bridge.guest_session()!=play.object_guest_session{return None;}
+    let sample=&prepared.sample;
+    let source=if let Some((r,outlet))=vol.source_radius_m.zip(mounted.outlet_local).filter(|(_,o)|mounted.opacity>0.&&o.distance_squared(sample.eye.translation)<=16.) {
+        let body=frame.local_to_body(outlet.as_dvec3());let dir=body.try_normalize()?;
+        let ground=view.terrain.sample(dir)?;
+        let snow=f64::from(frost.frost_at(dir)?)/255.*SNOW_M;
+        let receiver=frame.body_to_local(dir*(ground.ground_radius_m+snow)).as_vec3();
+        if ground.water==terrain::WaterKind::Lake{None}else{Sphere::new(outlet,r,receiver,frame.vector_to_local(ground.normal).as_vec3())}
+    }else{None};
+    let contact=if direct_ground {
+        match (sample.aim,prepared.surface){
+            (global_tool_presentation::Aim::Contact(aim),Some((point,normal))) if aim.distance_squared(point)<=0.002*0.002=>{
+                let n=normal.try_normalize()?;let n=if n.dot(point-sample.eye.translation)>0.{-n}else{n};
+                Sphere::new(point+n*(vol.contact_offset_m as f32),vol.contact_radius_m,point,n)
+            }
+            _=>None,
+        }
+    }else{None};
+    let distance=[source,contact].into_iter().flatten().map(|s|f64::from(s.center.length()+s.radius)).fold(0.,f64::max);
+    // Same authored local coverage margin as native_decor_tick. No proof
+    // against a partial/old decor selection even if a single mesh looks clear.
+    if !bridge.local_ready_current(world,p.dir,frame,distance+16.){return None;}
+    Some((source,contact))
+}
+/// Exact radial cell half-spaces. If a lamp overlaps a chunk seam, a missing
+/// water/earth/snow neighbor could occlude it: decline this conservative first
+/// route rather than sampling a few guessed terrain rays.
+fn terrain_parts(world:&World,frame:LocalFrame,s:Sphere)->Option<[Option<Entity>;2]>{
+    let body=frame.local_to_body(s.center.as_dvec3());let dir=body.try_normalize()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;let grid=stream.state().grid();
+    let id=grid.cell_for(dir)?;let bounds=grid.bounds(id)?;
+    for i in 0..4 {
+        let mut n=bounds.corners[i].cross(bounds.corners[(i+1)%4]).try_normalize()?;
+        if n.dot(bounds.center)<0.{n=-n;}
+        if body.dot(n)<=f64::from(s.radius){return None;}
+    }
+    if stream.frame()!=frame||!stream.visible_earth_at(world,dir){return None;}
+    let (earth,water)=stream.active_entities(id)?;if water.is_some(){return None;}
+    let request=stream.active_request(id)?;
+    let play=world.get_resource::<NativeSessionPlay>()?;if play.pending.contains(&id){return None;}
+    let snow=world.get_resource::<GlobeSnow>()?.resident.get(&id)?;
+    if snow.request!=request||snow.parent!=earth{return None;}
+    let snow_entity=if let Some((entity,handle))=&snow.part {
+        if world.get::<Mesh3d>(*entity)?.0!=*handle||world.get::<ChildOf>(*entity)?.parent()!=earth
+            ||!world.get::<InheritedVisibility>(*entity)?.get(){return None;}
+        Some(*entity)
+    }else{None};
+    Some([Some(earth),snow_entity])
+}
+fn actual_ancestor_visibility(world:&World,mut e:Entity)->Option<bool>{
+    for _ in 0..MAX_PARENT_DEPTH {
+        match world.get::<Visibility>(e).copied(){Some(Visibility::Hidden)=>return Some(false),Some(Visibility::Visible)=>return Some(true),_=>{}}
+        let Some(parent)=world.get::<ChildOf>(e) else{return Some(true);};e=parent.parent();
+    }None
+}
+fn actual_transform(world:&World,mut e:Entity)->Option<Affine3A>{
+    let mut a=Affine3A::IDENTITY;
+    for _ in 0..MAX_PARENT_DEPTH {
+        let t=world.get::<Transform>(e)?.compute_affine();if !t.is_finite(){return None;}
+        a=t*a;
+        let Some(parent)=world.get::<ChildOf>(e) else{return a.is_finite().then_some(a);};e=parent.parent();
+    }None
+}
+fn current_transform(world:&World,e:Entity)->Option<Affine3A>{
+    let actual=actual_transform(world,e)?;let propagated=world.get::<GlobalTransform>(e)?.affine();
+    if !propagated.is_finite(){return None;}
+    // This immutable terrain receiver must be the same actually rendered
+    // transform. Unknown/stale parent propagation declines the proof.
+    [Vec3::ZERO,Vec3::X,Vec3::Y,Vec3::Z].into_iter().all(|p|propagated.transform_point3(p).distance_squared(actual.transform_point3(p))<=1e-8).then_some(propagated)
+}
+fn solid_root(world:&World,mut e:Entity)->Option<bool>{
+    for _ in 0..MAX_PARENT_DEPTH {
+        if world.get::<SolidSceneRoot>(e).is_some()||world.get::<DecorScene>(e).is_some(){return Some(true);}
+        let Some(parent)=world.get::<ChildOf>(e) else{return Some(false);};e=parent.parent();
+    }None
+}
+fn solid_clearance(world:&mut World,spheres:[Option<Sphere>;2])->[bool;2]{
+    let mut result=spheres.map(|s|s.is_some());if !result.iter().any(|x|*x){return result;}
+    let mut query=world.query::<(Entity,&Mesh3d,Option<&GlobalTransform>,Option<&Aabb>,Option<&SceneContactTag>,Option<&TreeSurface>,Option<&InheritedVisibility>)>();
+    let meshes=world.resource::<Assets<Mesh>>();let mut seen=0usize;let mut scanned=0usize;let mut fallback=MAX_FALLBACK_VERTICES;
+    for (e,h,global,bounds,tag,tree,visibility) in query.iter(world){
+        scanned+=1;if scanned>MAX_SCANNED_MESHES{return [false;2];}
+        if tag==Some(&SceneContactTag::Ignore){continue;}
+        if tag.is_none(){
+            // Actual authored solid roots must never become holes while a
+            // collider/LOD tag is being published. Other ephemeral view and
+            // terrain meshes are not world solid roots.
+            match solid_root(world,e){Some(false)=>continue,Some(true)=>{},None=>return [false;2]}
+        }
+        seen+=1;if seen>MAX_TAGGED_MESHES{return [false;2];}
+        if visibility.is_some_and(|v|!v.get())&&actual_ancestor_visibility(world,e)==Some(false){continue;}
+        let Some(mesh)=meshes.get(&h.0)else{return [false;2];};
+        let authored_bound=tag==Some(&SceneContactTag::SolidBlocker)||tag.is_none()||tree.is_some()
+            ||world.get::<global_object_frost::DeformedObjectMesh>(e).is_some();
+        // Static authoring bounds, cap full-extrusion bounds and the building
+        // deformation owner's freshly inserted current AABB are conservative.
+        // Everything else must derive its actual current mesh bound within a
+        // bounded work budget; a failure is never interpreted as open space.
+        let aabb=if authored_bound&&bounds.is_some(){bounds.copied()}else{
+            if mesh.count_vertices()>fallback{return [false;2];}fallback-=mesh.count_vertices();mesh.get_aabb()
+        };
+        let Some(bound)=aabb.and_then(Box3::from_aabb)else{return [false;2];};
+        let Some(actual)=actual_transform(world,e)else{return [false;2];};
+        let Some(global)=global.map(|g|g.affine()).filter(|g|g.is_finite())else{return [false;2];};
+        let (Some(a),Some(b))=(bound.transformed(actual),bound.transformed(global))else{return [false;2];};
+        // Includes both current hierarchy and actual propagated render bound
+        // during post-scene changes. No trust in old world-space AABBs/cache.
+        for (i,s) in spheres.into_iter().enumerate(){if s.is_some_and(|s|a.overlaps(s)||b.overlaps(s)){result[i]=false;}}
+        if !result.iter().any(|x|*x){break;}
+    }
+    result
+}
