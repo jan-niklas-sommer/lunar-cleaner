@@ -1279,6 +1279,14 @@
       "text": "Jan clarified 19:36: currently NO save migration; only after feature completion as separate decision. Preserve all old personal saves unchanged, no import/conversion/fallback across older Voxel or earlier Forest profiles. Current candidates use fresh separate same-profile slots and normal own save/load/rejoin only. No old/default switch. Current E249/E271 tickets updated.",
       "commit": "fae0c4fc",
       "at": "2026-12-29T18:38:14+00:00"
+    },
+    {
+      "id": "doti-71b421c47f50",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please transfer finished/ready E249-GLOBAL-PEER-SUPPORT three scope reservation to Doti for native integration (or tell us if you are actively working). We found existing correct bounded canonical structure support is not used by native Host. Doti Dev2 would strengthen authoritative current checkpoint/frame/coverage and then connect actual Host peer movement, no shared renderer or source recipe/old saves, preserving prior 3/3 tests. Await explicit release of overlapping ready reservation before edit.",
+      "commit": "9a88c50d",
+      "at": "2026-12-29T18:42:28+00:00"
     }
   ],
   "claims": [
@@ -1971,16 +1979,6 @@
       "updated": "2026-12-29T18:37:25+00:00"
     },
     {
-      "task": "E271-LEGACY-PRODUCT-TRANSITION",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E271-legacy-product-transition.md"
-      ],
-      "note": "Actual archive refs and last startable source evidence, no tag/default until actual native proof; explicitly no save migration now, after feature completion only separately confirmed",
-      "updated": "2026-12-29T18:37:26+00:00"
-    },
-    {
       "task": "E270-ACTUAL-SUPPLY-AUDIO",
       "slot": 1,
       "state": "working",
@@ -2072,5 +2070,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:39:51+00:00"
+  "reported_at": "2026-12-29T18:42:29+00:00"
 }
