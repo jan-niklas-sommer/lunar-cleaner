@@ -287,6 +287,9 @@ pub struct GlobalPreviewAudio {
     ignition: Option<Entity>,
     activation_mode: Option<bool>,
     confirmed_revision: Option<u64>,
+    // Object marks are authoritative visual-only revisions, not paid ground
+    // source sequences. Separate monotone frontier, same audible channels.
+    confirmed_object_revision: Option<u64>,
     guest_action_serial:u64,
     guest_equipment_key:Option<(usize,u64)>,guest_equipment_tail_s:f32,
     epoch: Option<u64>,
@@ -352,6 +355,18 @@ impl GlobalPreviewAudio {
         input: GlobalToolAudioInput<'_>,
         cfg: GlobalAudioConfig,
     ) -> GlobalAudioDecision {
+        self.tick_active_with_object_revision(commands,clips,cues,mask,frame,input,None,cfg)
+    }
+
+    /// Same one direct activation and original melt voice. Only the native
+    /// confirmed local-object adapter may provide a separate actual local
+    /// positive mark revision. Old ground-only callers remain unchanged.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn tick_active_with_object_revision(
+        &mut self, commands:&mut Commands,clips:&Assets<PcmClip>,cues:&GlobalAudioCues,
+        mask:&FrostSurface,frame:GlobalAudioFrame<'_>,input:GlobalToolAudioInput<'_>,
+        confirmed_object_revision:Option<u64>,cfg:GlobalAudioConfig,
+    )->GlobalAudioDecision{
         let mut decision = self.tick_ambient(commands, clips, cues, mask, frame, cfg);
         self.begin_tool_mode(commands, clips, cues, frame.world_epoch, true);
         self.clear_guest_equipment_mode(commands);
@@ -366,14 +381,20 @@ impl GlobalPreviewAudio {
             && frame.dt_s >= 0.
             && input.pulse_s.is_finite()
             && input.pulse_s > 0.;
-        let changed = input
+        let ground_changed = input
             .confirmed_change
             .is_some_and(|r| r > 0 && self.confirmed_revision.is_none_or(|prev| r > prev));
         if let Some(rev) = input.confirmed_change {
             self.confirmed_revision = Some(self.confirmed_revision.map_or(rev, |old| old.max(rev)));
         }
-        // Observe the actual receipt even while disabled, preventing later
-        // replay; accepted positive change is never inferred from activation.
+        let object_changed=confirmed_object_revision.is_some_and(|r|r>0&&self.confirmed_object_revision.is_none_or(|p|r>p));
+        if let Some(rev)=confirmed_object_revision{
+            self.confirmed_object_revision=Some(self.confirmed_object_revision.map_or(rev,|old|old.max(rev)));
+        }
+        // Both actual namespaces are observed even while disabled so stale
+        // readings cannot revive a voice. Coalesce to the one existing melt
+        // channel: no second hiss or fake paid receipt for an object mark.
+        let changed=ground_changed||object_changed;
         self.action.advance(
             input.selected_index,
             enabled && input.held,
@@ -532,7 +553,7 @@ impl GlobalPreviewAudio {
                 clips.get(&cues.melt_hiss).map_or(0., |p| p.seconds()),
                 0.,
             );
-            self.confirmed_revision = None;self.guest_action_serial=0;self.guest_equipment_key=None;self.guest_equipment_tail_s=0.;
+            self.confirmed_revision = None;self.confirmed_object_revision=None;self.guest_action_serial=0;self.guest_equipment_key=None;self.guest_equipment_tail_s=0.;
         }
         same_world && same_mode
     }

@@ -334,7 +334,7 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
             // Legacy Guest keeps ambient/confirmed steps only. V8 still
             // contains no predicted/held activation. PostUpdate fills the
             // identical accepted native visual decision, if current there.
-            r.controls_enabled=false;r.held=false;r.supported=false;r.local_confirmed_change=None;
+            r.controls_enabled=false;r.held=false;r.supported=false;r.local_confirmed_change=None;r.local_confirmed_object=None;
             if v9_guest{
                 // Configured V10 uses the one specialized original cue bank
                 // and exact owner lifecycle. Keep only ambient/grounded steps
@@ -385,6 +385,15 @@ fn present_audio(
         && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
         && current_scene(p,&pilot,&stream,&view));
     if let Some(r)=read.as_mut(){
+        // Same actual post-object-scene presentation and local selected
+        // body/tool/source/revision as the accepted object action. A newer
+        // mark or pose/selection change never borrows a previous object's
+        // sound. The dispatch read is taken once even when muted/hidden.
+        if let Some(object)=r.local_confirmed_object{
+            if !current.is_some_and(|p|object.matches_current(&p.bridge,p.controls.presentation_camera(&p.bridge),r.selected_index,&r.tool_id)){
+                r.local_confirmed_object=None;
+            }
+        }
         if let Some(equipment)=r.guest_equipment_v9{
             // Revalidate the actual current original selected mount. No V8
             // fallback, no old equipment voice on a new equip generation.
@@ -522,7 +531,7 @@ mod swim_audio_tests {
             generation:3,serial:24,dt_s:0.02,direction:DVec3::Y,
             grounded_distance_m:0.07,grounded:false,controls_enabled:true,held:true,
             selected_index:2,tool_id:"feuerzeug".into(),pulse_s:0.1,supported:true,
-            local_confirmed_change:Some(19),guest_action_v8:false,
+            local_confirmed_change:Some(19),local_confirmed_object:None,guest_action_v8:false,
             guest_equipment_v9:None,guest_confirmed_action:None,
         };
         let mut v8=local.clone();
@@ -546,6 +555,7 @@ mod swim_audio_tests {
             assert_eq!((r.selected_index,&r.tool_id,r.pulse_s,r.supported),
                 (original.selected_index,&original.tool_id,original.pulse_s,original.supported));
             assert_eq!(r.local_confirmed_change,original.local_confirmed_change);
+            assert_eq!(r.local_confirmed_object,original.local_confirmed_object);
             assert_eq!((r.guest_action_v8,r.guest_equipment_v9,r.guest_confirmed_action),
                 (original.guest_action_v8,original.guest_equipment_v9,original.guest_confirmed_action));
             // Leaving the water cannot revive this already-disabled read; a
