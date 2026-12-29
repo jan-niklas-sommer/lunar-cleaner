@@ -319,7 +319,13 @@ fn range(world:&World,entity:Entity,pair:RetiredDecorPair,outgoing:bool,c:Curren
     // The pinned render range table caches unique values for the ENTIRE
     // lifetime of the app. Actual current mesh origins must all fit the
     // shared fixed 32-value palette; no per-frame camera-derived margins.
-    let (out,inc)=fade_palette::pair(d,progress)?;
+    // The pinned CPU directional/point-light visibility check uses the same
+    // range table. At phase 0 the incoming sole caster is culled below 512m
+    // while old is NotShadowCaster. Start at the fixed 1/16 phase, exactly
+    // like the Fleet, so the real incoming shadow stays admitted.
+    if !progress.is_finite()||!(0. ..=1.).contains(&progress){return None;}
+    let (out,inc)=fade_palette::pair(d,progress.max(1./16.))?;
+    if !out.is_visible_at_all(d)||!inc.is_visible_at_all(d){return None;}
     Some(RangeLease{entity,marker:DitherMesh{pair,outgoing},range:if outgoing{out}else{inc}})
 }
 fn make_ranges(world:&World,pair:RetiredDecorPair,old:&SceneRead,new:&SceneRead,c:Current,progress:f32)->Option<Vec<RangeLease>>{

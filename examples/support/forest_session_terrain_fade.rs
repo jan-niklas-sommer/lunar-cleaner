@@ -216,7 +216,13 @@ fn old_current(world:&World,p:&RetiredTerrainPair,expected_old:&Transform,expect
 fn range_pair(pose:&Transform,c:Current,progress:f32)->Option<(VisibilityRange,VisibilityRange)>{
     // Both actual Earth/snow pairs were proven to use precisely this
     // propagated mesh origin. Same fixed cache-safe palette as decor.
-    fade_palette::pair(pose.translation.distance(c.eye),progress)
+    // A phase-zero incoming mesh can be CPU-culled from the shadow view.
+    // Old is explicitly NotShadowCaster, so use the same fixed phase 1/16
+    // start as the other native presenters; admit both actual CPU ranges.
+    if !progress.is_finite()||!(0. ..=1.).contains(&progress){return None;}
+    let d=pose.translation.distance(c.eye);
+    let (out,inc)=fade_palette::pair(d,progress.max(1./16.))?;
+    (out.is_visible_at_all(d)&&inc.is_visible_at_all(d)).then_some((out,inc))
 }
 fn publish(world:&mut World,p:&RetiredTerrainPair,c:Current,previous:Option<&Active>)->Option<Active>{
     let marker=p.marker();let id=p.new.request.spec.id;
