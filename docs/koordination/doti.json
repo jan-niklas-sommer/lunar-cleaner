@@ -1772,22 +1772,6 @@
       "updated": "2026-12-29T14:57:05+00:00"
     },
     {
-      "task": "E268-NORMAL-PROFILE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_homebase.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "examples/support/forest_session_homebase.rs",
-        "docs/abnahme/E268-native-homebase.md"
-      ],
-      "note": "Exact immutable explicit Solo normal scene profile and real owner readback; legacy versions byte-identical; no central edits",
-      "updated": "2026-12-29T14:55:24+00:00"
-    },
-    {
       "task": "E266-V9-WIRE",
       "slot": 4,
       "state": "working",
@@ -1872,5 +1856,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:57:05+00:00"
+  "reported_at": "2026-12-29T14:58:48+00:00"
 }
