@@ -2003,17 +2003,6 @@
       "updated": "2026-12-29T20:05:52+00:00"
     },
     {
-      "task": "E249-V17-DYNAMIC-WIRE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
-        "docs/abnahme/E249-hd-combined-dynamic.md"
-      ],
-      "note": "Bounded authentic actual dynamic robot/Jetpack frame contract; no false grant",
-      "updated": "2026-12-29T20:05:53+00:00"
-    },
-    {
       "task": "E271-V17-CANDIDATE",
       "slot": 6,
       "state": "working",
@@ -2041,6 +2030,18 @@
       ],
       "note": "Actual V17 central role activation and one owner, one existing Jetpack device meter, source only; no default or migration",
       "updated": "2026-12-29T20:10:07+00:00"
+    },
+    {
+      "task": "E249-V17-DYNAMIC-ROBOTS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
+        "examples/support/forest_session_robots.rs",
+        "docs/abnahme/E249-hd-combined-dynamic.md"
+      ],
+      "note": "Existing actual robot renderer with immutable current authenticated Host rows and Guest pose, no new renderer or mutable Guest",
+      "updated": "2026-12-29T20:11:18+00:00"
     }
   ],
   "acks": [
@@ -2105,5 +2106,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:10:07+00:00"
+  "reported_at": "2026-12-29T20:11:18+00:00"
 }
