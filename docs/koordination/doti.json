@@ -1917,19 +1917,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E256-DECOR-DITHER-NATIVE-SOURCE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_decor_fade.rs",
-        "src/forest_planet/global_decor_render.rs",
-        "src/forest_planet/global_decor_lod_fade.rs",
-        "docs/abnahme/E256-decor-dither.md"
-      ],
-      "note": "Exact original native current mark/clear/geometry proof, bounded real complementary VisibilityRange, old visual-only Ignore and one active canonical; central hook later",
-      "updated": "2026-12-29T17:46:12+00:00"
-    },
-    {
       "task": "E267-JETPACK-NATIVE",
       "slot": 3,
       "state": "working",
@@ -1995,6 +1982,19 @@
       ],
       "note": "Explicit mandatory reliable ordered topology offer/ACK/grant/revoke over existing actual selected socket and frozen FRINDVW1 bounded structure, deny all stateful Guest before grant, no legacy/default change, native roots later",
       "updated": "2026-12-29T17:56:57+00:00"
+    },
+    {
+      "task": "E264-AUXILIARY-ROOF-CANDIDATE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/preview_station_contact.rs",
+        "src/forest_planet/global_homebase.rs",
+        "docs/abnahme/E264-original-shelter.md"
+      ],
+      "note": "Exact authored actual auxiliary normal/base/station roof candidate only, original COL coordinates/inside inset and real currently installed paid wings, no sealed/collider/weather authority; actual visible roof proof later",
+      "updated": "2026-12-29T17:58:33+00:00"
     }
   ],
   "acks": [
@@ -2056,5 +2056,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:57:40+00:00"
+  "reported_at": "2026-12-29T17:58:34+00:00"
 }
