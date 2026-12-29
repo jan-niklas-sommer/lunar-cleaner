@@ -1859,6 +1859,16 @@
       ],
       "note": "Historic actual proof preserved; only global_story_adapter.rs released to Doti, remaining historical scopes unchanged",
       "updated": "2026-12-29T16:17:28+00:00"
+    },
+    {
+      "task": "E250-QA-CAREER-FORECAST",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-economy.md"
+      ],
+      "note": "Actual independent E269 source unit tests and conditional forecast; no live claim",
+      "updated": "2026-12-29T16:53:52+00:00"
     }
   ],
   "acks": [
@@ -2014,5 +2024,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:52:37+00:00"
+  "reported_at": "2026-12-29T16:53:53+00:00"
 }
