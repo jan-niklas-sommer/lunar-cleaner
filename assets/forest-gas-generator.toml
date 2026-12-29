@@ -1,0 +1,11 @@
+# Explicit new Forest generator prototype; no legacy balance/profile migration.
+# GAME economy values, not real engineering specifications. The selected
+# world identity must freeze these exact terms before a real generator opens.
+[gas_generator]
+recipe_version = 1
+purchase_euros = 7500.0
+max_output_kw = 160.0
+max_gas_l_per_s = 0.8
+litres_per_kwh = 18.0
+# Price also includes the existing actual per-metre paid gas tie-in pipe.
+# Only confirmed accepted storage kWh consumes gas; no burn at full stock.
