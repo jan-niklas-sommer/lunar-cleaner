@@ -1941,19 +1941,6 @@
       "updated": "2026-12-29T18:59:41+00:00"
     },
     {
-      "task": "E256-ACTUAL-GRAPHICS-READBACK",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_graphics_status.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "docs/abnahme/E256-profile-readback.md"
-      ],
-      "note": "True selected quality plus actual current required Camera/device/scene optional effect read; no false active from env, no new settings or visual renderer",
-      "updated": "2026-12-29T18:59:42+00:00"
-    },
-    {
       "task": "E256-ACTUAL-STAGED-FLEET-LOD",
       "slot": 5,
       "state": "working",
@@ -1982,6 +1969,17 @@
       ],
       "note": "Exact selected actual same verified original normal Homebase plan+layout union, one host controls bound support and authenticated ordered connection/movement cycle; shared standalone fixture module declarations only, no source recipe change",
       "updated": "2026-12-29T19:04:40+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-RECONNECT-GATE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E249-hd-reconnect.md"
+      ],
+      "note": "Exact selected HD quarantined Guest with genuine lower current binding gone may reconnect only same verified current profile/ticket, fresh pending Arc, no input/grant/old fallback; concrete source static defect",
+      "updated": "2026-12-29T19:04:58+00:00"
     }
   ],
   "acks": [
@@ -2046,5 +2044,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:04:40+00:00"
+  "reported_at": "2026-12-29T19:04:58+00:00"
 }
