@@ -15,6 +15,8 @@ use global_vegetation_caps::GlobalVegetationCaps;
 use global_weather::{ForestWeatherFrame,sky::SkyPresentation};
 use global_living_nature::{LivingNatureInput,LivingNatureQuality,wind_at};
 use std::{collections::BTreeSet,path::Path};
+#[path="forest_session_butterfly.rs"]
+mod butterfly;
 
 const MAX_RESIDENTS:usize=8192;
 const MAX_NODES:usize=128;
@@ -58,7 +60,21 @@ struct Slot {entity:Entity,mesh:Handle<Mesh>,material:Handle<StandardMaterial>}
 #[derive(Component)]
 struct FlowerMotes;
 #[derive(Default)]
-pub(super) struct FlowerPollen {slot:Option<Slot>,sources:Vec<SourceVertex>}
+pub(super) struct FlowerPollen {slot:Option<Slot>,sources:Vec<SourceVertex>,butterfly:butterfly::Butterfly}
+/// A pending cosmetic envelope, never a claim of free air. The native owner
+/// must independently prove the complete sphere against the current scene
+/// and terrain after the original decor/play resources are restored.
+#[derive(Clone,Copy)]
+pub(super) struct ButterflyRequest {
+    pub(super) seed:u64,
+    pub(super) stamp:ObjectPresentationStamp,
+    pub(super) frame:LocalFrame,
+    pub(super) observer:DVec3,
+    pub(super) center_body:DVec3,
+    pub(super) radius:f32,
+    pub(super) visual_time_s:f64,
+    pub(super) sampled_at_s:f64,
+}
 
 fn asset<A:Asset>(world:&World,handle:&Handle<A>,path:&str,label:&str)->bool{
     world.get_resource::<AssetServer>().and_then(|a|a.get_path(handle.id()))
@@ -190,7 +206,13 @@ impl Batch {
 impl FlowerPollen {
     /// Immediate current-frame hide, including after normal visibility
     /// propagation. Keep only the one owned draw's asset handles for reuse.
-    pub(super) fn clear(&mut self,world:&mut World){self.hide(world);self.sources.clear();}
+    pub(super) fn clear(&mut self,world:&mut World){self.hide(world);self.sources.clear();self.butterfly.clear(world);}
+    /// Invoke after the actual source scan, with the original canonical
+    /// scene/resources present. A missing/failed current clearance suppresses
+    /// the draw; the candidate is consumed once and cannot survive a gap.
+    pub(super) fn present_butterfly(&mut self,world:&mut World,prove:impl FnOnce(&mut World,ButterflyRequest)->bool)->bool{
+        self.butterfly.present(world,prove)
+    }
     fn hide(&self,world:&mut World){
         if let Some(s)=self.slot.as_ref().filter(|s|owned(world,s)){
             world.entity_mut(s.entity).insert((Visibility::Hidden,InheritedVisibility::HIDDEN));
@@ -246,6 +268,9 @@ impl FlowerPollen {
     /// No source is shown until actual ground AND original cap+point are clear.
     pub(super) fn sync(&mut self,world:&mut World,seed:u64,decor:&GlobalDecorRuntime,frost:&FrostSurface,
         caps:&GlobalVegetationCaps,marks:&dyn ConfirmedObjectFrostRead,input:LivingNatureInput<'_>,weather:&ForestWeatherFrame)->usize{
+        // Always invalidate the old flight before reading the new source.
+        // No butterfly is enabled by the flower scan itself.
+        self.butterfly.clear(world);
         let Some(stamp)=marks.presentation_stamp()else{self.hide(world);return 0;};
         if input.reduced_motion||matches!(input.quality,LivingNatureQuality::Disabled|LivingNatureQuality::Low)
             ||!input.observer_body.is_finite()||input.observer_body.length_squared()<=0.{self.hide(world);return 0;}
@@ -284,6 +309,17 @@ impl FlowerPollen {
             if site.id!=id||marks.scalar_at(&rest)!=Some(0)||frost.frost_at(site.body_point.normalize_or_zero())!=Some(0){continue;}
             let Some(radial)=site.body_point.try_normalize()else{continue;};
             let axis=if radial.y.abs()<0.9{DVec3::Y}else{DVec3::X};let east=radial.cross(axis).normalize_or_zero();let north=radial.cross(east).normalize_or_zero();
+            // Only already successfully verified live original flowers.
+            // High, grounded foot, calm real daylight/exterior, within 8 m.
+            if input.quality==LivingNatureQuality::High&&sun>=10.&&climate>=0.18
+                &&weather.shared.storm<=0.05&&weather.shared.snow<=0.02&&weather.shared.ice_rain<=0.01
+                &&input.wind_body_mps.length()<=3.5&&input.contacts_body.len()==1
+                &&input.contacts_body[0].is_finite()
+                &&site.body_point.distance(input.observer_body)<8.{
+                if let Some(sampled_at_s)=world.get_resource::<Time>().map(|t|t.elapsed_secs_f64()){
+                    self.butterfly.consider(seed,v.id.0,stamp,site.body_point,radial,east,north,&input,sampled_at_s);
+                }
+            }
             let wind=wind_at(seed,site.body_point,&input).clamp_length_max(5.);
             let fade=climate*smooth((RANGE_M-distance)/4.).min(smooth((cutoff-distance)/2.));
             let slots=if input.quality==LivingNatureQuality::High{3}else{2};
