@@ -990,6 +990,9 @@ impl GlobalCoopHost {
         }
         let mut network = PreviewCoopHost::bind_scoped(address, world.network, frost, &economy, scope)?;
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
+        // Explicit v7 requests are accepted only on actual typed extended
+        // hosts; old peers never request/receive optional stories.
+        if world.extended.is_some(){network.install_story_support(world.network)?;}
         Ok(Self {
             world,
             network,
@@ -1029,11 +1032,21 @@ impl GlobalCoopHost {
         }
         let mut network = PreviewCoopHost::restore_scoped(address, snapshot, &economy, scope)?;
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
+        // Explicit v7 requests are accepted only on actual typed extended
+        // hosts; old peers never request/receive optional stories.
+        if world.extended.is_some(){network.install_story_support(world.network)?;}
         Ok(Self {
             world,
             network,
             economy,
         })
+    }
+    pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
+        self.world.extended.as_ref()?;self.network.take_story_request()
+    }
+    pub(crate) fn send_story_snapshot(&mut self,binding:SessionBinding,bytes:Vec<u8>)->Result<bool,String>{
+        if self.world.extended.is_none(){return Err("story transport requires actual extended world".into());}
+        self.network.send_story_snapshot(binding,bytes)
     }
     pub(crate) fn fleet_pose_capability(&self)->bool{self.network.fleet_pose_capability()}
     pub(crate) fn fleet_peer_ready(&self)->bool{self.network.fleet_peer_ready()}
@@ -1411,6 +1424,9 @@ impl GlobalCoopHost {
         }
         let mut network = PreviewCoopHost::restore(address, resume.replica, &loaded.economy)?;
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
+        // Explicit v7 requests are accepted only on actual typed extended
+        // hosts; old peers never request/receive optional stories.
+        if world.extended.is_some(){network.install_story_support(world.network)?;}
         Ok(Self {
             world,
             network,
@@ -1470,6 +1486,16 @@ impl GlobalCoopGuest {
     pub fn session(&self) -> Option<u64> {
         self.surface()?;
         Some(self.network.binding()?.session)
+    }
+    pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
+        if self.world.extended.is_none(){return Err("story transport requires actual extended world".into());}
+        self.network.request_story_snapshot()
+    }
+    pub(crate) fn take_story_snapshot(&mut self)->Option<(SessionBinding,u64,Vec<u8>)>{
+        self.world.extended.as_ref()?;self.network.take_story_snapshot()
+    }
+    pub(crate) fn story_binding(&self)->Option<SessionBinding>{
+        self.world.extended.as_ref()?;self.surface()?;self.network.story_binding()
     }
     pub(crate) fn enable_world_time_replication(&mut self) -> Result<(), String> {
         self.network.enable_world_time_replication()

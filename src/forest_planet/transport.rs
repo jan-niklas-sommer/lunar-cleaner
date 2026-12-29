@@ -40,6 +40,11 @@ pub const POSE_WIRE_VERSION: u32 = 3;
 pub const OBJECT_WIRE_VERSION: u32 = 4;
 /// Opt-in canonical world time, no new payment or pose sequence.
 pub const WORLD_TIME_WIRE_VERSION: u32 = 5;
+/// Explicit opt-in presentation request only. Prior v1–v6 payloads and
+/// discriminants stay exact; historical FRSTORY1 host codec remains unchanged.
+pub(crate) const STORY_REQUEST_WIRE_VERSION:u32=7;
+pub(crate) const MAX_STORY_PACKET_BYTES:usize=256*1024;
+const STORY_HOST_MAGIC:[u8;8]=*b"FRSTORY1";
 const MAX_WORLD_TIME_WIRE_BYTES: usize = 128;
 const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
@@ -505,9 +510,11 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != OBJECT_WIRE_VERSION
         && version != WORLD_TIME_WIRE_VERSION
         && version != FLEET_WIRE_VERSION
+        && version != STORY_REQUEST_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
+    if version==STORY_REQUEST_WIRE_VERSION && bytes.len()!=HEADER_LEN+1 {return Err(WireError::UnexpectedPacket);}
     let fleet_limit=if role==GUEST_ROLE {MAX_FLEET_GUEST_WIRE_BYTES} else {MAX_FLEET_HOST_WIRE_BYTES};
     if version==FLEET_WIRE_VERSION && bytes.len()>fleet_limit {
         return Err(WireError::Oversize);
@@ -565,7 +572,7 @@ pub fn decode_guest(
     binding.ensure_expected(expected)?;
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
-    if is_fleet_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -607,7 +614,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     binding.ensure_expected(expected)?;
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
-    if is_fleet_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -642,6 +649,35 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
 pub(crate) fn is_fleet_frame(bytes:&[u8])->bool {
     bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
         &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==FLEET_WIRE_VERSION
+}
+/// Routing hints are not authentication. Decode against the actual binding.
+pub(crate) fn is_story_request(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
+        &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==STORY_REQUEST_WIRE_VERSION
+}
+pub(crate) fn encode_story_request(binding:SessionBinding)->Result<Vec<u8>,WireError>{
+    let mut bytes=frame(binding,GUEST_ROLE,&0u8)?;
+    bytes[8..12].copy_from_slice(&STORY_REQUEST_WIRE_VERSION.to_le_bytes());
+    Ok(bytes)
+}
+pub(crate) fn decode_story_request(expected:SessionBinding,bytes:&[u8])->Result<(),WireError>{
+    if bytes.len()!=HEADER_LEN+1||!is_story_request(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,GUEST_ROLE)?;binding.ensure_expected(expected)?;
+    if body!=[0]{return Err(WireError::UnexpectedPacket);}Ok(())
+}
+pub(crate) fn is_story_host_frame(bytes:&[u8])->bool{bytes.starts_with(&STORY_HOST_MAGIC)}
+/// Cheap fixed header preflight BEFORE any checksum, postcard or full
+/// regional comparison. The actual FRSTORY1 decoder independently checks
+/// checksum, layout, physical forest and exact matching source frontier.
+pub(crate) fn story_host_frontier(expected:SessionBinding,bytes:&[u8])->Result<u64,WireError>{
+    if bytes.len()>MAX_STORY_PACKET_BYTES{return Err(WireError::Oversize);}
+    if bytes.len()<80||!is_story_host_frame(bytes)||bytes[8..10]!=1u16.to_le_bytes()||bytes[10..12]!=[0;2]
+        ||u32::from_le_bytes(bytes[68..72].try_into().unwrap())as usize!=bytes.len()-80{
+        return Err(malformed("invalid optional story header"));
+    }
+    let at=|i:usize|u64::from_le_bytes(bytes[i..i+8].try_into().unwrap());
+    SessionBinding::new(WorldIdentity{epoch:at(12),profile:at(20)},at(28),at(36))?.ensure_expected(expected)?;
+    Ok(at(44))
 }
 fn encode_fleet<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
     // Same existing framing and complete WebSocket message boundary. The
@@ -1081,6 +1117,25 @@ mod tests {
     const PEER: u64 = 2;
     fn binding(session: u64) -> SessionBinding {
         SessionBinding::new(WORLD, PEER, session).unwrap()
+    }
+    #[test]
+    fn story_request_is_separate_and_exactly_bound(){
+        let b=SessionBinding::new(WorldIdentity{epoch:3,profile:7},2,9).unwrap();
+        let request=encode_story_request(b).unwrap();
+        assert_eq!(request.len(),HEADER_LEN+1);assert!(is_story_request(&request));
+        assert!(decode_story_request(b,&request).is_ok());
+        assert!(decode_guest(b,&request).is_err());
+        assert!(decode_story_request(SessionBinding{session:10,..b},&request).is_err());
+        let mut bad=request.clone();bad[HEADER_LEN]=1;assert!(decode_story_request(b,&bad).is_err());
+        bad=request.clone();bad.push(0);assert!(decode_story_request(b,&bad).is_err());
+        assert!(!is_story_request(&encode_guest(b,&GuestRequest::EnablePoseReplication).unwrap()));
+        // Preflight only, never claims checksum/actual story acceptance.
+        let mut raw=Vec::new();raw.extend(b"FRSTORY1");raw.extend(1u16.to_le_bytes());raw.extend([0;2]);
+        for n in [b.world.epoch,b.world.profile,b.peer,b.session,12,0,0]{raw.extend(n.to_le_bytes());}
+        raw.extend(0u32.to_le_bytes());raw.extend(0u64.to_le_bytes());
+        assert_eq!(story_host_frontier(b,&raw).unwrap(),12);
+        assert!(story_host_frontier(SessionBinding{peer:3,..b},&raw).is_err());
+        raw.push(0);assert!(story_host_frontier(b,&raw).is_err());
     }
     #[test]
     fn world_time_opt_in_is_bounded_and_exactly_binding_scoped() {

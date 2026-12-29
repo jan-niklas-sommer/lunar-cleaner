@@ -29,7 +29,7 @@ use std::{
         mpsc::{self, Receiver, SyncSender, TryRecvError},
     },
     thread,
-    time::Duration,
+    time::{Duration,Instant},
 };
 use tungstenite::{Error as WsError, Message, WebSocket, protocol::WebSocketConfig};
 
@@ -43,6 +43,8 @@ const MAX_POLL_EVENTS: usize = 12;
 const MAX_MOVEMENT_IN_FLIGHT: u64 = 4;
 const POSE_INTERVAL_S: f64 = 0.10;
 const MAX_POLL_BYTES: usize = 4 << 20;
+// Presentation/network throttle only; never drives simulation or world phase.
+const STORY_INTERVAL:Duration=Duration::from_secs(2);
 const IO_TICK: Duration = Duration::from_millis(10);
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -262,6 +264,8 @@ struct Link {
     pose_budget: Arc<Budget>,
     status_tx: SyncSender<Outgoing>,
     status_budget: Arc<Budget>,
+    story_tx:SyncSender<Outgoing>,
+    story_budget:Arc<Budget>,
     rx: Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
@@ -273,6 +277,7 @@ struct Worker {
     rx: Receiver<Outgoing>,
     pose_rx: Receiver<Outgoing>,
     status_rx: Receiver<Outgoing>,
+    story_rx:Receiver<Outgoing>,
     inbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -292,6 +297,7 @@ fn link_pair() -> (Link, Worker) {
     let (to_worker, from_main) = mpsc::sync_channel(QUEUE_MESSAGES);
     let (pose_tx, pose_rx) = mpsc::sync_channel(1);
     let (status_tx, status_rx) = mpsc::sync_channel(1);
+    let (story_tx,story_rx)=mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
@@ -303,6 +309,7 @@ fn link_pair() -> (Link, Worker) {
             pose_budget: Budget::new(),
             status_tx,
             status_budget: Budget::new(),
+            story_tx,story_budget:Budget::new(),
             rx: Mutex::new(from_worker),
             outbound: Budget::new(),
             stop: stop.clone(),
@@ -313,7 +320,7 @@ fn link_pair() -> (Link, Worker) {
             tx: to_main,
             rx: from_main,
             pose_rx,
-            status_rx,
+            status_rx,story_rx,
             inbound: Budget::new(),
             stop,
             disconnect,
@@ -349,6 +356,12 @@ impl Link {
         self.status_budget.reserve(bytes).ok().is_some_and(|frame| {
             self.status_tx.try_send(Outgoing {connection,frame}).is_ok()
         })
+    }
+    /// Optional story neither occupies/evicts a paid slot nor closes the
+    /// socket on congestion. A full slot is retried at a bounded interval.
+    fn try_send_story(&self,connection:u64,bytes:Vec<u8>)->bool {
+        bytes.len()<=transport::MAX_STORY_PACKET_BYTES&&self.story_budget.reserve(bytes).ok().is_some_and(|frame|
+            self.story_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
@@ -458,6 +471,14 @@ fn connection_loop(
                     if let Err(e) = ws.send(Message::Binary(bytes.into())) {
                         return format!("Forest optional status send: {e}");
                     }
+                }
+            }
+            // Story has its own one-slot budget and follows reliable/pose/
+            // time. The receiver may discard superseded snapshots safely.
+            if let Ok(mut outgoing)=worker.story_rx.try_recv(){
+                if outgoing.connection==connection {
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional story send: {e}");}
                 }
             }
         }
@@ -1028,6 +1049,9 @@ pub struct PreviewCoopHost {
     object_sent: Option<(u64, u64)>,
     world_time_enabled: bool,
     world_time_sent: Option<WorldTimeSnapshot>,
+    story_supported:bool,
+    story_requested:bool,
+    story_attempt:Option<Instant>,
     pose_sequence: u64,
     last_pose_tick: u64,
     last_pose_at: Option<f64>,
@@ -1204,6 +1228,7 @@ impl PreviewCoopHost {
             object_sent: None,
             world_time_enabled: false,
             world_time_sent: None,
+            story_supported:false,story_requested:false,story_attempt:None,
             pose_sequence: 0,
             last_pose_tick: 0,
             last_pose_at: None,
@@ -1237,6 +1262,26 @@ impl PreviewCoopHost {
     }
     pub fn active_binding(&self) -> Option<SessionBinding> {
         self.active.map(|(_, b)| b)
+    }
+    pub(crate) fn install_story_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.story_supported{return Err("foreign or already active story support".into());}
+        self.story_supported=true;Ok(())
+    }
+    /// A valid explicit request coalesces to one attempt. No encode/snapshot
+    /// work when not requested, even when every heat frame changes the world.
+    pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
+        if !self.story_supported||!self.story_requested||self.story_attempt.is_some_and(|t|t.elapsed()<STORY_INTERVAL){return None;}
+        let binding=self.active_binding()?;
+        self.story_requested=false;self.story_attempt=Some(Instant::now());Some(binding)
+    }
+    pub(crate) fn send_story_snapshot(&mut self,binding:SessionBinding,bytes:Vec<u8>)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if !self.story_supported||current!=binding||transport::story_host_frontier(current,&bytes).map_err(error)?!=self.sequence(){
+            return Err("foreign optional story frontier".into());
+        }
+        let queued=self.link.try_send_story(id,bytes);
+        if !queued{self.story_requested=true;}
+        Ok(queued)
     }
     /// Internal setup only, from GlobalCoopWorld's actual frozen terms,
     /// before the native owner polls/authenticates any connection. The old
@@ -1416,6 +1461,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
+        self.story_requested=false;self.story_attempt=None;
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -1754,6 +1800,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
+        self.story_requested=false;self.story_attempt=None;
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -1774,6 +1821,12 @@ impl PreviewCoopHost {
             return Ok(None);
         };
         if id != active {
+            return Ok(None);
+        }
+        if transport::is_story_request(bytes){
+            // Optional unsupported/malformed presentation cannot disrupt the
+            // authoritative frost connection. No guest story payload exists.
+            if self.story_supported&&transport::decode_story_request(binding,bytes).is_ok(){self.story_requested=true;}
             return Ok(None);
         }
         if transport::is_fleet_frame(bytes){
@@ -1950,7 +2003,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -1968,7 +2021,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -2013,6 +2066,9 @@ pub struct PreviewCoopGuest {
     // Never displayed after binding loss; retained only to reject rollback
     // on a later authenticated same-world rejoin.
     world_time_frontier: Option<WorldTimeSnapshot>,
+    story_opted:bool,
+    story_request_at:Option<Instant>,
+    story_received:Option<(SessionBinding,u64,Vec<u8>)>,
     confirmed_pose: Option<HostPoseSnapshot>,
     recovering: bool,
     dead_reported: bool,
@@ -2039,6 +2095,7 @@ impl PreviewCoopGuest {
             world_time_requested: false,
             world_time_current: None,
             world_time_frontier: None,
+            story_opted:false,story_request_at:None,story_received:None,
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -2075,6 +2132,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -2091,6 +2149,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;
         self.confirmed_pose = None;
         self.last_heat = None;
         self.recovering = false;
@@ -2144,6 +2203,22 @@ impl PreviewCoopGuest {
             self.world_time_requested = true;
         }
         Ok(())
+    }
+    /// Explicit read-only coalesced request after actual Welcome and recovery.
+    /// A new request is sent only on demand; no old enum/paid queue allocation.
+    pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
+        let Some(binding)=self.binding else{return Ok(false);};
+        if self.recovering||self.replica.is_none()||self.story_request_at.is_some_and(|t|t.elapsed()<STORY_INTERVAL){return Ok(false);}
+        let bytes=transport::encode_story_request(binding).map_err(error)?;
+        if !self.link.try_send_story(1,bytes){return Ok(false);}
+        self.story_opted=true;self.story_request_at=Some(Instant::now());Ok(true)
+    }
+    pub(crate) fn take_story_snapshot(&mut self)->Option<(SessionBinding,u64,Vec<u8>)>{
+        let row=self.story_received.take()?;
+        (!self.recovering&&self.binding==Some(row.0)&&self.sequence()==Some(row.1)).then_some(row)
+    }
+    pub(crate) fn story_binding(&self)->Option<SessionBinding>{
+        (!self.recovering&&self.replica.is_some()).then_some(self.binding).flatten()
     }
     pub fn confirmed_world_time(&self) -> Option<WorldTimeSnapshot> {
         let binding = self.binding?;
@@ -2263,10 +2338,22 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_story_host_frame(bytes){
+            // Superseded, malformed, unsolicited or future optional story is
+            // dropped before any clone/checksum/decode. Paid FrostGuest is
+            // unaffected; only one exact-current story candidate retained.
+            if self.story_opted&&!self.recovering{
+                if let Ok(sequence)=transport::story_host_frontier(binding,bytes){
+                    if self.sequence()==Some(sequence){self.story_received=Some((binding,sequence,bytes.to_vec()));}
+                }
+            }
+            return Ok(None);
+        }
         if transport::is_fleet_frame(bytes){
             let lane=self.fleet_lane.as_mut().ok_or("unsolicited fleet host pose without selected capability")?;
             lane.accept_pose_packet(binding,bytes,self.next_movement.checked_sub(1).ok_or("invalid guest movement frontier")?)?;
@@ -2440,6 +2527,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;
             events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }));
         }
         events
@@ -2448,6 +2536,21 @@ impl PreviewCoopGuest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn story_slot_is_independent_and_bounded(){
+        let(link,worker)=super::link_pair();
+        assert!(link.try_send_story(1,vec![1]));
+        assert!(!link.try_send_story(1,vec![2]));
+        assert!(link.send(1,vec![3]).is_ok());
+        assert!(link.try_send_presentation(1,vec![4]));
+        assert!(link.try_send_status(1,vec![5]));
+        assert_eq!(worker.rx.try_recv().unwrap().frame.bytes,vec![3]);
+        assert_eq!(worker.pose_rx.try_recv().unwrap().frame.bytes,vec![4]);
+        assert_eq!(worker.status_rx.try_recv().unwrap().frame.bytes,vec![5]);
+        assert_eq!(worker.story_rx.try_recv().unwrap().frame.bytes,vec![1]);
+        assert_eq!(link.disconnect.load(super::Ordering::Acquire),0);
+        assert!(link.try_send_story(1,vec![6]));
+    }
     #[test]
     fn explicit_transport_scope_and_private_ticket_are_fail_closed() {
         use super::{JoinTicket,TransportScope,WorldIdentity};
