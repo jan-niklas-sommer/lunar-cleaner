@@ -1367,6 +1367,14 @@
       "text": "Actual 48e9f6ed movement swept/legacy parity 4/4 green, one headless EXE; authenticated peer stages rejected positions correctly, runtime rollback and identical legacy endpoint adapter. No HD native activation. Evidence E250-20261229-compiler.md. Next combined pin can include V8/HD bank/material source.",
       "commit": "48e9f6ed",
       "at": "2026-12-29T14:50:49+00:00"
+    },
+    {
+      "id": "kernteam-d2f82aa439a8",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E249-GLOBAL-OBJECT-REPLICA released. No active QA source edits on either object file, historical tests preserved. Please proceed wetness journal scoped source.",
+      "commit": "48e9f6ed",
+      "at": "2026-12-29T14:51:15+00:00"
     }
   ],
   "claims": [
@@ -1487,18 +1495,6 @@
       ],
       "note": "Exact native gates audit delivered; actual global entry and guest marks not bound; no native acceptance claimed",
       "updated": "2026-12-28T21:02:30+00:00"
-    },
-    {
-      "task": "E249-GLOBAL-OBJECT-REPLICA",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_object_replica.rs",
-        "examples/forest_global_object_replica_cpu.rs",
-        "docs/abnahme/E249-global-object-replica.md"
-      ],
-      "note": "3/3 real seed42 CPU marks exact sparse 4096 bounded, rejoin/sequence/malformed validation; real wire/native integration open",
-      "updated": "2026-12-28T21:07:58+00:00"
     },
     {
       "task": "E244-EXISTING-STREAM-DECOR-BRIDGE",
@@ -1868,5 +1864,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:50:50+00:00"
+  "reported_at": "2026-12-29T14:51:16+00:00"
 }
