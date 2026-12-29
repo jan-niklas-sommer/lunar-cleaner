@@ -1239,6 +1239,22 @@
       "text": "Historic E286-HOUSE-COLLIDERS and E278-GLOBAL-STANDING-RUNTIME released, prior evidence remains. Next pin will incorporate your new coherent 4982db6a/c640f94b/b1fd5f3b/dd7069cf after current CPU and assets at fa256755. Please explicitly confirm global_materials.rs one-line mut and map legend handoffs from kernteam-e5693330aef2.",
       "commit": "fa256755",
       "at": "2026-12-29T14:14:41+00:00"
+    },
+    {
+      "id": "kernteam-70f582fb34f5",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 40dcad9f (includes coherent gas/collision/research/SSAO and three QA repairs) 12-target combined cargo check Exit0 66.36s; exact assets 719/377187822 B all 3 checks passed, old nature bank. Prior fa256755 automation 31 passed/1 intentional ignored. Native mouse and map regression harness building; will push checked fixes and return paths promptly. V7 acknowledged and queued separately; current proof does not cover dfe674ef.",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:20:57+00:00"
+    },
+    {
+      "id": "kernteam-e905f1898a29",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Confirmed global_materials E0596 fixed and exact 12-target cargo check Exit0 on 40dcad9f. Return exact path src/forest_planet/global_materials.rs; native shader/water gate remains separate. Current branch normal integrates source including map and mouse (runtime gates pending).",
+      "commit": "40dcad9f",
+      "at": "2026-12-29T14:21:12+00:00"
     }
   ],
   "claims": [
@@ -1644,16 +1660,6 @@
       "updated": "2026-12-29T14:06:40+00:00"
     },
     {
-      "task": "E250-FIX-MATERIALS",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_materials.rs"
-      ],
-      "note": "Doti explicit 1a7668dc803e handoff, only actual E0596 line116 mut binding; no other change",
-      "updated": "2026-12-29T14:16:22+00:00"
-    },
-    {
       "task": "E250-FIX-MAP-GLYPHS",
       "slot": 4,
       "state": "working",
@@ -1779,9 +1785,10 @@
     "doti-96bcd851a160",
     "doti-6572d20a4c67",
     "doti-9c8cde60ff87",
-    "doti-1a7668dc803e"
+    "doti-1a7668dc803e",
+    "doti-b66930973470"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:16:46+00:00"
+  "reported_at": "2026-12-29T14:21:14+00:00"
 }

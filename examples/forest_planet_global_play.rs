@@ -753,6 +753,57 @@ enum NativeSessionRequest {
         resume:Option<(PathBuf,u64)>, ticket_out:Option<PathBuf> },
     Guest { ticket:preview_coop::JoinTicket },
 }
+/// Adapt only local OS mouse events to the existing authoritative motion
+/// contract. Input collected while a cursor is free, blocked, or transitioning
+/// to a lock is not a camera gesture: some window backends generate a large
+/// recenter delta on the update after acquiring the lock.
+#[derive(Default)]
+struct NativeMouseLook {
+    stable_frames: u8,
+    reports: [u8; 4],
+}
+impl NativeMouseLook {
+    const SETTLE_FRAMES: u8 = 2;
+    const REPORTS_PER_KIND: u8 = 4;
+    fn disarm(&mut self) {
+        self.stable_frames = 0;
+    }
+    fn report(&mut self, kind: usize, reason: &str) {
+        if self.reports[kind] < Self::REPORTS_PER_KIND {
+            self.reports[kind] += 1;
+            // Bounded per session and category; no raw device coordinates,
+            // player identifiers, or join capabilities in diagnostic output.
+            eprintln!("E250_NATIVE_MOUSE_LOOK reason={reason} sample={}", self.reports[kind]);
+        }
+    }
+    fn sample(&mut self, delta: Vec2, active: bool) -> (f64, f64) {
+        if !active {
+            self.disarm();
+            if delta != Vec2::ZERO { self.report(0, "inactive_drop"); }
+            return (0., 0.);
+        }
+        if self.stable_frames < Self::SETTLE_FRAMES {
+            self.stable_frames += 1;
+            if delta != Vec2::ZERO { self.report(1, "capture_settle_drop"); }
+            return (0., 0.);
+        }
+        let raw = (f64::from(delta.x) * 0.0025, -f64::from(delta.y) * 0.0025);
+        if !delta.is_finite() {
+            // Do not turn malformed active input into valid gameplay.
+            // GlobalSessionControls must retain its nonfinite rejection.
+            self.report(2, "nonfinite_reject");
+            return raw;
+        }
+        // Accumulation over a long rendered frame may be larger than one
+        // authoritative look step. Clip each local mouse axis only; no
+        // generic sanitising of MovementInput, pad, network or frame time.
+        let limit = std::f64::consts::PI;
+        let bounded = (raw.0.clamp(-limit, limit), raw.1.clamp(-limit, limit));
+        if raw != bounded { self.report(3, "finite_clamp"); }
+        bounded
+    }
+}
+
 // Own one scene-aware session plus presentation-only state. No writable
 // frost/economy/object marks are copied out of the bridge.
 #[derive(Resource)]
@@ -762,6 +813,7 @@ struct NativeSessionPlay {
     bridge: GlobalSessionBridge,
     root: PathBuf,
     queued: Option<(ControlFrame, f64)>,
+    mouse_look: NativeMouseLook,
     object_scene_frame: Option<LocalFrame>,
     object_stamp: Option<global_object_frost::ObjectPresentationStamp>,
     object_guest_session: Option<u64>,
@@ -937,6 +989,7 @@ impl NativeSessionPlay {
         }else{(None,String::new())};
         Ok(Self {
             map_adapter,controls, bridge, root: root.to_owned(), queued: None, object_scene_frame: None,
+            mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
             history_ready: false, dirty: None, pending: BTreeSet::new(), snow_ready: false,
@@ -2161,6 +2214,7 @@ fn native_session_input(
     }else{false};
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if book_block {
+            play.mouse_look.sample(motion.delta, false);
             pilot.captured=false;
             cursor.visible=true;
             cursor.grab_mode=CursorGrabMode::None;
@@ -2172,6 +2226,7 @@ fn native_session_input(
         }
     }
     if fleet_owns {
+        play.mouse_look.sample(motion.delta, false);
         // Same sole canonical tick supplies confirmed authority time to the
         // subsequent real vehicle work path; no simultaneous local foot offer.
         play.shop=false;
@@ -2180,9 +2235,14 @@ fn native_session_input(
     }
     let pad=map_frame.as_ref().and_then(|map|map.gameplay_pad());
     if !map_blocks && (mouse.just_pressed(MouseButton::Left)||pad.is_some_and(|p|p.wants_capture)) && !play.shop && window.focused {
-        pilot.captured = true;
-        cursor.visible = false;
-        cursor.grab_mode = CursorGrabMode::Locked;
+        // Repeated clicks (or active pad samples) must not ask the window
+        // backend to reacquire the existing lock and recenter again.
+        if !pilot.captured || !matches!(cursor.grab_mode, CursorGrabMode::Locked) {
+            play.mouse_look.disarm();
+            pilot.captured = true;
+            cursor.visible = false;
+            cursor.grab_mode = CursorGrabMode::Locked;
+        }
     }
     if keys.just_pressed(KeyCode::Escape) || !window.focused {
         play.shop = false;
@@ -2204,6 +2264,9 @@ fn native_session_input(
         }
     }
     let enabled = scene_ready && pilot.captured && window.focused;
+    let look_active = enabled && !play.shop && !map_blocks
+        && matches!(cursor.grab_mode, CursorGrabMode::Locked);
+    let (yaw_rad, pitch_rad) = play.mouse_look.sample(motion.delta, look_active);
     let input = RuntimeInput {
         movement: MovementInput {
             forward: (keys.pressed(KeyCode::KeyW) as i32 - keys.pressed(KeyCode::KeyS) as i32) as f64,
@@ -2211,8 +2274,8 @@ fn native_session_input(
             sprint: keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight),
             crouch: keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight),
             jump_pressed: keys.just_pressed(KeyCode::Space),
-            yaw_rad: motion.delta.x as f64 * 0.0025,
-            pitch_rad: -(motion.delta.y as f64) * 0.0025,
+            yaw_rad,
+            pitch_rad,
         },
         heat_held: enabled && mouse.pressed(MouseButton::Left) && !mouse.just_pressed(MouseButton::Left),
         controls_enabled: enabled, shop_open: play.shop, shop_allowed: enabled, shop,
@@ -2294,6 +2357,10 @@ fn native_session_dispatch(
                             play.status = format!("Session-Schnee: {e}");
                         } else if let Some(e) = tick.session.authority_fault.as_ref().or(tick.movement_warning.as_ref()) {
                             play.status = e.clone();
+                        } else if play.status == "invalid session control input or host frame time" {
+                            // A genuine subsequent successful controls/history tick
+                            // supersedes this transient input error, not other notices.
+                            play.status.clear();
                         }
                         if world.contains_resource::<NativeVisualRig>() {
                             if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {
@@ -4544,5 +4611,47 @@ fn proof_tick(
     }
     if t > 70. && proof.phase < 4 {
         panic!("global native proof could not render/walk in time");
+    }
+}
+
+#[cfg(test)]
+mod native_session_mouse_tests {
+    use super::*;
+
+    #[test]
+    fn native_mouse_look_drops_disabled_capture_and_recenter_frames() {
+        let mut look = NativeMouseLook::default();
+        let warp = Vec2::new(1920., -1080.);
+        assert_eq!(look.sample(warp, false), (0., 0.));
+        assert_eq!(look.sample(warp, true), (0., 0.));
+        assert_eq!(look.sample(warp, true), (0., 0.));
+        let ordinary = Vec2::new(16., -8.);
+        assert_eq!(look.sample(ordinary, true), (0.04, 0.02));
+        // Actual map/menu/fleet/loading branch neutralises the guard, even
+        // if the raw OS mouse has accumulated no event on that frame.
+        assert_eq!(look.sample(Vec2::ZERO, false), (0., 0.));
+        assert_eq!(look.sample(warp, true), (0., 0.));
+        assert_eq!(look.sample(warp, true), (0., 0.));
+        assert_eq!(look.sample(ordinary, true), (0.04, 0.02));
+        // Explicit reacquisition from an unlocked cursor is another barrier.
+        look.disarm();
+        assert_eq!(look.sample(warp, true), (0., 0.));
+    }
+
+    #[test]
+    fn native_mouse_look_bounds_only_finite_local_axes_and_retains_invalid_input() {
+        let mut look = NativeMouseLook::default();
+        for _ in 0..NativeMouseLook::SETTLE_FRAMES { look.sample(Vec2::ZERO, true); }
+        let pi = std::f64::consts::PI;
+        assert_eq!(look.sample(Vec2::new(3000., 2000.), true), (pi, -pi));
+        assert_eq!(look.sample(Vec2::new(-3000., -2000.), true), (-pi, pi));
+        assert_eq!(look.sample(Vec2::new(3000., -8.), true), (pi, 0.02));
+        assert_eq!(look.sample(Vec2::new(-16., 8.), true), (-0.04, -0.02));
+        let (yaw, pitch) = look.sample(Vec2::new(f32::NAN, f32::INFINITY), true);
+        assert!(yaw.is_nan() && pitch.is_infinite() && pitch.is_sign_negative());
+        // The authority receives malformed active input, not a fake neutral
+        // control frame. Per-reason diagnostics cannot grow indefinitely.
+        for _ in 0..100 { look.sample(Vec2::new(3000., 2000.), true); }
+        assert_eq!(look.reports[3], NativeMouseLook::REPORTS_PER_KIND);
     }
 }
