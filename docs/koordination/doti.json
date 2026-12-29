@@ -1697,11 +1697,11 @@
       "state": "working",
       "scopes": [
         "src/forest_planet/tool_vfx/runtime.rs",
-        "src/forest_planet/tool_vfx/strokes.rs",
+        "src/forest_planet/global_tool_presentation.rs",
         "docs/abnahme/E279.md"
       ],
-      "note": "Exact currently matched confirmed surface impact lifetime, no transfer to nearby unconfirmed ray; preserve protected 3D flames and no tests.",
-      "updated": "2026-12-29T14:28:48+00:00"
+      "note": "Exact currently matched confirmed surface impact lifetime and rebase point/normal, no transfer to nearby unconfirmed ray; preserve protected 3D flames and no tests.",
+      "updated": "2026-12-29T14:28:59+00:00"
     }
   ],
   "acks": [
@@ -1756,5 +1756,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:28:48+00:00"
+  "reported_at": "2026-12-29T14:29:00+00:00"
 }
