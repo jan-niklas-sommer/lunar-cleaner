@@ -1736,8 +1736,8 @@
     },
     {
       "task": "E280-V8-NATIVE",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "examples/support/forest_session_audio.rs",
@@ -1746,8 +1746,8 @@
         "src/forest_planet/global_session_audio.rs",
         "docs/abnahme/E280-guest-action-v8.md"
       ],
-      "note": "Actual accepted authenticated V8 decision only for native original Hauch sound/current scene effect; explicit flag before dispatch, no ACK/guess, no legacy changes/tests.",
-      "updated": "2026-12-29T14:46:36+00:00"
+      "note": "Native explicit V8 Hauch presentation incl 2mm contact anchor source frozen; actual E250 validation pending; V9 broader tools still open",
+      "updated": "2026-12-29T14:54:27+00:00"
     },
     {
       "task": "E281-SWEEP-CONTROLS",
@@ -1783,6 +1783,18 @@
       ],
       "note": "Static audit found unrelated weather exposure Uncertain and antipodal collision; fix normal selected only, legacy Complete remains unchanged",
       "updated": "2026-12-29T14:53:25+00:00"
+    },
+    {
+      "task": "E251-WET-OBJECT-JOURNAL",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_object_frost.rs",
+        "src/forest_planet/global_object_replica.rs",
+        "docs/abnahme/E251-object-wetness.md"
+      ],
+      "note": "Exact bounded confirmed object mark growth journal, no game/network semantics changing",
+      "updated": "2026-12-29T14:54:26+00:00"
     }
   ],
   "acks": [
@@ -1844,5 +1856,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:53:26+00:00"
+  "reported_at": "2026-12-29T14:54:28+00:00"
 }
