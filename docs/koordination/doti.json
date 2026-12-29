@@ -1924,32 +1924,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-ACTUAL-ROBOT-TRACK-SELECT",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "docs/abnahme/E268-robot-support-plane-profile.md"
-      ],
-      "note": "Exact distinct explicit HD compact combined Solo original track source activation and private V7 slot, actual prepared/live proof, no old migration or default; central native scope serialized",
-      "updated": "2026-12-29T19:14:14+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-FAR-MOVEMENT",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact isolated real authenticated remote movement support core; no far optical authority, no central activation until serialized; actual original remote tree and structure motion coverage, failure hold only peer",
-      "updated": "2026-12-29T19:14:38+00:00"
-    },
-    {
       "task": "E256-ACTUAL-PARKED-FLEET-FADE",
       "slot": 5,
       "state": "working",
@@ -2003,6 +1977,19 @@
       ],
       "note": "Exact selected-only actual imported original WorldAsset/Mesh/Material event invalidation; deny stale support witness while legacy untouched",
       "updated": "2026-12-29T19:16:43+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-FAR-NATIVE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact isolated explicit optional HD independent guest movement activation; actual scheduler and same authenticated frontier, strict near optical/shop; no legacy/default/migration",
+      "updated": "2026-12-29T19:18:03+00:00"
     }
   ],
   "acks": [
@@ -2067,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:16:43+00:00"
+  "reported_at": "2026-12-29T19:18:03+00:00"
 }
