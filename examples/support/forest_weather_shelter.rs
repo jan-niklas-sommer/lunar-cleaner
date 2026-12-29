@@ -80,7 +80,7 @@ pub(super) fn tick(world:&mut World,contacts:&mut bevy::ecs::system::SystemState
         if let Some(children)=world.get::<Children>(e){stack.extend(children.iter());}
     }
     let Some(ray)=preview_aim::AimRay::new(frame.body_to_local(eye).as_vec3(),frame.vector_to_local(building.up).as_vec3(),12.) else{return;};
-    let hits={let query=contacts.get(world);query.collect_with_surfaces_filtered(ray,|entity|members.contains(&entity))};
+    let hits={let Ok(query)=contacts.get(world) else{return;};query.collect_with_surfaces_filtered(ray,|entity|members.contains(&entity))};
     let Ok(hits)=hits else{return;};
     let proof=hits.into_iter().filter_map(|hit|{
         let triangle=hit.triangle?;

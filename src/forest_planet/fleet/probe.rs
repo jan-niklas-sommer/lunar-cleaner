@@ -263,7 +263,7 @@ pub(super) fn record(
             exit.write(AppExit::Success);
             return;
         }
-        f.board(i + 1, &pilot, &mut play, &world).unwrap();
+        f.board(i + 1, &pilot, &mut *play, &world).unwrap();
         // Begin each leg at the same station. Never clear or replace the
         // frost ledger between vehicles, including overlapping work.
         f.dir = f.home;

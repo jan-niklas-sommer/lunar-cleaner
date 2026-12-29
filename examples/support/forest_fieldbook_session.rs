@@ -432,7 +432,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     }
 }
 pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageReader<FieldIntent>,MessageReader<ForestBookIntent>)>) {
-    let intents:Vec<_>={let (mut ordinary,mut forest)=readers.get_mut(world);ordinary.read().cloned().map(Intent::Field)
+    let intents:Vec<_>={let Ok((mut ordinary,mut forest))=readers.get_mut(world) else {return;};ordinary.read().cloned().map(Intent::Field)
         .chain(forest.read().cloned().map(Intent::Forest)).collect()};
     if intents.is_empty() {return;}
     world.resource_scope(|world,mut owner:Mut<NativeBookController>| {

@@ -1175,6 +1175,14 @@
       "text": "E249 konkreter CPU-Fixture-Fail 546c01be test03 actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier, Exit101, panic global_checkpoint.rs:1655 authored roof or crown node. Original GLBs exakt nachgewiesen; Frost_Dach vorhanden, alle Originalbaum-GLB mesh nodes statt alter Laub/Nadel Namen nun family/Canopy, echte foliage primitive Materialien vorhanden. Kein Prod-Savefehler nachgewiesen weil Fixture vorher abbricht. Bitte exakte Uebergabe nur cfg(test) in src/forest_planet/global_checkpoint.rs (alte Kernteam Provenienz Ready-Claim vorhanden), damit QA echten Crown-Primitive-Selektor korrigiert und gezielt wiederholt. Keine produktive Checkpoint-Änderung. E249 bleibt offen.",
       "commit": "546c01be",
       "at": "2026-12-29T13:44:57+00:00"
+    },
+    {
+      "id": "kernteam-f816d485336b",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "3 minimal native errors fixed following explicit handoff: 8eddc24d, 5cc3bd99, 4dabeb64. Combined actual native+11 CPU example checks Exit0 49.370s exact 4dabeb64; docs/abnahme/E250-20261229-compiler.md. Native build on same pin now, no release claim. Fieldbook/weather/fleet probe returned for feature work; checkpoint test fixture handoff separately pending.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T13:46:48+00:00"
     }
   ],
   "claims": [
@@ -1311,8 +1319,8 @@
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1323,8 +1331,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Feierabend: tested mixed real object session saved on origin feature/core-next-session-real-object-heat 2aa61c87; older object marks origin c3194396; not unverified merge; Jan needs current Main transplant and recheck.",
-      "updated": "2026-12-28T22:43:27+00:00"
+      "note": "Existing Ready provenance kept. EXCLUSIVE actual edit only src/forest_planet/global_checkpoint.rs cfg(test) actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier, Doti handoff doti-04a169190c8c. Other paths read-only.",
+      "updated": "2026-12-29T13:47:18+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1659,36 +1667,6 @@
       ],
       "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
       "updated": "2026-12-29T13:37:54+00:00"
-    },
-    {
-      "task": "E250-FIX-FLEET-PROBE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/probe.rs"
-      ],
-      "note": "E0277 real native check - deref ResMut one-line",
-      "updated": "2026-12-29T13:43:01+00:00"
-    },
-    {
-      "task": "E250-FIX-FIELDBOOK",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_fieldbook_session.rs"
-      ],
-      "note": "E0308 real native check - handle SystemState Result fail closed; Doti explicit handoff d89b1be8",
-      "updated": "2026-12-29T13:43:03+00:00"
-    },
-    {
-      "task": "E250-FIX-SHELTER",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_weather_shelter.rs"
-      ],
-      "note": "E0599 real native check - handle SystemState Result fail closed; Doti explicit handoff",
-      "updated": "2026-12-29T13:43:04+00:00"
     }
   ],
   "acks": [
@@ -1794,9 +1772,10 @@
     "doti-626a274b9375",
     "doti-35569c3d5bc5",
     "doti-89a3b6e8a4c6",
-    "doti-09a12d2899d5"
+    "doti-09a12d2899d5",
+    "doti-04a169190c8c"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:44:58+00:00"
+  "reported_at": "2026-12-29T13:47:19+00:00"
 }
