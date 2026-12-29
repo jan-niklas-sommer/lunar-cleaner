@@ -20,6 +20,11 @@ const RECEIVER_TOL_M:f32=0.02;
 // point/normal offset. Cover that whole existing visual envelope as well.
 const BOUND_MARGIN_M:f32=0.025;
 
+/// A bounded optical envelope for a genuine remote event. `ground` is used
+/// only after its exact actual first ground receiver/normal was re-proven by
+/// the remote presenter. Object/air volumes have no terrain exemption.
+#[derive(Clone,Copy)]
+pub(super) struct RemotePaintVolume{pub center:Vec3,pub radius:f32,pub ground:Option<(Vec3,Vec3)>}
 #[derive(Default,Clone,Copy)]
 pub(super) struct OpenHeatVolumes {pub source_open:bool,pub contact_open:bool,pub source_region:Option<OpenSourceRegion>}
 /// Exact exposed portion of the already proven source sphere. Do not treat
@@ -137,6 +142,25 @@ impl HeatVolumeProbe {
         if !solid_clearance(world,[Some(s),None])[0]{return false;}
         let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
         self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget)
+    }
+    /// The at-most-two actual remote outlet/path/accent envelopes share the
+    /// existing solid scan and terrain budget. No receiver-plane exemption
+    /// for a decorative object, dry-air miss or an unknown ray. Large/obscured
+    /// paths may be suppressed; no fallback treats a blocked area as open.
+    pub(super) fn prove_remote_paint(&mut self,world:&mut World,generation:u64,frame:LocalFrame,
+        volumes:[Option<RemotePaintVolume>;2])->[bool;2]{
+        if generation==0{return [false;2];}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let spheres=volumes.map(|v|v.and_then(|v|{
+            if !v.center.is_finite()||!v.radius.is_finite()||v.radius<=0.||v.radius>5.75{return None;}
+            let s=if let Some((point,normal))=v.ground{Sphere::new(v.center,v.radius,point,normal)?}
+                else{Sphere{center:v.center,radius:v.radius+BOUND_MARGIN_M,receiver:None}};
+            neutral_scene_current(world,frame,s).then_some(s)
+        }));
+        let mut open=solid_clearance(world,spheres);
+        let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
+        for (i,s) in spheres.into_iter().enumerate(){if open[i]{open[i]=s.is_some_and(|s|self.terrain_clearance(world,frame,s,&mut build_budget,&mut inspect_budget));}}
+        open
     }
     fn terrain_clearance(&mut self,world:&World,frame:LocalFrame,s:Sphere,build:&mut usize,inspect:&mut usize)->bool {
         let Some(parts)=terrain_parts(world,frame,s) else{return false;};

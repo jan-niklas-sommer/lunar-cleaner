@@ -32,6 +32,13 @@ fn impact_cue(n:usize)->usize{match n{0=>4,1|2=>5,_=>6}}
 struct ConfiguredRoot(PathBuf);
 #[derive(Resource)]
 struct ConfiguredCues([Handle<pcm::PcmClip>;7]);
+/// Same already-decoded approved original cue bank for a genuine remote
+/// observed lifecycle. No separate WAV decoder, fallback or voice owner here.
+pub(super) fn original_remote_cue(world:&World,index:usize,impact:bool)->Option<Handle<pcm::PcmClip>>{
+    let n=row(index)?;let i=if impact{impact_cue(n)}else{n};
+    let handle=world.get_resource::<ConfiguredCues>()?.0.get(i)?.clone();
+    world.get_resource::<Assets<pcm::PcmClip>>()?.get(&handle)?;Some(handle)
+}
 fn load_cues(mut commands:Commands,root:Res<ConfiguredRoot>,mut clips:ResMut<Assets<pcm::PcmClip>>){
     let decoded=CUES.iter().map(|p|{
         let bytes=std::fs::read(root.0.join(p)).map_err(|e|format!("{p}: {e}"))?;
