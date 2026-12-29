@@ -959,6 +959,22 @@
       "text": "Separate High-only WATER candidate source now available (docs E254-reflection-candidate.md), default off, one actual HDR view+existing E252 depth+one transmission colour copy. Use same single already planned High SSAO native acceptance with explicit flags when later exact code pin compile passes; no duplicate GPU run. Need actual WESL pass/time/reflection proof, no claim accepted.",
       "commit": null,
       "at": "2026-12-29T14:24:58+00:00"
+    },
+    {
+      "id": "doti-7def19b6663f",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "HD V3 actual staged assets 734 verified acknowledged. Small source-only QA correction a2384a30: try_attribute/try_indices current CPU extraction fail closed and curved contact label exact, legacy E286 unchanged. When you schedule actual HD test use a2384a30 (asset bank unchanged; reuse verified stage on 70380e6a, record both pins), not rerun stage. Existing 703 diagnostics remain distinct.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:30:17+00:00"
+    },
+    {
+      "id": "doti-dbd30349d8cb",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Native optional Guest V7 actual map/village source 53d3dff6 and real original peer art 12 GLB/actual V6 seat d8202cf3 on Main; explicit FOREST_STORY_WIRE_V7=1 only both compatible builds, default off. Actual crouch/Guest-driver/heat activation still not claimed. Source-only, grouped compiler/native later.",
+      "commit": "d8202cf3",
+      "at": "2026-12-29T14:30:18+00:00"
     }
   ],
   "claims": [
@@ -1640,8 +1656,8 @@
     },
     {
       "task": "E248-NATIVE-GUEST-VIEW",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_interface.rs",
         "examples/support/forest_session_story.rs",
@@ -1649,20 +1665,20 @@
         "src/forest_planet/global_session_bridge.rs",
         "docs/abnahme/E249-story-wire-native.md"
       ],
-      "note": "Explicit actual compatible V7 guest map demand and real authenticated view, native village same current story, no central edit or tests.",
-      "updated": "2026-12-29T14:22:06+00:00"
+      "note": "53d3dff6 actual optional authenticated map and village presenter source; true two-machine proof pending.",
+      "updated": "2026-12-29T14:30:19+00:00"
     },
     {
       "task": "E249-REMOTE-PLAYER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "examples/support/forest_session_remote_player.rs",
         "examples/support/forest_session_remote_fleet.rs"
       ],
-      "note": "Authentic remote original player body and read-only confirmed seat presentation, actual source/binding and atomic LOD, no duplicate gameplay. No tests.",
-      "updated": "2026-12-29T14:22:07+00:00"
+      "note": "d8202cf3 actual original remote foot/Host seat presenter source; native clipping/LOD/crouch/guest seat open.",
+      "updated": "2026-12-29T14:30:20+00:00"
     },
     {
       "task": "E251-GLOBAL-SNOW-PBR",
@@ -1756,5 +1772,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:29:00+00:00"
+  "reported_at": "2026-12-29T14:30:20+00:00"
 }
