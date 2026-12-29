@@ -1959,35 +1959,6 @@
       "updated": "2026-12-29T19:37:26+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-DOMAIN",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/global_industry_view.rs",
-        "src/forest_planet/global_generator_power.rs",
-        "docs/abnahme/E268-gas-generator-owner.md"
-      ],
-      "note": "Exact cohesive selected real paid generator BuildKind/two links, source budget, installed kWh and versioned actual industry sidecar; old bytes/terms, no activation until combined runtime match compilation source",
-      "updated": "2026-12-29T19:40:10+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-AUTHORITY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "docs/abnahme/E249-hd-combined-topology.md"
-      ],
-      "note": "Exact distinct real V17 per-binding bounded topology challenge and canonical paid stage/industry read, no V15 downgrade, no topology grant without actual visible/physical proof; no global_industry_view edits while gas Dev1 active",
-      "updated": "2026-12-29T19:42:11+00:00"
-    },
-    {
       "task": "E271-ACTUAL-SHARED-PRODUCT-BOOTSTRAP",
       "slot": 1,
       "state": "working",
@@ -2026,6 +1997,21 @@
       ],
       "note": "Exact selected actual one resident generator native root + two separate actual physical link groups, real site/restore typed proof, same scene owner; no unproved purchase/activation until outer ready",
       "updated": "2026-12-29T19:46:48+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-PROFILE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "docs/abnahme/E268-gas-generator-profile.md"
+      ],
+      "note": "Exact distinct selected verified original Generator Solo combined V7 terms/actual two-link scene witnesses, capture restore quote live and same owner, old bytes and V17 unchanged; native integration later",
+      "updated": "2026-12-29T19:47:54+00:00"
     }
   ],
   "acks": [
@@ -2090,5 +2076,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:46:49+00:00"
+  "reported_at": "2026-12-29T19:47:54+00:00"
 }
