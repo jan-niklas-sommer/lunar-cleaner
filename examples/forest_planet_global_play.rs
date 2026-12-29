@@ -60,6 +60,8 @@ mod global_frost_scene;
 mod global_gameplay_runtime;
 #[path = "../src/forest_planet/global_heat.rs"]
 mod global_heat;
+#[path = "../src/forest_planet/global_lighting.rs"]
+mod global_lighting;
 #[path = "../src/forest_planet/global_masonry.rs"]
 mod global_masonry;
 #[path = "../src/forest_planet/global_material_review.rs"]
@@ -139,6 +141,8 @@ use global_gameplay_runtime::{
     GlobalGameplayRuntime, RuntimeHeatAim, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
     ShopAction,
 };
+use global_lighting::{CozyMood, CozyOptions, CozyQuality, CozyRig};
+use global_materials::MeltWetness;
 use global_movement::{CameraPose, MovementInput, MovementSettings};
 use global_object_frost::{ConfirmedObjectFrostRead, GlobalObjectMarks, ObjectContactOutcome, ObjectFrostContact};
 use global_session_bridge::{GlobalSessionBridge, SessionFrameAuthority, SessionRole, SessionSpawn, SessionStart};
@@ -151,7 +155,8 @@ use global_preview_audio::{
 };
 use global_streaming_render::{
     GlobalStreamBudget, GlobalStreamChunkPart, GlobalStreamMaterials, GlobalStreamRender,
-    GlobalStreamingRenderPlugin, GlobalStreamingRenderSet, StreamSurfaceLayer,
+    GlobalStreamingRenderPlugin, GlobalStreamingRenderSet, GlobalWaterPlugin, GlobalWaterQuality,
+    GlobalWaterSettings, StreamSurfaceLayer,
 };
 use global_tool_presentation::{
     GlobalToolFrame, Present as ToolPresent, ToolContact, ToolFrameInput, ToolView,
@@ -551,6 +556,110 @@ fn read_private_join_ticket(path:&Path, scope:preview_coop::TransportScope) -> R
     preview_coop::JoinTicket::from_hex_scoped(address,replica::WorldIdentity{epoch,profile},lines[5],scope)
 }
 
+/// One explicit development visual profile. All old proof/normal entry paths
+/// retain their previous light and water defaults when this is not selected.
+#[derive(Resource)]
+struct NativeVisualRig {
+    rig: CozyRig,
+    options: CozyOptions,
+    applied_frame: LocalFrame,
+}
+#[derive(Component)]
+struct NativeVisualSun;
+impl NativeVisualRig {
+    fn requested(frame: LocalFrame) -> Result<Option<(Self,GlobalWaterSettings)>,String> {
+        let Some(profile)=std::env::var_os("FOREST_VISUAL_PROFILE") else {
+            if std::env::var_os("FOREST_VISUAL_MOOD").is_some() || std::env::var_os("FOREST_VISUAL_REDUCED_MOTION").is_some() {
+                return Err("visual mood/motion requires an explicit FOREST_VISUAL_PROFILE".into());
+            }
+            return Ok(None);
+        };
+        let quality=match profile.to_str() {
+            Some("low")=>CozyQuality::Low, Some("balanced")=>CozyQuality::Balanced,
+            Some("high")=>CozyQuality::High,
+            _=>return Err("FOREST_VISUAL_PROFILE must be low, balanced or high".into()),
+        };
+        let mood=match std::env::var_os("FOREST_VISUAL_MOOD") {
+            None=>CozyMood::ClearIceDay,
+            Some(value)=>match value.to_str() {
+                Some("clear-ice-day")=>CozyMood::ClearIceDay,
+                Some("apricot-evening")=>CozyMood::ApricotEvening,
+                Some("snow-front")=>CozyMood::SnowFront,
+                Some("polar-night")=>CozyMood::PolarNight,
+                _=>return Err("unknown FOREST_VISUAL_MOOD".into()),
+            },
+        };
+        let reduced_motion=match std::env::var_os("FOREST_VISUAL_REDUCED_MOTION") {
+            None=>false,
+            Some(value)=>match value.to_str() { Some("1")=>true, Some("0")=>false,
+                _=>return Err("FOREST_VISUAL_REDUCED_MOTION must be 0 or 1".into()) },
+        };
+        // SSAO/TAA remain unverified even at High. There is no second clock,
+        // no simulated sky and no fabricated device capability witness.
+        let options=CozyOptions { quality, ..CozyOptions::default() };
+        let rig=CozyRig::development(mood,frame);
+        rig.validate().map_err(str::to_owned)?;
+        let horizon=rig.horizon_color.to_linear();
+        let horizon=Vec3::new(horizon.red,horizon.green,horizon.blue);
+        let water=GlobalWaterSettings {
+            quality: match quality { CozyQuality::Low=>GlobalWaterQuality::Low,
+                CozyQuality::Balanced=>GlobalWaterQuality::Medium, CozyQuality::High=>GlobalWaterQuality::High },
+            reduced_motion,
+            sky_horizon:horizon,
+            // No actual environment probe yet: deliberately a coherent static
+            // darker sky-gradient fallback, never advertised as true SSR.
+            sky_zenith:horizon*Vec3::new(0.45,0.65,0.85),
+        };
+        Ok(Some((Self { rig,options,applied_frame:frame },water)))
+    }
+}
+fn apply_native_visual_rig(
+    pilot:Res<Pilot>, mut profile:ResMut<NativeVisualRig>,
+    mut sun:Single<(&mut DirectionalLight,&mut Transform),With<NativeVisualSun>>,
+    mut ambient:ResMut<GlobalAmbientLight>, mut clear:ResMut<ClearColor>,
+) {
+    if profile.applied_frame==pilot.frame { return; }
+    let (key,transform)=&mut *sun;
+    if let Err(e)=profile.rig.apply(pilot.frame,key,transform,&mut ambient,&mut clear) {
+        warn!("E252 native light rebase: {e}");
+    } else { profile.applied_frame=pilot.frame; }
+}
+fn reset_native_wetness(mut wetness:ResMut<MeltWetness>) { wetness.clear(); }
+
+/// Feed a bounded subset of actual confirmed newly-clear ground cells with
+/// their exact paired before witness. No guessed hit, stale fleet receipt,
+/// remote snapshot, money or frost mutation enters this presentation cache.
+fn notice_confirmed_wetness(wet:&mut MeltWetness, delta:&ThawDelta, before:&thaw::BeforeTiles) {
+    if delta.changed_cells==0 || !delta.newly_thawed_m2.is_finite() || delta.newly_thawed_m2<=0. { return; }
+    for t in delta.changed_tiles.iter().take(MeltWetness::MAX_RECEIPT_TILES) {
+        let face=match t.key.face {
+            thaw::FrostFace::PosX=>0, thaw::FrostFace::NegX=>1, thaw::FrostFace::PosY=>2,
+            thaw::FrostFace::NegY=>3, thaw::FrostFace::PosZ=>4, thaw::FrostFace::NegZ=>5,
+        };
+        let after=match &t.state { thaw::FrostTileState::Clear=>None, thaw::FrostTileState::Mixed(v)=>Some(v.as_slice()) };
+        wet.notice_tile(delta.radius_m,delta.face_resolution,face,t.key.x,t.key.y,after,
+            |x,y|before.frost_cell(thaw::FrostCell { face:t.key.face,x,y }));
+    }
+}
+#[derive(Clone,Copy)]
+struct SessionWetnessFrontier {
+    role:SessionRole,
+    world:Option<replica::WorldIdentity>,
+    binding:Option<u64>,
+    sequence:Option<u64>,
+    area:Option<f64>,
+}
+impl SessionWetnessFrontier {
+    fn from_session(bridge:&GlobalSessionBridge)->Self {
+        Self { role:bridge.role(),world:bridge.network_world(),binding:bridge.guest_session(),
+            sequence:bridge.source_sequence(),area:bridge.area_m2() }
+    }
+    fn replaces(self,old:Self)->bool {
+        self.role!=old.role || self.world!=old.world || self.binding!=old.binding
+            || self.sequence<old.sequence || self.area<old.area
+    }
+}
+
 // Own one scene-aware session plus presentation-only state. No writable
 // frost/economy/object marks are copied out of the bridge.
 #[derive(Resource)]
@@ -563,6 +672,7 @@ struct NativeSessionPlay {
     object_stamp: Option<global_object_frost::ObjectPresentationStamp>,
     object_guest_session: Option<u64>,
     guest_camera_frame: Option<LocalFrame>,
+    wetness_frontier: Option<SessionWetnessFrontier>,
     history_ready: bool,
     dirty: Option<DirtyFrostTiles>,
     pending: BTreeSet<ChunkId>,
@@ -656,9 +766,25 @@ impl NativeSessionPlay {
         Ok(Self {
             controls, bridge, root: root.to_owned(), queued: None, object_scene_frame: None,
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
+            wetness_frontier: None,
             history_ready: false, dirty: None, pending: BTreeSet::new(), snow_ready: false,
             fatal_visual: false, status: String::new(), shop: false, shop_cursor: 0,
         })
+    }
+    fn notice_session_wetness(&mut self, wet:&mut MeltWetness,tick:&ControlsTick) {
+        let frontier=SessionWetnessFrontier::from_session(&self.bridge);
+        if self.wetness_frontier.is_none_or(|old|frontier.replaces(old)) { wet.clear(); }
+        if self.fatal_visual || tick.session.authority_fault.is_some() {
+            wet.clear();
+            self.wetness_frontier=None;
+            return;
+        }
+        // The real Solo session exports paired receipts. Host/guest currently
+        // do not export the matching BeforeTiles; never invent their wetness.
+        if let SessionFrameAuthority::Solo(runtime)=&tick.session.authority {
+            for receipt in &runtime.heat.receipts { notice_confirmed_wetness(wet,&receipt.delta,&receipt.before); }
+        }
+        self.wetness_frontier=Some(frontier);
     }
     fn active_chunks(stream: &GlobalStreamRender) -> Vec<ChunkId> {
         stream.state().residents().map(|r| r.id())
@@ -769,6 +895,9 @@ fn main() -> AppExit {
     });
     assert!(session_role.is_none() || (!complete && !vehicles && proof.is_none() && game_proof.is_none()),
         "explicit development session cannot be combined with fleet or proof routes");
+    let visuals=NativeVisualRig::requested(frame).expect("invalid explicit native visual profile");
+    assert!(visuals.is_none() || (proof.is_none() && game_proof.is_none()),
+        "development visual profile must not alter historical proof routes");
     let mut initial_support = WorldSupport::default();
     let mut initial_heading = tangent(home.direction, start);
     if complete {
@@ -908,12 +1037,10 @@ fn main() -> AppExit {
         time0: 0.,
         started: false,
     })
-    .insert_resource(ClearColor(Color::srgb(0.65, 0.79, 0.87)))
-    .insert_resource(GlobalAmbientLight {
-        color: Color::srgb(0.9, 0.95, 1.),
-        brightness: 650.,
-        ..default()
-    })
+    .insert_resource(visuals.as_ref().map_or_else(||ClearColor(Color::srgb(0.65,0.79,0.87)),|(p,_)|p.rig.clear_color()))
+    .insert_resource(visuals.as_ref().map_or_else(||GlobalAmbientLight {
+        color: Color::srgb(0.9, 0.95, 1.), brightness:650., ..default()
+    }, |(p,_)|p.rig.ambient()))
     .add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
@@ -946,6 +1073,15 @@ fn main() -> AppExit {
     ))
     .add_plugins(global_material_review::MaterialReview)
     .add_systems(Startup, setup);
+    if let Some((profile,water))=visuals {
+        app.insert_resource(profile).insert_resource(water).add_plugins(GlobalWaterPlugin)
+            .add_systems(Startup,reset_native_wetness);
+        if session_role.is_some() {
+            app.add_systems(Update,apply_native_visual_rig.after(native_session_dispatch).before(GlobalStreamingRenderSet));
+        } else {
+            app.add_systems(Update,apply_native_visual_rig.after(native_foot_dispatch).before(GlobalStreamingRenderSet));
+        }
+    }
     if native_decor {
         // Real gameplay, including fleet beta and explicit gameplay proof:
         // the existing single stream still runs once after accepted movement.
@@ -1055,6 +1191,7 @@ fn setup(
     assets: Res<AssetServer>,
     complete: Option<Res<CompletePreview>>,
     session: Option<Res<NativeSessionPlay>>,
+    visual: Option<Res<NativeVisualRig>>,
 ) {
     // The streamer accepts a standard handle. GlobeMaterials installs the
     // shared extended material before extraction of every new earth mesh.
@@ -1078,7 +1215,7 @@ fn setup(
     stream.set_observers(&[pilot.dir]).unwrap();
     commands.insert_resource(stream);
     commands.insert_resource(ViewMaterials { step });
-    commands.spawn((
+    let camera=commands.spawn((
         Camera3d::default(),
         Camera { is_active: session.as_ref().is_none_or(|s| s.bridge.role()!=SessionRole::Guest), ..default() },
         GlobalCamera,
@@ -1086,15 +1223,18 @@ fn setup(
             pilot.frame.vector_to_local(pilot.heading).as_vec3(),
             Vec3::Y,
         ),
-    ));
-    commands.spawn((
-        DirectionalLight {
-            illuminance: 12500.,
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        Transform::from_rotation(Quat::from_euler(EulerRot::XYZ, -0.75, -0.55, 0.)),
-    ));
+    )).id();
+    if let Some(visual)=visual {
+        global_lighting::configure_camera(&mut commands,camera,visual.options,&visual.rig)
+            .expect("explicit native camera visual profile");
+        commands.spawn((visual.rig.sun_bundle(pilot.frame,visual.options)
+            .expect("explicit native sun rig"),NativeVisualSun));
+    } else {
+        commands.spawn((
+            DirectionalLight { illuminance:12500.,shadow_maps_enabled:true,..default() },
+            Transform::from_rotation(Quat::from_euler(EulerRot::XYZ,-0.75,-0.55,0.)),
+        ));
+    }
     commands
         .spawn((
             Node {
@@ -1838,6 +1978,11 @@ fn native_session_dispatch(
                         } else if let Some(e) = tick.session.authority_fault.as_ref().or(tick.movement_warning.as_ref()) {
                             play.status = e.clone();
                         }
+                        if world.contains_resource::<NativeVisualRig>() {
+                            if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() {
+                                play.notice_session_wetness(&mut wet,&tick);
+                            }
+                        }
                         // A guest has NO fallback to its predicted local runtime.
                         if let Some(body) = tick.hud.confirmed_local_pose {
                             if play.bridge.role() != SessionRole::Guest || play.bridge.confirmed_object_read().is_some() {
@@ -1860,7 +2005,13 @@ fn native_session_dispatch(
                             }
                         }
                     }
-                    Err(e) => { play.status = e; }
+                    Err(e) => {
+                        play.status=e;
+                        play.wetness_frontier=None;
+                        if world.contains_resource::<NativeVisualRig>() {
+                            if let Some(mut wet)=world.get_resource_mut::<MeltWetness>() { wet.clear(); }
+                        }
+                    }
                 }
                 play.guest_camera_frame=None;
                 let mut cameras = world.query_filtered::<(&mut Transform,&mut Camera), With<GlobalCamera>>();
@@ -1920,19 +2071,14 @@ fn native_foot_dispatch(
         };
         world.resource_scope(|world, mut pilot: Mut<Pilot>| {
             world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
-                let camera_transform = {
+                let mut step = |world:&mut World,wetness:Option<&mut MeltWetness>| {
                     let scene = contacts.get(world).expect("native scene contact query");
                     let view = world.resource::<WorldView>();
-                    native_foot_step(
-                        world,
-                        &scene,
-                        view,
-                        &mut play,
-                        &mut pilot,
-                        &mut stream,
-                        queued,
-                    )
+                    native_foot_step(world,&scene,view,&mut play,&mut pilot,&mut stream,queued,wetness)
                 };
+                let camera_transform = if world.contains_resource::<NativeVisualRig>() && world.contains_resource::<MeltWetness>() {
+                    world.resource_scope(|world,mut wetness:Mut<MeltWetness>|step(world,Some(&mut *wetness)))
+                } else { step(world,None) };
                 let mut cameras = world.query_filtered::<&mut Transform, With<GlobalCamera>>();
                 if let Ok(mut camera) = cameras.single_mut(world) {
                     *camera = camera_transform;
@@ -1950,6 +2096,7 @@ fn native_foot_step(
     pilot: &mut Pilot,
     stream: &mut GlobalStreamRender,
     queued: QueuedFoot,
+    mut wetness:Option<&mut MeltWetness>,
 ) -> Transform {
     let input = queued.input;
     let dt_s = queued.dt_s;
@@ -2061,7 +2208,11 @@ fn native_foot_step(
                     if let Err(e) = play.notice_delta(&receipt.delta, &stream) {
                         play.status = e;
                         play.fatal_visual = true;
+                        if let Some(wet)=wetness.as_deref_mut() { wet.clear(); }
                     } else if receipt.delta.newly_thawed_m2 > 0.0 {
+                        if let Some(wet)=wetness.as_deref_mut() {
+                            notice_confirmed_wetness(wet,&receipt.delta,&receipt.before);
+                        }
                         fresh_contact = Some(receipt.contact);
                     }
                 } else {
