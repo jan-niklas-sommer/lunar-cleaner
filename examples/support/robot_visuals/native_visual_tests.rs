@@ -5,6 +5,7 @@ use super::*;
 use bevy::{
     animation::AnimationPlugin,
     asset::LoadContext,
+    camera::visibility::VisibilityPlugin,
     gltf::{
         GltfMaterial, GltfPlugin,
         extensions::{ErasedGltfExtensionHandler, GltfExtensionHandler, GltfExtensionHandlers},
@@ -66,6 +67,7 @@ fn native_app(root: &Path) -> App {
         TransformPlugin,
         WorldSerializationPlugin,
         MeshPlugin,
+        VisibilityPlugin,
         ImagePlugin::default(),
         AnimationPlugin,
         GltfPlugin::default(),
@@ -180,6 +182,7 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
                 break;
             }
         }
+        app.update();
         let row = &presentation.rows[&id];
         assert!(row.position.ready && !presentation.ready_for_audio(id, ground));
         let root = row.root;
@@ -213,6 +216,41 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
             .collect();
         assert_eq!(jets.len(), heads);
         assert!(jets.iter().all(|&e| local_pose(app.world(), e).is_none()));
+
+        // Poll, then do the full combined-station save/restore validation.
+        // Foreign corrections, duplicate solids and a colliding jet must fail.
+        let current = |world: &World, deep: bool| {
+            presentation.combined_rows_current(world, frame, &frost, owner.robots(), deep)
+        };
+        assert!(current(app.world(), false));
+        assert!(current(app.world(), true));
+        let scene = row.rig.roots[1];
+        let saved = *app.world().get::<Transform>(scene).unwrap();
+        app.world_mut()
+            .get_mut::<Transform>(scene)
+            .unwrap()
+            .translation
+            .y += 0.1;
+        assert!(!current(app.world(), false));
+        app.world_mut().entity_mut(scene).insert(saved);
+        let far = row.rig.primitives().find(|&(lod, _)| lod == 2).unwrap().1;
+        for entity in [far, jets[0]] {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(SceneContactTag::SolidBlocker);
+            assert!(!current(app.world(), true));
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(SceneContactTag::Ignore);
+        }
+        let material = app
+            .world_mut()
+            .entity_mut(far)
+            .take::<MeshMaterial3d<StandardMaterial>>()
+            .unwrap();
+        assert!(!current(app.world(), true));
+        app.world_mut().entity_mut(far).insert(material);
+        assert!(current(app.world(), true));
 
         // Same reached pose and imported Effect as the yard. First deny
         // contact with a foreground stop, then allow an actual snow hit.
@@ -265,6 +303,14 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
             presentation
                 .sync(app.world_mut(), frame, &frost, owner.robots())
                 .unwrap();
+            app.update();
+            assert!(presentation.combined_rows_current(
+                app.world(),
+                frame,
+                &frost,
+                owner.robots(),
+                true
+            ));
             assert!(presentation.ready_for_audio(id, robot.ground));
             assert!(
                 jets.iter()
@@ -290,6 +336,29 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
             app.world().get::<Visibility>(root),
             Some(&Visibility::Hidden)
         );
+        app.update();
+        assert!(presentation.combined_rows_current(
+            app.world(),
+            frame,
+            &frost,
+            owner.robots(),
+            true
+        ));
+        // Re-entering the visible range must reuse the same three imports.
+        app.world_mut().resource_mut::<WorldView>().center = Some(start);
+        presentation
+            .sync(app.world_mut(), frame, &frost, owner.robots())
+            .unwrap();
+        app.update();
+        assert_eq!(presentation.rows[&id].root, root);
+        assert_eq!(app.world().get::<Children>(root).unwrap().len(), 3);
+        assert!(presentation.combined_rows_current(
+            app.world(),
+            frame,
+            &frost,
+            owner.robots(),
+            true
+        ));
         presentation.clear(app.world_mut());
         assert!(app.world().get_entity(root).is_err());
         assert!(effects.iter().all(|&e| app.world().get_entity(e).is_err()));

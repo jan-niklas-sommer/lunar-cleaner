@@ -96,7 +96,7 @@ pub(super) fn bands(large: bool) -> [VisibilityRange; 3] {
 
 #[derive(Clone)]
 pub(super) struct ModelSet {
-    assets: [Handle<WorldAsset>; 3],
+    pub(super) assets: [Handle<WorldAsset>; 3],
     large: bool,
 }
 
@@ -861,7 +861,7 @@ impl Motion {
 }
 
 pub(super) struct Rig {
-    roots: [Entity; 3],
+    pub(super) roots: [Entity; 3],
     large: bool,
     bound: Option<Binding>,
     motion: Motion,

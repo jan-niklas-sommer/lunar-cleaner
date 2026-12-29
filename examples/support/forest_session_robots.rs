@@ -3,6 +3,8 @@
 //! No new economy, frost raster, second clock or speculative heat receipts.
 #[path = "robot_visuals/native_ground.rs"]
 mod native_ground;
+#[path = "robot_visuals/native_instances.rs"]
+mod native_instances;
 #[cfg(test)]
 #[path = "robot_visuals/native_visual_tests.rs"]
 mod native_visual_tests;
@@ -238,6 +240,7 @@ struct Resident {
     moved: bool,
     rig: Rig,
     stand: native_ground::Stand,
+    correction: Transform,
 }
 impl From<RobotActivity> for Activity {
     fn from(a: RobotActivity) -> Self {
@@ -282,7 +285,7 @@ impl RobotPresentation {
             robot.id==id&&r.position.kind==robot.kind&&r.position.ground==robot.ground&&r.prepared&&r.position.ready
                 &&r.position.shape.radius.to_bits()==shape.radius.to_bits()&&r.position.shape.height.to_bits()==shape.height.to_bits()&&r.position.shape.effect==shape.effect
                 &&world.get::<RobotResident>(r.root).is_some_and(|q|q.0==id)
-                &&native_industry_scene::current_original_instance(world,r.root,&model.asset,expected,visible,deep)
+                &&native_instances::current(world, r, model, expected, visible, deep)
         })
     }
     /// Actual current paid chassis against the measured original station
@@ -383,6 +386,7 @@ impl RobotPresentation {
                         moved: false,
                         rig,
                         stand: default(),
+                        correction: Transform::IDENTITY,
                     },
                 );
             }
@@ -445,6 +449,7 @@ impl RobotPresentation {
                         .sample(&mut self.ground, world, pose, pads)
                         .unwrap_or(Transform::IDENTITY);
                     r.rig.seat(world, correction)?;
+                    r.correction = correction;
                 }
                 let dt_s = world.resource::<Time>().delta_secs();
                 r.rig.update(
@@ -463,8 +468,12 @@ impl RobotPresentation {
             } else {
                 Visibility::Hidden
             };
-            if world.get::<Visibility>(r.root) != Some(&v) {
-                world.entity_mut(r.root).insert(v);
+            // The station checks each individual imported scene root, including
+            // the actual, temporarily hidden instances outside the active yard.
+            for entity in std::iter::once(r.root).chain(r.rig.roots) {
+                if world.get::<Visibility>(entity) != Some(&v) {
+                    world.entity_mut(entity).insert(v);
+                }
             }
         }
         Ok(())
