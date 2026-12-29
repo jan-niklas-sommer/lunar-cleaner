@@ -494,8 +494,11 @@ impl Surface {
                 mids.entry(edge_key(t[j], t[(j + 1) % 3])).or_insert(0);
             }
             if mids.len() > remaining {
+                // Defer this complete fan in deterministic refinement order.
+                // Do not spend the leftover budget on a later skirt edge
+                // while the earlier paired top/rim edge cannot be split.
                 pending = true;
-                continue;
+                break;
             }
             for (&(u, v), mid) in &mut mids {
                 let a = midpoint(self.anchors[u as usize], self.anchors[v as usize]);
