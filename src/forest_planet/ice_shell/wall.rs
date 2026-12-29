@@ -217,6 +217,12 @@ impl Wall {
     }
 }
 
+// Bevy accepts only one screenshot per render target and frame. Keep the
+// entire melt sequence on its original camera/profile, then sample the wall.
+const NEAR_PHOTO: usize = super::super::RETREAT;
+const SWITCH_LOW: usize = NEAR_PHOTO + 1;
+pub(in super::super) const FAR: std::ops::Range<usize> = (SWITCH_LOW + 1)..46;
+
 pub(super) fn exercise(w: &mut World, contacts: &mut SystemState<SceneContactQuery>) {
     let route = w.resource::<Route>();
     let tick = route.settled;
@@ -224,7 +230,7 @@ pub(super) fn exercise(w: &mut World, contacts: &mut SystemState<SceneContactQue
         return;
     }
     let level = match tick {
-        24 => Some(Low),
+        SWITCH_LOW => Some(Low),
         35 => Some(Balanced),
         46 => Some(High),
         55 => Some(route.wall.as_ref().unwrap().level),
@@ -234,13 +240,13 @@ pub(super) fn exercise(w: &mut World, contacts: &mut SystemState<SceneContactQue
         crate::native_visuals::apply_graphics(w, level).expect("actual live profile switch");
         return;
     }
-    if !matches!(tick, 20 | 31 | 42 | 51 | 61) {
+    if !matches!(tick, NEAR_PHOTO | 31 | 42 | 51 | 61) {
         return;
     }
     let basis = route.basis;
     let frame = w.resource::<Pilot>().frame;
     let mut wall = w.resource_mut::<Route>().wall.take().unwrap();
-    let far = (25..46).contains(&tick);
+    let far = FAR.contains(&tick);
     w.resource_scope(|w, mut play: Mut<GlobePlay>| {
         let scene = contacts.get(w).expect("wall contacts");
         let view = w.resource::<WorldView>();

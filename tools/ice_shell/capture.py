@@ -30,8 +30,13 @@ def run(args, name, *, bench=None, thaw=None, frames=False):
     with log.open("xb") as stream:
         result = subprocess.run([args.exe], env=env, stdout=stream, stderr=subprocess.STDOUT)
     text = log.read_text(encoding="utf-8", errors="replace")
-    if result.returncode or "ICE_REVIEW_DONE" not in text or " ERROR " in text or "ICE_SHELL:" in text:
+    if (result.returncode or "ICE_REVIEW_DONE" not in text or " ERROR " in text
+            or "ICE_SHELL:" in text or "Duplicate render target for screenshot" in text):
         raise RuntimeError(f"Native review failed, check {log}")
+    photos = [line.split()[1] for line in text.splitlines() if line.startswith("ICE_PHOTO ")]
+    expected_photos = {"pilot": 22, "trio": 15, "dolly": 1}.get(args.route, 11)
+    if len(set(photos)) != expected_photos or not all((target / f"{p}.png").is_file() for p in photos):
+        raise RuntimeError(f"Incomplete photo route in {target}")
     if bench and not (target / "bench.csv").is_file():
         raise RuntimeError(f"Missing measurements in {target}")
     if args.route == "dolly":
@@ -39,10 +44,16 @@ def run(args, name, *, bench=None, thaw=None, frames=False):
         if len(travel) != 151 or len({hashlib.sha256(p.read_bytes()).digest() for p in travel}) < 140:
             raise RuntimeError(f"Incomplete or static camera sequence in {target}")
     if thaw:
-        expected = 2 if thaw == "trio" else 9
-        if text.count("ICE_REPORT ") != expected or frames and len(list(target.glob("*-???.png"))) != 25 * expected:
-            raise RuntimeError(f"Incomplete melt series in {target}")
+        edits = (["hollow-part", "hollow-clear"] if thaw == "trio" else
+                 [f"{subject}-{phase}" for subject in ("bark", "rock", "facade")
+                  for phase in ("spot", "part", "clear")])
+        missing = [f"{key}-{i:03}.png" for key in edits for i in range(25)
+                   if frames and not (target / f"{key}-{i:03}.png").is_file()]
+        if text.count("ICE_REPORT ") != len(edits) or missing:
+            raise RuntimeError(f"Incomplete melt series in {target}, missing {missing[:5]}")
         if thaw == "all" and ("ICE_WALL_ADJACENT accepted=1" not in text
+                             or text.count("ICE_WALL far=") != 5
+                             or len(list(target.glob("wall-*.png"))) != 5
                              or "ICE_REVISIT pine-revisit" not in text):
             raise RuntimeError(f"Missing wall or revisit proof in {target}")
 

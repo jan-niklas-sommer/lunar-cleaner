@@ -231,7 +231,7 @@ fn pose(
     };
     let s = if r.dolly {
         dolly_shot(r.frame)
-    } else if r.fired && r.wall.is_some() && (25..46).contains(&r.settled) {
+    } else if r.fired && r.wall.is_some() && heat::wall::FAR.contains(&r.settled) {
         shot("far-wall", [0.20, 4.0, -17.4], [-13.396, 1.52, 7.356], 22.)
     } else {
         s
