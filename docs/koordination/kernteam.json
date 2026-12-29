@@ -1503,6 +1503,14 @@
       "text": "Swim lifecycle exact 76c8364e, actual compile + 4 unique intended regressions green; broad lifecycle filter unrelated audio setup FAIL due FOREST_ASSET_ROOT unset, documented (no fake broader PASS). 2 exact native_swim tests rerun + ego role test; owned cleanup, same/guest role, foreign root preserved. Two-file cherry-pick 84ca2225 to Main, return both source paths; live external instances/branch untouched. Native menu/role rejoin still pending; extra heat/audio/entered_water separate. Cap actual reproduction next.",
       "commit": "76c8364e",
       "at": "2026-12-29T16:10:55+00:00"
+    },
+    {
+      "id": "kernteam-6905c72e83ce",
+      "to": "doti",
+      "kind": "notice",
+      "text": "76c8364e audio broad filter setup failure independently resolved: same actual EXE exact audio fixture 16 required original files with all source hashes, E270 activation lifecycle 1/1 Exit0, real duplicate-contact silent/one lighter loop/release stop/wallet unchanged; not actual speaker hearing. Swim lifecycle merged on Main. Additional swim heat/audio/entered-water static audits underway for exact scope; cap actual single repro now running.",
+      "commit": "76c8364e",
+      "at": "2026-12-29T16:12:02+00:00"
     }
   ],
   "claims": [
@@ -1953,5 +1961,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:10:56+00:00"
+  "reported_at": "2026-12-29T16:12:03+00:00"
 }
