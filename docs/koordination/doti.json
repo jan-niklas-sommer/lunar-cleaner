@@ -1923,18 +1923,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E249-COMPACT-EXTENDED-HOST-OUTER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "docs/abnahme/E249-compact-extended-host.md"
-      ],
-      "note": "Explicit separate Host outer compact frame and actual validated canonical domain ledger witnesses; future opaque selected profile coordinated, no bridge/adapter edits until freeze",
-      "updated": "2026-12-29T17:17:31+00:00"
-    },
-    {
       "task": "E255-ORIGINAL-BANK-NATURE",
       "slot": 5,
       "state": "working",
@@ -1945,18 +1933,6 @@
       ],
       "note": "Exact original nonwoody art bank wind and real pollen primitive metadata; no whole legacy tree movement or invented resources",
       "updated": "2026-12-29T17:20:23+00:00"
-    },
-    {
-      "task": "E252-NIGHT-KEY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_sky.rs",
-        "examples/support/forest_session_outdoor_ibl.rs",
-        "docs/abnahme/E252-night-key.md"
-      ],
-      "note": "Use same actual scene shadow-key and phase, moonlike artistic night directional light, no new clock, celestial claim or GPU runs",
-      "updated": "2026-12-29T17:20:24+00:00"
     },
     {
       "task": "E263-REMOTE-FX-NATIVE",
@@ -1994,6 +1970,20 @@
       ],
       "note": "Exact distinct opaque compact-network identity and real configured paid-frontier allowance restricted to separately typed selected extended route; preserve original direct and rebound V6; coordinate Dev6 outer",
       "updated": "2026-12-29T17:22:05+00:00"
+    },
+    {
+      "task": "E249-COMPACT-EXTENDED-HOST-OUTER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "docs/abnahme/E249-compact-extended-host.md",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs"
+      ],
+      "note": "Exact outer Host and actual selected Extended network bridge/owner; delegate opaque profile + paid frontier adapter and preview to slot3, do not edit those until released",
+      "updated": "2026-12-29T17:22:52+00:00"
     }
   ],
   "acks": [
@@ -2055,5 +2045,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:22:05+00:00"
+  "reported_at": "2026-12-29T17:22:53+00:00"
 }
