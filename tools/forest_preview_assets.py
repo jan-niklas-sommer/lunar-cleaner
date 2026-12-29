@@ -64,7 +64,8 @@ PLAYER_MODELS = {
     for lod in ("", "_lod1", "_lod2")
 } | {
     f"assets/models/player/{name}.glb"
-    for name in ("hand_l", "hand_r", "hand_l_gast", "hand_r_gast")
+    for name in ("hand_l", "hand_r", "hand_l_gast", "hand_r_gast",
+                 "schwimmring", "schwimmbauch", "schwimmbauch_gast")
 }
 PLAYER_TEXTURES = {
     f"assets/models/player/texturen/{name}_{channel}.png"

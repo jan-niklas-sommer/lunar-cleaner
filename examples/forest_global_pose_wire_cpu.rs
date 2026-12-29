@@ -226,6 +226,7 @@ mod global_pose_wire_tests {
                     max_substep_s: 0.025,
                     max_substep_distance_m: 0.10,
                     max_pitch_rad: 1.35,
+                    swim: None,
                 },
             },
         }

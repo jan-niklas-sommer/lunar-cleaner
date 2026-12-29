@@ -648,6 +648,9 @@ impl GlobalSessionControls {
             input.local.shop_allowed=false;
             input.local.shop=None;
         }
+        if self.role!=SessionRole::Guest&&bridge.runtime().movement().swimming() {
+            input.local.heat_held=false;
+        }
         let local_actor=ControlObstacleActor::Local(self.role);
         let mut trusted_guest = None;
         let mut routed_guest = None;

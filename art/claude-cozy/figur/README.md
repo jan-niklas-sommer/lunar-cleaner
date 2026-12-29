@@ -12,3 +12,7 @@
 - Rund 132.000 Dreiecke in LOD0.
 
 `python -B build.py [host|guest] [--lod N]` baut, `ego.py` die Ich-Hände, `einbauen.py` legt alles nach `assets/models/player`, `belege.py` erzeugt `review/`, `armpruefung.py` rechnet die Armhaltung aller Werkzeuge nach, `posen.py` enthält die Spielposen (gleiche Rechnung wie `grip::tool_arm` und `animate_avatars`), `vorschau.html` zeigt die Figur drehbar und bewegt (über einen lokalen Webserver ab `art/`).
+
+## Schwimmen im Entenring
+
+`schwimmring.py` baut den Ring, `schwimmbauch.py` die Jacke für die Ich-Ansicht, beide mit `--ablegen` ins Spiel. `schwimmposen.py` rechnet Paddeln und Treiben und prüft den Abstand zum Ring; `global_swim_pose.rs` rechnet dasselbe im Spiel. Bilder und Grenzen: [Abnahme](../../../docs/abnahme/schwimmen.md).

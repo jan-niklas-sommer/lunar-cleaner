@@ -422,7 +422,7 @@ impl HostConfiguredEffects {
                 ConfiguredVisualEvent::Path{action,stage:ConfiguredVisualStage::Started,..}=>ConfiguredLifecyclePhase::Started{
                     origin_body:action.origin_body.to_array(),end_body:action.end_body.to_array(),due_owner_s:action.due_owner_s},
                 ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Ground{point_body,normal_body,changed},..}=>{
-                    let Some(GuestConfiguredTerminal::Ground{source,session,command,changed:actual})=meta.terminalelse{continue;};
+                    let Some(GuestConfiguredTerminal::Ground{source,session,command,changed:actual})=meta.terminal else{continue;};
                     if changed!=actual{continue;}
                     ConfiguredLifecyclePhase::Ground{source_sequence:source,receipt_session:session,receipt_command:command,
                         point_body:point_body.to_array(),normal_body:normal_body.map(|n|n.to_array()),changed}

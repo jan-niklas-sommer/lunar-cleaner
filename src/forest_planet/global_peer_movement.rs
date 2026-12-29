@@ -227,6 +227,8 @@ impl PeerState {
         if !self.received
             || self.rate_limited
             || !self.pose_valid
+            // Both hands paddle: a swimmer aims no tool, whatever arrives.
+            || self.movement.swimming()
             || self.age_s >= policy.max_idle_s
             || self.sequence == 0
             || self.sequence != self.simulated_through
@@ -288,7 +290,7 @@ fn valid_pose(
     if !foot.is_finite()
         || terrain
             .sample(direction)
-            .is_none_or(|s| s.water != WaterKind::Dry)
+            .is_none_or(|s| settings.swim.is_none() && s.water != WaterKind::Dry)
     {
         return false;
     }
@@ -700,7 +702,13 @@ impl GlobalPeerMovement {
                     &self.settings,
                     |foot,h| obstacle(binding,foot,foot,h),
                 );
-                if state.pose_valid && state.movement.grounded() {
+                // A rejoin starts on dry ground, never inside a lake.
+                if state.pose_valid
+                    && state.movement.grounded()
+                    && terrain
+                        .sample(state.movement.direction())
+                        .is_some_and(|s| s.water == WaterKind::Dry)
+                {
                     slot.checkpoint = Checkpoint::from_grounded(state.movement);
                 }
             }
@@ -729,7 +737,7 @@ mod swept_movement_regressions {
         let settings=MovementSettings{walk_speed_m_s:3.5,sprint_speed_m_s:6.,crouch_speed_m_s:1.5,
             stand_eye_m:1.68,crouch_eye_m:0.43,stand_body_m:1.74,crouch_body_m:0.65,
             gravity_m_s2:9.81,jump_speed_m_s:4.5,step_height_m:0.25,max_dt_s:0.2,
-            max_substep_s:0.025,max_substep_distance_m:1.,max_pitch_rad:1.35};
+            max_substep_s:0.025,max_substep_distance_m:1.,max_pitch_rad:1.35,swim:None};
         let support=WorldSupport::default();let world=WorldIdentity{epoch:42,profile:7};
         let binding=SessionBinding::new(world,1,1).unwrap();
         let mut peer=GlobalPeerMovement::new(world,&terrain,settings,PeerMovementPolicy::default()).unwrap();

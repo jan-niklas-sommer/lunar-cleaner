@@ -9,6 +9,7 @@ use bevy::{
 };
 
 pub const HOST_BODY_ASSET: &str = "models/player/host.glb";
+pub const GUEST_BODY_ASSET: &str = "models/player/guest.glb";
 
 #[derive(Component)]
 struct BodyReady;
@@ -16,6 +17,8 @@ struct BodyReady;
 #[derive(Resource, Default)]
 pub struct GlobalPlayerAvatar {
     root: Option<Entity>,
+    /// None is the host's own figure.
+    asset: Option<&'static str>,
 }
 
 /// The asset is authored with Ground at (0,0,0), up +Y and forward -Z.
@@ -55,16 +58,25 @@ fn body_loaded(
     }
     if ground && camera && mesh {
         commands.entity(ready.entity).insert(BodyReady);
-        info!("E240_PLAYER_BODY_READY asset={HOST_BODY_ASSET}");
+        info!("E240_PLAYER_BODY_READY entity={}", ready.entity);
     } else {
         commands.entity(ready.entity).remove::<BodyReady>();
         error!(
-            "E240 player asset lacks authored Ground, Camera or drawable mesh: {HOST_BODY_ASSET}"
+            "E240 player asset lacks authored Ground, Camera or drawable mesh: {}",
+            ready.entity
         );
     }
 }
 
 impl GlobalPlayerAvatar {
+    /// The same authored figure in the colours of a co-op partner.
+    #[allow(dead_code)]
+    pub fn with_asset(asset: &'static str) -> Self {
+        Self {
+            root: None,
+            asset: Some(asset),
+        }
+    }
     pub fn entity(&self) -> Option<Entity> {
         self.root
     }
@@ -93,10 +105,11 @@ impl GlobalPlayerAvatar {
                 let assets = world
                     .get_resource::<AssetServer>()
                     .ok_or("missing player asset server")?;
-                let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(HOST_BODY_ASSET));
+                let asset = self.asset.unwrap_or(HOST_BODY_ASSET);
+                let scene = assets.load(GltfAssetLabel::Scene(0).from_asset(asset));
                 let root = world
                     .spawn((
-                        Name::new("E240 latest cozy host body"),
+                        Name::new(format!("E240 latest cozy body {asset}")),
                         WorldAssetRoot(scene),
                         transform,
                         Visibility::Hidden,

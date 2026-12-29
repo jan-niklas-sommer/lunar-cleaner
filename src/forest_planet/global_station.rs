@@ -210,7 +210,7 @@ pub(crate) struct StationImportMeasurement {pub asset:StationAssetPin,pub anchor
 pub(crate) struct VerifiedStationGeometry {reference:Arc<StationReference>,physical:StationPhysicalGeometry}
 impl VerifiedStationGeometry {
     pub(crate) fn verify(selection:&FrozenStationSelection,target:StationStage,actual:StationImportMeasurement)->Result<Self,String>{
-        let reference=match target{StationStage::Workshop=>selection.refs[0].clone(),StationStage::Hangar=>selection.refs[1].clone(),StationStage::Base=>return Err("original paid stage missing")};
+        let reference=match target{StationStage::Workshop=>selection.refs[0].clone(),StationStage::Hangar=>selection.refs[1].clone(),StationStage::Base=>return Err("original paid stage missing".into())};
         if actual.asset!=reference.pin||actual.anchors.len()!=reference.anchors.len()||actual.triangles.len()!=reference.solids.len()
             ||actual.joints.len()!=reference.joints.len()||actual.visible_meshes<3||!actual.visible_top.is_finite(){return Err("incomplete actual selected station import".into());}
         for (name,expected) in &reference.anchors{if actual.anchors.get(name).is_none_or(|a|!a.is_finite()||a.distance(*expected)>TOL){return Err(format!("actual station marker changed: {name}"));}}

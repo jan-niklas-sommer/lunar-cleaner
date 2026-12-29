@@ -651,7 +651,8 @@ impl GlobalGameplayRuntime {
             out.camera = self.camera();
             // No offer or ray work while the shop or focus suppresses input.
             // Advancing the same economy clock prevents cooldown resets.
-            if !enabled || !input.heat_held || out.heat.rejected.is_some() {
+            // Both hands paddle while the ring carries the body.
+            if !enabled || !input.heat_held || self.movement.swimming() || out.heat.rejected.is_some() {
                 economy.tick_heat(step.simulated_dt_s, false, false);
                 continue;
             }
@@ -784,6 +785,7 @@ mod tests {
             max_substep_s: 0.025,
             max_substep_distance_m: 0.1,
             max_pitch_rad: 1.35,
+            swim: None,
         }
     }
     fn terrain() -> ForestTerrain {

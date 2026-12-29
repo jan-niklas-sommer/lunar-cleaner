@@ -208,7 +208,13 @@ impl Presentation{
         }
     }
 }
-fn present(world:&mut World){
+/// Active original standing body, if this owner presents remote players at
+/// all. The swim presentation adds lake pose and ring on top of its result.
+pub(crate) fn foot_body(world:&World)->Option<Option<Entity>>{
+    let p=world.get_resource::<Presentation>()?;
+    Some(p.active.filter(|a|!a.key.kind.seated()).map(|a|a.root))
+}
+pub(crate) fn present(world:&mut World){
     let target=current(world);
     world.resource_scope(|world,mut p:Mut<Presentation>|p.tick(world,target));
 }
