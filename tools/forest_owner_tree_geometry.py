@@ -22,9 +22,10 @@ from forest_owner_tree_bank import (
     TreeAsset,
 )
 from test_forest_tree_anchors import (
-    RayIndex, support_at, woody_components, slab_points, radial, identity, f32,
-    TRUNK_Y_MIN, TRUNK_Y_MAX, MIN_HANG_HEIGHT,
+    RayIndex, support_at, identity, f32, MIN_HANG_HEIGHT,
 )
+
+from forest_owner_tree_collision import collision_diagnostic, union_collision, global_scale_bounds
 
 ROOT = Path(__file__).resolve().parents[1]
 # The shared legacy predicate recognizes needle_* as foliage. These synthetic
@@ -137,33 +138,10 @@ def geometry_triangles(doc, buf):
     return result
 
 
-def trunk_diagnostic(triangles):
-    """Measure candidate physical radius, not layout spacing or final collider.
-
-    HD trunk/root meshes may start below Ground and need not have an origin
-    vertex. Find a connected woody shell enclosing the origin at ground level.
-    No unproved radius is returned if the shell cannot be identified uniquely.
-    """
-    roots = []
-    for group in woody_components(triangles):
-        lo = min(p[1] for tri in group for p in tri)
-        hi = max(p[1] for tri in group for p in tri)
-        if not lo < 0 < hi:
-            continue
-        index = RayIndex([(WOOD, tri) for tri in group], woody=True)
-        if index.inside(index.crossings(0., 0.), 0.):
-            roots.append(group)
-    if len(roots) != 1:
-        return {"status": "unsupported_root_shell", "root_shell_count": len(roots)}
-    primary = roots[0]
-    points = [p for tri in primary for p in slab_points(tri, TRUNK_Y_MIN, TRUNK_Y_MAX)]
-    points += [p for label, tri in triangles if label == WOOD
-               for p in slab_points(tri, TRUNK_Y_MIN, .20/.90)]
-    if not points:
-        return {"status": "unsupported_collision_slab"}
-    raw = max(map(radial, points))
-    return {"status": "candidate_radius_measured", "raw_radius_m": raw,
-            "candidate_radius_m": math.ceil(raw*100-1e-9)/100.}
+def trunk_diagnostic(triangles, stem):
+    """Independent actual bank/LOD diagnostic, never a runtime collider yet."""
+    return collision_diagnostic([tri for label, tri in triangles if label == WOOD],
+                                global_scale_bounds(stem))
 
 
 def candidate_xz(triangles, preference):
@@ -193,17 +171,17 @@ def candidate_xz(triangles, preference):
             yield p
 
 
-def check_slot(index, wood, base, radius):
+def check_slot(index, wood, base, radius, min_scale=.90):
     # Check after the same f32 cone transverse scaling used by Rust.
     x, y, z = map(f32, base)
     r = f32(f32(.060) * f32(f32(radius)/f32(.060)))
-    if .90*(y-.45)-.025 <= 0.:
+    if min_scale*(y-.45)-.025 <= 0.:
         return None
     fit = support_at([index], x, y, z, [wood], r, embed=0.)
     return list(fit) if fit is not None else None
 
 
-def measure_slots(triangles, preferences):
+def measure_slots(triangles, preferences, min_scale=.90):
     """At most three stable slot IDs; an unproved slot is explicitly unsupported."""
     index, wood = RayIndex(triangles), RayIndex(triangles, woody=True)
     slots = []
@@ -224,7 +202,7 @@ def measure_slots(triangles, preferences):
                 for radius in RADIUS_CHOICES:
                     for embed in EMBED_CHOICES:
                         base = (x, round(heights[0]+embed, 4), z)
-                        fit = check_slot(index, wood, base, radius)
+                        fit = check_slot(index, wood, base, radius, min_scale)
                         if fit is not None:
                             row.update(status="supported", base_xyz_m=list(base),
                                        radius_m=radius, sampled_embed_range_m=fit)
@@ -237,14 +215,14 @@ def measure_slots(triangles, preferences):
     return slots
 
 
-def verify_fixed_slots(triangles, slots):
+def verify_fixed_slots(triangles, slots, min_scale=.90):
     """Keep immutable LOD0 bases: reject an unsupported LOD, never move its slot."""
     index, wood = RayIndex(triangles), RayIndex(triangles, woody=True)
     rows = []
     for slot in slots:
         row = {"slot": slot["slot"], "status": "unsupported_lod0_slot"}
         if slot["status"] == "supported":
-            fit = check_slot(index, wood, slot["base_xyz_m"], slot["radius_m"])
+            fit = check_slot(index, wood, slot["base_xyz_m"], slot["radius_m"], min_scale)
             row["status"] = "unsupported_same_base_at_lod"
             if fit is not None:
                 row.update(status="supported", base_xyz_m=slot["base_xyz_m"],
@@ -265,17 +243,23 @@ def measure_family(stem, record):
         meta = TreeAsset(source, OWNER_TREE_COMMIT, OWNER_TREE_RUNTIME + file, oid).manifest_record(data)
         require(record["dateien"][file]["sha256"] == meta["sha256"],
                 f"Pinned author manifest SHA differs: {file}")
-        triangles = geometry_triangles(*unpack_glb(data))
+        doc, buf = unpack_glb(data)
+        triangles = geometry_triangles(doc, buf)
         count = sum(label == FOLIAGE for label, _ in triangles)
-        slots = measure_slots(triangles, prefs) if lod == 0 else verify_fixed_slots(triangles, rows[0]["slots"])
+        positions = sum(doc["accessors"][p["attributes"]["POSITION"]]["count"]
+                        for mesh in doc["meshes"] for p in mesh["primitives"])
+        scale_min = min(.90, global_scale_bounds(stem)[0])
+        slots = (measure_slots(triangles, prefs, scale_min) if lod == 0 else
+                 verify_fixed_slots(triangles, rows[0]["slots"], scale_min))
         rows.append(dict(meta, lod=lod, canopy_triangles=count, wood_triangles=len(triangles)-count,
-                         trunk_diagnostic=trunk_diagnostic(triangles), slots=slots))
+                         position_vertices=positions, triangle_indices=len(triangles)*3,
+                         min_anchor_scale=scale_min,
+                         trunk_diagnostic=trunk_diagnostic(triangles, stem), slots=slots))
     trunks = [r["trunk_diagnostic"] for r in rows]
-    collision = {"status": "unsupported_one_or_more_lods"}
-    if all(t["status"] == "candidate_radius_measured" for t in trunks):
-        collision = {"status": "candidate_radius_measured",
-                     "candidate_radius_m": max(t["candidate_radius_m"] for t in trunks)}
-    return {"lods": rows, "collision_diagnostic": collision}
+    return {"lods": rows, "collision_diagnostic": union_collision(trunks),
+            "supported_slot_masks_by_lod": [sum(1 << slot["slot"] for slot in row["slots"]
+                                                if slot["status"] == "supported") for row in rows]}
+
 
 
 def main():
@@ -286,7 +270,7 @@ def main():
     selected = tuple(k for k in OWNER_TREE_STEMS if not args.family or k in args.family)
     manifest, oid = git_blob(OWNER_TREE_SOURCE + "manifest.json")
     records = json.loads(manifest)["modelle"]
-    out = {"schema": "E281.owner-tree-geometry.v1", "source_commit": OWNER_TREE_COMMIT,
+    out = {"schema": "E281.owner-tree-geometry.v2", "source_commit": OWNER_TREE_COMMIT,
            "author_manifest_git_blob": oid, "complete_inventory": len(selected) == len(OWNER_TREE_STEMS),
            "scope": "sampled static geometry diagnostics; not runtime collision, contact authority or native acceptance",
            "families": {k: measure_family(k, records[k]) for k in selected}}

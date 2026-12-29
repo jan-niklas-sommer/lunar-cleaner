@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Small synthetic E281 geometry contracts. No real assets, Git or GPU."""
 import math
+import re
 import struct
 import unittest
 from unittest.mock import patch
@@ -89,14 +90,59 @@ class OwnerTreeGeometryTests(unittest.TestCase):
         self.assertEqual(geo.verify_fixed_slots(wood + foliage, [slot])[0]["status"],
                          "unsupported_same_base_at_lod")
 
-    def test_root_cross_section_not_origin_vertex(self):
-        trunk = box(geo.WOOD, 0., 0., -.2, 2.4, .15)
-        canopy = box(geo.FOLIAGE, 1., 0, 1., 1.2, .23)
-        result = geo.trunk_diagnostic(trunk + canopy)
-        self.assertEqual(result["status"], "candidate_radius_measured")
-        self.assertAlmostEqual(result["raw_radius_m"], math.sqrt(2.)*.15)
-        self.assertEqual(result["candidate_radius_m"], .22)
-        self.assertEqual(geo.trunk_diagnostic(canopy)["status"], "unsupported_root_shell")
+    def test_grounded_open_bottom_no_unique_vertical_origin_ray(self):
+        # The authored root can start at Ground itself, have no origin vertex,
+        # and have no bottom cap. Positive closed sections still prove it.
+        trunk = box(geo.WOOD, 0., 0., 0., 2.4, .15)[2:]
+        canopy = box(geo.FOLIAGE, 1., 0., 1., 1.2, .23)
+        result = geo.trunk_diagnostic(trunk + canopy, "conifers/pine_a")
+        self.assertEqual(result["status"], "candidate_banded_collision_measured")
+        support = result["ground_support"]
+        self.assertTrue(support["origin_in_ground_support_hull"])
+        self.assertAlmostEqual(support["basal_extent_m"], math.sqrt(2.)*.15)
+        self.assertEqual(geo.trunk_diagnostic(canopy, "conifers/pine_a")["status"],
+                         "unsupported_ground_support")
+
+    def test_multi_root_and_branch_gap_keep_actual_separate_footprints(self):
+        from forest_owner_tree_collision import CELL_M, cells_from
+        # Two actual trunk shells, not a fictional central radius. A detached
+        # low branch does not fill the empty XZ area between it and the trunk.
+        roots = box(geo.WOOD,-.10,0.,0.,2.4,.15)[2:] + box(geo.WOOD,.10,0.,0.,2.4,.15)[2:]
+        branch = box(geo.WOOD,1.50,0.,.85,1.20,.12)
+        result = geo.trunk_diagnostic(roots+branch,"conifers/pine_sapling")
+        self.assertEqual(result["status"],"candidate_banded_collision_measured")
+        self.assertEqual(result["global_scale_min_max"],[.48,.48])
+        self.assertEqual(result["ground_support"]["rooted_components"],2)
+        band = next(b for b in result["bands"] if b["band"]==6)
+        cells = cells_from(band["spans"])
+        self.assertIn((0,0),cells)
+        self.assertIn((math.floor(1.50/CELL_M),0),cells)
+        self.assertNotIn((math.floor(.75/CELL_M),0),cells)
+        united=geo.union_collision([result]*3)
+        self.assertEqual(united["status"],"candidate_stable_lod_union_measured")
+        self.assertTrue(all(b["union_extra_cells_vs_lod"]==[0,0,0] for b in united["bands"]))
+        self.assertEqual(geo.union_collision([result,result,{"status":"unsupported"}])["status"],
+                         "unsupported_one_or_more_lods")
+
+    def test_ambiguous_open_branch_is_not_accepted_solid(self):
+        trunk=box(geo.WOOD,0.,0.,-.2,2.4,.15)
+        open_branch=box(geo.WOOD,1.5,0.,.85,1.2,.12)[4:10]
+        result=geo.trunk_diagnostic(trunk+open_branch,"trees/frost_willow_b")
+        self.assertEqual(result["global_scale_min_max"],[.54,.54])
+        self.assertEqual(result["status"],"unsupported_open_sections")
+        self.assertTrue(any(b["unclosed_boundary_components"] for b in result["bands"]))
+
+    def test_scale_and_body_terms_match_native_global_sources(self):
+        from forest_owner_tree_collision import GLOBAL_SCALE_CAP, STAND_BODY, CROUCH_BODY, STEP
+        root=geo.ROOT
+        species=(root/"src/forest_planet/global_decor_render.rs").read_text(encoding="utf-8")
+        actual={stem:float(v) for stem,v in re.findall(r'species\("([^"]+)",\s*([0-9.]+)\)',species)}
+        self.assertEqual({k:actual[k] for k in geo.OWNER_TREE_STEMS},GLOBAL_SCALE_CAP)
+        layout=(root/"src/forest_planet/layout.rs").read_text(encoding="utf-8")
+        self.assertIn("scale_hint: 0.80 + 0.45 *",layout)
+        movement=(root/"examples/forest_planet_global_play.rs").read_text(encoding="utf-8")
+        for name,value in (("stand_body_m",STAND_BODY),("crouch_body_m",CROUCH_BODY),("step_height_m",STEP)):
+            self.assertEqual(float(re.search(name+r':\s*([0-9.]+)',movement)[1]),value)
 
     @patch.object(geo.subprocess, "check_output", side_effect=["a"*40, b"wrong bytes"])
     def test_pinned_payload_identity_rejects_unverified_blob(self, _mock):
