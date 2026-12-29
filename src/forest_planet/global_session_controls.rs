@@ -23,7 +23,8 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision,
-        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,ConfiguredLifecycle,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
+        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,ConfiguredLifecycle,
+        RemoteHostToolStamp,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
@@ -374,6 +375,28 @@ impl GlobalSessionControls {
         if !read.snapshot.owned(index)||!tool.supported||configured!=(index>=DIRECT_COUNT)
             ||configured&&!bridge.guest_equipment_v10_status().0{return None;}
         Some((equipment,tool,read.snapshot.offer(index)?))
+    }
+    /// Actual V13 observed Host's immutable display terms, not the Guest's
+    /// equipped/owned tool, balance or permission to issue a command. The
+    /// local Guest catalog was loaded against this exact frozen bridge profile.
+    /// A Host stamp alone cannot supply either a pose or a foreign recipe.
+    pub(crate) fn remote_host_display_tool(&self,bridge:&GlobalSessionBridge,binding:SessionBinding,stamp:RemoteHostToolStamp)->Option<&ForestTool>{
+        if self.matches(bridge).is_err()||self.role!=SessionRole::Guest||self.fault.is_some()||bridge.fault().is_some()
+            ||self.guest_phase!=SessionPhase::GuestReady||!(0.0..=MAX_CONFIRMED_POSE_AGE_S).contains(&self.pose_age_s)
+            ||bridge.remote_host_tools_v13_status()!=(true,true,false)||bridge.remote_host_tool_stamp()!=Some((binding,stamp))
+            ||binding.peer!=crate::preview_coop::GUEST_PEER||bridge.network_world()!=Some(binding.world)||bridge.guest_session()!=Some(binding.session)
+            ||stamp.validate().is_err()||bridge.source_sequence()?<stamp.source_sequence||bridge.confirmed_world_time()?.confirmed_frame<stamp.confirmed_frame
+            ||bridge.surface().is_none()||bridge.confirmed_guest_body_pose().is_none()||self.guest_catalog.len()!=EQUIPMENT_COUNT
+            ||self.guest_catalog.iter().zip(EQUIPMENT_IDS).any(|(t,id)|t.id!=id){return None;}
+        let body=bridge.confirmed_guest_remote_foot_pose()?;
+        if bridge.fleet_pose_capability(){
+            let pose=bridge.confirmed_guest_fleet_pose()?;
+            if pose.confirmed_frame<stamp.confirmed_frame||!matches!(pose.host,crate::transport::HostPresence::Foot(p) if p==*body){return None;}
+        }else if bridge.confirmed_guest_fleet_pose().is_some(){return None;}
+        let equipment=stamp.equipment()?;let index=usize::from(equipment.index);let tool=self.guest_catalog.get(index)?;
+        let configured=matches!(&tool.effect,crate::preview_economy::ForestHeatEffect::Configured(_));
+        if index==0||!tool.supported||configured!=(index>=DIRECT_COUNT)||configured&&!bridge.configured_heat_capability(){return None;}
+        Some(tool)
     }
     /// Private capability, not a Display/Debug/HUD string. Caller may explicitly
     /// copy to a secure join form; never append token_hex to logs or screenshots.

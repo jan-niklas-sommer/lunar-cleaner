@@ -5,7 +5,7 @@ use super::*;
 use crate::transport::{BodyPose as WireBodyPose,HostPresence};
 #[path="forest_session_remote_tools.rs"]
 mod held_tools;
-pub(super) use held_tools::{OriginalHeldToolOutlets,original_tool_outlets};
+pub(super) use held_tools::{OriginalHeldToolOutlets,original_tool_outlets,original_remote_host_tool_outlets};
 use bevy::{asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},mesh::{VertexAttributeValues,
     skinning::{SkinnedMesh,SkinnedMeshInverseBindposes}},world_serialization::WorldInstanceReady};
 

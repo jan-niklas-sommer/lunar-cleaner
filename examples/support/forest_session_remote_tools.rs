@@ -3,7 +3,7 @@
 //! tool authority, effect scheduler, aiming query or payable heat source.
 use super::*;
 use bevy::math::Affine3A;
-use transport::{GuestEquipment,SessionBinding,EQUIPMENT_IDS,DIRECT_COUNT};
+use transport::{GuestEquipment,RemoteHostToolEquipment,SessionBinding,EQUIPMENT_IDS,DIRECT_COUNT};
 
 const MAX_DISTANCE_M:f64=36.; // original held silhouette near observer; body LOD unchanged
 const MAX_NODES:usize=512;
@@ -265,30 +265,55 @@ fn apply(w:&mut World,rig:ArmRig,pose:HeldPose,index:usize){
             let angle=if j<2&&i==0&&index>3{0.36}else{curl};t.rotation=Quat::from_rotation_y(side*angle*if j%2==1{0.76}else{1.});}}
     }
 }
+/// These are distinct actual observation namespaces. In particular an
+/// authenticated Host selection is never cast to a Guest purchase/equip token.
 #[derive(Clone,Copy,PartialEq,Eq)]
-struct GripKey{avatar:Key,root:Entity,lod:u8,binding:SessionBinding,equipped:GuestEquipment}
+enum ObservedEquipment{Guest(GuestEquipment),Host{host_session:u64,equipped:RemoteHostToolEquipment}}
+impl ObservedEquipment{fn index(self)->usize{match self{Self::Guest(e)=>usize::from(e.index),Self::Host{equipped,..}=>usize::from(equipped.index)}}}
+#[derive(Clone,Copy,PartialEq,Eq)]
+struct GripKey{avatar:Key,root:Entity,lod:u8,binding:SessionBinding,equipped:ObservedEquipment}
 #[derive(Clone,Copy)]
 struct Read{key:GripKey,body:WireBodyPose,target:Target,frame:LocalFrame,arms:ArmRig,rotation:Quat}
 fn selected(w:&World)->Option<Read>{
     let play=w.get_resource::<NativeSessionPlay>()?;
-    // V11 has only Host Hauch events; never invent a Host selection on Guest.
-    if play.bridge.role()!=SessionRole::Host||play.shop||play.fatal_visual||play.bridge.fault().is_some()
+    if play.shop||play.fatal_visual||play.bridge.fault().is_some()
         ||w.get_resource::<cozy_menu::FieldState>().is_some_and(|s|!s.is_hidden())
         ||w.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input()){return None;}
     let target=current(w)?;let resident=w.get_resource::<Presentation>()?.active?;
-    if resident.key!=target.key||target.key.kind!=Kind::GuestFoot||target.distance>MAX_DISTANCE_M
+    if resident.key!=target.key||target.distance>MAX_DISTANCE_M
         ||w.get::<AvatarRoot>(resident.root)?.key!=resident.key||w.get::<ChildOf>(resident.root).is_some()
         ||w.get::<Visibility>(resident.root)!=Some(&Visibility::Inherited)||!same_transform(w.get::<Transform>(resident.root)?,&target.pose){return None;}
-    let hud=play.controls.hud(&play.bridge).ok()?;let peer=hud.authoritative_remote_pose?;let binding=peer.binding;
-    let body=hud.confirmed_remote_pose?;if binding.world!=target.key.world||binding.session!=target.key.session||binding.peer!=preview_coop::GUEST_PEER
-        ||body!=global_coop_adapter::body_pose_from_peer(&peer)||body.crouched||!body.grounded||native_swim::occupied_hands(w,&body){return None;}
+    let hud=play.controls.hud(&play.bridge).ok()?;let body=hud.confirmed_remote_pose?;
+    let (binding,equipped)=match play.bridge.role(){
+        SessionRole::Host if target.key.kind==Kind::GuestFoot=>{
+            let peer=hud.authoritative_remote_pose?;let binding=peer.binding;
+            if body!=global_coop_adapter::body_pose_from_peer(&peer){return None;}
+            let eq=play.bridge.host_guest_equipment(binding)?;let index=usize::from(eq.index);
+            let mode=if play.bridge.configured_heat_capability(){transport::EquipmentWireMode::ConfiguredV10}else{transport::EquipmentWireMode::DirectV9};
+            let economy=play.bridge.economy()?;let tool=economy.tools().get(index)?;
+            if !eq.validate_for(mode)||!economy.is_owned(index)||!tool.supported||tool.id!=*EQUIPMENT_IDS.get(index)?
+                ||matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_))!=(index>=DIRECT_COUNT){return None;}
+            (binding,ObservedEquipment::Guest(eq))
+        }
+        SessionRole::Guest if target.key.kind==Kind::HostFoot=>{
+            // V13 has its own actual Host session/selection lease. The
+            // immutable display catalog does not depend on the local Guest
+            // equipment lane. The actual controls read also denies a V6
+            // Driver, missing/older fleet foot frame or expired Host stamp.
+            let(binding,stamp)=play.bridge.remote_host_tool_stamp()?;
+            let eq=stamp.equipment()?;
+            let tool=play.controls.remote_host_display_tool(&play.bridge,binding,stamp)?;
+            if hud.confirmed_pose_sequence.is_none()||hud.confirmed_local_pose.is_none()
+                ||play.bridge.confirmed_guest_remote_foot_pose()!=Some(&body)||tool.id!=*EQUIPMENT_IDS.get(usize::from(eq.index))?{return None;}
+            (binding,ObservedEquipment::Host{host_session:stamp.host_session,equipped:eq})
+        }
+        _=>return None,
+    };
+    if binding.world!=target.key.world||binding.session!=target.key.session||binding.peer!=preview_coop::GUEST_PEER
+        ||hud.guest_session!=Some(binding.session)||body.crouched||!body.grounded||native_swim::occupied_hands(w,&body)
+        ||terms(equipped.index()).is_none(){return None;}
     let dir=DVec3::from_array(body.foot_body).try_normalize()?;
     if w.get_resource::<WorldView>()?.terrain.sample(dir)?.water!=terrain::WaterKind::Dry{return None;}
-    let equipped=play.bridge.host_guest_equipment(binding)?;let index=usize::from(equipped.index);
-    let mode=if play.bridge.configured_heat_capability(){transport::EquipmentWireMode::ConfiguredV10}else{transport::EquipmentWireMode::DirectV9};
-    let economy=play.bridge.economy()?;let tool=economy.tools().get(index)?;
-    if terms(index).is_none()||!equipped.validate_for(mode)||!economy.is_owned(index)||!tool.supported||tool.id!=*EQUIPMENT_IDS.get(index)?
-        ||matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_))!=(index>=DIRECT_COUNT){return None;}
     let frame=w.get_resource::<Pilot>()?.frame;
     let camera=global_coop_adapter::body_pose_camera(&body);let local=|v:DVec3|(target.pose.rotation.inverse()*frame.vector_to_local(v).as_vec3()).try_normalize();
     let(forward,up,right)=(local(camera.forward)?,local(camera.up)?,local(camera.right)?);
@@ -313,7 +338,7 @@ impl HeldPresentation{
     fn tick(&mut self,w:&mut World,read:Option<Read>){
         self.restore(w);let Some(r)=read else{self.clear(w);return;};
         if self.held.as_ref().is_some_and(|h|h.key!=r.key||w.get_entity(h.root).is_err()){self.clear(w);}
-        let index=usize::from(r.key.equipped.index);
+        let index=r.key.equipped.index();
         if self.held.is_none(){
             let Some(path)=path(index)else{return;};let Some(surfaces)=ArmSurfaces::bind(w,r.arms,r.key.root,&r.key.avatar.kind.model(r.key.lod))else{return;};
             let asset=scene(w.resource::<AssetServer>(),path.clone());
@@ -346,6 +371,15 @@ pub(crate) struct OriginalHeldToolOutlets{pub id:&'static str,pub frame:LocalFra
 /// Native effect observer reads this only after real transform/visibility
 /// propagation. It still needs its own actual accepted-event/scene-open proof.
 pub(crate) fn original_tool_outlets(w:&World,binding:SessionBinding,equipped:GuestEquipment)->Option<OriginalHeldToolOutlets>{
+    original_observed_outlets(w,binding,ObservedEquipment::Guest(equipped))
+}
+/// Distinct authenticated V13 Host equipment/session, never a converted Guest
+/// selection. Hauch has no V13 held prop. The same one current original rig
+/// and propagated joint/primitive proof are required in either direction.
+pub(crate) fn original_remote_host_tool_outlets(w:&World,binding:SessionBinding,host_session:u64,equipped:RemoteHostToolEquipment)->Option<OriginalHeldToolOutlets>{
+    original_observed_outlets(w,binding,ObservedEquipment::Host{host_session,equipped})
+}
+fn original_observed_outlets(w:&World,binding:SessionBinding,equipped:ObservedEquipment)->Option<OriginalHeldToolOutlets>{
     let r=selected(w)?;if r.key.binding!=binding||r.key.equipped!=equipped{return None;}
     let s=w.get_resource::<HeldPresentation>()?;let h=s.held.as_ref()?;let a=s.applied?;let g=h.geometry.as_ref()?;
     if h.failed||h.key!=r.key||a.key!=r.key||!visible(w,r.key.root)||!visible(w,h.root)
@@ -362,5 +396,5 @@ pub(crate) fn original_tool_outlets(w:&World,binding:SessionBinding,equipped:Gue
         if !point.is_finite()||!forward.is_finite(){return None;}
         outlets[i]=Some(OriginalHeldOutlet{point,forward});
     }
-    Some(OriginalHeldToolOutlets{id:EQUIPMENT_IDS[usize::from(equipped.index)],frame:r.frame,body:r.body,outlets})
+    Some(OriginalHeldToolOutlets{id:EQUIPMENT_IDS[equipped.index()],frame:r.frame,body:r.body,outlets})
 }
