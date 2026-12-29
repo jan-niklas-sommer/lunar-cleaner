@@ -28,6 +28,10 @@ pub struct SessionAudioRead {
     pub pulse_s: f32,
     pub supported: bool,
     pub local_confirmed_change: Option<u64>,
+    /// Real negotiated local Guest mode. `guest_confirmed_action` is filled
+    /// from the same native visual decision/current scene, never input/ACK.
+    pub(crate) guest_action_v8:bool,
+    pub(crate) guest_confirmed_action:Option<(u64,bool)>,
 }
 impl SessionAudioRead {
     /// Caller supplies the monotone native presentation lifetime and dispatch
@@ -48,8 +52,8 @@ impl SessionAudioRead {
         if !dt.is_finite() || !(0.0..=1.0).contains(&dt) { return None; }
         let pose = tick.hud.confirmed_local_pose?;
         let direction = DVec3::from_array(pose.foot_body).try_normalize()?;
-        // Guest pose is host-confirmed but existing wire doesn't contain its
-        // tool/foot-travel receipt. Keep guest ambient only until provenance exists.
+        // This baseline has no guest tool authority. Native V8 presentation
+        // separately fills actual matched activation evidence, never ACK.
         let local = bridge.economy();
         let confirmed = match &tick.session.authority {
             SessionFrameAuthority::Solo(r)
@@ -79,7 +83,7 @@ impl SessionAudioRead {
         Some(Self { generation,serial,dt_s:dt as f32,direction,
             grounded_distance_m:distance,grounded:local.is_some() && bridge.runtime().movement().grounded(),
             controls_enabled:enabled,held:enabled && input.local.heat_held,selected_index:index,
-            tool_id:tool,pulse_s:pulse,supported,local_confirmed_change:confirmed })
+            tool_id:tool,pulse_s:pulse,supported,local_confirmed_change:confirmed,guest_action_v8:false,guest_confirmed_action:None })
     }
 }
 
@@ -115,10 +119,13 @@ impl SessionAudioBridge {
         }
         self.last_serial=r.serial;
         self.distance_m=distance;
-        self.voices.tick_active(commands,clips,cues,surface,GlobalAudioFrame{
-            dt_s:r.dt_s, body_direction:r.direction,distance_m:self.distance_m,
-            grounded:r.grounded,world_epoch:r.generation,heat:None,
-        },GlobalToolAudioInput{
+        let frame=GlobalAudioFrame{dt_s:r.dt_s,body_direction:r.direction,distance_m:self.distance_m,
+            grounded:r.grounded,world_epoch:r.generation,heat:None};
+        if r.guest_action_v8{
+            return self.voices.tick_confirmed_guest_action(commands,clips,cues,surface,frame,
+                r.controls_enabled&&r.supported&&r.tool_id=="atem",r.pulse_s,r.guest_confirmed_action,cfg);
+        }
+        self.voices.tick_active(commands,clips,cues,surface,frame,GlobalToolAudioInput{
             controls_enabled:r.controls_enabled,held:r.held,selected_index:r.selected_index,
             tool_id:&r.tool_id,pulse_s:r.pulse_s,supported:r.supported,
             confirmed_change:r.local_confirmed_change,

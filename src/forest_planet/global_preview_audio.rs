@@ -287,6 +287,7 @@ pub struct GlobalPreviewAudio {
     ignition: Option<Entity>,
     activation_mode: Option<bool>,
     confirmed_revision: Option<u64>,
+    guest_action_serial:u64,
     epoch: Option<u64>,
 }
 impl GlobalPreviewAudio {
@@ -432,6 +433,28 @@ impl GlobalPreviewAudio {
         // stop immediately on an actual disabled controls transition.
         decision
     }
+    /// Actual confirmed V8 local Guest Hauch only. No ToolUse::advance,
+    /// key-hold cadence, second owner, or action inferred from an ACK. One
+    /// approved original impulse voice; only matched positive receiving
+    /// geometry may additionally play the existing melt hiss.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn tick_confirmed_guest_action(&mut self,commands:&mut Commands,clips:&Assets<PcmClip>,cues:&GlobalAudioCues,
+        mask:&FrostSurface,frame:GlobalAudioFrame<'_>,enabled:bool,pulse_s:f32,accepted:Option<(u64,bool)>,cfg:GlobalAudioConfig)->GlobalAudioDecision{
+        let mut decision=self.tick_ambient(commands,clips,cues,mask,frame,cfg);
+        self.begin_tool_mode(commands,clips,cues,frame.world_epoch,true);
+        let cue=cues.tool("atem").and_then(|h|clips.get(h).map(|p|(h,p.seconds())));
+        let enabled=enabled&&cue.is_some()&&valid_gain(cfg.heat_gain)&&frame.dt_s.is_finite()&&frame.dt_s>=0.
+            &&pulse_s.is_finite()&&pulse_s>0.;
+        let fresh=accepted.filter(|(serial,_)|*serial>self.guest_action_serial);
+        if let Some((serial,_))=fresh{self.guest_action_serial=serial;}
+        if enabled&&fresh.is_some(){self.heat.confirm_local_pulse(self.guest_action_serial);}
+        let valid=enabled&&(fresh.is_some()||self.heat.finishing_local_impulse("atem",self.guest_action_serial));
+        decision.heat=self.heat.tick(commands,frame.dt_s,valid,self.guest_action_serial,"atem",pulse_s,cue,cfg.heat_gain);
+        let duration=clips.get(&cues.melt_hiss).map_or(0.,|p|p.seconds());
+        self.melt.tick(commands,enabled&&duration>0.,0,enabled&&fresh.is_some_and(|(_,changed)|changed),frame.dt_s,
+            &cues.melt_hiss,duration,0.013);
+        decision
+    }
     fn begin_tool_mode(
         &mut self,
         commands: &mut Commands,
@@ -457,7 +480,7 @@ impl GlobalPreviewAudio {
                 clips.get(&cues.melt_hiss).map_or(0., |p| p.seconds()),
                 0.,
             );
-            self.confirmed_revision = None;
+            self.confirmed_revision = None;self.guest_action_serial=0;
         }
         same_world && same_mode
     }

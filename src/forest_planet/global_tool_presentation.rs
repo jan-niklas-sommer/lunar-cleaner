@@ -341,9 +341,10 @@ fn submit_tool_view_for(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&F
     true
 }
 
-// Authenticated Guest has only this immutable initial policy tool. An ACK
-// can also cover a denied request; it never authorizes an activation, hit,
-// sound or paid impact. Reuse precisely the original idle mount only.
+// Authenticated Guest has only the immutable initial Hauch policy. Legacy
+// idle calls cannot activate anything. V8's separate adapter below accepts
+// only a current native authenticated action and real receiving geometry.
+// A cumulative ACK never reaches either activation path.
 fn guest_idle_input(tool:&ForestTool,mut input:ToolFrameInput)->Option<ToolFrameInput>{
     if tool.id!="atem"||!tool.supported||!matches!(&tool.effect,ForestHeatEffect::Direct){return None;}
     input.held=false;input.trigger=false;input.fresh_pulse=false;input.contact=ToolContact::Unavailable;
@@ -356,6 +357,28 @@ pub(crate) fn submit_guest_idle_view(tracking:&mut GlobalToolFrame,view:&mut Too
     let Some(input)=guest_idle_input(tool,input)else{*view=ToolView::default();tracking.reset=true;return false;};
     submit_tool_view_for(tracking,view,tool,0,input)
 }
+/// A V8 action is already consumed by the actual Host. This adapter does not
+/// run a second cadence or infer a pulse from input. The caller verifies the
+/// current exact binding, source, pose, and actual local receiving ray.
+fn guest_action_input(tool:&ForestTool,input:ToolFrameInput,command:u64,contact:ToolContact,changed:bool)->Option<ToolFrameInput>{
+    if command==0{return None;}
+    let mut input=guest_idle_input(tool,input)?;
+    input.held=true;input.trigger=true;
+    input.fresh_pulse=changed&&matches!(contact,ToolContact::Ground{snow_present:true,..}|ToolContact::Object{confirmed:true,..});
+    input.contact=contact;
+    Some(input)
+}
+pub(crate) fn prepare_guest_action_view(tool:&ForestTool,input:ToolFrameInput,command:u64,contact:ToolContact,changed:bool)->Option<ToolSubmission>{
+    prepare_tool_view_for(tool,0,guest_action_input(tool,input,command,contact,changed)?)
+}
+pub(crate) fn submit_guest_action_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,input:ToolFrameInput,
+    command:u64,contact:ToolContact,changed:bool)->bool{
+    let Some(input)=guest_action_input(tool,input,command,contact,changed)else{*view=ToolView::default();tracking.reset=true;return false;};
+    submit_tool_view_for(tracking,view,tool,0,input)
+}
+/// A source/binding/camera replacement cannot carry old local-contact paint
+/// into the new view. Idle still completes a valid same-scene breath naturally.
+pub(crate) fn cancel_guest_action_tail(tracking:&mut GlobalToolFrame){tracking.reset=true;}
 #[cfg(test)]
 mod adapter_tests {
     use super::*;
