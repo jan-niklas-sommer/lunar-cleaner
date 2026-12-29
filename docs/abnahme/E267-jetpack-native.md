@@ -71,3 +71,31 @@ map/menu/focus/seat, crouch/swim, genuine ceiling/HD clearance, dry recharge,
 no refill on save/load, old tools/heat/Story unchanged, actual model and WAV
 presentation; real native capture and performance later on the QA computer.
 E267 and E250 remain open. No build, test, game or audio run was executed.
+
+
+## Exact original selected asset staging closure (source only)
+
+The existing immutable Git-blob Fieldbook packager now requires the original
+`assets/ui/catalog/jetpack.png`, exactly `assets/audio/world/jetpack_ignite.wav`,
+`jetpack_thrust.wav`, `jetpack_cool.wav`, and all three already ordinary original
+`art/claude-cozy/infrastructure/equipment/jetpack_lod{0,1,2}.glb`. Runtime
+paths are `ui/catalog/jetpack.png`, `audio/world/...`, and
+`forest/claude/infrastructure/equipment/jetpack_lod{0,1,2}.glb`. No duplicate
+legacy E84 GLB, substitute primitive, review art, generated sound or new model
+bank is copied. The menu illustration is the existing E84 CPU-model render;
+no claim it is a fresh Cozy render. Bounded actual original GLB header reads
+show all three approved Cozy LODs have the same authored Back_Mount, both
+Joint_Nozzle and Nozzle markers, with no external image dependencies. The
+ordinary non-Fieldbook selection still permits its existing Cozy source LODs
+but does not stage the new Fieldbook-exclusive catalog/PCM closure.
+
+The existing independent evening/candidate/release checks require the same
+exact original source set, true source/runtime hashes and ordinary GLB closure
+from the selected commit. Original notice plan includes catalogue `QUELLE.md`,
+base Jetpack art `README.md`, existing approved Claude infrastructure notice
+and original world audio `CREDITS.md`. That is actual provenance, not a new
+commercial-license verdict. No marker/version, old bank pin, legacy default,
+source asset or actual runtime output was changed. Colleague E250/E271 must
+stage a fresh root with the existing explicit --fieldbook profile, verify
+actual manifest/bytes and inspect real model/audio presentation after native
+hook; no staging, build or validation execution on this machine.
