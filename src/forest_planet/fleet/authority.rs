@@ -74,11 +74,24 @@ impl GarageSpend {
     }
 }
 
+/// Read-only canonical paid solid rows. Native implementations use already
+/// accepted original machine/robot geometry (including loading rows), not
+/// a heater width, scene heat tag or second collision state.
+pub(crate) trait FleetPaidRead {
+    fn blocks_body(&self,point:DVec3,horizontal_radius:f64,vertical_half:f64)->bool;
+    fn blocks_foot(&self,foot:DVec3,height_m:f64)->bool{
+        let Some(up)=foot.try_normalize()else{return true;};
+        if !height_m.is_finite()||height_m<=0.{return true;}
+        self.blocks_body(foot+up*height_m*0.5,0.30,height_m*0.5)
+    }
+}
 /// No mutable frost/economy/mark references may leave the authority.
 /// Implementations must synchronously publish each successful before/delta
 /// to the same receipt/area/story/history chain before returning, not queue
 /// arbitrary geometry or replay it after another outlet changes a tile.
 pub(crate) trait FleetAuthority {
+    /// Historical standalone route has no paid native industry/robot rows.
+    fn paid_obstacles(&self)->Option<&dyn FleetPaidRead>{None}
     fn frost(&self) -> &FrostSurface;
     fn economy(&self) -> &ForestEconomy;
     fn object_marks(&self) -> &dyn ConfirmedObjectFrostRead;

@@ -5,7 +5,7 @@ use crate::fleet_profiles::{FleetProfiles,VehicleProfile,FleetResearchFactors};
 mod art;
 mod audio;
 mod authority;
-pub(crate) use authority::{FleetAuthority, GroundDisc, GarageSpend, GarageSpendKind};
+pub(crate) use authority::{FleetAuthority, FleetPaidRead, GroundDisc, GarageSpend, GarageSpendKind};
 use authority::PlayRead;
 use std::path::Path;
 mod drive;
@@ -416,7 +416,7 @@ impl Fleet {
     ) -> Result<(), String> {
         let pad=if self.unified {
             if !self.driven&&!play.foot_grounded(){return Err(FieldService::Airborne.label().into());}
-            Some(self.board_pad(world,pilot.dir,i).map_err(|why|why.label().to_owned())?)
+            Some(self.board_pad(world,play.frost(),play.paid_obstacles(),pilot.dir,i).map_err(|why|why.label().to_owned())?)
         } else {
             if !self.station(pilot.dir, play) {return Err("Zum Fahrzeugwechsel an die Basis - R halten".into());}
             None
@@ -501,9 +501,9 @@ impl Fleet {
         let right = self.heading.cross(self.dir);
         for (side_index,side) in [-right, right, -self.heading, self.heading].into_iter().enumerate() {
             let at = step_dir(self.dir, side, self.exit_extent(i,side_index));
-            if world.support.walkable_ground(&world.terrain, at).is_none()
-                || world.woody.iter().any(|q| arc(*q, at) < 0.55)
-            {
+            let Some(foot)=world.support.walkable_ground(&world.terrain,at)else{continue;};
+            if world.woody.iter().any(|q|arc(*q,at)<0.55)
+                ||self.unified&&play.paid_obstacles().is_some_and(|p|p.blocks_foot(foot,movement_settings().stand_body_m)){
                 continue;
             }
             let runtime = GlobalGameplayRuntime::new(
@@ -683,7 +683,8 @@ impl Fleet {
                     // the seat boundary and become a simultaneous foot tool.
                     Ok(()) => return true,
                 }
-            } else if self.index.is_some() && (!self.unified||play.foot_grounded()) && self.near_parked(world,pilot.dir) {
+            } else if self.index.is_some_and(|i|self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03))
+                && (!self.unified||play.foot_grounded())&&self.near_parked(world,pilot.dir) {
                 self.reset();
                 self.driven = true;
             } else {
@@ -704,7 +705,7 @@ impl Fleet {
             if self.recall >= self.profiles.station_recall_s {
                 let destination=if self.unified {
                     if let Some(i)=self.index {
-                        match self.recall_pad(world,i) {
+                        match self.recall_pad(world,play.frost(),play.paid_obstacles(),i) {
                             Ok(pad)=>(pad.direction,pad.heading),
                             Err(why)=>{self.recall=0.;self.msg=why.label().into();return true;}
                         }
@@ -762,7 +763,7 @@ impl Fleet {
         if hit(KeyL, B::DPadUp) {
             if self.unified {
                 if self.charging {self.charging=false;self.msg.clear();}
-                else {match self.field_charge(world) {
+                else {match self.field_charge(world,play.frost(),play.paid_obstacles()) {
                     Ok(())=>{self.charging=true;self.msg.clear();}
                     Err(why)=>{self.charging=false;self.msg=why.label().into();}
                 }}

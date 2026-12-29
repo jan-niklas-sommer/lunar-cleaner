@@ -3,7 +3,7 @@
 //! owns vehicles/garage, not another FrostSurface or foot simulation.
 use super::*;
 use crate::{
-    fleet::{Fleet, FleetAuthority, Garage, GarageSpend, GarageSpendKind, GroundDisc},
+    fleet::{Fleet, FleetAuthority, FleetPaidRead, Garage, GarageSpend, GarageSpendKind, GroundDisc},
     global_extended_checkpoint::LocalExternalAdmission,
     fleet_profiles::FleetProfiles,
     global_extended_owner::ExtendedSessionOwner,
@@ -12,7 +12,7 @@ use crate::{
     global_world_time::ConfirmedWorldFrame,
     transport::{FleetRigPose,FleetTier},
 };
-use crate::native_industry_scene::IndustryPresentation;
+use crate::{native_industry_scene::IndustryPresentation,native_robots::RobotPresentation};
 #[path="forest_session_remote_fleet.rs"]
 mod remote;
 use bevy::ecs::system::SystemState;
@@ -189,7 +189,8 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let ready=gate.can_work(play)&&play.snow_ready&&play.history_ready&&stream.observers_ready()&&view.center.is_some()
         && play.object_scene_frame==Some(pilot.frame)&&stamp.is_some()&&stamp==play.object_stamp;
-    Some(fleet.availability(view,pilot,play.bridge.economy()?,true,ready,play.bridge.runtime().movement().grounded()))
+    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
+    Some(fleet.availability(view,pilot,play.bridge.economy()?,play.bridge.surface()?,paid.query(),true,ready,play.bridge.runtime().movement().grounded()))
 }
 
 /// The exact native dirty history merge used for both accepted session and
@@ -205,12 +206,28 @@ pub(super) fn notice_delta_history(dirty:&mut Option<DirtyFrostTiles>, pending:&
     Ok(())
 }
 
+/// Same original, canonical paid rows in both movement and garage UI. A
+/// resource with no actual paid rows gives None, preserving cheap old paths.
+#[derive(Clone,Copy)]
+pub(super) struct PaidObstacles<'a>{industry:Option<&'a IndustryPresentation>,robots:Option<&'a RobotPresentation>}
+impl<'a> PaidObstacles<'a>{
+    pub(super) fn new(industry:Option<&'a IndustryPresentation>,robots:Option<&'a RobotPresentation>)->Self{Self{industry,robots}}
+    pub(super) fn query(&self)->Option<&dyn FleetPaidRead>{
+        (self.industry.is_some_and(IndustryPresentation::has_rows)||self.robots.is_some_and(RobotPresentation::has_rows)).then_some(self as &dyn FleetPaidRead)
+    }
+}
+impl FleetPaidRead for PaidObstacles<'_>{
+    fn blocks_body(&self,point:DVec3,horizontal_radius:f64,vertical_half:f64)->bool{
+        self.industry.is_some_and(|p|p.blocks_body(point,horizontal_radius,vertical_half))
+            ||self.robots.is_some_and(|p|p.blocks_body(point,horizontal_radius,vertical_half))
+    }
+}
 struct Authority<'a> {
     play:&'a mut NativeSessionPlay,
     owner:&'a mut ExtendedSessionOwner,
     frame:ConfirmedWorldFrame,
     view:&'a WorldView,
-    industry:Option<&'a IndustryPresentation>,
+    paid:PaidObstacles<'a>,
     wet:Option<&'a mut MeltWetness>,
     replaced_foot:bool,
     purchase_admission:Option<LocalExternalAdmission>,
@@ -237,12 +254,12 @@ impl FleetAuthority for Authority<'_> {
     fn fatal_visual(&self)->bool {!self.valid()}
     fn shop_open(&self)->bool {self.play.shop}
     fn foot_grounded(&self)->bool{self.valid()&&self.play.bridge.runtime().movement().grounded()}
+    fn paid_obstacles(&self)->Option<&dyn FleetPaidRead>{self.paid.query()}
     fn replace_foot_runtime(&mut self,runtime:GlobalGameplayRuntime)->Result<(),String> {
-        let view=self.view;
-        let industry=self.industry;
+        let view=self.view;let paid=self.paid;
         self.play.bridge.replace_extended_foot_runtime(self.owner.world_identity(),runtime,
-            &view.terrain,&view.support, |foot,_|view.woody.iter().any(|q|arc(*q,foot.normalize())<0.55)
-                ||industry.is_some_and(|p|p.blocks_ground(foot,0.30)))?;
+            &view.terrain,&view.support, |foot,height|view.woody.iter().any(|q|arc(*q,foot.normalize())<0.55)
+                ||paid.query().is_some_and(|p|p.blocks_foot(foot,height)))?;
         self.replaced_foot=true;
         Ok(())
     }
@@ -341,7 +358,7 @@ fn foot_camera(play:&NativeSessionPlay,pilot:&mut Pilot,stream:&mut GlobalStream
 #[allow(clippy::too_many_arguments)]
 fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
     mut play:ResMut<NativeSessionPlay>,mut owner:ResMut<ExtendedSessionOwner>,
-    mut pilot:ResMut<Pilot>,view:Res<WorldView>,industry:Option<Res<IndustryPresentation>>,mut stream:ResMut<GlobalStreamRender>,
+    mut pilot:ResMut<Pilot>,view:Res<WorldView>,paid_rows:(Option<Res<IndustryPresentation>>,Option<Res<RobotPresentation>>),mut stream:ResMut<GlobalStreamRender>,
     mut camera:Single<(&mut Transform,&mut Camera),With<GlobalCamera>>,
     keys:Res<ButtonInput<KeyCode>>,mouse:Res<ButtonInput<MouseButton>>,
     motion:Res<AccumulatedMouseMotion>,pads:Query<&Gamepad>,
@@ -359,7 +376,7 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
         || !stream.observers_ready() || view.center.is_none() || !window.focused {
         fleet.suspend_unified_controls();return;
     }
-    let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,industry:industry.as_deref(),wet:None,replaced_foot:false,purchase_admission:None};
+    let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,paid:PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref()),wet:None,replaced_foot:false,purchase_admission:None};
     if !authority.valid() {fleet.suspend_unified_controls();return;}
     let consumed=fleet.control_authority(&mut authority,&mut pilot,&view,&mut stream,&mut camera.0,
         &keys,&mouse,motion.delta,pad.and_then(|id|pads.get(id).ok()),&mut cursor,frame.simulated_dt_s,window.focused);
@@ -392,8 +409,8 @@ fn dispatch_work(world:&World,play:&mut NativeSessionPlay,owner:&mut ExtendedSes
     let (scene,caps)=match contacts.get(world) {
         Ok(v)=>v,Err(e)=>{fleet.stop_work();play.status=format!("Flottenkontakt: {e:?}");return None;}
     };
-    let industry=world.get_resource::<IndustryPresentation>();
-    let mut authority=Authority {play,owner,frame,view,industry,wet,replaced_foot:false,purchase_admission:None};
+    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
+    let mut authority=Authority {play,owner,frame,view,paid,wet,replaced_foot:false,purchase_admission:None};
     if !authority.valid() {fleet.stop_work();return None;}
     if let Err(e)=fleet.dispatch_work(&mut authority,world,&scene,published,local,&caps) {
         // The bridge faults on an observer failure after accepting a receipt.

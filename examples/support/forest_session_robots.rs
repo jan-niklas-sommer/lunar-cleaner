@@ -207,6 +207,27 @@ impl RobotPresentation{
     pub(super) fn blocks_ground(&self,point:DVec3,clearance:f64)->bool{
         self.rows.values().any(|r|!clear_pair(point,clearance,r.position.ground,r.position.shape.radius))
     }
+    pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()}
+    /// Conservative three-dimensional occupancy of every actually paid
+    /// robot, including an original model still importing. Snow raises
+    /// the presented chassis, not its persisted canonical earth anchor.
+    pub(super) fn blocks_body(&self,point:DVec3,horizontal_radius:f64,vertical_half:f64)->bool{
+        if !point.is_finite()||point.length_squared()<=0.||!horizontal_radius.is_finite()||horizontal_radius<0.
+            ||!vertical_half.is_finite()||vertical_half<0.{return true;}
+        let h=point.length();
+        self.rows.values().any(|r|{
+            let shape=r.position.shape;
+            let horizontal=shape.radius+horizontal_radius;
+            if distance_m(point,r.position.ground)>=horizontal{return false;}
+            let base=r.position.ground.length();
+            // The import rejects min_y below -0.15; use that conservative
+            // authored-ground bound and the same measured top/padding.
+            let curve=horizontal*horizontal/RADIUS;
+            let low=base-0.15-BODY_PAD-curve;
+            let high=base+shape.height+SNOW_M+curve;
+            h+vertical_half>=low&&h-vertical_half<=high
+        })
+    }
     /// Cheap UI-only actual availability; an action separately constructs
     /// the complete current physical witness before any purchase/order.
     pub(super) fn control_available(world:&World,play:&NativeSessionPlay,id:RobotId)->bool{

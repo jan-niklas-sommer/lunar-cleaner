@@ -34,6 +34,56 @@ pub(super) fn allowed(
     }
     !world.support.blocked(s.ground_position())
 }
+/// Same original physical chassis/suspension basis for art and paid-body
+/// overlap. UFO bob and Cessna banking are presentation-only offsets.
+#[derive(Clone,Copy)]
+pub(super) struct MechanicalPose { pub origin:DVec3,pub forward:DVec3,pub up:DVec3,pub right:DVec3 }
+pub(super) fn mechanical_pose(world:&WorldView,frost:&FrostSurface,i:usize,p:&VehicleProfile,dir:DVec3,f:DVec3,altitude_m:f64)->MechanicalPose{
+    let right = f.cross(dir);
+    let mut ground = surface(world, frost, dir);
+    let mut up = dir;
+    if altitude_m <= 0. && i != UFO {
+        // Chassis follows the wheel/support plane across a crest. Sample
+        // both tracks, then raise only by the largest real penetration.
+        let span = if p.wheel_base_m > 0. {
+            p.wheel_base_m / 2.
+        } else {
+            p.front_width_m / 2.
+        };
+        let half = p.front_width_m / 2.;
+        let at = |x: f64, z: f64| {
+            surface(world, frost, step_dir(step_dir(dir, f, z), right, x))
+        };
+        let (fl, fr, rl, rr) = (
+            at(-half, span),
+            at(half, span),
+            at(-half, -span),
+            at(half, -span),
+        );
+        up = (fr + rr - fl - rl)
+            .cross(fl + fr - rl - rr)
+            .try_normalize()
+            .unwrap_or(up);
+        if up.dot(dir) < 0. {
+            up = -up
+        }
+        let mut rise = [fl, fr, rl, rr]
+            .iter()
+            .map(|pos| (*pos - ground).dot(up))
+            .fold(f64::NEG_INFINITY, f64::max);
+        for x in [-half, 0., half] {
+            rise = rise.max(
+                (at(x, -p.front_z_m) - ground).dot(up) - p.front_y_m + p.wheel_radius_m / 2.,
+            );
+        }
+        ground += up * rise;
+        if i == HOVER {
+            ground += up * art::SKIRT_DEPTH
+        }
+    }
+    let forward=tangent(f,up);
+    MechanicalPose{origin:ground+dir*altitude_m,forward,up,right:forward.cross(up).normalize()}
+}
 impl Work {
     /// Steering changes vehicle-relative bearings, not a held world direction.
     /// Rotate both ends of a tracked slew together, including across +/-pi.
@@ -70,7 +120,7 @@ impl Fleet {
             if input.drive != 0. || input.climb != 0. || self.work.mode != Mode::Off {
                 self.charging = false;
             } else {
-                let access=if self.unified {self.field_charge(world)}
+                let access=if self.unified {self.field_charge(world,play.frost(),play.paid_obstacles())}
                     else if self.station(self.dir,play){Ok(())}else{Err(FieldService::Outside)};
                 match access {
                     Ok(())=>{
@@ -112,8 +162,9 @@ impl Fleet {
                 self.speed = 0.;
                 self.work.switch(Mode::Off);
                 let descent=(self.altitude-p.climb_m_s*h).max(0.);
-                if !self.unified || descent>self.profiles.clearance_m ||
-                    self.groundable(world,i,self.dir,self.heading) {self.altitude=descent;}
+                if (!self.unified || descent>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading))
+                    && (descent==self.altitude||self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
+                        (self.dir,self.heading,self.altitude),(self.dir,self.heading,descent))) {self.altitude=descent;}
                 self.msg = "Akku leer • R zur Basis halten, dann L zum Laden".into();
                 continue;
             }
@@ -137,8 +188,10 @@ impl Fleet {
                 if (self.altitude - p.work_altitude_m) * (next - p.work_altitude_m) < 0. {
                     next = p.work_altitude_m
                 }
-                if next >= self.altitude || (allowed(world,self.dir,next,i,p,&self.profiles)
-                    && (next>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading))) {
+                if (next >= self.altitude || (allowed(world,self.dir,next,i,p,&self.profiles)
+                    && (next>self.profiles.clearance_m || self.groundable(world,i,self.dir,self.heading))))
+                    && (next==self.altitude||self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
+                        (self.dir,self.heading,self.altitude),(self.dir,self.heading,next))) {
                     self.altitude = next
                 }
             }
@@ -149,13 +202,14 @@ impl Fleet {
                 (self.speed / movement_settings().walk_speed_m_s).clamp(-1., 1.)
             };
             let yaw = input.steer * p.turn_rad_s * h * authority;
-            if p.aim_m > 0. && yaw != 0. {
-                self.work.compensate_turn(yaw);
+            let heading=tangent(self.heading*yaw.cos()+self.heading.cross(self.dir)*yaw.sin(),self.dir);
+            if yaw==0.||self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
+                (self.dir,self.heading,self.altitude),(self.dir,heading,self.altitude)) {
+                if p.aim_m>0.&&yaw!=0.{self.work.compensate_turn(yaw);}
+                self.heading=heading;
+            }else{
+                self.speed=0.;self.steer=0.;self.msg="Fahrzeugkarosserie versperrt".into();
             }
-            self.heading = tangent(
-                self.heading * yaw.cos() + self.heading.cross(self.dir) * yaw.sin(),
-                self.dir,
-            );
             let length = self.speed * h;
             if length != 0. {
                 let next = step_dir(self.dir, self.heading, length);
@@ -166,6 +220,7 @@ impl Fleet {
                 } else {
                     -p.wheel_base_m / 2.
                 };
+                let next_heading=tangent(self.heading,next);
                 if allowed(world, next, self.altitude, i, p, &self.profiles)
                     && allowed(
                         world,
@@ -174,10 +229,11 @@ impl Fleet {
                         i,
                         p,
                         &self.profiles,
-                    )
+                    )&&self.paid_sweep_clear(world,play.frost(),play.paid_obstacles(),i,
+                        (self.dir,self.heading,self.altitude),(next,next_heading,self.altitude))
                 {
                     self.dir = next;
-                    self.heading = tangent(self.heading, self.dir);
+                    self.heading = next_heading;
                     self.travel += length.abs();
                     self.spin += length;
                     self.msg.clear();
@@ -241,60 +297,10 @@ impl Fleet {
         frost: &FrostSurface,
         now: f32,
     ) -> Transform {
-        let i = self.index.unwrap();
-        let p = &self.profiles.tiers[i];
-        let f = self.heading;
-        let right = f.cross(self.dir);
-        let mut ground = surface(world, frost, self.dir);
-        let mut up = self.dir;
-        if self.altitude <= 0. && i != UFO {
-            // Chassis follows the wheel/support plane across a crest. Sample
-            // both tracks, then raise only by the largest real penetration.
-            let span = if p.wheel_base_m > 0. {
-                p.wheel_base_m / 2.
-            } else {
-                p.front_width_m / 2.
-            };
-            let half = p.front_width_m / 2.;
-            let at = |x: f64, z: f64| {
-                surface(world, frost, step_dir(step_dir(self.dir, f, z), right, x))
-            };
-            let (fl, fr, rl, rr) = (
-                at(-half, span),
-                at(half, span),
-                at(-half, -span),
-                at(half, -span),
-            );
-            up = (fr + rr - fl - rl)
-                .cross(fl + fr - rl - rr)
-                .try_normalize()
-                .unwrap_or(up);
-            if up.dot(self.dir) < 0. {
-                up = -up
-            }
-            let mut rise = [fl, fr, rl, rr]
-                .iter()
-                .map(|pos| (*pos - ground).dot(up))
-                .fold(f64::NEG_INFINITY, f64::max);
-            for x in [-half, 0., half] {
-                rise = rise.max(
-                    (at(x, -p.front_z_m) - ground).dot(up) - p.front_y_m + p.wheel_radius_m / 2.,
-                );
-            }
-            ground += up * rise;
-            if i == HOVER {
-                ground += up * art::SKIRT_DEPTH
-            }
-        }
-        let mut t = Transform::from_translation(
-            frame
-                .body_to_local(ground + self.dir * self.altitude)
-                .as_vec3(),
-        )
-        .looking_to(
-            frame.vector_to_local(tangent(f, up)).as_vec3(),
-            frame.vector_to_local(up).as_vec3(),
-        );
+        let i=self.index.unwrap();
+        let body=mechanical_pose(world,frost,i,&self.profiles.tiers[i],self.dir,self.heading,self.altitude);
+        let mut t=Transform::from_translation(frame.body_to_local(body.origin).as_vec3())
+            .looking_to(frame.vector_to_local(body.forward).as_vec3(),frame.vector_to_local(body.up).as_vec3());
         if i == UFO && self.driven {
             t.translation.y += (now * 1.7).sin() * 0.10 + 0.12;
         }

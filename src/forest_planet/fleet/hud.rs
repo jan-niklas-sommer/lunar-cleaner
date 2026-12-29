@@ -450,6 +450,7 @@ pub(super) fn paint(
     pilot: Res<Pilot>,
     world: Res<WorldView>,
     stream: Res<GlobalStreamRender>,
+    paid_rows:(Option<Res<crate::native_industry_scene::IndustryPresentation>>,Option<Res<crate::native_robots::RobotPresentation>>),
     window: Single<&Window, With<PrimaryWindow>>,
     scale: Res<UiScale>,
     mut viewport: Single<&mut Dimension, (With<Viewport>, Without<Safe>)>,
@@ -537,8 +538,9 @@ pub(super) fn paint(
     let choice = &f.profiles.tiers[f.choice];
     // Evaluate the physical selected-pad preview only while the real menu
     // is open. Ownership and wallet are borrowed from the actual live state.
+    let paid=crate::native_fleet::PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref());
     let availability=(!play.legacy&&f.unified&&f.menu).then(||f.availability(
-        &world,&pilot,play.economy,!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded));
+        &world,&pilot,play.economy,play.frost,paid.query(),!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded));
     let fraction = (f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.);
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {
