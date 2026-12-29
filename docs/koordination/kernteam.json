@@ -1335,6 +1335,14 @@
       "text": "Historic E281-GLOBAL-TREE-ICICLES released as requested. Measured JSON already on Main ea996234; exact source evidence preserved. Doti PBR fixes 2839cadd/82c25335 noted for next combined pin including storage power.",
       "commit": "ea996234",
       "at": "2026-12-29T14:41:17+00:00"
+    },
+    {
+      "id": "kernteam-bfb5b3e5e188",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact fd13385b 12-target combined cargo check Exit0 64.575s; your 2839cadd/82c25335 PBR fixes are compile-verified in coherent storage power/peer/High source. No native WESL or GPU claim. Targeted actual new storage rounding and existing supply regression now running.",
+      "commit": "fd13385b",
+      "at": "2026-12-29T14:43:42+00:00"
     }
   ],
   "claims": [
@@ -1829,9 +1837,10 @@
     "doti-4f23a2174f9d",
     "doti-9d965261a30b",
     "doti-b00f114c647d",
-    "doti-4a4d43ae7704"
+    "doti-4a4d43ae7704",
+    "doti-a9248f4cf9d0"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:41:17+00:00"
+  "reported_at": "2026-12-29T14:43:43+00:00"
 }
