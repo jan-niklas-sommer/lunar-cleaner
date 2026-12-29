@@ -139,12 +139,47 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    externer Ledger-Belege; GuestStory-Stamp/Validierung. Alte V1–V9 bleiben
    unverändert, keine automatische Migration. Optionaler Story-Blick bei
    veraltetem Frost bleibt verborgen.
-6. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
+6. **Quellimplementierter CompactGlobalCheckpoint-Core für echte
+   Tool-only-Normal-Authority, noch ohne produktive Aktivierung:** neues
+   FRGLBCM1 mit eigenem 84-Byte-Kopf, Schema, ausgewählter
+   Configured-Flag, exakter neuer gesalzener Authority-Profile-ID über
+   tatsächlich gefrorene bestehende Begriffe, Source, kompakter
+   Korrektur (Flächenwert nur einmal im tatsächlichen ForestWallet),
+   fünf festen Sektionslängen/Checksumme. Vor Dekodierung exakte
+   Gesamt-/Sektionsgrenzen; tatsächliche WorldIdentity/ForestWallet-
+   Metadaten max. 64 KiB, bestehendes begrenztes StorySnapshot,
+   maximal 64 feste echte Peerfrontiers ohne zweite Frost-/Paid-Kopie,
+   bestehende feste ObjectMark-Kodierung, tatsächlicher begrenzter
+   FRCMP001-Frostframe. Codec prüft tatsächliche normal/configured-
+   Katalogidentität und unabhängig ermittelte Profil-/Terrain-/Layout-
+   Identität, erwartete Host-/Solo-Rolle/World/Source. Capture leiht
+   exakt die echte FrostSurface, Host-Zeiger und aktueller Source/Paid-
+   Frontier müssen identisch sein. Physische Regionsvalidierung prüft
+   gegen tatsächliches StorySnapshot zusätzlich exakte Scalar-Step-
+   Counts, Regionsflächen und gleiche vorhandene Final-Unit-Regel;
+   keine synthetische Deltaquittung. Restore verbraucht eine detached
+   CompactFrostSurface und den frischen tatsächlichen Tool-Katalog,
+   prüft Tool-Subtotal und exakt persistierte Korrektur, rekonstruiert
+   Wallet ohne Replay, actual Story/Objects und höchstens eine
+   Solo-/Host-Authority. Der separate `LoadedCompactGlobalCheckpoint`
+   gibt eine explizite `LoadedCompactAuthority` und echte Compact-
+   Replica-Metadaten zurück, niemals den Legacy-Leaf-Resume-Typ.
+   Auch die historische Legacy-ReplicaSnapshot-Abfrage kann einen
+   versehentlich übergebenen Compact-Host nicht expandieren. Echte externe Spending-Beträge werden in
+   diesem eigenständigen Einstieg ausdrücklich abgewiesen, bis der
+   tatsächliche V5-/Extended-Ledger seine opake bezahlte Proof-
+   Schnittstelle integriert. Keine erfundene leere Legacy-Maske.
+   Alte GlobalSave-/GlobalCheckpoint-Byteformate bleiben unverändert;
+   Wallet-Metadaten/Config-Indexvalidation teilen die bereits
+   vorhandenen echten Validatoren. Neue Kern-API noch nicht in
+   produktiven Slot-/Netz-Owner oder atomaren Extended-V5-Datei-
+   Writer eingebunden. Native Profil- und Save-/Koop-Abnahme offen.
+7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-
    Dirty-Menge kann bei 400000 eindeutigen Kacheln anstoßen. Ein
    kompakter Index allein behebt diese Pfade nicht.
-7. Verbleibende kleine Restflächen im Kartenziel nicht mit visuell bereits
+8. Verbleibende kleine Restflächen im Kartenziel nicht mit visuell bereits
    erwachtem 98-%-Dorf verwechseln. Nächste tatsächliche unfreie Kachel
    liefert lediglich kanonische Suchreihenfolge, kein nächstes geografisches
    Ziel. Alle positiven Skalare und Restfläche bleiben echte Autorität.
@@ -162,7 +197,7 @@ Zusätzliche Quellregressionen vergleichen echte Legacy-/Compact-Quittungen
 und Vorher-Witnesses, Merge/Overlap, Restore/Overlap-Abweisung sowie
 sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation,
 94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, tatsächliche Leaf-Replica-/Receipt-/Duplicate-/Zero-/Rejoin-Regressionsquelle, numerischer Rest-Randfall und exakte Wallet-/Detached-Restore-Quellregressionen sowie exakte kompakte
-Regionsprojektion gegen kleinen unabhängigen Scalar-Oracle und analytische
+tatsächlicher Tool-only-Host-Checkpoint mit positiver echter Receipt und Rejoin-Roundtrip-Quellregression, Regionsprojektion gegen kleinen unabhängigen Scalar-Oracle und analytische
 Fine-Vollkugel mit echter kleiner Regionsgrenze.
 Ausführung, äußere Codec-/Profileinbindung und vollständige Produktprüfung
 sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.

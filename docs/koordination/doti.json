@@ -1794,20 +1794,6 @@
       "updated": "2026-12-29T15:38:03+00:00"
     },
     {
-      "task": "E267-HD-VEHICLE-HULL",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/service.rs",
-        "src/forest_planet/owner_tree_surface_collision.rs",
-        "src/forest_planet/triangle_surface_collision.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "docs/abnahme/E267-HD-vehicle-hull.md"
-      ],
-      "note": "Actual original mechanical swept vehicle envelope against verified real HD woody BVH triangles, conservative current local geometry; no activation until actual fleet owner plumbing",
-      "updated": "2026-12-29T15:31:24+00:00"
-    },
-    {
       "task": "E249-COMPACT-SAME-MASK-FRONTIER",
       "slot": null,
       "state": "ready",
@@ -1816,19 +1802,6 @@
       ],
       "note": "775f0ed0 exact same physical mask recovery paid bits guard",
       "updated": "2026-12-29T15:37:05+00:00"
-    },
-    {
-      "task": "E268-STATION-PHYSICAL-SUPPORT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_movement.rs",
-        "src/forest_planet/preview_station_contact.rs",
-        "docs/abnahme/E268-native-station-support.md"
-      ],
-      "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, no phantom deck; legacy unchanged; native publication follows",
-      "updated": "2026-12-29T15:33:53+00:00"
     },
     {
       "task": "E266-V10-NATIVE-PRESENT",
@@ -1857,15 +1830,43 @@
       "updated": "2026-12-29T15:37:06+00:00"
     },
     {
+      "task": "E268-STATION-ACTUAL-PUBLICATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_station.rs",
+        "examples/support/forest_session_station.rs",
+        "src/forest_planet/preview_station_contact.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact original verified COL geometry mapped to existing physical support and actual prepared hidden scene publication; same owner/frame, no debit before verified infallible prepared transaction",
+      "updated": "2026-12-29T15:39:57+00:00"
+    },
+    {
       "task": "E252-REAL-CABIN-FILL",
       "slot": 5,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_cabin_fill.rs",
+        "src/forest_planet/preview_world_support.rs",
         "docs/abnahme/E252-cabin-fill.md"
       ],
-      "note": "Single existing actual covered cabin+warm original lamp diffuse indoor probe, bounded local RGB texture zero at edges, same world clock; no duplicate source",
-      "updated": "2026-12-29T15:38:03+00:00"
+      "note": "Single existing actual covered cabin+warm original lamp diffuse indoor probe; tiny read-only exact supported building bounds getter, no second source",
+      "updated": "2026-12-29T15:39:58+00:00"
+    },
+    {
+      "task": "E267-HD-FLEET-SEAM",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/authority.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "src/forest_planet/fleet/drive.rs",
+        "src/forest_planet/fleet/service.rs",
+        "docs/abnahme/E267-HD-fleet-seam.md"
+      ],
+      "note": "Actual owner-bound HD vehicle swept hull for all movement/services/exit, legacy unchanged, unknown fail closed, no central activation yet",
+      "updated": "2026-12-29T15:40:30+00:00"
     }
   ],
   "acks": [
@@ -1927,5 +1928,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:38:04+00:00"
+  "reported_at": "2026-12-29T15:40:30+00:00"
 }

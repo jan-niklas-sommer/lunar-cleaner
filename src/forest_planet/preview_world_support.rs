@@ -13,6 +13,10 @@ use std::collections::BTreeMap;
 mod global_homebase;
 pub use global_homebase::{GlobalHomebase,NormalHomebasePlan,NormalStationYard,NormalWorkshopSide,NormalHangarSide,
     HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_RECIPE_VERSION,NORMAL_HOMEBASE_MODEL_GIT_BLOB,NORMAL_HOMEBASE_MODEL_FNV64,NORMAL_HOMEBASE_MODEL_BYTES};
+#[path="preview_station_contact.rs"]
+mod station_contact;
+use station_contact::BoundStationPhysicalSupport;
+pub(crate) use station_contact::{NormalStationWing,StationContactSolid,StationPhysicalGeometry};
 
 // Same existing preview walking envelope and stair geometry contract.
 const BODY_RADIUS: f64 = 0.30;
@@ -345,6 +349,17 @@ pub struct WorldSupport {
     profile: Option<(u64, u64, ForestTerrainSettings)>,
     homebase: Option<GlobalHomebase>,
     normal_homebase: bool, // explicit selected real scene, never the Complete sandbox
+    station_supports:[Option<BoundStationPhysicalSupport>;2], // actual original paid-wing contacts only
+}
+/// A fully validated, exclusive, prepared physical support publication.
+/// Holding the mutable actual WorldSupport prevents reordering/duplicate
+/// insertion after preflight. Drop does not change anything; publish is a
+/// single infallible move after the canonical actual station debit. The
+/// native scene still must preflight actual roots, neutral moving geometry,
+/// terrain fit and all current occupancy before creating its paid permit.
+pub(crate) struct PreparedNormalStationSupport<'a>{owner:&'a mut WorldSupport,index:usize,value:BoundStationPhysicalSupport}
+impl PreparedNormalStationSupport<'_>{
+    pub(crate) fn publish(self){self.owner.station_supports[self.index]=Some(self.value);}
 }
 impl WorldSupport {
     pub fn install_homebase(
@@ -352,7 +367,7 @@ impl WorldSupport {
         terrain: &ForestTerrain,
         home: &GlobalHomebase,
     ) -> Result<(), String> {
-        if !home.matches(terrain)||self.normal_homebase {
+        if !home.matches(terrain)||self.normal_homebase||self.station_supports.iter().any(Option::is_some) {
             return Err("foreign showcase homebase".into());
         }
         self.homebase = Some(home.clone());
@@ -363,7 +378,8 @@ impl WorldSupport {
     /// visible and its real mesh contact tags have been certified. No normal
     /// support entry is synthesized before that scene is present.
     pub fn install_normal_homebase(&mut self,terrain:&ForestTerrain,layout:&ForestLayout,plan:&NormalHomebasePlan)->Result<(),String>{
-        if !plan.matches(terrain,layout)||self.homebase.as_ref().is_some_and(|h|!self.normal_homebase||h!=plan.base()){
+        if !plan.matches(terrain,layout)||self.homebase.as_ref().is_some_and(|h|!self.normal_homebase||h!=plan.base())
+            ||self.station_supports.iter().flatten().any(|s|!s.matches_plan(plan)){
             return Err("foreign or duplicate selected normal Homebase support".into());
         }
         if self.homebase.is_none(){self.homebase=Some(plan.base().clone());}
@@ -371,8 +387,31 @@ impl WorldSupport {
     }
     pub fn clear_normal_homebase(&mut self,plan:&NormalHomebasePlan)->Result<(),String>{
         if !self.normal_homebase{return Ok(());}
-        if self.homebase.as_ref()!=Some(plan.base()){return Err("cannot clear a foreign normal Homebase".into());}
-        self.homebase=None;self.normal_homebase=false;Ok(())
+        if self.homebase.as_ref()!=Some(plan.base())||self.station_supports.iter().flatten().any(|s|!s.matches_plan(plan)){
+            return Err("cannot clear a foreign selected normal Homebase/station".into());
+        }
+        self.station_supports=[None,None];self.homebase=None;self.normal_homebase=false;Ok(())
+    }
+    /// Real selected original COL geometry only, after the actual source
+    /// importer has proved closed measured meshes and actual physical
+    /// terrain/scene fit. This is a geometry slot, NOT a paid-stage flag.
+    /// The actual native authorized transaction later owns the only guard
+    /// and releases it after its existing shared wallet/ledger commits.
+    pub(crate) fn prepare_normal_station_support<'a>(&'a mut self,terrain:&ForestTerrain,layout:&ForestLayout,
+        plan:&NormalHomebasePlan,geometry:StationPhysicalGeometry)->Result<PreparedNormalStationSupport<'a>,String>{
+        let index=geometry.wing().index();
+        if !self.normal_homebase||self.homebase.as_ref()!=Some(plan.base())||!plan.matches(terrain,layout)
+            ||self.station_supports.iter().flatten().any(|s|!s.matches_plan(plan))
+            ||self.station_supports[index].is_some()||index==1&&self.station_supports[0].is_none()
+            ||index==0&&self.station_supports[1].is_some(){
+            return Err("foreign, duplicate or out-of-order actual station support".into());
+        }
+        let value=BoundStationPhysicalSupport::new(plan,geometry)?;
+        Ok(PreparedNormalStationSupport{owner:self,index,value})
+    }
+    pub(crate) fn normal_station_support_matches(&self,plan:&NormalHomebasePlan,wing:NormalStationWing,path:&str,fnv64:u64)->bool{
+        self.normal_homebase&&self.homebase.as_ref()==Some(plan.base())
+            &&self.station_supports[wing.index()].as_ref().is_some_and(|s|s.matches_plan(plan)&&s.matches_source(path,fnv64))
     }
     /// Native-facing resolver when the frozen layout is available: resolve
     /// the stable village, Earth profile and actual road ID before activating
@@ -451,7 +490,8 @@ impl WorldSupport {
         // only withhold exposure classification in its physical volume.
         // Unrelated terrain and ordinary cabin queries keep their existing
         // real exterior/InteriorCandidate path. A base roof is not inferred.
-        if self.homebase.as_ref().is_some_and(|h|!self.normal_homebase||h.contains_normal_body_envelope(eye_body)){
+        if self.homebase.as_ref().is_some_and(|h|!self.normal_homebase||h.contains_normal_body_envelope(eye_body))
+            ||self.station_supports.iter().flatten().any(|s|s.near_roof(eye_body)){
             return WeatherSupportSite::Uncertain;
         }
         let mut result=WeatherSupportSite::Exterior;
@@ -493,12 +533,38 @@ impl WorldSupport {
                 .fold(ground, f64::max),
         )
     }
-    pub fn blocked(&self, foot_body: DVec3) -> bool {
+    /// Layer-aware movement query. Existing terrain/village/base support
+    /// remains exact; only real selected paid deck/ramp enters the cap.
+    /// Do not change old spawn/vehicle/industry terrain-only query semantics.
+    /// From under an elevated deck, earth remains the highest accessible
+    /// floor. From above it, falling/stepping contacts that actual surface.
+    pub(crate) fn support_radius_for_foot(&self,terrain:&ForestTerrain,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
+        let old=self.support_radius(terrain,dir)?;
+        if self.station_supports.iter().all(Option::is_none){return Some(old);}
+        if !foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
+        Some(self.station_supports.iter().flatten().filter_map(|s|s.floor_below(dir,foot_radius,max_step_m)).fold(old,f64::max))
+    }
+    fn blocked_existing(&self,foot_body:DVec3)->bool{
         !foot_body.is_finite()
-            || foot_body.length_squared() <= 0.
-            || self.buildings().any(|b| b.blocked(foot_body))
-            || self.homebase.as_ref().is_some_and(|h|
+            ||foot_body.length_squared()<=0.
+            ||self.buildings().any(|b|b.blocked(foot_body))
+            ||self.homebase.as_ref().is_some_and(|h|
                 (!self.normal_homebase||h.contains_normal_body_envelope(foot_body))&&h.blocked(foot_body))
+    }
+    pub fn blocked(&self,foot_body:DVec3)->bool{
+        self.blocked_existing(foot_body)||self.station_blocks_body(foot_body,BODY_HEIGHT)
+    }
+    pub(crate) fn station_blocks_body(&self,foot:DVec3,height_m:f64)->bool{
+        self.station_supports.iter().flatten().any(|s|s.blocks_sweep(foot,foot,BODY_RADIUS,height_m,0.))
+    }
+    /// Preserve the existing endpoint cabin/base checks and standing
+    /// authored envelope. For a selected paid station alone, also check
+    /// the actual body height and exact segment from previous accepted
+    /// foot to candidate foot. Grounded caller supplies its real step cap;
+    /// airborne movement always passes zero. No extra terrain queries.
+    pub(crate) fn movement_blocked(&self,from:DVec3,to:DVec3,height_m:f64,max_step_m:f64)->bool{
+        self.blocked_existing(to)||self.station_supports.iter().flatten()
+            .any(|s|s.blocks_sweep(from,to,BODY_RADIUS,height_m,max_step_m))
     }
     pub fn walkable_ground(&self, terrain: &ForestTerrain, dir: DVec3) -> Option<DVec3> {
         let dir = dir.try_normalize()?;

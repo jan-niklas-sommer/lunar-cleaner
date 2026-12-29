@@ -1,0 +1,186 @@
+//! Exact, immutable authored station contact surfaces. No GLB, payment,
+//! stage authority, World or renderer dependency here. The selected native
+//! source must obtain this shape from already verified original COL meshes.
+//! Physical support and station publication remain separate from ownership.
+use super::{BuildingFrame,NormalHomebasePlan};
+use bevy::math::DVec3;
+use std::collections::BTreeSet;
+
+const FLOOR_TOL:f64=0.055;
+const SOLID_TOL:f64=0.015;
+const GEOMETRY_TOL:f64=1e-7;
+const MAX_MODEL_M:f64=100.;
+const MAX_STATION_STEP_M:f64=0.35;
+
+/// Geometry slot only; not a second paid station stage or order key.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum NormalStationWing{Workshop,Hangar}
+impl NormalStationWing{
+    pub(crate) fn index(self)->usize{match self{Self::Workshop=>0,Self::Hangar=>1}}
+    fn original_path(self,plan:&NormalHomebasePlan)->&'static str{match self{
+        Self::Workshop=>plan.yard().workshop().asset_path(),Self::Hangar=>plan.yard().hangar().asset_path(),
+    }}
+}
+/// A real closed model-local cuboid/wedge, with bottom/top plane heights
+/// at the two original z-endpoints. Only the exact named deck/ramp are
+/// walkable supports. Roof, workbench and posts remain physical obstacles.
+#[derive(Clone,Debug,PartialEq)]
+pub(crate) struct StationContactSolid{name:String,min:DVec3,max:DVec3,bottom:[f64;2],top:[f64;2]}
+impl StationContactSolid{
+    /// Called only by the actual original COL verification adapter. This
+    /// additionally rechecks the bounded model-local analytic shape: no
+    /// Zone/Bay/corridor marker can be silently converted into a solid.
+    pub(crate) fn from_verified_reference(name:&str,min:DVec3,max:DVec3,bottom:[f64;2],top:[f64;2])->Result<Self,String>{
+        if !min.is_finite()||!max.is_finite()||!min.cmplt(max).all()||min.abs().max(max.abs()).max_element()>=MAX_MODEL_M
+            ||!bottom.into_iter().chain(top).all(f64::is_finite)
+            ||bottom[0]>=top[0]||bottom[1]>=top[1]
+            ||(min.y-bottom[0].min(bottom[1])).abs()>GEOMETRY_TOL
+            ||(max.y-top[0].max(top[1])).abs()>GEOMETRY_TOL
+            ||!name.starts_with("COL_")||name.len()>32{
+            return Err("invalid original station contact solid".into());
+        }
+        Ok(Self{name:name.to_string(),min,max,bottom,top})
+    }
+    fn on_floor(&self)->bool{matches!(self.name.as_str(),"COL_Deck"|"COL_Ramp")}
+    fn at(&self,z:f64,ends:[f64;2])->f64{
+        let t=((z-self.min.z)/(self.max.z-self.min.z)).clamp(0.,1.);
+        ends[0]+(ends[1]-ends[0])*t
+    }
+    fn floor_below(&self,frame:BuildingFrame,dir:DVec3,cap:f64)->Option<f64>{
+        if !self.on_floor(){return None;}
+        let slope=(self.top[1]-self.top[0])/(self.max.z-self.min.z);let intercept=self.top[0]-slope*self.min.z;
+        let denom=dir.dot(frame.up)-slope*dir.dot(frame.back);if denom<=0.{return None;}
+        let rad=(frame.origin.dot(frame.up)+intercept-slope*frame.origin.dot(frame.back))/denom;
+        let p=frame.to_local(dir*rad);
+        (rad.is_finite()&&rad>0.&&rad<=cap&&p.x>=self.min.x&&p.x<=self.max.x&&p.z>=self.min.z&&p.z<=self.max.z).then_some(rad)
+    }
+    fn overlaps_horizontal_rect(&self,a:DVec3,d:DVec3,mut lo:f64,mut hi:f64,radius:f64)->bool{
+        // On this segment piece, nearest rectangle excess is affine in
+        // t (breaks are at the actual x/z edges). Minimise its squared
+        // distance exactly: a circular body, not an enlarged square corner.
+        let mid=(lo+hi)*0.5;let p=a+d*mid;
+        let x=if p.x<self.min.x{(a.x-self.min.x,d.x)}else if p.x>self.max.x{(a.x-self.max.x,d.x)}else{(0.,0.)};
+        let z=if p.z<self.min.z{(a.z-self.min.z,d.z)}else if p.z>self.max.z{(a.z-self.max.z,d.z)}else{(0.,0.)};
+        lo=lo.clamp(0.,1.);hi=hi.clamp(0.,1.);
+        let rate=x.1*x.1+z.1*z.1;
+        let t=if rate>0.{(-(x.0*x.1+z.0*z.1)/rate).clamp(lo,hi)}else{lo};
+        let dx=x.0+x.1*t;let dz=z.0+z.1*t;
+        dx*dx+dz*dz<=radius*radius
+    }
+    /// Continuous bounded body sweep through the actual authored solid.
+    /// Split only where clamped z-edge heights or nearest x/z change; all
+    /// vertical inequalities are affine per piece, so thin post/roof edges
+    /// cannot vanish between movement substeps. No whole-world sampling.
+    fn blocks_sweep(&self,a:DVec3,b:DVec3,radius:f64,height:f64,step:f64)->bool{
+        let d=b-a;
+        if a.x.min(b.x)>self.max.x+radius||a.x.max(b.x)<self.min.x-radius
+            ||a.z.min(b.z)>self.max.z+radius||a.z.max(b.z)<self.min.z-radius
+            ||a.y.min(b.y)>=self.max.y-SOLID_TOL||a.y.max(b.y)+height<=self.min.y+SOLID_TOL{return false;}
+        // Fixed small collection; maximum 10 breakpoints (2 endpoints,
+        // 2 x edges and 6 z edges incl. +/- body-radius slope extrema).
+        let mut cuts=[0.;10];cuts[0]=0.;cuts[1]=1.;let mut n=2;
+        for (start,delta,bounds,count) in [(a.x,d.x,[self.min.x,self.max.x,0.,0.,0.,0.],2),
+            (a.z,d.z,[self.min.z,self.max.z,self.min.z-radius,self.min.z+radius,self.max.z-radius,self.max.z+radius],6)]{
+            if delta.abs()<=f64::EPSILON{continue;}
+            for edge in bounds.into_iter().take(count){let t=(edge-start)/delta;if t>0.&&t<1.{cuts[n]=t;n+=1;}}
+        }
+        cuts[..n].sort_by(f64::total_cmp);
+        for pair in cuts[..n].windows(2){
+            let (mut lo,mut hi)=(pair[0],pair[1]);
+            if lo>hi{continue;}
+            let vertical=|t:f64|->(f64,f64,f64){
+                let p=a+d*t;
+                let top=self.at(p.z-radius,self.top).max(self.at(p.z+radius,self.top));
+                let bottom=self.at(p.z-radius,self.bottom).min(self.at(p.z+radius,self.bottom));
+                // A grounded body may ascend only its actual step budget
+                // onto a real deck/ramp. No cap when airborne. Under-deck
+                // earth remains independent; high underside is solid.
+                let floor=self.at(p.z,self.top)-FLOOR_TOL-step;
+                (p.y+height-bottom-SOLID_TOL,top-p.y-SOLID_TOL,floor-p.y)
+            };
+            let (a0,a1,a2)=vertical(lo);let (b0,b1,b2)=vertical(hi);
+            let (base_lo,base_hi)=(lo,hi);
+            if !clip_positive(&mut lo,&mut hi,base_lo,base_hi,a0,b0)||!clip_positive(&mut lo,&mut hi,base_lo,base_hi,a1,b1){continue;}
+            if self.on_floor()&&!clip_positive(&mut lo,&mut hi,base_lo,base_hi,a2,b2){continue;}
+            if self.overlaps_horizontal_rect(a,d,lo,hi,radius){return true;}
+        }
+        false
+    }
+}
+/// Intersect interval with a strictly positive affine inequality. Keep its
+/// endpoints conservatively when interior overlap exists; a tangent-only
+/// zero vertical penetration must not block standing at a floor surface.
+fn clip_positive(lo:&mut f64,hi:&mut f64,a:f64,b:f64,va:f64,vb:f64)->bool{
+    if va<=0.&&vb<=0.{return false;}
+    if va>0.&&vb>0.{return *lo<=*hi;}
+    let t=(a+(b-a)*(-va/(vb-va))).clamp(a,b);
+    if va<=0.{*lo=(*lo).max(t);}else{*hi=(*hi).min(t);}
+    if *lo>*hi{return false;}
+    if *lo==*hi{let u=if b==a{0.}else{(*lo-a)/(b-a)};return va+(vb-va)*u>0.;}
+    true
+}
+
+/// No mutable scene or paid stage state. Whole actual measured COL set
+/// for one original wing and exact source pin (validated before publication).
+#[derive(Clone,Debug,PartialEq)]
+pub(crate) struct StationPhysicalGeometry{
+    wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>,
+}
+impl StationPhysicalGeometry{
+    pub(crate) fn from_verified_original(wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>)->Result<Self,String>{
+        let required:BTreeSet<_>=match wing{
+            NormalStationWing::Workshop=>["COL_Deck","COL_Ramp","COL_Roof","COL_Workbench","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3"].into_iter().collect(),
+            NormalStationWing::Hangar=>["COL_Roof","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3","COL_Post_4","COL_Post_5","COL_Post_6","COL_Post_7"].into_iter().collect(),
+        };
+        let actual:BTreeSet<_>=solids.iter().map(|s|s.name.as_str()).collect();
+        if fnv64==0||!path.starts_with("forest/claude/infrastructure/")||!path.ends_with("_lod0.glb")
+            ||actual!=required||solids.len()!=required.len(){return Err("incomplete original paid station contact set".into());}
+        Ok(Self{wing,path,fnv64,solids})
+    }
+    pub(crate) fn wing(&self)->NormalStationWing{self.wing}
+    pub(crate) fn source(&self)->(&'static str,u64){(self.path,self.fnv64)}
+    pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.path==self.wing.original_path(plan)}
+    pub(crate) fn floor_below(&self,frame:BuildingFrame,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
+        if !dir.is_normalized()||!foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
+        let cap=foot_radius+max_step_m.min(MAX_STATION_STEP_M);
+        self.solids.iter().filter_map(|s|s.floor_below(frame,dir,cap)).max_by(f64::total_cmp)
+    }
+    pub(crate) fn blocks_sweep(&self,frame:BuildingFrame,from:DVec3,to:DVec3,radius:f64,height:f64,step:f64)->bool{
+        if !from.is_finite()||!to.is_finite()||!radius.is_finite()||radius<0.||!height.is_finite()||height<=0.
+            ||!step.is_finite()||step<0.{return true;}
+        let Some(from_up)=from.try_normalize()else{return true;};let Some(to_up)=to.try_normalize()else{return true;};
+        let mut a=frame.to_local(from);let mut b=frame.to_local(to);
+        // Actual actor is radial, not aligned with the base chart everywhere.
+        // Conservatively enclose the tilted body by extending horizontal
+        // radius and its foot/base-y interval. The local walking ray itself
+        // remains exact; no visual/layer change follows from this margin.
+        let tilt=from_up.cross(frame.up).length().max(to_up.cross(frame.up).length()).clamp(0.,1.);
+        let vertical_margin=radius*tilt;let radius=radius+(height+radius)*tilt;
+        let height=height+2.*vertical_margin;a.y-=vertical_margin;b.y-=vertical_margin;
+        // Broad phase in the real selected base chart eliminates antipodal
+        // projections and all far terrain without scanning any scene/world.
+        if (a.x.min(b.x)>MAX_MODEL_M+radius||a.x.max(b.x)< -MAX_MODEL_M-radius)
+            ||(a.z.min(b.z)>MAX_MODEL_M+radius||a.z.max(b.z)< -MAX_MODEL_M-radius)
+            ||a.y.min(b.y)>MAX_MODEL_M||a.y.max(b.y)+height< -MAX_MODEL_M{return false;}
+        self.solids.iter().any(|s|s.blocks_sweep(a,b,radius,height,step.min(MAX_STATION_STEP_M)))
+    }
+    pub(crate) fn near_roof(&self,frame:BuildingFrame,eye:DVec3)->bool{
+        let p=frame.to_local(eye);self.solids.iter().filter(|s|s.name=="COL_Roof").any(|s|
+            p.x>=s.min.x&&p.x<=s.max.x&&p.z>=s.min.z&&p.z<=s.max.z&&p.y>=-1.&&p.y<=s.max.y+0.1)
+    }
+}
+/// Installed geometry retains exact immutable selected placement; unlike
+/// a stage/price, this is a physical scene contact read only.
+#[derive(Clone,Debug,PartialEq)]
+pub(crate) struct BoundStationPhysicalSupport{plan:Vec<u8>,frame:BuildingFrame,geometry:StationPhysicalGeometry}
+impl BoundStationPhysicalSupport{
+    pub(crate) fn new(plan:&NormalHomebasePlan,geometry:StationPhysicalGeometry)->Result<Self,String>{
+        if !geometry.matches_plan(plan){return Err("foreign original station side".into());}
+        Ok(Self{plan:plan.frozen_selection_bytes(),frame:plan.base().frame,geometry})
+    }
+    pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.plan==plan.frozen_selection_bytes()&&self.frame==plan.base().frame&&self.geometry.matches_plan(plan)}
+    pub(crate) fn matches_source(&self,path:&str,fnv64:u64)->bool{self.geometry.source()==(path,fnv64)}
+    pub(crate) fn floor_below(&self,dir:DVec3,foot:f64,step:f64)->Option<f64>{self.geometry.floor_below(self.frame,dir,foot,step)}
+    pub(crate) fn blocks_sweep(&self,from:DVec3,to:DVec3,radius:f64,height:f64,step:f64)->bool{self.geometry.blocks_sweep(self.frame,from,to,radius,height,step)}
+    pub(crate) fn near_roof(&self,eye:DVec3)->bool{self.geometry.near_roof(self.frame,eye)}
+}

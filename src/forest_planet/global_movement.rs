@@ -168,12 +168,12 @@ fn unit(v: DVec3) -> Option<DVec3> {
 fn tangent(v: DVec3, up: DVec3) -> Option<DVec3> {
     unit(v - up * v.dot(up))
 }
-fn dry_support(terrain: &ForestTerrain, support: &WorldSupport, dir: DVec3) -> Option<f64> {
+fn dry_support(terrain:&ForestTerrain,support:&WorldSupport,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
     if terrain.sample(dir)?.water != WaterKind::Dry {
         return None;
     }
     support
-        .support_radius(terrain, dir)
+        .support_radius_for_foot(terrain,dir,foot_radius,max_step_m)
         .filter(|r| r.is_finite() && *r > 0.)
 }
 
@@ -184,13 +184,15 @@ fn ground(
     support: &WorldSupport,
     settings: &MovementSettings,
     dir: DVec3,
+    foot_radius: f64,
+    max_step_m: f64,
 ) -> Option<(f64, Option<f64>)> {
     if settings.swim.is_none() {
-        return Some((dry_support(terrain, support, dir)?, None));
+        return Some((dry_support(terrain, support, dir, foot_radius, max_step_m)?, None));
     }
     let water = terrain.sample(dir)?.water_surface_radius_m;
     let floor = support
-        .support_radius(terrain, dir)
+        .support_radius_for_foot(terrain, dir, foot_radius, max_step_m)
         .filter(|r| r.is_finite() && *r > 0.)?;
     Some((floor, water.filter(|w| *w > floor)))
 }
@@ -327,7 +329,7 @@ impl GlobalMovement {
         let dt = dt_s.min(settings.max_dt_s);
         let depth = settings
             .swim
-            .and_then(|_| ground(terrain, support, settings, self.direction)?.1)
+            .and_then(|_| ground(terrain, support, settings, self.direction, self.foot_radius_m, settings.step_height_m + EPS)?.1)
             .map_or(0., |water| (water - self.foot_radius_m).max(0.));
         // Nobody crouches with the head under water.
         let crouch = input.crouch && !self.swimming && depth < settings.crouch_eye_m * 0.5;
@@ -366,7 +368,9 @@ impl GlobalMovement {
             (self.pitch + input.pitch_rad).clamp(-settings.max_pitch_rad, settings.max_pitch_rad);
         // Standing up into extra native geometry is not allowed.
         let standing_foot = self.foot_body();
-        if crouch || !obstacle(standing_foot, standing_foot, settings.stand_body_m) {
+        if crouch || !support.station_blocks_body(standing_foot, settings.stand_body_m)
+            && !obstacle(standing_foot, standing_foot, settings.stand_body_m)
+        {
             self.crouched = crouch;
         }
         let body = settings.body(self.crouched);
@@ -387,14 +391,16 @@ impl GlobalMovement {
             return Ok(result);
         }
         let h = dt / n as f64;
-        let blocked = |from: DVec3, to: DVec3, obstacle: &mut dyn FnMut(DVec3, DVec3, f64) -> bool| {
-            // Authored cabin/support behavior is unchanged. The additional
-            // trusted body query alone now sees the entire candidate sweep.
-            support.blocked(to) || obstacle(from, to, body)
+        let blocked=|from:DVec3,to:DVec3,step_cap:f64,obstacle:&mut dyn FnMut(DVec3,DVec3,f64)->bool|{
+            // Existing cabin/base endpoint/standing checks remain exact.
+            // Paid stations alone have a real height-aware solid sweep with
+            // a grounded step tolerance and absolutely no airborne step.
+            support.movement_blocked(from,to,body,step_cap)||obstacle(from,to,body)
         };
         for i in 0..n {
+            let current_cap = if self.grounded { settings.step_height_m + EPS } else { EPS };
             let Some((current_support, water)) =
-                ground(terrain, support, settings, self.direction)
+                ground(terrain, support, settings, self.direction, self.foot_radius_m, current_cap)
             else {
                 result.blocked = true;
                 break;
@@ -413,13 +419,13 @@ impl GlobalMovement {
             if self.grounded {
                 let dr = current_support - self.foot_radius_m;
                 if dr.abs() <= settings.step_height_m + EPS
-                    && !blocked(self.foot_body(), self.direction * current_support, &mut obstacle)
+                    && !blocked(self.foot_body(),self.direction*current_support,settings.step_height_m,&mut obstacle)
                 {
                     self.foot_radius_m = current_support;
                 } else if dr < -settings.step_height_m {
                     self.grounded = false;
                     self.vertical_speed_m_s = 0.;
-                } else if dr > settings.step_height_m || blocked(self.foot_body(), self.foot_body(), &mut obstacle) {
+                }else if dr>settings.step_height_m||blocked(self.foot_body(),self.foot_body(),0.,&mut obstacle){
                     result.blocked = true;
                     break;
                 }
@@ -438,7 +444,11 @@ impl GlobalMovement {
                 let metres = speed * h * strength;
                 let (next, next_heading) =
                     advance(self.direction, self.heading, motion, metres / self.radius_m);
-                if let Some((target_support, _)) = ground(terrain, support, settings, next) {
+                // A swimmer climbs the shore with the same step as a walker.
+                let target_cap = if self.grounded || self.swimming { settings.step_height_m + EPS } else { EPS };
+                if let Some((target_support, _)) =
+                    ground(terrain, support, settings, next, self.foot_radius_m, target_cap)
+                {
                     let rise = target_support - self.foot_radius_m;
                     let (target_foot, stays_grounded) =
                         if self.grounded && rise.abs() <= settings.step_height_m + EPS {
@@ -460,7 +470,8 @@ impl GlobalMovement {
                         } else {
                             (target_foot, stays_grounded)
                         };
-                    if !too_high && !blocked(self.foot_body(), next * target_foot, &mut obstacle) {
+                    let collision_step = if (self.grounded || self.swimming) && stays_grounded { settings.step_height_m } else { 0. };
+                    if !too_high && !blocked(self.foot_body(), next * target_foot, collision_step, &mut obstacle) {
                         self.direction = next;
                         self.heading = next_heading;
                         self.foot_radius_m = target_foot;
@@ -479,7 +490,12 @@ impl GlobalMovement {
                 }
             }
             if !self.grounded {
-                let Some((floor, water)) = ground(terrain, support, settings, self.direction)
+                // Resolve only the floor below the actual previous foot.
+                // An overhead deck is not a landing plane for a player
+                // jumping or falling underneath it. True underside solid
+                // collision is checked against the radial movement below.
+                let Some((floor, water)) =
+                    ground(terrain, support, settings, self.direction, self.foot_radius_m, EPS)
                 else {
                     result.blocked = true;
                     break;
@@ -519,7 +535,7 @@ impl GlobalMovement {
                 };
                 let landing = next_v <= 0. && target <= floor;
                 let new_r = if landing { floor } else { target };
-                if blocked(self.foot_body(), self.direction * new_r, &mut obstacle) {
+                if blocked(self.foot_body(),self.direction*new_r,0.,&mut obstacle){
                     result.blocked = true;
                     // Stop rising at a ceiling or retain a safe last pose
                     // if an obstacle prevents landing. Never tunnel through.

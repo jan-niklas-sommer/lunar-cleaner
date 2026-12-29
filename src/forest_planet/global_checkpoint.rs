@@ -22,6 +22,13 @@ use crate::{
     thaw::{FULL_FROST, FrostSurface, FrostTileState, ThawDelta},
 };
 use serde::{Deserialize, Serialize};
+#[path = "global_compact_checkpoint.rs"]
+mod global_compact_checkpoint;
+pub use global_compact_checkpoint::{CompactCheckpointRead,CompactGlobalCheckpoint,
+    LoadedCompactAuthority,LoadedCompactGlobalCheckpoint,compact_checkpoint_profile,
+    capture_compact_tool_only,encode_compact_checkpoint,decode_compact_checkpoint,restore_compact_tool_only,
+    MAX_COMPACT_CHECKPOINT_BYTES};
+
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -187,11 +194,12 @@ impl LoadedAuthority {
             Self::Host(h) => h.surface(),
         }
     }
-    /// Rejoin transport can consume this exact existing ReplicaSnapshot.
+    /// Legacy-only rejoin metadata. A separately typed compact restore
+    /// exposes its own actual CompactReplicaMeta, never expanded leaves.
     /// This transient snapshot is NOT separately persisted.
     pub fn replica_snapshot(&self) -> Option<ReplicaSnapshot> {
         match self {
-            Self::Host(h) => Some(h.snapshot()),
+            Self::Host(h) => h.try_legacy_snapshot().ok(),
             Self::Solo(_) => None,
         }
     }
