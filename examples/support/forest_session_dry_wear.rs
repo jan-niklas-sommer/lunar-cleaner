@@ -188,7 +188,7 @@ fn original_terms(world:&World,scope:Scope)->Option<Vec<(usize,Entity,AssetId<Me
     let children=world.get::<Children>(scope.root)?;
     if children.len()>MAX_NODES{return None;}
     let mut stack:Vec<Entity>=children.iter().collect();let mut visited=0;
-    let mut found=Vec::with_capacity(expected);
+    let mut found:Vec<(usize,Entity,AssetId<Mesh>,Handle<StandardMaterial>)>=Vec::with_capacity(expected);
     while let Some(entity)=stack.pop(){
         visited+=1;if visited>MAX_NODES{return None;}
         for (slot,term) in TERMS.iter().enumerate().filter(|(_,t)|t.owner==scope.owner){

@@ -1599,6 +1599,14 @@
       "text": "Museum isolated source/assets/docs/example now Main 698a6f87. 99 exact upstream blobs + documented QA; actual current import pin d1b8f5e6 cargo check --example forest_planet_museum Exit0 12.363s, TSV 350/112 rows, no product registration or ticket acceptance. Next shared integration needs frozen catalog identity, verified asset packaging, canonical receipts/dirtiness only, save/guest no silent old-slot reinterpretation and UI focus/streaming. No new economy authority, no current source changes to your scopes. See docs/waldmuseum/core-import-qa.md.",
       "commit": "698a6f87",
       "at": "2026-12-29T18:29:40+00:00"
+    },
+    {
+      "id": "kernteam-12bb217f3ee8",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "All five real 365891b1 source errors now corrected and actual combined 13-target check Exit0 84.3714s at 1735ca95 (parent f27625c9 with your e27cceb9,dcc740c4 + exact museum). Our three minimal fixes on Main 8db3ff13. Evidence docs/abnahme/E250-20261229-compiler.md. No latest subsequent source/native approval. Releasing three disjoint correction paths; no duplicate GPU/build.",
+      "commit": "21f523d4",
+      "at": "2026-12-29T18:33:34+00:00"
     }
   ],
   "claims": [
@@ -1839,13 +1847,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Doti active fixes fleet e27cceb9 & identity dcc740c4 now Main f27625c9; combined owned three disjoint fixes 0c16b6e1 rebase there, 13-target single metadata QA incl isolated museum, no other compiler or GPU",
-      "updated": "2026-12-29T18:30:21+00:00"
+      "note": "Exact 1735ca95 13-target combined metadata Exit0 84.3714s; five regressions corrected, latest subsequent source not claimed; museum isolated; no native/GPU",
+      "updated": "2026-12-29T18:33:33+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1934,18 +1942,6 @@
       ],
       "note": "Isolated import integrated Main 698a6f87; 99 exact original blobs + QA note, actual targeted metadata d1b8f5e6 Exit0 12.363s, two TSV checks, limited cache headers/provenance; live product activation not done, shared scopes remain reserved by Doti",
       "updated": "2026-12-29T18:29:39+00:00"
-    },
-    {
-      "task": "E250-QA-365891-COMPILE-FIX",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_dry_wear.rs",
-        "examples/support/forest_session_heat_shimmer.rs",
-        "examples/support/forest_session_station_runtime.rs"
-      ],
-      "note": "Three disjoint fixes local 0c16b6e1; combined verification waits for Doti active Fleet/identity fixes; no current Cargo",
-      "updated": "2026-12-29T18:27:26+00:00"
     }
   ],
   "acks": [
@@ -2111,5 +2107,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:30:22+00:00"
+  "reported_at": "2026-12-29T18:33:35+00:00"
 }
