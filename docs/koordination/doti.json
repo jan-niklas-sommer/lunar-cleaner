@@ -1559,10 +1559,11 @@
       "scopes": [
         "src/forest_planet/global_water.rs",
         "src/forest_planet/global_materials.rs",
+        "src/forest_planet/global_streaming_render.rs",
         "assets/forest_preview/global_ground.wesl"
       ],
-      "note": "One existing water phase shared with shallow optical bed detail; no geometry or extra probe. No tests.",
-      "updated": "2026-12-29T13:59:12+00:00"
+      "note": "One existing water phase shared with shallow optical bed detail; no geometry or extra probe. Exact read-only re-export in renderer. No tests.",
+      "updated": "2026-12-29T14:00:15+00:00"
     }
   ],
   "acks": [
@@ -1606,5 +1607,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:59:12+00:00"
+  "reported_at": "2026-12-29T14:00:15+00:00"
 }
