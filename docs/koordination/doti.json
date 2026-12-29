@@ -1767,18 +1767,6 @@
       "updated": "2026-12-29T15:25:02+00:00"
     },
     {
-      "task": "E268-NORMAL-MAP-HUD-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_interface.rs",
-        "docs/abnahme/E268-normal-map-hud.md"
-      ],
-      "note": "97fa6ef1 actual selected original home marker native binding",
-      "updated": "2026-12-29T15:31:23+00:00"
-    },
-    {
       "task": "E249-COMPACT-CHECKPOINT",
       "slot": 6,
       "state": "working",
@@ -1821,13 +1809,13 @@
     },
     {
       "task": "E249-COMPACT-SAME-MASK-FRONTIER",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/replica.rs"
       ],
-      "note": "Reject changed paid bits with newer sequence but exactly unchanged compact physical mask; source regression, no other behavior",
-      "updated": "2026-12-29T15:33:37+00:00"
+      "note": "775f0ed0 exact same physical mask recovery paid bits guard",
+      "updated": "2026-12-29T15:37:05+00:00"
     },
     {
       "task": "E268-STATION-PHYSICAL-SUPPORT",
@@ -1855,6 +1843,18 @@
       ],
       "note": "Existing original fictional configured heating effect/audio, true current V10 launch/terminal lifecycle, exact contact and same confirmed owner clock; no prediction/second owner",
       "updated": "2026-12-29T15:36:35+00:00"
+    },
+    {
+      "task": "E266-V10-NATIVE-BOOK",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E266-V10-fieldbook.md"
+      ],
+      "note": "Actual strict mutually exclusive explicit V10 native fieldbook flag and real all14 confirmed offers/equip, no duplicate activation or legacy fallback",
+      "updated": "2026-12-29T15:37:06+00:00"
     }
   ],
   "acks": [
@@ -1916,5 +1916,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:36:35+00:00"
+  "reported_at": "2026-12-29T15:37:06+00:00"
 }
