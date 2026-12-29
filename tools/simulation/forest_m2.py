@@ -151,6 +151,8 @@ def forecast(profile: Profile, *, seed: int, players: int, goal: float, strategy
     while seconds < horizon and area < goal:
         balance = profile.start + area * profile.income - spent
         rate = best.rate * active * effective_people
+        if not math.isfinite(rate) or rate <= 1e-300:
+            raise ValueError("Effective scenario rate is too small or nonfinite")
         upgrades = [t for t in catalog if t.key not in owned and t.rate > best.rate]
         if upgrades:
             if strategy == "next":

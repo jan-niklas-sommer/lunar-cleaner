@@ -169,6 +169,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     net::SocketAddrV4,
+    io::{Read, Write},
     sync::Arc,
 };
 use streaming::ChunkId;
@@ -501,6 +502,55 @@ fn step_dir(dir: DVec3, heading: DVec3, metres: f64) -> DVec3 {
     let a = metres / RADIUS;
     (dir * a.cos() + tangent(heading, dir) * a.sin()).normalize()
 }
+// Explicit local capability exchange for the development entry. Never write
+// tokens to stdout, HUD, repo, or a guessed/public location. On Windows use
+// a private directory under the current user's home (inherited ACL); on Unix
+// the created file also has owner-only mode. Creation cannot overwrite.
+fn private_join_path(path: &Path) -> Result<PathBuf,String> {
+    if !path.is_absolute() { return Err("private join file requires an absolute user-home path".into()); }
+    let home=std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .ok_or("cannot locate current user home for private join file")?;
+    let home=std::fs::canonicalize(home).map_err(|_|"private join home unavailable")?;
+    let parent=std::fs::canonicalize(path.parent().ok_or("invalid private join file parent")?)
+        .map_err(|_|"private join file parent must already exist")?;
+    if !parent.starts_with(&home) { return Err("private join file must remain inside current user home".into()); }
+    let name=path.file_name().and_then(|n|n.to_str()).filter(|n|!n.contains(':'))
+        .ok_or("invalid private join file name")?;
+    Ok(parent.join(name))
+}
+fn write_private_join_ticket(path:&Path,ticket:preview_coop::JoinTicket) -> Result<(),String> {
+    let path=private_join_path(path)?;
+    let mut options=std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+    let mut file=options.open(path).map_err(|_|"private join file could not be created without overwrite")?;
+    let body=format!("FOREST_SESSION_JOIN_V1\n{}\n{}\n{}\n{}\n{}\n",ticket.scope().label(),ticket.address,
+        ticket.world.epoch,ticket.world.profile,ticket.token_hex());
+    file.write_all(body.as_bytes()).and_then(|_|file.sync_all()).map_err(|_|"private join file write failed".into())
+}
+fn read_private_join_ticket(path:&Path, scope:preview_coop::TransportScope) -> Result<preview_coop::JoinTicket,String> {
+    let path=private_join_path(path)?;
+    // Reject a substituted symlink/reparse target (including one in another
+    // home). No automatic file discovery, and never echo any file contents.
+    let resolved=std::fs::canonicalize(&path).map_err(|_|"private join file unavailable")?;
+    if resolved!=path { return Err("private join file must not be a redirected path".into()); }
+    let mut contents=String::new();
+    let file=std::fs::File::open(&resolved).map_err(|_|"private join file unavailable")?;
+    if !file.metadata().map_err(|_|"private join file metadata unavailable")?.is_file() {
+        return Err("private join path must be a regular file".into());
+    }
+    file.take(513).read_to_string(&mut contents).map_err(|_|"invalid private join file")?;
+    if contents.len()>512 { return Err("private join file exceeds size limit".into()); }
+    let lines=contents.lines().collect::<Vec<_>>();
+    if lines.len()!=6 || lines[0]!="FOREST_SESSION_JOIN_V1" || lines[1]!=scope.label() {
+        return Err("private join file version or explicitly selected scope mismatch".into());
+    }
+    let address=lines[2].parse().map_err(|_|"invalid private join address")?;
+    let epoch=lines[3].parse().map_err(|_|"invalid private join epoch")?;
+    let profile=lines[4].parse().map_err(|_|"invalid private join profile")?;
+    preview_coop::JoinTicket::from_hex_scoped(address,replica::WorldIdentity{epoch,profile},lines[5],scope)
+}
+
 // Own one scene-aware session plus presentation-only state. No writable
 // frost/economy/object marks are copied out of the bridge.
 #[derive(Resource)]
@@ -543,31 +593,63 @@ impl NativeSessionPlay {
         if resume.is_none() && min_seq != 0 {
             return Err("minimum sequence requires explicit session resume".into());
         }
+        let scope = match std::env::var_os("FOREST_SESSION_NETWORK_SCOPE") {
+            Some(value) => preview_coop::TransportScope::from_label(value.to_str().ok_or("invalid network scope text")?)?,
+            None => preview_coop::TransportScope::LocalOnly,
+        };
+        let ticket_out=std::env::var_os("FOREST_SESSION_TICKET_OUT").map(PathBuf::from);
+        let ticket_in=std::env::var_os("FOREST_SESSION_TICKET_IN").map(PathBuf::from);
+        if (role!=SessionRole::Host && ticket_out.is_some()) || (role!=SessionRole::Guest && ticket_in.is_some()) {
+            return Err("ticket output requires host; ticket input requires guest".into());
+        }
+        if role==SessionRole::Solo && scope!=preview_coop::TransportScope::LocalOnly {
+            return Err("trusted-lan scope requires an explicit network session".into());
+        }
+        if let Some(path)=&ticket_out {
+            let path=private_join_path(path)?;
+            if path.exists() { return Err("private join output already exists; choose a fresh path".into()); }
+        }
         let (controls, mut bridge) = match role {
             SessionRole::Solo => match resume {
                 Some(path) => GlobalSessionControls::resume_solo(&context, &path, min_seq)?,
                 None => GlobalSessionControls::fresh_solo(&context)?,
             },
             SessionRole::Host => {
-                let address: SocketAddrV4 = std::env::var("FOREST_SESSION_ADDR")
-                    .unwrap_or_else(|_| "127.0.0.1:0".into()).parse().map_err(|_| "invalid session bind address")?;
+                let address = match std::env::var_os("FOREST_SESSION_ADDR") {
+                    Some(value)=>value.to_str().ok_or("invalid session bind address")?.to_owned(),
+                    None if scope==preview_coop::TransportScope::LocalOnly=>"127.0.0.1:0".into(),
+                    None=>return Err("trusted-lan host needs explicit FOREST_SESSION_ADDR IPv4 interface".into()),
+                };
+                let address:SocketAddrV4=address.parse().map_err(|_|"invalid session bind address")?;
+                scope.validate_bind(address)?;
                 match resume {
-                    Some(path) => GlobalSessionControls::resume_host(&context, &path, address, None, min_seq)?,
-                    None => GlobalSessionControls::fresh_host(&context, address)?,
+                    Some(path) => GlobalSessionControls::resume_host_scoped(&context, &path, address, None, min_seq, scope)?,
+                    None => GlobalSessionControls::fresh_host_scoped(&context, address, scope)?,
                 }
             }
             SessionRole::Guest => {
                 if resume.is_some() { return Err("guest cannot restore a local checkpoint".into()); }
-                let value = |key| std::env::var(key).map_err(|_| format!("missing private guest setup {key}"));
-                let address = value("FOREST_SESSION_JOIN_ADDR")?.parse().map_err(|_| "invalid private join address")?;
-                let epoch = value("FOREST_SESSION_JOIN_EPOCH")?.parse().map_err(|_| "invalid private join epoch")?;
-                let profile = value("FOREST_SESSION_JOIN_PROFILE")?.parse().map_err(|_| "invalid private join profile")?;
-                // The private token is never printed or displayed in a HUD.
-                let token = value("FOREST_SESSION_JOIN_TOKEN")?;
-                let ticket = preview_coop::JoinTicket::from_hex(address, replica::WorldIdentity { epoch, profile }, &token)?;
+                let ticket = if let Some(path)=ticket_in {
+                    if ["FOREST_SESSION_JOIN_ADDR","FOREST_SESSION_JOIN_EPOCH","FOREST_SESSION_JOIN_PROFILE","FOREST_SESSION_JOIN_TOKEN"]
+                        .iter().any(|key|std::env::var_os(key).is_some()) {
+                        return Err("choose private ticket file OR explicit join fields".into());
+                    }
+                    read_private_join_ticket(&path,scope)?
+                } else {
+                    let value = |key| std::env::var(key).map_err(|_| format!("missing private guest setup {key}"));
+                    let address = value("FOREST_SESSION_JOIN_ADDR")?.parse().map_err(|_| "invalid private join address")?;
+                    let epoch = value("FOREST_SESSION_JOIN_EPOCH")?.parse().map_err(|_| "invalid private join epoch")?;
+                    let profile = value("FOREST_SESSION_JOIN_PROFILE")?.parse().map_err(|_| "invalid private join profile")?;
+                    // The private token is never printed or displayed in a HUD.
+                    let token = value("FOREST_SESSION_JOIN_TOKEN")?;
+                    preview_coop::JoinTicket::from_hex_scoped(address, replica::WorldIdentity { epoch, profile }, &token,scope)?
+                };
                 GlobalSessionControls::join_guest(&context, ticket)?
             }
         };
+        if let Some(path)=ticket_out {
+            write_private_join_ticket(&path,controls.private_join_ticket(&bridge)?)?;
+        }
         if role == SessionRole::Guest {
             bridge.enable_guest_object_replication(Arc::clone(terrain), Arc::clone(layout))?;
         }

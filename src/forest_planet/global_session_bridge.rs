@@ -32,7 +32,7 @@ use crate::{
     global_story_adapter::GlobalStoryAdapter,
     layout::ForestLayout,
     preview_aim::AimRay,
-    preview_coop::{AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket},
+    preview_coop::{AcceptedObjectPulse, GuestEvent, HostEvent, JoinTicket, TransportScope},
     preview_economy::{ForestEconomy, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
@@ -537,17 +537,22 @@ impl GlobalSessionBridge {
         ))
     }
     pub fn fresh_host(start: &SessionStart<'_>, address: SocketAddrV4) -> Result<Self, String> {
+        Self::fresh_host_scoped(start,address,TransportScope::LocalOnly)
+    }
+    pub fn fresh_host_scoped(start: &SessionStart<'_>, address: SocketAddrV4, scope: TransportScope) -> Result<Self, String> {
+        scope.validate_bind(address)?;
         let runtime = start.runtime()?;
         let (frost, economy, story) = start.empty_authority()?;
         let world =
             GlobalCoopWorld::fresh_with_story(start.profile, &economy, start.story_settings)?;
-        let host = GlobalCoopHost::bind_fresh(
+        let host = GlobalCoopHost::bind_fresh_scoped(
             address,
             world,
             start.profile,
             start.terrain,
             frost,
             economy,
+            scope,
         )?;
         Ok(Self::new(
             start,
@@ -609,6 +614,13 @@ impl GlobalSessionBridge {
         expected_world: Option<WorldIdentity>,
         minimum_source_sequence: u64,
     ) -> Result<Self, String> {
+        Self::resume_host_scoped(start,path,address,expected_world,minimum_source_sequence,TransportScope::LocalOnly)
+    }
+    pub fn resume_host_scoped(
+        start: &SessionStart<'_>, path: &Path, address: SocketAddrV4,
+        expected_world: Option<WorldIdentity>, minimum_source_sequence: u64, scope: TransportScope,
+    ) -> Result<Self,String> {
+        scope.validate_bind(address)?;
         let runtime = start.runtime()?;
         let loaded = global_checkpoint::load_global_checkpoint(
             path,
@@ -627,13 +639,14 @@ impl GlobalSessionBridge {
             start.story_settings,
             network,
         )?;
-        let host = GlobalCoopHost::restore_checkpoint(
+        let host = GlobalCoopHost::restore_checkpoint_scoped(
             address,
             world,
             start.profile,
             start.terrain,
             host,
             loaded.economy,
+            scope,
         )?;
         Ok(Self::new(
             start,

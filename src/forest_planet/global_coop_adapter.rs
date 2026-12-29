@@ -1,5 +1,5 @@
-//! E249 spherical-only adapter to the existing authoritative Forest loopback
-//! transport. Exactly one host FrostHost and one host ForestEconomy own thaw,
+//! E249 spherical-only adapter to the authoritative scoped Forest transport.
+//! LocalOnly remains default; TrustedLan is an explicit caller choice. Exactly one host FrostHost and one host ForestEconomy own thaw,
 //! receipts and purchases. The guest sees only its existing FrostGuest replica.
 //! No legacy game, no extra terrain state or predicted guest payout.
 //!
@@ -19,7 +19,7 @@ use crate::{
     preview_coop::{
         AcceptedObjectPulse, GUEST_PEER, GuestEvent, HOST_PEER, HeatRouteKind, HostAction,
         HostEvent, JoinTicket, PeerAim, PreviewCoopGuest, PreviewCoopHost, RoutedHostHeat,
-        RoutedPeerAim, fresh_world,
+        RoutedPeerAim, TransportScope, fresh_world,
     },
     preview_economy::{ForestEconomy, ForestTool},
     preview_story::StorySettings,
@@ -755,6 +755,13 @@ impl GlobalCoopHost {
         frost: FrostSurface,
         economy: ForestEconomy,
     ) -> Result<Self, String> {
+        Self::bind_fresh_scoped(address, world, profile, terrain, frost, economy, TransportScope::LocalOnly)
+    }
+    pub fn bind_fresh_scoped(
+        address: SocketAddrV4, world: GlobalCoopWorld, profile: &GlobalSaveProfile,
+        terrain: &ForestTerrain, frost: FrostSurface, economy: ForestEconomy, scope: TransportScope,
+    ) -> Result<Self,String> {
+        scope.validate_bind(address)?;
         world.profile_ok(profile, &economy)?;
         if !world.terrain_ok(terrain)
             || !world.surface_ok(&frost)
@@ -763,7 +770,7 @@ impl GlobalCoopHost {
         {
             return Err("fresh global coop needs exact unplayed canonical globe authority".into());
         }
-        let network = PreviewCoopHost::bind(address, world.network, frost, &economy)?;
+        let network = PreviewCoopHost::bind_scoped(address, world.network, frost, &economy, scope)?;
         Ok(Self {
             world,
             network,
@@ -779,6 +786,13 @@ impl GlobalCoopHost {
         host: FrostHost,
         economy: ForestEconomy,
     ) -> Result<Self, String> {
+        Self::restore_checkpoint_scoped(address, world, profile, terrain, host, economy, TransportScope::LocalOnly)
+    }
+    pub fn restore_checkpoint_scoped(
+        address: SocketAddrV4, world: GlobalCoopWorld, profile: &GlobalSaveProfile,
+        terrain: &ForestTerrain, host: FrostHost, economy: ForestEconomy, scope: TransportScope,
+    ) -> Result<Self,String> {
+        scope.validate_bind(address)?;
         world.profile_ok(profile, &economy)?;
         let snapshot = host.snapshot();
         if world.story_settings.is_none()
@@ -794,7 +808,7 @@ impl GlobalCoopHost {
         {
             return Err("checkpoint globe coop frost/paid area mismatch".into());
         }
-        let network = PreviewCoopHost::restore(address, snapshot, &economy)?;
+        let network = PreviewCoopHost::restore_scoped(address, snapshot, &economy, scope)?;
         Ok(Self {
             world,
             network,

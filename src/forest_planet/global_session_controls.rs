@@ -15,7 +15,7 @@ use crate::{
         SessionHeatTarget, SessionTick, standing_scene_eye_height,
     },
     layout::ForestLayout,
-    preview_coop::{GuestEvent, JoinTicket},
+    preview_coop::{GuestEvent, JoinTicket, TransportScope},
     preview_economy::{ForestEconomy, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_streaming_mesh::LocalFrame,
@@ -196,7 +196,12 @@ impl GlobalSessionControls {
         start: &SessionStart<'_>,
         address: SocketAddrV4,
     ) -> Result<(Self, GlobalSessionBridge), String> {
-        Self::pair(start, GlobalSessionBridge::fresh_host(start, address)?)
+        Self::fresh_host_scoped(start,address,TransportScope::LocalOnly)
+    }
+    pub fn fresh_host_scoped(
+        start:&SessionStart<'_>, address:SocketAddrV4, scope:TransportScope,
+    ) -> Result<(Self,GlobalSessionBridge),String> {
+        Self::pair(start,GlobalSessionBridge::fresh_host_scoped(start,address,scope)?)
     }
     pub fn join_guest(
         start: &SessionStart<'_>,
@@ -224,15 +229,15 @@ impl GlobalSessionControls {
         expected_world: Option<WorldIdentity>,
         minimum_sequence: u64,
     ) -> Result<(Self, GlobalSessionBridge), String> {
+        Self::resume_host_scoped(start,path,address,expected_world,minimum_sequence,TransportScope::LocalOnly)
+    }
+    pub fn resume_host_scoped(
+        start:&SessionStart<'_>, path:&Path, address:SocketAddrV4,
+        expected_world:Option<WorldIdentity>, minimum_sequence:u64, scope:TransportScope,
+    ) -> Result<(Self,GlobalSessionBridge),String> {
         Self::pair(
             start,
-            GlobalSessionBridge::resume_host(
-                start,
-                path,
-                address,
-                expected_world,
-                minimum_sequence,
-            )?,
+            GlobalSessionBridge::resume_host_scoped(start,path,address,expected_world,minimum_sequence,scope)?,
         )
     }
     fn matches(&self, bridge: &GlobalSessionBridge) -> Result<(), String> {

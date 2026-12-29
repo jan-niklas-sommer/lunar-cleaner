@@ -68,3 +68,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E268:** Versorgung/Roboter-Job-Quellmodule mit Litern, kWh und m2, owner-gebundenen Einmalbelegen und statisch korrigierten Fremd-/Replay-Guards. CPU-Fixture geschrieben, nicht ausgefuehrt. Block A/B/D: echte Session-Registrierung, gemeinsame Wallet/Job-/Save-/Rejoin-Transaktionen, reale Route/Service und UI/Audio. Siehe E268.md.
 
 **29.12. E269:** Wald-m2-Forecast/Regressionsquelle geschrieben, nur Python-AST gelesen, keine Simulation/Testausfuehrung. Block A: test_forest_m2.py und geplante 1000 Seeds anhand E269.md; spaeter echte Einzel-/Duo-Receiptkalibrierung, Forschungs-/Flotten-/Helferpfade in produktiver Welt. Nicht als Spielabnahme ausgeben.
+
+**29.12. E249 LAN:** quellseitige explizite private IPv4-Option, LocalOnly bleibt Default. Auth-Token-Logging auf Thread-Trace-Pfad korrigiert, keine Verbindung gestartet. Block A/D: adress-/Scope-Negativregressionen, tatsaechlicher Trace ohne Capability, private ACL, zwei reale Rechner im vertrauenswuerdigen privaten Netz (kein oeffentliches Internet). Siehe E249-lan.md.

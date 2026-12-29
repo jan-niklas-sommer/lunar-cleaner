@@ -1,6 +1,7 @@
-//! E249 local-only Forest preview session backend. Reuses the versioned Forest
-//! wire codec/replica; does not open or modify legacy transport, user saves,
-//! tunnels or external services. Native systems must supply *trusted* host-side
+//! E249 Forest preview session backend, local-only by default with an explicit
+//! trusted private-LAN scope. Reuses the versioned Forest wire codec/replica;
+//! no legacy transport, tunnel, Internet-safe encryption or external service.
+//! Native systems must supply *trusted* host-side
 //! visible contact/pose/equipment. Guest requests never set those.
 use super::{
     preview_economy::{ForestEconomy, HeatPulse},
@@ -19,7 +20,7 @@ use super::{
 use bevy::{math::DVec3, prelude::Resource};
 use std::{
     fmt, io,
-    net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream},
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpListener, TcpStream},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -65,21 +66,72 @@ fn error(e: impl fmt::Display) -> String {
 fn replica_error(e: ReplicaError) -> String {
     format!("Forest replica: {e:?}")
 }
-fn loopback(addr: SocketAddrV4) -> Result<(), String> {
-    if *addr.ip() != Ipv4Addr::LOCALHOST {
-        Err("Forest preview accepts only explicit 127.0.0.1 endpoints".into())
-    } else {
+/// Transport availability policy, NEVER an authentication or encryption flag.
+/// TrustedLan uses plain WebSockets only on explicitly selected RFC1918 IPv4
+/// interfaces. The operator must trust that LAN and exchange tokens privately.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TransportScope {
+    #[default]
+    LocalOnly,
+    TrustedLan,
+}
+impl TransportScope {
+    pub fn from_label(value: &str) -> Result<Self, String> {
+        match value {
+            "local" => Ok(Self::LocalOnly),
+            "trusted-lan" => Ok(Self::TrustedLan),
+            _ => Err("Forest network scope must be local or trusted-lan".into()),
+        }
+    }
+    pub fn label(self) -> &'static str {
+        match self { Self::LocalOnly => "local", Self::TrustedLan => "trusted-lan" }
+    }
+    fn private_v4(ip: Ipv4Addr) -> bool {
+        let [a,b,_,_] = ip.octets();
+        a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
+    }
+    pub fn validate_bind(self, address: SocketAddrV4) -> Result<(), String> {
+        match self {
+            Self::LocalOnly if *address.ip()==Ipv4Addr::LOCALHOST => Ok(()),
+            Self::TrustedLan if Self::private_v4(*address.ip()) => Ok(()),
+            Self::LocalOnly => Err("Forest preview accepts only explicit 127.0.0.1 endpoints".into()),
+            Self::TrustedLan => Err("Trusted LAN requires an explicit RFC1918 IPv4 interface".into()),
+        }
+    }
+    pub fn validate_join(self, address: SocketAddrV4) -> Result<(), String> {
+        self.validate_bind(address)?;
+        if address.port()==0 { return Err("Forest join endpoint needs an actual port".into()); }
+        Ok(())
+    }
+    fn peer_allowed(self, address: SocketAddr) -> bool {
+        match address {
+            SocketAddr::V4(a) => match self {
+                Self::LocalOnly => a.ip().is_loopback(),
+                Self::TrustedLan => Self::private_v4(*a.ip()),
+            },
+            SocketAddr::V6(_) => false,
+        }
+    }
+    fn validate_socket(self, stream: &TcpStream, endpoint: SocketAddrV4, host: bool) -> Result<(), String> {
+        self.validate_join(endpoint)?;
+        let local=stream.local_addr().map_err(error)?;
+        let peer=stream.peer_addr().map_err(error)?;
+        let (actual,other)=if host {(local,peer)} else {(peer,local)};
+        if actual != SocketAddr::V4(endpoint) || !self.peer_allowed(other) {
+            return Err("Forest connected socket outside explicit transport scope".into());
+        }
         Ok(())
     }
 }
 
-/// Private capability from the explicitly started local host. Do not log or
-/// put the token into public game UI/chat logs. It authenticates the local
-/// preview connection, not external network security or a real relay.
+/// Private capability from the explicitly started host. Do not log or put
+/// the token into public game UI/chat logs. Plain trusted-LAN transport does
+/// not protect a bearer token against network observers.
 #[derive(Clone, Copy)]
 pub struct JoinTicket {
     pub address: SocketAddrV4,
     pub world: WorldIdentity,
+    scope: TransportScope,
     token: [u8; 16],
 }
 impl fmt::Debug for JoinTicket {
@@ -87,6 +139,7 @@ impl fmt::Debug for JoinTicket {
         f.debug_struct("JoinTicket")
             .field("address", &self.address)
             .field("world", &self.world)
+            .field("scope", &self.scope)
             .field("token", &"<private>")
             .finish()
     }
@@ -97,10 +150,12 @@ impl JoinTicket {
         world: WorldIdentity,
         hex: &str,
     ) -> Result<Self, String> {
-        loopback(address)?;
-        if address.port() == 0 {
-            return Err("Forest join endpoint needs an actual port".into());
-        }
+        Self::from_hex_scoped(address, world, hex, TransportScope::LocalOnly)
+    }
+    pub fn from_hex_scoped(
+        address: SocketAddrV4, world: WorldIdentity, hex: &str, scope: TransportScope,
+    ) -> Result<Self, String> {
+        scope.validate_join(address)?;
         SessionBinding::new(world, GUEST_PEER, 1).map_err(error)?;
         if hex.len() != 32 || !hex.as_bytes().iter().all(u8::is_ascii_hexdigit) {
             return Err("invalid private Forest join token".into());
@@ -113,9 +168,11 @@ impl JoinTicket {
         Ok(Self {
             address,
             world,
+            scope,
             token,
         })
     }
+    pub fn scope(self) -> TransportScope { self.scope }
     pub fn token_hex(self) -> String {
         self.token.iter().map(|b| format!("{b:02x}")).collect()
     }
@@ -310,21 +367,23 @@ fn ws_config(max_recv: usize) -> WebSocketConfig {
         .max_write_buffer_size(transport::MAX_FOREST_WIRE_BYTES + (1 << 20))
 }
 fn server_handshake(stream: TcpStream, ticket: JoinTicket) -> Result<WebSocket<TcpStream>, String> {
+    ticket.scope.validate_socket(&stream, ticket.address, true)?;
     configure_stream(&stream, HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)?;
     let mut ws =
         tungstenite::accept_with_config(stream, Some(ws_config(transport::MAX_GUEST_WIRE_BYTES)))
             .map_err(error)?;
     match ws.read().map_err(error)? {
         Message::Binary(bytes) if ticket.matches(&bytes) => {}
-        _ => return Err("Forest preview local capability/world rejected".into()),
+        _ => return Err("Forest preview capability/world rejected".into()),
     }
     configure_stream(ws.get_mut(), IO_TICK, WRITE_TIMEOUT)?;
     Ok(ws)
 }
 fn client_handshake(ticket: JoinTicket) -> Result<WebSocket<TcpStream>, String> {
-    loopback(ticket.address)?;
-    let server = std::net::SocketAddr::V4(ticket.address);
+    ticket.scope.validate_join(ticket.address)?;
+    let server = SocketAddr::V4(ticket.address);
     let stream = TcpStream::connect_timeout(&server, HANDSHAKE_TIMEOUT).map_err(error)?;
+    ticket.scope.validate_socket(&stream, ticket.address, false)?;
     configure_stream(&stream, HANDSHAKE_TIMEOUT, HANDSHAKE_TIMEOUT)?;
     let (mut ws, _) = tungstenite::client::client_with_config(
         format!("ws://{server}/"),
@@ -409,30 +468,42 @@ fn connection_loop(
 fn spawn_host_socket(
     address: SocketAddrV4,
     world: WorldIdentity,
+    scope: TransportScope,
 ) -> Result<(Link, JoinTicket), String> {
-    loopback(address)?;
+    scope.validate_bind(address)?;
     SessionBinding::new(world, GUEST_PEER, 1).map_err(error)?;
     let listener = TcpListener::bind(address).map_err(error)?;
     listener.set_nonblocking(true).map_err(error)?;
     let std::net::SocketAddr::V4(actual) = listener.local_addr().map_err(error)? else {
         return Err("unexpected Forest bind address".into());
     };
+    scope.validate_join(actual)?;
+    if actual.ip()!=address.ip() || (address.port()!=0 && actual.port()!=address.port()) {
+        return Err("Forest listener did not bind the exact specified interface".into());
+    }
     let mut token = [0; 16];
     getrandom::fill(&mut token).map_err(error)?;
     let ticket = JoinTicket {
         address: actual,
         world,
+        scope,
         token,
     };
     let (link, worker) = link_pair();
     thread::Builder::new()
-        .name("forest-preview-host-local".into())
+        .name("forest-preview-host-scoped".into())
         .spawn(move || {
+            // Tungstenite trace logs include full binary frames, including the
+            // private auth capability. Bevy's log bridge follows this worker's
+            // thread-local tracing dispatcher; keep game-wide logging intact.
+            let _private_transport_logs = bevy::log::tracing::subscriber::set_default(
+                bevy::log::tracing::subscriber::NoSubscriber::new(),
+            );
             let mut generation = 0u64;
             while !worker.stopped() {
                 match listener.accept() {
                     Ok((stream, peer)) => {
-                        if !peer.ip().is_loopback() {
+                        if !scope.peer_allowed(peer) {
                             continue;
                         }
                         let ws = match server_handshake(stream, ticket) {
@@ -471,23 +542,27 @@ fn spawn_host_socket(
     Ok((link, ticket))
 }
 fn spawn_guest_socket(ticket: JoinTicket) -> Result<Link, String> {
-    loopback(ticket.address)?;
-    if ticket.address.port() == 0 {
-        return Err("Forest guest needs actual loopback port".into());
-    }
+    ticket.scope.validate_join(ticket.address)?;
     SessionBinding::new(ticket.world, GUEST_PEER, 1).map_err(error)?;
     let (link, worker) = link_pair();
     thread::Builder::new()
-        .name("forest-preview-guest-local".into())
-        .spawn(move || match client_handshake(ticket) {
-            Ok(ws) => {
-                if worker.event(NetEvent::Connected(1)).is_ok() {
-                    let reason = connection_loop(&worker, 1, ws, transport::MAX_FOREST_WIRE_BYTES);
-                    let _ = worker.event(NetEvent::Closed(1, reason));
+        .name("forest-preview-guest-scoped".into())
+        .spawn(move || {
+            // Install before any handshake, retained through the final frame.
+            // Explicit NetEvent diagnostics still reach the main thread.
+            let _private_transport_logs = bevy::log::tracing::subscriber::set_default(
+                bevy::log::tracing::subscriber::NoSubscriber::new(),
+            );
+            match client_handshake(ticket) {
+                Ok(ws) => {
+                    if worker.event(NetEvent::Connected(1)).is_ok() {
+                        let reason = connection_loop(&worker, 1, ws, transport::MAX_FOREST_WIRE_BYTES);
+                        let _ = worker.event(NetEvent::Closed(1, reason));
+                    }
                 }
-            }
-            Err(e) => {
-                let _ = worker.event(NetEvent::Fault(format!("Forest local join failed: {e}")));
+                Err(e) => {
+                    let _ = worker.event(NetEvent::Fault(format!("Forest scoped join failed: {e}")));
+                }
             }
         })
         .map_err(error)?;
@@ -853,11 +928,18 @@ impl PreviewCoopHost {
         surface: FrostSurface,
         economy: &ForestEconomy,
     ) -> Result<Self, String> {
+        Self::bind_scoped(address, world, surface, economy, TransportScope::LocalOnly)
+    }
+    pub fn bind_scoped(
+        address: SocketAddrV4, world: WorldIdentity, surface: FrostSurface,
+        economy: &ForestEconomy, scope: TransportScope,
+    ) -> Result<Self, String> {
+        scope.validate_bind(address)?;
         let mut replica = FrostHost::new(world, surface).map_err(replica_error)?;
         replica
             .authorize_session(HOST_PEER, 1)
             .map_err(replica_error)?;
-        Self::start(address, world, replica, 1, 0, economy, false)
+        Self::start(address, world, replica, 1, 0, economy, false, scope)
     }
     /// Restore the persisted replica frontier from the *same* authority save
     /// as the already-restored economy. Never combine with an older wallet.
@@ -867,6 +949,12 @@ impl PreviewCoopHost {
         snapshot: ReplicaSnapshot,
         economy: &ForestEconomy,
     ) -> Result<Self, String> {
+        Self::restore_scoped(address, snapshot, economy, TransportScope::LocalOnly)
+    }
+    pub fn restore_scoped(
+        address: SocketAddrV4, snapshot: ReplicaSnapshot, economy: &ForestEconomy, scope: TransportScope,
+    ) -> Result<Self, String> {
+        scope.validate_bind(address)?;
         let world = snapshot.world;
         let local_session =
             snapshot
@@ -895,6 +983,7 @@ impl PreviewCoopHost {
             last_guest_session,
             economy,
             true,
+            scope,
         )
     }
     /// Capture both durable records from one immutable host tick. The caller
@@ -965,11 +1054,12 @@ impl PreviewCoopHost {
         last_guest_session: u64,
         economy: &ForestEconomy,
         restored: bool,
+        scope: TransportScope,
     ) -> Result<Self, String> {
         if !area_matches(replica.area_m2(), economy.area()) {
             return Err("Forest host wallet is not the matching paid authority ledger".into());
         }
-        let (link, ticket) = spawn_host_socket(address, world)?;
+        let (link, ticket) = spawn_host_socket(address, world, scope)?;
         // Restore/restart cannot reset a pending cooldown early. Use maximum
         // actual owned configured tool period, no hardcoded heat interval.
         let ready = if restored {
@@ -1665,6 +1755,9 @@ impl PreviewCoopGuest {
         if ticket.world != self.ticket.world {
             return Err("Forest reconnect must keep exact world epoch/profile; create a new guest for another world".into());
         }
+        if ticket.scope()!=self.ticket.scope() {
+            return Err("Forest reconnect cannot silently change network scope".into());
+        }
         let link = spawn_guest_socket(ticket)?;
         self.link.stop.store(true, Ordering::Release);
         self.link = link;
@@ -1997,6 +2090,34 @@ impl PreviewCoopGuest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn explicit_transport_scope_and_private_ticket_are_fail_closed() {
+        use super::{JoinTicket,TransportScope,WorldIdentity};
+        use std::net::SocketAddrV4;
+        let local = TransportScope::LocalOnly;
+        let lan = TransportScope::TrustedLan;
+        let addr = |s: &str| s.parse::<SocketAddrV4>().unwrap();
+        let world = WorldIdentity { epoch: 1, profile: 2 };
+        let token = "0123456789abcdef0123456789abcdef";
+        assert_eq!(TransportScope::default(),local);
+        assert!(local.validate_bind(addr("127.0.0.1:0")).is_ok());
+        assert!(local.validate_join(addr("127.0.0.1:0")).is_err());
+        for s in ["10.1.2.3:0","172.16.0.1:9","172.31.255.1:9","192.168.1.4:9"] {
+            assert!(lan.validate_bind(addr(s)).is_ok());
+            assert!(local.validate_bind(addr(s)).is_err());
+        }
+        for s in ["0.0.0.0:0","127.0.0.1:9","8.8.8.8:9","100.64.1.2:9","169.254.1.2:9","172.32.0.1:9","224.1.2.3:9","255.255.255.255:9"] {
+            assert!(lan.validate_bind(addr(s)).is_err());
+        }
+        assert!(lan.validate_join(addr("192.168.1.4:0")).is_err());
+        assert!(JoinTicket::from_hex(addr("192.168.1.4:9"),world,token).is_err());
+        let ticket=JoinTicket::from_hex_scoped(addr("192.168.1.4:9"),world,token,lan).unwrap();
+        assert_eq!(ticket.scope(),lan);
+        assert!(ticket.matches(&ticket.auth()));
+        assert!(!format!("{ticket:?}").contains(token));
+        assert!(!lan.peer_allowed("[::1]:9".parse().unwrap()));
+        assert!(!lan.peer_allowed("100.64.1.2:9".parse().unwrap()));
+    }
     use super::super::thaw::FINE_FACE_RESOLUTION;
     use super::*;
     use std::{
