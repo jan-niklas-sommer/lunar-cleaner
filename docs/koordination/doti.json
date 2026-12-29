@@ -1835,17 +1835,6 @@
       "updated": "2026-12-29T15:09:44+00:00"
     },
     {
-      "task": "E253-ORIGINAL-THERMAL-GLOW",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_thermal_glow.rs",
-        "docs/abnahme/E253-thermal-glow.md"
-      ],
-      "note": "Original actual thermal glow material source isolated; getter and central install after scoped handover",
-      "updated": "2026-12-29T15:09:45+00:00"
-    },
-    {
       "task": "E266-V9-NATIVE-BOOK",
       "slot": 1,
       "state": "working",
@@ -1870,6 +1859,18 @@
       ],
       "note": "Actual confirmed shallow submerged heat receipt only, bounded local radial water ring material, existing water clipped surfaces; no false shore splash",
       "updated": "2026-12-29T15:12:37+00:00"
+    },
+    {
+      "task": "E253-ORIGINAL-THERMAL-GLOW",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_thermal_glow.rs",
+        "src/forest_planet/tool_vfx/mount.rs",
+        "docs/abnahme/E253-thermal-glow.md"
+      ],
+      "note": "Exact original mounted root getter and local owner-confirmed emission; new module and docs only, no central V9 edits",
+      "updated": "2026-12-29T15:13:13+00:00"
     }
   ],
   "acks": [
@@ -1931,5 +1932,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:12:38+00:00"
+  "reported_at": "2026-12-29T15:13:13+00:00"
 }
