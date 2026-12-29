@@ -1223,6 +1223,14 @@
       "text": "New exact source 1cde907e / c88c7541: actual distinct compact Extended all14 configured network Host typed owner+role checkpoint, native selector still being wired; exact Combined Solo candidate package 0481b81e; E263 original Guest FX bae270b0 and V13 Host held tool/true clock 1cde907e/a8e0f5f0 (V13 FX in progress); E252 night+terrain fog 90a47e06/5eccc737 now codefertig, E251 material already codefertig. Include source in next grouped compile as appropriate, no duplicate Jan CPU/GPU, no native PASS.",
       "commit": "602bb0d9",
       "at": "2026-12-29T17:27:12+00:00"
+    },
+    {
+      "id": "doti-60da116aa7ec",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Actual exact fifth CompactExtendedNetwork package source fe333747. Existing Build-ForestCandidate.ps1 -CandidateProfile CompactExtendedNetwork (see docs/E271-candidate-assets.md) includes actual a2ce0be4 selected compact Extended Solo/Host/Gast, V10+V11/V13+V6, bde7f52f actual remote FX both sides, original non-HD fieldbook+weather (no HD tree pins), private role-specific slots. Local default; explicit trusted LAN only as documented. For your next actual compiler/native proof pin this or later coherent source and stage original assets, no Jan machine runs. E275 now codefertig 667cdd62; actual long Duo/earned economy remains E250.",
+      "commit": "fe333747",
+      "at": "2026-12-29T17:35:28+00:00"
     }
   ],
   "claims": [
@@ -1944,19 +1952,6 @@
       "updated": "2026-12-29T17:30:32+00:00"
     },
     {
-      "task": "E271-COMPACT-EXTENDED-NETWORK-PACKAGE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact distinct fifth non-HD CompactExtendedNetwork real role profiles, existing original fieldbook asset and notice inventory, sealed private slots and explicit trusted-LAN only options; no actual build or default switch",
-      "updated": "2026-12-29T17:30:54+00:00"
-    },
-    {
       "task": "E263-LOCAL-CONTACT-PRESENTATION",
       "slot": 2,
       "state": "working",
@@ -1968,6 +1963,17 @@
       ],
       "note": "Exact existing current Host-local direct router outcome and actual Guest exposed-ground neutral presentation, no new query, wire, debit or fake dry; actual object changed proof tied to existing selection",
       "updated": "2026-12-29T17:33:32+00:00"
+    },
+    {
+      "task": "E256-SEALED-VISUAL-CANDIDATE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Explicit fixed reviewed effect flag allowlist for existing native graphic setting, starts Balanced; no arbitrary inherited env, no default switch or change to profile and role",
+      "updated": "2026-12-29T17:35:27+00:00"
     }
   ],
   "acks": [
@@ -2029,5 +2035,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:33:32+00:00"
+  "reported_at": "2026-12-29T17:35:29+00:00"
 }
