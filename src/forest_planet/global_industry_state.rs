@@ -372,6 +372,41 @@ impl IndustryState {
         Ok(())
     }
 
+    /// Capture checks actual immutable discovered sites, authored placements,
+    /// exact connected anchors and robot poses through the live FrostSurface
+    /// witness selected by the outer authority. No trust in render residue.
+    pub(crate) fn validate_checkpoint_geometry(&self,
+        mut field:impl FnMut(GasFieldId,DVec3)->bool,
+        mut building:impl FnMut(&Building,Option<DVec3>)->bool,
+        mut robot:impl FnMut(RobotId,RobotKind,DVec3)->bool,
+        topology:impl FnOnce(&[Building])->bool,
+    )->Result<(),String>{
+        for (&id,&ground) in self.supply.revealed_fields(){
+            if !field(id,ground){return Err("actual revealed field frost/scene checkpoint witness unavailable".into());}
+        }
+        let buildings=self.supply.buildings();
+        for b in buildings.values(){
+            let link=match b.kind{
+                BuildKind::Pipeline{from}|BuildKind::Solarzelle{speicher:from}=>
+                    Some(buildings.get(&from).ok_or("checkpoint supply link missing actual upstream")?.ground),
+                _=>None,
+            };
+            if !building(b,link){return Err("actual building footprint/link frost or scene checkpoint witness unavailable".into());}
+        }
+        for r in self.robots.robots().values(){
+            if !robot(r.id,r.kind,r.ground){return Err("actual robot checkpoint pose witness unavailable".into());}
+        }
+        self.validate_checkpoint_topology(topology)
+    }
+    /// Detached restored candidates are not yet in the ECS/render scene.
+    /// Independently verify the full sorted authored placement/link set;
+    /// per-row terrain/spacing/scene checks alone cannot prove no overlap.
+    pub(crate) fn validate_checkpoint_topology(&self,witness:impl FnOnce(&[Building])->bool)->Result<(),String>{
+        let rows:Vec<_>=self.supply.buildings().values().cloned().collect();
+        if !witness(&rows){return Err("actual candidate industry topology overlap/clearance witness unavailable".into());}
+        Ok(())
+    }
+
     /// Optional outer-checkpoint payload only. No pending grant, work intent,
     /// mixed tick, foreign world or unconfirmed expense is saveable.
     pub fn capture_chunk(&self, owner: &impl IndustryAuthority) -> Result<Vec<u8>, String> {

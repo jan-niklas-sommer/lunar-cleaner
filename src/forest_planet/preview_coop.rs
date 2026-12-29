@@ -15,6 +15,7 @@ use super::{
     transport::{
         self, GuestHeatIntent, GuestMovementIntent, GuestRequest, HostHeatGrant, HostPacket,
         HostPoseSnapshot, ObjectHostPacket, ObjectWireDelta, ObjectWireSnapshot, SessionBinding,
+        FleetPoseFrame,FleetWireLimits,GuestFleetLane,HostFleetLane,
     },
 };
 use crate::global_world_time::WorldTimeSnapshot;
@@ -1019,6 +1020,10 @@ pub struct PreviewCoopHost {
     last_guest_session: u64,
     guest_movement_sequence: u64,
     pose_enabled: bool,
+    // Selected immutable extended profile and current authenticated v6 lane.
+    // v3 and v6 share the same existing bounded presentation queue slot.
+    fleet_limits:Option<FleetWireLimits>,
+    fleet_lane:Option<HostFleetLane>,
     object_enabled: bool,
     object_sent: Option<(u64, u64)>,
     world_time_enabled: bool,
@@ -1193,6 +1198,8 @@ impl PreviewCoopHost {
             last_guest_session,
             guest_movement_sequence: 0,
             pose_enabled: false,
+            fleet_limits:None,
+            fleet_lane:None,
             object_enabled: false,
             object_sent: None,
             world_time_enabled: false,
@@ -1231,6 +1238,35 @@ impl PreviewCoopHost {
     pub fn active_binding(&self) -> Option<SessionBinding> {
         self.active.map(|(_, b)| b)
     }
+    /// Internal setup only, from GlobalCoopWorld's actual frozen terms,
+    /// before the native owner polls/authenticates any connection. The old
+    /// transport remains entirely unchanged on worlds without this profile.
+    pub(crate) fn install_fleet_pose(&mut self,limits:FleetWireLimits)->Result<(),String>{
+        if limits.profile_id()!=self.ticket.world.profile||self.active.is_some()||self.fleet_limits.is_some()||self.clock_s!=0.0{
+            return Err("foreign or already active host fleet capability".into());
+        }
+        self.fleet_limits=Some(limits);Ok(())
+    }
+    pub(crate) fn fleet_pose_capability(&self)->bool{self.fleet_limits.is_some()}
+    /// With no current peer local Host may drive. A newly connected peer
+    /// temporarily blocks external vehicle work until its authenticated v6
+    /// subscription; never replace the real seat with a standing v3 pose.
+    pub(crate) fn fleet_peer_ready(&self)->bool{
+        self.fleet_limits.is_some()&&self.active.is_none_or(|(_,b)|self.fleet_lane.as_ref().is_some_and(|lane|lane.subscribed(b)))
+    }
+    pub(crate) fn publish_fleet_pose(&mut self,binding:SessionBinding,pose:FleetPoseFrame)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding{return Err("foreign fleet pose binding".into());}
+        let Some(lane)=self.fleet_lane.as_mut() else{return Err("fleet pose capability not installed".into());};
+        if !lane.subscribed(current){return Ok(false);}
+        if pose.host_tick<=self.last_pose_tick{return Err("stale fleet pose host tick".into());}
+        if self.last_pose_at.is_some_and(|t|self.clock_s-t+TIME_EPS<POSE_INTERVAL_S){return Ok(false);}
+        self.last_pose_at=Some(self.clock_s);
+        let link=&self.link;
+        let queued=lane.try_publish_packet(current,pose,self.guest_movement_sequence,|bytes|Ok(link.try_send_presentation(id,bytes)))?;
+        if queued{self.last_pose_tick=pose.host_tick;}
+        Ok(queued)
+    }
     /// Host-only authoritative presentation; guest opt-in and exact binding
     /// required. Rate/budget independent of paid frost and movement ACK lanes.
     pub fn publish_pose(
@@ -1244,7 +1280,7 @@ impl PreviewCoopHost {
         if current != binding {
             return Err("foreign pose session binding".into());
         }
-        if !self.pose_enabled {
+        if self.fleet_pose_capability() || !self.pose_enabled {
             return Ok(false);
         }
         if pose.host_tick <= self.last_pose_tick
@@ -1374,6 +1410,8 @@ impl PreviewCoopHost {
         Ok(true)
     }
     fn close_current(&mut self) {
+        self.fleet_lane=None;
+        self.pose_enabled=false;
         self.object_enabled = false;
         self.object_sent = None;
         self.world_time_enabled = false;
@@ -1695,6 +1733,7 @@ impl PreviewCoopHost {
         Ok(action)
     }
     fn connected(&mut self, id: u64) -> Result<SessionBinding, String> {
+        self.fleet_lane=None;
         if let Some((old, _)) = self.active.take() {
             self.link.close(old);
         }
@@ -1708,6 +1747,7 @@ impl PreviewCoopHost {
         self.last_guest_session = session;
         let binding = SessionBinding::new(self.ticket.world, GUEST_PEER, session).map_err(error)?;
         self.active = Some((id, binding));
+        self.fleet_lane=self.fleet_limits.clone().map(|limits|HostFleetLane::new(binding,limits)).transpose()?;
         self.guest_movement_sequence = 0;
         self.pose_enabled = false;
         self.object_enabled = false;
@@ -1736,7 +1776,16 @@ impl PreviewCoopHost {
         if id != active {
             return Ok(None);
         }
+        if transport::is_fleet_frame(bytes){
+            let lane=self.fleet_lane.as_mut().ok_or("unsolicited fleet subscribe on legacy world")?;
+            lane.accept_subscription_packet(binding,bytes)?;
+            return Ok(None);
+        }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
+        if self.fleet_pose_capability()&&!self.fleet_peer_ready()
+            &&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)) {
+            return Err("fleet world requires authenticated v6 pose subscription before controls".into());
+        }
         match *request.request() {
             GuestRequest::EnableObjectReplication => {
                 self.object_enabled = true;
@@ -1747,6 +1796,7 @@ impl PreviewCoopHost {
                 Ok(None)
             }
             GuestRequest::EnablePoseReplication => {
+                if self.fleet_pose_capability(){return Err("fleet-enabled world requires v6 pose subscription; no v3 seated fallback".into());}
                 self.pose_enabled = true;
                 Ok(None)
             }
@@ -1900,6 +1950,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
+                        self.fleet_lane=None;
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -1917,6 +1968,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
+                        self.fleet_lane=None;
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -1952,6 +2004,8 @@ pub struct PreviewCoopGuest {
     next_movement: u64,
     movement_acked: u64,
     pose_requested: bool,
+    fleet_limits:Option<FleetWireLimits>,
+    fleet_lane:Option<GuestFleetLane>,
     object_requested: bool,
     object_received: Option<(u64, u64)>,
     world_time_requested: bool,
@@ -1978,6 +2032,8 @@ impl PreviewCoopGuest {
             next_movement: 1,
             movement_acked: 0,
             pose_requested: false,
+            fleet_limits:None,
+            fleet_lane:None,
             object_requested: false,
             object_received: None,
             world_time_requested: false,
@@ -1989,6 +2045,13 @@ impl PreviewCoopGuest {
             explicitly_disconnected: false,
         })
     }
+    pub(crate) fn install_fleet_pose(&mut self,limits:FleetWireLimits)->Result<(),String>{
+        if limits.profile_id()!=self.ticket.world.profile||self.binding.is_some()||self.replica.is_some()||self.fleet_limits.is_some(){
+            return Err("foreign or already active guest fleet capability".into());
+        }
+        self.fleet_limits=Some(limits);Ok(())
+    }
+    pub(crate) fn fleet_pose_capability(&self)->bool{self.fleet_limits.is_some()}
     pub fn reconnect(&mut self, ticket: JoinTicket) -> Result<(), String> {
         if ticket.world != self.ticket.world {
             return Err("Forest reconnect must keep exact world epoch/profile; create a new guest for another world".into());
@@ -2007,6 +2070,7 @@ impl PreviewCoopGuest {
         self.next_movement = 1;
         self.movement_acked = 0;
         self.pose_requested = false;
+        self.fleet_lane=None;
         self.object_requested = false;
         self.object_received = None;
         self.world_time_requested = false;
@@ -2022,6 +2086,7 @@ impl PreviewCoopGuest {
         self.link.stop.store(true, Ordering::Release);
         self.binding = None;
         self.pose_requested = false;
+        self.fleet_lane=None;
         self.object_requested = false;
         self.object_received = None;
         self.world_time_requested = false;
@@ -2053,7 +2118,12 @@ impl PreviewCoopGuest {
     /// receive the new pose packet, and no existing frost traffic changes.
     pub fn enable_pose_replication(&mut self) -> Result<(), String> {
         if !self.pose_requested {
-            self.send(&GuestRequest::EnablePoseReplication)?;
+            if self.fleet_pose_capability(){
+                let binding=self.binding.ok_or("fleet subscriber missing trusted Welcome")?;
+                let lane=self.fleet_lane.as_mut().ok_or("missing current fleet subscriber lane")?;
+                let link=&self.link;
+                lane.try_request_packet(binding,|bytes|link.send(1,bytes))?;
+            }else{self.send(&GuestRequest::EnablePoseReplication)?;}
             self.pose_requested = true;
         }
         Ok(())
@@ -2093,6 +2163,13 @@ impl PreviewCoopGuest {
     pub fn confirmed_pose(&self) -> Option<&HostPoseSnapshot> {
         self.binding?;
         self.confirmed_pose.as_ref()
+    }
+    /// Immutable actual host-authored read. No old binding, recovery state,
+    /// second guest Fleet or standing fallback while Host drives.
+    pub(crate) fn confirmed_fleet_pose(&self)->Option<&FleetPoseFrame>{
+        let binding=self.binding?;
+        if self.recovering||!self.pose_requested{return None;}
+        self.fleet_lane.as_ref()?.confirmed(binding)
     }
     pub fn pose_replication_enabled(&self) -> bool {
         self.binding.is_some() && self.pose_requested
@@ -2173,6 +2250,7 @@ impl PreviewCoopGuest {
             } else {
                 self.replica = Some(FrostGuest::join(snapshot).map_err(replica_error)?);
             }
+            self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
             self.binding = Some(binding);
             self.last_session = binding.session;
             self.next_sequence = 1;
@@ -2189,6 +2267,12 @@ impl PreviewCoopGuest {
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_fleet_frame(bytes){
+            let lane=self.fleet_lane.as_mut().ok_or("unsolicited fleet host pose without selected capability")?;
+            lane.accept_pose_packet(binding,bytes,self.next_movement.checked_sub(1).ok_or("invalid guest movement frontier")?)?;
+            let pose=lane.confirmed(binding).ok_or("accepted fleet pose missing current binding")?;
+            return Ok(Some(GuestEvent::PoseConfirmed{sequence:pose.sequence,host_tick:pose.host_tick}));
+        }
         if transport::is_object_frame(bytes) {
             if !self.object_requested {
                 return Err("unsolicited object replication packet".into());
@@ -2253,6 +2337,7 @@ impl PreviewCoopGuest {
                 Ok(None)
             }
             HostPacket::PoseSnapshot(p) => {
+                if self.fleet_pose_capability(){return Err("unexpected standing v3 pose on v6 fleet world".into());}
                 if !self.pose_requested || p.guest_accepted_through >= self.next_movement {
                     return Err("unsolicited/future guest pose packet".into());
                 }
@@ -2348,6 +2433,9 @@ impl PreviewCoopGuest {
             ));
         }
         if self.binding.is_none() {
+            self.fleet_lane=None;
+            self.confirmed_pose=None;
+            self.pose_requested=false;
             self.object_requested = false;
             self.object_received = None;
             self.world_time_requested = false;

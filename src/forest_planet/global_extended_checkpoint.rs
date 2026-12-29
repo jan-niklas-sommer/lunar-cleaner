@@ -601,10 +601,23 @@ pub(crate) fn validated_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String> {
     let binding=FrozenBindings::new(profiles)?;
+    // Same exact frozen typed fleet selected into the profile digest; no
+    // fallback tier table or mutable wallet/catalog/guest pose input. V6
+    // base capacities remain exact until a real researched network proof.
+    let fleet_wire_terms=profiles.fleet.as_ref().map(|fleet|->Result<[crate::transport::FrozenTierTerms;5],String>{
+        let mut terms=Vec::with_capacity(5);
+        for p in &fleet.tiers {
+            let tier=crate::transport::FleetTier::from_profile_id(&p.id).ok_or("invalid frozen fleet wire tier")?;
+            terms.push(crate::transport::FrozenTierTerms{tier,travel_speed_m_s:p.travel_speed_m_s,max_altitude_m:p.max_altitude_m,
+                capacity_kwh:p.capacity_kwh,can_heat:p.can_heat(),width_m:p.width_m,aim_m:p.aim_m,
+                front_fan_m:p.front_fan_m,front_lead_m:p.front_lead_m,front_z_m:p.front_z_m,aux_y_m:p.aux_y_m,aux_z_m:p.aux_z_m});
+        }
+        terms.try_into().map_err(|_|"invalid frozen fleet wire tier count".into())
+    }).transpose()?;
     ExtendedProfileIdentity::from_validated_frozen_terms(
         context.profile,economy,context.story_settings,
         binding.industry.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
-        binding.progress_stats,binding.world_time,binding.configured_heat,
+        binding.progress_stats,binding.world_time,binding.configured_heat,fleet_wire_terms,
     )
 }
 #[derive(Clone,Debug,Serialize,Deserialize)]
@@ -673,6 +686,7 @@ pub fn capture_extended_checkpoint(
     context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,owner:&impl ExtendedCaptureAuthority,
     frost:&FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
     replica:Option<&ReplicaSnapshot>,objects:&GlobalObjectMarks,parts:ExtendedCapture<'_>,
+    witness:&impl ExtendedSceneWitness,
 )->Result<ExtendedCheckpoint,String> {
     if context.sandbox||economy.sandbox()||!sections_match(profiles,parts.industry.is_some(),
         parts.research.is_some(),parts.garage.is_some(),parts.stats.is_some(),parts.time.is_some())
@@ -705,6 +719,15 @@ pub fn capture_extended_checkpoint(
         if state.frozen_identity_bytes()?!=profile.frozen_identity_bytes()? {
             return Err("captured industry profile differs from extended immutable terms".into());
         }
+        // Exact same pointer-bound live frost as the core wallet/checkpoint.
+        // Each physical authored footprint/link and the full candidate set
+        // must agree before the snapshot is encoded or published.
+        state.validate_checkpoint_geometry(
+            |id,ground|witness.confirmed_saved_field(id,ground,frost),
+            |b,link|witness.confirmed_saved_building(b,link,frost),
+            |id,kind,ground|witness.confirmed_robot(id,kind,ground),
+            |rows|witness.confirmed_saved_topology(rows,frost),
+        )?;
     }
     if let Some((state,profile))=parts.research.zip(profiles.research.as_ref()) {
         if state.frozen_identity_bytes()?!=profile.frozen_identity_bytes()? {
@@ -832,6 +855,14 @@ pub trait ExtendedSceneWitness {
     fn confirmed_field(&self,id:global_supply::GasFieldId,ground:bevy::math::DVec3)->bool;
     fn confirmed_building(&self,b:&global_supply::Building,link:Option<bevy::math::DVec3>)->bool;
     fn confirmed_robot(&self,id:crate::global_automation::RobotId,kind:crate::global_automation::RobotKind,ground:bevy::math::DVec3)->bool;
+    /// Save/restore must use the exact candidate (not rendered/live old)
+    /// frost under the real discovered anchor and entire authored footprint.
+    /// No legacy terrain-only witness proves that frost clearance.
+    fn confirmed_saved_field(&self,_id:global_supply::GasFieldId,_ground:bevy::math::DVec3,_frost:&FrostSurface)->bool{false}
+    fn confirmed_saved_building(&self,_b:&global_supply::Building,_link:Option<bevy::math::DVec3>,_frost:&FrostSurface)->bool{false}
+    /// Full sorted candidate geometry/link collision proof BEFORE inserting
+    /// any saved row in the live scene. Fail closed without real geometry.
+    fn confirmed_saved_topology(&self,buildings:&[global_supply::Building],_frost:&FrostSurface)->bool{buildings.is_empty()}
 }
 
 /// Read-only detached owner view used ONLY after decoding the same outer
@@ -849,11 +880,11 @@ impl<W:ExtendedSceneWitness> IndustryAuthority for RestoreOwner<'_,W> {
     fn frost(&self)->&FrostSurface{self.frost}
     fn actor_ground(&self,_:u8)->Option<bevy::math::DVec3>{None}
     fn verified_field(&self,id:global_supply::GasFieldId,ground:bevy::math::DVec3)->bool{
-        self.witness.confirmed_field(id,ground)
+        self.witness.confirmed_saved_field(id,ground,self.frost)
     }
     fn verified_build(&self,_:bevy::math::DVec3,_:global_supply::BuildKind,_:Option<bevy::math::DVec3>)->bool{false}
     fn verified_restored_build(&self,b:&global_supply::Building,link:Option<bevy::math::DVec3>)->bool{
-        self.witness.confirmed_building(b,link)
+        self.witness.confirmed_saved_building(b,link,self.frost)
     }
     fn verified_robot_ground(&self,id:Option<crate::global_automation::RobotId>,kind:crate::global_automation::RobotKind,ground:bevy::math::DVec3)->bool{
         id.is_some_and(|id|self.witness.confirmed_robot(id,kind,ground))
@@ -957,6 +988,10 @@ fn restore_extended_payload(
     let industry=cp.industry.as_deref().zip(profiles.industry.as_ref())
         .map(|(b,p)|IndustryState::restore_chunk(b,p,&old_owner)).transpose()?;
     if let Some(state)=industry.as_ref() {
+        // Individual rows were verified against the actual detached frost by
+        // RestoreOwner above. The full set must also fit together before any
+        // live renderer/placement/authority installs those candidate rows.
+        state.validate_checkpoint_topology(|rows|witness.confirmed_saved_topology(rows,&prepared.frost))?;
         if raw_time.is_none_or(|t|state.last_tick().unwrap_or(0)!=t.confirmed_frame) {
             return Err("restored industry tick/time frontier mismatch".into());
         }

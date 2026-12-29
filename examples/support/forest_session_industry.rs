@@ -11,7 +11,7 @@ use crate::{
     global_supply::{BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest},
     global_world_time::ConfirmedWorldFrame,
     layout::{ForestLayout,VillageId},preview_story::VillagePresentation,
-    replica::WorldIdentity,thaw::FrostCell,
+    replica::WorldIdentity,thaw::{FrostCell,FrostSurface},
 };
 use bevy::{math::DVec3,prelude::Resource};
 use std::collections::{BTreeMap,BTreeSet};
@@ -382,6 +382,9 @@ impl ExtendedSceneWitness for SceneRef<'_>{
     fn confirmed_field(&self,id:GasFieldId,ground:DVec3)->bool{self.inner.confirmed_field(id,ground)}
     fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{self.inner.confirmed_building(b,link)}
     fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{self.inner.confirmed_robot(id,kind,ground)}
+    fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.inner.confirmed_saved_field(id,ground,frost)}
+    fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_topology(&self,rows:&[Building],frost:&FrostSurface)->bool{self.inner.confirmed_saved_topology(rows,frost)}
 }
 impl NativeIndustryScene for SceneRef<'_>{
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}

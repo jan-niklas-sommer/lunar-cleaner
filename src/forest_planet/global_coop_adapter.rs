@@ -30,7 +30,8 @@ use crate::{
     terrain::ForestTerrain,
     thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
     transport::{
-        BodyPose, GuestMovementIntent, HostPoseSnapshot, MAX_OBJECT_WIRE_EDITS,
+        BodyPose, GuestMovementIntent, HostPoseSnapshot,FleetPoseFrame,FleetRigPose,FleetWireLimits,
+        FrozenTierTerms,HostPresence, MAX_OBJECT_WIRE_EDITS,
         MAX_OBJECT_WIRE_MARKS, ObjectWireDelta, ObjectWireEdit, ObjectWireId, ObjectWireMark,
         ObjectWireSnapshot, SessionBinding,
     },
@@ -116,16 +117,18 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
 /// validated typed FrozenBindings bytes. This keeps old standalone examples
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool }
+pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,
+    fleet_limits:Option<FleetWireLimits> }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
         industry:Option<&[u8]>, research:Option<&[u8]>, fleet:Option<&[u8]>,
-        progress_stats:bool, world_time:bool,configured_heat:bool,
+        progress_stats:bool, world_time:bool,configured_heat:bool,fleet_wire_terms:Option<[FrozenTierTerms;5]>,
     )->Result<Self,String> {
         let research_enabled=research.is_some();
         if economy.sandbox() || economy.configured_heat_enabled()!=configured_heat
             || (!research_enabled&&economy.research_heat_factors()!=ResearchHeatFactors::default())
+            || fleet.is_some()!=fleet_wire_terms.is_some()
             || ((industry.is_some() || fleet.is_some() || progress_stats || configured_heat) && !world_time) {
             return Err("invalid normal extended authority capabilities".into());
         }
@@ -145,7 +148,11 @@ impl ExtendedProfileIdentity {
         if research_enabled {bytes.extend(b"ExplicitPaidResearchHeatRouteV1\0");}
         let digest=bytes.iter().fold(0xcbf2_9ce4_8422_2325u64,|h,&b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==0 {return Err("zero extended authority profile".into());}
-        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled})
+        // The native schema-3 typed caller derives limits from exactly the
+        // same real immutable FleetProfiles as the already hashed fleet bytes.
+        // Presentation adds no new hash terms or dynamic ownership/clock.
+        let fleet_limits=fleet_wire_terms.map(|terms|FleetWireLimits::from_frozen_terms(digest,profile.identity().radius_m,terms)).transpose()?;
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits})
     }
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
@@ -236,6 +243,7 @@ impl GlobalCoopWorld {
         }
         Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity)})
     }
+    fn fleet_limits(&self)->Option<&FleetWireLimits>{self.extended.as_ref()?.fleet_limits.as_ref()}
     pub fn network(&self) -> WorldIdentity {
         self.network
     }
@@ -980,7 +988,8 @@ impl GlobalCoopHost {
         {
             return Err("fresh global coop needs exact unplayed canonical globe authority".into());
         }
-        let network = PreviewCoopHost::bind_scoped(address, world.network, frost, &economy, scope)?;
+        let mut network = PreviewCoopHost::bind_scoped(address, world.network, frost, &economy, scope)?;
+        if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         Ok(Self {
             world,
             network,
@@ -1018,12 +1027,29 @@ impl GlobalCoopHost {
         {
             return Err("checkpoint globe coop frost/paid area mismatch".into());
         }
-        let network = PreviewCoopHost::restore_scoped(address, snapshot, &economy, scope)?;
+        let mut network = PreviewCoopHost::restore_scoped(address, snapshot, &economy, scope)?;
+        if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         Ok(Self {
             world,
             network,
             economy,
         })
+    }
+    pub(crate) fn fleet_pose_capability(&self)->bool{self.network.fleet_pose_capability()}
+    pub(crate) fn fleet_peer_ready(&self)->bool{self.network.fleet_peer_ready()}
+    /// Real Host control tick and authenticated peer foot movement, plus the
+    /// actual single Fleet's host seat/chassis read. Sequence and data bounds
+    /// are enforced in the existing authenticated v6 bounded pose slot.
+    pub(crate) fn publish_fleet_pose(&mut self,host_tick:u64,confirmed_frame:u64,object_revision:u64,
+        host:HostPresence,vehicle:Option<FleetRigPose>,guest:PeerPoseSnapshot)->Result<bool,String>{
+        if !self.fleet_pose_capability(){return Err("fleet pose not selected by actual profile".into());}
+        if self.network.active_binding()!=Some(guest.binding)||guest.simulated_tick!=Some(host_tick){return Ok(false);}
+        let guest_body=body_pose_from_peer(&guest);
+        if !body_pose_world_ok(&self.world,&guest_body){return Err("foreign real fleet guest foot body".into());}
+        let pose=FleetPoseFrame{sequence:0,host_tick,confirmed_frame,source_sequence:self.sequence(),object_revision,
+            guest_accepted_through:guest.accepted_through,guest_simulated_through:guest.simulated_through,
+            host,guest:guest_body,vehicle};
+        self.network.publish_fleet_pose(guest.binding,pose)
     }
     /// Native controls supply actual host movement and authenticated peer
     /// simulation from the same host tick. No client pose, time or authority.
@@ -1033,6 +1059,7 @@ impl GlobalCoopHost {
         host: BodyPose,
         guest: PeerPoseSnapshot,
     ) -> Result<bool, String> {
+        if self.fleet_pose_capability(){return Ok(false);}
         if self.network.active_binding() != Some(guest.binding)
             || guest.simulated_tick != Some(host_tick)
         {
@@ -1382,7 +1409,8 @@ impl GlobalCoopHost {
                 "global coop saved mask/wallet does not match exact network frontier".into(),
             );
         }
-        let network = PreviewCoopHost::restore(address, resume.replica, &loaded.economy)?;
+        let mut network = PreviewCoopHost::restore(address, resume.replica, &loaded.economy)?;
+        if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         Ok(Self {
             world,
             network,
@@ -1409,10 +1437,9 @@ impl GlobalCoopGuest {
         if world.network != ticket.world {
             return Err("foreign global coop join ticket".into());
         }
-        Ok(Self {
-            world,
-            network: PreviewCoopGuest::connect(ticket)?,
-        })
+        let mut network=PreviewCoopGuest::connect(ticket)?;
+        if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
+        Ok(Self {world,network})
     }
     pub fn reconnect(&mut self, ticket: JoinTicket) -> Result<(), String> {
         if self.world.network != ticket.world {
@@ -1466,7 +1493,30 @@ impl GlobalCoopGuest {
     pub fn pose_replication_enabled(&self) -> bool {
         self.network.pose_replication_enabled()
     }
+    pub(crate) fn fleet_pose_capability(&self)->bool{self.network.fleet_pose_capability()}
+    /// Only actual current authenticated v6 read, also wait for matching
+    /// applied canonical frost and current confirmed world-time frontier.
+    /// Read-only vehicle presentation is never a guest wallet or physics.
+    pub(crate) fn confirmed_fleet_pose(&self)->Option<&FleetPoseFrame>{
+        self.surface()?;
+        let pose=self.network.confirmed_fleet_pose()?;
+        (self.sequence()? >= pose.source_sequence
+            && self.network.confirmed_world_time()?.confirmed_frame >= pose.confirmed_frame).then_some(pose)
+    }
+    pub(crate) fn confirmed_guest_foot_pose(&self)->Option<&BodyPose>{
+        if self.fleet_pose_capability(){Some(&self.confirmed_fleet_pose()?.guest)}
+        else{Some(&self.confirmed_pose()?.guest)}
+    }
+    pub(crate) fn confirmed_host_foot_pose(&self)->Option<&BodyPose>{
+        if self.fleet_pose_capability(){match &self.confirmed_fleet_pose()?.host{
+            HostPresence::Foot(body)=>Some(body),HostPresence::Driver{..}=>None,
+        }}else{Some(&self.confirmed_pose()?.host)}
+    }
+    pub(crate) fn confirmed_pose_sequence(&self)->Option<u64>{
+        if self.fleet_pose_capability(){Some(self.confirmed_fleet_pose()?.sequence)}else{Some(self.confirmed_pose()?.sequence)}
+    }
     pub fn confirmed_pose(&self) -> Option<&HostPoseSnapshot> {
+        if self.fleet_pose_capability(){return None;}
         self.surface()?;
         self.network.confirmed_pose().filter(|p| {
             body_pose_world_ok(&self.world, &p.host) && body_pose_world_ok(&self.world, &p.guest)

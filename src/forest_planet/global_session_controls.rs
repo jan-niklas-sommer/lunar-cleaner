@@ -22,7 +22,7 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    transport::{BodyPose, ObjectHostPacket, SessionBinding},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
@@ -74,6 +74,9 @@ pub struct SessionHud {
     pub confirmed_local_pose: Option<BodyPose>,
     pub confirmed_remote_pose: Option<BodyPose>,
     pub confirmed_pose_sequence: Option<u64>,
+    /// Real current Host chassis/seat on the authenticated fleet lane only.
+    /// A remote Driver never appears as a standing BodyPose.
+    pub(crate) confirmed_remote_fleet:Option<FleetPoseFrame>,
 }
 /// Actual solo scene results for presentation only, never a second receipt.
 #[derive(Debug)]
@@ -119,6 +122,9 @@ pub struct GlobalSessionControls {
     peer_movement: Option<GlobalPeerMovement>,
     active_peer: Option<SessionBinding>,
     host_tick: u64,
+    // Native presentation/input gate for the actual local seat, never a
+    // simulated occupant. Updated by the real Fleet before and after tick.
+    host_fleet_seated:bool,
     host_spawn: HostSpawn,
     guest_phase: SessionPhase,
     pose_age_s: f64,
@@ -167,6 +173,7 @@ impl GlobalSessionControls {
             peer_movement,
             active_peer: None,
             host_tick: 0,
+            host_fleet_seated:false,
             host_spawn: HostSpawn {
                 direction: start.spawn.direction,
                 heading: start.spawn.heading,
@@ -291,6 +298,31 @@ impl GlobalSessionControls {
         self.host_spawn = spawn;
         Ok(())
     }
+    /// Native updates this from the real attached Fleet before the owner
+    /// tick. A still-occupied seat keeps ownership while peer negotiation or
+    /// modal readiness blocks vehicle movement/heat. No old foot camera.
+    pub(crate) fn set_host_fleet_seated(&mut self,bridge:&GlobalSessionBridge,seated:bool)->Result<(),String>{
+        self.matches(bridge)?;
+        if self.role!=SessionRole::Host||seated&&!bridge.fleet_pose_capability(){
+            return Err("foreign native Host fleet seat gate".into());
+        }
+        self.host_fleet_seated=seated;Ok(())
+    }
+    /// Native actual Host fleet completion after all confirmed work, before
+    /// E249 owner-frame close. Never run another movement/heat/time step here.
+    /// For an idle/modal frame use the unchanged real fleet mechanical read
+    /// so the same current binding still receives a truthful keepalive.
+    pub(crate) fn publish_host_fleet_frame(&mut self,bridge:&mut GlobalSessionBridge,driven:bool,vehicle:Option<FleetRigPose>)->Result<bool,String>{
+        self.set_host_fleet_seated(bridge,driven)?;
+        if self.fault.is_some()||bridge.fault().is_some()||!bridge.fleet_pose_capability(){return Err("Host fleet presentation unavailable".into());}
+        let result=if let Some(snapshot)=self.active_peer.and_then(|b|self.peer_movement.as_ref()?.snapshot(b).ok()) {
+            bridge.publish_host_fleet_pose(self.host_tick,driven,vehicle,snapshot)
+        }else{Ok(false)};
+        // Independent existing bounded v5 status slot. Publish only actual
+        // current owner serial after external work, not a second clock tick.
+        bridge.publish_confirmed_world_time_status(true);
+        result
+    }
     /// Current validated host-owned remote camera (not a guest-supplied pose).
     pub fn trusted_remote_camera(&self) -> Option<CameraPose> {
         if self.fault.is_some() {
@@ -335,26 +367,18 @@ impl GlobalSessionControls {
             .then_some(self.active_peer)
             .flatten()
             .and_then(|b| self.peer_movement.as_ref()?.snapshot(b).ok());
-        let guest_pose = (!faulted
-            && phase == SessionPhase::GuestReady
-            && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S)
-            .then(|| bridge.confirmed_guest_poses())
-            .flatten();
-        let local_pose = if faulted {
+        let guest_current = !faulted&&phase==SessionPhase::GuestReady&&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S;
+        let remote_fleet=if guest_current {bridge.confirmed_guest_fleet_pose().copied()}else{None};
+        let local_pose = if faulted || self.role==SessionRole::Host&&self.host_fleet_seated {
             None
         } else if self.role == SessionRole::Guest {
-            guest_pose.map(|p| p.guest)
+            if guest_current{bridge.confirmed_guest_body_pose().copied()}else{None}
         } else {
-            Some(body_pose_from_movement(
-                bridge.runtime().movement(),
-                bridge.runtime().settings(),
-            ))
+            Some(body_pose_from_movement(bridge.runtime().movement(),bridge.runtime().settings()))
         };
         let remote_pose = if self.role == SessionRole::Guest {
-            guest_pose.map(|p| p.host)
-        } else {
-            remote.as_ref().map(body_pose_from_peer)
-        };
+            if guest_current{bridge.confirmed_guest_remote_foot_pose().copied()}else{None}
+        } else {remote.as_ref().map(body_pose_from_peer)};
         Ok(SessionHud {
             role: self.role,
             phase,
@@ -376,7 +400,8 @@ impl GlobalSessionControls {
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
             confirmed_remote_pose: remote_pose,
-            confirmed_pose_sequence: guest_pose.map(|p| p.sequence),
+            confirmed_pose_sequence: if guest_current{bridge.confirmed_guest_pose_sequence()}else{None},
+            confirmed_remote_fleet:remote_fleet,
         })
     }
     /// F5 after this controller's tick; guest cannot write host checkpoints.
@@ -483,6 +508,15 @@ impl GlobalSessionControls {
             input.local.shop_allowed = false;
             input.local.shop = None;
         }
+        if self.role==SessionRole::Host&&self.host_fleet_seated {
+            // Fail closed on actual occupied seat even if native external
+            // movement is frozen while a new peer negotiates the v6 lane.
+            input.local.controls_enabled=false;
+            input.local.movement=MovementInput::default();
+            input.local.heat_held=false;
+            input.local.shop_allowed=false;
+            input.local.shop=None;
+        }
         let mut trusted_guest = None;
         let mut routed_guest = None;
         let mut movement_sent = None;
@@ -563,7 +597,10 @@ impl GlobalSessionControls {
                 input.local.controls_enabled = false;
                 self.reset_guest_input();
             }
-            let enabled = ready && input.local.controls_enabled && !input.local.shop_open;
+            let fleet_control_ready=!bridge.fleet_pose_capability()||(bridge.guest_pose_replication_enabled()
+                &&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S&&bridge.confirmed_guest_body_pose().is_some());
+            let enabled = ready && input.local.controls_enabled && !input.local.shop_open && fleet_control_ready;
+            if bridge.fleet_pose_capability()&&!enabled{input.local.controls_enabled=false;input.local.heat_held=false;}
             let m = input.local.movement;
             self.input_elapsed = (self.input_elapsed + dt).min(INPUT_INTERVAL_S);
             self.heat_elapsed = (self.heat_elapsed + dt).min(self.guest_tool_period_s);
@@ -575,7 +612,7 @@ impl GlobalSessionControls {
             } else {
                 self.pending_look = (0., 0.);
             }
-            if ready
+            if ready && (!bridge.fleet_pose_capability()||bridge.guest_pose_replication_enabled())
                 && (self.input_elapsed + EPS >= INPUT_INTERVAL_S || self.last_enabled != enabled)
             {
                 let mut wire = if enabled {
@@ -606,7 +643,7 @@ impl GlobalSessionControls {
             }
             if enabled
                 && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S
-                && bridge.confirmed_guest_poses().is_some()
+                && bridge.confirmed_guest_body_pose().is_some()
                 && (scene.is_none() || bridge.confirmed_object_read().is_some())
                 && input.local.heat_held
                 && self.heat_elapsed + EPS >= self.guest_tool_period_s
@@ -663,16 +700,17 @@ impl GlobalSessionControls {
                     self.fault = Some(e); // fail closed: do not call bridge again or save.
                 } else if let Some(snapshot) = self.active_peer.and_then(|b| peer.snapshot(b).ok())
                 {
-                    let host_pose = body_pose_from_movement(
-                        bridge.runtime().movement(),
-                        bridge.runtime().settings(),
-                    );
-                    if let Err(_) = bridge.publish_host_pose(self.host_tick, host_pose, snapshot) {
-                        warning = Some("host pose publication rejected".into());
+                    // v6 is published only after the actual external Fleet
+                    // owner work, not this earlier parked-foot sample.
+                    if !bridge.fleet_pose_capability(){
+                        let host_pose=body_pose_from_movement(bridge.runtime().movement(),bridge.runtime().settings());
+                        if bridge.publish_host_pose(self.host_tick,host_pose,snapshot).is_err(){
+                            warning=Some("host pose publication rejected".into());
+                        }
                     }
                 }
                 // Pose remains first; time uses its own bounded optional slot.
-                if self.fault.is_none() {
+                if self.fault.is_none()&&!bridge.fleet_pose_capability() {
                     bridge.publish_confirmed_world_time_status(tick.movement.simulated_dt_s == 0.0);
                 }
             }

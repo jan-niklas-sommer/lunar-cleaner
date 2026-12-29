@@ -50,15 +50,19 @@ pub(crate) struct FrozenTierTerms {
     pub aux_y_m:f64,
     pub aux_z_m:f64,
 }
-#[derive(Clone,Copy,Debug)]
+#[derive(Clone,Copy,Debug,PartialEq)]
 struct TierLimit { speed:f64, altitude:f64, battery:f64, heating:bool, visual_span_m:f64 }
 /// Immutable, per-profile checks for bounded host-authored data. This is
 /// intentionally not serialized; actual session construction must bind the
 /// same frozen-profile digest already negotiated by E249. No permissive
 /// fallback table or caller-supplied runtime world/gear/cost from the guest.
-#[derive(Clone,Debug)]
+#[derive(Clone,Debug,PartialEq)]
 pub(crate) struct FleetWireLimits { profile:u64, radius_m:f64, tiers:[TierLimit;5] }
+// Only private fields built from fully validated finite frozen terms, so
+// the equality law is valid (no NaN). Identity also carries exact digest.
+impl Eq for FleetWireLimits {}
 impl FleetWireLimits {
+    pub(crate) fn profile_id(&self)->u64{self.profile}
     pub(crate) fn from_frozen_terms(profile:u64,radius_m:f64,terms:[FrozenTierTerms;5])->Result<Self,String>{
         if profile==0||!radius_m.is_finite()||!(1.0..=1.0e12).contains(&radius_m) {return Err("fleet frozen world/profile invalid".into());}
         let mut tiers=[TierLimit{speed:0.,altitude:0.,battery:0.,heating:false,visual_span_m:0.};5];

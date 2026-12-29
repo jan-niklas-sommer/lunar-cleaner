@@ -48,7 +48,7 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
-    transport::{BodyPose, ObjectHostPacket, SessionBinding},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding},
 };
 use bevy::{
     math::DVec3,
@@ -1639,6 +1639,49 @@ impl GlobalSessionBridge {
     /// Publish only the already simulated host/peer body poses. The existing
     /// network adapter validates session/host tick and sends a confirmed
     /// snapshot; this has no frost or economy authority.
+    /// True only on a real network role whose exact frozen fleet capability
+    /// was initialized on its authenticated transport. Solo remains the
+    /// existing local fleet owner, no network lane is needed.
+    pub(crate) fn fleet_pose_capability(&self)->bool{
+        match &self.authority {
+            SessionAuthority::Host{host,..}=>host.fleet_pose_capability(),
+            SessionAuthority::Guest{guest}=>guest.fleet_pose_capability(),
+            _=>false,
+        }
+    }
+    pub(crate) fn host_fleet_peer_ready(&self)->bool{
+        self.fault.is_none()&&matches!(&self.authority,SessionAuthority::Host{host,..} if host.fleet_peer_ready())
+    }
+    pub(crate) fn guest_pose_replication_enabled(&self)->bool{
+        matches!(&self.authority,SessionAuthority::Guest{guest} if guest.pose_replication_enabled())
+    }
+    /// Real native host Fleet publishes after the ONE actual owner step and
+    /// all authoritative local/peer/fleet receipts. Derive time, mark and
+    /// genuine foot source here, never from a guest or arbitrary frame hint.
+    /// A mounted host has *no* BodyPose in this record; the native actual
+    /// seated gate supplies the matching single-chassis mechanical read.
+    pub(crate) fn publish_host_fleet_pose(&mut self,host_tick:u64,driven:bool,vehicle:Option<FleetRigPose>,
+        guest:crate::global_peer_movement::PeerPoseSnapshot)->Result<bool,String>{
+        if self.fault.is_some()||self.role()!=SessionRole::Host||!self.fleet_pose_capability(){
+            return Err("host fleet pose not selected or authority faulted".into());
+        }
+        let identity=self.extended_authority.ok_or("fleet host needs actual extended owner")?;
+        let clock=self.confirmed_world_time().ok_or("fleet host missing confirmed owner time")?;
+        if clock.authority_profile!=identity.profile||self.extended_active_frame.is_some_and(|f| f.frame!=clock.confirmed_frame){
+            return Err("fleet host pose foreign owner serial".into());
+        }
+        let object_revision=self.confirmed_object_read().and_then(|m|m.presentation_stamp())
+            .ok_or("fleet host missing canonical object frontier")?.revision;
+        let presence=if driven {
+            HostPresence::Driver{rig_generation:vehicle.ok_or("actual seated host has no vehicle read")?.generation}
+        }else{
+            HostPresence::Foot(crate::global_coop_adapter::body_pose_from_movement(self.runtime.movement(),self.runtime.settings()))
+        };
+        match &mut self.authority {
+            SessionAuthority::Host{host,..}=>host.publish_fleet_pose(host_tick,clock.confirmed_frame,object_revision,presence,vehicle,guest),
+            _=>Err("only actual Host may publish fleet pose".into()),
+        }
+    }
     pub fn publish_host_pose(
         &mut self,
         host_tick: u64,
@@ -1648,6 +1691,7 @@ impl GlobalSessionBridge {
         if self.fault.is_some() {
             return Err("pose publication blocked after authority fault".into());
         }
+        if self.fleet_pose_capability(){return Ok(false);}
         match &mut self.authority {
             SessionAuthority::Host { host, .. } => {
                 host.publish_pose(host_tick, host_pose, guest_pose)
@@ -1668,6 +1712,21 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest { guest } => guest.confirmed_pose(),
             _ => None,
         }
+    }
+    /// Same real host-authored guest foot body on either negotiated pose lane.
+    /// V6 HostPresence::Driver is intentionally NOT convertible to BodyPose.
+    pub(crate) fn confirmed_guest_body_pose(&self)->Option<&BodyPose>{
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_guest_foot_pose(),_=>None}
+    }
+    pub(crate) fn confirmed_guest_remote_foot_pose(&self)->Option<&BodyPose>{
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_host_foot_pose(),_=>None}
+    }
+    pub(crate) fn confirmed_guest_pose_sequence(&self)->Option<u64>{
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_pose_sequence(),_=>None}
+    }
+    pub(crate) fn confirmed_guest_fleet_pose(&self)->Option<&FleetPoseFrame>{
+        if self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.confirmed_fleet_pose(),_=>None}
     }
     pub fn retry_guest_intent(&self) -> Result<(), String> {
         if let SessionAuthority::Guest { guest } = &self.authority {
@@ -2312,10 +2371,10 @@ impl GlobalSessionBridge {
                 // Prediction can still be presented smoothly. A native guest
                 // opted into confirmed poses must never heat from predicted or
                 // stale local coordinates; wait for its current-session witness.
-                let heat_camera = if guest_scene.is_some() || guest.pose_replication_enabled() {
+                let heat_camera = if guest_scene.is_some() || guest.pose_replication_enabled() || guest.fleet_pose_capability() {
                     guest
-                        .confirmed_pose()
-                        .map(|p| crate::global_coop_adapter::body_pose_camera(&p.guest))
+                        .confirmed_guest_foot_pose()
+                        .map(crate::global_coop_adapter::body_pose_camera)
                 } else {
                     Some(camera)
                 };
@@ -2336,7 +2395,7 @@ impl GlobalSessionBridge {
                             {
                                 return Ok(None);
                             }
-                            let Some(pose) = guest.confirmed_pose().map(|p| p.guest) else {
+                            let Some(pose) = guest.confirmed_guest_foot_pose().copied() else {
                                 return Ok(None);
                             };
                             let Some(frost) = guest.surface() else { return Ok(None) };

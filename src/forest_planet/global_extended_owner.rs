@@ -247,7 +247,7 @@ impl ExtendedSessionOwner {
     /// Capture one single authoritative frame and pass its validated bound
     /// checkpoint to the requested synchronous native publication operation.
     fn with_capture<T>(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,
-        f:impl FnOnce(&CheckpointContext<'_>,ExtendedCheckpoint)->Result<T,String>)->Result<T,String> {
+        witness:&impl ExtendedSceneWitness,f:impl FnOnce(&CheckpointContext<'_>,ExtendedCheckpoint)->Result<T,String>)->Result<T,String> {
         self.check_bridge(bridge)?;
         if bridge.extended_active_frame().is_some()||!self.receipts.rows.is_empty(){return Err("finish actual extended frame before checkpoint".into());}
         if fleet.is_some_and(Fleet::seated){return Err("land and dismount the actual fleet before checkpoint".into());}
@@ -265,20 +265,21 @@ impl ExtendedSessionOwner {
                 frost,economy,ledger:&self.ledger,clock,receipts:&[]};
             let cp=global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
                 frost,economy,story,replica,marks,ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
-                    research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time})?;
+                    research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time},witness)?;
             f(ctx,cp)
         })
     }
-    pub(crate) fn capture(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>)->Result<ExtendedCheckpoint,String> {
-        self.with_capture(bridge,layout,fleet,|_,cp|Ok(cp))
+    pub(crate) fn capture(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,
+        witness:&impl ExtendedSceneWitness)->Result<ExtendedCheckpoint,String> {
+        self.with_capture(bridge,layout,fleet,witness,|_,cp|Ok(cp))
     }
     pub(crate) fn save(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
         witness:&impl ExtendedSceneWitness)->Result<(),String> {
-        self.with_capture(bridge,layout,fleet,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness))
+        self.with_capture(bridge,layout,fleet,witness,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness))
     }
     pub(crate) fn save_new(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
         witness:&impl ExtendedSceneWitness)->Result<(),String> {
-        self.with_capture(bridge,layout,fleet,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness))
+        self.with_capture(bridge,layout,fleet,witness,|ctx,cp|global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness))
     }
     /// Native Fleet invokes after actual local station/owner admission but
     /// before purchase validation. A declined request still consumes ID.
