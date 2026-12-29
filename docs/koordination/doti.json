@@ -871,6 +871,14 @@
       "text": "Please also release or narrow historic Ready E249-GLOBAL-STORY-WIRE-CODEC to evidence only; Doti wants to add actual authenticated extended identity and bounded Guest story transport without changing legacy fixture parser. Please let us know exact currently active network paths so we can hold no overlap.",
       "commit": null,
       "at": "2026-12-29T14:02:31+00:00"
+    },
+    {
+      "id": "doti-debcbc6a6823",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Combined source 4f57a1e8 actual Solo paid robot construction/route/snow receipt and original audio, immutable Guest V6 original profile/FX companion; E264 weather source 2e9a87b0 and E254 shallow bed source 13b06c25. Please use next pinned combined compiler/stage pass on this or newer coherent Main. HD still explicit separate gate. No local builds, actual native and hearing open, Host robot/Guest driving not enabled.",
+      "commit": "4f57a1e8",
+      "at": "2026-12-29T14:03:29+00:00"
     }
   ],
   "claims": [
@@ -1507,8 +1515,8 @@
     },
     {
       "task": "E268-ROBOT-CORE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_robots.rs",
         "src/forest_planet/global_automation.rs",
@@ -1518,13 +1526,13 @@
         "docs/abnahme/E268-industry.md",
         "docs/abnahme/E269-research.md"
       ],
-      "note": "Paid native robots, original geometry/actual ground contact, strict saved topology and Robotics effect; no tests.",
-      "updated": "2026-12-29T13:55:35+00:00"
+      "note": "4f57a1e8 real paid Solo robot authority/route/heat/audio source integrated; compile/native QA colleague.",
+      "updated": "2026-12-29T14:03:30+00:00"
     },
     {
       "task": "E268-ROBOT-NATIVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_fieldbook_session.rs",
         "examples/support/forest_session_industry_runtime.rs",
@@ -1533,18 +1541,18 @@
         "docs/abnahme/E268-native-yard.md",
         "docs/abnahme/E249-native-extended.md"
       ],
-      "note": "Actual native robot wiring, paid quote and confirmed route and receipt; central entry maintained by Doti per existing exclusive handoff, waiting board scope release. No tests.",
-      "updated": "2026-12-29T13:55:58+00:00"
+      "note": "4f57a1e8 actual native robot buy/route/controls/receipt and immutable Guest V6 companion integrated; runtime gates open.",
+      "updated": "2026-12-29T14:03:32+00:00"
     },
     {
       "task": "E251-CAP-PBR",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/vegetation_cap_geometry.rs"
       ],
-      "note": "Existing cap snow original PBR maps and valid top/skirt tangents; topology/alpha/frost/LOD fixed. No tests.",
-      "updated": "2026-12-29T13:58:49+00:00"
+      "note": "Original cap ORM/normal + exact chart/tangent statically reviewed, visual/CPU/perf E250 open.",
+      "updated": "2026-12-29T14:03:33+00:00"
     },
     {
       "task": "E254-SHALLOW-BED",
@@ -1615,5 +1623,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:02:32+00:00"
+  "reported_at": "2026-12-29T14:03:34+00:00"
 }
