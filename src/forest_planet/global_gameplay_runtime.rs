@@ -275,6 +275,37 @@ impl GlobalGameplayRuntime {
         })
     }
 
+    /// One actual Host movement-only lease with the paid pack. The network
+    /// owner, not this method, advances the sole tool/economy cadence. On a
+    /// later rejected slice retain already accepted movement and spent
+    /// reserve, report its actual elapsed time and fault the outer owner.
+    pub(crate) fn step_movement_only_with_evidence_and_sweep_jetpack(
+        &mut self,terrain:&ForestTerrain,support:&WorldSupport,movement:MovementInput,dt_s:f64,enabled:bool,
+        mut obstacle:impl FnMut(DVec3,DVec3,f64)->bool,mut jetpack:Option<&mut JetpackStep<'_>>,
+    )->Result<(MovementOnlyTick,Option<String>),String>{
+        if jetpack.is_none(){return self.step_movement_only_with_evidence_and_sweep(terrain,support,movement,dt_s,obstacle).map(|t|(t,None));}
+        let(n,h)=frame_plan(&self.settings,dt_s)?;
+        let mut accumulated=MovementStep::default();let mut grounded_distance_m=0.;let mut rejected=None;
+        for i in 0..n{
+            let before=self.movement.grounded();let slice=jetpack.as_deref_mut().map(|p|p.reborrow(enabled));
+            match self.movement.step_with_sweep_jetpack(terrain,support,&self.settings,frame_motion(movement,i),h,&mut obstacle,slice){
+                Ok(step)=>accumulate_movement(&mut accumulated,&mut grounded_distance_m,before,&self.movement,step),
+                Err(e)=>{
+                    if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+                    if i==0{return Err(e.into());}rejected=Some(e.into());break;
+                }
+            }
+        }
+        Ok((MovementOnlyTick{movement:accumulated,camera:self.camera(),grounded_distance_m},rejected))
+    }
+    /// A physical Host seat parks the actual foot completely. Report the
+    /// same bounded owner time without moving it or touching the wallet;
+    /// the normal existing host network poll advances heat cadence once.
+    pub(crate) fn suspended_host_movement(&self,dt_s:f64)->Result<MovementOnlyTick,String>{
+        let(n,h)=frame_plan(&self.settings,dt_s)?;let mut elapsed=0.;for _ in 0..n{elapsed+=h;}
+        Ok(MovementOnlyTick{movement:MovementStep{simulated_dt_s:elapsed,..MovementStep::default()},camera:self.camera(),grounded_distance_m:0.})
+    }
+
     /// The caller passes the existing native authority resources, not copies.
     /// The geometry callbacks are trusted local scene queries: obstacle
     /// returns true when blocked, scene_blocker returns nearest real solid

@@ -71,7 +71,28 @@ struct HdPeerFrame<'a>{
     sweep:&'a mut dyn FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
     spawn:&'a mut dyn FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
     remote:Option<HdRemotePeerFrame<'a>>,
-    combined:bool,
+    combined:bool,driver_direction:Option<DVec3>,
+}
+
+/// Only the actual native paid seated chassis read may supply the current
+/// body-space observer; parked foot and camera coordinates are not a rig.
+pub(crate) trait HdCombinedDriverWitness{
+    fn driver_direction(&self,bridge:&GlobalSessionBridge)->Option<DVec3>;
+}
+/// Exact post-peer actual Host frame, including an explicit authenticated
+/// absence. Native Fleet work consumes this current body after peer movement
+/// and before its own same-frame chassis movement; no guessed client pose.
+pub(crate) struct HostPeerBodyRead{
+    world:WorldIdentity,source:u64,clock:crate::global_world_time::WorldTimeSnapshot,
+    frame:Option<crate::global_world_time::ConfirmedWorldFrame>,host_tick:u64,peer:Option<PeerPoseSnapshot>,
+}
+impl HostPeerBodyRead{
+    pub(crate) fn snapshot(&self)->Option<PeerPoseSnapshot>{self.peer}
+    pub(crate) fn body(&self)->Option<BodyPose>{self.peer.as_ref().map(body_pose_from_peer)}
+    pub(crate) fn matches(&self,bridge:&GlobalSessionBridge,controls:&GlobalSessionControls)->bool{
+        controls.host_peer_body_read(bridge).is_ok_and(|r|r.world==self.world&&r.source==self.source&&r.clock==self.clock
+            &&r.frame==self.frame&&r.host_tick==self.host_tick&&r.peer==self.peer)
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -652,6 +673,20 @@ impl GlobalSessionControls {
         bridge.publish_confirmed_world_time_status(true);
         result
     }
+    pub(crate) fn host_peer_body_read(&self,bridge:&GlobalSessionBridge)->Result<HostPeerBodyRead,String>{
+        self.matches(bridge)?;
+        if self.role!=SessionRole::Host||!bridge.hd_combined_host_jetpack_selected()||bridge.hd_network_quarantined()
+            ||self.fault.is_some()||bridge.fault().is_some()||self.active_peer!=bridge.host_industry_topology_binding(){
+            return Err("actual V17 Host authenticated body frontier unavailable".into());}
+        let world=self.hd_network_world.ok_or("actual V17 Host world missing")?;
+        let peer=if let Some(b)=self.active_peer{
+            let p=self.peer_movement.as_ref().ok_or("actual Host movement owner missing")?.snapshot(b).map_err(|e|format!("actual peer body: {e:?}"))?;
+            if p.binding!=b||b.world!=world||p.simulated_tick!=Some(self.host_tick)||p.simulated_through>p.accepted_through||!p.foot_body.is_finite(){
+                return Err("actual current simulated peer body unavailable".into());}Some(p)
+        }else{None};
+        Ok(HostPeerBodyRead{world,source:bridge.source_sequence().ok_or("actual V17 source missing")?,
+            clock:bridge.confirmed_world_time().ok_or("actual V17 clock missing")?,frame:bridge.extended_active_frame(),host_tick:self.host_tick,peer})
+    }
     /// Current validated host-owned remote camera (not a guest-supplied pose).
     pub fn trusted_remote_camera(&self) -> Option<CameraPose> {
         if self.fault.is_some() {
@@ -733,9 +768,11 @@ impl GlobalSessionControls {
                 None
             },
             confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
-            shop_available: !faulted&&!bridge.hd_network_quarantined()&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
+            shop_available: !faulted&&!bridge.hd_network_quarantined()&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()
+                &&!(bridge.hd_combined_host_jetpack_selected()&&self.host_fleet_seated)&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
                 &&bridge.guest_equipment_pending().is_none()&&bridge.guest_industry_topology_control_ready()&&self.hd_guest_near_host(bridge)),
-            checkpoint_available: !faulted && !bridge.hd_network_quarantined() && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
+            checkpoint_available: !faulted && !bridge.hd_network_quarantined() && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated()
+                &&!(bridge.hd_combined_host_jetpack_selected()&&self.host_fleet_seated),
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
             confirmed_remote_pose: remote_pose,
@@ -861,7 +898,7 @@ impl GlobalSessionControls {
         mut peer_obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
         mut spawn_obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
     )->Result<ControlsTick,String>{
-        let route=HdPeerFrame{layout,plan,sweep:&mut peer_obstacle,spawn:&mut spawn_obstacle,remote:None,combined:false};
+        let route=HdPeerFrame{layout,plan,sweep:&mut peer_obstacle,spawn:&mut spawn_obstacle,remote:None,combined:false,driver_direction:None};
         self.tick_inner(bridge,terrain,support,input,dt_s,|actor,a,b,h|
             actor!=ControlObstacleActor::Local(SessionRole::Host)||local_obstacle(a,b,h),
             |_,_|None,Some((world,scene,frame)),false,None,Some(route))
@@ -876,11 +913,34 @@ impl GlobalSessionControls {
         mut peer_obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
         mut spawn_obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
     )->Result<ControlsTick,String>{
-        if bridge.hd_combined_network_terms().is_none(){return Err("actual selected V17 composite peer source required".into());}
-        let route=HdPeerFrame{layout,plan,sweep:&mut peer_obstacle,spawn:&mut spawn_obstacle,remote:None,combined:true};
-        self.tick_inner(bridge,terrain,support,input,dt_s,|actor,a,b,h|
+        self.tick_scene_with_verified_combined_motion(bridge,world,scene,frame,terrain,layout,support,plan,input,dt_s,None,None,
+            &mut local_obstacle,&mut peer_obstacle,&mut spawn_obstacle)
+    }
+    /// One actual combined Host frame with the genuine seated observer OR
+    /// on-foot paid-pack lease. Both the peer and local body still use the
+    /// same existing movement owners and canonical world time.
+    pub(crate) fn tick_scene_with_verified_combined_motion(
+        &mut self,bridge:&mut GlobalSessionBridge,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,support:&WorldSupport,plan:&NormalHomebasePlan,
+        input:ControlFrame,dt_s:f64,driver:Option<&dyn HdCombinedDriverWitness>,mut jetpack:Option<JetpackStep<'_>>,
+        mut local_obstacle:impl FnMut(DVec3,DVec3,f64)->bool,
+        mut peer_obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
+        mut spawn_obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
+    )->Result<ControlsTick,String>{
+        let direction=driver.and_then(|read|read.driver_direction(bridge));
+        if !bridge.hd_combined_host_jetpack_selected()||self.host_fleet_seated!=direction.is_some()
+            ||driver.is_some()!=direction.is_some()||direction.is_some_and(|d|!d.is_finite()||!d.is_normalized())
+            ||direction.is_some()&&jetpack.is_some(){
+            if let Some(pack)=jetpack.as_mut(){pack.suppress_input();}
+            return Err("actual V17 current physical driver/pack source required".into());
+        }
+        let route=HdPeerFrame{layout,plan,sweep:&mut peer_obstacle,spawn:&mut spawn_obstacle,remote:None,combined:true,driver_direction:direction};
+        let result=self.tick_inner(bridge,terrain,support,input,dt_s,|actor,a,b,h|
             actor!=ControlObstacleActor::Local(SessionRole::Host)||local_obstacle(a,b,h),
-            |_,_|None,Some((world,scene,frame)),false,None,Some(route))
+            |_,_|None,Some((world,scene,frame)),false,jetpack.as_mut(),Some(route));
+        if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.session.authority_fault.is_some())||bridge.fault().is_some(){
+            if let Some(pack)=jetpack.as_mut(){pack.suppress_input();}
+        }result
     }
     /// Actual selected Host may prepare an independently bounded original
     /// remote tree patch from this exact current authenticated body read.
@@ -912,7 +972,7 @@ impl GlobalSessionControls {
         mut spawn_obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
     )->Result<ControlsTick,String>{
         let remote=HdRemotePeerFrame{prior,sweep:&mut remote_obstacle,near_optics:&mut near_optics};
-        let route=HdPeerFrame{layout,plan,sweep:&mut near_optical_obstacle,spawn:&mut spawn_obstacle,remote:Some(remote),combined:false};
+        let route=HdPeerFrame{layout,plan,sweep:&mut near_optical_obstacle,spawn:&mut spawn_obstacle,remote:Some(remote),combined:false,driver_direction:None};
         self.tick_inner(bridge,terrain,support,input,dt_s,|actor,a,b,h|
             actor!=ControlObstacleActor::Local(SessionRole::Host)||local_obstacle(a,b,h),
             |_,_|None,Some((world,scene,frame)),false,None,Some(route))
@@ -972,7 +1032,11 @@ impl GlobalSessionControls {
         // native callback has separately matched its actual tree snapshot.
         let remote_motion_ready=hd_route.as_ref().and_then(|r|r.remote.as_ref()?.prior)
             .is_some_and(|prior|self.hd_remote_motion_frontier(bridge)==Some(prior));
-        let host_direction=bridge.runtime().movement().direction();
+        let driver_direction=hd_route.as_ref().and_then(|r|r.driver_direction);
+        if selected_hd_host&&combined&&(self.host_fleet_seated!=driver_direction.is_some()||driver_direction.is_some()&&jetpack.is_some()){
+            return Err("mixed actual combined Host driver and foot controls".into());
+        }
+        let host_direction=driver_direction.unwrap_or_else(||bridge.runtime().movement().direction());
         let combined_far=combined&&self.active_peer.and_then(|b|self.peer_movement.as_ref()?.snapshot(b).ok())
             .is_some_and(|p|!hd_peer_near(host_direction,p.foot_body,terrain.radius_m()));
         let hold_remote_peer=remote_motion&&self.active_peer.is_some()&&!remote_motion_ready||combined_far;
@@ -1292,11 +1356,14 @@ impl GlobalSessionControls {
                     });
                     routed.session
                 }
-                SessionRole::Host => bridge.tick_host_scene_with_sweep(
+                SessionRole::Host => if combined{
+                    bridge.tick_host_scene_with_sweep_combined_motion(world,scene,frame,terrain,support,input,dt,
+                        |from,to,h|obstacle(local_actor,from,to,h),routed_guest,driver_direction,jetpack)?
+                }else{bridge.tick_host_scene_with_sweep(
                     world, scene, frame, terrain, support, input, dt,
                     |from,to,h|hd_peer_after.is_some_and(|peer|!hd_peer_near(peer,to,terrain.radius_m()))
                         ||obstacle(local_actor,from,to,h),routed_guest,
-                )?,
+                )?},
                 SessionRole::Guest => bridge.tick_guest_scene_equipped(
                     world,scene,frame,terrain,support,input,dt,|from,to,h|obstacle(local_actor,from,to,h),
                     guest_equipped_for_scene.and_then(|e|self.guest_catalog.get(usize::from(e.index))).unwrap_or(&self.guest_display_tool),
@@ -1315,7 +1382,7 @@ impl GlobalSessionControls {
                 let dispatch=if let Some(route)=hd_route.as_mut(){
                     let identity=self.hd_network_world.ok_or("actual selected HD Host world absent")?;
                     let bound=self.hd_peer_support.as_mut().ok_or("actual selected peer support absent")?;
-                    let post_host=bridge.runtime().movement().direction();
+                    let post_host=driver_direction.unwrap_or_else(||bridge.runtime().movement().direction());
                     let result=network.dispatch_movement_lifecycle_admitted(peer,&mut self.active_peer,|movement,event|match event{
                         PeerLifecycleEvent::Connect(b)=>bound.support.connect_authenticated(movement,identity,terrain,route.layout,b,bound.spawn,
                             |binding,foot,h|{

@@ -1047,12 +1047,13 @@ impl ExtendedSessionOwner {
     /// pack step without refilling its paid reserve.
     pub(crate) fn jetpack_step<'a>(&'a mut self,bridge:&GlobalSessionBridge,controls_ready:bool,held:bool)->Result<Option<JetpackStep<'a>>,String>{
         if let Err(e)=self.check_bridge(bridge){self.stop_jetpack();return Err(e);}
-        if self.mode!=AuthorityMode::NormalSolo||!controls_ready||bridge.station_solo_pending()||bridge.station_solo_seated(){
+        let combined_host=self.mode==AuthorityMode::NormalHost&&self.profiles.hd_combined_network_selected()&&bridge.hd_combined_host_jetpack_selected();
+        if !(self.mode==AuthorityMode::NormalSolo||combined_host)||!controls_ready||bridge.station_solo_pending()||bridge.station_solo_seated()||bridge.hd_network_quarantined(){
             self.stop_jetpack();return Ok(None);
         }
         if self.profiles.jetpack.is_none(){return Ok(None);}
-        if !bridge.jetpack_solo_selected()||bridge.extended_active_frame().is_some(){
-            self.stop_jetpack();return Err("Jetpack lease requires current selected closed Solo authority frontier".into());
+        if !(bridge.jetpack_solo_selected()||combined_host)||bridge.extended_active_frame().is_some(){
+            self.stop_jetpack();return Err("Jetpack lease requires current selected closed local authority frontier".into());
         }
         let Some(time)=bridge.confirmed_world_time()else{self.stop_jetpack();return Err("actual Jetpack lease time missing".into());};
         let profile=self.profiles.jetpack.as_ref().ok_or("actual selected Jetpack terms unavailable")?;
@@ -1378,8 +1379,9 @@ impl ExtendedSessionOwner {
     /// and one actual wallet; denied orders never create ownership.
     pub(crate) fn purchase_local_jetpack(&mut self,bridge:&mut GlobalSessionBridge,access:&impl NativeJetpackAccess)->Result<(),String>{
         self.check_bridge(bridge)?;
-        if self.mode!=AuthorityMode::NormalSolo||bridge.station_solo_seated()||!access.local_jetpack_access(bridge){
-            return Err("actual local Solo Jetpack shop access denied".into());
+        let combined_host=self.mode==AuthorityMode::NormalHost&&self.profiles.hd_combined_network_selected()&&bridge.hd_combined_host_jetpack_selected();
+        if !(self.mode==AuthorityMode::NormalSolo||combined_host)||bridge.station_solo_seated()||bridge.hd_network_quarantined()||!access.local_jetpack_access(bridge){
+            return Err("actual local Jetpack shop access denied".into());
         }
         let profile=self.profiles.jetpack.ok_or("actual selected Jetpack unavailable")?;
         profile.validate(bridge.runtime().settings()).map_err(str::to_string)?;

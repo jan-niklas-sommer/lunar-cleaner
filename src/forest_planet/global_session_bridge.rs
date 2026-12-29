@@ -1690,6 +1690,10 @@ impl GlobalSessionBridge {
         self.hd_network_scene_selection()?;
         self.story_wire_identity.as_ref()?.hd_combined_network_terms()
     }
+    pub(crate) fn hd_combined_host_jetpack_selected(&self)->bool{
+        self.role()==SessionRole::Host&&self.hd_combined_network_terms().is_some()
+    }
+
     /// Distinct immutable selection and mutable native physical admission.
     /// Missing selected lifetime cannot become Ready, and old modes never
     /// get a new Arc, extra owner or release requirement.
@@ -3456,6 +3460,29 @@ impl GlobalSessionBridge {
             None,
         )
     }
+    /// V17 selected native Host, one actual network/owner tick. The driver
+    /// direction was obtained synchronously from the current real mechanical
+    /// seat read by controls; absent means actual on-foot, never a fake pose.
+    pub(crate) fn tick_host_scene_with_sweep_combined_motion(
+        &mut self,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,guest:Option<RoutedGuestView>,driver_direction:Option<DVec3>,
+        mut jetpack:Option<&mut JetpackStep<'_>>,
+    )->Result<SessionTick,String>{
+        let current=self.extended_authority.zip(self.confirmed_world_time());
+        if !self.hd_combined_host_jetpack_selected()||self.hd_network_quarantined()||input.trusted_guest.is_some()
+            ||self.extended_active_frame.is_some()||current.is_none()||driver_direction.is_some_and(|d|!d.is_finite()||!d.is_normalized())
+            ||driver_direction.is_some()&&(jetpack.is_some()||input.local.controls_enabled||input.local.heat_held||input.local.shop.is_some())
+            ||jetpack.as_ref().is_some_and(|p|current.is_none_or(|(w,t)|!p.matches_authority(w.epoch,w.profile,t.confirmed_frame))){
+            if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+            return Err("foreign or mixed actual V17 Host driver/pack authority".into());
+        }
+        if driver_direction.is_some(){self.host_configured.cancel_actor(crate::preview_coop::HOST_PEER);}
+        let result=self.tick_inner_host_motion(terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame,guest)),None,true,driver_direction,jetpack.as_deref_mut());
+        if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.authority_fault.is_some())||self.fault.is_some(){
+            if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+        }result
+    }
     /// Real guest display path: same one poll/motion tick and input cadence,
     /// with a read-only actual scene pick from an authenticated confirmed pose.
     /// Caller opts into the existing object replica before scene heat is sent.
@@ -3639,6 +3666,15 @@ impl GlobalSessionBridge {
         Ok(self.hd_network_guest_read_tick(network))
     }
     fn tick_inner(
+        &mut self,terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,scene_blocker:impl FnMut(CameraPose,f64)->Option<f64>,
+        host_scene:Option<(&World,&SceneContactQuery<'_, '_>,LocalFrame,Option<RoutedGuestView>)>,
+        guest_scene:Option<(&World,&SceneContactQuery<'_, '_>,LocalFrame,&ForestTool,Option<GuestEquipment>)>,
+    )->Result<SessionTick,String>{
+        if self.hd_combined_host_jetpack_selected(){return Err("actual V17 Host requires its explicit native driver/paid-pack motion route".into());}
+        self.tick_inner_host_motion(terrain,support,input,dt_s,obstacle,scene_blocker,host_scene,guest_scene,false,None,None)
+    }
+    fn tick_inner_host_motion(
         &mut self,
         terrain: &ForestTerrain,
         support: &WorldSupport,
@@ -3653,6 +3689,7 @@ impl GlobalSessionBridge {
             Option<RoutedGuestView>,
         )>,
         guest_scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame, &ForestTool,Option<GuestEquipment>)>,
+        combined_host:bool,driver_direction:Option<DVec3>,mut host_jetpack:Option<&mut JetpackStep<'_>>,
     ) -> Result<SessionTick, String> {
         if self.station_solo_pending{return Err("actual station Solo activation still pending, gameplay tick denied".into());}
         if self.station_solo_seated{return Err("actual station Solo seat owns this frame, parked foot tick denied".into());}
@@ -3717,7 +3754,8 @@ impl GlobalSessionBridge {
                 }
             }
             SessionAuthority::Host { host, story, marks } => {
-                let enabled = input.local.controls_enabled && !input.local.shop_open;
+                let seated=combined_host&&driver_direction.is_some();
+                let mut enabled = !seated&&input.local.controls_enabled&&!input.local.shop_open;
                 let motion = if enabled {
                     input.local.movement
                 } else {
@@ -3726,18 +3764,15 @@ impl GlobalSessionBridge {
                         ..Default::default()
                     }
                 };
-                let evidence = self.runtime.step_movement_only_with_evidence_and_sweep(
-                    terrain,
-                    support,
-                    motion,
-                    dt_s,
-                    &mut obstacle,
-                )?;
+                let(evidence,movement_fault)=if seated{(self.runtime.suspended_host_movement(dt_s)?,None)}
+                    else if combined_host{self.runtime.step_movement_only_with_evidence_and_sweep_jetpack(terrain,support,motion,dt_s,enabled,&mut obstacle,host_jetpack.as_deref_mut())?}
+                    else{(self.runtime.step_movement_only_with_evidence_and_sweep(terrain,support,motion,dt_s,&mut obstacle)?,None)};
+                if let Some(e)=movement_fault{enabled=false;fault=Some(format!("actual Host movement partially rejected: {e}"));}
                 let movement = evidence.movement;
                 let camera = evidence.camera;
                 let grounded_distance = evidence.grounded_distance_m;
                 let host_input = HostFrameInput {
-                    host: Some(HostView {
+                    host: (!seated&&fault.is_none()).then_some(HostView {
                         camera,
                         scene_blocker_m: if enabled {
                             scene_blocker(camera, f64::from(host.economy().selected().reach_m))
@@ -3746,7 +3781,7 @@ impl GlobalSessionBridge {
                         },
                         controls_enabled: enabled,
                     }),
-                    guest: if self.industry_topology_enabled&&host.industry_topology_active_binding()
+                    guest: if fault.is_some()||self.industry_topology_enabled&&host.industry_topology_active_binding()
                         .is_none_or(|b|!host.industry_topology_control_ready(b)){None}else{input.trusted_guest},
                     // Ring swimming can begin on this very movement frame;
                     // the earlier input/stance gate alone then becomes stale.
@@ -3754,6 +3789,7 @@ impl GlobalSessionBridge {
                     host_heat_held: enabled && !self.runtime.movement().swimming()
                         && !movement.entered_water && input.local.heat_held,
                 };
+                let movement_ok=fault.is_none();
                 let prior_sequence = host.sequence();
                 let mut host_wetness=Vec::new();
                 let mut wetness_remaining=64usize;
@@ -3789,10 +3825,10 @@ impl GlobalSessionBridge {
                 // the actual post-movement Host body. The same filtered
                 // route feeds all heat/due and the equipment commit below.
                 let host_scene=if self.story_wire_identity.as_ref().is_some_and(|id|id.hd_network_scene_selection().is_some()){
-                    let direction=self.runtime.movement().direction();
+                    let direction=driver_direction.unwrap_or_else(||self.runtime.movement().direction());
                     let radius=terrain.radius_m();
                     host_scene.map(|(world,scene,frame,guest)|(world,scene,frame,guest.filter(|g|
-                        hd_action_near(direction,g.view.view.camera.origin_body,radius))))
+                        movement_ok&&hd_action_near(direction,g.view.view.camera.origin_body,radius))))
                 }else{host_scene};
                 let network_result = if let Some((world, scene, frame, guest)) = host_scene {
                     let eye_height_m = if enabled {
@@ -3817,10 +3853,7 @@ impl GlobalSessionBridge {
                     let result=host.tick_routed_observed(
                         terrain,
                         RoutedHostFrameInput {
-                            host: Some(RoutedHostView {
-                                view: host_input.host.unwrap(),
-                                eye_height_m,
-                            }),
+                            host: host_input.host.map(|view|RoutedHostView{view,eye_height_m}),
                             guest,
                             host_heat_held: host_input.host_heat_held,
                         },
