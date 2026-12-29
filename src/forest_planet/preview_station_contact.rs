@@ -2,7 +2,8 @@
 //! stage authority, World or renderer dependency here. The selected native
 //! source must obtain this shape from already verified original COL meshes.
 //! Physical support and station publication remain separate from ownership.
-use super::{BuildingFrame,NormalHomebasePlan};
+use super::{BuildingFrame,NormalHomebasePlan,VehicleContactBox,VehicleContactRead,VehicleContactStatus};
+use super::vehicle_contact::wedge_box;
 use bevy::math::DVec3;
 use std::collections::{BTreeMap,BTreeSet};
 
@@ -215,6 +216,20 @@ impl StationPhysicalGeometry{
             ||a.y.min(b.y)>MAX_MODEL_M||a.y.max(b.y)+height< -MAX_MODEL_M{return false;}
         self.solids.iter().chain(&self.neutral_contacts).any(|s|s.blocks_sweep(a,b,radius,height,step.min(MAX_STATION_STEP_M)))
     }
+    /// Exact convex OBB read against only the verified original static COLs
+    /// and neutral actual per-primitive contacts. Keep all existing foot and
+    /// floor queries intact; the terrain-only Fleet gets no invented support
+    /// exception for a real inclined deck/ramp.
+    pub(super) fn vehicle_box(&self,frame:BuildingFrame,query:VehicleContactBox,remaining:usize)->VehicleContactRead{
+        use VehicleContactStatus as S;
+        let Some(local)=query.model(frame)else{return VehicleContactRead::new(S::Invalid);};
+        let mut out=VehicleContactRead::new(S::Clear);
+        for solid in self.solids.iter().chain(&self.neutral_contacts){
+            out.add(wedge_box(local,solid.min,solid.max,solid.bottom,solid.top,remaining.saturating_sub(out.interval_tests)));
+            if out.status!=S::Clear{break;}
+        }
+        out
+    }
     pub(crate) fn near_roof(&self,frame:BuildingFrame,eye:DVec3)->bool{
         let p=frame.to_local(eye);self.solids.iter().filter(|s|s.name=="COL_Roof").any(|s|
             p.x>=s.min.x&&p.x<=s.max.x&&p.z>=s.min.z&&p.z<=s.max.z&&p.y>=-1.&&p.y<=s.max.y+0.1)
@@ -233,5 +248,6 @@ impl BoundStationPhysicalSupport{
     pub(crate) fn matches_source(&self,path:&str,fnv64:u64)->bool{self.geometry.source()==(path,fnv64)}
     pub(crate) fn floor_below(&self,dir:DVec3,foot:f64,step:f64)->Option<f64>{self.geometry.floor_below(self.frame,dir,foot,step)}
     pub(crate) fn blocks_sweep(&self,from:DVec3,to:DVec3,radius:f64,height:f64,step:f64)->bool{self.geometry.blocks_sweep(self.frame,from,to,radius,height,step)}
+    pub(super) fn vehicle_box(&self,query:VehicleContactBox,remaining:usize)->VehicleContactRead{self.geometry.vehicle_box(self.frame,query,remaining)}
     pub(crate) fn near_roof(&self,eye:DVec3)->bool{self.geometry.near_roof(self.frame,eye)}
 }

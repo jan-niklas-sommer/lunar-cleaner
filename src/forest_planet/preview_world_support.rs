@@ -17,6 +17,11 @@ pub use global_homebase::{GlobalHomebase,NormalHomebasePlan,NormalStationYard,No
 mod station_contact;
 use station_contact::BoundStationPhysicalSupport;
 pub(crate) use station_contact::{NormalStationWing,StationContactSolid,StationPhysicalGeometry};
+#[path="preview_vehicle_contact.rs"]
+mod vehicle_contact;
+pub(crate) use vehicle_contact::{VehicleContactBox,VehicleContactRead,VehicleContactStatus,NormalBaseVehicleSurface,
+    BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES};
+use std::sync::Arc;
 
 // Same existing preview walking envelope and stair geometry contract.
 const BODY_RADIUS: f64 = 0.30;
@@ -389,6 +394,7 @@ pub struct WorldSupport {
     homebase: Option<GlobalHomebase>,
     normal_homebase: bool, // explicit selected real scene, never the Complete sandbox
     station_supports:[Option<BoundStationPhysicalSupport>;2], // actual original paid-wing contacts only
+    normal_base_vehicle:Option<Arc<NormalBaseVehicleSurface>>, // one actual loaded structural source, shared across mirrors
 }
 /// A fully validated, exclusive, prepared physical support publication.
 /// Holding the mutable actual WorldSupport prevents reordering/duplicate
@@ -429,7 +435,7 @@ impl WorldSupport {
         if self.homebase.as_ref()!=Some(plan.base())||self.station_supports.iter().flatten().any(|s|!s.matches_plan(plan)){
             return Err("cannot clear a foreign selected normal Homebase/station".into());
         }
-        self.station_supports=[None,None];self.homebase=None;self.normal_homebase=false;Ok(())
+        self.station_supports=[None,None];self.normal_base_vehicle=None;self.homebase=None;self.normal_homebase=false;Ok(())
     }
     /// Real selected original COL geometry only, after the actual source
     /// importer has proved closed measured meshes and actual physical
@@ -451,6 +457,51 @@ impl WorldSupport {
     pub(crate) fn normal_station_support_matches(&self,plan:&NormalHomebasePlan,wing:NormalStationWing,path:&str,fnv64:u64)->bool{
         self.normal_homebase&&self.homebase.as_ref()==Some(plan.base())
             &&self.station_supports[wing.index()].as_ref().is_some_and(|s|s.matches_plan(plan)&&s.matches_source(path,fnv64))
+    }
+    /// Install only the actual selected original source already verified by
+    /// the live native Base scene owner. Mirror replacement can share the
+    /// SAME immutable Arc; ordinary foot/legacy profiles never build it.
+    pub(crate) fn install_normal_base_vehicle_surface(&mut self,plan:&NormalHomebasePlan,surface:&Arc<NormalBaseVehicleSurface>)->Result<(),String>{
+        if !self.normal_homebase||self.homebase.as_ref()!=Some(plan.base())
+            ||self.station_supports.iter().flatten().any(|s|!s.matches_plan(plan))
+            ||self.normal_base_vehicle.as_ref().is_some_and(|s|!Arc::ptr_eq(s,surface)){
+            return Err("foreign or duplicate actual normal Base structural source".into());
+        }
+        if self.normal_base_vehicle.is_none(){self.normal_base_vehicle=Some(surface.clone());}Ok(())
+    }
+    /// Explicit paid-stage consumer supplies the actual verified selected
+    /// plan and exact canonical count (0/1/2), not a guessed stage or price.
+    /// Live source/pose readiness remains with the existing scene owners.
+    pub(crate) fn normal_vehicle_support_ready(&self,plan:&NormalHomebasePlan,expected_paid_wings:usize)->bool{
+        self.normal_homebase&&self.homebase.as_ref()==Some(plan.base())&&self.normal_base_vehicle.is_some()
+            &&expected_paid_wings<=2&&self.station_supports.iter().enumerate().all(|(i,s)|{
+                if i<expected_paid_wings{s.as_ref().is_some_and(|s|s.matches_plan(plan))}else{s.is_none()}
+            })
+    }
+    /// Cold/fresh placement only: broad original surface envelope proves
+    /// definite exterior. An overlap is not a collision; a surface-only
+    /// structural aggregate cannot prove interior occupancy for a teleport.
+    pub(crate) fn normal_base_vehicle_exterior(&self,query:VehicleContactBox)->Option<bool>{
+        if !self.normal_homebase{return None;}
+        self.normal_base_vehicle.as_ref()?.exterior(self.homebase.as_ref()?.frame,query)
+    }
+    /// Existing accepted owner already encloses one continuous real chassis
+    /// substep. Query actual normal Base static mesh and installed closed paid
+    /// wing COLs/neutral parts in their shared authored chart. Does not sample
+    /// terrain/foot support. The caller shares its real frame work budget and
+    /// must first validate exact paid support/readiness and prior clear pose.
+    pub(crate) fn normal_vehicle_box(&self,query:VehicleContactBox,remaining:[usize;3])->VehicleContactRead{
+        use VehicleContactStatus as S;
+        if !query.valid(){return VehicleContactRead::new(S::Invalid);}
+        if !self.normal_homebase||self.station_supports[1].is_some()&&self.station_supports[0].is_none(){return VehicleContactRead::new(S::Unavailable);}
+        let (Some(base),Some(geometry))=(self.homebase.as_ref(),self.normal_base_vehicle.as_ref())else{return VehicleContactRead::new(S::Unavailable);};
+        let mut result=geometry.box_surface(base.frame,query,remaining);
+        if result.status!=S::Clear{return result;}
+        for station in self.station_supports.iter().flatten(){
+            result.add(station.vehicle_box(query,result.remaining(remaining)[2]));
+            if result.status!=S::Clear{return result;}
+        }
+        result
     }
     /// Native-facing resolver when the frozen layout is available: resolve
     /// the stable village, Earth profile and actual road ID before activating
