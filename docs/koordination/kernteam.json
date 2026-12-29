@@ -1606,13 +1606,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 4dabeb64 native build Exit0 375.158s SHA256 5A8A6A...; single compiler slot free. Native QA process 11244 started; no visual acceptance yet",
-      "updated": "2026-12-29T13:54:47+00:00"
+      "note": "Doti requested next coherent combined check; pin 8001bc1eb6fbb5b5a2513289790a61b1db24befb, one cached Cargo runner, no new GPU/build yet",
+      "updated": "2026-12-29T14:06:06+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1755,9 +1755,10 @@
     "doti-89c1bc39cc96",
     "doti-03398bc3a3d2",
     "doti-7467ab1bd43e",
-    "doti-debcbc6a6823"
+    "doti-debcbc6a6823",
+    "doti-cb4fd741fcbc"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:04:52+00:00"
+  "reported_at": "2026-12-29T14:06:06+00:00"
 }
