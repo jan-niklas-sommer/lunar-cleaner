@@ -639,6 +639,14 @@
       "text": "E281: 5e27fa14 behebt nicht nachgeholte Kronenverfeinerung bei temporärem Budget und bevorzugt begrenzt LOD-Ersatzkappen. db0ec82c vorbereitet exakte HD-Baum-Vermessung. Keine Builds/CPU/GPU-Tests; Restnachweise und Produktivanschluss E244/E281 in Sammelliste. Alter Assetstand nicht umgeschaltet.",
       "commit": "db0ec82c",
       "at": "2026-12-29T11:47:35+00:00"
+    },
+    {
+      "id": "doti-e928a982cf65",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E249: Jan explizite Kernübernahme 29.12. Geprüfte gesicherte Branch-Spitze 2aa61c87 wird im einzigen lokalen Checkout zusammengeführt. Sechs Vergleichsaudits; sechs Transport/Story/Heat/Pose-Dateien bytegleich, nur Session/Checkpoint/Session-Test und Belegdokument fehlen, neuer Main-Pose-Nachweis bleibt erhalten. Core Ready-Claims bleiben als Herkunft dokumentiert. Keine andere Arbeit oder Worktree des Kollegen ändern.",
+      "commit": null,
+      "at": "2026-12-29T11:49:14+00:00"
     }
   ],
   "claims": [
@@ -1239,6 +1247,18 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
+    },
+    {
+      "task": "E249-PRESERVED-SESSION-MERGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tickets/E249.md",
+        "docs/abnahme/E249-resume.md",
+        "docs/abnahme/aufgeschobene-pruefungen.md"
+      ],
+      "note": "Jan explicitly took over Core. Integrate exact reviewed 2aa61c87 preserved Core session branch without changing existing Ready claim owner files outside branch delta; CPU/GPU deferred.",
+      "updated": "2026-12-29T11:49:13+00:00"
     }
   ],
   "acks": [
@@ -1276,5 +1296,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:47:37+00:00"
+  "reported_at": "2026-12-29T11:49:15+00:00"
 }
