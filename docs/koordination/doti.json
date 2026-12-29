@@ -759,6 +759,14 @@
       "text": "E267 QA2 exact downstream uniform-region receipt optimization in inherited receipt_regions/preview_story/global_story_adapter; actual BeforeTiles and after Clear witness only, no second payout. Dev3 owns thaw APIs.",
       "commit": null,
       "at": "2026-12-29T12:35:50+00:00"
+    },
+    {
+      "id": "doti-c6d673b65873",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E255 Dev3 may edit inherited global_frost_scene.rs to exclude only exact approved authored smoke cosmetic subtrees from blocker/frost ownership, no geometry change or blanket Ignore; native entry sole Dev4.",
+      "commit": null,
+      "at": "2026-12-29T12:40:22+00:00"
     }
   ],
   "claims": [
@@ -1385,13 +1393,13 @@
     },
     {
       "task": "E267-FINE-WIDE-BRUSH",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E267-fine-wide-brush.md"
       ],
-      "note": "Inherited ready E267 thaw.rs canonical fine frost (explicit user Core takeover); bounded real partial-cap work, single BeforeTiles/budget, preserve old small and whole paths; no CPU/GPU runs.",
-      "updated": "2026-12-29T12:33:22+00:00"
+      "note": "Source frozen pending static QA and shared regional receipt fastpath; no tests.",
+      "updated": "2026-12-29T12:40:20+00:00"
     },
     {
       "task": "E249-AUTHORITY-TIME",
@@ -1426,6 +1434,18 @@
       ],
       "note": "Inherited sole example entry native writer; reuse approved GlobalPreviewAudio, actual successful controls/receipt read, one always-running teardown; menu cues actual actions/receipts. No builds.",
       "updated": "2026-12-29T12:39:34+00:00"
+    },
+    {
+      "task": "E255-COSMETIC-NATIVE-WITNESS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_living_nature.rs",
+        "src/forest_planet/global_decor_cosmetics.rs",
+        "docs/abnahme/E255-cosmetics.md"
+      ],
+      "note": "Exact authored cosmetic smoke/low vegetation tagging only if safe; inherited global_frost_scene.rs ready scope for source classification, no canopy/frost/collision changes or blanket retagging. Dev4 native entry owner, no shared edits. No tests.",
+      "updated": "2026-12-29T12:40:21+00:00"
     }
   ],
   "acks": [
@@ -1463,5 +1483,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:39:34+00:00"
+  "reported_at": "2026-12-29T12:40:22+00:00"
 }
