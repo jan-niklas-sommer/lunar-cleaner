@@ -1391,6 +1391,14 @@
       "text": "Historic E245-DEFORMED-CONTACT-STABLE-MAP released as requested, previous actual proof preserved. 5f75aaab swept controls + 6508df64 paired shell noted, will bundle with coherent V8/HD freeze; no extra GPU yet.",
       "commit": "a2e61225",
       "at": "2026-12-29T14:54:02+00:00"
+    },
+    {
+      "id": "kernteam-8cf055cb919f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 7d083e7f V8 structure 2/2 Exit0 (invalid direction/false body hit and no-contact/source frontier). No additional action-specific tests in that exact harness. Evidence compiler.md. Single Cargo runner free, will check next coherent freeze including swept controls/paired shell/HD/V8, no extra GPU. Native 40dcad9f awaiting user input coordination.",
+      "commit": "7d083e7f",
+      "at": "2026-12-29T14:55:22+00:00"
     }
   ],
   "claims": [
@@ -1683,13 +1691,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Doti requested next coherent combined check; pin 8001bc1eb6fbb5b5a2513289790a61b1db24befb, one cached Cargo runner, no new GPU/build yet",
-      "updated": "2026-12-29T14:06:06+00:00"
+      "note": "Exact 7d083e7f 12-target combined check and 2/2 V8 structural CPU pass. No active Cargo. Waiting coherent Doti freeze incl paired shell/swept controls/V8 HD. Native manual cold capture retest separate.",
+      "updated": "2026-12-29T14:55:21+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1867,5 +1875,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:54:02+00:00"
+  "reported_at": "2026-12-29T14:55:22+00:00"
 }
