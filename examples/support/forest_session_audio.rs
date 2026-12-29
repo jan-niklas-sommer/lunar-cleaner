@@ -231,6 +231,16 @@ impl MenuQueue {
 
 pub(super) fn install(app:&mut App,root:PathBuf,fieldbook:bool) {
     if fieldbook{groups::install(app).expect("valid private native audio groups");}
+    register(app,root,fieldbook);
+}
+/// Future approved product path: the existing one mixer and actual native
+/// audio systems, with specifically typed private preference ownership.
+pub(super) fn install_product(app:&mut App,root:PathBuf,file:product_startup::ProductPreferenceFile)->Result<(),String>{
+    groups::install_product(app,file)?;
+    register(app,root,true);
+    Ok(())
+}
+fn register(app:&mut App,root:PathBuf,fieldbook:bool) {
     let mut clock=NativeAudioClock::default();
     if app.world().contains_resource::<NativeSessionPlay>() {clock.new_lifetime();}
     app.insert_resource(clock).insert_resource(AudioSourceRoot {root,fieldbook})

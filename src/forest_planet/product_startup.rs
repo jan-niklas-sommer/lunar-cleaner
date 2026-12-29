@@ -1,6 +1,7 @@
-//! E265/E271 isolated normal product bootstrap policy. Not registered in the
-//! current example or application: the complete same-world HD Solo/Host/Guest
-//! and real acceptance still do not exist. No environment/descriptor can opt in.
+//! E265/E271 isolated normal product bootstrap policy and typed private-path
+//! prerequisites. No registered/active product start: the complete same-world
+//! HD Solo/Host/Guest and real acceptance still do not exist. No environment/
+//! descriptor can opt in.
 use std::{env,fs::{self,File,Metadata},io::{ErrorKind,Read},path::{Component,Path,PathBuf}};
 #[path="product_platform_folders.rs"]
 mod product_platform_folders;
@@ -11,6 +12,7 @@ const BALANCING:&str="balancing.toml";
 const MAX_MANIFEST_BYTES:usize=4*1024*1024;
 const MAX_BALANCING_BYTES:usize=1024*1024;
 const MAX_TRACK_TERMS_BYTES:usize=16*1024;
+const MAX_JOIN_BYTES:u64=512;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum ProductRole{Solo,Host,Guest}
@@ -71,8 +73,24 @@ pub(crate) struct ProductStartup{
 }
 #[derive(Debug,PartialEq,Eq)]
 pub(crate) enum ProductSlot{Fresh(PathBuf),Continue(PathBuf),GuestOnly}
-#[derive(Debug)]
-pub(crate) struct ProductPreferences{pub language:PathBuf,pub audio:PathBuf}
+/// Only the already approved ProductStartup can mint this private root. It
+/// owns no session, preference state, invite token or read/write operation.
+#[derive(Clone)]
+pub(crate) struct ProductPrivateRoot{profile:PathBuf,data:PathBuf,host_profile:u64}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum ProductPreferenceKind{Language,Audio}
+impl ProductPreferenceKind{
+    fn filename(self)->&'static str{match self{Self::Language=>"language.forest-language",Self::Audio=>"audio.forest-audio"}}
+}
+#[derive(Clone)]
+pub(crate) struct ProductPreferenceFile{root:ProductPrivateRoot,kind:ProductPreferenceKind,path:PathBuf}
+pub(crate) struct ProductPreferences{pub language:ProductPreferenceFile,pub audio:ProductPreferenceFile}
+/// A new bounded random name in the approved private product root. It is not
+/// an invitation, only a one-use create-new target for the real Host writer.
+pub(crate) struct ProductInviteTarget{root:ProductPrivateRoot,path:PathBuf}
+/// An explicitly selected regular private .forest-join file, not discovered
+/// from the filesystem and not yet authenticated or parsed.
+pub(crate) struct ProductJoinSource{root:ProductPrivateRoot,path:PathBuf}
 
 /// Borrowed exact root/selected original bank terms from the already approved
 /// installed cohort. This is not a verified asset bank itself. The actual
@@ -142,6 +160,101 @@ fn file_or_absent(path:&Path)->Result<bool,String>{
         Ok(m) if plain(&m)&&m.is_file()&&m.len()>0=>Ok(true),
         Err(e) if e.kind()==ErrorKind::NotFound=>Ok(false),
         _=>Err("occupied product path is empty, redirected or nonregular".into()),
+    }
+}
+fn exact_existing_file(path:&Path)->Result<(),String>{
+    if !file_or_absent(path)?||!path.canonicalize().is_ok_and(|resolved|resolved==path){
+        return Err("missing or redirected product file".into());
+    }
+    Ok(())
+}
+fn join_filename(path:&Path)->bool{
+    path.extension().and_then(|v|v.to_str())==Some("forest-join")
+        &&path.file_name().and_then(|v|v.to_str()).is_some_and(|v|!v.contains(':')&&!v.ends_with('.')&&!v.ends_with(' '))
+}
+impl ProductPrivateRoot{
+    fn validate(&self)->Result<(),String>{
+        if self.host_profile==0||self.data==self.profile||!self.data.starts_with(&self.profile)
+            ||checked_directory(&self.profile)?!=self.profile||checked_directory(&self.data)?!=self.data{
+            return Err("approved private product directory changed".into());
+        }
+        Ok(())
+    }
+    fn preference(&self,kind:ProductPreferenceKind)->Result<ProductPreferenceFile,String>{
+        let file=ProductPreferenceFile{root:self.clone(),kind,path:self.data.join(kind.filename())};
+        file.revalidate(kind)?;Ok(file)
+    }
+    pub(crate) fn preferences(&self)->Result<ProductPreferences,String>{
+        Ok(ProductPreferences{language:self.preference(ProductPreferenceKind::Language)?,audio:self.preference(ProductPreferenceKind::Audio)?})
+    }
+    /// No scan, guessed old invitation or token access. An absent random
+    /// name is only a target; actual publication still requires create_new.
+    pub(crate) fn new_invite_target(&self)->Result<ProductInviteTarget,String>{
+        self.validate()?;
+        for _ in 0..16{
+            let mut nonce=[0u8;16];getrandom::fill(&mut nonce).map_err(|_|"private invite random name unavailable")?;
+            let hex=nonce.iter().map(|b|format!("{b:02x}")).collect::<String>();
+            let path=self.data.join(format!("invite-{hex}.forest-join"));
+            match fs::symlink_metadata(&path){
+                Err(e) if e.kind()==ErrorKind::NotFound=>{
+                    let target=ProductInviteTarget{root:self.clone(),path};target.revalidate()?;return Ok(target);
+                }
+                Ok(_)=>continue,
+                Err(_)=>return Err("private invite target unavailable".into()),
+            }
+        }
+        Err("private invite name limit reached".into())
+    }
+    /// Accept only a caller's explicit choice, inside the actual Known Folder
+    /// profile. Reconstruct the leaf on an independently checked canonical
+    /// plain parent; aliases, redirects and alternate streams are rejected.
+    pub(crate) fn selected_join_source(&self,path:&Path)->Result<ProductJoinSource,String>{
+        self.validate()?;
+        if !clean_absolute(path)||!join_filename(path){return Err("explicit private .forest-join file required".into());}
+        let parent=checked_directory(path.parent().ok_or("private join file parent missing")?)?;
+        if !parent.starts_with(&self.profile){return Err("private join file must remain inside the actual user profile".into());}
+        let source=ProductJoinSource{root:self.clone(),path:parent.join(path.file_name().ok_or("private join filename missing")?)};
+        source.revalidate()?;Ok(source)
+    }
+}
+impl ProductPreferenceFile{
+    pub(crate) fn path(&self)->&Path{&self.path}
+    pub(crate) fn revalidate(&self,expected:ProductPreferenceKind)->Result<&Path,String>{
+        self.root.validate()?;
+        if self.kind!=expected||self.path!=self.root.data.join(expected.filename()){
+            return Err("wrong approved product preference kind/path".into());
+        }
+        if file_or_absent(&self.path)?{exact_existing_file(&self.path)?;}
+        Ok(&self.path)
+    }
+}
+impl ProductInviteTarget{
+    pub(crate) fn profile(&self)->u64{self.root.host_profile}
+    pub(crate) fn revalidate(&self)->Result<&Path,String>{
+        self.root.validate()?;
+        let valid_name=self.path.file_name().and_then(|v|v.to_str()).and_then(|v|v.strip_prefix("invite-")).and_then(|v|v.strip_suffix(".forest-join"))
+            .is_some_and(|v|v.len()==32&&v.bytes().all(|b|b.is_ascii_digit()||matches!(b,b'a'..=b'f')));
+        if self.path.parent()!=Some(self.root.data.as_path())||!valid_name||file_or_absent(&self.path)?{
+            return Err("approved private invite requires a fresh exact target".into());
+        }
+        Ok(&self.path)
+    }
+}
+impl ProductJoinSource{
+    pub(crate) fn profile(&self)->u64{self.root.host_profile}
+    pub(crate) fn revalidate(&self)->Result<&Path,String>{
+        self.root.validate()?;
+        if !join_filename(&self.path)||!self.path.starts_with(&self.root.profile){return Err("invalid approved private join source".into());}
+        exact_existing_file(&self.path)?;
+        let meta=fs::symlink_metadata(&self.path).map_err(|_|"private join file unavailable")?;
+        self.check_metadata(&meta)?;
+        Ok(&self.path)
+    }
+    pub(crate) fn check_metadata(&self,meta:&Metadata)->Result<(),String>{
+        if !plain(meta)||!meta.is_file()||meta.len()==0||meta.len()>MAX_JOIN_BYTES{
+            return Err("approved private join file must be regular and bounded".into());
+        }
+        Ok(())
     }
 }
 fn exact_file(root:&Path,rel:&str,expected:&[u8])->Result<(),String>{
@@ -242,10 +355,8 @@ impl ProductStartup{
         // loader before Continue and actual create-new writer before Fresh.
         Ok(if file_or_absent(&path)?{ProductSlot::Continue(path)}else{ProductSlot::Fresh(path)})
     }
-    pub(crate) fn preferences(&self)->Result<ProductPreferences,String>{
-        let language=self.data_root.join("language.forest-language");
-        let audio=self.data_root.join("audio.forest-audio");
-        file_or_absent(&language)?;file_or_absent(&audio)?;
-        Ok(ProductPreferences{language,audio})
+    pub(crate) fn private_root(&self)->ProductPrivateRoot{
+        ProductPrivateRoot{profile:self.user_profile.clone(),data:self.data_root.clone(),host_profile:self.approved.host.profile}
     }
+    pub(crate) fn preferences(&self)->Result<ProductPreferences,String>{self.private_root().preferences()}
 }

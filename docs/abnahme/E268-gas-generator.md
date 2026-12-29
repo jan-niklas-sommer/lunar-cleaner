@@ -66,3 +66,39 @@ an invented geometry; the precise local authored inlet anchor remains
 (-1.68, .42, .15). This is only export/metadata evidence, not native
 import, closed-collider validation, image or actual power-generation
 acceptance. No model previews, game build or tests run.
+
+## Native pinned detached source and independent port preflight
+
+The new forest_session_gas_generator_geometry.rs is deliberately an
+unregistered child of the existing native industry scene owner until the
+actual selected profile and two-link domain are integrated. It uses the
+existing VerifiedPinnedAsset exact blob/size/actual canonical root, actual
+Scene0 AssetServer path, true loaded visible WorldAsset mesh vertices and
+indices, exact unique original anchors and measured named ancestors.
+One bounded measurement (160 named/mesh nodes, 60k vertices, 40k triangles,
+38 actual primitive handles/12,054 triangles) caches only true original
+gas and power connector triangles; no instance, second render/physics
+owner, camera, balance or Frost changes. The detached witness rechecks
+actual root/file stamp, exact current loaded source node/mesh/material
+handles and graph. Modified/removed source events invalidate the selected
+cache rather than accepting a new art source. Event watch must be scheduled
+in the real selected native installation, before read/quote.
+
+The generator port API intersects an actual horizontal body-space ray
+with the actual loaded radial inlet triangles using the original inlet
+anchor, and a separate outward ray with the original electrical boot.
+Only outboard gas-left and electric-right approaches are offered in this
+initial fixed authored frame; wrong or unknown geometry denies. The
+existing physical pipe overlap and cable inset enter the respective real
+connector, never the cabinet. A self-route read accepts the existing
+actual original PipePiece bounds and grounded round cable points only
+if the actual last barrel enters that inlet, cable starts at that outlet,
+neither crosses cabinet/internal feed/opposite connector or each other,
+and the near route leaves the respective low outboard corridor. This is
+not the paid-site witness: actual existing deterministic pipe and cable
+builders must receive these typed separate endpoints, validate each
+actual paid source ID/kind/link and current dry terrain/Frost, structure/
+trees, existing paid bodies and routes, station reserves, actor reach,
+source and quote receipt. No new BuildKind, menu, renderer, debit, save
+or connected-peer admission is implemented here. Native actual GLB
+import, placement/route and persistence proof remain required.

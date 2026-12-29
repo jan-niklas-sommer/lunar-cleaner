@@ -1940,79 +1940,82 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-FAR-OPTICAL-PATCH",
+      "task": "E249-ACTUAL-NATIVE-OPTICAL-SOURCE",
       "slot": 2,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_peer_open_ground_patch.rs",
-        "src/forest_planet/global_peer_open_ground.rs",
-        "docs/abnahme/E249-peer-open-ground.md"
+        "examples/support/forest_session_peer_optical_sources.rs",
+        "docs/abnahme/E249-native-peer-optical-sources.md"
       ],
-      "note": "Exact isolated bounded real canonical terrain-positive frost corridor, all original conservative installed geometry/actors and stable source; unknown or occlusion reject; no current grant or activation",
-      "updated": "2026-12-29T19:25:35+00:00"
+      "note": "Exact isolated one-at-time native original measured sources + actual read lease/current remote frontier, no retained 181 scenes, no renderer/authority/optical grant",
+      "updated": "2026-12-29T19:37:26+00:00"
     },
     {
-      "task": "E268-SUPPLY-FX-LEASE-QA",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_supply_fx.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "docs/abnahme/E268-native-supply-fx.md"
-      ],
-      "note": "Exact concrete hidden flow replay and stale private owned material lease restoration and actual Bevy AssetMut binding corrections; same receipts no new authority",
-      "updated": "2026-12-29T19:31:31+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-COMBINED-AUTHORITY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-hd-combined-authority.md"
-      ],
-      "note": "Exact distinct actual same-bank combined Host/Guest role identity and private checkpoint proof, existing original source terms and owner ledger, no old migration or unproved active network registration; gas profile serialization separate",
-      "updated": "2026-12-29T19:32:13+00:00"
-    },
-    {
-      "task": "E271-ACTUAL-TYPED-ASSET-START",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/owner_tree_bank.rs",
-        "src/forest_planet/product_startup.rs",
-        "examples/forest_planet_global_play.rs",
-        "docs/abnahme/E265-E271-product-startup.md"
-      ],
-      "note": "Exact typed verified root and original bank selection prerequisites for eventual single normal binary, explicit actual swim asset root with no fallback only selected product; old review route compatibility and approval None",
-      "updated": "2026-12-29T19:32:38+00:00"
-    },
-    {
-      "task": "E268-GAS-GENERATOR-EVIDENCE",
+      "task": "E268-GAS-GENERATOR-DOMAIN",
       "slot": 3,
       "state": "working",
       "scopes": [
         "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_industry_view.rs",
         "src/forest_planet/global_generator_power.rs",
-        "docs/abnahme/E268-gas-generator-evidence.md"
+        "docs/abnahme/E268-gas-generator-owner.md"
       ],
-      "note": "Exact isolated real generator per-root gas and per-generator accepted kWh evidence, bounded topology/monotone successor/frozen terms; old StoragePower v1 bytes unchanged, no activation or core V17 edits",
-      "updated": "2026-12-29T19:33:46+00:00"
+      "note": "Exact cohesive selected real paid generator BuildKind/two links, source budget, installed kWh and versioned actual industry sidecar; old bytes/terms, no activation until combined runtime match compilation source",
+      "updated": "2026-12-29T19:40:10+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-GEOMETRY",
+      "task": "E268-GAS-GENERATOR-ACTUAL-ROUTES",
       "slot": 6,
       "state": "working",
       "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
         "examples/support/forest_session_gas_generator_geometry.rs",
+        "examples/support/forest_session_industry_topology.rs",
         "docs/abnahme/E268-gas-generator.md"
       ],
-      "note": "Exact isolated real pinned model load/actual named separate inlet and outlet geometric source, two physical route endpoints and current source invalidation; no duplicate model/renderer or unproved placement",
-      "updated": "2026-12-29T19:34:17+00:00"
+      "note": "Exact actual native physical generator route planner and exhaustive safe new kind site/restore/topology handling with Dev1; no false network activation or legacy alteration",
+      "updated": "2026-12-29T19:40:11+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-UI-MATCHES",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "docs/abnahme/E268-gas-generator-ui.md"
+      ],
+      "note": "Exact existing UI/build action exhaustive new generator kind source with actual selected profile and two-link quote not fabricated; coordinated atomic domain+native source batch, no old UI grant",
+      "updated": "2026-12-29T19:40:11+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-AUTHORITY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "docs/abnahme/E249-hd-combined-topology.md"
+      ],
+      "note": "Exact distinct real V17 per-binding bounded topology challenge and canonical paid stage/industry read, no V15 downgrade, no topology grant without actual visible/physical proof; no global_industry_view edits while gas Dev1 active",
+      "updated": "2026-12-29T19:42:11+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-SHARED-PRODUCT-BOOTSTRAP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/support/forest_session_fleet.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Exact shared native registration and approved typed role/common source prep; consume verified original Fleet token once, no duplicate scans, no default/activation",
+      "updated": "2026-12-29T19:43:44+00:00"
     }
   ],
   "acks": [
@@ -2077,5 +2080,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:34:18+00:00"
+  "reported_at": "2026-12-29T19:43:44+00:00"
 }
