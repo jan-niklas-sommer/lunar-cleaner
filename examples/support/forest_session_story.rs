@@ -7,11 +7,15 @@ use progression::ProgressWorldId;
 use std::time::{Duration,Instant};
 
 const VISIT_INTEREST:Duration=Duration::from_secs(6);
+// An observed current view earns one later same-visit renewal, not a
+// permanent retry loop over an increasingly large host surface.
+const VISIT_RENEW_COOLDOWN:Duration=Duration::from_secs(12);
 #[derive(Resource,Default)]
 struct NativeStorySession {
     active:bool, v7:bool,world:Option<ProgressWorldId>, last_sequence:Option<u64>,
     presenter:Option<GlobalVillagePresentation>,last_counts:Option<(usize,usize)>,last_error:Option<String>,
     guest_binding:Option<(replica::WorldIdentity,u64)>,visit:Option<layout::VillageId>,visit_until:Option<Instant>,
+    visit_retry_after:Option<Instant>,visit_had_current:bool,
 }
 impl NativeStorySession {
     fn clear_view(&mut self,world:&mut World){
@@ -19,6 +23,27 @@ impl NativeStorySession {
         self.last_counts=None;
     }
     fn fresh(&mut self,world:&mut World,active:bool){self.clear_view(world);let v7=self.v7;*self=Self{active,v7,..default()};}
+    fn clear_visit(&mut self){self.visit=None;self.visit_until=None;self.visit_retry_after=None;self.visit_had_current=false;}
+    fn arm_visit_window(&mut self,now:Instant){
+        self.visit_until=Some(now+VISIT_INTEREST);self.visit_retry_after=Some(now+VISIT_RENEW_COOLDOWN);
+        self.visit_had_current=false;
+    }
+    /// Call only from an actual confirmed current near-village foot read. A
+    /// successful view may later become stale within the SAME visit. Renew it
+    /// once when the cooldown elapses, then require another real confirmed
+    /// view before permitting another renewal of this visit.
+    fn observe_visit(&mut self,visit:Option<layout::VillageId>,current:bool,now:Instant)->bool{
+        if visit!=self.visit {
+            self.clear_visit();self.visit=visit;
+            if visit.is_some()&&!current{self.arm_visit_window(now);}
+        }
+        if visit.is_none(){return false;}
+        if current {
+            self.visit_until=None;self.visit_had_current=true;return false;
+        }
+        if self.visit_had_current&&self.visit_retry_after.is_none_or(|after|now>=after){self.arm_visit_window(now);}
+        self.visit_until.is_some_and(|until|now<until)
+    }
     fn error(&mut self,world:&mut World,message:String){
         self.clear_view(world);
         if self.last_error.as_ref()!=Some(&message){warn!("E248 native village presentation waiting: {message}");self.last_error=Some(message);}
@@ -46,44 +71,46 @@ fn guest_binding(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
     (play.bridge.role()==SessionRole::Guest&&!play.fatal_visual&&play.bridge.fault().is_none())
         .then(||Some((play.bridge.extended_world_identity()?,play.bridge.guest_session()?))).flatten()
 }
-/// One bounded opportunistic request per actual near-village visit. While the
-/// exact cached view remains current use it without requesting again. New
-/// FrostGuest frontiers hide the obsolete read; never continuously rescan a
-/// late-game sparse surface every two seconds merely because a cabin is close.
+/// Bounded opportunistic demand from a genuine current near-village visit.
+/// A confirmed exact cached view can become stale as FrostGuest advances;
+/// allow a bounded renewal without requiring a fake exit and re-entry. No
+/// indefinite retry if the new view never arrives. Map demand is independent.
 fn story_transport(world:&mut World,state:&mut NativeStorySession,play:&mut NativeSessionPlay){
     if !state.v7||play.bridge.extended_world_identity().is_none(){return;}
     if play.bridge.role()==SessionRole::Guest {
         let binding=guest_binding(play);
         if binding!=state.guest_binding {
             state.clear_view(world);state.world=None;state.last_sequence=None;
-            state.guest_binding=binding;state.visit=None;state.visit_until=None;
+            state.guest_binding=binding;state.clear_visit();
         }
         let map_interest=world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.guest_story_demand());
         let Some(view)=world.get_resource::<WorldView>()else{return;};
         let foot=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose)
             .and_then(|p|DVec3::from_array(p.foot_body).try_normalize());
-        if binding.is_some()&&play.history_ready&&play.snow_ready {
-            if let Some(q)=foot {
-                // Leave radius exceeds entry radius; temporary missing pose
-                // never becomes a fictitious exit/re-entry expense.
+        let current=play.bridge.guest_story_view().is_some();
+        let confirmed_visit=if binding.is_some()&&play.history_ready&&play.snow_ready {
+            foot.map(|q|{
+                // Leave radius exceeds entry radius; missing current pose or
+                // snow readiness is NOT a fictitious exit/re-entry expense.
                 let near=view.layout.village_near(q,12.);
-                let visit=match state.visit {
+                match state.visit {
                     Some(old) if view.layout.village_near(q,20.)==Some(old)=>Some(old),
                     _=>near,
-                };
-                if visit!=state.visit {
-                    state.visit=visit;
-                    state.visit_until=visit.filter(|_|play.bridge.guest_story_view().is_none())
-                        .map(|_|Instant::now()+VISIT_INTEREST);
                 }
-            }
-        }
-        if play.bridge.guest_story_view().is_some(){state.visit_until=None;}
-        let visit_interest=foot.is_some()&&state.visit_until.is_some_and(|until|Instant::now()<until);
+            })
+        }else{None};
+        let now=Instant::now();
+        let visit_interest=confirmed_visit.is_some_and(|visit|state.observe_visit(visit,current,now));
+        if current{state.visit_until=None;}
         let interested=binding.is_some()&&(map_interest||visit_interest);
         if let Err(e)=play.bridge.set_guest_story_interest(interested){warn!("E248 optional Guest story demand: {e}");return;}
         play.bridge.sync_story_transport(&view.terrain,&view.layout);
-        if play.bridge.guest_story_view().is_some(){state.visit_until=None;}
+        if play.bridge.guest_story_view().is_some(){
+            // A response (or exact cached Map read) arrived after this demand.
+            // Only confirmed presence can earn the subsequent stale renewal.
+            if let Some(visit)=confirmed_visit{state.observe_visit(visit,true,Instant::now());}
+            state.visit_until=None;
+        }
     }else if play.bridge.role()==SessionRole::Host{
         if let Some(view)=world.get_resource::<WorldView>(){play.bridge.sync_story_transport(&view.terrain,&view.layout);}
     }

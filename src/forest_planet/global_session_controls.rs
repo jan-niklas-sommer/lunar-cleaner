@@ -22,7 +22,8 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision,
+        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
@@ -73,7 +74,7 @@ pub struct SessionHud {
     pub guest_session: Option<u64>,
     pub confirmed_area_m2: Option<f64>,
     pub source_sequence: Option<u64>,
-    /// Guest wallet/ownership is not yet a wire feature. None is not zero.
+    /// Last confirmed actual Host balance on explicit V9; other Guests None. Never a writable Guest wallet.
     pub confirmed_balance: Option<f64>,
     pub shop_available: bool,
     pub checkpoint_available: bool,
@@ -107,6 +108,19 @@ pub struct ControlsTick {
 }
 
 impl ControlsTick {
+    /// V9 async shop ingress, not a confirmed purchase. The actual matched
+    /// order result below is the only success/denial UI acknowledgement.
+    pub(crate) fn sent_guest_equipment_order(&self)->Option<&Result<u64,String>>{
+        match &self.session.authority{SessionFrameAuthority::Guest{equipment_order,..}=>equipment_order.as_ref(),_=>None}
+    }
+    pub(crate) fn received_guest_equipment_orders(&self)->impl Iterator<Item=(SessionBinding,EquipmentOrderResult)>+'_ {
+        let events:&[GuestEvent]=match &self.session.authority{SessionFrameAuthority::Guest{network,..}=>&network.events,_=>&[]};
+        events.iter().filter_map(|e|match e{GuestEvent::EquipmentShop{binding,result}=>Some((*binding,*result)),_=>None})
+    }
+    pub(crate) fn received_guest_equipment_actions(&self)->impl Iterator<Item=(SessionBinding,EquipmentActionDecision)>+'_ {
+        let events:&[GuestEvent]=match &self.session.authority{SessionFrameAuthority::Guest{network,..}=>&network.events,_=>&[]};
+        events.iter().filter_map(|e|match e{GuestEvent::EquipmentAction{binding,decision}=>Some((*binding,*decision)),_=>None})
+    }
     /// Authenticated V8 per-command decision, matched against real applied
     /// delta. Presentation must still check current binding, pose, source
     /// and object/decor witness; an ACK is never a substitute.
@@ -130,6 +144,10 @@ impl ControlsTick {
         })
     }
 }
+/// Immutable local names/models/nominal terms paired with an actual V9 read
+/// snapshot from the same world/catalogue. Balance/ownership/equip come only
+/// from the Host snapshot, never our disposable asset-config read.
+pub(crate) struct GuestEquipmentRead<'a>{pub snapshot:&'a EquipmentSnapshot,pub tools:&'a[ForestTool]}
 #[derive(Resource)]
 pub struct GlobalSessionControls {
     role: SessionRole,
@@ -150,6 +168,9 @@ pub struct GlobalSessionControls {
     guest_tool_reach_m: f64,
     guest_tool_period_s: f64,
     guest_display_tool: ForestTool,
+    guest_catalog:Vec<ForestTool>,
+    guest_base_offers:[Option<EquipmentOffer>;EQUIPMENT_COUNT],
+    guest_equipped_identity:Option<GuestEquipment>,
     fault: Option<String>,
 }
 impl GlobalSessionControls {
@@ -182,6 +203,13 @@ impl GlobalSessionControls {
             .server_pulse_profile(0)
             .ok_or("missing supported initial tool")?;
         let guest_display_tool = config.tools().first().cloned().ok_or("missing initial display tool")?;
+        let guest_catalog=if role==SessionRole::Guest{config.tools().to_vec()}else{Vec::new()};
+        let guest_base_offers=std::array::from_fn(|i|{
+            if role!=SessionRole::Guest||i>=DIRECT_COUNT{return None;}
+            let t=config.tools().get(i)?;
+            let(pulse,step,configured)=config.catalog_heat_terms(i)?;
+            (!configured).then_some(EquipmentOffer{price:t.price,budget_m2:pulse.budget_m2,reach_m:pulse.reach_m,radius_m:pulse.radius_m,step_s:step})
+        });
         Ok(Self {
             role,
             world,
@@ -202,7 +230,7 @@ impl GlobalSessionControls {
             last_enabled: false,
             guest_tool_reach_m: f64::from(pulse.reach_m),
             guest_tool_period_s: period,
-            guest_display_tool,
+            guest_display_tool,guest_catalog,guest_base_offers,guest_equipped_identity:None,
             fault: None,
         })
     }
@@ -280,9 +308,36 @@ impl GlobalSessionControls {
     pub(crate) fn guest_idle_tool(&self,bridge:&GlobalSessionBridge)->Option<&ForestTool>{
         if self.matches(bridge).is_err()||self.role!=SessionRole::Guest||self.fault.is_some()||bridge.fault().is_some()
             ||self.guest_phase!=SessionPhase::GuestReady||!(0.0..=MAX_CONFIRMED_POSE_AGE_S).contains(&self.pose_age_s)
-            ||bridge.guest_session().is_none()||bridge.surface().is_none()||bridge.confirmed_guest_body_pose().is_none(){return None;}
+            ||bridge.guest_session().is_none()||bridge.surface().is_none()||bridge.confirmed_guest_body_pose().is_none()
+            ||bridge.guest_equipment_v9_status().0{return None;}
         let t=&self.guest_display_tool;
         (t.id=="atem"&&t.supported&&matches!(&t.effect,crate::preview_economy::ForestHeatEffect::Direct)).then_some(t)
+    }
+    pub(crate) fn guest_equipment_read<'a>(&'a self,bridge:&'a GlobalSessionBridge)->Option<GuestEquipmentRead<'a>>{
+        if self.matches(bridge).is_err()||self.role!=SessionRole::Guest||self.fault.is_some()||bridge.fault().is_some()
+            ||self.guest_phase!=SessionPhase::GuestReady||bridge.guest_session().is_none()||self.guest_catalog.len()!=EQUIPMENT_COUNT
+            ||self.guest_catalog.iter().zip(EQUIPMENT_IDS).any(|(t,id)|t.id!=id){return None;}
+        let snapshot=bridge.guest_equipment_snapshot()?;
+        // Static recipe identity comes from the same validated local config;
+        // the Host may truthfully advertise effective paid-research budget or
+        // radius but may not replace immutable price/reach/cadence/tool IDs.
+        for (actual,base) in snapshot.offers.iter().copied().zip(self.guest_base_offers){
+            match(actual,base){
+                (None,None)=>{},(Some(a),Some(b)) if a.price.to_bits()==b.price.to_bits()
+                    &&a.reach_m.to_bits()==b.reach_m.to_bits()&&a.step_s.to_bits()==b.step_s.to_bits()=>{},
+                _=>return None,
+            }
+        }
+        Some(GuestEquipmentRead{snapshot,tools:&self.guest_catalog})
+    }
+    pub(crate) fn guest_equipped_tool<'a>(&'a self,bridge:&'a GlobalSessionBridge)->Option<(GuestEquipment,&'a ForestTool,EquipmentOffer)>{
+        if !(0.0..=MAX_CONFIRMED_POSE_AGE_S).contains(&self.pose_age_s)||bridge.confirmed_guest_body_pose().is_none(){return None;}
+        let read=self.guest_equipment_read(bridge)?;
+        let equipment=read.snapshot.equipped;
+        let index=usize::from(equipment.index);
+        let tool=read.tools.get(index)?;
+        if !read.snapshot.owned(index)||!tool.supported||!matches!(&tool.effect,crate::preview_economy::ForestHeatEffect::Direct){return None;}
+        Some((equipment,tool,read.snapshot.offer(index)?))
     }
     /// Private capability, not a Display/Debug/HUD string. Caller may explicitly
     /// copy to a secure join form; never append token_hex to logs or screenshots.
@@ -315,7 +370,7 @@ impl GlobalSessionControls {
         self.pending_look = (0., 0.);
         self.last_enabled = false;
         self.input_elapsed = INPUT_INTERVAL_S;
-        self.heat_elapsed = self.guest_tool_period_s;
+        self.heat_elapsed = self.guest_tool_period_s;self.guest_equipped_identity=None;
     }
     /// Optional deterministic separate guest spawn chosen by the native host
     /// before the first peer tick. The bridge validates the physical spawn on join.
@@ -422,8 +477,9 @@ impl GlobalSessionControls {
             } else {
                 None
             },
-            confirmed_balance: bridge.economy().map(ForestEconomy::balance),
-            shop_available: !faulted && self.role != SessionRole::Guest,
+            confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
+            shop_available: !faulted&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
+                &&bridge.guest_equipment_pending().is_none()),
             checkpoint_available: !faulted && self.role != SessionRole::Guest,
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
@@ -585,6 +641,7 @@ impl GlobalSessionControls {
         let mut backpressure = false;
         let mut warning = None;
         let mut guest_reach = None;
+        let mut guest_equipped_for_scene=None;
         if let Some(peer) = self.peer_movement.as_mut() {
             // Process the previous frame's verified inputs on actual host time.
             // No additional heat tick; bridge will poll/credit exactly once.
@@ -605,10 +662,12 @@ impl GlobalSessionControls {
                     .and_then(|b| peer.camera_for_aim(b))
                     .and_then(|w| peer.validate_camera_witness(w))
                 {
-                    // Shared catalog's initial Hauch is the only supported remote
-                    // equipment policy until an authenticated shop/tool wire exists.
+                    // Unopted/legacy/V8 peers keep Hauch. A negotiated V9
+                    // guest uses the actual binding-owned selected index,
+                    // never the Host selected index or guest input claims.
+                    let index=self.active_peer.and_then(|b|bridge.host_guest_equipment(b)).map_or(0,|e|usize::from(e.index));
                     if let Some((pulse, _)) =
-                        bridge.economy().and_then(|e| e.server_pulse_profile(0))
+                        bridge.economy().and_then(|e| e.server_pulse_profile(index))
                     {
                         if scene.is_some() {
                             // Only the current validated host simulation can
@@ -628,7 +687,7 @@ impl GlobalSessionControls {
                                                 view: HostView { camera, scene_blocker_m: None, controls_enabled: true },
                                                 eye_height_m,
                                             },
-                                            tool_index: 0,
+                                            tool_index:index,
                                         });
                                     }
                                 }
@@ -640,7 +699,7 @@ impl GlobalSessionControls {
                                     scene_blocker_m: blocker(camera, f64::from(pulse.reach_m)),
                                     controls_enabled: true,
                                 },
-                                tool_index: 0,
+                                tool_index:index,
                             });
                         }
                     }
@@ -666,7 +725,23 @@ impl GlobalSessionControls {
             if bridge.fleet_pose_capability()&&!enabled{input.local.controls_enabled=false;input.local.heat_held=false;}
             let m = input.local.movement;
             self.input_elapsed = (self.input_elapsed + dt).min(INPUT_INTERVAL_S);
-            self.heat_elapsed = (self.heat_elapsed + dt).min(self.guest_tool_period_s);
+            let v9=bridge.guest_equipment_v9_status().0;
+            if v9{
+                let selected=self.guest_equipped_tool(bridge).map(|(eq,_,offer)|(eq,offer));
+                if let Some((eq,offer))=selected{
+                    guest_equipped_for_scene=Some(eq);
+                    if self.guest_equipped_identity!=Some(eq){self.guest_equipped_identity=Some(eq);self.heat_elapsed=0.;}
+                    self.guest_tool_reach_m=f64::from(offer.reach_m);self.guest_tool_period_s=offer.step_s;
+                }else{self.guest_equipped_identity=None;self.heat_elapsed=0.;}
+                // Same presentation/input cadence, at most one request per
+                // render tick. Preserve a small fractional remainder for fast
+                // direct tools; Host alone decides real authoritative cadence.
+                self.heat_elapsed=(self.heat_elapsed+dt).min(self.guest_tool_period_s+dt);
+                if input.local.shop.is_some()&&(!ready||scene.is_none()||guest_equipped_for_scene.is_none()
+                    ||bridge.guest_equipment_pending().is_some()||bridge.confirmed_object_read().is_none()){
+                    input.local.shop_allowed=false;
+                }
+            }else{self.heat_elapsed = (self.heat_elapsed + dt).min(self.guest_tool_period_s);}
             if enabled {
                 self.pending_look.0 = (self.pending_look.0 + m.yaw_rad)
                     .clamp(-std::f64::consts::PI, std::f64::consts::PI);
@@ -707,6 +782,7 @@ impl GlobalSessionControls {
             let(action_opted,action_ready,_)=bridge.guest_action_v8_status();
             if enabled
                 && (!action_opted||action_ready&&scene.is_some())
+                && (!v9||guest_equipped_for_scene.is_some()&&bridge.guest_equipment_pending().is_none()&&scene.is_some())
                 && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S
                 && bridge.confirmed_guest_body_pose().is_some()
                 && (scene.is_none() || bridge.confirmed_object_read().is_some())
@@ -714,7 +790,7 @@ impl GlobalSessionControls {
                 && self.heat_elapsed + EPS >= self.guest_tool_period_s
             {
                 guest_reach = Some(self.guest_tool_reach_m);
-                self.heat_elapsed = 0.;
+                self.heat_elapsed=if v9{(self.heat_elapsed-self.guest_tool_period_s).max(0.).min(self.guest_tool_period_s)}else{0.};
             }
         }
         let input = SessionFrameInput {
@@ -743,9 +819,10 @@ impl GlobalSessionControls {
                     world, scene, frame, terrain, support, input, dt,
                     |from,to,h|obstacle(local_actor,from,to,h),routed_guest,
                 )?,
-                SessionRole::Guest => bridge.tick_guest_scene_with_sweep(
-                    world, scene, frame, terrain, support, input, dt,
-                    |from,to,h|obstacle(local_actor,from,to,h),&self.guest_display_tool,
+                SessionRole::Guest => bridge.tick_guest_scene_equipped(
+                    world,scene,frame,terrain,support,input,dt,|from,to,h|obstacle(local_actor,from,to,h),
+                    guest_equipped_for_scene.and_then(|e|self.guest_catalog.get(usize::from(e.index))).unwrap_or(&self.guest_display_tool),
+                    guest_equipped_for_scene,
                 )?,
             }
         } else {

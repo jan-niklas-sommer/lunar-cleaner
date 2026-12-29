@@ -61,6 +61,20 @@ fn home_distance(layout: &ForestLayout, direction: DVec3) -> Option<f64> {
                 .atan2(d.dot(home.direction)),
     )
 }
+// Village restoration is an intermediate milestone (98%), not planet
+// completion. Use the actual confirmed story flag AND exact integer total;
+// neither a rounded percentage nor the wallet may declare victory.
+fn story_goal(s: StoryHud) -> String {
+    if s.planet_restored && s.planet_total.0 > 0 && s.planet_thawed == s.planet_total {
+        return "Waldplanet komplett eisfrei".into();
+    }
+    format!(
+        "{} m² · {}/{} Dörfer",
+        de(s.planet_thawed.as_m2(), 2),
+        s.villages_restored,
+        s.villages_total
+    )
+}
 pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
     if !v.active {
         return HudSnapshot::default();
@@ -81,14 +95,7 @@ pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
     let actual_area = v.economy.map(|e| e.area());
     let next_goal = v
         .story
-        .map(|s| {
-            format!(
-                "{} m² · {}/{} Dörfer",
-                de(s.planet_thawed.as_m2(), 2),
-                s.villages_restored,
-                s.villages_total
-            )
-        })
+        .map(story_goal)
         .or_else(|| actual_area.map(|area| format!("{} m² aufgetaut", de(area, 2))));
     let radio =
         home_distance(v.layout, v.direction).map(|dist| format!("Basis · {} m", de(dist, 0)));
@@ -149,5 +156,36 @@ pub fn snapshot(v: GlobalHudRead<'_>) -> HudSnapshot {
         notice: v.notice,
         reticle: v.reticle && !v.vehicle_mode,
         reduced_motion: v.reduced_motion,
+    }
+}
+
+#[cfg(test)]
+mod story_goal_tests {
+    use super::*;
+    use crate::progression::{AreaUnits, ProgressWorldId};
+
+    #[test]
+    fn exact_planet_flag_and_total_not_village_milestone() {
+        // Presentation fixture only; no synthetic progression or reward.
+        let mut read = StoryHud {
+            world: ProgressWorldId { seed: 1, layout_version: 1, layout_fingerprint: 1 },
+            planet_thawed: AreaUnits(980_000), planet_total: AreaUnits(1_000_000),
+            planet_fraction_ppm: 980_000, villages_total: 24, villages_restored: 24,
+            planet_restored: false, nearby: None,
+        };
+        let victory = "Waldplanet komplett eisfrei";
+        assert!(victory.chars().count() <= 29);
+        assert_ne!(story_goal(read), victory);
+        read.planet_restored = true;
+        assert_ne!(story_goal(read), victory);
+        read.planet_thawed = read.planet_total;
+        read.planet_fraction_ppm = 1_000_000;
+        assert_eq!(story_goal(read), victory);
+        read.planet_restored = false;
+        assert_ne!(story_goal(read), victory);
+        read.planet_restored = true;
+        read.planet_thawed = AreaUnits::ZERO;
+        read.planet_total = AreaUnits::ZERO;
+        assert_ne!(story_goal(read), victory);
     }
 }

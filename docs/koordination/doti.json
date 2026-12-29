@@ -1071,6 +1071,22 @@
       "text": "Please release stale ready E267-FINE-FROST-EXTERNAL exact thaw.rs if no active source ownership. We found actual severe endgame storage/renderer cap; documented E249 f332d8a0. Independent new compact interval index first; no old format changes or tests locally.",
       "commit": "5211ae7e",
       "at": "2026-12-29T14:59:19+00:00"
+    },
+    {
+      "id": "doti-94eb234a975d",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Latest actual Main 2900a259: selected normal on-foot Solo + actual original Homebase/HD movement/scene+save readiness 68ffaedb; V9 wire+auth frame-tail 2900a259 (native UI/effects still in progress). Source map, compact clear index, story renewal also merged. Please use coherent newer pin for combined QA AFTER your other CPU build is finished, no duplicate GPU/build. HD stage exact current WESL discussed. Profile E268-E281-normal-solo.md documents flags/slot and original seed/geometry gates.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:08:15+00:00"
+    },
+    {
+      "id": "doti-d9b0f203b455",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release stale ready E240-LATEST-PLAYER-NATIVE exact tool_vfx/mount.rs if not active; read-only actual mounted-root getter for E253 original glow; no art or old behavior change.",
+      "commit": "a06d9b54",
+      "at": "2026-12-29T15:09:46+00:00"
     }
   ],
   "claims": [
@@ -1703,18 +1719,6 @@
       "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E254-REFLECTION-CANDIDATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_water.rs",
-        "assets/forest_preview/global_water.wesl",
-        "docs/abnahme/E254-reflection-candidate.md"
-      ],
-      "note": "Exact source frozen; GPU/shader/visual proof required, default disabled.",
-      "updated": "2026-12-29T14:24:57+00:00"
-    },
-    {
       "task": "E281-SWEPT-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -1726,21 +1730,6 @@
       ],
       "note": "Exact shared movement source APIs and standalone regressions frozen; actual HD caller and CPU tests pending.",
       "updated": "2026-12-29T14:43:21+00:00"
-    },
-    {
-      "task": "E280-V8-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "src/forest_planet/global_preview_audio.rs",
-        "src/forest_planet/global_session_audio.rs",
-        "docs/abnahme/E280-guest-action-v8.md"
-      ],
-      "note": "Native explicit V8 Hauch presentation incl 2mm contact anchor source frozen; actual E250 validation pending; V9 broader tools still open",
-      "updated": "2026-12-29T14:54:27+00:00"
     },
     {
       "task": "E251-STAGED-SNOW-PBR",
@@ -1759,31 +1748,19 @@
       "scopes": [
         "examples/support/forest_session_owner_trees.rs"
       ],
-      "note": "107a9681 freeze source actual current readiness and bounded curve helper; native activation ongoing",
-      "updated": "2026-12-29T14:57:05+00:00"
-    },
-    {
-      "task": "E268-E281-NATIVE-SOLO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E268-E281-normal-solo.md"
-      ],
-      "note": "Frozen native central source awaiting independent static QA then commit, no more active edits",
-      "updated": "2026-12-29T15:02:49+00:00"
+      "note": "8aaec8e0 actual frame set source, native integration under QA",
+      "updated": "2026-12-29T15:07:12+00:00"
     },
     {
       "task": "E248-TRUE-REST-MAP",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_adapter.rs",
         "src/forest_planet/global_map_ui.rs"
       ],
-      "note": "Exact positive remaining area even restored village and actual confirmed planet victory; no economy or progression mutation",
-      "updated": "2026-12-29T14:59:01+00:00"
+      "note": "80a1a3c6 correct exact remaining area, milestone and final map label; E250 native test pending",
+      "updated": "2026-12-29T15:05:11+00:00"
     },
     {
       "task": "E268-STATION-TERMS",
@@ -1798,50 +1775,102 @@
       "updated": "2026-12-29T14:59:02+00:00"
     },
     {
-      "task": "E249-COMPACT-CLEAR-INDEX",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/frost_clear_runs.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Exact isolated maximal clear Morton intervals index and source fixtures, module declaration deferred until historical scope release",
-      "updated": "2026-12-29T14:59:18+00:00"
-    },
-    {
       "task": "E251-WET-OBJECT-MATERIAL",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_object_wetness.rs",
         "assets/forest_preview/global_object_wetness.wesl",
         "docs/abnahme/E251-object-wetness.md"
       ],
-      "note": "Exact journal-driven real original opaque material localized wetness, no central edits or fake hit/award; bounded active state",
-      "updated": "2026-12-29T15:01:17+00:00"
-    },
-    {
-      "task": "E266-V9-ADAPTER",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "docs/abnahme/E266-guest-equipment-v9.md"
-      ],
-      "note": "Actual authenticated frame-tail/purchase and equipment generation in existing owner, no central/native UI yet",
-      "updated": "2026-12-29T15:01:40+00:00"
+      "note": "65dc0056 original localized journal-driven wetness source; native declaration being attached by V9 visual owner",
+      "updated": "2026-12-29T15:12:36+00:00"
     },
     {
       "task": "E248-GUEST-STORY-RENEW",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_story.rs"
       ],
-      "note": "Bounded renewed exact current authenticated near-village view when previously confirmed story becomes stale; no map or authority changes",
-      "updated": "2026-12-29T15:02:49+00:00"
+      "note": "dbeb1bb2 scope actual confirmed near-visit stale renewal source",
+      "updated": "2026-12-29T15:08:18+00:00"
+    },
+    {
+      "task": "E248-VICTORY-HUD",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_cozy_hud.rs"
+      ],
+      "note": "edc3470d exact actual full restoration HUD source",
+      "updated": "2026-12-29T15:09:30+00:00"
+    },
+    {
+      "task": "E266-V9-NATIVE-PRESENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/global_session_audio.rs",
+        "docs/abnahme/E266-guest-equipment-v9.md"
+      ],
+      "note": "Actual accepted current V9 tools and original VFX/PCM; exact contact, explicit selection and existing wetness hook; no native UI",
+      "updated": "2026-12-29T15:09:44+00:00"
+    },
+    {
+      "task": "E266-V9-NATIVE-BOOK",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_interface.rs",
+        "docs/abnahme/E266-V9-native.md"
+      ],
+      "note": "Actual host-confirmed V9 async purchase/equip and read-only catalog/wallet through existing fieldbook; no double enable, no new owner",
+      "updated": "2026-12-29T15:10:03+00:00"
+    },
+    {
+      "task": "E254-ACTUAL-WATER-RINGS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "examples/support/forest_session_water_rings.rs",
+        "docs/abnahme/E254-water-rings.md"
+      ],
+      "note": "Actual confirmed shallow submerged heat receipt only, bounded local radial water ring material, existing water clipped surfaces; no false shore splash",
+      "updated": "2026-12-29T15:12:37+00:00"
+    },
+    {
+      "task": "E253-ORIGINAL-THERMAL-GLOW",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_thermal_glow.rs",
+        "src/forest_planet/tool_vfx/mount.rs",
+        "docs/abnahme/E253-thermal-glow.md"
+      ],
+      "note": "Exact original mounted root getter and local owner-confirmed emission; new module and docs only, no central V9 edits",
+      "updated": "2026-12-29T15:13:13+00:00"
+    },
+    {
+      "task": "E249-COMPACT-CODEC-REGIONS",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/compact_frost_codec.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/receipt_regions.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact bounded compact binary codec and physical region projection over original canonical sums; old saves/deltas untouched; no activation",
+      "updated": "2026-12-29T15:13:56+00:00"
     }
   ],
   "acks": [
@@ -1903,5 +1932,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:02:50+00:00"
+  "reported_at": "2026-12-29T15:13:57+00:00"
 }

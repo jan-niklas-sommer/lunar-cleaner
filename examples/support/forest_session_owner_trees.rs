@@ -31,6 +31,12 @@ pub(super) struct NativeOwnerTreeCollision {
 pub(super) enum OwnerTreeFootRead {Clear,Contact,ConservativeBlocked,Unavailable,Invalid,BudgetExceeded}
 impl OwnerTreeFootRead {pub(super) fn blocked(self)->bool{self!=Self::Clear}}
 
+/// Actual current read preparation (including failure/clear) has completed.
+/// The same existing camera/loading presenter can gate on this set without
+/// retaining a stale previous-frame scene when the prepared read disappears.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct NativeOwnerTreeReadReady;
+
 /// The caller still owns the actual verified candidate selection, exact saved
 /// world profile binding, disabled hot reload, and all collision consumers.
 /// Do not register this on the default/historical game or before those gates.
@@ -42,7 +48,7 @@ pub(super) fn install_candidate(app:&mut App,bank:VerifiedOwnerTreeBank)->Result
     app.insert_resource(bank).insert_resource(NativeOwnerTreeCollision{cache:OwnerTreeSurfaceCache::new(tag)?,bank_tag:tag,
         bound_world:None,instances:BTreeMap::new(),read:None})
         .add_systems(PreUpdate,invalidate_changed_assets)
-        .add_systems(PostUpdate,prepare_read.after(native_object_scene)
+        .add_systems(PostUpdate,prepare_read.in_set(NativeOwnerTreeReadReady).after(native_object_scene)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     Ok(())
 }
@@ -176,9 +182,9 @@ fn prepare_read(world:&mut World){
 }
 /// Conservative bound on the actual candidate body-axis interpolation.
 /// `r(t)u(t)` (radial linear interpolation + minor great-circle direction)
-/// differs from its chord by at most R_max*theta²/8 plus the radial-direction
+/// differs from its chord by at most R_max*theta^2/8 plus the radial-direction
 /// cross term. The existing actual jump integrator can reverse its vertical
-/// velocity within one substep; g*h²/8 covers that parabolic deviation even
+/// velocity within one substep; g*h^2/8 covers that parabolic deviation even
 /// when its endpoints coincide. No new physics or motion: this is only an
 /// upper bound on the existing candidate query. Coincident stationary stance
 /// reads intentionally get the same submillimetre conservative allowance.

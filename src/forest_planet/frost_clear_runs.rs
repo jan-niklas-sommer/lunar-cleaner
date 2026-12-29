@@ -66,7 +66,20 @@ impl ClearRuns {
         rows: &[ClearRun],
         max_rows: usize,
     ) -> Result<Self, &'static str> {
+        let count = Self::validate_rows(side, rows, max_rows)?;
         let mut result = Self::new(side)?;
+        result.runs = rows
+            .iter()
+            .map(|r| ((r.face, r.start_morton), r.end_morton_exclusive))
+            .collect();
+        result.tile_count = count;
+        Ok(result)
+    }
+
+    /// Borrowed shape/count preflight shared with compact snapshot restore.
+    /// No interval-node allocation even for a rejected mixed/clear union.
+    pub fn validate_rows(side: u32, rows: &[ClearRun], max_rows: usize) -> Result<u64, &'static str> {
+        let result = Self::new(side)?;
         if rows.len() > max_rows {
             return Err("too many clear runs");
         }
@@ -86,12 +99,7 @@ impl ClearRuns {
             previous = Some(*row);
         }
         // The validated ordering/disjointness also bounds count to 6*side^2.
-        result.runs = rows
-            .iter()
-            .map(|r| ((r.face, r.start_morton), r.end_morton_exclusive))
-            .collect();
-        result.tile_count = count;
-        Ok(result)
+        Ok(count)
     }
 
     pub fn rows(&self) -> impl Iterator<Item = ClearRun> + '_ {
@@ -102,8 +110,18 @@ impl ClearRuns {
         })
     }
 
-    fn key_code(&self, key: FrostTileKey) -> Option<u32> {
+    /// The exact per-face Morton key used by this selected tile raster.
+    /// Useful for the disjoint mixed-leaf index; invalid coordinates/code
+    /// return None instead of aliasing another cell or face.
+    pub fn code_for(&self, key: FrostTileKey) -> Option<u32> {
         (key.x < self.side && key.y < self.side).then(|| morton(key.x, key.y))
+    }
+    pub fn key_for(&self, face: FrostFace, code: u32) -> Option<FrostTileKey> {
+        if code >= self.face_end() {
+            return None;
+        }
+        let (x, y) = unmorton(code);
+        Some(FrostTileKey { face, x, y })
     }
     fn run_valid(&self, run: ClearRun) -> bool {
         run.start_morton < run.end_morton_exclusive
@@ -118,7 +136,7 @@ impl ClearRuns {
 
     /// None means invalid tile coordinate, not an uncleared tile.
     pub fn contains(&self, key: FrostTileKey) -> Option<bool> {
-        let code = self.key_code(key)?;
+        let code = self.code_for(key)?;
         Some(
             self.preceding(key.face, code)
                 .is_some_and(|(_, end)| end > code),
@@ -135,7 +153,26 @@ impl ClearRuns {
         )
     }
 
-    fn square_run(&self, square: ClearSquare) -> Option<ClearRun> {
+    /// Any exact clear coverage in a checked interval; unlike covers_run
+    /// it may be a partial hit. At most a predecessor and a successor lookup.
+    pub fn intersects_run(&self, run: ClearRun) -> Option<bool> {
+        if !self.run_valid(run) {
+            return None;
+        }
+        if self.preceding(run.face, run.start_morton)
+            .is_some_and(|(_, end)| end > run.start_morton)
+        {
+            return Some(true);
+        }
+        Some(self.runs.range((run.face, run.start_morton)..)
+            .next()
+            .is_some_and(|(&(face, start), _)| {
+                face == run.face && start < run.end_morton_exclusive
+            }))
+    }
+
+    /// Exact contiguous Morton interval of a checked aligned tile square.
+    pub fn run_for_square(&self, square: ClearSquare) -> Option<ClearRun> {
         let span = square.span;
         if !span.is_power_of_two()
             || span > self.side
@@ -155,13 +192,41 @@ impl ClearRuns {
     }
 
     pub fn covers_square(&self, square: ClearSquare) -> Option<bool> {
-        self.covers_run(self.square_run(square)?)
+        self.covers_run(self.run_for_square(square)?)
+    }
+    pub fn intersects_square(&self, square: ClearSquare) -> Option<bool> {
+        self.intersects_run(self.run_for_square(square)?)
+    }
+
+    /// First not-entirely-clear tile within this specific half-open interval.
+    /// No scan, no result outside the requested region. Mixed versus pristine
+    /// remains the enclosing FrostSurface's responsibility.
+    pub fn first_uncovered_in_run(
+        &self,
+        run: ClearRun,
+    ) -> Result<Option<FrostTileKey>, &'static str> {
+        if !self.run_valid(run) {
+            return Err("invalid clear-run search interval");
+        }
+        let code = self.preceding(run.face, run.start_morton)
+            .map_or(run.start_morton, |(_, end)| run.start_morton.max(end));
+        if code >= run.end_morton_exclusive {
+            return Ok(None);
+        }
+        Ok(self.key_for(run.face, code))
+    }
+    pub fn first_uncovered_in_square(
+        &self,
+        square: ClearSquare,
+    ) -> Result<Option<FrostTileKey>, &'static str> {
+        self.first_uncovered_in_run(self.run_for_square(square)
+            .ok_or("invalid clear-run search square")?)
     }
 
     /// Caller supplies a genuinely cleared tile. A duplicate is not work
     /// and never increments the count.
     pub fn insert_tile(&mut self, key: FrostTileKey) -> Result<bool, &'static str> {
-        let code = self.key_code(key).ok_or("invalid clear tile")?;
+        let code = self.code_for(key).ok_or("invalid clear tile")?;
         Ok(self.insert_run(ClearRun {
             face: key.face,
             start_morton: code,
@@ -172,7 +237,7 @@ impl ClearRuns {
     /// Insert a proven whole aligned square in O(log(runs) + merged rows).
     /// The index makes no claim that gameplay is authorized to clear it.
     pub fn insert_square(&mut self, square: ClearSquare) -> Result<u64, &'static str> {
-        let run = self.square_run(square).ok_or("invalid clear square")?;
+        let run = self.run_for_square(square).ok_or("invalid clear square")?;
         self.insert_run(run)
     }
 
@@ -271,7 +336,7 @@ impl ClearRuns {
         start: Option<FrostTileKey>,
     ) -> Result<Option<FrostTileKey>, &'static str> {
         let (first_face, first_code) = match start {
-            Some(key) => (key.face, self.key_code(key).ok_or("invalid clear cursor")?),
+            Some(key) => (key.face, self.code_for(key).ok_or("invalid clear cursor")?),
             None => (FrostFace::ALL[0], 0),
         };
         for face in FrostFace::ALL {
@@ -284,9 +349,8 @@ impl ClearRuns {
                 // a containing interval is either a true gap or face end.
                 code = code.max(end);
             }
-            if code < self.face_end() {
-                let (x, y) = unmorton(code);
-                return Ok(Some(FrostTileKey { face, x, y }));
+            if let Some(key) = self.key_for(face, code) {
+                return Ok(Some(key));
             }
         }
         Ok(None)
@@ -414,6 +478,45 @@ mod tests {
         assert!(ClearRuns::new(0).is_err());
         assert!(ClearRuns::new(3).is_err());
         assert!(ClearRuns::new(32768).is_err());
+    }
+
+    #[test]
+    fn exact_bounded_regional_intersection_and_gap() {
+        let f = FrostFace::NegY;
+        let mut r = ClearRuns::new(8).unwrap();
+        r.insert_run(row(f, 2, 8)).unwrap();
+        r.insert_run(row(f, 9, 20)).unwrap();
+        r.insert_run(row(FrostFace::PosZ, 0, 64)).unwrap();
+        for start in 0..64 {
+            for end in start + 1..=64 {
+                let query = row(f, start, end);
+                let covered = |c| (2..8).contains(&c) || (9..20).contains(&c);
+                assert_eq!(r.intersects_run(query), Some((start..end).any(covered)));
+                assert_eq!(r.covers_run(query), Some((start..end).all(covered)));
+                assert_eq!(r.first_uncovered_in_run(query).unwrap(),
+                    (start..end).find(|&c| !covered(c)).map(|c| key(f, c)));
+            }
+        }
+        assert_eq!(r.intersects_run(row(f, 20, 64)), Some(false));
+        assert_eq!(r.intersects_run(row(f, 63, 65)), None);
+        assert!(r.first_uncovered_in_run(row(f, 20, 20)).is_err());
+        assert_eq!(r.intersects_run(row(FrostFace::NegZ, 0, 64)), Some(false));
+        assert_eq!(r.first_uncovered_in_run(row(FrostFace::PosZ, 4, 12)), Ok(None));
+        let region = ClearSquare { face: f, x: 2, y: 0, span: 2 }; // Morton 4..8
+        assert_eq!(r.run_for_square(region), Some(row(f, 4, 8)));
+        assert_eq!(r.intersects_square(region), Some(true));
+        assert_eq!(r.first_uncovered_in_square(region), Ok(None));
+        let region = ClearSquare { face: f, x: 0, y: 2, span: 2 }; // Morton 8..12
+        assert_eq!(r.run_for_square(region), Some(row(f, 8, 12)));
+        assert_eq!(r.intersects_square(region), Some(true));
+        assert_eq!(r.first_uncovered_in_square(region), Ok(Some(key(f, 8))));
+        assert_eq!(r.run_for_square(ClearSquare { x: 1, ..region }), None);
+        assert!(r.first_uncovered_in_square(ClearSquare { span: 0, ..region }).is_err());
+        for code in 0..64 {
+            assert_eq!(r.code_for(r.key_for(f, code).unwrap()), Some(code));
+        }
+        assert_eq!(r.key_for(f, 64), None);
+        assert_eq!(r.code_for(FrostTileKey { face: f, x: 0, y: 8 }), None);
     }
 
     #[test]

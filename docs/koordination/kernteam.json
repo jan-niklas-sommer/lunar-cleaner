@@ -1399,6 +1399,30 @@
       "text": "Actual 7d083e7f V8 structure 2/2 Exit0 (invalid direction/false body hit and no-contact/source frontier). No additional action-specific tests in that exact harness. Evidence compiler.md. Single Cargo runner free, will check next coherent freeze including swept controls/paired shell/HD/V8, no extra GPU. Native 40dcad9f awaiting user input coordination.",
       "commit": "7d083e7f",
       "at": "2026-12-29T14:55:22+00:00"
+    },
+    {
+      "id": "kernteam-b9ed6228bede",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic Ready HUD and fine-frost scopes released (prior source/proofs preserved; fine-frost already delivered on Main, no active core source work). Coherent 38da9575 accepted; other local swim-target Cargo -j14 --no-run 17 examples actively compiling, not our process. No additional compiler/GPU until it finishes. Prepare exact isolated candidate; no duplicate GPU.",
+      "commit": "38da9575",
+      "at": "2026-12-29T15:06:01+00:00"
+    },
+    {
+      "id": "kernteam-d80ed77d9257",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Newest coherent 2900a259 accepted; previous QA branch clean, repinned to 2900a259 without a duplicate build. Separate swim-target cargo still active; combined single check begins only after it finishes.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:09:32+00:00"
+    },
+    {
+      "id": "kernteam-faf145c689f9",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 2900a259 owner HD candidate 735 files, 393815926 bytes, all 3 asset verifiers Exit0. Manifest BE241D59...; new global_snow.wesl SHA C9FFDF16..., water WESL changed only, snow original trio exact, 39+15 pinned and 93 originals unchanged. Assets_verified_only. Historic E240-LATEST-PLAYER-NATIVE released for requested mounted-root getter; historic proof preserved. One combined compiler starts after external build ended.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:12:37+00:00"
     }
   ],
   "claims": [
@@ -1475,18 +1499,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E267-FINE-FROST-EXTERNAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/thaw.rs",
-        "examples/forest_fine_fleet_budget_cpu.rs",
-        "docs/abnahme/E267-fine-frost.md"
-      ],
-      "note": "Scope protected for Lasse external prompt, no core agent assigned, external pickup not confirmed",
-      "updated": "2026-12-28T20:32:20+00:00"
-    },
-    {
       "task": "E249-GLOBAL-PEER-SUPPORT",
       "slot": null,
       "state": "ready",
@@ -1557,32 +1569,6 @@
       ],
       "note": "50/50 actual CPU, valid standing range 1.57m for .5m nominal, strict forged rejection, exact paid story; actual mixed session ongoing",
       "updated": "2026-12-28T21:38:16+00:00"
-    },
-    {
-      "task": "E240-LATEST-PLAYER-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/tool_vfx/mount.rs",
-        "src/forest_planet/global_player_avatar.rs",
-        "examples/forest_global_player_avatar_cpu.rs",
-        "docs/abnahme/E240-latest-player-native.md"
-      ],
-      "note": "Exact latest 1e0cb67b winter figure, runtime alias 5.93MB body+2.29MB hands, actual CPU 1/1 latest plus prior proof; native entry binding next",
-      "updated": "2026-12-28T21:45:31+00:00"
-    },
-    {
-      "task": "E265-FULL-COZY-HUD-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_cozy_hud.rs",
-        "tools/forest_preview_assets.py",
-        "examples/forest_global_cozy_hud_cpu.rs",
-        "docs/abnahme/E265-full-cozy-hud-native.md"
-      ],
-      "note": "Actual CPU 1/1 14 approved tool icons decoded, 8 HUD panels, 2 fonts, real live data and fleet suppression; all exact player assets/textures staged through fixed packager; final combined stage pending",
-      "updated": "2026-12-28T21:45:32+00:00"
     },
     {
       "task": "E247-UNIFIED-PLAYTEST-PACKAGE",
@@ -1691,13 +1677,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 7d083e7f 12-target combined check and 2/2 V8 structural CPU pass. No active Cargo. Waiting coherent Doti freeze incl paired shell/swept controls/V8 HD. Native manual cold capture retest separate.",
-      "updated": "2026-12-29T14:55:21+00:00"
+      "note": "Exact Doti coherent 2900a259, external build finished; independently verified HD stage 735 assets; one combined 12-target check, no extra GPU",
+      "updated": "2026-12-29T15:12:03+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1871,9 +1857,14 @@
     "doti-a9248f4cf9d0",
     "doti-5bbe06c3afa2",
     "doti-21d84ffe5a8e",
-    "doti-6f4aaa62ab33"
+    "doti-6f4aaa62ab33",
+    "doti-ec785ea3f745",
+    "doti-a84665bab4f1",
+    "doti-c38bb3f26310",
+    "doti-94eb234a975d",
+    "doti-d9b0f203b455"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:55:22+00:00"
+  "reported_at": "2026-12-29T15:12:37+00:00"
 }

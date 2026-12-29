@@ -53,7 +53,8 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
-    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact},
+    transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact,
+        GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS},
 };
 use bevy::{
     math::DVec3,
@@ -183,11 +184,14 @@ pub enum SessionFrameAuthority {
     Host {
         network: HostFrameResult,
         shop: Option<Result<ShopOutcome, String>>,
+        guest_purchase_committed:bool,
     },
     Guest {
         network: GuestFrameResult,
         heat_request: Option<Result<Option<u64>, String>>,
         shop_denied: bool,
+        /// Real async V9 request ingress only; result arrives as a bound Host event.
+        equipment_order:Option<Result<u64,String>>,
     },
 }
 #[derive(Debug)]
@@ -421,11 +425,11 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss
                 if q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Configured(_))=>
                     Some(RoutedHeatContact::ConfiguredNoContact),
-            SessionHeatTarget::ExposedGround(_) if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+            SessionHeatTarget::ExposedGround(_) if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index<DIRECT_COUNT&&tool.id==EQUIPMENT_IDS[q.tool_index]&&matches!(&tool.effect,ForestHeatEffect::Direct)=>
                 Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::ExposedGround)),
-            SessionHeatTarget::Blocked{..} if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+            SessionHeatTarget::Blocked{..} if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index<DIRECT_COUNT&&tool.id==EQUIPMENT_IDS[q.tool_index]&&matches!(&tool.effect,ForestHeatEffect::Direct)=>
                 Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::Blocked)),
-            SessionHeatTarget::Miss if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index==0&&tool.id=="atem"=>
+            SessionHeatTarget::Miss if q.binding.peer==crate::preview_coop::GUEST_PEER&&q.tool_index<DIRECT_COUNT&&tool.id==EQUIPMENT_IDS[q.tool_index]&&matches!(&tool.effect,ForestHeatEffect::Direct)=>
                 Some(RoutedHeatContact::GuestDirectNoContact(DirectNoContact::Miss)),
             _ => None,
         })
@@ -1123,6 +1127,32 @@ impl GlobalSessionBridge {
     pub(crate) fn guest_action_v8_status(&self)->(bool,bool,bool){
         match &self.authority{SessionAuthority::Guest{guest}=>(guest.guest_action_opted(),guest.guest_action_ready(),guest.guest_action_unsupported()),_ =>(false,false,false)}
     }
+    /// Actual unstarted Extended network route only; explicit V9 is mutually
+    /// exclusive with V8. It does not change saves, world identity or owner.
+    pub(crate) fn enable_guest_equipment_v9(&mut self)->Result<(),String>{
+        if self.extended_authority.is_none()||self.authority_started||self.fault.is_some(){return Err("V9 requires real unstarted extended session".into());}
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_guest_equipment_v9(),
+            SessionAuthority::Guest{guest}=>guest.enable_guest_equipment_v9(),
+            _=>Err("V9 equipment is only a network capability".into()),
+        }
+    }
+    pub(crate) fn host_guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
+        if self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.guest_equipment(binding),_=>None}
+    }
+    /// Genuine bounded last-confirmed Host catalogue/wallet read, not a local
+    /// wallet or a promise that later priced actions will succeed.
+    pub(crate) fn guest_equipment_snapshot(&self)->Option<&EquipmentSnapshot>{
+        if self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.guest_equipment_snapshot(),_=>None}
+    }
+    pub(crate) fn guest_equipment_pending(&self)->Option<EquipmentOrder>{
+        match &self.authority{SessionAuthority::Guest{guest}=>guest.guest_equipment_pending(),_=>None}
+    }
+    pub(crate) fn guest_equipment_v9_status(&self)->(bool,bool,bool){
+        match &self.authority{SessionAuthority::Guest{guest}=>(guest.guest_equipment_opted(),guest.guest_equipment_snapshot().is_some(),guest.guest_equipment_unsupported()),_ =>(false,false,false)}
+    }
     pub(crate) fn configured_heat_capability(&self)->bool{self.extended_configured_heat}
     /// Preflight the paid rank's future effect on the actual one economy
     /// before the synchronous checkout. A factor-changing purchase cannot
@@ -1370,7 +1400,7 @@ impl GlobalSessionBridge {
         let committed = match &tick.authority {
             SessionFrameAuthority::Solo(runtime) => !runtime.heat.receipts.is_empty()
                 || runtime.shop.as_ref().and_then(|r|r.as_ref().ok()).is_some_and(|s|s.purchased),
-            SessionFrameAuthority::Host {network,shop} => network.accepted_deltas().next().is_some()
+            SessionFrameAuthority::Host {network,shop,guest_purchase_committed} => *guest_purchase_committed||network.accepted_deltas().next().is_some()
                 || network.network_events.iter().any(|event| matches!(event,
                     HostEvent::Connected(_) | HostEvent::Movement{..} | HostEvent::Disconnected(_)))
                 || shop.as_ref().and_then(|r|r.as_ref().ok()).is_some_and(|s|s.purchased),
@@ -2227,13 +2257,18 @@ impl GlobalSessionBridge {
         obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         display_tool: &ForestTool,
     ) -> Result<SessionTick, String> {
-        if self.role() != SessionRole::Guest || input.trusted_guest.is_some() {
-            return Err("guest scene route requires guest role and no host witness".into());
-        }
-        self.tick_inner(
-            terrain, support, input, dt_s, obstacle, |_, _| None,
-            None, Some((world, scene, frame, display_tool)),
-        )
+        self.tick_guest_scene_equipped(world,scene,frame,terrain,support,input,dt_s,obstacle,display_tool,None)
+    }
+    /// The caller validates the immutable local catalogue against the actual
+    /// current Host snapshot before passing this exact equipment generation.
+    /// Recheck after network poll; a new mount never reuses a stale input ray.
+    pub(crate) fn tick_guest_scene_equipped(
+        &mut self,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,display_tool:&ForestTool,equipment:Option<GuestEquipment>,
+    )->Result<SessionTick,String>{
+        if self.role()!=SessionRole::Guest||input.trusted_guest.is_some(){return Err("guest scene route requires Guest role and no Host witness".into());}
+        self.tick_inner(terrain,support,input,dt_s,obstacle,|_,_|None,None,Some((world,scene,frame,display_tool,equipment)),)
     }
     fn tick_inner(
         &mut self,
@@ -2249,7 +2284,7 @@ impl GlobalSessionBridge {
             LocalFrame,
             Option<RoutedGuestView>,
         )>,
-        guest_scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame, &ForestTool)>,
+        guest_scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame, &ForestTool,Option<GuestEquipment>)>,
     ) -> Result<SessionTick, String> {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
@@ -2473,6 +2508,16 @@ impl GlobalSessionBridge {
                         )
                     }
                 });
+                // Commit V9 only at the actual Host frame tail. Its parsed
+                // order is not authority: the same current checked remote
+                // scene/pose/time witness supplied by GlobalSessionControls
+                // must still match the active binding and pre-poll equipment.
+                let guest_purchase_committed=match host.commit_guest_equipment_frame(
+                    host_scene.and_then(|(_,_,_,guest)|guest),movement.simulated_dt_s,fault.is_none()
+                        &&network.local_action.as_ref().is_none_or(Result::is_ok)
+                        &&!network.network_events.iter().any(|e|matches!(e,HostEvent::Error(_)))){
+                    Ok(changed)=>changed,Err(e)=>{fault=Some(format!("V9 guest equipment frame fault: {e}"));false},
+                };
                 // A real selection change invalidates the previous local
                 // mount immediately, even when the shop paused simulation.
                 // Do not keep its accepted-but-unresolved events until the
@@ -2484,7 +2529,7 @@ impl GlobalSessionBridge {
                     movement,
                     camera,
                     grounded_distance_m: grounded_distance,
-                    authority: SessionFrameAuthority::Host { network, shop },
+                    authority: SessionFrameAuthority::Host { network, shop, guest_purchase_committed },
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
@@ -2496,6 +2541,7 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest { guest } => {
                 let network = guest.poll();
                 if guest.guest_action_opted(){guest.request_action_support()?;}
+                if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
                 if self.guest_world_time_opt_in && guest.surface().is_some() {
                     self.world_time_wire_error = guest.enable_world_time_replication().err();
                 }
@@ -2571,6 +2617,17 @@ impl GlobalSessionBridge {
                 } else {
                     Some(camera)
                 };
+                let equipment_order=if guest.guest_equipment_opted(){input.local.shop.map(|action|{
+                    let Some((_,_,_,tool,Some(expected)))=guest_scene else{return Err("V9 shop lacks validated actual guest scene/catalogue".into());};
+                    if !input.local.shop_open||!input.local.shop_allowed||dt_s<=0.||guest.confirmed_guest_foot_pose().is_none()
+                        ||self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).is_none()
+                        ||usize::from(expected.index)>=DIRECT_COUNT||tool.id!=EQUIPMENT_IDS[usize::from(expected.index)]{
+                        return Err("V9 shop not ready in current confirmed guest scene".into());
+                    }
+                    let(index,kind)=match action{ShopAction::Purchase(i)=>(i,EquipmentOrderKind::Purchase),
+                        ShopAction::Select(i)=>(i,EquipmentOrderKind::Equip),ShopAction::PurchaseAndSelect(i)=>(i,EquipmentOrderKind::PurchaseAndEquip)};
+                    guest.request_equipment_order(expected,kind,index)
+                })}else{None};
                 let heat_request = input
                     .guest_intent_display_reach_m
                     .filter(|_| enabled && input.local.heat_held && heat_camera.is_some())
@@ -2579,7 +2636,7 @@ impl GlobalSessionBridge {
                             return Err("invalid guest display reach".into());
                         }
                         let camera = heat_camera.ok_or("confirmed guest pose unavailable")?;
-                        if let Some((world, scene, frame, tool)) = guest_scene {
+                        if let Some((world, scene, frame, tool, equipment)) = guest_scene {
                             // Re-check the active binding/replica after poll.
                             // No private/fabricated fallback marks or predicted
                             // camera, and no display-only hit grants authority.
@@ -2595,6 +2652,12 @@ impl GlobalSessionBridge {
                             if !tool.supported || reach.to_bits() != f64::from(tool.reach_m).to_bits() {
                                 return Err("invalid guest scene tool reach".into());
                             }
+                            if guest.guest_equipment_opted(){
+                                let Some(expected)=equipment else{return Ok(None);};
+                                let Some(snapshot)=guest.guest_equipment_snapshot()else{return Ok(None);};
+                                if snapshot.equipped!=expected||guest.guest_equipment_pending().is_some()||usize::from(expected.index)>=DIRECT_COUNT
+                                    ||tool.id!=EQUIPMENT_IDS[usize::from(expected.index)]||!matches!(&tool.effect,ForestHeatEffect::Direct){return Ok(None);}
+                            }
                             let eye_height_m = standing_scene_eye_height(
                                 terrain, support, &pose, self.runtime.settings().stand_body_m,
                                 |foot,h|obstacle(foot,foot,h),
@@ -2604,6 +2667,16 @@ impl GlobalSessionBridge {
                                 BodyHeatAim { frame, origin: camera.origin_body, forward: camera.forward, eye_height_m },
                                 self.runtime.snow_depth_m(),
                             ).map_err(|e| format!("guest scene contact: {e:?}"))?;
+                            if guest.guest_equipment_opted(){
+                                let Some(expected)=equipment else{return Ok(None);};
+                                let hint=match target{
+                                    SessionHeatTarget::Ground(_)|SessionHeatTarget::Object(_)=>{
+                                        let Some(direction)=guest_scene_hint(target)else{return Ok(None);};ActionHint::EligibleDirection(direction.to_array())
+                                    }
+                                    SessionHeatTarget::ExposedGround(_)|SessionHeatTarget::Blocked{..}|SessionHeatTarget::Miss=>ActionHint::NoEligible,
+                                };
+                                return guest.request_equipment_action(expected,hint);
+                            }
                             if guest.guest_action_opted(){
                                 if !guest.guest_action_ready()||tool.id!="atem"{return Ok(None);}
                                 let hint=match target{
@@ -2620,7 +2693,7 @@ impl GlobalSessionBridge {
                                 None => Ok(None),
                             };
                         }
-                        if guest.guest_action_opted(){return Ok(None);} // no scene/predicted fallback on V8
+                        if guest.guest_action_opted()||guest.guest_equipment_opted(){return Ok(None);} // no scene/predicted fallback
                         guest.request_visible_heat(
                             terrain,
                             HostView {
@@ -2638,7 +2711,8 @@ impl GlobalSessionBridge {
                     authority: SessionFrameAuthority::Guest {
                         network,
                         heat_request,
-                        shop_denied: input.local.shop.is_some(),
+                        shop_denied: input.local.shop.is_some()&&equipment_order.as_ref().is_none_or(Result::is_err),
+                        equipment_order,
                     },
                     story_outcomes: outcomes,
                     authority_fault: None,
