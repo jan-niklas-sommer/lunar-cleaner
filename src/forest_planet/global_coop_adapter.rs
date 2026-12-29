@@ -1404,6 +1404,7 @@ impl GlobalCoopHost {
         self.network.install_industry_topology_support(self.world.network)
     }
     pub(crate) fn industry_topology_locked(&self)->bool{self.network.industry_topology_locked()}
+    pub(crate) fn industry_topology_active_binding(&self)->Option<SessionBinding>{self.network.active_binding()}
     pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
         self.network.industry_topology_control_ready(binding)
     }
@@ -1755,7 +1756,12 @@ impl GlobalCoopHost {
             // Same host clock and immutable owner scene read. Commit each due
             // ground delta before asking the owner for the next overlapping one.
             let mut due_input=input;
-            if due_input.guest.is_some_and(|g|Some(g.binding)!=self.network.active_binding()) {
+            // The same poll may have revoked/resynced an authenticated V15
+            // peer while its earlier accepted configured effect was waiting.
+            // Remove the real guest route BEFORE due object/ground mutation;
+            // the existing owner's synchronize cancels that actor's queue.
+            if due_input.guest.is_some_and(|g|Some(g.binding)!=self.network.active_binding()
+                ||!self.network.industry_topology_control_ready(g.binding)) {
                 due_input.guest=None;
             }
             for _ in 0..64 {

@@ -553,6 +553,14 @@ impl GlobalPeerMovement {
             accepted_through: state.sequence,
         })
     }
+    /// Authoritative structural/readiness loss suppresses held/pending
+    /// controls without dropping an already accepted sequence or inventing
+    /// a packet. Keep the actual body and monotone ingress frontier; the
+    /// existing next host tick can still provide passive gravity/pose.
+    pub(crate) fn suppress_authenticated_input(&mut self,authenticated:SessionBinding)->Result<(),PeerMovementError>{
+        let policy=self.policy;
+        self.state_mut(authenticated)?.neutral(policy);Ok(())
+    }
     pub fn snapshot(
         &self,
         authenticated: SessionBinding,

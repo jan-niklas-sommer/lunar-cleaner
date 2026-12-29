@@ -559,7 +559,7 @@ impl GlobalSessionControls {
             },
             confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
             shop_available: !faulted&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
-                &&bridge.guest_equipment_pending().is_none()),
+                &&bridge.guest_equipment_pending().is_none()&&bridge.guest_industry_topology_control_ready()),
             checkpoint_available: !faulted && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
@@ -746,6 +746,12 @@ impl GlobalSessionControls {
         let mut guest_reach = None;
         let mut guest_equipped_for_scene=None;
         if let Some(peer) = self.peer_movement.as_mut() {
+            let topology_ready=self.active_peer.is_none_or(|b|bridge.host_industry_topology_control_ready(b));
+            if let Some(binding)=self.active_peer.filter(|_|!topology_ready){
+                // Stop held/queued input before physics. Do not lose the
+                // already accepted reliable ingress sequence or actual body.
+                peer.suppress_authenticated_input(binding).map_err(|e|format!("peer topology input suppression: {e:?}"))?;
+            }
             // Process the previous frame's verified inputs on actual host time.
             // No additional heat tick; bridge will poll/credit exactly once.
             self.host_tick = self.host_tick.checked_add(1).ok_or("host tick exhausted")?;
@@ -759,7 +765,7 @@ impl GlobalSessionControls {
                 self.fault = Some(format!("host peer simulation: {e:?}"));
                 return Err("host peer simulation stopped".into());
             }
-            if !input.simulation_paused {
+            if !input.simulation_paused&&topology_ready {
                 if let Some(camera) = self
                     .active_peer
                     .and_then(|b| peer.camera_for_aim(b))
@@ -829,8 +835,10 @@ impl GlobalSessionControls {
             }
             let fleet_control_ready=!bridge.fleet_pose_capability()||(bridge.guest_pose_replication_enabled()
                 &&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S&&bridge.confirmed_guest_body_pose().is_some());
-            let enabled = ready && input.local.controls_enabled && !input.local.shop_open && fleet_control_ready;
-            if bridge.fleet_pose_capability()&&!enabled{input.local.controls_enabled=false;input.local.heat_held=false;}
+            let topology_ready=bridge.guest_industry_topology_control_ready();
+            let enabled = ready && input.local.controls_enabled && !input.local.shop_open && fleet_control_ready&&topology_ready;
+            if bridge.fleet_pose_capability()&&!enabled||!topology_ready{input.local.controls_enabled=false;input.local.heat_held=false;}
+            if !topology_ready{input.local.shop_allowed=false;self.last_enabled=false;self.heat_elapsed=0.;}
             let m = input.local.movement;
             self.input_elapsed = (self.input_elapsed + dt).min(INPUT_INTERVAL_S);
             let v9=bridge.guest_equipment_v9_status().0;
@@ -845,7 +853,7 @@ impl GlobalSessionControls {
                 // render tick. Preserve a small fractional remainder for fast
                 // direct tools; Host alone decides real authoritative cadence.
                 self.heat_elapsed=(self.heat_elapsed+dt).min(self.guest_tool_period_s+dt);
-                if input.local.shop.is_some()&&(!ready||scene.is_none()||guest_equipped_for_scene.is_none()
+                if input.local.shop.is_some()&&(!ready||!topology_ready||scene.is_none()||guest_equipped_for_scene.is_none()
                     ||bridge.guest_equipment_pending().is_some()||bridge.confirmed_object_read().is_none()){
                     input.local.shop_allowed=false;
                 }
@@ -858,7 +866,9 @@ impl GlobalSessionControls {
             } else {
                 self.pending_look = (0., 0.);
             }
-            if ready && (!bridge.fleet_pose_capability()||bridge.guest_pose_replication_enabled())
+            // Do not even send neutral movement while mandatory topology
+            // has not been granted; no early accepted movement sequence.
+            if ready && topology_ready && (!bridge.fleet_pose_capability()||bridge.guest_pose_replication_enabled())
                 && (self.input_elapsed + EPS >= INPUT_INTERVAL_S || self.last_enabled != enabled)
             {
                 let mut wire = if enabled {
@@ -954,8 +964,13 @@ impl GlobalSessionControls {
                     |binding,foot,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),foot,foot,h),
                 ) {
                     self.fault = Some(e); // fail closed: do not call bridge again or save.
-                } else if let Some(snapshot) = self.active_peer.and_then(|b| peer.snapshot(b).ok())
-                {
+                } else {
+                    if let Some(binding)=self.active_peer.filter(|b|!bridge.host_industry_topology_control_ready(*b)){
+                        if let Err(e)=peer.suppress_authenticated_input(binding){
+                            self.fault=Some(format!("peer topology input suppression after poll: {e:?}"));
+                        }
+                    }
+                    if let Some(snapshot) = self.active_peer.and_then(|b| peer.snapshot(b).ok()){
                     // v6 is published only after the actual external Fleet
                     // owner work, not this earlier parked-foot sample.
                     if !bridge.fleet_pose_capability(){
@@ -964,6 +979,7 @@ impl GlobalSessionControls {
                             warning=Some("host pose publication rejected".into());
                         }
                     }
+                    }
                 }
                 // Pose remains first; time uses its own bounded optional slot.
                 if self.fault.is_none()&&!bridge.fleet_pose_capability() {
@@ -971,6 +987,12 @@ impl GlobalSessionControls {
                 }
             }
             SessionFrameAuthority::Guest { network, .. } => {
+                if !bridge.guest_industry_topology_control_ready(){
+                    // A same-frame revoke may follow the earlier local
+                    // input sample. Clear pending intent but retain actual
+                    // pose reception for loading the original scene.
+                    self.pending_look=(0.,0.);self.last_enabled=false;self.heat_elapsed=0.;
+                }
                 for event in &network.events {
                     match event {
                         GuestEvent::Ready(_) => {

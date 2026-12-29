@@ -198,10 +198,60 @@ cannot debit while revoked. Guest sends and retries of those same commands,
 including periodic V9 pending-order retry, are forbidden before actual
 Grant. Subscriptions, refresh, confirmed pose/object/time and recovery stay
 available for scene loading. No command sequence is granted by the
-structural lane. No new Host actual industry mutation or Guest controls
-selected yet: future bridge/controls must wire honest neutral/movement/shop
-suppression and cancel existing accepted configured guest effects/peer
-input on explicit structural loss. Do not silently resume from stale scene.
+structural lane. No new Host actual industry mutation or Guest controls selected by
+default. The actual upper bridge/owner now provides the following
+source-level binding, still without native activation.
+
+## Actual owner and stateful control integration (source candidate)
+
+The explicit matching V15 Host enables through
+ExtendedSessionOwner::enable_industry_topology_v15 before first core tick,
+only with the actual compact Extended industry + WorldTime. Its existing
+closed-frame finalizer calls sync_industry_topology_offer: capture the sole
+actual settled owner/ledger and exact Frost/clock, queue existing V5 and
+reliable V15 Offer, retain that exact bounded immutable structural row set.
+No new tick or spend. The same helper may be called on actually idle closed
+frames later. Once a peer is active, actual owner reveal_field, quote_build
+and buy_building deny physical changes; buy refuses before admission/debit
+even for a quote predating this connection. The native discovery UI/tick
+must explicitly skip deferred reveals rather than treat this expected denial
+as a scene fault. No new robot/work or other admission.
+
+The independently selected Guest factory
+join_compact_guest_with_industry_topology returns the same actual bridge,
+immutable Fleet profile, optional V14 panel and a separate read-only
+GuestIndustryTopologyRead. It consumes only authenticated V15 Offer after
+real monotone compact Frost/V5 clock reach captured source/frame; validates
+exact FRINDVW1 body/checksum/frozen terms and structural revision/stamp,
+never the V14 panel. Current candidate is tied to actual binding/challenge
+and its separate opaque bridge lease, renewed on same-binding recovery,
+rejoin, disconnect/error and explicit revoke.
+
+Host pending_industry_topology_native_request re-captures the actual
+current closed owner, verifies exact immutable rows against the full
+previously offered rows (not digest alone), exact offered challenge and
+actual current Frost/time, with the original owner lifetime. Guest
+native_request likewise references the authenticated typed candidate,
+actual current source/time and lease. HostIndustryTopologyProof and
+GuestIndustryTopologyProof are deliberately opaque with no constructor in
+this package: actual native original root/collider proof must construct
+them later in the owner boundary, never a caller Boolean. Grant and
+acknowledge consume their proof and recheck all exact request fields and
+lifetime immediately. There is no native grant/ACK until that constructor
+and genuine original readiness are implemented.
+
+Upper controls now suppress neutral/real Guest movement, shop and heat
+while ungranted, even if an earlier input sample precedes same-frame loss;
+the actual pose subscription stays live for loading. Host neutralizes
+held/pending peer input while preserving actual body and monotone accepted
+sequence: previously accepted movement in the same socket poll is
+delivered to its real peer owner, then neutralized before the next physics
+tick if a later revoke occurred. No sequence gap/fake ingress or old
+trusted camera. Host configured due route after actual socket poll removes
+the revoked/unready Guest before any due object/ground mutation, using the
+same existing configured actor cancellation. The bridge also revokes
+pending guest effects on local structural loss. Historical unselected
+routes retain their prior behavior.
 
 Next actual structural exchange integration (mandatory native witness):
 Host freeze exact complete topology and actual binding before allowing

@@ -984,6 +984,11 @@ pub struct GlobalSessionBridge {
     industry_view_enabled:bool,
     industry_view_lease:Arc<()>,
     industry_view_wire_error:Option<String>,
+    // Mandatory structural candidate is independent of the V14 panel.
+    // The native typed read/root proof remains outside this portable bridge.
+    industry_topology_enabled:bool,
+    industry_topology_lease:Arc<()>,
+    industry_topology_wire_error:Option<String>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -1023,6 +1028,7 @@ impl GlobalSessionBridge {
             story_wire_identity:None,story_context:None,story_inbox:None,
             guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
             industry_view_enabled:false,industry_view_lease:Arc::new(()),industry_view_wire_error:None,
+            industry_topology_enabled:false,industry_topology_lease:Arc::new(()),industry_topology_wire_error:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1721,6 +1727,121 @@ impl GlobalSessionBridge {
             _=>return Err("V14 only supports the real network owner/reader".into()),
         }
         self.industry_view_enabled=true;Ok(())
+    }
+    /// Explicit matching-build mandatory V15; native typed selected owner
+    /// controls installation. Historical and optional V14 scopes unchanged.
+    pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
+        if self.industry_topology_enabled||self.authority_started||self.fault.is_some()
+            ||!self.compact_extended_network_selected()
+            ||self.story_wire_identity.as_ref().is_none_or(|i|!i.world_time_enabled()){
+            return Err("V15 needs actual unstarted compact Extended network world".into());
+        }
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_industry_topology_v15()?,
+            SessionAuthority::Guest{guest}=>guest.enable_industry_topology_v15()?,
+            _=>return Err("V15 requires actual network role".into()),
+        }
+        self.industry_topology_enabled=true;Ok(())
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology_enabled}
+    pub(crate) fn industry_topology_wire_error(&self)->Option<&str>{self.industry_topology_wire_error.as_deref()}
+    pub(crate) fn note_industry_topology_wire_error(&mut self,error:Option<String>){self.industry_topology_wire_error=error;}
+    /// Actual Host socket's active peer, not the Guest-only session getter
+    /// or speculative presence. Until a dynamic barrier exists, freeze new
+    /// physical building and revealed-field topology throughout peer life.
+    pub(crate) fn host_industry_topology_locked(&self)->bool{
+        self.industry_topology_enabled&&matches!(&self.authority,SessionAuthority::Host{host,..} if host.industry_topology_locked())
+    }
+    pub(crate) fn host_industry_topology_binding(&self)->Option<SessionBinding>{
+        if !self.industry_topology_enabled||self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.industry_topology_active_binding(),_=>None}
+    }
+    pub(crate) fn host_industry_topology_control_ready(&self,binding:SessionBinding)->bool{
+        !self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Host{host,..}
+            if self.fault.is_none()&&host.industry_topology_control_ready(binding))
+    }
+    pub(crate) fn guest_industry_topology_control_ready(&self)->bool{
+        !self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Guest{guest}
+            if self.fault.is_none()&&guest.industry_topology_control_ready())
+    }
+    pub(crate) fn host_industry_topology_offer_needed(&self)->Option<SessionBinding>{
+        if !self.industry_topology_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected()||self.confirmed_world_time().is_none(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.industry_topology_offer_needed(),_=>None}
+    }
+    pub(crate) fn publish_host_industry_topology_offer(&mut self,binding:SessionBinding,source:u64,clock:WorldTimeSnapshot,
+        stamp:u64,body:Vec<u8>)->Result<bool,String>{
+        if self.host_industry_topology_offer_needed()!=Some(binding)||self.extended_world_identity()!=Some(binding.world)
+            ||self.confirmed_world_time()!=Some(clock)||self.source_sequence()!=Some(source){
+            return Err("industry topology offer needs actual closed current Host Frost/time".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry topology offer requires actual Host".into());};
+        // Actual same existing V5 confirmed clock, no second timer.
+        host.publish_world_time(clock,true)?;
+        host.publish_industry_topology_offer(binding,stamp,body)
+    }
+    pub(crate) fn pending_host_industry_topology_ack(&self)->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge)>{
+        if !self.industry_topology_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.pending_industry_topology_ack(),_=>None}
+    }
+    /// Only actual typed native Host proof wrapper should call this raw
+    /// adapter seam. Exact current owner Frost/time and outstanding ACK
+    /// are rechecked again; no authority granted by V14 observations.
+    pub(crate) fn grant_host_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
+        current_source:u64,clock:WorldTimeSnapshot,current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        if self.pending_host_industry_topology_ack()!=Some((binding,c))
+            ||self.extended_world_identity()!=Some(binding.world)||self.source_sequence()!=Some(current_source)
+            ||self.confirmed_world_time()!=Some(clock){
+            return Err("industry topology grant lacks exact current closed Host proof".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry topology grant requires actual Host".into());};
+        host.grant_industry_topology(binding,c,current_revision,current_stamp)
+    }
+    pub(crate) fn revoke_host_industry_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        if !self.industry_topology_enabled{return Ok(false);}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry topology revoke requires Host".into());};
+        if host.industry_topology_active_binding()!=Some(binding){return Err("foreign current topology binding".into());}
+        // Stop accepted-but-not-resolved configured guest effects at the
+        // same real owner. The next controller tick neutralizes movement.
+        self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
+        host.revoke_industry_topology(binding)
+    }
+    /// Exact captured challenge plus actual now-current Guest Frost/time
+    /// and presentation lifetime. Source can advance monotonically while
+    /// preparing frozen rows; never derived from V14 panel state.
+    pub(crate) fn guest_industry_topology_frontier(&self)
+        ->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge,u64,WorldTimeSnapshot,Arc<()>)>{
+        if !self.industry_topology_enabled||self.fault.is_some()||!self.compact_extended_network_selected(){return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        let(binding,c)=guest.industry_topology_challenge()?;
+        if self.guest_binding!=Some(binding)||self.extended_world_identity()!=Some(binding.world){return None;}
+        let source=guest.sequence()?;let clock=self.confirmed_world_time()?;
+        if source<c.source||clock.confirmed_frame<c.frame{return None;}
+        Some((binding,c,source,clock,self.industry_topology_lease.clone()))
+    }
+    pub(crate) fn take_guest_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
+        self.guest_industry_topology_frontier()?;
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
+        guest.take_industry_topology_offer()
+    }
+    /// Only actual typed native Guest root/collider proof wrapper calls
+    /// this seam, immediately in its exact current authenticated lifetime.
+    pub(crate) fn ack_guest_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
+        current_source:u64,clock:WorldTimeSnapshot,lease:&Arc<()>)->Result<bool,String>{
+        let Some((b,current,source,time,l))=self.guest_industry_topology_frontier()else{
+            return Err("current Guest topology challenge unavailable".into());};
+        if b!=binding||current!=c||source!=current_source||time!=clock||!Arc::ptr_eq(&l,lease){
+            return Err("foreign/stale actual native Guest topology proof".into());
+        }
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("industry topology ACK requires actual Guest".into());};
+        guest.ack_industry_topology(binding,c)
+    }
+    pub(crate) fn revoke_guest_industry_topology(&mut self)->Result<bool,String>{
+        if !self.industry_topology_enabled{return Ok(false);}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("industry topology revoke requires actual Guest".into());};
+        self.industry_topology_lease=Arc::new(());
+        guest.revoke_industry_topology()
     }
     pub(crate) fn industry_view_wire_error(&self)->Option<&str>{self.industry_view_wire_error.as_deref()}
     pub(crate) fn note_industry_view_wire_error(&mut self,error:Option<String>){self.industry_view_wire_error=error;}
@@ -2507,6 +2628,7 @@ impl GlobalSessionBridge {
             guest.reconnect(ticket)?;
             self.guest_binding = None;
             if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
+            if self.industry_topology_enabled{self.industry_topology_lease=Arc::new(());}
             self.object_wire_error = None;
             Ok(())
         } else {
@@ -2518,6 +2640,7 @@ impl GlobalSessionBridge {
             guest.disconnect();
             self.guest_binding = None;
             if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
+            if self.industry_topology_enabled{self.industry_topology_lease=Arc::new(());}
             Ok(())
         } else {
             Err("only guest disconnect is valid".into())
@@ -3176,7 +3299,8 @@ impl GlobalSessionBridge {
                         },
                         controls_enabled: enabled,
                     }),
-                    guest: input.trusted_guest,
+                    guest: if self.industry_topology_enabled&&host.industry_topology_active_binding()
+                        .is_none_or(|b|!host.industry_topology_control_ready(b)){None}else{input.trusted_guest},
                     // Ring swimming can begin on this very movement frame;
                     // the earlier input/stance gate alone then becomes stale.
                     // Preserve the actual Host/guest clock and due dispatch.
@@ -3221,6 +3345,7 @@ impl GlobalSessionBridge {
                     } else {
                         0.
                     };
+                    let guest=guest.filter(|g|!self.industry_topology_enabled||host.industry_topology_control_ready(g.binding));
                     let guest_configured=guest.and_then(|g|host.guest_configured_equipment(g.binding).map(|e|(g.binding,e)));
                     let mut owner = SessionHostRouter {
                         world,
@@ -3271,6 +3396,10 @@ impl GlobalSessionBridge {
                         HostEvent::Disconnected(_)=>true,_=>false,
                     };
                     if stale{self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);}
+                }
+                if self.industry_topology_enabled&&host.industry_topology_active_binding()
+                    .is_none_or(|b|!host.industry_topology_control_ready(b)){
+                    self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
                 }
                 // A routed callback error AFTER a canonical command advanced
                 // must never be treated as an ordinary missed visual. The
@@ -3369,6 +3498,10 @@ impl GlobalSessionBridge {
                     GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
                     self.industry_view_lease=Arc::new(());
                 }
+                if self.industry_topology_enabled&&network.events.iter().any(|e|matches!(e,
+                    GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
+                    self.industry_topology_lease=Arc::new(());
+                }
                 if guest.guest_action_opted(){guest.request_action_support()?;}
                 if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
                 // Optional V11 observation cannot interrupt the real owner
@@ -3456,7 +3589,9 @@ impl GlobalSessionBridge {
                         &&guest.sequence().is_some_and(|s|s>=frame.stamp.source_sequence),
                     _=>true,
                 });
+                let topology_ready=guest.industry_topology_control_ready();
                 let enabled = guest.surface().is_some()
+                    && topology_ready
                     && input.local.controls_enabled
                     && !input.local.shop_open;
                 let motion = if enabled {
@@ -3487,7 +3622,7 @@ impl GlobalSessionBridge {
                 } else {
                     Some(camera)
                 };
-                let equipment_order=if guest.guest_equipment_opted(){input.local.shop.map(|action|{
+                let equipment_order=if topology_ready&&guest.guest_equipment_opted(){input.local.shop.map(|action|{
                     let Some((_,_,_,tool,Some(expected)))=guest_scene else{return Err("V9 shop lacks validated actual guest scene/catalogue".into());};
                     if !input.local.shop_open||!input.local.shop_allowed||dt_s<=0.||guest.confirmed_guest_foot_pose().is_none()
                         ||self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).is_none()

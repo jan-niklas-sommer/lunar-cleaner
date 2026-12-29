@@ -14,7 +14,7 @@ use crate::{
     global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,hd_fleet_model_bank::VerifiedHdFleetModelBank},
     preview_world_support::NormalHomebasePlan,
     global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
-        IndustryState,IndustryView,IndustryViewTerms,PaidIndustryOrder},
+        IndustryState,IndustryView,IndustryViewTerms,IndustryStructuralRead,PaidIndustryOrder},
     global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
         ReceiptAttribution,ReceiptRef,Scope,StatsActor},
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
@@ -402,6 +402,9 @@ pub(crate) struct ExtendedSessionOwner {
     // One actual selected local Solo reserve, owned by this same typed
     // external/session owner. No mirrored bridge/vehicle/guest reserve.
     jetpack:Option<ConfirmedJetpackReserve>,
+    // Exact previously queued V15 immutable row set. Read-only handshake
+    // history, not another industry owner, wallet or saved checkpoint.
+    host_industry_topology_offer:Option<(crate::transport::SessionBinding,IndustryStructuralRead)>,
 }
 /// Synchronous capture alternative; Compact borrows the same real mask
 /// and cannot escape through the historical owned leaf-checkpoint API.
@@ -578,6 +581,26 @@ impl ExtendedSessionOwner {
         bridge.enable_industry_view_v14()?;
         Ok((bridge,profiles.fleet,GuestIndustryRead{terms,frontier:None,visible:None}))
     }
+    /// Mandatory V15 Guest alongside the optional V14 panel if requested.
+    /// Both use the same validated immutable selected catalogue; neither
+    /// creates a mutable Guest industry, wallet, ledger or second bridge.
+    pub(crate) fn join_compact_guest_with_industry_topology(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,view_v14:bool)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>,Option<GuestIndustryRead>,GuestIndustryTopologyRead),String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let settings=profiles.industry.as_ref().ok_or("V15 requires actual selected industry catalogue")?;
+        if !profiles.world_time{return Err("V15 requires canonical world time".into());}
+        let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        let world=bridge.extended_world_identity().ok_or("actual compact Extended Guest world missing")?;
+        if !bridge.compact_extended_network_selected(){return Err("actual compact Extended Guest identity missing".into());}
+        let terms=IndustryViewTerms::new(world,bridge.profile().identity(),settings)?;
+        bridge.enable_industry_topology_v15()?;
+        let panel=if view_v14{
+            bridge.enable_industry_view_v14()?;
+            Some(GuestIndustryRead{terms:terms.clone(),frontier:None,visible:None})
+        }else{None};
+        Ok((bridge,profiles.fleet,panel,GuestIndustryTopologyRead{terms,candidate:None}))
+    }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
@@ -605,7 +628,7 @@ impl ExtendedSessionOwner {
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack:None};
+        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack:None,host_industry_topology_offer:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
@@ -754,7 +777,7 @@ impl ExtendedSessionOwner {
         };
         let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode,
             compact_storage:bridge.compact_extended_selected(),ledger,
-            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack};
+            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack,host_industry_topology_offer:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
@@ -1159,6 +1182,71 @@ impl ExtendedSessionOwner {
     /// Actual selected compact-network Host after the existing whole-frame
     /// finalizer. No Guest owner/ledger, stale source, pending accepted
     /// work or storage transfer can yield an industry presentation view.
+    pub(crate) fn enable_industry_topology_v15(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
+            ||self.industry.is_none()||!self.profiles.world_time{
+            return Err("V15 requires actual selected compact Extended Host industry".into());
+        }
+        bridge.enable_industry_topology_v15()
+    }
+    /// Offer an exact closed actual owner read via reliable transport.
+    /// The typed immutable full row set stays for subsequent equality check,
+    /// not a stale optional V14 view nor a hash-only ACK.
+    pub(crate) fn sync_industry_topology_offer(&mut self,bridge:&mut GlobalSessionBridge)->bool{
+        if !bridge.host_industry_topology_locked(){self.host_industry_topology_offer=None;return false;}
+        let Some(binding)=bridge.host_industry_topology_offer_needed()else{return false;};
+        let result=(||->Result<bool,String>{
+            let(terms,view)=self.confirmed_industry_view(bridge)?.ok_or("actual selected Host industry missing")?;
+            let read=view.structural_read()?;
+            let clock=bridge.confirmed_world_time().ok_or("actual closed Host topology clock unavailable")?;
+            if binding.world!=read.world()||bridge.source_sequence()!=Some(read.source_sequence())
+                ||clock.confirmed_frame!=read.confirmed_frame(){return Err("foreign current actual topology offer".into());}
+            let sent=bridge.publish_host_industry_topology_offer(binding,read.source_sequence(),clock,read.immutable_stamp(),view.encode(&terms)?)?;
+            if sent{self.host_industry_topology_offer=Some((binding,read));}Ok(sent)
+        })();
+        match result{
+            Ok(sent)=>{if sent{bridge.note_industry_topology_wire_error(None);}sent}
+            Err(error)=>{bridge.note_industry_topology_wire_error(Some(error));false}
+        }
+    }
+    /// Actual typed current Host rows for the exact pending peer ACK. Only
+    /// use this request to check original native roots/paid collision;
+    /// neither ACK nor request grants controls.
+    pub(crate) fn pending_industry_topology_native_request(&self,bridge:&GlobalSessionBridge)->Result<Option<HostIndustryTopologyRequest>,String>{
+        let Some((binding,challenge))=bridge.pending_host_industry_topology_ack()else{return Ok(None);};
+        let(offered_binding,offered)=self.host_industry_topology_offer.as_ref().ok_or("actual offered Host topology rows missing")?;
+        let(_,view)=self.confirmed_industry_view(bridge)?.ok_or("actual closed Host industry missing")?;
+        let current=view.structural_read()?;
+        let clock=bridge.confirmed_world_time().ok_or("actual Host topology clock unavailable")?;
+        if *offered_binding!=binding||offered.world()!=binding.world||offered.source_sequence()!=challenge.source
+            ||offered.confirmed_frame()!=challenge.frame||offered.revision()!=challenge.revision||offered.immutable_stamp()!=challenge.stamp
+            ||!offered.same_topology(&current)||current.source_sequence()<challenge.source
+            ||current.confirmed_frame()!=clock.confirmed_frame||clock.confirmed_frame<challenge.frame
+            ||bridge.source_sequence()!=Some(current.source_sequence()){
+            return Err("actual Host paid topology differs from exact offered rows".into());
+        }
+        Ok(Some(HostIndustryTopologyRequest{binding,challenge,current,clock,lifetime:self.ledger.authority_lifetime().clone()}))
+    }
+    /// Grant only with the opaque actual native proof (future constructor
+    /// must check original propagated roots and installed obstacle set).
+    /// Recheck owner lifetime, exact source/time and whole immutable rows.
+    pub(crate) fn grant_industry_topology(&self,bridge:&mut GlobalSessionBridge,proof:HostIndustryTopologyProof)->Result<bool,String>{
+        let current=self.pending_industry_topology_native_request(bridge)?.ok_or("actual current Host topology request missing")?;
+        if !current.same(&proof.request){return Err("stale/foreign actual Host topology native proof".into());}
+        bridge.grant_host_industry_topology(current.binding,current.challenge,current.current.source_sequence(),current.clock,
+            current.current.revision(),current.current.immutable_stamp())
+    }
+    /// Stable previously sent exact rows for native local-root maintenance.
+    /// Native must revoke if any original root or topology becomes invalid;
+    /// returned candidate itself never constitutes readiness.
+    pub(crate) fn offered_industry_topology(&self,bridge:&GlobalSessionBridge)->Option<(crate::transport::SessionBinding,&IndustryStructuralRead)>{
+        self.check_bridge(bridge).ok()?;
+        let(b,rows)=self.host_industry_topology_offer.as_ref()?;
+        if bridge.host_industry_topology_binding()!=Some(*b)||!bridge.host_industry_topology_locked()
+            ||self.industry.as_ref()?.supply().confirmed_topology_revision()!=rows.revision(){return None;}
+        Some((*b,rows))
+    }
     pub(crate) fn enable_industry_view_v14(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
         self.check_bridge(bridge)?;
         if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
@@ -1260,6 +1348,7 @@ impl ExtendedSessionOwner {
         // Optional publication follows the real close, never runs industry
         // or world time a second time and never rejects a completed frame.
         let _=self.sync_confirmed_industry_publication(bridge);
+        let _=self.sync_industry_topology_offer(bridge);
         Ok(())
     }
     /// Split the actual industry state from the one bridge/ledger; the real
@@ -1274,14 +1363,19 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn reveal_field(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:GasFieldId,ground:DVec3)->Result<(),String> {
+        if bridge.host_industry_topology_locked(){return Err("physical field discovery deferred until V15 peer disconnects".into());}
         let (industry,view)=self.industry_view(bridge,scene)?;industry.reveal_field(&view,id,ground)
     }
     pub(crate) fn quote_build(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:BuildKind,ground:DVec3)->Result<BuildQuote,String> {
+        if bridge.host_industry_topology_locked(){return Err("physical topology purchases unavailable while V15 peer connected".into());}
         let (industry,view)=self.industry_view(bridge,scene)?;industry.quote_build(&view,0,ground,kind)
     }
     pub(crate) fn buy_building(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         quote:BuildQuote)->Result<BuildingId,String> {
+        // Initial static co-op lease: reject before new paid-order
+        // admission/debit, even if a quote predated the peer connection.
+        if bridge.host_industry_topology_locked(){return Err("physical topology purchases unavailable while V15 peer connected".into());}
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         let item=IndustryItem::Building{id:quote.building().id,kind:quote.building().kind};
         let token=view.ledger.admit_industry(view.world,item)?;let order=token.order(); view.admission=Some(token);
@@ -1333,6 +1427,107 @@ impl ExtendedSessionOwner {
             let up=building.ground.try_normalize().ok_or("invalid actual solar radial")?;
             Ok(up.dot(sun).clamp(0.0,1.0))
         }).map(Some)
+    }
+}
+
+/// Actual outstanding Host request for a future native physical proof.
+/// Full row equality and current owner lifetime are private.
+pub(crate) struct HostIndustryTopologyRequest{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
+    current:IndustryStructuralRead,clock:WorldTimeSnapshot,lifetime:Arc<()>,
+}
+impl HostIndustryTopologyRequest{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
+    pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.current}
+    pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
+    fn same(&self,next:&Self)->bool{
+        self.binding==next.binding&&self.challenge==next.challenge&&self.clock==next.clock
+            &&Arc::ptr_eq(&self.lifetime,&next.lifetime)&&self.current.same_topology(&next.current)
+            &&self.current.source_sequence()==next.current.source_sequence()
+            &&self.current.confirmed_frame()==next.current.confirmed_frame()
+    }
+}
+/// Constructor deliberately absent until actual native original root and
+/// collider readiness is implemented. No Boolean/ad-hoc proof constructor.
+pub(crate) struct HostIndustryTopologyProof{request:HostIndustryTopologyRequest}
+
+pub(crate) struct GuestIndustryTopologyCandidate{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
+    lease:Arc<()>,view:IndustryView,structural:IndustryStructuralRead,
+}
+impl GuestIndustryTopologyCandidate{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
+    pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.structural}
+    pub(crate) fn view(&self)->&IndustryView{&self.view}
+}
+pub(crate) struct GuestIndustryTopologyRequest{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
+    current_source:u64,clock:WorldTimeSnapshot,lease:Arc<()>,structural:IndustryStructuralRead,
+}
+impl GuestIndustryTopologyRequest{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
+    pub(crate) fn current_source(&self)->u64{self.current_source}
+    pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
+    pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.structural}
+    fn same(&self,next:&Self)->bool{
+        self.binding==next.binding&&self.challenge==next.challenge&&self.current_source==next.current_source
+            &&self.clock==next.clock&&Arc::ptr_eq(&self.lease,&next.lease)&&self.structural.same_topology(&next.structural)
+            &&self.structural.source_sequence()==next.structural.source_sequence()
+            &&self.structural.confirmed_frame()==next.structural.confirmed_frame()
+    }
+}
+/// Constructor deliberately absent until actual Guest original propagated
+/// scene and paid obstacle set are ready. Receiving Offer is not proof.
+pub(crate) struct GuestIndustryTopologyProof{request:GuestIndustryTopologyRequest}
+#[derive(Resource)]
+pub(crate) struct GuestIndustryTopologyRead{
+    terms:IndustryViewTerms,candidate:Option<GuestIndustryTopologyCandidate>,
+}
+impl GuestIndustryTopologyRead{
+    /// Consume actual reliable Offer only after canonical Frost/time reaches
+    /// its captured source/frame. The exact captured rows don't change as
+    /// later monotone Frost deltas arrive. No optional V14 lease involved.
+    pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        let Some((binding,c,source,clock,lease))=bridge.guest_industry_topology_frontier()else{
+            self.candidate=None;return Ok(());
+        };
+        if self.candidate.as_ref().is_some_and(|p|p.binding!=binding||p.challenge!=c||!Arc::ptr_eq(&p.lease,&lease)){self.candidate=None;}
+        let Some(packet)=bridge.take_guest_industry_topology_offer()else{return Ok(());};
+        let result=(||->Result<GuestIndustryTopologyCandidate,String>{
+            clock.validate(binding.world.profile).map_err(str::to_string)?;
+            if self.terms.world()!=binding.world||packet.binding()!=binding||packet.challenge()!=c
+                ||source<c.source||clock.confirmed_frame<c.frame{return Err("foreign captured mandatory industry topology proof".into());}
+            let view=IndustryView::decode(&self.terms,c.source,c.frame,packet.body())?;
+            let structural=view.structural_read()?;
+            if structural.revision()!=c.revision||structural.immutable_stamp()!=c.stamp{
+                return Err("mandatory industry topology body/challenge mismatch".into());
+            }
+            Ok(GuestIndustryTopologyCandidate{binding,challenge:c,lease,view,structural})
+        })();
+        match result{
+            Ok(candidate)=>{self.candidate=Some(candidate);Ok(())}
+            Err(error)=>{self.candidate=None;let _=bridge.revoke_guest_industry_topology();Err(error)}
+        }
+    }
+    pub(crate) fn candidate(&self,bridge:&GlobalSessionBridge)->Option<&GuestIndustryTopologyCandidate>{
+        let p=self.candidate.as_ref()?;let(binding,c,_,_,lease)=bridge.guest_industry_topology_frontier()?;
+        (p.binding==binding&&p.challenge==c&&Arc::ptr_eq(&p.lease,&lease)).then_some(p)
+    }
+    /// Recheck current authenticated source/clock/lease before native proof.
+    pub(crate) fn native_request(&self,bridge:&GlobalSessionBridge)->Option<GuestIndustryTopologyRequest>{
+        let p=self.candidate(bridge)?;let(binding,challenge,current_source,clock,lease)=bridge.guest_industry_topology_frontier()?;
+        Some(GuestIndustryTopologyRequest{binding,challenge,current_source,clock,lease,structural:p.structural.clone()})
+    }
+    pub(crate) fn acknowledge(&self,bridge:&mut GlobalSessionBridge,proof:GuestIndustryTopologyProof)->Result<bool,String>{
+        let current=self.native_request(bridge).ok_or("actual Guest topology native request missing")?;
+        if !current.same(&proof.request){return Err("foreign/stale actual Guest topology native proof".into());}
+        bridge.ack_guest_industry_topology(current.binding,current.challenge,current.current_source,current.clock,&current.lease)
+    }
+    pub(crate) fn revoke(&mut self,bridge:&mut GlobalSessionBridge)->Result<bool,String>{
+        self.candidate=None;bridge.revoke_guest_industry_topology()
     }
 }
 
