@@ -509,6 +509,35 @@ pub(super) fn reject_shop_result(world:&mut World) {
     let in_flight=world.get_resource_mut::<NativeBookController>().is_some_and(|mut owner|std::mem::take(&mut owner.purchase_in_flight));
     if in_flight {native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,"Kauf nicht bestaetigt.");}
 }
+/// Next financial goal among actual supported tools and sequential vehicle
+/// purchases. Does not authorize a purchase or assume a ready service pad,
+/// workshop, research station or an unavailable guest economy.
+fn next_equipment_goal(world:&World,play:&NativeSessionPlay)->Option<(String,f64)>{
+    let economy=play.bridge.economy()?;
+    let tool=economy.tools().iter().enumerate()
+        .filter(|(i,t)|!economy.is_owned(*i)&&economy.catalog_heat_terms(*i).is_some()&&t.price.is_finite()&&t.price>=0.)
+        .min_by(|(_,a),(_,b)|a.price.total_cmp(&b.price))
+        .map(|(_,t)|(t.name.clone(),t.price));
+    let vehicle=(||{
+        let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
+        let actual=world.get_resource::<fleet::Fleet>()?;
+        if play.bridge.extended_world_identity()!=Some(owner.world_identity())||owner.fault().is_some(){return None;}
+        let profile=owner.fleet_profile()?;
+        let research=global_extended_checkpoint::paid_research_machine_factors(owner.research()).ok()?;
+        let proof=actual.garage_ledger().ok()?;
+        if !proof.matches_researched_profile(profile,research){return None;}
+        let i=proof.owned().iter().position(|&owned|!owned)?;
+        // Actual Fleet requires the previous paid tier, even if a later
+        // vehicle's price is lower. The garage proof also checks the chain.
+        if i>0&&!proof.owned()[i-1]{return None;}
+        let t=profile.tiers.get(i)?;
+        Some((format!("{} (Basis)",t.name),t.price))
+    })();
+    match (tool,vehicle){
+        (Some(t),Some(v))=>Some(if v.1<t.1{v}else{t}),
+        (Some(t),None)=>Some(t),(None,Some(v))=>Some(v),(None,None)=>None,
+    }
+}
 /// Current native read only: actual confirmed area/wallet/story and the real
 /// bounded statistics owner. A guest without authenticated data is not zero.
 fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
@@ -519,31 +548,47 @@ fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
     let area=h.confirmed_area_m2.filter(|v|v.is_finite()&&*v>=0.)?;
     let wallet=h.confirmed_balance.filter(|v|v.is_finite()&&*v>=0.);
     let story=h.confirmed_local_pose.and_then(|p|DVec3::from_array(p.foot_body).try_normalize()).and_then(|d|play.bridge.story_hud(d));
-    let next=play.bridge.economy().and_then(|e|e.tools().iter().enumerate()
-        .filter(|(i,t)|t.supported&&!e.is_owned(*i)&&t.price.is_finite()&&t.price>=0.)
-        .min_by(|(_,a),(_,b)|a.price.total_cmp(&b.price)).map(|(_,t)|t));
+    let next=next_equipment_goal(world,play);
     let region=story.and_then(|s|s.nearby).map(|p|(p.progress.total_area.as_m2()-p.progress.thawed_area.as_m2()).max(0.));
-    let report=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().and_then(|o|
-        o.progress_report(&play.bridge,Scope::Team,region,next.map(|t|t.price)).ok());
+    let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
+    let report=owner.and_then(|o|o.progress_report(&play.bridge,Scope::Team,region,next.as_ref().map(|t|t.1)).ok());
+    // Personal observation is not the full historical team area. Actual
+    // canonical HostPlayer includes accepted local foot and fleet receipts,
+    // but neither another player nor autonomous robot work.
+    let personal=owner.and_then(|o|o.progress_report(&play.bridge,Scope::HostPlayer,None,None).ok())
+        .map(|r|format!("{:.3} m²",r.observed.area_m2)).unwrap_or_else(||"Nicht bestätigt".into());
     let eta=|v:Eta|match v {
         Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>if seconds<60.{format!("~{seconds:.0} s")}else{format!("~{:.1} min",seconds/60.)},
         Eta::Complete=>"Erreicht".into(),Eta::Waiting=>"Messung läuft".into(),Eta::Stopped=>"Keine aktuelle Rate".into(),
         Eta::Unstable=>"Rate schwankt".into(),_=>"Nicht verfügbar".into(),
     };
-    let rate=report.as_ref().map(|r|match r.area_rate_m2_s.stability {
-        Rate::Stable(v)=>format!("{v:.3} m²/s"),Rate::Learning{measured_seconds}=>format!("Messung {:.0}/30 s",measured_seconds),
-        Rate::Idle=>"Keine aktuelle Rate".into(),Rate::Unstable=>"Rate schwankt".into(),
+    let rate=report.as_ref().map(|r|{
+        let area=r.area_rate_m2_s.stability;let income=r.income_rate_euros_s.stability;
+        match (area,income){
+            (Rate::Stable(a),Rate::Stable(e))=>format!("{a:.3} m²/s | {e:.2} €/s"),
+            (Rate::Learning{measured_seconds},Rate::Learning{..})=>format!("Messung {:.0}/30 s",measured_seconds),
+            (Rate::Idle,Rate::Idle)=>"Keine aktuelle Rate".into(),
+            (Rate::Unstable,Rate::Unstable)=>"Rate schwankt".into(),
+            (a,e)=>{
+                let text=|r:Rate,unit:&str|match r{
+                    Rate::Stable(v)=>format!("{v:.2} {unit}"),Rate::Learning{..}=>"Messung".into(),
+                    Rate::Idle=>"Stillstand".into(),Rate::Unstable=>"Schwankt".into(),
+                };
+                format!("{} | {}",text(a,"m²/s"),text(e,"€/s"))
+            }
+        }
     }).unwrap_or_else(||"Noch nicht bestätigt".into());
-    let next_label=next.map(|t|format!("{} · {:.2} €",t.name,t.price)).unwrap_or_else(||"Keine bestätigte Auswahl".into());
+    let next_label=next.map(|(name,price)|format!("{name} · {price:.2} €")).unwrap_or_else(||"Keine bestätigte Auswahl".into());
     let region_label=report.as_ref().map(|r|eta(r.team_region_eta_if_focused)).unwrap_or_else(||"Nicht bestätigt".into());
     let next_eta=report.as_ref().map(|r|eta(r.team_next_purchase_eta)).unwrap_or_else(||"Nicht bestätigt".into());
     Some(cozy_menu::ForestBookJournal{rows:vec![
-        ("Freigelegte Fläche".into(),format!("{area:.3} m²")),
+        ("Teamfläche".into(),format!("{area:.3} m²")),
+        ("Du (seit Messbeginn)".into(),personal),
         ("Teamguthaben".into(),wallet.map(|v|format!("{v:.2} €")).unwrap_or_else(||"Nicht bestätigt".into())),
         ("Erwachte Dörfer".into(),story.map(|s|format!("{} / {} wiederhergestellt",s.villages_restored,s.villages_total)).unwrap_or_else(||"Nicht bestätigt".into())),
-        ("Team-Schmelzrate".into(),rate),
-        ("Nächstes Werkzeug".into(),next_label),
-        ("Zeit bis Kauf".into(),next_eta),
+        ("Teamrate / Einkommen".into(),rate),
+        ("Kaufziel (Tool/Fzg.)".into(),next_label),
+        ("Kauf-ETA (Teamtempo)".into(),next_eta),
         ("Dorf-ETA (Team dort)".into(),region_label),
     ]})
 }
@@ -552,11 +597,18 @@ fn catalog(play:Option<&NativeSessionPlay>)->Vec<CatalogItem> {
     economy.tools().iter().enumerate().filter_map(|(i,tool)|{
         let illustration=global_cozy_hud::equipment_icon(&tool.id)?;
         let owned=economy.is_owned(i);
+        let terms=economy.catalog_heat_terms(i);
+        let supported=terms.is_some();
+        let caption=match terms{
+            Some((offer,step,false))=>format!("Max. {:.3} m²/s | {:.2} m",offer.budget_m2/step,offer.reach_m),
+            Some((offer,step,true))=>format!("Max. {:.3} m²/Impuls | {:.2} s",offer.budget_m2,step),
+            None=>"Noch nicht freigegeben".into(),
+        };
         Some(CatalogItem {id:tool.id.clone(),name:tool.name.clone(),illustration,
-            caption:if tool.supported {format!("{:.3} m2/s | {:.2} m",tool.area_per_s,tool.reach_m)}else{"Noch nicht freigegeben".into()},
-            price_label:if owned {"Im Besitz".into()}else{format!("Preis {:.2}",tool.price)},
-            available:tool.supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
-            availability_label:if !tool.supported {"Nicht verfuegbar".into()}else if owned {"Ausruestbar".into()}
+            caption,
+            price_label:if owned {"Im Besitz".into()}else{format!("Preis {:.2} €",tool.price)},
+            available:supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
+            availability_label:if !supported {"Nicht verfuegbar".into()}else if owned {"Ausruestbar".into()}
                 else if economy.sandbox()||economy.balance()>=tool.price {"Kauf moeglich".into()}else{"Guthaben reicht nicht".into()},
         })
     }).collect()
