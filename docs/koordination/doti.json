@@ -1983,6 +1983,20 @@
       ],
       "note": "One existing locale typed UI/EN language state, original actions/IDs and German default preserved. Central/native preference binding separately coordinated",
       "updated": "2026-12-29T16:54:46+00:00"
+    },
+    {
+      "task": "E252-OUTDOOR-IBL",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/studio/sky/mod.rs",
+        "src/studio/sky/painted.rs",
+        "src/studio/sky/lighting.rs",
+        "examples/support/forest_session_outdoor_ibl.rs",
+        "docs/abnahme/E252-outdoor-ibl.md"
+      ],
+      "note": "Existing actual approved sky optics low-frequency diffuse/spec cube, transfer bounded existing ambient budget camera-only; no new renderer camera/key or invented GI",
+      "updated": "2026-12-29T16:56:52+00:00"
     }
   ],
   "acks": [
@@ -2044,5 +2058,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:56:12+00:00"
+  "reported_at": "2026-12-29T16:56:53+00:00"
 }
