@@ -4,7 +4,7 @@ use bevy::{
     camera::visibility::VisibilityRange,
     gltf::{GltfAssetLabel, GltfMaterialName},
     prelude::*,
-    world_serialization::{WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner},
+    world_serialization::{InstanceId, WorldAsset, WorldAssetRoot, WorldInstance, WorldInstanceSpawner},
 };
 use std::f32::consts::TAU;
 
@@ -92,6 +92,19 @@ pub(super) fn bands(large: bool) -> [VisibilityRange; 3] {
             use_aabb: false,
         },
     ]
+}
+
+/// Only an actually bound original display primitive owns one of the six
+/// fixed robot LOD intervals. The marker is private to this rig, never a
+/// general way to exempt arbitrary ranges from the shared E256 budget.
+#[derive(Component,Clone,Copy)]
+struct RobotRangePass {
+    entity:Entity,mesh:AssetId<Mesh>,parent:Entity,root:Entity,owner:Entity,
+    model:AssetId<WorldAsset>,instance:InstanceId,lod:usize,large:bool,
+}
+pub(super) fn range_owner_root(world:&World,entity:Entity)->Option<Entity>{
+    let pass=world.get::<RobotRangePass>(entity)?;
+    (pass.entity==entity).then_some(pass.owner)
 }
 
 #[derive(Clone)]
@@ -952,8 +965,49 @@ impl Rig {
                 return Err("Arbeitsroboter: LOD-Gelenke nicht deckungsgleich".into());
             }
         }
-        self.bound = Some(Binding::new(world, tiers, self.large)?);
+        let binding=Binding::new(world, tiers, self.large)?;
+        self.mark_ranges(world,&binding)?;
+        self.bound=Some(binding);
         Ok(true)
+    }
+
+    fn mark_ranges(&self,world:&mut World,binding:&Binding)->Result<(),String>{
+        let owner=world.get::<ChildOf>(self.roots[0]).ok_or("Arbeitsroboter: LOD owner missing")?.parent();
+        let expected=bands(self.large);
+        for (lod,tier) in binding.tiers.iter().enumerate(){
+            let root=self.roots[lod];
+            if world.get::<ChildOf>(root).map(ChildOf::parent)!=Some(owner){return Err("Arbeitsroboter: foreign LOD owner".into());}
+            let model=world.get::<WorldAssetRoot>(root).ok_or("Arbeitsroboter: LOD source missing")?.0.id();
+            let instance=**world.get::<WorldInstance>(root).ok_or("Arbeitsroboter: LOD instance missing")?;
+            for &entity in &tier.meshes{
+                let mesh=world.get::<Mesh3d>(entity).ok_or("Arbeitsroboter: LOD mesh missing")?.0.id();
+                let parent=world.get::<ChildOf>(entity).ok_or("Arbeitsroboter: LOD primitive parent missing")?.parent();
+                if world.get::<VisibilityRange>(entity)!=Some(&expected[lod]){return Err("Arbeitsroboter: LOD interval missing".into());}
+                world.entity_mut(entity).insert(RobotRangePass{entity,mesh,parent,root,owner,model,instance,lod,large:self.large});
+            }
+        }Ok(())
+    }
+
+    /// A constant-size private token plus a bounded ancestor chain. The
+    /// native paid-row owner is checked separately by its actual presenter.
+    /// No scan of the rig's full mesh list or per-frame allocation here.
+    pub(super) fn owns_range(&self,world:&World,entity:Entity,range:&VisibilityRange,owner:Entity)->bool{
+        let Some(pass)=world.get::<RobotRangePass>(entity)else{return false;};
+        if self.bound.is_none()||pass.entity!=entity||pass.owner!=owner||pass.large!=self.large
+            ||self.roots.get(pass.lod)!=Some(&pass.root)||*range!=bands(self.large)[pass.lod]
+            ||world.get::<Mesh3d>(entity).is_none_or(|m|m.0.id()!=pass.mesh)
+            ||world.get::<ChildOf>(entity).map(ChildOf::parent)!=Some(pass.parent)
+            ||world.get::<ChildOf>(pass.root).map(ChildOf::parent)!=Some(owner)
+            ||world.get::<WorldAssetRoot>(pass.root).is_none_or(|r|r.0.id()!=pass.model)
+            ||world.get::<WorldInstance>(pass.root).is_none_or(|i|**i!=pass.instance)
+            ||world.get_resource::<WorldInstanceSpawner>().is_none_or(|s|!s.instance_is_ready(pass.instance)){
+            return false;
+        }
+        let mut current=pass.parent;
+        for _ in 0..32{
+            if current==pass.root{return true;}
+            let Some(parent)=world.get::<ChildOf>(current)else{return false;};current=parent.parent();
+        }false
     }
 
     /// Verify the actual pivot chain before a deep station handoff. A

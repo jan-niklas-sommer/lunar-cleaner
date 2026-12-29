@@ -30,3 +30,25 @@ Zusätzliche Quellen: `src/forest_planet/fleet/art_lod_fade.rs`, eigentlicher Po
 - Tatsächlicher ausgewählter HD-Solo- und Sandbox-Start, alle fünf Originalfahrzeuge bei verzögerter Instanziierung, Wechsel um beide Grenzen und weite Sprünge, vollständige sichtbare Originalprimitive einschließlich Glas; keine leeren Frames oder Doppelrigs. Sitzwechsel, Kamerapose und bestehende Gelenk-/Gerätesynchronität (Räder, Lenkung, Rotor, Anzeigen), Straße/Flug und Fahrzeugwechsel; keine Geräuschdopplung, keine zusätzliche Kollisions- oder Wärmeautorität.
 - Echtes Ladefehler-/Bankinvalidierungs-, World-/Tierwechsel- und Teardown-Verhalten, Abbruch am Schwellwert, bestehende Legacy-/Host-/Gast-Läufe; source-only Hysterese-Regression aus `art_lod.rs` ausführen und Laufzeitkosten messen. Kein GPU-Bereitschaftsnachweis aus bloß geladenen Main-World-Assets inferieren.
 - Optionalen Phase-2-Fernübergang auf echter nativer GPU für beide LOD-Richtungen und alle fünf vollständigen Originale prüfen: ergänzendes Dithering inklusive Glas/Depth-Prepass, beständig genau ein neuer Schatten, kein Bloppen/Loch in der Silhouette, keine doppelte transparente Fläche, richtige Abbrüche bei Rebase, drittem Request, Arbeit/Einsteigen/Focus/Qualitätswechsel und Materialersatz. Besonders Standard- vs. tatsächlichen Dry-Wear-Bindung und Rückkehr zu Low prüfen. Frame-/Drawbudget und die echte Lifetime-Range-Palette messen; Quellregression für Startphase1/keinen CPU-Schattenausschluss gebündelt ausführen. Stock-Schattendither wird nicht behauptet.
+
+
+### Compatibility with the merged articulated E268 robot presentation
+
+The new actually bound robot LOD primitives already carry three fixed distance
+intervals per small/large original rig. The existing E256 Terrain, Decor and
+Fleet lease admission previously exempted only the exact ice-shell pass: a
+single paid robot (even a retained hidden far row) therefore rejected every
+other valid fade. The shared admission now additionally accepts only a private
+`RobotRangePass` issued for an actual bound primitive by `Rig::prepare`. Its
+full entity generation, exact mesh, direct parent, bounded ancestry to the
+same original LOD root, WorldAssetRoot/ready exact WorldInstance, size/tier and
+fixed interval must still agree. The native wrapper also requires the actual
+retained paid RobotPresentation row and same prepared rig/root. No copied or
+foreign range, stale instance, moved primitive or unowned robot is exempt;
+existing fade tokens/foreign lease checks and exact ice-shell pass remain.
+The check introduces no per-frame list allocation or full mesh-hierarchy scan.
+No range is added or widened: the same shared finite 32-slot fade palette,
+up to six fixed ice intervals and six fixed robot intervals fit the existing
+64-slot uniform fallback. No animation/track/contact/model/snow/authority
+change or additional renderer. Source-only correction; no local test, compile,
+GPU run or native fade proof performed (deferred E250).

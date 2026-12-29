@@ -343,7 +343,8 @@ fn exact_lease(world:&World,l:&RangeLease)->bool{
 fn no_foreign_ranges(world:&mut World,owned:&[Active])->bool{
     let mut q=world.query::<(Entity,&VisibilityRange)>();let mut count=0usize;
     for(e,r)in q.iter(world){
-        if world.get::<DitherMesh>(e).is_none()&&crate::global_decor_render::ice_material::owns_ice_range(world,e,r){continue;}
+        if world.get::<DitherMesh>(e).is_none()&&(crate::global_decor_render::ice_material::owns_ice_range(world,e,r)
+            ||crate::native_robots::owns_robot_range(world,e,r)){continue;}
         count+=1;
         if count>MAX_RANGE_MESHES||!owned.iter().any(|a|a.ranges.iter().any(|l|l.entity==e && &l.range==r && exact_lease(world,l))){return false;}
     }

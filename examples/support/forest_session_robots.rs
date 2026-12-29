@@ -473,6 +473,17 @@ fn finish_robot_surface(world: &mut World) {
     }
 }
 
+/// Only the actual paid resident's currently bound private original rig may
+/// reserve its existing fixed LOD interval beside E256's terrain/decor/Fleet
+/// fade leases. Hidden far rows still own their range while retained; a
+/// detached/reparented/foreign primitive never does.
+pub(super) fn owns_robot_range(world:&World,entity:Entity,range:&bevy::camera::visibility::VisibilityRange)->bool{
+    let Some(root)=robot_visuals::range_owner_root(world,entity)else{return false;};
+    let Some(id)=world.get::<RobotResident>(root)else{return false;};
+    world.get_resource::<RobotPresentation>().and_then(|p|p.rows.get(&id.0))
+        .is_some_and(|r|r.root==root&&r.prepared&&r.rig.owns_range(world,entity,range,root))
+}
+
 impl RobotPresentation {
     fn empty() -> Self {
         Self {
