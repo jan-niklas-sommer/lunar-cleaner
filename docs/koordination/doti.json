@@ -1948,18 +1948,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-NATIVE-ROOT",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_gas_generator_geometry.rs",
-        "docs/abnahme/E268-gas-generator.md"
-      ],
-      "note": "Exact selected actual one resident generator native root + two separate actual physical link groups, real site/restore typed proof, same scene owner; no unproved purchase/activation until outer ready",
-      "updated": "2026-12-29T19:46:48+00:00"
-    },
-    {
       "task": "E249-ACTUAL-ICE-OPTICAL-COMPAT",
       "slot": 2,
       "state": "working",
@@ -2034,6 +2022,19 @@
       ],
       "note": "Exact necessary actual V17 Host Fleet/typed Guest observed original source, reused actual body/collider/seat/frame and no Guest mutable owner or fake legacy model; core release separate",
       "updated": "2026-12-29T19:56:36+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-INDUSTRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "docs/abnahme/E249-hd-combined-industry.md"
+      ],
+      "note": "Exact necessary V17 actual same paid static industry original roots and real Frost/site/support, Host existing owner and Guest exact read-only challenge; no fake dynamic grant or second renderer",
+      "updated": "2026-12-29T19:57:02+00:00"
     }
   ],
   "acks": [
@@ -2098,5 +2099,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:56:36+00:00"
+  "reported_at": "2026-12-29T19:57:03+00:00"
 }
