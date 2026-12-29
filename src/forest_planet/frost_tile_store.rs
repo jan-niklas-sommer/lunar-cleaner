@@ -268,6 +268,12 @@ impl TileStore {
         let Self::Compact(c) = self else { return None; };
         c.clear.covers_square(square)
     }
+    /// Exact clear-only intersection. Mixed leaves are never sufficient
+    /// proof that a complete tile or subtree is unavailable for more heat.
+    pub(super) fn compact_intersects_clear_square(&self,square:ClearSquare)->Option<bool>{
+        let Self::Compact(c)=self else{return None;};
+        c.clear.intersects_square(square)
+    }
     pub(super) fn first_uncovered(
         &self, start: Option<FrostTileKey>,
     ) -> Result<Option<FrostTileKey>, &'static str> {

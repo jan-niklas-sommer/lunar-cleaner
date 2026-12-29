@@ -19,7 +19,7 @@ use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story};
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
-        LoadedAuthority, LoadedGlobalCheckpoint,
+        LoadedAuthority, LoadedGlobalCheckpoint, LoadedCompactAuthority, CompactCheckpointRead,
     },
     global_coop_adapter::{
         GlobalCoopGuest, GlobalCoopHost, GlobalCoopWorld, GlobalRoutedHeat, GuestFrameResult,
@@ -52,7 +52,7 @@ use crate::{
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
-    thaw::{BeforeTiles,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
+    thaw::{BeforeTiles,CompactFrostLimits,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact,
         GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS,
         EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock},
@@ -876,6 +876,9 @@ pub struct GlobalSessionBridge {
     external_robot_orders: BTreeSet<u32>,
     authority_started: bool,
     legacy_checkpoint_resume: bool,
+    // Explicit standalone direct-tool Compact Solo authority profile.
+    // None is every original legacy/extended/network construction.
+    compact_tool_only_profile:Option<u64>,
     guest_world_time_opt_in: bool,
     world_time_wire_error: Option<String>,
     // Optional read-only presentation braid. Identity is the actual typed
@@ -918,6 +921,7 @@ impl GlobalSessionBridge {
             external_robot_orders: BTreeSet::new(),
             authority_started: false,
             legacy_checkpoint_resume: false,
+            compact_tool_only_profile:None,
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
@@ -938,6 +942,64 @@ impl GlobalSessionBridge {
             },
         ))
     }
+    /// Explicit source candidate: same single Solo authority, direct tools
+    /// and existing real story; no second game mode, fake extended owner,
+    /// configured event route or imported legacy mask.
+    pub fn fresh_compact_solo(start:&SessionStart<'_>)->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        let runtime=start.runtime()?;
+        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let mut economy=ForestEconomy::load(start.asset_root,false)?;
+        economy.enable_compact_paid_area()?;
+        let profile=global_checkpoint::compact_checkpoint_profile(
+            global_checkpoint::global_checkpoint_network_profile(start.profile,&economy,start.story_settings)?)?;
+        let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{
+            frost,economy,story,marks:GlobalObjectMarks::default()
+        });
+        bridge.compact_tool_only_profile=Some(profile);
+        Ok(bridge)
+    }
+    /// Exact separately selected compact slot. Consumes the actual typed
+    /// restored Solo owner and object marks, never a legacy snapshot or a
+    /// second FrostSurface or a restarted paid-area correction.
+    pub fn resume_compact_solo(start:&SessionStart<'_>,path:&Path,minimum_source_sequence:u64)->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        let runtime=start.runtime()?;
+        let loaded=global_checkpoint::load_compact_checkpoint(path,&start.context(),false,
+            CheckpointExpectation{authority:AuthorityExpectation::Solo,minimum_source_sequence},
+            Self::COMPACT_SOLO_LIMITS,global_checkpoint::MAX_COMPACT_CHECKPOINT_BYTES)?;
+        let LoadedCompactAuthority::Solo(frost)=loaded.authority else{
+            return Err("not an explicit compact Solo checkpoint".into());
+        };
+        let profile=global_checkpoint::compact_checkpoint_profile(
+            global_checkpoint::global_checkpoint_network_profile(start.profile,&loaded.economy,start.story_settings)?)?;
+        if profile!=loaded.authority_profile||!frost.is_compact()||loaded.economy.compact_paid_area_bits().is_none(){
+            return Err("foreign actual compact Solo restored authority".into());
+        }
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{
+            frost,economy:loaded.economy,story:loaded.story,marks:loaded.object_marks
+        });
+        bridge.compact_tool_only_profile=Some(profile);
+        Ok(bridge)
+    }
+    // Same physical globe; independently bounded compact rows/bytes. Worst
+    // case fragmentation remains an explicit codec bound, not a raised
+    // legacy marker ceiling or a silent save-format migration.
+    const COMPACT_SOLO_LIMITS:CompactFrostLimits=CompactFrostLimits{
+        clear_runs:1_000_000,mixed_tiles:200_000,mixed_bytes:50*1024*1024,
+    };
+    fn validate_compact_solo_start(start:&SessionStart<'_>)->Result<(),String>{
+        if start.sandbox||start.story_settings.planet_completion_reward!=0
+            ||start.story_settings.village_milestones.iter().any(|m|m.reward!=0){
+            return Err("selected standalone compact Solo requires actual Normal direct-tool/no-reward profile".into());
+        }
+        Ok(())
+    }
+    /// Explicitly selected source candidate; not inferred from slot suffix,
+    /// Frost draw state, guest hint or underlying extended profile.
+    pub fn compact_tool_only_profile(&self)->Option<u64>{self.compact_tool_only_profile}
+
     pub fn fresh_host(start: &SessionStart<'_>, address: SocketAddrV4) -> Result<Self, String> {
         Self::fresh_host_scoped(start,address,TransportScope::LocalOnly)
     }
@@ -1174,7 +1236,7 @@ impl GlobalSessionBridge {
         core.story.validate_confirmed_area(core.economy.area()).map_err(|e|e.to_string())
     }
     fn install_extended_owner(&mut self,world:WorldIdentity,identity:ExtendedProfileIdentity,time:Option<GlobalWorldTime>)->Result<(),String> {
-        if self.extended_authority.is_some() || self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
+        if self.compact_tool_only_profile.is_some() || self.extended_authority.is_some() || self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
             || self.fault.is_some() || world.epoch==0 || world.profile!=identity.fingerprint()
             || identity.world_time_enabled()!=time.is_some() {
             return Err("extended identity install requires explicit unstarted owner".into());
@@ -2877,6 +2939,9 @@ impl GlobalSessionBridge {
     /// Read-after-tick durable state from the real one live authority. Guest
     /// cannot write a checkpoint. Do not use a previous render/frame snapshot.
     pub fn capture_checkpoint(&self, layout: &ForestLayout) -> Result<GlobalCheckpoint, String> {
+        if self.compact_tool_only_profile.is_some(){
+            return Err("explicit compact authority requires compact checkpoint, never legacy leaf snapshot".into());
+        }
         if self.extended_authority.is_some() || self.world_time.is_some() {
             return Err("extended authority requires schema-3 capture; legacy checkpoint would discard it".into());
         }
@@ -2911,10 +2976,39 @@ impl GlobalSessionBridge {
             }
         }
     }
+    /// Actual current compact owner only, after the same canonical tick.
+    /// No fabricated extended state or pending configured shot may be
+    /// silently dropped into this tool-only container.
+    pub fn capture_compact_solo_checkpoint(&self,layout:&ForestLayout)->Result<CompactCheckpointRead<'_>,String>{
+        let selected=self.compact_tool_only_profile.ok_or("explicit compact Solo authority not selected")?;
+        if self.extended_authority.is_some()||self.world_time.is_some()||self.extended_configured_heat
+            ||self.solo_configured.queue.pending_count()>0||!self.host_configured.tokens.is_empty()
+        {
+            return Err("compact tool-only capture would discard another owner or accepted configured action".into());
+        }
+        if let Some(e)=&self.fault{return Err(format!("compact checkpoint blocked after authority fault: {e}"));}
+        let SessionAuthority::Solo{frost,economy,story,marks}=&self.authority else{
+            return Err("compact tool-only capture requires actual Solo".into());
+        };
+        let profile=global_checkpoint::compact_checkpoint_profile(
+            global_checkpoint::global_checkpoint_network_profile(&self.profile,economy,&self.story_settings)?)?;
+        if profile!=selected||!frost.is_compact()||economy.compact_paid_area_bits().is_none(){
+            return Err("compact selected authority/profile/paid frontier mismatch".into());
+        }
+        let snapshot=marks.snapshot();
+        let objects=(!snapshot.entries.is_empty()).then_some(snapshot);
+        global_checkpoint::capture_compact_tool_only(&self.checkpoint_context(layout),frost,economy,story,None,objects,false)
+    }
+
     /// F5 integration hook: run synchronously after the accepted gameplay
     /// tick on that same resource. Existing codec writes exactly one atomic
     /// checkpoint, including story and host frontier, never a second paid save.
     pub fn save_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
+        if self.compact_tool_only_profile.is_some(){
+            let read=self.capture_compact_solo_checkpoint(layout)?;
+            return global_checkpoint::write_compact_checkpoint(path,&self.checkpoint_context(layout),&read,
+                Self::COMPACT_SOLO_LIMITS,global_checkpoint::MAX_COMPACT_CHECKPOINT_BYTES);
+        }
         let checkpoint = self.capture_checkpoint(layout)?;
         global_checkpoint::write_global_checkpoint(
             path,
@@ -2925,6 +3019,11 @@ impl GlobalSessionBridge {
     /// Initial create: use the same validated authority capture but the
     /// checkpoint writer's no-clobber publication path.
     pub fn save_new_checkpoint(&self, path: &Path, layout: &ForestLayout) -> Result<(), String> {
+        if self.compact_tool_only_profile.is_some(){
+            let read=self.capture_compact_solo_checkpoint(layout)?;
+            return global_checkpoint::write_compact_checkpoint_new(path,&self.checkpoint_context(layout),&read,
+                Self::COMPACT_SOLO_LIMITS,global_checkpoint::MAX_COMPACT_CHECKPOINT_BYTES);
+        }
         let checkpoint = self.capture_checkpoint(layout)?;
         global_checkpoint::write_global_checkpoint_new(
             path,
