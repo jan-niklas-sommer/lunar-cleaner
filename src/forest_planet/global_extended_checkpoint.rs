@@ -41,7 +41,7 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     validated_compact_extended_identity,capture_compact_extended_checkpoint,
     load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
     write_compact_extended_checkpoint,write_compact_extended_checkpoint_new,
-    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
+    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
     capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
     load_compact_extended_host_checkpoint_successor,
     write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
@@ -494,6 +494,13 @@ impl SharedExternalLedger {
     }
 
     pub(crate) fn storage_power_enabled(&self)->bool{self.bindings.storage_power}
+    /// Immutable terms were validated once when creating/restoring the one
+    /// ledger. Repeated live binding checks need no fresh encoding/allocation.
+    pub(crate) fn matches_hd_combined_source_terms(&self,terms:(&[u8],&[u8],&[u8]))->bool{
+        self.bindings.network_industry_topology_v15&&self.bindings.storage_power&&self.bindings.normal_scene.is_none()
+            &&self.bindings.network_hd_scene.as_deref()==Some(terms.0)&&self.bindings.station.as_deref()==Some(terms.1)
+            &&self.bindings.jetpack.as_deref()==Some(terms.2)
+    }
     pub(crate) fn paid_charge_at(&self,frame:u64)->bool{self.charge.iter().any(|r|r.last_confirmed_frame.is_some_and(|f|f>=frame))}
     fn reconcile_garage(&self,garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,research:FleetResearchFactors,
         storage:Option<&StoragePowerSnapshot>)->Result<(),String>{
@@ -888,7 +895,7 @@ impl FrozenNormalSceneTerms {
         if self.robot_tracks.is_some()||!source.matches_root(root)||!source.current(){return Err("foreign or repeated original robot track selection".into());}
         self.robot_tracks=Some(source.profile().clone());Ok(self)
     }
-    fn frozen_bytes(&self)->Result<Vec<u8>,String>{
+    pub(crate) fn frozen_bytes(&self)->Result<Vec<u8>,String>{
         if let Some(tracks)=self.robot_tracks.as_ref(){
             // Explicit new original-source terms, not a mutable checkpoint
             // section. Existing None branch retains exactly its v1 tuple.
@@ -920,7 +927,19 @@ pub struct ExtendedProfiles {
     pub(crate) network_hd_scene:Option<FrozenNormalSceneTerms>,
 }
 impl ExtendedProfiles{
-    pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.normal_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile)}
+    /// Only the exact complete original combined network selection can
+    /// take the new V17 domain. A partial overlap of old V15/V16 stays invalid.
+    pub(crate) fn hd_combined_network_selected(&self)->bool{
+        self.network_industry_topology_v15&&self.normal_scene.is_none()
+            &&self.network_hd_scene.as_ref().is_some_and(|s|s.robot_track_profile().is_some())
+            &&self.station.is_some()&&self.industry.is_some()&&self.industry_environment.is_some()
+            &&self.fleet.is_some()&&self.research.is_some()&&self.jetpack.is_some()&&self.storage_power
+            &&self.world_time&&self.configured_heat&&self.progress_stats
+    }
+    pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{
+        if self.hd_combined_network_selected(){self.network_hd_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile)}
+        else{self.normal_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile)}
+    }
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
@@ -937,11 +956,12 @@ impl FrozenBindings {
         if profiles.industry.is_some()!=profiles.industry_environment.is_some(){
             return Err("industry needs actual frozen gas/scanner/daylight profile".into());
         }
-        if profiles.network_industry_topology_v15&&(!profiles.world_time||profiles.industry.is_none()
+        let combined_network=profiles.hd_combined_network_selected();
+        if !combined_network&&profiles.network_industry_topology_v15&&(!profiles.world_time||profiles.industry.is_none()
             ||profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some()){
             return Err("mandatory V15 requires actual non-HD timed network industry terms".into());
         }
-        if profiles.network_hd_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
+        if !combined_network&&profiles.network_hd_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
             ||profiles.research.is_none()||profiles.industry.is_some()||profiles.fleet.is_some()||profiles.normal_scene.is_some()
             ||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some()||profiles.network_industry_topology_v15){
             return Err("selected HD network requires exact timed configured on-foot tools/research/stats only".into());
@@ -950,12 +970,12 @@ impl FrozenBindings {
             return Err("storage power needs actual timed industry and fleet".into());
         }
         let combined_station=profiles.station.is_some()&&profiles.industry.is_some()&&profiles.storage_power;
-        if profiles.robot_track_profile().is_some()&&(!combined_station||profiles.fleet.is_none()||profiles.jetpack.is_none()
+        if !combined_network&&profiles.robot_track_profile().is_some()&&(!combined_station||profiles.fleet.is_none()||profiles.jetpack.is_none()
             ||profiles.research.is_none()||!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
             ||profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some()){
             return Err("selected original robot tracks need explicit combined timed Solo Station/Industry/Fleet/Storage/Jetpack with configured tools".into());
         }
-        if profiles.network_hd_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile).is_some(){
+        if !combined_network&&profiles.network_hd_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile).is_some(){
             return Err("selected original robot tracks have no network profile".into());
         }
         if profiles.normal_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||profiles.research.is_none()
@@ -964,7 +984,8 @@ impl FrozenBindings {
             return Err("selected normal scene requires exact timed Solo tools/research/stats, station+Fleet, or explicit combined station+industry+storage".into());
         }
         if let Some(station)=profiles.station.as_ref(){
-            let normal=profiles.normal_scene.as_ref().ok_or("actual station requires original normal scene")?;
+            let normal=(if combined_network{profiles.network_hd_scene.as_ref()}else{profiles.normal_scene.as_ref()})
+                .ok_or("actual station requires original normal scene")?;
             let research=profiles.research.as_ref().ok_or("actual station requires actual Engineering research")?;
             if !station.matches_plan_bytes(normal.homebase_selection())||!station.matches_frozen_research(&research.frozen_identity_bytes()?)
                 ||profiles.fleet.is_none()||(profiles.industry.is_some()||profiles.storage_power)&&!combined_station{
@@ -1063,6 +1084,10 @@ fn validated_extended_identity_terms(
         industry_identity.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
         binding.progress_stats,binding.world_time,binding.configured_heat,fleet_wire_terms,
     )?;
+    // Distinct combined network token applies its own original scene,
+    // station, Jetpack and topology salt AFTER compact-network storage;
+    // taking the older Solo salt here would silently drop the fleet wire.
+    if profiles.hd_combined_network_selected(){return Ok(identity);}
     let identity=match (binding.normal_scene.as_deref(),binding.station.as_deref()){
         (Some(scene),Some(station))=>identity.with_normal_station_scene(scene,station),
         (Some(scene),None)=>identity.with_normal_scene(scene),
@@ -1236,6 +1261,8 @@ fn capture_extended_sections(
         ||profiles.network_industry_topology_v15&&replica_world.is_none(){
         return Err("foreign mandatory V15 actual Host capture profile".into());
     }
+    let combined_network=profiles.hd_combined_network_selected();
+    if identity.hd_combined_network_terms().is_some()!=combined_network{return Err("foreign combined HD checkpoint profile".into());}
     let hd_selection=profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()));
     if identity.hd_network_scene_selection()!=hd_selection||hd_selection.is_some()&&replica_world.is_none(){
         return Err("foreign mandatory original HD actual Host capture profile".into());
@@ -1245,7 +1272,7 @@ fn capture_extended_sections(
     let frontier=story.last_source_sequence();
     let expected_mode=if replica_world.is_some(){AuthorityMode::NormalHost}else{AuthorityMode::NormalSolo};
     if ResearchAuthority::mode(owner)!=expected_mode||ProgressAuthority::mode(owner)!=expected_mode
-        ||(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&expected_mode!=AuthorityMode::NormalSolo
+        ||!combined_network&&(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&expected_mode!=AuthorityMode::NormalSolo
         || !std::ptr::eq(IndustryAuthority::frost(owner),frost)
         || ResearchAuthority::available_team_balance(owner).to_bits()!=economy.balance().to_bits()
         || ProgressAuthority::available_team_balance(owner).to_bits()!=economy.balance().to_bits()
@@ -1295,7 +1322,7 @@ fn capture_extended_sections(
     validate_scanner_rank(parts.research,profiles,context.profile.identity(),witness)?;
     validate_robot_rank(parts.research,profiles,expected_mode,context.profile.identity(),witness)?;
     let storage_power=parts.industry.map(IndustryState::storage_power_snapshot).transpose()?.flatten();
-    if profiles.storage_power!=storage_power.is_some()||profiles.storage_power&&expected_mode!=AuthorityMode::NormalSolo{
+    if profiles.storage_power!=storage_power.is_some()||profiles.storage_power&&expected_mode!=AuthorityMode::NormalSolo&&!combined_network{
         return Err("storage power capture requires exact actual Solo capability".into());
     }
     let time=parts.time.map(|t|t.snapshot());
@@ -1748,7 +1775,7 @@ fn validate_extended_sections_binding(
         cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
         ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
         ||profiles.jetpack.is_some()!=cp.jetpack.is_some()
-        ||(profiles.storage_power||profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
+        ||!profiles.hd_combined_network_selected()&&(profiles.storage_power||profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
         ||(profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Host(_))
         || cp.ledger.world!=expected_world||frontier<expectation.minimum_source_sequence
         || network_world.is_some_and(|w|w!=expected_world)

@@ -13,14 +13,16 @@ const MAGIC:[u8;8]=*b"FRGLBCEX";
 const HOST_MAGIC:[u8;8]=*b"FRGLBCNH";
 const HOST_V15_MAGIC:[u8;8]=*b"FRGLBCTP";
 const HOST_HD_V16_MAGIC:[u8;8]=*b"FRGLBCHD";
+const HOST_HD_COMBINED_V17_MAGIC:[u8;8]=*b"FRGLBC17";
 pub(crate) const COMPACT_EXTENDED_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-checkpoint";
 pub(crate) const COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-checkpoint";
 pub(crate) const COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-v15-checkpoint";
 pub(crate) const COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-hd-v16-checkpoint";
+pub(crate) const COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION:&str="forest-globe-compact-extended-host-hd-combined-v17-checkpoint";
 /// Explicit role from the already selected actual capture or caller's
 /// independent authority expectation, never inferred from untrusted bytes.
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
-enum CompactExtendedRole{Solo,Host,HostV15,HostHdV16}
+enum CompactExtendedRole{Solo,Host,HostV15,HostHdV16,HostHdCombinedV17}
 impl CompactExtendedRole{
     fn host_selected(v15:bool,hd:bool)->Result<Self,String>{
         match (v15,hd){(false,false)=>Ok(Self::Host),(true,false)=>Ok(Self::HostV15),
@@ -33,13 +35,23 @@ impl CompactExtendedRole{
             AuthorityExpectation::Host(_)=>Self::host_selected(v15,hd),
         }
     }
-    fn magic(self)->[u8;8]{match self{Self::Solo=>MAGIC,Self::Host=>HOST_MAGIC,Self::HostV15=>HOST_V15_MAGIC,Self::HostHdV16=>HOST_HD_V16_MAGIC}}
+    fn host_profiles(profiles:&ExtendedProfiles)->Result<Self,String>{
+        if profiles.hd_combined_network_selected(){Ok(Self::HostHdCombinedV17)}
+        else{Self::host_selected(profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())}
+    }
+    fn expected_profiles(expectation:CheckpointExpectation,profiles:&ExtendedProfiles)->Result<Self,String>{
+        if profiles.hd_combined_network_selected(){
+            return match expectation.authority{AuthorityExpectation::Host(_)=>Ok(Self::HostHdCombinedV17),_=>Err("combined HD V17 has no Solo checkpoint role".into())};
+        }
+        Self::expected(expectation,profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())
+    }
+    fn magic(self)->[u8;8]{match self{Self::Solo=>MAGIC,Self::Host=>HOST_MAGIC,Self::HostV15=>HOST_V15_MAGIC,Self::HostHdV16=>HOST_HD_V16_MAGIC,Self::HostHdCombinedV17=>HOST_HD_COMBINED_V17_MAGIC}}
     fn extension(self)->&'static str{match self{Self::Solo=>COMPACT_EXTENDED_CHECKPOINT_EXTENSION,Self::Host=>COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,
-        Self::HostV15=>COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,Self::HostHdV16=>COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION}}
+        Self::HostV15=>COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,Self::HostHdV16=>COMPACT_EXTENDED_HOST_HD_V16_CHECKPOINT_EXTENSION,Self::HostHdCombinedV17=>COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION}}
     fn expectation(self,world:WorldIdentity,minimum:u64)->CheckpointExpectation{
         match self{
             Self::Solo=>CheckpointExpectation{minimum_source_sequence:minimum,..CheckpointExpectation::solo()},
-            Self::Host|Self::HostV15|Self::HostHdV16=>CheckpointExpectation::host(Some(world),minimum),
+            Self::Host|Self::HostV15|Self::HostHdV16|Self::HostHdCombinedV17=>CheckpointExpectation::host(Some(world),minimum),
         }
     }
 }
@@ -69,6 +81,13 @@ pub(crate) fn validated_compact_extended_identity(
 pub(crate) fn validated_compact_extended_network_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
+    if profiles.hd_combined_network_selected(){
+        let hd=profiles.network_hd_scene.as_ref().ok_or("actual combined HD scene missing")?;
+        let station=profiles.station.as_ref().ok_or("actual combined original station missing")?;
+        let jetpack=profiles.jetpack.ok_or("actual combined Jetpack terms missing")?;
+        return validated_extended_identity_terms(context,economy,profiles)?.with_compact_network_storage()?
+            .with_hd_combined_network_v17(&hd.frozen_bytes()?,hd.homebase_selection(),hd.tree_profile_tag(),station.frozen_bytes(),&jetpack.frozen_bytes());
+    }
     if profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some(){
         return Err("compact Extended network cannot select unreplicated normal/Station/storage terms".into());
     }
@@ -139,13 +158,13 @@ fn capture_selected<'a>(
     if !frost.is_compact()||economy.compact_paid_area_bits().is_none(){
         return Err("compact extended capture requires same actual compact Frost and paid wallet".into());
     }
-    let role=if host.is_some(){CompactExtendedRole::host_selected(profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?}else{
+    let role=if host.is_some(){CompactExtendedRole::host_profiles(profiles)?}else{
         if profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some(){return Err("selected V15 topology or HD network cannot capture Solo storage".into());}
         CompactExtendedRole::Solo
     };
     let identity=match role{
         CompactExtendedRole::Solo=>validated_compact_extended_identity(context,economy,profiles)?,
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>validated_compact_extended_network_identity(context,economy,profiles)?,
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>validated_compact_extended_network_identity(context,economy,profiles)?,
     };
     let world=parts.ledger.world;
     if world.epoch==0||world.profile!=identity.fingerprint(){
@@ -202,7 +221,7 @@ fn encode_checkpoint(read:&CompactExtendedCheckpointRead<'_>,limits:CompactFrost
     let remaining=limit.checked_sub(FRAME_HEADER+SECTION_HEADER).ok_or("compact extended outer frame bound")?;
     let core=match read.role{
         CompactExtendedRole::Solo=>global_checkpoint::encode_compact_extended_core(&read.core,limits,remaining)?,
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>global_checkpoint::encode_compact_extended_host_core(&read.core,limits,remaining)?,
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>global_checkpoint::encode_compact_extended_host_core(&read.core,limits,remaining)?,
     };
     let bytes=encode_extended_frame(&core,read.sections.read(),read.role.magic(),MAX_COMPACT_CHECKPOINT_BYTES)?;
     if bytes.len()>limit{return Err("compact extended outer frame exceeds byte bound".into());}
@@ -212,7 +231,7 @@ fn parse_checkpoint(
     bytes:&[u8],context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,
     expectation:CheckpointExpectation,limits:CompactFrostLimits,max_bytes:usize,
 )->Result<CompactExtendedCheckpoint,String>{
-    let role=CompactExtendedRole::expected(expectation,profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?;
+    let role=CompactExtendedRole::expected_profiles(expectation,profiles)?;
     let limit=max_bytes.min(MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES);
     let frame=parse_extended_frame(bytes,role.magic(),MAX_COMPACT_CHECKPOINT_BYTES,limit)?;
     // Select frozen profile independently of the untrusted file. The actual
@@ -221,13 +240,13 @@ fn parse_checkpoint(
     let config=ForestEconomy::load_for_extended(context.asset_root,profiles.configured_heat)?;
     let identity=match role{
         CompactExtendedRole::Solo=>validated_compact_extended_identity(context,&config,profiles)?,
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>validated_compact_extended_network_identity(context,&config,profiles)?,
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>validated_compact_extended_network_identity(context,&config,profiles)?,
     };
     drop(config);
     let core=match role{
         CompactExtendedRole::Solo=>global_checkpoint::decode_compact_extended_core(frame.core(),context,profiles.configured_heat,
             expectation,limits,MAX_COMPACT_CHECKPOINT_BYTES,identity.fingerprint())?,
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>global_checkpoint::decode_compact_extended_host_core(frame.core(),context,profiles.configured_heat,
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>global_checkpoint::decode_compact_extended_host_core(frame.core(),context,profiles.configured_heat,
             expectation,limits,MAX_COMPACT_CHECKPOINT_BYTES,identity.fingerprint())?,
     };
     let sections=frame.decode_sections()?;
@@ -236,7 +255,7 @@ fn parse_checkpoint(
 fn world_and_source(cp:&CompactExtendedCheckpoint)->Result<(WorldIdentity,u64),String>{
     let (source,profile,network)=match cp.role{
         CompactExtendedRole::Solo=>{let(_,_,_,s,p)=cp.core.extended_core_parts()?;(s,p,None)},
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>{let(_,_,_,s,p,w)=cp.core.extended_host_core_parts()?;(s,p,Some(w))},
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>{let(_,_,_,s,p,w)=cp.core.extended_host_core_parts()?;(s,p,Some(w))},
     };
     let world=cp.sections.ledger.world;
     if world.epoch==0||world.profile!=profile||network.is_some_and(|w|w!=world){
@@ -255,21 +274,25 @@ fn validate_payload(
     cp:&CompactExtendedCheckpoint,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,
     expected_world:WorldIdentity,expectation:CheckpointExpectation,witness:&impl ExtendedSceneWitness,
 )->Result<CheckedRestore,String>{
-    if cp.role!=CompactExtendedRole::expected(expectation,profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?{return Err("foreign compact extended role expectation".into());}
+    if cp.role!=CompactExtendedRole::expected_profiles(expectation,profiles)?{return Err("foreign compact extended role expectation".into());}
     let (prepared,wallet,bits,frontier,profile,network_world)=match cp.role{
         CompactExtendedRole::Solo=>{let(a,b,c,d,e)=cp.core.extended_core_parts()?;(a,b,c,d,e,None)},
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>{let(a,b,c,d,e,w)=cp.core.extended_host_core_parts()?;(a,b,c,d,e,Some(w))},
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>{let(a,b,c,d,e,w)=cp.core.extended_host_core_parts()?;(a,b,c,d,e,Some(w))},
     };
     let (world,source)=world_and_source(cp)?;
     let identity=match cp.role{
         CompactExtendedRole::Solo=>validated_compact_extended_identity(context,&prepared.economy,profiles)?,
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>validated_compact_extended_network_identity(context,&prepared.economy,profiles)?,
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>validated_compact_extended_network_identity(context,&prepared.economy,profiles)?,
     };
     let selected=match cp.role{
         CompactExtendedRole::Solo=>identity.compact_solo_storage()&&!identity.compact_network_storage()&&!identity.industry_topology_v15()&&identity.hd_network_scene_selection().is_none(),
         CompactExtendedRole::Host=>identity.compact_network_storage()&&!identity.compact_solo_storage()&&!identity.industry_topology_v15()&&identity.hd_network_scene_selection().is_none(),
         CompactExtendedRole::HostV15=>identity.compact_network_storage()&&!identity.compact_solo_storage()&&identity.industry_topology_v15()&&identity.hd_network_scene_selection().is_none(),
         CompactExtendedRole::HostHdV16=>identity.compact_network_storage()&&!identity.compact_solo_storage()&&!identity.industry_topology_v15()
+            &&identity.hd_network_scene_selection().is_some_and(|selection|
+                profiles.network_hd_scene.as_ref().is_some_and(|hd|selection==(hd.homebase_selection(),hd.tree_profile_tag()))),
+        CompactExtendedRole::HostHdCombinedV17=>identity.compact_network_storage()&&!identity.compact_solo_storage()&&identity.industry_topology_v15()
+            &&identity.hd_combined_network_terms().is_some()&&profiles.hd_combined_network_selected()
             &&identity.hd_network_scene_selection().is_some_and(|selection|
                 profiles.network_hd_scene.as_ref().is_some_and(|hd|selection==(hd.homebase_selection(),hd.tree_profile_tag()))),
     };
@@ -292,7 +315,7 @@ fn finish(cp:CompactExtendedCheckpoint,checked:CheckedRestore)->Result<CompactEx
     let CheckedRestore{economy,domains}=checked;
     let core=match cp.role{
         CompactExtendedRole::Solo=>global_checkpoint::finish_compact_extended_core(cp.core,economy)?,
-        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16=>global_checkpoint::finish_compact_extended_host_core(cp.core,economy)?,
+        CompactExtendedRole::Host|CompactExtendedRole::HostV15|CompactExtendedRole::HostHdV16|CompactExtendedRole::HostHdCombinedV17=>global_checkpoint::finish_compact_extended_host_core(cp.core,economy)?,
     };
     let RestoredExtendedSections{ledger,industry,research,garage,stats,time,jetpack}=domains;
     Ok(CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack})
@@ -302,7 +325,7 @@ fn read_checkpoint(
     limits:CompactFrostLimits,max_bytes:usize,
 )->Result<CompactExtendedCheckpoint,String>{
     let limit=max_bytes.min(MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES);
-    let bytes=global_checkpoint::read_checkpoint_bytes_for_extension(path,limit,CompactExtendedRole::expected(expectation,profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?.extension())?;
+    let bytes=global_checkpoint::read_checkpoint_bytes_for_extension(path,limit,CompactExtendedRole::expected_profiles(expectation,profiles)?.extension())?;
     parse_checkpoint(&bytes,context,profiles,expectation,limits,limit)
 }
 
@@ -359,7 +382,7 @@ pub(crate) fn load_compact_extended_host_checkpoint_successor(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,prior:&CompactExtendedCheckpointRead<'_>,
     minimum_source:u64,limits:CompactFrostLimits,max_bytes:usize,witness:&impl ExtendedSceneWitness,
 )->Result<CompactExtendedLoaded,String>{
-    if prior.role!=CompactExtendedRole::host_selected(profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?{return Err("compact Extended Host successor requires same explicit topology role".into());}
+    if prior.role!=CompactExtendedRole::host_profiles(profiles)?{return Err("compact Extended Host successor requires same explicit topology role".into());}
     let expectation=CheckpointExpectation::host(Some(prior.world),minimum_source.max(prior.source));
     let next=read_checkpoint(path,context,profiles,expectation,limits,max_bytes)?;
     let checked=validate_payload(&next,context,profiles,prior.world,expectation,witness)?;
@@ -395,14 +418,14 @@ pub(crate) fn write_compact_extended_host_checkpoint(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,read:&CompactExtendedCheckpointRead<'_>,
     limits:CompactFrostLimits,max_bytes:usize,witness:&impl ExtendedSceneWitness,
 )->Result<(),String>{
-    if read.role!=CompactExtendedRole::host_selected(profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?{return Err("compact Extended Host writer requires same explicit topology role".into());}
+    if read.role!=CompactExtendedRole::host_profiles(profiles)?{return Err("compact Extended Host writer requires same explicit topology role".into());}
     write_checkpoint(path,context,profiles,read,limits,max_bytes,witness,true)
 }
 pub(crate) fn write_compact_extended_host_checkpoint_new(
     path:&Path,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,read:&CompactExtendedCheckpointRead<'_>,
     limits:CompactFrostLimits,max_bytes:usize,witness:&impl ExtendedSceneWitness,
 )->Result<(),String>{
-    if read.role!=CompactExtendedRole::host_selected(profiles.network_industry_topology_v15,profiles.network_hd_scene.is_some())?{return Err("compact Extended Host writer requires same explicit topology role".into());}
+    if read.role!=CompactExtendedRole::host_profiles(profiles)?{return Err("compact Extended Host writer requires same explicit topology role".into());}
     write_checkpoint(path,context,profiles,read,limits,max_bytes,witness,false)
 }
 fn write_checkpoint(
@@ -447,6 +470,10 @@ mod role_tests{
         assert_eq!(host.magic(),*b"FRGLBCNH");
         assert_eq!(hd.magic(),*b"FRGLBCHD");
         for old in [solo,host,v15]{assert_ne!(hd.magic(),old.magic());assert_ne!(hd.extension(),old.extension());}
+        let combined=CompactExtendedRole::HostHdCombinedV17;
+        assert_eq!(combined.magic(),*b"FRGLBC17");
+        for old in [solo,host,v15,hd]{assert_ne!(combined.magic(),old.magic());assert_ne!(combined.extension(),old.extension());}
+        assert_eq!(combined.expectation(world,8).authority,AuthorityExpectation::Host(Some(world)));
         let s=solo.expectation(world,8);let h=host.expectation(world,8);
         assert_eq!(s.authority,AuthorityExpectation::Solo);
         assert_eq!(h.authority,AuthorityExpectation::Host(Some(world)));

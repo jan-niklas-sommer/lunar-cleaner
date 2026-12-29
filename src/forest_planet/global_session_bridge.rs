@@ -1676,6 +1676,13 @@ impl GlobalSessionBridge {
         let (plan,tag)=self.story_wire_identity.as_ref()?.hd_network_scene_selection()?;
         Some((world,plan,tag))
     }
+    /// Distinct independently checked combined HD profile. This is only
+    /// immutable source readback; it does not install native topology, a
+    /// second owner, a vehicle seat, or a Guest Jetpack.
+    pub(crate) fn hd_combined_network_terms(&self)->Option<(&[u8],&[u8],&[u8])>{
+        self.hd_network_scene_selection()?;
+        self.story_wire_identity.as_ref()?.hd_combined_network_terms()
+    }
     /// Distinct immutable selection and mutable native physical admission.
     /// Missing selected lifetime cannot become Ready, and old modes never
     /// get a new Arc, extra owner or release requirement.
@@ -1715,6 +1722,9 @@ impl GlobalSessionBridge {
             plan:plan.to_vec(),bank_tag,source,time,object,body,binding,pose_sequence})
     }
     pub(crate) fn matches_hd_network_activation(&self,proof:&impl HdNetworkActivationWitness)->bool{
+        // V16 proves only the original on-foot scene. It is not proof of
+        // paid Station wings, real combined industry topology or Fleet.
+        if self.hd_combined_network_terms().is_some(){return false;}
         let Some(current)=self.hd_network_activation_frontier()else{return false;};
         if &current!=proof.hd_activation_frontier(){return false;}
         match (current.role,proof.hd_verified_guest_spawn()){
@@ -1924,6 +1934,9 @@ impl GlobalSessionBridge {
     /// are rechecked again; no authority granted by V14 observations.
     pub(crate) fn grant_host_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
         current_source:u64,clock:WorldTimeSnapshot,current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        // Old V15 structural rows omit paid original Station wings and
+        // actual robot/Fleet dynamic collision. Never grant them as V17.
+        if self.hd_combined_network_terms().is_some(){return Err("combined HD topology proof not yet installed".into());}
         if self.pending_host_industry_topology_ack()!=Some((binding,c))
             ||self.extended_world_identity()!=Some(binding.world)||self.source_sequence()!=Some(current_source)
             ||self.confirmed_world_time()!=Some(clock){
@@ -1970,6 +1983,7 @@ impl GlobalSessionBridge {
     /// this seam, immediately in its exact current authenticated lifetime.
     pub(crate) fn ack_guest_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
         current_source:u64,clock:WorldTimeSnapshot,lease:&Arc<()>)->Result<bool,String>{
+        if self.hd_combined_network_terms().is_some(){return Err("combined HD topology proof not yet installed".into());}
         let Some((b,current,source,time,l))=self.guest_industry_topology_frontier()else{
             return Err("current Guest topology challenge unavailable".into());};
         if b!=binding||current!=c||source!=current_source||time!=clock||!Arc::ptr_eq(&l,lease){
