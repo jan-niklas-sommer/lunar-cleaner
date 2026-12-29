@@ -1930,31 +1930,6 @@
       "updated": "2026-12-29T17:08:12+00:00"
     },
     {
-      "task": "E255-RELEASED-FOREST-AUDIO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_living_nature.rs",
-        "examples/support/forest_session_audio.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E255-released-forest-audio.md"
-      ],
-      "note": "000b6109 native true cleared forest original ambience on existing bus; E250 hearing",
-      "updated": "2026-12-29T17:10:50+00:00"
-    },
-    {
-      "task": "E263-REMOTE-ORIGINAL-HELD-TOOLS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_remote_player.rs",
-        "examples/support/forest_session_remote_tools.rs",
-        "docs/abnahme/E263-remote-held-tools.md"
-      ],
-      "note": "Exact currently equipped original prop, current original arm/hand rig, true outlet proof, actual remote effect consumer pending",
-      "updated": "2026-12-29T17:10:49+00:00"
-    },
-    {
       "task": "E251-MELT-EDGE-RIVULETS",
       "slot": null,
       "state": "ready",
@@ -1994,17 +1969,6 @@
       "updated": "2026-12-29T17:10:51+00:00"
     },
     {
-      "task": "E252-CAMERA-GRADING",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_grading.rs",
-        "docs/abnahme/E252-camera-grading.md"
-      ],
-      "note": "Exact selected current camera source; native hook pending",
-      "updated": "2026-12-29T17:12:28+00:00"
-    },
-    {
       "task": "E263-HOST-TOOLS-V13-OWNER",
       "slot": 3,
       "state": "working",
@@ -2018,6 +1982,30 @@
       ],
       "note": "Actual optional selected Host tools and accepted direct/configured original current source and Guest applied proof; retain V11/12; no extra gameplay, native entry later",
       "updated": "2026-12-29T17:12:31+00:00"
+    },
+    {
+      "task": "E252-CAMERA-GRADING-HOOK",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E252-camera-grading.md"
+      ],
+      "note": "One optional current true camera grade after actual painted sky, no other visual hooks change",
+      "updated": "2026-12-29T17:12:57+00:00"
+    },
+    {
+      "task": "E263-REMOTE-GUEST-FX-SOURCE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_remote_tool_fx.rs",
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_heat_volume.rs",
+        "docs/abnahme/E263-remote-held-tools.md"
+      ],
+      "note": "Actual accepted current original held tool outlet and true current contact proof, bounded same shared late pool and original cue handles; visuals hook follows separately",
+      "updated": "2026-12-29T17:12:58+00:00"
     }
   ],
   "acks": [
@@ -2079,5 +2067,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:12:31+00:00"
+  "reported_at": "2026-12-29T17:12:59+00:00"
 }
