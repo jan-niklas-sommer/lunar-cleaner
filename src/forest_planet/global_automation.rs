@@ -1,0 +1,365 @@
+//! E268 host-side ForestSurfaceV1 job routing. No parallel frost, wallet,
+//! volume model or payment replay. Real support and service policy are inputs;
+//! canonical Heat/Story/Wallet authority consumes each resulting work intent.
+use crate::{
+    global_supply::{OrderId, surface_distance},
+    thaw::{FINE_FROST_VERSION, FROST_VERSION, FrostCell, FrostSurface, ThawDelta},
+};
+use bevy::math::DVec3;
+use serde::{Deserialize, Serialize};
+use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
+
+const MAX_ROBOTS: usize = 64;
+const MAX_ROUTE_CELLS: usize = 2048;
+const SCANS_PER_TICK: usize = 16;
+const MAX_TICK_S: f64 = 1.0; // bounded frame work, not a balance rate
+const DISTANCE_EPS_M: f64 = 1e-7;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct RobotId(pub u32);
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
+pub struct JobId(pub u32);
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub enum RobotKind { Small, Large }
+impl RobotKind {
+    pub fn key(self) -> &'static str {
+        match self { Self::Small => "kleiner_roboter", Self::Large => "grosser_roboter" }
+    }
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct RobotProfile {
+    pub preis: f64,
+    pub breite_m: f64,
+    pub tempo_m_pro_s: f64,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct RobotSettings {
+    kleiner_roboter: RobotProfile,
+    grosser_roboter: RobotProfile,
+}
+impl RobotSettings {
+    pub fn from_toml(source: &str) -> Result<Self, String> {
+        #[derive(Deserialize)]
+        struct Config { automatisierung: RobotSettings }
+        let cfg: Config = toml::from_str(source).map_err(|e| e.to_string())?;
+        cfg.automatisierung.validate()?;
+        Ok(cfg.automatisierung)
+    }
+    fn validate(&self) -> Result<(), String> {
+        for p in [&self.kleiner_roboter, &self.grosser_roboter] {
+            if [p.preis, p.breite_m, p.tempo_m_pro_s].iter().any(|v| !v.is_finite() || *v <= 0.0)
+                || !(p.breite_m * p.tempo_m_pro_s).is_finite()
+            {
+                return Err("invalid robot balance terms".into());
+            }
+        }
+        Ok(())
+    }
+    pub fn profile(&self, kind: RobotKind) -> &RobotProfile {
+        match kind { RobotKind::Small => &self.kleiner_roboter, RobotKind::Large => &self.grosser_roboter }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RobotActivity { Idle, Paused, WaitingSupply, Blocked, Travelling, Working, Complete }
+struct Job {
+    id: JobId,
+    route: Vec<FrostCell>,
+    remaining: VecDeque<FrostCell>,
+    cursor: usize,
+    reached_route: bool,
+    paused: bool,
+}
+pub struct Robot {
+    pub id: RobotId,
+    pub kind: RobotKind,
+    pub ground: DVec3,
+    pub activity: RobotActivity,
+    pub last_confirmed_m2: f64,
+    job: Option<Job>,
+}
+impl Robot {
+    pub fn job(&self) -> Option<JobId> { self.job.as_ref().map(|j| j.id) }
+}
+/// Work duration accepted by the actual host service/operating policy for
+/// this robot in this frame. Old robot profiles expose NO robot kW/litre
+/// consumption. Do not invent a conversion from supply to work area here.
+#[derive(Clone, Copy, Debug)]
+pub struct WorkPermit {
+    pub robot: RobotId,
+    pub seconds: f64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct IntentId {
+    pub tick: u64,
+    pub robot: RobotId,
+    pub job: JobId,
+}
+/// Non-Clone, one intent for an actually traversed ground section. The
+/// canonical authority receives it by reference via dispatch_once, and
+/// performs its single normal receipt/area transaction.
+pub struct WorkIntent {
+    owner: Arc<()>,
+    id: IntentId,
+    center: DVec3,
+    radius_m: f64,
+    budget_m2: f64,
+}
+impl WorkIntent {
+    pub fn id(&self) -> IntentId { self.id }
+    pub fn center(&self) -> DVec3 { self.center }
+    pub fn radius_m(&self) -> f64 { self.radius_m }
+    pub fn budget_m2(&self) -> f64 { self.budget_m2 }
+}
+pub struct GlobalAutomation {
+    owner: Arc<()>, // no intent survives replacement of the host state
+    settings: RobotSettings,
+    radius_m: f64,
+    face_resolution: u32,
+    robots: BTreeMap<RobotId, Robot>,
+    next_robot: u32,
+    next_job: u32,
+    orders: [Option<u32>; 2],
+    pending: BTreeMap<RobotId, IntentId>,
+    last_tick: Option<u64>,
+    faulted: bool,
+}
+fn normalized(p: DVec3) -> Option<DVec3> {
+    p.is_finite().then(|| p.try_normalize()).flatten()
+}
+fn advance_direction(a: DVec3, b: DVec3, metres: f64, radius_m: f64) -> Option<DVec3> {
+    let a = normalized(a)?;
+    let b = normalized(b)?;
+    let tangent = (b - a * a.dot(b)).try_normalize()?;
+    let angle = metres / radius_m;
+    let (sin, cos) = angle.sin_cos();
+    normalized(a * cos + tangent * sin)
+}
+impl GlobalAutomation {
+    pub fn new(settings: RobotSettings, frost: &FrostSurface) -> Result<Self, String> {
+        settings.validate()?;
+        Ok(Self {
+            owner: Arc::new(()), settings, radius_m: frost.radius_m(), face_resolution: frost.face_resolution(),
+            robots: BTreeMap::new(), next_robot: 0, next_job: 0, orders: [None; 2],
+            pending: BTreeMap::new(), last_tick: None, faulted: false,
+        })
+    }
+    pub fn robots(&self) -> &BTreeMap<RobotId, Robot> { &self.robots }
+    pub fn faulted(&self) -> bool { self.faulted }
+    fn same_frost(&self, frost: &FrostSurface) -> bool {
+        frost.radius_m().to_bits() == self.radius_m.to_bits()
+            && frost.face_resolution() == self.face_resolution
+    }
+
+    /// The host authenticates the order, supplies the actual safe spawn
+    /// position and owns payment. No ghost purchase or overlapping identical
+    /// spawn anchor; caller must also check authored chassis/scene clearance.
+    pub fn buy_robot(
+        &mut self, kind: RobotKind, ground: DVec3, order: OrderId,
+        verified_spawn: impl FnOnce(DVec3, RobotKind) -> bool,
+        debit_once: impl FnOnce(OrderId, f64) -> Result<(), String>,
+    ) -> Result<RobotId, String> {
+        let i = usize::from(order.player);
+        if self.faulted || self.robots.len() >= MAX_ROBOTS
+            || i >= self.orders.len() || self.orders[i].is_some_and(|seq| order.seq <= seq)
+            || normalized(ground).is_none()
+            || self.robots.values().any(|r| surface_distance(r.ground, ground, self.radius_m)
+                .is_none_or(|d| d < DISTANCE_EPS_M))
+            || !verified_spawn(ground, kind)
+        {
+            return Err("invalid or duplicate robot purchase/spawn".into());
+        }
+        let id = RobotId(self.next_robot);
+        let next = self.next_robot.checked_add(1).ok_or("robot id exhausted")?;
+        debit_once(order, self.settings.profile(kind).preis)?;
+        self.robots.insert(id, Robot {
+            id, kind, ground, activity: RobotActivity::Idle, last_confirmed_m2: 0.0, job: None,
+        });
+        self.orders[i] = Some(order.seq);
+        self.next_robot = next;
+        Ok(id)
+    }
+
+    /// The route represents a bounded, ordered sweep of real frost cells.
+    /// No giant fine-grid scan, and no competing assignment of another active
+    /// robot's cells. Clear waypoints can connect still-frozen portions.
+    pub fn assign(
+        &mut self, id: RobotId, frost: &FrostSurface, route: Vec<FrostCell>,
+    ) -> Result<JobId, String> {
+        if self.faulted || !self.same_frost(frost) || self.pending.contains_key(&id)
+            || !self.robots.contains_key(&id) || !(2..=MAX_ROUTE_CELLS).contains(&route.len())
+        {
+            return Err("invalid robot area order".into());
+        }
+        let unique: BTreeSet<_> = route.iter().copied().collect();
+        if unique.len() != route.len() || route.iter().any(|c| frost.frost_cell(*c).is_none())
+            || self.robots.values().any(|r| r.id != id && r.job.as_ref().is_some_and(|j| {
+                j.remaining.iter().any(|c| unique.contains(c))
+            }))
+        {
+            return Err("invalid or already assigned frost cells".into());
+        }
+        let remaining: VecDeque<_> = route.iter().copied().filter(|c| {
+            frost.frost_cell(*c).is_some_and(|v| v > 0)
+        }).collect();
+        if remaining.is_empty() { return Err("job is already clear".into()); }
+        // Reject literal antipodal route legs: their great circle is ambiguous.
+        for n in 0..route.len() {
+            let a = frost.cell_direction(route[n]).ok_or("bad route cell")?;
+            let b = frost.cell_direction(route[(n+1)%route.len()]).ok_or("bad route cell")?;
+            if a.dot(b) <= -1.0 + f64::EPSILON { return Err("antipodal robot route leg".into()); }
+        }
+        let job = JobId(self.next_job);
+        self.next_job = self.next_job.checked_add(1).ok_or("job id exhausted")?;
+        let robot = self.robots.get_mut(&id).expect("checked robot");
+        robot.job = Some(Job { id: job, route, remaining, cursor: 0, reached_route: false, paused: false });
+        robot.activity = RobotActivity::Travelling;
+        Ok(job)
+    }
+    pub fn pause(&mut self, id: RobotId, paused: bool) -> Result<(), String> {
+        if self.pending.contains_key(&id) { return Err("work receipt still pending".into()); }
+        let robot = self.robots.get_mut(&id).ok_or("unknown robot")?;
+        let job = robot.job.as_mut().ok_or("no current robot job")?;
+        job.paused = paused;
+        robot.activity = if paused { RobotActivity::Paused } else { RobotActivity::Travelling };
+        Ok(())
+    }
+    pub fn cancel(&mut self, id: RobotId) -> Result<(), String> {
+        if self.pending.contains_key(&id) { return Err("work receipt still pending".into()); }
+        let robot = self.robots.get_mut(&id).ok_or("unknown robot")?;
+        robot.job = None;
+        robot.activity = RobotActivity::Idle;
+        robot.last_confirmed_m2 = 0.0;
+        Ok(())
+    }
+
+    /// One actual host frame. The support solver returns only a reached,
+    /// grounded chassis position for the requested direction and time budget.
+    /// It is not a teleport or permission to clear distant target cells.
+    pub fn advance(
+        &mut self, tick: u64, dt_s: f64, frost: &FrostSurface, permits: &[WorkPermit],
+        mut traverse: impl FnMut(RobotId, RobotKind, DVec3, DVec3, f64) -> Option<DVec3>,
+    ) -> Result<Vec<WorkIntent>, String> {
+        if self.faulted || !self.same_frost(frost) || !self.pending.is_empty()
+            || self.last_tick.is_some_and(|last| tick <= last)
+            || !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
+            || permits.len() > MAX_ROBOTS
+        {
+            return Err("invalid automation tick or unsettled receipt".into());
+        }
+        let mut allowed = BTreeMap::new();
+        for permit in permits {
+            if !self.robots.contains_key(&permit.robot) || !permit.seconds.is_finite()
+                || !(0.0..=dt_s).contains(&permit.seconds)
+                || allowed.insert(permit.robot, permit.seconds).is_some()
+            {
+                return Err("invalid or duplicate robot work permit".into());
+            }
+        }
+        self.last_tick = Some(tick);
+        let mut intents = Vec::new();
+        for robot in self.robots.values_mut() {
+            robot.last_confirmed_m2 = 0.0;
+            let Some(job) = robot.job.as_mut() else { continue; };
+            // Only confirmed frost can retire a remaining cell; scan a small
+            // rotating slice per frame instead of enumerating entire regions.
+            for _ in 0..job.remaining.len().min(SCANS_PER_TICK) {
+                let cell = job.remaining.pop_front().expect("bounded queue");
+                if frost.frost_cell(cell) != Some(0) { job.remaining.push_back(cell); }
+            }
+            if job.remaining.is_empty() {
+                robot.job = None;
+                robot.activity = RobotActivity::Complete;
+                continue;
+            }
+            if job.paused { robot.activity = RobotActivity::Paused; continue; }
+            let seconds = allowed.get(&robot.id).copied().unwrap_or(0.0);
+            if seconds <= 0.0 { robot.activity = RobotActivity::WaitingSupply; continue; }
+            let p = self.settings.profile(robot.kind);
+            let mut target = frost.cell_direction(job.route[job.cursor]).expect("validated cell");
+            let mut distance = surface_distance(robot.ground, target, self.radius_m).unwrap_or(f64::INFINITY);
+            if distance <= DISTANCE_EPS_M {
+                job.reached_route = true;
+                job.cursor = (job.cursor+1) % job.route.len();
+                target = frost.cell_direction(job.route[job.cursor]).expect("validated cell");
+                distance = surface_distance(robot.ground, target, self.radius_m).unwrap_or(f64::INFINITY);
+            }
+            let step = (p.tempo_m_pro_s * seconds).min(distance);
+            if !step.is_finite() || step <= DISTANCE_EPS_M {
+                robot.activity = RobotActivity::Blocked;
+                continue;
+            }
+            let suggested = if step == distance { Some(target) } else {
+                advance_direction(robot.ground, target, step, self.radius_m)
+            };
+            let Some(suggested) = suggested else { robot.activity = RobotActivity::Blocked; continue; };
+            let Some(reached) = traverse(robot.id, robot.kind, robot.ground, suggested, seconds) else {
+                robot.activity = RobotActivity::Blocked;
+                continue;
+            };
+            let traveled = surface_distance(robot.ground, reached, self.radius_m).unwrap_or(f64::INFINITY);
+            let remaining = surface_distance(reached, target, self.radius_m).unwrap_or(f64::INFINITY);
+            // Actual accepted direction must progress towards the route and
+            // be limited to the configured reachable step. Fail closed on an
+            // invalid scene witness instead of inventing movement or work.
+            if normalized(reached).is_none() || traveled > step + DISTANCE_EPS_M
+                || traveled <= DISTANCE_EPS_M || remaining >= distance
+                || remaining + traveled > distance + DISTANCE_EPS_M
+            {
+                robot.activity = RobotActivity::Blocked;
+                continue;
+            }
+            let old = robot.ground;
+            robot.ground = reached;
+            robot.activity = RobotActivity::Travelling;
+            if !job.reached_route { continue; } // transport to the work area is not thaw work
+            let end = reached.normalize();
+            let mid = normalized(old.normalize() + end);
+            let center = if frost.frost_at(end).is_some_and(|v| v > 0) { Some(end) }
+                else { mid.filter(|d| frost.frost_at(*d).is_some_and(|v| v > 0)) };
+            let Some(center) = center else { continue; };
+            let budget_m2 = traveled * p.breite_m;
+            if !budget_m2.is_finite() || budget_m2 <= 0.0 { continue; }
+            let id = IntentId { tick, robot: robot.id, job: job.id };
+            self.pending.insert(robot.id, id);
+            intents.push(WorkIntent { owner: Arc::clone(&self.owner), id, center, radius_m: 0.5 * p.breite_m, budget_m2 });
+        }
+        Ok(intents)
+    }
+
+    /// Consume the intent before calling the canonical host's real heat
+    /// transaction ONCE. No monetary, area or story mutation from this module.
+    /// A failed transaction/invalid receipt stops future automation; never retry
+    /// an uncertain accepted pulse or pretend a positive area after zero heat.
+    pub fn dispatch_once(
+        &mut self, intent: WorkIntent,
+        apply: impl FnOnce(&WorkIntent) -> Result<ThawDelta, String>,
+    ) -> Result<ThawDelta, String> {
+        if self.faulted || !Arc::ptr_eq(&intent.owner, &self.owner)
+            || self.pending.get(&intent.id.robot) != Some(&intent.id) {
+            return Err("stale or foreign automation intent".into());
+        }
+        self.pending.remove(&intent.id.robot);
+        let delta = match apply(&intent) {
+            Ok(delta) => delta,
+            Err(error) => { self.faulted = true; return Err(error); }
+        };
+        let area = delta.newly_thawed_m2;
+        let version = if self.face_resolution > 8192 { FINE_FROST_VERSION } else { FROST_VERSION };
+        if delta.version != version || delta.radius_m.to_bits() != self.radius_m.to_bits()
+            || delta.face_resolution != self.face_resolution
+            || !area.is_finite() || area < 0.0
+            || area > intent.budget_m2 + (intent.budget_m2 * 1e-10).max(1e-10)
+            || (delta.changed_cells == 0) != (area == 0.0)
+            || delta.changed_tiles.is_empty() != (area == 0.0)
+        {
+            self.faulted = true;
+            return Err("foreign or invalid canonical automation receipt".into());
+        }
+        let robot = self.robots.get_mut(&intent.id.robot).expect("pending robot");
+        robot.last_confirmed_m2 = area;
+        robot.activity = if area > 0.0 { RobotActivity::Working } else { RobotActivity::Travelling };
+        Ok(delta)
+    }
+}
