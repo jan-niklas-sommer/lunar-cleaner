@@ -1946,17 +1946,6 @@
       "updated": "2026-12-29T17:50:57+00:00"
     },
     {
-      "task": "E255-ORIGINAL-STATION-CLOTH",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_station_cloth.rs",
-        "docs/abnahme/E255-station-cloth.md"
-      ],
-      "note": "Exact original cloth nodes from approved base/workshop/hangar, whitelist neutral structural witness + actual bounded current wind pose, preserve all original collision/mesh/material and authored neutral, isolated source first",
-      "updated": "2026-12-29T17:51:11+00:00"
-    },
-    {
       "task": "E267-JETPACK-NATIVE",
       "slot": 3,
       "state": "working",
@@ -1984,6 +1973,19 @@
       ],
       "note": "Actual local Direct stroke same one existing shape/current admitted receiver and exact shared late wall-safe proof, no extra mesh/owner/receipt or altered canonical heat",
       "updated": "2026-12-29T17:54:33+00:00"
+    },
+    {
+      "task": "E255-STATION-CLOTH-OWNER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station_cloth.rs",
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E255-station-cloth.md"
+      ],
+      "note": "Exact original native base/station owner dynamic pose and neutral structural proof, whitelisted cloth mesh only, preserve COL and model/collision, no new renderer or whole Leben; visual hook later",
+      "updated": "2026-12-29T17:56:03+00:00"
     }
   ],
   "acks": [
@@ -2045,5 +2047,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:54:34+00:00"
+  "reported_at": "2026-12-29T17:56:04+00:00"
 }
