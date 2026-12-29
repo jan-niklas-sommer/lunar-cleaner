@@ -1,10 +1,12 @@
 //! E263/E270: actual accepted local fictional restore events on the existing
-//! E226 paint pool and original cue bank. No hit query, grant, or extra owner.
+//! E226 paint pool and original cue bank. Only read-only receiving-geometry
+//! rechecks, no heat grant or extra owner.
 use super::*;
 use bevy::audio::{GlobalVolume,Volume};
 use global_coop_adapter::{ConfiguredVisualAction,ConfiguredVisualEvent,ConfiguredVisualStage};
 use global_tool_presentation::{ConfiguredPaint,LateConfiguredPaint,MountedToolRead,SharedToolEffects,SharedToolStroke};
-use global_object_frost::ObjectPresentationStamp;
+use global_object_frost::{ObjectFrostContact,ObjectPresentationStamp};
+use native_visuals::{LocalConfiguredPaintScope,ObjectPaintReceiver,RemotePaintVolume};
 use transport::{ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,GuestEquipment,SessionBinding};
 use std::collections::{BTreeMap,VecDeque};
 
@@ -19,6 +21,11 @@ const MAX_IMPACTS:usize=8;
 const MAX_VOICES:usize=8;
 const MAX_GUEST_EVENT_INBOX:usize=64; // bounded same-dispatch actual authenticated notices
 const MAX_GUEST_PATH_RECHECKS:usize=4; // only visual verification after actual scene revision changes
+const MAX_OBJECT_RECEIVER_QUERIES:usize=2;
+const MAX_OBJECT_PAINTS:usize=2;
+// Same compact actual remote object accent geometry, not a heat budget.
+const OBJECT_PAINT_WIDTH:f32=0.18;
+const OBJECT_PAINT_TAIL_M:f64=0.38;
 const GUEST_EVENT_AGE_S:f64=0.65;
 const IMPACT_S:f64=0.32; // same current shared paint accent lifetime
 // Existing E263 visual-specimen scale/tail, not heat radius or reach.
@@ -55,11 +62,14 @@ fn load_cues(mut commands:Commands,root:Res<ConfiguredRoot>,mut clips:ResMut<Ass
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct GuestScope{binding:SessionBinding,equipped:GuestEquipment}
 #[derive(Clone,Copy,Debug,PartialEq)]
-struct GuestSceneStamp{source:u64,marks:ObjectPresentationStamp,frame:LocalFrame}
+struct ReceivingSceneStamp{source:u64,marks:ObjectPresentationStamp,frame:LocalFrame}
 struct GuestRead{scope:GuestScope,source:u64,events:Vec<ConfiguredLifecycle>}
 struct Read {
     world:replica::WorldIdentity, now:Option<f64>, reset:bool,ready:bool,swimming:bool,
     selected:Option<usize>,events:Vec<ConfiguredVisualEvent>,guest:Option<GuestRead>,
+    // Actual local queue dispatch's final source and mark stamp; Solo object
+    // changes are not promoted to a new source receipt.
+    local_authority_stamp:Option<(u64,ObjectPresentationStamp)>,
 }
 #[derive(Clone,Copy)]
 struct Flight {
@@ -68,10 +78,15 @@ struct Flight {
     // accepted scene path, starting no earlier than the projected outlet.
     mounted_along_m:Option<f64>,
     guest_launch:Option<ConfiguredLaunchId>,
-    guest_checked:Option<(GuestSceneStamp,bool)>,
+    guest_checked:Option<(ReceivingSceneStamp,bool)>,
+    object_launch_verified:bool,
 }
 #[derive(Clone,Copy)]
-struct Impact {action:ConfiguredVisualAction,point:DVec3,normal:DVec3,changed:bool,at:f64,guest_scene:Option<GuestSceneStamp>}
+struct ObjectImpact{stamp:ReceivingSceneStamp,hit:ObjectFrostContact,proof:ObjectPaintReceiver,fresh:bool}
+#[derive(Clone,Copy)]
+struct Impact {action:ConfiguredVisualAction,point:DVec3,normal:DVec3,changed:bool,at:f64,guest_scene:Option<ReceivingSceneStamp>,object:Option<ObjectImpact>}
+struct RayReceiver{point:DVec3,normal:DVec3,object:Option<ObjectFrostContact>}
+struct Terminal{point:DVec3,normal:DVec3,changed:bool,is_object:bool,object:Option<ObjectImpact>}
 #[derive(Resource,Default)]
 struct NativeConfiguredFx {
     active:bool, read:Option<Read>,world:Option<replica::WorldIdentity>,selected:Option<usize>,guest_scope:Option<GuestScope>,
@@ -101,6 +116,8 @@ pub(super) fn install(app:&mut App,root:PathBuf){
         .add_systems(Startup,load_cues)
         .add_systems(Update,present_update.after(native_book::book_sync).in_set(ConfiguredPaint))
         .add_systems(PostUpdate,present_late.after(native_object_scene).after(native_book::NativeBookVisibilityReady)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .in_set(LateConfiguredPaint));
 }
 pub(super) fn begin_session(world:&mut World){
@@ -138,7 +155,7 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
                 // The actual applied delta may have dirtied the snow earlier
                 // this dispatch. Recheck the installed scene in Paint, after
                 // sync_snow and actual mount, not a fictional prior-ready hit.
-                ready:ready&&play.history_ready&&!play.fatal_visual,swimming,selected:Some(selected),events:Vec::new(),guest:Some(GuestRead{scope,source,events})})
+                ready:ready&&play.history_ready&&!play.fatal_visual,swimming,selected:Some(selected),events:Vec::new(),guest:Some(GuestRead{scope,source,events}),local_authority_stamp:None})
         })();
         fx.read=guest;return;
     }
@@ -148,7 +165,8 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
         (e.selected().supported&&e.selected().id==IDS[n]&&matches!(&e.selected().effect,preview_economy::ForestHeatEffect::Configured(_))).then_some(i)
     });
     fx.read=Some(Read{world:identity,now:batch.owner_now_s,reset:batch.reset,ready:ready&&play.history_ready&&play.snow_ready&&!play.fatal_visual,
-        swimming,selected,events:batch.events.iter().copied().filter(|e|e.actor()==preview_coop::HOST_PEER).take(256).collect(),guest:None});
+        swimming,selected,events:batch.events.iter().copied().filter(|e|e.actor()==preview_coop::HOST_PEER).take(256).collect(),guest:None,
+        local_authority_stamp:play.bridge.source_sequence().zip(play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp()))});
 }
 fn valid(a:ConfiguredVisualAction,observed:f64,now:f64)->bool{
     let distance=a.origin_body.distance(a.end_body);
@@ -170,7 +188,7 @@ fn stroke(action:ConfiguredVisualAction,from:DVec3,to:DVec3,frame:LocalFrame,age
 }
 /// Only current native book-hidden, authenticated guest source and installed
 /// local scene may paint a configured receipt. No new query grants anything.
-fn current_guest_scene(world:&World,scope:GuestScope)->Option<GuestSceneStamp>{
+fn current_guest_scene(world:&World,scope:GuestScope)->Option<ReceivingSceneStamp>{
     let play=world.get_resource::<NativeSessionPlay>()?;
     let pilot=world.get_resource::<Pilot>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
     let view=world.get_resource::<WorldView>()?;
@@ -182,38 +200,63 @@ fn current_guest_scene(world:&World,scope:GuestScope)->Option<GuestSceneStamp>{
         ||scope.binding.peer!=preview_coop::GUEST_PEER||play.bridge.network_world()!=Some(scope.binding.world)
         ||play.bridge.guest_session()!=Some(scope.binding.session)||play.bridge.confirmed_guest_body_pose().is_none()
         ||play.guest_camera_frame!=Some(pilot.frame)||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp!=Some(marks)
-        ||play.object_guest_session!=Some(scope.binding.session)||view.center!=Some(pilot.dir)||!stream.observers_ready()
+        ||play.object_guest_session!=Some(scope.binding.session)||view.center!=Some(pilot.dir)||stream.frame()!=pilot.frame||!stream.observers_ready()
         ||!play.snow_ready||!play.history_ready||play.fatal_visual||play.bridge.fault().is_some()||play.shop
         ||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,pilot.dir,pilot.frame,24_f64.max(f64::from(tool.reach_m)+16.)){
         return None;
     }
-    Some(GuestSceneStamp{source:play.bridge.source_sequence()?,marks,frame:pilot.frame})
+    Some(ReceivingSceneStamp{source:play.bridge.source_sequence()?,marks,frame:pilot.frame})
+}
+/// Actual same local selected configured authority and currently installed
+/// receiving geometry; no dependency on optional remote subscriptions.
+fn current_local_scene(world:&World,identity:replica::WorldIdentity,index:usize)->Option<ReceivingSceneStamp>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let pilot=world.get_resource::<Pilot>()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;let view=world.get_resource::<WorldView>()?;
+    let marks=play.bridge.confirmed_object_read()?.presentation_stamp()?;let economy=play.bridge.economy()?;
+    let n=row(index)?;let tool=economy.selected();
+    if play.bridge.role()==SessionRole::Guest||play.bridge.extended_world_identity()!=Some(identity)||!play.bridge.configured_heat_capability()
+        ||economy.selected_index()!=index||tool.id!=IDS[n]||!tool.supported||!matches!(&tool.effect,preview_economy::ForestHeatEffect::Configured(_))
+        ||marks.generation!=0||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp!=Some(marks)
+        ||play.object_guest_session!=play.bridge.guest_session()||view.center!=Some(pilot.dir)||stream.frame()!=pilot.frame||!stream.observers_ready()
+        ||!play.snow_ready||!play.history_ready||play.fatal_visual||play.bridge.fault().is_some()||play.shop
+        ||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,pilot.dir,pilot.frame,24_f64.max(f64::from(tool.reach_m)+16.)){return None;}
+    Some(ReceivingSceneStamp{source:play.bridge.source_sequence()?,marks,frame:pilot.frame})
 }
 /// Exact receiving geometry of the original admitted fictional effect ray,
 /// read-only against the actual installed current local scene. This is purely
-/// a paint safeguard; the Host alone has already completed (or denied) work.
-fn guest_ray_receiver(world:&World,scene:&SceneContactQuery,scope:GuestScope,stamp:GuestSceneStamp,a:ConfiguredVisualAction)->Option<(bool,DVec3,DVec3)>{
+/// a paint safeguard; the authority has already completed (or denied) work.
+fn guest_ray_receiver(world:&World,scene:&SceneContactQuery,scope:GuestScope,stamp:ReceivingSceneStamp,a:ConfiguredVisualAction)->Option<RayReceiver>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let(eq,tool,_)=play.controls.guest_equipped_tool(&play.bridge)?;
+    if eq!=scope.equipped||a.actor!=preview_coop::GUEST_PEER||usize::from(eq.index)!=a.tool_index{return None;}
+    ray_receiver(world,scene,stamp,a,tool)
+}
+fn local_ray_receiver(world:&World,scene:&SceneContactQuery,stamp:ReceivingSceneStamp,a:ConfiguredVisualAction)->Option<RayReceiver>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let economy=play.bridge.economy()?;
+    if a.actor!=preview_coop::HOST_PEER||economy.selected_index()!=a.tool_index{return None;}
+    ray_receiver(world,scene,stamp,a,economy.selected())
+}
+fn ray_receiver(world:&World,scene:&SceneContactQuery,stamp:ReceivingSceneStamp,a:ConfiguredVisualAction,tool:&preview_economy::ForestTool)->Option<RayReceiver>{
     let play=world.get_resource::<NativeSessionPlay>()?;let view=world.get_resource::<WorldView>()?;
-    let pilot=world.get_resource::<Pilot>()?;let(eq,tool,_)=play.controls.guest_equipped_tool(&play.bridge)?;
+    let pilot=world.get_resource::<Pilot>()?;
     // The full ready witness was already checked once this exclusive paint
     // frame. Old launched rays must also stay within that certified local
     // region; never pick a stale path through unloaded decoration.
     let ready_radius=24_f64.max(f64::from(tool.reach_m)+16.)-2.;
-    if eq!=scope.equipped||play.bridge.source_sequence()!=Some(stamp.source)||pilot.frame!=stamp.frame
+    if play.bridge.source_sequence()!=Some(stamp.source)||pilot.frame!=stamp.frame||play.object_stamp!=Some(stamp.marks)
         ||[a.origin_body,a.end_body].into_iter().any(|p|p.try_normalize().is_none_or(|d|arc(pilot.dir,d)>ready_radius)){return None;}
     let forward=(a.end_body-a.origin_body).try_normalize()?;
     let target=resolve_heat_target(world,scene,&view.terrain,play.bridge.surface()?,tool,BodyHeatAim{
         frame:stamp.frame,origin:a.origin_body,forward,eye_height_m:0.,
     },SNOW_M).ok()?;
     match target{
-        HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)=>Some((false,g.point,view.terrain.sample(g.direction)?.normal.try_normalize()?)),
-        HeatTarget::Object(o)=>Some((true,o.live_body_point,o.body_normal.try_normalize()?)),
+        HeatTarget::Ground(g)|HeatTarget::ExposedGround(g)=>Some(RayReceiver{point:g.point,normal:view.terrain.sample(g.direction)?.normal.try_normalize()?,object:None}),
+        HeatTarget::Object(o)=>Some(RayReceiver{point:o.live_body_point,normal:o.body_normal.try_normalize()?,object:Some(o)}),
         _=>None,
     }
 }
-fn guest_path_current(world:&World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>,scope:GuestScope,stamp:GuestSceneStamp,a:ConfiguredVisualAction)->bool{
+fn guest_path_current(world:&World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>,scope:GuestScope,stamp:ReceivingSceneStamp,a:ConfiguredVisualAction)->bool{
     contacts.get(world).ok().and_then(|scene|guest_ray_receiver(world,&scene,scope,stamp,a))
-        .is_some_and(|(_,point,_)|point.distance(a.end_body)<=0.002)
+        .is_some_and(|r|r.point.distance(a.end_body)<=0.002)
 }
 fn guest_launch_mount(world:&World,scope:GuestScope,a:ConfiguredVisualAction,mounted:MountedToolRead,frame:LocalFrame)->Option<f64>{
     let play=world.get_resource::<NativeSessionPlay>()?;
@@ -226,8 +269,27 @@ fn guest_launch_mount(world:&World,scope:GuestScope,a:ConfiguredVisualAction,mou
     global_tool_presentation::actual_mounted_root(world,IDS[row(a.tool_index)?])?;
     outlet_along(a,mounted,frame)
 }
+/// Verify the actual original selected outlet at launch separately from a
+/// terminal's receiving ray. Ground/travel presentation retains its old path.
+fn object_launch_verified(world:&World,a:ConfiguredVisualAction,mounted:MountedToolRead,frame:LocalFrame)->bool{
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let Some(eye)=play.controls.presentation_camera(&play.bridge)else{return false;};
+    let Some(axis)=(a.end_body-a.origin_body).try_normalize()else{return false;};
+    let Some(n)=row(a.tool_index)else{return false;};
+    let Some(outlet)=mounted.outlet_local.filter(|_|mounted.id==Some(IDS[n])&&mounted.frame==Some(frame))else{return false;};
+    let offset=frame.local_to_body(outlet.as_dvec3())-a.origin_body;let along=offset.dot(axis);
+    eye.origin_body.distance(a.origin_body)<=0.025&&eye.forward.dot(axis)>=0.99995&&offset.is_finite()
+        &&along>=0.&&along<(a.end_body-a.origin_body).length()&&(offset-axis*along).length()<=0.85
+        &&global_tool_presentation::actual_mounted_root(world,IDS[n]).is_some()
+}
+fn object_impact(world:&World,stamp:ReceivingSceneStamp,receiver:RayReceiver,point:DVec3,normal:DVec3)->Option<ObjectImpact>{
+    let hit=receiver.object?;
+    if receiver.point.distance(point)>0.002||receiver.normal.dot(normal)<0.9995{return None;}
+    let proof=ObjectPaintReceiver::from_contact(world,stamp.frame,hit,stamp.source,stamp.marks.revision)?;
+    Some(ObjectImpact{stamp,hit,proof,fresh:true})
+}
 fn guest_terminal_contact(world:&World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>,scope:GuestScope,
-    stamp:GuestSceneStamp,a:ConfiguredVisualAction,phase:ConfiguredLifecyclePhase)->Option<(DVec3,DVec3,bool)>{
+    stamp:ReceivingSceneStamp,a:ConfiguredVisualAction,phase:ConfiguredLifecyclePhase,object_budget:&mut usize)->Option<Terminal>{
     let(object,source,revision,point,normal,changed)=match phase{
         ConfiguredLifecyclePhase::Ground{source_sequence,point_body,normal_body,changed,..}=>(false,source_sequence,None,point_body,normal_body,changed),
         ConfiguredLifecyclePhase::Object{source_sequence,object_revision,point_body,normal_body,changed}=>(true,source_sequence,Some(object_revision),point_body,normal_body,changed),
@@ -236,13 +298,15 @@ fn guest_terminal_contact(world:&World,contacts:&mut bevy::ecs::system::SystemSt
     if source!=stamp.source||revision.is_some_and(|r|r!=stamp.marks.revision){return None;}
     // Do not move an old paid/marked endpoint to an adjacent or receded point.
     let normal=DVec3::from_array(normal?).try_normalize()?;let point=DVec3::from_array(point);
+    if object{if *object_budget==0{return None;}*object_budget-=1;}
     let scene=contacts.get(world).ok()?;
-    let(actual_object,actual_point,actual_normal)=guest_ray_receiver(world,&scene,scope,stamp,a)?;
-    if actual_object!=object||actual_point.distance(point)>0.002||actual_normal.dot(normal)<0.9995{return None;}
-    Some((point,normal,changed))
+    let actual=guest_ray_receiver(world,&scene,scope,stamp,a)?;
+    if actual.object.is_some()!=object||actual.point.distance(point)>0.002||actual.normal.dot(normal)<0.9995{return None;}
+    let witness=if object&&changed{object_impact(world,stamp,actual,point,normal)}else{None};
+    Some(Terminal{point,normal,changed,is_object:object,object:witness})
 }
 fn ingest_guest(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>,fx:&mut NativeConfiguredFx,
-    guest:GuestRead,stamp:GuestSceneStamp,now:f64,mounted:MountedToolRead,visible:bool,audible:bool){
+    guest:GuestRead,stamp:ReceivingSceneStamp,now:f64,mounted:MountedToolRead,visible:bool,audible:bool,object_budget:&mut usize){
     let scope=guest.scope;let mut voices=0usize;
     for event in guest.events{
         let l=event.launch;
@@ -264,41 +328,39 @@ fn ingest_guest(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sc
                 let checked=mounted_along_m.is_some()&&guest_path_current(world,contacts,scope,stamp,action);
                 // Retain genuine started identity even when no path can be
                 // painted; only a verified exact terminal may later play.
-                fx.flights.insert(l.serial,Flight{action,mounted_along_m,guest_launch:Some(l),guest_checked:Some((stamp,checked))});
+                let object_launch_verified=checked&&object_launch_verified(world,action,mounted,stamp.frame);
+                fx.flights.insert(l.serial,Flight{action,mounted_along_m,guest_launch:Some(l),guest_checked:Some((stamp,checked)),object_launch_verified});
             }
             phase=>{
                 if !fx.flights.get(&l.serial).is_some_and(|f|f.guest_launch==Some(l)){continue;}
                 let Some(flight)=fx.flights.remove(&l.serial)else{continue;};
                 if !fresh||!visible||observed<flight.action.due_owner_s{continue;}
-                let Some((point,normal,changed))=guest_terminal_contact(world,contacts,scope,stamp,flight.action,phase)else{continue;};
-                if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
-                fx.impacts.push_back(Impact{action:flight.action,point,normal,changed,at:observed,guest_scene:Some(stamp)});
-                if audible&&voices<4{fx.cue(world,impact_cue(n),if changed{0.12}else{0.08});voices+=1;}
+                let Some(terminal)=guest_terminal_contact(world,contacts,scope,stamp,flight.action,phase,object_budget)else{continue;};
+                if !terminal.is_object||flight.object_launch_verified&&terminal.object.is_some(){
+                    if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
+                    fx.impacts.push_back(Impact{action:flight.action,point:terminal.point,normal:terminal.normal,changed:terminal.changed,
+                        at:observed,guest_scene:Some(stamp),object:terminal.object});
+                }
+                if audible&&voices<4{fx.cue(world,impact_cue(n),if terminal.changed{0.12}else{0.08});voices+=1;}
             }
         }
     }
 }
-fn pending_guest_paint(world:&World)->bool{
-    world.get_resource::<NativeConfiguredFx>().is_some_and(|fx|fx.active&&fx.read.as_ref().is_some_and(|r|r.guest.is_some()))
+fn pending_configured_paint(world:&World)->bool{
+    world.get_resource::<NativeConfiguredFx>().is_some_and(|fx|fx.active&&fx.read.as_ref().is_some_and(|r|r.selected.is_some()||r.guest.is_some()))
 }
-/// Update always performs the original local/Host paint. A real V10 high
-/// Guest inbox is held until actual object/book/camera publication. An accepted
-/// remote Hauch or physically held actual Guest/Host tool in the opposite
-/// observer direction also moves the same draw later, but must NOT delay or
-/// repeat the existing Host/local configured producer or its sound.
+/// Local Solo/Host and own Guest V10 configured selected frames consume
+/// their one batch only after real object/transform/book publication. Remote
+/// observers may independently defer the same draw. Direct/non-selected
+/// clearing remains in Update as before, not a second late invocation.
 fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
-    let guest_late=pending_guest_paint(world);
+    let configured_late=pending_configured_paint(world);
     let remote_late=native_visuals::remote_tools_want_late(world);
-    global_tool_presentation::set_late_configured_paint(world,guest_late||remote_late);
-    if !guest_late{present_frame(world,contacts);}
+    global_tool_presentation::set_late_configured_paint(world,configured_late||remote_late);
+    if !configured_late{present_frame(world,contacts);}
 }
-/// Consume the actual V10 Guest inbox once after scene/body/camera publication.
-/// If only the Host's remote neutral puff deferred the shared draw, the Host
-/// already consumed its configured batch in Update; do not clear its flights
-/// by calling present_frame with an empty read. The single late draw follows
-/// both presentation producers.
 pub(super) fn present_late(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
-    if global_tool_presentation::late_configured_paint_enabled(world)&&pending_guest_paint(world){present_frame(world,contacts);}
+    if global_tool_presentation::late_configured_paint_enabled(world)&&pending_configured_paint(world){present_frame(world,contacts);}
 }
 /// A confirmed swimming local actor has no mounted tool. Discard its old
 /// visual flights/impacts/voices and consume every actual validated local
@@ -343,6 +405,10 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
         let frame=world.resource::<Pilot>().frame;
         let mounted=world.get_resource::<MountedToolRead>().copied().unwrap_or_default();
         let guest_stamp=scope.and_then(|scope|current_guest_scene(world,scope));
+        let local_stamp=if scope.is_none(){r.selected.and_then(|index|current_local_scene(world,r.world,index))
+            .filter(|s|r.local_authority_stamp==Some((s.source,s.marks)))}else{None};
+        let object_stamp=guest_stamp.or(local_stamp);
+        let mut object_budget=MAX_OBJECT_RECEIVER_QUERIES;
         let ready=r.ready&&(scope.is_none()||guest_stamp.is_some());
         let visible=ready&&r.selected.is_some()&&world.get_resource::<cozy_menu::FieldState>().is_none_or(|s|s.is_hidden())
             && world.get_resource::<native_interface::NativeMapFrame>().is_none_or(|m|!m.blocks_input())
@@ -362,7 +428,7 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
         if !visible{fx.impacts.clear();}
         if !ready||scope.is_some()&&!visible{fx.drop_views(world);}
         if let (Some(guest),Some(stamp))=(r.guest,guest_stamp){
-            ingest_guest(world,contacts,&mut fx,guest,stamp,now,mounted,visible,audible);
+            ingest_guest(world,contacts,&mut fx,guest,stamp,now,mounted,visible,audible,&mut object_budget);
         }
         let mut voices=0usize;
         for e in r.events {
@@ -387,22 +453,31 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
                     fx.started=a.serial;
                     if !r.ready||r.selected!=Some(a.tool_index)||fx.flights.len()>=MAX_FLIGHTS{continue;}
                     let mounted_along_m=visible.then(||outlet_along(a,mounted,frame)).flatten();
-                    fx.flights.insert(a.serial,Flight{action:a,mounted_along_m,guest_launch:None,guest_checked:None});
+                    let object_launch_verified=visible&&local_stamp.is_some()&&object_launch_verified(world,a,mounted,frame);
+                    fx.flights.insert(a.serial,Flight{action:a,mounted_along_m,guest_launch:None,guest_checked:None,object_launch_verified});
                     if audible&&voices<4{fx.cue(world,n,0.12);voices+=1;}
                 }
                 stage=>{
                     if !fx.flights.get(&a.serial).is_some_and(|f|f.action==a){continue;}
-                    fx.flights.remove(&a.serial); // terminal event exactly once
+                    let Some(flight)=fx.flights.remove(&a.serial)else{continue;}; // terminal event exactly once
                     if !r.ready||r.selected!=Some(a.tool_index)||observed<a.due_owner_s{continue;}
-                    let (point,normal,changed)=match stage {
-                        ConfiguredVisualStage::Ground{point_body,normal_body,changed}|ConfiguredVisualStage::Object{point_body,normal_body,changed}=>(point_body,normal_body,changed),
+                    let (point,normal,changed,is_object)=match stage {
+                        ConfiguredVisualStage::Ground{point_body,normal_body,changed}=>(point_body,normal_body,changed,false),
+                        ConfiguredVisualStage::Object{point_body,normal_body,changed}=>(point_body,normal_body,changed,true),
                         _=>continue, // cancellation/miss is not contact or impact sound
                     };
                     if !point.is_finite(){continue;}
                     if visible {
                         if let Some(normal)=normal.and_then(|n|n.try_normalize()){
-                            if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
-                            fx.impacts.push_back(Impact{action:a,point,normal,changed,at:observed,guest_scene:None});
+                            let object=if is_object&&changed&&flight.object_launch_verified&&object_budget>0{
+                                local_stamp.and_then(|stamp|{object_budget-=1;
+                                    let scene=contacts.get(world).ok()?;
+                                    object_impact(world,stamp,local_ray_receiver(world,&scene,stamp,a)?,point,normal)})
+                            }else{None};
+                            if !is_object||object.is_some(){
+                                if fx.impacts.len()>=MAX_IMPACTS{fx.impacts.pop_front();}
+                                fx.impacts.push_back(Impact{action:a,point,normal,changed,at:observed,guest_scene:None,object});
+                            }
                         }
                     }
                     if audible&&voices<4{fx.cue(world,impact_cue(n),if changed{0.12}else{0.08});voices+=1;}
@@ -412,7 +487,8 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
         // The owner alone publishes arrival. Hide a travel pose at its due
         // stamp, but retain its identity until a terminal event/reset; a late
         // owner dispatch must not lose the real contact cue or fabricate one.
-        fx.impacts.retain(|i|now-i.at<IMPACT_S&&i.guest_scene.is_none_or(|s|guest_stamp==Some(s)));
+        fx.impacts.retain(|i|now-i.at<IMPACT_S&&i.guest_scene.is_none_or(|s|guest_stamp==Some(s))
+            &&i.object.is_none_or(|o|object_stamp==Some(o.stamp)));
         // V10 optional media may lose a terminal notice. Retire only the
         // expired local paint identity after its real owner due plus the
         // accepted freshness window; never synthesize an impact or refill
@@ -429,16 +505,54 @@ fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<S
                 }
             }
         }
-        let Some(mut pool)=world.get_resource_mut::<SharedToolEffects>() else{return;};
-        // Actual confirmed impacts take the existing fixed pool first. No
-        // surface paint without the owner's measured current normal.
-        for i in &fx.impacts {
+        // Preserve actual impact order and use the exact same fixed pool.
+        // New object terminal's already-current query is reused; retained
+        // tails revalidate once, sharing the bounded object query budget.
+        let mut impacts=Vec::new();let mut pair=[None;MAX_OBJECT_PAINTS];let mut object_count=0usize;
+        for i in &mut fx.impacts{
             let age=now-i.at;let alpha=(1.-age/IMPACT_S).clamp(0.,1.) as f32;
-            let delta=i.point-i.action.origin_body;let Some(axis)=delta.try_normalize() else{continue;};
-            let from=i.point-axis*delta.length().min(PAINT_TAIL_M);
-            let Some(s)=stroke(i.action,from,i.point,frame,age,alpha) else{continue;};
-            let n=frame.vector_to_local(i.normal).as_vec3();
-            if !pool.submit_impact(s,n,if i.changed{alpha}else{0.}){break;}
+            let mut slot=None;let mut point=i.point;let mut normal=i.normal;let mut tail=PAINT_TAIL_M;
+            if let Some(mut o)=i.object{
+                let fresh=std::mem::take(&mut o.fresh);i.object=Some(o);
+                if object_count>=MAX_OBJECT_PAINTS||!i.changed||object_stamp!=Some(o.stamp){continue;}
+                if !fresh{
+                    if object_budget==0{continue;}object_budget-=1;
+                    let verified=(||->Option<ObjectImpact>{
+                        let scene=contacts.get(world).ok()?;
+                        let receiver=match scope{Some(scope)=>guest_ray_receiver(world,&scene,scope,o.stamp,i.action)?,
+                            None=>local_ray_receiver(world,&scene,o.stamp,i.action)?};
+                        let next=object_impact(world,o.stamp,receiver,i.point,i.normal)?;
+                        (next.proof.same_geometry(o.proof)&&next.hit.site.id==o.hit.site.id&&next.hit.site.surface==o.hit.site.surface
+                            &&next.hit.site.object_point_m.distance(o.hit.site.object_point_m)<=0.003).then_some(next)
+                    })();
+                    let Some(next)=verified else{continue;};o=next;o.fresh=false;i.object=Some(o);
+                }
+                point=o.hit.live_body_point;normal=o.hit.body_normal;tail=OBJECT_PAINT_TAIL_M;
+                slot=Some(object_count);
+            }
+            let delta=point-i.action.origin_body;let Some(axis)=delta.try_normalize()else{continue;};
+            let from=point-axis*delta.length().min(tail);
+            let Some(mut s)=stroke(i.action,from,point,frame,age,alpha)else{continue;};
+            let Some(n)=frame.vector_to_local(normal).as_vec3().try_normalize()else{continue;};
+            if let Some(slot)=slot{
+                // Match the exact current receiver plane used by Sculpt; no
+                // normal reversal at submit_impact, no terrain exemption.
+                if n.dot(s.end-s.start)>=0.{continue;}
+                s.width=OBJECT_PAINT_WIDTH;
+                let Some(o)=i.object else{continue;};
+                pair[slot]=Some(RemotePaintVolume{center:(s.start+s.end)*0.5,radius:s.start.distance(s.end)*0.5+s.width*3.4,ground:None,object:Some(o.proof)});
+                object_count+=1;
+            }
+            impacts.push((s,n,if i.changed{alpha}else{0.},slot));
+        }
+        let verified=if object_count>0{
+            object_stamp.zip(r.selected).map_or([false;MAX_OBJECT_PAINTS],|(stamp,index)|native_visuals::prove_local_configured_objects(world,
+                LocalConfiguredPaintScope{world:r.world,source:stamp.source,marks:stamp.marks,frame:stamp.frame,index,guest:scope.map(|s|(s.binding,s.equipped))},pair))
+        }else{[false;MAX_OBJECT_PAINTS]};
+        let Some(mut pool)=world.get_resource_mut::<SharedToolEffects>()else{return;};
+        for(s,n,flash,slot)in impacts{
+            if slot.is_some_and(|i|!verified[i]){continue;}
+            if !pool.submit_impact(s,n,flash){break;}
         }
         for flight in fx.flights.values() {
             let a=flight.action;if now>=a.due_owner_s{continue;}
