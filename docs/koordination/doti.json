@@ -1063,6 +1063,14 @@
       "text": "Please release stale ready E265-FULL-COZY-HUD-NATIVE exact global_cozy_hud.rs if no active work; tiny E248 actual planet-victory HUD notice; no new GPU.",
       "commit": "3e417de7",
       "at": "2026-12-29T14:59:03+00:00"
+    },
+    {
+      "id": "doti-c38bb3f26310",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release stale ready E267-FINE-FROST-EXTERNAL exact thaw.rs if no active source ownership. We found actual severe endgame storage/renderer cap; documented E249 f332d8a0. Independent new compact interval index first; no old format changes or tests locally.",
+      "commit": "5211ae7e",
+      "at": "2026-12-29T14:59:19+00:00"
     }
   ],
   "claims": [
@@ -1826,6 +1834,17 @@
       ],
       "note": "Actual original selected workshop/hangar terms and geometry admission only, no parallel wallet; native owner integration follows",
       "updated": "2026-12-29T14:59:02+00:00"
+    },
+    {
+      "task": "E249-COMPACT-CLEAR-INDEX",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/frost_clear_runs.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Exact isolated maximal clear Morton intervals index and source fixtures, module declaration deferred until historical scope release",
+      "updated": "2026-12-29T14:59:18+00:00"
     }
   ],
   "acks": [
@@ -1887,5 +1906,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:59:04+00:00"
+  "reported_at": "2026-12-29T14:59:19+00:00"
 }
