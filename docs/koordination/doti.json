@@ -1313,16 +1313,6 @@
       "updated": "2026-12-29T11:56:47+00:00"
     },
     {
-      "task": "E281-QA-CONFORMING-SPLIT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/vegetation_cap_geometry.rs"
-      ],
-      "note": "Static QA found cross-frame shared-edge T-junction risk. QA2 fixes only conforming bounded split path, no build.",
-      "updated": "2026-12-29T11:57:37+00:00"
-    },
-    {
       "task": "E249-LEGACY-RESTORE-ATOMIC",
       "slot": 6,
       "state": "working",
@@ -1381,5 +1371,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:01:07+00:00"
+  "reported_at": "2026-12-29T12:02:05+00:00"
 }
