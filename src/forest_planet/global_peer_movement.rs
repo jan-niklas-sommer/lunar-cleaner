@@ -227,6 +227,8 @@ impl PeerState {
         if !self.received
             || self.rate_limited
             || !self.pose_valid
+            // Both hands paddle: a swimmer aims no tool, whatever arrives.
+            || self.movement.swimming()
             || self.age_s >= policy.max_idle_s
             || self.sequence == 0
             || self.sequence != self.simulated_through
@@ -288,7 +290,7 @@ fn valid_pose(
     if !foot.is_finite()
         || terrain
             .sample(direction)
-            .is_none_or(|s| s.water != WaterKind::Dry)
+            .is_none_or(|s| settings.swim.is_none() && s.water != WaterKind::Dry)
     {
         return false;
     }
@@ -686,7 +688,13 @@ impl GlobalPeerMovement {
                     &self.settings,
                     |foot, h| obstacle(binding, foot, h),
                 );
-                if state.pose_valid && state.movement.grounded() {
+                // A rejoin starts on dry ground, never inside a lake.
+                if state.pose_valid
+                    && state.movement.grounded()
+                    && terrain
+                        .sample(state.movement.direction())
+                        .is_some_and(|s| s.water == WaterKind::Dry)
+                {
                     slot.checkpoint = Checkpoint::from_grounded(state.movement);
                 }
             }

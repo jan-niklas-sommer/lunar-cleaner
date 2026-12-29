@@ -822,6 +822,22 @@ wheel_radius_m = 0.00
 # E248 Waldplanet: vorläufige rein visuelle Meilensteine.
 # Auszahlung bleibt bis zur freigegebenen gemeinsamen Wallet-Integration null.
 # Planetensieg bleibt exakt die vollständig aufgetaute Referenzkugel.
+# Seen und Moor im Waldplaneten. Zu Fuß watet man, tieferes Wasser trägt den
+# Schwimmring. Der Anzug bleibt an, Werkzeuge ruhen beim Schwimmen.
+[schwimmen]
+schwimmtiefe_m = 0.96             # Fußtiefe unter der Oberfläche; der Ring liegt damit auf dem Wasser.
+schwimmtempo_m_pro_s = 1.3        # Beim Waten sinkt das Gehtempo mit der Tiefe bis hierher.
+sprint_schwimmtempo_m_pro_s = 2.1
+auftrieb_pro_s2 = 36.0            # Rückstellung je Meter unter der Schwimmtiefe.
+daempfung_pro_s = 6.0
+zuglaenge_m = 1.5                 # Strecke je vollem Armzug links und rechts.
+treibzyklus_s = 3.8               # Einmal Arme vor und zurück im Stand.
+neigung_treiben_grad = 4.0
+neigung_schwimmen_grad = 21.0     # Mehr lässt der Ring nicht zu.
+wippen_m = 0.022                  # Auf und Ab in der Dünung, nur Darstellung.
+aufblasen_s = 0.45                # Der Ring füllt sich beim Aufschwimmen.
+schrittlaenge_m = 0.75            # Ein Schritt der Figur, nur Darstellung.
+
 [waldgeschichte]
 version = 1
 

@@ -172,6 +172,7 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
         || play.fatal_visual||tick.session.authority_fault.is_some()||play.bridge.fault().is_some() {return;}
     let Some(economy)=play.bridge.economy() else{return;}; // no guest tool inference
     let Some(body)=tick.hud.confirmed_local_pose else{return;};
+    if native_swim::occupied_hands(world,&body) {return;}
     let eye=global_coop_adapter::body_pose_camera(&body);
     let view=world.resource::<WorldView>();
     let foot=DVec3::from_array(body.foot_body);

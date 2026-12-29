@@ -1,0 +1,147 @@
+//! Explicit development route FOREST_SWIM_PROOF=<folder>: starts on a real
+//! lake shore, walks in, paddles, floats and returns with ordinary inputs only
+//! and stores pictures. Works solo and as a host/guest pair on one machine.
+use super::*;
+
+#[derive(Clone,Copy,PartialEq)]
+enum Eye { Own,Side,Front,Behind }
+#[derive(Resource)]
+pub(super) struct SwimProof {
+    out:PathBuf,
+    start:DVec3,
+    phase:usize,
+    at:f64,
+    shot:usize,
+    warm:f64,
+    turned:f64,
+}
+/// name, pitch, forward, camera, length in seconds, pictures; a negative
+/// length runs until that many metres from the start are reached.
+type Phase=(&'static str,f64,f64,Eye,f64,usize);
+const SOLO:&[Phase]=&[
+    ("01-ufer",-0.10,0.,Eye::Own,0.6,1),
+    ("02-hineinwaten",-0.10,1.,Eye::Own,-16.,2),
+    ("03-ich-paddeln",-0.07,1.,Eye::Own,2.4,4),
+    ("04-ich-paddeln-tief",-0.45,1.,Eye::Own,1.8,3),
+    ("05-ich-treiben",-0.07,0.,Eye::Own,2.4,2),
+    ("06-ich-ring",-0.95,0.,Eye::Own,1.6,2),
+    ("07-treiben-seite",-0.07,0.,Eye::Side,3.6,4),
+    ("08-treiben-vorn",-0.07,0.,Eye::Front,1.8,2),
+    ("09-paddeln-seite",-0.07,1.,Eye::Side,2.4,6),
+    ("10-paddeln-vorn",-0.07,1.,Eye::Front,1.6,4),
+    ("11-paddeln-hinten",-0.07,1.,Eye::Behind,1.2,2),
+    ("12-hinaus",-0.10,-1.,Eye::Side,14.,14),
+];
+const HOST:&[Phase]=&[
+    ("01-ufer",-0.10,0.,Eye::Own,1.,1),
+    ("02-hinein",-0.10,1.,Eye::Own,-17.5,2),
+    ("03-umdrehen",-0.12,0.,Eye::Own,14.,24),
+];
+const GUEST:&[Phase]=&[
+    ("01-warten",-0.10,0.,Eye::Own,4.,2),
+    ("02-hinterher",-0.10,1.,Eye::Own,-14.,16),
+    ("03-treiben",-0.10,0.,Eye::Own,5.,8),
+];
+/// Deterministic search for a dry start with open water straight ahead.
+pub(super) fn shore(terrain:&ForestTerrain,layout:&ForestLayout)->(DVec3,DVec3) {
+    let depth=|d:DVec3|terrain.sample(d).map_or(0.,|s|s.water_surface_radius_m.map_or(0.,|w|w-s.ground_radius_m));
+    for i in 0..40_000 {
+        let y=1.-2.*(f64::from(i)+0.5)/40_000.;
+        let r=(1.-y*y).sqrt();
+        let (sin,cos)=(f64::from(i)*2.399_963_229_728_653).sin_cos();
+        let start=DVec3::new(r*cos,y,r*sin);
+        if terrain.sample(start).is_none_or(|s|s.water!=terrain::WaterKind::Dry)
+            || layout.villages().iter().any(|v|arc(v.direction,start)<120.) {continue;}
+        let side=start.any_orthonormal_vector();
+        for k in 0..8 {
+            let (s,c)=(f64::from(k)*std::f64::consts::FRAC_PI_4).sin_cos();
+            let heading=side*c+start.cross(side)*s;
+            if [12.,18.,26.,34.].iter().all(|&m|depth(step_dir(start,heading,m))>1.6) {return (start,heading);}
+        }
+    }
+    panic!("FOREST_SWIM_PROOF: kein echtes Ufer gefunden")
+}
+pub(super) fn requested()->Option<PathBuf> {std::env::var_os("FOREST_SWIM_PROOF").map(PathBuf::from)}
+pub(super) fn install(app:&mut App,out:PathBuf,start:DVec3) {
+    std::fs::create_dir_all(&out).expect("swim proof folder");
+    app.insert_resource(SwimProof {out,start,phase:0,at:0.,shot:0,warm:0.,turned:0.})
+        .add_systems(Update,(
+            drive.after(pilot_control).after(native_session_input).before(native_foot_dispatch).before(native_session_dispatch),
+            picture.after(native_swim::present).before(GlobalStreamingRenderSet),
+        ));
+}
+fn phases(world:&World)->&'static [Phase] {
+    match world.get_resource::<NativeSessionPlay>().map(|p|p.bridge.role()) {
+        Some(SessionRole::Host)=>HOST,Some(SessionRole::Guest)=>GUEST,_=>SOLO,
+    }
+}
+fn drive(world:&mut World) {
+    let list=phases(world);
+    let dt=world.resource::<Time>().delta_secs_f64();
+    let pilot=world.resource::<Pilot>();
+    let (dir,pitch)=(pilot.dir,pilot.pitch);
+    let (streamed,near)=(world.resource::<GlobalStreamRender>().observers_ready(),world.resource::<WorldView>().center.is_some());
+    let connected=world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.controls.hud(&p.bridge)
+        .is_ok_and(|h|h.role==SessionRole::Solo||h.confirmed_remote_pose.is_some()));
+    let ready=streamed&&near&&connected&&world.get_resource::<GlobePlay>().is_none_or(|p|p.snow_ready)
+        &&world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.snow_ready);
+    let mut proof=world.resource_mut::<SwimProof>();
+    if !ready&&proof.warm<8. {return;}
+    proof.warm+=dt;
+    if proof.warm<8. {return;} // textures and near scene settle first
+    let Some(&(_,target,forward,_,length,_))=list.get(proof.phase) else {return};
+    proof.at+=dt;
+    let gone=arc(proof.start,dir);
+    if if length<0. {gone>=-length||proof.at>40.} else {proof.at>=length} {
+        println!("SWIM_PROOF phase={} seconds={:.1} metres={gone:.1}",list[proof.phase].0,proof.at);
+        proof.phase+=1;proof.at=0.;proof.shot=0;
+        if proof.phase>=list.len() {return;}
+    }
+    let mut yaw=0.;
+    if list==HOST&&proof.phase==2&&proof.turned<std::f64::consts::PI {
+        yaw=(2.6*dt).min(std::f64::consts::PI-proof.turned);proof.turned+=yaw;
+    }
+    let movement=MovementInput {forward,yaw_rad:yaw,pitch_rad:(target-pitch)*(6.*dt).min(1.),..default()};
+    if let Some(mut play)=world.get_resource_mut::<GlobePlay>() {
+        play.queued_foot=Some(QueuedFoot {input:RuntimeInput {movement,controls_enabled:true,..default()},dt_s:dt,proof:false});
+    }
+    if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>() {
+        if let Some((frame,_))=play.queued.as_mut() {
+            frame.local=RuntimeInput {movement,controls_enabled:!frame.simulation_paused,..default()};
+        }
+    }
+}
+fn picture(world:&mut World) {
+    let list=phases(world);
+    let proof=world.resource::<SwimProof>();
+    let eye=if proof.warm<8. {Eye::Own} else {list.get(proof.phase).map_or(Eye::Own,|p|p.3)};
+    native_swim::set_outside(world,eye!=Eye::Own);
+    if eye!=Eye::Own {
+        let (foot,heading)={let m=world.resource::<GlobePlay>().runtime.movement();(m.foot_body(),m.heading())};
+        let frame=world.resource::<Pilot>().frame;
+        let up=foot.normalize();
+        let right=heading.cross(up);
+        let target=foot+up*1.05;
+        let at=target+up*0.75+match eye {
+            Eye::Side=>right*2.9-heading*0.5,Eye::Front=>heading*2.7-right*1.1,_=>-heading*2.9-right*0.9,
+        };
+        let view=Transform::from_translation(frame.body_to_local(at).as_vec3())
+            .looking_at(frame.body_to_local(target).as_vec3(),frame.vector_to_local(up).as_vec3());
+        let mut cameras=world.query_filtered::<&mut Transform,With<GlobalCamera>>();
+        if let Ok(mut camera)=cameras.single_mut(world) {*camera=view;}
+    }
+    let mut proof=world.resource_mut::<SwimProof>();
+    if proof.warm<8. {return;}
+    let Some(&(name,_,_,_,length,count))=list.get(proof.phase) else {
+        // Leave the last pictures time to reach the disk.
+        proof.at+=0.;proof.warm+=0.02;
+        if proof.warm>1e6||proof.shot>240 {world.write_message(AppExit::Success);return;}
+        proof.shot+=1;return;
+    };
+    let span=if length<0. {8.}else{length};
+    if proof.shot<count&&proof.at>=span*(proof.shot as f64+0.8)/(count as f64+0.2) {
+        proof.shot+=1;
+        let path=proof.out.join(format!("{name}-{:02}.png",proof.shot));
+        world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
+    }
+}

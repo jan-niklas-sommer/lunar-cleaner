@@ -26,6 +26,36 @@ pub struct MovementSettings {
     pub max_substep_s: f64,
     pub max_substep_distance_m: f64,
     pub max_pitch_rad: f64,
+    /// None keeps every body of water a closed shore. Some lets feet wade and
+    /// the buoyancy ring carry the body once the bed is deeper than it floats.
+    pub swim: Option<SwimMovement>,
+}
+/// Values of the shared `[schwimmen]` balance section that decide where a
+/// body is. Presentation-only values never enter the authoritative step.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SwimMovement {
+    /// Feet below the water surface while the ring carries the body.
+    pub float_depth_m: f64,
+    pub speed_m_s: f64,
+    pub sprint_speed_m_s: f64,
+    /// Restoring acceleration per metre below the floating depth.
+    pub buoyancy_s2: f64,
+    pub damping_s: f64,
+}
+impl SwimMovement {
+    fn valid(self, body_m: f64) -> bool {
+        [
+            self.float_depth_m,
+            self.speed_m_s,
+            self.sprint_speed_m_s,
+            self.buoyancy_s2,
+            self.damping_s,
+        ]
+        .into_iter()
+        .all(|v| v.is_finite() && v > 0.)
+            && self.float_depth_m < body_m
+            && self.speed_m_s <= self.sprint_speed_m_s
+    }
 }
 impl MovementSettings {
     pub fn validate(self) -> Result<(), &'static str> {
@@ -55,6 +85,12 @@ impl MovementSettings {
             || self.crouch_eye_m > self.crouch_body_m
             || self.crouch_body_m > self.stand_body_m
             || self.max_pitch_rad >= std::f64::consts::FRAC_PI_2
+            || self.swim.is_some_and(|s| {
+                !s.valid(self.stand_eye_m)
+                    // The spring must stay stable within one bounded substep.
+                    || s.buoyancy_s2 * self.max_substep_s * self.max_substep_s > 0.25
+                    || s.damping_s * self.max_substep_s > 0.5
+            })
             || self.max_dt_s / self.max_substep_s > MAX_SUBSTEPS as f64
         {
             return Err("invalid movement geometry or simulation bound");
@@ -102,6 +138,8 @@ pub struct MovementStep {
     pub blocked: bool,
     pub jumped: bool,
     pub landed: bool,
+    /// The ring took over the body in this step.
+    pub entered_water: bool,
     pub substeps: usize,
 }
 
@@ -117,8 +155,12 @@ pub struct GlobalMovement {
     vertical_speed_m_s: f64,
     grounded: bool,
     crouched: bool,
+    swimming: bool,
     distance_m: f64,
 }
+/// Bed depth beyond the floating depth before feet leave the ground. Avoids
+/// alternating between both states exactly at the floating depth.
+const FLOAT_OFF_M: f64 = 0.03;
 fn unit(v: DVec3) -> Option<DVec3> {
     let m = v.abs().max_element();
     (v.is_finite() && m > 0.).then(|| (v / m).normalize())
@@ -133,6 +175,24 @@ fn dry_support(terrain: &ForestTerrain, support: &WorldSupport, dir: DVec3) -> O
     support
         .support_radius(terrain, dir)
         .filter(|r| r.is_finite() && *r > 0.)
+}
+
+/// Walkable support and, over a lake, the surface radius of its water.
+/// Without swimming only dry ground exists, exactly as before.
+fn ground(
+    terrain: &ForestTerrain,
+    support: &WorldSupport,
+    settings: &MovementSettings,
+    dir: DVec3,
+) -> Option<(f64, Option<f64>)> {
+    if settings.swim.is_none() {
+        return Some((dry_support(terrain, support, dir)?, None));
+    }
+    let water = terrain.sample(dir)?.water_surface_radius_m;
+    let floor = support
+        .support_radius(terrain, dir)
+        .filter(|r| r.is_finite() && *r > 0.)?;
+    Some((floor, water.filter(|w| *w > floor)))
 }
 
 /// Exact great-circle advance, with heading parallel-transported through the
@@ -174,6 +234,7 @@ impl GlobalMovement {
             vertical_speed_m_s: 0.,
             grounded: true,
             crouched: false,
+            swimming: false,
             distance_m: 0.,
         })
     }
@@ -197,6 +258,10 @@ impl GlobalMovement {
     }
     pub fn crouched(self) -> bool {
         self.crouched
+    }
+    /// The buoyancy ring carries the body; feet have no ground.
+    pub fn swimming(self) -> bool {
+        self.swimming
     }
     pub fn vertical_speed_m_s(self) -> f64 {
         self.vertical_speed_m_s
@@ -241,15 +306,27 @@ impl GlobalMovement {
             return Err("invalid movement input");
         }
         let dt = dt_s.min(settings.max_dt_s);
+        let depth = settings
+            .swim
+            .and_then(|_| ground(terrain, support, settings, self.direction)?.1)
+            .map_or(0., |water| (water - self.foot_radius_m).max(0.));
+        // Nobody crouches with the head under water.
+        let crouch = input.crouch && !self.swimming && depth < settings.crouch_eye_m * 0.5;
         // Decide timestep bound before mutating state. Both radial and
         // horizontal movement are included, even on a large falling frame.
-        let speed = if input.crouch {
+        let dry_speed = if crouch {
             settings.crouch_speed_m_s
         } else if input.sprint {
             settings.sprint_speed_m_s
         } else {
             settings.walk_speed_m_s
         };
+        // Water slows feet gradually down to the paddling speed.
+        let speed = settings.swim.map_or(dry_speed, |s| {
+            let paddle = if input.sprint { s.sprint_speed_m_s } else { s.speed_m_s };
+            let wet = if self.swimming { 1. } else { (depth / s.float_depth_m).min(1.) };
+            dry_speed + (paddle - dry_speed) * wet
+        });
         let vertical_bound = (self.vertical_speed_m_s.abs().max(settings.jump_speed_m_s)
             + settings.gravity_m_s2 * dt)
             * dt;
@@ -269,8 +346,8 @@ impl GlobalMovement {
         self.pitch =
             (self.pitch + input.pitch_rad).clamp(-settings.max_pitch_rad, settings.max_pitch_rad);
         // Standing up into extra native geometry is not allowed.
-        if input.crouch || !obstacle(self.foot_body(), settings.stand_body_m) {
-            self.crouched = input.crouch;
+        if crouch || !obstacle(self.foot_body(), settings.stand_body_m) {
+            self.crouched = crouch;
         }
         let body = settings.body(self.crouched);
         let speed = if self.crouched {
@@ -294,10 +371,21 @@ impl GlobalMovement {
             support.blocked(point) || obstacle(point, body)
         };
         for i in 0..n {
-            let Some(current_support) = dry_support(terrain, support, self.direction) else {
+            let Some((current_support, water)) =
+                ground(terrain, support, settings, self.direction)
+            else {
                 result.blocked = true;
                 break;
             };
+            if let (true, Some(swim), Some(water)) = (self.grounded, settings.swim, water)
+                && water - current_support > swim.float_depth_m + FLOAT_OFF_M
+                && water - self.foot_radius_m > swim.float_depth_m - settings.step_height_m
+            {
+                self.grounded = false;
+                self.swimming = true;
+                self.vertical_speed_m_s = 0.;
+                result.entered_water = true;
+            }
             // Support can be reloaded by streaming, but cannot teleport the
             // player through a newly arrived wall or high floor.
             if self.grounded {
@@ -328,7 +416,7 @@ impl GlobalMovement {
                 let metres = speed * h * strength;
                 let (next, next_heading) =
                     advance(self.direction, self.heading, motion, metres / self.radius_m);
-                if let Some(target_support) = dry_support(terrain, support, next) {
+                if let Some((target_support, _)) = ground(terrain, support, settings, next) {
                     let rise = target_support - self.foot_radius_m;
                     let (target_foot, stays_grounded) =
                         if self.grounded && rise.abs() <= settings.step_height_m + EPS {
@@ -338,14 +426,27 @@ impl GlobalMovement {
                         };
                     let too_high = if self.grounded {
                         rise > settings.step_height_m + EPS
+                    } else if self.swimming {
+                        // A swimmer puts a foot on the rising bed.
+                        rise > settings.step_height_m + EPS
                     } else {
                         rise > EPS
                     };
+                    let (target_foot, stays_grounded) =
+                        if self.swimming && rise > 0. && !too_high {
+                            (target_support, true)
+                        } else {
+                            (target_foot, stays_grounded)
+                        };
                     if !too_high && !blocked(next * target_foot, &mut obstacle) {
                         self.direction = next;
                         self.heading = next_heading;
                         self.foot_radius_m = target_foot;
                         self.grounded = stays_grounded;
+                        if stays_grounded {
+                            self.swimming = false;
+                            self.vertical_speed_m_s = 0.;
+                        }
                         self.distance_m += metres;
                         result.advanced_m += metres;
                     } else {
@@ -356,14 +457,44 @@ impl GlobalMovement {
                 }
             }
             if !self.grounded {
-                let Some(floor) = dry_support(terrain, support, self.direction) else {
+                let Some((floor, water)) = ground(terrain, support, settings, self.direction)
+                else {
                     result.blocked = true;
                     break;
                 };
                 let old = self.foot_radius_m;
                 let v = self.vertical_speed_m_s;
-                let target = old + v * h - 0.5 * settings.gravity_m_s2 * h * h;
-                let next_v = v - settings.gravity_m_s2 * h;
+                let buoyant = settings
+                    .swim
+                    .zip(water)
+                    .filter(|(s, w)| *w - floor > s.float_depth_m && old < *w);
+                let (target, next_v) = if let Some((s, water)) = buoyant {
+                    // Partly immersed bodies only lose weight; below the
+                    // floating depth the ring pushes back up.
+                    let over = old - (water - s.float_depth_m);
+                    let lift = if over >= 0. {
+                        -settings.gravity_m_s2 * (over / s.float_depth_m).min(1.)
+                    } else {
+                        -s.buoyancy_s2 * over
+                    };
+                    let next_v = (v + lift * h) / (1. + s.damping_s * h);
+                    if over < settings.step_height_m && !self.swimming {
+                        self.swimming = true;
+                        self.crouched = false;
+                        result.entered_water = true;
+                    }
+                    if over.abs() < 1e-4 && next_v.abs() < 1e-3 {
+                        (water - s.float_depth_m, 0.)
+                    } else {
+                        (old + next_v * h, next_v)
+                    }
+                } else {
+                    self.swimming = false;
+                    (
+                        old + v * h - 0.5 * settings.gravity_m_s2 * h * h,
+                        v - settings.gravity_m_s2 * h,
+                    )
+                };
                 let landing = next_v <= 0. && target <= floor;
                 let new_r = if landing { floor } else { target };
                 if blocked(self.direction * new_r, &mut obstacle) {
@@ -376,6 +507,7 @@ impl GlobalMovement {
                     self.vertical_speed_m_s = if landing { 0. } else { next_v };
                     if landing {
                         self.grounded = true;
+                        self.swimming = false;
                         result.landed = true;
                     }
                 }
@@ -408,6 +540,7 @@ mod tests {
             max_substep_s: 0.025,
             max_substep_distance_m: 0.1,
             max_pitch_rad: 1.35,
+            swim: None,
         }
     }
     fn flat() -> ForestTerrain {
@@ -671,5 +804,128 @@ mod tests {
             p.foot_body().length() - q.foot_body().length(),
             rose - fall.foot_body().length()
         );
+    }
+
+    fn swim_settings() -> MovementSettings {
+        MovementSettings {
+            swim: Some(SwimMovement {
+                float_depth_m: 0.96,
+                speed_m_s: 1.3,
+                sprint_speed_m_s: 2.1,
+                buoyancy_s2: 36.,
+                damping_s: 6.,
+            }),
+            ..settings()
+        }
+    }
+    /// A real shore of the seeded planet: dry start, straight way into depth.
+    fn shore(t: &ForestTerrain) -> (DVec3, DVec3) {
+        let depth = |d: DVec3| {
+            let s = t.sample(d).unwrap();
+            s.water_surface_radius_m.map_or(0., |w| w - s.ground_radius_m)
+        };
+        for i in 0..40_000 {
+            let y = 1. - 2. * (i as f64 + 0.5) / 40_000.;
+            let a = i as f64 * 2.399_963_229_728_653;
+            let r = (1. - y * y).sqrt();
+            let start = DVec3::new(r * a.cos(), y, r * a.sin());
+            if t.sample(start).unwrap().water != WaterKind::Dry {
+                continue;
+            }
+            for k in 0..8 {
+                let side = tangent(start.any_orthonormal_vector(), start).unwrap();
+                let (sin, cos) = (k as f64 * std::f64::consts::FRAC_PI_4).sin_cos();
+                let heading = side * cos + start.cross(side) * sin;
+                let at = |m: f64| advance(start, heading, heading, m / t.radius_m()).0;
+                if depth(at(14.)) > 2. && depth(at(22.)) > 2. {
+                    return (start, heading);
+                }
+            }
+        }
+        panic!("no actual lake shore found");
+    }
+
+    #[test]
+    fn actual_shore_wade_float_and_walk_back_out() {
+        let t = ForestTerrain::new(42, 2000.).unwrap();
+        let support = WorldSupport::default();
+        let cfg = swim_settings();
+        let (start, heading) = shore(&t);
+        println!("SWIM_SHORE start={start:?} heading={heading:?}");
+        let walk = MovementInput { forward: 1., ..Default::default() };
+        // Without a ring profile the shore stays closed, as before.
+        let mut dry = GlobalMovement::new(&t, &support, start, heading, 0., &settings()).unwrap();
+        for _ in 0..200 {
+            dry.step(&t, &support, &settings(), walk, 0.05, |_, _| false).unwrap();
+        }
+        assert!(t.sample(dry.direction()).unwrap().water == WaterKind::Dry && !dry.swimming());
+
+        let mut p = GlobalMovement::new(&t, &support, start, heading, 0., &cfg).unwrap();
+        let (mut entered, mut waded, mut last) = (0, false, p.foot_body().length());
+        for _ in 0..500 {
+            let s = p.step(&t, &support, &cfg, walk, 0.02, |_, _| false).unwrap();
+            entered += usize::from(s.entered_water);
+            let sample = t.sample(p.direction()).unwrap();
+            waded |= p.grounded() && sample.water == WaterKind::Lake;
+            assert!(!s.blocked && (p.foot_body().length() - last).abs() < 0.10);
+            last = p.foot_body().length();
+            if p.distance_m() > 18. {
+                break;
+            }
+        }
+        let float = |p: GlobalMovement| {
+            t.sample(p.direction()).unwrap().water_surface_radius_m.unwrap()
+                - p.foot_body().length()
+        };
+        assert!(waded && entered == 1 && p.swimming() && !p.grounded(), "{entered}");
+        for _ in 0..200 {
+            p.step(&t, &support, &cfg, MovementInput::default(), 0.02, |_, _| false).unwrap();
+        }
+        assert!((float(p) - 0.96).abs() < 0.002, "{}", float(p));
+        // Paddling pace, crouch and jump without ground under the feet.
+        let far = p.distance_m();
+        for _ in 0..50 {
+            let s = p.step(&t, &support, &cfg, MovementInput { crouch: true, jump_pressed: true, ..walk }, 0.02, |_, _| false).unwrap();
+            assert!(!s.jumped && !p.crouched());
+        }
+        assert!((p.distance_m() - far - 1.3).abs() < 1e-6 && p.swimming());
+        // Turn round and leave on foot.
+        p.step(&t, &support, &cfg, MovementInput { yaw_rad: std::f64::consts::PI, ..Default::default() }, 0.02, |_, _| false).unwrap();
+        for _ in 0..2500 {
+            assert!(!p.step(&t, &support, &cfg, walk, 0.02, |_, _| false).unwrap().blocked);
+            if t.sample(p.direction()).unwrap().water == WaterKind::Dry {
+                break;
+            }
+        }
+        assert!(p.grounded() && !p.swimming());
+        assert_eq!(t.sample(p.direction()).unwrap().water, WaterKind::Dry);
+    }
+
+    #[test]
+    fn a_high_fall_is_caught_by_the_ring_independent_of_frame_rate() {
+        let t = ForestTerrain::new(42, 2000.).unwrap();
+        let support = WorldSupport::default();
+        let cfg = swim_settings();
+        let (start, heading) = shore(&t);
+        let deep = advance(start, heading, heading, 18. / t.radius_m());
+        let water = t.sample(deep.0).unwrap().water_surface_radius_m.unwrap();
+        let mut ends = vec![];
+        for dt in [0.2, 0.05, 1. / 60., 1. / 144.] {
+            let mut p = GlobalMovement::new(&t, &support, start, heading, 0., &cfg).unwrap();
+            (p.direction, p.heading) = deep;
+            p.foot_radius_m = water + 3.;
+            p.grounded = false;
+            let (mut entered, mut lowest) = (0, f64::MAX);
+            for _ in 0..(8. / dt) as usize {
+                let s = p.step(&t, &support, &cfg, MovementInput::default(), dt, |_, _| false).unwrap();
+                entered += usize::from(s.entered_water);
+                lowest = lowest.min(p.foot_body().length());
+            }
+            assert!(entered == 1 && p.swimming());
+            // The eyes stay above the surface even after a three metre fall.
+            assert!(water - lowest < cfg.stand_eye_m, "{dt}: {}", water - lowest);
+            ends.push(p.foot_body().length());
+        }
+        assert!(ends.iter().all(|r| (r - water + 0.96).abs() < 0.002), "{ends:?}");
     }
 }

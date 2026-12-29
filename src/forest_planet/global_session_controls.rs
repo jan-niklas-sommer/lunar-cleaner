@@ -517,6 +517,9 @@ impl GlobalSessionControls {
             input.local.shop_allowed=false;
             input.local.shop=None;
         }
+        if self.role!=SessionRole::Guest&&bridge.runtime().movement().swimming() {
+            input.local.heat_held=false;
+        }
         let mut trusted_guest = None;
         let mut routed_guest = None;
         let mut movement_sent = None;

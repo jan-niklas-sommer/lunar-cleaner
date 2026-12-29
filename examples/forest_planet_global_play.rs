@@ -80,6 +80,16 @@ mod global_world_time;
 mod global_story_adapter;
 #[path = "../src/forest_planet/global_story_settings.rs"]
 mod global_story_settings;
+#[path = "../src/forest_planet/global_swim_settings.rs"]
+mod global_swim_settings;
+#[path = "../src/forest_planet/global_swim_pose.rs"]
+mod global_swim_pose;
+#[path = "../src/forest_planet/global_swim_view.rs"]
+mod global_swim_view;
+#[path = "support/forest_swim_view.rs"]
+mod native_swim;
+#[path = "support/forest_swim_proof.rs"]
+mod native_swim_proof;
 #[path = "../src/forest_planet/preview_coop.rs"]
 mod preview_coop;
 #[path = "../src/forest_planet/preview_persistence.rs"]
@@ -433,7 +443,30 @@ fn movement_settings() -> MovementSettings {
         max_substep_s: 0.025,
         max_substep_distance_m: 0.10,
         max_pitch_rad: 1.35,
+        swim: Some({
+            let s = swim_profile();
+            global_movement::SwimMovement {
+                float_depth_m: s.schwimmtiefe_m,
+                speed_m_s: s.schwimmtempo_m_pro_s,
+                sprint_speed_m_s: s.sprint_schwimmtempo_m_pro_s,
+                buoyancy_s2: s.auftrieb_pro_s2,
+                damping_s: s.daempfung_pro_s,
+            }
+        }),
     }
+}
+/// One read of the actual asset root per process, shared by host, guest and
+/// figure. A faulty profile stops the start with its key instead of a default.
+fn swim_profile() -> global_swim_settings::SwimProfile {
+    static PROFILE: std::sync::OnceLock<global_swim_settings::SwimProfile> =
+        std::sync::OnceLock::new();
+    *PROFILE.get_or_init(|| {
+        let root = std::env::var_os("FOREST_ASSET_ROOT").map_or_else(
+            || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets"),
+            std::path::PathBuf::from,
+        );
+        global_swim_settings::SwimProfile::load(&root).unwrap_or_else(|e| panic!("Schwimmen: {e}"))
+    })
 }
 #[derive(Resource)]
 struct WorldView {
@@ -1036,7 +1069,10 @@ fn main() -> AppExit {
             }
         })
         .expect("home-connected road");
-    let start = step_dir(home.direction, tangent(endpoint, home.direction), 10.);
+    let mut start = step_dir(home.direction, tangent(endpoint, home.direction), 10.);
+    let swim_proof = native_swim_proof::requested();
+    let swim_shore = swim_proof.as_ref().map(|_| native_swim_proof::shore(&terrain, &layout));
+    if let Some((shore, _)) = swim_shore { start = shore; }
     let first = terrain.ground_position(start).unwrap();
     let frame = LocalFrame::from_radial(first, start).unwrap();
     let game_proof = std::env::var_os("FOREST_GLOBAL_GAMEPLAY_PROOF").map(PathBuf::from);
@@ -1064,7 +1100,7 @@ fn main() -> AppExit {
     assert!(visuals.is_none() || (proof.is_none() && game_proof.is_none()),
         "development visual profile must not alter historical proof routes");
     let mut initial_support = WorldSupport::default();
-    let mut initial_heading = tangent(home.direction, start);
+    let mut initial_heading = swim_shore.map_or_else(|| tangent(home.direction, start), |(_, heading)| heading);
     if complete {
         let base = preview_world_support::GlobalHomebase::place(&layout, &terrain, start)
             .expect("authored complete sandbox homebase placement");
@@ -1316,6 +1352,16 @@ fn main() -> AppExit {
     }
     if vehicles {
         fleet::Fleet::install(&mut app);
+    }
+    if native_decor {
+        // After every accepted own and partner pose of this frame.
+        app.init_resource::<native_swim::SwimScene>().add_systems(Update,native_swim::present
+            .after(native_session_dispatch).after(native_foot_dispatch).after(complete_avatar)
+            .before(GlobalStreamingRenderSet));
+    }
+    if let Some(out) = swim_proof {
+        assert!(native_decor && !complete && !vehicles && !fieldbook, "swim proof runs alone or with one session role");
+        native_swim_proof::install(&mut app, out, start);
     }
     if complete {
         // Fleet installs Lunex already. The actual field HUD uses that same UI
@@ -2897,7 +2943,9 @@ fn globe_tool_view(
             contact: ToolContact::Unavailable,
         }
     });
-    if complete.as_deref().is_some_and(|p| p.third_person || p.fleet_owns_input) {
+    if play.runtime.movement().swimming()
+        || complete.as_deref().is_some_and(|p| p.third_person || p.fleet_owns_input)
+    {
         input.driving = true;
         input.controls_enabled = false;
         input.held = false;

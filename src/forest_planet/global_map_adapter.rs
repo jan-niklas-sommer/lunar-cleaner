@@ -426,6 +426,7 @@ mod map_tests {
             max_substep_s: 0.025,
             max_substep_distance_m: 0.1,
             max_pitch_rad: 1.35,
+            swim: None,
         };
         let support = WorldSupport::default();
         let mut movement = GlobalMovement::new(

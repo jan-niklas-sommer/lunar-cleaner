@@ -8,6 +8,8 @@ pub mod strata;
 pub mod fleet_profiles;
 #[path = "forest_planet/global_story_settings.rs"]
 pub mod global_story_settings;
+#[path = "forest_planet/global_swim_settings.rs"]
+pub mod global_swim_settings;
 
 use crate::{game::home_base::HomeBaseSettings, planet::grid::PlanetGrid};
 use bevy::prelude::Resource;
@@ -294,6 +296,8 @@ impl Balancing {
             // native forest entry requires it, while old positional DTOs stay exact.
             #[serde(default)]
             waldgeschichte: Option<global_story_settings::StoryProfile>,
+            #[serde(default)]
+            schwimmen: Option<global_swim_settings::SwimProfile>,
             #[serde(flatten)]
             legacy: toml::Table,
         }
@@ -315,6 +319,9 @@ impl Balancing {
             settings.validate()?;
         }
         if let Some(settings) = &bundle.waldgeschichte {
+            settings.validate()?;
+        }
+        if let Some(settings) = &bundle.schwimmen {
             settings.validate()?;
         }
         Ok(campaign::CampaignBundle {
