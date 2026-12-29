@@ -53,6 +53,7 @@ const POSE_INTERVAL_S: f64 = 0.10;
 const MAX_POLL_BYTES: usize = 4 << 20;
 // Presentation/network throttle only; never drives simulation or world phase.
 const STORY_INTERVAL:Duration=Duration::from_secs(2);
+const INDUSTRY_VIEW_INTERVAL:Duration=Duration::from_millis(500);
 const ACTION_REPLY_SLOTS:usize=8;
 const ACTION_PROOF_SLOTS:usize=16;
 const CONFIGURED_REPLY_PROOFS:usize=64; // existing owner's bounded outstanding effects
@@ -291,6 +292,9 @@ struct Link {
     tools_tx:SyncSender<Outgoing>,tools_budget:Arc<Budget>,tools_inbound_rx:Mutex<Receiver<NetEvent>>,
     rx: Mutex<Receiver<NetEvent>>,
     story_inbound_rx:Mutex<Receiver<NetEvent>>,
+    industry_view_tx:SyncSender<Outgoing>,
+    industry_view_budget:Arc<Budget>,
+    industry_view_inbound_rx:Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -312,6 +316,9 @@ struct Worker {
     inbound: Arc<Budget>,
     story_inbound_tx:SyncSender<NetEvent>,
     story_inbound_budget:Arc<Budget>,
+    industry_view_rx:Receiver<Outgoing>,
+    industry_view_inbound_tx:SyncSender<NetEvent>,
+    industry_view_inbound_budget:Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
@@ -339,6 +346,8 @@ fn link_pair() -> (Link, Worker) {
     let (tools_inbound_tx,tools_inbound_rx)=mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
     let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
+    let (industry_view_tx,industry_view_rx)=mpsc::sync_channel(1);
+    let (industry_view_inbound_tx,industry_view_inbound_rx)=mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
     let running = Arc::new(AtomicBool::new(true));
@@ -355,6 +364,8 @@ fn link_pair() -> (Link, Worker) {
             tools_tx,tools_budget:Budget::new(),tools_inbound_rx:Mutex::new(tools_inbound_rx),
             rx: Mutex::new(from_worker),
             story_inbound_rx:Mutex::new(story_inbound_rx),
+            industry_view_tx,industry_view_budget:Budget::new(),
+            industry_view_inbound_rx:Mutex::new(industry_view_inbound_rx),
             outbound: Budget::new(),
             stop: stop.clone(),
             disconnect: disconnect.clone(),
@@ -370,6 +381,7 @@ fn link_pair() -> (Link, Worker) {
             tools_rx,tools_inbound_tx,tools_inbound_budget:Budget::new(),
             inbound: Budget::new(),
             story_inbound_tx,story_inbound_budget:Budget::new(),
+            industry_view_rx,industry_view_inbound_tx,industry_view_inbound_budget:Budget::new(),
             stop,
             disconnect,
             running,
@@ -435,6 +447,11 @@ impl Link {
         transport::remote_host_tools_frame_size_ok(&bytes)&&self.tools_budget.reserve(bytes).ok().is_some_and(|frame|
             self.tools_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
+    fn try_send_industry_view(&self,connection:u64,bytes:Vec<u8>)->bool{
+        transport::industry_view_frame_size_ok(&bytes)
+            &&self.industry_view_budget.reserve(bytes).ok().is_some_and(|frame|
+                self.industry_view_tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
     }
@@ -445,7 +462,8 @@ impl Link {
         if let Ok(event)=self.action_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.story_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.breath_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
-        self.tools_inbound_rx.lock().ok()?.try_recv().ok()
+        if let Ok(event)=self.tools_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
+        self.industry_view_inbound_rx.lock().ok()?.try_recv().ok()
     }
     fn alive(&self) -> bool {
         self.running.load(Ordering::Acquire)
@@ -480,6 +498,11 @@ impl Worker {
         transport::remote_host_tools_frame_size_ok(bytes)
             &&self.tools_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
                 self.tools_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
+    fn try_industry_view_event(&self,connection:u64,bytes:&[u8])->bool{
+        transport::industry_view_frame_size_ok(bytes)
+            &&self.industry_view_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+                self.industry_view_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
     }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
@@ -610,6 +633,13 @@ fn connection_loop(
                     if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional remote tools send: {e}");}
                 }
             }
+            // V14 never holds a paid or existing observation slot.
+            if let Ok(mut outgoing)=worker.industry_view_rx.try_recv(){
+                if outgoing.connection==connection{
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional industry view send: {e}");}
+                }
+            }
         }
         match ws.read() {
             Ok(Message::Binary(bytes)) => {
@@ -629,6 +659,10 @@ fn connection_loop(
                 }
                 if transport::is_remote_host_tools_frame(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_remote_tools_event(connection,&bytes);}
+                    continue;
+                }
+                if transport::is_industry_view_frame(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_industry_view_event(connection,&bytes);}
                     continue;
                 }
                 if bytes.len() > receive_limit {
@@ -1473,6 +1507,8 @@ pub struct PreviewCoopHost {
     remote_breath_pending:Option<(SessionBinding,RemoteHostBreath,Instant)>,
     remote_tools:HostRemoteTools,
     story_requested:bool,
+    industry_view_supported:bool,industry_view_requested:bool,
+    industry_view_claim:Option<SessionBinding>,industry_view_attempt:Option<Instant>,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
     last_pose_tick: u64,
@@ -1705,6 +1741,7 @@ impl PreviewCoopHost {
             world_time_enabled: false,
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
+            industry_view_supported:false,industry_view_requested:false,industry_view_claim:None,industry_view_attempt:None,
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             remote_tools:HostRemoteTools::default(),
@@ -1845,6 +1882,41 @@ impl PreviewCoopHost {
             }
         }
         self.assert_ledger(economy)
+    }
+    pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.industry_view_supported
+            ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
+            return Err("industry view requires inactive selected compact Extended Host".into());
+        }
+        self.industry_view_supported=true;Ok(())
+    }
+    fn reset_industry_view_binding(&mut self){
+        self.industry_view_requested=false;self.industry_view_claim=None;self.industry_view_attempt=None;
+    }
+    pub(crate) fn take_industry_view_request(&mut self)->Option<SessionBinding>{
+        if !self.industry_view_supported||!self.world_time_enabled||!self.industry_view_requested
+            ||self.industry_view_attempt.is_some_and(|t|t.elapsed()<INDUSTRY_VIEW_INTERVAL){return None;}
+        let(_,binding)=self.active?;
+        self.industry_view_requested=false;self.industry_view_claim=Some(binding);
+        self.industry_view_attempt=Some(Instant::now());Some(binding)
+    }
+    /// Only a current frame-tail consumer may answer the one taken demand.
+    /// Caller supplies actual encoded IndustryView from its closed owner and
+    /// first queues that exact actual confirmed V5 clock (force_latest).
+    pub(crate) fn send_industry_view(&mut self,binding:SessionBinding,body:Vec<u8>)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if !self.industry_view_supported||current!=binding||self.industry_view_claim!=Some(binding){
+            return Err("foreign or unclaimed industry view demand".into());
+        }
+        self.industry_view_claim=None;
+        let bytes=transport::encode_industry_view_payload(binding,body).map_err(error)?;
+        let(source,frame)=transport::industry_view_payload_frontier(binding,&bytes).map_err(error)?;
+        if self.sequence()!=source{return Err("industry view is not current Host Frost".into());}
+        if self.world_time_sent.is_none_or(|clock|clock.confirmed_frame!=frame){
+            self.industry_view_requested=true;return Ok(false);
+        }
+        let queued=self.link.try_send_industry_view(id,bytes);
+        if !queued{self.industry_view_requested=true;}Ok(queued)
     }
     pub(crate) fn install_story_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.story_supported{return Err("foreign or already active story support".into());}
@@ -2051,7 +2123,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -2477,7 +2549,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -2508,6 +2580,7 @@ impl PreviewCoopHost {
             if self.compact_authority().is_none(){return Err("unsolicited compact paid lane on historical authority".into());}
             self.assert_ledger(economy)?;
             let request=transport::decode_compact_resume_request(binding,bytes).map_err(error)?;
+            self.reset_industry_view_binding();
             self.send_compact_active(|binding,host|transport::encode_compact_resync_snapshot(binding,host,&request,transport::COMPACT_WIRE_FROST_LIMITS))?;
             return Ok(None);
         }
@@ -2536,6 +2609,13 @@ impl PreviewCoopHost {
         if transport::is_equipment_frame(bytes){return self.incoming_equipment(id,binding,bytes,economy,observe,router);}
         if transport::is_action_frame(bytes){
             return self.incoming_action(id,binding,bytes,economy,observe,router);
+        }
+        if transport::is_industry_view_frame(bytes){
+            if self.industry_view_supported&&self.world_time_enabled
+                &&transport::decode_industry_view_request(binding,bytes).is_ok(){
+                self.industry_view_requested=true;
+            }
+            return Ok(None); // no Guest industry command, purchase or receipt
         }
         if transport::is_any_story_host_frame(bytes){return Ok(None);}
         if transport::is_story_request(bytes){
@@ -3046,7 +3126,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -3064,7 +3144,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -3222,6 +3302,8 @@ pub struct PreviewCoopGuest {
     // on a later authenticated same-world rejoin.
     world_time_frontier: Option<WorldTimeSnapshot>,
     story_opted:bool,
+    industry_view_supported:bool,industry_view_opted:bool,
+    industry_view_request_at:Option<Instant>,industry_view_received:Option<transport::IndustryViewPacket>,
     story_request_at:Option<Instant>,
     story_received:Option<(SessionBinding,u64,Vec<u8>)>,
     confirmed_pose: Option<HostPoseSnapshot>,
@@ -3267,6 +3349,7 @@ impl PreviewCoopGuest {
             world_time_current: None,
             world_time_frontier: None,
             story_opted:false,story_request_at:None,story_received:None,
+            industry_view_supported:false,industry_view_opted:false,industry_view_request_at:None,industry_view_received:None,
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -3575,7 +3658,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -3592,7 +3675,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
         self.confirmed_pose = None;
         self.last_heat = None;self.reset_action_binding();
         self.recovering = false;
@@ -3649,6 +3732,41 @@ impl PreviewCoopGuest {
     }
     /// Explicit read-only coalesced request after actual Welcome and recovery.
     /// A new request is sent only on demand; no old enum/paid queue allocation.
+    pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()
+            ||self.industry_view_supported||self.compact_shape.is_none(){
+            return Err("industry view requires inactive selected compact Extended Guest".into());
+        }
+        self.industry_view_supported=true;Ok(())
+    }
+    fn reset_industry_view_binding(&mut self){
+        self.industry_view_opted=false;self.industry_view_request_at=None;self.industry_view_received=None;
+    }
+    pub(crate) fn industry_view_binding(&self)->Option<SessionBinding>{
+        (self.industry_view_supported&&!self.recovering&&self.replica.is_some()).then_some(self.binding).flatten()
+    }
+    pub(crate) fn request_industry_view(&mut self)->Result<bool,String>{
+        let Some(binding)=self.industry_view_binding()else{return Ok(false);};
+        if self.confirmed_world_time().is_none()
+            ||self.industry_view_request_at.is_some_and(|t|t.elapsed()<INDUSTRY_VIEW_INTERVAL){return Ok(false);}
+        let bytes=transport::encode_industry_view_request(binding).map_err(error)?;
+        if !self.link.try_send_industry_view(1,bytes){return Ok(false);}
+        self.industry_view_opted=true;self.industry_view_request_at=Some(Instant::now());Ok(true)
+    }
+    pub(crate) fn take_industry_view(&mut self)->Option<transport::IndustryViewPacket>{
+        let row=self.industry_view_received.as_ref()?;
+        if self.industry_view_binding()!=Some(row.binding())||self.sequence()!=Some(row.source()){
+            self.industry_view_received=None;return None;
+        }
+        let clock=self.confirmed_world_time()?;
+        // A bounded future candidate waits for the real V5 status, never
+        // advances or simulates its own clock.
+        if clock.confirmed_frame<row.frame(){return None;}
+        if clock.confirmed_frame-row.frame()>transport::INDUSTRY_VIEW_MAX_AGE_FRAMES{
+            self.industry_view_received=None;return None;
+        }
+        self.industry_view_received.take()
+    }
     pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
         let Some(binding)=self.binding else{return Ok(false);};
         if self.recovering||self.replica.is_none()||self.story_request_at.is_some_and(|t|t.elapsed()<STORY_INTERVAL){return Ok(false);}
@@ -3770,7 +3888,7 @@ impl PreviewCoopGuest {
             let replica=self.replica.as_ref().ok_or("no actual compact guest replica")?;
             self.link.send(1,transport::encode_compact_resume_request(binding,replica).map_err(error)?)?;
         }else{self.send(&GuestRequest::Resume { after_sequence })?;}
-        self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
+        self.recovering = true;self.reset_industry_view_binding();self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
         self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
         Ok(())
     }
@@ -3887,7 +4005,7 @@ impl PreviewCoopGuest {
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
             if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
-                ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes){return Ok(None);}
+                ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes)||transport::is_industry_view_frame(bytes){return Ok(None);}
             let binding=if let Some((radius,resolution))=self.compact_shape{
                 let bootstrap=transport::decode_compact_welcome(self.ticket.world,GUEST_PEER,
                     self.last_session,bytes,radius,resolution,transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
@@ -3920,7 +4038,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
@@ -3933,6 +4051,18 @@ impl PreviewCoopGuest {
         if transport::is_remote_host_tools_frame(bytes){return Ok(self.incoming_remote_host_tools(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
+        if transport::is_industry_view_frame(bytes){
+            if self.industry_view_opted&&self.industry_view_binding()==Some(binding){
+                if let Ok((source,frame))=transport::industry_view_payload_frontier(binding,bytes){
+                    if self.sequence()==Some(source)&&self.confirmed_world_time().is_some_and(|clock|
+                        clock.confirmed_frame.abs_diff(frame)<=transport::INDUSTRY_VIEW_MAX_AGE_FRAMES)
+                        &&self.industry_view_received.as_ref().is_none_or(|old|frame>=old.frame()){
+                        self.industry_view_received=transport::decode_industry_view_payload(binding,bytes).ok();
+                    }
+                }
+            }
+            return Ok(None);
+        }
         if transport::is_story_request(bytes){return Ok(None);}
         if transport::is_any_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
@@ -4124,11 +4254,12 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();
             self.reset_action_binding();
             events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }
         if self.recovering||events.iter().any(|e|matches!(e,GuestEvent::Recovered{..})){
+            self.reset_industry_view_binding();
             self.equipment.clear_configured();self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
             events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }
@@ -4229,6 +4360,30 @@ mod tests {
         let mut paid=action_for(1);paid.credited_m2=0.01;
         paid.remember_remote_accepted_direct(binding,EquipmentWireMode::DirectV9,decision_for(1));
         assert!(paid.remote_accepted_direct().is_none());
+    }
+    #[test]
+    fn industry_view_has_independent_single_optional_queue(){
+        let(link,worker)=super::link_pair();
+        let world=super::WorldIdentity{epoch:3,profile:7};
+        let binding=super::SessionBinding::new(world,super::GUEST_PEER,1).unwrap();
+        let request=super::transport::encode_industry_view_request(binding).unwrap();
+        assert!(link.try_send_industry_view(1,request.clone()));
+        assert!(!link.try_send_industry_view(1,request.clone()));
+        assert!(link.try_send_story(1,vec![4]));
+        assert!(link.send(1,vec![5]).is_ok());
+        assert_eq!(worker.rx.try_recv().unwrap().frame.bytes,vec![5]);
+        assert_eq!(worker.story_rx.try_recv().unwrap().frame.bytes,vec![4]);
+        assert_eq!(worker.industry_view_rx.try_recv().unwrap().frame.bytes,request);
+        assert!(worker.try_industry_view_event(1,&request));
+        assert!(!worker.try_industry_view_event(1,&request));
+        let mut oversized=request.clone();
+        oversized.resize(super::transport::MAX_INDUSTRY_VIEW_WIRE_BYTES+1,0);
+        assert!(!worker.try_industry_view_event(1,&oversized));
+        assert!(worker.event(super::NetEvent::Connected(2)).is_ok());
+        assert!(matches!(link.event(),Some(super::NetEvent::Connected(2))));
+        assert!(matches!(link.event(),Some(super::NetEvent::Packet(1,frame)) if frame.bytes==request));
+        assert!(!worker.stopped());
+        assert_eq!(link.disconnect.load(super::Ordering::Acquire),0);
     }
     #[test]
     fn story_slot_is_independent_and_bounded(){

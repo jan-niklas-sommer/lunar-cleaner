@@ -20,6 +20,9 @@ const FIELD_BYTES:usize=28;
 const BUILDING_BYTES:usize=52;
 const ROBOT_BYTES:usize=52;
 pub(crate) const MAX_INDUSTRY_VIEW_BYTES:usize=HEADER+MAX_BUILDINGS*(FIELD_BYTES+BUILDING_BYTES)+MAX_ROBOTS*ROBOT_BYTES+8;
+// Exact shared wire cap; the raw transport does not pull industry state into
+// historical path-only example consumers.
+const _: [();MAX_INDUSTRY_VIEW_BYTES]=[();crate::transport::MAX_INDUSTRY_VIEW_BODY_BYTES];
 const GROUND_TOLERANCE_M:f64=0.05; // bounded radial envelope only; native terrain proof is separate
 
 fn hash(domain:&[u8],bytes:&[u8])->u64{
@@ -97,6 +100,35 @@ impl IndustryView{
     pub(crate) fn fields(&self)->&[IndustryFieldRead]{&self.fields}
     pub(crate) fn buildings(&self)->&[IndustryBuildingRead]{&self.buildings}
     pub(crate) fn robots(&self)->&[IndustryRobotRead]{&self.robots}
+    /// Accept a raw V14 packet only with the actual current authenticated
+    /// network binding, Frost sequence and independently confirmed V5 clock.
+    /// The caller retains the last accepted typed view across rejoin only
+    /// to reject rollback; it must invalidate the visible binding on every
+    /// loss/recovery. No mutable industry or paid authority is returned.
+    pub(crate) fn accept_transport(
+        terms:&IndustryViewTerms,packet:&crate::transport::IndustryViewPacket,
+        binding:crate::transport::SessionBinding,source:u64,clock:crate::global_world_time::WorldTimeSnapshot,
+        previous:Option<&Self>,
+    )->Result<Self,String>{
+        clock.validate(binding.world.profile).map_err(str::to_string)?;
+        if binding.world!=terms.world||packet.binding()!=binding||packet.source()!=source
+            ||clock.confirmed_frame<packet.frame()
+            ||clock.confirmed_frame-packet.frame()>crate::transport::INDUSTRY_VIEW_MAX_AGE_FRAMES{
+            return Err("industry view lacks current authenticated Frost/WorldTime witness".into());
+        }
+        let next=Self::decode(terms,source,packet.frame(),packet.body())?;
+        if let Some(old)=previous{old.validate_successor(&next,terms)?;}
+        Ok(next)
+    }
+    /// Read-only panel data, carrying its actual as-of confirmed_frame.
+    /// Never authorize collision/placement from this optional snapshot.
+    pub(crate) fn readable_for(&self,observed:crate::transport::SessionBinding,
+        current:Option<crate::transport::SessionBinding>,source:Option<u64>,
+        clock:Option<crate::global_world_time::WorldTimeSnapshot>)->bool{
+        current==Some(observed)&&observed.world==self.world&&source==Some(self.source)
+            &&clock.is_some_and(|c|c.validate(self.world.profile).is_ok()&&c.confirmed_frame>=self.frame
+                &&c.confirmed_frame-self.frame<=crate::transport::INDUSTRY_VIEW_MAX_AGE_FRAMES)
+    }
     fn validate(&self,t:&IndustryViewTerms)->Result<(),String>{
         if self.world!=t.world||self.terms!=t.stamp||self.fields.len()>MAX_BUILDINGS
             ||self.buildings.len()>MAX_BUILDINGS||self.robots.len()>MAX_ROBOTS
@@ -349,6 +381,25 @@ mod tests{
         };
         let bytes=view.encode(&t).unwrap();
         let decoded=IndustryView::decode(&t,9,13,&bytes).unwrap();assert_eq!(view,decoded);
+        let binding=crate::transport::SessionBinding::new(world,2,1).unwrap();
+        let other=crate::transport::SessionBinding::new(world,2,2).unwrap();
+        let wire=crate::transport::encode_industry_view_payload(binding,bytes.clone()).unwrap();
+        let packet=crate::transport::decode_industry_view_payload(binding,&wire).unwrap();
+        let clock=crate::global_world_time::WorldTimeSnapshot{version:1,authority_profile:world.profile,
+            confirmed_frame:13,phase_tick:13,carry_bits:0};
+        assert_eq!(IndustryView::accept_transport(&t,&packet,binding,9,clock,None).unwrap(),view);
+        assert!(IndustryView::accept_transport(&t,&packet,other,9,clock,None).is_err());
+        assert!(IndustryView::accept_transport(&t,&packet,binding,8,clock,None).is_err());
+        let future=crate::global_world_time::WorldTimeSnapshot{confirmed_frame:12,phase_tick:12,..clock};
+        assert!(IndustryView::accept_transport(&t,&packet,binding,9,future,None).is_err());
+        let expired=crate::global_world_time::WorldTimeSnapshot{confirmed_frame:44,phase_tick:44,..clock};
+        assert!(IndustryView::accept_transport(&t,&packet,binding,9,expired,None).is_err());
+        assert!(view.readable_for(binding,Some(binding),Some(9),Some(clock)));
+        assert!(!view.readable_for(binding,Some(other),Some(9),Some(clock)));
+        assert!(!view.readable_for(binding,None,Some(9),Some(clock)));
+        assert!(!view.readable_for(binding,Some(binding),Some(10),Some(clock)));
+        assert!(!view.readable_for(binding,Some(binding),Some(9),Some(expired)));
+
         assert!(IndustryView::decode(&t,9,14,&bytes).is_err());
         assert!(IndustryView::decode(&t,8,13,&bytes).is_err());
         let mut bad=bytes.clone();bad[64..66].copy_from_slice(&u16::MAX.to_le_bytes());

@@ -1375,6 +1375,26 @@ impl GlobalCoopHost {
         self.network.commit_guest_equipment_frame(&mut self.economy,allowed)?;
         Ok(self.economy.persistence_terms().2.to_bits()!=before.to_bits()||owned(&self.economy)!=before_owned)
     }
+    /// V14 is an explicit matching-build opt-in for the actual compact
+    /// Extended world only. It never grants Guest industry or wallet access.
+    pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V14 requires actual compact Extended Host and canonical WorldTime".into());
+        }
+        self.network.install_industry_view_support(self.world.network)
+    }
+    pub(crate) fn take_industry_view_request(&mut self)->Option<SessionBinding>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return None;
+        }
+        self.network.take_industry_view_request()
+    }
+    pub(crate) fn send_industry_view(&mut self,binding:SessionBinding,body:Vec<u8>)->Result<bool,String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V14 requires actual selected compact Extended Host".into());
+        }
+        self.network.send_industry_view(binding,body)
+    }
     pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
         if self.world.extended.is_none()&&!self.world.compact_frost{return None;}
         self.network.take_story_request()
@@ -1933,6 +1953,25 @@ impl GlobalCoopGuest {
     pub(crate) fn request_equipment_action(&mut self,expected:GuestEquipment,hint:ActionHint)->Result<Option<u64>,String>{
         if self.guest_equipment_snapshot().is_none_or(|s|s.equipped!=expected)||self.guest_equipment_pending().is_some(){return Ok(None);}
         self.network.send_equipment_action(hint).map(Some)
+    }
+    pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V14 requires actual compact Extended Guest and canonical WorldTime".into());
+        }
+        self.network.install_industry_view_support(self.world.network)
+    }
+    pub(crate) fn industry_view_binding(&self)->Option<SessionBinding>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return None;
+        }
+        self.surface()?;self.network.industry_view_binding()
+    }
+    pub(crate) fn request_industry_view(&mut self)->Result<bool,String>{
+        if self.industry_view_binding().is_none(){return Ok(false);}
+        self.network.request_industry_view()
+    }
+    pub(crate) fn take_industry_view(&mut self)->Option<crate::transport::IndustryViewPacket>{
+        self.industry_view_binding()?;self.network.take_industry_view()
     }
     pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
         if self.world.extended.is_none()&&!self.world.compact_frost{return Err("story transport requires selected extended or compact world".into());}
