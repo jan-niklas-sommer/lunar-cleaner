@@ -1954,6 +1954,18 @@
       ],
       "note": "One existing E176 weather density and actual current High camera/sun, no new renderer or sky, optional actual candidate; install hook later",
       "updated": "2026-12-29T16:33:24+00:00"
+    },
+    {
+      "task": "E271-CANDIDATE-ASSET-CONTRACT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_candidate_assets.py",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact immutable current staged candidate required real assets/license closure, no production switch or build",
+      "updated": "2026-12-29T16:33:51+00:00"
     }
   ],
   "acks": [
@@ -2015,5 +2027,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:33:25+00:00"
+  "reported_at": "2026-12-29T16:33:51+00:00"
 }
