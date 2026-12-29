@@ -1925,20 +1925,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E256-E255-NATIVE-VISUAL-HOOKS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_object_wetness.rs",
-        "examples/support/forest_session_decor_fade.rs",
-        "docs/abnahme/E256-decor-dither.md",
-        "docs/abnahme/E255-station-cloth.md"
-      ],
-      "note": "One actual existing native lifecycle install/clear dither after wetness, and exact original cloth current wind call before resource scopes; no duplicate renderer or altered body contact",
-      "updated": "2026-12-29T18:03:58+00:00"
-    },
-    {
       "task": "E268-INDUSTRY-V15-OWNER",
       "slot": 6,
       "state": "working",
@@ -2002,6 +1988,20 @@
       ],
       "note": "Exact typed genuine current source/contact observation and same existing positive receiver proof, four existing lamp pool/core, no duplicate actor, no fabricated ToolSubmission/receipt; native hook later",
       "updated": "2026-12-29T18:06:40+00:00"
+    },
+    {
+      "task": "E264-ACTUAL-ORIGINAL-ROOF",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_weather_shelter.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E264-original-shelter.md"
+      ],
+      "note": "Exact currently visible original base/paid wing root and upward actual triangle proof, same bounded cache/actual canonical shared wind scope, partial coverage only, no false seal or primary collision change",
+      "updated": "2026-12-29T18:07:15+00:00"
     }
   ],
   "acks": [
@@ -2064,5 +2064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:06:40+00:00"
+  "reported_at": "2026-12-29T18:07:15+00:00"
 }
