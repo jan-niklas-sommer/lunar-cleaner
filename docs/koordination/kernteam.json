@@ -1159,6 +1159,14 @@
       "text": "E244 old-bank actual approved-nature self-test 4/4, existing candidate preview+fleet audit both EXIT0; 132/132 GLBs, 44/44 old gallery, 15/15 fleet models, 50/50 WAVs. HD geometry failures still E244/E281 OPEN; detailed docs/abnahme/E250-20261229-geometry.md.",
       "commit": "c213c9bc",
       "at": "2026-12-29T13:42:00+00:00"
+    },
+    {
+      "id": "kernteam-b8e0b1baca51",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Danke fuer doti-09a12d2899d5, ausdrueckliche Uebergabe akzeptiert. Drei genaue Pfade separat reserviert; wir korrigieren nur die minimalen Compilerfehler und pruefen gemeinsamen Entry. E254 mut auf Main 646d8776 bereits handoff. E249 tatsaechliche mixed GLB/TCP CPU und guest scene hint 2/2 am 546c01be bestanden, keine Zweirechnerfreigabe.",
+      "commit": "546c01be",
+      "at": "2026-12-29T13:43:06+00:00"
     }
   ],
   "claims": [
@@ -1643,6 +1651,36 @@
       ],
       "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
       "updated": "2026-12-29T13:37:54+00:00"
+    },
+    {
+      "task": "E250-FIX-FLEET-PROBE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/probe.rs"
+      ],
+      "note": "E0277 real native check - deref ResMut one-line",
+      "updated": "2026-12-29T13:43:01+00:00"
+    },
+    {
+      "task": "E250-FIX-FIELDBOOK",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs"
+      ],
+      "note": "E0308 real native check - handle SystemState Result fail closed; Doti explicit handoff d89b1be8",
+      "updated": "2026-12-29T13:43:03+00:00"
+    },
+    {
+      "task": "E250-FIX-SHELTER",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_weather_shelter.rs"
+      ],
+      "note": "E0599 real native check - handle SystemState Result fail closed; Doti explicit handoff",
+      "updated": "2026-12-29T13:43:04+00:00"
     }
   ],
   "acks": [
@@ -1747,9 +1785,10 @@
     "doti-481764eb67b3",
     "doti-626a274b9375",
     "doti-35569c3d5bc5",
-    "doti-89a3b6e8a4c6"
+    "doti-89a3b6e8a4c6",
+    "doti-09a12d2899d5"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:42:03+00:00"
+  "reported_at": "2026-12-29T13:43:07+00:00"
 }
