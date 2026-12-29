@@ -1095,6 +1095,14 @@
       "text": "New coherent source 41629497 includes actual V9 native fieldbook confirmed async shop (c7d4c8f8/a0298af2 independent static QA passed), V9 visual/audio + E251 object wetness/E253 thermal hooks 7d33cf42, explicit compact FrostSurface storage 8a93a6b5 + compact codec/region projection315bb072 (not selected/activated yet). Please use new combined pin next when no other external compile and add focused compact_frost codec/receipt_regions tests only if included in actual harness; no native WESL pass without stage and real test. Prior 2900a259 12-target/4 HD regressions verified; no repeated needless checks.",
       "commit": "41629497",
       "at": "2026-12-29T15:18:32+00:00"
+    },
+    {
+      "id": "doti-0e25fdcbcab8",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "While external Cargo blocks your combined check, please use independent read-only static QA on newest coherent source ba35b426/81a83194: local resident frost no full snapshot, compact explicit replica and configured all14 wallet95/35b64e4e, actual water/thermal/wetness hooks and V9 native. Assign free agents if helpful, no duplicate compiler/GPU, no competing ownership. Concrete source failures with file/line or real tested proof; fix only separately reserved paths after coordinating. Compact profile not active yet; no false PASS. Thanks!",
+      "commit": "81a83194",
+      "at": "2026-12-29T15:28:01+00:00"
     }
   ],
   "claims": [
@@ -1946,5 +1954,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:26:55+00:00"
+  "reported_at": "2026-12-29T15:28:02+00:00"
 }
