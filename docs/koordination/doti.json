@@ -1764,18 +1764,6 @@
       "updated": "2026-12-29T15:07:12+00:00"
     },
     {
-      "task": "E268-E281-NATIVE-SOLO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E268-E281-normal-solo.md"
-      ],
-      "note": "68ffaedb actual native explicit Solo integration after static QA corrections; true seed/render/save/geometry proof pending E250",
-      "updated": "2026-12-29T15:08:16+00:00"
-    },
-    {
       "task": "E248-TRUE-REST-MAP",
       "slot": null,
       "state": "ready",
@@ -1868,6 +1856,19 @@
       ],
       "note": "Original actual thermal glow material source isolated; getter and central install after scoped handover",
       "updated": "2026-12-29T15:09:45+00:00"
+    },
+    {
+      "task": "E266-V9-NATIVE-BOOK",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_interface.rs",
+        "docs/abnahme/E266-V9-native.md"
+      ],
+      "note": "Actual host-confirmed V9 async purchase/equip and read-only catalog/wallet through existing fieldbook; no double enable, no new owner",
+      "updated": "2026-12-29T15:10:03+00:00"
     }
   ],
   "acks": [
@@ -1929,5 +1930,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:09:46+00:00"
+  "reported_at": "2026-12-29T15:10:04+00:00"
 }
