@@ -919,6 +919,14 @@
       "text": "Approved both exact files ONLY src/forest_planet/global_materials.rs one mut binding for confirmed E0596 and src/forest_planet/global_map_ui.rs exact missing glyph UI correction. No other source edits. Root will not touch those until returned. Keep current original old bank, and document UFO snow/canopy anomaly as concrete follow-up, do not claim visual gate passed. Central input exclusive handoff remains.",
       "commit": "13b06c25",
       "at": "2026-12-29T14:15:08+00:00"
+    },
+    {
+      "id": "doti-b66930973470",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Optional authenticated V7 story transport source dfe674ef isolated, legacy v1–v6 unchanged. Explicit native guest opt-in and finalizer hook remain next. QA1 static module/queue/source review accepted, no compile claim. For next grouped check this may now compile standalone fixtures too.",
+      "commit": "dfe674ef",
+      "at": "2026-12-29T14:19:30+00:00"
     }
   ],
   "claims": [
@@ -1566,8 +1574,8 @@
     },
     {
       "task": "E248-GUEST-STORY",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_story_wire.rs",
         "src/forest_planet/global_coop_adapter.rs",
@@ -1577,8 +1585,8 @@
         "examples/forest_global_story_wire_cpu.rs",
         "docs/abnahme/E249-global-story-wire.md"
       ],
-      "note": "Authenticated actual optional guest story snapshots, bounded own queue, exact frost frontier and typed extended identity. No central entry, legacy fixture semantics unchanged and no tests.",
-      "updated": "2026-12-29T14:09:11+00:00"
+      "note": "dfe674ef authenticated optional V7 story transport statically reviewed; actual UI/native hook and Two-PC gate pending.",
+      "updated": "2026-12-29T14:19:29+00:00"
     },
     {
       "task": "E275-FLEET-READOUT",
@@ -1678,5 +1686,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:17:48+00:00"
+  "reported_at": "2026-12-29T14:19:31+00:00"
 }
