@@ -1967,18 +1967,6 @@
       "updated": "2026-12-29T19:37:26+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-WIRE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_hd_combined_topology_wire.rs",
-        "src/forest_planet/transport.rs",
-        "docs/abnahme/E249-hd-combined-topology.md"
-      ],
-      "note": "Exact isolated distinct bounded V17 static topology message challenge and real original Station/Fleet/Industry nested typed body; no dynamic proof or active grant until actual source, old wire unchanged",
-      "updated": "2026-12-29T19:39:29+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-DOMAIN",
       "slot": 3,
       "state": "working",
@@ -2015,6 +2003,21 @@
       ],
       "note": "Exact existing UI/build action exhaustive new generator kind source with actual selected profile and two-link quote not fabricated; coordinated atomic domain+native source batch, no old UI grant",
       "updated": "2026-12-29T19:40:11+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-AUTHORITY",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "docs/abnahme/E249-hd-combined-topology.md"
+      ],
+      "note": "Exact distinct real V17 per-binding bounded topology challenge and canonical paid stage/industry read, no V15 downgrade, no topology grant without actual visible/physical proof; no global_industry_view edits while gas Dev1 active",
+      "updated": "2026-12-29T19:42:11+00:00"
     }
   ],
   "acks": [
@@ -2079,5 +2082,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:40:11+00:00"
+  "reported_at": "2026-12-29T19:42:12+00:00"
 }
