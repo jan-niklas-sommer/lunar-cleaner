@@ -1929,31 +1929,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E265-NATIVE-LANGUAGE-HELPER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_language.rs",
-        "docs/abnahme/E265-native-language.md"
-      ],
-      "note": "a5dbe3ff explicit private selected language helper; actual central hook pending",
-      "updated": "2026-12-29T17:02:50+00:00"
-    },
-    {
-      "task": "E249-COMPACT-NETWORK-V12-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_story.rs",
-        "examples/support/forest_session_interface.rs",
-        "docs/abnahme/E249-compact-network.md"
-      ],
-      "note": "5dfeea2f explicit native compact Solo/Host/Guest and bounded Story/local map pointer, E250 proof pending",
-      "updated": "2026-12-29T17:05:59+00:00"
-    },
-    {
       "task": "E263-HOST-OBSERVE-GUEST-TOOLS",
       "slot": null,
       "state": "ready",
@@ -1968,8 +1943,8 @@
     },
     {
       "task": "E265-NATIVE-INDUSTRY-LANGUAGE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_industry.rs",
         "examples/support/forest_session_industry_runtime.rs",
@@ -1977,8 +1952,8 @@
         "examples/support/forest_session_gas_sites.rs",
         "docs/abnahme/E265-native-industry-language.md"
       ],
-      "note": "Existing actual selected ForestBookLanguage typed dynamic industry/research/station/scanner labels, raw diagnosis untouched and no game actions changed",
-      "updated": "2026-12-29T17:03:49+00:00"
+      "note": "Exact typed native dynamic labels from one selected resource; no auth/economy changes, native selection hook next",
+      "updated": "2026-12-29T17:08:12+00:00"
     },
     {
       "task": "E255-RELEASED-FOREST-AUDIO",
@@ -2028,6 +2003,20 @@
       ],
       "note": "Separate optional authenticated read-only v13 actual Host equipment/accepted direct/configured observer framing; no game effects, no old protocol changes",
       "updated": "2026-12-29T17:07:46+00:00"
+    },
+    {
+      "task": "E265-NATIVE-LANGUAGE-HOOK",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_story.rs",
+        "docs/abnahme/E265-native-language.md"
+      ],
+      "note": "Actual private selected local language helper/install and real typed menu Setting intent; HUD, map, catalogue and journal read same value, preserve V12 local map",
+      "updated": "2026-12-29T17:08:30+00:00"
     }
   ],
   "acks": [
@@ -2089,5 +2078,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:07:46+00:00"
+  "reported_at": "2026-12-29T17:08:31+00:00"
 }
