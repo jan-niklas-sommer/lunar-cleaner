@@ -1288,8 +1288,8 @@
     },
     {
       "task": "E251-WETNESS-MATERIAL",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_materials.rs",
         "src/forest_planet/global_wetness.rs",
@@ -1297,8 +1297,8 @@
         "assets/forest_preview/local_frost.wesl",
         "docs/abnahme/E251.md"
       ],
-      "note": "Disjoint material-only implementation in single checkout. Existing approved earth/snow render paths, confirmed thaw delta visual state, no gameplay/economy modification or GPU.",
-      "updated": "2026-12-29T11:56:47+00:00"
+      "note": "Source complete; static QA/review and native confirmed receipt integration pending, no builds.",
+      "updated": "2026-12-29T12:03:19+00:00"
     },
     {
       "task": "E254-WATER-PRESENTATION",
@@ -1325,6 +1325,17 @@
       ],
       "note": "Source-only automation/job and supply logic on canonical ForestSurfaceV1 state; reuse existing balancing and contracts, no second payout or old Voxel.",
       "updated": "2026-12-29T12:02:46+00:00"
+    },
+    {
+      "task": "E252-COZY-LIGHTING",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_lighting.rs",
+        "docs/abnahme/E252.md"
+      ],
+      "note": "One existing camera/profile, reuse existing sky/light, optional SSAO after compatible renderer; no new camera or test runs.",
+      "updated": "2026-12-29T12:03:20+00:00"
     }
   ],
   "acks": [
@@ -1362,5 +1373,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:02:47+00:00"
+  "reported_at": "2026-12-29T12:03:21+00:00"
 }
