@@ -22,8 +22,8 @@ use crate::{
         RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
         ExtendedReplicaCapture,HdNetworkActivationWitness,SessionRole,SessionStart,SessionTick},
-    global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
-        ConsumedServiceGrant,InstalledServiceGrant},
+    global_supply::{self,BuildKind,BuildLinks,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
+        ConsumedServiceGrant,InstalledServiceGrant,gas_generator::FrozenGasGeneratorTerms},
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
     global_movement::jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord,JetpackStep},
     layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::{ForestEconomy,ResearchHeatFactors},
@@ -173,7 +173,23 @@ impl PreparedStationProfile{
         let scene=self.profiles.normal_scene.take().ok_or("actual original normal scene missing")?;
         self.profiles.normal_scene=Some(scene.with_robot_tracks(start.asset_root,source)?);Ok(self)
     }
+    /// A separately selected original generator over the exact existing
+    /// compact V7 Solo normal Station/Industry/Storage/Jetpack/Tracks owner.
+    /// Merely having the asset, a legacy save or a V17 network profile never
+    /// enables this capability. Actual native import/publication is separate.
+    pub(crate) fn with_generator_selected(mut self,start:&SessionStart<'_>)->Result<Self,String>{
+        if start.sandbox||start.asset_root.canonicalize().map_err(|e|e.to_string())?!=self.root||start.profile.identity()!=&self.forest
+            ||!self.combined_station_industry_enabled()||self.profiles.jetpack.is_none()||!self.profiles.configured_heat
+            ||self.robot_track_profile().is_none()||self.profiles.generator_terms().is_some()
+            ||self.profiles.network_industry_topology_v15||self.profiles.network_hd_scene.is_some(){
+            return Err("generator requires explicit actual compact normal Station/Industry/Storage/Jetpack/Tracks Solo profile".into());
+        }
+        let terms=global_extended_checkpoint::load_verified_generator_terms(start.asset_root)?;
+        let industry=self.profiles.industry.take().ok_or("actual selected generator industry missing")?.with_generator_terms(terms)?;
+        self.profiles.industry=Some(industry);Ok(self)
+    }
     pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profiles.robot_track_profile()}
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.profiles.generator_terms()}
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
     pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("actual prepared station Fleet")}
     pub(crate) fn combined_station_industry_enabled(&self)->bool{self.profiles.industry.is_some()&&self.profiles.storage_power}
@@ -194,6 +210,11 @@ impl PreparedStationProfile{
         if let Some(selected)=self.profiles.jetpack{
             if FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?!=selected{
                 return Err("changed actual prepared original Jetpack terms".into());
+            }
+        }
+        if let Some(selected)=self.generator_terms(){
+            if global_extended_checkpoint::load_verified_generator_terms(start.asset_root)?.frozen_identity_bytes()?!=selected.frozen_identity_bytes()?{
+                return Err("changed actual prepared generator source/terms".into());
             }
         }Ok(())
     }
@@ -467,6 +488,7 @@ impl StationActivationProof{
         let frost=bridge.surface().ok_or("actual combined Frost missing")?;
         let combined=CombinedStationIndustryRead::new(guard.world,guard.source,guard.time.confirmed_frame,guard.stage,selection,industry,frost);
         if !witness.confirmed_robot_support_profile(&owner.forest,owner.robot_track_profile())
+            ||!witness.confirmed_generator_profile(&owner.forest,owner.generator_terms())
             ||!witness.confirmed_combined_station_industry(&combined)||!witness.confirmed_live_combined_station_industry(&combined){
             return Err("actual combined station/industry candidate and live publication proof unavailable".into());
         }
@@ -1048,6 +1070,7 @@ impl ExtendedSessionOwner {
         self.profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::tree_profile_tag)
     }
     pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profiles.robot_track_profile()}
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.profiles.generator_terms()}
 
     pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
         self.profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()))
@@ -1674,6 +1697,9 @@ impl ExtendedSessionOwner {
         if !scene.confirmed_robot_support_profile(&self.forest,self.robot_track_profile()){
             return Err("actual industry robot support binding unavailable or foreign".into());
         }
+        if !scene.confirmed_generator_profile(&self.forest,self.generator_terms()){
+            return Err("actual industry generator source binding unavailable or foreign".into());
+        }
         let industry=self.industry.as_mut().ok_or("industry capability unavailable")?;
         let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,
             receipts:self.stats.is_some().then_some(&mut self.receipts),admission:None};
@@ -2038,6 +2064,13 @@ pub(crate) trait NativeResearchAccess {
 pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>;
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool;
+    /// Borrow the actual current paid topology and exact canonical Frost,
+    /// including both resolved links for a selected generator. No default
+    /// legacy callback admits a generator or substitutes an empty topology.
+    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,
+        _rows:&BTreeMap<BuildingId,Building>,_frost:&FrostSurface)->bool{
+        links.legacy().is_some_and(|link|self.verified_build(ground,kind,link))
+    }
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool;
     fn verified_robot_ground_with_frost(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3,_frost:&FrostSurface)->bool{self.verified_robot_ground(id,kind,ground)}
 
@@ -2096,6 +2129,13 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
     fn verified_field(&self,id:GasFieldId,ground:DVec3)->bool{self.scene.confirmed_field(id,ground)}
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.scene.verified_build(ground,kind,link)}
     fn verified_restored_build(&self,b:&Building,link:Option<DVec3>)->bool{self.scene.confirmed_building(b,link)}
+    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>)->bool{
+        self.bridge.surface().is_some_and(|f|self.scene.verified_build_links(ground,kind,links,rows,f))
+    }
+    fn verified_restored_build_links(&self,b:&Building,links:BuildLinks,prior:&BTreeMap<BuildingId,Building>)->bool{
+        if let Some(link)=links.legacy(){return self.scene.confirmed_building(b,link);}
+        self.bridge.surface().is_some_and(|f|self.scene.confirmed_saved_building_links(b,links,prior,f))
+    }
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
         self.bridge.surface().is_some_and(|f|self.scene.verified_robot_ground_with_frost(id,kind,ground,f))
     }

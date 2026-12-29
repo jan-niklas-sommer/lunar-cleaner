@@ -571,10 +571,10 @@ impl GlobalSupply {
         &self, player_ground: DVec3, requested: DVec3, kind: BuildKind,
         verified_placement: impl FnOnce(DVec3, BuildKind, Option<DVec3>) -> bool,
     ) -> Result<BuildQuote, String> {
-        self.quote_links(player_ground,requested,kind,|p,k,l|l.legacy().is_some_and(|legacy|verified_placement(p,k,legacy)))
+        self.quote_links(player_ground,requested,kind,|p,k,l,_|l.legacy().is_some_and(|legacy|verified_placement(p,k,legacy)))
     }
     pub(crate) fn quote_links(&self,player_ground:DVec3,requested:DVec3,kind:BuildKind,
-        verified_placement:impl FnOnce(DVec3,BuildKind,BuildLinks)->bool)->Result<BuildQuote,String>{
+        verified_placement:impl FnOnce(DVec3,BuildKind,BuildLinks,&BTreeMap<BuildingId,Building>)->bool)->Result<BuildQuote,String>{
         if self.buildings.len() >= MAX_BUILDINGS
             || !valid_position(player_ground) || !valid_position(requested)
         {
@@ -641,7 +641,7 @@ impl GlobalSupply {
             || self.revealed.iter().any(|(field, p)| {
                 kind != (BuildKind::Gasanschluss { field: *field }) && close(*p)
             })
-            || !verified_placement(ground, kind, link)
+            || !verified_placement(ground, kind, link,&self.buildings)
         {
             return Err("unverified or obstructed supply placement".into());
         }
@@ -657,10 +657,10 @@ impl GlobalSupply {
         verified_placement: impl FnOnce(DVec3, BuildKind, Option<DVec3>) -> bool,
         debit_once: impl FnOnce(OrderId, f64) -> Result<(), String>,
     ) -> Result<BuildingId, String> {
-        self.confirm_purchase_links(quote,order,current_player_ground,|p,k,l|l.legacy().is_some_and(|legacy|verified_placement(p,k,legacy)),debit_once)
+        self.confirm_purchase_links(quote,order,current_player_ground,|p,k,l,_|l.legacy().is_some_and(|legacy|verified_placement(p,k,legacy)),debit_once)
     }
     pub(crate) fn confirm_purchase_links(&mut self,quote:BuildQuote,order:OrderId,current_player_ground:DVec3,
-        verified_placement:impl FnOnce(DVec3,BuildKind,BuildLinks)->bool,
+        verified_placement:impl FnOnce(DVec3,BuildKind,BuildLinks,&BTreeMap<BuildingId,Building>)->bool,
         debit_once:impl FnOnce(OrderId,f64)->Result<(),String>)->Result<BuildingId,String>{
         let idx = usize::from(order.player);
         if !Arc::ptr_eq(&quote.owner, &self.owner) || order.seq == 0 || idx >= self.orders.len() || self.orders[idx].is_some_and(|n| order.seq <= n)
@@ -994,11 +994,11 @@ impl GlobalSupply {
         mut verified_building: impl FnMut(&Building, Option<DVec3>) -> bool,
     ) -> Result<Self, String> {
         Self::restore_snapshot_links(snap,expected,radius_m,None,verified_field,
-            |b,l|l.legacy().is_some_and(|legacy|verified_building(b,legacy)))
+            |b,l,_|l.legacy().is_some_and(|legacy|verified_building(b,legacy)))
     }
     pub(crate) fn restore_snapshot_links(snap:SupplySnapshot,expected:&SupplySettings,radius_m:f64,
         generator:Option<(FrozenGasGeneratorTerms,GeneratorPowerSnapshot)>,mut verified_field:impl FnMut(GasFieldId,DVec3)->bool,
-        mut verified_building:impl FnMut(&Building,BuildLinks)->bool)->Result<Self,String>{
+        mut verified_building:impl FnMut(&Building,BuildLinks,&BTreeMap<BuildingId,Building>)->bool)->Result<Self,String>{
         if snap.settings != *expected || snap.radius_m.to_bits() != radius_m.to_bits()
             || snap.buildings.len() > MAX_BUILDINGS || snap.revealed.len() > MAX_BUILDINGS
             || snap.stored_kwh.len() > MAX_BUILDINGS
@@ -1079,7 +1079,7 @@ impl GlobalSupply {
                 || state.buildings.values().any(|old| Some(old.id) != connected
                     && surface_distance(old.ground,b.ground,radius_m)
                         .is_none_or(|d| d < expected.bauabstand_m))
-                || !verified_building(&b,link)
+                || !verified_building(&b,link,&state.buildings)
             {
                 return Err("invalid restored building ground/paid terms".into());
             }
@@ -1149,8 +1149,8 @@ mod generator_domain_source_regressions{
         supply.reveal_confirmed(GasFieldId(0),ground(0.)).unwrap();
         let mut debit_count=0;
         let mut buy=|s:&mut GlobalSupply,seq,kind,at|{
-            let q=s.quote_links(ground(0.),ground(at),kind,|_,k,l|matches!(k,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
-            s.confirm_purchase_links(q,OrderId{player:0,seq},ground(0.),|_,k,l|matches!(k,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..}),
+            let q=s.quote_links(ground(0.),ground(at),kind,|_,k,l,_|matches!(k,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
+            s.confirm_purchase_links(q,OrderId{player:0,seq},ground(0.),|_,k,l,_|matches!(k,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..}),
                 |_,_|{debit_count+=1;Ok(())}).unwrap()
         };
         let root=buy(&mut supply,1,BuildKind::Gasanschluss{field:GasFieldId(0)},0.);
@@ -1168,7 +1168,7 @@ mod generator_domain_source_regressions{
         let snapshot=supply.snapshot().unwrap();
         assert!(GlobalSupply::restore_snapshot(snapshot.clone(),&settings,2000.,|_,_|true,|_,_|true).is_err());
         let mut restored=GlobalSupply::restore_snapshot_links(snapshot,&settings,2000.,Some((terms,generator.clone())),|_,_|true,
-            |b,l|matches!(b.kind,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
+            |b,l,_|matches!(b.kind,BuildKind::GasGenerator{..})==matches!(l,BuildLinks::Generator{..})).unwrap();
         restored.restore_storage_power(storage).unwrap();assert_eq!(restored.stored_kwh(store),supply.stored_kwh(store));
         assert!(restored.tick(1,1.,0.,&[]).is_err());
         let next=restored.tick(2,1.,0.,&[]).unwrap();assert_ne!(next.generator_flow[0].generator,first.generator_flow[0].generator);

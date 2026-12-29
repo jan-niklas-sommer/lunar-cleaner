@@ -8,16 +8,16 @@ use crate::{
         GlobalCheckpoint, LoadedGlobalCheckpoint, MAX_FILE_BYTES},
     global_coop_adapter::{ExternalWalletDebit, ExtendedProfileIdentity},
     global_industry_state::{IndustryAuthority, IndustryDebitQuote, IndustryItem, IndustrySettings,
-        IndustryState, MAX_INDUSTRY_BYTES, PaidIndustryOrder},
+        IndustryState, MAX_INDUSTRY_BYTES, PaidIndustryOrder,GAS_GENERATOR_MODEL_PATH,GAS_GENERATOR_MODEL_BYTES,GAS_GENERATOR_MODEL_GIT_BLOB},
     global_object_frost::GlobalObjectMarks,
     global_progress_stats::{self, GlobalProgressStats, MAX_STATS_BYTES, ProgressAuthority},
     global_research::{self, AuthorityMode, DebitResult, FrozenResearchProfile, GlobalResearch,
         MAX_RESEARCH_BYTES, PaidRank, RankDebitQuote, ResearchAuthority, ResearchNode, ResearchTrack},
     global_save_adapter::{self, LoadedGlobal},
     global_story_adapter::GlobalStoryAdapter,
-    global_supply::{self,bounded_rows,StoragePowerSnapshot},
+    global_supply::{self,bounded_rows,StoragePowerSnapshot,BuildLinks,gas_generator::FrozenGasGeneratorTerms},
     global_world_time::WorldTimeSnapshot,
-    global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank,
+    global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,VerifiedPinnedAsset},
     preview_world_support::NormalHomebasePlan,
     preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::{ReplicaSnapshot, WorldIdentity},
@@ -25,7 +25,7 @@ use crate::{
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
 };
 use serde::{Deserialize, Deserializer, Serialize};
-use std::{collections::BTreeSet,path::Path,sync::Arc};
+use std::{collections::{BTreeMap,BTreeSet},path::Path,sync::Arc};
 #[path="../planet/daylight_core.rs"]
 mod industry_daylight;
 #[path="global_station.rs"]
@@ -940,11 +940,20 @@ pub struct ExtendedProfiles {
     // Independently selected original HD on-foot compact network only.
     pub(crate) network_hd_scene:Option<FrozenNormalSceneTerms>,
 }
+/// One explicit selected actual source check, shared by prepared native
+/// selection and detached identity validation. No fallback to old models.
+pub(crate) fn load_verified_generator_terms(root:&Path)->Result<FrozenGasGeneratorTerms,String>{
+    let source=VerifiedPinnedAsset::verify(root,GAS_GENERATOR_MODEL_PATH,GAS_GENERATOR_MODEL_BYTES,GAS_GENERATOR_MODEL_GIT_BLOB)?;
+    let terms=FrozenGasGeneratorTerms::load(root)?;
+    if !source.matches_root(root)||!source.unchanged(){return Err("actual selected generator source changed".into());}
+    Ok(terms)
+}
 impl ExtendedProfiles{
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.industry.as_ref().and_then(IndustrySettings::generator_terms)}
     /// Only the exact complete original combined network selection can
     /// take the new V17 domain. A partial overlap of old V15/V16 stays invalid.
     pub(crate) fn hd_combined_network_selected(&self)->bool{
-        self.network_industry_topology_v15&&self.normal_scene.is_none()
+        self.generator_terms().is_none()&&self.network_industry_topology_v15&&self.normal_scene.is_none()
             &&self.network_hd_scene.as_ref().is_some_and(|s|s.robot_track_profile().is_some())
             &&self.station.is_some()&&self.industry.is_some()&&self.industry_environment.is_some()
             &&self.fleet.is_some()&&self.research.is_some()&&self.jetpack.is_some()&&self.storage_power
@@ -984,6 +993,12 @@ impl FrozenBindings {
             return Err("storage power needs actual timed industry and fleet".into());
         }
         let combined_station=profiles.station.is_some()&&profiles.industry.is_some()&&profiles.storage_power;
+        if profiles.generator_terms().is_some()&&(!combined_station||profiles.normal_scene.is_none()
+            ||profiles.robot_track_profile().is_none()||profiles.fleet.is_none()||profiles.jetpack.is_none()||profiles.research.is_none()
+            ||!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
+            ||profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some()){
+            return Err("selected gas generator requires actual compact local normal Station/Industry/Storage/Jetpack/Tracks Solo profile".into());
+        }
         if !combined_network&&profiles.robot_track_profile().is_some()&&(!combined_station||profiles.fleet.is_none()||profiles.jetpack.is_none()
             ||profiles.research.is_none()||!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
             ||profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some()){
@@ -1043,6 +1058,7 @@ pub(crate) fn validated_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String> {
     if profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some(){return Err("selected mandatory V15 or HD scene requires explicit compact network identity".into());}
+    if profiles.generator_terms().is_some(){return Err("selected original gas generator requires explicit compact Solo storage identity".into());}
     if profiles.robot_track_profile().is_some(){return Err("selected original robot tracks require explicit compact Solo storage identity".into());}
     validated_extended_identity_terms(context,economy,profiles)
 }
@@ -1053,6 +1069,11 @@ fn validated_extended_identity_terms(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
     let binding=FrozenBindings::new(profiles)?;
+    if let Some(expected)=profiles.generator_terms(){
+        if load_verified_generator_terms(context.asset_root)?.frozen_identity_bytes()?!=expected.frozen_identity_bytes()?{
+            return Err("actual selected generator terms changed at profile/root validation".into());
+        }
+    }
     // Same exact frozen typed fleet selected into the profile digest; no
     // fallback tier table or mutable wallet/catalog/guest pose input. V6
     // base capacities remain exact until a real researched network proof.
@@ -1313,9 +1334,9 @@ fn capture_extended_sections(
         // Exact same pointer-bound live frost as the core wallet/checkpoint.
         // Each physical authored footprint/link and the full candidate set
         // must agree before the snapshot is encoded or published.
-        state.validate_checkpoint_geometry(
+        state.validate_checkpoint_geometry_links(
             |id,ground|witness.confirmed_saved_field(id,ground,frost),
-            |b,link|witness.confirmed_saved_building(b,link,frost),
+            |b,links,rows|witness.confirmed_saved_building_links(b,links,rows,frost),
             |id,kind,ground|witness.confirmed_robot(id,kind,ground),
             |rows|witness.confirmed_saved_topology(rows,frost),
         )?;
@@ -1600,12 +1621,13 @@ pub(crate) struct CombinedStationIndustryRead<'a>{
     pub(crate) robots:&'a std::collections::BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
     pub(crate) fields:&'a std::collections::BTreeMap<global_supply::GasFieldId,bevy::math::DVec3>,
     pub(crate) frost:&'a FrostSurface,
+    pub(crate) generator_terms:Option<FrozenGasGeneratorTerms>, // actual immutable selected industry terms, transient read only
 }
 impl<'a> CombinedStationIndustryRead<'a>{
     pub(crate) fn new(world:WorldIdentity,source_sequence:u64,confirmed_frame:u64,stage:StationStage,
         selection:&'a FrozenStationSelection,industry:&'a IndustryState,frost:&'a FrostSurface)->Self{
         Self{world,source_sequence,confirmed_frame,stage,selection,buildings:industry.supply().buildings(),
-            robots:industry.robots().robots(),fields:industry.supply().revealed_fields(),frost}
+            robots:industry.robots().robots(),fields:industry.supply().revealed_fields(),frost,generator_terms:industry.generator_terms()}
     }
 }
 /// Actual restore scene witnesses, not a synthetic "all clear" placement or
@@ -1619,6 +1641,13 @@ pub trait ExtendedSceneWitness {
     /// No legacy terrain-only witness proves that frost clearance.
     fn confirmed_saved_field(&self,_id:global_supply::GasFieldId,_ground:bevy::math::DVec3,_frost:&FrostSurface)->bool{false}
     fn confirmed_saved_building(&self,_b:&global_supply::Building,_link:Option<bevy::math::DVec3>,_frost:&FrostSurface)->bool{false}
+    /// Selected two-link proof receives actual owner paid rows: the already
+    /// validated prior rows at detached reconstruction, the full actual rows
+    /// on capture. Existing single-link witnesses never admit a generator.
+    fn confirmed_saved_building_links(&self,b:&global_supply::Building,links:BuildLinks,
+        _rows:&BTreeMap<global_supply::BuildingId,global_supply::Building>,frost:&FrostSurface)->bool{
+        links.legacy().is_some_and(|link|self.confirmed_saved_building(b,link,frost))
+    }
     /// Full sorted candidate geometry/link collision proof BEFORE inserting
     /// any saved row in the live scene. Fail closed without real geometry.
     fn confirmed_saved_topology(&self,buildings:&[global_supply::Building],_frost:&FrostSurface)->bool{buildings.is_empty()}
@@ -1630,6 +1659,9 @@ pub trait ExtendedSceneWitness {
     /// selected profile is never inferred from paths/asset ready alone; the
     /// default witness cannot admit it even with zero paid robot rows.
     fn confirmed_robot_support_profile(&self,_forest:&ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{expected.is_none()}
+    /// Actual selected original imported generator and exact frozen terms,
+    /// even before the first purchase. Default witness only supports absent.
+    fn confirmed_generator_profile(&self,_forest:&ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{expected.is_none()}
 
     /// A paid Workshop/Hangar requires real exact original model geometry,
     /// current neutral mechanical support/occupancy and the SAME detached
@@ -1678,6 +1710,10 @@ impl<W:ExtendedSceneWitness> IndustryAuthority for RestoreOwner<'_,W> {
     fn verified_build(&self,_:bevy::math::DVec3,_:global_supply::BuildKind,_:Option<bevy::math::DVec3>)->bool{false}
     fn verified_restored_build(&self,b:&global_supply::Building,link:Option<bevy::math::DVec3>)->bool{
         self.witness.confirmed_saved_building(b,link,self.frost)
+    }
+    fn verified_restored_build_links(&self,b:&global_supply::Building,links:BuildLinks,
+        prior:&BTreeMap<global_supply::BuildingId,global_supply::Building>)->bool{
+        self.witness.confirmed_saved_building_links(b,links,prior,self.frost)
     }
     fn verified_robot_ground(&self,id:Option<crate::global_automation::RobotId>,kind:crate::global_automation::RobotKind,ground:bevy::math::DVec3)->bool{
         id.is_some_and(|id|self.witness.confirmed_robot(id,kind,ground))
@@ -1737,6 +1773,10 @@ fn validate_robot_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProfil
     forest:&ForestWorldIdentity,witness:&impl ExtendedSceneWitness)->Result<(),String>{
     if !witness.confirmed_robot_support_profile(forest,profiles.robot_track_profile()){
         return Err("actual selected original robot support profile/import differs".into());
+    }
+    if profiles.generator_terms().is_some()&&mode!=AuthorityMode::NormalSolo
+        ||!witness.confirmed_generator_profile(forest,profiles.generator_terms()){
+        return Err("actual selected original gas generator profile/import differs or is not Solo".into());
     }
     if research.is_some_and(|r|r.rank(global_research::ResearchTrack::Robotics)>0)
         &&(mode!=AuthorityMode::NormalSolo||profiles.industry.is_none()||!witness.confirmed_robot_consumer(forest)){

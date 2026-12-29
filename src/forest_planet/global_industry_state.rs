@@ -99,10 +99,10 @@ pub trait IndustryAuthority {
     fn verified_restored_build(&self, building: &Building, link: Option<DVec3>) -> bool;
     // Legacy witness cannot silently drop a generator connection. The real
     // selected scene/outer owner implements both-link proof explicitly.
-    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks)->bool{
+    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,_rows:&BTreeMap<BuildingId,Building>)->bool{
         links.legacy().is_some_and(|link|self.verified_build(ground,kind,link))
     }
-    fn verified_restored_build_links(&self,building:&Building,links:BuildLinks)->bool{
+    fn verified_restored_build_links(&self,building:&Building,links:BuildLinks,_prior:&BTreeMap<BuildingId,Building>)->bool{
         links.legacy().is_some_and(|link|self.verified_restored_build(building,link))
     }
     fn verified_robot_ground(&self, id: Option<RobotId>, kind: RobotKind, ground: DVec3) -> bool;
@@ -219,6 +219,7 @@ impl IndustryState {
     pub fn frozen_identity_bytes(&self)->Result<Vec<u8>,String> { self.settings.frozen_identity_bytes() }
     pub fn supply(&self) -> &GlobalSupply { &self.supply }
     pub(crate) fn generator_enabled(&self)->bool{self.supply.generator_enabled()}
+    pub(crate) fn generator_terms(&self)->Option<FrozenGasGeneratorTerms>{self.settings.generator_terms()}
     pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{self.supply.enable_storage_power()}
     pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{self.supply.restore_storage_power(snap)}
     pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.supply.storage_power_evidence()}
@@ -248,7 +249,7 @@ impl IndustryState {
     ) -> Result<BuildQuote, String> {
         self.check_owner(owner)?;
         let actor = owner.actor_ground(player).ok_or("missing authenticated builder position")?;
-        self.supply.quote_links(actor,ground,kind,|p,k,l| owner.verified_build_links(p,k,l))
+        self.supply.quote_links(actor,ground,kind,|p,k,l,rows| owner.verified_build_links(p,k,l,rows))
     }
     pub fn buy_building<A: IndustryAuthority>(
         &mut self, owner: &mut A, quote: BuildQuote, order: OrderId,
@@ -265,7 +266,7 @@ impl IndustryState {
         let owner = RefCell::new(owner);
         let id = self.supply.confirm_purchase_links(
             quote,order,actor,
-            |p,k,l| owner.borrow().verified_build_links(p,k,l),
+            |p,k,l,rows| owner.borrow().verified_build_links(p,k,l,rows),
             |order,euros| owner.borrow_mut().debit_industry_once(IndustryDebitQuote(world,frozen,PaidIndustryOrder { order,item,euros })),
         )?;
         self.order_frontier[usize::from(order.player)] = Some(order.seq);
@@ -447,10 +448,10 @@ impl IndustryState {
         robot:impl FnMut(RobotId,RobotKind,DVec3)->bool,
         topology:impl FnOnce(&[Building])->bool,
     )->Result<(),String>{
-        self.validate_checkpoint_geometry_links(field,|b,l|l.legacy().is_some_and(|legacy|building(b,legacy)),robot,topology)
+        self.validate_checkpoint_geometry_links(field,|b,l,_|l.legacy().is_some_and(|legacy|building(b,legacy)),robot,topology)
     }
     pub(crate) fn validate_checkpoint_geometry_links(&self,
-        mut field:impl FnMut(GasFieldId,DVec3)->bool,mut building:impl FnMut(&Building,BuildLinks)->bool,
+        mut field:impl FnMut(GasFieldId,DVec3)->bool,mut building:impl FnMut(&Building,BuildLinks,&BTreeMap<BuildingId,Building>)->bool,
         mut robot:impl FnMut(RobotId,RobotKind,DVec3)->bool,topology:impl FnOnce(&[Building])->bool)->Result<(),String>{
         for (&id,&ground) in self.supply.revealed_fields(){
             if !field(id,ground){return Err("actual revealed field frost/scene checkpoint witness unavailable".into());}
@@ -458,7 +459,7 @@ impl IndustryState {
         let buildings=self.supply.buildings();
         for b in buildings.values(){
             let link=self.supply.resolved_build_links(b.kind)?;
-            if !building(b,link){return Err("actual building footprint/link frost or scene checkpoint witness unavailable".into());}
+            if !building(b,link,buildings){return Err("actual building footprint/link frost or scene checkpoint witness unavailable".into());}
         }
         for r in self.robots.robots().values(){
             if !robot(r.id,r.kind,r.ground){return Err("actual robot checkpoint pose witness unavailable".into());}
@@ -538,7 +539,7 @@ impl IndustryState {
         state.supply = GlobalSupply::restore_snapshot_links(
             snap.supply,&settings.supply,state.forest.radius_m,generator,
             |field,p| owner.verified_field(field,p),
-            |b,link| owner.verified_restored_build_links(b,link),
+            |b,link,prior| owner.verified_restored_build_links(b,link,prior),
         )?;
         state.robots = GlobalAutomation::restore_snapshot(
             snap.robots,&settings.robots,owner.frost(),

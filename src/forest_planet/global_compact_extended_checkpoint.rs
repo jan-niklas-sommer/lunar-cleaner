@@ -66,6 +66,7 @@ pub(crate) const COMPACT_EXTENDED_FROST_LIMITS:CompactFrostLimits=CompactFrostLi
 pub(crate) fn validated_compact_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
+    if profiles.generator_terms().is_some()&&profiles.robot_track_profile().is_none(){return Err("selected generator requires actual original compact Solo track profile".into());}
     if profiles.robot_track_profile().is_some(){
         // New selected original-track identity can only enter this explicit
         // compact Solo constructor, never dense or compact network. The
@@ -81,6 +82,7 @@ pub(crate) fn validated_compact_extended_identity(
 pub(crate) fn validated_compact_extended_network_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
+    if profiles.generator_terms().is_some(){return Err("selected original gas generator has no compact network identity".into());}
     if profiles.hd_combined_network_selected(){
         let hd=profiles.network_hd_scene.as_ref().ok_or("actual combined HD scene missing")?;
         let station=profiles.station.as_ref().ok_or("actual combined original station missing")?;
