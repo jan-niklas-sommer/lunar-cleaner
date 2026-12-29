@@ -1922,20 +1922,6 @@
       "updated": "2026-12-29T16:50:52+00:00"
     },
     {
-      "task": "E249-COMPACT-NETWORK-V12-OWNER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_compact_frost_wire.rs",
-        "src/forest_planet/transport.rs",
-        "docs/abnahme/E249-compact-network.md"
-      ],
-      "note": "d4875f6c real compact selected Host/Guest owned and recovery; bridge entry pending",
-      "updated": "2026-12-29T16:53:35+00:00"
-    },
-    {
       "task": "E255-NATIVE-TRACK-HOOK",
       "slot": null,
       "state": "ready",
@@ -1985,6 +1971,21 @@
       ],
       "note": "Explicit combined actual V6 selected and exact restored current roots; real native combined IndustryInput home and publication; no ticks until guard",
       "updated": "2026-12-29T16:53:32+00:00"
+    },
+    {
+      "task": "E249-COMPACT-NETWORK-V12-BRIDGE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "docs/abnahme/E249-compact-network.md"
+      ],
+      "note": "Actual selected compact Host/Guest bridge same authoritative save/control and bounded compact authenticated story; no native central selection yet",
+      "updated": "2026-12-29T16:53:49+00:00"
     }
   ],
   "acks": [
@@ -2046,5 +2047,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:53:35+00:00"
+  "reported_at": "2026-12-29T16:53:50+00:00"
 }
