@@ -1951,21 +1951,6 @@
       "updated": "2026-12-29T18:06:07+00:00"
     },
     {
-      "task": "E259-DRY-WEAR-ASSETS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/forest_fieldbook_assets.py",
-        "tools/forest_preview_assets.py",
-        "tools/forest_candidate_assets.py",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "docs/abnahme/E259-current-native-materials.md",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact original E154 shader pack closure and explicit fixed visual candidate with original WearMaterial shader, preserve newly selected Jetpack and prior package profiles, central hook later",
-      "updated": "2026-12-29T18:06:09+00:00"
-    },
-    {
       "task": "E277-GLOBAL-DOOR-STATE",
       "slot": 5,
       "state": "working",
@@ -2004,6 +1989,18 @@
       ],
       "note": "Exact already current accepted local configured/remote effect positive source/terminal actual radius proof with existing bounded cache and typed HeatObservation, one actor candidate, no extra light/draw/audio/receipt, native submit later",
       "updated": "2026-12-29T18:09:25+00:00"
+    },
+    {
+      "task": "E270-CABIN-AND-REMOTE-AMBIENCE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/fleet/audio.rs",
+        "docs/abnahme/E270-current-audio.md"
+      ],
+      "note": "Exact current verified seated weather ambience and authenticated current visible V6 remote original Fleet sound, same original sole SeatSource/GlobalVolume, no fake wallet/seat/shelter or sound overloading",
+      "updated": "2026-12-29T18:10:40+00:00"
     }
   ],
   "acks": [
@@ -2066,5 +2063,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:09:25+00:00"
+  "reported_at": "2026-12-29T18:10:40+00:00"
 }
