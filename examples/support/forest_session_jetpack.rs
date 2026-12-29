@@ -16,11 +16,29 @@ const BODY_POINTS:[Vec3;5]=[Vec3::ZERO,Vec3::new(0.29,-0.06,0.20),Vec3::new(0.29
 const PCM:[&str;3]=["audio/world/jetpack_ignite.wav","audio/world/jetpack_thrust.wav","audio/world/jetpack_cool.wav"];
 const MAX_NODES:usize=128;
 const MAX_WAV:u64=512*1024;
+/// Cheap explicit root preflight only. The selected candidate's independent
+/// immutable asset verifier supplies the actual byte/notice/URI proof.
+pub(super) fn validate_selected_root(root:&Path)->Result<(),String>{
+    for relative in [MODEL,"forest/claude/infrastructure/equipment/jetpack_lod1.glb",
+        "forest/claude/infrastructure/equipment/jetpack_lod2.glb","ui/catalog/jetpack.png",PCM[0],PCM[1],PCM[2]]{
+        let meta=std::fs::symlink_metadata(root.join(relative)).map_err(|_|format!("Selected V7 original payload missing: {relative}"))?;
+        if !meta.file_type().is_file()||meta.len()==0{return Err(format!("Selected V7 original payload is not a real nonempty file: {relative}"));}
+    }Ok(())
+}
 
 #[derive(Resource)]
 struct OriginalRoot(PathBuf);
 #[derive(Resource,Clone)]
 struct Originals{root:PathBuf,scene:WorldAssetRoot,cues:Option<[Handle<pcm::PcmClip>;3]>}
+/// A selected workbench admits real owned equipment only after its original
+/// mounted scene and all three PCM sources have actually loaded. Current
+/// original mesh hierarchy/visible pose still needs its separate live proof.
+pub(super) fn ready_for_purchase(world:&World,root:&Path)->bool{
+    let Some(bank)=world.get_resource::<Originals>()else{return false;};
+    bank.root.as_path()==root&&world.get_resource::<AssetServer>().is_some_and(|server|server.is_loaded_with_dependencies(bank.scene.0.id()))
+        &&bank.cues.as_ref().is_some_and(|cues|world.get_resource::<Assets<pcm::PcmClip>>().is_some_and(|clips|
+            cues.iter().all(|handle|clips.get(handle.id()).is_some())))
+}
 fn load_originals(mut commands:Commands,root:Res<OriginalRoot>,assets:Res<AssetServer>,mut clips:ResMut<Assets<pcm::PcmClip>>){
     let source=||->Result<[pcm::PcmClip;3],String>{
         let mut values=Vec::new();

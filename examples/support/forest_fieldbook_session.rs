@@ -231,7 +231,7 @@ impl NativeBookController {
         for (key,selected) in [("FOREST_BOOK_JETPACK_SOLO_SLOT",jetpack&&!compact_station),
             ("FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT",jetpack&&compact_station)]{
             if !selected&&std::env::var_os(key).is_some(){return Err(format!("{key} does not match the explicitly selected V7 Jetpack profile"));}}
-        if jetpack&&!root.join("ui/catalog/jetpack.png").is_file(){return Err("Selected V7 Jetpack requires its original catalogue illustration".into());}
+        if jetpack{native_jetpack::validate_selected_root(root)?;}
         if compact_station&&(!normal_station||compact_solo){return Err("Compact Station requires the separately selected original station Solo profile".into());}
         if compact_extended_network&&(!configured_heat||storage_power||normal_station||compact_station||combined_industry){
             return Err("Compact Extended selects actual configured tools and network-compatible terms, not Normal/Station/Storage".into());}
@@ -318,6 +318,7 @@ impl NativeBookController {
     pub(super) fn extended_enabled(&self)->bool {self.extended}
     pub(super) fn industry_enabled(&self)->bool {self.industry}
     pub(super) fn normal_station_enabled(&self)->bool{self.normal_station}
+    pub(super) fn jetpack_enabled(&self)->bool{self.jetpack}
     fn solo_only(&self)->bool{self.jetpack||self.hd_sandbox||self.compact_solo||self.storage_power||self.normal_plan.is_some()}
     fn selected_jetpack_slot(&self,slot:&OwnedSlot,role:SessionRole)->bool{
         self.jetpack&&role==SessionRole::Solo&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(false,self.compact_station))
@@ -788,6 +789,7 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     owner.station_wait=None;
     native_station_activation::clear(world);
     native_audio::end_session(world);
+    native_jetpack::clear(world);
     native_visuals::end_session(world);
     native_configured_fx::end_session(world);
     native_story::end_session(world);
@@ -1129,6 +1131,7 @@ pub(super) fn accept_jetpack_shop_result(world:&mut World,play:&mut NativeSessio
     let Some(identity)=in_flight else{return;};
     let result=(||->Result<(),String>{
         if !current_shop_scene||!play.bridge.jetpack_solo_selected()||play.fatal_visual||tick.session.authority_fault.is_some()
+            ||!native_jetpack::ready_for_purchase(world,&play.root)
             ||!world.get_resource::<FieldState>().is_some_and(|s|!s.is_hidden()&&s.page==Page::Shop)
             ||!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>(){
             return Err("Actual Jetpack shop scene no longer available".into());}
@@ -1278,6 +1281,7 @@ fn jetpack_shop_ready(world:&World,book:&NativeBookController,play:&NativeSessio
     // Current selected owner, actual published scene, no seat, no stale shop.
     let current=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     book.jetpack&&actual.jetpack_selected()&&actual.fault().is_none()&&play.bridge.jetpack_solo_selected()
+        &&native_jetpack::ready_for_purchase(world,&play.root)
         &&play.bridge.extended_world_identity()==Some(actual.world_identity())&&play.bridge.fault().is_none()&&!play.fatal_visual
         &&play.history_ready&&play.snow_ready&&current.is_some()&&current==play.object_stamp
         &&world.get_resource::<Pilot>().is_some_and(|p|play.object_scene_frame==Some(p.frame))

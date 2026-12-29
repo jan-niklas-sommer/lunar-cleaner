@@ -135,3 +135,35 @@ ordering across the existing finalizer, sync_snow, Transform/Visibility and
 NativeBookVisibilityReady. No central registration or test run here. Actual
 native build/visual mounted body, original PCM and no replay/overlap/seat/hide
 checks remain grouped E250; E267 remains open for all role/feature acceptance.
+
+
+## Selected native registration and E271 explicit V7 candidate (source only)
+
+The existing native Fieldbook now actually registers `native_jetpack::install`
+only when its own immutable local V7 selector is true, and calls its real
+`clear` at existing native owner teardown. The selected root must contain all
+seven exact nonempty original files; the workbench requires actual loaded
+original LOD0 scene and all three original PCM clips before offering or
+confirming the real purchase. The earlier helper's live loaded hierarchy and
+late actual scene-read gates still control rendering/audio. Historical non-V7
+Fieldbooks do not register or instantiate the new helper.
+
+Two separate explicit E271 package names are supported in the same existing
+builder/starter/offline verifier: `CombinedStationJetpackHd` (actual leaf V7)
+and `CompactCombinedStationJetpackHd` (actual Compact V7). Both select the
+actual existing combined Normal+HD+Station+Industry+Storage Solo, additionally
+only `FOREST_FIELDBOOK_JETPACK=1`, and the corresponding separate private slot
+key `FOREST_BOOK_JETPACK_SOLO_SLOT` / `FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT`.
+Their checkpoint extensions are the genuine existing leaf / compact-extended
+Solo formats; the internal typed owner is explicitly version 7, not a further
+extension or reinterpretation of V6. Both descriptor and package manifest
+contain the same explicit `{schema:7,local_only:true,slot_key:...}` capability,
+checked by the starter and offline verifier. Exact candidate IDs, existing
+private home paths and cleared child FOREST_ environment isolate all old
+profiles; no new default, old-save fallback, network/Host/Gast or upload.
+The seven real original payload source/runtime rows and four provenance notices
+are independently required by the V7 package verifier; cheap starter existence
+checks are not an actual immutable/native acceptance substitute. Existing
+optional visual flags, selected pinned HD bank and combined industry/Fleet
+asset closure remain intact. No package staging, build, launch, save or test
+was performed here; actual real native proof remains E250/E271.

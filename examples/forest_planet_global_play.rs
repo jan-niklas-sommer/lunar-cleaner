@@ -36,6 +36,8 @@ mod native_interface;
 mod native_audio;
 #[path = "support/forest_session_visuals.rs"]
 mod native_visuals;
+#[path = "support/forest_session_jetpack.rs"]
+mod native_jetpack;
 #[path = "support/forest_session_leaf_palette.rs"]
 mod native_leaf_palette;
 #[path = "support/forest_session_configured_fx.rs"]
@@ -1532,6 +1534,8 @@ fn main() -> AppExit {
     }
     let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
     let native_visual_root=fieldbook.then(||PathBuf::from(&root));
+    let native_jetpack_root=app.world().get_resource::<native_book::NativeBookController>()
+        .filter(|book|book.jetpack_enabled()).map(|_|PathBuf::from(&root));
     let native_fleet_root=app.world().get_resource::<native_book::NativeBookController>()
         .filter(|book|book.extended_enabled()).map(|_|PathBuf::from(&root));
     let visual_seed=terrain.seed();
@@ -1662,6 +1666,7 @@ fn main() -> AppExit {
     }
     if session_role.is_some()||fieldbook {native_story::install(&mut app);}
     if fieldbook { native_book::install(&mut app); }
+    if let Some(root)=native_jetpack_root{native_jetpack::install(&mut app,root);}
     if let Some(root)=native_fleet_root {
         native_fleet::install(&mut app,&root,start,initial_heading).expect("actual unified fleet presentation/catalog");
         let book=app.world().resource::<native_book::NativeBookController>();

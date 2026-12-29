@@ -151,3 +151,46 @@ Die initiale reale Grafikqualität bleibt **Balanced**. Die vorhandene tatsächl
 Alle fünf vorhandenen expliziten Kandidaten erhalten im bereits gemeinsamen `--fieldbook`-Assetvertrag genau **eine weitere externe Datei**: `assets/shaders/e154_wear_surface.wesl` → `shaders/e154_wear_surface.wesl` (Original-Git-Blob `6f1c3411e0ff6ccedb506dbfa8f23e65c6e9ff63`, 7394 Bytes). Das alte E154-Wear-Mip-Paket `assets/materials/trims/wear/wear-mask-mips.rgba8` (Original-Git-Blob `fc51e5937c13ec977613196b08e2bac025b4480b`, 1.398.100 Bytes) ist tatsächlicher `include_bytes!`-Quellbestandteil des neuen nativen Materialadapters; **keine zweite Runtime-Kopie**. Originalbeschreibung: [E154-Wear](../../assets/materials/trims/wear/README.md), Git-Blob `c6dd7a47fe507050dc57baac77d7ed74328eeac1`. Der Staging-Einstieg und der unabhängige Kandidatenprüfer verifizieren beide konkreten regulären Original-Git-Blob- und Bytepins direkt am ausgewählten Quellcommit, der normale Assetvertrag prüft die tatsächliche kopierte externe Shaderdatei wie bisher. Der Prüfbericht weist die zwei Source-Pins getrennt als `runtime_payload` wahr/falsch aus; `dry_wear_executable_embedding_verified` bleibt ausdrücklich `false`. Compiler-/Bild-/Masken-Upload-Beweise werden nicht vorgetäuscht. Historische nicht-Fieldbook-Selektionsregeln, zuvor gepinnte Pakete/Starthilfen, aktuelle Jetpack-/Industry-/Fleet-/HD-/Netz- und Speicherprofile bleiben unverändert.
 
 Der externe Shader ist damit in der neuen Quellversion der Kandidatenpakete vollständig eingeplant. Der neue Starter führt ihn bei `-VisualEffectsCandidate` in der exakten Inputprüfung; noch **kein** `FOREST_DRY_WEAR_CANDIDATE` in der tatsächlichen Flagliste, solange NativeVisualInstall nicht registriert ist. Nach dem separaten tatsächlichen Anschluss ist dieser elfte, explizite visuelle Kandidat nur für vorhandenes High vorgesehen, mit originalen Fallbacks bei Low/Balanced. Kein zusätzliches Modellarchiv, kein neuer Renderer/Gameplayowner, kein veränderter Standardpfad. **Kein Paket erstellt, verifiziert, gestartet oder kompiliert**, keine CPU-/GPU-Tests ausgeführt.
+
+
+### Expliziter lokaler Jetpack-V7-Waldplanet (E267/E271, Quellstand)
+
+Zwei zusaetzliche explizite Kandidatennamen, **`CombinedStationJetpackHd`** und
+**`CompactCombinedStationJetpackHd`**, waehlen den vorhandenen echten
+Normal+HD+Station+Industry+Storage-Solo-Owner plus genau die echte gekaufte
+V7-Jetpack-Faehigkeit. Die bestehende Builder/Starter/Verifier-Kette fordert
+den expliziten Namen, unveraenderten vollen Quellcommit und vorhandenen
+Targetcache. Kein neuer Standard, kein alternativer Renderer, keine
+implizite Netzwerk- oder Altspielstand-Migration. Der alte V5/V6-/Compact
+Extended Network- und optionale Grafikpfad bleibt unveraendert. Der native
+bestehende Feldbuch-Owner installiert die echte originale Jetpack-Praesentation
+nur im expliziten V7-Profil.
+
+* `CombinedStationJetpackHd`: eigener privater Slot
+  `FOREST_BOOK_JETPACK_SOLO_SLOT`, `.forest-globe-checkpoint` (V7).
+* `CompactCombinedStationJetpackHd`: eigener privater Slot
+  `FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT`,
+  `.forest-globe-compact-extended-checkpoint` (V7).
+
+Starter und Offline-Pruefer verlangen die gleiche genaue V7-Deskriptor- und
+Manifestfaehigkeit `{schema:7,local_only:true,slot_key:...}`. Die bereits
+vorhandene unveraenderliche Paket-ID trennt die privaten Slot-Pfade von jedem
+alten Paket; alle geerbten `FOREST_*`-Variablen werden nur im Kindprozess
+entfernt. Nur fuer diese zwei Profile kommt `FOREST_FIELDBOOK_JETPACK=1` hinzu.
+Kein Host-/Guest-/Trusted-LAN-Schalter bei diesem lokalen Profil; der vorhandene
+`-VisualEffectsCandidate` bleibt unabhaengig optional.
+
+Der gemeinsame Fieldbook-Assetvertrag und eigene V7-Paketpruefung verlangen
+die sieben echten Originalpayloads: das Katalogbild, die drei originalen
+Jetpack-PCM-WAVs und die drei vorhandenen originalen Cozy-GLB-LODs. Die
+jeweiligen Git-Quelle/Runtime-Pfade, tatsaechlichen Bytes und SHA-256 sowie die
+Originalquellenhinweise (`assets/ui/catalog/QUELLE.md`,
+`assets/models/jetpack/README.md`, `assets/audio/world/CREDITS.md`,
+`art/claude-cozy/infrastructure/README.md`) werden durch die vorhandene exakte
+unabhaengige Asset-/Notice-Verifikation geprueft. Der Starter waehlt nur diese
+echten Dateien und prueft vorhanden/nicht leer/kein Reparse; die native
+Werkbank prueft tatsaechlich geladene LOD0- und PCM-Quellen vor dem Kauf.
+Kein doppeltes GLB oder zweites Overlay, keine Rechte- oder native
+Abnahmebehauptung. **Kein Build/Paket/Lauf/Test/Upload** hier durchgefuehrt;
+die spaetere gebuendelte echte Spielstand-/Continue-/Kauf-/Schub-/Audio-/Bild-
+und Performance-Abnahme bleibt E250/E271.

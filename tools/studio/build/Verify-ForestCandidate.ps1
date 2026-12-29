@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -63,8 +63,9 @@ if($all['eisplanet.exe'].sha256 -cne $m.executable_sha256 -or $all['runtime-asse
     throw 'Compiler executable / actual runtime manifest digest witness differs.'
 }
 $d=Read-Json 'candidate-profile.json' 65536
-$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd')
-$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd')
+$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
+$jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
 $network=$candidateKind -ceq 'CompactExtendedNetwork'
 $extension=if($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 if($d.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $d.source_commit -cne $commit -or $d.package_id -cne $id -or
@@ -81,6 +82,13 @@ if($network){
     if($manifestCap.host_checkpoint_extension -cne $cap.host_checkpoint_extension -or $manifestCap.guest_equipment -cne $cap.guest_equipment){
         throw 'Candidate network role/offer descriptor differs.'}
 }
+if($jetpack){
+    $slotKey=if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+    if(!$d.ContainsKey('jetpack') -or !$m.ContainsKey('jetpack') -or $null -eq $d.jetpack -or $null -eq $m.jetpack){throw 'Missing exact selected V7 Jetpack descriptor.'}
+    foreach($v in @($d.jetpack,$m.jetpack)){
+        if(($v.schema -isnot [int] -and $v.schema -isnot [long]) -or $v.schema -ne 7 -or $v.local_only -isnot [bool] -or !$v.local_only -or
+            $v.slot_key -cne $slotKey){throw 'Explicit V7 Jetpack schema/private local slot differs.'}}
+}elseif($d.ContainsKey('jetpack') -or $m.ContainsKey('jetpack')){throw 'V7 Jetpack descriptor requires its exact selected profile.'}
 $a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
 $r=Read-Json 'asset-contract-report.json' (16MB)
 $c=$r.explicit_release_asset_contract
@@ -134,6 +142,22 @@ if($combined -or $network){
         if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Combined Station original runtime differs: $relative"}
     }
 }
+if($jetpack){
+    # Actual source/runtime pairs in the selected commit, not a visual or
+    # playable proof and not an additional duplicate art archive.
+    $packPaths=@('ui/catalog/jetpack.png','audio/world/jetpack_ignite.wav','audio/world/jetpack_thrust.wav','audio/world/jetpack_cool.wav',
+        'forest/claude/infrastructure/equipment/jetpack_lod0.glb','forest/claude/infrastructure/equipment/jetpack_lod1.glb','forest/claude/infrastructure/equipment/jetpack_lod2.glb')
+    if($r.jetpack_original_payloads -ne $packPaths.Count){throw 'Selected V7 original Jetpack source report differs.'}
+    foreach($path in $packPaths){
+        $source=if($path.StartsWith('forest/claude/')){'art/claude-cozy/'+$path.Substring('forest/claude/'.Length)}else{'assets/'+$path}
+        $relative='runtime-assets/'+$path
+        if(!$a.files.ContainsKey($source)){throw "Missing exact original V7 Jetpack source: $source"}
+        $file=$a.files[$source]
+        if($file.path -cne $path -or $file.bytes -lt 1 -or $file.git_blob -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$'){throw "Invalid V7 Jetpack source row: $source"}
+        Require-File $relative
+        if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $file.bytes){throw "Original V7 Jetpack runtime differs: $relative"}
+    }
+}
 # Check the actual original pin inventory, independently require the exact
 # model paths, and compare the stored source rows to their packaged bytes.
 if($network){
@@ -176,6 +200,10 @@ foreach($row in $noticeRows){
     if(!$noticeNames.Add($relative)){throw 'Duplicate original asset notice destination.'}
     Require-File $relative
     if($all[$relative].sha256 -cne $row.sha256 -or $all[$relative].bytes -ne $row.bytes){throw "Packaged original asset notice bytes differ: $relative"}
+}
+if($jetpack){
+    foreach($notice in @('assets/ui/catalog/QUELLE.md','assets/models/jetpack/README.md','assets/audio/world/CREDITS.md','art/claude-cozy/infrastructure/README.md')){
+        if(!$noticeNames.Contains('LICENSES/asset-sources/'+$commit+'/'+$notice)){throw "Missing original V7 Jetpack provenance: $notice"}}
 }
 # Reuse the E171 generated dependency index and verify every declared local
 # original/fallback notice file. No claim of commercial license clearance.

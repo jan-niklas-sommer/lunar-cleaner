@@ -35,8 +35,8 @@ try {
     $network=$selected -ceq 'CompactExtendedNetwork'
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
        $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $manifest.commit -cne $commit -or
-       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork') -or $manifest.candidate_profile -cne $selected -or
-       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork)-[a-f0-9]{12}$' -or
+       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or $manifest.candidate_profile -cne $selected -or
+       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
        !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$selected+'-'),[StringComparison]::Ordinal) -or
        $manifest.package_id -cne $id -or $descriptor.release_approved -ne $false -or $manifest.release_approved -ne $false -or
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
@@ -69,15 +69,24 @@ try {
     }elseif($PSBoundParameters.ContainsKey('NetworkScope') -or $PSBoundParameters.ContainsKey('HostIPv4') -or $PSBoundParameters.ContainsKey('ContinueRole')){
         throw 'Network arguments require the explicit CompactExtendedNetwork candidate.'
     }
-    $compact=$selected -cin @('CompactStationHd','CompactCombinedStationHd')
-    $combined=$selected -cin @('CombinedStationHd','CompactCombinedStationHd')
+    $compact=$selected -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
+    $jetpack=$selected -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+    $combined=$selected -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
     $extension=if($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
     # The combined owner has a separate exact schema/profile and slot binding.
     # Do not resolve an earlier V5 key even when the file extension is shared.
-    $slotKey=if($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
+    $slotKey=if($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
         if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
     }elseif($compact){'FOREST_BOOK_COMPACT_STATION_SOLO_SLOT'}else{'FOREST_BOOK_NORMAL_STATION_SOLO_SLOT'}
     if($descriptor.checkpoint_extension -cne $extension){throw 'Candidate save extension/profile mismatch.'}
+    $dJetpack=@($descriptor.PSObject.Properties.Name) -ccontains 'jetpack'
+    $mJetpack=@($manifest.PSObject.Properties.Name) -ccontains 'jetpack'
+    if($jetpack){
+        if(!$dJetpack -or !$mJetpack -or $null -eq $descriptor.jetpack -or $null -eq $manifest.jetpack){throw 'Explicit V7 Jetpack capability descriptor missing.'}
+        foreach($v in @($descriptor.jetpack,$manifest.jetpack)){
+            if(($v.schema -isnot [int] -and $v.schema -isnot [long]) -or $v.schema -ne 7 -or $v.local_only -isnot [bool] -or !$v.local_only -or
+                $v.slot_key -cne $slotKey){throw 'Explicit V7 Jetpack schema/private local slot differs.'}}
+    }elseif($dJetpack -or $mJetpack){throw 'V7 Jetpack capability requires its exact selected profile.'}
     $row=@($manifest.files|Where-Object {$_.path -ceq 'candidate-profile.json'})
     if($row.Count -ne 1 -or $row[0].bytes -ne (Get-Item -LiteralPath $profilePath).Length -or
        $row[0].sha256 -cne (Get-FileHash -LiteralPath $profilePath -Algorithm SHA256).Hash.ToLowerInvariant()){
@@ -87,6 +96,13 @@ try {
     foreach($p in @($exe,(Join-Path $assets 'forest/asset-manifest.json'))){
         No-Reparse $p
         if(!(Test-Path -LiteralPath $p -PathType Leaf)){throw "Candidate file missing: $p"}
+    }
+    if($jetpack){
+        foreach($relative in @('ui/catalog/jetpack.png','audio/world/jetpack_ignite.wav','audio/world/jetpack_thrust.wav','audio/world/jetpack_cool.wav',
+            'forest/claude/infrastructure/equipment/jetpack_lod0.glb','forest/claude/infrastructure/equipment/jetpack_lod1.glb','forest/claude/infrastructure/equipment/jetpack_lod2.glb')){
+            $p=Join-Path $assets $relative;No-Reparse $p
+            if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -lt 1){throw "Required original V7 Jetpack input missing: $relative"}
+        }
     }
     if($VisualEffectsCandidate){
         # These are the existing original E176/E235 + water/wet/shimmer
@@ -152,6 +168,7 @@ try {
         FOREST_FIELDBOOK_GUEST_ACTION_V8='0';FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9='0';FOREST_FIELDBOOK_GUEST_CONFIGURED_V10='0';
         FOREST_FIELDBOOK_HOST_BREATH_V11='0';FOREST_SESSION_NETWORK_SCOPE='local';FOREST_VISUAL_PROFILE='balanced'
     }
+    if($jetpack){$flags['FOREST_FIELDBOOK_JETPACK']='1'}
     if($network){
         $flags['FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK']='1'
         $flags['FOREST_FIELDBOOK_COMPACT_NETWORK']='0'
