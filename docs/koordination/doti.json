@@ -1425,6 +1425,20 @@
       ],
       "note": "Inherited ready E248 region/story scopes: QA2 owns receipt_regions.rs/preview_story.rs/global_story_adapter.rs exact paired BeforeTiles uniform pristine Clear fast path, current canonical totals and proof; Dev3 owns thaw read APIs. No tests. Core takeover explicit.",
       "updated": "2026-12-29T12:35:49+00:00"
+    },
+    {
+      "task": "E270-NATIVE-SESSION-AUDIO",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_audio.rs",
+        "src/forest_planet/global_preview_audio.rs",
+        "src/forest_planet/preview_audio.rs",
+        "tools/forest_fieldbook_assets.py",
+        "docs/abnahme/E270-session-audio.md"
+      ],
+      "note": "Reuse actual E280 originals and mixer functions for confirmed session and existing original menu cues; source-only lifecycle/stop, no second audio/game owner. Add exact CPU import declarations as required by E249 WorldTime. No audio generation, playback, tests.",
+      "updated": "2026-12-29T12:37:06+00:00"
     }
   ],
   "acks": [
@@ -1462,5 +1476,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:35:50+00:00"
+  "reported_at": "2026-12-29T12:37:07+00:00"
 }
