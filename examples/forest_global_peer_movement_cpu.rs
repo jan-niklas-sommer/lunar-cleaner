@@ -20,6 +20,8 @@ mod terrain;
 mod thaw;
 #[path = "../src/forest_planet/transport.rs"]
 mod transport;
+#[path = "../src/forest_planet/global_world_time.rs"]
+mod global_world_time;
 fn main() {}
 
 #[cfg(test)]
