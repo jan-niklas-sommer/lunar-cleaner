@@ -1814,16 +1814,6 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E248-GUEST-STORY-RENEW",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_story.rs"
-      ],
-      "note": "dbeb1bb2 scope actual confirmed near-visit stale renewal source",
-      "updated": "2026-12-29T15:08:18+00:00"
-    },
-    {
       "task": "E251-E253-CURRENT-VISUAL-GATE",
       "slot": null,
       "state": "ready",
@@ -1927,21 +1917,6 @@
       "updated": "2026-12-29T17:01:11+00:00"
     },
     {
-      "task": "E249-COMPACT-NETWORK-V12-BRIDGE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "docs/abnahme/E249-compact-network.md"
-      ],
-      "note": "74e9350e actual compact selected Host/Guest bridge atomic save and bounded story demand; native selector pending",
-      "updated": "2026-12-29T16:56:11+00:00"
-    },
-    {
       "task": "E265-LOCALIZATION-CORE",
       "slot": null,
       "state": "ready",
@@ -1987,14 +1962,14 @@
     },
     {
       "task": "E265-LOCAL-MAP-PING-CORE",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_map_ui.rs",
         "docs/abnahme/E265-local-map-ping.md"
       ],
-      "note": "Exact current rendered orthographic map proof and single local body-space marker, no fake village/coop or native hook yet",
-      "updated": "2026-12-29T16:59:21+00:00"
+      "note": "Exact local raster/body-space map marker source, native click pending",
+      "updated": "2026-12-29T17:01:30+00:00"
     },
     {
       "task": "E265-NATIVE-LANGUAGE-HELPER",
@@ -2006,6 +1981,20 @@
       ],
       "note": "Independent selected local language helper; combined central candidate 45493b6a frozen and on Main",
       "updated": "2026-12-29T17:01:13+00:00"
+    },
+    {
+      "task": "E249-COMPACT-NETWORK-V12-NATIVE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_story.rs",
+        "examples/support/forest_session_interface.rs",
+        "docs/abnahme/E249-compact-network.md"
+      ],
+      "note": "Actual explicit selected native compact Host Guest Solo private slots and story current binding; no default old modes, local map hook separate if feasible",
+      "updated": "2026-12-29T17:01:41+00:00"
     }
   ],
   "acks": [
@@ -2067,5 +2056,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:01:14+00:00"
+  "reported_at": "2026-12-29T17:01:41+00:00"
 }
