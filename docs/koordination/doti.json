@@ -1766,18 +1766,6 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E251-WET-OBJECT-JOURNAL",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_object_frost.rs",
-        "src/forest_planet/global_object_replica.rs",
-        "docs/abnahme/E251-object-wetness.md"
-      ],
-      "note": "Exact bounded confirmed object mark growth journal, no game/network semantics changing",
-      "updated": "2026-12-29T14:54:26+00:00"
-    },
-    {
       "task": "E281-HD-READ-READY",
       "slot": null,
       "state": "ready",
@@ -1845,6 +1833,18 @@
       ],
       "note": "Exact isolated maximal clear Morton intervals index and source fixtures, module declaration deferred until historical scope release",
       "updated": "2026-12-29T14:59:18+00:00"
+    },
+    {
+      "task": "E251-WET-OBJECT-MATERIAL",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_object_wetness.rs",
+        "assets/forest_preview/global_object_wetness.wesl",
+        "docs/abnahme/E251-object-wetness.md"
+      ],
+      "note": "Exact journal-driven real original opaque material localized wetness, no central edits or fake hit/award; bounded active state",
+      "updated": "2026-12-29T15:01:17+00:00"
     }
   ],
   "acks": [
@@ -1906,5 +1906,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:59:19+00:00"
+  "reported_at": "2026-12-29T15:01:20+00:00"
 }
