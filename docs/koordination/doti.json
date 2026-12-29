@@ -1992,6 +1992,18 @@
       ],
       "note": "Existing actual released_forest original WAV and one ambience mixer derived from exact current verified clear foliage; same-frame real scene/marks/pose, no extra scan or new audio owner",
       "updated": "2026-12-29T17:04:16+00:00"
+    },
+    {
+      "task": "E263-REMOTE-ORIGINAL-HELD-TOOLS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_remote_player.rs",
+        "examples/support/forest_session_remote_tools.rs",
+        "docs/abnahme/E263-remote-held-tools.md"
+      ],
+      "note": "One actual imported selected remote original tool with original visible avatar grips/joints/outlets and actual bound pose. No fake contact/payment, no duplicate ego props or VFX",
+      "updated": "2026-12-29T17:04:32+00:00"
     }
   ],
   "acks": [
@@ -2053,5 +2065,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:04:16+00:00"
+  "reported_at": "2026-12-29T17:04:32+00:00"
 }
