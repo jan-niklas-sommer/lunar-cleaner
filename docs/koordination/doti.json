@@ -1851,21 +1851,6 @@
       "updated": "2026-12-29T16:41:37+00:00"
     },
     {
-      "task": "E271-CANDIDATE-PACKAGER",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.ps1",
-        "tools/studio/build/Start-ForestCandidate.cmd",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "tools/forest_release_asset_contract.py",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "5a736495 isolated actual clean source candidate package and launcher script; real build/verify by E250",
-      "updated": "2026-12-29T16:52:25+00:00"
-    },
-    {
       "task": "E268-COMBINED-INDUSTRY-CORE",
       "slot": null,
       "state": "ready",
@@ -1942,20 +1927,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E265-NATIVE-LANGUAGE-HOOK",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_story.rs",
-        "docs/abnahme/E265-native-language.md"
-      ],
-      "note": "Actual private selected local language helper/install and real typed menu Setting intent; HUD, map, catalogue and journal read same value, preserve V12 local map",
-      "updated": "2026-12-29T17:08:30+00:00"
-    },
-    {
       "task": "E251-ROOF-DRIPS",
       "slot": 5,
       "state": "working",
@@ -2008,6 +1979,20 @@
       ],
       "note": "Existing one E176 density/volume real local terrain-aware low fog with bounded cached 5x5 actual sample, no extra volume/world scan/clock",
       "updated": "2026-12-29T17:13:51+00:00"
+    },
+    {
+      "task": "E265-FLEET-LANGUAGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/hud.rs",
+        "src/forest_planet/fleet/hud_locale.rs",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "docs/abnahme/E265-native-language.md",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Actual selected same language Fleet readout typed values and optional exact private candidate language path, no change to vehicle state or normal user saves/launch",
+      "updated": "2026-12-29T17:14:24+00:00"
     }
   ],
   "acks": [
@@ -2069,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:13:52+00:00"
+  "reported_at": "2026-12-29T17:14:24+00:00"
 }
