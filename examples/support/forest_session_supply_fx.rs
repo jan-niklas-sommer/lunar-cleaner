@@ -79,7 +79,8 @@ fn current(world:&World)->Option<Current>{
     let render_eye=pilot.frame.body_to_local(eye).as_vec3();
     let mut cameras=world.try_query::<(&Camera,&GlobalTransform,&GlobalCamera)>()?;
     let mut camera=cameras.iter(world).filter(|(c,_,_)|c.is_active);let (_,actual,_)=camera.next()?;
-    if camera.next().is_some()||!eye.is_finite()||!render_eye.is_finite()||actual.translation().distance(render_eye)>0.03{return None;}
+    if camera.next().is_some()||!eye.is_finite()||!render_eye.is_finite()||!actual.translation().is_finite()
+        ||actual.translation().distance(render_eye)>0.03{return None;}
     let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
     let time=bridge.confirmed_world_time()?;
     let flow=world.get_resource::<native_industry::NativeSessionIndustry>()?.current_completed_flow(bridge,owner)?;

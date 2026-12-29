@@ -35,6 +35,8 @@ mod water_rings;
 mod wet_reflection;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
+#[path="forest_session_supply_fx.rs"]
+mod supply_fx;
 #[path="forest_session_dry_wear.rs"]
 mod dry_wear;
 pub(super) use dry_wear::fleet_original_material_current;
@@ -319,6 +321,17 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     tracks::install(app);
     wet_reflection::install(app);
     thermal_glow::install(app);
+    supply_fx::install(app);
+    // Actual closed industry frame is in Update. This PostUpdate material
+    // feedback uses the current exact original cable/connectors only after
+    // native scene, Book and transform/visibility publication; no bounds
+    // dependency (CalculateBounds is later than asset material events).
+    app.add_systems(PostUpdate,supply_fx::present.after(native_object_scene)
+        .after(native_book::NativeBookVisibilityReady)
+        .after(bevy::transform::TransformSystems::Propagate)
+        .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+        .before(bevy::asset::AssetEventSystems)
+        .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     dry_wear::install(app,&root).expect("valid explicit native dry wear candidate setting");
     if live_paint {
         fleet::Fleet::install_selected_hd_fade(app);
@@ -411,6 +424,7 @@ fn setup_visor(world:&mut World) {
     }
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
+    supply_fx::clear(world);
     decor_fade::clear(world);
     terrain_fade::clear(world);
     remote_tool_fx::clear(world);
