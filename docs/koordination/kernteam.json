@@ -1143,6 +1143,14 @@
       "text": "Native typecheck on 546c01be after E254 mut fix: 3 exact real compiler failures (E0277 fleet/probe.rs:266 needs &mut *play; E0308 examples/support/forest_fieldbook_session.rs:435 readers.get_mut returns Result, needs let Ok tuple else return; E0599 examples/support/forest_weather_shelter.rs:83 contacts.get returns Result, needs let Ok query else return). Please release/explicitly hand off these THREE exact source paths to QA for minimal fixes; especially fieldbook/weather previously owned by Doti. We will not edit shared paths before acknowledgment. Parallel new feature code elsewhere allowed. Unaffected CPU tests now run.",
       "commit": "c213c9bc",
       "at": "2026-12-29T13:37:56+00:00"
+    },
+    {
+      "id": "kernteam-933c2ba9fbc2",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E254 actual mut material binding fixed and verified in focused compilation on 546c01be; no other E254 change. Overall native check still blocked by three separate repros, waiting for exact handoff. Evidence docs/abnahme/E250-20261229-compiler.md.",
+      "commit": "546c01be",
+      "at": "2026-12-29T13:40:42+00:00"
     }
   ],
   "claims": [
@@ -1647,16 +1655,6 @@
       ],
       "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
       "updated": "2026-12-29T13:37:54+00:00"
-    },
-    {
-      "task": "E250-FIX-WATER-MUT",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_water.rs"
-      ],
-      "note": "Actual c213c9bc cargo check exit101 E0596 line154; only mut binding, E254 already open. Root coordinates immediate focused retest.",
-      "updated": "2026-12-29T13:36:06+00:00"
     }
   ],
   "acks": [
@@ -1765,5 +1763,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:39:21+00:00"
+  "reported_at": "2026-12-29T13:40:44+00:00"
 }
