@@ -1387,18 +1387,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E255-COSMETIC-NATIVE-WITNESS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_living_nature.rs",
-        "src/forest_planet/global_decor_cosmetics.rs",
-        "docs/abnahme/E255-cosmetics.md"
-      ],
-      "note": "Exact authored smoke/chimney source frozen, QA and real native hook pending.",
-      "updated": "2026-12-29T12:47:56+00:00"
-    },
-    {
       "task": "E249-NATIVE-EXTENDED-OWNER",
       "slot": 2,
       "state": "working",
@@ -1490,5 +1478,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:48:31+00:00"
+  "reported_at": "2026-12-29T12:49:46+00:00"
 }
