@@ -1396,15 +1396,16 @@
       "updated": "2026-12-29T12:26:33+00:00"
     },
     {
-      "task": "E264-E249-WORLD-TIME",
+      "task": "E265-FIELDBOOK-MARKER",
       "slot": 5,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_world_time.rs",
-        "docs/abnahme/E264-world-time.md"
+        "assets/studio/cozy/menus/fieldbook-profile.txt",
+        "assets/studio/cozy/menus/.gitattributes",
+        "tools/forest_fieldbook_assets.py"
       ],
-      "note": "Canonical persisted fixed tick phase and separate confirmed authority frame serial from actual successful simulated dt. No wallclock or weather timer. Dev2 extended checkpoint integration, dev1 authority/guest integration later.",
-      "updated": "2026-12-29T12:28:21+00:00"
+      "note": "Exact LF text marker tracked and verified as eighteenth menu file. Native reads marker without new Rust dependency. No package staging.",
+      "updated": "2026-12-29T12:29:32+00:00"
     }
   ],
   "acks": [
@@ -1442,5 +1443,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:28:22+00:00"
+  "reported_at": "2026-12-29T12:29:33+00:00"
 }
