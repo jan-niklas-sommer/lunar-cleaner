@@ -37,4 +37,5 @@ Dabei behoben: Die Gast-Kamera wurde erst nach dem Aufbau der Schattenstufen ein
 - Kein Lauf auf zwei getrennten Rechnern.
 - Kein Platsch- und Paddelgeräusch.
 - Schwimmen im vollständigen Feldbuch-Modus nicht durchgespielt. Der Modus startet, seine Partnerfigur wurde über die Prüfroute geprüft.
+- Fremd und schon auf `main`: `deferred_cap_refines_after_budget_returns` (Schneekappen) schlägt fehl. Der Speichertest `atomic_write_uses_own_temp…` stolpert nur, wenn viele Prüfprogramme gleichzeitig laufen; einzeln besteht er.
 - Ultrawide und Leistung nicht gemessen. Playtest-Feedback ausstehend.
