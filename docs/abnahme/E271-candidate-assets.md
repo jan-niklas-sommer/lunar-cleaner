@@ -35,3 +35,5 @@ Lizenzen/Assets aus exakt diesem Build und nach bestehender E171-Regel
 prüfen. Native Sicht/Ton/Steuerung, tatsächliches Save/Continue/Guest/Rejoin,
 voller Gameplay-/Wirtschaftspfad und Referenzhardware bleiben E250/E271.
 Eine tatsächliche Release-Umschaltung oder Verpackung ist hier nicht erfolgt.
+
+Die ausdrueckliche Feldbuch-Closure enthaelt nun auch sieben exakt getrackte Originaltondateien fuer die vier konfigurierten Spaetwerkzeuge und deren Kontaktkategorien. Die alte Vorschau ohne --fieldbook bleibt unveraendert. Audio- und native Wirkungspruefung weiterhin aufgeschoben. Standardprofil aus balancing.toml; keine stillschweigende Kampagnenprofilwahl.

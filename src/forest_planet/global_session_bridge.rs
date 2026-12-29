@@ -2171,6 +2171,13 @@ impl GlobalSessionBridge {
                         )
                     }
                 });
+                // A real selection change invalidates the previous local
+                // mount immediately, even when the shop paused simulation.
+                // Do not keep its accepted-but-unresolved events until the
+                // next positive owner tick or block an immediate save.
+                if prior_selection != Some(host.economy().selected_index()) {
+                    self.host_configured.cancel_actor(crate::preview_coop::HOST_PEER);
+                }
                 SessionTick {
                     movement,
                     camera,
