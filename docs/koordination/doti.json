@@ -1794,14 +1794,14 @@
     },
     {
       "task": "E255-AUTHENTICATED-GUEST-SMOKE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "docs/abnahme/E255-current-smoke.md"
       ],
-      "note": "Exact authenticated Guest current village habitability and normal current visibility gate, existing same authored smoke nodes, no authority changes",
-      "updated": "2026-12-29T15:29:31+00:00"
+      "note": "708b3cd3 exact real authenticated current original smoke hook, native proof pending",
+      "updated": "2026-12-29T15:33:36+00:00"
     },
     {
       "task": "E249-COMPACT-CHECKPOINT",
@@ -1858,6 +1858,16 @@
       ],
       "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, real prepared publication no phantom deck; legacy unchanged",
       "updated": "2026-12-29T15:33:20+00:00"
+    },
+    {
+      "task": "E249-COMPACT-SAME-MASK-FRONTIER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/replica.rs"
+      ],
+      "note": "Reject changed paid bits with newer sequence but exactly unchanged compact physical mask; source regression, no other behavior",
+      "updated": "2026-12-29T15:33:37+00:00"
     }
   ],
   "acks": [
@@ -1919,5 +1929,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:33:21+00:00"
+  "reported_at": "2026-12-29T15:33:37+00:00"
 }
