@@ -25,7 +25,8 @@ FIELDBOOK_INDUSTRY_TEXTURES = frozenset(
     "assets/materials/trims/" + family + "/" + name + ".png"
     for family in ("common", "tech") for name in ("base_color", "orm", "normal")
 ) | {"assets/materials/trims/tech/emissive.png"}
-FIELDBOOK_INDUSTRY_ASSETS = FIELDBOOK_INDUSTRY_MODELS | FIELDBOOK_INDUSTRY_TEXTURES
+FIELDBOOK_INDUSTRY_AUDIO = frozenset({"assets/audio/world/robot_small.wav", "assets/audio/world/robot_large.wav"})
+FIELDBOOK_INDUSTRY_ASSETS = FIELDBOOK_INDUSTRY_MODELS | FIELDBOOK_INDUSTRY_TEXTURES | FIELDBOOK_INDUSTRY_AUDIO
 FIELDBOOK_ASSETS = frozenset(
     FIELDBOOK_ROOT + name + ".png"
     for name in (
@@ -44,10 +45,11 @@ def check_fieldbook_manifest(manifest, enabled):
     found.update(FIELDBOOK_MENU_AUDIO.intersection(files))
     found.update(FIELDBOOK_CONFIGURED_AUDIO.intersection(files))
     found.update(FIELDBOOK_INDUSTRY_MODELS.intersection(files))
+    found.update(FIELDBOOK_INDUSTRY_AUDIO.intersection(files))
     # Shared trim textures may be used independently of fieldbook in future.
     if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
         if manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS:
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, five original industry and robot models and seven exact trim dependencies")
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, five original industry and robot models, seven exact trim dependencies and two original robot cues")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")
