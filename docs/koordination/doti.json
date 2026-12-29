@@ -1940,22 +1940,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E271-ACTUAL-TYPED-PRIVATE-START",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_language.rs",
-        "examples/support/forest_session_audio_groups.rs",
-        "examples/support/forest_session_audio.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "docs/abnahme/E265-E271-product-startup.md"
-      ],
-      "note": "Exact typed approved private prefs/invitation locations and existing native source adapters, no activation, no environment fallback in typed path, no OS personal reads while approval None",
-      "updated": "2026-12-29T19:37:11+00:00"
-    },
-    {
       "task": "E249-ACTUAL-NATIVE-OPTICAL-SOURCE",
       "slot": 2,
       "state": "working",
@@ -2018,6 +2002,19 @@
       ],
       "note": "Exact distinct real V17 per-binding bounded topology challenge and canonical paid stage/industry read, no V15 downgrade, no topology grant without actual visible/physical proof; no global_industry_view edits while gas Dev1 active",
       "updated": "2026-12-29T19:42:11+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-SHARED-PRODUCT-BOOTSTRAP",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_product.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Exact shared native registration and approved typed role profile/common original bank world preparation. Existing candidate actually reuses one registration. No default, no V17 activation or fabricated proof; approval None",
+      "updated": "2026-12-29T19:43:11+00:00"
     }
   ],
   "acks": [
@@ -2082,5 +2079,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:42:12+00:00"
+  "reported_at": "2026-12-29T19:43:12+00:00"
 }
