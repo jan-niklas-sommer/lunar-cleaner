@@ -11,6 +11,7 @@ use crate::{
         encode_compact_frost,decode_compact_frost},
 };
 
+pub const COMPACT_CHECKPOINT_EXTENSION:&str="forest-globe-compact-checkpoint";
 const MAGIC:[u8;8]=*b"FRGLBCM1";
 const SCHEMA:u16=1;
 const HEADER:usize=84;
@@ -316,18 +317,166 @@ pub fn decode_compact_checkpoint(
     Ok(CompactGlobalCheckpoint{prepared,metadata,area,story,network,objects,profile,source,configured})
 }
 
+fn detach_checked_wallet(checkpoint:&CompactGlobalCheckpoint)->Result<ForestEconomy,String>{
+    let p=&checkpoint.prepared;let w=&checkpoint.metadata.wallet;
+    tool_only(&p.economy,w,&p.owned,p.selected)?;
+    let economy=p.economy.detached_compact_tool_restore(checkpoint.area.bits(),w.spent,&p.owned,p.selected)?;
+    let(actual,_)=capture_wallet_metadata(&economy,checkpoint.configured)?;
+    if &actual!=w||economy.compact_paid_area_bits()!=Some(checkpoint.area.bits()){
+        return Err("compact actual tool-only wallet recapture differs".into());
+    }
+    Ok(economy)
+}
+fn expectation_for(read:&CompactCheckpointRead<'_>,minimum:u64)->CheckpointExpectation{
+    let mut expect=read.network.as_ref().map_or_else(CheckpointExpectation::solo,
+        |n|CheckpointExpectation::host(Some(n.world),minimum));
+    expect.minimum_source_sequence=minimum;expect
+}
+fn checked_story(cp:&CompactGlobalCheckpoint)->Result<StorySnapshot,String>{
+    cp.story.checkpoint(&cp.prepared.frost,cp.area.value()).map_err(|e|e.to_string())
+}
+fn object_snapshot(cp:&CompactGlobalCheckpoint)->Option<ObjectMarkSnapshot>{
+    let snapshot=cp.objects.snapshot();
+    (!snapshot.entries.is_empty()).then_some(snapshot)
+}
+struct SuccessorRead<'a>{
+    metadata:&'a WalletMetadata,area:CompactPaidArea,story:&'a StorySnapshot,
+    network:Option<&'a NetworkFrontier>,objects:Option<&'a ObjectMarkSnapshot>,
+    profile:u64,source:u64,configured:bool,frost:&'a FrostSurface,
+}
+fn live_successor_read<'a>(read:&'a CompactCheckpointRead<'_>)->SuccessorRead<'a>{
+    SuccessorRead{metadata:&read.metadata,area:read.area,story:&read.story,network:read.network.as_ref(),
+        objects:read.objects.as_ref(),profile:read.profile,source:read.source,configured:read.configured,frost:read.frost}
+}
+fn detached_successor_read<'a>(
+    cp:&'a CompactGlobalCheckpoint,story:&'a StorySnapshot,objects:Option<&'a ObjectMarkSnapshot>,
+)->SuccessorRead<'a>{
+    SuccessorRead{metadata:&cp.metadata,area:cp.area,story,network:cp.network.as_ref(),objects,
+        profile:cp.profile,source:cp.source,configured:cp.configured,frost:&cp.prepared.frost}
+}
+fn compare_successor(a:SuccessorRead<'_>,b:SuccessorRead<'_>)->Result<(),String>{
+    let old=&a.metadata.wallet;let new=&b.metadata.wallet;
+    let old_catalog=ForestWalletCatalog::validate_wallet(old,a.configured)?;
+    let new_catalog=ForestWalletCatalog::validate_wallet(new,b.configured)?;
+    if a.profile!=b.profile||a.configured!=b.configured||a.metadata.world!=b.metadata.world
+        ||a.source>b.source||old.sandbox!=new.sandbox
+        ||old.starting_balance.to_bits()!=new.starting_balance.to_bits()
+        ||old.money_per_m2.to_bits()!=new.money_per_m2.to_bits()
+        ||a.area.value()>b.area.value()||old.spent>new.spent
+        ||old_catalog==ForestWalletCatalog::ConfiguredV2&&new_catalog!=old_catalog
+        ||old.owned_tools.iter().any(|id|new.owned_tools.binary_search(id).is_err())
+    {
+        return Err("refusing compact checkpoint world/source/wallet/catalog rollback".into());
+    }
+    // Actual canonical compact shape, not geometric samples, hash equality
+    // or an expanded list of formerly-clear leaf tiles.
+    a.frost.validate_compact_successor(b.frost)?;
+    let same_mask=b.frost.validate_compact_successor(a.frost).is_ok();
+    if a.source==b.source&&!same_mask||same_mask&&!a.area.same_bits(b.area){
+        return Err("compact checkpoint changed mask on same source or paid bits on unchanged mask".into());
+    }
+    a.story.regions.validate_compact_successor(&b.story.regions,same_mask).map_err(|e|e.to_string())?;
+    let old=&a.story.progression;let new=&b.story.progression;
+    if old.config!=new.config||old.planet_thawed.0>new.planet_thawed.0
+        ||a.source==b.source&&a.story!=b.story||same_mask&&old!=new
+        ||old.villages.iter().any(|v|new.villages.iter().find(|w|w.id==v.id)
+            .is_none_or(|w|w.thawed_area.0<v.thawed_area.0))
+        ||old.earned.iter().any(|r|!new.earned.contains(r)){
+        return Err("refusing compact checkpoint story/milestone rollback or zero-area change".into());
+    }
+    validate_object_successor(a.objects,b.objects)?;
+    match(a.network,b.network){
+        (None,None)=>{},
+        (Some(a),Some(b))if a.version==b.version&&a.world==b.world&&a.sequence<=b.sequence=>{
+            if a.peers.iter().any(|p|b.peers.binary_search_by_key(&p.peer,|q|q.peer).ok().is_none_or(|i|{
+                let q=&b.peers[i];q.session<p.session||q.session==p.session&&q.sequence<p.sequence
+            })){return Err("refusing compact checkpoint peer/session rollback".into());}
+        }
+        _=>return Err("refusing compact checkpoint role/world/epoch rollback".into()),
+    }
+    Ok(())
+}
+/// Both sides are detached, exactly decoded and independently physically
+/// verified compact checkpoints. No way to pass arbitrary debt or scalar
+/// snapshots through this typed comparison.
+pub fn validate_compact_checkpoint_successor(old:&CompactGlobalCheckpoint,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    let a=checked_story(old)?;let b=checked_story(new)?;
+    let ao=object_snapshot(old);let bo=object_snapshot(new);
+    compare_successor(detached_successor_read(old,&a,ao.as_ref()),detached_successor_read(new,&b,bo.as_ref()))
+}
+fn validate_read_successor(old:&CompactCheckpointRead<'_>,new:&CompactGlobalCheckpoint)->Result<(),String>{
+    let b=checked_story(new)?;let bo=object_snapshot(new);
+    compare_successor(live_successor_read(old),detached_successor_read(new,&b,bo.as_ref()))
+}
+fn validate_encoded_capture(read:&CompactCheckpointRead<'_>,decoded:&CompactGlobalCheckpoint)->Result<(),String>{
+    // Exact roundtrip of the candidate being published, not merely a
+    // successful decoder or equal total paid area.
+    if decoded.profile!=read.profile||decoded.source!=read.source||decoded.configured!=read.configured
+        ||decoded.metadata!=read.metadata||!decoded.area.same_bits(read.area)
+        ||decoded.network!=read.network||object_snapshot(decoded)!=read.objects
+        ||checked_story(decoded)?!=read.story{
+        return Err("compact encoded candidate differs from actual capture".into());
+    }
+    read.frost.validate_compact_successor(&decoded.prepared.frost)?;
+    decoded.prepared.frost.validate_compact_successor(read.frost)?;
+    Ok(())
+}
+
+/// Load only the explicit compact extension with its distinct magic/schema.
+/// A cold caller supplies actual expected authority and minimum frontier.
+pub fn load_compact_checkpoint(path:&Path,context:&CheckpointContext<'_>,configured:bool,
+    expectation:CheckpointExpectation,limits:CompactFrostLimits,max_bytes:usize,
+)->Result<LoadedCompactGlobalCheckpoint,String>{
+    let bytes=read_checkpoint_bytes_for_extension(path,max_bytes.min(MAX_COMPACT_CHECKPOINT_BYTES),COMPACT_CHECKPOINT_EXTENSION)?;
+    let loaded=decode_compact_checkpoint(&bytes,context,configured,expectation,limits,max_bytes)?;
+    restore_compact_tool_only(loaded)
+}
+/// Warm load from the last trusted actual capture. No legacy Snapshot is
+/// materialized and a checkpoint with an identical mask cannot replace
+/// compensated frontier bits even when zero-area source commands elapsed.
+pub fn load_compact_checkpoint_successor(path:&Path,context:&CheckpointContext<'_>,prior:&CompactCheckpointRead<'_>,
+    limits:CompactFrostLimits,max_bytes:usize,
+)->Result<LoadedCompactGlobalCheckpoint,String>{
+    let bytes=read_checkpoint_bytes_for_extension(path,max_bytes.min(MAX_COMPACT_CHECKPOINT_BYTES),COMPACT_CHECKPOINT_EXTENSION)?;
+    let next=decode_compact_checkpoint(&bytes,context,prior.configured,expectation_for(prior,prior.source),limits,max_bytes)?;
+    validate_read_successor(prior,&next)?;
+    restore_compact_tool_only(next)
+}
+pub fn write_compact_checkpoint(path:&Path,context:&CheckpointContext<'_>,read:&CompactCheckpointRead<'_>,
+    limits:CompactFrostLimits,max_bytes:usize,
+)->Result<(),String>{
+    write_compact_inner(path,context,read,limits,max_bytes,true)
+}
+pub fn write_compact_checkpoint_new(path:&Path,context:&CheckpointContext<'_>,read:&CompactCheckpointRead<'_>,
+    limits:CompactFrostLimits,max_bytes:usize,
+)->Result<(),String>{
+    write_compact_inner(path,context,read,limits,max_bytes,false)
+}
+fn write_compact_inner(path:&Path,context:&CheckpointContext<'_>,read:&CompactCheckpointRead<'_>,
+    limits:CompactFrostLimits,max_bytes:usize,allow_existing:bool,
+)->Result<(),String>{
+    explicit_path_for_extension(path,COMPACT_CHECKPOINT_EXTENSION)?;
+    let limit=max_bytes.min(MAX_COMPACT_CHECKPOINT_BYTES);
+    let bytes=encode_compact_checkpoint(read,limits,limit)?;
+    let candidate=decode_compact_checkpoint(&bytes,context,read.configured,expectation_for(read,read.source),limits,limit)?;
+    validate_encoded_capture(read,&candidate)?;
+    let _=detach_checked_wallet(&candidate)?;
+    // Exactly the existing bounded atomic file primitive with its selected
+    // *distinct* extension. It rechecks old bytes before replacement and
+    // no-clobber creation. Legacy/extended wrapper behavior is unchanged.
+    publish_validated_checkpoint_bytes_for_extension(path,&bytes,limit,allow_existing,COMPACT_CHECKPOINT_EXTENSION,|old_bytes|{
+        let old=decode_compact_checkpoint(old_bytes,context,read.configured,expectation_for(read,0),limits,limit)?;
+        let _=detach_checked_wallet(&old)?;
+        validate_compact_checkpoint_successor(&old,&candidate)
+    })
+}
+
 /// Publishable detached tool-only result. The actual configured catalog,
 /// tool spend and same exact compensated paid area are restored directly;
 /// external spend is specifically not accepted by this entry point.
 pub fn restore_compact_tool_only(checkpoint:CompactGlobalCheckpoint)->Result<LoadedCompactGlobalCheckpoint,String>{
-    let CompactGlobalCheckpoint{prepared,metadata,area,story,network,objects,profile,source,configured}=checkpoint;
-    tool_only(&prepared.economy,&metadata.wallet,&prepared.owned,prepared.selected)?;
-    let economy=prepared.economy.detached_compact_tool_restore(area.bits(),metadata.wallet.spent,
-        &prepared.owned,prepared.selected)?;
-    let(actual,_)=capture_wallet_metadata(&economy,configured)?;
-    if actual!=metadata.wallet||economy.compact_paid_area_bits()!=Some(area.bits()){
-        return Err("compact actual tool-only wallet recapture differs".into());
-    }
+    let economy=detach_checked_wallet(&checkpoint)?;
+    let CompactGlobalCheckpoint{prepared,area,story,network,objects,profile,source,..}=checkpoint;
     let authority=if let Some(n)=network{
         let meta=CompactReplicaMeta{version:n.version,world:n.world,sequence:n.sequence,area,peers:n.peers};
         let host=FrostHost::restore_compact(meta,prepared.frost,n.world).map_err(|e|format!("compact host restore: {e:?}"))?;
@@ -415,5 +564,43 @@ mod tests{
         assert!(decode_compact_checkpoint(&bytes,&context,false,CheckpointExpectation::solo(),limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());
         assert!(decode_compact_checkpoint(&bytes,&context,false,expect,limits(),bytes.len()-1).is_err());
         assert!(encode_compact_checkpoint(&read,limits(),bytes.len()-1).is_err());
+
+        // One explicit compact file, shared atomic no-clobber/replacement
+        // primitive. Keep the prior actual read for the warm successor guard.
+        let nonce=SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir=std::env::temp_dir().join(format!("compact-checkpoint-{}-{nonce}",std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let path=dir.join(format!("actual.{COMPACT_CHECKPOINT_EXTENSION}"));
+        struct Cleanup{path:PathBuf,dir:PathBuf}
+        impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_file(&self.path);let _=fs::remove_dir(&self.dir);}}
+        let _cleanup=Cleanup{path:path.clone(),dir};
+        write_compact_checkpoint_new(&path,&context,&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        assert_eq!(fs::read(&path).unwrap(),bytes);
+        assert!(write_compact_checkpoint_new(&path,&context,&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());
+        assert!(read_checkpoint_bytes(&path,MAX_FILE_BYTES).is_err());
+        let loaded=load_compact_checkpoint(&path,&context,false,expect,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        assert_eq!(loaded.source_sequence,1);
+
+        // A genuine accepted zero-area source, same canonical mask and
+        // compensation, may advance only the actual source/frontier.
+        let(result,before)=host.apply_with_before(AuthorizedThaw{
+            world,id:CommandId{peer:1,session:1,sequence:2},center,radius_m:1.,budget_m2:0.
+        }).unwrap();
+        let HostResult::Accepted{delta,receipt:None}=result else{panic!("actual zero-area command");};
+        story.accept_host_delta_with_frontier(delta.sequence,host.surface(),&delta.frost,&before.unwrap(),economy.area()).unwrap();
+        let next=capture_compact_tool_only(&context,host.surface(),&economy,&story,Some(&host),None,false).unwrap();
+        write_compact_checkpoint(&path,&context,&next,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        let next_bytes=fs::read(&path).unwrap();
+        assert!(write_compact_checkpoint(&path,&context,&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());
+        assert_eq!(fs::read(&path).unwrap(),next_bytes);
+        let warm=load_compact_checkpoint_successor(&path,&context,&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        assert_eq!(warm.source_sequence,2);
+        let old=decode_compact_checkpoint(&bytes,&context,false,expect,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        let mut forgery=decode_compact_checkpoint(&next_bytes,&context,false,expect,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        validate_compact_checkpoint_successor(&old,&forgery).unwrap();
+        let c=if forgery.area.correction()!=0.{0.}else{forgery.area.value()*f64::EPSILON};
+        forgery.area=CompactPaidArea::from_parts(forgery.area.value(),c).unwrap();
+        assert!(!forgery.area.same_bits(old.area));
+        assert!(validate_compact_checkpoint_successor(&old,&forgery).is_err());
     }
 }
