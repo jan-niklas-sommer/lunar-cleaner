@@ -1898,18 +1898,6 @@
       "updated": "2026-12-29T16:38:08+00:00"
     },
     {
-      "task": "E255-NATIVE-TRACK-HELPER",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_tracks.rs",
-        "examples/support/forest_session_ground_contacts.rs",
-        "docs/abnahme/E255-native-tracks.md"
-      ],
-      "note": "Existing E178 bounded shared actual confirmed contact and current snow/terrain geometry, real wheel anchors, no central hook yet",
-      "updated": "2026-12-29T16:41:11+00:00"
-    },
-    {
       "task": "E271-CANDIDATE-PACKAGER",
       "slot": 2,
       "state": "working",
@@ -1941,31 +1929,16 @@
       "updated": "2026-12-29T16:44:08+00:00"
     },
     {
-      "task": "E253-HEAT-SHIMMER",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_heat_lighting.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_heat_shimmer.rs",
-        "examples/support/forest_heat_volume.rs",
-        "assets/forest_preview/global_heat_shimmer.wesl",
-        "docs/abnahme/E253-heat-shimmer.md"
-      ],
-      "note": "Fix actual contradictory Bevy schedule edge, optional High one small actual current source/positive proof heat shimmer using existing opaque copy only",
-      "updated": "2026-12-29T16:44:41+00:00"
-    },
-    {
       "task": "E268-COMBINED-INDUSTRY-CORE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_extended_checkpoint.rs",
         "src/forest_planet/global_extended_owner.rs",
         "docs/abnahme/E268-combined-industry.md"
       ],
-      "note": "Explicit new combined canonical station/industry/storage safe identity/schema with actual original topology proof and one wallet. Existing V3/4/5/compact unchanged. No native activation",
-      "updated": "2026-12-29T16:45:22+00:00"
+      "note": "795a541e explicit mixed schema and canonical owner draft, actual physical witness and native activation pending",
+      "updated": "2026-12-29T16:50:52+00:00"
     },
     {
       "task": "E249-COMPACT-NETWORK-V12-OWNER",
@@ -1980,6 +1953,28 @@
       ],
       "note": "Explicit actual compact selected tool-only Host/Guest bootstrap and recovery, one exact canonical compensated receipt, legacy unmodified. Bridge and native entry stay separate",
       "updated": "2026-12-29T16:47:25+00:00"
+    },
+    {
+      "task": "E255-NATIVE-TRACK-HOOK",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E255-native-tracks.md"
+      ],
+      "note": "Existing native owner install/record/clear, true selected grounded wheel and foot contacts in same living owner",
+      "updated": "2026-12-29T16:50:55+00:00"
+    },
+    {
+      "task": "E251-GROUND-MICROCRYSTALS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "assets/forest_preview/global_snow.wesl",
+        "docs/abnahme/E251-ground-microcrystals.md"
+      ],
+      "note": "Only current High ground snow PBR angular facets and subtle real light edge response, preserve Frost and lower profiles, no object ice overlay",
+      "updated": "2026-12-29T16:50:58+00:00"
     }
   ],
   "acks": [
@@ -2041,5 +2036,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:47:27+00:00"
+  "reported_at": "2026-12-29T16:51:00+00:00"
 }
