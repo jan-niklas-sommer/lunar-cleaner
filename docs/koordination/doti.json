@@ -1639,19 +1639,6 @@
       "updated": "2026-12-29T14:19:55+00:00"
     },
     {
-      "task": "E268-STORAGE-POWER-NATIVE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry.rs",
-        "docs/abnahme/E268-native-yard.md"
-      ],
-      "note": "Actual native parked vehicle power consumption and real pre-scope body read; explicit profile flag callsites pending central handback. No tests.",
-      "updated": "2026-12-29T14:19:57+00:00"
-    },
-    {
       "task": "E248-NATIVE-GUEST-VIEW",
       "slot": 6,
       "state": "working",
@@ -1688,6 +1675,21 @@
       ],
       "note": "Existing actual native opaque snow resident, one shared original PBR body-space material, no geometry/legacy mask edits, Low exact. No tests.",
       "updated": "2026-12-29T14:27:21+00:00"
+    },
+    {
+      "task": "E268-STORAGE-POWER-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/forest_planet_global_play.rs",
+        "docs/abnahme/E268-native-yard.md"
+      ],
+      "note": "Actual native parked vehicle power consumption/current witness plus narrow explicit schema4 profile selection only after colleague central handback. No tests.",
+      "updated": "2026-12-29T14:27:54+00:00"
     }
   ],
   "acks": [
@@ -1735,9 +1737,11 @@
     "kernteam-5436d38289e7",
     "kernteam-fc28793bec9e",
     "kernteam-e905f1898a29",
-    "kernteam-70f582fb34f5"
+    "kernteam-70f582fb34f5",
+    "kernteam-ee63db7d6055",
+    "kernteam-86cbb7121697"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:27:21+00:00"
+  "reported_at": "2026-12-29T14:27:55+00:00"
 }
