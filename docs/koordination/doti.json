@@ -1922,20 +1922,6 @@
       "updated": "2026-12-29T17:46:12+00:00"
     },
     {
-      "task": "E267-JETPACK-RUNTIME",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E267-jetpack-ledger.md"
-      ],
-      "note": "Exact one runtime movement input/lease and paid owner reserve with real existing single authoritative sweep, selected Solo only, old profiles none, no free purchase or new default",
-      "updated": "2026-12-29T17:48:39+00:00"
-    },
-    {
       "task": "E259-NATIVE-MATERIAL-AUDIT",
       "slot": 1,
       "state": "working",
@@ -1957,6 +1943,21 @@
       ],
       "note": "Exact local configured terminal object current source, actual original ray receiver and bounded shared post-propagation wall-safe plane proof, no extra owner/cue/renderer or unguarded object impact",
       "updated": "2026-12-29T17:49:41+00:00"
+    },
+    {
+      "task": "E267-JETPACK-RUNTIME",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_gameplay_runtime.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_jetpack.rs",
+        "docs/abnahme/E267-jetpack-ledger.md"
+      ],
+      "note": "Exact one runtime movement input/lease and paid owner reserve with real existing single authoritative sweep, selected Solo only, exact world scoped pack reborrow, old profiles none, no free purchase or new default",
+      "updated": "2026-12-29T17:50:14+00:00"
     }
   ],
   "acks": [
@@ -2018,5 +2019,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:49:42+00:00"
+  "reported_at": "2026-12-29T17:50:14+00:00"
 }
