@@ -1925,21 +1925,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E268-INDUSTRY-V15-OWNER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_peer_movement.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Exact authenticated mandatory topology lease, real closed owner offer and actual root-proof API before ACK/Grant, lower/upper stateful control revoke/cancel incl prior due and movement neutralization before effects, active peer topology mutation denied, no fake admission",
-      "updated": "2026-12-29T18:06:02+00:00"
-    },
-    {
       "task": "E264-ACTUAL-ORIGINAL-ROOF",
       "slot": 4,
       "state": "working",
@@ -1952,18 +1937,6 @@
       ],
       "note": "Exact currently visible original base/paid wing root and upward actual triangle proof, same bounded cache/actual canonical shared wind scope, partial coverage only, no false seal or primary collision change",
       "updated": "2026-12-29T18:07:15+00:00"
-    },
-    {
-      "task": "E270-CABIN-AND-REMOTE-AMBIENCE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_audio.rs",
-        "src/forest_planet/fleet/audio.rs",
-        "docs/abnahme/E270-current-audio.md"
-      ],
-      "note": "Exact current verified seated weather ambience and authenticated current visible V6 remote original Fleet sound, same original sole SeatSource/GlobalVolume, no fake wallet/seat/shelter or sound overloading",
-      "updated": "2026-12-29T18:10:40+00:00"
     },
     {
       "task": "E253-ACTUAL-LATE-EFFECT-LIGHTS",
@@ -2008,6 +1981,33 @@
       ],
       "note": "Exact original base 3 dynamic door meshes partition existing immutable geometry and inverse actual hinge query, same total original source inventory and shared budget, parked OBB swept exclusion, legacy unchanged; native extraction later",
       "updated": "2026-12-29T18:12:42+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V15-NATIVE-PROOF",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_topology.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Exact authenticated real original installed paid roots and body-space measured gas/industry collider witness, same presentation resource and current lease/challenge; no central schedule yet",
+      "updated": "2026-12-29T18:15:07+00:00"
+    },
+    {
+      "task": "E270-CABIN-AND-REMOTE-AMBIENCE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/fleet/audio.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "docs/abnahme/E270-current-audio.md"
+      ],
+      "note": "Actual seated weather and remote original engine audio, single sound scheduling after confirmed Guest camera activation",
+      "updated": "2026-12-29T18:15:08+00:00"
     }
   ],
   "acks": [
@@ -2070,5 +2070,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:12:42+00:00"
+  "reported_at": "2026-12-29T18:15:08+00:00"
 }
