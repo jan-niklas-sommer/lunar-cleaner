@@ -1902,7 +1902,22 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<SessionSceneTick, String> {
+        self.tick_solo_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h))
+    }
+
+    /// Real existing solo scene authority with the actual movement-candidate sweep.
+    pub(crate) fn tick_solo_scene_with_sweep(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
     ) -> Result<SessionSceneTick, String> {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
@@ -1930,7 +1945,7 @@ impl GlobalSessionBridge {
         };
         let configured = &mut self.solo_configured;
         let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
-        let mut dispatched = self.runtime.tick_dispatched_configured(
+        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep(
             terrain,
             support,
             frost,
@@ -2107,7 +2122,20 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<SessionTick, String> {
+        self.tick_with_sweep(terrain,support,input,dt_s,|_,to,h|obstacle(to,h),scene_blocker)
+    }
+
+    /// Existing ground-only session route with an explicit read-only sweep.
+    pub(crate) fn tick_with_sweep(
+        &mut self,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
     ) -> Result<SessionTick, String> {
         // Historic direct-only entry does not own an available scene
@@ -2133,7 +2161,23 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        guest: Option<RoutedGuestView>,
+    ) -> Result<SessionTick, String> {
+        self.tick_host_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h),guest)
+    }
+
+    /// Same real Host authority; local movement permits explicit candidate sweeps.
+    pub(crate) fn tick_host_scene_with_sweep(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         guest: Option<RoutedGuestView>,
     ) -> Result<SessionTick, String> {
         if self.role() != SessionRole::Host || input.trusted_guest.is_some() {
@@ -2164,7 +2208,23 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        display_tool: &ForestTool,
+    ) -> Result<SessionTick, String> {
+        self.tick_guest_scene_with_sweep(world,scene,frame,terrain,support,input,dt_s,|_,to,h|obstacle(to,h),display_tool)
+    }
+
+    /// Same Guest prediction/read-only route; no new local thaw authority.
+    pub(crate) fn tick_guest_scene_with_sweep(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         display_tool: &ForestTool,
     ) -> Result<SessionTick, String> {
         if self.role() != SessionRole::Guest || input.trusted_guest.is_some() {
@@ -2181,7 +2241,7 @@ impl GlobalSessionBridge {
         support: &WorldSupport,
         input: SessionFrameInput,
         dt_s: f64,
-        mut obstacle: impl FnMut(DVec3, f64) -> bool,
+        mut obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
         mut scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
         host_scene: Option<(
             &World,
@@ -2207,7 +2267,7 @@ impl GlobalSessionBridge {
                 ..
             } => {
                 let mut solo_receipt_sequences=Vec::new();
-                let runtime = self.runtime.tick(
+                let runtime = self.runtime.tick_with_sweep(
                     terrain,
                     support,
                     frost,
@@ -2254,7 +2314,7 @@ impl GlobalSessionBridge {
                         ..Default::default()
                     }
                 };
-                let evidence = self.runtime.step_movement_only_with_evidence(
+                let evidence = self.runtime.step_movement_only_with_evidence_and_sweep(
                     terrain,
                     support,
                     motion,
@@ -2306,7 +2366,7 @@ impl GlobalSessionBridge {
                 let network_result = if let Some((world, scene, frame, guest)) = host_scene {
                     let eye_height_m = if enabled {
                         self.runtime
-                            .standing_ground_eye_height(terrain, support, &mut obstacle)
+                            .standing_ground_eye_height(terrain,support,|foot,h|obstacle(foot,foot,h))
                             .unwrap_or(0.)
                     } else {
                         0.
@@ -2491,7 +2551,7 @@ impl GlobalSessionBridge {
                         ..Default::default()
                     }
                 };
-                let evidence = self.runtime.step_movement_only_with_evidence(
+                let evidence = self.runtime.step_movement_only_with_evidence_and_sweep(
                     terrain,
                     support,
                     motion,
@@ -2537,7 +2597,7 @@ impl GlobalSessionBridge {
                             }
                             let eye_height_m = standing_scene_eye_height(
                                 terrain, support, &pose, self.runtime.settings().stand_body_m,
-                                &mut obstacle,
+                                |foot,h|obstacle(foot,foot,h),
                             );
                             let target = resolve_heat_target(
                                 world, scene, terrain, frost, tool,

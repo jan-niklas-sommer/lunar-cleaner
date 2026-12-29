@@ -41,3 +41,29 @@ Fuß; radialer Sprungblock und sichere Landung; runtime gesperrte Distanz und
 Rollback bei ungültigem Input; echter autorisierter Peer-Kandidat ohne
 vorgezogenen Fußpunkt. Genaue vorhandene Example-Targets bei der gemeinsamen
 Abnahme wählen; keine neuen Build-Caches oder GPU-Läufe.
+
+## Session-/Controls-Anschluss (Quellstand, noch keine HD-Aktivierung)
+
+- `GlobalSessionBridge::{tick,tick_solo_scene,tick_host_scene,tick_guest_scene}_with_sweep`:
+  dieselbe vorhandene Authority und Runtime, tatsächlicher From-/To-Pfad bis zur
+  einzigen Bewegungsintegration. Move-only, konfiguriertes Heat und normaler
+  Solo-Heat-Pfad verwenden die vorigen Sweep-Methoden. E278-Standreichweite
+  und bestätigte Gast-Fuß-Höhenermittlung bleiben stationäre Abfragen.
+- `GlobalSessionControls::tick_scene_with_sweep` nimmt
+  `FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool`. Der Actor ist entweder
+  `Local(SessionRole)` (Gast lokal ist lediglich Prediction) oder
+  `AuthenticatedPeer(SessionBinding)` aus der echten Host-Peer-Simulation.
+  Die bestätigte Peer-Standhöhe sowie Connect/Spawn/Rejoin verwenden denselben
+  authentifizierten Actor und eine stationäre Abfrage. Keine künstliche
+  Sweep-Strecke bei einem Spawn oder zweite Simulation.
+- Native konkrete nächste Verbindung: bestehende Paid/Robot/WorldSupport-
+  Hindernisse weiter mit ihren bisherigen Endpunkten prüfen, geprüfte HD-Bäume
+  mit echten From-/To-Füßen und tatsächlicher Körperhöhe. Unbekannte Actor-
+  bzw. Nahregion-/Assetbereitschaft darf keine Freigabe erfinden. Sitz-Exit bleibt
+  eigener stationärer Alt-API-Call; bei tatsächlicher HD-Aktivierung ebenfalls
+  denselben realen Baum-Overlap-Provider nutzen. Legacy-Entry bislang unverändert.
+- Zusätzliche Source-Regression im bestehenden
+  `forest_global_session_controls_cpu`: tatsächliche Solo-Controls legacy
+  vs Sweep (Callbackfolge, Move-Resultat und Körperzustand), dann abgelehnte
+  echte Kandidaten vom selben sicheren Fuß mit Null-Metern/Null-Fläche und
+  ohne Autoritätsfehler. Keine Ausführung/Builds auf Jans Rechner.
