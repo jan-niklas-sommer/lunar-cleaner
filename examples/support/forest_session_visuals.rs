@@ -14,6 +14,8 @@ mod native_ssao;
 pub(super) mod remote_player;
 #[path="forest_session_remote_breath.rs"]
 mod remote_breath;
+#[path="forest_session_remote_tool_fx.rs"]
+mod remote_tool_fx;
 #[path="forest_session_snow_material.rs"]
 mod native_snow_material;
 #[path="forest_session_object_wetness.rs"]
@@ -250,6 +252,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     native_ssao::install_if_requested(app).expect("valid explicit native SSAO candidate setting");
     remote_player::install(app);
     remote_breath::install(app);
+    remote_tool_fx::install(app);
     app.add_systems(PostUpdate,present_remote_breath.after(native_object_scene)
         .after(native_book::NativeBookVisibilityReady)
         .after(bevy::transform::TransformSystems::Propagate)
@@ -260,6 +263,11 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         // If a V10 Guest also observes the Host, keep its existing genuine
         // configured lifecycle/impact's priority in the single extra pool.
         .after(native_configured_fx::present_late)
+        .in_set(global_tool_presentation::LateConfiguredPaint));
+    // Same exact current scene/propagation ordering as Hauch and the same
+    // single late fixed paint pool. The already-existing local and V10 Guest
+    // configured submissions retain priority; no second draw or reset.
+    app.add_systems(PostUpdate,present_remote_tools.after(present_remote_breath)
         .in_set(global_tool_presentation::LateConfiguredPaint));
     if weather_assets {
         let radius=RADIUS as f32;
@@ -283,6 +291,7 @@ fn setup_visor(world:&mut World) {
     }
 }
 fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
+    remote_tool_fx::clear(world);
     remote_player::clear(world);
     remote_breath::clear(world);
     state.tool_input=None;state.host_direct_source=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
@@ -339,6 +348,7 @@ pub(super) fn end_session(world:&mut World) {
 }
 pub(super) fn begin_frame(world:&mut World) {
     remote_breath::begin_frame(world);
+    remote_tool_fx::begin_frame(world);
     if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;}
 }
 /// Real current on-foot owner pose only. A seated actor's parked foot is
@@ -382,8 +392,10 @@ pub(super) fn record_tool(world:&mut World,play:&NativeSessionPlay,tick:&Control
     // observing player's local held/tool mount. Re-prove it in PostUpdate.
     if active {
         remote_breath::record(world,play,tick);
+        remote_tool_fx::record(world,play,tick,ready);
         if input.simulation_paused||!input.local.controls_enabled||input.local.shop_open {
             remote_breath::suspend_frame(world);
+            remote_tool_fx::suspend_frame(world);
         }
     }
     // Check the actual confirmed local body even when the ordinary tool
@@ -669,7 +681,7 @@ fn heat_submit(world:&mut World) {
 }
 /// Only a real still-current accepted remote candidate moves the existing
 /// shared paint draw later. Host configured producers still run in Update.
-pub(super) fn remote_breath_wants_late(world:&World)->bool{remote_breath::wants_late(world)}
+pub(super) fn remote_tools_want_late(world:&World)->bool{remote_breath::wants_late(world)||remote_tool_fx::wants_late(world)}
 fn present_remote_breath(world:&mut World){
     // The original avatar reader requires NativeVisualSession to be present
     // in the World. Scope its one cache ONLY inside the neutral volume proof,
@@ -679,6 +691,18 @@ fn present_remote_breath(world:&mut World){
         w.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
             let generation=state.generation;
             state.heat_volume.prove_neutral(w,generation,frame,center,radius)
+        })
+    });
+}
+fn present_remote_tools(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+    // Do not remove NativeVisualSession before reading the actual original
+    // held prop and actor. Scope the very same existing bounded terrain cache
+    // exclusively at the current optical envelope proof, after those reads.
+    remote_tool_fx::present_late(world,contacts,|w,frame,pair|{
+        if !w.get_resource::<NativeVisualSession>().is_some_and(|s|s.active){return [false;2];}
+        w.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
+            let generation=state.generation;
+            state.heat_volume.prove_remote_paint(w,generation,frame,pair)
         })
     });
 }
