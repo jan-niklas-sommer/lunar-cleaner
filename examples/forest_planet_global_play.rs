@@ -1713,7 +1713,7 @@ fn main() -> AppExit {
     .add_plugins(
         DefaultPlugins
             .set(AssetPlugin {
-                file_path: root,
+                file_path: root.clone(),
                 watch_for_changes_override:normal_world.then_some(false),
                 ..default()
             })
