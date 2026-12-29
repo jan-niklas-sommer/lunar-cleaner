@@ -1304,17 +1304,6 @@
       "updated": "2026-12-29T12:02:46+00:00"
     },
     {
-      "task": "E252-COZY-LIGHTING",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_lighting.rs",
-        "docs/abnahme/E252.md"
-      ],
-      "note": "Source frozen for static QA; native registration and test remain.",
-      "updated": "2026-12-29T12:08:51+00:00"
-    },
-    {
       "task": "E249-TRUSTED-LAN",
       "slot": 1,
       "state": "working",
@@ -1383,5 +1372,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:08:53+00:00"
+  "reported_at": "2026-12-29T12:10:28+00:00"
 }
