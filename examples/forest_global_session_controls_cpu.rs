@@ -17,6 +17,8 @@ mod global_movement;
 mod global_object_frost;
 #[path = "../src/forest_planet/global_peer_movement.rs"]
 mod global_peer_movement;
+#[path = "../src/forest_planet/global_peer_support.rs"]
+mod global_peer_support;
 #[path = "../src/forest_planet/global_save_adapter.rs"]
 mod global_save_adapter;
 #[path = "../src/forest_planet/global_session_bridge.rs"]

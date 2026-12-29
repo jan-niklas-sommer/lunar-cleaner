@@ -19,6 +19,16 @@ const BODY_RADIUS_M:f64=0.30; // actual existing HD foot capsule
 const SUPPORT_EPS_M:f64=1e-5; // same canonical peer spawn tolerance
 const MAX_FIRST_PEER_ARC_M:f64=10.;
 
+/// This selected on-foot authority has no paid industry, Fleet, station
+/// or robots. Unknown external geometry MUST fail instead of manufacturing
+/// a domain witness from the original base or a placeholder scene.
+pub(super) struct HdNetworkCheckpointWitness;
+impl crate::global_extended_checkpoint::ExtendedSceneWitness for HdNetworkCheckpointWitness{
+    fn confirmed_field(&self,_id:crate::global_supply::GasFieldId,_ground:DVec3)->bool{false}
+    fn confirmed_building(&self,_b:&crate::global_supply::Building,_link:Option<DVec3>)->bool{false}
+    fn confirmed_robot(&self,_id:crate::global_automation::RobotId,_kind:crate::global_automation::RobotKind,_ground:DVec3)->bool{false}
+}
+
 /// Stage only the existing original Homebase asset and the independently
 /// verified tree bank under the actual dormant selected native session.
 /// The caller installs these *after* the one session/Host owner resources
@@ -236,18 +246,28 @@ pub(super) fn current(world:&World)->Result<Option<NativeHdNetworkActivationRead
 /// comparison and consumption. Host additionally proves its same owner.
 pub(super) fn release(world:&mut World,proof:NativeHdNetworkActivationRead)->Result<(),String>{
     if !proof.matches_current(world){return Err("actual original HD network native proof is stale".into());}
-    {
+    let actual_plan={
         let play=world.get_resource::<NativeSessionPlay>().ok_or("actual original HD network session missing")?;
         if !proof.matches_bridge(&play.bridge){return Err("actual HD network bridge frontier changed".into());}
         match proof.role(){
-            SessionRole::Host=>world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected HD Host owner missing")?
-                .check_hd_network_activation(&play.bridge,&proof)?,
-            SessionRole::Guest if !world.contains_resource::<ExtendedSessionOwner>()=>{},
+            SessionRole::Host=>{
+                world.get_resource::<ExtendedSessionOwner>().ok_or("actual selected HD Host owner missing")?
+                    .check_hd_network_activation(&play.bridge,&proof)?;
+                // Actual original source read while Pilot and same current
+                // native scene remain in World. The bound canonical peer
+                // union is prepared before the sole Host release/ticket.
+                Some(native_homebase::ready_plan_network(world,play).ok_or("actual ready original HD Homebase support missing")?.clone())
+            },
+            SessionRole::Guest if !world.contains_resource::<ExtendedSessionOwner>()=>None,
             _=>return Err("foreign original HD network activation authority".into()),
         }
-    }
-    world.resource_scope(|_,mut play:Mut<NativeSessionPlay>|{
+    };
+    world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
         let NativeSessionPlay{controls,bridge,..}=&mut *play;
+        if let Some(plan)=actual_plan.as_ref(){
+            let view=world.resource::<WorldView>();
+            controls.bind_hd_peer_support(bridge,&proof,&view.terrain,&view.layout,&view.support,plan)?;
+        }
         controls.release_hd_network_activation(bridge,&proof)
     })
 }

@@ -5,7 +5,7 @@ use crate::{
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerGroundedCheckpoint, PeerMovementSource, PeerMovementSupportRead, PeerMovementError, PeerTick},
     layout::{ForestLayout, VillageId},
     preview_world_placements::place_village,
-    preview_world_support::WorldSupport,
+    preview_world_support::{NormalHomebasePlan,WorldSupport},
     replica::WorldIdentity,
     terrain::ForestTerrain,
     transport::SessionBinding,
@@ -103,6 +103,7 @@ pub struct GlobalPeerSupport {
     source:Option<PeerMovementSource>,
     explicit_source_bound:bool,
     ended_or_faulted:bool,
+    normal_plan:Option<NormalHomebasePlan>,
     active: BTreeMap<u64, Active>,
     pending: BTreeMap<u64, Pending>,
     known: BTreeMap<u64, Known>,
@@ -142,6 +143,7 @@ impl GlobalPeerSupport {
             source:None,
             explicit_source_bound:false,
             ended_or_faulted:false,
+            normal_plan:None,
             active: BTreeMap::new(),
             pending: BTreeMap::new(),
             known: BTreeMap::new(),
@@ -167,6 +169,42 @@ impl GlobalPeerSupport {
         support.source=Some(movement.support_source());
         support.explicit_source_bound=true;
         Ok(support)
+    }
+    /// Explicit selected HD network profile only. The caller has the actual
+    /// verified original HomebasePlan from the current native activation
+    /// proof; normal support uses that exact immutable original geometry in
+    /// the peer village union, not the historical bare-earth fallback.
+    /// No paid station or dynamic door owner is part of this network profile.
+    pub(crate) fn new_bound_normal(world:WorldIdentity,terrain:Arc<ForestTerrain>,layout:Arc<ForestLayout>,
+        policy:PeerSupportPolicy,movement:&GlobalPeerMovement,plan:&NormalHomebasePlan,
+        selected_plan:&[u8],fallback:HostSpawn,local_foot:DVec3)->Result<Self,String>{
+        if !plan.matches(&terrain,&layout)||plan.frozen_selection_bytes().as_slice()!=selected_plan{
+            return Err("foreign actual selected normal peer Base plan".into());
+        }
+        let mut out=Self::new_bound(world,terrain,layout,policy,movement)?;
+        out.support.install_normal_homebase(&out.terrain,&out.layout,plan)?;
+        // Prove the same actual selected local fallback on the real
+        // canonical union *before* opening the Host ticket. No fake
+        // pending SessionBinding, second terrain, or guessed floor.
+        let direction=unit(fallback.direction)?;
+        for id in out.select(direction,&BTreeSet::new())?{
+            let placed=place_village(&out.layout,&out.terrain,id)?;
+            out.support.load_for_layout(&out.terrain,&out.layout,&placed)?;
+            out.resident.insert(id);
+        }
+        let actual=out.support.walkable_ground(&out.terrain,direction)
+            .ok_or("actual original peer fallback has no canonical support")?;
+        if actual.distance(local_foot)>CENTER_EPS_M
+            ||out.support.movement_blocked(actual,actual,movement.support_max_body_height(),0.){
+            return Err("actual selected original fallback differs between canonical/local support".into());
+        }
+        out.total_loaded=out.resident.len() as u64;
+        out.normal_plan=Some(plan.clone());
+        Ok(out)
+    }
+    pub(crate) fn matches_normal_source(&self,world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,
+        movement:&GlobalPeerMovement,plan:&NormalHomebasePlan)->bool{
+        self.matches_actual_source(world,terrain,layout,movement)&&self.normal_plan.as_ref()==Some(plan)
     }
     fn check_movement(&self,movement:&GlobalPeerMovement)->Result<(),String>{
         if self.ended_or_faulted||!movement.matches_support_world(self.world,&self.terrain)
@@ -402,6 +440,51 @@ impl GlobalPeerSupport {
         self.apply(self.active.clone(), pending)?;
         Ok(&self.support)
     }
+    /// One actual ordered authenticated connection, with the selected
+    /// normal Base and both retained/fallback village candidates prepared
+    /// before the real movement owner tries either. Unknown scene proof is
+    /// not a clear spawn or guessed obstruction: it aborts the transaction.
+    /// A known outside-near or genuinely obstructed *candidate* may still
+    /// fall back to another independently verified candidate.
+    pub(crate) fn connect_authenticated(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,binding:SessionBinding,fallback:HostSpawn,
+        mut obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>)->Result<(),String>{
+        let (connected,unknown)={
+            let support=self.prepare_authenticated_connect(movement,world,terrain,layout,binding,fallback)?;
+            let mut unknown=None;
+            let connected=movement.connect(binding,terrain,support,fallback,|b,foot,h|{
+                if unknown.is_some(){return true;}
+                match obstacle(b,foot,h){
+                    Ok(blocked)=>blocked,
+                    Err(error)=>{unknown=Some(error);true}
+                }
+            });
+            (connected,unknown)
+        };
+        match (connected,unknown){
+            (Ok(_),None)=>{
+                if let Err(error)=self.finish_connect(binding,movement){
+                    // Actual movement already accepted its new slot. Never
+                    // leave this potentially unobserved lifetime publishable.
+                    let _=movement.disconnect(binding);
+                    self.clear();
+                    return Err(error);
+                }
+                Ok(())
+            }
+            (Err(error),unknown)=>{
+                if let Err(cancel)=self.cancel_connect(binding){self.clear();return Err(cancel);}
+                Err(format!("actual authenticated peer spawn denied: {:?}",unknown.unwrap_or(error)))
+            }
+            (Ok(_),Some(error))=>{
+                // Defensive: the actual callback denies all candidates
+                // after the first unknown; even an unexpected successful
+                // movement result must never escape as a trusted body.
+                let _=movement.disconnect(binding);
+                self.clear();Err(format!("unverified actual peer spawn: {error:?}"))
+            }
+        }
+    }
     /// Call only after successful GlobalPeerMovement::connect. Read the actual
     /// accepted snapshot, not the requested fallback; drop unused candidate
     /// villages. If the movement chose an unprepared checkpoint, fail closed.
@@ -533,6 +616,26 @@ impl GlobalPeerSupport {
     /// separately actual tree/paid/body blocker source.
     pub(crate) fn simulate_verified_frame(&mut self,movement:&mut GlobalPeerMovement,
         world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,host_tick:u64,host_dt_s:f64,
+        obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>)
+        ->Result<Vec<PeerTick>,String>{
+        self.simulate_verified_frame_inner(movement,world,terrain,layout,host_tick,host_dt_s,None,obstacle)
+    }
+    /// First selected near-only HD Host integration. Even the real
+    /// independent structure union must agree with the currently published
+    /// original local support for BOTH ends of each actual candidate.
+    /// No local unknown/absent geometry becomes remote bare terrain.
+    pub(crate) fn simulate_verified_near_frame(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,host_tick:u64,host_dt_s:f64,
+        local_support:&WorldSupport,obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>)
+        ->Result<Vec<PeerTick>,String>{
+        if self.normal_plan.is_none()||local_support.native_doors().is_some(){
+            return Err("actual selected fixed original near support unavailable".into());
+        }
+        self.simulate_verified_frame_inner(movement,world,terrain,layout,host_tick,host_dt_s,Some(local_support),obstacle)
+    }
+    fn simulate_verified_frame_inner(&mut self,movement:&mut GlobalPeerMovement,
+        world:WorldIdentity,terrain:&ForestTerrain,layout:&ForestLayout,host_tick:u64,host_dt_s:f64,
+        local_support:Option<&WorldSupport>,
         mut obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>)
         ->Result<Vec<PeerTick>,String>{
         if !self.matches_actual_source(world,terrain,layout,movement){
@@ -552,6 +655,16 @@ impl GlobalPeerSupport {
             |binding,from,to,height|{
                 if !self.covered_sweep(binding,from,to,height,body){
                     return Err(PeerMovementError::Simulation("actual peer sweep outside prepared village support"));
+                }
+                if let Some(local)=local_support{
+                    let same_floor=[from,to].into_iter().all(|foot|foot.try_normalize().is_some_and(|d|
+                        match(self.support.support_radius(terrain,d),local.support_radius(terrain,d)){
+                            (Some(a),Some(b))=>(a-b).abs()<=CENTER_EPS_M,
+                            _=>false,
+                        }));
+                    if !same_floor||self.support.movement_blocked(from,to,height,0.)!=local.movement_blocked(from,to,height,0.){
+                        return Err(PeerMovementError::Simulation("actual near peer and published local structures differ"));
+                    }
                 }
                 obstacle(binding,from,to,height)
             }).map_err(|e|format!("actual verified peer support frame: {e:?}"))?;

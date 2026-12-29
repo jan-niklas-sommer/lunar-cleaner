@@ -3,15 +3,16 @@
 //! presentation and the existing host-authoritative peer movement bridge.
 use crate::{
     global_coop_adapter::{
-        HostView, RoutedGuestView, RoutedHostView, TrustedGuestView, body_pose_camera,
+        HostView, PeerLifecycleEvent, RoutedGuestView, RoutedHostView, TrustedGuestView, body_pose_camera,
         body_pose_from_movement, body_pose_from_peer,
     },
     global_gameplay_runtime::RuntimeInput,
     global_movement::{CameraPose, MovementInput,jetpack::JetpackStep},
     global_object_frost::ObjectMarkResult,
-    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
+    global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementError, PeerMovementPolicy, PeerPoseSnapshot},
+    global_peer_support::{GlobalPeerSupport,PeerSupportPolicy},
     global_session_bridge::{
-        GlobalSessionBridge, HdNetworkActivationWitness, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
+        GlobalSessionBridge, HdNetworkActivationFrontier, HdNetworkActivationWitness, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
         SessionHeatTarget, SessionTick, standing_scene_eye_height,
     },
     layout::ForestLayout,
@@ -19,7 +20,7 @@ use crate::{
     preview_economy::{ForestEconomy, ForestTool},
     preview_scene_contact::SceneContactQuery,
     preview_streaming_mesh::LocalFrame,
-    preview_world_support::WorldSupport,
+    preview_world_support::{NormalHomebasePlan,WorldSupport},
     replica::WorldIdentity,
     terrain::ForestTerrain,
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision,
@@ -27,12 +28,32 @@ use crate::{
         RemoteHostToolStamp,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
-use std::{net::SocketAddrV4, path::Path};
+use std::{net::SocketAddrV4, path::Path, sync::Arc};
 
 const INPUT_INTERVAL_S: f64 = 0.05;
 const MAX_FRAME_S: f64 = 0.20;
 const EPS: f64 = 1e-10;
 const MAX_CONFIRMED_POSE_AGE_S: f64 = 0.50;
+// This is the existing near-only optical authority guard, NOT the
+// certified village residency radius or permission for remote heat.
+const HD_PEER_NEAR_M:f64=10.;
+const HD_SUPPORT_EPS_M:f64=0.00001;
+fn hd_peer_near(host:DVec3,point:DVec3,radius:f64)->bool{
+    let (Some(a),Some(b))=(host.try_normalize(),point.try_normalize())else{return false;};
+    let d=a.cross(b).length().atan2(a.dot(b))*radius;
+    d.is_finite()&&d<=HD_PEER_NEAR_M
+}
+struct HdPeerSupportBinding{
+    support:GlobalPeerSupport,
+    activation:Option<HdNetworkActivationFrontier>,
+    spawn:HostSpawn,
+}
+struct HdPeerFrame<'a>{
+    layout:&'a ForestLayout,
+    plan:&'a NormalHomebasePlan,
+    sweep:&'a mut dyn FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
+    spawn:&'a mut dyn FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SessionPhase {
@@ -160,6 +181,7 @@ pub struct GlobalSessionControls {
     role: SessionRole,
     world: Option<WorldIdentity>,
     peer_movement: Option<GlobalPeerMovement>,
+    hd_peer_support:Option<HdPeerSupportBinding>,
     active_peer: Option<SessionBinding>,
     host_tick: u64,
     // Native presentation/input gate for the actual local seat, never a
@@ -227,6 +249,7 @@ impl GlobalSessionControls {
             role,
             world,
             peer_movement,
+            hd_peer_support:None,
             active_peer: None,
             host_tick: 0,
             host_fleet_seated:false,
@@ -477,6 +500,37 @@ impl GlobalSessionControls {
         self.host_spawn = spawn;
         Ok(())
     }
+    /// Bind one canonical remote structure union before the first actual
+    /// selected HD Host release/ticket. The original current native proof
+    /// supplies the exact selected plan and verified separate spawn; old
+    /// callers/Guest controls cannot create a new support owner.
+    pub(crate) fn bind_hd_peer_support(&mut self,bridge:&GlobalSessionBridge,proof:&impl HdNetworkActivationWitness,
+        terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,local_support:&WorldSupport,
+        plan:&NormalHomebasePlan)->Result<(),String>{
+        self.matches(bridge)?;
+        let (world,selected_plan,_)=bridge.hd_network_scene_selection().ok_or("actual selected HD Host identity absent")?;
+        let spawn=proof.hd_verified_guest_spawn().ok_or("actual verified HD Host guest spawn absent")?;
+        if self.role!=SessionRole::Host||self.host_tick!=0||self.active_peer.is_some()||self.fault.is_some()
+            ||self.hd_peer_support.is_some()||!bridge.hd_network_quarantined()||!bridge.matches_hd_network_activation(proof)
+            ||local_support.native_doors().is_some()||plan.frozen_selection_bytes().as_slice()!=selected_plan{
+            return Err("foreign/stale actual HD Host peer support preparation".into());
+        }
+        let peer=self.peer_movement.as_ref().ok_or("actual Host movement owner absent")?;
+        let foot=local_support.walkable_ground(terrain,spawn.direction).ok_or("verified original local spawn no longer supported")?;
+        if !hd_peer_near(bridge.runtime().movement().direction(),foot,terrain.radius_m())
+            ||local_support.movement_blocked(foot,foot,bridge.runtime().settings().stand_body_m,0.){
+            return Err("verified original local spawn no longer in clear selected near support".into());
+        }
+        let support=GlobalPeerSupport::new_bound_normal(world,terrain.clone(),layout.clone(),PeerSupportPolicy::default(),
+            peer,plan,selected_plan,spawn,foot)?;
+        self.hd_peer_support=Some(HdPeerSupportBinding{support,activation:Some(proof.hd_activation_frontier().clone()),spawn});
+        Ok(())
+    }
+    pub(crate) fn hd_selected_host_spawn(&self)->Option<HostSpawn>{
+        let bound=self.hd_peer_support.as_ref()?;
+        (self.role==SessionRole::Host&&self.hd_network_world.is_some()&&bound.activation.is_none()
+            &&self.fault.is_none()).then_some(bound.spawn)
+    }
     /// One actual typed native physical activation, with exact Host-owned
     /// spawn installed before first poll/ticket. The old arbitrary initial
     /// HostSpawn setter is not a selected-HD admission route.
@@ -488,13 +542,18 @@ impl GlobalSessionControls {
         }
         let spawn=proof.hd_verified_guest_spawn();
         match self.role{
-            SessionRole::Host if self.host_tick==0&&self.active_peer.is_none()&&spawn.is_some()=>{},
+            SessionRole::Host if self.host_tick==0&&self.active_peer.is_none()&&spawn.is_some()
+                &&self.hd_peer_support.as_ref().is_some_and(|b|Some(b.spawn)==spawn
+                    &&b.activation.as_ref()==Some(proof.hd_activation_frontier()))=>{},
             SessionRole::Guest if self.guest_phase==SessionPhase::GuestReady&&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S
                 &&bridge.confirmed_guest_body_pose().is_some()&&spawn.is_none()=>{},
             _=>return Err("HD activation requires actual unstarted Host or current authenticated Guest body".into()),
         }
         bridge.release_hd_network_activation(proof)?;
-        if let Some(spawn)=spawn{self.host_spawn=spawn;}
+        if let Some(spawn)=spawn{
+            self.host_spawn=spawn;
+            self.hd_peer_support.as_mut().expect("verified actual peer support binding").activation=None;
+        }
         self.pending_look=(0.,0.);self.last_enabled=false;self.input_elapsed=INPUT_INTERVAL_S;self.heat_elapsed=0.;
         Ok(())
     }
@@ -603,7 +662,7 @@ impl GlobalSessionControls {
         Ok(SessionHud {
             role: self.role,
             phase,
-            host_address: bridge.join_ticket().map(|t| t.address),
+            host_address: (!(faulted&&self.hd_network_world.is_some())).then(||bridge.join_ticket()).flatten().map(|t|t.address),
             guest_session: if self.role == SessionRole::Host {
                 self.active_peer.map(|b| b.session)
             } else {
@@ -687,7 +746,7 @@ impl GlobalSessionControls {
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,
         blocker:impl FnMut(CameraPose,f64)->Option<f64>,
     )->Result<ControlsTick,String>{
-        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,blocker,None,false,None)
+        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,blocker,None,false,None,None)
     }
     /// Native knows whether actual scene/stream/identity readiness was lost.
     /// Explicit revocation is separate from an ordinary same-world pause.
@@ -730,7 +789,24 @@ impl GlobalSessionControls {
         dt_s:f64,
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,
     )->Result<ControlsTick,String>{
-        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame)),false,None)
+        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame)),false,None,None)
+    }
+    /// Selected native HD Host only. One actual current near scene and
+    /// selected original Base plan are supplied alongside the canonical
+    /// terrain/layout Arcs. Strict peer callbacks report unavailable
+    /// coverage as Err; first/rejoin spawn has distinct actual source proof
+    /// because its new binding has no prior simulated camera/pose.
+    pub(crate) fn tick_scene_with_verified_peer_support(
+        &mut self,bridge:&mut GlobalSessionBridge,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,support:&WorldSupport,plan:&NormalHomebasePlan,
+        input:ControlFrame,dt_s:f64,mut local_obstacle:impl FnMut(DVec3,DVec3,f64)->bool,
+        mut peer_obstacle:impl FnMut(SessionBinding,DVec3,DVec3,f64)->Result<bool,PeerMovementError>,
+        mut spawn_obstacle:impl FnMut(SessionBinding,DVec3,f64)->Result<bool,PeerMovementError>,
+    )->Result<ControlsTick,String>{
+        let route=HdPeerFrame{layout,plan,sweep:&mut peer_obstacle,spawn:&mut spawn_obstacle};
+        self.tick_inner(bridge,terrain,support,input,dt_s,|actor,a,b,h|
+            actor!=ControlObstacleActor::Local(SessionRole::Host)||local_obstacle(a,b,h),
+            |_,_|None,Some((world,scene,frame)),false,None,Some(route))
     }
     /// Existing Solo scene/control owner with its optional real paid-pack
     /// lease. Native passes the owner-acquired token synchronously, including
@@ -742,7 +818,7 @@ impl GlobalSessionControls {
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,mut jetpack:Option<JetpackStep<'_>>,
     )->Result<ControlsTick,String>{
         let result=self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,
-            Some((world,scene,frame)),true,jetpack.as_mut());
+            Some((world,scene,frame)),true,jetpack.as_mut(),None);
         if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.session.authority_fault.is_some())||bridge.fault().is_some(){
             if let Some(pack)=jetpack.as_mut(){pack.suppress_input();}
         }
@@ -760,6 +836,7 @@ impl GlobalSessionControls {
         scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame)>,
         jetpack_route:bool,
         jetpack:Option<&mut JetpackStep<'_>>,
+        mut hd_route:Option<HdPeerFrame<'_>>,
     ) -> Result<ControlsTick, String> {
         self.matches(bridge)?;
         if jetpack_route!=bridge.jetpack_solo_selected()||jetpack_route&&(self.role!=SessionRole::Solo||scene.is_none()){
@@ -771,6 +848,25 @@ impl GlobalSessionControls {
         if bridge.hd_network_quarantined(){
             return if self.role==SessionRole::Guest{self.poll_hd_network_guest_bootstrap(bridge,dt_s)}
                 else{Err("selected original HD Host activation still pending, controls denied".into())};
+        }
+        let selected_hd_host=self.role==SessionRole::Host&&self.hd_network_world.is_some();
+        let host_direction=bridge.runtime().movement().direction();
+        if selected_hd_host!=hd_route.is_some(){
+            return Err("selected HD Host requires its actual bound peer support scene route".into());
+        }
+        if let Some(route)=hd_route.as_ref(){
+            let (identity,_,_)=bridge.hd_network_scene_selection().ok_or("actual HD Host profile absent")?;
+            let movement=self.peer_movement.as_ref().ok_or("actual HD Host movement owner absent")?;
+            if self.hd_peer_support.as_ref().is_none_or(|b|b.activation.is_some()||b.spawn!=self.host_spawn
+                    ||!b.support.matches_normal_source(identity,terrain,route.layout,movement,route.plan))
+                ||scene.is_none()||support.native_doors().is_some(){
+                return Err("actual HD Host selected local/source peer support differs".into());
+            }
+            if self.active_peer.and_then(|b|movement.snapshot(b).ok())
+                .is_some_and(|p|!hd_peer_near(host_direction,p.foot_body,terrain.radius_m())){
+                input.simulation_paused=true;
+                bridge.invalidate_configured_scene();
+            }
         }
         if bridge.station_solo_pending(){return Err("actual station Solo activation still pending, gameplay controls denied".into());}
         if bridge.station_solo_seated(){return Err("actual station Solo seat owns this frame, parked foot controls denied".into());}
@@ -802,6 +898,7 @@ impl GlobalSessionControls {
         let local_actor=ControlObstacleActor::Local(self.role);
         let mut trusted_guest = None;
         let mut routed_guest = None;
+        let mut hd_peer_after=None;
         let mut movement_sent = None;
         let mut backpressure = false;
         let mut warning = None;
@@ -817,15 +914,30 @@ impl GlobalSessionControls {
             // Process the previous frame's verified inputs on actual host time.
             // No additional heat tick; bridge will poll/credit exactly once.
             self.host_tick = self.host_tick.checked_add(1).ok_or("host tick exhausted")?;
-            if let Err(e) = peer.tick_with_sweep(
-                terrain,
-                support,
-                self.host_tick,
-                if input.simulation_paused { 0. } else { dt_s },
-                |binding,from,to,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),from,to,h),
-            ) {
-                self.fault = Some(format!("host peer simulation: {e:?}"));
+            let peer_dt=if input.simulation_paused {0.}else{dt_s};
+            let peer_simulation=if let Some(route)=hd_route.as_mut(){
+                let identity=self.hd_network_world.ok_or("selected HD Host peer world absent")?;
+                let bound=self.hd_peer_support.as_mut().ok_or("actual selected peer structure support absent")?;
+                bound.support.simulate_verified_near_frame(peer,identity,terrain,route.layout,self.host_tick,peer_dt,support,
+                    |binding,from,to,h|{
+                        // Actual remote structure support is not permission
+                        // to move/aim beyond the existing shared near scene.
+                        if !hd_peer_near(host_direction,from,terrain.radius_m())
+                            ||!hd_peer_near(host_direction,to,terrain.radius_m()){return Ok(true);}
+                        (route.sweep)(binding,from,to,h)
+                    }).map(|_|())
+            }else{
+                peer.tick_with_sweep(terrain,support,self.host_tick,peer_dt,
+                    |binding,from,to,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),from,to,h))
+                    .map(|_|()).map_err(|e|format!("{e:?}"))
+            };
+            if let Err(e)=peer_simulation{
+                self.fault=Some(format!("host peer simulation: {e}"));
+                if let Some(b)=self.hd_peer_support.as_mut(){b.support.clear();}
                 return Err("host peer simulation stopped".into());
+            }
+            if hd_route.is_some(){
+                hd_peer_after=self.active_peer.and_then(|b|peer.snapshot(b).ok()).map(|p|p.foot_body);
             }
             if !input.simulation_paused&&topology_ready {
                 if let Some(camera) = self
@@ -849,20 +961,56 @@ impl GlobalSessionControls {
                             if let Some(binding) = self.active_peer {
                                 if let Ok(pose) = peer.snapshot(binding) {
                                     if pose.binding == binding && pose.camera == camera {
-                                        let body = body_pose_from_peer(&pose);
-                                        let eye_height_m = standing_scene_eye_height(
-                                            terrain, support, &body,
-                                            bridge.runtime().settings().stand_body_m,
-                                            |foot,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),foot,foot,h),
-                                        );
-                                        routed_guest = Some(RoutedGuestView {
-                                            binding,
-                                            view: RoutedHostView {
-                                                view: HostView { camera, scene_blocker_m: None, controls_enabled: true },
-                                                eye_height_m,
-                                            },
-                                            tool_index:index,
-                                        });
+                                        let body=body_pose_from_peer(&pose);
+                                        let stand_body=bridge.runtime().settings().stand_body_m;
+                                        let eye_height=if let Some(route)=hd_route.as_mut(){
+                                            let union=self.hd_peer_support.as_ref().ok_or("actual peer support missing")?
+                                                .support.support_for(peer,binding,pose.direction);
+                                            match union{
+                                                Err(error)=>{
+                                                    self.fault=Some(error);
+                                                    return Err("actual peer eye support unavailable".into());
+                                                }
+                                                Ok(union)=>{
+                                                    // Until independent original optical coverage
+                                                    // exists, even a verified remote structure
+                                                    // body must still agree with the current
+                                                    // local near scene support at its actual pose.
+                                                    let shared=match (union.support_radius(terrain,pose.direction), support.support_radius(terrain,pose.direction)){
+                                                        (Some(a),Some(b))=>(a-b).abs()<=HD_SUPPORT_EPS_M,
+                                                        _=>false,
+                                                    };
+                                                    if !shared||!hd_peer_near(host_direction,pose.foot_body,terrain.radius_m()){
+                                                        None
+                                                    }else{
+                                                        let mut unknown=None;
+                                                        let height=standing_scene_eye_height(terrain,union,&body,stand_body,|foot,h|
+                                                            match (route.sweep)(binding,foot,foot,h){
+                                                                Ok(blocked)=>blocked,
+                                                                Err(e)=>{unknown=Some(e);true}
+                                                            });
+                                                        if let Some(error)=unknown{
+                                                            self.fault=Some(format!("actual near eye proof: {error:?}"));
+                                                            return Err("actual peer eye scene unavailable".into());
+                                                        }
+                                                        Some(height)
+                                                    }
+                                                }
+                                            }
+                                        }else{
+                                            Some(standing_scene_eye_height(terrain,support,&body,stand_body,
+                                                |foot,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),foot,foot,h)))
+                                        };
+                                        if let Some(eye_height_m)=eye_height{
+                                            routed_guest=Some(RoutedGuestView{
+                                                binding,
+                                                view:RoutedHostView{
+                                                    view:HostView{camera,scene_blocker_m:None,controls_enabled:true},
+                                                    eye_height_m,
+                                                },
+                                                tool_index:index,
+                                            });
+                                        }
                                     }
                                 }
                             }
@@ -1000,7 +1148,8 @@ impl GlobalSessionControls {
                 }
                 SessionRole::Host => bridge.tick_host_scene_with_sweep(
                     world, scene, frame, terrain, support, input, dt,
-                    |from,to,h|obstacle(local_actor,from,to,h),routed_guest,
+                    |from,to,h|hd_peer_after.is_some_and(|peer|!hd_peer_near(peer,to,terrain.radius_m()))
+                        ||obstacle(local_actor,from,to,h),routed_guest,
                 )?,
                 SessionRole::Guest => bridge.tick_guest_scene_equipped(
                     world,scene,frame,terrain,support,input,dt,|from,to,h|obstacle(local_actor,from,to,h),
@@ -1017,15 +1166,43 @@ impl GlobalSessionControls {
                     .peer_movement
                     .as_mut()
                     .ok_or("missing host movement authority")?;
-                if let Err(e) = network.dispatch_movement(
-                    peer,
-                    &mut self.active_peer,
-                    terrain,
-                    support,
-                    self.host_spawn,
-                    |binding,foot,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),foot,foot,h),
-                ) {
-                    self.fault = Some(e); // fail closed: do not call bridge again or save.
+                let dispatch=if let Some(route)=hd_route.as_mut(){
+                    let identity=self.hd_network_world.ok_or("actual selected HD Host world absent")?;
+                    let bound=self.hd_peer_support.as_mut().ok_or("actual selected peer support absent")?;
+                    let post_host=bridge.runtime().movement().direction();
+                    let result=network.dispatch_movement_lifecycle(peer,&mut self.active_peer,|movement,event|match event{
+                        PeerLifecycleEvent::Connect(b)=>bound.support.connect_authenticated(movement,identity,terrain,route.layout,b,bound.spawn,
+                            |binding,foot,h|{
+                                // New/rejoining binding has no prior pose.
+                                // Both actual host views stay within the
+                                // proven near scene; remote canonical
+                                // structures must agree with the same live
+                                // original local support at this candidate.
+                                if !hd_peer_near(host_direction,foot,terrain.radius_m())
+                                    ||!hd_peer_near(post_host,foot,terrain.radius_m()){
+                                    return Ok(true);
+                                }
+                                let local=foot.try_normalize().and_then(|d|support.walkable_ground(terrain,d));
+                                if local.is_none_or(|p|p.distance(foot)>HD_SUPPORT_EPS_M)
+                                    ||support.movement_blocked(foot,foot,h,0.){
+                                    return Ok(true);
+                                }
+                                (route.spawn)(binding,foot,h)
+                            }),
+                        PeerLifecycleEvent::Disconnect(b)=>bound.support.disconnect_authenticated(movement,identity,terrain,route.layout,b),
+                    });
+                    result.and_then(|_|{
+                        if self.active_peer!=network.authenticated_binding(){
+                            Err("actual peer support binding differs from authenticated socket frontier".into())
+                        }else{Ok(())}
+                    })
+                }else{
+                    network.dispatch_movement(peer,&mut self.active_peer,terrain,support,self.host_spawn,
+                        |binding,foot,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),foot,foot,h))
+                };
+                if let Err(e)=dispatch{
+                    self.fault=Some(e); // fail closed: no further authority tick or checkpoint.
+                    if let Some(b)=self.hd_peer_support.as_mut(){b.support.clear();}
                 } else {
                     if let Some(binding)=self.active_peer.filter(|b|!bridge.host_industry_topology_control_ready(*b)){
                         if let Err(e)=peer.suppress_authenticated_input(binding){

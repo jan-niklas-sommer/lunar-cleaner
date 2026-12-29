@@ -18,3 +18,64 @@ Der nächste zentrale Schritt muss die tatsächlichen Arcs in `NativeSessionPlay
 ## Neu geschriebene, nicht ausgeführte Regressionen
 
 Die bisherigen tatsächlichen Seed42/95-Fernhaus-/Portal-/Treppen-, Retained-Checkpoint- und falsche Profile-/Capacity-Prüfungen im `forest_global_peer_support_cpu` bleiben. Neue Fälle: echte Quelle lehnt einen unabhängig gleichprofilierten Movement-Owner und eine separat rekonstruierte Terraininstanz ab; tatsächlicher unbestätigter Sweep-Callback führt ohne Commit/Owner-Tick/Poseänderung zu Err; gültige lokale Physik über neue Framegrenze; stale Query nach 0-dt-Ownerpoll (trotz gleicher Pose) verweigert; tatsächliche Disconnect/Rejoin-Checkpointbindung; über der bestätigten Coverage liegende eingefrorene Maximalbewegung vor Tick abgewiesen. Keine eigenen Cargo-/GPU-/CPU-Testläufe. Reale zwei-PC-Original-Portal-/Tree-/Spawn-/Jog-/Frost-/Save-/Rejoin-/Netz- und Profilabnahme erst mit zentraler tatsächlicher Integration.
+
+## Explizite HD-Host-Bindung (Quellstand)
+
+Die Controls halten in der ausgewählten originalen HD-Host-Rolle genau eine
+vorhandene `GlobalPeerMovement` und deren explizit gebundene
+`GlobalPeerSupport`. Keine zusätzliche Bewegung, Frostfläche, Weltuhr,
+Wallet oder Netzwerk-Poll. Vor der ersten Host-Aktivierung/Ticketübergabe
+verlangt `bind_hd_peer_support` den **gleichen aktuellen tatsächlichen
+nativen Aktivierungszeugen**, gewählten, bereits real geprüften
+`NormalHomebasePlan`, dieselben Terrain/Layout-Arcs, die vorhandene lokale
+Stütze und den tatsächlich geprüften separaten Spawn. Der vorherige
+Bridge-Lifetime-/Quellfrontier muss bei Release noch identisch sein.
+Die lokale originale Basis und die kanonische Dorfstütze werden aus genau
+diesem eingefrorenen Plan in der gebundenen Peer-Union verwendet; vor
+der Host-Freigabe wird derselbe tatsächliche Spawn bereits gegen die
+kanonische Original-Basis und den relevanten Dorf-Support geprüft.
+Kein flacher Ersatzspawn und keine Übernahme beweglicher Solo-Türen oder
+bezahlter Stationen in dieses Netzwerkprofil.
+
+`tick_scene_with_verified_peer_support` ist der einzige ausgewählte
+HD-Host-Controls-Einstieg. Die aktuelle echte Szene muss die getrennten
+Sweep- und Erst-/Wiederverbindungsabfragen liefern. Vor jeder tatsächlichen
+Peer-Bewegung wird die vorhandene union refresh/coverage-Transaktion
+verwendet; Unknown ist ein Fehler, kein geometrisches Clear. Der bisherige
+maximale Abstand von 10 m wird nicht erweitert: vor der Bewegung bleibt
+ein zu weit entfernter Peer pausiert, jeder Kandidat muss in derselben
+Nahszene bleiben. Jeder tatsächliche Peer-Kandidat verlangt an beiden
+Endpunkten dieselbe Bodenhöhe und denselben Strukturblocker wie der
+aktuelle lokale Original-Support; die lokale Host-Bewegung wird danach
+auch gegen den wirklich neu bestätigten Peer-Abstand begrenzt. Ein
+Neuspawn muss innerhalb der Nahregion sowohl vor
+als auch nach der eigenen Host-Bewegung liegen. Vor jedem tatsächlichen
+Spawn/Retained-Checkpoint wird dessen Bodenhöhe und Freiraum gegen
+die aktuelle originale lokale Stütze gegengeprüft. Ein bekannter außerhalb
+der Nahregion liegender Kandidat darf einem anderen unabhängig geprüften
+Fallback weichen. Ein unbekannter Szenezeuge bricht die Verbindungsaufnahme
+vor ihrer Veröffentlichung ab. Der tatsächliche stehende Ziel-/Augenbeweis
+liest nach der Bewegung die gebundene Union und verlangt weiterhin
+Übereinstimmung mit der aktuellen lokalen Nahszene.
+
+Der bestehende `HostFrameResult` verarbeitet weiterhin genau eine geordnete
+authentifizierte Ereignisfolge. Die neue Lifecycle-Route führt für
+`Connected` prepare / tatsächliches connect / finish aus und rollt
+fehlgeschlagene Aufnahme mit cancel zurück; `Disconnected` verwendet vorher
+den echten letzten gültigen trockenen Movement-Checkpoint. Nach demselben
+Poll muss der tatsächlich gehaltene Movement-Binding-Stand mit dem
+authentifizierten Socket-Binding übereinstimmen. Reale Fehler sperren weitere
+Controls-Frames und deren Checkpoints; eine teilweise bereits angenommene,
+aber nicht verifizierte Bewegung wird nicht veröffentlicht. Legacy-Controls,
+alte Tests und alte Spielstände behalten ihre bisherigen Pfade und Formate.
+
+Die Native-Anbindung muss im tatsächlichen ausgewählten HD-Start/Dispatch
+den aktuellen originalen Modell-/Support-Zeugen, die geprüfte vorbereitete
+Arena sowie reale aktuelle Baum-/Körperabfragen passend zur tatsächlich
+simulierten Bindung liefern. Diese Quelle ist eine vorbereitete
+Kontrollintegration, **kein** Nachweis für eine funktionierende
+Netzwerk-Aktivierung oder unabhängige Fernsicht. Insbesondere keine
+Fernwärmefreigabe, keine „fehlende Szene = freier Strahl“ und keine
+Spielstandsmigration. Alle echten Native-/Zwei-Rechner-/Rejoin-/Bild- und
+Leistungsnachweise bleiben bei E250/Kernteam; für diesen Quellschritt
+wurden keine Tests, Kompilationen oder Native-Läufe ausgeführt.

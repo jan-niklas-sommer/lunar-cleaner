@@ -211,3 +211,55 @@ local/peer sweep wiring are still separate. This does not certify far
 actors, network door changes, or an end-to-end runnable build. Initial
 Guest proof must actually ground; no guessed recovery pose or cross-profile
 save migration. No local builds/tests executed.
+
+
+## Explicit native Fieldbook HD V16 network candidate (source)
+
+Only FOREST_FIELDBOOK_HD_NETWORK_V16=1 selects this new route. It also
+requires explicit Fieldbook, NORMAL_WORLD=1, actual verified independently
+selected original OWNER_TREE_BANK, EXTENDED=1,
+COMPACT_EXTENDED_NETWORK=1, CONFIGURED_HEAT=1, and actual configured Guest
+V10 selection. No Solo, no old V9/V8 fallback, Fleet, industry/V15, storage,
+station, Jetpack, Sandbox, Complete or old save migration. Optional V11/V13
+observation remains independently matching-build. Sole private Host slot
+FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT has exact extension
+.forest-globe-compact-extended-host-hd-v16-checkpoint. Other slots and an
+invitation path masquerading as a checkpoint are refused. Fresh uses an
+absent new slot; future Continue only the same actual typed HD envelope.
+Guest has no wallet or local checkpoint. Old native constructors unchanged.
+
+The actual selected factory is NativeSessionPlay::open_hd_network, using
+the already existing selected compact owner/Guest bridge. No dormant Fleet
+resource or industry runtime is installed; the one existing timed Host
+finalizer is explicitly registered after native_session_dispatch even
+without those domains. Fieldbook holds the private slot/invitation in a
+pending transaction until the actual original Homebase, same-bank tree
+geometry, current snow/object marks and exact role body read are ready.
+Host resident Frost is prepared without an owner tick; Guest reads only the
+actual authenticated bootstrap and configured catalogue. The actual Host
+release first binds the same real original-plan GlobalPeerSupport union to
+the existing peer movement owner using the verified current plan while its
+Pilot/scene resources remain in World. No Host invitation is written until
+the full real activation consumes that proof. Guest enters only after its
+actual read plus release, not after a Welcome or pose alone. While pending,
+the menu camera remains available but its world render layers are hidden;
+Escape/timeout/failure clear the incomplete session without saving.
+Same-binding resync re-enters the read-only Guest wait, not old visibility.
+
+The selected Host dispatch explicitly uses the actual verified peer-support
+route, same local original publication and real per-actor swept HD tree
+capsule. Authenticated peer spawn and established movement have distinct
+checked callbacks; possible unknown geometry cannot become a clear read.
+Both from/to peer feet stay in the actual <=10m near source, and the Host
+local candidate is constrained by the actual post-peer-step confirmed body
+in the verified controls route, or actual verified initial guest spawn while waiting. The existing >10m guard remains.
+Missing current Host scene/plan freezes its actual tick before polling;
+no far heat/source substitution or old tree circles. Guest presentation
+gets its stationary body stamp only from the actual Host-confirmed body
+and camera frame. Dynamic network doors remain disabled, old Solo doors
+unchanged. This is intentionally a bounded first near-only network
+candidate, not whole-world remote streaming/optical proof or a default.
+
+No native builds, CPU/GPU tests, two-PC sessions or performance measurements
+were run here. Actual final source/geometry/near-join/save/recovery and
+full integrated E250 acceptance remain necessary.

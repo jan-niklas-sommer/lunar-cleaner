@@ -1102,11 +1102,17 @@ fn trusted_aim(
     ))
 }
 
+/// Actual ordered authenticated network lifetime transitions. Both the
+/// historical local-support path and the explicit selected peer support
+/// consume this SAME HostEvent loop; there is no second input admission.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum PeerLifecycleEvent{Connect(SessionBinding),Disconnect(SessionBinding)}
 #[derive(Debug)]
 pub struct HostFrameResult {
     /// Guest events (including accepted empty/denied deltas) precede local
     /// action within this tick. Raw receipts already credited once by transport.
     pub network_events: Vec<HostEvent>,
+    authenticated_binding:Option<SessionBinding>,
     pub local_action: Option<Result<HostAction, String>>,
     /// Real paid due results from earlier accepted configured actions; not
     /// another local trigger/receipt grant.
@@ -1129,18 +1135,28 @@ impl HostFrameResult {
         fallback: HostSpawn,
         mut obstacle: impl FnMut(SessionBinding, DVec3, f64) -> bool,
     ) -> Result<(), String> {
+        self.dispatch_movement_lifecycle(movement,binding,|owner,event|match event{
+            PeerLifecycleEvent::Connect(b)=>owner.connect(b,terrain,support,fallback,&mut obstacle)
+                .map(|_|()).map_err(|e|format!("peer movement connect: {e:?}")),
+            PeerLifecycleEvent::Disconnect(b)=>owner.disconnect(b)
+                .map_err(|e|format!("peer movement disconnect: {e:?}")),
+        })
+    }
+    pub(crate) fn authenticated_binding(&self)->Option<SessionBinding>{self.authenticated_binding}
+    /// Exact existing ingress order and sequence handling. A selected
+    /// native Host supplies checked connection/eviction against the one
+    /// actual movement owner; no second socket/event processing path.
+    pub(crate) fn dispatch_movement_lifecycle(&self,movement:&mut GlobalPeerMovement,
+        binding:&mut Option<SessionBinding>,mut lifecycle:impl FnMut(&mut GlobalPeerMovement,PeerLifecycleEvent)->Result<(),String>)
+        ->Result<(),String>{
         let result = (|| {
             for event in &self.network_events {
                 match event {
                     HostEvent::Connected(b) => {
                         if let Some(old) = binding.take() {
-                            movement
-                                .disconnect(old)
-                                .map_err(|e| format!("peer movement disconnect: {e:?}"))?;
+                            lifecycle(movement,PeerLifecycleEvent::Disconnect(old))?;
                         }
-                        movement
-                            .connect(*b, terrain, support, fallback, &mut obstacle)
-                            .map_err(|e| format!("peer movement connect: {e:?}"))?;
+                        lifecycle(movement,PeerLifecycleEvent::Connect(*b))?;
                         *binding = Some(*b);
                     }
                     HostEvent::Movement {
@@ -1172,9 +1188,7 @@ impl HostFrameResult {
                     }
                     HostEvent::Disconnected(_) | HostEvent::Error(_) => {
                         if let Some(old) = binding.take() {
-                            movement
-                                .disconnect(old)
-                                .map_err(|e| format!("peer movement disconnect: {e:?}"))?;
+                            lifecycle(movement,PeerLifecycleEvent::Disconnect(old))?;
                         }
                     }
                     _ => {}
@@ -1184,7 +1198,7 @@ impl HostFrameResult {
         })();
         if result.is_err() {
             if let Some(old) = binding.take() {
-                let _ = movement.disconnect(old);
+                let _ = lifecycle(movement,PeerLifecycleEvent::Disconnect(old));
             }
         }
         result
@@ -1737,6 +1751,7 @@ impl GlobalCoopHost {
             };
         Ok(HostFrameResult {
             network_events: events,
+            authenticated_binding:self.network.active_binding(),
             local_action,
             configured_due_actions: Vec::new(),
             guest_contact: guest.map(|(_, hit)| hit),
@@ -1833,6 +1848,7 @@ impl GlobalCoopHost {
         }
         Ok(HostFrameResult {
             network_events: events,
+            authenticated_binding:self.network.active_binding(),
             local_action,
             configured_due_actions,
             guest_contact,
