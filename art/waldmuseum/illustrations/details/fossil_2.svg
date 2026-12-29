@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Sanduhr im Stein</title>
+  <defs>
+    <linearGradient id="sand" x1="30%" y1="0%" x2="53%" y2="100%">
+      <stop stop-color="#fff5c3"/><stop offset=".48" stop-color="#efc264"/><stop offset="1" stop-color="#cc743b"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(224 217) rotate(20) scale(.81) translate(-256 -256)">
+    <!-- plate -->
+  </g>
+  <g id="heap">
+    <path d="M142 408l60 -15 94 -16 123 6 69 36 -53 23 -105 12 -51 -7 -61 11 -98 -7 33 -20 -26 -4z" fill="#b09a6b" stroke="none" opacity=".48"/>
+    <path d="M140 429Q162 405 215 400C254 396 311 319 361 322 389 323 398 359 421 376Q454 390 478 413 449 430 405 431 357 450 274 430 246 444 162 438Z" fill="url(#sand)" stroke-width="5.6"/>
+    <path d="M168 425Q197 412 224 414 255 416 281 398 328 365 359 333 356 385 407 406 354 414 310 404 276 394 244 423 203 436 168 425Z" fill="#ffdf90" stroke="none"/>
+    <path d="M179 429Q220 437 286 398 315 393 356 401m11 2 19 2m-5 -63 19 26m19 16 24 11m-128 22q24 10 69 6" stroke="#a86432" stroke-width="3.1" fill="none"/>
+    <path d="M233 400Q259 392 288 365m8 -8 19 -12m5 -3 18 -9m7 24 -6 15m-75 41 36 -13m45 13 27 3m39 3 28 -4" fill="none" stroke="#fff4ba" stroke-width="5"/>
+    <path d="M180 420l2 -1m18 5 1 -1m57 -32 2 -1m30 -11 4 -3m8 8 2 -2m14 -16 1 -4m19 -13 1 -1m-14 40 1 -1m-30 30h1m44 2 2 1m17 -38 3 -2m37 19 7 -3m13 14h2m21 -10 3 1m-34 20 1 1" stroke="#915225" stroke-width="4.3" fill="none"/>
+  </g>
+  <g id="sand-stream">
+    <path d="M315 186q23 2 40 -10 15 2 16 22 2 10 -2 21l-10 34 3 45q1 23 14 43l-21 6 -19 -5q17 -30 16 -68l-13 -60 -14 -18z" fill="url(#sand)" stroke="#75412b" stroke-width="3.4"/>
+    <path d="M325 190q35 -6 35 18l-5 30 1 33m0 8 -1 27 -8 24" fill="none" stroke="#fff9cd" stroke-width="6.3"/>
+    <path d="M323 194q5 3 12 13m8 17 2 5m6 -32 1 8m16 27 -3 7m-14 36 2 8m12 35 6 13" fill="none" stroke="#b16739" stroke-width="2.9"/>
+    <path d="M388 203v5m-6 10v2m-8 21 1 2m-5 13 1 3m-6 12 1 6m5 17 1 3m3 13 4 9m-45 -73v1m8 17 1 6m-2 17v4m-6 15 -2 7m-6 9 -3 5" fill="none" stroke="#824826" stroke-width="4.1"/>
+    <path d="M345 327l17 -2 12 16 1 4 -14 7 -26 -4z" fill="#ffdd8d" stroke="none"/>
+    <path d="M342 339l6 -6m12 6 8 6m-15 2 1 1" stroke="#ad6b38" stroke-width="2.6"/>
+    <path d="M398 270q15 -6 16 -28 6 23 19 26 -18 13 -17 29 -6 -21 -18 -27zm26 70q11 -4 14 -21 3 13 14 17 -13 6 -14 18 -4 -12 -14 -14zm-156 74q8 -1 10 -14 2 11 11 14 -9 3 -12 14 -2 -12 -9 -14z" fill="#fff0b0" stroke-width="3.6"/>
+    <path d="M391 291l7 7m46 -43 12 -8m-19 35 16 4m-47 -50 -4 -11" fill="none" stroke="#ba7438" stroke-width="3.4"/>
+    <path d="M116 437l13 5m-1 7 9 2m96 6 22 -5m42 5 29 1m42 -2 23 -5m67 -8 19 -8" fill="none" stroke="#95704a" stroke-width="2.9"/>
+  </g>
+</svg>

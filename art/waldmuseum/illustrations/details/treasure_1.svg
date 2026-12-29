@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Blaue Fäden</title>
+  <defs>
+    <linearGradient id="wool" x1="13%" y1="12%" x2="95%" y2="73%">
+      <stop stop-color="#487caf"/><stop offset=".45" stop-color="#4f94bb"/><stop offset="1" stop-color="#265276"/>
+    </linearGradient>
+    <pattern id="stitches" width="14" height="13" patternUnits="userSpaceOnUse">
+      <path d="M2 3l4 4 5 -5" fill="none" stroke="#1b4660" stroke-width="2.7" opacity=".66"/>
+      <path d="M3 5l3 5 5 -5" fill="none" stroke="#bceff0" stroke-width="2.1" opacity=".56"/>
+    </pattern>
+    <path id="mitten" d="M21 13L135 15Q153 45 147 88C158 74 168 67 179 78 196 89 188 115 174 132Q154 157 136 160C129 218 109 242 66 240 19 238 -7 202 0 140 5 104 21 63 21 13Z"/>
+  </defs>
+  <g transform="translate(7 5) scale(.935)">
+    <!-- plate -->
+  </g>
+  <path d="M220 398l79 -30 59 12 70 -25 44 14 -19 25 25 18 -52 28 -21 19 -94 -6 -37 6 -51 -22 22 -21z" fill="#6c8378" opacity=".46" stroke="none"/>
+  <path d="M269 442l37 9m26 5 14 -2m27 -1 23 -6m27 -11 23 -12m8 -8 19 -9" fill="none" stroke="#456764" stroke-width="2.9"/>
+  <g id="loose-yarn" fill="none">
+    <path d="M266 269Q216 299 246 348C272 392 227 378 218 402 210 421 241 434 235 456 230 475 206 473 202 458 198 436 249 446 261 461 277 483 298 471 316 463" stroke-width="8.5"/>
+    <path d="M266 269Q216 299 246 348C272 392 227 378 218 402 210 421 241 434 235 456 230 475 206 473 202 458 198 436 249 446 261 461 277 483 298 471 316 463" stroke="#86c7d6" stroke-width="3.1"/>
+    <path d="M315 463l11 -2m-11 2 7 -8m-7 8 13 4" stroke-width="3"/>
+  </g>
+  <g id="winter-mitten" transform="translate(229 266) rotate(-23) scale(.95)">
+    <use href="#mitten" fill="url(#wool)" stroke-width="6.8"/>
+    <use href="#mitten" fill="url(#stitches)" stroke="none"/>
+    <path d="M8 135Q12 110 21 96m-8 83q7 31 25 39m108 -109 16 -20m-80 136q19 -1 25 -17" stroke="#a1d9e3" stroke-width="4.3" fill="none"/>
+    <path d="M136 160q-17 -2 -17 -16m28 -55 -8 19" fill="none" stroke-width="4"/>
+    <g id="snowflake" fill="none" stroke="#fff1d2" stroke-width="6.6">
+      <path d="M68 113v77m-33 -57 66 37m-65 0 65 -38"/>
+      <path d="M57 119l11 12 11 -12m-22 64 11 -11 11 11m-39 -41 11 -2 -3 -12m51 30 -13 3 2 12m-41 0 4 -11 -12 -3m50 -30 -4 12 13 2" stroke-width="5.1"/>
+      <path d="M64 151l4 -6 5 6 -5 5z"/>
+      <path d="M33 153l1 -1m68 -2 1 -1M53 203l1 1m34 -4 2 -1" stroke-width="4"/>
+    </g>
+    <g id="winter-stripes" stroke-width="3.8">
+      <path d="M8 85l4 -20 134 5 3 24z" fill="#6cbda3"/>
+      <path d="M10 72l8 -24 125 9 2 22z" fill="#ffb167"/>
+      <path d="M17 51l1 -21 122 9 3 20z" fill="#d55c4a"/>
+      <path d="M17 57l11 11 12 -9 12 12 11 -10 12 11 12 -10 12 12 13 -11 10 11 11 -8" fill="none" stroke="#fef0be" stroke-width="4.8"/>
+      <path d="M19 93l2 1m12 0 2 1m13 -1 3 1m14 0 3 1m14 0 3 1m15 0 2 1m13 0 2 1m13 -1 3 1" stroke="#d3fae3" stroke-width="5.4"/>
+    </g>
+    <path d="M8 35L7 12Q8 -5 23 -5L137 -2Q148 -1 149 13L151 35Q151 48 137 47L22 45Q8 45 8 35Z" fill="#335b87" stroke-width="5.7"/>
+    <path d="M19 7l1 27m14 -24 -2 24m15 -23 -1 23m15 -23 -1 25m13 -25 -1 24m14 -23 -1 23m15 -22 -1 22m14 -21 -1 23m14 -22 -1 22m13 -24 -1 23" stroke="#93d0de" stroke-width="5.2" fill="none"/>
+    <path d="M25 14l-2 17m29 -14 -1 18m14 -22 -1 18m14 -19 -2 17m29 -16 -2 20m29 -17 -1 18" stroke="#274460" stroke-width="2.4" fill="none"/>
+    <path d="M175 89l-8 11m14 -4 -9 11m3 7 -10 8m-16 6 -2 11m-20 27 -9 4m3 4 -6 5" stroke="#a9d8db" stroke-width="3.2" fill="none"/>
+  </g>
+  <g id="caught-coins" transform="translate(270 244) rotate(-17)">
+    <path d="M-21 -1q20 -14 42 1v7q-20 13 -42 1z" fill="#c47a31"/>
+    <ellipse rx="21" ry="9" fill="#f3b441" stroke-width="3.3"/>
+    <path d="M-12 -3l8 -3m3 7 6 -1" stroke="#fff1b1"/>
+  </g>
+</svg>

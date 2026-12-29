@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Der kleine Mond</title>
+  <defs>
+    <linearGradient id="glass-bead" x1="20%" y1="15%" x2="46%" y2="100%">
+      <stop stop-color="#f8efb7"/><stop offset=".4" stop-color="#80d5c0"/><stop offset="1" stop-color="#287c7a"/>
+    </linearGradient>
+  </defs>
+  <g id="cord-back" fill="none">
+    <path d="M201 198C175 112 56 107 84 54 100 24 141 35 166 48 216 75 279 102 329 60 372 23 463 12 451 90 445 129 350 162 310 186" stroke-width="17"/>
+    <path d="M201 198C175 112 56 107 84 54 100 24 141 35 166 48 216 75 279 102 329 60 372 23 463 12 451 90 445 129 350 162 310 186" stroke="#c86440" stroke-width="10"/>
+    <path d="M89 54q19 -23 49 -14m11 1 20 9m177 3q42 -27 71 -17m20 6 5 10M127 124l30 19m272 -24 14 -14" stroke="#ffd28c" stroke-width="3.1"/>
+    <path d="M87 49l5 8m5 -17 3 9m8 -13 3 8m10 -10 -1 8m13 -6 -2 8m16 -4 -3 8m16 -4 -5 8m18 -1 -4 8m16 -2 -5 9m16 -4 -4 9m16 -4 -5 9m16 -5 -4 10m18 -6 -5 10m20 -7 -4 9m15 -11 4 9m12 -11 3 8m13 -12 3 8m11 -14 5 8m7 -16 7 11m65 -44 4 10m10 -9 4 9m13 -6 -2 9m11 -5 -2 9m16 -2 -6 7m17 5 -11 4m15 6 -10 4m13 8 -11 1m11 13 -10 -1m6 13 -10 -2m1 13 -6 -5m-8 16 -4 -7" stroke-width="2.5"/>
+    <path d="M276 82q3 13 9 15 17 10 5 29 -15 12 -24 -5m24 -25 6 -15" stroke-width="8.5"/>
+    <path d="M276 82q3 13 9 15 17 10 5 29 -15 12 -24 -5m24 -25 6 -15" stroke="#f8ba57" stroke-width="3.5"/>
+    <path d="M283 98q-26 -1 -27 22 1 19 25 21 -9 10 -26 2 -20 -10 -11 -33 8 -18 39 -12Z" fill="#efb34d" stroke-width="3.2"/>
+  </g>
+  <g transform="translate(30 103) scale(.875)">
+    <!-- plate -->
+  </g>
+  <g id="drill-holes">
+    <ellipse cx="227" cy="219" rx="18" ry="15" transform="rotate(-24 227 219)" fill="#866046" stroke-width="4.3"/>
+    <ellipse cx="305" cy="207" rx="17" ry="14" transform="rotate(13 305 207)" fill="#765238" stroke-width="4.3"/>
+    <path d="M214 232q12 11 27 1m48 -20q4 11 22 13" fill="none" stroke="#fff9cd" stroke-width="4.1"/>
+    <path d="M219 218q16 -12 22 4m55 -13q6 -9 16 -1" stroke-width="9.5" fill="none"/>
+    <path d="M226 219C206 170 184 167 150 141M304 207C338 170 380 155 419 127" fill="none" stroke-width="18"/>
+    <path d="M226 219C206 170 184 167 150 141M304 207C338 170 380 155 419 127" fill="none" stroke="#cb6945" stroke-width="10.6"/>
+    <path d="M177 157l21 16m186 -13 42 -26m-98 64 13 -10" fill="none" stroke="#ffba7d" stroke-width="2.7"/>
+    <path d="M148 131l-7 8m16 0 -7 8m15 -3 -6 8m15 -1 -5 8m16 0 -7 8m17 -1 -6 8m16 -1 -7 8m16 0 -8 7m14 4 -9 5m15 6 -10 5m95 -19 6 8m1 -14 6 8m4 -14 6 7m4 -14 7 7m4 -13 5 8m6 -15 7 7m49 -39 7 8" stroke-width="2.5"/>
+    <g transform="translate(382 148) rotate(-33)">
+      <path d="M-23 -10h46v20h-46z" fill="#f3b35a"/>
+      <circle r="19" fill="url(#glass-bead)" stroke-width="4.1"/>
+      <path d="M-11 -7q3 -7 12 -6m11 10 1 6" fill="none" stroke="#fcffdd" stroke-width="4.7"/>
+    </g>
+    <g transform="translate(166 152) rotate(38)">
+      <path d="M-18 -9h36v18h-36z" fill="#f3b35a"/>
+      <circle r="15" fill="url(#glass-bead)" stroke-width="4"/>
+      <path d="M-9 -6q3 -5 9 -4m10 11 -1 2" fill="none" stroke="#fcffdd" stroke-width="3.1"/>
+    </g>
+    <path d="M356 67q-20 -6 -14 -21 11 -7 20 11l13 -13q7 -6 11 6t-22 18m-8 -3 -16 25m22 -25 20 21" fill="none" stroke-width="10"/>
+    <path d="M356 67q-20 -6 -14 -21 11 -7 20 11l13 -13q7 -6 11 6t-22 18m-8 -3 -16 25m22 -25 20 21" fill="none" stroke="#df8650" stroke-width="5.6"/>
+    <path d="M54 90q13 -8 16 -22 5 16 14 20 -10 6 -13 23 -6 -15 -17 -21zm336 13q10 -4 12 -17 2 13 9 16 -6 4 -9 15 -2 -10 -12 -14z" fill="#ffd46a" stroke-width="3.4"/>
+  </g>
+</svg>

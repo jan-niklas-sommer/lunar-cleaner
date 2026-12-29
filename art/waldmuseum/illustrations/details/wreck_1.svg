@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Der Wolkensammler</title>
+  <defs>
+    <linearGradient id="cloud-paper" x2="95%" y2="12%">
+      <stop stop-color="#ffe2a1"/><stop offset=".18" stop-color="#fff3cc"/><stop offset=".74" stop-color="#fffbe7"/><stop offset="1" stop-color="#eeb578"/>
+    </linearGradient>
+    <linearGradient id="cloud-leaf" x2="76%" y2="12%">
+      <stop stop-color="#eeb578"/><stop offset=".3" stop-color="#fff3cc"/><stop offset="1" stop-color="#fffbe7"/>
+    </linearGradient>
+    <g id="cumulus">
+      <path d="M-39 14 C-63 7 -47 -20 -29 -14 C-26 -45 15 -47 23 -19 Q46 -21 44 -2 Q57 0 49 12 C30 23 -26 22 -39 14Z" fill="#c9ede2"/>
+      <path d="M-46 5 Q-40 -8 -23 -6 Q-9 -32 11 -23 Q2 -38 -11 -34 Q-25 -30 -25 -11 Q-43 -17 -46 5Z" fill="#fffdf3" stroke="none"/>
+      <path d="M-40 9 Q-22 9 -20 1 Q1 9 23 0 Q33 6 43 -2 Q56 12 28 14 Q-11 20 -40 9Z" fill="#75b7c8" stroke="none"/>
+      <path d="M-28 -5 Q-30 -9 -29 -14 M25 -14 Q25 -17 23 -19 M-28 4 l-6 2 M-17 7 l-6 2 M-5 8 l-6 3" fill="none" stroke="#286982" stroke-width="2.7"/>
+    </g>
+    <g id="rain-drop">
+      <path d="M0 -12 Q7 -1 7 4 A7 7 0 0 1 -7 4 Q-7 0 0 -12Z" fill="#57b9d1" stroke-width="2.6"/>
+      <path d="M-3 3 l1 -3" stroke="#effffb" stroke-width="2.2"/>
+    </g>
+  </defs>
+  <g id="weather">
+    <g transform="translate(391 82) scale(1.34)">
+      <use href="#cumulus"/>
+      <path d="M-41 24 h32 M-31 31 h9 M38 25 h25" fill="none" stroke="#689dad" stroke-width="2.1"/>
+    </g>
+    <use href="#cumulus" transform="translate(302 64) scale(.64)"/>
+    <path d="M239 52 Q259 38 274 40 M257 60 l7 -3" fill="none" stroke="#689dad" stroke-width="3"/>
+  </g>
+  <g transform="translate(7 -4) scale(.93)">
+    <!-- plate -->
+  </g>
+  <g id="field-notebook" transform="rotate(8 330 364)">
+    <path d="M179 442 L280 462 362 467 460 448 447 434 474 426 424 344 231 345 203 408 166 432 205 436Z" fill="#476656" stroke="none" opacity=".48"/>
+    <path d="M187 295 Q284 265 327 307 Q382 271 464 287 L464 438 Q406 423 338 455 L313 455 Q248 424 187 444 Z" fill="#c45432" stroke-width="5"/>
+    <path d="M194 293 Q256 266 323 302 Q381 265 457 284 L456 430 Q384 421 335 448 L317 448 Q265 422 194 435Z" fill="#d78a56" stroke-width="3.5"/>
+    <path d="M202 417 Q278 404 324 440 L324 446 Q267 419 201 428Z M333 438 Q390 405 449 416 L449 424 Q391 418 333 444Z" fill="#ffde9a" stroke="none"/>
+    <path d="M201 290 Q265 261 326 297 L326 439 Q276 406 201 421 Z" fill="url(#cloud-paper)"/>
+    <path d="M326 297 Q383 257 449 279 L449 417 Q383 402 326 439Z" fill="url(#cloud-leaf)"/>
+    <path d="M210 297 L211 410 Q262 397 310 419 M341 298 Q381 272 437 286 M342 419 Q385 397 439 404 L439 291" stroke="#bf8b59" opacity=".72" stroke-dasharray="4 5" stroke-width="2.3" fill="none"/>
+    <path d="M228 382 L263 383 M228 394 L248 392 M252 392 L274 394 M290 384 L285 384 M352 395 L367 391" stroke="#82a898" stroke-width="3"/>
+    <path d="M279 292 Q305 297 318 307 M337 413 L336 348" fill="none" stroke="#cb8549" stroke-width="2.6"/>
+    <use href="#cumulus" transform="translate(262 344) rotate(4) scale(.88)"/>
+    <use href="#cumulus" transform="translate(387 322) rotate(-8) scale(.89)"/>
+    <use href="#rain-drop" transform="translate(358 361) rotate(14) scale(.78)"/>
+    <use href="#rain-drop" transform="translate(372 381) rotate(13) scale(.84)"/>
+    <use href="#rain-drop" transform="translate(389 355) rotate(15) scale(.89)"/>
+    <use href="#rain-drop" transform="translate(401 381) rotate(12)"/>
+    <use href="#rain-drop" transform="translate(419 353) rotate(14) scale(.78)"/>
+    <path d="M379 350 l-5 8 M402 341 l-4 9 M391 372 l-4 8 M421 368 l-6 13" stroke="#3989a5" stroke-width="2.6"/>
+    <path d="M319 314 q7 -5 16 -1 M319 342 q7 -5 16 -1 M319 373 q7 -5 16 -1 M319 403 q7 -5 16 -1" stroke="#6b4533" stroke-width="4.3" fill="none"/>
+    <path d="M269 421 L286 425 280 472 271 460 257 466Z" fill="#ed6133" stroke-width="3.6"/>
+    <path d="M271 443 L275 429" stroke="#ffca70" stroke-width="3.3"/>
+    <path d="M216 297 L216 274 Q215 265 224 265 Q232 265 232 274 L232 299 Q232 307 225 307 Q220 307 220 301 L220 286" fill="none" stroke="#926230" stroke-width="4.7"/>
+    <path d="M229 299 L229 275" stroke="#f8c64b" stroke-width="2.4"/>
+  </g>
+  <g id="escaping-drizzle">
+    <use href="#rain-drop" transform="translate(131 420) rotate(20) scale(1.3)"/>
+    <use href="#rain-drop" transform="translate(160 445) rotate(20) scale(.85)"/>
+    <path d="M113 441 L135 439 M121 449 l6 -1" stroke="#4f859c" stroke-width="3"/>
+  </g>
+</svg>
