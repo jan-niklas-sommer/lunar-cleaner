@@ -1993,6 +1993,18 @@
       ],
       "note": "Existing actual V15 schedule and explicit isolated native Compact Host/Guest selector, typed profile/session matching and real owner/read installation, no older role/save fallback or topology fake admission",
       "updated": "2026-12-29T18:28:13+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-HD-CANOPY-DITHER",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_decor_fade.rs",
+        "examples/support/forest_session_leaf_palette.rs",
+        "docs/abnahme/E256-decor-dither.md"
+      ],
+      "note": "Exact original fully thawed neutral far HD LOD1/2 canopy with current verified stable material/mesh/cap/icicle identity; existing bounded complementary cosmetic fade, canonical new sole collider/shadow; no terrain/global fallback",
+      "updated": "2026-12-29T18:28:25+00:00"
     }
   ],
   "acks": [
@@ -2056,5 +2068,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:28:13+00:00"
+  "reported_at": "2026-12-29T18:28:26+00:00"
 }
