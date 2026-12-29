@@ -1944,18 +1944,6 @@
       "updated": "2026-12-29T17:30:32+00:00"
     },
     {
-      "task": "E255-CLOUD-NATIVE-HOOK",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_cloud_shade.rs",
-        "docs/abnahme/E255-cloud-shade.md"
-      ],
-      "note": "One selected optional real cloud shadow in existing native E235 visual lifecycle; no second lights or render pass",
-      "updated": "2026-12-29T17:30:32+00:00"
-    },
-    {
       "task": "E271-COMPACT-EXTENDED-NETWORK-PACKAGE",
       "slot": 1,
       "state": "working",
@@ -1969,15 +1957,17 @@
       "updated": "2026-12-29T17:30:54+00:00"
     },
     {
-      "task": "E275-OBSERVED-WORK-TIME",
-      "slot": 3,
+      "task": "E263-LOCAL-CONTACT-PRESENTATION",
+      "slot": 2,
       "state": "working",
       "scopes": [
-        "src/forest_planet/fleet/drive.rs",
-        "docs/abnahme/E275-time-read.md"
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/support/forest_session_visuals.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "docs/abnahme/E263-local-contact.md"
       ],
-      "note": "Exact actual work substep elapsed/observed m2/s, no canonical heat/energy or balance changes",
-      "updated": "2026-12-29T17:32:29+00:00"
+      "note": "Exact existing current Host-local direct router outcome and actual Guest exposed-ground neutral presentation, no new query, wire, debit or fake dry; actual object changed proof tied to existing selection",
+      "updated": "2026-12-29T17:33:32+00:00"
     }
   ],
   "acks": [
@@ -2039,5 +2029,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:32:30+00:00"
+  "reported_at": "2026-12-29T17:33:32+00:00"
 }
