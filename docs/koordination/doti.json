@@ -1758,16 +1758,6 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E281-HD-READ-READY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_owner_trees.rs"
-      ],
-      "note": "8aaec8e0 actual frame set source, native integration under QA",
-      "updated": "2026-12-29T15:07:12+00:00"
-    },
-    {
       "task": "E248-GUEST-STORY-RENEW",
       "slot": null,
       "state": "ready",
@@ -1791,15 +1781,15 @@
     },
     {
       "task": "E268-NORMAL-MAP-HUD-NATIVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_session_interface.rs",
         "docs/abnahme/E268-normal-map-hud.md"
       ],
-      "note": "Exact selected actual immutable Homebase readback marker and radio, one map and old behavior unchanged",
-      "updated": "2026-12-29T15:26:55+00:00"
+      "note": "97fa6ef1 actual selected original home marker native binding",
+      "updated": "2026-12-29T15:31:23+00:00"
     },
     {
       "task": "E268-STATION-AUTHORITY",
@@ -1866,6 +1856,20 @@
       ],
       "note": "Exact same-frame actual normal BookVisibilityReady/current stationary gate for existing wetness/glow owner; clear on loss, no extra collision, old route unaffected",
       "updated": "2026-12-29T15:31:01+00:00"
+    },
+    {
+      "task": "E267-HD-VEHICLE-HULL",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/service.rs",
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "src/forest_planet/triangle_surface_collision.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "docs/abnahme/E267-HD-vehicle-hull.md"
+      ],
+      "note": "Actual original mechanical swept vehicle envelope against verified real HD woody BVH triangles, conservative current local geometry; no activation until actual fleet owner plumbing",
+      "updated": "2026-12-29T15:31:24+00:00"
     }
   ],
   "acks": [
@@ -1927,5 +1931,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:31:02+00:00"
+  "reported_at": "2026-12-29T15:31:24+00:00"
 }
