@@ -86,3 +86,5 @@ Voraussetzung: konkrete Funktionen integriert, A soweit für den Produktbuild er
 **29.12. E269 Forschung/Statistik:** 5x3 Forschungs-DAG mit echter Profil-/Order-/Ledger-Bindung, keine zweite Wallet, separate Effekte; Zeitstatistik nur bestaetigte Receipts mit tatsaechlichem Tick. Block A/B/D: echte Session-Registrierung, gemeinsame Wallet/Rank-Consumers, reale Fortschrittsmessung, Homebase/Region und UI. Siehe E269-research.md. Keine Tests.
 
 **29.12. E264 assets:** --weather optionaler Stage-/Verify-Abschluss mit sieben zusaetzlichen originalen getrackten Dateien; nur AST und Git-Pfadbestand. Block A/B erst echte Stage/Verify + Bilder/Ton/WeatherNative. Siehe E264-assets.md.
+
+**29.12. E264 Weltzeit:** 30Hz-Phase aus bestaetigtem simuliertem dt + separater Frame-Serial, exakt gespeicherte Bruchbits, keine zweite Uhr; Quellregressionen fuer Pause, Subtick, Wiederholung, fremdes Profil und cold resume geschrieben. Block A/D: tatsaechliche Session-/Extended-Checkpoint-/Guest-Binding und Native-Zeitprobe. Siehe E264-world-time.md.
