@@ -596,6 +596,8 @@ impl FrostGuest {
     /// Explicit compact recovery, never legacy expansion or an equal-area
     /// substituted location. Every previously cleared/mixed cell is still
     /// monotone; equal sequence requires exact same canonical state+area.
+    /// A newer sequence without any physical thaw may advance command history,
+    /// but cannot change even the compensated paid-area correction bits.
     pub fn resync_compact(&mut self,meta:CompactReplicaMeta,surface:FrostSurface)->Result<(),ReplicaError>{
         let old=self.area.compact().ok_or(ReplicaError::ForeignWorld)?;
         if !surface.is_compact()||surface.radius_m().to_bits()!=self.surface.radius_m().to_bits()
@@ -605,11 +607,16 @@ impl FrostGuest {
         if meta.sequence<self.sequence||meta.area.value()<old.value(){return Err(ReplicaError::StaleSnapshot);}
         let next=Self::join_compact(meta,surface,self.world)?;
         self.surface.validate_compact_successor(&next.surface).map_err(ReplicaError::Malformed)?;
+        let same_paid=old.same_bits(next.area.compact().expect("same compact mode"));
         if next.sequence==self.sequence{
             next.surface.validate_compact_successor(&self.surface).map_err(ReplicaError::Malformed)?;
-            if !old.same_bits(next.area.compact().expect("same compact mode")){
+            if !same_paid{
                 return Err(ReplicaError::Malformed("same sequence, different compact paid frontier".into()));
             }
+        }else if !same_paid&&next.surface.validate_compact_successor(&self.surface).is_ok(){
+            // Forward and reverse monotonicity prove identical physical cells.
+            // Zero receipts never touch either paid-area accumulator field.
+            return Err(ReplicaError::Malformed("same frost, different compact paid frontier".into()));
         }
         *self=next;Ok(())
     }
@@ -687,6 +694,45 @@ mod tests {
             panic!("expected accepted command")
         };
         (delta, receipt.map_or(0., AreaReceipt::into_area_m2))
+    }
+
+    #[test]
+    fn compact_resync_same_mask_newer_sequence_preserves_exact_paid_bits() {
+        use super::super::thaw::CompactFrostLimits;
+        fn detached(host:&FrostHost)->(CompactReplicaMeta,FrostSurface){
+            let limits=CompactFrostLimits{clear_runs:64,mixed_tiles:64,mixed_bytes:64*256};
+            let snapshot=host.surface().compact_snapshot(limits).unwrap();
+            (host.compact_metadata().unwrap(),FrostSurface::from_compact_snapshot(snapshot,limits).unwrap())
+        }
+        let mut host=FrostHost::new_compact(WORLD,FrostSurface::new_compact(20.,32).unwrap()).unwrap();
+        host.authorize_session(1,1).unwrap();
+        let(meta,surface)=detached(&host);
+        let mut guest=FrostGuest::join_compact(meta,surface,WORLD).unwrap();
+        let mut positive=command(1,1,DVec3::X);
+        positive.radius_m=1.55;positive.budget_m2=0.03;
+        assert!(matches!(host.apply(positive).unwrap(),HostResult::Accepted{receipt:Some(_),..}));
+        let(meta,surface)=detached(&host);
+        guest.resync_compact(meta,surface).unwrap(); // actual new thaw is allowed
+        let before=guest.compact_paid_area().unwrap();
+        let mut zero=command(1,2,DVec3::X);zero.budget_m2=0.;
+        assert!(matches!(host.apply(zero).unwrap(),HostResult::Accepted{receipt:None,..}));
+        assert!(host.compact_paid_area().unwrap().same_bits(before));
+        let correction_only=CompactPaidArea::from_parts(before.value(),
+            if before.correction()==0.{before.value()*f64::EPSILON}else{0.}).unwrap();
+        let value_only=CompactPaidArea::from_parts(f64::from_bits(before.value().to_bits()+1),0.).unwrap();
+        for area in [correction_only,value_only]{
+            assert!(!before.same_bits(area));
+            let(mut meta,surface)=detached(&host);
+            meta.area=area;
+            meta.validate(&surface,WORLD).unwrap(); // narrow physical tolerance alone admits it
+            assert!(matches!(guest.resync_compact(meta,surface),Err(ReplicaError::Malformed(_))));
+            assert_eq!(guest.sequence(),1);
+            assert!(guest.compact_paid_area().unwrap().same_bits(before));
+        }
+        let(meta,surface)=detached(&host);
+        guest.resync_compact(meta,surface).unwrap(); // exact zero-receipt frontier still accepted
+        assert_eq!(guest.sequence(),2);
+        assert!(guest.compact_paid_area().unwrap().same_bits(before));
     }
 
     #[test]
