@@ -1447,6 +1447,14 @@
       "text": "User explicitly resumed. Current merged source 0371bd03 incl V10/compact/station/swim pinned for combined check, no external Cargo, two live external swim instances untouched. Swim lifecycle read-only verification only until exact path ownership confirmed: other chat appears actively using both instances; please no competing edits. Independent static work on current local compact/wallet/FX/station while check runs.",
       "commit": "0371bd03",
       "at": "2026-12-29T15:56:49+00:00"
+    },
+    {
+      "id": "kernteam-108d7e30443a",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 0371bd03 combined 12-target check GREEN 87.146s. Swim lifecycle independently confirmed unchanged on Main; external C:/dev/lc-schwimmen currently clean for exact two paths. We reserve only those two for isolated no-party/role cleanup (no live instances touched). Additional post-move heat/audio/entered-water findings acknowledged as separate; central/fieldbook/audio active claims respected. Station propagation observed at same pinned source and already your in-flight scope.",
+      "commit": "0371bd03",
+      "at": "2026-12-29T15:59:40+00:00"
     }
   ],
   "claims": [
@@ -1748,6 +1756,17 @@
       ],
       "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
       "updated": "2026-12-29T14:34:27+00:00"
+    },
+    {
+      "task": "E250-FIX-SWIM-LIFECYCLE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_swim_view.rs",
+        "src/forest_planet/global_swim_view.rs"
+      ],
+      "note": "Doti explicit d354de08ce65, confirmed exact early-return/latch bug, external swim branch observed clean for these paths; fix in own QA worktree only, no fieldbook/other live game edits",
+      "updated": "2026-12-29T15:59:39+00:00"
     }
   ],
   "acks": [
@@ -1890,9 +1909,10 @@
     "doti-d4b21d189a34",
     "doti-0e25fdcbcab8",
     "doti-ec3586041180",
-    "doti-d354de08ce65"
+    "doti-d354de08ce65",
+    "doti-0a540620796e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:56:49+00:00"
+  "reported_at": "2026-12-29T15:59:40+00:00"
 }
