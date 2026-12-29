@@ -1960,19 +1960,6 @@
       "updated": "2026-12-29T19:46:48+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-COMBINED-WINGS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_station.rs",
-        "examples/support/forest_session_hd_combined_station.rs",
-        "docs/abnahme/E249-hd-combined-topology.md"
-      ],
-      "note": "Exact same actual original Homebase/station paid wings selected Host or immutable read-only Guest, current whole physical/Frost proof, no purchase on Guest, no unproved ACK/grant/activation",
-      "updated": "2026-12-29T19:50:29+00:00"
-    },
-    {
       "task": "E256-ACTUAL-ROBOT-LOD-COMPAT",
       "slot": 1,
       "state": "working",
@@ -2002,19 +1989,6 @@
       "updated": "2026-12-29T19:52:14+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-SELECT",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_station_activation.rs",
-        "docs/abnahme/E268-gas-generator-profile.md"
-      ],
-      "note": "Exact actual native selected generator existing combined tracks Solo, explicit new private slot and actual source installer/current selected profile/restore gates; no old migration or default, no V17",
-      "updated": "2026-12-29T19:53:13+00:00"
-    },
-    {
       "task": "E268-GAS-GENERATOR-ACTUAL-UI-FLOW",
       "slot": 5,
       "state": "working",
@@ -2028,6 +2002,20 @@
       ],
       "note": "Exact selected actual two-link UI/quote/confirm same owner and real current generator receipt, reuse existing actual audio/connector feedback no new assets or polish; no old route grant",
       "updated": "2026-12-29T19:54:01+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-SELECT",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "examples/support/forest_session_station.rs",
+        "docs/abnahme/E268-gas-generator-profile.md"
+      ],
+      "note": "Exact selected actual generator native existing combined tracks Solo, real original source and current sole station dual witness forwarding, explicit separate private slot; preserve V17 paid wings, no migration/default",
+      "updated": "2026-12-29T19:55:06+00:00"
     }
   ],
   "acks": [
@@ -2092,5 +2080,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:54:02+00:00"
+  "reported_at": "2026-12-29T19:55:06+00:00"
 }
