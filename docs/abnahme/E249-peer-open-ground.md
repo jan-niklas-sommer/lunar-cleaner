@@ -26,3 +26,79 @@ Ein späterer ausschließlich direkter offener Terrain-Startsubset benötigt:
 5. E250 echte zwei-PC-/Render-/Input-/Audio-/Performance-/Save-/Rejoin-Abnahme ruhiges und bewegtes Gelände, Baum-/Hüttenrand, Dach/Laub, falsche/fehlende/veraltete Originalquelle, LOD/Seams, authentifizierte Quellenfront und kein Pay-/Mark-Replay; kein neuer native PASS in diesem Block. Keine Spielstandsmigration.
 
 **Keine Registrierung oder Aktivierung** in der nativen Bridge, kein State, kein Save-/Wire-/Routing-/Terrain-Code verändert. Dieser Code besitzt bewusst keine Methode, die ein `GroundContact`, eine vermeintlich freie Szene oder einen CanonicalPulse erteilt. Sein Wert ist die später verwendbare tatsächliche vollständige statische Originalnatur-Quellmessung; alle übrigen physischen und optischen Nachweise bleiben ausdrücklich offen.
+
+## Originale bewegte Geometrie und Strukturen (Quellstand)
+
+`global_peer_open_ground.rs` misst zusätzlich zum statischen Restmesh
+die konservative Hülle um **alle tatsächlichen Original-Drehpunkte** in
+der importierten Scene0-Hierarchie. Pro Knoten werden die realen lokalen
+Translationen/Skalen und endlichen (nahe Einheits-)Quaternionen geprüft.
+Die obere Norm propagiert echte Translationen und den größten
+Skalenfaktor der Kette; damit bleibt jede beliebige Rotation um diese
+echten festen Pivots eingeschlossen, auch verschachtelte
+Original-Stoffsegmente. Nach außen gerundete Normen, relative numerische
+Hierarchiesicherheit und ein harter Quell-/Tiefen-/Extent-Budget begrenzen
+die Abfrage. Keine kopierten Vertex-/Dreieckslisten, keine erfundenen
+Baumradien und keine zweite Render-Instanz.
+
+- Die aktuelle native Windbewegung, Original-Blattrig, sämtliche
+  aktuellen LODs, maximale originale Schneekappe einschließlich
+  Refinement/Retraction und alle gemessenen HD-Eiszapfenslots sind in
+  der vollen Naturquellhülle enthalten. Die tatsächliche Cap-Style-
+  Tiefe wird aus dem bestehenden Cap-Rezept gelesen; Eiszapfen verwenden
+  gemessene Slot-Zentren/Radien und die echte maximale Längenformel.
+  Keine lokale „gerade nicht sichtbar“-Abkürzung, kein angenommener
+  vollständig abgetauter Baum.
+- Die neue `global_peer_structure_envelopes.rs` bindet exakt 48
+  kanonische Dorf-Originale (acht tatsächlich eingesetzte Gebäudemodelle,
+  pro Modell drei Basis- und drei Frost-LODs) plus die originale
+  normale Basis an die tatsächlichen Git-Blob-OIDs und Bytegrößen aus
+  Stand `fceb77944c69112cbd0a5e858624a7460fbd9545`. Der bestehende
+  `VerifiedPinnedAsset` prüft je Original vor dessen tatsächlicher
+  Scene0-Anforderung den vollständigen Inhalt, danach Pfad, AssetId,
+  importierte Nodes/Meshes und unveränderte Quellstempel. Ein unvollständiger
+  oder geänderter Satz ergibt keine veröffentlichte Hülle. Keine
+  Manifest-Ersatzbehauptung und keine zusätzlichen Modelle/Dateikopien.
+- Die echte Frostdeformation schiebt Y im originalen Vorfahren-Chart
+  zu Null oder zum begrenzten Original-Stützdatenbereich
+  (maximal 1.5 + .02 m im tatsächlichen Dach-Plane-Rezept); die Hülle
+  berücksichtigt den größtmöglichen tatsächlichen Vorfahrenskalierungsfaktor.
+  Rückzug des originalen Eiszapfens zu Y=0 ist ebenfalls enthalten.
+  Alle Basis- und Frost-Vertices/LOD-Retains sind eingeschlossen. Die
+  tatsächlichen `SupportedBuilding.approach`-Cuboid-Ecken erhöhen die
+  platzierte Hülle separat; nur der exakte gewählte normale Base-Plan
+  darf die original gemessene Basis/Rampe im Body-Space positionieren.
+- Acht konkrete überprüfte native Motion-/Frost-/Cosmetic-Kernel und
+  fünf echte Original-Asset-/Platzierungs-/Support-Rezepte sind
+  für diese neue vorbereitete Fähigkeit mit normalisiertem Quellhash
+  gebunden; Änderungen erfordern eine erneute Geometriemaß-Prüfung.
+  Die Quellprüfung läuft einmal über den kompilierten Text. Neue explizite
+  Profilbytes können diese Motion- und Inventaridentität nutzen, ohne
+  die bisherigen Profile/Spielstandbytes anzufassen.
+
+**Weiterhin keine Strahlfreigabe.** Die Hüllen gelten ausschließlich
+für die tatsächlich vorhandene feste Transform-Kernbewegung (belegte
+Original-Rigrotationen ohne beliebige Translation/Skala), den
+konkreten Frost-/Cap-/Ice-Kernel und die nachweislich kontaktfreien
+rein kosmetischen Bewegungen. Die geladenen Originalmodelle haben
+auch authored Clips; der Quellread weist vorhandene AnimationPlayer
+aus und verwirft bereits im Quellgraph aktive Clips.
+Skinning/Morph-Meshes werden abgelehnt. Die spätere aktuelle ausgewählte
+Native-Scene-Leseschranke muss sicherstellen, dass kein unbegrenzter
+authored Clip oder nicht registrierter Transform aktiv ist und dass
+reine Smoke-Kosmetik tatsächlich weiterhin vom Kontakt ausgeschlossen
+bleibt. Es genügt nicht, dass die Datei oder das Modell geladen ist.
+
+Die spätere Patch-Quelle muss die vollständige Anzahl deterministischer
+Naturanker inklusive aller niedrigen Pflanzen und Gesteine, alle
+potenziell benachbarten Original-Dorf-/Base-Platzierungen einschließlich
+Supportstufen, tatsächliche andere Körper und ggf. bezahlte Topologie
+sowie die aktuelle kanonische Pose/Frost-/Mark-/Quellfrontier prüfen.
+Jede Überschneidung, unvollständige Quelle, unbekannte Bewegung,
+Budgetüberschreitung oder fehlende Leseschranke ist **unverfügbar**,
+kein behauptetes Hindernis und keine Freigabe. Erst ein vollständig
+freier authentifizierter Direktstrahl auf wirklichen kanonischen
+Schneeboden darf später denselben vorhandenen Router/Raster-/Ledgerweg
+verwenden. Objekt- und verzögerte Effekte bleiben separat gesperrt.
+Keine Native-Registrierung, keine Profilumschaltung, keine
+Spielstandsmigration, keine Tests/Kompilation/Native-Lauf ausgeführt.
