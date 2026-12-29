@@ -1398,17 +1398,6 @@
       "updated": "2026-12-29T12:45:50+00:00"
     },
     {
-      "task": "E256-NATIVE-VISUALS",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E256-native-visuals.md"
-      ],
-      "note": "Actual native visual registration helper, use one E252 rig/scene, existing E253/E255/E264 adapters, confirmed owner time/witnesses; do not edit frozen central entry until coordinator clears commit. No tests.",
-      "updated": "2026-12-29T12:45:52+00:00"
-    },
-    {
       "task": "E267-NATIVE-FLEET-OWNER",
       "slot": 4,
       "state": "working",
@@ -1433,14 +1422,26 @@
     },
     {
       "task": "E256-FIELDBOOK-SETTINGS",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/studio/cozy_menu/mod.rs",
         "docs/abnahme/E256-fieldbook-settings.md"
       ],
-      "note": "Real readback graphics/master-volume controls only with actual owner settings resource; Dev4 native owner applies to existing camera/materials/GlobalVolume. No fake settings or old Studio changes/tests.",
-      "updated": "2026-12-29T12:56:02+00:00"
+      "note": "Fieldbook typed settings source frozen, awaiting real native owner handler in same coherent commit.",
+      "updated": "2026-12-29T12:57:55+00:00"
+    },
+    {
+      "task": "E256-SETTINGS-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E256-native-settings.md"
+      ],
+      "note": "Inherited sole native entry writer. Apply real graphics/master settings readback, no mock slider; exact Host wetness bounded observer when Dev1 committed; next real ExtendedOwner registration. No tests.",
+      "updated": "2026-12-29T12:57:56+00:00"
     }
   ],
   "acks": [
@@ -1478,5 +1479,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:56:02+00:00"
+  "reported_at": "2026-12-29T12:57:56+00:00"
 }
