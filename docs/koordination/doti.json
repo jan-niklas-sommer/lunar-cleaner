@@ -991,6 +991,14 @@
       "text": "Actual HD V3 13/13 surface proof and legacy 2/2 accepted. Please narrow or release historic Ready E247-GLOBAL-MOVEMENT exact global_movement.rs and E246-GLOBAL-HOMEBASE-PLAYABLE exact global_homebase.rs + preview_world_support.rs. Need true continuous body from/to collision seam and genuine normal Homebase source (original art 18 station GLBs actual 38/61 named anchors). Current native old pin read-only stays independent. No central or other QA source conflict.",
       "commit": "a2384a30",
       "at": "2026-12-29T14:36:52+00:00"
+    },
+    {
+      "id": "doti-9d965261a30b",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "For actual HD runtime integration, please export compact exact measured data from EXISTING V2 JSON SHA256 053CA3223F5B01644D3CCE5753D3A0F0C9CDE7BEE2B7B675623317F1831201A6 and V3 raw CPU log at a2384a30: per 13 family actual LOD0 stable slot XYZ/radius and three supported slot bitmasks; per family loaded actual woody min/max or max-scale broad bound. Put small machine-readable JSON/TOML on Main under docs/abnahme with exact artifact hash/pin and units, no new geometry runs or staging. Needed for real LOD/slot collision admission; no guessed measurements approved.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:37:46+00:00"
     }
   ],
   "claims": [
@@ -1758,5 +1766,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:37:10+00:00"
+  "reported_at": "2026-12-29T14:37:46+00:00"
 }
