@@ -85,7 +85,7 @@ fn stage(s:CombinedStationRead)->StationStage{match s.stage{
 #[derive(Resource)]
 pub(crate) struct CombinedStationScene{
     world:WorldIdentity,role:SessionRole,host_lifetime:Option<Arc<()>>,sources:DetachedStationSources,
-    clear_prefix:Option<StageFrontier>,scene_scope:Option<Scope>,
+    clear_prefix:Option<StageFrontier>,scene_scope:Option<Scope>,frost_scan:Option<StationFrostScan>,
 }
 impl CombinedStationScene{
     fn prepare(world:&World,root:&Path,plan:&NormalHomebasePlan,bridge:&GlobalSessionBridge,selection:&FrozenStationSelection,
@@ -106,7 +106,7 @@ impl CombinedStationScene{
         }
         let view=world.get_resource::<WorldView>().ok_or("actual V17 terrain missing")?;
         let sources=DetachedStationSources::prepare(root,world.resource::<AssetServer>(),selection.clone(),plan.clone(),&view.terrain,&view.layout)?;
-        Ok(Self{world:identity,role,host_lifetime,sources,clear_prefix:None,scene_scope:None})
+        Ok(Self{world:identity,role,host_lifetime,sources,clear_prefix:None,scene_scope:None,frost_scan:None})
     }
     pub(crate) fn prepare_host(world:&World,root:&Path,plan:&NormalHomebasePlan,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->Result<Self,String>{
         let read=owner.station_read(bridge)?;
@@ -137,7 +137,7 @@ impl CombinedStationScene{
     }
     fn reset(&mut self,world:&mut World,view:&mut WorldView)->Result<(),String>{
         let had_published=self.sources.models.iter().any(|e|e.published);
-        self.clear_prefix=None;self.scene_scope=None;
+        self.clear_prefix=None;self.scene_scope=None;self.frost_scan=None;
         let mut foreign=false;
         for entry in &mut self.sources.models{
             if let Some(root)=entry.root.take(){
@@ -240,6 +240,43 @@ impl CombinedStationScene{
             Ok(Some(StageFrontier{scope:Scope::Host(auth.authority_lifetime().clone()),stage:auth.paid_stage(),source:auth.source_sequence(),frame:clock.confirmed_frame,peer:None}))
         })();
         match result{Ok(Some(read))=>self.sync_guarded(world,view,play,read),Ok(None)=>Ok(None),Err(e)=>{self.reset(world,view)?;Err(e)}}
+    }
+    /// Actual original Host purchase review. It uses this same imported
+    /// scene/cache; no second NativeStationInspection or additional root.
+    fn purchase_scene(&mut self)->Result<StationPurchaseScene<'_>,String>{
+        if self.role!=SessionRole::Host{return Err("Guest station is read only".into());}
+        let lifetime=self.host_lifetime.as_ref().ok_or("actual V17 Host lifetime missing")?;
+        Ok(StationPurchaseScene{world:self.world,authority_lifetime:lifetime,selection:&self.sources.selection,
+            models:&mut self.sources.models,terrain_fit:&mut self.sources.terrain_fit,frost_scan:&mut self.frost_scan})
+    }
+    pub(crate) fn stage_next_hidden(&mut self,world:&mut World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,target:StationStage)->Result<bool,String>{
+        let bridge=&play.bridge;let read=owner.station_read(bridge)?;
+        if self.role!=SessionRole::Host||!station_purchase_role(bridge,owner)||bridge.extended_active_frame().is_none()
+            ||read.confirmed_frame()==0||read.world()!=self.world||read.selected_station_terms()!=Some(self.sources.selection.frozen_bytes())
+            ||!self.host_lifetime.as_ref().is_some_and(|l|Arc::ptr_eq(l,read.authority_lifetime()))
+            ||target.predecessor()!=Some(read.paid_stage()){
+            return Err("foreign or connected original V17 Station purchase".into());
+        }
+        let view=world.get_resource::<WorldView>().ok_or("actual V17 Station terrain missing")?;
+        if !self.binding(world,view,play){return Err("actual selected V17 Station binding differs".into());}
+        let Some(plan)=native_homebase::ready_plan_with_owner(world,bridge,owner).cloned()else{return Ok(false);};
+        if plan!=self.sources.plan||!view.support.normal_vehicle_support_ready(&plan,read.paid_stage().paid_wings().len()){return Ok(false);}
+        let frame=world.get_resource::<Pilot>().ok_or("actual V17 local frame missing")?.frame;
+        let idx=NativeStationInspection::index(target).ok_or("invalid V17 Station target")?;
+        stage_original_entry(world,&mut self.sources.models[idx],self.world,&self.sources.selection,&plan,frame)
+    }
+    pub(crate) fn quote_next(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+        ->Result<NativeStationQuote,String>{
+        self.purchase_scene()?.quote(world,play,Some(authority),target)
+    }
+    pub(crate) fn current_purchase_witness(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+        ->Result<StationSiteWitness,String>{
+        self.purchase_scene()?.current_physical_witness(world,play,authority,target)
+    }
+    pub(crate) fn prepare_purchase_publication<'a>(&'a mut self,world:&'a mut World,view:&'a mut WorldView,plan:&NormalHomebasePlan,
+        authority:&dyn StationAuthorityRead,witness:&StationSiteWitness,target:StationStage,frame:LocalFrame)->Result<PreparedStationPublication<'a>,String>{
+        if plan!=&self.sources.plan{return Err("foreign actual V17 Station plan".into());}
+        self.purchase_scene()?.prepare_publication_current(world,view,plan,authority,witness,target,frame)
     }
     fn host_live_frontier(&self,play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->Result<StageFrontier,String>{
         let bridge=&play.bridge;let auth=owner.station_read(bridge)?;

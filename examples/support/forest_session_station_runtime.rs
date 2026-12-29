@@ -2,7 +2,7 @@
 //! dispatch. No separate buyer, clock, ledger, FrostSurface or new menu.
 use super::*;
 use crate::global_extended_checkpoint::station::{self as rules,StationAuthorityRead,StationPurchaseIntent,StationQuoteStatus,StationStage};
-use crate::native_station::{NativeStationInspection,NativeStationQuote};
+use crate::native_station::{CombinedStationScene,NativeStationInspection,NativeStationQuote,station_purchase_role};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 struct ReviewStamp{world:replica::WorldIdentity,source:u64,current:StationStage,target:StationStage,rank:u8,balance:u64,price:u64}
@@ -22,8 +22,10 @@ fn next(v:StationStage)->Option<StationStage>{match v{StationStage::Base=>Some(S
 fn current_stamp(world:&World,target:StationStage)->Result<ReviewStamp,String>{
     let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine echte Station-Sitzung.")?;
     let owner=world.get_resource::<ExtendedSessionOwner>().ok_or("Kein echter Station-Besitzer.")?;
-    if play.bridge.role()!=SessionRole::Solo||play.bridge.station_solo_pending()||owner.station_activation_pending()
-        ||play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some(){return Err("Originalstation nicht aktuell freigegeben.".into());}
+    if play.bridge.role()==SessionRole::Host&&(play.bridge.host_industry_topology_locked()||play.bridge.host_industry_topology_binding().is_some()){
+        return Err("Originalstation: Werkstatt/Hangar nur ohne verbundenen Mitspieler bauen.".into());
+    }
+    if !station_purchase_role(&play.bridge,owner)||play.fatal_visual{return Err("Originalstation nicht aktuell freigegeben.".into());}
     let read=owner.station_read(&play.bridge)?;let selection=owner.station_selection().ok_or("Originalstation nicht ausgewaehlt.")?;
     let price=selection.price(target).ok_or("Kein echter Station-Preis.")?;
     Ok(ReviewStamp{world:read.world(),source:read.source_sequence(),current:read.paid_stage(),target,rank:read.engineering_rank(),balance:read.balance().to_bits(),price:price.to_bits()})
@@ -34,7 +36,7 @@ fn local_ready(world:&World)->bool{
     let movement=play.bridge.runtime().movement();
     let plan=native_homebase::ready_plan_with_owner(world,&play.bridge,owner);
     let paid=owner.station_read(&play.bridge).ok().map(|r|r.paid_stage());
-    play.bridge.role()==SessionRole::Solo&&!play.bridge.station_solo_pending()&&!owner.station_activation_pending()&&play.bridge.extended_active_frame().is_some()
+    station_purchase_role(&play.bridge,owner)&&play.bridge.extended_active_frame().is_some()
         &&!play.fatal_visual&&play.bridge.fault().is_none()&&owner.fault().is_none()&&play.history_ready&&play.snow_ready&&stream.observers_ready()
         &&view.center.is_some()&&play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
         &&play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
@@ -57,16 +59,33 @@ fn refresh(world:&mut World,target:StationStage)->Result<NativeStationQuote,Stri
     let mut preliminary=prelim(world,target)?;
     if preliminary.quote.status!=StationQuoteStatus::AwaitingAsset{return Ok(preliminary);}
     if !local_ready(world){preliminary.quote.status=StationQuoteStatus::AwaitingBase;return Ok(preliminary);}
-    if !world.contains_resource::<NativeStationInspection>(){return Err("Echte Originalstations-Szene fehlt.".into());}
-    let staged=world.resource_scope(|world,play:Mut<NativeSessionPlay>|world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|
-        world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|inspection.stage_hidden_original(world,&play,&owner,target))))?;
-    if !staged{return Ok(preliminary);}
-    // Play/owner are installed again for the actual occupancy, deck, source,
-    // frozen terms, tile mask and paid chassis witness; no scoped-out owner.
-    world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|{
-        let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();let read=owner.station_read(&play.bridge)?;
-        inspection.quote(world,play,Some(&read),target)
-    })
+    let combined=world.resource::<NativeSessionPlay>().bridge.role()==SessionRole::Host;
+    if combined{
+        if !world.contains_resource::<CombinedStationScene>(){return Err("Echte V17 Originalstations-Szene fehlt.".into());}
+        let staged=world.resource_scope(|world,play:Mut<NativeSessionPlay>|world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|
+            world.resource_scope(|world,mut scene:Mut<CombinedStationScene>|scene.stage_next_hidden(world,&play,&owner,target))))?;
+        if !staged{return Ok(preliminary);}
+        world.resource_scope(|world,mut scene:Mut<CombinedStationScene>|{
+            let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();let read=owner.station_read(&play.bridge)?;
+            scene.quote_next(world,play,&read,target)
+        })
+    }else{
+        if !world.contains_resource::<NativeStationInspection>(){return Err("Echte Originalstations-Szene fehlt.".into());}
+        let staged=world.resource_scope(|world,play:Mut<NativeSessionPlay>|world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|
+            world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|inspection.stage_hidden_original(world,&play,&owner,target))))?;
+        if !staged{return Ok(preliminary);}
+        // Restore actual Play/owner for the same scene occupancy and mask proof.
+        world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|{
+            let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();let read=owner.station_read(&play.bridge)?;
+            inspection.quote(world,play,Some(&read),target)
+        })
+    }
+}
+fn commit_purchase(play:&mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,publication:rules::PreparedStationPublication<'_>,
+    witness:rules::StationSiteWitness,target:StationStage)->Result<rules::StationPurchaseReceipt,String>{
+    let intent={let read=owner.station_read_for_publication(&play.bridge,Some(&publication))?;
+        StationPurchaseIntent::admit(owner.station_selection().ok_or("Originalstationsprofil fehlt")?,target,&read,witness)?};
+    owner.purchase_local_station(&mut play.bridge,intent,publication)
 }
 fn confirm(world:&mut World,review:Review,target:StationStage,serial:u64,identity:replica::WorldIdentity)->Result<String,String>{
     let lang=local_language(world);
@@ -77,27 +96,42 @@ fn confirm(world:&mut World,review:Review,target:StationStage,serial:u64,identit
     // used as terrain, occupancy, ownership, price or payment proof.
     let (plan,frame)={let play=world.resource::<NativeSessionPlay>();
         (native_homebase::ready_plan(world,&play.bridge).cloned().ok_or("Aktueller Originalbasis-Nachweis fehlt")?,world.resource::<Pilot>().frame)};
-    let witness=world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|{
-        let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();let read=owner.station_read(&play.bridge)?;
-        inspection.current_physical_witness(world,play,&read,target)
-    })?;
-    // There is no intervening simulation or scene operation. Scope the real
-    // Play, owner, view/support, and inspection out once. Prepare all already
-    // validated support/visibility effects BEFORE admitting any paid intent.
+    let combined=world.resource::<NativeSessionPlay>().bridge.role()==SessionRole::Host;
+    let witness=if combined{
+        world.resource_scope(|world,mut scene:Mut<CombinedStationScene>|{
+            let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();let read=owner.station_read(&play.bridge)?;
+            scene.current_purchase_witness(world,play,&read,target)
+        })?
+    }else{
+        world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|{
+            let play=world.resource::<NativeSessionPlay>();let owner=world.resource::<ExtendedSessionOwner>();let read=owner.station_read(&play.bridge)?;
+            inspection.current_physical_witness(world,play,&read,target)
+        })?
+    };
+    // Same exclusive current transaction. Never expose a hidden root or a
+    // support until the actual canonical wallet has paid this exact wing.
     let receipt=world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|world.resource_scope(|world,mut owner:Mut<ExtendedSessionOwner>|
-        world.resource_scope(|world,mut view:Mut<WorldView>|world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|{
-            let publication={let read=owner.station_read(&play.bridge)?;
-                inspection.prepare_publication_current(world,&mut view,&plan,&read,&witness,target,frame)?};
-            let intent={let read=owner.station_read_for_publication(&play.bridge,Some(&publication))?;
-                StationPurchaseIntent::admit(owner.station_selection().ok_or("Originalstationsprofil fehlt")?,target,&read,witness)?};
-            let receipt=owner.purchase_local_station(&mut play.bridge,intent,publication)?;
-            // Actual paid original support/reveal is committed. Keep the
-            // movement/heat/save read closed until new visible propagation
-            // and existing station/base support mirror certify it again.
+        world.resource_scope(|world,mut view:Mut<WorldView>|{
+            let receipt=if combined{
+                world.resource_scope(|world,mut scene:Mut<CombinedStationScene>|{
+                    let publication={let read=owner.station_read(&play.bridge)?;
+                        scene.prepare_purchase_publication(world,&mut view,&plan,&read,&witness,target,frame)?};
+                    commit_purchase(&mut play,&mut owner,publication,witness,target)
+                })?
+            }else{
+                world.resource_scope(|world,mut inspection:Mut<NativeStationInspection>|{
+                    let publication={let read=owner.station_read(&play.bridge)?;
+                        inspection.prepare_publication_current(world,&mut view,&plan,&read,&witness,target,frame)?};
+                    commit_purchase(&mut play,&mut owner,publication,witness,target)
+                })?
+            };
+            // Actual paid original support/reveal is committed. Keep
+            // movement/heat/save closed until new real propagation and
+            // the actual bound peer support mirror confirm this stage.
             view.center=None;play.normal_foot_ready=None;play.normal_station_parked=None;
             play.object_scene_frame=None;play.object_stamp=None;
             Ok::<_,String>(receipt)
-        }))))?;
+        })))?;
     Ok(format!("{} {}: {} EUR. {}",name(receipt.target(),lang),lang.text("verbindlich gekauft","purchase confirmed"),lang.plain_decimal(receipt.euros(),2),lang.text("Originalmodell und Kontakte werden bestaetigt.","Confirming original model and contacts.")))
 }
 fn status_text(q:NativeStationQuote,lang:Language)->String{
@@ -133,13 +167,13 @@ fn update_review(world:&mut World,ui:&mut NativeStationUi)->Result<(),String>{
 /// Called within the real existing external dispatch after Fleet, before the
 /// sole finalizer. The existing IndustryInput owns exactly one command; no
 /// second input queue or purchase callback is introduced here.
-pub(super) fn dispatch(world:&mut World,pending:Option<(replica::WorldIdentity,Command)>,other_command:bool){
-    if !world.contains_resource::<NativeStationUi>(){return;}
+pub(super) fn dispatch(world:&mut World,pending:Option<(replica::WorldIdentity,Command)>,other_command:bool)->bool{
+    if !world.contains_resource::<NativeStationUi>(){return false;}
     let lang=local_language(world);
     let allowed=world.get_resource::<ExtendedSessionOwner>().is_some_and(|o|o.station_selection().is_some()&&!o.station_activation_pending())
         &&world.get_resource::<NativeSessionPlay>().is_some_and(|p|!p.bridge.station_solo_pending())
         &&world.get_resource::<cozy_menu::FieldState>().is_some_and(|p|!p.is_hidden()&&p.page==cozy_menu::Page::Industry);
-    if !allowed||other_command{clear(world);if pending.is_some(){notice(world,Err(lang.text("Originalstation nicht aktuell verfuegbar.","Original station not currently available.").into()),false);}return;}
+    if !allowed||other_command{clear(world);if pending.is_some(){notice(world,Err(lang.text("Originalstation nicht aktuell verfuegbar.","Original station not currently available.").into()),false);}return false;}
     world.resource_scope(|world,mut ui:Mut<NativeStationUi>|{
         if let Some((identity,command))=pending{
             match command{
@@ -149,17 +183,18 @@ pub(super) fn dispatch(world:&mut World,pending:Option<(replica::WorldIdentity,C
                         if actual.world!=identity||next(actual.current)!=Some(target){return Err("Veraltete Originalstationsauswahl.".into());}
                         ui.next_review=ui.next_review.checked_add(1).ok_or("Originalstations-Angebotsgrenze erreicht")?;
                         ui.review=Some(Review{world:identity,target,serial:ui.next_review,preview:None});Ok(())})();
-                    if let Err(e)=result{ui.clear();notice(world,Err(e),false);return;}
+                    if let Err(e)=result{ui.clear();notice(world,Err(e),false);return false;}
                     notice(world,Ok(lang.text("Originalbauplatz wird geprueft. Erst ein eigener bestaetigter Klick kann kaufen.","Checking original construction site. Only a separate confirmation can purchase.").into()),false);
                 },
                 Command::ConfirmStation{target,review}=>{
                     let result=ui.review.take().ok_or("Kein aktuelles Originalstationsangebot.".to_owned()).and_then(|current|
                         confirm(world,current,stage(target).ok_or("Unbekannte Originalstationsstufe")?,review,identity));
-                    notice(world,result,true);return;
-                },_=>return,
+                    let paid=result.is_ok();notice(world,result,true);return paid;
+                },_=>return false,
             }
         }
         if let Err(e)=update_review(world,&mut ui){ui.clear();notice(world,Err(e),false);}
+        false
     })
 }
 /// Same existing menu resource. Actual canonical paid stage and exact frozen
@@ -176,10 +211,11 @@ pub(super) fn options(world:&World)->Option<(String,Vec<ForestIndustryOption>)>{
     let confirm=current.filter(|(_,q)|q.physical_ready&&q.quote.status==StationQuoteStatus::AwaitingSupportAndCheckpoint);
     let pending=world.get_resource::<IndustryInput>().is_some_and(|i|i.pending.is_some());
     let enabled=!pending&&stamp.is_some()&&(confirm.is_some()||matches!(preliminary.quote.status,StationQuoteStatus::AwaitingActualFrame|StationQuoteStatus::AwaitingAsset));
+    let connected=play.bridge.role()==SessionRole::Host&&(play.bridge.host_industry_topology_locked()||play.bridge.host_industry_topology_binding().is_some());
     let price=selection.price(target)?;
     let price_label=lang.plain_decimal(price,2);
     let detail=match shown.checked_tiles{Some((done,total))=>format!("{price_label} EUR | {done}/{total} {}",lang.text("Schneefelder","snow tiles")),None=>format!("{price_label} EUR | {}",lang.text("Originale Erweiterung","Original extension"))};
     let command=confirm.map_or(Command::QuoteStation{target:wire(target)},|(r,_)|Command::ConfirmStation{target:wire(target),review:r.serial});
     let title=if lang==Language::De{format!("{} bauen",name(target,lang))}else{format!("Build {}",name(target,lang))};
-    Some((summary,vec![ForestIndustryOption{title,detail,availability:status_text(shown,lang),enabled,command}]))
+    Some((summary,vec![ForestIndustryOption{title,detail,availability:if connected{lang.text("Nur ohne verbundenen Mitspieler bauen","Build only with no connected peer").into()}else{status_text(shown,lang)},enabled,command}]))
 }

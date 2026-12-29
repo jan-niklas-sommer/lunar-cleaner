@@ -296,10 +296,7 @@ impl NativeStationInspection {
     /// permission to buy or an independently payable quote.
     pub(super) fn current_physical_witness(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
         ->Result<StationSiteWitness,String>{
-        let preliminary=global_station::quote_station(&self.selection,target,Some(authority),None,StationQuoteStatus::AwaitingAsset);
-        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Err(format!("actual station admission denied: {:?}",preliminary.status));}
-        let (status,_,witness)=self.inspect_actual(world,play,authority,target)?;
-        witness.ok_or_else(||format!("actual station physical admission denied: {status:?}"))
+        self.purchase_scene().current_physical_witness(world,play,authority,target)
     }
     /// A real prepared publication, following `current_physical_witness`
     /// immediately in the same exclusive native command (no intervening
@@ -311,20 +308,7 @@ impl NativeStationInspection {
     /// exact Fleet+HD and only use the typed owner admission/payment API.
     pub(super) fn prepare_publication_current<'a>(&'a mut self,world:&'a mut World,view:&'a mut WorldView,plan:&NormalHomebasePlan,
         authority:&dyn StationAuthorityRead,witness:&StationSiteWitness,target:StationStage,frame:LocalFrame)->Result<PreparedStationPublication<'a>,String>{
-        let idx=Self::index(target).ok_or("invalid actual station stage")?;
-        if self.models[idx].published||authority.world()!=self.world||!Arc::ptr_eq(authority.authority_lifetime(),&self.authority_lifetime)
-            ||authority.selected_station_terms()!=Some(self.selection.frozen_bytes())||authority.confirmed_frame()==0{
-            return Err("foreign or already published original station transaction".into());
-        }
-        let selection=self.selection.clone();let support=self.prepare_actual_support(world,view,plan,target,frame)?;
-        let entry=&mut self.models[idx];let root=entry.root.ok_or("actual prepared station root missing")?;
-        let geometry=entry.live.as_ref().ok_or("actual prepared neutral station geometry missing")?.geometry.clone();
-        // Exclusive mutable World/entry makes the already-proven root
-        // insertion infallible. Visibility propagation must settle before
-        // any further movement; resync returns Loading until it has.
-        PreparedStationPublication::from_actual_prepared(&selection,witness,&geometry,authority,support,move |_receipt|{
-            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;
-        })
+        self.purchase_scene().prepare_publication_current(world,view,plan,authority,witness,target,frame)
     }
     /// Actual already-paid scene support read/re-registration after village
     /// streaming replaces the whole WorldSupport and the real selected base
@@ -424,14 +408,7 @@ impl NativeStationInspection {
     /// provide `StationAuthorityRead`; absent in today's tools-only profile.
     pub(super) fn quote(&mut self,world:&World,play:&NativeSessionPlay,authority:Option<&dyn StationAuthorityRead>,target:StationStage)
         ->Result<NativeStationQuote,String>{
-        let preliminary=global_station::quote_station(&self.selection,target,authority,None,StationQuoteStatus::AwaitingAsset);
-        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None,physical_ready:false});}
-        let (status,checked_tiles,witness)=self.inspect_actual(world,play,authority.ok_or("actual station owner unavailable")?,target)?;
-        let quote=global_station::quote_station(&self.selection,target,authority,witness.as_ref(),status);
-        // Explicit physical witness only. A generic blocked support/checkpoint
-        // status alone is not a real reviewed worksite or a purchase button.
-        let physical_ready=witness.is_some()&&quote.status==StationQuoteStatus::AwaitingSupportAndCheckpoint;
-        Ok(NativeStationQuote{quote,checked_tiles,physical_ready})
+        self.purchase_scene().quote(world,play,authority,target)
     }
     /// Recompute physical/authorization witness on the actual confirmed
     /// click, not a held UI preview. Produces no debit; caller must use the
@@ -446,12 +423,61 @@ impl NativeStationInspection {
     }
     fn inspect_actual(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
         ->Result<(StationQuoteStatus,Option<(u64,u64)>,Option<StationSiteWitness>),String>{
+        self.purchase_scene().inspect_actual(world,play,authority,target)
+    }
+    fn purchase_scene(&mut self)->StationPurchaseScene<'_>{
+        StationPurchaseScene{world:self.world,authority_lifetime:&self.authority_lifetime,selection:&self.selection,
+            models:&mut self.models,terrain_fit:&mut self.terrain_fit,frost_scan:&mut self.frost_scan}
+    }
+
+}
+
+/// Only the actual released local authority can make an original paid wing.
+/// Selected V17 currently freezes physical topology for the *entire* life
+/// of an authenticated peer; no Guest or pending network release can buy.
+pub(super) fn station_purchase_role(bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->bool{
+    !owner.station_activation_pending()&&owner.fault().is_none()&&bridge.fault().is_none()
+        &&bridge.extended_world_identity()==Some(owner.world_identity())&&match bridge.role(){
+            SessionRole::Solo=>!bridge.station_solo_pending(),
+            SessionRole::Host=>bridge.hd_combined_network_terms().is_some()&&!bridge.hd_network_quarantined()
+                &&!bridge.host_industry_topology_locked()&&bridge.host_industry_topology_binding().is_none(),
+            SessionRole::Guest=>false,
+        }
+}
+/// Borrow the original geometry/scan storage of the actual selected scene.
+/// Solo and network Host must use the SAME physical admission checks; this
+/// neither creates another scene owner nor stores an authoritative stage.
+struct StationPurchaseScene<'a>{
+    world:WorldIdentity,authority_lifetime:&'a Arc<()>,selection:&'a FrozenStationSelection,
+    models:&'a mut [ModelEntry;2],terrain_fit:&'a mut [Option<bool>;2],frost_scan:&'a mut Option<StationFrostScan>,
+}
+impl<'a> StationPurchaseScene<'a>{
+    fn quote(&mut self,world:&World,play:&NativeSessionPlay,authority:Option<&dyn StationAuthorityRead>,target:StationStage)
+        ->Result<NativeStationQuote,String>{
+        let preliminary=global_station::quote_station(self.selection,target,authority,None,StationQuoteStatus::AwaitingAsset);
+        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None,physical_ready:false});}
+        let (status,checked_tiles,witness)=self.inspect_actual(world,play,authority.ok_or("actual station owner unavailable")?,target)?;
+        let quote=global_station::quote_station(self.selection,target,authority,witness.as_ref(),status);
+        // Explicit physical witness only. A generic blocked support/checkpoint
+        // status alone is not a real reviewed worksite or a purchase button.
+        let physical_ready=witness.is_some()&&quote.status==StationQuoteStatus::AwaitingSupportAndCheckpoint;
+        Ok(NativeStationQuote{quote,checked_tiles,physical_ready})
+    }
+    fn current_physical_witness(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+        ->Result<StationSiteWitness,String>{
+        let preliminary=global_station::quote_station(self.selection,target,Some(authority),None,StationQuoteStatus::AwaitingAsset);
+        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Err(format!("actual station admission denied: {:?}",preliminary.status));}
+        let (status,_,witness)=self.inspect_actual(world,play,authority,target)?;
+        witness.ok_or_else(||format!("actual station physical admission denied: {status:?}"))
+    }
+    fn inspect_actual(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+        ->Result<(StationQuoteStatus,Option<(u64,u64)>,Option<StationSiteWitness>),String>{
         let no=|reason|Ok((reason,None,None));
         let bridge=&play.bridge;
         let Some(frame)=bridge.extended_active_frame()else{return no(StationQuoteStatus::AwaitingActualFrame);};
         let source=bridge.source_sequence().ok_or("missing actual station source")?;
-        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.world)||bridge.fault().is_some()||play.fatal_visual
-            ||authority.world()!=self.world||!Arc::ptr_eq(&self.authority_lifetime,authority.authority_lifetime())
+        if bridge.extended_world_identity()!=Some(self.world)||bridge.fault().is_some()||play.fatal_visual
+            ||authority.world()!=self.world||!Arc::ptr_eq(self.authority_lifetime,authority.authority_lifetime())
             ||authority.source_sequence()!=source||authority.confirmed_frame()!=frame.frame
             ||authority.selected_station_terms()!=Some(self.selection.frozen_bytes()){
             return no(StationQuoteStatus::ForeignSelection);
@@ -459,7 +485,7 @@ impl NativeStationInspection {
         let owner=world.get_resource::<ExtendedSessionOwner>().ok_or("actual extended station owner missing")?;
         let research=owner.research().ok_or("actual frozen station research missing")?;
         let economy=bridge.economy().ok_or("actual station wallet missing")?;
-        if owner.world_identity()!=self.world||!self.selection.matches_research(research)?
+        if !station_purchase_role(bridge,owner)||owner.world_identity()!=self.world||!self.selection.matches_research(research)?
             ||authority.engineering_rank()!=research.rank(ResearchTrack::Engineering)||authority.balance().to_bits()!=economy.balance().to_bits(){return no(StationQuoteStatus::ForeignSelection);}
         let Some(plan)=native_homebase::ready_plan(world,bridge)else{return no(StationQuoteStatus::AwaitingBase);};
         if !self.selection.matches_plan(plan){return no(StationQuoteStatus::ForeignSelection);}
@@ -475,8 +501,8 @@ impl NativeStationInspection {
         if fleet_required!=fleet_active{return no(StationQuoteStatus::Occupied);}
         let fleet=if fleet_required{let Some(f)=world.get_resource::<fleet::Fleet>()else{return no(StationQuoteStatus::Occupied);};
             if f.seated()||f.garage_open(){return no(StationQuoteStatus::Occupied);}Some(f)}else{None};
-        if !self.refresh(world,target)?{return no(StationQuoteStatus::AwaitingAsset);}
-        let idx=Self::index(target).ok_or("invalid actual station target")?;
+        let idx=NativeStationInspection::index(target).ok_or("invalid actual station target")?;
+        if !refresh_source_entry(world,self.selection,&mut self.models[idx])?{return no(StationQuoteStatus::AwaitingAsset);}
         if self.models[idx].published||!live_station_local_ready(world,&self.models[idx],self.world,plan,pilot.frame){
             return no(StationQuoteStatus::AwaitingAsset);
         }
@@ -537,8 +563,8 @@ impl NativeStationInspection {
                 if f.blocks_paid_body(view,frost,c,r,h.y+0.15){return no(StationQuoteStatus::Occupied);}
             }
         }
-        if self.frost_scan.as_ref().is_none_or(|scan|!scan.matches(self.world,&self.selection,target,authority.authority_lifetime(),frost)){
-            self.frost_scan=Some(StationFrostScan::new(self.world,&self.selection,target,authority.authority_lifetime(),plan,frost)?);
+        if self.frost_scan.as_ref().is_none_or(|scan|!scan.matches(self.world,self.selection,target,authority.authority_lifetime(),frost)){
+            *self.frost_scan=Some(StationFrostScan::new(self.world,self.selection,target,authority.authority_lifetime(),plan,frost)?);
         }
         let clear:ClearStationTiles=match self.frost_scan.as_mut().unwrap().step(self.world,source,frame.frame,authority.authority_lifetime(),frost)?{
             StationFrostRead::Checking{checked,total}=>return Ok((StationQuoteStatus::CheckingSnow,Some((checked,total)),None)),
@@ -546,10 +572,32 @@ impl NativeStationInspection {
             StationFrostRead::Clear(clear)=>clear,
         };
         let geometry=&self.models[idx].live.as_ref().ok_or("actual selected instantiated station geometry unavailable")?.geometry;
-        let proof=StationSiteWitness::from_actual_scene(&self.selection,geometry,clear,frost,authority.authority_lifetime(),self.world,source,frame.frame)?;
+        let proof=StationSiteWitness::from_actual_scene(self.selection,geometry,clear,frost,authority.authority_lifetime(),self.world,source,frame.frame)?;
         // This is a true physical admission witness, not a Ready purchase:
         // quote_station still checks actual support/atomic V5 owner gate.
         Ok((StationQuoteStatus::Ready,None,Some(proof)))
+    }
+    fn prepare_publication_current(self,world:&'a mut World,view:&'a mut WorldView,plan:&NormalHomebasePlan,
+        authority:&dyn StationAuthorityRead,witness:&StationSiteWitness,target:StationStage,frame:LocalFrame)->Result<PreparedStationPublication<'a>,String>{
+        let idx=NativeStationInspection::index(target).ok_or("invalid actual station stage")?;
+        if self.models[idx].published||authority.world()!=self.world||!Arc::ptr_eq(authority.authority_lifetime(),self.authority_lifetime)
+            ||authority.selected_station_terms()!=Some(self.selection.frozen_bytes())||authority.confirmed_frame()==0{
+            return Err("foreign or already published original station transaction".into());
+        }
+        let selection=self.selection.clone();
+        let entry=&self.models[idx];
+        if !selection.matches_plan(plan)||!plan.matches(&view.terrain,&view.layout)||self.terrain_fit[idx]!=Some(true)
+            ||!live_station_local_ready(world,entry,self.world,plan,frame){return Err("actual original station support not prepared".into());}
+        let physical=entry.live.as_ref().ok_or("actual neutral station geometry unavailable")?.geometry.physical_support();
+        let support=view.support.prepare_normal_station_support(&view.terrain,&view.layout,plan,physical)?;
+        let entry=&mut self.models[idx];let root=entry.root.ok_or("actual prepared station root missing")?;
+        let geometry=entry.live.as_ref().ok_or("actual prepared neutral station geometry missing")?.geometry.clone();
+        // Exclusive mutable World/entry makes the already-proven root
+        // insertion infallible. Visibility propagation must settle before
+        // any further movement; resync returns Loading until it has.
+        PreparedStationPublication::from_actual_prepared(&selection,witness,&geometry,authority,support,move |_receipt|{
+            world.entity_mut(root).insert(Visibility::Inherited);entry.published=true;entry.visible_confirmed=false;
+        })
     }
 }
 
