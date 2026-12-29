@@ -1335,6 +1335,14 @@
       "text": "Actual generator-enabled Solo source and sealed candidate now Main d96667b4: CompactCombinedStationJetpackTracksGeneratorHd, exact new original GLB/terms and distinct private fresh slot. Add one later E268/E250 actual day/night/full-store route to your bundled QA: same paid Solar -> storage and gas tapping -> real Generator -> same store. Confirm local night zero solar kWh, gas actual accepted kWh only when room, full store zero fuel burn/flow/active existing feedback, resume after actual withdrawal. No migration; no new tests or builds tonight on Jan PC. E268 still open shared Duo and existing mobile supply integration.",
       "commit": "d96667b4",
       "at": "2026-12-29T20:03:10+00:00"
+    },
+    {
+      "id": "doti-fd8e4b2ce4d5",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Evening source cutoff f865e998: all six agents stopped, exact V17/V18 integrated source and explicit package, actual Host robot work, no-peer paid station/storage, dormant product path and separate generator Solo. See docs/abnahme/aufgeschobene-pruefungen.md evening handoff for actual remaining implementation vs grouped QA. No default activation, no migration, no Jan builds. E249/E268/E271/E250 remain open; perform bundled compiler/native on your PC only when continuing as agreed, do not report full PASS.",
+      "commit": "f865e998",
+      "at": "2026-12-29T20:25:41+00:00"
     }
   ],
   "claims": [
@@ -1954,96 +1962,6 @@
       ],
       "note": "Exact local raster/body-space map marker source, native click pending",
       "updated": "2026-12-29T17:01:30+00:00"
-    },
-    {
-      "task": "E249-V17-GUEST-FLEET-LIFECYCLE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/art.rs",
-        "src/forest_planet/fleet/joints.rs",
-        "src/forest_planet/fleet/audio.rs",
-        "src/forest_planet/fleet/effects.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/houses.rs",
-        "src/forest_planet/fleet/ready.rs",
-        "docs/abnahme/E267-V17-original-fleet.md"
-      ],
-      "note": "Actual Guest/Home removal of mutable Fleet, immutable catalog and same actual remote presentation",
-      "updated": "2026-12-29T20:05:52+00:00"
-    },
-    {
-      "task": "E249-V17-DYNAMIC-ROBOTS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_hd_combined_dynamic_wire.rs",
-        "examples/support/forest_session_robots.rs",
-        "docs/abnahme/E249-hd-combined-dynamic.md"
-      ],
-      "note": "Existing actual robot renderer with immutable current authenticated Host rows and Guest pose, no new renderer or mutable Guest",
-      "updated": "2026-12-29T20:11:18+00:00"
-    },
-    {
-      "task": "E271-ACTUAL-PRODUCT-ROLE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/product_startup.rs",
-        "examples/support/forest_session_product_roles.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E265-E271-product-startup.md"
-      ],
-      "note": "Dormant actual typed product role controller reuses one existing world, no approval/default or legacy removal until E250 proof",
-      "updated": "2026-12-29T20:15:34+00:00"
-    },
-    {
-      "task": "E249-V17-DYNAMIC-NATIVE",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_hd_combined_station.rs",
-        "docs/abnahme/E249-hd-combined-native-activation.md"
-      ],
-      "note": "Exact necessary real V18 current native robot/body presence and liveness integrated into existing activation, no fake grants or stale blockers",
-      "updated": "2026-12-29T20:18:24+00:00"
-    },
-    {
-      "task": "E249-V17-DYNAMIC-TRANSPORT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "docs/abnahme/E249-hd-combined-dynamic-transport.md"
-      ],
-      "note": "Mandatory V18 bound dynamic transport + actual selected Host robot ledger capture/restore, current verified owner no false grants or new rank system",
-      "updated": "2026-12-29T20:21:04+00:00"
-    },
-    {
-      "task": "E268-V17-NATIVE-INDUSTRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry.rs",
-        "docs/abnahme/E268-V17-native-industry.md"
-      ],
-      "note": "Existing actual Host robot source forwarding and one canonical real industry frame; no fake research rank",
-      "updated": "2026-12-29T20:22:03+00:00"
     }
   ],
   "acks": [
@@ -2108,5 +2026,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:22:03+00:00"
+  "reported_at": "2026-12-29T20:25:41+00:00"
 }
