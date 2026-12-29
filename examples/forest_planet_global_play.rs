@@ -925,15 +925,16 @@ impl NativeSessionPlay {
         };
         Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,fieldbook)
     }
-    /// Real explicit schema-3 fieldbook route; old direct/fieldbook constructors
-    /// remain untouched, no automatic V1/V2 migration or fallback world.
+    /// Real explicit schema-3 fieldbook route or separately selected
+    /// schema-4 Solo storage power. No older-slot migration/fallback world.
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
-        support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,
+        support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let solo=matches!(&request,NativeSessionRequest::Solo {..});
         let selection=ExtendedSelection {industry,research:Some(ResearchProfileSource::Balancing),fleet:solo||host_fleet,
             progress_stats:true,world_time:true,configured_heat};
+        if storage_power&&(!solo||!industry||!selection.fleet){return Err("storage power requires explicit Solo industry and matching real Fleet capability".into());}
         let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
         let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
         let context=SessionStart {profile:&profile,terrain,layout,support,
@@ -941,12 +942,15 @@ impl NativeSessionPlay {
             story_settings:&story_settings,asset_root:root,sandbox:false};
         let (bridge,owner,fleet,guest_fleet,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
-                let prepared=match resume {
-                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,witness)?,
-                    None=>ExtendedSessionOwner::fresh_solo(&context,selection)?,
+                let prepared=match (storage_power,resume) {
+                    (true,Some((path,minimum)))=>ExtendedSessionOwner::resume_selected_solo_with_storage_power(&context,&path,selection,minimum,witness)?,
+                    (true,None)=>ExtendedSessionOwner::fresh_solo_with_storage_power(&context,selection)?,
+                    (false,Some((path,minimum)))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,witness)?,
+                    (false,None)=>ExtendedSessionOwner::fresh_solo(&context,selection)?,
                 };
                 let mut fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?;
                 let (bridge,owner)=prepared.finish(Some(&mut fleet))?;
+                if owner.storage_power_enabled()!=storage_power{return Err("selected Solo storage capability differs from actual owner".into());}
                 (bridge,Some(owner),Some(fleet),None,None)
             }
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{

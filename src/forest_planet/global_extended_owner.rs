@@ -16,7 +16,8 @@ use crate::{
         RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
         SessionRole,SessionStart,SessionTick},
-    global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest},
+    global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
+        ConsumedServiceGrant,InstalledServiceGrant},
     global_world_time::ConfirmedWorldFrame,
     layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
@@ -32,7 +33,13 @@ pub(crate) struct ExtendedSelection {
 }
 #[derive(Clone,Copy,Debug)]
 pub(crate) enum ResearchProfileSource { Balancing, Standard, PlaytestKompakt }
-fn load_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String> {
+fn load_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
+    load_profiles_with_storage(root,select,false)
+}
+fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:bool)->Result<ExtendedProfiles,String>{
+    if storage_power&&(!select.world_time||!select.industry||!select.fleet){
+        return Err("actual storage power needs timed Solo industry and fleet".into());
+    }
     if !(select.world_time||select.research.is_some())
         ||(select.industry||select.fleet||select.progress_stats||select.configured_heat)&&!select.world_time {
         return Err("explicit extended selection needs its actual timed capabilities".into());
@@ -70,7 +77,7 @@ fn load_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,S
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat})
+        configured_heat:select.configured_heat,storage_power})
 }
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
     CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
@@ -116,8 +123,14 @@ pub(crate) struct ExtendedSessionOwner {
     stats:Option<GlobalProgressStats>,receipts:ProgressBatch,fault:Option<String>,
 }
 impl ExtendedSessionOwner {
-    pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String> {
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+    pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
+        Self::fresh_solo_selected(start,selection,false)
+    }
+    pub(crate) fn fresh_solo_with_storage_power(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
+        Self::fresh_solo_selected(start,selection,true)
+    }
+    fn fresh_solo_selected(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;let ctx=context(start);
         let mut bridge=GlobalSessionBridge::fresh_extended_solo_with_configured(start,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
         let owner=Self::from_fresh(&mut bridge,profiles)?;
@@ -160,22 +173,42 @@ impl ExtendedSessionOwner {
         let ledger=SharedExternalLedger::fresh(world,&forest,economy,&profiles)?;
         let view=PassiveOwner{world,forest:&forest,mode,frontier,frost,economy,ledger:&ledger,
             clock:FrameClock{tick:0,elapsed_s:0.0},receipts:&[]};
-        let industry=profiles.industry.as_ref().map(|p|IndustryState::new(p.clone(),&view)).transpose()?;
+        let mut industry=profiles.industry.as_ref().map(|p|IndustryState::new(p.clone(),&view)).transpose()?;
+        if profiles.storage_power{
+            if mode!=AuthorityMode::NormalSolo{return Err("storage power needs actual local Solo".into());}
+            industry.as_mut().ok_or("actual storage industry missing")?.enable_storage_power()?;
+        }
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
         let state=Self{profiles,world,forest,mode,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None};
         state.bind_research_consumers(bridge)?;state.check_bridge(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
-        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String> {
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        Self::resume_solo_mode(start,path,selection,world,minimum_source,witness,false)
+    }
+    pub(crate) fn resume_solo_with_storage_power(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        Self::resume_solo_mode(start,path,selection,world,minimum_source,witness,true)
+    }
+    fn resume_solo_mode(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness,storage_power:bool)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;let ctx=context(start);
         let loaded=global_extended_checkpoint::load_extended_checkpoint(path,&ctx,&profiles,world,
             CheckpointExpectation{minimum_source_sequence:minimum_source,..CheckpointExpectation::solo()},witness)?;
         Self::prepare_loaded_solo(start,profiles,world,loaded)
     }
     pub(crate) fn resume_selected_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,
-        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String> {
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        Self::resume_selected_solo_mode(start,path,selection,minimum_source,witness,false)
+    }
+    pub(crate) fn resume_selected_solo_with_storage_power(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness)->Result<PreparedExtendedSession,String>{
+        Self::resume_selected_solo_mode(start,path,selection,minimum_source,witness,true)
+    }
+    fn resume_selected_solo_mode(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,
+        minimum_source:u64,witness:&impl ExtendedSceneWitness,storage_power:bool)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;let ctx=context(start);
         let (world,loaded)=global_extended_checkpoint::load_selected_extended_checkpoint(path,&ctx,&profiles,
             CheckpointExpectation{minimum_source_sequence:minimum_source,..CheckpointExpectation::solo()},witness)?;
         Self::prepare_loaded_solo(start,profiles,world,loaded)
@@ -223,6 +256,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
+    pub(crate) fn storage_power_enabled(&self)->bool{self.profiles.storage_power}
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
     /// Same frozen terms as actual per-building solar generation. Native
@@ -278,7 +312,9 @@ impl ExtendedSessionOwner {
         if self.fault.is_some()||self.industry.as_ref().is_some_and(IndustryState::faulted)
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
-            ||role(bridge)?!=self.mode||bridge.economy().is_none_or(|e|e.sandbox()
+            ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
+            ||self.profiles.storage_power&&self.mode!=AuthorityMode::NormalSolo
+            ||bridge.economy().is_none_or(|e|e.sandbox()
                 ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
             ||bridge.surface().is_none_or(|f|f.face_resolution()!=FINE_FACE_RESOLUTION
                 ||f.radius_m().to_bits()!=self.forest.radius_m.to_bits()) {
@@ -354,8 +390,10 @@ impl ExtendedSessionOwner {
         };
         let world=self.world;let mut key=Some(key);
         let machine=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref());
+        let storage=self.industry.as_ref().and_then(IndustryState::storage_power_evidence);
+        let ledger=&mut self.ledger;
         let result=machine.and_then(|machine|bridge.with_extended_wallet(world,|wallet|
-            self.ledger.debit_garage(world,wallet,profiles,before,offer,key.take().expect("one actual garage checkout"),machine)));
+            ledger.debit_garage(world,wallet,profiles,before,offer,key.take().expect("one actual garage checkout"),machine,storage)));
         // If the actual bridge rejected before entering callback, close
         // the still-held admission without minting money or reusing its ID.
         if let Some(GarageDebitKey::Purchase(token))=key {self.ledger.cancel_local(token)?;}
@@ -589,6 +627,9 @@ pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
     fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool;
     fn service_requests(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>;
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>;
+    fn apply_grant(&mut self,_grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{
+        Err("actual storage consumer missing".into())
+    }
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>;
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>;
     /// No default under-chassis pulse for the real native scene. An actual
@@ -645,8 +686,19 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
     }
     fn confirmed_industry_order(&self,order:PaidIndustryOrder)->bool{self.ledger.confirmed_industry_order(order)}
     fn confirmed_industry_order_count(&self)->usize{self.ledger.confirmed_industry_order_count()}
-    fn service_requests(&self,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{self.scene.service_requests(self.bridge,tick,dt)}
+    fn service_requests(&self,tick:u64,dt:f64)->Result<Vec<ServiceRequest>,String>{
+        // One actual selected Fleet cannot also obtain an independent
+        // source-credit in a frame with a canonical paid tariff charge.
+        if self.ledger.storage_power_enabled()&&self.ledger.paid_charge_at(tick){return Ok(Vec::new());}
+        self.scene.service_requests(self.bridge,tick,dt)
+    }
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.scene.apply_service(tick,consumer,delivered)}
+    fn apply_service_grant(&mut self,grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{
+        if self.bridge.extended_active_frame().is_none_or(|f|f.frame!=grant.tick())||self.ledger.paid_charge_at(grant.tick()){
+            return Err("storage power not in actual uncharged owner frame".into());
+        }
+        self.scene.apply_grant(grant)
+    }
     fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.scene.work_permits(self.bridge,tick,dt,robots)}
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.scene.traverse_robot(id,kind,from,toward,seconds)}
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{

@@ -258,6 +258,39 @@ pub(super) fn ground_disc(
     )))
 }
 
+impl Fleet{
+    /// Consume actual source-backed storage grant against the exact
+    /// prechecked parked vehicle. No wallet mutation or free arbitrary credit.
+    pub(crate) fn install_storage_power(&mut self,demand:FleetStorageDemand,grant:crate::global_supply::ConsumedServiceGrant)
+        ->Result<crate::global_supply::InstalledServiceGrant,String>{
+        use crate::global_supply::{ConsumerId,ServiceNeed};
+        let i=demand.tier;
+        let p=self.profiles.tiers.get(i).ok_or("actual storage target tier missing")?;
+        let ServiceNeed::PowerKwh(wanted)=demand.request().need else{return Err("not an actual kWh demand".into());};
+        let amount=grant.delivered_kwh();
+        if self.index!=Some(i)||!self.unified||!self.garage.owned[i]||self.driven||self.menu||self.charging
+            ||!self.speed.is_finite()||!self.altitude.is_finite()||!self.recall.is_finite()
+            ||self.speed.abs()>0.01||self.altitude>0.01||self.recall>0.
+            ||self.dir.distance_squared(demand.ground.normalize())>1e-20||self.heading!=demand.heading
+            ||self.garage.battery[i].to_bits()!=demand.before.to_bits()
+            ||self.research_machine.capacity_kwh(p).to_bits()!=demand.capacity.to_bits()
+            ||grant.tick()!=demand.frame.frame||grant.consumer()!=ConsumerId::Vehicle(i as u32)
+            ||!amount.is_finite()||amount<=0.||amount>wanted{
+            return Err("stale or foreign actual parked storage grant".into());
+        }
+        let mut next=(demand.before+amount).min(demand.capacity);
+        // F64 rounding may otherwise create one ULP beyond the actual
+        // source withdrawal. Round downward to the next representable
+        // value if needed; the tiny undistributed loss is explicitly tracked.
+        if next-demand.before>amount{
+            next=f64::from_bits(next.to_bits()-1).max(demand.before);
+        }
+        let added=next-demand.before;
+        let installed=grant.confirm_installed(added)?;
+        self.garage.battery[i]=next;self.dirty|=added>0.;
+        Ok(installed)
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Garage {
     pub owned: [bool; 5],

@@ -18,6 +18,7 @@ pub(super) struct NativeBookController {
     industry:bool,
     configured_heat:bool,
     host_fleet:bool,
+    storage_power:bool,
     direction: DVec3,
     heading: DVec3,
     spawn_frame: LocalFrame,
@@ -103,13 +104,19 @@ impl NativeBookController {
         // Host/Guest V6 fleet remains explicit pending the two-machine proof;
         // old Host profile and non-extended routes retain exact defaults.
         let host_fleet=selected_extended_feature("FOREST_FIELDBOOK_HOST_FLEET",extended,false)?;
-        if industry&&["models/supply/speicher.glb","models/supply/solarzelle.glb","models/supply/gasfeld.glb","models/bots/kleiner_roboter.glb","models/bots/grosser_roboter.glb"].iter().any(|p|!root.join(p).is_file()) {
+        // Explicit new schema-4 storage-power owner only; the established
+        // extended schema-3 identity remains the exact default.
+        let storage_power=selected_extended_feature("FOREST_FIELDBOOK_STORAGE_POWER",extended,false)?;
+        if storage_power&&!industry{return Err("FOREST_FIELDBOOK_STORAGE_POWER=1 requires actual FOREST_FIELDBOOK_INDUSTRY=1 and local Solo Fleet".into());}
+        if industry&&["models/supply/speicher.glb","models/supply/solarzelle.glb","models/supply/gasfeld.glb",
+            "models/supply/gasanschluss.glb","models/supply/pipeline.glb","models/supply/pipe.glb","models/supply/coupling.glb","models/supply/pipe_support.glb",
+            "models/bots/kleiner_roboter.glb","models/bots/grosser_roboter.glb"].iter().any(|p|!root.join(p).is_file()) {
             return Err("Extended industry requires current --fieldbook original supply asset closure (or explicit FOREST_FIELDBOOK_INDUSTRY=0).".into());
         }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
-        let solo_slot=configured_slot(if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"})?;
-        let host_slot=configured_slot(if extended{"FOREST_BOOK_EXTENDED_HOST_SLOT"}else{"FOREST_BOOK_HOST_SLOT"})?;
+        let solo_slot=configured_slot(if storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"})?;
+        let host_slot=if storage_power{None}else{configured_slot(if extended{"FOREST_BOOK_EXTENDED_HOST_SLOT"}else{"FOREST_BOOK_HOST_SLOT"})?};
         if solo_slot.as_deref().zip(host_slot.as_deref()).is_some_and(|(a,b)|same_private_path(a,b)) {
             return Err("Solo and Host need separate explicit new-format slots".into());
         }
@@ -118,6 +125,7 @@ impl NativeBookController {
             Some(v)=>Some(match v.to_str(){Some("solo")=>SessionRole::Solo,Some("host")=>SessionRole::Host,
                 _=>return Err("FOREST_BOOK_CONTINUE_ROLE must be solo or host".into())}),
         };
+        if storage_power&&continue_preference==Some(SessionRole::Host){return Err("The explicit storage-power schema-4 profile only continues a Solo slot".into());}
         let scope=match std::env::var_os("FOREST_SESSION_NETWORK_SCOPE") {
             None=>TransportScope::LocalOnly,
             Some(value)=>TransportScope::from_label(value.to_str().ok_or("invalid network scope text")?)?,
@@ -134,7 +142,7 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,camera_layers:Some(None)};
         owner.refresh_candidate();
@@ -160,6 +168,7 @@ impl NativeBookController {
         action
     }
     fn host_request(&self, port:u16, resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String> {
+        if self.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit explizitem STORAGE_POWER=0 neu starten.".into());}
         let address=SocketAddrV4::new(self.host_ip,port);
         self.scope.validate_bind(address)?;
         let original=self.ticket_out.as_ref().ok_or("FOREST_BOOK_TICKET_OUT muss auf eine neue private Einladungsdatei zeigen.")?;
@@ -188,7 +197,7 @@ impl NativeBookController {
 
 pub(super) fn install(app:&mut App) {
     let owner=app.world().resource::<NativeBookController>();
-    let initial=ForestBookAccess {can_continue:owner.continue_candidate.is_some(),can_join_file:true,..default()};
+    let initial=ForestBookAccess {can_continue:owner.continue_candidate.is_some(),can_join_file:!owner.storage_power,..default()};
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
     app.insert_resource(initial).insert_resource(data)
         .init_resource::<cozy_menu::ForestPadTransitionLock>()
@@ -258,6 +267,9 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
 }
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>() {return Err("Eine Runde laeuft bereits.".into());}
+    if owner.storage_power&&(!owner.extended||!owner.industry||!matches!(&request,NativeSessionRequest::Solo{..})){
+        return Err("Speicherstrom braucht ein explizites erweitertes Solo-Profil mit echter Industrie und Fleet.".into());
+    }
     let Some(art)=world.get_resource::<cozy_menu::Art>() else {return Err("Feldbuch laedt noch.".into())};
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
     let view=world.resource::<WorldView>();
@@ -266,7 +278,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         let allow_robots=matches!(&request,NativeSessionRequest::Solo {..});
         let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?,allow_robots};
         let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,&witness)?;
+            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,owner.storage_power,&witness)?;
         let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
         let is_host=play.bridge.role()==SessionRole::Host;
         world.insert_resource(play);
@@ -389,11 +401,12 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
     match intent {
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
-            let path=owner.solo_slot.clone().ok_or(if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
+            let path=owner.solo_slot.clone().ok_or(if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
         }
         Intent::Field(FieldIntent::Host{port}) if !active&&!hidden&&page==Page::Host=>{
+            if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit STORAGE_POWER=0 neu starten.".into());}
             let path=owner.host_slot.clone().ok_or(if owner.extended{"FOREST_BOOK_EXTENDED_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             let request=owner.host_request(port,None)?;
@@ -411,6 +424,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             start(world,owner,request,Some(OwnedSlot {path,already_owned:true}),false)
         }
         Intent::Forest(ForestBookIntent::JoinPrivateFile{path}) if !active&&!hidden&&page==Page::Invite=>{
+            if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Beitreten mit STORAGE_POWER=0 neu starten.".into());}
             let ticket=read_private_join_ticket(Path::new(&path),owner.scope)?;
             start(world,owner,NativeSessionRequest::Guest {ticket},None,true)
         }
@@ -638,7 +652,7 @@ pub(super) fn book_sync(world:&mut World) {
         let extended_ok=!owner.extended||world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|o|o.fault().is_none());
         let can_save=owner.active_slot.is_some()&&!fleet_owns&&extended_ok && play.and_then(|p|p.controls.hud(&p.bridge).ok()).is_some_and(|h|h.checkpoint_available);
         let access=ForestBookAccess {can_continue:!active&&owner.continue_candidate.is_some(),can_save,
-            can_leave:active,can_join_file:!active,busy:owner.waiting_guest||owner.purchase.is_some()||owner.purchase_in_flight};
+            can_leave:active,can_join_file:!active&&!owner.storage_power,busy:owner.waiting_guest||owner.purchase.is_some()||owner.purchase_in_flight};
         let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play)}else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}

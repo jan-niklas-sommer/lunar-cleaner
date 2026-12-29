@@ -15,7 +15,7 @@ use crate::{
         MAX_RESEARCH_BYTES, PaidRank, RankDebitQuote, ResearchAuthority, ResearchNode},
     global_save_adapter::{self, LoadedGlobal},
     global_story_adapter::GlobalStoryAdapter,
-    global_supply::{self, bounded_rows},
+    global_supply::{self,bounded_rows,StoragePowerSnapshot},
     global_world_time::WorldTimeSnapshot,
     preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::{ReplicaSnapshot, WorldIdentity},
@@ -33,10 +33,12 @@ const MAX_LEDGER_BYTES:usize=512*1024;
 const MAX_GARAGE_BYTES:usize=4096;
 const MAX_TIME_BYTES:usize=1024;
 pub const EXTENDED_SCHEMA:u16=3;
+pub const STORAGE_EXTENDED_SCHEMA:u16=4;
+const MAX_STORAGE_POWER_BYTES:usize=128*1024;
 const FRAME_HEADER:usize=26;
 const SECTION_COUNT:usize=7;
 const SECTION_HEADER:usize=SECTION_COUNT*8;
-const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+MAX_FILE_BYTES
+const MAX_EXTENDED_BYTES:usize=FRAME_HEADER+SECTION_HEADER+8+MAX_STORAGE_POWER_BYTES+MAX_FILE_BYTES
     +MAX_LEDGER_BYTES+MAX_INDUSTRY_BYTES+MAX_RESEARCH_BYTES+MAX_GARAGE_BYTES
     +MAX_STATS_BYTES+MAX_TIME_BYTES;
 
@@ -320,6 +322,7 @@ impl SharedExternalLedger {
     pub(crate) fn debit_garage(
         &mut self,world:WorldIdentity,e:&mut ExternalWalletDebit<'_>,profiles:&FleetProfiles,
         before:&Garage,offer:GarageSpend,key:GarageDebitKey,research:FleetResearchFactors,
+        storage:Option<&StoragePowerSnapshot>,
     )->Result<(),String> {
         // A valid typed purchase command settles its admission even when
         // subsequent affordability/profile checks decline before payment.
@@ -343,7 +346,7 @@ impl SharedExternalLedger {
         let proof=profiles.validate_researched_garage_ledger(
             profiles.version,profiles.face_resolution,before.owned,before.battery,before.paid,before.charge_cost,research,
         )?;
-        self.reconcile_garage(Some((&proof,profiles)),research)?;
+        self.reconcile_garage(Some((&proof,profiles)),research,storage)?;
         let i=offer.tier();
         let cost=offer.cost();
         match (offer.kind(),purchase,charge_frame) {
@@ -352,7 +355,8 @@ impl SharedExternalLedger {
             }
             (GarageSpendKind::Charge{delivered_kwh,..},None,Some(confirmed_frame))=>{
                 let old=self.charge[i];
-                if confirmed_frame==0||self.charge.iter().any(|c|c.last_confirmed_frame.is_some_and(|f|confirmed_frame<=f)) {
+                if confirmed_frame==0||self.charge.iter().any(|c|c.last_confirmed_frame.is_some_and(|f|confirmed_frame<=f))
+                    ||storage.is_some_and(|s|s.vehicles().iter().any(|r|r.last_frame>=confirmed_frame)){
                     return Err("duplicate or stale vehicle charge frame".into());
                 }
                 let next=ChargeFrontier {
@@ -379,7 +383,21 @@ impl SharedExternalLedger {
         validate_charge_frames(&self.charge)
     }
 
-    fn reconcile_garage(&self,garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,research:FleetResearchFactors)->Result<(),String> {
+    pub(crate) fn storage_power_enabled(&self)->bool{self.bindings.storage_power}
+    pub(crate) fn paid_charge_at(&self,frame:u64)->bool{self.charge.iter().any(|r|r.last_confirmed_frame.is_some_and(|f|f>=frame))}
+    fn reconcile_garage(&self,garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,research:FleetResearchFactors,
+        storage:Option<&StoragePowerSnapshot>)->Result<(),String>{
+        if self.bindings.storage_power!=storage.is_some(){return Err("storage energy capability/evidence mismatch".into());}
+        if let Some(power)=storage{
+            let mut rows:Vec<_>=self.charge.iter().filter_map(|r|r.last_confirmed_frame.map(|f|(f,r.count))).collect();
+            rows.extend(power.vehicles().iter().filter(|r|r.count>0).map(|r|(r.last_frame,r.count)));
+            rows.sort_unstable();let mut count=0u64;let mut previous=0;
+            for (end,n) in rows{
+                count=count.checked_add(n).ok_or("combined fleet energy count overflow")?;
+                if previous==end||count>end{return Err("impossible combined paid/source charge chronology".into());}
+                previous=end;
+            }
+        }
         let mut owned=[false;5];
         let mut paid=0.0;
         for r in &self.orders {
@@ -408,14 +426,21 @@ impl SharedExternalLedger {
                 if !accumulated_match(c.delivered_kwh*tier.price_per_kwh,c.euros,c.count) {
                     return Err("invalid frozen charge tariff".into());
                 }
-                // A purchased vehicle starts with base kWh, never a free
-                // researched battery expansion. All other energy must have
-                // an accepted paid charge at the exact tier tariff.
+                // Purchased vehicle starts with base kWh. Additional energy
+                // is either actual tariff-paid or actually installed from
+                // the one validated paid storage source. No generic credit.
+                let supplied=storage.map(|s|s.vehicles()[i]).unwrap_or_default();
+                if !owned[i]&&supplied.count>0{return Err("storage supplied unowned vehicle".into());}
+                let delivery_cap=tier.charge_kw*crate::global_supply::MAX_TICK_S/3600.*supplied.count as f64;
+                if !delivery_cap.is_finite()||supplied.withdrawn-delivery_cap>accumulated_rounding(supplied.withdrawn,delivery_cap,supplied.count){
+                    return Err("storage transfer exceeds frozen vehicle charge rate".into());
+                }
                 let initial=if owned[i]{tier.capacity_kwh}else{0.0};
-                let upper=initial+c.delivered_kwh;
+                let upper=initial+c.delivered_kwh+supplied.installed;
+                let count=c.count.checked_add(supplied.count).ok_or("fleet energy count overflow")?;
                 let battery=proof.battery_kwh()[i];
-                if !upper.is_finite()||if c.count==0{battery>initial}
-                    else{battery-upper>accumulated_rounding(battery,upper,c.count)} {
+                if !upper.is_finite()||if count==0{battery>initial}
+                    else{battery-upper>accumulated_rounding(battery,upper,count)} {
                     return Err("garage battery exceeds proven purchase and delivered energy".into());
                 }
             }
@@ -425,7 +450,7 @@ impl SharedExternalLedger {
                 && profiles.face_resolution==FINE_FACE_RESOLUTION && &owned==proof.owned()
                 && paid.to_bits()==proof.purchase_spent().to_bits()
                 && self.garage_charge_total.to_bits()==proof.charge_spent().to_bits()=>Ok(()),
-            None if research==FleetResearchFactors::default()&&paid==0.0&&self.garage_charge_total==0.0
+            None if storage.is_none()&&research==FleetResearchFactors::default()&&paid==0.0&&self.garage_charge_total==0.0
                 && self.charge.iter().all(|c|c.last_confirmed_frame.is_none())=>Ok(()),
             _=>Err("garage state and exact paid receipts differ".into()),
         }
@@ -453,7 +478,7 @@ impl SharedExternalLedger {
         {
             return Err("research state not equal to full canonical external order ledger".into());
         }
-        self.reconcile_garage(garage,paid_research_machine_factors(research)?)?;
+        self.reconcile_garage(garage,paid_research_machine_factors(research)?,industry.and_then(IndustryState::storage_power_evidence))?;
         let total=self.orders.iter().map(|r|r.euros).sum::<f64>()+self.garage_charge_total;
         if !total.is_finite()||total<0.0 {return Err("external spend overflow".into());}
         Ok(ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?})
@@ -644,11 +669,12 @@ pub struct ExtendedProfiles {
     pub progress_stats:bool,
     pub world_time:bool,
     pub configured_heat:bool, // explicit new E266 capability, never legacy migration
+    pub(crate) storage_power:bool, // explicit new schema-4 Solo capability
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
-    progress_stats:bool, world_time:bool, configured_heat:bool,
+    progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
@@ -658,6 +684,9 @@ impl FrozenBindings {
         }
         if profiles.industry.is_some()!=profiles.industry_environment.is_some(){
             return Err("industry needs actual frozen gas/scanner/daylight profile".into());
+        }
+        if profiles.storage_power&&(!profiles.world_time||profiles.industry.is_none()||profiles.fleet.is_none()){
+            return Err("storage power needs actual timed industry and fleet".into());
         }
         Ok(Self {
             industry:profiles.industry.as_ref().map(IndustrySettings::frozen_identity_bytes).transpose()?,
@@ -670,7 +699,7 @@ impl FrozenBindings {
                 }
                 postcard::to_stdvec(fleet).map_err(|e|e.to_string())
             }).transpose()?,
-            progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,
+            progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,storage_power:profiles.storage_power,
         })
     }
 }
@@ -709,7 +738,13 @@ pub(crate) fn validated_extended_identity(
     // recipe, scanner and daylight to the opaque industry network identity.
     // No-industry capability bytes remain unchanged.
     let industry_identity=binding.industry.as_ref().zip(binding.industry_environment.as_ref())
-        .map(|(pricing,environment)|postcard::to_stdvec(&(b"forest-industry-environment-v1",pricing,environment)).map_err(|e|e.to_string())).transpose()?;
+        .map(|(pricing,environment)|{
+            // Exact false capability identity bytes retained. Schema-4
+            // power contract has its own explicit immutable domain tag.
+            if binding.storage_power{postcard::to_stdvec(&(b"forest-industry-storage-power-v1",pricing,environment))}
+            else{postcard::to_stdvec(&(b"forest-industry-environment-v1",pricing,environment))}
+                .map_err(|e|e.to_string())
+        }).transpose()?;
     if let Some(environment)=profiles.industry_environment.as_ref(){
         environment.effective_scanner_range(1.0,context.profile.identity())?;
         environment.sun_direction(context.profile.identity(),0)?;
@@ -750,6 +785,7 @@ pub struct ExtendedCheckpoint {
     garage:Option<GarageSnapshot>,
     stats:Option<Vec<u8>>,
     time:Option<WorldTimeSnapshot>,
+    storage_power:Option<StoragePowerSnapshot>,
 }
 pub struct ExtendedLoaded {
     pub core:LoadedGlobalCheckpoint,
@@ -844,6 +880,10 @@ pub fn capture_extended_checkpoint(
     validate_machine_mode(expected_mode,profiles,machine)?;
     validate_scanner_rank(parts.research,profiles,context.profile.identity(),witness)?;
     validate_robot_rank(parts.research,profiles,expected_mode,context.profile.identity(),witness)?;
+    let storage_power=parts.industry.map(IndustryState::storage_power_snapshot).transpose()?.flatten();
+    if profiles.storage_power!=storage_power.is_some()||profiles.storage_power&&expected_mode!=AuthorityMode::NormalSolo{
+        return Err("storage power capture requires exact actual Solo capability".into());
+    }
     let proof=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()))?;
     if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
         return Err("actual effective heat does not match the confirmed paid research ranks".into());
@@ -881,7 +921,7 @@ pub fn capture_extended_checkpoint(
         industry:parts.industry.map(|s|s.capture_chunk(owner)).transpose()?,
         research:parts.research.map(|s|s.capture_chunk(owner)).transpose()?,
         garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f,machine)).transpose()?,
-        stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,
+        stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,storage_power,
     })
 }
 
@@ -905,22 +945,27 @@ pub fn encode_extended_checkpoint(cp:&ExtendedCheckpoint)->Result<Vec<u8>,String
     let ledger=encode_required(&cp.ledger)?;
     let garage=encode_optional(cp.garage.as_ref())?;
     let time=encode_optional(cp.time.as_ref())?;
-    let sections:[&[u8];SECTION_COUNT]=[
+    let storage=encode_optional(cp.storage_power.as_ref())?;
+    let mut sections:Vec<&[u8]>=vec![
         &core,&ledger,cp.industry.as_deref().unwrap_or(&[]),cp.research.as_deref().unwrap_or(&[]),
         &garage,cp.stats.as_deref().unwrap_or(&[]),&time,
     ];
-    let limits=[MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
+    let mut limits=vec![MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
+    let schema=if cp.storage_power.is_some(){
+        if storage.is_empty(){return Err("missing required schema-4 storage evidence".into());}
+        sections.push(&storage);limits.push(MAX_STORAGE_POWER_BYTES);STORAGE_EXTENDED_SCHEMA
+    }else{EXTENDED_SCHEMA};
     if sections[0].is_empty()||sections[1].is_empty()
         || sections.iter().zip(limits).any(|(b,max)|b.len()>max){
         return Err("extended section exceeds codec bounds".into());
     }
-    let mut payload=Vec::with_capacity(SECTION_HEADER+sections.iter().map(|b|b.len()).sum::<usize>());
-    for b in sections {payload.extend((b.len() as u64).to_le_bytes());}
-    for b in sections {payload.extend(b);}
+    let mut payload=Vec::with_capacity(sections.len()*8+sections.iter().map(|b|b.len()).sum::<usize>());
+    for b in &sections{payload.extend((b.len() as u64).to_le_bytes());}
+    for b in sections{payload.extend(b);}
     let mut bytes=Vec::with_capacity(FRAME_HEADER+payload.len());
     bytes.extend(global_checkpoint::GLOBAL_CHECKPOINT_MAGIC);
-    bytes.extend(EXTENDED_SCHEMA.to_le_bytes());
+    bytes.extend(schema.to_le_bytes());
     bytes.extend((payload.len() as u64).to_le_bytes());
     bytes.extend(checksum(&payload).to_le_bytes());
     bytes.extend(payload);
@@ -931,17 +976,23 @@ fn u64_at(bytes:&[u8],i:usize)->u64 {
 }
 pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
     if bytes.len()<FRAME_HEADER+SECTION_HEADER||bytes.len()>MAX_EXTENDED_BYTES
-        || bytes[..8]!=global_checkpoint::GLOBAL_CHECKPOINT_MAGIC
-        || u16::from_le_bytes(bytes[8..10].try_into().unwrap())!=EXTENDED_SCHEMA
-    {return Err("not an explicit schema-3 extended checkpoint".into());}
+        ||bytes[..8]!=global_checkpoint::GLOBAL_CHECKPOINT_MAGIC{
+        return Err("not an explicit extended checkpoint".into());
+    }
+    let schema=u16::from_le_bytes(bytes[8..10].try_into().unwrap());
+    let storage=match schema{EXTENDED_SCHEMA=>false,STORAGE_EXTENDED_SCHEMA=>true,
+        _=>return Err("unsupported extended checkpoint schema".into())};
+    let section_header=SECTION_HEADER+if storage{8}else{0};
     let payload=&bytes[FRAME_HEADER..];
+    if payload.len()<section_header{return Err("truncated extended section header".into());}
     if u64_at(bytes,10)!=payload.len() as u64||u64_at(bytes,18)!=checksum(payload) {
         return Err("extended checkpoint checksum/length mismatch".into());
     }
-    let limits=[MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
+    let mut limits=vec![MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
-    let mut previous=SECTION_HEADER;
-    let mut sections:[&[u8];SECTION_COUNT]=[&[];SECTION_COUNT];
+    if storage{limits.push(MAX_STORAGE_POWER_BYTES);}
+    let mut previous=section_header;
+    let mut sections:[&[u8];SECTION_COUNT+1]=[&[];SECTION_COUNT+1];
     for (i,max) in limits.into_iter().enumerate() {
         let n=u64_at(payload,i*8);
         if n>max as u64 {return Err("oversized extended checkpoint section".into());}
@@ -956,6 +1007,7 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
         core:global_checkpoint::decode_checkpoint_payload(sections[0])?,
         ledger:decode_required(sections[1])?,industry:chunk(2),research:chunk(3),
         garage:decode_optional(sections[4])?,stats:chunk(5),time:decode_optional(sections[6])?,
+        storage_power:if storage{Some(decode_required(sections[7])?)}else{None},
     })
 }
 
@@ -1083,6 +1135,8 @@ fn restore_extended_payload(
 )->Result<ExtendedLoaded,String> {
     if context.sandbox||!sections_match(profiles,cp.industry.is_some(),cp.research.is_some(),
         cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
+        ||profiles.storage_power!=cp.storage_power.is_some()
+        ||profiles.storage_power&&!matches!(expectation.authority,AuthorityExpectation::Solo)
         || cp.ledger.world!=expected_world||cp.core.source_sequence()<expectation.minimum_source_sequence
         || cp.core.network().is_some_and(|n|n.world!=expected_world)
     {
@@ -1120,8 +1174,11 @@ fn restore_extended_payload(
     // canonical detached ledger and actual scene/frost before accepting it.
     let old_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
         frost:&prepared.frost,economy:&prepared.economy,ledger:&ledger,witness,time:raw_time};
-    let industry=cp.industry.as_deref().zip(profiles.industry.as_ref())
+    let mut industry=cp.industry.as_deref().zip(profiles.industry.as_ref())
         .map(|(b,p)|IndustryState::restore_chunk(b,p,&old_owner)).transpose()?;
+    if let Some(storage)=cp.storage_power.clone(){
+        industry.as_mut().ok_or("schema-4 storage needs actual detached industry")?.restore_storage_power(storage)?;
+    }
     if let Some(state)=industry.as_ref() {
         // Individual rows were verified against the actual detached frost by
         // RestoreOwner above. The full set must also fit together before any
@@ -1285,6 +1342,7 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
         || old.garage.is_some()!=new.garage.is_some()
         || old.stats.is_some()!=new.stats.is_some()
         || old.time.is_some()!=new.time.is_some()
+        ||old.storage_power.is_some()!=new.storage_power.is_some()
         || old.ledger.orders.len()>new.ledger.orders.len()
         || !old.ledger.orders.iter().zip(&new.ledger.orders).all(|(a,b)|a.same(*b))
         || !paid_suffix_after_admission(old.ledger.admitted,&new.ledger.orders[old.ledger.orders.len()..])
@@ -1310,26 +1368,38 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
             increments.push((end,b.count-a.count));
         }
     }
-    increments.sort_unstable();
-    let mut count=0u64;
-    for (end,n) in increments {
-        count=count.checked_add(n).ok_or("vehicle charge successor count overflow")?;
-        if count>end-old_latest {return Err("impossible new global charge frame chronology".into());}
+    let paid_count=increments.iter().try_fold(0u64,|sum,(_,n)|sum.checked_add(*n).ok_or("vehicle charge successor count overflow"))?;
+    if let (Some(a),Some(b))=(&old.storage_power,&new.storage_power){
+        a.validate_successor(b,old_latest)?;
+        for (x,y) in a.vehicles().iter().zip(b.vehicles()){
+            if y.count>x.count{increments.push((y.last_frame,y.count-x.count));}
+        }
     }
-    if (count==0 && old.ledger.garage_charge_total.to_bits()!=new.ledger.garage_charge_total.to_bits())
-        || (count>0 && old.ledger.garage_charge_total>=new.ledger.garage_charge_total)
+    increments.sort_unstable();
+    let mut count=0u64;let mut previous=0;
+    for (end,n) in increments{
+        count=count.checked_add(n).ok_or("vehicle charge successor count overflow")?;
+        if end<=old_latest||previous==end||count>end-old_latest{return Err("impossible new global energy frame chronology".into());}
+        previous=end;
+    }
+    if (paid_count==0 && old.ledger.garage_charge_total.to_bits()!=new.ledger.garage_charge_total.to_bits())
+        || (paid_count>0 && old.ledger.garage_charge_total>=new.ledger.garage_charge_total)
     {return Err("vehicle charge total not a monotone append".into());}
     if let (Some(a),Some(b))=(&old.garage,&new.garage){
         for i in 0..5{
             if a.owned[i]&&!b.owned[i]{return Err("vehicle ownership rollback".into());}
             if !a.owned[i]{continue;} // new purchase validated by full ledger above
             let before=old.ledger.charge[i];let after=new.ledger.charge[i];
-            let delivered=after.delivered_kwh-before.delivered_kwh;
+            let x=old.storage_power.as_ref().map(|s|s.vehicles()[i]).unwrap_or_default();
+            let y=new.storage_power.as_ref().map(|s|s.vehicles()[i]).unwrap_or_default();
+            let delivered=(after.delivered_kwh-before.delivered_kwh)+(y.installed-x.installed);
             let increase=b.battery[i]-a.battery[i];
-            if before.count==after.count{
+            let n=(after.count-before.count).checked_add(y.count-x.count).ok_or("battery energy successor count overflow")?;
+            let supplied_round=if new.storage_power.is_some(){accumulated_rounding(y.installed,x.installed,y.count)}else{0.};
+            if n==0{
                 if increase>0.0{return Err("vehicle battery increases without new charge".into());}
             }else if increase-delivered>accumulated_rounding(after.delivered_kwh,before.delivered_kwh,after.count)
-                +accumulated_rounding(a.battery[i],b.battery[i],after.count-before.count){
+                +supplied_round+accumulated_rounding(a.battery[i],b.battery[i],n){
                 return Err("vehicle battery increases beyond newly confirmed charge".into());
             }
         }

@@ -3,7 +3,7 @@
 //! owns vehicles/garage, not another FrostSurface or foot simulation.
 use super::*;
 use crate::{
-    fleet::{Fleet, FleetAuthority, FleetPaidRead, Garage, GarageSpend, GarageSpendKind, GroundDisc},
+    fleet::{Fleet,FleetAuthority,FleetPaidRead,FleetBodyRead,Garage,GarageSpend,GarageSpendKind,GroundDisc},
     global_extended_checkpoint::LocalExternalAdmission,
     fleet_profiles::FleetProfiles,
     global_extended_owner::ExtendedSessionOwner,
@@ -174,6 +174,33 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
     Ok(())
 }
 
+/// Actual confirmed selected parked body (or explicit no selected owned
+/// chassis) captured before the one Fleet is temporarily scoped for storage.
+/// Private provenance binds source and exact owner frame, not a second hull.
+pub(super) struct NativeFleetBodyRead{
+    world:replica::WorldIdentity,source:u64,frame:Option<ConfirmedWorldFrame>,body:Option<FleetBodyRead>,
+}
+impl NativeFleetBodyRead{
+    pub(super) fn current(world:&World,play:&NativeSessionPlay)->Result<Self,String>{
+        let bridge=&play.bridge;
+        if bridge.role()!=SessionRole::Solo||!world.get_resource::<NativeFleetFrame>().is_some_and(|g|g.is_active(play)){
+            return Err("actual Solo fleet body authority unavailable".into());
+        }
+        let actual=world.get_resource::<Fleet>().ok_or("actual fleet body must be captured before mutable scope")?;
+        let view=world.get_resource::<WorldView>().ok_or("actual fleet body terrain missing")?;
+        let frost=bridge.surface().ok_or("actual fleet body frost missing")?;
+        Ok(Self{world:bridge.extended_world_identity().ok_or("missing actual body world")?,
+            source:bridge.source_sequence().ok_or("missing actual body source")?,frame:bridge.extended_active_frame(),
+            body:actual.paid_body_read(view,frost)?})
+    }
+    pub(super) fn matches(&self,bridge:&GlobalSessionBridge)->bool{
+        bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(self.world)
+            &&bridge.source_sequence()==Some(self.source)&&bridge.extended_active_frame()==self.frame&&bridge.fault().is_none()
+    }
+    pub(super) fn blocks_body(&self,point:DVec3,radius:f64,vertical_half:f64)->bool{
+        self.body.is_some_and(|b|b.blocks_body(point,radius,vertical_half))
+    }
+}
 /// Read actual current Solo Fleet ownership, selected berth feasibility and
 /// wallet for fieldbook/HUD. No dormant catalogue, guest wallet or simulated
 /// workshop proof is exposed as live availability. Read only on UI demand.

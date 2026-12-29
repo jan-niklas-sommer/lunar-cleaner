@@ -104,17 +104,58 @@ zweites Wallet, kein zweiter Frost, keine neue Zeitquelle, keine Ersatzmodelle.
   der tatsächlichen 3D-Kollisionsprüfung. Kein flächiger zusätzlicher
   Blocker für das ganze Feld; kleine Solarkabel bleiben begehbar.
 - Bestehender Versorgungseigentümer besitzt das Gasnetz unverändert.
-  **Noch kein Fahrzeug- oder Roboterverbraucher angeschlossen**: Keine
-  simulierte Entnahme, kein frei erfundener Literverbrauch, keine zweite
-  Wirtschaft und kein behauptetes fertiges Versorgungsnetz.
+  **Noch kein Gasverbraucher angeschlossen**: keine simulierte Entnahme,
+  kein frei erfundener Literverbrauch, keine zweite Wirtschaft und kein
+  behauptetes fertiges Gasnetz.
+
+## Tatsächlich gekoppelter Speicherverbraucher (neues explizites Profil)
+
+- Ausschließlich der explizit ausgewählte neue Speicherstrom-Owner darf
+  tatsächlich liefern: `FOREST_FIELDBOOK=1`, `FOREST_FIELDBOOK_EXTENDED=1`,
+  `FOREST_FIELDBOOK_INDUSTRY=1`, `FOREST_FIELDBOOK_STORAGE_POWER=1`,
+  eigener privater `FOREST_BOOK_STORAGE_SOLO_SLOT` für Schema 4. Standard
+  bleibt STORAGE_POWER=0 mit unverändertem altem Schema-3-Profil und
+  dessen eigenem Slot. Kein automatischer Wechsel aus einem vorhandenen
+  Save. Host/Join bleiben bei Speicherstrom gesperrt; ohne echten aktuellen
+  Solo-Fahrzeugkontext erzeugt der native Adapter keine Dienstanforderung.
+- Im einen tatsächlichen bestätigten Industrie-Rahmen kann das bereits
+  bezahlte, ausgewählte, wirklich geparkte Fahrzeug (nicht fahrend,
+  schwebend, im Sitz/Garagenmodus oder außerhalb der bestätigten lokalen
+  Szene) den echten kWh-Bedarf aus der eingefrorenen Fahrzeug-Ladeleistung,
+  bestätigter Rahmenzeit und fehlenden effektiven Akkukapazität anfordern.
+  Engineering-Effekt bleibt der vorhandene tatsächliche Fahrzeugwert.
+- Der bestehende Versorgungs-Owner allein wählt den bezahlten Speicher
+  innerhalb seiner echten Versorgungsreichweite und begrenzt die Menge
+  anhand seines vorhandenen Stocks und tatsächlicher Ladeleistung. Keine
+  willkürliche Batterieänderung, kein extra Wallet-Abzug und kein
+  zweites Versorgungsmodell. Gas wird nicht in kWh umgedeutet.
+- Genau eine konsumierte, nicht klonbare Quittung enthält tatsächliche
+  Quell-ID, Verbraucher-ID, Werkzeiteinheit und kWh. Der native Adapter
+  übergibt sie direkt an dasselbe echte Fahrzeug, dessen tatsächlich
+  darstellbare Batterie-Zunahme als bestätigte Installationsquittung in
+  derselben Besitzeroperation zurückkommt. Weder der alte untypisierte
+  Dienstaufruf noch UI oder Vorschau dürfen den Akku verändern.
+- Der native Industrie-Dispatch leiht die tatsächliche Fleet-Resource
+  nur für den neuen gekoppelten Rahmen mutierbar aus. Davor wird ihr
+  aktueller bezahlter mechanischer Körper unveränderlich ausgelesen;
+  Roboterrouten prüfen ihn weiterhin, auch wenn Fleet vorübergehend
+  ausgeliehen ist. Fehlender echter Körpernachweis sperrt Ladung und
+  Roboterfreigabe, nicht den übrigen kanonischen Solar-/Speicherfluss.
+- Die Feldbuch-/HUD-Ladeanzeige stammt ausschließlich aus der tatsächlich
+  installierten positiven Quittung mit aktuellem Welt-, Source- und
+  Rahmennachweis. Speicherbestand oder ein lediglich angeforderter
+  Transfer sind kein Ladungsnachweis. Die gemeinsamen Quellstock- und
+  Akku-/Save-Nachweise sind Teil des neuen profilstabilen Core-Codecs.
 
 ## Bewusst offen
 
 - Kein behaupteter Lauf, Compilerfolg, native Grafik-/Ton-/CPU-/GPU-Beleg
   oder zweiter Rechner. Abnahmen werden separat vom Kernteam gebündelt.
-- Noch keine tatsächliche Versorgung von Fahrzeugverbrauchern; Gasanschluss
-  und Pipeline sind als echte bezahlte Quelltopologie integriert, nicht als
-  behaupteter Verbrauchsnachweis. Roboter funktionieren
+- Speicherstrom-Bedienung, Stock-/Akkubilanz, echtes Save/Continue und
+  physische Reichweite benötigen kombinierte native und Codec-Abnahme im
+  explizit ausgewählten neuen Solo-Profil. Gasanschluss und Pipeline sind
+  echte bezahlte Quelltopologie, aber ohne tatsächlichen Gasverbraucher.
+  Roboter funktionieren
   als tatsächlich lokal autorisierte Solo-Helfer; echte Netzwerk-Replikation,
   gemeinsame Fahrzeugarbeit (aktuell Robotersperre im Sitz), feinere
   Kollisions-/Zufahrtspfade, hörbare und gut lesbare Heiz-VFX sowie kombinierte

@@ -287,15 +287,21 @@ impl RobotPresentation{
 pub(super) struct RobotScene<'a>{
     world:&'a World,home:DVec3,identity:replica::WorldIdentity,
     source:u64,actor:DVec3,frame:Option<u64>,blocks:Vec<Blocker>,
+    fleet:native_fleet::NativeFleetBodyRead,
     positions:RefCell<BTreeMap<RobotId,Position>>,permitted:RefCell<BTreeSet<RobotId>>,
     observed:RefCell<BTreeSet<RobotId>>,
 }
 impl<'a> RobotScene<'a>{
     pub(super) fn current(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Option<Self>{
+        let body=native_fleet::NativeFleetBodyRead::current(world,play).ok()?;
+        Self::current_with_fleet_body(world,play,home,body)
+    }
+    pub(super) fn current_with_fleet_body(world:&'a World,play:&NativeSessionPlay,home:DVec3,
+        fleet:native_fleet::NativeFleetBodyRead)->Option<Self>{
         // Initial native robots are Solo-only: unreplicated robot colliders
         // must never be invisible to an actual cooperative guest.
         let b=&play.bridge;
-        if b.role()!=SessionRole::Solo||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready||!RobotModels::ready(world){return None;}
+        if b.role()!=SessionRole::Solo||!fleet.matches(b)||b.fault().is_some()||play.fatal_visual||!play.history_ready||!play.snow_ready||!RobotModels::ready(world){return None;}
         let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;let center=view.center?;
         if play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
             ||b.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
@@ -303,13 +309,14 @@ impl<'a> RobotScene<'a>{
         let actor=b.runtime().movement().foot_body();
         let positions=world.get_resource::<RobotPresentation>()?.rows.iter().map(|(id,r)|(*id,r.position)).collect();
         Some(Self{world,home,identity:b.extended_world_identity()?,source:b.source_sequence()?,actor,
-            frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,
+            frame:b.extended_active_frame().map(|f|f.frame),blocks:blockers(world,home)?,fleet,
             positions:RefCell::new(positions),permitted:RefCell::new(BTreeSet::new()),observed:RefCell::new(BTreeSet::new())})
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{b.role()==SessionRole::Solo&&b.extended_world_identity()==Some(self.identity)
         &&b.source_sequence()==Some(self.source)&&b.fault().is_none()}
     fn clear(&self,skip:Option<RobotId>,ground:DVec3,shape:Shape)->bool{
         clear_static(self.world,self.home,ground,shape,&self.blocks)&&clear_pair(ground,shape.radius,self.actor,0.35)
+            &&!robot_fleet_overlap(&self.fleet,ground,shape)
             &&self.positions.borrow().iter().all(|(id,p)|Some(*id)==skip||clear_pair(ground,shape.radius,p.ground,p.shape.radius))
     }
     pub(super) fn spawn_available(&self,kind:RobotKind,ground:DVec3)->bool{
@@ -429,6 +436,7 @@ impl<'a> RobotScene<'a>{
             if let Some(d)=ray_sphere(center,radius){stop=Some(stop.map_or(d,|old|old.min(d)));}
         }}
         if let Some(d)=ray_sphere(self.actor+self.actor.normalize()*0.8,0.9){stop=Some(stop.map_or(d,|old|old.min(d)));}
+        if self.fleet.blocks_body(origin+down*reach*0.5,0.05,reach*0.5){return None;}
         let hit=global_heat::first_ground_contact(&view.terrain,frost,SNOW_M,origin,down,reach,stop)?;
         if !frost.frost_at(hit.direction).is_some_and(|v|v>0){return None;}
         Some(hit.direction)
@@ -441,6 +449,11 @@ impl<'a> RobotScene<'a>{
         }Ok(())
     }
 }
+fn robot_fleet_overlap(fleet:&native_fleet::NativeFleetBodyRead,ground:DVec3,shape:Shape)->bool{
+    let low=-0.15-BODY_PAD;let high=shape.height+SNOW_M;
+    let Some(up)=ground.try_normalize()else{return true;};
+    fleet.blocks_body(ground+up*(low+high)*0.5,shape.radius,(high-low)*0.5)
+}
 /// Cold save/restore does not depend on observer-loaded render chunks.
 pub(super) fn saved_robot(world:&World,home:DVec3,_id:RobotId,kind:RobotKind,ground:DVec3)->bool{
     shape(world,kind).is_some_and(|m|base_pose(world,home,ground,m,false)&&seeded_clear(world,ground,m.radius))
@@ -450,10 +463,18 @@ pub(super) fn saved_topology(world:&World,home:DVec3,robots:&BTreeMap<RobotId,Ro
     if robots.len()>MAX_ROBOTS{return false;}
     if robots.is_empty(){return true;}
     let Some(view)=world.get_resource::<WorldView>() else{return false;};
+    // Only the exact live capture has a real parked hull: V3/V4 store
+    // ownership/battery, not selected parked pose. Detached historical
+    // comparisons and cold restore must never compare another live hull.
+    // The prepared fresh Fleet has index=None until an actual safe board.
+    let live_body=if let Some(play)=world.get_resource::<NativeSessionPlay>().filter(|p|
+        p.bridge.surface().is_some_and(|actual|std::ptr::eq(actual,frost))){
+        match native_fleet::NativeFleetBodyRead::current(world,play){Ok(body)=>Some(body),Err(_)=>return false}
+    }else{None};
     let mut rows=Vec::with_capacity(robots.len());
     for (&id,r) in robots{
         let Some(m)=shape(world,r.kind) else{return false;};
-        if !saved_robot(world,home,id,r.kind,r.ground)
+        if !saved_robot(world,home,id,r.kind,r.ground)||live_body.as_ref().is_some_and(|b|robot_fleet_overlap(b,r.ground,m))
             ||!native_industry_scene::saved_clear_of_buildings(world,buildings,r.ground,m.radius)
             ||rows.iter().any(|(ground,radius)|!clear_pair(r.ground,m.radius,*ground,*radius)){return false;}
         rows.push((r.ground,m.radius));

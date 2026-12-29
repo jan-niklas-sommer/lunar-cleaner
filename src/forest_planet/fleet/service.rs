@@ -1,7 +1,8 @@
 //! E267 real field-service access. This is the existing seeded dry home-road
 //! service point, NOT a registered authored workshop/hangar or a new economy.
 use super::*;
-use crate::layout::RoadId;
+use crate::{layout::RoadId,global_supply::{ConsumerId,ServiceNeed,ServiceRequest},
+    global_world_time::ConfirmedWorldFrame,replica::WorldIdentity};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum FieldService {
@@ -152,6 +153,30 @@ fn envelope_overlap(pose:drive::MechanicalPose,i:usize,pad:f64,blocked:&dyn Fn(D
     }}}
     false
 }
+/// Actual selected paid mechanical hull, copied once from the current real
+/// terrain/frost pose for reverse collision checks. No independent vehicle.
+#[derive(Clone,Copy)]
+pub(crate) struct FleetBodyRead{pose:drive::MechanicalPose,tier:usize,pad:f64}
+impl FleetBodyRead{
+    pub(crate) fn blocks_body(&self,point:DVec3,r:f64,y:f64)->bool{
+        let Some(q)=point.try_normalize()else{return true;};
+        if !r.is_finite()||r<0.||!y.is_finite()||y<0.{return true;}
+        envelope_overlap(self.pose,self.tier,self.pad,&|center,a,h|{
+            arc(center.normalize(),q)<=a+r&&(center.length()-point.length()).abs()<=h+y
+        })
+    }
+}
+/// One local actual selected parked fleet demand. Private original battery
+/// and pose cannot be substituted by a UI/guest or a later changed vehicle.
+pub(crate) struct FleetStorageDemand{
+    pub(super) world:WorldIdentity,pub(super) frame:ConfirmedWorldFrame,pub(super) tier:usize,
+    pub(super) ground:DVec3,pub(super) heading:DVec3,pub(super) before:f64,pub(super) capacity:f64,
+    request:ServiceRequest,
+}
+impl FleetStorageDemand{
+    pub(crate) fn request(&self)->ServiceRequest{self.request}
+    pub(crate) fn matches(&self,world:WorldIdentity,frame:ConfirmedWorldFrame)->bool{self.world==world&&self.frame==frame}
+}
 impl Fleet {
     // Maximum displacement from the exact original art offsets. Mechanical
     // pose remains unchanged; a visible wing or bobbing saucer cannot clip
@@ -192,14 +217,45 @@ impl Fleet {
     /// Read the actual selected owned, parked/occupied chassis for other paid
     /// placement/movement checks. No independent persisted collider or heat
     /// state. Caller supplies its real authoritative body dimensions/point.
+    pub(crate) fn paid_body_read(&self,world:&WorldView,frost:&FrostSurface)->Result<Option<FleetBodyRead>,String>{
+        if !self.unified{return Ok(None);}
+        let Some(i)=self.index else{return Ok(None);};
+        let profile=self.profiles.tiers.get(i).ok_or("actual selected chassis tier changed")?;
+        if !self.garage.owned[i]||!self.dir.is_normalized()||!self.heading.is_normalized()||!self.altitude.is_finite()
+            ||self.altitude<0.||world.terrain.radius_m().to_bits()!=frost.radius_m().to_bits(){
+            return Err("invalid actual paid vehicle pose".into());
+        }
+        let pose=drive::mechanical_pose(world,frost,i,profile,self.dir,self.heading,self.altitude);
+        if !pose.origin.is_finite()||pose.origin.length_squared()<=0.||!pose.forward.is_normalized()||!pose.up.is_normalized()||!pose.right.is_normalized(){
+            return Err("invalid actual paid mechanical hull".into());
+        }
+        Ok(Some(FleetBodyRead{pose,tier:i,pad:0.03+self.art_collision_pad(i,self.altitude)}))
+    }
     pub(crate) fn blocks_paid_body(&self,world:&WorldView,frost:&FrostSurface,point:DVec3,r:f64,y:f64)->bool{
-        let Some(i)=self.index.filter(|&i|self.unified&&self.garage.owned[i])else{return false;};
-        let Some(q)=point.try_normalize()else{return true;};
-        if !r.is_finite()||r<0.||!y.is_finite()||y<0.{return true;}
-        let pose=drive::mechanical_pose(world,frost,i,&self.profiles.tiers[i],self.dir,self.heading,self.altitude);
-        envelope_overlap(pose,i,0.03+self.art_collision_pad(i,self.altitude),&|center,a,h|{
-            arc(center.normalize(),q)<=a+r&&(center.length()-point.length()).abs()<=h+y
-        })
+        self.paid_body_read(world,frost).map_or(true,|body|body.is_some_and(|b|b.blocks_body(point,r,y)))
+    }
+    /// Only actual selected owned stationary dry vehicle near confirmed
+    /// scene coverage can request source-backed power. Existing frozen
+    /// source rate/range (GlobalSupply) and vehicle charge rate both cap it.
+    pub(crate) fn prepare_storage_power(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,
+        identity:WorldIdentity,frame:ConfirmedWorldFrame)->Result<Option<FleetStorageDemand>,String>{
+        if identity.epoch==0||identity.profile==0||frame.frame==0||!frame.simulated_dt_s.is_finite()
+            ||!(0.0..=1.0).contains(&frame.simulated_dt_s){return Err("invalid actual storage demand frame".into());}
+        let Some(i)=self.index.filter(|&i|self.unified&&self.garage.owned.get(i).copied()==Some(true))else{return Ok(None);};
+        if !self.speed.is_finite()||!self.altitude.is_finite()||!self.recall.is_finite(){return Err("invalid actual parked storage pose".into());}
+        if self.driven||self.menu||self.charging||self.recall>0.||self.speed.abs()>STOP_EPS||self.altitude>STOP_EPS
+            ||frame.simulated_dt_s==0.||!self.ready||world.center.is_none_or(|c|arc(c,self.dir)+8.>FIELD_SERVICE_READY_RADIUS_M)
+            ||footprint(world,self.dir,self.heading,i,self.profiles.max_grade).is_err()
+            ||!self.paid_clear(world,frost,paid,i,self.dir,self.heading,self.altitude,0.03){return Ok(None);}
+        let p=&self.profiles.tiers[i];let before=self.garage.battery[i];let capacity=self.research_machine.capacity_kwh(p);
+        if !before.is_finite()||before<0.||!capacity.is_finite()||before>capacity{return Err("actual storage target battery invalid".into());}
+        let wanted=(capacity-before).min(p.charge_kw*frame.simulated_dt_s/3600.);
+        if wanted<=0.||before+wanted<=before{return Ok(None);}
+        let body=self.paid_body_read(world,frost)?.ok_or("actual selected storage hull missing")?;
+        let ground=world.terrain.ground_position(self.dir).ok_or("actual storage vehicle ground missing")?;
+        if body.pose.origin.try_normalize().is_none(){return Err("invalid storage vehicle physical anchor".into());}
+        Ok(Some(FleetStorageDemand{world:identity,frame,tier:i,ground,heading:self.heading,before,capacity,
+            request:ServiceRequest{consumer:ConsumerId::Vehicle(i as u32),ground,need:ServiceNeed::PowerKwh(wanted)}}))
     }
     fn home_road(&self,world:&WorldView)->Result<RoadId,FieldService> {
         if !world.layout.matches_terrain(&world.terrain) {return Err(FieldService::NoHomeRoad);}

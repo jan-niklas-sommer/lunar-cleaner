@@ -233,6 +233,203 @@ impl ServiceGrant {
     pub fn source(&self) -> BuildingId { self.source }
     pub fn tap(&self) -> BuildingId { self.tap }
 }
+/// Actual consumed source debit. Private contents retain the exact supply
+/// owner and one pending frame until the canonical vehicle installation.
+pub(crate) struct ConsumedServiceGrant(ServiceGrant);
+impl ConsumedServiceGrant{
+    pub(crate) fn tick(&self)->u64{self.0.tick}
+    pub(crate) fn consumer(&self)->ConsumerId{self.0.consumer}
+    pub(crate) fn source(&self)->BuildingId{self.0.source}
+    pub(crate) fn delivered_kwh(&self)->f64{match self.0.delivered{ServiceNeed::PowerKwh(v)=>v,_=>0.}}
+    /// Actual representable battery increase cannot exceed source withdrawal.
+    /// Sub-ULP loss is retained explicitly in the two different totals.
+    pub(crate) fn confirm_installed(self,added:f64)->Result<InstalledServiceGrant,String>{
+        let withdrawn=self.delivered_kwh();
+        if !added.is_finite()||added<0.||withdrawn<=0.||added>withdrawn{return Err("invalid actual storage installation".into());}
+        Ok(InstalledServiceGrant{consumed:self,added})
+    }
+}
+pub(crate) struct InstalledServiceGrant{consumed:ConsumedServiceGrant,added:f64}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct PowerDeliveryRead{pub source:BuildingId,pub consumer:ConsumerId,pub withdrawn_kwh:f64,pub installed_kwh:f64,pub frame:u64}
+#[derive(Clone,Copy,Debug,Default,PartialEq,Serialize,Deserialize)]
+pub(crate) struct VehiclePowerFrontier{pub(crate) withdrawn:f64,pub(crate) installed:f64,pub(crate) count:u64,pub(crate) last_frame:u64}
+impl VehiclePowerFrontier{
+    fn valid(self,tick:u64)->bool{
+        self.withdrawn.is_finite()&&self.withdrawn>=0.&&self.installed.is_finite()&&self.installed>=0.
+            &&self.installed<=self.withdrawn&&self.last_frame<=tick&&self.count<=self.last_frame
+            &&(self.count==0)==(self.last_frame==0)&&(self.count==0)==(self.withdrawn==0.)
+    }
+}
+#[derive(Clone,Copy,Debug,Default,PartialEq,Serialize,Deserialize)]
+struct SourcePower{generated:f64,withdrawn:f64,gen_count:u64,out_count:u64,last_gen:u64,last_out:u64}
+#[derive(Clone,Debug,Serialize,Deserialize)]
+pub(crate) struct StoragePowerSnapshot{
+    schema:u16,
+    #[serde(deserialize_with="bounded_power_rows")]
+    sources:Vec<(BuildingId,SourcePower)>,
+    #[serde(deserialize_with="bounded_solar_links")]
+    solar_links:Vec<(BuildingId,BuildingId)>, // actual ordered paid panel -> storage IDs
+    vehicles:[VehiclePowerFrontier;5],
+}
+fn bounded_power_rows<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(BuildingId,SourcePower)>,D::Error>{
+    bounded_rows::<D,(BuildingId,SourcePower),MAX_BUILDINGS>(d)
+}
+fn bounded_solar_links<'de,D:Deserializer<'de>>(d:D)->Result<Vec<(BuildingId,BuildingId)>,D::Error>{
+    bounded_rows::<D,(BuildingId,BuildingId),MAX_BUILDINGS>(d)
+}
+/// A full store may round `stock-offered` downward, withdrawing *above*
+/// the actual power cap forever. Round its representable remainder upward
+/// instead, only in the explicitly selected V4 path. No fabricated kWh.
+fn bounded_withdrawal(stock:f64,offered:f64)->Option<(f64,f64)>{
+    if !stock.is_finite()||stock<=0.||!offered.is_finite()||offered<=0.||offered>stock{return None;}
+    let mut next=stock-offered;
+    if stock-next>offered{next=f64::from_bits(next.to_bits()+1);}
+    let amount=stock-next;
+    (next>=0.&&next<stock&&amount>0.&&amount<=offered).then_some((next,amount))
+}
+fn power_add(old:f64,value:f64)->Result<f64,String>{
+    let next=old+value;
+    if !value.is_finite()||value<0.||!next.is_finite()||value>0.&&next<=old{return Err("storage energy no longer representable".into());}
+    Ok(next)
+}
+fn power_count(c:u64)->Result<u64,String>{c.checked_add(1).ok_or("storage evidence counter exhausted".into())}
+fn energy_close(a:f64,b:f64,n:u64)->bool{
+    let eps=(n as f64+64.)*f64::EPSILON;
+    a.is_finite()&&b.is_finite()&&eps<1e-4&&(a-b).abs()<=4.*eps/(1.-eps)*a.abs().max(b.abs()).max(1.)
+}
+fn deadline_count(mut rows:Vec<(u64,u64)>)->Result<u64,String>{
+    rows.sort_unstable();let mut count=0u64;let mut previous=0;
+    for (frame,n) in rows{
+        if n==0{continue;}
+        if frame==previous{return Err("duplicate storage delivery confirmed frame".into());}
+        count=count.checked_add(n).ok_or("storage delivery count overflow")?;
+        if count>frame{return Err("impossible storage delivery chronology".into());}
+        previous=frame;
+    }Ok(count)
+}
+impl StoragePowerSnapshot{
+    fn fresh()->Self{Self{schema:1,sources:Vec::new(),solar_links:Vec::new(),vehicles:[VehiclePowerFrontier::default();5]}}
+    pub(crate) fn vehicles(&self)->&[VehiclePowerFrontier;5]{&self.vehicles}
+    fn source_mut(&mut self,id:BuildingId)->Result<&mut SourcePower,String>{
+        let i=match self.sources.binary_search_by_key(&id,|(id,_)|*id){
+            Ok(i)=>i,Err(i)=>{if self.sources.len()>=MAX_BUILDINGS{return Err("storage source evidence full".into());}
+                self.sources.insert(i,(id,SourcePower::default()));i}
+        };Ok(&mut self.sources[i].1)
+    }
+    fn generation(&mut self,id:BuildingId,tick:u64,delta:f64)->Result<(),String>{
+        if delta<=0.{return Ok(());}
+        let r=self.source_mut(id)?;
+        r.generated=power_add(r.generated,delta)?;r.gen_count=power_count(r.gen_count)?;r.last_gen=tick;Ok(())
+    }
+    fn installed(&mut self,read:PowerDeliveryRead)->Result<(),String>{
+        let ConsumerId::Vehicle(tier)=read.consumer else{return Err("storage power needs actual fleet consumer".into());};
+        let i=usize::try_from(tier).map_err(|_|"invalid vehicle consumer")?;
+        if i>=5||read.frame==0||self.vehicles.iter().any(|r|r.last_frame>=read.frame){return Err("duplicate/old storage installation frame".into());}
+        let mut next=self.vehicles[i];
+        next.withdrawn=power_add(next.withdrawn,read.withdrawn_kwh)?;
+        next.installed=power_add(next.installed,read.installed_kwh)?;
+        next.count=power_count(next.count)?;next.last_frame=read.frame;
+        if !next.valid(read.frame){return Err("invalid cumulative storage installation".into());}
+        let r=self.source_mut(read.source)?;
+        let withdrawn=power_add(r.withdrawn,read.withdrawn_kwh)?;let count=power_count(r.out_count)?;
+        r.withdrawn=withdrawn;r.out_count=count;r.last_out=read.frame;
+        self.vehicles[i]=next;Ok(())
+    }
+    fn validate(&self,supply:&GlobalSupply)->Result<(),String>{
+        let tick=supply.last_tick.unwrap_or(0);
+        if self.schema!=1||self.sources.len()>MAX_BUILDINGS||self.sources.windows(2).any(|p|p[0].0>=p[1].0)
+            ||self.vehicles.iter().any(|r|!r.valid(tick)){return Err("invalid storage power evidence".into());}
+        let source_count=deadline_count(self.sources.iter().map(|(_,r)|(r.last_out,r.out_count)).collect())?;
+        let vehicle_count=deadline_count(self.vehicles.iter().map(|r|(r.last_frame,r.count)).collect())?;
+        let source_total=self.sources.iter().map(|(_,r)|r.withdrawn).sum::<f64>();
+        let vehicle_total=self.vehicles.iter().map(|r|r.withdrawn).sum::<f64>();
+        if source_count!=vehicle_count||!energy_close(source_total,vehicle_total,source_count){
+            return Err("unmatched real storage source and vehicle withdrawals".into());
+        }
+        let actual_links:Vec<_>=supply.buildings.values().filter_map(|b| match b.kind{
+            BuildKind::Solarzelle{speicher}=>Some((b.id,speicher)),_=>None}).collect();
+        if actual_links!=self.solar_links{return Err("storage generation misses exact paid solar topology".into());}
+        let mut linked=BTreeMap::<BuildingId,u64>::new();
+        for &(_,speicher) in &actual_links{*linked.entry(speicher).or_default()+=1;}
+        for (id,r) in &self.sources{
+            let panels=linked.get(id).copied().unwrap_or(0);
+            let stock=*supply.stored_kwh.get(id).ok_or("energy evidence without paid storage")?;
+            let terms_valid=r.generated.is_finite()&&r.generated>=0.&&r.withdrawn.is_finite()&&r.withdrawn>=0.
+                &&r.last_gen<=tick&&r.last_out<=tick&&r.gen_count<=r.last_gen.saturating_mul(panels)
+                &&(r.generated==0.)==(r.gen_count==0)&&(r.gen_count==0)==(r.last_gen==0)
+                &&(r.withdrawn==0.)==(r.out_count==0)&&(r.out_count==0)==(r.last_out==0);
+            let operations=r.gen_count.checked_add(r.out_count).ok_or("storage evidence count overflow")?;
+            let max_generated=supply.settings.solarzelle_kw*MAX_TICK_S/3600.*r.gen_count as f64;
+            let max_withdrawn=supply.settings.ladeleistung_kw*MAX_TICK_S/3600.*r.out_count as f64;
+            // Initially all stores are empty. No solar panel => no generation;
+            // observed actual retained energy (not nominal solar output)
+            // must close against the genuine delivered stock.
+            if !terms_valid||!max_generated.is_finite()||r.generated>max_generated&&!energy_close(r.generated,max_generated,r.gen_count)
+                ||!max_withdrawn.is_finite()||r.withdrawn>max_withdrawn&&!energy_close(r.withdrawn,max_withdrawn,r.out_count)
+                ||!energy_close(r.generated,r.withdrawn+stock,operations){
+                return Err("invalid actual stored solar energy closure".into());
+            }
+        }
+        for (&id,&stock) in &supply.stored_kwh{
+            if stock>0.&&self.sources.binary_search_by_key(&id,|(id,_)|*id).is_err(){
+                return Err("stored energy misses source evidence".into());
+            }
+        }Ok(())
+    }
+    /// Both old/new evidence sections must pass the actual detached source
+    /// validation. No retroactive production/charge insertions into closed
+    /// frames or rewrites of existing cumulative transfer receipts.
+    pub(crate) fn validate_successor(&self,new:&Self,old_frame:u64)->Result<(),String>{
+        if self.schema!=new.schema{return Err("storage evidence schema changed".into());}
+        if !new.solar_links.starts_with(&self.solar_links){return Err("paid solar topology rewritten".into());}
+        let mut linked=BTreeMap::<BuildingId,u64>::new();
+        for &(_,store) in &new.solar_links{*linked.entry(store).or_default()+=1;}
+        let fits_new_generation=|id:&BuildingId,count:u64,last:u64|count==0||
+            last>old_frame&&count<=(last-old_frame).saturating_mul(linked.get(id).copied().unwrap_or(0));
+        let mut source_suffix=Vec::new();
+        for (id,a) in &self.sources{
+            let b=&new.sources[new.sources.binary_search_by_key(id,|(id,_)|*id).map_err(|_|"storage source evidence removed")?].1;
+            if a.generated>b.generated||a.withdrawn>b.withdrawn||a.gen_count>b.gen_count||a.out_count>b.out_count
+                ||(a.gen_count==b.gen_count&&(a.generated.to_bits()!=b.generated.to_bits()||a.last_gen!=b.last_gen))
+                ||(a.out_count==b.out_count&&(a.withdrawn.to_bits()!=b.withdrawn.to_bits()||a.last_out!=b.last_out))
+                ||(a.gen_count<b.gen_count&&(b.last_gen<=old_frame||b.generated<=a.generated))
+                ||(a.out_count<b.out_count&&(b.last_out<=old_frame||b.withdrawn<=a.withdrawn)){
+                return Err("rewritten solar or withdrawal evidence".into());
+            }
+            if !fits_new_generation(id,b.gen_count-a.gen_count,b.last_gen){return Err("solar generation inserted into closed frames".into());}
+            if b.out_count>a.out_count{source_suffix.push((b.last_out-old_frame,b.out_count-a.out_count));}
+        }
+        for (id,b) in &new.sources{
+            if self.sources.binary_search_by_key(id,|(id,_)|*id).is_err(){
+                if b.gen_count>0&&b.last_gen<=old_frame||b.out_count>0&&b.last_out<=old_frame{
+                    return Err("retroactive new source evidence".into());
+                }
+                if !fits_new_generation(id,b.gen_count,b.last_gen){return Err("new solar generation exceeds open frames".into());}
+                if b.out_count>0{source_suffix.push((b.last_out-old_frame,b.out_count));}
+            }
+        }
+        let mut suffix=Vec::new();
+        for (a,b) in self.vehicles.iter().zip(new.vehicles){
+            if a.withdrawn>b.withdrawn||a.installed>b.installed||a.count>b.count{return Err("fleet storage transfer rollback".into());}
+            if a.count==b.count{
+                if a.withdrawn.to_bits()!=b.withdrawn.to_bits()||a.installed.to_bits()!=b.installed.to_bits()||a.last_frame!=b.last_frame{
+                    return Err("rewritten prior storage receipt".into());
+                }
+            }else{
+                if b.last_frame<=old_frame||b.withdrawn<=a.withdrawn{return Err("retroactive storage delivery".into());}
+                if b.installed-a.installed>b.withdrawn-a.withdrawn&&!energy_close(b.installed-a.installed,b.withdrawn-a.withdrawn,b.count){
+                    return Err("storage installation exceeds new withdrawal".into());
+                }
+                suffix.push((b.last_frame-old_frame,b.count-a.count));
+            }
+        }
+        if deadline_count(suffix)?!=deadline_count(source_suffix)?{
+            return Err("storage source/vehicle successor count mismatch".into());
+        }
+        Ok(())
+    }
+}
 pub struct SupplyFrame {
     pub grants: Vec<ServiceGrant>,
     pub gas_flow: BTreeSet<BuildingId>,
@@ -255,7 +452,9 @@ pub struct GlobalSupply {
     revision: u64,
     orders: [Option<u32>; 2],
     last_tick: Option<u64>,
-    pending: BTreeSet<(ConsumerId, Commodity)>,
+    pending:BTreeSet<(ConsumerId,Commodity)>,
+    storage_power:Option<StoragePowerSnapshot>,
+    awaiting_power:Option<(u64,ConsumerId,BuildingId,u64)>,
 }
 impl GlobalSupply {
     pub fn new(settings: SupplySettings, radius_m: f64) -> Result<Self, String> {
@@ -266,10 +465,26 @@ impl GlobalSupply {
         Ok(Self {
             owner: Arc::new(()), settings, radius_m, buildings: BTreeMap::new(), paid: BTreeMap::new(), revealed: BTreeMap::new(),
             gas_roots: BTreeMap::new(), stored_kwh: BTreeMap::new(), next_id: 0,
-            revision: 0, orders: [None; 2], last_tick: None, pending: BTreeSet::new(),
+            revision:0,orders:[None;2],last_tick:None,pending:BTreeSet::new(),
+            storage_power:None,awaiting_power:None,
         })
     }
     pub fn buildings(&self) -> &BTreeMap<BuildingId, Building> { &self.buildings }
+    pub(crate) fn storage_power_enabled(&self)->bool{self.storage_power.is_some()}
+    pub(crate) fn storage_power_evidence(&self)->Option<&StoragePowerSnapshot>{self.storage_power.as_ref()}
+    pub(crate) fn enable_storage_power(&mut self)->Result<(),String>{
+        if self.storage_power.is_some()||self.last_tick.is_some()||!self.buildings.is_empty(){return Err("storage power needs fresh actual industry".into());}
+        self.storage_power=Some(StoragePowerSnapshot::fresh());Ok(())
+    }
+    pub(crate) fn restore_storage_power(&mut self,snap:StoragePowerSnapshot)->Result<(),String>{
+        if self.storage_power.is_some()||self.awaiting_power.is_some()||!self.pending.is_empty(){return Err("storage proof needs detached installation".into());}
+        snap.validate(self)?;self.storage_power=Some(snap);Ok(())
+    }
+    pub(crate) fn storage_power_snapshot(&self)->Result<Option<StoragePowerSnapshot>,String>{
+        if self.awaiting_power.is_some()||!self.pending.is_empty(){return Err("unsettled storage grant".into());}
+        if let Some(s)=self.storage_power.as_ref(){s.validate(self)?;}
+        Ok(self.storage_power.clone())
+    }
     /// Actual confirmed discoveries only, never a renderer's guessed field.
     pub(crate) fn revealed_fields(&self)->&BTreeMap<GasFieldId,DVec3>{&self.revealed}
     pub fn stored_kwh(&self, id: BuildingId) -> Option<f64> { self.stored_kwh.get(&id).copied() }
@@ -387,6 +602,10 @@ impl GlobalSupply {
         let id = quote.building.id;
         if let Some(root) = quote.gas_root { self.gas_roots.insert(id, root); }
         if quote.building.kind == BuildKind::Speicher { self.stored_kwh.insert(id, 0.0); }
+        if let (Some(proof),BuildKind::Solarzelle{speicher})=(self.storage_power.as_mut(),quote.building.kind){
+            // Actual monotone paid building ID; no independent producer row.
+            proof.solar_links.push((id,speicher));
+        }
         self.buildings.insert(id, quote.building);
         self.paid.insert(id, PaidOrder { order, euros: quote.price });
         self.orders[idx] = Some(order.seq);
@@ -399,6 +618,7 @@ impl GlobalSupply {
     /// foreign grants fail closed; the canonical consumer must install the
     /// delivered unit once during the same confirmed host tick.
     pub fn consume_grant(&mut self, grant: ServiceGrant) -> Result<(u64, ConsumerId, ServiceNeed), String> {
+        if self.storage_power.is_some(){return Err("explicit storage power needs typed actual consumer".into());}
         if !Arc::ptr_eq(&self.owner, &grant.owner) || self.last_tick != Some(grant.tick)
             || !self.pending.remove(&(grant.consumer, grant.delivered.parts().0))
         {
@@ -407,6 +627,28 @@ impl GlobalSupply {
         Ok((grant.tick, grant.consumer, grant.delivered))
     }
 
+    pub(crate) fn consume_power_grant(&mut self,grant:ServiceGrant)->Result<ConsumedServiceGrant,String>{
+        let ServiceNeed::PowerKwh(amount)=grant.delivered else{return Err("only actual kWh grants may charge vehicles".into());};
+        if self.storage_power.is_none()||self.awaiting_power.is_some()||self.last_tick!=Some(grant.tick)
+            ||!Arc::ptr_eq(&self.owner,&grant.owner)||!matches!(grant.consumer,ConsumerId::Vehicle(0..=4))
+            ||grant.source!=grant.tap||!amount.is_finite()||amount<=0.
+            ||!self.pending.remove(&(grant.consumer,Commodity::Power)){
+            return Err("foreign or unsettled actual power grant".into());
+        }
+        self.awaiting_power=Some((grant.tick,grant.consumer,grant.source,amount.to_bits()));
+        Ok(ConsumedServiceGrant(grant))
+    }
+    pub(crate) fn confirm_power_install(&mut self,installed:InstalledServiceGrant)->Result<PowerDeliveryRead,String>{
+        let amount=installed.consumed.delivered_kwh();
+        let g=installed.consumed.0;
+        if !Arc::ptr_eq(&self.owner,&g.owner)||self.last_tick!=Some(g.tick)
+            ||self.awaiting_power!=Some((g.tick,g.consumer,g.source,amount.to_bits())){
+            return Err("foreign or repeated actual battery installation".into());
+        }
+        let read=PowerDeliveryRead{source:g.source,consumer:g.consumer,withdrawn_kwh:amount,installed_kwh:installed.added,frame:g.tick};
+        self.storage_power.as_mut().ok_or("storage capability missing")?.installed(read)?;
+        self.awaiting_power=None;Ok(read)
+    }
     /// One bounded host tick: solar input and shared per-source/per-storage
     /// budgets. Rotate sorted consumers across ticks to avoid fixed ID
     /// preference; choose maximum actual transfer, then distance, then ID.
@@ -420,7 +662,7 @@ impl GlobalSupply {
     /// the one confirmed world phase. Validate all inputs before transfer.
     pub(crate) fn tick_with_local_sunlight(&mut self,tick:u64,dt_s:f64,requests:&[ServiceRequest],
         mut sunlight:impl FnMut(&Building)->Result<f64,String>)->Result<SupplyFrame,String>{
-        if !self.pending.is_empty() || self.last_tick.is_some_and(|last| tick <= last)
+        if !self.pending.is_empty()||self.awaiting_power.is_some()||self.last_tick.is_some_and(|last|tick<=last)
             || !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
             || requests.len() > MAX_REQUESTS
         {
@@ -436,6 +678,10 @@ impl GlobalSupply {
         {
             return Err("invalid or duplicate service demand".into());
         }
+        if self.storage_power.is_some()&&(tick==0||sorted.len()>1||sorted.iter().any(|r|
+            !matches!(r.consumer,ConsumerId::Vehicle(0..=4))||!matches!(r.need,ServiceNeed::PowerKwh(_)))){
+            return Err("storage mode accepts one actual typed vehicle power demand per frame".into());
+        }
         let power_cap = self.settings.ladeleistung_kw * dt_s / 3600.0;
         let gas_cap = self.settings.gas_l_pro_s * dt_s;
         let solar_full=self.settings.solarzelle_kw*dt_s/3600.0;
@@ -450,6 +696,21 @@ impl GlobalSupply {
                 return Err("invalid actual local solar incidence".into());
             }
             solar_inputs.insert(b.id,input);
+        }
+        // Preflight exact retained stock additions/cumulative evidence in
+        // the same ordered solar loop before any actual mutation.
+        let actual_solar_addition=solar_inputs.values().any(|&v|v>0.)
+            &&self.stored_kwh.values().any(|&v|v<self.settings.speicher_kwh);
+        if let Some(existing)=self.storage_power.as_ref().filter(|_|actual_solar_addition){
+            let mut proof=existing.clone();let mut projected=self.stored_kwh.clone();
+            for b in self.buildings.values(){
+                if let BuildKind::Solarzelle{speicher}=b.kind{
+                    let stock=projected.get_mut(&speicher).ok_or("actual solar storage missing")?;
+                    let next=(*stock+solar_inputs[&b.id]).min(self.settings.speicher_kwh);
+                    if next>*stock{proof.generation(speicher,tick,next-*stock)?;*stock=next;}
+                }
+            }
+            self.storage_power=Some(proof);
         }
         self.last_tick = Some(tick);
         let mut frame = SupplyFrame {
@@ -490,7 +751,9 @@ impl GlobalSupply {
                         let Some(stock) = self.stored_kwh.get(&b.id).copied() else { continue; };
                         let used = power_used.get(&b.id).copied().unwrap_or(0.0);
                         let offered = stock.min(wanted).min((power_cap - used).max(0.0));
-                        let actual = stock - (stock - offered);
+                        let actual=if self.storage_power.is_some(){
+                            let Some((_,amount))=bounded_withdrawal(stock,offered)else{continue;};amount
+                        }else{stock-(stock-offered)};
                         (b.id, actual)
                     }
                 };
@@ -521,11 +784,17 @@ impl GlobalSupply {
                     }
                     ServiceNeed::GasLitres(amount)
                 }
-                Commodity::Power => {
-                    *self.stored_kwh.get_mut(&source).expect("validated storage") -= amount;
-                    *power_used.entry(source).or_default() += amount;
+                Commodity::Power=>{
+                    let stock=self.stored_kwh.get_mut(&source).expect("validated storage");
+                    let (next,actual)=if self.storage_power.is_some(){
+                        let Some((next,withdrawn))=bounded_withdrawal(*stock,amount)else{continue;};
+                        let used=power_used.get(&source).copied().unwrap_or(0.);
+                        if withdrawn<=0.||withdrawn>wanted||used+withdrawn>power_cap||used+withdrawn<=used{continue;}
+                        (next,withdrawn)
+                    }else{(*stock-amount,amount)};
+                    *stock=next;*power_used.entry(source).or_default()+=actual;
                     frame.storage_flow.insert(source);
-                    ServiceNeed::PowerKwh(amount)
+                    ServiceNeed::PowerKwh(actual)
                 }
             };
             self.pending.insert((r.consumer, commodity));
@@ -542,7 +811,7 @@ impl GlobalSupply {
     }
 
     pub(crate) fn snapshot(&self) -> Result<SupplySnapshot, String> {
-        if !self.pending.is_empty() {
+        if !self.pending.is_empty()||self.awaiting_power.is_some(){
             return Err("unconsumed supply grants cannot be checkpointed".into());
         }
         if self.paid.len() != self.buildings.len() {
@@ -667,5 +936,23 @@ impl GlobalSupply {
         state.revision = snap.revision;
         state.last_tick = snap.last_tick;
         Ok(state)
+    }
+}
+
+
+#[cfg(test)]
+mod storage_power_rounding_tests {
+    use super::*;
+    #[test]
+    fn full_store_never_starves_on_rounding_above_real_cap(){
+        let mut stock=300.0;let cap=1.0/30.0;
+        assert!(stock-(stock-cap)>cap); // historical rounded-up remainder bug
+        for _ in 0..100{
+            let (next,delivered)=bounded_withdrawal(stock,cap).expect("actual positive kWh");
+            assert!(next<stock&&delivered==stock-next&&delivered<=cap&&delivered>0.);
+            let (again,exact)=bounded_withdrawal(stock,delivered).unwrap();
+            assert_eq!(next.to_bits(),again.to_bits());assert_eq!(exact,delivered);
+            stock=next;
+        }
     }
 }

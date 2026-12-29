@@ -134,7 +134,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 Command::QuoteGasTap{field_id}=>BuildKind::Gasanschluss{field:GasFieldId(field_id)},Command::QuotePipeline{from_id}=>BuildKind::Pipeline{from:BuildingId(from_id)},_=>unreachable!()};
             if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}
             let candidate={let scene=contacts.get(world).map_err(|_|"Keine native Bauzielabfrage.")?;placement(world,play,owner,kind,&scene)?};
-            let mut scene=IndustryScene::current(world,play,input.home,Some(candidate)).ok_or("Keine echte aktuelle Bauplatzpruefung.")?;
+            let mut scene=IndustryScene::current(world,play,owner,input.home,Some(candidate)).ok_or("Keine echte aktuelle Bauplatzpruefung.")?;
             let offer=adapter.quote_build(&mut play.bridge,owner,&mut scene,kind,candidate.ground)?;
             input.offer=Some((offer.id,Candidate::Building(candidate)));Ok((format!("Geprueftes Angebot: {:.2} EUR. Bitte ausdruecklich bestaetigen.",offer.euros),false))
         }
@@ -143,7 +143,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
             if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}
             let ground={let scene=contacts.get(world).map_err(|_|"Keine native Roboter-Bauzielabfrage.")?;placement_ground(world,play,&scene)?};
             let robot=current_robots(world,play,input.home).ok_or("Echte lokale Roboter-Szene noch nicht bereit.")?;
-            let mut scene=IndustryScene::current(world,play,input.home,None).ok_or("Keine aktuelle Industrie-Szene.")?.with_robots(Some(robot));
+            let mut scene=IndustryScene::current(world,play,owner,input.home,None).ok_or("Keine aktuelle Industrie-Szene.")?.with_robots(Some(robot));
             let offer=adapter.quote_robot(&mut play.bridge,owner,&mut scene,kind,ground)?;
             input.offer=Some((offer.id,Candidate::Robot{kind,ground}));Ok((format!("Geprueftes Roboter-Angebot: {:.2} EUR. Bitte bestaetigen.",offer.euros),false))
         }
@@ -166,20 +166,27 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 Command::CancelRobot{robot_id}=>(BookAction::CancelRobot(RobotId(robot_id)),None),_=>unreachable!()};
             let robot_action=matches!(candidate,Some(Candidate::Robot{..}))||matches!(&action,BookAction::AssignRobot{..}|BookAction::PauseRobot{..}|BookAction::CancelRobot(_));
             let rank_action=matches!(&action,BookAction::PurchaseRank(_));
+            let fleet_selected=owner.fleet_profile().is_some();
+            if rank_action&&fleet_selected&&(!world.contains_resource::<fleet::Fleet>()
+                ||!world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play))){
+                return Err("Ausgewaehlte echte Fleet fuer Forschung nicht aktuell angebunden.".into());
+            }
             adapter.queue(&play.bridge,owner,action)?;
             let access=ResearchAccess::current(world,play,input.home);
             // Research alone can require mutating the actual selected Fleet
             // (Engineering). Keep Fleet installed for build and robot
             // confirmation: its real parked hull is an occupied envelope.
-            let result=if rank_action{
+            let result=if rank_action&&fleet_selected{
                 world.resource_scope(|_,mut fleet:Mut<fleet::Fleet>|
                     adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,None,Some(&access),Some(&mut *fleet)))
+            }else if rank_action{
+                adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,None,Some(&access),None)
             }else{
                 let build=match candidate{Some(Candidate::Building(c))=>Some(c),_=>None};
                 let bots=if robot_action{current_robots(world,play,input.home).filter(|r|{
                     match candidate{Some(Candidate::Robot{kind,ground})=>r.purchase_access(&play.bridge,kind,ground),_=>true}
                 })}else{None};
-                let mut scene=IndustryScene::current(world,play,input.home,build).map(|s|s.with_robots(bots));
+                let mut scene=IndustryScene::current(world,play,owner,input.home,build).map(|s|s.with_robots(bots));
                 adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene),Some(&access),None)
             }.ok_or("Kein bestaetigter Industrieauftrag.")?;
             match result.outcome?{
@@ -193,14 +200,46 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
         }
     }
 }
-fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,adapter:&mut NativeSessionIndustry,home:DVec3,allow_robot_work:bool,wet:Option<&'a mut MeltWetness>)->Result<(),String>{
+fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,adapter:&mut NativeSessionIndustry,
+    home:DVec3,allow_robot_work:bool,wet:Option<&'a mut MeltWetness>,fleet_power:Option<&'a mut fleet::Fleet>,fleet_body:Option<native_fleet::NativeFleetBodyRead>)->Result<(),String>{
     let working=allow_robot_work&&owner.industry().is_some_and(|s|s.robots().robots().values().any(|r|r.job().is_some()&&r.activity!=RobotActivity::Paused));
-    let robots=if working{current_robots(world,play,home)}else{None};
-    let scene=IndustryScene::current(world,play,home,None);
+    let robots=if working{
+        match (fleet_power.as_deref(),fleet_body){
+            // Same pre-scope paid mechanical-body witness for the inverse
+            // robot collision check, not an omitted Fleet or synthetic car.
+            (Some(fleet),Some(body)) if !fleet.seated()&&!fleet.garage_open()=>RobotScene::current_with_fleet_body(world,play,home,body),
+            (Some(_),_)=>None, // while seated or invalid, no robot work permits
+            (None,_)=>current_robots(world,play,home),
+        }
+    }else{None};
+    let scene=IndustryScene::current(world,play,owner,home,None);
+    let scene=match (scene,fleet_power){
+        (Some(s),Some(fleet))=>{
+            let frame=play.bridge.extended_active_frame().ok_or("actual confirmed storage frame missing")?;
+            Some(s.with_storage_power(&play.bridge,frame,fleet)?)
+        },(Some(s),None)=>Some(s),(None,_)=>None,
+    };
     let stream=world.resource::<GlobalStreamRender>();
     let NativeSessionPlay{bridge,dirty,pending,history_ready,..}=play;
     let mut scene=scene.map(|s|s.with_robots(robots).with_robot_sink(dirty,pending,stream,*history_ready,wet));
     adapter.tick_industry(bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene))?;Ok(())
+}
+/// Isolated live mutable borrow for the single same-frame storage transfer.
+/// Legacy/no-storage profile never takes it. The original paid Fleet body
+/// is read from the actual still-installed Resource first; robot traversal
+/// cannot mistake a scoped-out parked vehicle for empty scene geometry.
+fn tick_with_optional_storage(world:&mut World,play:&mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,adapter:&mut NativeSessionIndustry,
+    home:DVec3,allow_robot_work:bool,wet:Option<&mut MeltWetness>)->Result<(),String>{
+    let eligible=owner.storage_power_enabled()&&play.bridge.role()==SessionRole::Solo
+        &&world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|gate|gate.is_active(play));
+    if !eligible{return tick_actual_industry(world,play,owner,adapter,home,allow_robot_work,wet,None,None);}
+    let body=match native_fleet::NativeFleetBodyRead::current(world,play){
+        Ok(body)=>body,
+        Err(_)=>return tick_actual_industry(world,play,owner,adapter,home,false,wet,None,None),
+    };
+    if !body.matches(&play.bridge){return tick_actual_industry(world,play,owner,adapter,home,false,wet,None,None);}
+    world.resource_scope(|world,mut fleet:Mut<fleet::Fleet>|
+        tick_actual_industry(world,play,owner,adapter,home,allow_robot_work,wet,Some(&mut *fleet),Some(body)))
 }
 /// Exclusive actual external-domain dispatch once after Fleet and the main
 /// accepted tick. Root's same frame finalizer always runs afterwards.
@@ -229,15 +268,15 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     // the same bridge before invoking the owner once.
                     let gas=world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.next_reveal(world,&play,owner.industry().unwrap().supply().revealed_fields()));
                     if let Some(proof)=gas{
-                        if let Some(scene)=IndustryScene::current(world,&play,input.home,None){
+                        if let Some(scene)=IndustryScene::current(world,&play,&owner,input.home,None){
                             match scene.with_gas(&play.bridge,proof).and_then(|mut s|adapter.confirmed_field_discovery(&mut play.bridge,&mut owner,&mut s,proof.id,proof.ground)){
                                 Ok(())=>play.status="Gasvorkommen bestaetigt freigelegt.".into(),Err(e)=>{play.fatal_visual=true;play.status=format!("Gasnachweis: {e}");return;}
                             }
                         }
                     }
                     let result=if world.contains_resource::<MeltWetness>(){
-                        world.resource_scope(|w,mut wet:Mut<MeltWetness>|tick_actual_industry(w,&mut play,&mut owner,&mut adapter,input.home,allow_robot_work,Some(&mut *wet)))
-                    }else{tick_actual_industry(world,&mut play,&mut owner,&mut adapter,input.home,allow_robot_work,None)};
+                        world.resource_scope(|w,mut wet:Mut<MeltWetness>|tick_with_optional_storage(w,&mut play,&mut owner,&mut adapter,input.home,allow_robot_work,Some(&mut *wet)))
+                    }else{tick_with_optional_storage(world,&mut play,&mut owner,&mut adapter,input.home,allow_robot_work,None)};
                     if let Err(e)=result {play.fatal_visual=true;play.status=format!("Industrie-Rahmen: {e}");}
                 });
             });
@@ -267,7 +306,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return None;}
     let Some(input)=world.get_resource::<IndustryInput>() else{return Some(ForestBookIndustry{world:None,summary:"Nur im expliziten erweiterten Spielstand verfuegbar.".into(),options:vec![]});};
     let play=world.get_resource::<NativeSessionPlay>();let owner=world.get_resource::<ExtendedSessionOwner>();
-    let scene=play.and_then(|p|IndustryScene::current(world,p,input.home,None));let access=play.map(|p|ResearchAccess::current(world,p,input.home));
+    let scene=play.zip(owner).and_then(|(p,o)|IndustryScene::current(world,p,o,input.home,None));let access=play.map(|p|ResearchAccess::current(world,p,input.home));
     let data=world.get_resource::<NativeSessionIndustry>()?.snapshot(play.map(|p|&p.bridge),owner,world.get_resource::<WorldView>().map(|v|v.layout.as_ref()),
         scene.as_ref().map(|s|s as &dyn global_extended_owner::NativeIndustryScene),access.as_ref().map(|s|s as &dyn NativeResearchAccess));
     let Some(stamp)=data.stamp else{return Some(ForestBookIndustry{world:None,summary:availability(&data.supply.access),options:vec![]});};
@@ -282,10 +321,15 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
                 Some(Ok(None))=>"Scanner: kein Signal".into(),_=>"Scanner nicht bestaetigt".into()}
         })
     }else{None};
-    summary.push('\n');summary.push_str(scanner.as_deref().unwrap_or("Gasnetz: kein Verbraucher angeschlossen"));
+    let actual_charge=data.supply.flow.as_ref().and_then(|f|f.installed_power.iter().find_map(|r|{
+        let global_supply::ConsumerId::Vehicle(tier)=r.consumer else{return None;};
+        let wh=r.installed_kwh*1000.;let amount=if wh<0.01{"<0.01 Wh".into()}else{format!("{:.2} Wh",wh)};
+        Some(format!("Speicher {} -> Fzg. {}: +{}",r.source.0,tier+1,amount))
+    }));
+    summary.push('\n');summary.push_str(actual_charge.as_deref().or(scanner.as_deref()).unwrap_or("Gasnetz: kein Gasverbraucher"));
     let mut options=Vec::new();
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
-        BuildKind::Speicher=>(Command::QuoteStorage,"Auf freien Bodenplatz zielen; echtes Angebot pruefen."),
+        BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){"Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge."}else{"Auf freien Bodenplatz zielen; echtes Angebot pruefen."}),
         BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},"Auf freien Bodenplatz zielen; Solarkabel wird geprueft."),
         BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},"Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung."),
         BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},"Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen."),
