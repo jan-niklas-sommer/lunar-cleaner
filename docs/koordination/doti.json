@@ -1888,27 +1888,15 @@
     },
     {
       "task": "E269-CAREER-COMPARE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/simulation/forest_career.py",
         "tools/simulation/test_forest_career.py",
         "docs/abnahme/E269-career.md"
       ],
-      "note": "Deterministic actual tracked campaign tool/research/Fleet/station terms, true prerequisite DAG and blocked gaps; no balance edits or local tests",
-      "updated": "2026-12-29T16:33:23+00:00"
-    },
-    {
-      "task": "E271-CANDIDATE-ASSET-CONTRACT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/forest_candidate_assets.py",
-        "tools/forest_release_asset_contract.py",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact immutable current staged candidate required real assets/license closure, no production switch or build",
-      "updated": "2026-12-29T16:33:51+00:00"
+      "note": "Source actual tracked terms + fixtures and local HTML generation, AST checked only; E250 measured comparison pending",
+      "updated": "2026-12-29T16:41:37+00:00"
     },
     {
       "task": "E249-COMPACT-STATION-NATIVE",
@@ -1973,6 +1961,21 @@
       ],
       "note": "Existing E178 bounded shared actual confirmed contact and current snow/terrain geometry, real wheel anchors, no central hook yet",
       "updated": "2026-12-29T16:41:11+00:00"
+    },
+    {
+      "task": "E271-CANDIDATE-PACKAGER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.cmd",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "tools/forest_release_asset_contract.py",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Explicit opt-in exact immutable selected station candidate package and isolated user slot, no build execution/LATEST/default release or sharing",
+      "updated": "2026-12-29T16:41:39+00:00"
     }
   ],
   "acks": [
@@ -2034,5 +2037,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:41:12+00:00"
+  "reported_at": "2026-12-29T16:41:40+00:00"
 }
