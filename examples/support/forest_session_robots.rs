@@ -1,13 +1,27 @@
 //! Native E268 robot yard. Exactly the already-paid GlobalAutomation rows,
 //! original imported geometry, current real scene and one owner frame.
 //! No new economy, frost raster, second clock or speculative heat receipts.
+#[path = "robot_visuals/native_ground.rs"]
+mod native_ground;
+#[cfg(test)]
+#[path = "robot_visuals/native_visual_tests.rs"]
+mod native_visual_tests;
+#[path = "robot_visuals.rs"]
+mod robot_visuals;
 use super::*;
-use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
-    mesh::VertexAttributeValues,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
-use global_automation::{Robot,RobotActivity,RobotId,RobotKind,WorkPermit,MAX_ROUTE_CELLS};
-use global_session_bridge::{ExternalGroundCause,ExternalGroundRead};
+use bevy::{
+    camera::primitives::Aabb, gltf::GltfAssetLabel, math::Affine3A, mesh::VertexAttributeValues,
+    world_serialization::WorldAsset,
+};
+use global_automation::{MAX_ROUTE_CELLS, Robot, RobotActivity, RobotId, RobotKind, WorkPermit};
+use global_session_bridge::{ExternalGroundCause, ExternalGroundRead};
+use robot_visuals::{Activity, ModelSet, Rig, Signal};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    sync::Mutex,
+};
 use thaw::FrostCell;
-use std::{cell::RefCell,collections::{BTreeMap,BTreeSet},sync::Mutex};
 
 const MAX_ROBOTS:usize=64;
 const YARD_M:f64=48.;
@@ -19,7 +33,13 @@ const BODY_PAD:f64=0.08;
 
 #[derive(Clone,Copy,Debug)]
 struct Shape{radius:f64,height:f64,effect:Vec3}
-struct Model{asset:Handle<WorldAsset>,shape:Option<Shape>}
+// The original GLB is still the exact measured yard/save/contact contract.
+// Only the new presentation set is instantiated; no duplicate chassis.
+struct Model {
+    asset: Handle<WorldAsset>,
+    shape: Option<Shape>,
+    visuals: ModelSet,
+}
 /// Shared only immutable deterministic vegetation rows for the current
 /// actual terrain/layout. No regenerated cell vegetation per drive substep.
 /// Replacing either authoritative Arc clears the entire diagnostic cache.
@@ -28,10 +48,18 @@ struct SeededCache{terrain:Option<Arc<ForestTerrain>>,layout:Option<Arc<ForestLa
     cells:BTreeMap<layout::NodeId,Vec<layout::VegetationAnchor>>}
 #[derive(Resource)]
 pub(super) struct RobotModels{small:Model,large:Model,seeded:Mutex<SeededCache>}
-impl RobotModels{
-    pub(super) fn load(server:&AssetServer)->Self{
-        let model=|path:&'static str|Model{asset:server.load(GltfAssetLabel::Scene(0).from_asset(path)),shape:None};
-        Self{small:model("models/bots/kleiner_roboter.glb"),large:model("models/bots/grosser_roboter.glb"),seeded:Mutex::default()}
+impl RobotModels {
+    pub(super) fn load(server: &AssetServer) -> Self {
+        let model = |path: &'static str, large| Model {
+            asset: server.load(GltfAssetLabel::Scene(0).from_asset(path)),
+            shape: None,
+            visuals: ModelSet::load(server, large),
+        };
+        Self {
+            small: model("models/bots/kleiner_roboter.glb", false),
+            large: model("models/bots/grosser_roboter.glb", true),
+            seeded: Mutex::default(),
+        }
     }
     fn model(&self,kind:RobotKind)->&Model{match kind{RobotKind::Small=>&self.small,RobotKind::Large=>&self.large}}
     fn entry<'a>(&'a self,world:&World,kind:RobotKind)->Option<(&'a Model,Shape)>{
@@ -39,8 +67,14 @@ impl RobotModels{
         if !world.resource::<AssetServer>().is_loaded_with_dependencies(m.asset.id())||world.resource::<Assets<WorldAsset>>().get(&m.asset).is_none(){return None;}
         Some((m,m.shape?))
     }
-    pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|s|
-        [RobotKind::Small,RobotKind::Large].into_iter().all(|k|s.entry(world,k).is_some()))}
+    pub(super) fn ready(world: &World) -> bool {
+        world.get_resource::<Self>().is_some_and(|s| {
+            [RobotKind::Small, RobotKind::Large].into_iter().all(|k| {
+                s.entry(world, k)
+                    .is_some_and(|(m, _)| m.visuals.ready(world))
+            })
+        })
+    }
     pub(super) fn refresh(world:&mut World){
         if !world.contains_resource::<Self>(){return;}
         world.resource_scope(|w,mut models:Mut<Self>|{
@@ -194,12 +228,41 @@ fn clear_pair(a:DVec3,ar:f64,b:DVec3,br:f64)->bool{
 }
 #[derive(Clone,Copy)]
 struct Position{kind:RobotKind,ground:DVec3,shape:Shape,ready:bool}
-struct Resident{root:Entity,position:Position,heading:DVec3,prepared:bool,moved:bool}
-#[derive(Resource,Default)]
-pub(super) struct RobotPresentation{rows:BTreeMap<RobotId,Resident>}
-impl RobotPresentation{
-    pub(super) fn clear(&mut self,world:&mut World){
-        for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}
+struct Resident {
+    root: Entity,
+    position: Position,
+    heading: DVec3,
+    prepared: bool,
+    moved: bool,
+    rig: Rig,
+    stand: native_ground::Stand,
+}
+impl From<RobotActivity> for Activity {
+    fn from(a: RobotActivity) -> Self {
+        match a {
+            RobotActivity::Idle => Self::Idle,
+            RobotActivity::Paused => Self::Paused,
+            RobotActivity::WaitingSupply => Self::WaitingSupply,
+            RobotActivity::Blocked => Self::Blocked,
+            RobotActivity::Travelling => Self::Travelling,
+            RobotActivity::Working => Self::Working,
+            RobotActivity::Complete => Self::Complete,
+        }
+    }
+}
+#[derive(Resource, Default)]
+pub(super) struct RobotPresentation {
+    rows: BTreeMap<RobotId, Resident>,
+    ground: native_ground::Cache,
+}
+impl RobotPresentation {
+    pub(super) fn clear(&mut self, world: &mut World) {
+        self.ground = default();
+        for (_, r) in std::mem::take(&mut self.rows) {
+            if let Ok(e) = world.get_entity_mut(r.root) {
+                e.despawn();
+            }
+        }
     }
     pub(super) fn ready_for_audio(&self,id:RobotId,actual_ground:DVec3)->bool{
         self.rows.get(&id).is_some_and(|r|r.position.ready&&r.moved&&r.position.ground==actual_ground)
@@ -243,43 +306,135 @@ impl RobotPresentation{
             &&distance_m(b.runtime().movement().foot_body(),r.position.ground)<=25.
             &&distance_m(center,r.position.ground)+r.position.shape.radius+1.<=READY_M)
     }
-    pub(super) fn sync(&mut self,world:&mut World,frame:LocalFrame,frost:&FrostSurface,robots:&BTreeMap<RobotId,Robot>)->Result<(),String>{
-        if robots.len()>MAX_ROBOTS||self.rows.keys().any(|id|!robots.contains_key(id)){return Err("robot owner replacement must clear original roots".into());}
-        for (&id,robot) in robots{
-            let (m,s)=world.get_resource::<RobotModels>().and_then(|b|b.entry(world,robot.kind)).ok_or("actual original robot art unavailable")?;
-            if !self.rows.contains_key(&id){
-                let asset=m.asset.clone();let f=radial_frame(robot.ground).ok_or("invalid paid robot ground")?;
-                let heading=-(f.local_to_body(DVec3::Z)-f.origin_body()).normalize();
-                let root=world.spawn((RobotResident(id),WorldAssetRoot(asset),global_decor_render::DecorBodyPose::from_frame(f).transform(frame),Visibility::Hidden)).id();
-                self.rows.insert(id,Resident{root,position:Position{kind:robot.kind,ground:robot.ground,shape:s,ready:false},heading,prepared:false,moved:false});
+    pub(super) fn sync(
+        &mut self,
+        world: &mut World,
+        frame: LocalFrame,
+        frost: &FrostSurface,
+        robots: &BTreeMap<RobotId, Robot>,
+    ) -> Result<(), String> {
+        if robots.len() > MAX_ROBOTS || self.rows.keys().any(|id| !robots.contains_key(id)) {
+            return Err("robot owner replacement must clear original roots".into());
+        }
+        self.ground.begin();
+        for (&id, robot) in robots {
+            let (m, s) = world
+                .get_resource::<RobotModels>()
+                .and_then(|b| b.entry(world, robot.kind))
+                .ok_or("actual original robot art unavailable")?;
+            if !self.rows.contains_key(&id) {
+                let visuals = m.visuals.clone();
+                let f = radial_frame(robot.ground).ok_or("invalid paid robot ground")?;
+                let heading = -(f.local_to_body(DVec3::Z) - f.origin_body()).normalize();
+                let root = world
+                    .spawn((
+                        RobotResident(id),
+                        global_decor_render::DecorBodyPose::from_frame(f).transform(frame),
+                        Visibility::Hidden,
+                    ))
+                    .id();
+                let mut rig = visuals.spawn(world, root);
+                rig.stagger(id.0);
+                self.rows.insert(
+                    id,
+                    Resident {
+                        root,
+                        position: Position {
+                            kind: robot.kind,
+                            ground: robot.ground,
+                            shape: s,
+                            ready: false,
+                        },
+                        heading,
+                        prepared: false,
+                        moved: false,
+                        rig,
+                        stand: default(),
+                    },
+                );
             }
-            let r=self.rows.get_mut(&id).expect("inserted robot");
-            if r.position.kind!=robot.kind||world.get_entity(r.root).is_err(){return Err("lost or foreign paid robot root".into());}
-            let up=robot.ground.try_normalize().ok_or("invalid paid robot pose")?;
-            let old=r.position.ground.normalize();let travel=(up*up.dot(old)-old).try_normalize();
-            r.moved=distance_m(old,up)>1e-6;
-            if r.moved{if let Some(h)=travel{r.heading=h;}}
-            let snow=SNOW_M*f64::from(frost.frost_at(up).ok_or("actual robot snow missing")?)/255.;
-            let pose=headed_frame(robot.ground+up*snow,r.heading).or_else(||radial_frame(robot.ground+up*snow)).ok_or("bad robot render pose")?;
-            let transform=global_decor_render::DecorBodyPose::from_frame(pose).transform(frame);
-            if world.get::<Transform>(r.root)!=Some(&transform){world.entity_mut(r.root).insert(transform);}
-            r.position.ground=robot.ground;
-            let imported=world.get::<WorldInstance>(r.root).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i));
-            if imported&&!r.prepared{
-                let mut stack=vec![r.root];let mut nodes=0;let mut count=0;
-                while let Some(e)=stack.pop(){
-                    nodes+=1;if nodes>8192{return Err("robot original scene exceeds node bound".into());}
-                    if world.get::<Mesh3d>(e).is_some(){world.entity_mut(e).insert(SceneContactTag::SolidBlocker);count+=1;}
-                    if let Some(children)=world.get::<Children>(e){stack.extend(children.iter());}
+            let r = self.rows.get_mut(&id).expect("inserted robot");
+            if r.position.kind != robot.kind || world.get_entity(r.root).is_err() {
+                return Err("lost or foreign paid robot root".into());
+            }
+            let up = robot
+                .ground
+                .try_normalize()
+                .ok_or("invalid paid robot pose")?;
+            let old = r.position.ground.normalize();
+            let travel = (up * up.dot(old) - old).try_normalize();
+            let travel_m = distance_m(old, up);
+            r.moved = travel_m > 1e-6;
+            if r.moved
+                && let Some(h) = travel
+            {
+                // Signed turn on the planet tangent, never a camera or origin shift.
+                r.rig
+                    .heading_change(up.dot(r.heading.cross(h)).atan2(r.heading.dot(h)) as f32);
+                r.heading = h;
+            }
+            let snow =
+                SNOW_M * f64::from(frost.frost_at(up).ok_or("actual robot snow missing")?) / 255.;
+            let pose = headed_frame(robot.ground + up * snow, r.heading)
+                .or_else(|| radial_frame(robot.ground + up * snow))
+                .ok_or("bad robot render pose")?;
+            let transform = global_decor_render::DecorBodyPose::from_frame(pose).transform(frame);
+            if world.get::<Transform>(r.root) != Some(&transform) {
+                world.entity_mut(r.root).insert(transform);
+            }
+            r.position.ground = robot.ground;
+            let imported = r.rig.prepare(world)?;
+            if imported && !r.prepared {
+                // One stable set of surface blockers for the existing mesh
+                // queries, independent of observer distance and LOD overlap.
+                for (lod, e) in r.rig.primitives() {
+                    world.entity_mut(e).insert(if lod == 0 {
+                        SceneContactTag::SolidBlocker
+                    } else {
+                        SceneContactTag::Ignore
+                    });
                 }
-                if count==0{return Err("actual paid robot original scene empty".into());}
-                r.prepared=true;
+                for e in r.rig.effect_meshes() {
+                    world.entity_mut(e).insert(SceneContactTag::Ignore);
+                }
+                r.prepared = true;
             }
-            r.position.ready=imported&&r.prepared;
-            let visible=r.position.ready&&world.get_resource::<WorldView>().and_then(|v|v.center).is_some_and(|c|distance_m(c,up)+r.position.shape.radius<=READY_M);
-            let v=if visible{Visibility::Inherited}else{Visibility::Hidden};
-            if world.get::<Visibility>(r.root)!=Some(&v){world.entity_mut(r.root).insert(v);}
-        }Ok(())
+            r.position.ready = imported && r.prepared;
+            let visible = r.position.ready
+                && world
+                    .get_resource::<WorldView>()
+                    .and_then(|v| v.center)
+                    .is_some_and(|c| distance_m(c, up) + r.position.shape.radius <= READY_M);
+            if r.position.ready {
+                if visible && let Some(pads) = r.rig.pads() {
+                    let correction = r
+                        .stand
+                        .sample(&mut self.ground, world, pose, pads)
+                        .unwrap_or(Transform::IDENTITY);
+                    r.rig.seat(world, correction)?;
+                }
+                let dt_s = world.resource::<Time>().delta_secs();
+                r.rig.update(
+                    world,
+                    Signal {
+                        dt_s,
+                        travel_m: if r.moved { travel_m as f32 } else { 0. },
+                        activity: robot.activity.into(),
+                        confirmed_m2: robot.last_confirmed_m2,
+                        visible,
+                    },
+                )?;
+            }
+            let v = if visible {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            if world.get::<Visibility>(r.root) != Some(&v) {
+                world.entity_mut(r.root).insert(v);
+            }
+        }
+        Ok(())
     }
 }
 /// Short-lived coherent witness. Mutable reservation positions reflect only
