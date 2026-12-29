@@ -47,6 +47,11 @@ pub(crate) use equipment_wire::{GuestEquipment,EquipmentOrderKind,EquipmentOrder
     HostEquipmentReply,EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
     EQUIPMENT_WIRE_VERSION,CONFIGURED_EQUIPMENT_WIRE_VERSION,MAX_EQUIPMENT_GUEST_WIRE_BYTES,MAX_EQUIPMENT_HOST_WIRE_BYTES,
     EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS};
+// V11 is an orthogonal opt-in read-only observation, not an equipment mode.
+#[path = "global_remote_breath_wire.rs"]
+mod remote_breath_wire;
+pub(crate) use remote_breath_wire::{RemoteHostBreath,RemoteHostBreathRequest,RemoteHostBreathReply,
+    REMOTE_BREATH_WIRE_VERSION,MAX_REMOTE_BREATH_GUEST_BYTES,MAX_REMOTE_BREATH_HOST_BYTES};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -531,6 +536,7 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != ACTION_WIRE_VERSION
         && version != EQUIPMENT_WIRE_VERSION
         && version != CONFIGURED_EQUIPMENT_WIRE_VERSION
+        && version != REMOTE_BREATH_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -592,7 +598,8 @@ pub fn decode_guest(
     binding.ensure_expected(expected)?;
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
-    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
+        ||is_remote_host_breath_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -634,7 +641,8 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     binding.ensure_expected(expected)?;
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
-    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
+        ||is_remote_host_breath_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -744,6 +752,42 @@ impl VerifiedGuestAction {
 pub(crate) fn decode_action_request(expected:SessionBinding,bytes:&[u8])->Result<VerifiedGuestAction,WireError>{
     let r:GuestActionRequest=body_decode(action_body(expected,bytes,GUEST_ROLE,MAX_ACTION_GUEST_WIRE_BYTES)?)?;
     r.validate().map_err(malformed)?;Ok(VerifiedGuestAction{binding:expected,request:r})
+}
+/// Read-only routing hint. Codec still checks direction, exact binding,
+/// bounded frame length and the structural Hauch contact before exposing it.
+pub(crate) fn is_remote_host_breath_frame(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
+        &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==REMOTE_BREATH_WIRE_VERSION
+}
+pub(crate) fn remote_host_breath_frame_size_ok(bytes:&[u8])->bool{
+    is_remote_host_breath_frame(bytes)&&match bytes.get(12){
+        Some(&GUEST_ROLE)=>bytes.len()<=MAX_REMOTE_BREATH_GUEST_BYTES,
+        Some(&HOST_ROLE)=>bytes.len()<=MAX_REMOTE_BREATH_HOST_BYTES,
+        _=>false,
+    }
+}
+fn remote_breath_frame<T:Serialize>(binding:SessionBinding,role:u8,message:&T,limit:usize)->Result<Vec<u8>,WireError>{
+    let mut bytes=frame(binding,role,message)?;
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    bytes[8..12].copy_from_slice(&REMOTE_BREATH_WIRE_VERSION.to_le_bytes());Ok(bytes)
+}
+fn remote_breath_body<'a>(expected:SessionBinding,bytes:&'a[u8],role:u8,limit:usize)->Result<&'a[u8],WireError>{
+    if bytes.len()>limit{return Err(WireError::Oversize);}
+    if !is_remote_host_breath_frame(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,role)?;binding.ensure_expected(expected)?;Ok(body)
+}
+pub(crate) fn encode_remote_host_breath_request(binding:SessionBinding,r:RemoteHostBreathRequest)->Result<Vec<u8>,WireError>{
+    remote_breath_frame(binding,GUEST_ROLE,&r,MAX_REMOTE_BREATH_GUEST_BYTES)
+}
+pub(crate) fn decode_remote_host_breath_request(expected:SessionBinding,bytes:&[u8])->Result<RemoteHostBreathRequest,WireError>{
+    body_decode(remote_breath_body(expected,bytes,GUEST_ROLE,MAX_REMOTE_BREATH_GUEST_BYTES)?)
+}
+pub(crate) fn encode_remote_host_breath_reply(binding:SessionBinding,r:RemoteHostBreathReply)->Result<Vec<u8>,WireError>{
+    r.validate().map_err(malformed)?;remote_breath_frame(binding,HOST_ROLE,&r,MAX_REMOTE_BREATH_HOST_BYTES)
+}
+pub(crate) fn decode_remote_host_breath_reply(expected:SessionBinding,bytes:&[u8])->Result<RemoteHostBreathReply,WireError>{
+    let r:RemoteHostBreathReply=body_decode(remote_breath_body(expected,bytes,HOST_ROLE,MAX_REMOTE_BREATH_HOST_BYTES)?)?;
+    r.validate().map_err(malformed)?;Ok(r)
 }
 pub(crate) fn equipment_wire_mode(bytes:&[u8])->Option<EquipmentWireMode>{
     if bytes.len()<12||bytes[..8]!=FOREST_WIRE_MAGIC{return None;}

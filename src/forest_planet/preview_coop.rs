@@ -20,6 +20,7 @@ use super::{
         GuestEquipment,EquipmentOrderKind,EquipmentOrder,EquipmentDenial,EquipmentOrderOutcome,EquipmentOrderResult,
         EquipmentOffer,EquipmentSnapshot,GuestEquipmentRequest,EquipmentActionOutcome,EquipmentActionDecision,HostEquipmentReply,
         EquipmentWireMode,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
+        RemoteHostBreath,RemoteHostBreathRequest,RemoteHostBreathReply,
         EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS,
     },
 };
@@ -280,6 +281,11 @@ struct Link {
     action_tx:SyncSender<Outgoing>,
     action_budget:Arc<Budget>,
     action_inbound_rx:Mutex<Receiver<NetEvent>>,
+    // V11 optional observation has its own single slot; never displace a
+    // V8-V10 decision, story snapshot or canonical Frost packet.
+    breath_tx:SyncSender<Outgoing>,
+    breath_budget:Arc<Budget>,
+    breath_inbound_rx:Mutex<Receiver<NetEvent>>,
     rx: Mutex<Receiver<NetEvent>>,
     story_inbound_rx:Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
@@ -296,6 +302,9 @@ struct Worker {
     action_rx:Receiver<Outgoing>,
     action_inbound_tx:SyncSender<NetEvent>,
     action_inbound_budget:Arc<Budget>,
+    breath_rx:Receiver<Outgoing>,
+    breath_inbound_tx:SyncSender<NetEvent>,
+    breath_inbound_budget:Arc<Budget>,
     inbound: Arc<Budget>,
     story_inbound_tx:SyncSender<NetEvent>,
     story_inbound_budget:Arc<Budget>,
@@ -320,6 +329,8 @@ fn link_pair() -> (Link, Worker) {
     let (story_tx,story_rx)=mpsc::sync_channel(1);
     let (action_tx,action_rx)=mpsc::sync_channel(ACTION_REPLY_SLOTS);
     let (action_inbound_tx,action_inbound_rx)=mpsc::sync_channel(ACTION_REPLY_SLOTS);
+    let (breath_tx,breath_rx)=mpsc::sync_channel(1);
+    let (breath_inbound_tx,breath_inbound_rx)=mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
     let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
@@ -334,6 +345,7 @@ fn link_pair() -> (Link, Worker) {
             status_budget: Budget::new(),
             story_tx,story_budget:Budget::new(),
             action_tx,action_budget:Budget::new(),action_inbound_rx:Mutex::new(action_inbound_rx),
+            breath_tx,breath_budget:Budget::new(),breath_inbound_rx:Mutex::new(breath_inbound_rx),
             rx: Mutex::new(from_worker),
             story_inbound_rx:Mutex::new(story_inbound_rx),
             outbound: Budget::new(),
@@ -347,6 +359,7 @@ fn link_pair() -> (Link, Worker) {
             pose_rx,
             status_rx,story_rx,
             action_rx,action_inbound_tx,action_inbound_budget:Budget::new(),
+            breath_rx,breath_inbound_tx,breath_inbound_budget:Budget::new(),
             inbound: Budget::new(),
             story_inbound_tx,story_inbound_budget:Budget::new(),
             stop,
@@ -406,6 +419,10 @@ impl Link {
             &&self.action_budget.reserve(bytes).ok().is_some_and(|frame|
                 self.action_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
+    fn try_send_remote_breath(&self,connection:u64,bytes:Vec<u8>)->bool{
+        transport::remote_host_breath_frame_size_ok(&bytes)&&self.breath_budget.reserve(bytes).ok().is_some_and(|frame|
+            self.breath_tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
     }
@@ -414,7 +431,8 @@ impl Link {
         // slot or precede a buffered authoritative delta/connection event.
         if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.action_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
-        self.story_inbound_rx.lock().ok()?.try_recv().ok()
+        if let Ok(event)=self.story_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
+        self.breath_inbound_rx.lock().ok()?.try_recv().ok()
     }
     fn alive(&self) -> bool {
         self.running.load(Ordering::Acquire)
@@ -439,6 +457,11 @@ impl Worker {
             ||(transport::is_equipment_reply(bytes)&&bytes.len()<=transport::MAX_EQUIPMENT_HOST_WIRE_BYTES))
             &&self.action_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
                 self.action_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
+    fn try_remote_breath_event(&self,connection:u64,bytes:&[u8])->bool{
+        transport::remote_host_breath_frame_size_ok(bytes)
+            &&self.breath_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+                self.breath_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
     }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
@@ -556,6 +579,13 @@ fn connection_loop(
                     if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional story send: {e}");}
                 }
             }
+            // V11 comes last and cannot occupy any other lane's slots.
+            if let Ok(mut outgoing)=worker.breath_rx.try_recv(){
+                if outgoing.connection==connection {
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional remote breath send: {e}");}
+                }
+            }
         }
         match ws.read() {
             Ok(Message::Binary(bytes)) => {
@@ -567,6 +597,10 @@ fn connection_loop(
                 }
                 if transport::is_story_request(&bytes)||transport::is_story_host_frame(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_story_event(connection,&bytes);}
+                    continue;
+                }
+                if transport::is_remote_host_breath_frame(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_remote_breath_event(connection,&bytes);}
                     continue;
                 }
                 if bytes.len() > receive_limit {
@@ -828,6 +862,9 @@ pub trait RoutedHostHeat {
     /// eligible snow contact. A missing/invalid route or remote intent is not
     /// this witness. The same local gate consumes it once before its callback.
     fn local_configured_no_contact(&self,_binding:SessionBinding)->Option<usize>{None}
+    /// Real current local Hauch route, only from the actual native resolver.
+    /// No legacy/cached aim, configured due, or unaccepted dry local action.
+    fn local_direct_action(&self,_binding:SessionBinding,_index:usize)->Option<DirectActionRead>{None}
     fn guest_direct_action(&self,_binding:SessionBinding)->Option<DirectActionRead>{None}
     /// V9 independently resolved current equipped direct tool. The actual
     /// adapter must verify the exact binding/index and positive owner frame;
@@ -1213,6 +1250,9 @@ pub enum GuestEvent {
     /// A one-shot V10 actual accepted queue event matched to this binding's
     /// own applied launch and (for ground) the canonical applied due receipt.
     ConfiguredLifecycle{binding:SessionBinding,event:ConfiguredLifecycle},
+    /// Separate authenticated real HOST_PEER accepted direct Hauch notice,
+    /// matched to the actual applied canonical source/command on this guest.
+    RemoteHostBreath{binding:SessionBinding,event:RemoteHostBreath},
     Disconnected(String),
     Error(String),
 }
@@ -1329,6 +1369,9 @@ pub struct PreviewCoopHost {
     action_requested:bool,
     equipment_supported:bool,equipment_mode:EquipmentWireMode,equipment:Option<HostEquipmentState>,
     pending_object_actions:VecDeque<GuestActionDecision>,
+    remote_breath_supported:bool,
+    remote_breath_binding:Option<SessionBinding>,
+    remote_breath_pending:Option<(SessionBinding,RemoteHostBreath,Instant)>,
     story_requested:bool,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
@@ -1509,6 +1552,7 @@ impl PreviewCoopHost {
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
+            remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
             equipment_supported:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:None,
             pose_sequence: 0,
             last_pose_tick: 0,
@@ -1551,6 +1595,17 @@ impl PreviewCoopHost {
         self.action_supported=true;Ok(())
     }
     pub(crate) fn guest_action_supported(&self)->bool{self.action_supported}
+    /// Orthogonal, opt-in observation capability. Does not select a guest
+    /// action/equipment mode or change the actual immutable world profile.
+    pub(crate) fn install_remote_host_breath(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.remote_breath_supported||self.clock_s!=0.{
+            return Err("foreign or already active V11 Host observation".into());
+        }
+        self.remote_breath_supported=true;Ok(())
+    }
+    pub(crate) fn remote_host_breath_observing(&self)->bool{
+        self.remote_breath_supported&&self.active_binding().is_some_and(|b|self.remote_breath_binding==Some(b))
+    }
     pub(crate) fn install_guest_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.equipment_supported||self.action_supported||self.clock_s!=0.{
             return Err("foreign or already active V9 equipment capability".into());}
@@ -1719,6 +1774,7 @@ impl PreviewCoopHost {
         // feedback follows it; a superseded mark is never presented as current.
         self.flush_object_action_replies(id,binding,frontier.1);
         self.flush_equipment_action_replies(id,binding,frontier.1);
+        self.flush_remote_breath(id,binding,frontier.1);
         Ok(())
     }
     pub fn publish_object_snapshot(
@@ -1793,7 +1849,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
+        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -2005,6 +2061,10 @@ impl PreviewCoopHost {
         let binding =
             SessionBinding::new(self.ticket.world, HOST_PEER, self.local_session).map_err(error)?;
         let route = router.resolve(binding, self.replica.surface(), economy)?;
+        let read=if self.remote_host_breath_observing()&&economy.selected_index()==0
+            &&economy.tools().first().is_some_and(|t|t.id=="atem"){
+            router.local_direct_action(binding,0)
+        }else{None};
         let hint = route.map_or(DVec3::Y, |r| r.aim.ground_direction);
         let grant = if route.is_none() {
             if let Some(index)=router.local_configured_no_contact(binding){
@@ -2013,7 +2073,11 @@ impl PreviewCoopHost {
         }else{
             routed_grant(&self.local_gate,self.clock_s,self.replica.surface().radius_m(),economy,hint,route)
         };
-        self.submit_local_grant(economy, grant, &mut Some(&mut observe), &mut Some(router))
+        let action=self.submit_local_grant(economy,grant,&mut Some(&mut observe),&mut Some(&mut *router))?;
+        // The real canonical grant and (if applicable) object callback have
+        // completed. This is supplementary display only, never another offer.
+        if let Some(read)=read{self.publish_remote_host_breath(binding,&action,read,router.guest_action_object_revision());}
+        Ok(action)
     }
     pub(crate) fn configured_owner_now_s(&self)->f64 { self.clock_s }
     /// Real due ground receipt for a consumed authenticated configured launch.
@@ -2155,7 +2219,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
+        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -2177,6 +2241,17 @@ impl PreviewCoopHost {
         };
         if id != active {
             return Ok(None);
+        }
+        if transport::is_remote_host_breath_frame(bytes){
+            if transport::decode_remote_host_breath_request(binding,bytes).is_ok(){
+                let reply=if self.remote_breath_supported{RemoteHostBreathReply::Ready}else{RemoteHostBreathReply::Unsupported};
+                if let Ok(bytes)=transport::encode_remote_host_breath_reply(binding,reply){
+                    if self.link.try_send_remote_breath(id,bytes)&&self.remote_breath_supported{
+                        self.remote_breath_binding=Some(binding);
+                    }
+                }
+            }
+            return Ok(None); // optional packet is never a heat request
         }
         if transport::is_action_reply(bytes)||transport::is_equipment_reply(bytes){return Ok(None);}
         if transport::is_equipment_frame(bytes){return self.incoming_equipment(id,binding,bytes,economy,observe,router);}
@@ -2302,6 +2377,58 @@ impl PreviewCoopHost {
                     }
                 }
             }
+        }
+    }
+    /// Only the actual routed local Host Hauch (not external/fleet/robot,
+    /// configured due, guest action, denial or a raw input) may publish this.
+    fn publish_remote_host_breath(&mut self,local:SessionBinding,action:&HostAction,read:DirectActionRead,revision:Option<u64>){
+        let Some((id,binding))=self.active else{return;};
+        if !self.remote_host_breath_observing()||local.world!=binding.world||local.peer!=HOST_PEER
+            ||local.session!=self.local_session||action.initiating_peer!=HOST_PEER||action.tool_index!=Some(0)
+            ||action.denial.is_some()||action.send_failure.is_some()||action.accepted_configured{return;}
+        let Some(delta)=action.delta.as_deref()else{return;};
+        if delta.world!=local.world||delta.accepted.peer!=HOST_PEER||delta.accepted.session!=local.session
+            ||delta.accepted.sequence!=self.local_sequence||delta.sequence!=self.sequence(){return;}
+        let contact=match read.contact{
+            ActionContact::Ground{point_body,normal_body,..} if !action.accepted_object=>{
+                let changed=action.credited_m2>0.;
+                if changed!=(delta.frost.newly_thawed_m2>0.){return;}
+                ActionContact::Ground{point_body,normal_body,changed}
+            }
+            ActionContact::Object{point_body,normal_body,..} if action.accepted_object=>{
+                let Some(revision)=revision else{return;};
+                if action.credited_m2!=0.||action.credited_euros!=0.||delta.frost.newly_thawed_m2!=0.
+                    ||!delta.frost.changed_tiles.is_empty(){return;}
+                ActionContact::Object{point_body,normal_body,revision,changed:action.object_changed}
+            }
+            _=>return, // local no-contact is not yet a real accepted direct command
+        };
+        let event=RemoteHostBreath{host_session:local.session,command_sequence:delta.accepted.sequence,
+            source_sequence:delta.sequence,ray:read.ray,contact};
+        if event.validate().is_err(){return;}
+        self.try_remote_host_breath(id,binding,event,Instant::now());
+    }
+    fn try_remote_host_breath(&mut self,id:u64,binding:SessionBinding,event:RemoteHostBreath,seen:Instant){
+        if !self.remote_host_breath_observing()||self.active!=Some((id,binding))||event.host_session!=self.local_session
+            ||event.source_sequence>self.sequence()||seen.elapsed()>ACTION_PROOF_AGE{return;}
+        if let ActionContact::Object{revision,..}=event.contact{
+            if !self.object_enabled{return;}
+            match self.object_sent{
+                Some((_,sent)) if sent>revision=>return,
+                Some((_,sent)) if sent==revision=>{},
+                _=>{self.remote_breath_pending=Some((binding,event,seen));return;}
+            }
+        }
+        if let Ok(bytes)=transport::encode_remote_host_breath_reply(binding,RemoteHostBreathReply::Observed(event)){
+            let _=self.link.try_send_remote_breath(id,bytes);
+        }
+    }
+    fn flush_remote_breath(&mut self,id:u64,binding:SessionBinding,revision:u64){
+        let Some((current,event,seen))=self.remote_breath_pending.take()else{return;};
+        if current!=binding||seen.elapsed()>ACTION_PROOF_AGE{return;}
+        if let ActionContact::Object{revision:needed,..}=event.contact{
+            if needed==revision{self.try_remote_host_breath(id,binding,event,seen);}
+            else if needed>revision{self.remote_breath_pending=Some((current,event,seen));}
         }
     }
     fn try_action_decision(&mut self,id:u64,binding:SessionBinding,decision:GuestActionDecision){
@@ -2634,7 +2761,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -2652,7 +2779,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -2677,6 +2804,8 @@ impl PreviewCoopHost {
 
 #[derive(Clone,Copy)]
 struct AppliedActionProof{command:u64,source:u64,ground_changed:bool,received:Instant}
+#[derive(Clone,Copy)]
+struct AppliedRemoteBreathProof{host_session:u64,command:u64,source:u64,ground_changed:bool,empty:bool,received:Instant}
 #[derive(Clone,Copy)]
 struct AppliedEquipmentProof{proof:AppliedActionProof,equipped:GuestEquipment}
 struct GuestEquipmentState{
@@ -2705,6 +2834,8 @@ pub struct PreviewCoopGuest {
     action_subscribe_at:Option<Instant>,action_subscribe_sent:bool,last_action:Option<GuestActionRequest>,
     action_proofs:VecDeque<AppliedActionProof>,action_consumed:u64,
     equipment_opted:bool,equipment_mode:EquipmentWireMode,equipment:GuestEquipmentState,
+    remote_breath_opted:bool,remote_breath_requested:bool,remote_breath_ready:bool,remote_breath_unsupported:bool,
+    remote_breath_request_at:Option<Instant>,remote_breath_proofs:VecDeque<AppliedRemoteBreathProof>,remote_breath_consumed:u64,
     last_movement: Option<GuestRequest>,
     next_movement: u64,
     movement_acked: u64,
@@ -2739,6 +2870,8 @@ impl PreviewCoopGuest {
             action_opted:false,action_ready:false,action_unsupported:false,
             action_subscribe_at:None,action_subscribe_sent:false,last_action:None,action_proofs:VecDeque::new(),action_consumed:0,
             equipment_opted:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:GuestEquipmentState::default(),
+            remote_breath_opted:false,remote_breath_requested:false,remote_breath_ready:false,remote_breath_unsupported:false,
+            remote_breath_request_at:None,remote_breath_proofs:VecDeque::new(),remote_breath_consumed:0,
             last_movement: None,
             next_movement: 1,
             movement_acked: 0,
@@ -2773,6 +2906,29 @@ impl PreviewCoopGuest {
     fn reset_action_binding(&mut self){
         self.action_ready=false;self.action_unsupported=false;self.action_subscribe_at=None;self.action_subscribe_sent=false;
         self.last_action=None;self.action_proofs.clear();self.action_consumed=0;self.equipment=GuestEquipmentState::default();
+        self.remote_breath_requested=false;self.remote_breath_ready=false;self.remote_breath_unsupported=false;self.remote_breath_request_at=None;
+        self.remote_breath_proofs.clear();self.remote_breath_consumed=0;
+    }
+    pub(crate) fn install_remote_host_breath(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.remote_breath_opted{
+            return Err("foreign or already active V11 Guest observation".into());
+        }
+        self.remote_breath_opted=true;Ok(())
+    }
+    pub(crate) fn remote_host_breath_opted(&self)->bool{self.remote_breath_opted}
+    pub(crate) fn remote_host_breath_ready(&self)->bool{
+        self.remote_breath_opted&&self.remote_breath_ready&&!self.recovering&&self.binding.is_some()
+    }
+    pub(crate) fn remote_host_breath_unsupported(&self)->bool{
+        self.remote_breath_opted&&self.remote_breath_unsupported&&self.binding.is_some()
+    }
+    pub(crate) fn request_remote_host_breath(&mut self)->Result<(),String>{
+        if !self.remote_breath_opted||self.remote_breath_ready||self.remote_breath_unsupported||self.recovering
+            ||self.replica.is_none()||self.remote_breath_request_at.is_some_and(|t|t.elapsed()<ACTION_SUBSCRIBE_INTERVAL){return Ok(());}
+        let Some(binding)=self.binding else{return Ok(());};
+        self.remote_breath_request_at=Some(Instant::now());
+        let bytes=transport::encode_remote_host_breath_request(binding,RemoteHostBreathRequest::Subscribe).map_err(error)?;
+        if self.link.try_send_remote_breath(1,bytes){self.remote_breath_requested=true;}Ok(())
     }
     pub(crate) fn install_guest_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.action_opted||self.equipment_opted{
@@ -3207,11 +3363,39 @@ impl PreviewCoopGuest {
             .ok_or("Forest guest has no authoritative replica")?;
         self.send(&GuestRequest::Resume { after_sequence })?;
         self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
+        self.remote_breath_proofs.clear();
         Ok(())
+    }
+    fn incoming_remote_host_breath(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
+        if !self.remote_breath_opted||!self.remote_breath_requested||self.recovering||self.binding!=Some(binding){return None;}
+        match transport::decode_remote_host_breath_reply(binding,bytes).ok()?{
+            RemoteHostBreathReply::Ready if !self.remote_breath_unsupported=>{self.remote_breath_ready=true;None}
+            RemoteHostBreathReply::Unsupported if !self.remote_breath_ready=>{self.remote_breath_unsupported=true;None}
+            RemoteHostBreathReply::Observed(event) if self.remote_host_breath_ready()=>{
+                if event.source_sequence<=self.remote_breath_consumed||event.source_sequence>self.sequence()?{return None;}
+                self.remote_breath_proofs.retain(|p|p.received.elapsed()<=ACTION_PROOF_AGE);
+                let proof=self.remote_breath_proofs.iter().find(|p|p.host_session==event.host_session
+                    &&p.command==event.command_sequence&&p.source==event.source_sequence).copied()?;
+                match event.contact{
+                    ActionContact::Ground{changed,..} if changed==proof.ground_changed&&(!changed||!proof.empty)=>{},
+                    ActionContact::Object{revision,..} if !proof.ground_changed&&proof.empty
+                        &&self.object_received.is_some_and(|(_,r)|r==revision)=>{},
+                    _=>return None,
+                }
+                // The exact Applied HOST_PEER tuple and separately authenticated
+                // observation are both necessary. No inference from paid deltas,
+                // ACK/recovery or another actor's actual receipt.
+                self.remote_breath_consumed=event.source_sequence;
+                self.remote_breath_proofs.retain(|p|p.source>event.source_sequence);
+                Some(GuestEvent::RemoteHostBreath{binding,event})
+            }
+            _=>None,
+        }
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
-            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes){return Ok(None);}
+            if transport::is_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
+                ||transport::is_remote_host_breath_frame(bytes){return Ok(None);}
             let (binding, snapshot) =
                 transport::decode_welcome(self.ticket.world, bytes).map_err(error)?;
             if binding.peer != GUEST_PEER || binding.session <= self.last_session {
@@ -3240,6 +3424,7 @@ impl PreviewCoopGuest {
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
         };
+        if transport::is_remote_host_breath_frame(bytes){return Ok(self.incoming_remote_host_breath(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
         if transport::is_story_request(bytes){return Ok(None);}
@@ -3282,7 +3467,7 @@ impl PreviewCoopGuest {
             HostPacket::Snapshot(snapshot) => {
                 let replica = self.replica.as_mut().unwrap();
                 replica.resync(snapshot).map_err(replica_error)?;
-                self.equipment.clear_configured();
+                self.equipment.clear_configured();self.remote_breath_proofs.clear();
                 Ok(Some(GuestEvent::Recovered {
                     sequence: replica.sequence(),
                 }))
@@ -3291,6 +3476,15 @@ impl PreviewCoopGuest {
                 let replica = self.replica.as_mut().unwrap();
                 match replica.apply(&delta) {
                     Ok(GuestResult::Applied) => {
+                        if self.remote_breath_opted&&!self.recovering&&delta.accepted.peer==HOST_PEER{
+                            // Receipt-only proof, not an action inferred from
+                            // a canonical delta. A separate exact observation
+                            // from the actual Host local Hauch is mandatory.
+                            if self.remote_breath_proofs.len()==ACTION_PROOF_SLOTS{self.remote_breath_proofs.pop_front();}
+                            self.remote_breath_proofs.push_back(AppliedRemoteBreathProof{host_session:delta.accepted.session,
+                                command:delta.accepted.sequence,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,
+                                empty:delta.frost.changed_tiles.is_empty(),received:Instant::now()});
+                        }
                         if self.action_opted&&self.action_ready&&!self.recovering&&delta.accepted.peer==binding.peer
                             &&delta.accepted.session==binding.session&&delta.accepted.sequence<self.next_sequence{
                             if self.action_proofs.len()==ACTION_PROOF_SLOTS{self.action_proofs.pop_front();}
@@ -3456,11 +3650,11 @@ impl PreviewCoopGuest {
             self.world_time_current = None;
             self.story_opted=false;self.story_request_at=None;self.story_received=None;
             self.reset_action_binding();
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}));
         }
         if self.recovering||events.iter().any(|e|matches!(e,GuestEvent::Recovered{..})){
-            self.equipment.clear_configured();
-            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}));
+            self.equipment.clear_configured();self.remote_breath_proofs.clear();
+            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}));
         }
         events
     }
