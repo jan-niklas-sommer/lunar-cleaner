@@ -12,6 +12,11 @@ use global_extended_owner::NativeIndustryScene;
 use global_supply::{Building,BuildingId,BuildKind,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant};
 use thaw::{FrostCell,FrostTileKey};
 use std::collections::BTreeMap;
+// Isolated physical read-only staging. No renderer/collider is activated
+// from an optional V14 panel or through this candidate API.
+#[path="forest_session_industry_topology.rs"]
+mod paid_topology;
+pub(super) use paid_topology::PreparedIndustryTopology;
 
 // Initial explicit near-home yard. Cold restore can certify the same loaded
 // region before installing a saved owner; no far-off fictitious clearance.

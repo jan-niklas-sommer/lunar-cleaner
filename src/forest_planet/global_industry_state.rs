@@ -20,7 +20,7 @@ use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}};
 #[path="global_industry_view.rs"]
 mod industry_view;
 pub(crate) use industry_view::{IndustryView,IndustryViewTerms,IndustryBuildingRead,IndustryFieldRead,IndustryRobotRead,
-    MAX_INDUSTRY_VIEW_BYTES};
+    IndustryStructuralRead,IndustryBuildingPlacement,MAX_INDUSTRY_VIEW_BYTES};
 pub const INDUSTRY_SCHEMA: u16 = 1;
 // Bound even the largest 64 x 2048 route/remaining arrays, building records
 // and nested snapshots. The outer checkpoint also owns length and checksum.

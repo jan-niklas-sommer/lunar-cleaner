@@ -122,11 +122,56 @@ the optional read presentation. Normal existing Solo and Host UI/write
 permissions are unchanged. The actual closed Host finalizer handles
 requests even on an already-closed idle frame, with no new tick.
 
-Structural paid obstacles still require real scene/collision readiness including
+## Detached original paid topology preparation (not an ACK)
+
+IndustryView::structural_read extracts only the immutable physical subset:
+exact world/frozen terms/topology revision and all field ID/ground and
+building ID/kind/link/ground bits, excluding changing storage, price display
+and clock from topology equality. It refuses any present paid robot; a
+robot may not disappear into an empty static topology. Exact row comparison
+is authoritative for local cache equality; immutable_stamp is diagnostic
+only, never proof of authority or equality alone.
+
+PreparedIndustryTopology::prepare_guest uses the actual active
+NativeSessionPlay, GuestIndustryRead's real current binding/lease, exact
+current compact Frost source, and confirmed as-of view, never arbitrary
+client rows. prepare_closed_host uses the actual closed ExtendedSessionOwner
+capture. Both independently verify actual selected world/profile, same
+source, original IndustryModels (loaded original handles and cached authored
+Ground/connectors), exact seeded home, NativeGasSites catalogue, dry
+original site/Frost clearance, each frozen body anchor, actual dependency
+links and full original physical building/solar cable/pipe topology through
+the same IndustryRestore checks used in cold restore. No second
+IndustryState, scene tree or collision solver is created.
+
+Preparation is demand-only, not a render/update system. Guest cache reuse
+requires exact rows, unchanged Frost sequence, live same-binding Arc lease,
+same loaded original handles/shapes, same immutable terrain/layout and
+profile/home. No cache reuse across recovery or new source. Host proof is
+one-shot (no fabricated owner lifetime from address or profile). Cached
+physical row comparison is not a collider API. The existing complete
+cold-check pair/segment pass has a conservative 4-million comparison upper
+bound for this staged path (512 building ceiling, at most 65 connector boxes
+per route); large genuine candidates return an explicit deferred
+incremental-proof error, never truncate or claim acceptance. This is a
+bounded comparison guard, not a measured runtime budget or native proof.
+Original geometry/placement validation itself remains the sole existing
+predicate, unchanged.
+
+Next mandatory structural exchange (separate selected negotiated capability):
+Host freeze exact complete topology and actual binding before allowing
+Guest movement/heat; require Guest installation from the same existing
+IndustryPresentation original roots/connector paths and actual propagated
+visible scene/paid obstacle proof, then exact authenticated structural ACK.
+While peer has no matching readiness, never accept controls through an
+unseen obstacle. New Host topology purchases need either a real precommit
+barrier or explicit rejection while the peer is active; a header/optional
+V14 read never serves as that ACK. Structural paid obstacles still require
 actual Guest body in Host movement/robot routes and genuine Guest original
-scene geometry; optional panel freshness alone never authorizes collision.
-Only then enable the explicitly denied Host robot admission/work/restore
-with same typed ledger and actual scene witness. Full Combined Station,
-storage and normal HD remain separate. Existing Solo/Host guards unchanged.
+scene geometry. Only then enable previously denied Host robot work/restore
+with same typed ledger and actual scene witness. No new Host admission,
+no callbacks/roots/collision installed in this staging package. Full Combined
+Station, storage and normal HD remain separate. Existing Solo/Host guards unchanged.
 Source regressions for independent queues, exact envelope/role/binding,
-source/frame and prior typed chronology added; no tests/builds executed.
+source/frame, prior typed chronology, exact structure and comparison bounds
+added; no tests/builds executed.

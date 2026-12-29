@@ -87,6 +87,47 @@ pub(crate) struct IndustryRobotRead{
     pub id:RobotId,pub kind:RobotKind,pub ground:DVec3,pub paid_euros:f64,pub job:Option<JobId>,
     pub activity:RobotActivity,pub last_confirmed_m2:f64,
 }
+/// The immutable physical subset of an already validated read. It contains
+/// neither a mutable paid ledger nor a usable authorization to install
+/// colliders. V14 remains optional; a mandatory structural lease must later
+/// prove these exact rows on both peers, independently of this digest.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct IndustryBuildingPlacement{pub id:BuildingId,pub kind:BuildKind,pub ground:DVec3}
+#[derive(Clone,Debug)]
+pub(crate) struct IndustryStructuralRead{
+    world:WorldIdentity,terms:u64,source:u64,frame:u64,revision:u64,
+    fields:Vec<IndustryFieldRead>,buildings:Vec<IndustryBuildingPlacement>,
+}
+impl IndustryStructuralRead{
+    pub(crate) fn world(&self)->WorldIdentity{self.world}
+    pub(crate) fn source_sequence(&self)->u64{self.source}
+    pub(crate) fn confirmed_frame(&self)->u64{self.frame}
+    pub(crate) fn revision(&self)->u64{self.revision}
+    pub(crate) fn fields(&self)->&[IndustryFieldRead]{&self.fields}
+    pub(crate) fn buildings(&self)->&[IndustryBuildingPlacement]{&self.buildings}
+    /// Exact rows, including floating-point bit patterns and all dependency
+    /// IDs. Stock changes, source and confirmed frame are not topology.
+    pub(crate) fn same_topology(&self,next:&Self)->bool{
+        self.world==next.world&&self.terms==next.terms&&self.revision==next.revision
+            &&self.fields.len()==next.fields.len()&&self.buildings.len()==next.buildings.len()
+            &&self.fields.iter().zip(&next.fields).all(|(a,b)|a.id==b.id&&same_body(a.ground,b.ground))
+            &&self.buildings.iter().zip(&next.buildings).all(|(a,b)|a.id==b.id&&a.kind==b.kind&&same_body(a.ground,b.ground))
+    }
+    /// Stable deterministic cache/diagnostic stamp only, never sole proof of
+    /// equality, authority or receipt. Source/time/stock excluded deliberately.
+    pub(crate) fn immutable_stamp(&self)->u64{
+        let mut bytes=Vec::with_capacity(48+self.fields.len()*28+self.buildings.len()*36);
+        for v in [self.world.epoch,self.world.profile,self.terms,self.revision]{bytes.extend(v.to_le_bytes());}
+        bytes.extend((self.fields.len()as u32).to_le_bytes());bytes.extend((self.buildings.len()as u32).to_le_bytes());
+        for f in &self.fields{bytes.extend(f.id.0.to_le_bytes());put_body(&mut bytes,f.ground);}
+        for b in &self.buildings{
+            let(tag,link)=match b.kind{BuildKind::Gasanschluss{field}=>(0,field.0),BuildKind::Pipeline{from}=>(1,from.0),
+                BuildKind::Speicher=>(2,0),BuildKind::Solarzelle{speicher}=>(3,speicher.0)};
+            bytes.extend(b.id.0.to_le_bytes());bytes.extend([tag,0,0,0]);bytes.extend(link.to_le_bytes());put_body(&mut bytes,b.ground);
+        }
+        hash(b"ForestIndustryTopology/immutable-v1",&bytes)
+    }
+}
 #[derive(Clone,Debug,PartialEq)]
 pub(crate) struct IndustryView{
     world:WorldIdentity,terms:u64,source:u64,frame:u64,supply_revision:u64,job_frontier:u32,
@@ -100,6 +141,16 @@ impl IndustryView{
     pub(crate) fn fields(&self)->&[IndustryFieldRead]{&self.fields}
     pub(crate) fn buildings(&self)->&[IndustryBuildingRead]{&self.buildings}
     pub(crate) fn robots(&self)->&[IndustryRobotRead]{&self.robots}
+    /// Static building/field geometry only. Robots stay explicitly
+    /// unsupported until actual network motion, collision and work-authority
+    /// proofs exist; never replace a present paid robot with empty space.
+    pub(crate) fn structural_read(&self)->Result<IndustryStructuralRead,String>{
+        if !self.robots.is_empty(){return Err("network paid robot structural readiness is not implemented".into());}
+        Ok(IndustryStructuralRead{world:self.world,terms:self.terms,source:self.source,frame:self.frame,
+            revision:self.supply_revision,fields:self.fields.clone(),buildings:self.buildings.iter().map(|b|
+                IndustryBuildingPlacement{id:b.id,kind:b.kind,ground:b.ground}).collect()})
+    }
+
     /// Accept a raw V14 packet only with the actual current authenticated
     /// network binding, Frost sequence and independently confirmed V5 clock.
     /// The caller retains the last accepted typed view across rejoin only
@@ -387,6 +438,18 @@ mod tests{
             robots:vec![IndustryRobotRead{id:RobotId(0),kind:RobotKind::Small,ground:robot_ground,
                 paid_euros:settings.robots.profile(RobotKind::Small).preis,job:None,activity:RobotActivity::Idle,last_confirmed_m2:0.}],
         };
+        assert!(view.structural_read().is_err());
+        let mut static_view=view.clone();static_view.robots.clear();
+        let static_topology=static_view.structural_read().unwrap();
+        let mut newer=static_view.clone();newer.frame+=1;newer.source+=1;
+        newer.buildings[0].stored_kwh=Some(settings.supply.speicher_kwh);
+        let same=newer.structural_read().unwrap();
+        assert!(static_topology.same_topology(&same));
+        assert_eq!(static_topology.immutable_stamp(),same.immutable_stamp());
+        newer.buildings[0].ground=robot_ground;
+        let moved=newer.structural_read().unwrap();
+        assert!(!static_topology.same_topology(&moved));
+        assert_ne!(static_topology.immutable_stamp(),moved.immutable_stamp());
         let bytes=view.encode(&t).unwrap();
         let decoded=IndustryView::decode(&t,9,13,&bytes).unwrap();assert_eq!(view,decoded);
         let binding=crate::transport::SessionBinding::new(world,2,1).unwrap();
