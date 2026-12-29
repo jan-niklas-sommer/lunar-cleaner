@@ -1862,13 +1862,13 @@
     },
     {
       "task": "E260-NEUTRAL-CLEARANCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_heat_volume.rs"
       ],
-      "note": "Reuse actual existing bounded scene cache neutral open sphere proof with no contact plane exemption, no authority or swimming edits",
-      "updated": "2026-12-29T15:58:46+00:00"
+      "note": "37e6d408 exact current neutral scene clearance proof",
+      "updated": "2026-12-29T16:06:12+00:00"
     },
     {
       "task": "E268-STATION-DETACHED-SOURCES",
@@ -1913,6 +1913,17 @@
       ],
       "note": "Exact shared existing real water HDR/depth ray helper and opt-in same-depth wet Ground material only, no second camera/geometry, no native activation; bounded fallback",
       "updated": "2026-12-29T16:05:47+00:00"
+    },
+    {
+      "task": "E255-ORIGINAL-FLOWER-POLLEN",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_pollen.rs",
+        "docs/abnahme/E255-flower-pollen.md"
+      ],
+      "note": "Bounded actual clear original visible authored pollen vertices and confirmed ground/object/cap state; stable wind/time, no fake fauna/collision changes",
+      "updated": "2026-12-29T16:06:13+00:00"
     }
   ],
   "acks": [
@@ -1974,5 +1985,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:05:47+00:00"
+  "reported_at": "2026-12-29T16:06:14+00:00"
 }
