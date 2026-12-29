@@ -1705,22 +1705,6 @@
       "updated": "2026-12-29T14:37:09+00:00"
     },
     {
-      "task": "E281-HD-RUNTIME-READ",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/owner_tree_bank.rs",
-        "src/forest_planet/owner_tree_bank_pins.rs",
-        "src/forest_planet/global_decor_stream.rs",
-        "src/forest_planet/global_decor_runtime.rs",
-        "src/forest_planet/owner_tree_surface_collision.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "docs/abnahme/E281-hd-runtime-candidate.md"
-      ],
-      "note": "Verified explicit candidate asset bank, actual published near-tree complete LOD0 immutable surface read and safe missing evidence; no activation, no controls, no tests.",
-      "updated": "2026-12-29T14:39:26+00:00"
-    },
-    {
       "task": "E281-SWEPT-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -1747,15 +1731,21 @@
       "updated": "2026-12-29T14:40:05+00:00"
     },
     {
-      "task": "E251-NATIVE-ICICLE-MATERIAL",
-      "slot": 5,
+      "task": "E281-HD-RUNTIME-READ",
+      "slot": 3,
       "state": "working",
       "scopes": [
+        "src/forest_planet/owner_tree_bank.rs",
+        "src/forest_planet/owner_tree_bank_pins.rs",
+        "src/forest_planet/global_decor_stream.rs",
+        "src/forest_planet/global_decor_runtime.rs",
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "examples/support/forest_session_owner_trees.rs",
         "src/forest_planet/global_vegetation_icicles.rs",
-        "docs/abnahme/E251-icicle-material.md"
+        "docs/abnahme/E281-hd-runtime-candidate.md"
       ],
-      "note": "Actual native cone existing local-Y vertex color dielectric clearcoat, no geometry/anchor/mask change or legacy preview edit. No tests.",
-      "updated": "2026-12-29T14:42:48+00:00"
+      "note": "Verified explicit candidate asset bank, actual published near-tree complete LOD0 immutable surface read and safe missing evidence; actual measured immutable sparse icicle masks. No activation/controls/tests.",
+      "updated": "2026-12-29T14:45:20+00:00"
     }
   ],
   "acks": [
@@ -1816,5 +1806,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:43:59+00:00"
+  "reported_at": "2026-12-29T14:45:21+00:00"
 }
