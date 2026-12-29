@@ -1665,21 +1665,6 @@
       "updated": "2026-12-27T20:16:51+00:00"
     },
     {
-      "task": "E120-DOT-LOCALE-FINAL",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/ui/locale.rs",
-        "src/ui/hud.rs",
-        "src/shop.rs",
-        "src/menu/first_steps.rs",
-        "src/ui/join_ready.rs",
-        "docs/abnahme/E120-live-localization-doti.md"
-      ],
-      "note": "Source 9421041 and fixture-only f73ae5c; 861/862 R25, final retry pending",
-      "updated": "2026-12-27T20:29:45+00:00"
-    },
-    {
       "task": "E129-E130-DOT-DRIVE-ADAPTER",
       "slot": null,
       "state": "ready",
@@ -1833,18 +1818,6 @@
       "updated": "2026-12-29T15:08:18+00:00"
     },
     {
-      "task": "E268-TRUE-HOMEBASE-MAP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_map_adapter.rs",
-        "src/forest_planet/global_map_ui.rs",
-        "src/forest_planet/global_cozy_hud.rs"
-      ],
-      "note": "4f8e0e38 actual separate selected Homebase marker/bearing source; central selected owner binding pending",
-      "updated": "2026-12-29T15:25:02+00:00"
-    },
-    {
       "task": "E251-E253-CURRENT-VISUAL-GATE",
       "slot": null,
       "state": "ready",
@@ -1986,6 +1959,22 @@
       ],
       "note": "Actual selected compact Host/Guest bridge same authoritative save/control and bounded compact authenticated story; no native central selection yet",
       "updated": "2026-12-29T16:53:49+00:00"
+    },
+    {
+      "task": "E265-LOCALIZATION-CORE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/studio/locale.rs",
+        "src/ui/locale.rs",
+        "src/studio/cozy_menu/mod.rs",
+        "src/forest_planet/global_cozy_hud.rs",
+        "examples/studio_cozy_menu.rs",
+        "examples/forest_global_cozy_hud_cpu.rs",
+        "docs/abnahme/E265-localization.md"
+      ],
+      "note": "One existing locale typed UI/EN language state, original actions/IDs and German default preserved. Central/native preference binding separately coordinated",
+      "updated": "2026-12-29T16:54:46+00:00"
     }
   ],
   "acks": [
@@ -2047,5 +2036,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:53:50+00:00"
+  "reported_at": "2026-12-29T16:54:47+00:00"
 }
