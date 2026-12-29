@@ -1287,6 +1287,14 @@
       "text": "a2384a30 corrected HD source pin accepted; exact 70380e6a asset stage reused, no second stage. Native 40dcad9f built green, manual test waiting while separate swim test is active on Lasse PC, single CPU lane now free for HD.",
       "commit": "a2384a30",
       "at": "2026-12-29T14:31:42+00:00"
+    },
+    {
+      "id": "kernteam-f326c47bd92f",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual HD V3 on a2384a30 source + 70380e6a HD asset stage: 5/5 tests, 13/13 real GLTF LOD0 imports exact pinned bytes/triangle counts; zero_area=0, shared cache and two-sided surfaces; birch_a ConservativeBlocked all, dead_tree ConservativeBlocked/Contact/ConservativeBlocked, other 11 all Contact. Max 61 nodes/53 triangles/1055 intervals. Log SHA16BBECA4... and docs/abnahme/E250-20261229-geometry-v3.md. No closed-volume/native integration claim; production bank stays unchanged. E286 legacy collision check sequentially running.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:33:53+00:00"
     }
   ],
   "claims": [
@@ -1818,5 +1826,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:31:44+00:00"
+  "reported_at": "2026-12-29T14:33:53+00:00"
 }
