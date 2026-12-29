@@ -1834,19 +1834,6 @@
       "updated": "2026-12-29T15:16:23+00:00"
     },
     {
-      "task": "E249-COMPACT-CODEC-REGIONS",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/compact_frost_codec.rs",
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Exact bounded compact binary codec and physical region projection over original canonical sums; old saves/deltas untouched; no activation",
-      "updated": "2026-12-29T15:13:56+00:00"
-    },
-    {
       "task": "E266-V9-PURCHASE-LABEL",
       "slot": null,
       "state": "ready",
@@ -1911,6 +1898,19 @@
       ],
       "note": "Bounded current canonical resident frost queries and actual applied key routing, no global snapshot/history and no false terrain coverage",
       "updated": "2026-12-29T15:19:39+00:00"
+    },
+    {
+      "task": "E249-COMPACT-REPLICA",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/replica.rs",
+        "src/forest_planet/compact_paid_area.rs",
+        "src/forest_planet/compact_replica_codec.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "One explicit compact compensated actual paid frontier and compact replica metadata, leaf deltas and legacy old bytes unchanged; no activation until typed selection",
+      "updated": "2026-12-29T15:21:30+00:00"
     }
   ],
   "acks": [
@@ -1972,5 +1972,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:19:39+00:00"
+  "reported_at": "2026-12-29T15:21:31+00:00"
 }
