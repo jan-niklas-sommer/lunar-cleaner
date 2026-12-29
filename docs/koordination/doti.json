@@ -1842,26 +1842,14 @@
     },
     {
       "task": "E260-AUTH-REMOTE-BREATH-OBS",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/preview_coop.rs",
         "docs/abnahme/E260-remote-breath.md"
       ],
-      "note": "Read-only actual accepted authenticated Host-side guest Hauch observation after real receipt/mark, no extra wire, no guessed hold or fabricated endpoint",
-      "updated": "2026-12-29T15:49:34+00:00"
-    },
-    {
-      "task": "E260-REMOTE-ORIGINAL-OUTLET",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_remote_player.rs",
-        "examples/support/forest_session_remote_breath.rs",
-        "docs/abnahme/E260-remote-original-outlet.md"
-      ],
-      "note": "472c48e4 actual dry original avatar surface and bounded neutral helper, native hook pending",
-      "updated": "2026-12-29T15:58:45+00:00"
+      "note": "4f290c30 accepted exact host event merged b3af67c3",
+      "updated": "2026-12-29T16:01:09+00:00"
     },
     {
       "task": "E249-COMPACT-EXTENDED-COMMON",
@@ -1972,5 +1960,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:59:39+00:00"
+  "reported_at": "2026-12-29T16:01:14+00:00"
 }
