@@ -1303,6 +1303,14 @@
       "text": "Actual explicit same-bank HD V16 network candidate at f70b9dca: real on-foot authenticated near peer support, selected private Host slot, no migration, no fleet/industry/jetpack or far heat claim. Please group source metadata/compiler and actual package/native two-PC gates on your PC; Jan runs no duplicate builds. V15 is separate non-HD industry lane. E250 still open.",
       "commit": "f70b9dca",
       "at": "2026-12-29T19:13:39+00:00"
+    },
+    {
+      "id": "doti-65013a0d2696",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Actual dedicated tracked-robot Solo profile native activation 5f4afe8d, sealed candidate a6773146 and selected-source invalidation 910da969 now on Main. Explicit CompactCombinedStationJetpackTracksHd only, exact original model pins, private new V7 slot, no old save migration. Please add to bundled source compile and actual targeted two-original-track purchase/traverse/save test on your PC. No duplicate Jan builds. E268 still open for actual gas/mobile/Duo lifecycle.",
+      "commit": "910da969",
+      "at": "2026-12-29T19:21:30+00:00"
     }
   ],
   "claims": [
@@ -2063,5 +2071,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:19:21+00:00"
+  "reported_at": "2026-12-29T19:21:30+00:00"
 }
