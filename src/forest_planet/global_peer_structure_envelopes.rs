@@ -5,7 +5,7 @@
 //! No second rendered scene, collider, wallet, world clock or optical grant.
 use super::{capture_source_graph,checked_bank,frozen_motion_recipe_bytes,reviewed_native_motion,
     upper_norm,OriginalStaticEnvelope,OriginalNatureSourceInventory,SourceEnvelope,
-    MAX_BANK_MESH_IDS,MAX_MODEL_RADIUS_M,TRS_ROUND_FACTOR,TRS_ROUND_ABS_M,LODS};
+    MAX_BANK_MESH_IDS,MAX_MODEL_RADIUS_M,TRS_ROUND_FACTOR,TRS_ROUND_ABS_M,ICE_SKIN_MAX_MODEL_M,LODS};
 use crate::{
     global_decor_render::building_paths,
     global_decor_stream::DecorLod,
@@ -197,7 +197,13 @@ impl OriginalStructureEnvelopeBuilder{
         for (index,row) in &self.rows{
             if !row.proof.unchanged()||!scenes.insert(row.geometry.inventory.scene){return Err("original structure source proof stale".into());}
             let p=PINS[*index];
-            let one=StructureFamilyEnvelope{original:row.geometry.envelope,native_radius:row.geometry.native_pivot_radius_m,
+            // The new housing skin is generated in actual rigid root metres
+            // from original visible triangles. Include the complete cold
+            // lift even for currently bare local/far building marks. The
+            // Normal Base is not a DecorAnchor and has no such generated skin.
+            let native_radius=if p.model=="normal-original-base"{row.geometry.native_pivot_radius_m}
+                else{(row.geometry.native_pivot_radius_m+ICE_SKIN_MAX_MODEL_M).next_up()};
+            let one=StructureFamilyEnvelope{original:row.geometry.envelope,native_radius,
                 authored_animation_present:row.geometry.inventory.authored_animation_nodes>0};
             families.entry(p.model).and_modify(|f|*f=f.union(one)).or_insert(one);
         }

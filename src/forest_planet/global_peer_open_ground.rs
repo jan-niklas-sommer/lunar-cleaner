@@ -46,13 +46,13 @@ fn recipe_hash(bytes:&[u8])->u64{
     }
     h
 }
-const MOTION_RECIPES:[(&str,&[u8],u64);13]=[
+const MOTION_RECIPES:[(&str,&[u8],u64);19]=[
     ("cap-geometry",include_bytes!("vegetation_cap_geometry.rs"),0xd0895b52ee795141),
     ("cap-native",include_bytes!("global_vegetation_caps.rs"),0x5905b627d17b1d99),
     ("ice-anchors",include_bytes!("vegetation_icicle_anchors.rs"),0xfdac616483031e4f),
     ("ice-native",include_bytes!("global_vegetation_icicles.rs"),0xe19b30f5e0ef2cc1),
     ("living-motion",include_bytes!("global_living_nature.rs"),0x97abf1090aeb9555),
-    ("building-frost",include_bytes!("global_building_frost_deform.rs"),0xb5c5eb4aaee9186d),
+    ("building-frost",include_bytes!("global_building_frost_deform.rs"),0xc65f8ce618df6cad),
     ("building-cosmetics",include_bytes!("global_decor_cosmetics.rs"),0x5b9e82f5eb5c1d0b),
     ("base-cloth",include_bytes!("../../examples/support/forest_session_station_cloth.rs"),0xc01883914974fc7b),
     // Canonical structure families, deterministic support steps, original
@@ -62,7 +62,15 @@ const MOTION_RECIPES:[(&str,&[u8],u64);13]=[
     ("village-placement",include_bytes!("preview_world_placements.rs"),0x5b9337557dee2b12),
     ("original-support",include_bytes!("preview_world_support.rs"),0xfe63eab569b3bbd7),
     ("normal-base",include_bytes!("global_homebase.rs"),0x88bd4c95a1a0dcfe),
-    ("original-decor",include_bytes!("global_decor_render.rs"),0xe083b82d9a11e0b3),
+    ("original-decor",include_bytes!("global_decor_render.rs"),0xf0a52b5861685dee),
+    // Real new skin from the original source graph, convex edge clipping and
+    // bounded normal lift. Also pin the actual contact ownership resolver.
+    ("native-ice-skin",include_bytes!("ice_shell/mod.rs"),0xa4789c9c63357f22),
+    ("native-ice-skin-geometry",include_bytes!("ice_shell/geometry.rs"),0xcd0034fb26eeb28c),
+    ("native-ice-skin-exterior",include_bytes!("ice_shell/exterior.rs"),0x3fa1e19e9532616e),
+    ("native-ice-skin-settings",include_bytes!("ice_shell/settings.rs"),0xd41359718901112f),
+    ("native-ice-skin-material",include_bytes!("ice_shell/material.rs"),0x7bbc1abc2f714342),
+    ("native-ice-contact",include_bytes!("global_object_frost.rs"),0x7e1ad4d6cedb0ad6),
 ];
 fn reviewed_native_motion()->Result<(),String>{
     static CHECK:OnceLock<Result<(),String>>=OnceLock::new();
@@ -77,7 +85,7 @@ fn reviewed_native_motion()->Result<(),String>{
 /// Complete immutable source identity, not a live geometry witness.
 pub(crate) fn frozen_motion_recipe_bytes()->Result<Vec<u8>,String>{
     reviewed_native_motion()?;
-    let mut out=b"forest-peer-original-fixed-pivot-native-geometry-v1".to_vec();
+    let mut out=b"forest-peer-original-fixed-pivot-native-geometry-v2-ice-skin".to_vec();
     for (name,_,expected) in MOTION_RECIPES{
         out.extend_from_slice(&(name.len() as u16).to_le_bytes());
         out.extend_from_slice(name.as_bytes());out.extend_from_slice(&expected.to_le_bytes());
@@ -103,6 +111,15 @@ const MAX_SOURCE_DEPTH:usize=64;
 // finite rigid rotation only. Wide arbitrary-pivot bound is intentional.
 const TRS_ROUND_FACTOR:f64=1.001;
 const TRS_ROUND_ABS_M:f64=0.00001;
+// Exact hard validation ceiling from ice_shell/settings.rs, NOT a new
+// balancing setting. All three live source thicknesses must validate and
+// stay within it. In the actual reviewed native skin: original transformed
+// triangle corners and convex edge cuts/welds; lift is a normalized normal
+// times validated width and [0,1] thickness, then folds only REDUCE lift;
+// midpoint refinement/return edges and 0..1 mark retraction never enlarge
+// this sphere. Include the FULL cold skin, regardless of current marks/LOD.
+// f32 ceiling is represented exactly before the existing outward allowance.
+pub(crate) const ICE_SKIN_MAX_MODEL_M:f64=0.1_f32 as f64;
 // Reject unreasonable/nonphysical hierarchy amplification before it can
 // amplify f32 rounding or generate an unbounded actual optical patch.
 const MAX_SOURCE_GAIN:f64=1024.;
@@ -249,7 +266,10 @@ impl OriginalNatureFamilyEnvelope {
         let source=(self.native_pivot_radius_m*s).next_up();
         let ice=(self.ice_radius_model_m*s).next_up();
         let cap=(source+self.full_cap_depth_m).next_up();
-        let radius=(cap.max(ice)*TRS_ROUND_FACTOR+TRS_ROUND_ABS_M).next_up();
+        // Independent root-space generated flank skin follows the original
+        // object's actual uniform scale; it is not the previous cap/icicle.
+        let coat=(source+(ICE_SKIN_MAX_MODEL_M*s).next_up()).next_up();
+        let radius=(cap.max(ice).max(coat)*TRS_ROUND_FACTOR+TRS_ROUND_ABS_M).next_up();
         radius.is_finite().then_some(radius)
     }
     pub(crate) fn max_scaled_native_radius_m(self)->f64{

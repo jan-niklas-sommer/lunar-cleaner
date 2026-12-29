@@ -92,6 +92,8 @@ struct Draw {
     far: Entity,
     level: usize,
     geometry: ActiveObjectGeometry,
+    // Record the exact bounds already calculated by the production mesh owner.
+    bounds: Aabb,
 }
 struct Coat {
     root: Entity,
@@ -153,6 +155,7 @@ impl Coat {
             far,
             level: palette.level,
             geometry,
+            bounds: self.template.bounds,
         });
         Some(())
     }
@@ -178,7 +181,7 @@ impl Coat {
             self.remove_render(w);
             return Some(());
         };
-        let draw = self.draw.as_ref()?;
+        let draw = self.draw.as_mut()?;
         let live = positions(&mesh)?.to_vec();
         let Some(Indices::U32(idx)) = mesh.indices() else {
             return None;
@@ -211,6 +214,7 @@ impl Coat {
         for e in [draw.near, draw.far] {
             w.entity_mut(e).insert((Mesh3d(handle.clone()), bounds));
         }
+        draw.bounds = bounds;
         Some(())
     }
 
@@ -274,6 +278,69 @@ pub(super) struct Coatings {
 }
 
 impl super::GlobalBuildingFrostDeform {
+    /// Real currently rendered coating ownership for the conservative peer
+    /// optical SOURCE audit. This is not a ray hit or a clearance claim.
+    /// The near pass alone carries the actual contact; the paired far pass
+    /// has the same issued mesh, current pose and private range/material.
+    /// Do not infer this witness merely from an IceFrostAttachment token.
+    pub(crate) fn optical_ice_read(
+        &self, world: &World, mesh: Entity, frame: LocalFrame, stamp: ObjectPresentationStamp,
+    ) -> Option<(ActiveObjectGeometry, Entity, Option<Entity>, Entity)> {
+        use crate::global_decor_render::ice_material::{IceMaterial, owns_ice_range};
+        use bevy::camera::visibility::VisibilityRange;
+        let coatings = &self.coatings;
+        if self.mark_revision != Some(stamp) || coatings.presented != Some(frame) { return None; }
+        let id = *coatings.owners.get(&mesh)?;
+        let coat = coatings.active.get(&id)?;
+        let draw = coat.draw.as_ref()?;
+        let palette = world.get_resource::<IcePalette>()?;
+        if palette.settings.validate().is_err() || palette.level >= 3 || draw.level != palette.level
+            || !world.get_resource::<Assets<Shader>>()?.contains(&palette.shader)
+            || draw.near != mesh || draw.near == draw.far || coat.frame != frame
+            || coat.applied.as_slice() != self.mark_cache.get(&id).map_or(&[][..], Vec::as_slice)
+            || world.get::<IceFrostAttachment>(mesh) != Some(&IceFrostAttachment {
+                id, base: coat.base, paired_frost: coat.paired, produced_frame: frame,
+            })
+            || world.get::<SceneContactTag>(mesh) != Some(&SceneContactTag::ShaderVertexAlpha(mesh.to_bits()))
+            || world.get::<SceneContactTag>(draw.far).is_some()
+            || world.get::<IceFrostAttachment>(draw.far).is_some()
+        { return None; }
+        let geometry = active_geometry(world, mesh).ok()?;
+        if geometry != draw.geometry || geometry.root != coat.root || geometry.id != id
+            || geometry.scene != coat.paired.unwrap_or(coat.base) { return None; }
+        let actual_pose = world.get::<DecorBodyPose>(coat.root)?;
+        if actual_pose.origin != coat.pose.origin || actual_pose.x != coat.pose.x
+            || actual_pose.y != coat.pose.y || actual_pose.z != coat.pose.z || actual_pose.scale != coat.pose.scale
+        { return None; }
+        let expected = coat.pose.transform(frame).compute_affine();
+        let matches_pose = |actual: bevy::math::Affine3A| actual.is_finite()
+            && actual.translation.distance(expected.translation) <= 0.001
+            && actual.matrix3.x_axis.distance(expected.matrix3.x_axis) <= 0.0001
+            && actual.matrix3.y_axis.distance(expected.matrix3.y_axis) <= 0.0001
+            && actual.matrix3.z_axis.distance(expected.matrix3.z_axis) <= 0.0001;
+        let handle = coat.owned.as_ref().unwrap_or(&coat.template.mesh);
+        if world.get_resource::<Assets<Mesh>>()?.get(handle).is_none()
+            || !draw.bounds.center.is_finite() || !draw.bounds.half_extents.is_finite()
+            || draw.bounds.half_extents.cmplt(bevy::math::Vec3A::ZERO).any()
+            || coat.owned.is_some() != world.get::<DeformedObjectMesh>(mesh).is_some()
+            || coat.owned.is_some() != world.get::<DeformedObjectRestMap>(mesh).is_some()
+        { return None; }
+        let materials = world.get_resource::<Assets<IceMaterial>>()?;
+        for (entity, material, distant) in [(draw.near, &palette.near, false), (draw.far, &palette.distant, true)] {
+            if !visible_node(world, entity) || !world.get::<InheritedVisibility>(entity)?.get()
+                || world.get::<ChildOf>(entity).is_some()
+                || world.get::<Mesh3d>(entity).map(|h| &h.0) != Some(handle)
+                || world.get::<Aabb>(entity) != Some(&draw.bounds)
+                || world.get::<MeshMaterial3d<IceMaterial>>(entity).map(|m| &m.0) != Some(material)
+                || !materials.contains(material.id())
+                || world.get::<VisibilityRange>(entity) != Some(&palette.range(distant))
+                || !owns_ice_range(world, entity, world.get::<VisibilityRange>(entity)?)
+                || !matches_pose(world.get::<Transform>(entity)?.compute_affine())
+                || !matches_pose(world.get::<GlobalTransform>(entity)?.affine())
+            { return None; }
+        }
+        Some((geometry, coat.base, coat.paired, draw.far))
+    }
     /// Conjunct for wind, pollen and outgoing visual-only LOD admission.
     /// A vanished snow cap says nothing about ice on the original foliage.
     /// Missing, stale, unsupported or still retreating skins never certify it.

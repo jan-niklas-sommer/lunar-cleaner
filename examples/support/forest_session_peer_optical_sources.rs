@@ -8,12 +8,13 @@ use bevy::{animation::AnimationPlayer,asset::{AssetEvent,AssetId,LoadState,Recur
     diagnostic::FrameCount,gltf::GltfAssetLabel,mesh::VertexAttributeValues,
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use crate::{
-    global_decor_render::{building_paths,nature_path,DecorApproachStep,DecorBodyPose,DecorIdentity,DecorScene},
+    global_decor_render::{building_paths,nature_path,DecorApproachStep,DecorBodyPose,DecorIdentity,DecorScene,
+        ice_material::{IceMaterial,IcePalette,IceSettings}},
     global_decor_stream::{DecorAnchor,DecorId,DecorResident},
     global_extended_owner::ExtendedSessionOwner,
     global_object_frost::{active_geometry,DeformedObjectMesh,DeformedObjectRestMap,ObjectPresentationStamp,
-        ObjectSurface,VegetationFrostAttachment},
-    global_peer_open_ground::{OriginalNatureEnvelopeBuilder,VerifiedOriginalNatureEnvelopes,
+        ObjectSurface,VegetationFrostAttachment,IceFrostAttachment},
+    global_peer_open_ground::{ICE_SKIN_MAX_MODEL_M,OriginalNatureEnvelopeBuilder,VerifiedOriginalNatureEnvelopes,
         structures::{OriginalStructureEnvelopeBuilder,VerifiedOriginalStructureEnvelopes},
         patch::{OriginalWorldStructureBuilder,OriginalWorldStructureIndex}},
     global_session_controls::HdRemoteMotionFrontier,
@@ -72,6 +73,31 @@ struct SourceAuditRow{
     path:PathBuf,scene:AssetId<WorldAsset>,meshes:BTreeSet<AssetId<Mesh>>,
     materials:BTreeSet<AssetId<StandardMaterial>>,images:BTreeSet<AssetId<Image>>,
     image_paths:BTreeSet<PathBuf>,image_files:BTreeMap<PathBuf,FileStamp>,
+}
+/// The default real native renderer installs the new ice palette, not
+/// merely an optional screenshot effect. Require its actually loaded current
+/// terms and both installed material handles; no absent/unknown ice bypass.
+/// The cold exclusion bounds cover EVERY thickness accepted by the pinned
+/// settings recipe, not just the current Low/Medium/High appearance.
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct ActiveIceOpticalStamp{
+    settings:IceSettings,level:usize,near:AssetId<IceMaterial>,distant:AssetId<IceMaterial>,shader:AssetId<Shader>,
+}
+fn active_ice_stamp(world:&World)->Option<ActiveIceOpticalStamp>{
+    let p=world.get_resource::<IcePalette>()?;
+    p.settings.validate().ok()?;
+    if p.level>=3||p.near.id()==p.distant.id()||[p.settings.baum_m,p.settings.fels_m,p.settings.haus_m]
+        .into_iter().any(|m|!m.is_finite()||f64::from(m)>ICE_SKIN_MAX_MODEL_M){return None;}
+    let materials=world.get_resource::<Assets<IceMaterial>>()?;
+    let shaders=world.get_resource::<Assets<Shader>>()?;
+    let server=world.get_resource::<AssetServer>()?;
+    let shader_path=server.get_path(p.shader.id())?;
+    if !materials.contains(p.near.id())||!materials.contains(p.distant.id())||!shaders.contains(p.shader.id())
+        ||shader_path.source().as_str().is_some()||shader_path.label().is_some()
+        ||shader_path.path()!=Path::new("forest_preview/ice_shell.wesl")||!server.is_loaded_with_dependencies(p.shader.id()){
+        return None;
+    }
+    Some(ActiveIceOpticalStamp{settings:p.settings,level:p.level,near:p.near.id(),distant:p.distant.id(),shader:p.shader.id()})
 }
 fn source_path<A:bevy::asset::Asset>(server:&AssetServer,id:AssetId<A>,expected:&Path,
     label:impl FnOnce(&str)->bool)->bool{
@@ -526,7 +552,7 @@ fn exact_approach(world:&World,e:Entity,id:DecorId,root:Entity,view:&WorldView,
 /// Derivative vegetation/frost meshes must carry the real existing
 /// ownership and current frame witness; unknown visible solids deny.
 fn live_contact_sources(world:&World,view:&WorldView,frame:LocalFrame,
-    state:&NativePeerOpticalSources)->Result<usize,String>{
+    state:&NativePeerOpticalSources,marks:ObjectPresentationStamp,ice:ActiveIceOpticalStamp)->Result<usize,String>{
     let bridge=world.get_resource::<GlobalDecorBridge>().ok_or("actual original decor bridge absent")?;
     let decor=bridge.decor();
     let base=base_root(world).ok_or("actual unique visible original Base source absent")?;
@@ -559,6 +585,9 @@ fn live_contact_sources(world:&World,view:&WorldView,frame:LocalFrame,
     // Cache the real stable root/source topology per actual scene; do not
     // repeat a canonical placement/AssetServer proof for every primitive.
     let mut scene_paths:BTreeMap<Entity,(DecorId,PathBuf)>=BTreeMap::new();
+    let mut ice_passes=BTreeSet::new();
+    let visuals=world.get_resource::<NativeObjectVisuals>().ok_or("actual ice coating owner missing")?;
+    if active_ice_stamp(world)!=Some(ice){return Err("actual ice source changed before native census".into());}
     for (e,tag,mesh,v,global) in tagged.iter(world){
         total+=1;if total>MAX_LIVE_TAGS{return Err("actual contact topology query budget exceeded".into());}
         if *tag==SceneContactTag::Ignore||v.is_some_and(|v|!v.get()){continue;}
@@ -567,6 +596,30 @@ fn live_contact_sources(world:&World,view:&WorldView,frame:LocalFrame,
         }
         if matches!(*tag,SceneContactTag::SnowSurface(x)|SceneContactTag::ShaderVertexAlpha(x) if x!=e.to_bits()){
             return Err("actual visible optical contact token differs".into());
+        }
+        // This is the actual new original-derived skin, with its own
+        // ExtendedMaterial near/far passes in root coordinates. Do not treat
+        // it as an ordinary static StandardMaterial primitive and do not
+        // ignore it because its own near pass is translucent.
+        if world.get::<IceFrostAttachment>(e).is_some(){
+            let (g,main,paired,far)=visuals.buildings.optical_ice_read(world,e,frame,marks)
+                .ok_or("actual ice attachment no longer belongs to the confirmed current coating")?;
+            let row=residents.get(&g.id).ok_or("actual ice original canonical resident missing")?;
+            let presence=decor.presence(g.id).ok_or("actual ice original source presence absent")?;
+            if presence.root!=g.root||presence.visible!=Some(g.lod)||presence.active_main!=Some(main)
+                ||presence.active_frost!=paired||!expected_root_pose(view,row).is_some_and(|p|original_pose(world,g.root,p,frame))
+                ||!matches!((g.id,g.surface,paired),
+                    (DecorId::Vegetation(_),ObjectSurface::VegetationSnow,None)|(DecorId::Building(_),ObjectSurface::BuildingShell,Some(_)))
+                ||!ice_passes.insert(e)||!ice_passes.insert(far){
+                return Err("foreign current ice source/pose/pass identity".into());
+            }
+            for (scene,frost) in std::iter::once((main,false)).chain(paired.map(|f|(f,true))){
+                let desc=*world.get::<DecorScene>(scene).ok_or("actual ice original source marker absent")?;
+                if desc.id!=g.id||desc.lod!=g.lod||desc.frost!=frost{return Err("actual ice original pair differs".into());}
+                let path=original_expected_path(view,row,desc).ok_or("actual ice original source path missing")?;
+                if !scene_original_path(world,scene,desc,&path,&state.audit){return Err("actual ice original source no longer current".into());}
+            }
+            recognized+=1;continue;
         }
         let mat=world.get::<MeshMaterial3d<StandardMaterial>>(e).and_then(|h|materials.get(&h.0))
             .ok_or("actual visible optics material absent")?;
@@ -628,7 +681,17 @@ fn live_contact_sources(world:&World,view:&WorldView,frame:LocalFrame,
         }
         recognized+=1;
     }
-    if recognized==0{return Err("no actual current original contact geometry".into());}
+    // Every visible installed ice pass must belong to one of the privately
+    // confirmed pairs above. An arbitrary copied material/unregistered shell
+    // is not declared clear. No full vertex scan or second coating renderer.
+    if let Some(mut passes)=world.try_query::<(Entity,&MeshMaterial3d<IceMaterial>,Option<&InheritedVisibility>)>(){
+        let mut count=0usize;
+        for (e,_,v) in passes.iter(world){
+            count+=1;if count>MAX_LIVE_TAGS*2{return Err("actual ice pass inventory exceeds bound".into());}
+            if v.is_none_or(|v|v.get())&&!ice_passes.contains(&e){return Err("unknown visible actual ice pass".into());}
+        }
+    }
+    if recognized==0||active_ice_stamp(world)!=Some(ice){return Err("no actual current original contact geometry/ice terms".into());}
     Ok(recognized)
 }
 
@@ -643,7 +706,7 @@ pub(super) struct NativePeerOpticalSourceLease{
     selected:Selected,generation:Arc<()>,asset_events_epoch:u64,event_frontier:[usize;4],frame:u32,
     frontier:HdRemoteMotionFrontier,tree_read:native_owner_trees::AuthenticatedOwnerTreeRead,
     local_scene:global_decor_bridge::DecorBridgeView,marks:ObjectPresentationStamp,
-    time:WorldTimeSnapshot,source:u64,recognized_contact_sources:usize,
+    time:WorldTimeSnapshot,source:u64,recognized_contact_sources:usize,ice:ActiveIceOpticalStamp,
 }
 impl NativePeerOpticalSourceLease{
     pub(super) fn frontier(&self)->HdRemoteMotionFrontier{self.frontier}
@@ -671,7 +734,7 @@ impl NativePeerOpticalSourceLease{
             &&play.root==self.selected.root&&play.bridge.source_sequence()==Some(self.source)
             &&play.object_stamp==Some(self.marks)&&play.bridge.confirmed_world_time()==Some(self.time)
             &&play.controls.hd_remote_motion_frontier(&play.bridge)==Some(self.frontier)
-            &&decor.status().view==Some(self.local_scene)
+            &&decor.status().view==Some(self.local_scene)&&active_ice_stamp(world)==Some(self.ice)
             &&collision.authenticated_read(self.frontier.peer(),self.frontier.source())==Some(self.tree_read)
     }
 }
@@ -712,10 +775,11 @@ pub(super) fn current(world:&World)->Result<Option<NativePeerOpticalSourceLease>
         ||native_hd_network_activation::current_local_foot(world,play).is_none(){
         return Ok(None);
     }
-    let recognized=live_contact_sources(world,view,pilot.frame,state)?;
+    let Some(ice)=active_ice_stamp(world)else{return Ok(None);};
+    let recognized=live_contact_sources(world,view,pilot.frame,state,marks,ice)?;
     let Some(event_frontier)=state.event_frontier else{return Ok(None);};
     let lease=NativePeerOpticalSourceLease{selected,generation:state.generation.clone(),asset_events_epoch:state.asset_events_epoch,
-        event_frontier,frame,frontier,tree_read,local_scene:scene,marks,time,source,recognized_contact_sources:recognized};
+        event_frontier,frame,frontier,tree_read,local_scene:scene,marks,time,source,recognized_contact_sources:recognized,ice};
     Ok(lease.matches_before_dispatch(world,play).then_some(lease))
 }
 #[derive(Clone,Debug,PartialEq,Eq)]

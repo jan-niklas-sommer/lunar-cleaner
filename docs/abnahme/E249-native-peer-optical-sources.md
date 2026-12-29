@@ -106,6 +106,48 @@ Generation, aktuellen Rolle, tatsächlichen World-/Peer-/Marks-/
 WorldTime- oder Eventfrontier. Die Lease ist **kein** post-Physics
 Kamerabeleg oder Sicht-/Pulsbeweis.
 
+## Tatsächlich integrierte Eishaut (Main 8befbd0f)
+
+Die neue Eishaut ist im nativen Renderbetrieb **standardmäßig aktiv**:
+`MaterialReview` installiert die gemeinsame `IcePalette` im RenderApp,
+`native_object_scene` → `GlobalBuildingFrostDeform::sync` erzeugt die
+originalgebundene Hülle. `FOREST_ICE_*` sind separate Review-/Benchmarkpfade,
+kein allgemeiner Ein-Schalter. Die bisherige statische Kappen-/Zapfengrenze
+reicht dafür nicht; die bisherigen festgeschriebenen Bewegungsquellen hätten
+zu Recht die neue Geometrie verweigert.
+
+Die revidierte, zusätzliche optische Rezeptidentität v2 bindet die real
+geänderten `global_building_frost_deform`-/`global_decor_render`-Quellen
+und die tatsächlichen Eishaut-, Kontakt-, Exterior-, Material- und
+Settings-Kernel. Alle anderen zuvor gebundenen Quellhashes sind unverändert.
+Die neue Geometrie entsteht aus originalen Root-Space-Dreiecken;
+Weld/konvexer Kantenbeschnitt, Rücklauf an der Kante, Midpoint-Unterteilung,
+Normallift und markenbestätigte 0..1-Retraktion bleiben in der vollständigen
+Originalhülle zuzüglich der tatsächlich validierten Obergrenze von 0,1 m
+unskalierter Hautdicke. Das tatsächliche Profil liegt bei 0,034/0,055/0,038 m
+(Baum/Fels/Haus); die obere Schranke gilt unabhängig von momentanen Marken.
+Natur verwendet denselben echten Root-Maßstab, Häuser den unveränderten
+starren Meterchart; die Normal-Base erhält keine zusätzliche Eishaut.
+Die alten Dach-/Deposit-/Eiszapfen-Deformationsgrenzen bleiben erhalten
+(identischer validierter kleinräumiger Y-Datum für neue Deposit-Stücke).
+Keine räumliche Freigabe wird aus Materialtransparenz oder entferntem
+Schnee abgeleitet.
+
+`optical_ice_read` liest ausschließlich den bereits vorhandenen privaten
+Coating-Owner: echte aktuelle ID/Original-Hauptszene/gepaarte Frostszene,
+echte bestätigte Markengeneration/Frame, exakt ausgegebene Meshhandles und
+bereits berechnete Bounds, Kontakt-Token nur am Near-Pass, zweiter reiner
+Render-Pass mit demselben Mesh/Root-Pose, beide gültigen tatsächlichen
+Material-/Range-Leases sowie aktuelle Deformationsmarker. Der native
+Quellen-Read prüft diese Paare zusätzlich gegen die eigene kanonische
+Originalplatzierung und die vollständig erfassten Originalquellen. Fremde
+sichtbare IceMaterial-Meshes, fehlende Palette/Shader/Quelle, geänderte
+Qualitäts-/Material-/Thickness-Terme zwischen Lease und Dispatch oder
+fehlende tatsächliche Kooperation von Herkunft und Marken geben keine
+optische Freigabe. Kein neuer Vertexscan pro Strahl, keine zweiten
+Eisschalen, keine neuen Balancewerte und keine Freigabe der entfernten
+Objekt-/Konfigurations-/Shop-Route.
+
 ## Verbleibende echte Freigabe
 
 Der tatsächliche zukünftige Remote-Optik-Pfad muss die explizite
