@@ -1995,19 +1995,6 @@
       "updated": "2026-12-29T19:56:36+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-COMBINED-INDUSTRY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_hd_combined_industry.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "docs/abnahme/E249-hd-combined-industry.md"
-      ],
-      "note": "Exact necessary V17 actual same paid static industry original roots and real Frost/site/support, Host existing owner and Guest exact read-only challenge; no fake dynamic grant or second renderer",
-      "updated": "2026-12-29T19:57:02+00:00"
-    },
-    {
       "task": "E271-ACTUAL-GAS-GENERATOR-CANDIDATE",
       "slot": 5,
       "state": "working",
@@ -2027,10 +2014,22 @@
       "scopes": [
         "examples/support/forest_session_hd_combined_activation.rs",
         "examples/support/forest_session_hd_network_activation.rs",
+        "examples/support/forest_session_hd_combined_station.rs",
         "docs/abnahme/E249-hd-combined-native-activation.md"
       ],
-      "note": "Exact necessary actual native same-world V17 activation and ongoing real station/industry/Fleet/source/role witness, reuse existing actual warm/body/Host spawn, no second renderer or fake dynamic grant",
-      "updated": "2026-12-29T20:02:09+00:00"
+      "note": "Exact necessary actual native same-world V17 activation and ongoing real station/industry/Fleet/source/role witness including live paid station read, no second renderer or fake dynamic grant",
+      "updated": "2026-12-29T20:02:32+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-COMBINED-INDUSTRY-LIVE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_industry.rs",
+        "docs/abnahme/E249-hd-combined-industry.md"
+      ],
+      "note": "Exact ongoing actual current Host static original industry physical read outside pending challenge; same existing owner and actual paid rows, no separate authority or dynamic grant",
+      "updated": "2026-12-29T20:02:33+00:00"
     }
   ],
   "acks": [
@@ -2095,5 +2094,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:02:10+00:00"
+  "reported_at": "2026-12-29T20:02:33+00:00"
 }
