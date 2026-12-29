@@ -1835,23 +1835,6 @@
       "updated": "2026-12-29T15:22:33+00:00"
     },
     {
-      "task": "E245-CANONICAL-RESIDENT-FROST",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_frost_render.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_industry_runtime.rs",
-        "src/forest_planet/fleet/houses_test.rs",
-        "src/forest_planet/fleet/trees_test.rs",
-        "docs/abnahme/E245-compact-resident.md"
-      ],
-      "note": "Actual resident-only canonical frost; two historical fixture literals updated only for removed field, no behavior",
-      "updated": "2026-12-29T15:23:02+00:00"
-    },
-    {
       "task": "E268-STATION-AUTHORITY",
       "slot": 2,
       "state": "working",
@@ -1890,6 +1873,18 @@
       ],
       "note": "One actual existing area accumulator with optional compact compensation, detached typed exact frontier and visibility-only wallet metadata validator; legacy unchanged",
       "updated": "2026-12-29T15:26:37+00:00"
+    },
+    {
+      "task": "E268-NORMAL-MAP-HUD-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_interface.rs",
+        "docs/abnahme/E268-normal-map-hud.md"
+      ],
+      "note": "Exact selected actual immutable Homebase readback marker and radio, one map and old behavior unchanged",
+      "updated": "2026-12-29T15:26:55+00:00"
     }
   ],
   "acks": [
@@ -1951,5 +1946,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:26:38+00:00"
+  "reported_at": "2026-12-29T15:26:55+00:00"
 }
