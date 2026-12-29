@@ -1111,6 +1111,52 @@ pub struct HostAction {
     pub denial: Option<HeatDenial>,
     /// A transport failure never rolls back an already authoritative receipt.
     pub send_failure: Option<String>,
+    remote_accepted_breath: Option<RemoteAcceptedBreath>,
+}
+/// Local, read-only presentation evidence from a negotiated guest Hauch.
+/// This is the actual admitted Host action and final contact, not a new
+/// wire field, thaw capability, held state, or payment receipt.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RemoteAcceptedBreath {
+    pub binding: SessionBinding,
+    pub command_sequence: u64,
+    pub source_sequence: u64,
+    /// V8 uses the fixed Hauch; V9/V10 also bind its exact equipped generation.
+    pub equipment: Option<GuestEquipment>,
+    pub ray: ActionRay,
+    pub contact: ActionContact,
+}
+impl HostAction {
+    /// This observed event is not durable state. The renderer must still
+    /// match the current authenticated peer, pose, source and scene before use.
+    pub(crate) fn remote_accepted_breath(&self) -> Option<RemoteAcceptedBreath> {
+        self.remote_accepted_breath
+    }
+
+    fn remember_remote_accepted_breath(&mut self, binding:SessionBinding,
+        equipment:Option<GuestEquipment>, ray:ActionRay, contact:ActionContact) {
+        if self.denial.is_some() || self.send_failure.is_some() || self.accepted_configured
+            || self.initiating_peer!=GUEST_PEER || self.tool_index!=Some(0) || binding.peer!=GUEST_PEER
+            || equipment.is_some_and(|e|e.index!=0 || e.generation==0) {return;}
+        let Some(delta)=self.delta.as_deref() else{return;};
+        if delta.world!=binding.world || delta.accepted.peer!=binding.peer
+            || delta.accepted.session!=binding.session {return;}
+        let matches_receipt=match contact {
+            ActionContact::Ground{changed,..}=>!self.accepted_object && changed==(self.credited_m2>0.),
+            ActionContact::Object{changed,..}=>self.accepted_object && changed==self.object_changed
+                && self.credited_m2==0. && self.credited_euros==0.,
+            ActionContact::NoContact(_)=>!self.accepted_object && self.credited_m2==0. && self.credited_euros==0.
+                && delta.frost.newly_thawed_m2==0. && delta.frost.changed_tiles.is_empty(),
+        };
+        let command_sequence=delta.accepted.sequence;
+        let source_sequence=delta.sequence;
+        // Hauch keeps its narrower existing V8 structural ray/contact limit,
+        // even when negotiated within the larger V9/V10 catalogue.
+        if !matches_receipt || (GuestActionDecision{command_sequence,source_sequence,
+            outcome:ActionOutcome::Accepted{ray,contact}}).validate().is_err(){return;}
+        self.remote_accepted_breath=Some(RemoteAcceptedBreath{binding,command_sequence,
+            source_sequence,equipment,ray,contact});
+    }
 }
 #[derive(Debug)]
 pub enum HostEvent {
@@ -1808,6 +1854,7 @@ impl PreviewCoopHost {
             object_changed: false,
             denial: grant.denial,
             send_failure,
+            remote_accepted_breath: None,
         })
     }
     pub fn submit_local(
@@ -2056,6 +2103,7 @@ impl PreviewCoopHost {
                 object_changed: false,
                 denial: grant.denial,
                 send_failure: None,
+                remote_accepted_breath: None,
             });
         }
         let sequence = self
@@ -2432,8 +2480,18 @@ impl PreviewCoopHost {
                             };Some(EquipmentActionOutcome::Accepted{ray:r.ray,contact})
                         })};
                     if let(Some(outcome),Some(delta),Some((current_id,current_binding)))=(outcome,action.delta.as_deref(),self.active){
-                        if (current_id,current_binding)==(id,binding){self.try_equipment_decision(id,binding,EquipmentActionDecision{
-                            command_sequence:delta.accepted.sequence,source_sequence:delta.sequence,equipped,outcome});}
+                        if (current_id,current_binding)==(id,binding){
+                            let decision=EquipmentActionDecision{command_sequence:delta.accepted.sequence,
+                                source_sequence:delta.sequence,equipped,outcome};
+                            // Same real committed outcome, independent of capacity
+                            // of the optional presentation reply lane.
+                            if let EquipmentActionOutcome::Accepted{ray,contact}=outcome{
+                                if economy.tools().first().is_some_and(|t|t.id=="atem"){
+                                    action.remember_remote_accepted_breath(binding,Some(equipped),ray,contact);
+                                }
+                            }
+                            self.try_equipment_decision(id,binding,decision);
+                        }
                     }
                 }
                 Ok(Some(HostEvent::Heat(action)))
@@ -2498,7 +2556,14 @@ impl PreviewCoopHost {
                     };
                     if let(Some(outcome),Some(delta),Some((current_id,current_binding)))=(outcome,action.delta.as_deref(),self.active){
                         if current_id==id&&current_binding==binding{
-                            self.try_action_decision(id,binding,GuestActionDecision{command_sequence:delta.accepted.sequence,source_sequence:delta.sequence,outcome});
+                            let decision=GuestActionDecision{command_sequence:delta.accepted.sequence,
+                                source_sequence:delta.sequence,outcome};
+                            if let ActionOutcome::Accepted{ray,contact}=outcome{
+                                if economy.tools().first().is_some_and(|t|t.id=="atem"){
+                                    action.remember_remote_accepted_breath(binding,None,ray,contact);
+                                }
+                            }
+                            self.try_action_decision(id,binding,decision);
                         }
                     }
                 }
