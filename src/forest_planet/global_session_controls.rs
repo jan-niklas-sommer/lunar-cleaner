@@ -256,6 +256,19 @@ impl GlobalSessionControls {
             Ok(())
         }
     }
+    /// Immutable local Guest idle presentation policy, never a Guest wallet,
+    /// selected paid tool, pulse permission or accepted activation witness.
+    /// The actual current binding and fresh host-confirmed foot pose must exist.
+    /// E280/V7 open gate: actual Guest activation needs a binding-scoped,
+    /// monotone Host decision for this actor/tool (and separate confirmed
+    /// contact/receipt proof). Cumulative ingress ACK is not that decision.
+    pub(crate) fn guest_idle_tool(&self,bridge:&GlobalSessionBridge)->Option<&ForestTool>{
+        if self.matches(bridge).is_err()||self.role!=SessionRole::Guest||self.fault.is_some()||bridge.fault().is_some()
+            ||self.guest_phase!=SessionPhase::GuestReady||!(0.0..=MAX_CONFIRMED_POSE_AGE_S).contains(&self.pose_age_s)
+            ||bridge.guest_session().is_none()||bridge.surface().is_none()||bridge.confirmed_guest_body_pose().is_none(){return None;}
+        let t=&self.guest_display_tool;
+        (t.id=="atem"&&t.supported&&matches!(&t.effect,crate::preview_economy::ForestHeatEffect::Direct)).then_some(t)
+    }
     /// Private capability, not a Display/Debug/HUD string. Caller may explicitly
     /// copy to a secure join form; never append token_hex to logs or screenshots.
     pub fn private_join_ticket(&self, bridge: &GlobalSessionBridge) -> Result<JoinTicket, String> {

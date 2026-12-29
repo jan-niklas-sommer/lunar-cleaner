@@ -5,7 +5,7 @@
 mod runtime;
 use crate::{
     global_heat::{GroundContact, standing_ground_reach},
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy,ForestHeatEffect,ForestTool},
     preview_streaming_mesh::LocalFrame,
 };
 use bevy::{math::DVec3, prelude::*};
@@ -216,8 +216,10 @@ fn actual_surface(
 /// Pure mapping. Invalid/missing contact never invents an actionable hit;
 /// the shared runtime receives Blocked with no surface and cancels effects.
 pub fn prepare_tool_view(economy: &ForestEconomy, input: ToolFrameInput) -> Option<ToolSubmission> {
-    let tool = economy.selected();
-    let id = *runtime::IDS.get(economy.selected_index())?;
+    prepare_tool_view_for(economy.selected(),economy.selected_index(),input)
+}
+fn prepare_tool_view_for(tool:&ForestTool,index:usize,input:ToolFrameInput)->Option<ToolSubmission>{
+    let id = *runtime::IDS.get(index)?;
     if tool.id != id
         || !input.eye_height_m.is_finite()
         || input.eye_height_m < 0.
@@ -320,8 +322,11 @@ pub fn submit_tool_view(
     economy: &ForestEconomy,
     input: ToolFrameInput,
 ) -> bool {
+    submit_tool_view_for(tracking,view,economy.selected(),economy.selected_index(),input)
+}
+fn submit_tool_view_for(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,index:usize,input:ToolFrameInput)->bool{
     tracking.submitted = Some(input.frame);
-    let Some(s) = prepare_tool_view(economy, input) else {
+    let Some(s) = prepare_tool_view_for(tool,index,input) else {
         *view = ToolView::default();
         tracking.reset = true;
         return false;
@@ -332,6 +337,21 @@ pub fn submit_tool_view(
     true
 }
 
+// Authenticated Guest has only this immutable initial policy tool. An ACK
+// can also cover a denied request; it never authorizes an activation, hit,
+// sound or paid impact. Reuse precisely the original idle mount only.
+fn guest_idle_input(tool:&ForestTool,mut input:ToolFrameInput)->Option<ToolFrameInput>{
+    if tool.id!="atem"||!tool.supported||!matches!(&tool.effect,ForestHeatEffect::Direct){return None;}
+    input.held=false;input.trigger=false;input.fresh_pulse=false;input.contact=ToolContact::Unavailable;
+    Some(input)
+}
+pub(crate) fn prepare_guest_idle_view(tool:&ForestTool,input:ToolFrameInput)->Option<ToolSubmission>{
+    prepare_tool_view_for(tool,0,guest_idle_input(tool,input)?)
+}
+pub(crate) fn submit_guest_idle_view(tracking:&mut GlobalToolFrame,view:&mut ToolView,tool:&ForestTool,input:ToolFrameInput)->bool{
+    let Some(input)=guest_idle_input(tool,input)else{*view=ToolView::default();tracking.reset=true;return false;};
+    submit_tool_view_for(tracking,view,tool,0,input)
+}
 #[cfg(test)]
 mod adapter_tests {
     use super::*;
