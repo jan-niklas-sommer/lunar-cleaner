@@ -1867,32 +1867,6 @@
       "updated": "2026-12-29T16:23:54+00:00"
     },
     {
-      "task": "E267-CANONICAL-SEATED-SOLO",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "docs/abnahme/E267-seated-solo.md"
-      ],
-      "note": "98c6fd53 actual seat quarantine/time bridge, combined test pending",
-      "updated": "2026-12-29T16:23:50+00:00"
-    },
-    {
-      "task": "E263-HOST-BREATH-V11-WIRE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_remote_breath_wire.rs",
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "docs/abnahme/E263-remote-host-breath.md"
-      ],
-      "note": "80505a93 explicit V11 optional observation source; central adapter/native pending",
-      "updated": "2026-12-29T16:23:55+00:00"
-    },
-    {
       "task": "E249-COMPACT-STORY-WIRE",
       "slot": null,
       "state": "ready",
@@ -1946,6 +1920,18 @@
       ],
       "note": "Only install existing native reflection plugin once in actual active visual path",
       "updated": "2026-12-29T16:24:09+00:00"
+    },
+    {
+      "task": "E263-HOST-BREATH-V11-ROUTE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E263-remote-host-breath.md"
+      ],
+      "note": "Actual accepted Host route read and negotiated bound V11 Guest event filter; no central effects activation",
+      "updated": "2026-12-29T16:25:15+00:00"
     }
   ],
   "acks": [
@@ -2007,5 +1993,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:24:10+00:00"
+  "reported_at": "2026-12-29T16:25:15+00:00"
 }
