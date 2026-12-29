@@ -1833,15 +1833,34 @@ impl GlobalSessionBridge {
         };
         // The configured notices leave only after the actual Host frame,
         // canonical story/paid receipt and object mark publication succeeded.
+        let mut guest_events=Vec::new();
         if self.role()==SessionRole::Host{
-            let notices=self.host_configured.guest_lifecycles(&events);
-            if active&&self.fault.is_none(){if let SessionAuthority::Host{host,..}=&mut self.authority{
-                for (binding,event) in notices{let _=host.publish_guest_configured_lifecycle(binding,event);}
+            let mut notices=self.host_configured.guest_lifecycles(&events);
+            if active&&self.fault.is_none(){if let SessionAuthority::Host{host,marks,..}=&mut self.authority{
+                // Preserve the existing optional V10 delivery exactly. A
+                // congested optical reply does not erase the local Host's
+                // actual observation or cause a second lifecycle to be minted.
+                for &(binding,event) in &notices{let _=host.publish_guest_configured_lifecycle(binding,event);}
                 let _=host.publish_guest_configured_clock();
+                // Only current authenticated selection and actual accepted
+                // source/mark frontier; no stale mount after shop or rejoin.
+                // The queue's existing visual capacity also bounds this read.
+                let source=host.sequence();let revision=marks.revision();let world=self.extended_authority;
+                notices.retain(|(binding,event)|{
+                    Some(binding.world)==world&&binding.peer==crate::preview_coop::GUEST_PEER
+                        &&host.guest_configured_equipment(*binding)==Some(event.launch.equipped)
+                        &&event.launch.source_sequence<=source&&owner_now_s.is_some_and(|now|event.owner_now_s<=now)
+                        &&match event.phase{
+                            ConfiguredLifecyclePhase::Ground{source_sequence,..}=>source_sequence<=source,
+                            ConfiguredLifecyclePhase::Object{source_sequence,object_revision,..}=>source_sequence<=source&&object_revision==revision,
+                            _=>true,
+                        }
+                });
+                guest_events=notices;
             }}
         }
         if active {
-            ConfiguredVisualBatch{world:self.extended_authority,owner_now_s,reset,events}
+            ConfiguredVisualBatch{world:self.extended_authority,owner_now_s,reset,events,guest_events}
         } else {ConfiguredVisualBatch::default()}
     }
     pub fn role(&self) -> SessionRole {

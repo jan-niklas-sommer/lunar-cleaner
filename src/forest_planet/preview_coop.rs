@@ -1149,6 +1149,7 @@ pub struct HostAction {
     /// A transport failure never rolls back an already authoritative receipt.
     pub send_failure: Option<String>,
     remote_accepted_breath: Option<RemoteAcceptedBreath>,
+    remote_accepted_direct: Option<RemoteAcceptedDirect>,
 }
 /// Local, read-only presentation evidence from a negotiated guest Hauch.
 /// This is the actual admitted Host action and final contact, not a new
@@ -1163,7 +1164,37 @@ pub(crate) struct RemoteAcceptedBreath {
     pub ray: ActionRay,
     pub contact: ActionContact,
 }
+/// Local Host observation of the exact admitted V9/V10 Guest direct
+/// action. Reuse its existing typed result; this is never another wire
+/// frame, gameplay command, inferred hit, pose or payment. The V8/V11
+/// Hauch path remains separate, and index zero must use only that existing
+/// renderer when both observations are present.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct RemoteAcceptedDirect{
+    pub binding:SessionBinding,
+    pub decision:EquipmentActionDecision,
+}
 impl HostAction {
+    pub(crate) fn remote_accepted_direct(&self)->Option<RemoteAcceptedDirect>{self.remote_accepted_direct}
+    fn remember_remote_accepted_direct(&mut self,binding:SessionBinding,mode:EquipmentWireMode,decision:EquipmentActionDecision){
+        let EquipmentActionOutcome::Accepted{contact,..}=decision.outcome else{return;};
+        let index=usize::from(decision.equipped.index);
+        if self.remote_accepted_direct.is_some()||self.denial.is_some()||self.send_failure.is_some()||self.accepted_configured
+            ||self.initiating_peer!=GUEST_PEER||binding.peer!=GUEST_PEER||index>=DIRECT_COUNT||self.tool_index!=Some(index)
+            ||decision.validate_for(mode).is_err(){return;}
+        let Some(delta)=self.delta.as_deref()else{return;};
+        if delta.world!=binding.world||delta.accepted.peer!=binding.peer||delta.accepted.session!=binding.session
+            ||delta.accepted.sequence!=decision.command_sequence||delta.sequence!=decision.source_sequence{return;}
+        let no_ground=self.credited_m2==0.&&self.credited_euros==0.&&delta.frost.newly_thawed_m2==0.
+            &&delta.frost.changed_tiles.is_empty();
+        let matches_receipt=match contact{
+            ActionContact::Ground{changed,..}=>!self.accepted_object&&changed==(self.credited_m2>0.)
+                &&changed==(delta.frost.newly_thawed_m2>0.),
+            ActionContact::Object{changed,..}=>self.accepted_object&&changed==self.object_changed&&no_ground,
+            ActionContact::NoContact(_)=>!self.accepted_object&&no_ground,
+        };
+        if matches_receipt{self.remote_accepted_direct=Some(RemoteAcceptedDirect{binding,decision});}
+    }
     /// This observed event is not durable state. The renderer must still
     /// match the current authenticated peer, pose, source and scene before use.
     pub(crate) fn remote_accepted_breath(&self) -> Option<RemoteAcceptedBreath> {
@@ -1984,6 +2015,7 @@ impl PreviewCoopHost {
             denial: grant.denial,
             send_failure,
             remote_accepted_breath: None,
+            remote_accepted_direct: None,
         })
     }
     pub fn submit_local(
@@ -2241,6 +2273,7 @@ impl PreviewCoopHost {
                 denial: grant.denial,
                 send_failure: None,
                 remote_accepted_breath: None,
+                remote_accepted_direct: None,
             });
         }
         let sequence = self
@@ -2696,7 +2729,12 @@ impl PreviewCoopHost {
                             let decision=EquipmentActionDecision{command_sequence:delta.accepted.sequence,
                                 source_sequence:delta.sequence,equipped,outcome};
                             // Same real committed outcome, independent of capacity
-                            // of the optional presentation reply lane.
+                            // of the optional presentation reply lane. Bind the
+                            // exact actual stable configured catalogue row too.
+                            if economy.tools().get(index).is_some_and(|tool|tool.supported
+                                &&EQUIPMENT_IDS.get(index).is_some_and(|id|tool.id==*id)){
+                                action.remember_remote_accepted_direct(binding,mode,decision);
+                            }
                             if let EquipmentActionOutcome::Accepted{ray,contact}=outcome{
                                 if economy.tools().first().is_some_and(|t|t.id=="atem"){
                                     action.remember_remote_accepted_breath(binding,Some(equipped),ray,contact);
@@ -3812,6 +3850,49 @@ impl PreviewCoopGuest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_direct_observation_requires_same_actual_accepted_tuple(){
+        use super::*;
+        let world=WorldIdentity{epoch:1,profile:7};
+        let binding=SessionBinding::new(world,GUEST_PEER,19).unwrap();
+        let action_for=|index:usize|HostAction{
+            delta:Some(Arc::new(ReplicaDelta{version:crate::replica::REPLICA_VERSION,world,sequence:9,
+                accepted:CommandId{peer:GUEST_PEER,session:19,sequence:3},authoritative_area_m2:0.,
+                frost:crate::thaw::ThawDelta{version:crate::thaw::FINE_FROST_VERSION,radius_m:2000.,
+                    face_resolution:crate::thaw::FINE_FACE_RESOLUTION,newly_thawed_m2:0.,changed_cells:0,changed_tiles:Vec::new()}})),
+            credited_m2:0.,paid_after_m2:0.,credited_euros:0.,initiating_peer:GUEST_PEER,tool_index:Some(index),
+            accepted_object:false,accepted_configured:false,object_changed:false,denial:None,send_failure:None,
+            remote_accepted_breath:None,remote_accepted_direct:None,
+        };
+        let decision_for=|index:u8|EquipmentActionDecision{command_sequence:3,source_sequence:9,
+            equipped:GuestEquipment{index,generation:2},outcome:EquipmentActionOutcome::Accepted{
+                ray:ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]},
+                contact:ActionContact::NoContact(transport::DirectNoContact::Miss)}};
+        // Presentation validator fixture only, no real command or payment.
+        for mode in [EquipmentWireMode::DirectV9,EquipmentWireMode::ConfiguredV10]{
+            for i in 0..DIRECT_COUNT{
+                let mut a=action_for(i);let d=decision_for(i as u8);
+                a.remember_remote_accepted_direct(binding,mode,d);
+                let r=a.remote_accepted_direct().unwrap();assert_eq!((r.binding,r.decision),(binding,d));
+                let mut wrong=action_for(i);let mut stale=d;stale.source_sequence+=1;
+                wrong.remember_remote_accepted_direct(binding,mode,stale);
+                assert!(wrong.remote_accepted_direct().is_none());
+                let mut failed=action_for(i);failed.send_failure=Some("fixture".into());
+                failed.remember_remote_accepted_direct(binding,mode,d);assert!(failed.remote_accepted_direct().is_none());
+                let mut denied=action_for(i);denied.denial=Some(HeatDenial::NoTrustedContact);
+                denied.remember_remote_accepted_direct(binding,mode,d);assert!(denied.remote_accepted_direct().is_none());
+                let mut other=action_for(i);
+                other.remember_remote_accepted_direct(SessionBinding::new(world,GUEST_PEER,20).unwrap(),mode,d);
+                assert!(other.remote_accepted_direct().is_none());
+            }
+        }
+        let mut high=action_for(DIRECT_COUNT);
+        high.remember_remote_accepted_direct(binding,EquipmentWireMode::ConfiguredV10,decision_for(DIRECT_COUNT as u8));
+        assert!(high.remote_accepted_direct().is_none());
+        let mut paid=action_for(1);paid.credited_m2=0.01;
+        paid.remember_remote_accepted_direct(binding,EquipmentWireMode::DirectV9,decision_for(1));
+        assert!(paid.remote_accepted_direct().is_none());
+    }
     #[test]
     fn story_slot_is_independent_and_bounded(){
         let(link,worker)=super::link_pair();

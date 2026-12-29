@@ -597,6 +597,10 @@ impl ConfiguredVisualEvent {
 pub struct ConfiguredVisualBatch {
     pub world:Option<WorldIdentity>,pub owner_now_s:Option<f64>,pub reset:bool,
     pub events:Vec<ConfiguredVisualEvent>,
+    /// Existing accepted Guest lifecycles, observed locally by the actual
+    /// Host. Exactly the same typed metadata used for the optional V10
+    /// reply, not a received/replayed packet or a second queue/clock.
+    pub(crate) guest_events:Vec<(SessionBinding,ConfiguredLifecycle)>,
 }
 
 pub enum HostConfiguredCompletion {
