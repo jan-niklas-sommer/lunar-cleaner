@@ -49,6 +49,9 @@ pub(super) fn current(
     if !deep {
         return true;
     }
+    if !row.rig.outlets_current(world) {
+        return false;
+    }
 
     // The building walker requires every descendant to be a solid blocker.
     // Instead, account for every bound primitive exactly once with its own

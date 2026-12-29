@@ -178,7 +178,18 @@ impl Plume {
         }
     }
 
-    pub(super) fn update(&self, world: &mut World, heat: f32, time_s: f32, distance_m: f32) {
+    pub(super) fn connected(&self, world: &World, outlet: Entity) -> bool {
+        world.get::<ChildOf>(self.root).map(ChildOf::parent) == Some(outlet)
+            && world.get::<ChildOf>(self.glow).map(ChildOf::parent) == Some(self.root)
+    }
+
+    pub(super) fn update(
+        &self,
+        world: &mut World,
+        heat: f32,
+        time_s: f32,
+        distance_m: f32,
+    ) -> Result<(), String> {
         let active = heat.is_finite()
             && heat > 0.
             && distance_m.is_finite()
@@ -189,19 +200,26 @@ impl Plume {
         } else {
             Visibility::Hidden
         };
-        if world.get::<Visibility>(self.root) != Some(&visibility) {
-            world.entity_mut(self.root).insert(visibility);
-        }
+        world
+            .get_mut::<Visibility>(self.root)
+            .ok_or("Arbeitsroboter: Heizstrahl verloren")?
+            .set_if_neq(visibility);
         if !active {
-            return;
+            return Ok(());
         }
         // Only the two shells ripple. Their centre line is always local -Z.
         let pulse = 0.97 + 0.03 * (time_s * 17.).sin();
         let r = self.lip_radius * heat.min(1.).sqrt() * pulse;
         let t = Transform::from_scale(Vec3::new(r, r, distance_m))
             .with_rotation(Quat::from_rotation_z(time_s * 1.65));
-        world.get_mut::<Transform>(self.root).unwrap().set_if_neq(t);
-        world.get_mut::<Transform>(self.glow).unwrap().rotation =
-            Quat::from_rotation_z(-time_s * 2.5);
+        world
+            .get_mut::<Transform>(self.root)
+            .ok_or("Arbeitsroboter: Strahlachse verloren")?
+            .set_if_neq(t);
+        world
+            .get_mut::<Transform>(self.glow)
+            .ok_or("Arbeitsroboter: Lichtsaum verloren")?
+            .rotation = Quat::from_rotation_z(-time_s * 2.5);
+        Ok(())
     }
 }

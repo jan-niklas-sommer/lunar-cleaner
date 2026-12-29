@@ -120,6 +120,64 @@ fn native_app(root: &Path) -> App {
     app
 }
 
+// Both the regular test and the optional GPU run use exactly this purchase
+// fixture. The two callbacks stand in for admission and permitted movement.
+// A real hit, the budgeted disc and the single-use work intent come from the game.
+fn supplied_step(
+    world: &World,
+    owner: &mut GlobalAutomation,
+    frost: &mut FrostSurface,
+    id: RobotId,
+    shape: Shape,
+    tick: u64,
+    stop: Option<f64>,
+) -> Option<ThawDelta> {
+    let seconds = world.resource::<Time>().delta_secs_f64();
+    let view = world.resource::<WorldView>();
+    let permits = [WorkPermit { robot: id, seconds }];
+    let mut offers = owner
+        .advance_with_contact(
+            tick,
+            seconds,
+            frost,
+            &permits,
+            1.,
+            |_, _, _, dir, _| earth(view, dir),
+            |_, _, from, reached, f| {
+                let up = reached.normalize();
+                let heading = tangent(-from.normalize(), up);
+                let snow = SNOW_M * f64::from(f.frost_at(up)?) / 255.;
+                let pose = headed_frame(reached + up * snow, heading)?;
+                let origin = pose.local_to_body(shape.effect.as_dvec3());
+                let hit = global_heat::first_ground_contact(
+                    &view.terrain,
+                    f,
+                    SNOW_M,
+                    origin,
+                    -origin.normalize(),
+                    shape.height + SNOW_M,
+                    stop,
+                )?;
+                Some(hit.direction)
+            },
+        )
+        .unwrap();
+    assert!(offers.len() <= 1);
+    let offer = offers.pop()?;
+    Some(
+        owner
+            .dispatch_once(offer, |work| {
+                frost
+                    .apply_budgeted_disc(work.center(), work.radius_m(), work.budget_m2())
+                    .map_err(|e| e.to_string())
+            })
+            .unwrap(),
+    )
+}
+
+#[path = "native_capture.rs"]
+mod native_capture;
+
 #[test]
 fn original_effect_receipt_drives_only_the_visible_paid_rig() {
     let root = std::env::var_os("FOREST_ASSET_ROOT")
@@ -172,12 +230,13 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
             )
             .unwrap();
         owner.assign(id, &frost, vec![a, b]).unwrap();
-        let mut presentation = RobotPresentation::default();
+        let mut presentation = RobotPresentation::empty();
         for _ in 0..16 {
             app.update();
             presentation
                 .sync(app.world_mut(), frame, &frost, owner.robots())
                 .unwrap();
+            presentation.finish(app.world_mut()).unwrap();
             if presentation.rows[&id].position.ready {
                 break;
             }
@@ -186,6 +245,7 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
         let row = &presentation.rows[&id];
         assert!(row.position.ready && !presentation.ready_for_audio(id, ground));
         let root = row.root;
+        let imports = row.rig.roots;
         let shape = row.position.shape;
         let mut counts = [0; 3];
         for (lod, e) in row.rig.primitives() {
@@ -256,45 +316,10 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
         // contact with a foreground stop, then allow an actual snow hit.
         for (tick, stop) in [(1, Some(0.)), (2, None)] {
             app.update();
-            let seconds = app.world().resource::<Time>().delta_secs_f64();
-            let permits = [WorkPermit { robot: id, seconds }];
-            let offers = owner
-                .advance_with_contact(
-                    tick,
-                    seconds,
-                    &frost,
-                    &permits,
-                    1.,
-                    |_, _, _, dir, _| earth(app.world().resource::<WorldView>(), dir),
-                    |_, _, from, reached, f| {
-                        let up = reached.normalize();
-                        let heading = tangent(-from.normalize(), up);
-                        let snow = SNOW_M * f64::from(f.frost_at(up)?) / 255.;
-                        let pose = headed_frame(reached + up * snow, heading)?;
-                        let origin = pose.local_to_body(shape.effect.as_dvec3());
-                        let hit = global_heat::first_ground_contact(
-                            &terrain,
-                            f,
-                            SNOW_M,
-                            origin,
-                            -origin.normalize(),
-                            shape.height + SNOW_M,
-                            stop,
-                        )?;
-                        Some(hit.direction)
-                    },
-                )
-                .unwrap();
+            let delta = supplied_step(app.world(), &mut owner, &mut frost, id, shape, tick, stop);
             let confirmed = stop.is_none();
-            assert_eq!(offers.len(), usize::from(confirmed));
-            for offer in offers {
-                let delta = owner
-                    .dispatch_once(offer, |work| {
-                        frost
-                            .apply_budgeted_disc(work.center(), work.radius_m(), work.budget_m2())
-                            .map_err(|e| e.to_string())
-                    })
-                    .unwrap();
+            assert_eq!(delta.is_some(), confirmed);
+            if let Some(delta) = delta {
                 assert!(delta.newly_thawed_m2 > 0.);
             }
             let robot = &owner.robots()[&id];
@@ -303,6 +328,7 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
             presentation
                 .sync(app.world_mut(), frame, &frost, owner.robots())
                 .unwrap();
+            presentation.finish(app.world_mut()).unwrap();
             app.update();
             assert!(presentation.combined_rows_current(
                 app.world(),
@@ -326,12 +352,14 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
         presentation
             .sync(app.world_mut(), frame, &frost, owner.robots())
             .unwrap();
+        presentation.finish(app.world_mut()).unwrap();
         assert!(!presentation.ready_for_audio(id, owner.robots()[&id].ground));
         assert!(jets.iter().all(|&e| local_pose(app.world(), e).is_none()));
         app.world_mut().resource_mut::<WorldView>().center = None;
         presentation
             .sync(app.world_mut(), frame, &frost, owner.robots())
             .unwrap();
+        presentation.finish(app.world_mut()).unwrap();
         assert_eq!(
             app.world().get::<Visibility>(root),
             Some(&Visibility::Hidden)
@@ -349,8 +377,10 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
         presentation
             .sync(app.world_mut(), frame, &frost, owner.robots())
             .unwrap();
+        presentation.finish(app.world_mut()).unwrap();
         app.update();
         assert_eq!(presentation.rows[&id].root, root);
+        assert_eq!(presentation.rows[&id].rig.roots, imports);
         assert_eq!(app.world().get::<Children>(root).unwrap().len(), 3);
         assert!(presentation.combined_rows_current(
             app.world(),
@@ -359,6 +389,12 @@ fn original_effect_receipt_drives_only_the_visible_paid_rig() {
             owner.robots(),
             true
         ));
+        app.world_mut().entity_mut(imports[2]).despawn();
+        assert!(
+            presentation
+                .sync(app.world_mut(), frame, &frost, owner.robots())
+                .is_err()
+        );
         presentation.clear(app.world_mut());
         assert!(app.world().get_entity(root).is_err());
         assert!(effects.iter().all(|&e| app.world().get_entity(e).is_err()));

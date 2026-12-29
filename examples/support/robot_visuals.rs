@@ -410,6 +410,8 @@ fn indicators(s: Signal) -> [Lamp; 3] {
     }
 }
 
+type OpticalDistance<'a> = dyn FnMut(&World, Vec3, Vec3) -> Option<f32> + 'a;
+
 struct Binding {
     tiers: [Tier; 3],
     tread: Handle<StandardMaterial>,
@@ -526,7 +528,13 @@ impl Binding {
         })
     }
 
-    fn apply(&mut self, world: &mut World, motion: &Motion, signal: Signal) -> Result<(), String> {
+    fn apply(
+        &mut self,
+        world: &mut World,
+        motion: &Motion,
+        signal: Signal,
+        sample: &mut OpticalDistance<'_>,
+    ) -> Result<(), String> {
         for tier in &self.tiers {
             tier.pose(world, motion, self.dimensions.scale)?;
         }
@@ -572,21 +580,24 @@ impl Binding {
             .zip(self.tiers[0].heads.iter().zip(motion.angles))
         {
             // Use this frame's actual local chain, never last frame's propagated
-            // GlobalTransform. The distance is purely the optical length to
-            // the chassis tangent plane. It cannot authorize a contact.
-            let (distance, gain) = beam(head, angle, motion.heat);
-            jet.update(world, gain, motion.time, distance);
+            // GlobalTransform. A freshly opened depression can already be
+            // lower than the tracks. On a stage without published ground,
+            // use the commissioning plane, never an old world's hit.
+            let outlet = mouth(head, angle);
+            let (flat, gain) = beam(outlet, motion.heat);
+            let length = if gain > 0. {
+                sample(world, outlet.translation, outlet.rotation * Vec3::NEG_Z).unwrap_or(flat)
+            } else {
+                0.
+            };
+            jet.update(world, gain, motion.time, length)?;
         }
         Ok(())
     }
 }
 
-fn beam(head: &Head, angle: Vec2, heat: f32) -> (f32, f32) {
-    if heat == 0. {
-        return (0., 0.);
-    }
-    let outlet = head
-        .yaw
+fn mouth(head: &Head, angle: Vec2) -> Transform {
+    head.yaw
         .rest
         .with_rotation(Quat::from_rotation_y(angle.x))
         .mul_transform(
@@ -594,7 +605,13 @@ fn beam(head: &Head, angle: Vec2, heat: f32) -> (f32, f32) {
                 .rest
                 .with_rotation(Quat::from_rotation_x(angle.y)),
         )
-        .mul_transform(head.outlet.rest);
+        .mul_transform(head.outlet.rest)
+}
+
+fn beam(outlet: Transform, heat: f32) -> (f32, f32) {
+    if heat == 0. {
+        return (0., 0.);
+    }
     let forward = outlet.rotation * Vec3::NEG_Z;
     // A real receipt can arrive during the turn down. Do not project a
     // horizontal or upward search pose onto the surrounding scene.
@@ -612,6 +629,7 @@ struct Dimensions {
     radius: f32,
     circuit: f32,
     depression: f32,
+    trail_m: f32,
 }
 
 impl Dimensions {
@@ -629,6 +647,7 @@ impl Dimensions {
             // Effect defines the central work station, projected onto the
             // tangent plane. The wide machine has three parallel lanes.
             depression: -pivot.y.atan2(pivot.z - tier.effect.z),
+            trail_m: rear.z + front.y - tier.effect.z,
         }
     }
 }
@@ -655,7 +674,7 @@ struct Motion {
     roll: f32,
     blink: f32,
     heat: f32,
-    aim_hold: f32,
+    aim_hold_m: f32,
     drive: f32,
     follow: f32,
     turn: f32,
@@ -705,7 +724,7 @@ impl Motion {
         }
         // The accepted contact takes precedence over a generous visual
         // follow-through. A hot head remains within its narrow working pan.
-        let limit = yaw_limit(large).to_radians() * if self.aim_hold > 0. { 0.25 } else { 1. };
+        let limit = yaw_limit(large).to_radians() * if self.aim_hold_m > 0. { 0.25 } else { 1. };
         for angle in &mut self.angles {
             angle.x = (angle.x - radians).clamp(-limit, limit);
         }
@@ -725,7 +744,7 @@ impl Motion {
         let was_visible = std::mem::replace(&mut self.visible, signal.visible);
         if !signal.visible {
             self.heat = 0.;
-            self.aim_hold = 0.;
+            self.aim_hold_m = 0.;
             self.turn = 0.;
             self.last = None;
             return was_visible;
@@ -776,10 +795,13 @@ impl Motion {
         let mass = if dims.large { 0.76 } else { 1.0 };
         // A brief dry seam need not jerk the heavy gimbal upwards. Only
         // the *pose* coasts: heat and the amber work light stop immediately.
-        self.aim_hold = if firing {
-            0.16 / mass
-        } else if moving {
-            (self.aim_hold - dt).max(0.)
+        // A series of single work receipts can be interleaved with already
+        // clear cells. Keep the yoke aimed until the rear of the track has
+        // passed the last active strip. Only accepted displacement counts.
+        self.aim_hold_m = if firing {
+            dims.trail_m
+        } else if moving && signal.activity == Activity::Travelling {
+            (self.aim_hold_m - signal.travel_m).max(0.)
         } else {
             0.
         };
@@ -829,7 +851,7 @@ impl Motion {
             // work all three settle into parallel lanes with one slow pan.
             let lane = if dims.large { i as f32 - 1. } else { 0. };
             let phase = rate * t - lane * 0.67;
-            let (yaw, pitch) = if self.aim_hold > 0. {
+            let (yaw, pitch) = if self.aim_hold_m > 0. {
                 (
                     0.25 * limit * (0.90 * t).sin(),
                     dims.depression.to_degrees(),
@@ -897,6 +919,11 @@ impl Rig {
     }
 
     pub(super) fn prepare(&mut self, world: &mut World) -> Result<bool, String> {
+        // A missing root is different from a pending asynchronous import.
+        // Never ask the owner to set visibility on a despawned entity.
+        if self.roots.iter().any(|&e| world.get_entity(e).is_err()) {
+            return Err("Arbeitsroboter: LOD-Wurzel verloren".into());
+        }
         let spawner = world.resource::<WorldInstanceSpawner>();
         if !self.roots.iter().all(|root| {
             world
@@ -929,6 +956,27 @@ impl Rig {
         Ok(true)
     }
 
+    /// Verify the actual pivot chain before a deep station handoff. A
+    /// valid mesh count alone cannot detect a reparented outlet.
+    #[allow(dead_code)]
+    pub(super) fn outlets_current(&self, world: &World) -> bool {
+        let parent = |id| world.get::<ChildOf>(id).map(ChildOf::parent);
+        self.bound.as_ref().is_some_and(|b| {
+            b.tiers.iter().all(|tier| {
+                tier.heads.iter().all(|h| {
+                    parent(h.yaw.id) == parent(tier.body.id)
+                        && parent(h.pivot.id) == Some(h.yaw.id)
+                        && parent(h.outlet.id) == Some(h.pivot.id)
+                        && world.get::<Transform>(h.outlet.id) == Some(&h.outlet.rest)
+                })
+            }) && b
+                .jets
+                .iter()
+                .zip(&b.tiers[0].heads)
+                .all(|(jet, h)| jet.connected(world, h.outlet.id))
+        })
+    }
+
     pub(super) fn primitives(&self) -> impl Iterator<Item = (usize, Entity)> + '_ {
         self.bound
             .iter()
@@ -940,7 +988,17 @@ impl Rig {
         self.bound.iter().flat_map(|b| b.fx_meshes.iter().copied())
     }
 
+    #[allow(dead_code)]
     pub(super) fn update(&mut self, world: &mut World, signal: Signal) -> Result<(), String> {
+        self.update_on_surface(world, signal, |_, _, _| None)
+    }
+
+    pub(super) fn update_on_surface(
+        &mut self,
+        world: &mut World,
+        signal: Signal,
+        mut sample: impl FnMut(&World, Vec3, Vec3) -> Option<f32>,
+    ) -> Result<(), String> {
         if !signal.dt_s.is_finite()
             || signal.dt_s < 0.
             || !signal.travel_m.is_finite()
@@ -953,7 +1011,7 @@ impl Rig {
             .as_mut()
             .ok_or("Arbeitsroboter: nicht gebunden")?;
         if self.motion.step(signal, binding.dimensions, self.preview) {
-            binding.apply(world, &self.motion, signal)?;
+            binding.apply(world, &self.motion, signal, &mut sample)?;
         }
         Ok(())
     }
@@ -1038,6 +1096,7 @@ mod tests {
             radius: 0.17 * scale,
             circuit: (1.24 + 0.17 * TAU) * scale,
             depression: -0.24f32.atan2(0.08),
+            trail_m: (0.31 + 0.17 + 0.71) * scale,
         }
     }
 
@@ -1048,6 +1107,43 @@ mod tests {
             activity: Activity::Working,
             confirmed_m2: 0.01,
             visible: true,
+        }
+    }
+
+    #[test]
+    fn intermittent_receipts_hold_the_pose_but_never_light_a_clear_cell() {
+        for large in [false, true] {
+            let d = dimensions(large);
+            let mut motion = Motion::default();
+            let dry = Signal {
+                activity: Activity::Travelling,
+                confirmed_m2: 0.,
+                travel_m: d.trail_m / 12.,
+                ..working()
+            };
+            for _ in 0..60 {
+                motion.step(working(), d, None);
+            }
+            for _ in 0..10 {
+                motion.step(dry, d, None);
+                assert!(motion.aim_hold_m > 0. && motion.heat == 0.);
+                assert!((motion.angles[0].y - d.depression).abs() < 1e-4);
+            }
+            for _ in 0..3 {
+                motion.step(dry, d, None);
+            }
+            assert_eq!(motion.aim_hold_m, 0.);
+            motion.step(working(), d, None);
+            motion.step(
+                Signal {
+                    activity: Activity::Paused,
+                    travel_m: 0.,
+                    ..dry
+                },
+                d,
+                None,
+            );
+            assert_eq!((motion.heat, motion.aim_hold_m), (0., 0.));
         }
     }
 
@@ -1297,10 +1393,10 @@ mod tests {
                     pivot: joint("NozzlePivot", Vec3::ZERO),
                     outlet: joint("HeatOutlet", Vec3::NEG_Z * 0.165 * scale),
                 };
-                assert_eq!(beam(&nozzle, Vec2::ZERO, 1.), (0., 0.));
+                assert_eq!(beam(mouth(&nozzle, Vec2::ZERO), 1.), (0., 0.));
                 for yaw in [-0.08, 0., 0.08] {
                     let angles = Vec2::new(yaw, d.depression);
-                    let (length, gain) = beam(&nozzle, angles, 1.);
+                    let (length, gain) = beam(mouth(&nozzle, angles), 1.);
                     assert!(length > 0. && gain > 0.);
                     let axis = Quat::from_rotation_y(yaw)
                         * Quat::from_rotation_x(d.depression)
@@ -1430,6 +1526,20 @@ mod tests {
     }
 
     #[test]
+    fn reparented_outlet_or_missing_lod_cannot_pass_handoff() {
+        let mut world = World::new();
+        let mut rig = ready_rig(&mut world);
+        assert!(rig.outlets_current(&world));
+        let tier = &rig.bound.as_ref().unwrap().tiers[1];
+        let outlet = tier.heads[0].outlet.id;
+        let wrong_parent = tier.body.id;
+        world.entity_mut(outlet).insert(ChildOf(wrong_parent));
+        assert!(!rig.outlets_current(&world));
+        world.entity_mut(rig.roots[2]).despawn();
+        assert!(rig.prepare(&mut world).is_err());
+    }
+
+    #[test]
     fn seating_uses_axle_pads_without_changing_parent_or_rewriting_steady_lods() {
         let mut world = World::new();
         let rig = ready_rig(&mut world);
@@ -1527,7 +1637,8 @@ mod tests {
         for _ in 0..40 {
             m.step(working(), a.dimensions, None);
         }
-        a.apply(&mut world, &m, working()).unwrap();
+        a.apply(&mut world, &m, working(), &mut |_, _, _| None)
+            .unwrap();
         assert_eq!(a.coils.len(), 3);
         for &(id, _) in &a.coils {
             assert_eq!(
@@ -1585,7 +1696,10 @@ mod tests {
             ..working()
         };
         m.step(dry, a.dimensions, None);
-        a.apply(&mut world, &m, dry).unwrap();
+        a.apply(&mut world, &m, dry, &mut |_, _, _| {
+            panic!("inactive sampling")
+        })
+        .unwrap();
         for (id, cold) in &a.coils {
             assert_eq!(
                 &world

@@ -87,25 +87,69 @@ impl Layer {
         Some(())
     }
 
-    fn find(&self, surface: &Surface, pad: Vec3, axes: Mat3, i: usize) -> Option<(usize, f32)> {
+    // The local Y axis points back toward the outlet. A vertical support
+    // sample only needs one face. An inclined ray through a thawed recess
+    // can cross several surfaces, so keep the nearest positive distance.
+    fn find(
+        &self,
+        surface: &Surface,
+        pad: Vec3,
+        axes: Mat3,
+        i: usize,
+        reach: Option<f32>,
+    ) -> Option<(usize, f32)> {
         let (lo, hi) = self.bounds[i];
         if lo.x > hi.x {
             return None;
         }
         let center = axes * ((lo + hi) * 0.5 - pad);
         let half = axes.abs() * ((hi - lo) * 0.5);
-        if center.x.abs() > half.x + 1e-4 || center.z.abs() > half.z + 1e-4 {
+        if center.x.abs() > half.x + 1e-4
+            || center.z.abs() > half.z + 1e-4
+            || reach.is_some_and(|max| center.y > half.y + 1e-4 || center.y + half.y < -max - 1e-4)
+        {
             return None;
         }
         let leaves = self.bounds.len() / 2;
         if i < leaves {
-            return self
-                .find(surface, pad, axes, 2 * i)
-                .or_else(|| self.find(surface, pad, axes, 2 * i + 1));
+            let left = self.find(surface, pad, axes, 2 * i, reach);
+            if reach.is_none() && left.is_some() {
+                return left;
+            }
+            let right = self.find(
+                surface,
+                pad,
+                axes,
+                2 * i + 1,
+                reach.map(|max| left.map_or(max, |(_, h)| -h)),
+            );
+            return right.or(left);
         }
         let start = (i - leaves) * LEAF;
-        (start..(start + LEAF).min(surface.faces.len()))
-            .find_map(|f| surface.height(f, pad, axes).map(|y| (f, y)))
+        let mut hits = (start..(start + LEAF).min(surface.faces.len()))
+            .filter_map(|f| surface.height(f, pad, axes).map(|y| (f, y)));
+        if let Some(max) = reach {
+            hits.filter(|(_, y)| (-max..=0.).contains(y))
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+        } else {
+            hits.next()
+        }
+    }
+
+    fn distance(
+        &mut self,
+        meshes: &Assets<Mesh>,
+        from: Vec3,
+        axes: Mat3,
+        reach: f32,
+    ) -> Option<f32> {
+        let surface = Surface::read(meshes.get(self.mesh?)?)?;
+        if self.bounds.is_empty() && self.index(&surface).is_none() {
+            self.bounds.clear();
+            return None;
+        }
+        self.find(&surface, from, axes, 1, Some(reach))
+            .map(|(_, height)| -height)
     }
 
     fn height(
@@ -125,7 +169,7 @@ impl Layer {
             self.bounds.clear();
             return None;
         }
-        let (i, y) = self.find(&surface, pad, axes, 1)?;
+        let (i, y) = self.find(&surface, pad, axes, 1, None)?;
         *last = Some(i);
         Some(y)
     }
@@ -146,6 +190,58 @@ pub(super) struct Cache(BTreeMap<ChunkId, Chunk>);
 impl Cache {
     pub(super) fn begin(&mut self) {
         self.0.retain(|_, chunk| std::mem::take(&mut chunk.used));
+    }
+
+    // Render-only distance along the physical mouth. The canonical Effect
+    // has already been resolved. Never feed an optical sample back into it.
+    pub(super) fn beam_distance(
+        &mut self,
+        world: &World,
+        pose: LocalFrame,
+        from: Vec3,
+        forward: Vec3,
+        reach: f32,
+    ) -> Option<f32> {
+        let stream = world.get_resource::<GlobalStreamRender>()?;
+        let meshes = world.get_resource::<Assets<Mesh>>()?;
+        let grid = stream.state().grid();
+        let start = pose.local_to_body(from.as_dvec3());
+        let direction =
+            (pose.local_to_body(forward.as_dvec3()) - pose.origin_body()).try_normalize()?;
+        let up = -direction.as_vec3();
+        let right = up.any_orthonormal_vector();
+        let axes = Mat3::from_cols(right, up, right.cross(up)).transpose();
+        let first = grid.cell_for(start)?;
+        let last = grid.cell_for(start + direction * reach as f64)?;
+        let mut best = None;
+        let mut trace = |id| {
+            let Some(point) = grid.center(id) else {
+                return;
+            };
+            let Some(chunk) = self.chunk(world, stream, point) else {
+                return;
+            };
+            let origin = (start - chunk.origin).as_vec3();
+            for layer in [&mut chunk.earth, &mut chunk.snow] {
+                if let Some(distance) = layer.distance(meshes, origin, axes, best.unwrap_or(reach))
+                {
+                    best = Some(distance);
+                }
+            }
+        };
+        trace(first);
+        if first != last {
+            trace(last);
+            // Even the large head's optical ray is shorter than one native
+            // chunk. A diagonal near a corner may cross a shared neighbour.
+            let others = grid.neighbors(last)?;
+            for id in grid.neighbors(first)? {
+                if others.contains(&id) {
+                    trace(id);
+                }
+            }
+        }
+        best
     }
 
     fn chunk(
@@ -249,6 +345,44 @@ impl Stand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn optical_probe_picks_the_first_forward_face_even_in_another_leaf() {
+        let mut meshes = Assets::<Mesh>::default();
+        let mut mesh = Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, default());
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        // Far, behind the source, near but back-facing, then the correct hit.
+        for (height, back) in [(-0.7, false), (0.5, false), (-0.1, true), (-0.3, false)] {
+            let i = vertices.len() as u32;
+            vertices.extend([[-2., height, -2.], [-2., height, 2.], [2., height, -2.]]);
+            let triangle = if back {
+                [i, i + 2, i + 1]
+            } else {
+                [i, i + 1, i + 2]
+            };
+            for _ in 0..LEAF {
+                indices.extend(triangle);
+            }
+        }
+        mesh.insert_attribute(Mesh::ATTRIBUTE_POSITION, vertices);
+        mesh.insert_indices(Indices::U32(indices));
+        let handle = meshes.add(mesh);
+        let mut layer = Layer::default();
+        layer.bind(Some(handle.id()));
+        let mouth = Vec3::new(-0.5, 0., -0.5);
+        assert!(
+            layer
+                .distance(&meshes, mouth, Mat3::IDENTITY, 0.2)
+                .is_none()
+        );
+        let angle = 0.25f32;
+        let axes = Mat3::from_rotation_x(angle);
+        let distance = layer.distance(&meshes, mouth, axes, 1.).unwrap();
+        assert!((distance - 0.3 / angle.cos()).abs() < 1e-6);
+        layer.bind(None);
+        assert!(layer.distance(&meshes, mouth, axes, 1.).is_none());
+    }
 
     #[test]
     fn only_published_mesh_pairs_support_the_tracks_across_snow_changes() {

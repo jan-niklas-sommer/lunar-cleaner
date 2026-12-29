@@ -241,6 +241,7 @@ struct Resident {
     rig: Rig,
     stand: native_ground::Stand,
     correction: Transform,
+    pending: Option<(LocalFrame, Signal)>,
 }
 impl From<RobotActivity> for Activity {
     fn from(a: RobotActivity) -> Self {
@@ -255,12 +256,94 @@ impl From<RobotActivity> for Activity {
         }
     }
 }
-#[derive(Resource, Default)]
+#[derive(Resource)]
 pub(super) struct RobotPresentation {
     rows: BTreeMap<RobotId, Resident>,
     ground: native_ground::Cache,
 }
+/// Installed once by the existing industry startup's init_resource call.
+/// The owner advances *before* globe streaming in Update. Resolve support
+/// and exact jet lengths only after the new visible snow has been published
+/// and before Bevy propagates transforms and visibility for this same frame.
+impl FromWorld for RobotPresentation {
+    fn from_world(world: &mut World) -> Self {
+        world.init_resource::<RobotSurfacePass>();
+        Self::empty()
+    }
+}
+
+#[derive(Resource)]
+struct RobotSurfacePass;
+
+impl FromWorld for RobotSurfacePass {
+    fn from_world(world: &mut World) -> Self {
+        use bevy::camera::visibility::VisibilitySystems;
+        use bevy::ecs::schedule::Schedules;
+        use bevy::transform::TransformSystems;
+        world.resource_mut::<Schedules>().add_systems(
+            PostUpdate,
+            finish_robot_surface
+                .before(TransformSystems::Propagate)
+                .before(VisibilitySystems::VisibilityPropagate),
+        );
+        Self
+    }
+}
+
+fn finish_robot_surface(world: &mut World) {
+    if !world
+        .get_resource::<RobotPresentation>()
+        .is_some_and(RobotPresentation::has_rows)
+    {
+        return;
+    }
+    let result = world.resource_scope(|w, mut view: Mut<RobotPresentation>| view.finish(w));
+    if let Err(message) = result {
+        error_once!("Arbeitsroboter: {message}");
+        if let Some(mut play) = world.get_resource_mut::<NativeSessionPlay>() {
+            play.fatal_visual = true;
+            play.status = format!("Roboter-Darstellung: {message}");
+        }
+    }
+}
+
 impl RobotPresentation {
+    fn empty() -> Self {
+        Self {
+            rows: default(),
+            ground: default(),
+        }
+    }
+
+    fn finish(&mut self, world: &mut World) -> Result<(), String> {
+        self.ground.begin();
+        for r in self.rows.values_mut() {
+            let Some((pose, signal)) = r.pending.take() else {
+                continue;
+            };
+            if signal.visible && let Some(pads) = r.rig.pads() {
+                let correction = r
+                    .stand
+                    .sample(&mut self.ground, world, pose, pads)
+                    .unwrap_or(Transform::IDENTITY);
+                r.rig.seat(world, correction)?;
+                r.correction = correction;
+            }
+            let seat = r.correction;
+            let reach = (r.position.shape.height + SNOW_M) as f32;
+            r.rig.update_on_surface(world, signal, |world, from, forward| {
+                self.ground.beam_distance(
+                    world,
+                    pose,
+                    seat.transform_point(from),
+                    seat.rotation * forward,
+                    reach,
+                )
+            })?;
+        }
+        Ok(())
+    }
+
     pub(super) fn clear(&mut self, world: &mut World) {
         self.ground = default();
         for (_, r) in std::mem::take(&mut self.rows) {
@@ -352,7 +435,6 @@ impl RobotPresentation {
         if robots.len() > MAX_ROBOTS || self.rows.keys().any(|id| !robots.contains_key(id)) {
             return Err("robot owner replacement must clear original roots".into());
         }
-        self.ground.begin();
         for (&id, robot) in robots {
             let (m, s) = world
                 .get_resource::<RobotModels>()
@@ -387,6 +469,7 @@ impl RobotPresentation {
                         rig,
                         stand: default(),
                         correction: Transform::IDENTITY,
+                        pending: None,
                     },
                 );
             }
@@ -442,27 +525,16 @@ impl RobotPresentation {
                     .get_resource::<WorldView>()
                     .and_then(|v| v.center)
                     .is_some_and(|c| distance_m(c, up) + r.position.shape.radius <= READY_M);
-            if r.position.ready {
-                if visible && let Some(pads) = r.rig.pads() {
-                    let correction = r
-                        .stand
-                        .sample(&mut self.ground, world, pose, pads)
-                        .unwrap_or(Transform::IDENTITY);
-                    r.rig.seat(world, correction)?;
-                    r.correction = correction;
-                }
-                let dt_s = world.resource::<Time>().delta_secs();
-                r.rig.update(
-                    world,
-                    Signal {
-                        dt_s,
-                        travel_m: if r.moved { travel_m as f32 } else { 0. },
-                        activity: robot.activity.into(),
-                        confirmed_m2: robot.last_confirmed_m2,
-                        visible,
-                    },
-                )?;
-            }
+            r.pending = r.position.ready.then(|| {
+                let signal = Signal {
+                    dt_s: world.resource::<Time>().delta_secs(),
+                    travel_m: if r.moved { travel_m as f32 } else { 0. },
+                    activity: robot.activity.into(),
+                    confirmed_m2: robot.last_confirmed_m2,
+                    visible,
+                };
+                (pose, signal)
+            });
             let v = if visible {
                 Visibility::Inherited
             } else {
