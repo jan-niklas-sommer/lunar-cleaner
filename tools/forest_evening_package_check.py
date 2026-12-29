@@ -160,7 +160,7 @@ def candidate_mode(manifest, owner_trees):
                 "Non-default nature manifest requires explicit --owner-trees")
 
 
-def verify_candidate_nature(root, manifest, entries, tree, plan):
+def verify_candidate_nature(repo, root, manifest, entries, tree, plan):
     """Independently derive the exact actual nature inventory and URI closure.
 
     The Git inventory/pinned plan came from the verifier, not manifest claims;
@@ -172,6 +172,14 @@ def verify_candidate_nature(root, manifest, entries, tree, plan):
     require(len(surviving) == 93
             and {p for p in entries if p.startswith(ORIGINAL_NATURE_SOURCE) and p.endswith(".glb")} == surviving,
             "Candidate must preserve the other 93 exact original nature LODs")
+    approval = json.loads(git(repo, "show", manifest["source_commit"] + ":" +
+                                    ORIGINAL_NATURE_SOURCE + "review/human-approval.json"),
+                          object_pairs_hook=unique_object)
+    require(approval["schema"] == 1 and len(approval["models"]) == 44,
+            "Missing exact historical owner-approval ledger")
+    reviewed, gallery_tree = git_tree(repo, approval["reviewed_gallery_source_commit"])
+    require(all(gallery_tree.get(src) == tree[src] for src in surviving),
+            "An original survivor no longer matches the reviewed-gallery Git blob")
     by_key = {asset.manifest_key: asset for asset in plan.values()}
     require(by_key.keys() <= entries.keys(), "Candidate manifest missing pinned models or textures")
 
@@ -262,8 +270,19 @@ def verify_candidate_nature(root, manifest, entries, tree, plan):
                 refs = row["texture_dependencies"]
                 require("source_commit" not in row and refs == original_refs[source],
                         f"Non-tree original dependency/provenance mismatch: {runtime}")
+        if not selected_tree:
+            # Payload SHA-256 values were checked against actual disk and Git
+            # above. Reuse them rather than re-reading every gallery blob.
+            key = stem.replace("groundcover/models/", "groundcover/", 1)
+            owner_record = approval["models"][key]
+            chain = "".join(entries[ORIGINAL_NATURE_SOURCE + stem + f"_lod{lod}.glb"]["sha256"]
+                            for lod in range(3))
+            require(owner_record["status"] == "approved"
+                    and hashlib.sha256(chain.encode("ascii")).hexdigest() == owner_record["hash"],
+                    f"Surviving original owner-approved hash chain mismatch: {stem}")
     return {"nature_profile": OWNER_TREE_CANDIDATE, "tree_source_commit": OWNER_TREE_COMMIT,
-            "owner_tree_lods": 39, "owner_tree_texture_aliases": 15, "other_original_lods": 93}
+            "owner_tree_lods": 39, "owner_tree_texture_aliases": 15, "other_original_lods": 93,
+            "original_survivor_gallery_commit": reviewed, "original_survivor_approved_chains": 31}
 
 
 def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:str|None=None,
@@ -343,7 +362,7 @@ def verify_assets(manifest:Path, repo:Path, source:str, approved_audio_commit:st
             "total_bytes":total,"tracked_blob_hashes_verified":True,"approved_foley_commit":audio_commit,
             "approved_step_cues":steps}
     if owner_trees:
-        report.update(verify_candidate_nature(root, m, entries, tree, plan))
+        report.update(verify_candidate_nature(repo, root, m, entries, tree, plan))
     return root,report
 
 
@@ -567,7 +586,8 @@ def main()->int:
     p.add_argument("--protected-save-root",type=Path,action="append",default=[])
     p.add_argument("--mode",choices=("normal","sandbox"),default="normal")
     p.add_argument("--proof",type=Path);p.add_argument("--run-record",type=Path)
-    p.add_argument("--owner-trees",action="store_true",help="Verify explicit owner-selected HD tree candidate")
+    p.add_argument("--owner-trees",action="store_true",
+                   help="Verify explicit pinned HD candidate and original survivor chains; E281/default all-44 gallery and native acceptance stay separate")
     args=p.parse_args()
     if args.self_test:
         return 0 if unittest.TextTestRunner(verbosity=2).run(unittest.defaultTestLoader.loadTestsFromTestCase(SelfTests)).wasSuccessful() else 1

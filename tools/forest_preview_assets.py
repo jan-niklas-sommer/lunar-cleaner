@@ -514,7 +514,8 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False):
     }
     if owner_plan:
         report.update(nature_profile=OWNER_TREE_CANDIDATE, tree_source_commit=OWNER_TREE_COMMIT)
-        report["notes"] += " Explicit owner-selected HD tree candidate; E281 geometry/native acceptance pending."
+        report["notes"] += (" Explicit owner-selected HD tree candidate; remaining 93 nature LODs from requested Git revision."
+                            " Historical all-44 gallery and E281 geometry/native acceptance remain separate.")
     if verify_only:
         # A fleet wrapper can stage ancillary assets in addition to the base
         # bank; the requested files and all nature picks must still match.
@@ -543,7 +544,7 @@ def main():
     parser.add_argument("--rev", default="HEAD", help="Tracked source revision (default HEAD)")
     parser.add_argument("--verify-only", action="store_true", help="Verify staged bytes and dependencies without writes")
     parser.add_argument("--owner-trees", action="store_true",
-                        help="Stage/verify explicit pinned HD tree candidate (default stays approved original)")
+                        help="Stage/verify explicit pinned HD tree candidate (default stays approved original; E281 and historical gallery gates separate)")
     args = parser.parse_args()
     repo = Path(__file__).resolve().parent.parent
     commit = run_git(repo, "rev-parse", "--verify", args.rev + "^{commit}").decode("ascii").strip()
