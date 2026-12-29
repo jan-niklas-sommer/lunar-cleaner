@@ -84,6 +84,27 @@ pub enum SessionRole {
     Host,
     Guest,
 }
+fn hd_action_near(a:DVec3,b:DVec3,radius_m:f64)->bool{
+    if !radius_m.is_finite()||radius_m<=0.{return false;}
+    let (Some(a),Some(b))=(a.try_normalize(),b.try_normalize())else{return false;};
+    let d=a.cross(b).length().atan2(a.dot(b))*radius_m;
+    d.is_finite()&&d<=10.
+}
+#[cfg(test)]
+mod hd_action_near_tests{
+    use super::*;
+    #[test]
+    fn actual_near_arc_is_strict_without_origin_or_invalid_radius(){
+        let radius=2000.;
+        let on_arc=|metres:f64|DVec3::new((metres/radius).cos(),(metres/radius).sin(),0.)*radius;
+        let host=on_arc(0.);
+        assert!(hd_action_near(host,on_arc(9.999),radius));
+        assert!(!hd_action_near(host,on_arc(10.001),radius));
+        assert!(!hd_action_near(host,DVec3::ZERO,radius));
+        assert!(!hd_action_near(host,on_arc(0.),f64::NAN));
+        assert!(!hd_action_near(host,on_arc(0.),0.));
+    }
+}
 
 /// The gameplay entry already determines this stable home spawn and actual
 /// movement settings. Existing FORESTV1 checkpoint has no arbitrary pose; a
@@ -2916,6 +2937,10 @@ impl GlobalSessionBridge {
     pub fn retry_guest_intent(&self) -> Result<(), String> {
         if self.hd_network_quarantined(){return Err("selected original HD network scene is still quarantined".into());}
         if let SessionAuthority::Guest { guest } = &self.authority {
+            if self.hd_network_lifetime.is_some()&&!guest.confirmed_guest_foot_pose().zip(guest.confirmed_host_foot_pose()).is_some_and(|(local,remote)|
+                hd_action_near(DVec3::from_array(local.foot_body),DVec3::from_array(remote.foot_body),self.profile.identity().radius_m)){
+                return Err("selected HD Guest heat retry requires actual current near optical source".into());
+            }
             guest.retry_last_heat()
         } else {
             Err("only guest retry is valid".into())
@@ -3382,7 +3407,12 @@ impl GlobalSessionBridge {
             self.industry_topology_lease=Arc::new(());
         }
         if guest.guest_action_opted(){guest.request_action_support()?;}
-        if guest.guest_equipment_opted()&&(!read_only||guest.guest_equipment_pending().is_none()){guest.request_equipment_snapshot()?;}
+        let optical_near=self.hd_network_lifetime.is_none()||guest.confirmed_guest_foot_pose().zip(guest.confirmed_host_foot_pose()).is_some_and(|(local,remote)|
+            hd_action_near(DVec3::from_array(local.foot_body),DVec3::from_array(remote.foot_body),self.profile.identity().radius_m));
+        // Snapshot refresh is read-only except the helper may also retry
+        // a previously pending Shop operation. Selected far/held Guest
+        // does not resend a paid order before an actual near pose exists.
+        if guest.guest_equipment_opted()&&(!read_only&&optical_near||guest.guest_equipment_pending().is_none()){guest.request_equipment_snapshot()?;}
         // Optional V11 observation cannot interrupt the real owner
         // frame or established V8-V10 commands if the read is lost.
         if guest.remote_host_breath_opted(){let _=guest.request_remote_host_breath();}
@@ -3635,6 +3665,16 @@ impl GlobalSessionBridge {
                 // publish only still-current events after shop/time commit.
                 let host_observed_equipment=host.prepare_remote_host_tools();
                 let mut host_local_direct=None;
+                // The selected HD Guest may walk independently. Its
+                // current local near optical witness must ALSO remain near
+                // the actual post-movement Host body. The same filtered
+                // route feeds all heat/due and the equipment commit below.
+                let host_scene=if self.story_wire_identity.as_ref().is_some_and(|id|id.hd_network_scene_selection().is_some()){
+                    let direction=self.runtime.movement().direction();
+                    let radius=terrain.radius_m();
+                    host_scene.map(|(world,scene,frame,guest)|(world,scene,frame,guest.filter(|g|
+                        hd_action_near(direction,g.view.view.camera.origin_body,radius))))
+                }else{host_scene};
                 let network_result = if let Some((world, scene, frame, guest)) = host_scene {
                     let eye_height_m = if enabled {
                         self.runtime
@@ -3790,6 +3830,12 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest { guest } => {
                 let network=guest_network.take().ok_or("actual Guest transport read missing")?;
                 let topology_ready=guest.industry_topology_control_ready();
+                // Recheck actual same authenticated pose after this poll,
+                // not the old pre-poll client controls sample. Keep
+                // movement prediction separate from heat/shop permission.
+                let optical_near=self.story_wire_identity.as_ref().is_none_or(|id|id.hd_network_scene_selection().is_none())
+                    ||guest.confirmed_guest_foot_pose().zip(guest.confirmed_host_foot_pose()).is_some_and(|(local,remote)|
+                        hd_action_near(DVec3::from_array(local.foot_body),DVec3::from_array(remote.foot_body),terrain.radius_m()));
                 let enabled = guest.surface().is_some()
                     && topology_ready
                     && input.local.controls_enabled
@@ -3823,6 +3869,7 @@ impl GlobalSessionBridge {
                     Some(camera)
                 };
                 let equipment_order=if topology_ready&&guest.guest_equipment_opted(){input.local.shop.map(|action|{
+                    if !optical_near{return Err("selected HD Guest equipment requires actual current near optical source".into());}
                     let Some((_,_,_,tool,Some(expected)))=guest_scene else{return Err("V9 shop lacks validated actual guest scene/catalogue".into());};
                     if !input.local.shop_open||!input.local.shop_allowed||dt_s<=0.||guest.confirmed_guest_foot_pose().is_none()
                         ||self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).is_none()
@@ -3836,7 +3883,7 @@ impl GlobalSessionBridge {
                 })}else{None};
                 let heat_request = input
                     .guest_intent_display_reach_m
-                    .filter(|_| enabled && input.local.heat_held && heat_camera.is_some())
+                    .filter(|_| optical_near && enabled && input.local.heat_held && heat_camera.is_some())
                     .map(|reach| {
                         if !reach.is_finite() || reach <= 0. {
                             return Err("invalid guest display reach".into());

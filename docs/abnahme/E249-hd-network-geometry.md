@@ -263,3 +263,53 @@ candidate, not whole-world remote streaming/optical proof or a default.
 No native builds, CPU/GPU tests, two-PC sessions or performance measurements
 were run here. Actual final source/geometry/near-join/save/recovery and
 full integrated E250 acceptance remain necessary.
+
+
+## Independent authenticated remote movement seam (Phase D core, source)
+
+The old near-only route remains exactly selectable. A distinct optional
+core route tick_scene_with_verified_remote_peer_support can move an already
+established real Host-owned peer using the **independent actual canonical
+GlobalPeerSupport village/normal-base union** and a separately verified
+bounded original tree source. It accepts a prior opaque
+HdRemoteMotionFrontier read only from the actual current selected controls
+owner (complete PeerPoseSnapshot, authenticated binding, accepted/simulated
+frontier, exact Frost source). NativeOwnerTreeCollision preparation reads
+this actual same frontier and retains its real canonical terrain/layout/
+original source patch, reused within its bounded recenter radius; no client
+observation, arbitrary point, scene duplication or prior-binding fallback.
+Independent original source/triangle query is not an optical witness.
+
+Missing/stale current remote frontier neutralizes and holds ONLY the peer
+at dt=0 in the verified structure owner; the actual Host local step and
+canonical owner clock can continue. Exact native remote candidate callback
+must deny unknown original tree overlap/coverage, never substitute local
+old-radius circles or bare earth. Near-only default movement and its
+post-peer Host cap are untouched. First/new/rejoin binding still requires
+actual published LOCAL near spawn proof at both pre/post Host positions,
+real ground and matching canonical support; a new binding has no prior
+authenticated remote body. Far rejoin admission is not claimed.
+
+The actual Guest remote optical/action path stays separate. It requires the
+real post-peer simulated body still within 10m of the current original local
+scene, exact local/canonical support radius and body-blocker parity,
+independent positive local near optical coverage for actual selected reach
+and real near swept stance read. Missing/unknown/far gives no
+RoutedGuestView, not a purported zero target. The existing actual
+HostConfiguredEffects synchronization cancels absent Guest accepted due
+effects before completion, and the same route is needed for V10 paid order
+commit. The bridge independently refilters the selected HD Guest against
+the actual **post-local-movement** Host direction for both direct/configured
+heat and frame-tail equipment commit, never the older camera. Guest own
+pre/post-poll actual authenticated local and remote foot bodies must be
+near to send heat/shop (movement stays allowed); stale far pending paid or
+heat retries are not resent by the honest client. All old profile behavior
+remains unchanged. Source-only strict spherical arc regression checks both
+sides of 10m and invalid input.
+
+The central application still needs the explicit optional remote movement
+selector, actual post-update bounded original source preparation schedule,
+current native read handoff and independent loaded LOCAL near optical
+coverage callback. Until that separate integration, no new far movement is
+enabled. No far heat/terrain-contact, far spawn/rejoin, or two-PC proof is
+claimed. No local builds/tests executed.

@@ -53,6 +53,10 @@ impl RemotePeerFrontier{
 /// prepared read. Private fields: no guessed client pose or raw region.
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(super) struct AuthenticatedOwnerTreeRead{binding:SessionBinding,source:u64,peer:PeerPoseSnapshot}
+impl AuthenticatedOwnerTreeRead{
+    pub(super) fn peer(self)->PeerPoseSnapshot{self.peer}
+    pub(super) fn source(self)->u64{self.source}
+}
 
 #[derive(Resource)]
 pub(super) struct NativeOwnerTreeCollision {
@@ -387,9 +391,10 @@ fn remote_tree_patch(world:&World,bank:&VerifiedOwnerTreeBank,observer:DVec3)->R
         cover_m:cover,max_tree_extent_m:max_tree_extent,trees,ids})
 }
 
-/// Future explicit HD-network caller invokes only after its actual
-/// authenticated peer poll and immutable selected world/bank bind. No
-/// registration/activation here; current Solo path cannot enter it.
+/// Explicit optional remote movement caller invokes only after the actual
+/// authenticated peer poll and original immutable selected network bind.
+/// No renderer/physics registration: the core consumes only a fresh exact
+/// prior source read for its existing movement frame. Solo is excluded.
 pub(super) fn prepare_authenticated_peer(world:&mut World)->Result<bool,String>{
     if !world.contains_resource::<NativeOwnerTreeCollision>(){return Err("actual HD tree owner missing".into());}
     world.resource_scope(|w,mut state:Mut<NativeOwnerTreeCollision>|state.prepare_peer(w))
@@ -428,15 +433,15 @@ impl NativeOwnerTreeCollision {
         let Some(play)=world.get_resource::<NativeSessionPlay>()else{return Ok(false);};
         let bank=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual verified peer tree bank missing")?;
         let Some(identity)=self.bound_world else{return Ok(false);};
-        if play.bridge.role()!=SessionRole::Host||play.bridge.scene_world_identity()!=Some(identity)
+        if play.bridge.role()!=SessionRole::Host||play.bridge.hd_network_quarantined()||play.bridge.scene_world_identity()!=Some(identity)
             ||native_homebase::selected_hd_network_binding(world,play).is_none_or(|(id,_,tag)|id!=identity||tag!=self.bank_tag)
             ||play.normal_tree_tag!=Some(self.bank_tag)||bank.profile_tag()!=Some(self.bank_tag)
             ||play.bridge.fault().is_some()||play.fatal_visual{return Ok(false);}
-        let hud=play.controls.hud(&play.bridge)?;
-        let Some(peer)=hud.authoritative_remote_pose else{return Ok(false);};
+        let Some(frontier)=play.controls.hd_remote_motion_frontier(&play.bridge)else{return Ok(false);};
+        let peer=frontier.peer();
         let binding=peer.binding;
-        let source=play.bridge.source_sequence().ok_or("actual Host Frost source unavailable")?;
-        if binding.world!=identity||hud.guest_session!=Some(binding.session)
+        let source=frontier.source();
+        if binding.world!=identity||binding.peer!=crate::preview_coop::GUEST_PEER
             ||peer.simulated_through>peer.accepted_through
             ||!peer.foot_body.is_finite()||!peer.direction.is_finite()
             ||peer.foot_body.try_normalize().is_none_or(|n|n.distance_squared(peer.direction)>1e-16){
