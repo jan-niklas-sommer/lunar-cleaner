@@ -1718,19 +1718,6 @@
       "updated": "2026-12-29T14:43:21+00:00"
     },
     {
-      "task": "E268-NORMAL-HOMEBASE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_homebase.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "examples/support/forest_session_homebase.rs",
-        "docs/abnahme/E268-native-homebase.md"
-      ],
-      "note": "9b5fcd8f explicit normal site selection original scene support source; activation and native actual seed proof pending",
-      "updated": "2026-12-29T14:52:16+00:00"
-    },
-    {
       "task": "E281-HD-RUNTIME-READ",
       "slot": null,
       "state": "ready",
@@ -1784,6 +1771,18 @@
       ],
       "note": "Bounded current canonical staged or active snow material update, optional existing PBR only, no geometry/publish changes",
       "updated": "2026-12-29T14:52:55+00:00"
+    },
+    {
+      "task": "E268-NORMAL-SUPPORT-PARITY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/global_homebase.rs",
+        "docs/abnahme/E268-native-homebase.md"
+      ],
+      "note": "Static audit found unrelated weather exposure Uncertain and antipodal collision; fix normal selected only, legacy Complete remains unchanged",
+      "updated": "2026-12-29T14:53:25+00:00"
     }
   ],
   "acks": [
@@ -1845,5 +1844,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:52:55+00:00"
+  "reported_at": "2026-12-29T14:53:26+00:00"
 }
