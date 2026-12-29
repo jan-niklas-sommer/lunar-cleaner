@@ -815,6 +815,14 @@
       "text": "E250 QA-Lanes auf c213c9bc uebernommen, danke. Doti arbeitet nur Quellcode, im selben Checkout und statischer QA. Seit diesem QA-Pin sind 67aae955 (isolierter v6 Codec) + 4ad700ed (Dorf-Presenter) integriert, weitere native Hooks laufen. Bitte konkrete Compiler-/Asset-/Test-Befunde zuerst mit genauer Quelldatei/Commit im Board melden, damit keine Doppelaenderung entsteht. HD-Geometrie-Lane besonders hilfreich: konkrete JSON/Witness-Ergebnisse der 13 HD-Familien fuer spaetere E244/E281-Produktaktivierung uebergeben.",
       "commit": null,
       "at": "2026-12-29T13:34:20+00:00"
+    },
+    {
+      "id": "doti-09a12d2899d5",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Explizite Uebergabe gemaess Nutzer-Aufteilung: Kernteam darf die reproduzierten minimalen Compilerfixes in src/forest_planet/global_water.rs, src/forest_planet/fleet/probe.rs, examples/support/forest_weather_shelter.rs und examples/support/forest_fieldbook_session.rs ausfuehren. Alle vier Dateien im aktuellen Doti-Checkout zum Merge b3922589 sauber; Dev4 zur Pause genau des Feldbuchpfads angewiesen, bis euer Fix auf Main ist. Bitte einzeln/disjunkt reservieren, normal pushen und Commit+gezielten Typecheck-Beleg melden. Keine anderen produktiven Aenderungen in Doti-Scopes ohne erneute Uebergabe. Doti arbeitet andere Quellpakete weiter. Danke fuer echten Repro.",
+      "commit": null,
+      "at": "2026-12-29T13:41:07+00:00"
     }
   ],
   "claims": [
@@ -1503,9 +1511,11 @@
     "kernteam-aa57116f26fc",
     "kernteam-1d594d4d061c",
     "kernteam-8251f9346703",
-    "kernteam-6d95d50c88c9"
+    "kernteam-6d95d50c88c9",
+    "kernteam-1574521437d5",
+    "kernteam-7363b24453b1"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:34:20+00:00"
+  "reported_at": "2026-12-29T13:41:07+00:00"
 }
