@@ -4,13 +4,72 @@
 use crate::{
     global_preview_audio::{GlobalAudioConfig, GlobalAudioCues, GlobalAudioDecision,
         GlobalAudioFrame, GlobalPreviewAudio, GlobalToolAudioInput},
-    global_session_bridge::{GlobalSessionBridge, SessionFrameAuthority},
+    global_session_bridge::{GlobalSessionBridge, SessionFrameAuthority,SessionHeatTarget,SessionRole},
+    global_movement::CameraPose,
+    global_object_frost::{ObjectContactOutcome,ObjectPresentationStamp},
+    preview_economy::ForestHeatEffect,
+    transport::SessionBinding,
     global_session_controls::{ControlFrame, ControlsTick},
     pcm::PcmClip,
     preview_coop::HOST_PEER,
     thaw::FrostSurface,
 };
 use bevy::{audio::Volume, math::DVec3, prelude::*};
+
+/// Actual positive local Direct object result, not a ground receipt. The
+/// Host's accepted zero-area transaction carries its real source/binding;
+/// Solo has only the actual canonical mark revision, not an invented source.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct LocalObjectAudio{
+    marks:ObjectPresentationStamp,camera:CameraPose,host:Option<(SessionBinding,u64)>,
+}
+impl LocalObjectAudio{
+    fn confirmed(bridge:&GlobalSessionBridge,tick:&ControlsTick,camera:CameraPose)->Option<Self>{
+        let economy=bridge.economy()?;let selected=economy.selected();
+        if !selected.supported||!matches!(&selected.effect,ForestHeatEffect::Direct){return None;}
+        let marks=bridge.confirmed_object_read()?.presentation_stamp()?;
+        if marks.generation!=0||marks.revision==0{return None;}
+        let host=match &tick.session.authority{
+            SessionFrameAuthority::Solo(r) if bridge.role()==SessionRole::Solo=>{
+                let scene=tick.solo_scene.as_ref()?;
+                if scene.completed_configured_pulses!=0||scene.consumed_pulses==0||r.heat.rejected.is_some(){return None;}
+                let SessionHeatTarget::Object(target)=scene.target? else{return None;};
+                // Same current original contact/rest anchor as the existing
+                // local direct visual path, but require exact active geometry
+                // and surface identity as well. Due configured results excluded.
+                if !scene.object_outcomes.iter().any(|r|r.changed&&matches!(r.outcome,
+                    ObjectContactOutcome::Object(g) if g.geometry==target.geometry&&g.site.id==target.site.id
+                        &&g.site.surface==target.site.surface&&g.site.object_point_m.distance(target.site.object_point_m)<0.025)){return None;}
+                None
+            }
+            SessionFrameAuthority::Host{network,..} if bridge.role()==SessionRole::Host=>{
+                let read=tick.session.host_local_direct?;
+                if read.binding.peer!=HOST_PEER||bridge.network_world()!=Some(read.binding.world)||read.tool_index!=economy.selected_index()
+                    ||read.camera!=camera||read.object_revision!=Some(marks.revision)||!matches!(read.target,SessionHeatTarget::Object(_)){return None;}
+                let a=network.local_action.as_ref()?.as_ref().ok()?;
+                if a.initiating_peer!=HOST_PEER||a.tool_index!=Some(read.tool_index)||!a.accepted_object||!a.object_changed
+                    ||a.accepted_configured||a.denial.is_some()||a.send_failure.is_some()||a.credited_m2!=0.||a.credited_euros!=0.{return None;}
+                let d=a.delta.as_deref()?;
+                if d.world!=read.binding.world||d.accepted.peer!=read.binding.peer||d.accepted.session!=read.binding.session
+                    ||d.accepted.sequence==0||d.sequence==0||bridge.source_sequence().is_none_or(|s|d.sequence>s)
+                    ||d.frost.newly_thawed_m2!=0.||d.frost.changed_cells!=0||!d.frost.changed_tiles.is_empty(){return None;}
+                Some((read.binding,d.sequence))
+            }
+            _=>return None,
+        };
+        Some(Self{marks,camera,host})
+    }
+    pub(crate) fn matches_current(self,bridge:&GlobalSessionBridge,camera:Option<CameraPose>,index:usize,id:&str)->bool{
+        camera==Some(self.camera)&&bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==Some(self.marks)
+            &&bridge.economy().is_some_and(|e|e.selected_index()==index&&e.selected().id==id&&e.selected().supported
+                &&matches!(&e.selected().effect,ForestHeatEffect::Direct))
+            &&match self.host{
+                None=>bridge.role()==SessionRole::Solo,
+                Some((binding,sequence))=>bridge.role()==SessionRole::Host&&binding.peer==HOST_PEER
+                    &&bridge.network_world()==Some(binding.world)&&bridge.source_sequence().is_some_and(|s|sequence<=s),
+            }
+    }
+}
 
 /// Read-only snapshot of this actual native dispatch. Not a game input authorizer.
 #[derive(Clone, Debug)]
@@ -28,6 +87,7 @@ pub struct SessionAudioRead {
     pub pulse_s: f32,
     pub supported: bool,
     pub local_confirmed_change: Option<u64>,
+    pub(crate) local_confirmed_object:Option<LocalObjectAudio>,
     /// Real negotiated local Guest mode. `guest_confirmed_action` is filled
     /// from the same native visual decision/current scene, never input/ACK.
     pub(crate) guest_action_v8:bool,
@@ -74,6 +134,8 @@ impl SessionAudioRead {
         };
         let enabled = local.is_some() && input.local.controls_enabled
             && !input.local.shop_open && !input.simulation_paused;
+        let local_confirmed_object=(enabled&&input.local.heat_held).then(||LocalObjectAudio::confirmed(bridge,tick,
+            crate::global_coop_adapter::body_pose_camera(&pose))).flatten();
         let distance = if local.is_some() && tick.session.grounded_distance_m.is_finite()
             && tick.session.grounded_distance_m >= 0.0 {
             tick.session.grounded_distance_m
@@ -84,7 +146,7 @@ impl SessionAudioRead {
         Some(Self { generation,serial,dt_s:dt as f32,direction,
             grounded_distance_m:distance,grounded:local.is_some() && bridge.runtime().movement().grounded(),
             controls_enabled:enabled,held:enabled && input.local.heat_held,selected_index:index,
-            tool_id:tool,pulse_s:pulse,supported,local_confirmed_change:confirmed,guest_action_v8:false,guest_equipment_v9:None,guest_confirmed_action:None })
+            tool_id:tool,pulse_s:pulse,supported,local_confirmed_change:confirmed,local_confirmed_object,guest_action_v8:false,guest_equipment_v9:None,guest_confirmed_action:None })
     }
 }
 
@@ -102,6 +164,8 @@ impl SessionAudioBridge {
         self.voices.stop_all(commands);
         self.generation=None; self.last_serial=0; self.distance_m=0.;
     }
+    /// Existing owned sink IDs/gains, no authority or independent source.
+    pub(crate) fn live_targets(&self,cfg:GlobalAudioConfig)->[Option<(Entity,f32)>;5]{self.voices.live_targets(cfg)}
     pub fn present(
         &mut self, commands: &mut Commands, clips: &Assets<PcmClip>,
         cues: Option<&GlobalAudioCues>, surface: Option<&FrostSurface>,
@@ -130,11 +194,11 @@ impl SessionAudioBridge {
             return self.voices.tick_confirmed_guest_action(commands,clips,cues,surface,frame,
                 r.controls_enabled&&r.supported&&r.tool_id=="atem",r.pulse_s,r.guest_confirmed_action,cfg);
         }
-        self.voices.tick_active(commands,clips,cues,surface,frame,GlobalToolAudioInput{
+        self.voices.tick_active_with_object_revision(commands,clips,cues,surface,frame,GlobalToolAudioInput{
             controls_enabled:r.controls_enabled,held:r.held,selected_index:r.selected_index,
             tool_id:&r.tool_id,pulse_s:r.pulse_s,supported:r.supported,
             confirmed_change:r.local_confirmed_change,
-        },cfg)
+        },r.local_confirmed_object.map(|o|o.marks.revision),cfg)
     }
 }
 

@@ -25,7 +25,7 @@ from forest_evening_package_check import (
     safe_file, safe_relative, unique_object,
 )
 from forest_fieldbook_assets import (
-    FIELDBOOK_ASSETS, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES,
+    FIELDBOOK_ASSETS, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES, FIELDBOOK_JETPACK_MODELS,
 )
 from forest_fleet_assets import FLEET_MODELS, FLEET_ROOT, ENGINE_AUDIO, TOOL_AUDIO, FONTS
 from forest_owner_tree_bank import OWNER_TREE_COMMIT, ORIGINAL_TREE_SOURCES, plan_owner_trees
@@ -56,7 +56,7 @@ def selected_inventory(tree: dict[str, str], owner_trees: bool) -> set[str]:
     # The existing fleet wrapper adds this exact root/files before calling the
     # base selector. Do not mutate globals or run its staging/verification.
     required = (set(preview.EXTRA_FILES) | set(FLEET_MODELS) | set(ENGINE_AUDIO)
-                | set(TOOL_AUDIO) | set(FONTS) | set(FIELDBOOK_ASSETS) | set(WEATHER_ASSETS))
+                | set(TOOL_AUDIO) | set(FONTS) | set(FIELDBOOK_ASSETS) | set(FIELDBOOK_JETPACK_MODELS) | set(WEATHER_ASSETS))
     require(required <= tree.keys(), f"Missing selected source payloads: {sorted(required-tree.keys())[:12]}")
     roots = (*preview.ROOTS, *preview.EXTRA_ROOTS, FLEET_ROOT, *sorted(ENGINE_AUDIO))
     out = set(required)
@@ -227,7 +227,8 @@ CURRENT_NOTICES = {
     "assets/audio/tools/CREDITS.md", "assets/audio/waldflotte/CREDITS.md", "assets/audio/world/CREDITS.md",
     "assets/audio/ice_layers/README.md", "assets/studio/ambience/CREDITS.md", "assets/studio/ambience/manifest.json",
     "tools/firing_order/upstream/LICENSE", "assets/models/player/README.md", "assets/models/e226/README.md",
-    "assets/models/bots/README.md", "assets/models/supply/README.md", "assets/materials/trims/common/README.md",
+    "assets/models/bots/README.md", "assets/models/supply/README.md", "assets/models/jetpack/README.md",
+    "assets/ui/catalog/QUELLE.md", "assets/materials/trims/common/README.md",
     "assets/materials/trims/tech/README.md", "assets/studio/cozy/icons/manifest.json",
 } | {f"art/vegetation/{family}/{name}" for family in ("conifers", "fungi", "groundcover", "rocks-deadwood", "shrub-flower", "trees")
      for name in ("README.md", "manifest.json")} | {f"art/claude-cozy/{family}/README.md" for family in

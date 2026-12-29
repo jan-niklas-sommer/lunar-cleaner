@@ -50,14 +50,18 @@ impl NativeStorySession {
     }
 }
 /// The old extended optional V7 still needs explicit BOTH-build opt-in.
-/// V12 uses its own independently selected compact world and authenticated
-/// replica, never probing an old peer or attempting legacy story fallback.
+/// Both explicitly selected Compact network owners use their actual
+/// authenticated compact world/replica, not an old V7 story fallback. The
+/// tool-only V12 and Compact Extended identities remain distinct.
+fn compact_story_selected(play:&NativeSessionPlay)->bool{
+    play.bridge.compact_network_selected()||play.bridge.compact_extended_network_selected()
+}
 pub(super) fn selected_story_world(play:&NativeSessionPlay)->Option<replica::WorldIdentity>{
-    if play.bridge.compact_network_selected(){play.bridge.network_world()}else{play.bridge.extended_world_identity()}
+    if compact_story_selected(play){play.bridge.network_world()}else{play.bridge.extended_world_identity()}
 }
 pub(super) fn optional_story_enabled(world:&World)->bool{
     world.get_resource::<NativeStorySession>().zip(world.get_resource::<NativeSessionPlay>())
-        .is_some_and(|(s,p)|s.active&&(p.bridge.compact_network_selected()||s.v7&&p.bridge.extended_world_identity().is_some()))
+        .is_some_and(|(s,p)|s.active&&(compact_story_selected(p)||s.v7&&p.bridge.extended_world_identity().is_some()))
 }
 /// Install once on the unified native session entry. After actual accepted
 /// owner dispatch AND its frame close; no second tick, time or decor driver.
@@ -83,7 +87,7 @@ fn guest_binding(play:&NativeSessionPlay)->Option<(replica::WorldIdentity,u64)>{
 /// allow a bounded renewal without requiring a fake exit and re-entry. No
 /// indefinite retry if the new view never arrives. Map demand is independent.
 fn story_transport(world:&mut World,state:&mut NativeStorySession,play:&mut NativeSessionPlay){
-    if !play.bridge.compact_network_selected()&&(!state.v7||play.bridge.extended_world_identity().is_none()){return;}
+    if !compact_story_selected(play)&&(!state.v7||play.bridge.extended_world_identity().is_none()){return;}
     if play.bridge.role()==SessionRole::Guest {
         let binding=guest_binding(play);
         if binding!=state.guest_binding {

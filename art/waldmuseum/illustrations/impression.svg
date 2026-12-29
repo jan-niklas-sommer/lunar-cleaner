@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Petrolabdruck für eine unbesetzte Buchseite</title>
+  <defs>
+    <linearGradient id="stamp" x1="20%" y1="0%" x2="46%" y2="100%">
+      <stop stop-color="#779586"/>
+      <stop offset=".45" stop-color="#557c76"/>
+      <stop offset="1" stop-color="#405f60"/>
+    </linearGradient>
+    <pattern id="graphite" width="86" height="62" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)">
+      <path d="M-1 5H30 M38 6l12 -1 37 0M-1 18l31 1 43 -2M-1 30H15M28 29l59 1M-1 46l73 -1M-1 54l35 1M45 55l42 -1"
+            stroke="#e0e5c4" stroke-width="2.45" fill="none" stroke-linecap="round" opacity=".34"/>
+      <path d="M6 38l4 -1m41 2h3M29 12h1m47 10h3M21 57h3m43 -3h6" stroke="#fff1cf"
+            fill="none" stroke-width="1.8" stroke-linecap="round" opacity=".55"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="512" fill="url(#stamp)"/>
+  <rect width="512" height="512" fill="url(#graphite)"/>
+</svg>

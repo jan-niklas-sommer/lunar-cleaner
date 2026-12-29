@@ -14,16 +14,17 @@ use crate::{
     global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,hd_fleet_model_bank::VerifiedHdFleetModelBank},
     preview_world_support::NormalHomebasePlan,
     global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
-        IndustryState,PaidIndustryOrder},
+        IndustryState,IndustryView,IndustryViewTerms,IndustryStructuralRead,PaidIndustryOrder},
     global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
         ReceiptAttribution,ReceiptRef,Scope,StatsActor},
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
         RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
-        SessionRole,SessionStart,SessionTick},
+        ExtendedReplicaCapture,SessionRole,SessionStart,SessionTick},
     global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
         ConsumedServiceGrant,InstalledServiceGrant},
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
+    global_movement::jetpack::{FrozenJetpackProfile,ConfirmedJetpackReserve,JetpackReserveRecord,JetpackStep},
     layout::ForestLayout,preview_coop::{JoinTicket,TransportScope},preview_economy::{ForestEconomy,ResearchHeatFactors},
     replica::WorldIdentity,save::ForestWorldIdentity,thaw::{FINE_FACE_RESOLUTION,FrostCell,FrostSurface,FrostTileSnapshot,FrostTileState,ThawDelta},
 };
@@ -82,7 +83,16 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false})
+}
+/// Trusted explicit selected compact matching-build Host/Guest topology
+/// factory; legacy/ordinary compact profiles remain false. Actual frozen
+/// industry catalog and canonical time are prerequisites, not defaults.
+fn load_network_topology_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
+    if !select.industry||!select.world_time{return Err("V15 requires actual selected timed network industry".into());}
+    let mut profiles=load_profiles(root,select)?;
+    if profiles.industry.is_none()||profiles.industry_environment.is_none(){return Err("V15 needs actual independently frozen industry/environment terms".into());}
+    profiles.network_industry_topology_v15=true;Ok(profiles)
 }
 fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
     ->Result<ExtendedProfiles,String>{
@@ -129,6 +139,14 @@ fn load_station_profiles_mode(start:&SessionStart<'_>,selection:ExtendedSelectio
 /// the one actual detached fresh/restore authority.
 pub(crate) struct PreparedStationProfile{profiles:ExtendedProfiles,forest:ForestWorldIdentity,root:PathBuf,plan:NormalHomebasePlan}
 impl PreparedStationProfile{
+    /// Explicit local Solo V7 over this exact already prepared normal
+    /// original Station/combined profile. Existing constructors opt out.
+    pub(crate) fn with_jetpack_selected(mut self,start:&SessionStart<'_>)->Result<Self,String>{
+        if start.sandbox||start.asset_root.canonicalize().map_err(|e|e.to_string())?!=self.root||start.profile.identity()!=&self.forest{
+            return Err("foreign prepared original Station Jetpack selection".into());
+        }
+        select_jetpack_profile(start,&mut self.profiles)?;Ok(self)
+    }
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
     pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("actual prepared station Fleet")}
     pub(crate) fn combined_station_industry_enabled(&self)->bool{self.profiles.industry.is_some()&&self.profiles.storage_power}
@@ -139,8 +157,17 @@ impl PreparedStationProfile{
             ||self.profiles.normal_scene.as_ref()!=Some(&actual)||!self.station_selection().matches_plan(&self.plan)
             ||!self.station_selection().matches_verified_fleet_bank(start.asset_root,fleet_bank){
             return Err("foreign or changed actual prepared original station/HD Fleet context".into());
+        }
+        if let Some(selected)=self.profiles.jetpack{
+            if FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?!=selected{
+                return Err("changed actual prepared original Jetpack terms".into());
+            }
         }Ok(())
     }
+}
+fn select_jetpack_profile(start:&SessionStart<'_>,profiles:&mut ExtendedProfiles)->Result<(),String>{
+    if start.sandbox||!profiles.world_time||profiles.jetpack.is_some(){return Err("invalid explicit timed local Solo Jetpack selection".into());}
+    profiles.jetpack=Some(FrozenJetpackProfile::load(start.asset_root,&start.spawn.movement_settings)?);Ok(())
 }
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
     CheckpointContext{profile:start.profile,layout:start.layout,story_settings:start.story_settings,
@@ -381,12 +408,19 @@ pub(crate) struct ExtendedSessionOwner {
     compact_storage:bool,
     ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
     stats:Option<GlobalProgressStats>,receipts:ProgressBatch,fault:Option<String>,station_activation_pending:bool,
+    // One actual selected local Solo reserve, owned by this same typed
+    // external/session owner. No mirrored bridge/vehicle/guest reserve.
+    jetpack:Option<ConfirmedJetpackReserve>,
+    // Exact previously queued V15 immutable row set. Read-only handshake
+    // history, not another industry owner, wallet or saved checkpoint.
+    host_industry_topology_offer:Option<(crate::transport::SessionBinding,IndustryStructuralRead)>,
 }
 /// Synchronous capture alternative; Compact borrows the same real mask
 /// and cannot escape through the historical owned leaf-checkpoint API.
 enum CapturedExtended<'a>{
     Legacy(ExtendedCheckpoint),
     Compact(CompactExtendedCheckpointRead<'a>),
+    CompactHost(CompactExtendedCheckpointRead<'a>),
 }
 impl ExtendedSessionOwner {
     pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
@@ -394,6 +428,31 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn fresh_solo_with_storage_power(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
         Self::fresh_solo_selected(start,selection,true)
+    }
+    /// Explicit timed local Solo V7, existing original normal plan if
+    /// selected. Use PreparedStationProfile.with_jetpack_selected for the
+    /// separate actual original Station/combined scene. No native default.
+    pub(crate) fn fresh_solo_with_jetpack(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool,compact_storage:bool,
+        normal:Option<(&NormalHomebasePlan,&VerifiedOwnerTreeBank)>)->Result<PreparedExtendedSession,String>{
+        let mut profiles=match normal{
+            Some((plan,bank)) if !storage_power=>load_normal_profiles(start,selection,plan,bank)?,
+            Some(_)=>return Err("selected normal Jetpack with storage needs prepared combined Station".into()),
+            None=>load_profiles_with_storage(start.asset_root,selection,storage_power)?,
+        };
+        select_jetpack_profile(start,&mut profiles)?;
+        Self::fresh_solo_from_profiles_mode(start,profiles,compact_storage)
+    }
+    pub(crate) fn resume_selected_solo_with_jetpack(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,storage_power:bool,
+        compact_storage:bool,normal:Option<(&NormalHomebasePlan,&VerifiedOwnerTreeBank)>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let mut profiles=match normal{
+            Some((plan,bank)) if !storage_power=>load_normal_profiles(start,selection,plan,bank)?,
+            Some(_)=>return Err("selected normal Jetpack with storage needs prepared combined Station".into()),
+            None=>load_profiles_with_storage(start.asset_root,selection,storage_power)?,
+        };
+        select_jetpack_profile(start,&mut profiles)?;
+        if compact_storage{Self::resume_selected_compact_solo_from_profiles(start,path,profiles,minimum_source,witness)}
+        else{Self::resume_selected_solo_from_profiles(start,path,profiles,minimum_source,witness)}
     }
     fn fresh_solo_selected(start:&SessionStart<'_>,selection:ExtendedSelection,storage_power:bool)->Result<PreparedExtendedSession,String>{
         let profiles=load_profiles_with_storage(start.asset_root,selection,storage_power)?;
@@ -478,6 +537,32 @@ impl ExtendedSessionOwner {
         let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
+    /// Explicit non-HD compact-network Extended fresh Host using real
+    /// frozen configured/Fleet/research/time terms and actual single owner.
+    pub(crate) fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles(start.asset_root,selection)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
+    /// Distinct selected mandatory-topology matching-build Host. The opaque
+    /// V15 identity automatically activates its real lane before the bridge
+    /// can be returned or its first controls/network poll can occur.
+    pub(crate) fn fresh_compact_host_v15_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
+        let profiles=load_network_topology_profiles(start.asset_root,selection)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
+    fn fresh_compact_host_from_profiles(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
+        let mut bridge=GlobalSessionBridge::fresh_compact_extended_host_scoped_with_configured(start,address,scope,
+            profiles.configured_heat,|actual|
+                global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{
+            return Err("actual compact extended Host immutable topology identity missing".into());}
+        let owner=Self::from_fresh(&mut bridge,profiles)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
+    }
     /// Guest authenticates profile only, never creates a native owner.
     pub(crate) fn join_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)->Result<GlobalSessionBridge,String>{
         Self::join_guest_with_fleet_profile(start,ticket,selection).map(|(bridge,_)|bridge)
@@ -492,6 +577,54 @@ impl ExtendedSessionOwner {
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
         Ok((bridge,profiles.fleet))
     }
+    /// Read-only matching compact-network Guest validates independently
+    /// frozen terms before connecting. Only immutable actual Fleet profile
+    /// data returns for presentation, never a Guest Garage/ledger/wallet.
+    pub(crate) fn join_compact_guest_with_fleet_profile(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>),String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        if !bridge.compact_extended_network_selected(){return Err("actual compact extended Guest identity missing".into());}
+        Ok((bridge,profiles.fleet))
+    }
+    /// Explicit matching-build V14 joins the same actual typed compact
+    /// Extended world, deriving frozen industry terms from exactly the
+    /// independently validated selected profile. No Guest owner/ledger.
+    pub(crate) fn join_compact_guest_with_industry_read(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>,GuestIndustryRead),String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let settings=profiles.industry.as_ref().ok_or("V14 requires actual selected industry catalogue")?;
+        if !profiles.world_time{return Err("V14 requires canonical world time".into());}
+        let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        let world=bridge.extended_world_identity().ok_or("actual compact Extended Guest world missing")?;
+        if !bridge.compact_extended_network_selected(){return Err("actual compact Extended Guest identity missing".into());}
+        let terms=IndustryViewTerms::new(world,bridge.profile().identity(),settings)?;
+        bridge.enable_industry_view_v14()?;
+        Ok((bridge,profiles.fleet,GuestIndustryRead{terms,frontier:None,visible:None}))
+    }
+    /// Mandatory V15 Guest alongside the optional V14 panel if requested.
+    /// Both use the same validated immutable selected catalogue; neither
+    /// creates a mutable Guest industry, wallet, ledger or second bridge.
+    pub(crate) fn join_compact_guest_with_industry_topology(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,view_v14:bool)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>,Option<GuestIndustryRead>,GuestIndustryTopologyRead),String>{
+        // Independently derive mandatory salt from the same real frozen
+        // selection BEFORE ticket/profile validation and any connection.
+        let profiles=load_network_topology_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let settings=profiles.industry.as_ref().ok_or("V15 requires actual selected industry catalogue")?;
+        if !profiles.world_time{return Err("V15 requires canonical world time".into());}
+        let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        let world=bridge.extended_world_identity().ok_or("actual compact Extended Guest world missing")?;
+        if !bridge.compact_extended_network_selected()||!bridge.industry_topology_selected(){return Err("actual immutable mandatory V15 Guest identity missing".into());}
+        let terms=IndustryViewTerms::new(world,bridge.profile().identity(),settings)?;
+        let panel=if view_v14{
+            bridge.enable_industry_view_v14()?;
+            Some(GuestIndustryRead{terms:terms.clone(),frontier:None,visible:None})
+        }else{None};
+        Ok((bridge,profiles.fleet,panel,GuestIndustryTopologyRead{terms,candidate:None}))
+    }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
@@ -499,10 +632,11 @@ impl ExtendedSessionOwner {
         let frost=bridge.surface().ok_or("missing actual fine frost")?;
         let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
         let compact_storage=bridge.compact_extended_selected();
-        if compact_storage&&mode!=AuthorityMode::NormalSolo||frost.is_compact()!=compact_storage
-            ||economy.compact_paid_area_bits().is_some()!=compact_storage
+        if bridge.industry_topology_selected()!=profiles.network_industry_topology_v15
+            ||bridge.compact_extended_network_selected()!=(compact_storage&&mode==AuthorityMode::NormalHost)
+            ||frost.is_compact()!=compact_storage||economy.compact_paid_area_bits().is_some()!=compact_storage
             ||frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
-            ||profiles.normal_scene.is_some()&&mode!=AuthorityMode::NormalSolo
+            ||(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&mode!=AuthorityMode::NormalSolo
             ||bridge.fault().is_some()
             ||profiles.world_time!=bridge.confirmed_world_time().is_some()
             ||bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame!=0) {
@@ -519,7 +653,7 @@ impl ExtendedSessionOwner {
         let research=profiles.research.as_ref().map(|p|GlobalResearch::new(p.clone(),&view)).transpose()?;
         let stats=profiles.progress_stats.then(||GlobalProgressStats::new(&view)).transpose()?;
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
+        let state=Self{profiles,world,forest,mode,compact_storage,ledger,industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack:None,host_industry_topology_offer:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn resume_solo(start:&SessionStart<'_>,path:&Path,selection:ExtendedSelection,world:WorldIdentity,
@@ -593,9 +727,9 @@ impl ExtendedSessionOwner {
         ->Result<PreparedExtendedSession,String>{
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_compact_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_compact_extended_solo(start,identity,world,core,time)?;
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     fn resume_selected_solo_from_profiles(start:&SessionStart<'_>,path:&Path,profiles:ExtendedProfiles,
@@ -609,9 +743,9 @@ impl ExtendedSessionOwner {
         ->Result<PreparedExtendedSession,String> {
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_extended_solo(start,identity,world,core,time)?;
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     pub(crate) fn resume_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
@@ -630,21 +764,62 @@ impl ExtendedSessionOwner {
             CheckpointExpectation::host(None,minimum_source),witness)?;
         Self::prepare_loaded_host(start,address,scope,profiles,world,loaded)
     }
+    /// Cold actual role-specific typed compact Host restore; outer has
+    /// validated the complete ledger/domain and world/peer/source witness,
+    /// consumes the same reconstructed wallet rather than replaying spend.
+    pub(crate) fn resume_selected_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles(start.asset_root,selection)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
+    /// Cold actual HostV15 only from its independent selected outer magic,
+    /// extension, salted immutable profile and full existing typed ledger.
+    /// No implicit migration or fallback to an ordinary compact Host save.
+    pub(crate) fn resume_selected_compact_host_v15_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_network_topology_profiles(start.asset_root,selection)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
+    fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
+        let(world,loaded)=global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
+            expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
+        let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
+        let mut bridge=GlobalSessionBridge::resume_compact_extended_host_scoped(start,address,scope,identity,world,core,time)?;
+        if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{
+            return Err("actual restored compact extended Host immutable topology identity missing".into());}
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
     fn prepare_loaded_host(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,profiles:ExtendedProfiles,
         world:WorldIdentity,loaded:ExtendedLoaded)->Result<PreparedExtendedSession,String> {
         let ctx=context(start);
         let identity=global_extended_checkpoint::validated_extended_identity(&ctx,&loaded.core.economy,&profiles)?;
-        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let ExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_extended_host_scoped(start,address,scope,identity,world,core,time)?;
-        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
     fn from_restored(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles,world:WorldIdentity,ledger:SharedExternalLedger,
-        industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>)->Result<Self,String> {
+        industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>,jetpack:Option<JetpackReserveRecord>)->Result<Self,String> {
         let station_activation_pending=profiles.station.is_some();
-        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode:role(bridge)?,
+        let mode=role(bridge)?;
+        if bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{return Err("restored immutable mandatory topology role mismatch".into());}
+        if profiles.jetpack.is_some()&&mode!=AuthorityMode::NormalSolo||ledger.jetpack_owned()!=jetpack.is_some(){
+            return Err("restored selected Solo Jetpack role/paid reserve mismatch".into());
+        }
+        let jetpack=match (profiles.jetpack.as_ref(),jetpack){
+            (Some(p),Some(record))=>Some(ConfirmedJetpackReserve::from_confirmed_record(p,record).map_err(str::to_string)?),
+            (_,None)=>None,(None,Some(_))=>return Err("restored reserve without selected Jetpack".into()),
+        };
+        let state=Self{profiles,world,forest:bridge.profile().identity().clone(),mode,
             compact_storage:bridge.compact_extended_selected(),ledger,
-            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending};
+            industry,research,stats,receipts:ProgressBatch::default(),fault:None,station_activation_pending,jetpack,host_industry_topology_offer:None};
         state.bind_research_consumers(bridge)?;state.check_bridge_binding(bridge)?;Ok(state)
     }
     pub(crate) fn world_identity(&self)->WorldIdentity{self.world}
@@ -655,6 +830,33 @@ impl ExtendedSessionOwner {
         self.profiles.station.is_some()&&self.profiles.industry.is_some()&&self.profiles.storage_power
     }
     pub(crate) fn compact_storage_enabled(&self)->bool{self.compact_storage}
+    pub(crate) fn jetpack_selected(&self)->bool{self.profiles.jetpack.is_some()}
+    pub(crate) fn jetpack_owned(&self)->bool{self.jetpack.is_some()&&self.ledger.jetpack_owned()}
+    pub(crate) fn jetpack_profile(&self)->Option<&FrozenJetpackProfile>{self.profiles.jetpack.as_ref()}
+    pub(crate) fn jetpack_record(&self)->Option<JetpackReserveRecord>{self.jetpack.as_ref().map(ConfirmedJetpackReserve::record)}
+    pub(crate) fn jetpack_thrust(&self)->Option<f32>{self.jetpack.as_ref().map(ConfirmedJetpackReserve::thrust)}
+    pub(crate) fn jetpack_reserve_fraction(&self)->Option<f64>{Some(self.jetpack.as_ref()?.reserve_fraction(self.profiles.jetpack.as_ref()?))}
+    pub(crate) fn stop_jetpack(&mut self){if let Some(pack)=self.jetpack.as_mut(){pack.stop();}}
+    /// Actual selected Solo scope for the existing runtime. The native
+    /// caller must provide only current accepted controls and held-input
+    /// lease. Unknown scene, menu, seat or binding revokes the ephemeral
+    /// pack step without refilling its paid reserve.
+    pub(crate) fn jetpack_step<'a>(&'a mut self,bridge:&GlobalSessionBridge,controls_ready:bool,held:bool)->Result<Option<JetpackStep<'a>>,String>{
+        if let Err(e)=self.check_bridge(bridge){self.stop_jetpack();return Err(e);}
+        if self.mode!=AuthorityMode::NormalSolo||!controls_ready||bridge.station_solo_pending()||bridge.station_solo_seated(){
+            self.stop_jetpack();return Ok(None);
+        }
+        if self.profiles.jetpack.is_none(){return Ok(None);}
+        if !bridge.jetpack_solo_selected()||bridge.extended_active_frame().is_some(){
+            self.stop_jetpack();return Err("Jetpack lease requires current selected closed Solo authority frontier".into());
+        }
+        let Some(time)=bridge.confirmed_world_time()else{self.stop_jetpack();return Err("actual Jetpack lease time missing".into());};
+        let profile=self.profiles.jetpack.as_ref().ok_or("actual selected Jetpack terms unavailable")?;
+        profile.validate(bridge.runtime().settings()).map_err(str::to_string)?;
+        let Some(reserve)=self.jetpack.as_mut()else{return Ok(None);};
+        Ok(Some(JetpackStep::from_confirmed_owner(profile,reserve,held)
+            .bind_authority(self.world.epoch,self.world.profile,time.confirmed_frame)))
+    }
     /// Read back actual selected immutable bytes, never copy a caller's
     /// placement into a previously created authority. The native presenter
     /// must bind its one visible root against these exact read-only terms.
@@ -724,9 +926,12 @@ impl ExtendedSessionOwner {
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
             ||bridge.compact_extended_selected()!=self.compact_storage
-            ||self.compact_storage&&self.mode!=AuthorityMode::NormalSolo
+            ||bridge.jetpack_solo_selected()!=self.profiles.jetpack.is_some()
+            ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
+            ||bridge.industry_topology_selected()!=self.profiles.network_industry_topology_v15
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
-            ||(self.profiles.storage_power||self.profiles.normal_scene.is_some())&&self.mode!=AuthorityMode::NormalSolo
+            ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
+            ||self.ledger.jetpack_owned()!=self.jetpack.is_some()||self.jetpack.is_some()&&self.profiles.jetpack.is_none()
             ||bridge.economy().is_none_or(|e|e.sandbox()
                 ||e.compact_paid_area_bits().is_some()!=self.compact_storage
                 ||e.configured_heat_enabled()!=self.profiles.configured_heat||e.research_heat_factors()!=expected_heat)
@@ -828,14 +1033,21 @@ impl ExtendedSessionOwner {
             let view=PassiveOwner{world,forest:&self.forest,mode:self.mode,frontier:story.last_source_sequence(),
                 frost,economy,ledger:&self.ledger,clock,receipts:&[]};
             let parts=ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
-                research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time};
-            let cp=if self.compact_storage{
-                if replica.is_some(){return Err("compact extended capture cannot create a legacy host replica".into());}
-                CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
-                    frost,economy,story,marks,parts,witness)?)
-            }else{
-                CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
-                    frost,economy,story,replica,marks,parts,witness)?)
+                research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time,jetpack:self.jetpack_record()};
+            let cp=match (replica,self.compact_storage,self.mode){
+                (ExtendedReplicaCapture::Solo,true,AuthorityMode::NormalSolo)=>
+                    CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,marks,parts,witness)?),
+                (ExtendedReplicaCapture::CompactHost(host),true,AuthorityMode::NormalHost)=>
+                    CapturedExtended::CompactHost(global_extended_checkpoint::capture_compact_extended_host_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,host,marks,parts,witness)?),
+                (ExtendedReplicaCapture::Solo,false,AuthorityMode::NormalSolo)=>
+                    CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,None,marks,parts,witness)?),
+                (ExtendedReplicaCapture::LegacyHost(replica),false,AuthorityMode::NormalHost)=>
+                    CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,Some(replica),marks,parts,witness)?),
+                _=>return Err("foreign actual extended checkpoint storage/role witness".into()),
             };
             f(ctx,cp)
         })
@@ -845,7 +1057,7 @@ impl ExtendedSessionOwner {
         if self.compact_storage{return Err("explicit compact extended owner cannot produce a legacy leaf checkpoint".into());}
         self.with_capture(bridge,layout,fleet,witness,|_,cp|match cp{
             CapturedExtended::Legacy(cp)=>Ok(cp),
-            CapturedExtended::Compact(_)=>Err("explicit compact extended owner requires compact publication".into()),
+            CapturedExtended::Compact(_)|CapturedExtended::CompactHost(_)=>Err("explicit compact extended owner requires compact publication".into()),
         })
     }
     pub(crate) fn save(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
@@ -854,6 +1066,8 @@ impl ExtendedSessionOwner {
             CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness),
             CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint(path,ctx,&self.profiles,&cp,
                 COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
+            CapturedExtended::CompactHost(cp)=>global_extended_checkpoint::write_compact_extended_host_checkpoint(path,ctx,&self.profiles,&cp,
+                COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
         })
     }
     pub(crate) fn save_new(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
@@ -861,6 +1075,8 @@ impl ExtendedSessionOwner {
         self.with_capture(bridge,layout,fleet,witness,|ctx,cp|match cp{
             CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness),
             CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint_new(path,ctx,&self.profiles,&cp,
+                COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
+            CapturedExtended::CompactHost(cp)=>global_extended_checkpoint::write_compact_extended_host_checkpoint_new(path,ctx,&self.profiles,&cp,
                 COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
         })
     }
@@ -900,6 +1116,43 @@ impl ExtendedSessionOwner {
         // the still-held admission without minting money or reusing its ID.
         if let Some(GarageDebitKey::Purchase(token))=key {self.ledger.cancel_local(token)?;}
         result
+    }
+    /// Real local native purchase only, after the current actual shop/scene
+    /// witness has been checked by the existing UI owner. No numeric price
+    /// or raw reserve supplied by that caller. Real shared checkpoint ledger
+    /// and one actual wallet; denied orders never create ownership.
+    pub(crate) fn purchase_local_jetpack(&mut self,bridge:&mut GlobalSessionBridge,access:&impl NativeJetpackAccess)->Result<(),String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalSolo||bridge.station_solo_seated()||!access.local_jetpack_access(bridge){
+            return Err("actual local Solo Jetpack shop access denied".into());
+        }
+        let profile=self.profiles.jetpack.ok_or("actual selected Jetpack unavailable")?;
+        profile.validate(bridge.runtime().settings()).map_err(str::to_string)?;
+        if self.jetpack_owned(){return Err("Jetpack already purchased".into());}
+        let prerequisite=global_extended_checkpoint::jetpack_prerequisite(bridge.economy().ok_or("actual Jetpack wallet unavailable")?)
+            .ok_or("first acquire a real tool other than Atem")?;
+        let source=bridge.source_sequence().ok_or("actual Jetpack source missing")?;
+        let time=bridge.confirmed_world_time().ok_or("actual Jetpack confirmed time missing")?;
+        // If a real owner frame is open, use it; otherwise the existing
+        // wallet commit confirms exactly one zero-dt serial. Exclusive borrow
+        // means it cannot change between preflight and the actual confirmation.
+        let frame=match bridge.extended_active_frame(){Some(f) if f.frame==time.confirmed_frame=>f.frame,
+            Some(_)=>return Err("mixed actual Jetpack purchase frame".into()),
+            None=>time.confirmed_frame.checked_add(1).ok_or("Jetpack authority frame exhausted")?};
+        let world=self.world;let mut pending=Some(self.ledger.admit_jetpack(world,prerequisite,source,frame)?);
+        let ledger=&mut self.ledger;
+        let result=bridge.with_extended_wallet(world,|wallet|ledger.debit_jetpack(wallet,pending.take().expect("one actual Jetpack admission"),&profile,source,frame));
+        if let Some(token)=pending{self.ledger.cancel_local(token)?;}
+        let receipt=result?;
+        let (actual_world,_order,actual_source,actual_frame,record)=receipt.consume();
+        if actual_world!=world||actual_source!=source||actual_frame!=frame
+            ||bridge.extended_active_frame().is_none_or(|f|f.frame!=actual_frame)||bridge.source_sequence()!=Some(actual_source){
+            self.fault=Some("actual paid Jetpack receipt/frame mismatch".into());return Err("actual paid Jetpack receipt/frame mismatch".into());
+        }
+        // Install full reserve once only after the actual typed debit, never
+        // on restore/rejoin/retry. All validation was preflighted in ledger.
+        self.jetpack=Some(ConfirmedJetpackReserve::from_confirmed_record(&profile,record).map_err(|e|{self.fault=Some(e.into());e.to_string()})?);
+        Ok(())
     }
     pub(crate) fn research_quote(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->Result<ResearchQuote,String> {
         self.check_bridge(bridge)?;
@@ -969,6 +1222,118 @@ impl ExtendedSessionOwner {
             frost:bridge.surface().ok_or("missing actual frost")?,economy:bridge.economy().ok_or("missing actual wallet")?,
             ledger:&self.ledger,clock:FrameClock{tick:bridge.confirmed_world_time().map_or(0,|t|t.confirmed_frame),elapsed_s:0.0},receipts:&[]})
     }
+    /// Actual selected compact-network Host after the existing whole-frame
+    /// finalizer. No Guest owner/ledger, stale source, pending accepted
+    /// work or storage transfer can yield an industry presentation view.
+    pub(crate) fn enable_industry_topology_v15(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
+            ||self.industry.is_none()||!self.profiles.world_time||!self.profiles.network_industry_topology_v15{
+            return Err("V15 requires actual immutable selected compact Extended Host industry profile".into());
+        }
+        bridge.enable_industry_topology_v15()
+    }
+    /// Offer an exact closed actual owner read via reliable transport.
+    /// The typed immutable full row set stays for subsequent equality check,
+    /// not a stale optional V14 view nor a hash-only ACK.
+    pub(crate) fn sync_industry_topology_offer(&mut self,bridge:&mut GlobalSessionBridge)->bool{
+        if !bridge.host_industry_topology_locked(){self.host_industry_topology_offer=None;return false;}
+        let Some(binding)=bridge.host_industry_topology_offer_needed()else{return false;};
+        let result=(||->Result<bool,String>{
+            let(terms,view)=self.confirmed_industry_view(bridge)?.ok_or("actual selected Host industry missing")?;
+            let read=view.structural_read()?;
+            let clock=bridge.confirmed_world_time().ok_or("actual closed Host topology clock unavailable")?;
+            if binding.world!=read.world()||bridge.source_sequence()!=Some(read.source_sequence())
+                ||clock.confirmed_frame!=read.confirmed_frame(){return Err("foreign current actual topology offer".into());}
+            let sent=bridge.publish_host_industry_topology_offer(binding,read.source_sequence(),clock,read.immutable_stamp(),view.encode(&terms)?)?;
+            if sent{self.host_industry_topology_offer=Some((binding,read));}Ok(sent)
+        })();
+        match result{
+            Ok(sent)=>{if sent{bridge.note_industry_topology_wire_error(None);}sent}
+            Err(error)=>{bridge.note_industry_topology_wire_error(Some(error));false}
+        }
+    }
+    /// Actual typed current Host rows for the exact pending peer ACK. Only
+    /// use this request to check original native roots/paid collision;
+    /// neither ACK nor request grants controls.
+    pub(crate) fn pending_industry_topology_native_request(&self,bridge:&GlobalSessionBridge)->Result<Option<HostIndustryTopologyRequest>,String>{
+        let Some((binding,challenge))=bridge.pending_host_industry_topology_ack()else{return Ok(None);};
+        let(offered_binding,offered)=self.host_industry_topology_offer.as_ref().ok_or("actual offered Host topology rows missing")?;
+        let(_,view)=self.confirmed_industry_view(bridge)?.ok_or("actual closed Host industry missing")?;
+        let current=view.structural_read()?;
+        let clock=bridge.confirmed_world_time().ok_or("actual Host topology clock unavailable")?;
+        if *offered_binding!=binding||offered.world()!=binding.world||offered.source_sequence()!=challenge.source
+            ||offered.confirmed_frame()!=challenge.frame||offered.revision()!=challenge.revision||offered.immutable_stamp()!=challenge.stamp
+            ||!offered.same_topology(&current)||current.source_sequence()<challenge.source
+            ||current.confirmed_frame()!=clock.confirmed_frame||clock.confirmed_frame<challenge.frame
+            ||bridge.source_sequence()!=Some(current.source_sequence()){
+            return Err("actual Host paid topology differs from exact offered rows".into());
+        }
+        Ok(Some(HostIndustryTopologyRequest{binding,challenge,current,clock,lifetime:self.ledger.authority_lifetime().clone()}))
+    }
+    /// Grant only with the opaque actual native proof (future constructor
+    /// must check original propagated roots and installed obstacle set).
+    /// Recheck owner lifetime, exact source/time and whole immutable rows.
+    pub(crate) fn grant_industry_topology(&self,bridge:&mut GlobalSessionBridge,proof:HostIndustryTopologyProof)->Result<bool,String>{
+        let current=self.pending_industry_topology_native_request(bridge)?.ok_or("actual current Host topology request missing")?;
+        if !current.same(&proof.request){return Err("stale/foreign actual Host topology native proof".into());}
+        bridge.grant_host_industry_topology(current.binding,current.challenge,current.current.source_sequence(),current.clock,
+            current.current.revision(),current.current.immutable_stamp())
+    }
+    /// Stable previously sent exact rows for native local-root maintenance.
+    /// Native must revoke if any original root or topology becomes invalid;
+    /// returned candidate itself never constitutes readiness.
+    pub(crate) fn offered_industry_topology(&self,bridge:&GlobalSessionBridge)->Option<(crate::transport::SessionBinding,&IndustryStructuralRead)>{
+        self.check_bridge(bridge).ok()?;
+        let(b,rows)=self.host_industry_topology_offer.as_ref()?;
+        if bridge.host_industry_topology_binding()!=Some(*b)||!bridge.host_industry_topology_locked()
+            ||self.industry.as_ref()?.supply().confirmed_topology_revision()!=rows.revision(){return None;}
+        Some((*b,rows))
+    }
+    /// Trusted lifetime of the exact current offered Host topology. This
+    /// token only keys detached monotone physical preparation; it is not ACK.
+    pub(crate) fn offered_industry_topology_lifetime(&self,bridge:&GlobalSessionBridge)->Option<Arc<()>>{
+        self.offered_industry_topology(bridge)?;
+        Some(self.ledger.authority_lifetime().clone())
+    }
+    pub(crate) fn enable_industry_view_v14(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
+            ||self.industry.is_none()||!self.profiles.world_time{
+            return Err("V14 requires actual selected compact Extended Host industry".into());
+        }
+        bridge.enable_industry_view_v14()
+    }
+    /// Optional response to one authenticated peer demand at the existing
+    /// closed owner frame. There is no second tick, payout or transport
+    /// failure that can rollback already committed gameplay.
+    pub(crate) fn sync_confirmed_industry_publication(&self,bridge:&mut GlobalSessionBridge)->bool{
+        let Some(binding)=bridge.take_host_industry_view_request()else{return false;};
+        let result=(||->Result<bool,String>{
+            let(terms,view)=self.confirmed_industry_view(bridge)?.ok_or("actual selected Host industry missing")?;
+            let clock=bridge.confirmed_world_time().ok_or("actual confirmed industry Host clock unavailable")?;
+            if binding.world!=view.world()||clock.confirmed_frame!=view.confirmed_frame()
+                ||bridge.source_sequence()!=Some(view.source_sequence()){
+                return Err("foreign or stale actual closed Host industry read".into());
+            }
+            bridge.send_host_industry_view(binding,view.source_sequence(),clock,view.encode(&terms)?)
+        })();
+        match result{
+            Ok(sent)=>{if sent{bridge.note_industry_view_wire_error(None);}sent}
+            Err(error)=>{bridge.note_industry_view_wire_error(Some(error));false}
+        }
+    }
+    pub(crate) fn confirmed_industry_view(&self,bridge:&GlobalSessionBridge)->Result<Option<(IndustryViewTerms,IndustryView)>,String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
+            ||bridge.extended_active_frame().is_some()||!self.receipts.rows.is_empty(){
+            return Err("industry network view requires actual selected closed Host frame".into());
+        }
+        let Some(industry)=self.industry.as_ref()else{return Ok(None);};
+        let clock=bridge.confirmed_world_time().ok_or("actual confirmed industry Host clock unavailable")?;
+        clock.validate(self.world.profile).map_err(str::to_string)?;
+        Ok(Some(industry.capture_confirmed_read(&self.read(bridge)?,clock.confirmed_frame)?))
+    }
     pub(crate) fn progress_report(&self,bridge:&GlobalSessionBridge,scope:Scope,remaining:Option<f64>,price:Option<f64>)->Result<ProgressReport,String> {
         self.check_bridge(bridge)?;
         self.stats.as_ref().ok_or("progress stats unavailable")?.report(&self.read(bridge)?,scope,remaining,price)
@@ -1028,7 +1393,12 @@ impl ExtendedSessionOwner {
             return Err("industry not advanced on actual confirmed frame".into());
         }
         self.observe_confirmed_frame(bridge,frame)?;
-        bridge.end_extended_frame(self.world,frame.frame)
+        bridge.end_extended_frame(self.world,frame.frame)?;
+        // Optional publication follows the real close, never runs industry
+        // or world time a second time and never rejects a completed frame.
+        let _=self.sync_confirmed_industry_publication(bridge);
+        let _=self.sync_industry_topology_offer(bridge);
+        Ok(())
     }
     /// Split the actual industry state from the one bridge/ledger; the real
     /// scene supplies station/placement/consumer/link witnesses.
@@ -1042,14 +1412,19 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn reveal_field(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:GasFieldId,ground:DVec3)->Result<(),String> {
+        if bridge.host_industry_topology_locked(){return Err("physical field discovery deferred until V15 peer disconnects".into());}
         let (industry,view)=self.industry_view(bridge,scene)?;industry.reveal_field(&view,id,ground)
     }
     pub(crate) fn quote_build(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:BuildKind,ground:DVec3)->Result<BuildQuote,String> {
+        if bridge.host_industry_topology_locked(){return Err("physical topology purchases unavailable while V15 peer connected".into());}
         let (industry,view)=self.industry_view(bridge,scene)?;industry.quote_build(&view,0,ground,kind)
     }
     pub(crate) fn buy_building(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         quote:BuildQuote)->Result<BuildingId,String> {
+        // Initial static co-op lease: reject before new paid-order
+        // admission/debit, even if a quote predated the peer connection.
+        if bridge.host_industry_topology_locked(){return Err("physical topology purchases unavailable while V15 peer connected".into());}
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         let item=IndustryItem::Building{id:quote.building().id,kind:quote.building().kind};
         let token=view.ledger.admit_industry(view.world,item)?;let order=token.order(); view.admission=Some(token);
@@ -1104,6 +1479,165 @@ impl ExtendedSessionOwner {
     }
 }
 
+/// Actual outstanding Host request for a future native physical proof.
+/// Full row equality and current owner lifetime are private.
+pub(crate) struct HostIndustryTopologyRequest{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
+    current:IndustryStructuralRead,clock:WorldTimeSnapshot,lifetime:Arc<()>,
+}
+impl HostIndustryTopologyRequest{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
+    pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.current}
+    pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
+    pub(crate) fn lifetime(&self)->&Arc<()>{&self.lifetime}
+    pub(crate) fn same(&self,next:&Self)->bool{
+        self.binding==next.binding&&self.challenge==next.challenge&&self.clock==next.clock
+            &&Arc::ptr_eq(&self.lifetime,&next.lifetime)&&self.current.same_topology(&next.current)
+            &&self.current.source_sequence()==next.current.source_sequence()
+            &&self.current.confirmed_frame()==next.current.confirmed_frame()
+    }
+}
+/// Construct only from the actual native original root and collider read,
+/// not a bool, optional observation or merely a received Guest ACK.
+pub(crate) struct HostIndustryTopologyProof{request:HostIndustryTopologyRequest}
+impl HostIndustryTopologyProof{
+    pub(crate) fn from_actual_native_read(read:&crate::native_industry_scene::NativeHostIndustryTopologyRead,
+        owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge)->Result<Self,String>{
+        let request=owner.pending_industry_topology_native_request(bridge)?.ok_or("actual current Host topology request missing")?;
+        if !read.matches(&request){return Err("actual original Host topology read differs from current request".into());}
+        Ok(Self{request})
+    }
+}
+
+pub(crate) struct GuestIndustryTopologyCandidate{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
+    lease:Arc<()>,view:IndustryView,structural:IndustryStructuralRead,
+}
+impl GuestIndustryTopologyCandidate{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
+    pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.structural}
+    pub(crate) fn view(&self)->&IndustryView{&self.view}
+}
+pub(crate) struct GuestIndustryTopologyRequest{
+    binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
+    current_source:u64,clock:WorldTimeSnapshot,lease:Arc<()>,structural:IndustryStructuralRead,
+}
+impl GuestIndustryTopologyRequest{
+    pub(crate) fn binding(&self)->crate::transport::SessionBinding{self.binding}
+    pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
+    pub(crate) fn current_source(&self)->u64{self.current_source}
+    pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
+    pub(crate) fn lease(&self)->&Arc<()>{&self.lease}
+    pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.structural}
+    pub(crate) fn same(&self,next:&Self)->bool{
+        self.binding==next.binding&&self.challenge==next.challenge&&self.current_source==next.current_source
+            &&self.clock==next.clock&&Arc::ptr_eq(&self.lease,&next.lease)&&self.structural.same_topology(&next.structural)
+            &&self.structural.source_sequence()==next.structural.source_sequence()
+            &&self.structural.confirmed_frame()==next.structural.confirmed_frame()
+    }
+}
+/// Receiving Offer is not proof. Construct only from the actual Guest
+/// original propagated scene and installed same-body paid obstacle set.
+pub(crate) struct GuestIndustryTopologyProof{request:GuestIndustryTopologyRequest}
+impl GuestIndustryTopologyProof{
+    pub(crate) fn from_actual_native_read(read:&crate::native_industry_scene::NativeGuestIndustryTopologyRead,
+        guest:&GuestIndustryTopologyRead,bridge:&GlobalSessionBridge)->Result<Self,String>{
+        let request=guest.native_request(bridge).ok_or("actual current Guest topology request missing")?;
+        if !read.matches(&request){return Err("actual original Guest topology read differs from current request".into());}
+        Ok(Self{request})
+    }
+}
+#[derive(Resource)]
+pub(crate) struct GuestIndustryTopologyRead{
+    terms:IndustryViewTerms,candidate:Option<GuestIndustryTopologyCandidate>,
+}
+impl GuestIndustryTopologyRead{
+    /// Consume actual reliable Offer only after canonical Frost/time reaches
+    /// its captured source/frame. The exact captured rows don't change as
+    /// later monotone Frost deltas arrive. No optional V14 lease involved.
+    pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        let Some((binding,c,source,clock,lease))=bridge.guest_industry_topology_frontier()else{
+            self.candidate=None;return Ok(());
+        };
+        if self.candidate.as_ref().is_some_and(|p|p.binding!=binding||p.challenge!=c||!Arc::ptr_eq(&p.lease,&lease)){self.candidate=None;}
+        let Some(packet)=bridge.take_guest_industry_topology_offer()else{return Ok(());};
+        let result=(||->Result<GuestIndustryTopologyCandidate,String>{
+            clock.validate(binding.world.profile).map_err(str::to_string)?;
+            if self.terms.world()!=binding.world||packet.binding()!=binding||packet.challenge()!=c
+                ||source<c.source||clock.confirmed_frame<c.frame{return Err("foreign captured mandatory industry topology proof".into());}
+            let view=IndustryView::decode(&self.terms,c.source,c.frame,packet.body())?;
+            let structural=view.structural_read()?;
+            if structural.revision()!=c.revision||structural.immutable_stamp()!=c.stamp{
+                return Err("mandatory industry topology body/challenge mismatch".into());
+            }
+            Ok(GuestIndustryTopologyCandidate{binding,challenge:c,lease,view,structural})
+        })();
+        match result{
+            Ok(candidate)=>{self.candidate=Some(candidate);Ok(())}
+            Err(error)=>{self.candidate=None;let _=bridge.revoke_guest_industry_topology();Err(error)}
+        }
+    }
+    pub(crate) fn candidate(&self,bridge:&GlobalSessionBridge)->Option<&GuestIndustryTopologyCandidate>{
+        let p=self.candidate.as_ref()?;let(binding,c,_,_,lease)=bridge.guest_industry_topology_frontier()?;
+        (p.binding==binding&&p.challenge==c&&Arc::ptr_eq(&p.lease,&lease)).then_some(p)
+    }
+    /// Recheck current authenticated source/clock/lease before native proof.
+    pub(crate) fn native_request(&self,bridge:&GlobalSessionBridge)->Option<GuestIndustryTopologyRequest>{
+        let p=self.candidate(bridge)?;let(binding,challenge,current_source,clock,lease)=bridge.guest_industry_topology_frontier()?;
+        Some(GuestIndustryTopologyRequest{binding,challenge,current_source,clock,lease,structural:p.structural.clone()})
+    }
+    pub(crate) fn acknowledge(&self,bridge:&mut GlobalSessionBridge,proof:GuestIndustryTopologyProof)->Result<bool,String>{
+        let current=self.native_request(bridge).ok_or("actual Guest topology native request missing")?;
+        if !current.same(&proof.request){return Err("foreign/stale actual Guest topology native proof".into());}
+        bridge.ack_guest_industry_topology(current.binding,current.challenge,current.current_source,current.clock,&current.lease)
+    }
+    pub(crate) fn revoke(&mut self,bridge:&mut GlobalSessionBridge)->Result<bool,String>{
+        self.candidate=None;bridge.revoke_guest_industry_topology()
+    }
+}
+
+/// Native read-only Guest adjunct for V14. Owns exactly one bounded typed
+/// prior view (for chronological validation) and an optional lease for
+/// displaying it. No mutable World/Industry/Robot/Garage/economy ownership.
+#[derive(Resource)]
+pub(crate) struct GuestIndustryRead{
+    terms:IndustryViewTerms,frontier:Option<IndustryView>,
+    visible:Option<(crate::transport::SessionBinding,Arc<()>)>,
+}
+impl GuestIndustryRead{
+    pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge,interested:bool)->Result<(),String>{
+        let Some((binding,source,clock,lease))=bridge.guest_industry_frontier()else{
+            self.visible=None;return Ok(());
+        };
+        if binding.world!=self.terms.world(){self.visible=None;return Err("foreign Guest industry world".into());}
+        if self.visible.as_ref().is_some_and(|(b,l)|*b!=binding||!Arc::ptr_eq(l,&lease)){
+            self.visible=None;
+        }
+        if !interested{
+            self.visible=None;let _=bridge.take_guest_industry_view();return Ok(());
+        }
+        if let Some(packet)=bridge.take_guest_industry_view(){
+            match IndustryView::accept_transport(&self.terms,&packet,binding,source,clock,self.frontier.as_ref()){
+                Ok(view)=>{self.frontier=Some(view);self.visible=Some((binding,lease));}
+                Err(error)=>{self.visible=None;return Err(error);}
+            }
+        }
+        // Industry can change without a positive Frost delta; request on
+        // actual interest even at the same source, bounded in transport.
+        bridge.request_guest_industry_view()?;
+        Ok(())
+    }
+    /// True read-only current binding/source and bounded as-of clock frame.
+    /// A recovery changes the actual bridge lease even on the same session.
+    /// No panel snapshot grants structural collider/placement readiness.
+    pub(crate) fn view(&self,bridge:&GlobalSessionBridge)->Option<&IndustryView>{
+        let(observed,old_lease)=self.visible.as_ref()?;
+        let(binding,source,clock,lease)=bridge.guest_industry_frontier()?;
+        self.frontier.as_ref().filter(|v|v.readable_for_lease(*observed,old_lease,binding,&lease,source,clock))
+    }
+}
 /// Only for an explicitly selected capability set WITHOUT industry.
 /// Any attempted industry restore through this witness fails closed.
 pub(crate) struct NoIndustrySceneWitness;
@@ -1113,6 +1647,9 @@ impl ExtendedSceneWitness for NoIndustrySceneWitness {
     fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
 }
 
+/// Trusted native current local shop/scene check, not a Guest packet or
+/// mutable request-supplied position. No default that can buy.
+pub(crate) trait NativeJetpackAccess{fn local_jetpack_access(&self,bridge:&GlobalSessionBridge)->bool;}
 pub(crate) trait NativeResearchAccess {
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool;
     fn scanner_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}

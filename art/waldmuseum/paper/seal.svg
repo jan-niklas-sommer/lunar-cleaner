@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="104" height="104" viewBox="0 0 104 104">
+<title>Prägestempel der Waldstation</title>
+<g fill="none" stroke-linejoin="round" stroke-linecap="round" transform="rotate(-9 52 52)" stroke="#b56641">
+ <path d="M51 4C112 7 117 97 54 100C-9 98-13 12 51 4Z" stroke-width="3"/>
+ <circle cx="52" cy="52" r="42" stroke-width="1.5" stroke-dasharray="3 4"/>
+ <path d="M30 50L54 29L79 48M35 46L34 69L72 68L73 44M44 69L44 53H54V68M61 49V56H67V49ZM66 38V28H71V44M30 74L72 73M44 80L64 78" stroke-width="3"/>
+ <path d="M34 59L26 39L22 49L24 48L19 58L22 57L17 66L32 65M25 66L25 70M75 56L80 46L84 54L82 53L88 65L74 64M81 63L81 67" stroke-width="2.6"/>
+ <path d="M68 23Q68 18 59 20Q51 23 48 18M45 24Q39 23 38 20" stroke-width="1.7"/>
+</g></svg>

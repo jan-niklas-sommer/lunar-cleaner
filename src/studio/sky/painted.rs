@@ -165,6 +165,9 @@ impl PaintedMaterial {
             &&self.time.z==1.-i.aurora_intensity&&self.time.w==p.orbit
     }
     pub(super) fn relief_handle(&self)->&Handle<Image>{&self.relief}
+    // Exactly the same latched motion actually published to the original
+    // background, including its reduced-motion freeze. Not a second clock.
+    pub(super) fn published_motion(&self)->Vec2{Vec2::new(self.time.x,self.time.y)}
     pub(super) fn from_state(
         s: &SkyPresentation,
         p: PaintedSky,

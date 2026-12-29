@@ -4,17 +4,35 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
     [ValidateRange(1,8)][int]$Jobs=2,
     [switch]$AllowDependencyFetch,
-    [switch]$Archive
+    [switch]$Archive,
+    [ValidateSet('None','V9','V10')][string]$GuestEquipment='V10',
+    [switch]$NoHostBreathV11,
+    [switch]$NoHostToolsV13,
+    [switch]$NoHostFleet
 )
 . (Join-Path $PSScriptRoot 'Package-Library.ps1')
 $PSNativeCommandUseErrorActionPreference=$false
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
+# Match the exact ordinal profile identifiers used in the launcher and verifier.
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')){throw 'Use an exact Forest candidate profile name.'}
+$network=$CandidateProfile -ceq 'CompactExtendedNetwork'
+if(!$network){foreach($option in @('GuestEquipment','NoHostBreathV11','NoHostToolsV13','NoHostFleet')){
+    if($PSBoundParameters.ContainsKey($option)){throw 'Network capability options require the explicit CompactExtendedNetwork profile.'}
+}}
+if($network -and $GuestEquipment -cnotin @('None','V9','V10')){throw 'Use an exact network equipment profile name.'}
+# Frozen optional network presentation/action terms in this one candidate.
+# Fleet V6 is the existing real Host rig / confirmed Guest presentation,
+# not a second driving authority. Industry/storage/HD station stay disabled.
+$networkProfile=if($network){[ordered]@{host_checkpoint_extension='forest-globe-compact-extended-host-checkpoint';
+    guest_equipment=$GuestEquipment;host_breath_v11=!$NoHostBreathV11;host_tools_v13=!$NoHostToolsV13;host_fleet_v6=!$NoHostFleet;industry=$false}}else{$null}
+[string[]]$ownerTreeArgs=@(if(!$network){'--owner-trees'})
+$assetContract=if($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
 $out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -38,17 +56,93 @@ if($commit -cne $SourceCommit){throw 'Full immutable source commit required.'}
 Assert-Source $repo $commit
 $entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_play.rs'))
 $book=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_fieldbook_session.rs'))
-$integration=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_station_activation.rs'))
-# Do not choose a legacy/example fallback if this exact selected source lacks
-# the actual original native station path. These are source presence guards,
-# not proof that the compiled or native game passes.
-foreach($term in @('FOREST_FIELDBOOK_NORMAL_WORLD','FOREST_FIELDBOOK_NORMAL_STATION','native_station_activation')){if(!$entry.Contains($term)){throw "Selected Forest station entry unavailable: $term"}}
-foreach($term in @('FOREST_FIELDBOOK_NORMAL_STATION','FOREST_BOOK_NORMAL_STATION_SOLO_SLOT','StationStartWait')){if(!$book.Contains($term)){throw "Selected Forest station session unavailable: $term"}}
-if(!$integration.Contains('current_activation_read') -or !$integration.Contains('finish_station')){throw 'Actual quarantined station activation missing.'}
-$compact=$CandidateProfile -ceq 'CompactStationHd'
-if($compact -and (!$book.Contains('FOREST_FIELDBOOK_NORMAL_STATION_COMPACT') -or !$book.Contains('FOREST_BOOK_COMPACT_STATION_SOLO_SLOT') -or
-    !$integration.Contains('fresh_compact_station_solo_prepared'))){throw 'Explicit Compact Station candidate is not present at selected source.'}
-$extension=if($compact){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
+$jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+$combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+if($network){
+    # Presence guards from the exact clean pinned source: the new real
+    # Compact Extended owner/roles, not historical direct compact V12.
+    foreach($term in @('FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK','fresh_compact_host_scoped','resume_selected_compact_host_scoped',
+        'join_compact_guest_with_fleet_profile','fresh_compact_solo','resume_selected_compact_solo','compact_extended_network_selected')){
+        if(!$entry.Contains($term)){throw "Selected Compact Extended native route missing: $term"}
+    }
+    foreach($term in @('FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT','FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT','selected_compact_extended_network_slot','matching_compact_selection')){
+        if(!$book.Contains($term)){throw "Selected Compact Extended native role slot missing: $term"}
+    }
+    $compactOwner=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_owner.rs'))
+    $compactCheckpoint=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_compact_extended_checkpoint.rs'))
+    $bridge=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_session_bridge.rs'))
+    if(!$compactOwner.Contains('fn resume_selected_compact_host_scoped(') -or !$compactOwner.Contains('fn join_compact_guest_with_fleet_profile(') -or
+        !$compactCheckpoint.Contains('forest-globe-compact-extended-host-checkpoint') -or !$compactCheckpoint.Contains('validated_compact_extended_network_identity') -or
+        !$bridge.Contains('fn compact_extended_network_selected(')){throw 'Actual typed Compact Extended Host/Guest owner/checkpoint missing.'}
+    if(($GuestEquipment -ceq 'V10' -and !$entry.Contains('enable_guest_equipment_v10')) -or
+        ($GuestEquipment -ceq 'V9' -and !$entry.Contains('enable_guest_equipment_v9')) -or
+        ($networkProfile.host_breath_v11 -and !$entry.Contains('enable_remote_host_breath_v11')) -or
+        ($networkProfile.host_tools_v13 -and !$entry.Contains('enable_remote_host_tools_v13'))){throw 'Selected real native tool capability missing.'}
+    if($networkProfile.host_tools_v13){
+        $toolFx=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_remote_tool_fx.rs'))
+        $visuals=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_visuals.rs'))
+        if(!$toolFx.Contains('original_remote_host_tool_outlets') -or !$visuals.Contains('remote_tool_fx::record')){
+            throw 'Selected V13 actual original remote presentation source missing.'}
+    }
+    if($networkProfile.host_fleet_v6){
+        $fleet=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_fleet.rs'))
+        $coop=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_coop_adapter.rs'))
+        if(!$book.Contains('FOREST_FIELDBOOK_HOST_FLEET') -or !$entry.Contains('join_compact_guest_with_fleet_profile') -or
+            !$coop.Contains('compact_network_storage=true;self.fleet_limits=rebound') -or !$fleet.Contains('host_fleet_peer_ready') -or
+            !$fleet.Contains('fleet_pose_capability')){throw 'Selected actual compact-network V6 Fleet support missing.'}
+    }
+}else{
+    $integration=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_station_activation.rs'))
+    # Do not choose a legacy/example fallback if this exact selected source lacks
+    # the actual original native station path. These are source presence guards,
+    # not proof that the compiled or native game passes.
+    foreach($term in @('FOREST_FIELDBOOK_NORMAL_WORLD','FOREST_FIELDBOOK_NORMAL_STATION','native_station_activation')){if(!$entry.Contains($term)){throw "Selected Forest station entry unavailable: $term"}}
+    foreach($term in @('FOREST_FIELDBOOK_NORMAL_STATION','FOREST_BOOK_NORMAL_STATION_SOLO_SLOT','StationStartWait')){if(!$book.Contains($term)){throw "Selected Forest station session unavailable: $term"}}
+    if(!$integration.Contains('current_activation_read') -or !$integration.Contains('finish_station')){throw 'Actual quarantined station activation missing.'}
+    if($compact -and (!$book.Contains('FOREST_FIELDBOOK_NORMAL_STATION_COMPACT') -or !$book.Contains('FOREST_BOOK_COMPACT_STATION_SOLO_SLOT') -or
+        !$integration.Contains('fresh_compact_station_solo_prepared'))){throw 'Explicit Compact Station candidate is not present at selected source.'}
+    if($combined){
+        # The source itself must contain the actual selected mixed profile,
+        # its distinct private slot, strict native witness and canonical owner.
+        # Clean exact HEAD is already required above; these are presence guards,
+        # not a substitute for the real compiler or later native acceptance.
+        $combinedSlotKey=if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
+        foreach($term in @('FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY','FOREST_FIELDBOOK_INDUSTRY','FOREST_FIELDBOOK_STORAGE_POWER',$combinedSlotKey)){
+            if(!$book.Contains($term)){throw "Selected combined Station fieldbook unavailable: $term"}
+        }
+        foreach($term in @('prepare_combined_station_profile','CombinedDetachedStationCheckpointWitness','CombinedLiveStationCheckpointWitness','from_actual_native_combined_read','bind_combined_home')){
+            if(!$integration.Contains($term)){throw "Selected combined Station native activation unavailable: $term"}
+        }
+        if($compact -and !$integration.Contains('resume_selected_compact_station_solo_prepared')){throw 'Selected compact combined Station resume unavailable.'}
+        if(!$compact -and (!$integration.Contains('fresh_station_solo_prepared') -or !$integration.Contains('resume_selected_station_solo_prepared'))){
+            throw 'Selected combined Station fresh/resume unavailable.'
+        }
+        $mixedOwner=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_owner.rs'))
+        $mixedCheckpoint=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/global_extended_checkpoint.rs'))
+        if(!$mixedOwner.Contains('fn prepare_combined_station_profile(') -or !$mixedOwner.Contains('fn from_actual_native_combined_read(') -or
+            !$mixedCheckpoint.Contains('COMBINED_STATION_EXTENDED_SCHEMA:u16=6')){throw 'Actual mixed Station schema-6 owner missing at selected source.'}
+    }
+    if($jetpack){
+        # Explicit local-only schema-7 combined owner; old V5/V6 routes and
+        # old shared-extension slots are not interchangeable. These are
+        # pinned source presence checks, not a native/compile pass.
+        $jpSlot=if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+        foreach($term in @('FOREST_FIELDBOOK_JETPACK','tick_scene_with_sweep_jetpack','native_jetpack::install')){
+            if(!$entry.Contains($term)){throw "Selected V7 Jetpack native route missing: $term"}}
+        foreach($term in @($jpSlot,'selected_jetpack_slot','matching_extended_selection','native_jetpack::clear','purchase_local_jetpack')){
+            if(!$book.Contains($term)){throw "Selected V7 Jetpack workbench/private slot missing: $term"}}
+        $jpPresentation=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_jetpack.rs'))
+        foreach($term in @('validate_selected_root','ready_for_purchase','forest/claude/infrastructure/equipment/jetpack_lod0.glb',
+            'audio/world/jetpack_ignite.wav','audio/world/jetpack_thrust.wav','audio/world/jetpack_cool.wav','actual_outlets','confirmed_frame')){
+            if(!$jpPresentation.Contains($term)){throw "Selected original Jetpack presentation missing: $term"}}
+        if(!$mixedOwner.Contains('with_jetpack_selected') -or !$mixedOwner.Contains('purchase_local_jetpack') -or
+            !$integration.Contains('with_jetpack_selected') -or !$mixedCheckpoint.Contains('JETPACK_EXTENDED_SCHEMA:u16=7')){
+            throw 'Actual selected V7 Jetpack combined checkpoint owner missing.'}
+    }
+}
+$extension=if($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
+$jetpackProfile=if($jetpack){[ordered]@{schema=7;local_only=$true;slot_key=$jpSlot}}else{$null}
 $lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
 $triple='x86_64-pc-windows-msvc'
 $offlineArgs=if($AllowDependencyFetch){@()}else{@('--offline')}
@@ -106,14 +200,26 @@ try {
     foreach($p in @($stage,$final,$archiveTmp,$archiveFinal)){if(Test-Path -LiteralPath $p){throw "No-clobber candidate destination exists: $p"}}
     [IO.Directory]::CreateDirectory($stage)|Out-Null
     $assets=Join-Path $stage 'runtime-assets'
-    & python -X utf8 -B (Join-Path $repo 'tools/forest_fleet_assets.py') --rev $commit --out $assets --fieldbook --weather --owner-trees
+    & python -X utf8 -B (Join-Path $repo 'tools/forest_fleet_assets.py') --rev $commit --out $assets --fieldbook --weather @ownerTreeArgs
     if($LASTEXITCODE -ne 0){throw 'Actual selected original Forest asset staging failed.'}
     $assetManifest=Join-Path $assets 'forest/asset-manifest.json'
-    $assetReport=Invoke-SourceJson @((Join-Path $repo 'tools/forest_candidate_assets.py'),'--repo',$repo,'--source-commit',$commit,'--manifest',$assetManifest,'--owner-trees','--release-contract','normal-station-hd')
+    $assetReport=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_candidate_assets.py'),'--repo',$repo,'--source-commit',$commit,'--manifest',$assetManifest,'--release-contract',$assetContract)+$ownerTreeArgs)
     if($assetReport.status -cne 'assets_verified_only' -or $assetReport.release_approved -ne $false -or
        $assetReport.verified.source_commit -cne $commit -or !$assetReport.explicit_release_asset_contract.exact_asset_inventory_verified -or
        !$assetReport.explicit_release_asset_contract.ordinary_glb_uri_closure_verified -or
-       @($assetReport.explicit_release_asset_contract.immutable_original_station_fleet_pins).Count -ne 20){throw 'Exact explicit selected original asset/GLB closure failed.'}
+       $assetReport.explicit_release_asset_contract.selected_contract -cne $assetContract -or
+       @($assetReport.explicit_release_asset_contract.immutable_original_station_fleet_pins).Count -ne $(if($network){0}else{20})){
+        throw 'Exact explicit selected original asset/GLB closure failed.'}
+    if($network -and ($assetReport.owner_trees_candidate -ne $false -or $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 0)){
+        throw 'Compact Extended must use the exact non-HD original nature inventory.'}
+    # Both profiles use the existing complete fieldbook + weather + HD
+    # closure. Combined specifically needs the ten original industry models,
+    # seven original trim maps and two original robot audio cues. The source
+    # contract verifies their immutable bytes and actual GLB dependencies.
+    if(($combined -or $network) -and $assetReport.industry_original_payloads -ne 19){throw 'Exact combined Station industry asset closure failed.'}
+    if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
+    if($assetReport.fleet_engine_cabin_cues -ne 8 -or @($assetReport.fleet_engine_cabin_original_pins).Count -ne 8){
+        throw 'Exact eight original Firing Order cabin PCM source rows missing.'}
     Assert-Source $repo $commit
     $cargoVersion=(& cargo -V);if($LASTEXITCODE -ne 0){throw 'Cargo version unavailable.'}
     $rustVersion=(& rustc -Vv);if($LASTEXITCODE -ne 0){throw 'Rust version unavailable.'}
@@ -156,9 +262,9 @@ try {
     foreach($row in $assetReport.explicit_release_asset_contract.notices.original_asset_notice_rows){Copy-OriginalNoticeBlob $row $noticeRoot}
     # Rederive and check exact original source notices independently, without
     # rerunning the whole runtime asset hashing pipeline a second time.
-    $noticeProof=Invoke-SourceJson @((Join-Path $repo 'tools/forest_release_asset_contract.py'),'--repo',$repo,'--source-commit',$commit,'--runtime-root',$assets,'--notice-root',$noticeRoot,'--owner-trees')
+    $noticeProof=Invoke-SourceJson (@((Join-Path $repo 'tools/forest_release_asset_contract.py'),'--repo',$repo,'--source-commit',$commit,'--runtime-root',$assets,'--notice-root',$noticeRoot)+$ownerTreeArgs)
     if($noticeProof.schema -cne 'forest-candidate-asset-notices/1' -or $noticeProof.source_commit -cne $commit -or
-       !$noticeProof.notices.packaged_asset_notices_verified -or $noticeProof.release_approved -ne $false){throw 'Actual original asset notice directory verification failed.'}
+       $noticeProof.owner_trees_candidate -ne (!$network) -or !$noticeProof.notices.packaged_asset_notices_verified -or $noticeProof.release_approved -ne $false){throw 'Actual original asset notice directory verification failed.'}
     $assetReport.explicit_release_asset_contract.notices=$noticeProof.notices
     # Do not publish machine-specific absolute paths from local verification.
     [void]$assetReport.Remove('root');[void]$assetReport.explicit_release_asset_contract.notices.Remove('packaged_notice_root')
@@ -171,19 +277,40 @@ These are provenance and available original documents, not a commercial redistri
 "@
     foreach($file in @('Start-ForestCandidate.ps1','Start-ForestCandidate.cmd','Verify-ForestCandidate.ps1')){Copy-Safe (Join-Path $PSScriptRoot $file) (Join-Path $stage $file)}
     $descriptor=[ordered]@{schema='eisplanet.forest-candidate-profile/v1';package_id=$id;source_commit=$commit;profile=$CandidateProfile;
-        checkpoint_extension=$extension;entrypoint='eisplanet.exe';asset_root='runtime-assets';solo_only=$true;release_approved=$false}
+        checkpoint_extension=$extension;entrypoint='eisplanet.exe';asset_root='runtime-assets';solo_only=!$network;release_approved=$false}
+    if($network){$descriptor['network']=$networkProfile}
+    if($jetpack){$descriptor['jetpack']=$jetpackProfile}
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
+    $profileRole=if($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
+    if($network){
+        Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
+EISPLANET | ForestSurfaceV1 local/Trusted-LAN candidate | Windows x64 | $version
+Selected profile: $CandidateProfile | $commit
+Guest equipment: $GuestEquipment | V11 Host breath: $($networkProfile.host_breath_v11) | V13 Host tools: $($networkProfile.host_tools_v13) | V6 Host Fleet: $($networkProfile.host_fleet_v6)
+
+Start-ForestCandidate.cmd starts the exact local-only candidate by default. It includes the genuine Compact Extended Host/Guest and separate Solo routes, original non-HD nature, no HD Station or Industry/Storage capability.
+For explicit Trusted-LAN testing on two computers with the same package:
+Host: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan -HostIPv4 <your actual RFC1918 IPv4>
+Guest: powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan
+Choose Host/Join in the fieldbook. Host creates its actual private invitation only after the real session starts; launcher displays the chosen private output path, NEVER the token. Transfer only the current private invitation file to the intended guest privately; never put the invitation in the package, repository, chat or a public/cloud folder. A fresh launcher invocation provides a fresh path for the next Host lifetime. Existing private LAN is trusted, not encrypted. Never forward a public port; no firewall or interface discovery.
+Solo and Host use distinct private role files, .forest-globe-compact-extended-checkpoint and .forest-globe-compact-extended-host-checkpoint. When both actually exist, omit -ContinueRole to choose the role in the native Continue menu, or explicitly use -ContinueRole solo or host with the intended scope (and actual HostIPv4 for Trusted-LAN hosting). Reuse this exact verified package and package ID for cold Continue; repacking the same source intentionally creates a different private candidate directory.
+Do not launch eisplanet.exe directly or use a legacy slot. No package upload, install or release; optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
+Real first start/save/Continue/Guest/Rejoin, accepted tool and Fleet receipts, visual/audio/input and two-PC/performance checks remain separate and have NOT run.
+"@
+    }else{
     Write-Utf8 (Join-Path $stage 'START-HERE.txt') @"
 EISPLANET | ForestSurfaceV1 local candidate | Windows x64 | $version
 Selected profile: $CandidateProfile | $commit
 
 Use Start-ForestCandidate.cmd (local Windows PowerShell, no execution-policy changes).
-This deliberately selects the original Normal+HD+Station Solo route with locked original assets and a dedicated private $extension slot under your current user home.
+This deliberately selects the $profileRole route with locked original assets and a dedicated private $extension slot under your current user home. Different candidate profiles and packages never share their slot.
+$(if($jetpack){'V7 Jetpack is bought in the actual workbench after the first real tool. Hold jump after takeoff; the actual reserve meter reports paid remaining seconds. No network mode or previous save migration.'})
 Do not launch eisplanet.exe directly: this internal candidate executable also contains developer routes. No developer-mode options are offered by the packaged launcher.
 No existing player data, legacy mode migration, LAN/Guest feature claim, upload, update or public release.
 Optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
 Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU, input and two-machine acceptance remain separate; this package has NOT run any of those checks.
 "@
+    }
     Assert-Source $repo $commit
     $files=@(foreach($f in (Get-ChildItem -LiteralPath $stage -File -Recurse -Force|Sort-Object FullName -CaseSensitive)){
         Assert-NoReparse $f.FullName
@@ -195,6 +322,8 @@ Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU
         default_features=$true;job_count=$Jobs;built_utc=$started.ToString('o');cargo=($cargoVersion -join "`n");rustc=($rustVersion -join "`n");
         executable_sha256=$exeHash;native_imports=$imports;dependency_notices=$licenseCount;asset_manifest_sha256=(Get-Sha $assetManifest);
         native_gameplay_proof=$false;visual_audio_performance_proof=$false;release_approved=$false;files=$files}
+    if($network){$manifest['network']=$networkProfile}
+    if($jetpack){$manifest['jetpack']=$jetpackProfile}
     Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
     & (Join-Path $stage 'Verify-ForestCandidate.ps1') -Directory $stage
     Assert-Source $repo $commit

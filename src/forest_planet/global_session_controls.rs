@@ -7,7 +7,7 @@ use crate::{
         body_pose_from_movement, body_pose_from_peer,
     },
     global_gameplay_runtime::RuntimeInput,
-    global_movement::{CameraPose, MovementInput},
+    global_movement::{CameraPose, MovementInput,jetpack::JetpackStep},
     global_object_frost::ObjectMarkResult,
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
     global_session_bridge::{
@@ -23,7 +23,8 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,ObjectHostPacket,SessionBinding,GuestActionDecision,
-        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,ConfiguredLifecycle,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
+        GuestEquipment,EquipmentOffer,EquipmentSnapshot,EquipmentOrderResult,EquipmentActionDecision,ConfiguredLifecycle,
+        RemoteHostToolStamp,EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS},
 };
 use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
@@ -375,6 +376,28 @@ impl GlobalSessionControls {
             ||configured&&!bridge.guest_equipment_v10_status().0{return None;}
         Some((equipment,tool,read.snapshot.offer(index)?))
     }
+    /// Actual V13 observed Host's immutable display terms, not the Guest's
+    /// equipped/owned tool, balance or permission to issue a command. The
+    /// local Guest catalog was loaded against this exact frozen bridge profile.
+    /// A Host stamp alone cannot supply either a pose or a foreign recipe.
+    pub(crate) fn remote_host_display_tool(&self,bridge:&GlobalSessionBridge,binding:SessionBinding,stamp:RemoteHostToolStamp)->Option<&ForestTool>{
+        if self.matches(bridge).is_err()||self.role!=SessionRole::Guest||self.fault.is_some()||bridge.fault().is_some()
+            ||self.guest_phase!=SessionPhase::GuestReady||!(0.0..=MAX_CONFIRMED_POSE_AGE_S).contains(&self.pose_age_s)
+            ||bridge.remote_host_tools_v13_status()!=(true,true,false)||bridge.remote_host_tool_stamp()!=Some((binding,stamp))
+            ||binding.peer!=crate::preview_coop::GUEST_PEER||bridge.network_world()!=Some(binding.world)||bridge.guest_session()!=Some(binding.session)
+            ||stamp.validate().is_err()||bridge.source_sequence()?<stamp.source_sequence||bridge.confirmed_world_time()?.confirmed_frame<stamp.confirmed_frame
+            ||bridge.surface().is_none()||bridge.confirmed_guest_body_pose().is_none()||self.guest_catalog.len()!=EQUIPMENT_COUNT
+            ||self.guest_catalog.iter().zip(EQUIPMENT_IDS).any(|(t,id)|t.id!=id){return None;}
+        let body=bridge.confirmed_guest_remote_foot_pose()?;
+        if bridge.fleet_pose_capability(){
+            let pose=bridge.confirmed_guest_fleet_pose()?;
+            if pose.confirmed_frame<stamp.confirmed_frame||!matches!(pose.host,crate::transport::HostPresence::Foot(p) if p==*body){return None;}
+        }else if bridge.confirmed_guest_fleet_pose().is_some(){return None;}
+        let equipment=stamp.equipment()?;let index=usize::from(equipment.index);let tool=self.guest_catalog.get(index)?;
+        let configured=matches!(&tool.effect,crate::preview_economy::ForestHeatEffect::Configured(_));
+        if index==0||!tool.supported||configured!=(index>=DIRECT_COUNT)||configured&&!bridge.configured_heat_capability(){return None;}
+        Some(tool)
+    }
     /// Private capability, not a Display/Debug/HUD string. Caller may explicitly
     /// copy to a secure join form; never append token_hex to logs or screenshots.
     pub fn private_join_ticket(&self, bridge: &GlobalSessionBridge) -> Result<JoinTicket, String> {
@@ -536,7 +559,7 @@ impl GlobalSessionControls {
             },
             confirmed_balance: bridge.economy().map(ForestEconomy::balance).or_else(||self.guest_equipment_read(bridge).map(|r|r.snapshot.balance)),
             shop_available: !faulted&&!bridge.station_solo_pending()&&!bridge.station_solo_seated()&&(self.role!=SessionRole::Guest||guest_current&&self.guest_equipment_read(bridge).is_some()
-                &&bridge.guest_equipment_pending().is_none()),
+                &&bridge.guest_equipment_pending().is_none()&&bridge.guest_industry_topology_control_ready()),
             checkpoint_available: !faulted && self.role != SessionRole::Guest && bridge.hd_sandbox_world().is_none() && !bridge.station_solo_pending() && !bridge.station_solo_seated(),
             authoritative_remote_pose: remote,
             confirmed_local_pose: local_pose,
@@ -606,7 +629,7 @@ impl GlobalSessionControls {
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,
         blocker:impl FnMut(CameraPose,f64)->Option<f64>,
     )->Result<ControlsTick,String>{
-        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,blocker,None)
+        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,blocker,None,false,None)
     }
     /// Native knows whether actual scene/stream/identity readiness was lost.
     /// Explicit revocation is separate from an ordinary same-world pause.
@@ -649,7 +672,23 @@ impl GlobalSessionControls {
         dt_s:f64,
         obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,
     )->Result<ControlsTick,String>{
-        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame)))
+        self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,Some((world,scene,frame)),false,None)
+    }
+    /// Existing Solo scene/control owner with its optional real paid-pack
+    /// lease. Native passes the owner-acquired token synchronously, including
+    /// None on selected unbought/revoked frames. Existing raw inputs or network
+    /// MovementInput still cannot buy, refill, hold or invent a Jetpack.
+    pub(crate) fn tick_scene_with_sweep_jetpack(
+        &mut self,bridge:&mut GlobalSessionBridge,world:&World,scene:&SceneContactQuery<'_, '_>,
+        frame:LocalFrame,terrain:&ForestTerrain,support:&WorldSupport,input:ControlFrame,dt_s:f64,
+        obstacle:impl FnMut(ControlObstacleActor,DVec3,DVec3,f64)->bool,mut jetpack:Option<JetpackStep<'_>>,
+    )->Result<ControlsTick,String>{
+        let result=self.tick_inner(bridge,terrain,support,input,dt_s,obstacle,|_,_|None,
+            Some((world,scene,frame)),true,jetpack.as_mut());
+        if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.session.authority_fault.is_some())||bridge.fault().is_some(){
+            if let Some(pack)=jetpack.as_mut(){pack.suppress_input();}
+        }
+        result
     }
     fn tick_inner(
         &mut self,
@@ -661,8 +700,13 @@ impl GlobalSessionControls {
         mut obstacle: impl FnMut(ControlObstacleActor,DVec3,DVec3,f64) -> bool,
         mut blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
         scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame)>,
+        jetpack_route:bool,
+        jetpack:Option<&mut JetpackStep<'_>>,
     ) -> Result<ControlsTick, String> {
         self.matches(bridge)?;
+        if jetpack_route!=bridge.jetpack_solo_selected()||jetpack_route&&(self.role!=SessionRole::Solo||scene.is_none()){
+            return Err("selected local Jetpack requires its actual Solo scene controls route".into());
+        }
         if self.fault.is_some() {
             return Err("session controls stopped after authority fault".into());
         }
@@ -702,6 +746,12 @@ impl GlobalSessionControls {
         let mut guest_reach = None;
         let mut guest_equipped_for_scene=None;
         if let Some(peer) = self.peer_movement.as_mut() {
+            let topology_ready=self.active_peer.is_none_or(|b|bridge.host_industry_topology_control_ready(b));
+            if let Some(binding)=self.active_peer.filter(|_|!topology_ready){
+                // Stop held/queued input before physics. Do not lose the
+                // already accepted reliable ingress sequence or actual body.
+                peer.suppress_authenticated_input(binding).map_err(|e|format!("peer topology input suppression: {e:?}"))?;
+            }
             // Process the previous frame's verified inputs on actual host time.
             // No additional heat tick; bridge will poll/credit exactly once.
             self.host_tick = self.host_tick.checked_add(1).ok_or("host tick exhausted")?;
@@ -715,7 +765,7 @@ impl GlobalSessionControls {
                 self.fault = Some(format!("host peer simulation: {e:?}"));
                 return Err("host peer simulation stopped".into());
             }
-            if !input.simulation_paused {
+            if !input.simulation_paused&&topology_ready {
                 if let Some(camera) = self
                     .active_peer
                     .and_then(|b| peer.camera_for_aim(b))
@@ -785,8 +835,10 @@ impl GlobalSessionControls {
             }
             let fleet_control_ready=!bridge.fleet_pose_capability()||(bridge.guest_pose_replication_enabled()
                 &&self.pose_age_s<=MAX_CONFIRMED_POSE_AGE_S&&bridge.confirmed_guest_body_pose().is_some());
-            let enabled = ready && input.local.controls_enabled && !input.local.shop_open && fleet_control_ready;
-            if bridge.fleet_pose_capability()&&!enabled{input.local.controls_enabled=false;input.local.heat_held=false;}
+            let topology_ready=bridge.guest_industry_topology_control_ready();
+            let enabled = ready && input.local.controls_enabled && !input.local.shop_open && fleet_control_ready&&topology_ready;
+            if bridge.fleet_pose_capability()&&!enabled||!topology_ready{input.local.controls_enabled=false;input.local.heat_held=false;}
+            if !topology_ready{input.local.shop_allowed=false;self.last_enabled=false;self.heat_elapsed=0.;}
             let m = input.local.movement;
             self.input_elapsed = (self.input_elapsed + dt).min(INPUT_INTERVAL_S);
             let v9=bridge.guest_equipment_v9_status().0;
@@ -801,7 +853,7 @@ impl GlobalSessionControls {
                 // render tick. Preserve a small fractional remainder for fast
                 // direct tools; Host alone decides real authoritative cadence.
                 self.heat_elapsed=(self.heat_elapsed+dt).min(self.guest_tool_period_s+dt);
-                if input.local.shop.is_some()&&(!ready||scene.is_none()||guest_equipped_for_scene.is_none()
+                if input.local.shop.is_some()&&(!ready||!topology_ready||scene.is_none()||guest_equipped_for_scene.is_none()
                     ||bridge.guest_equipment_pending().is_some()||bridge.confirmed_object_read().is_none()){
                     input.local.shop_allowed=false;
                 }
@@ -814,7 +866,9 @@ impl GlobalSessionControls {
             } else {
                 self.pending_look = (0., 0.);
             }
-            if ready && (!bridge.fleet_pose_capability()||bridge.guest_pose_replication_enabled())
+            // Do not even send neutral movement while mandatory topology
+            // has not been granted; no early accepted movement sequence.
+            if ready && topology_ready && (!bridge.fleet_pose_capability()||bridge.guest_pose_replication_enabled())
                 && (self.input_elapsed + EPS >= INPUT_INTERVAL_S || self.last_enabled != enabled)
             {
                 let mut wire = if enabled {
@@ -866,10 +920,13 @@ impl GlobalSessionControls {
         let tick = if let Some((world, scene, frame)) = scene {
             match self.role {
                 SessionRole::Solo => {
-                    let routed = bridge.tick_solo_scene_with_sweep(
-                        world, scene, frame, terrain, support, input, dt,
-                        |from,to,h|obstacle(local_actor,from,to,h),
-                    )?;
+                    let routed = if jetpack_route {
+                        bridge.tick_solo_scene_with_sweep_jetpack(world,scene,frame,terrain,support,input,dt,
+                            |from,to,h|obstacle(local_actor,from,to,h),jetpack)?
+                    }else{
+                        bridge.tick_solo_scene_with_sweep(world,scene,frame,terrain,support,input,dt,
+                            |from,to,h|obstacle(local_actor,from,to,h))?
+                    };
                     solo_scene = Some(ControlsSceneFeedback {
                         target: routed.target,
                         object_outcomes: routed.object_outcomes,
@@ -907,8 +964,13 @@ impl GlobalSessionControls {
                     |binding,foot,h|obstacle(ControlObstacleActor::AuthenticatedPeer(binding),foot,foot,h),
                 ) {
                     self.fault = Some(e); // fail closed: do not call bridge again or save.
-                } else if let Some(snapshot) = self.active_peer.and_then(|b| peer.snapshot(b).ok())
-                {
+                } else {
+                    if let Some(binding)=self.active_peer.filter(|b|!bridge.host_industry_topology_control_ready(*b)){
+                        if let Err(e)=peer.suppress_authenticated_input(binding){
+                            self.fault=Some(format!("peer topology input suppression after poll: {e:?}"));
+                        }
+                    }
+                    if let Some(snapshot) = self.active_peer.and_then(|b| peer.snapshot(b).ok()){
                     // v6 is published only after the actual external Fleet
                     // owner work, not this earlier parked-foot sample.
                     if !bridge.fleet_pose_capability(){
@@ -917,6 +979,7 @@ impl GlobalSessionControls {
                             warning=Some("host pose publication rejected".into());
                         }
                     }
+                    }
                 }
                 // Pose remains first; time uses its own bounded optional slot.
                 if self.fault.is_none()&&!bridge.fleet_pose_capability() {
@@ -924,6 +987,12 @@ impl GlobalSessionControls {
                 }
             }
             SessionFrameAuthority::Guest { network, .. } => {
+                if !bridge.guest_industry_topology_control_ready(){
+                    // A same-frame revoke may follow the earlier local
+                    // input sample. Clear pending intent but retain actual
+                    // pose reception for loading the original scene.
+                    self.pending_look=(0.,0.);self.last_enabled=false;self.heat_elapsed=0.;
+                }
                 for event in &network.events {
                     match event {
                         GuestEvent::Ready(_) => {

@@ -21,6 +21,8 @@ use super::{
         EquipmentOffer,EquipmentSnapshot,GuestEquipmentRequest,EquipmentActionOutcome,EquipmentActionDecision,HostEquipmentReply,
         EquipmentWireMode,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
         RemoteHostBreath,RemoteHostBreathRequest,RemoteHostBreathReply,
+        RemoteHostToolsRequest,RemoteHostToolsReply,RemoteHostToolsFrame,RemoteHostToolStamp,RemoteHostToolEquipment,
+        RemoteHostToolEvent,RemoteHostConfiguredLaunch,REMOTE_TOOLS_EVENT_SLOTS,
         EQUIPMENT_COUNT,DIRECT_COUNT,EQUIPMENT_IDS,
     },
 };
@@ -51,6 +53,7 @@ const POSE_INTERVAL_S: f64 = 0.10;
 const MAX_POLL_BYTES: usize = 4 << 20;
 // Presentation/network throttle only; never drives simulation or world phase.
 const STORY_INTERVAL:Duration=Duration::from_secs(2);
+const INDUSTRY_VIEW_INTERVAL:Duration=Duration::from_millis(500);
 const ACTION_REPLY_SLOTS:usize=8;
 const ACTION_PROOF_SLOTS:usize=16;
 const CONFIGURED_REPLY_PROOFS:usize=64; // existing owner's bounded outstanding effects
@@ -286,8 +289,12 @@ struct Link {
     breath_tx:SyncSender<Outgoing>,
     breath_budget:Arc<Budget>,
     breath_inbound_rx:Mutex<Receiver<NetEvent>>,
+    tools_tx:SyncSender<Outgoing>,tools_budget:Arc<Budget>,tools_inbound_rx:Mutex<Receiver<NetEvent>>,
     rx: Mutex<Receiver<NetEvent>>,
     story_inbound_rx:Mutex<Receiver<NetEvent>>,
+    industry_view_tx:SyncSender<Outgoing>,
+    industry_view_budget:Arc<Budget>,
+    industry_view_inbound_rx:Mutex<Receiver<NetEvent>>,
     outbound: Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
@@ -305,9 +312,13 @@ struct Worker {
     breath_rx:Receiver<Outgoing>,
     breath_inbound_tx:SyncSender<NetEvent>,
     breath_inbound_budget:Arc<Budget>,
+    tools_rx:Receiver<Outgoing>,tools_inbound_tx:SyncSender<NetEvent>,tools_inbound_budget:Arc<Budget>,
     inbound: Arc<Budget>,
     story_inbound_tx:SyncSender<NetEvent>,
     story_inbound_budget:Arc<Budget>,
+    industry_view_rx:Receiver<Outgoing>,
+    industry_view_inbound_tx:SyncSender<NetEvent>,
+    industry_view_inbound_budget:Arc<Budget>,
     stop: Arc<AtomicBool>,
     disconnect: Arc<AtomicU64>,
     running: Arc<AtomicBool>,
@@ -331,8 +342,12 @@ fn link_pair() -> (Link, Worker) {
     let (action_inbound_tx,action_inbound_rx)=mpsc::sync_channel(ACTION_REPLY_SLOTS);
     let (breath_tx,breath_rx)=mpsc::sync_channel(1);
     let (breath_inbound_tx,breath_inbound_rx)=mpsc::sync_channel(1);
+    let (tools_tx,tools_rx)=mpsc::sync_channel(1);
+    let (tools_inbound_tx,tools_inbound_rx)=mpsc::sync_channel(1);
     let (to_main, from_worker) = mpsc::sync_channel(QUEUE_MESSAGES);
     let (story_inbound_tx,story_inbound_rx)=mpsc::sync_channel(1);
+    let (industry_view_tx,industry_view_rx)=mpsc::sync_channel(1);
+    let (industry_view_inbound_tx,industry_view_inbound_rx)=mpsc::sync_channel(1);
     let stop = Arc::new(AtomicBool::new(false));
     let disconnect = Arc::new(AtomicU64::new(0));
     let running = Arc::new(AtomicBool::new(true));
@@ -346,8 +361,11 @@ fn link_pair() -> (Link, Worker) {
             story_tx,story_budget:Budget::new(),
             action_tx,action_budget:Budget::new(),action_inbound_rx:Mutex::new(action_inbound_rx),
             breath_tx,breath_budget:Budget::new(),breath_inbound_rx:Mutex::new(breath_inbound_rx),
+            tools_tx,tools_budget:Budget::new(),tools_inbound_rx:Mutex::new(tools_inbound_rx),
             rx: Mutex::new(from_worker),
             story_inbound_rx:Mutex::new(story_inbound_rx),
+            industry_view_tx,industry_view_budget:Budget::new(),
+            industry_view_inbound_rx:Mutex::new(industry_view_inbound_rx),
             outbound: Budget::new(),
             stop: stop.clone(),
             disconnect: disconnect.clone(),
@@ -360,8 +378,10 @@ fn link_pair() -> (Link, Worker) {
             status_rx,story_rx,
             action_rx,action_inbound_tx,action_inbound_budget:Budget::new(),
             breath_rx,breath_inbound_tx,breath_inbound_budget:Budget::new(),
+            tools_rx,tools_inbound_tx,tools_inbound_budget:Budget::new(),
             inbound: Budget::new(),
             story_inbound_tx,story_inbound_budget:Budget::new(),
+            industry_view_rx,industry_view_inbound_tx,industry_view_inbound_budget:Budget::new(),
             stop,
             disconnect,
             running,
@@ -423,6 +443,15 @@ impl Link {
         transport::remote_host_breath_frame_size_ok(&bytes)&&self.breath_budget.reserve(bytes).ok().is_some_and(|frame|
             self.breath_tx.try_send(Outgoing{connection,frame}).is_ok())
     }
+    fn try_send_remote_tools(&self,connection:u64,bytes:Vec<u8>)->bool{
+        transport::remote_host_tools_frame_size_ok(&bytes)&&self.tools_budget.reserve(bytes).ok().is_some_and(|frame|
+            self.tools_tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
+    fn try_send_industry_view(&self,connection:u64,bytes:Vec<u8>)->bool{
+        transport::industry_view_frame_size_ok(&bytes)
+            &&self.industry_view_budget.reserve(bytes).ok().is_some_and(|frame|
+                self.industry_view_tx.try_send(Outgoing{connection,frame}).is_ok())
+    }
     fn close(&self, connection: u64) {
         self.disconnect.store(connection, Ordering::Release);
     }
@@ -432,7 +461,9 @@ impl Link {
         if let Ok(event)=self.rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.action_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
         if let Ok(event)=self.story_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
-        self.breath_inbound_rx.lock().ok()?.try_recv().ok()
+        if let Ok(event)=self.breath_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
+        if let Ok(event)=self.tools_inbound_rx.lock().ok()?.try_recv(){return Some(event);}
+        self.industry_view_inbound_rx.lock().ok()?.try_recv().ok()
     }
     fn alive(&self) -> bool {
         self.running.load(Ordering::Acquire)
@@ -462,6 +493,16 @@ impl Worker {
         transport::remote_host_breath_frame_size_ok(bytes)
             &&self.breath_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
                 self.breath_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
+    fn try_remote_tools_event(&self,connection:u64,bytes:&[u8])->bool{
+        transport::remote_host_tools_frame_size_ok(bytes)
+            &&self.tools_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+                self.tools_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
+    }
+    fn try_industry_view_event(&self,connection:u64,bytes:&[u8])->bool{
+        transport::industry_view_frame_size_ok(bytes)
+            &&self.industry_view_inbound_budget.reserve(bytes.to_vec()).ok().is_some_and(|frame|
+                self.industry_view_inbound_tx.try_send(NetEvent::Packet(connection,frame)).is_ok())
     }
     fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
@@ -579,11 +620,24 @@ fn connection_loop(
                     if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional story send: {e}");}
                 }
             }
-            // V11 comes last and cannot occupy any other lane's slots.
+            // V11 retains its own independent slot.
             if let Ok(mut outgoing)=worker.breath_rx.try_recv(){
                 if outgoing.connection==connection {
                     let bytes=std::mem::take(&mut outgoing.frame.bytes);
                     if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional remote breath send: {e}");}
+                }
+            }
+            if let Ok(mut outgoing)=worker.tools_rx.try_recv(){
+                if outgoing.connection==connection{
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional remote tools send: {e}");}
+                }
+            }
+            // V14 never holds a paid or existing observation slot.
+            if let Ok(mut outgoing)=worker.industry_view_rx.try_recv(){
+                if outgoing.connection==connection{
+                    let bytes=std::mem::take(&mut outgoing.frame.bytes);
+                    if let Err(e)=ws.send(Message::Binary(bytes.into())){return format!("Forest optional industry view send: {e}");}
                 }
             }
         }
@@ -602,6 +656,17 @@ fn connection_loop(
                 if transport::is_remote_host_breath_frame(&bytes){
                     if bytes.len()<=receive_limit{let _=worker.try_remote_breath_event(connection,&bytes);}
                     continue;
+                }
+                if transport::is_remote_host_tools_frame(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_remote_tools_event(connection,&bytes);}
+                    continue;
+                }
+                if transport::is_industry_view_frame(&bytes){
+                    if bytes.len()<=receive_limit{let _=worker.try_industry_view_event(connection,&bytes);}
+                    continue;
+                }
+                if transport::is_industry_topology_frame(&bytes)&&!transport::industry_topology_frame_size_ok(&bytes){
+                    return "Forest mandatory industry topology frame exceeds exact role/shape bound".into();
                 }
                 if bytes.len() > receive_limit {
                     return "Forest receive message exceeds role limit".into();
@@ -1284,6 +1349,8 @@ pub enum GuestEvent {
     /// Separate authenticated real HOST_PEER accepted direct Hauch notice,
     /// matched to the actual applied canonical source/command on this guest.
     RemoteHostBreath{binding:SessionBinding,event:RemoteHostBreath},
+    /// Real current Host selection and separately verified original action reads.
+    RemoteHostTools{binding:SessionBinding,frame:RemoteHostToolsFrame},
     Disconnected(String),
     Error(String),
 }
@@ -1376,6 +1443,60 @@ impl HostEquipmentState{
         self.last_order=Some(EquipmentOrderResult{order,outcome:result});self.refresh=true;
     }
 }
+#[derive(Default)]
+struct HostRemoteTools{
+    supported:bool,binding:Option<SessionBinding>,selection:Option<(Option<u8>,u64)>,
+    direct:Option<RemoteHostToolEvent>,last_send:Option<Instant>,
+}
+impl HostRemoteTools{
+    fn reset_binding(&mut self){self.binding=None;self.direct=None;self.last_send=None;}
+    fn equipment(&self)->Option<RemoteHostToolEquipment>{let(index,generation)=self.selection?;Some(RemoteHostToolEquipment{index:index?,generation})}
+    fn refresh_selection(&mut self,economy:&ForestEconomy)->Option<()>{
+        let i=economy.selected_index();
+        let index=(i>0&&EQUIPMENT_IDS.get(i).is_some_and(|id|economy.tools().get(i).is_some_and(|t|t.id==*id))
+            &&if i<DIRECT_COUNT{economy.server_pulse_profile(i).is_some()}else{economy.server_configured_profile(i).is_some()}).then_some(i as u8);
+        if let Some((old,generation))=self.selection{
+            if old!=index{self.selection=Some((index,generation.checked_add(1)?));self.last_send=None;}
+        }else{self.selection=Some((index,1));}
+        Some(())
+    }
+}
+fn local_remote_tool_event(local:SessionBinding,action:&HostAction,read:DirectActionRead,revision:Option<u64>,
+    equipment:RemoteHostToolEquipment,command:u64,source:u64)->Option<RemoteHostToolEvent>{
+    if local.peer!=HOST_PEER||action.initiating_peer!=HOST_PEER||action.tool_index!=Some(usize::from(equipment.index))
+        ||action.denial.is_some()||action.send_failure.is_some()||action.accepted_configured{return None;}
+    let delta=action.delta.as_deref()?;
+    if delta.world!=local.world||delta.accepted.peer!=HOST_PEER||delta.accepted.session!=local.session
+        ||delta.accepted.sequence!=command||delta.sequence!=source{return None;}
+    let contact=match read.contact{
+        ActionContact::Ground{point_body,normal_body,..} if !action.accepted_object=>{
+            let changed=action.credited_m2>0.;if changed!=(delta.frost.newly_thawed_m2>0.){return None;}
+            ActionContact::Ground{point_body,normal_body,changed}
+        }
+        ActionContact::Object{point_body,normal_body,..} if action.accepted_object=>{
+            if action.credited_m2!=0.||action.credited_euros!=0.||delta.frost.newly_thawed_m2!=0.||!delta.frost.changed_tiles.is_empty(){return None;}
+            ActionContact::Object{point_body,normal_body,revision:revision?,changed:action.object_changed}
+        }
+        _=>return None,
+    };
+    Some(RemoteHostToolEvent::Direct{equipment,command_sequence:command,source_sequence:source,ray:read.ray,contact})
+}
+#[derive(Default)]
+struct HostIndustryTopology{
+    selected:bool,last_serial:u64,
+    offer:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    ack:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    grant:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+}
+impl HostIndustryTopology{
+    fn clear(&mut self){self.offer=None;self.ack=None;self.grant=None;}
+    fn ready(&self,binding:SessionBinding)->bool{
+        !self.selected||self.grant.is_some_and(|(b,c)|b==binding&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+    }
+    fn accept_ack(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge){
+        if self.selected&&self.offer==Some((binding,c)){self.ack=Some((binding,c));}
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopHost {
     link: Link,
@@ -1403,7 +1524,11 @@ pub struct PreviewCoopHost {
     remote_breath_supported:bool,
     remote_breath_binding:Option<SessionBinding>,
     remote_breath_pending:Option<(SessionBinding,RemoteHostBreath,Instant)>,
+    remote_tools:HostRemoteTools,
     story_requested:bool,
+    industry_view_supported:bool,industry_view_requested:bool,
+    industry_view_claim:Option<SessionBinding>,industry_view_attempt:Option<Instant>,
+    industry_topology:HostIndustryTopology,
     story_attempt:Option<Instant>,
     pose_sequence: u64,
     last_pose_tick: u64,
@@ -1413,6 +1538,10 @@ pub struct PreviewCoopHost {
     guest_gate: Gate,
     dead_reported: bool,
     profile: u64,
+    // None is every historical mode (compact tool-only remains direct only).
+    // Some is the explicitly selected, typed adapter's compact Extended
+    // configured capability, frozen for the lifetime of this actual owner.
+    compact_extended_configured:Option<bool>,
 }
 impl PreviewCoopHost {
     pub fn bind(
@@ -1432,22 +1561,43 @@ impl PreviewCoopHost {
         replica
             .authorize_session(HOST_PEER, 1)
             .map_err(replica_error)?;
-        Self::start(address, world, replica, 1, 0, economy, false, scope)
+        Self::start(address, world, replica, 1, 0, economy, false, scope,None)
     }
     /// Explicit separately selected compact Normal tool-only fresh owner.
     pub(crate) fn bind_compact_scoped(
         address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,
         economy:&ForestEconomy,scope:TransportScope,
     )->Result<Self,String>{
+        Self::bind_selected_compact_scoped(address,world,surface,economy,scope,None)
+    }
+    /// Called only by the explicit opaque typed Extended world adapter. The
+    /// old compact tool-only path above never passes this capability.
+    pub(crate) fn bind_compact_extended_scoped(
+        address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,economy:&ForestEconomy,
+        scope:TransportScope,configured:bool,
+    )->Result<Self,String>{Self::bind_selected_compact_scoped(address,world,surface,economy,scope,Some(configured))}
+    fn bind_selected_compact_scoped(
+        address:SocketAddrV4,world:WorldIdentity,surface:FrostSurface,economy:&ForestEconomy,
+        scope:TransportScope,selected:Option<bool>,
+    )->Result<Self,String>{
         scope.validate_bind(address)?;
         let mut replica=FrostHost::new_compact(world,surface).map_err(replica_error)?;
         replica.authorize_session(HOST_PEER,1).map_err(replica_error)?;
-        Self::start(address,world,replica,1,0,economy,false,scope)
+        Self::start(address,world,replica,1,0,economy,false,scope,selected)
     }
     /// Consume the exact already validated compact Host, never an expanded
     /// legacy snapshot or replayed receipt. New session frontier as before.
     pub(crate) fn restore_compact_host_scoped(
-        address:SocketAddrV4,mut replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,
+        address:SocketAddrV4,replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,
+    )->Result<Self,String>{Self::restore_selected_compact_host(address,replica,economy,scope,None)}
+    /// Explicit already validated compact Extended detached Host. Exact
+    /// opaque world/profile selection is checked in the typed adapter before
+    /// this transport receives its sole real compensated replica and wallet.
+    pub(crate) fn restore_compact_extended_host_scoped(
+        address:SocketAddrV4,replica:FrostHost,economy:&ForestEconomy,scope:TransportScope,configured:bool,
+    )->Result<Self,String>{Self::restore_selected_compact_host(address,replica,economy,scope,Some(configured))}
+    fn restore_selected_compact_host(address:SocketAddrV4,mut replica:FrostHost,economy:&ForestEconomy,
+        scope:TransportScope,selected:Option<bool>,
     )->Result<Self,String>{
         scope.validate_bind(address)?;
         let meta=replica.compact_metadata().map_err(replica_error)?;
@@ -1456,7 +1606,7 @@ impl PreviewCoopHost {
             .map_or(Ok(1),|p|p.session.checked_add(1).ok_or("Forest host session exhausted"))?;
         let last_guest_session=meta.peers.iter().find(|p|p.peer==GUEST_PEER).map_or(0,|p|p.session);
         replica.authorize_session(HOST_PEER,local_session).map_err(replica_error)?;
-        Self::start(address,meta.world,replica,local_session,last_guest_session,economy,true,scope)
+        Self::start(address,meta.world,replica,local_session,last_guest_session,economy,true,scope,selected)
     }
     /// Restore the persisted replica frontier from the *same* authority save
     /// as the already-restored economy. Never combine with an older wallet.
@@ -1501,6 +1651,7 @@ impl PreviewCoopHost {
             economy,
             true,
             scope,
+            None,
         )
     }
     /// Capture both durable records from one immutable host tick. The caller
@@ -1573,8 +1724,9 @@ impl PreviewCoopHost {
         economy: &ForestEconomy,
         restored: bool,
         scope: TransportScope,
+        compact_extended_configured:Option<bool>,
     ) -> Result<Self, String> {
-        if !Self::paid_frontier_matches(&replica,economy) {
+        if !Self::paid_frontier_matches(&replica,economy,compact_extended_configured) {
             return Err("Forest host wallet is not the matching paid authority ledger".into());
         }
         let (link, ticket) = spawn_host_socket(address, world, scope)?;
@@ -1585,7 +1737,9 @@ impl PreviewCoopHost {
                 .tools()
                 .iter()
                 .enumerate()
-                .filter_map(|(i, _)| economy.server_pulse_profile(i).map(|(_, step)| step))
+                .filter_map(|(i, _)| economy.server_pulse_profile(i).or_else(||{
+                    (compact_extended_configured==Some(true)).then(||economy.server_configured_profile(i)).flatten()
+                }).map(|(_,step)|step))
                 .fold(0.0_f64, f64::max)
         } else {
             0.0
@@ -1607,8 +1761,12 @@ impl PreviewCoopHost {
             world_time_enabled: false,
             world_time_sent: None,
             story_supported:false,story_requested:false,story_attempt:None,
+            industry_view_supported:false,industry_view_requested:false,industry_view_claim:None,industry_view_attempt:None,
+            industry_topology:HostIndustryTopology::default(),
             action_supported:false,action_requested:false,pending_object_actions:VecDeque::new(),
             remote_breath_supported:false,remote_breath_binding:None,remote_breath_pending:None,
+            remote_tools:HostRemoteTools::default(),
+            compact_extended_configured,
             equipment_supported:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:None,
             pose_sequence: 0,
             last_pose_tick: 0,
@@ -1662,6 +1820,50 @@ impl PreviewCoopHost {
     pub(crate) fn remote_host_breath_observing(&self)->bool{
         self.remote_breath_supported&&self.active_binding().is_some_and(|b|self.remote_breath_binding==Some(b))
     }
+    pub(crate) fn install_remote_host_tools(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.remote_tools.supported||self.clock_s!=0.{
+            return Err("foreign or already active V13 Host observation".into());
+        }self.remote_tools.supported=true;Ok(())
+    }
+    pub(crate) fn remote_host_tools_observing(&self)->bool{
+        self.remote_tools.supported&&self.active_binding().is_some_and(|b|self.remote_tools.binding==Some(b))
+    }
+    /// Actual owner selection, refreshed both before dispatch and after shop.
+    /// Do not use any receiving Guest selection or a tool inferred from an event.
+    pub(crate) fn prepare_remote_host_tools(&mut self,economy:&ForestEconomy)->Option<RemoteHostToolEquipment>{
+        self.remote_tools.direct=None;
+        if !self.remote_tools.supported{return None;}
+        self.remote_tools.refresh_selection(economy)?;
+        self.remote_host_tools_observing().then(||self.remote_tools.equipment()).flatten()
+    }
+    pub(crate) fn publish_remote_host_tools(&mut self,economy:&ForestEconomy,confirmed_frame:u64,events:&[RemoteHostToolEvent]){
+        if !self.remote_host_tools_observing(){self.remote_tools.direct=None;return;}
+        let pending=self.remote_tools.direct.take();
+        if self.remote_tools.refresh_selection(economy).is_none(){return;}
+        let Some((id,binding))=self.active else{return;};
+        let Some((index,generation))=self.remote_tools.selection else{return;};
+        let configured_owner_bits=index.filter(|i|usize::from(*i)>=DIRECT_COUNT).map(|_|self.configured_owner_now_s().to_bits());
+        let stamp=RemoteHostToolStamp{host_session:self.local_session,generation,index,source_sequence:self.sequence(),confirmed_frame,configured_owner_bits};
+        let mut frame=RemoteHostToolsFrame{stamp,events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
+        let mut len=0;
+        for event in pending.into_iter().chain(events.iter().copied()){
+            if len>=REMOTE_TOOLS_EVENT_SLOTS{break;}
+            if event.validate(stamp).is_err(){continue;}
+            let revision=match event{
+                RemoteHostToolEvent::Direct{contact:ActionContact::Object{revision,..},..}=>Some(revision),
+                RemoteHostToolEvent::Configured{phase:ConfiguredLifecyclePhase::Object{object_revision,..},..}=>Some(object_revision),_=>None,
+            };
+            if revision.is_some_and(|r|!self.object_enabled||self.object_sent.map(|(_,sent)|sent)!=Some(r)){continue;}
+            frame.events[len]=Some(event);
+            if frame.validate().is_ok(){len+=1;}else{frame.events[len]=None;}
+        }
+        // Missing optional media is dropped, not replayed. A current idle
+        // stamp renews the short optical lease independently of paid traffic.
+        if len==0&&self.remote_tools.last_send.is_some_and(|t|t.elapsed()<Duration::from_millis(100)){return;}
+        if let Ok(bytes)=transport::encode_remote_host_tools_reply(binding,RemoteHostToolsReply::Frame(frame)){
+            if self.link.try_send_remote_tools(id,bytes){self.remote_tools.last_send=Some(Instant::now());}
+        }
+    }
     pub(crate) fn install_guest_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.equipment_supported||self.action_supported||self.clock_s!=0.{
             return Err("foreign or already active V9 equipment capability".into());}
@@ -1689,10 +1891,11 @@ impl PreviewCoopHost {
         self.assert_ledger(economy)?;
         let source=self.replica.sequence();
         let selected=economy.selected_index();
+        let topology_ready=self.industry_topology.ready(binding);
         let lane=self.equipment.as_mut().expect("actual active equipment lane");
         // Preflight catalogue/serial before any potential purchase.
         if lane.pending.is_some()||lane.refresh{let _=lane.snapshot(economy,source)?;}
-        lane.complete(economy,allowed==Some(binding));
+        lane.complete(economy,allowed==Some(binding)&&topology_ready);
         if economy.selected_index()!=selected{return Err("V9 purchase altered Host mount".into());}
         if lane.refresh{
             let snapshot=lane.snapshot(economy,source)?;
@@ -1701,6 +1904,107 @@ impl PreviewCoopHost {
             }
         }
         self.assert_ledger(economy)
+    }
+    pub(crate) fn install_industry_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.industry_topology.selected
+            ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
+            return Err("V15 requires inactive actual compact Extended Host".into());
+        }
+        self.industry_topology.selected=true;Ok(())
+    }
+    pub(crate) fn industry_topology_locked(&self)->bool{self.industry_topology.selected&&self.active.is_some()}
+    pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
+        self.active_binding()==Some(binding)&&self.industry_topology.ready(binding)
+    }
+    fn reset_industry_topology(&mut self){
+        if self.industry_topology.selected{
+            self.industry_topology.clear();self.guest_gate.aim=None;
+        }
+    }
+    pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{
+        if !self.industry_topology.selected||self.industry_topology.offer.is_some()||!self.world_time_enabled{return None;}
+        self.active_binding()
+    }
+    /// Real owner/native proof producer supplies the existing exact bounded
+    /// FRINDVW1 read and its typed immutable structural stamp. Same actual
+    /// Frost source and prior queued real V5 frame required. Reliable queue.
+    pub(crate) fn publish_industry_topology_offer(&mut self,binding:SessionBinding,stamp:u64,body:Vec<u8>)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding||self.industry_topology_offer_needed()!=Some(binding){
+            return Err("foreign or already offered industry topology challenge".into());
+        }
+        let(source,frame,revision)=transport::industry_topology_body_frontier(binding,&body).map_err(error)?;
+        if self.sequence()!=source{return Err("industry topology offer needs actual current Host Frost".into());}
+        if self.world_time_sent.is_none_or(|t|t.confirmed_frame!=frame){return Ok(false);}
+        let serial=self.industry_topology.last_serial.checked_add(1).ok_or("industry topology challenge exhausted")?;
+        let c=transport::IndustryTopologyChallenge{serial,source,frame,revision,stamp};
+        let bytes=transport::encode_industry_topology_offer(binding,c,body).map_err(error)?;
+        self.link.send(id,bytes)?;
+        self.industry_topology.last_serial=serial;self.industry_topology.offer=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn pending_industry_topology_ack(&self)->Option<(SessionBinding,transport::IndustryTopologyChallenge)>{
+        let row=self.industry_topology.ack?;
+        (self.industry_topology.selected&&self.active_binding()==Some(row.0)
+            &&self.industry_topology.offer==Some(row)&&self.industry_topology.grant.is_none()).then_some(row)
+    }
+    /// Native caller must independently verify exact current immutable
+    /// owner rows and actual propagated original Host geometry before grant.
+    /// No grant merely from receipt of a Guest ACK or optional V14 panel.
+    pub(crate) fn grant_industry_topology(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge,
+        current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if current!=binding||self.pending_industry_topology_ack()!=Some((binding,c))
+            ||current_revision!=c.revision||current_stamp!=c.stamp||self.sequence()<c.source
+            ||self.world_time_sent.is_none_or(|t|t.confirmed_frame<c.frame){
+            return Err("industry topology grant lacks exact current acknowledged challenge".into());
+        }
+        self.link.send(id,transport::encode_industry_topology_host_message(binding,transport::IndustryTopologyHostMessage::Grant(c)).map_err(error)?)?;
+        self.industry_topology.grant=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if !self.industry_topology.selected||current!=binding{return Err("foreign industry topology revoke".into());}
+        let old=self.industry_topology.offer;
+        self.reset_industry_topology();
+        if let Some((b,c))=old.filter(|(b,_)|*b==binding){
+            self.link.send(id,transport::encode_industry_topology_host_message(b,transport::IndustryTopologyHostMessage::Revoke(c)).map_err(error)?)?;
+            return Ok(true);
+        }Ok(false)
+    }
+    pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.active.is_some()||self.industry_view_supported
+            ||self.compact_authority().is_none()||self.compact_extended_configured.is_none(){
+            return Err("industry view requires inactive selected compact Extended Host".into());
+        }
+        self.industry_view_supported=true;Ok(())
+    }
+    fn reset_industry_view_binding(&mut self){
+        self.industry_view_requested=false;self.industry_view_claim=None;self.industry_view_attempt=None;
+    }
+    pub(crate) fn take_industry_view_request(&mut self)->Option<SessionBinding>{
+        if !self.industry_view_supported||!self.world_time_enabled||!self.industry_view_requested
+            ||self.industry_view_attempt.is_some_and(|t|t.elapsed()<INDUSTRY_VIEW_INTERVAL){return None;}
+        let(_,binding)=self.active?;
+        self.industry_view_requested=false;self.industry_view_claim=Some(binding);
+        self.industry_view_attempt=Some(Instant::now());Some(binding)
+    }
+    /// Only a current frame-tail consumer may answer the one taken demand.
+    /// Caller supplies actual encoded IndustryView from its closed owner and
+    /// first queues that exact actual confirmed V5 clock (force_latest).
+    pub(crate) fn send_industry_view(&mut self,binding:SessionBinding,body:Vec<u8>)->Result<bool,String>{
+        let Some((id,current))=self.active else{return Ok(false);};
+        if !self.industry_view_supported||current!=binding||self.industry_view_claim!=Some(binding){
+            return Err("foreign or unclaimed industry view demand".into());
+        }
+        self.industry_view_claim=None;
+        let bytes=transport::encode_industry_view_payload(binding,body).map_err(error)?;
+        let(source,frame)=transport::industry_view_payload_frontier(binding,&bytes).map_err(error)?;
+        if self.sequence()!=source{return Err("industry view is not current Host Frost".into());}
+        if self.world_time_sent.is_none_or(|clock|clock.confirmed_frame!=frame){
+            self.industry_view_requested=true;return Ok(false);
+        }
+        let queued=self.link.try_send_industry_view(id,bytes);
+        if !queued{self.industry_view_requested=true;}Ok(queued)
     }
     pub(crate) fn install_story_support(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.active.is_some()||self.story_supported{return Err("foreign or already active story support".into());}
@@ -1907,7 +2211,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
+        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
         if let Some((id, _)) = self.active.take() {
             self.link.close(id);
         }
@@ -1925,11 +2229,11 @@ impl PreviewCoopHost {
         }
         result
     }
-    fn paid_frontier_matches(replica:&FrostHost,economy:&ForestEconomy)->bool{
+    fn paid_frontier_matches(replica:&FrostHost,economy:&ForestEconomy,compact_extended_configured:Option<bool>)->bool{
         match (replica.compact_paid_area(),economy.compact_paid_area_bits()){
-            (Some(area),Some(bits))=>!economy.sandbox()&&!economy.configured_heat_enabled()
+            (Some(area),Some(bits))=>!economy.sandbox()&&economy.configured_heat_enabled()==compact_extended_configured.unwrap_or(false)
                 &&replica.surface().is_compact()&&area.bits()==bits,
-            (None,None)=>!replica.surface().is_compact()&&area_matches(replica.area_m2(),economy.area()),
+            (None,None)=>compact_extended_configured.is_none()&&!replica.surface().is_compact()&&area_matches(replica.area_m2(),economy.area()),
             _=>false,
         }
     }
@@ -1946,7 +2250,7 @@ impl PreviewCoopHost {
         if self.profile != economy_profile(economy) {
             return Err("Forest host economy profile/mode changed during session".into());
         }
-        if Self::paid_frontier_matches(&self.replica,economy) {
+        if Self::paid_frontier_matches(&self.replica,economy,self.compact_extended_configured) {
             Ok(())
         } else {
             Err("Forest host economy/frost ledger diverged; independent heat or wrong wallet must not be mixed".into())
@@ -2166,9 +2470,11 @@ impl PreviewCoopHost {
         let binding =
             SessionBinding::new(self.ticket.world, HOST_PEER, self.local_session).map_err(error)?;
         let route = router.resolve(binding, self.replica.surface(), economy)?;
-        let read=if self.remote_host_breath_observing()&&economy.selected_index()==0
-            &&economy.tools().first().is_some_and(|t|t.id=="atem"){
-            router.local_direct_action(binding,0)
+        let index=economy.selected_index();
+        let tools_equipped=self.remote_tools.equipment().filter(|e|self.remote_host_tools_observing()&&usize::from(e.index)==index&&index<DIRECT_COUNT);
+        let read=if (self.remote_host_breath_observing()&&index==0
+            &&economy.tools().first().is_some_and(|t|t.id=="atem"))||tools_equipped.is_some(){
+            router.local_direct_action(binding,index)
         }else{None};
         let hint = route.map_or(DVec3::Y, |r| r.aim.ground_direction);
         let grant = if route.is_none() {
@@ -2181,7 +2487,13 @@ impl PreviewCoopHost {
         let action=self.submit_local_grant(economy,grant,&mut Some(&mut observe),&mut Some(&mut *router))?;
         // The real canonical grant and (if applicable) object callback have
         // completed. This is supplementary display only, never another offer.
-        if let Some(read)=read{self.publish_remote_host_breath(binding,&action,read,router.guest_action_object_revision());}
+        if let Some(read)=read{
+            let revision=router.guest_action_object_revision();
+            if index==0{self.publish_remote_host_breath(binding,&action,read,revision);}
+            else if let Some(equipment)=tools_equipped{
+                self.remote_tools.direct=local_remote_tool_event(binding,&action,read,revision,equipment,self.local_sequence,self.sequence());
+            }
+        }
         Ok(action)
     }
     pub(crate) fn configured_owner_now_s(&self)->f64 { self.clock_s }
@@ -2325,7 +2637,7 @@ impl PreviewCoopHost {
         self.object_sent = None;
         self.world_time_enabled = false;
         self.world_time_sent = None;
-        self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
+        self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
         self.pose_sequence = 0;
         self.last_pose_tick = 0;
         self.last_pose_at = None;
@@ -2356,6 +2668,7 @@ impl PreviewCoopHost {
             if self.compact_authority().is_none(){return Err("unsolicited compact paid lane on historical authority".into());}
             self.assert_ledger(economy)?;
             let request=transport::decode_compact_resume_request(binding,bytes).map_err(error)?;
+            self.reset_industry_view_binding();self.reset_industry_topology();
             self.send_compact_active(|binding,host|transport::encode_compact_resync_snapshot(binding,host,&request,transport::COMPACT_WIRE_FROST_LIMITS))?;
             return Ok(None);
         }
@@ -2370,10 +2683,36 @@ impl PreviewCoopHost {
             }
             return Ok(None); // optional packet is never a heat request
         }
+        if transport::is_remote_host_tools_frame(bytes){
+            if transport::decode_remote_host_tools_request(binding,bytes).is_ok(){
+                let reply=if self.remote_tools.supported{RemoteHostToolsReply::Ready}else{RemoteHostToolsReply::Unsupported};
+                if let Ok(bytes)=transport::encode_remote_host_tools_reply(binding,reply){
+                    if self.link.try_send_remote_tools(id,bytes)&&self.remote_tools.supported{
+                        self.remote_tools.binding=Some(binding);
+                    }
+                }
+            }return Ok(None);
+        }
+        if transport::is_industry_topology_frame(bytes){
+            if !self.industry_topology.selected{return Err("unsolicited mandatory industry topology message".into());}
+            match transport::decode_industry_topology_guest_message(binding,bytes).map_err(error)?{
+                transport::IndustryTopologyGuestMessage::Ack(c)=>self.industry_topology.accept_ack(binding,c),
+                transport::IndustryTopologyGuestMessage::Revoke(c)=>{
+                    if self.industry_topology.offer==Some((binding,c)){self.reset_industry_topology();}
+                }
+            }return Ok(None);
+        }
         if transport::is_action_reply(bytes)||transport::is_equipment_reply(bytes){return Ok(None);}
         if transport::is_equipment_frame(bytes){return self.incoming_equipment(id,binding,bytes,economy,observe,router);}
         if transport::is_action_frame(bytes){
             return self.incoming_action(id,binding,bytes,economy,observe,router);
+        }
+        if transport::is_industry_view_frame(bytes){
+            if self.industry_view_supported&&self.world_time_enabled
+                &&transport::decode_industry_view_request(binding,bytes).is_ok(){
+                self.industry_view_requested=true;
+            }
+            return Ok(None); // no Guest industry command, purchase or receipt
         }
         if transport::is_any_story_host_frame(bytes){return Ok(None);}
         if transport::is_story_request(bytes){
@@ -2388,6 +2727,9 @@ impl PreviewCoopHost {
             return Ok(None);
         }
         let request = transport::decode_guest(binding, bytes).map_err(error)?;
+        if !self.industry_topology.ready(binding)&&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)){
+            return Err("mandatory industry topology not granted; Guest controls refused".into());
+        }
         if self.fleet_pose_capability()&&!self.fleet_peer_ready()
             &&matches!(*request.request(),GuestRequest::Movement(_)|GuestRequest::Heat(_)) {
             return Err("fleet world requires authenticated v6 pose subscription before controls".into());
@@ -2659,6 +3001,9 @@ impl PreviewCoopHost {
             }
             return Ok(None);
         }
+        if !self.industry_topology.ready(binding)&&!matches!(request.request(),GuestEquipmentRequest::Refresh){
+            return Err("mandatory industry topology not granted; Guest equipment order/activation refused".into());
+        }
         let lane=self.equipment.as_mut().filter(|e|e.binding==binding&&e.mode==mode&&e.serial>0).ok_or("equipment capability not negotiated/ready")?;
         match request.request(){
             GuestEquipmentRequest::Refresh=>{lane.refresh=true;return Ok(None);}
@@ -2752,6 +3097,9 @@ impl PreviewCoopHost {
         observe:&mut Option<&mut dyn FnMut(&FrostSurface,&ReplicaDelta,&BeforeTiles)>,
         router:&mut Option<&mut dyn RoutedHostHeat>)->Result<Option<HostEvent>,String>{
         let request=transport::decode_action_request(binding,bytes).map_err(error)?;
+        if !self.industry_topology.ready(binding)&&matches!(request.request(),GuestActionRequest::Activate{..}){
+            return Err("mandatory industry topology not granted; Guest action refused".into());
+        }
         let GuestActionRequest::Activate{hint,..}=request.request() else{
             let response=if self.action_supported{self.action_requested=true;HostActionReply::Ready}else{HostActionReply::Unsupported};
             if let Ok(bytes)=transport::encode_action_reply(binding,response){let _=self.link.try_send_action_reply(id,bytes);}
@@ -2884,7 +3232,7 @@ impl PreviewCoopHost {
                     Err(e) => {
                         self.link.close(id);
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         events.push(HostEvent::Error(e));
                     }
                 },
@@ -2902,7 +3250,7 @@ impl PreviewCoopHost {
                 NetEvent::Closed(id, reason) => {
                     if self.active.is_some_and(|(active, _)| active == id) {
                         self.active = None;
-                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;
+                        self.fleet_lane=None;self.story_requested=false;self.story_attempt=None;self.reset_industry_view_binding();self.reset_industry_topology();self.action_requested=false;self.pending_object_actions.clear();self.equipment=None;self.remote_breath_binding=None;self.remote_breath_pending=None;self.remote_tools.reset_binding();
                         self.guest_gate.aim = None;
                         events.push(HostEvent::Disconnected(reason));
                     }
@@ -2931,6 +3279,90 @@ struct AppliedActionProof{command:u64,source:u64,ground_changed:bool,received:In
 struct AppliedRemoteBreathProof{host_session:u64,command:u64,source:u64,ground_changed:bool,empty:bool,received:Instant}
 #[derive(Clone,Copy)]
 struct AppliedEquipmentProof{proof:AppliedActionProof,equipped:GuestEquipment}
+#[derive(Default)]
+struct GuestRemoteTools{
+    opted:bool,requested:bool,ready:bool,unsupported:bool,request_at:Option<Instant>,
+    current:Option<(RemoteHostToolStamp,Instant)>,frontier:Option<RemoteHostToolStamp>,
+    // Retain last observed finite configured owner time even between other
+    // selected tools. Reset only for an actual new authenticated binding.
+    configured_owner_frontier:Option<f64>,
+    proofs:VecDeque<AppliedRemoteBreathProof>,start_consumed:u64,serial_consumed:u64,
+    flights:VecDeque<(RemoteHostToolEquipment,RemoteHostConfiguredLaunch,f64,Instant)>,
+}
+impl GuestRemoteTools{
+    fn reset_binding(&mut self){let opted=self.opted;*self=Self{opted,..Self::default()};}
+    fn clear_visual(&mut self){self.current=None;self.proofs.clear();self.flights.clear();}
+    fn proof(&self,session:u64,command:u64,source:u64)->Option<AppliedRemoteBreathProof>{
+        self.proofs.iter().find(|p|p.host_session==session&&p.command==command&&p.source==source&&p.received.elapsed()<=ACTION_PROOF_AGE).copied()
+    }
+    fn consume_proof(&mut self,session:u64,command:u64,source:u64){
+        self.proofs.retain(|p|!(p.host_session==session&&p.command==command&&p.source==source));
+    }
+    fn accept(&mut self,frame:RemoteHostToolsFrame,source:u64,revision:Option<u64>)->Option<RemoteHostToolsFrame>{
+        frame.validate().ok()?;let stamp=frame.stamp;
+        if stamp.source_sequence>source||stamp.configured_owner_s().is_some_and(|now|
+            self.configured_owner_frontier.is_some_and(|prior|now<prior)){return None;}
+        let mut new_frame=true;
+        if let Some(old)=self.frontier{
+            if old.host_session!=stamp.host_session||stamp.generation<old.generation||stamp.source_sequence<old.source_sequence
+                ||stamp.confirmed_frame<old.confirmed_frame||(old.generation==stamp.generation&&old.index!=stamp.index)
+                ||(old.confirmed_frame==stamp.confirmed_frame&&old!=stamp){return None;}
+            new_frame=stamp.confirmed_frame>old.confirmed_frame;
+            if old.generation!=stamp.generation{self.flights.clear();}
+        }
+        if self.current.is_none_or(|(_,at)|at.elapsed()>ACTION_PROOF_AGE){self.flights.clear();}
+        if let Some(now)=stamp.configured_owner_s(){self.configured_owner_frontier=Some(now);}
+        self.frontier=Some(stamp);self.current=Some((stamp,Instant::now()));
+        self.proofs.retain(|p|p.received.elapsed()<=ACTION_PROOF_AGE);
+        self.flights.retain(|(_,_,_,at)|at.elapsed()<=Duration::from_secs(8));
+        let mut filtered=RemoteHostToolsFrame{stamp,events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
+        if !new_frame{return Some(filtered);}
+        let mut n=0;
+        for event in frame.events.into_iter().flatten(){
+            let accepted=match event{
+                RemoteHostToolEvent::Direct{command_sequence,source_sequence,contact,..}=>{
+                    if source_sequence<=self.start_consumed{continue;}
+                    let Some(p)=self.proof(stamp.host_session,command_sequence,source_sequence)else{continue;};
+                    let valid=match contact{
+                        ActionContact::Ground{changed,..}=>changed==p.ground_changed&&(!changed||!p.empty),
+                        ActionContact::Object{revision:r,..}=>!p.ground_changed&&p.empty&&revision==Some(r),_=>false,
+                    };
+                    if valid{self.start_consumed=source_sequence;self.consume_proof(stamp.host_session,command_sequence,source_sequence);}valid
+                }
+                RemoteHostToolEvent::Configured{equipment,launch,owner_now_s,phase}=>{
+                    match phase{
+                        ConfiguredLifecyclePhase::Started{..}|ConfiguredLifecyclePhase::ActivationOnly=>{
+                            if launch.source_sequence<=self.start_consumed||launch.serial<=self.serial_consumed{continue;}
+                            let Some(p)=self.proof(stamp.host_session,launch.command_sequence,launch.source_sequence)else{continue;};
+                            if p.ground_changed||!p.empty{continue;}
+                            self.start_consumed=launch.source_sequence;self.serial_consumed=launch.serial;
+                            self.consume_proof(stamp.host_session,launch.command_sequence,launch.source_sequence);
+                            if let ConfiguredLifecyclePhase::Started{due_owner_s,..}=phase{
+                                if self.flights.len()>=ACTION_PROOF_SLOTS{self.flights.pop_front();}
+                                self.flights.push_back((equipment,launch,due_owner_s,Instant::now()));
+                            }true
+                        }
+                        _=>{
+                            let Some(i)=self.flights.iter().position(|(e,l,_,_)|*e==equipment&&*l==launch)else{continue;};
+                            let Some((_,_,due,_))=self.flights.remove(i)else{continue;};
+                            if !matches!(phase,ConfiguredLifecyclePhase::Cancelled)&&owner_now_s<due{continue;}
+                            match phase{
+                                ConfiguredLifecyclePhase::Ground{source_sequence,receipt_session,receipt_command,changed,..}=>{
+                                    let valid=self.proof(receipt_session,receipt_command,source_sequence).is_some_and(|p|
+                                        source_sequence>launch.source_sequence&&changed==p.ground_changed&&(!changed||!p.empty));
+                                    if valid{self.consume_proof(receipt_session,receipt_command,source_sequence);}valid
+                                }
+                                ConfiguredLifecyclePhase::Object{source_sequence,object_revision,..}=>source_sequence>=launch.source_sequence&&revision==Some(object_revision),
+                                ConfiguredLifecyclePhase::NoContact|ConfiguredLifecyclePhase::Cancelled=>true,_=>false,
+                            }
+                        }
+                    }
+                }
+            };
+            if accepted{filtered.events[n]=Some(event);n+=1;}
+        }Some(filtered)
+    }
+}
 struct GuestEquipmentState{
     snapshot:Option<EquipmentSnapshot>,snapshot_at:Option<Instant>,request_at:Option<Instant>,requested:bool,unsupported:bool,
     next_order:u64,pending:Option<(EquipmentOrder,Instant)>,last_result:Option<EquipmentOrderResult>,
@@ -2944,6 +3376,29 @@ impl GuestEquipmentState{
 impl Default for GuestEquipmentState{fn default()->Self{Self{snapshot:None,snapshot_at:None,request_at:None,requested:false,unsupported:false,
     next_order:1,pending:None,last_result:None,last_action:None,sent:VecDeque::new(),proofs:VecDeque::new(),consumed:0,
     configured_flights:VecDeque::new(),due_proofs:VecDeque::new(),configured_clock:None}}}
+#[derive(Default)]
+struct GuestIndustryTopology{
+    selected:bool,last_serial:u64,
+    offer:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    packet:Option<transport::IndustryTopologyOffer>,
+    ack:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+    grant:Option<(SessionBinding,transport::IndustryTopologyChallenge)>,
+}
+impl GuestIndustryTopology{
+    fn clear(&mut self){self.offer=None;self.packet=None;self.ack=None;self.grant=None;}
+    fn ready(&self,binding:Option<SessionBinding>)->bool{
+        !self.selected||self.grant.is_some_and(|(b,c)|binding==Some(b)&&self.offer==Some((b,c))&&self.ack==Some((b,c)))
+    }
+    fn accept_offer(&mut self,packet:transport::IndustryTopologyOffer){
+        let b=packet.binding();let c=packet.challenge();
+        if self.selected&&c.serial>self.last_serial{
+            self.clear();self.last_serial=c.serial;self.offer=Some((b,c));self.packet=Some(packet);
+        }
+    }
+    fn accept_grant(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge){
+        if self.selected&&self.offer==Some((binding,c))&&self.ack==Some((binding,c)){self.grant=Some((binding,c));}
+    }
+}
 #[derive(Resource)]
 pub struct PreviewCoopGuest {
     link: Link,
@@ -2961,6 +3416,7 @@ pub struct PreviewCoopGuest {
     equipment_opted:bool,equipment_mode:EquipmentWireMode,equipment:GuestEquipmentState,
     remote_breath_opted:bool,remote_breath_requested:bool,remote_breath_ready:bool,remote_breath_unsupported:bool,
     remote_breath_request_at:Option<Instant>,remote_breath_proofs:VecDeque<AppliedRemoteBreathProof>,remote_breath_consumed:u64,
+    remote_tools:GuestRemoteTools,
     last_movement: Option<GuestRequest>,
     next_movement: u64,
     movement_acked: u64,
@@ -2975,6 +3431,9 @@ pub struct PreviewCoopGuest {
     // on a later authenticated same-world rejoin.
     world_time_frontier: Option<WorldTimeSnapshot>,
     story_opted:bool,
+    industry_view_supported:bool,industry_view_opted:bool,
+    industry_view_request_at:Option<Instant>,industry_view_received:Option<transport::IndustryViewPacket>,
+    industry_topology:GuestIndustryTopology,
     story_request_at:Option<Instant>,
     story_received:Option<(SessionBinding,u64,Vec<u8>)>,
     confirmed_pose: Option<HostPoseSnapshot>,
@@ -3007,6 +3466,7 @@ impl PreviewCoopGuest {
             equipment_opted:false,equipment_mode:EquipmentWireMode::DirectV9,equipment:GuestEquipmentState::default(),
             remote_breath_opted:false,remote_breath_requested:false,remote_breath_ready:false,remote_breath_unsupported:false,
             remote_breath_request_at:None,remote_breath_proofs:VecDeque::new(),remote_breath_consumed:0,
+            remote_tools:GuestRemoteTools::default(),
             last_movement: None,
             next_movement: 1,
             movement_acked: 0,
@@ -3019,6 +3479,8 @@ impl PreviewCoopGuest {
             world_time_current: None,
             world_time_frontier: None,
             story_opted:false,story_request_at:None,story_received:None,
+            industry_view_supported:false,industry_view_opted:false,industry_view_request_at:None,industry_view_received:None,
+            industry_topology:GuestIndustryTopology::default(),
             confirmed_pose: None,
             recovering: false,
             dead_reported: false,
@@ -3043,6 +3505,7 @@ impl PreviewCoopGuest {
         self.last_action=None;self.action_proofs.clear();self.action_consumed=0;self.equipment=GuestEquipmentState::default();
         self.remote_breath_requested=false;self.remote_breath_ready=false;self.remote_breath_unsupported=false;self.remote_breath_request_at=None;
         self.remote_breath_proofs.clear();self.remote_breath_consumed=0;
+        self.remote_tools.reset_binding();
     }
     pub(crate) fn install_remote_host_breath(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.remote_breath_opted{
@@ -3064,6 +3527,26 @@ impl PreviewCoopGuest {
         self.remote_breath_request_at=Some(Instant::now());
         let bytes=transport::encode_remote_host_breath_request(binding,RemoteHostBreathRequest::Subscribe).map_err(error)?;
         if self.link.try_send_remote_breath(1,bytes){self.remote_breath_requested=true;}Ok(())
+    }
+    pub(crate) fn install_remote_host_tools(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.remote_tools.opted{
+            return Err("foreign or already active V13 Guest observation".into());
+        }self.remote_tools.opted=true;Ok(())
+    }
+    pub(crate) fn remote_host_tools_opted(&self)->bool{self.remote_tools.opted}
+    pub(crate) fn remote_host_tools_ready(&self)->bool{self.remote_tools.opted&&self.remote_tools.ready&&!self.recovering&&self.binding.is_some()}
+    pub(crate) fn remote_host_tools_unsupported(&self)->bool{self.remote_tools.opted&&self.remote_tools.unsupported&&self.binding.is_some()}
+    pub(crate) fn remote_host_tool_stamp(&self)->Option<(SessionBinding,RemoteHostToolStamp)>{
+        if !self.remote_host_tools_ready(){return None;}
+        let(stamp,at)=self.remote_tools.current?;
+        (at.elapsed()<=ACTION_PROOF_AGE&&stamp.source_sequence<=self.sequence()?).then_some((self.binding?,stamp))
+    }
+    pub(crate) fn request_remote_host_tools(&mut self)->Result<(),String>{
+        if !self.remote_tools.opted||self.remote_tools.ready||self.remote_tools.unsupported||self.recovering
+            ||self.replica.is_none()||self.remote_tools.request_at.is_some_and(|t|t.elapsed()<ACTION_SUBSCRIBE_INTERVAL){return Ok(());}
+        let Some(binding)=self.binding else{return Ok(());};self.remote_tools.request_at=Some(Instant::now());
+        let bytes=transport::encode_remote_host_tools_request(binding,RemoteHostToolsRequest::Subscribe).map_err(error)?;
+        if self.link.try_send_remote_tools(1,bytes){self.remote_tools.requested=true;}Ok(())
     }
     pub(crate) fn install_guest_equipment(&mut self,world:WorldIdentity)->Result<(),String>{
         if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()||self.action_opted||self.equipment_opted{
@@ -3094,7 +3577,7 @@ impl PreviewCoopGuest {
         if !self.equipment_opted||self.equipment.unsupported||self.recovering||self.replica.is_none(){return Ok(());}
         let Some(binding)=self.binding else{return Ok(());};
         if let Some((order,at))=self.equipment.pending{
-            if at.elapsed()>=ACTION_SUBSCRIBE_INTERVAL{
+            if self.industry_topology_control_ready()&&at.elapsed()>=ACTION_SUBSCRIBE_INTERVAL{
                 let bytes=transport::encode_equipment_request_for(binding,self.equipment_mode,GuestEquipmentRequest::Shop(order)).map_err(error)?;
                 // Attempt rate is bounded even when the reliable queue is full.
                 self.equipment.pending=Some((order,Instant::now()));let _=self.link.try_send_equipment_read(1,bytes);
@@ -3108,6 +3591,7 @@ impl PreviewCoopGuest {
         Ok(())
     }
     pub(crate) fn send_equipment_order(&mut self,kind:EquipmentOrderKind,index:usize)->Result<u64,String>{
+        self.require_industry_topology_control()?;
         if self.equipment.pending.is_some(){return Err("V9 shop order already pending".into());}
         let snapshot=*self.equipment_snapshot().ok_or("V9 catalogue not ready")?;
         if !self.equipment_mode.allows(index)||snapshot.offer(index).is_none(){return Err("equipment tool unavailable".into());}
@@ -3120,6 +3604,7 @@ impl PreviewCoopGuest {
         self.equipment.next_order=next;self.equipment.pending=Some((order,Instant::now()));Ok(sequence)
     }
     pub(crate) fn send_equipment_action(&mut self,hint:ActionHint)->Result<u64,String>{
+        self.require_industry_topology_control()?;
         if self.equipment.pending.is_some(){return Err("V9 shop selection pending".into());}
         let snapshot=*self.equipment_snapshot().ok_or("V9 equipment not ready")?;
         if self.equipment.sent.len()>=ACTION_PROOF_SLOTS{return Err("V9 action backpressure".into());}
@@ -3257,6 +3742,7 @@ impl PreviewCoopGuest {
         Ok(())
     }
     pub(crate) fn send_action(&mut self,hint:ActionHint)->Result<u64,String>{
+        self.require_industry_topology_control()?;
         if !self.action_ready(){return Err("V8 guest action not negotiated".into());}
         let binding=self.binding.ok_or("V8 guest missing binding")?;
         let sequence=self.next_sequence;
@@ -3306,7 +3792,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
         self.confirmed_pose = None;
         self.recovering = false;
         self.dead_reported = false;
@@ -3323,7 +3809,7 @@ impl PreviewCoopGuest {
         self.object_received = None;
         self.world_time_requested = false;
         self.world_time_current = None;
-        self.story_opted=false;self.story_request_at=None;self.story_received=None;
+        self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
         self.confirmed_pose = None;
         self.last_heat = None;self.reset_action_binding();
         self.recovering = false;
@@ -3341,6 +3827,7 @@ impl PreviewCoopGuest {
         self.replica.as_ref().map(FrostGuest::area_m2)
     }
     fn send(&self, request: &GuestRequest) -> Result<(), String> {
+        if matches!(request,GuestRequest::Movement(_)|GuestRequest::Heat(_)){self.require_industry_topology_control()?;}
         let binding = self
             .binding
             .ok_or("Forest guest has not received trusted Welcome")?;
@@ -3380,6 +3867,100 @@ impl PreviewCoopGuest {
     }
     /// Explicit read-only coalesced request after actual Welcome and recovery.
     /// A new request is sent only on demand; no old enum/paid queue allocation.
+    pub(crate) fn install_industry_topology_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()
+            ||self.industry_topology.selected||self.compact_shape.is_none(){
+            return Err("V15 requires inactive actual compact Extended Guest".into());
+        }
+        self.industry_topology.selected=true;Ok(())
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology.selected}
+    pub(crate) fn industry_topology_control_ready(&self)->bool{
+        if !self.industry_topology.selected{return true;}
+        !self.recovering&&self.replica.is_some()&&self.industry_topology.ready(self.binding)
+    }
+    fn require_industry_topology_control(&self)->Result<(),String>{
+        if !self.industry_topology_control_ready(){return Err("mandatory industry topology not granted".into());}
+        Ok(())
+    }
+    /// The actual reliable Offer stays pending until the current authenticated
+    /// monotone compact replica and real V5 clock reach its captured source.
+    /// Native then validates body/terms/topology and original geometry.
+    pub(crate) fn take_industry_topology_offer(&mut self)->Option<transport::IndustryTopologyOffer>{
+        if !self.industry_topology.selected||self.recovering{return None;}
+        let packet=self.industry_topology.packet.as_ref()?;let c=packet.challenge();
+        if self.binding!=Some(packet.binding())||self.industry_topology.offer!=Some((packet.binding(),c)){
+            self.industry_topology.packet=None;return None;
+        }
+        if self.sequence()?<c.source||self.confirmed_world_time()?.confirmed_frame<c.frame{return None;}
+        self.industry_topology.packet.take()
+    }
+    pub(crate) fn industry_topology_challenge(&self)->Option<(SessionBinding,transport::IndustryTopologyChallenge)>{
+        if self.recovering||!self.industry_topology.selected{return None;}
+        let row=self.industry_topology.offer?;
+        (self.binding==Some(row.0)&&self.sequence()? >= row.1.source
+            &&self.confirmed_world_time()?.confirmed_frame>=row.1.frame).then_some(row)
+    }
+    /// Actual current matching sent ACK even before its Grant reaches us.
+    /// A native presentation reset must revoke this challenge before polling
+    /// a possible in-flight Grant; receipt of Offer alone remains false.
+    pub(crate) fn industry_topology_acknowledged(&self)->bool{
+        self.industry_topology_challenge().is_some_and(|row|self.industry_topology.ack==Some(row))
+    }
+    /// Caller only after actual original roots + physical collider readiness.
+    /// Receipt of Offer alone never ACKs or enables input.
+    pub(crate) fn ack_industry_topology(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge)->Result<bool,String>{
+        if self.industry_topology_challenge()!=Some((binding,c))||self.industry_topology.packet.is_some(){
+            return Err("industry ACK requires exact taken current structural offer".into());
+        }
+        if self.industry_topology.ack==Some((binding,c)){return Ok(false);}
+        self.link.send(1,transport::encode_industry_topology_guest_message(binding,transport::IndustryTopologyGuestMessage::Ack(c)).map_err(error)?)?;
+        self.industry_topology.ack=Some((binding,c));Ok(true)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self)->Result<bool,String>{
+        let old=self.industry_topology.offer;
+        // Local controls stop BEFORE the reliable revoke is queued. A
+        // delayed old Grant cannot resurrect this removed challenge.
+        self.industry_topology.clear();
+        let Some((binding,c))=old.filter(|(b,_)|self.binding==Some(*b))else{return Ok(false);};
+        self.link.send(1,transport::encode_industry_topology_guest_message(binding,transport::IndustryTopologyGuestMessage::Revoke(c)).map_err(error)?)?;
+        Ok(true)
+    }
+    pub(crate) fn install_industry_view_support(&mut self,world:WorldIdentity)->Result<(),String>{
+        if world!=self.ticket.world||self.binding.is_some()||self.replica.is_some()
+            ||self.industry_view_supported||self.compact_shape.is_none(){
+            return Err("industry view requires inactive selected compact Extended Guest".into());
+        }
+        self.industry_view_supported=true;Ok(())
+    }
+    fn reset_industry_view_binding(&mut self){
+        self.industry_view_opted=false;self.industry_view_request_at=None;self.industry_view_received=None;
+    }
+    pub(crate) fn industry_view_binding(&self)->Option<SessionBinding>{
+        (self.industry_view_supported&&!self.recovering&&self.replica.is_some()).then_some(self.binding).flatten()
+    }
+    pub(crate) fn request_industry_view(&mut self)->Result<bool,String>{
+        let Some(binding)=self.industry_view_binding()else{return Ok(false);};
+        if self.confirmed_world_time().is_none()
+            ||self.industry_view_request_at.is_some_and(|t|t.elapsed()<INDUSTRY_VIEW_INTERVAL){return Ok(false);}
+        let bytes=transport::encode_industry_view_request(binding).map_err(error)?;
+        if !self.link.try_send_industry_view(1,bytes){return Ok(false);}
+        self.industry_view_opted=true;self.industry_view_request_at=Some(Instant::now());Ok(true)
+    }
+    pub(crate) fn take_industry_view(&mut self)->Option<transport::IndustryViewPacket>{
+        let row=self.industry_view_received.as_ref()?;
+        if self.industry_view_binding()!=Some(row.binding())||self.sequence()!=Some(row.source()){
+            self.industry_view_received=None;return None;
+        }
+        let clock=self.confirmed_world_time()?;
+        // A bounded future candidate waits for the real V5 status, never
+        // advances or simulates its own clock.
+        if clock.confirmed_frame<row.frame(){return None;}
+        if clock.confirmed_frame-row.frame()>transport::INDUSTRY_VIEW_MAX_AGE_FRAMES{
+            self.industry_view_received=None;return None;
+        }
+        self.industry_view_received.take()
+    }
     pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
         let Some(binding)=self.binding else{return Ok(false);};
         if self.recovering||self.replica.is_none()||self.story_request_at.is_some_and(|t|t.elapsed()<STORY_INTERVAL){return Ok(false);}
@@ -3424,6 +4005,7 @@ impl PreviewCoopGuest {
         self.binding.is_some() && self.pose_requested
     }
     pub fn send_heat(&mut self, direction: DVec3) -> Result<u64, String> {
+        self.require_industry_topology_control()?;
         if self.action_opted||self.equipment_opted{return Err("V8/V9 guest cannot fall back to legacy heat".into());}
         if self.recovering {
             return Err("Forest guest is recovering authoritative state".into());
@@ -3444,6 +4026,7 @@ impl PreviewCoopGuest {
     /// Retries the same immutable heat command ID. Does not advance a frontier
     /// or invent a new budget; authoritative ACK/dedupe handles lost response.
     pub fn retry_last_heat(&self) -> Result<(), String> {
+        self.require_industry_topology_control()?;
         if self.equipment_opted{
             let binding=self.binding.ok_or("V9 guest missing binding")?;
             if self.equipment_snapshot().is_none(){return Err("V9 equipment not ready".into());}
@@ -3465,6 +4048,7 @@ impl PreviewCoopGuest {
     /// One independent ordered movement lane. Backpressure never advances the
     /// next sequence or drops already-enqueued heat/recovery commands.
     pub fn send_movement(&mut self, mut intent: GuestMovementIntent) -> Result<u64, String> {
+        self.require_industry_topology_control()?;
         if self.recovering {
             return Err("Forest guest is recovering authoritative state".into());
         }
@@ -3483,6 +4067,7 @@ impl PreviewCoopGuest {
         Ok(sequence)
     }
     pub fn retry_last_movement(&self) -> Result<(), String> {
+        self.require_industry_topology_control()?;
         self.send(
             self.last_movement
                 .as_ref()
@@ -3496,13 +4081,14 @@ impl PreviewCoopGuest {
         let after_sequence = self
             .sequence()
             .ok_or("Forest guest has no authoritative replica")?;
+        self.industry_topology.clear();
         if self.compact_shape.is_some(){
             let binding=self.binding.ok_or("no authenticated compact guest binding")?;
             let replica=self.replica.as_ref().ok_or("no actual compact guest replica")?;
             self.link.send(1,transport::encode_compact_resume_request(binding,replica).map_err(error)?)?;
         }else{self.send(&GuestRequest::Resume { after_sequence })?;}
-        self.recovering = true;self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
-        self.remote_breath_proofs.clear();
+        self.recovering = true;self.reset_industry_view_binding();self.action_proofs.clear();self.equipment.proofs.clear();self.equipment.sent.clear();self.equipment.clear_configured();
+        self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
         Ok(())
     }
     fn incoming_remote_host_breath(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
@@ -3531,7 +4117,25 @@ impl PreviewCoopGuest {
             _=>None,
         }
     }
+    fn incoming_remote_host_tools(&mut self,binding:SessionBinding,bytes:&[u8])->Option<GuestEvent>{
+        if !self.remote_tools.opted||!self.remote_tools.requested||self.recovering||self.binding!=Some(binding){return None;}
+        match transport::decode_remote_host_tools_reply(binding,bytes).ok()?{
+            RemoteHostToolsReply::Ready if !self.remote_tools.unsupported=>{self.remote_tools.ready=true;None}
+            RemoteHostToolsReply::Unsupported if !self.remote_tools.ready=>{self.remote_tools.unsupported=true;None}
+            RemoteHostToolsReply::Frame(frame) if self.remote_host_tools_ready()=>{
+                let source=self.sequence()?;let revision=self.object_received.map(|(_,r)|r);
+                let frame=self.remote_tools.accept(frame,source,revision)?;
+                Some(GuestEvent::RemoteHostTools{binding,frame})
+            },_=>None,
+        }
+    }
     fn guest_delta_applied(&mut self,binding:SessionBinding,delta:&ReplicaDelta)->Result<Option<GuestEvent>,String>{
+        if self.remote_tools.opted&&!self.recovering&&delta.accepted.peer==HOST_PEER{
+            if self.remote_tools.proofs.len()>=ACTION_PROOF_SLOTS{self.remote_tools.proofs.pop_front();}
+            self.remote_tools.proofs.push_back(AppliedRemoteBreathProof{host_session:delta.accepted.session,
+                command:delta.accepted.sequence,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,
+                empty:delta.frost.changed_tiles.is_empty(),received:Instant::now()});
+        }
         if self.remote_breath_opted&&!self.recovering&&delta.accepted.peer==HOST_PEER{
             // Receipt-only proof, not an action inferred from
             // a canonical delta. A separate exact observation
@@ -3581,7 +4185,7 @@ impl PreviewCoopGuest {
                     transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
                 let replica=self.replica.as_mut().ok_or("no actual compact replica")?;
                 bootstrap.resync_guest(replica).map_err(error)?;
-                self.equipment.clear_configured();self.remote_breath_proofs.clear();
+                self.equipment.clear_configured();self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
                 self.recovering=false;
                 Ok(Some(GuestEvent::Recovered{sequence:replica.sequence()}))
             }
@@ -3599,8 +4203,9 @@ impl PreviewCoopGuest {
     }
     fn incoming(&mut self, bytes: &[u8]) -> Result<Option<GuestEvent>, String> {
         let Some(binding) = self.binding else {
+            if transport::is_industry_topology_frame(bytes){return Err("mandatory industry topology before actual Welcome".into());}
             if transport::is_any_story_host_frame(bytes)||transport::is_story_request(bytes)||transport::is_action_frame(bytes)||transport::is_equipment_frame(bytes)
-                ||transport::is_remote_host_breath_frame(bytes){return Ok(None);}
+                ||transport::is_remote_host_breath_frame(bytes)||transport::is_remote_host_tools_frame(bytes)||transport::is_industry_view_frame(bytes){return Ok(None);}
             let binding=if let Some((radius,resolution))=self.compact_shape{
                 let bootstrap=transport::decode_compact_welcome(self.ticket.world,GUEST_PEER,
                     self.last_session,bytes,radius,resolution,transport::COMPACT_WIRE_FROST_LIMITS).map_err(error)?;
@@ -3622,6 +4227,7 @@ impl PreviewCoopGuest {
             };
             self.fleet_lane=self.fleet_limits.clone().map(|limits|GuestFleetLane::new(binding,limits)).transpose()?;
             self.binding = Some(binding);
+            self.industry_topology.last_serial=0;
             self.last_session = binding.session;
             self.next_sequence = 1;
             self.last_heat = None;self.reset_action_binding();
@@ -3633,7 +4239,7 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
             self.confirmed_pose = None;
             self.recovering = false;
             return Ok(Some(GuestEvent::Ready(binding)));
@@ -3643,8 +4249,33 @@ impl PreviewCoopGuest {
             return self.incoming_compact(binding,bytes,radius,resolution);
         }
         if transport::is_remote_host_breath_frame(bytes){return Ok(self.incoming_remote_host_breath(binding,bytes));}
+        if transport::is_remote_host_tools_frame(bytes){return Ok(self.incoming_remote_host_tools(binding,bytes));}
         if transport::is_action_frame(bytes){return Ok(self.incoming_action_reply(binding,bytes));}
         if transport::is_equipment_frame(bytes){return Ok(self.incoming_equipment_reply(binding,bytes));}
+        if transport::is_industry_topology_frame(bytes){
+            if !self.industry_topology.selected{return Err("unsolicited mandatory industry topology offer".into());}
+            let message=transport::decode_industry_topology_host_message(binding,bytes).map_err(error)?;
+            if self.recovering{return Ok(None);}
+            match message{
+                transport::IndustryTopologyHostMessage::Offer(packet)=>self.industry_topology.accept_offer(packet),
+                transport::IndustryTopologyHostMessage::Grant(c)=>self.industry_topology.accept_grant(binding,c),
+                transport::IndustryTopologyHostMessage::Revoke(c)=>{
+                    if self.industry_topology.offer==Some((binding,c)){self.industry_topology.clear();}
+                }
+            }return Ok(None);
+        }
+        if transport::is_industry_view_frame(bytes){
+            if self.industry_view_opted&&self.industry_view_binding()==Some(binding){
+                if let Ok((source,frame))=transport::industry_view_payload_frontier(binding,bytes){
+                    if self.sequence()==Some(source)&&self.confirmed_world_time().is_some_and(|clock|
+                        clock.confirmed_frame.abs_diff(frame)<=transport::INDUSTRY_VIEW_MAX_AGE_FRAMES)
+                        &&self.industry_view_received.as_ref().is_none_or(|old|frame>=old.frame()){
+                        self.industry_view_received=transport::decode_industry_view_payload(binding,bytes).ok();
+                    }
+                }
+            }
+            return Ok(None);
+        }
         if transport::is_story_request(bytes){return Ok(None);}
         if transport::is_any_story_host_frame(bytes){
             // Superseded, malformed, unsolicited or future optional story is
@@ -3690,7 +4321,7 @@ impl PreviewCoopGuest {
             HostPacket::Snapshot(snapshot) => {
                 let replica = self.replica.as_mut().unwrap();
                 replica.resync(snapshot).map_err(replica_error)?;
-                self.equipment.clear_configured();self.remote_breath_proofs.clear();
+                self.equipment.clear_configured();self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
                 Ok(Some(GuestEvent::Recovered {
                     sequence: replica.sequence(),
                 }))
@@ -3836,13 +4467,14 @@ impl PreviewCoopGuest {
             self.object_received = None;
             self.world_time_requested = false;
             self.world_time_current = None;
-            self.story_opted=false;self.story_request_at=None;self.story_received=None;
+            self.story_opted=false;self.story_request_at=None;self.story_received=None;self.reset_industry_view_binding();self.industry_topology.clear();
             self.reset_action_binding();
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }
         if self.recovering||events.iter().any(|e|matches!(e,GuestEvent::Recovered{..})){
-            self.equipment.clear_configured();self.remote_breath_proofs.clear();
-            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}));
+            self.reset_industry_view_binding();
+            self.equipment.clear_configured();self.remote_breath_proofs.clear();self.remote_tools.clear_visual();
+            events.retain(|e| !matches!(e,GuestEvent::ActionDecision{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }
         events
     }
@@ -3850,6 +4482,55 @@ impl PreviewCoopGuest {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn remote_host_tools_requires_applied_once_current_selection(){
+        use super::*;
+        let mut state=GuestRemoteTools::default();
+        let eq=RemoteHostToolEquipment{index:1,generation:1};
+        let stamp=RemoteHostToolStamp{host_session:9,generation:1,index:Some(1),source_sequence:7,confirmed_frame:4,configured_owner_bits:None};
+        let ray=ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]};
+        let contact=ActionContact::Ground{point_body:[2001.7,0.,1.],normal_body:[1.,0.,0.],changed:true};
+        let event=RemoteHostToolEvent::Direct{equipment:eq,command_sequence:5,source_sequence:7,ray,contact};
+        let frame=RemoteHostToolsFrame{stamp,events:[Some(event),None,None,None]};
+        assert!(state.accept(frame,6,None).is_none());
+        assert_eq!(state.accept(frame,7,None).unwrap().events,[None;REMOTE_TOOLS_EVENT_SLOTS]);
+        let proof=|command,source,positive|AppliedRemoteBreathProof{host_session:9,command,source,ground_changed:positive,empty:!positive,received:Instant::now()};
+        state.proofs.push_back(proof(5,7,true));
+        assert_eq!(state.accept(frame,7,None).unwrap().events,[None;REMOTE_TOOLS_EVENT_SLOTS]); // no replay on equal frame
+        let live=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{confirmed_frame:5,source_sequence:8,..stamp},
+            events:[Some(RemoteHostToolEvent::Direct{equipment:eq,command_sequence:6,source_sequence:8,ray,contact}),None,None,None]};
+        state.proofs.push_back(proof(6,8,true));
+        assert_eq!(state.accept(live,8,None).unwrap().events,live.events);
+        assert!(state.proof(9,6,8).is_none());
+        assert_eq!(state.accept(live,8,None).unwrap().events,[None;REMOTE_TOOLS_EVENT_SLOTS]);
+        let high=RemoteHostToolEquipment{index:10,generation:2};
+        let launch=RemoteHostConfiguredLaunch{command_sequence:7,source_sequence:9,serial:3,mount_generation:2};
+        let high_stamp=RemoteHostToolStamp{index:Some(10),generation:2,source_sequence:9,confirmed_frame:6,configured_owner_bits:Some(1.0f64.to_bits()),..stamp};
+        let start=RemoteHostToolEvent::Configured{equipment:high,launch,owner_now_s:1.,phase:ConfiguredLifecyclePhase::Started{
+            origin_body:[2001.7,0.,0.],end_body:[2001.7,0.,1.],due_owner_s:2.}};
+        state.proofs.push_back(proof(7,9,false));
+        let start_frame=RemoteHostToolsFrame{stamp:high_stamp,events:[Some(start),None,None,None]};
+        assert_eq!(state.accept(start_frame,9,None).unwrap().events,start_frame.events);
+        let due=RemoteHostToolEvent::Configured{equipment:high,launch,owner_now_s:2.,phase:ConfiguredLifecyclePhase::Ground{
+            source_sequence:10,receipt_session:9,receipt_command:8,point_body:[2001.7,0.,1.],normal_body:Some([1.,0.,0.]),changed:true}};
+        let due_frame=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{source_sequence:10,confirmed_frame:7,configured_owner_bits:Some(2.0f64.to_bits()),..high_stamp},events:[Some(due),None,None,None]};
+        state.proofs.push_back(proof(8,10,true));
+        assert_eq!(state.accept(due_frame,10,None).unwrap().events,due_frame.events);
+        assert!(state.proof(9,8,10).is_none());
+        let replay=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{confirmed_frame:8,..due_frame.stamp},..due_frame};
+        assert_eq!(state.accept(replay,10,None).unwrap().events,[None;REMOTE_TOOLS_EVENT_SLOTS]);
+        assert!(state.accept(live,10,None).is_none());
+        // Same binding, direct interlude does not reset the existing owner
+        // clock. A later configured stamp cannot roll it back.
+        let idle=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{index:Some(1),generation:3,confirmed_frame:9,
+            configured_owner_bits:None,..replay.stamp},events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
+        assert!(state.accept(idle,10,None).is_some());
+        let rollback=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{index:Some(11),generation:4,confirmed_frame:10,
+            configured_owner_bits:Some(1.5f64.to_bits()),..idle.stamp},events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
+        assert!(state.accept(rollback,10,None).is_none());
+        state.clear_visual();assert!(state.current.is_none()&&state.flights.is_empty());
+        assert!(state.accept(rollback,10,None).is_none());
+    }
     #[test]
     fn remote_direct_observation_requires_same_actual_accepted_tuple(){
         use super::*;
@@ -3892,6 +4573,64 @@ mod tests {
         let mut paid=action_for(1);paid.credited_m2=0.01;
         paid.remember_remote_accepted_direct(binding,EquipmentWireMode::DirectV9,decision_for(1));
         assert!(paid.remote_accepted_direct().is_none());
+    }
+    #[test]
+    fn mandatory_industry_topology_needs_exact_offer_ack_grant_and_new_serial_after_reset(){
+        use super::*;
+        let b=SessionBinding::new(WorldIdentity{epoch:3,profile:7},GUEST_PEER,1).unwrap();
+        let other=SessionBinding::new(b.world,GUEST_PEER,2).unwrap();
+        let mut host=HostIndustryTopology::default();
+        let mut guest=GuestIndustryTopology::default();
+        assert!(host.ready(b)&&guest.ready(Some(b))); // historical default
+        host.selected=true;guest.selected=true;
+        assert!(!host.ready(b)&&!guest.ready(Some(b)));
+        let c=transport::IndustryTopologyChallenge{serial:1,source:8,frame:13,revision:0,stamp:97};
+        let mut raw=vec![0;80];raw[..8].copy_from_slice(b"FRINDVW1");raw[8..10].copy_from_slice(&1u16.to_le_bytes());
+        raw[12..20].copy_from_slice(&3u64.to_le_bytes());raw[20..28].copy_from_slice(&7u64.to_le_bytes());
+        raw[36..44].copy_from_slice(&8u64.to_le_bytes());raw[44..52].copy_from_slice(&13u64.to_le_bytes());
+        let make=|c|match transport::decode_industry_topology_host_message(b,
+            &transport::encode_industry_topology_offer(b,c,raw.clone()).unwrap()).unwrap(){
+            transport::IndustryTopologyHostMessage::Offer(o)=>o,_=>unreachable!()};
+        host.offer=Some((b,c));guest.accept_offer(make(c));
+        guest.accept_grant(b,c);host.accept_ack(other,c);
+        assert!(host.ack.is_none()&&!host.ready(b)&&!guest.ready(Some(b)));
+        // These are pure state-machine fixtures, not a native readiness
+        // witness: production sends ACK/grant only after actual proof.
+        guest.packet.take();guest.ack=Some((b,c));host.accept_ack(b,c);
+        assert!(!host.ready(b)&&!guest.ready(Some(b)));
+        host.grant=Some((b,c));guest.accept_grant(b,c);
+        assert!(host.ready(b)&&guest.ready(Some(b))&&!guest.ready(Some(other)));
+        host.clear();guest.clear();guest.accept_grant(b,c);host.accept_ack(b,c);
+        guest.accept_offer(make(c));
+        assert!(guest.offer.is_none()&&host.ack.is_none()&&!host.ready(b)&&!guest.ready(Some(b)));
+        let next=transport::IndustryTopologyChallenge{serial:2,..c};
+        guest.accept_offer(make(next));host.offer=Some((b,next));host.accept_ack(b,c);
+        assert_eq!(guest.offer,Some((b,next)));assert!(host.ack.is_none());
+        assert!(!host.ready(b)&&!guest.ready(Some(b)));
+    }
+    #[test]
+    fn industry_view_has_independent_single_optional_queue(){
+        let(link,worker)=super::link_pair();
+        let world=super::WorldIdentity{epoch:3,profile:7};
+        let binding=super::SessionBinding::new(world,super::GUEST_PEER,1).unwrap();
+        let request=super::transport::encode_industry_view_request(binding).unwrap();
+        assert!(link.try_send_industry_view(1,request.clone()));
+        assert!(!link.try_send_industry_view(1,request.clone()));
+        assert!(link.try_send_story(1,vec![4]));
+        assert!(link.send(1,vec![5]).is_ok());
+        assert_eq!(worker.rx.try_recv().unwrap().frame.bytes,vec![5]);
+        assert_eq!(worker.story_rx.try_recv().unwrap().frame.bytes,vec![4]);
+        assert_eq!(worker.industry_view_rx.try_recv().unwrap().frame.bytes,request);
+        assert!(worker.try_industry_view_event(1,&request));
+        assert!(!worker.try_industry_view_event(1,&request));
+        let mut oversized=request.clone();
+        oversized.resize(super::transport::MAX_INDUSTRY_VIEW_WIRE_BYTES+1,0);
+        assert!(!worker.try_industry_view_event(1,&oversized));
+        assert!(worker.event(super::NetEvent::Connected(2)).is_ok());
+        assert!(matches!(link.event(),Some(super::NetEvent::Connected(2))));
+        assert!(matches!(link.event(),Some(super::NetEvent::Packet(1,frame)) if frame.bytes==request));
+        assert!(!worker.stopped());
+        assert_eq!(link.disconnect.load(super::Ordering::Acquire),0);
     }
     #[test]
     fn story_slot_is_independent_and_bounded(){

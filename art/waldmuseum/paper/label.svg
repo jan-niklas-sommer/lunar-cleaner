@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="426" height="96" viewBox="0 0 426 96">
+<title>Genähtes Etikett der Feldtasche</title>
+<g stroke-linejoin="round" stroke-linecap="round">
+ <path d="M22 9Q199 3 400 8Q417 10 419 27L421 70Q420 89 401 91L24 93Q5 90 5 71L5 30Q4 14 22 9Z" fill="#132f35" opacity=".4"/>
+ <path d="M22 5Q199 1 400 4Q417 6 419 23L421 66Q420 85 401 87L24 89Q5 86 5 67L5 26Q4 10 22 5Z" fill="#1e4548" stroke="#123136" stroke-width="2.6"/>
+ <path d="M23 11Q204 6 401 10Q412 11 413 25L415 66Q414 79 401 80L25 83Q11 81 11 66L11 28Q10 16 23 11Z" fill="none" stroke="#76a79b" stroke-width="1.5" stroke-dasharray="4 6"/>
+ <path d="M400 5L387 25L397 23L402 32L410 9Z" fill="#ec9864" stroke="#853e2d" stroke-width="1.4"/>
+</g></svg>

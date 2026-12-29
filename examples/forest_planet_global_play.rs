@@ -18,10 +18,14 @@ mod cozy_hud;
 mod cozy_menu;
 #[path = "../src/studio/locale.rs"]
 mod locale;
+#[path = "support/forest_session_language.rs"]
+mod native_language;
 #[path = "support/forest_fieldbook_session.rs"]
 mod native_book;
 #[path = "support/forest_session_homebase.rs"]
 mod native_homebase;
+#[path = "support/forest_session_doors.rs"]
+mod native_doors;
 #[path = "support/forest_session_station.rs"]
 mod native_station;
 #[path = "support/forest_session_station_activation.rs"]
@@ -34,6 +38,10 @@ mod native_interface;
 mod native_audio;
 #[path = "support/forest_session_visuals.rs"]
 mod native_visuals;
+#[path = "support/forest_session_jetpack.rs"]
+mod native_jetpack;
+#[path = "support/forest_session_leaf_palette.rs"]
+mod native_leaf_palette;
 #[path = "support/forest_session_configured_fx.rs"]
 mod native_configured_fx;
 #[path = "../src/forest_planet/global_village_presentation.rs"]
@@ -871,6 +879,10 @@ struct NativeSessionPlay {
     normal_foot_ready:Option<NativeNormalFootStamp>,
     normal_station_parked:Option<NativeStationParkedStamp>,
     queued: Option<(ControlFrame, f64)>,
+    // One physical E edge from the same existing local control lease.
+    door_offer:bool,
+    // Current physical held lease only, never inventory, reserve or authority.
+    jetpack_held:bool,jetpack_hold_armed:bool,
     mouse_look: NativeMouseLook,
     object_scene_frame: Option<LocalFrame>,
     object_stamp: Option<global_object_frost::ObjectPresentationStamp>,
@@ -890,9 +902,12 @@ struct NativeExtendedPrepared {
     owner:Option<global_extended_owner::ExtendedSessionOwner>,
     fleet:Option<fleet::Fleet>,
     guest_fleet:Option<fleet_profiles::FleetProfiles>,
+    guest_industry:Option<global_extended_owner::GuestIndustryRead>,
+    guest_industry_topology:Option<global_extended_owner::GuestIndustryTopologyRead>,
     ticket_out:Option<PathBuf>,
 }
 impl NativeSessionPlay {
+    fn revoke_jetpack_input(&mut self){self.jetpack_held=false;self.jetpack_hold_armed=false;}
     fn open(
         role: SessionRole, root: &Path, terrain: &Arc<ForestTerrain>,
         layout: &Arc<ForestLayout>, support: &WorldSupport, direction: DVec3,
@@ -1016,11 +1031,23 @@ impl NativeSessionPlay {
     }
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,compact_extended_network:bool,industry_view_v14:bool,industry_topology_v15:bool,jetpack:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
-        let solo=matches!(&request,NativeSessionRequest::Solo {..});
-        if remote_breath_v11&&(storage_power||normal.is_some()){return Err("V11 Host breath requires an explicit network-compatible extended profile".into());}
+        let expected_role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,
+            NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest};
+        let solo=expected_role==SessionRole::Solo;
+        if industry_topology_v15&&(solo||!compact_extended_network||!industry||storage_power||normal.is_some()||!configured_heat||jetpack){
+            return Err("V15 mandatory industry topology requires matching non-HD Compact Extended Host/Guest only".into());
+        }
+        if jetpack&&(!solo||host_fleet||equipment_v9||equipment_v10||remote_breath_v11||remote_tools_v13||compact_extended_network||industry_view_v14||industry_topology_v15){
+            return Err("V7 Jetpack has only its explicit actual local Solo route".into());}
+        if (remote_breath_v11||remote_tools_v13)&&(storage_power||normal.is_some()){
+            return Err("Optional Host tool observation requires an explicit network-compatible extended profile".into());}
+        if compact_extended_network&&(storage_power||normal.is_some()||!configured_heat){
+            return Err("Compact Extended requires its own configured network-compatible profile, not a local-only world".into());}
+        if industry_view_v14&&(!compact_extended_network||!industry||storage_power||normal.is_some()||!configured_heat){
+            return Err("V14 read-only industry requires matching Compact Extended industry builds".into());}
         if equipment_v10&&(equipment_v9||!configured_heat||storage_power||normal.is_some()){
             return Err("V10 requires the explicit configured extended network capability without V9 or a Solo-only profile".into());
         }
@@ -1035,14 +1062,22 @@ impl NativeSessionPlay {
         let context=SessionStart {profile:&profile,terrain,layout,support,
             spawn:SessionSpawn {direction,heading,pitch:-0.07,movement_settings:movement_settings()},
             story_settings:&story_settings,asset_root:root,sandbox:false};
-        let (mut bridge,owner,fleet,guest_fleet,ticket_out)=match request {
+        let (mut bridge,owner,fleet,guest_fleet,guest_industry,guest_industry_topology,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
-                let prepared=if let Some((plan,bank))=normal {
+                let prepared=if jetpack{
+                    match resume{
+                        Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo_with_jetpack(&context,&path,selection,storage_power,false,normal,minimum,witness)?,
+                        None=>ExtendedSessionOwner::fresh_solo_with_jetpack(&context,selection,storage_power,false,normal)?,
+                    }
+                }else if let Some((plan,bank))=normal {
                     match resume {
                         Some((path,minimum))=>ExtendedSessionOwner::resume_selected_normal_solo(&context,&path,selection,plan,bank,minimum,witness)?,
                         None=>ExtendedSessionOwner::fresh_normal_solo(&context,selection,plan,bank)?,
                     }
-                }else{match (storage_power,resume) {
+                }else if compact_extended_network{match resume {
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_compact_solo(&context,&path,selection,false,minimum,witness)?,
+                    None=>ExtendedSessionOwner::fresh_compact_solo(&context,selection,false)?,
+                }}else{match (storage_power,resume) {
                     (true,Some((path,minimum)))=>ExtendedSessionOwner::resume_selected_solo_with_storage_power(&context,&path,selection,minimum,witness)?,
                     (true,None)=>ExtendedSessionOwner::fresh_solo_with_storage_power(&context,selection)?,
                     (false,Some((path,minimum)))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,witness)?,
@@ -1052,27 +1087,54 @@ impl NativeSessionPlay {
                     if prepared.fleet_profile().is_some(){return Err("selected on-foot world must not admit unverified vehicle collision".into());}None
                 }else{Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?)};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
-                if owner.storage_power_enabled()!=storage_power{return Err("selected Solo storage capability differs from actual owner".into());}
-                (bridge,Some(owner),fleet,None,None)
+                if owner.storage_power_enabled()!=storage_power||owner.jetpack_selected()!=jetpack{return Err("selected Solo storage/Jetpack capability differs from actual owner".into());}
+                (bridge,Some(owner),fleet,None,None,None,None)
             }
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
                 scope.validate_bind(address)?;
                 if let Some(path)=&ticket_out {if private_join_path(path)?.exists(){return Err("private join output already exists; choose a fresh path".into());}}
-                let prepared=match resume {
+                let prepared=if industry_topology_v15{match resume{
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_compact_host_v15_scoped(&context,&path,address,scope,selection,None,minimum,witness)?,
+                    None=>ExtendedSessionOwner::fresh_compact_host_v15_scoped(&context,address,scope,selection)?,
+                }}else if compact_extended_network{match resume {
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_compact_host_scoped(&context,&path,address,scope,selection,None,minimum,witness)?,
+                    None=>ExtendedSessionOwner::fresh_compact_host_scoped(&context,address,scope,selection)?,
+                }}else{match resume {
                     Some((path,minimum))=>ExtendedSessionOwner::resume_selected_host_scoped(&context,&path,address,scope,selection,minimum,witness)?,
                     None=>ExtendedSessionOwner::fresh_host_scoped(&context,address,scope,selection)?,
-                };
+                }};
                 let mut fleet=if host_fleet {Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real Host fleet profile")?,direction,heading)?)}else{None};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
-                (bridge,Some(owner),fleet,None,ticket_out)
+                (bridge,Some(owner),fleet,None,None,None,ticket_out)
             }
             NativeSessionRequest::Guest {ticket}=>{
-                let (mut bridge,profile)=ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?;
+                let (mut bridge,profile,industry_read,topology_read)=if industry_topology_v15{
+                    let(bridge,profile,panel,topology)=ExtendedSessionOwner::join_compact_guest_with_industry_topology(&context,ticket,selection,industry_view_v14)?;
+                    (bridge,profile,panel,Some(topology))
+                }else if industry_view_v14{
+                    let(bridge,profile,read)=ExtendedSessionOwner::join_compact_guest_with_industry_read(&context,ticket,selection)?;
+                    (bridge,profile,Some(read),None)
+                }else if compact_extended_network{
+                    let(bridge,profile)=ExtendedSessionOwner::join_compact_guest_with_fleet_profile(&context,ticket,selection)?;
+                    (bridge,profile,None,None)
+                }else{
+                    let(bridge,profile)=ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?;
+                    (bridge,profile,None,None)
+                };
                 if profile.is_some()!=host_fleet{return Err("selected Guest fleet profile mismatch".into());}
                 bridge.enable_guest_world_time_replication()?;
-                (bridge,None,None,profile,None)
+                (bridge,None,None,profile,industry_read,topology_read,None)
             }
         };
+        // The real installed typed identity, not a filename/flag, distinguishes
+        // compact Extended Solo storage from compact Extended Host/Guest wire.
+        if bridge.role()!=expected_role||bridge.compact_extended_selected()!=compact_extended_network
+            ||bridge.compact_extended_network_selected()!=(compact_extended_network&&!solo)
+            ||owner.as_ref().is_some_and(|actual|actual.compact_storage_enabled()!=compact_extended_network)
+            ||bridge.industry_topology_selected()!=industry_topology_v15
+            ||guest_industry_topology.is_some()!=(industry_topology_v15&&expected_role==SessionRole::Guest)
+            ||guest_industry.is_some()!=(industry_view_v14&&expected_role==SessionRole::Guest){
+            return Err("Actual Compact Extended role/profile differs from explicit selection".into());}
         if bridge.role()!=SessionRole::Solo{
             // Exactly one explicit compatible mode, before controls, the first
             // owner poll and private ticket publication. Negotiation still must
@@ -1083,6 +1145,16 @@ impl NativeSessionPlay {
             // Hauch presentation lane. Never replace V8/V9/V10 or authorize
             // a new action; opt in before controls/first poll/invitation.
             if remote_breath_v11{bridge.enable_remote_host_breath_v11()?;}
+            // V13 is independent accepted Host tools 1..13; V11 exclusively
+            // owns Hauch (index zero). Both may be explicitly selected without
+            // replacing V8/V9/V10 commands or creating a second authority.
+            if remote_tools_v13{bridge.enable_remote_host_tools_v13()?;}
+            // The typed Guest factory already installed its actual read
+            // lane. Host only opts in through its actual installed owner.
+            // No new permission for building/robot/Guest actions.
+            if industry_view_v14&&bridge.role()==SessionRole::Host{
+                owner.as_ref().ok_or("V14 requires actual local Host industry owner")?.enable_industry_view_v14(&mut bridge)?;
+            }
         }
         // The selected standalone marker must come from the SAME immutable
         // actual normal owner as its original geometry and HD tree bank. Do
@@ -1108,7 +1180,7 @@ impl NativeSessionPlay {
         play.normal_tree_tag=actual_tag;
         // The fieldbook publishes the private capability only AFTER actual
         // native owner, fleet and industry presentation have attached.
-        Ok(NativeExtendedPrepared {play,owner,fleet,guest_fleet,ticket_out})
+        Ok(NativeExtendedPrepared {play,owner,fleet,guest_fleet,guest_industry,guest_industry_topology,ticket_out})
     }
     fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
         terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
@@ -1132,7 +1204,7 @@ impl NativeSessionPlay {
             }
         }else{(None,String::new())};
         Ok(Self {
-            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, object_scene_frame: None,
+            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, normal_station_parked:None, queued: None, door_offer:false, jetpack_held:false,jetpack_hold_armed:false,object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
@@ -1273,12 +1345,25 @@ fn main() -> AppExit {
     let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
         && proof.is_none() && game_proof.is_none();
     let fieldbook=std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
+    assert!(fieldbook||std::env::var_os("FOREST_BOOK_LANGUAGE_FILE").is_none(),"private Forest language preference requires explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9").is_none_or(|v|v=="0"),
         "V9 equipment requires explicit compatible extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10").is_none_or(|v|v=="0"),
         "V10 equipment requires explicit compatible configured extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_HOST_BREATH_V11").is_none_or(|v|v=="0"),
         "V11 Host breath requires explicit compatible extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_HOST_TOOLS_V13").is_none_or(|v|v=="0"),
+        "V13 Host tool observation requires explicit compatible extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_INDUSTRY_VIEW_V14").is_none_or(|v|v=="0"),
+        "V14 read-only industry requires explicit matching Compact Extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_INDUSTRY_TOPOLOGY_V15").is_none_or(|v|v=="0"),
+        "Mandatory V15 industry topology requires explicit matching Compact Extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT").is_none(),
+        "Private V15 Host slot requires explicit matching fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_JETPACK").is_none_or(|v|v=="0"),
+        "V7 Jetpack requires explicit local extended fieldbook profile");
+    assert!(fieldbook||["FOREST_BOOK_JETPACK_SOLO_SLOT","FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+        "V7 Jetpack private slots require explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
         "selected normal station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
@@ -1309,7 +1394,17 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_NETWORK must be 0 or 1"),
     };
-    assert!(!(compact_solo&&compact_network),"select one explicit compact authority candidate");
+    let compact_extended_network=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK must be 0 or 1"),
+    };
+    assert!(u8::from(compact_solo)+u8::from(compact_network)+u8::from(compact_extended_network)<=1,
+        "select one explicit compact authority candidate");
+    assert!(!compact_extended_network||(fieldbook&&!normal_world&&!hd_sandbox
+        &&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
+        "Compact Extended requires its explicit extended network-compatible fieldbook, not HD/Station/Sandbox");
+    assert!(compact_extended_network||["FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT","FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+        "Compact Extended private slots require explicit FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1");
     assert!(!(compact_solo||compact_network)||(fieldbook&&!normal_world&&!hd_sandbox
         &&std::env::var_os("FOREST_FIELDBOOK_EXTENDED").is_none_or(|v|v=="0")),
         "compact candidate requires explicit nonextended fieldbook; no normal HD/Sandbox profile");
@@ -1348,7 +1443,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,hd_sandbox)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
@@ -1459,6 +1554,8 @@ fn main() -> AppExit {
     }
     let native_audio_root=(session_role.is_some()||fieldbook).then(||PathBuf::from(&root));
     let native_visual_root=fieldbook.then(||PathBuf::from(&root));
+    let native_jetpack_root=app.world().get_resource::<native_book::NativeBookController>()
+        .filter(|book|book.jetpack_enabled()).map(|_|PathBuf::from(&root));
     let native_fleet_root=app.world().get_resource::<native_book::NativeBookController>()
         .filter(|book|book.extended_enabled()).map(|_|PathBuf::from(&root));
     let visual_seed=terrain.seed();
@@ -1589,6 +1686,7 @@ fn main() -> AppExit {
     }
     if session_role.is_some()||fieldbook {native_story::install(&mut app);}
     if fieldbook { native_book::install(&mut app); }
+    if let Some(root)=native_jetpack_root{native_jetpack::install(&mut app,root);}
     if let Some(root)=native_fleet_root {
         native_fleet::install(&mut app,&root,start,initial_heading).expect("actual unified fleet presentation/catalog");
         let book=app.world().resource::<native_book::NativeBookController>();
@@ -1777,7 +1875,7 @@ fn install_native_decor(world: &mut World) {
 /// terrain, road or effects meshes, and preserve specific later frost tags.
 #[derive(Component)]
 struct NativeDecorPrepared;
-fn prepare_native_decor(world: &mut World) {
+fn prepare_native_decor(world: &mut World, terrain: &ForestTerrain) {
     let scenes: Vec<Entity> = world
         .query_filtered::<Entity, (With<DecorScene>, Without<NativeDecorPrepared>)>()
         .iter(world)
@@ -1823,6 +1921,10 @@ fn prepare_native_decor(world: &mut World) {
                 .get::<DecorScene>(scene)
                 .is_some_and(|desc| native_decor_gate(world, scene, desc))
         {
+            // Optional original leaf pigments are prepared exactly once on
+            // this already validated hidden pending import before activation.
+            // No per-frame or second material/scene-registration system.
+            native_leaf_palette::prepare_pending(world,scene,terrain);
             world.entity_mut(scene).insert(NativeDecorPrepared);
         }
     }
@@ -1913,6 +2015,9 @@ fn mirror_native_support(view: &mut WorldView, bridge: &GlobalDecorBridge) -> Re
             || next.buildings().count() != bridge.support().buildings().count()
         {
             return Err("published village support differs from fleet compatibility cache".into());
+        }
+        if let Some(owner)=view.support.native_doors().map(|s|s.world()){
+            next.transfer_native_doors_from(&mut view.support,owner)?;
         }
         view.support = next;
         view.villages = ids;
@@ -2175,12 +2280,15 @@ fn native_decor_tick(world: &mut World) {
     let result=world.resource_scope(|world,mut view:Mut<WorldView>|{
         // Gate pending descendants already instantiated from the real loader;
         // new roots this tick wait hidden until a subsequent preparation.
-        prepare_native_decor(world);
+        prepare_native_decor(world, &view.terrain);
         let tick=GlobalDecorBridge::tick_existing(world,&view.layout,&view.terrain,observer,frame,native_decor_gate);
         // Register newly spawned authored steps before next movement frame.
-        prepare_native_decor(world);
+        prepare_native_decor(world, &view.terrain);
         let tick=tick?;
         mirror_native_support(&mut view,world.resource::<GlobalDecorBridge>())?;
+        let door_owner=world.get_resource::<NativeSessionPlay>().and_then(native_doors::selected_world);
+        native_doors::sync_owner(world,&mut view,door_owner,frame)?;
+        let doors_ready=native_doors::sync_closed_cabins(world,&view,frame);
         if let Some(base) = world.get_resource::<CompleteHomebase>() {
             let terrain = view.terrain.clone();
             view.support.install_homebase(&terrain, &base.0)?;
@@ -2206,7 +2314,7 @@ fn native_decor_tick(world: &mut World) {
         let station_ready=if home_ready{match native_station_activation::sync_support(world,&mut view,frame){
             Ok(ready)=>ready,Err(e)=>{if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.fatal_visual=true;play.status=format!("Originalstation: {e}");}return Err(e);}
         }}else{false};
-        view.center=(ready && home_ready && station_ready && remote_reach_valid).then_some(observer);
+        view.center=(ready && home_ready && station_ready && remote_reach_valid && doors_ready).then_some(observer);
         if !tick.delta.is_empty(){
             println!("E244_NATIVE_DECOR villages={} homes_and_outbuildings={} vegetation={} roads={} source_cells={} stable_roots={}",view.villages.len(),view.support.buildings().count(),world.resource::<GlobalDecorBridge>().decor().residents().filter(|r|matches!(r.id(),global_decor_stream::DecorId::Vegetation(_))).count(),world.resource::<GlobalDecorBridge>().decor().roads().count(),world.resource::<NativeDecorRoad>().source_cells, tick.resident_roots);
         }
@@ -2504,8 +2612,10 @@ fn native_session_input(
         Option<Res<native_owner_trees::NativeOwnerTreeCollision>>,Option<Res<global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>,
         Option<Res<native_fleet::NativeFleetOriginals>>),
 ) {
+    // Never replay a physical E edge after a loading/modal/focus gap.
+    play.door_offer=false;
     // Real selected quarantine never feeds even a zero-dt foot tick.
-    if play.bridge.station_solo_pending(){play.queued=None;play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
+    if play.bridge.station_solo_pending(){play.queued=None;play.revoke_jetpack_input();play.mouse_look.disarm();pilot.captured=false;cursor.visible=true;cursor.grab_mode=CursorGrabMode::None;return;}
     let current_stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let read_current=current_stamp.is_some()&&current_stamp==play.object_stamp&&play.bridge.guest_session()==play.object_guest_session;
     let scene_ready=stream.observers_ready()&&world.center.is_some()&&play.history_ready&&play.snow_ready
@@ -2525,6 +2635,7 @@ fn native_session_input(
     }else{false};
     if let (Some(state),Some(book))=(book_state.as_deref(),book.as_deref_mut()) {
         if book_block {
+            play.revoke_jetpack_input();
             play.mouse_look.sample(motion.delta, false);
             pilot.captured=false;
             cursor.visible=true;
@@ -2534,12 +2645,18 @@ fn native_session_input(
             let shop=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&(!guest||window.focused){book.take_purchase(&play)}else{
                 if state.page!=cozy_menu::Page::Shop||guest&&!window.focused{book.cancel_unsent_guest_purchase();}None
             };
-            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some(),shop,..default()};
+            let jetpack_purchase=if scene_ready&&!fleet_owns&&state.page==cozy_menu::Page::Shop&&window.focused&&!guest{
+                book.take_jetpack_purchase(&play)
+            }else{
+                if state.page!=cozy_menu::Page::Shop||!window.focused||fleet_owns{book.cancel_unsent_jetpack_purchase();}false
+            };
+            let local=RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:shop.is_some()||jetpack_purchase,shop,..default()};
             play.queued=Some((ControlFrame {local,simulation_paused:!scene_ready},time.delta_secs_f64()));
             return;
         }
     }
     if fleet_owns {
+        play.revoke_jetpack_input();
         play.mouse_look.sample(motion.delta, false);
         // Same sole canonical tick supplies confirmed authority time to the
         // subsequent real vehicle work path; no simultaneous local foot offer.
@@ -2621,6 +2738,20 @@ fn native_session_input(
         }else{input}
     }else{input};
     let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
+    // A held physical key belongs only to the same accepted foot controls
+    // lease. The accepted gamepad already passed central neutral/modal gates;
+    // don't reinterpret an arbitrary connected pad or a menu edge. Require
+    // release after scene, map, focus, seat or crouch/swim revocation.
+    if play.bridge.jetpack_solo_selected()&&scene_ready&&input.controls_enabled&&!input.shop_open&&!map_blocks
+        &&!input.movement.crouch&&!play.bridge.runtime().movement().crouched()&&!play.bridge.runtime().movement().swimming(){
+        let pad_held=pad.is_some()&&accepted_pad.is_some_and(|(_,p)|p.pressed(bevy::input::gamepad::GamepadButton::South));
+        let held=keys.pressed(KeyCode::Space)||pad_held;
+        if !held{play.jetpack_hold_armed=true;}
+        play.jetpack_held=play.jetpack_hold_armed&&held;
+    }else{play.revoke_jetpack_input();}
+    // One local native door action, never Fleet F or a menu edge.
+    play.door_offer=keys.just_pressed(KeyCode::KeyE)&&scene_ready&&look_active&&!map_blocks
+        &&input.controls_enabled&&!input.shop_open&&input.shop.is_none()&&native_doors::selected_world(&play).is_some();
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.
     play.queued = Some((ControlFrame { local: input, simulation_paused: !scene_ready }, time.delta_secs_f64()));
@@ -2634,8 +2765,17 @@ fn native_session_dispatch(
     native_configured_fx::begin_frame(world);
     if !world.contains_resource::<NativeSessionPlay>() { return; }
     world.resource_scope(|world, mut play: Mut<NativeSessionPlay>| {
-        if play.bridge.station_solo_pending(){play.queued=None;return;}
-        let Some((mut input, dt)) = play.queued.take() else { return };
+        let door_offer=std::mem::take(&mut play.door_offer);
+        if play.bridge.station_solo_pending(){
+            play.queued=None;play.revoke_jetpack_input();
+            if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
+            return;
+        }
+        let Some((mut input, dt)) = play.queued.take() else {
+            play.revoke_jetpack_input();
+            if let Some(mut owner)=world.get_resource_mut::<global_extended_owner::ExtendedSessionOwner>(){owner.stop_jetpack();}
+            return;
+        };
         world.resource_scope(|world, mut pilot: Mut<Pilot>| {
             world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
                 let fleet_pair=world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>());
@@ -2678,12 +2818,36 @@ fn native_session_dispatch(
                     let NativeSessionPlay{controls,bridge,..}=&mut *play;
                     let _=controls.invalidate_configured_scene(bridge);
                 }else if selected_hd&&play.status.starts_with("HD-Weltaufbau:"){play.status.clear();}
-                let ready_for_audio=!seated&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
                 let scene_before=stream.observers_ready()&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
                     && play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
                     && play.bridge.guest_session()==play.object_guest_session&&!play.fatal_visual&&stationary_clear;
-                let tick = {
+                // Same exclusive canonical frame; no motion/heat/resource charge
+                // can race the original hinge + physical state publication.
+                if door_offer&&selected_hd&&!seated&&scene_before&&!input.simulation_paused
+                    &&input.local.controls_enabled&&!input.local.shop_open{
+                    match native_doors::toggle(world,&play,pilot.frame,contacts){
+                        Ok(true)=>{input.simulation_paused=true;input.local=RuntimeInput{controls_enabled:false,..default()};
+                            play.revoke_jetpack_input();if play.status.starts_with("Tuer:"){play.status.clear();}}
+                        Ok(false)=>{},Err(e)=>play.status=format!("Tuer: {e}"),
+                    }
+                }
+                let ready_for_audio=!seated&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
+                let selected_jetpack=play.bridge.jetpack_solo_selected();
+                if selected_jetpack&&!scene_before{
+                    input.simulation_paused=true;input.local.controls_enabled=false;play.revoke_jetpack_input();
+                }
+                // Move no resource outside its existing Bevy owner scope.
+                // The selected path borrows only the actual paid reserve for
+                // this same scene tick; all other roles execute once with None.
+                let mut run_tick=|world:&mut World,play:&mut NativeSessionPlay,owner:Option<&mut global_extended_owner::ExtendedSessionOwner>|->Result<ControlsTick,String>{
+                    let token=if selected_jetpack{
+                        let owner=owner.ok_or("actual selected local Jetpack owner unavailable")?;
+                        if seated{owner.stop_jetpack();None}else{
+                            let ready=scene_before&&!input.simulation_paused&&input.local.controls_enabled&&!input.local.shop_open;
+                            owner.jetpack_step(&play.bridge,ready,play.jetpack_held)?
+                        }
+                    }else{None};
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
                     let industry=world.get_resource::<native_industry_scene::IndustryPresentation>();
@@ -2696,7 +2860,7 @@ fn native_session_dispatch(
                         // dispatch, never a parked-foot gravity or heat tick.
                         controls.tick_station_solo_seat(bridge,&view.terrain,input.simulation_paused||!scene_before,dt)
                     }else if selected_hd {
-                        controls.tick_scene_with_sweep(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,|actor,from,to,height|{
+                        let sweep=|actor,from,to,height|{
                             if actor!=ControlObstacleActor::Local(SessionRole::Solo){return true;}
                             let Some((identity,read))=hd_view else{return true;};
                             let Some(collision)=hd else{return true;};
@@ -2706,11 +2870,25 @@ fn native_session_dispatch(
                             collision.sweep_foot(identity,read,from,to,height,0.30,margin).blocked()
                                 ||station&&parked.as_ref().is_none_or(|b|b.blocks_hd_foot_sweep(from,to,height,0.30,margin))
                                 ||industry.is_some_and(|p|p.blocks_ground(to,0.30))||robots.is_some_and(|p|p.blocks_ground(to,0.30))
-                        })
+                        };
+                        if selected_jetpack{controls.tick_scene_with_sweep_jetpack(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,sweep,token)}
+                        else{controls.tick_scene_with_sweep(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,sweep)}
+                    }else if selected_jetpack{
+                        // Non-HD selection retains the historical exact
+                        // endpoint scene/support checks, now in the same
+                        // existing swept movement boundary. No new collider.
+                        controls.tick_scene_with_sweep_jetpack(bridge,world,&scene,pilot.frame,&view.terrain,&view.support,input,dt,
+                            |actor,_,foot,_|actor!=ControlObstacleActor::Local(SessionRole::Solo)||view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
+                                ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)),token)
                     }else{controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
                         input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
                             ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)))}
                 };
+                let tick=if selected_jetpack{
+                    if !world.contains_resource::<global_extended_owner::ExtendedSessionOwner>(){Err("selected V7 Jetpack owner unavailable".into())}
+                    else{world.resource_scope(|world,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|run_tick(world,&mut play,Some(&mut *owner)))}
+                }else{run_tick(world,&mut play,None)};
+                drop(run_tick);
                 let mut camera_pose = None;
                 match tick {
                     Ok(tick) => {
@@ -2720,6 +2898,7 @@ fn native_session_dispatch(
                             }
                         }
                         if let Some(mut gate)=world.get_resource_mut::<native_fleet::NativeFleetFrame>() {gate.record_confirmed(&tick);}
+                        native_book::accept_jetpack_shop_result(world,&mut play,&tick,scene_before&&!seated&&!input.simulation_paused&&input.local.shop_open&&input.local.shop_allowed);
                         native_book::accept_shop_result(world,&mut play,&tick);
                         if let Err(e) = play.update_history(&tick, &stream) {
                             play.fatal_visual = true;
@@ -2802,10 +2981,16 @@ fn finish_native_extended_frame(world:&mut World) {
     // idle/paused Host update. Never publish a parked foot while in the seat.
     if let Err(e)=native_fleet::publish_host_frame(world){if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.fatal_visual=true;play.status=format!("Host-Fahrzeugzustand: {e}");}}
     world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
-        let Some(frame)=play.bridge.extended_active_frame() else{return;};
+        let frame=play.bridge.extended_active_frame();
         world.resource_scope(|_,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|{
-            if let Err(e)=owner.finish_confirmed_frame(&mut play.bridge,frame) {
-                play.fatal_visual=true;play.status=format!("Erweiterter Session-Abschluss: {e}");
+            if let Some(frame)=frame{
+                if let Err(e)=owner.finish_confirmed_frame(&mut play.bridge,frame) {
+                    play.fatal_visual=true;play.status=format!("Erweiterter Session-Abschluss: {e}");
+                }
+            }else if !play.fatal_visual{
+                // Read demand may arrive during a real idle/paused Host.
+                // No new frame is opened; same settled owner publication.
+                let _=owner.sync_confirmed_industry_publication(&mut play.bridge);
             }
         });
     });

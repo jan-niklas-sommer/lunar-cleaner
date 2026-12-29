@@ -1,7 +1,7 @@
 //! One dynamic, world-space triangle mesh per visible outlet or pose.
 //! The fixed pool is shared between the local rig and submitted extra poses.
 use super::{
-    AssetDirectory, Frame, IDS, Quality, flames,
+    AssetDirectory, Frame, IDS, ObjectPaintGate,Quality, flames,
     library::Paint,
     mist, molten,
     mount::Outlets,
@@ -71,6 +71,13 @@ pub struct Extra {
     samples: [Option<(Stroke, Option<(Vec3, f32)>)>; CAP],
 }
 impl Extra {
+    /// Existing fixed draw gives at most two local direct outlets priority.
+    /// A successful extra submit in this conservative prefix is therefore
+    /// never truncated merely by shared slot capacity. No reservation or
+    /// change to actual paint ownership/culling.
+    pub(crate) fn guaranteed_visible_next(&self)->bool{
+        self.samples.iter().flatten().count()<CAP.saturating_sub(2)
+    }
     pub fn submit(&mut self, stroke: Stroke) -> bool {
         self.push(stroke, None)
     }
@@ -190,6 +197,16 @@ fn local(f: &Frame, tip: Vec3, i: usize, q: Quality) -> Option<Jet> {
     )
 }
 
+/// Exact local draw geometry from the SAME `local` jet code below. No new
+/// stroke, tip or radius derivation in the authority/geometry adapter.
+#[derive(Clone,Copy)]
+pub(crate) struct NativeObjectStrokeRead{
+    pub tip:Vec3,pub start:Vec3,pub end:Vec3,pub width:f32,pub normal:Vec3,
+}
+pub(super) fn native_object_stroke(f:&Frame,tip:Vec3,i:usize,q:Quality)->Option<NativeObjectStrokeRead>{
+    let j=local(f,tip,i,q)?;
+    Some(NativeObjectStrokeRead{tip,start:j.start,end:j.end,width:2.*j.radius,normal:j.normal?})
+}
 fn sculpt(mesh: &mut Sculpt, j: &Jet) {
     mesh.reset(j.normal.map(|n| (j.end, n)));
     match j.row {
@@ -203,6 +220,7 @@ pub(super) fn draw(
     f: Res<Frame>,
     tips: Res<Outlets>,
     quality: Res<Quality>,
+    object_gate:Res<ObjectPaintGate>,
     mut extra: ResMut<Extra>,
     mut slots: Query<(
         &Slot,
@@ -219,7 +237,10 @@ pub(super) fn draw(
         .0
         .iter()
         .enumerate()
-        .filter_map(|(i, tip)| local(&f, (*tip)?, i, *quality));
+        .filter_map(|(i, tip)|{
+            if f.object_receiver&&!object_gate.0.get(i).copied().unwrap_or(false){return None;}
+            local(&f,(*tip)?,i,*quality)
+        });
     let poses = std::mem::take(&mut extra.samples)
         .into_iter()
         .flatten()

@@ -16,6 +16,9 @@ const MAGIC:[u8;8]=*b"FRGLBCM1";
 // Separate inner magic: a standalone tool-only parser can never accept
 // an extended paid wallet just because the physical Frost codec is shared.
 const EXTENDED_CORE_MAGIC:[u8;8]=*b"FRCMEXT1";
+// New explicit extended Host inner role, never recognized by the historical
+// compact Solo or direct tool-only decoder. Same bounded section grammar.
+const EXTENDED_HOST_CORE_MAGIC:[u8;8]=*b"FRCMEXH1";
 const SCHEMA:u16=1;
 const HEADER:usize=84;
 const CHECKSUM_AT:usize=76;
@@ -161,12 +164,23 @@ pub fn capture_compact_tool_only<'a>(
 }
 /// Only the separately selected typed extended owner can publish this core
 /// inside its own paid-ledger envelope. Never callable by a public standalone
-/// tool-only writer/restore. Host transport is not yet a Compact capability.
+/// tool-only writer/restore. This historical inner role is Solo-only.
 pub(crate) fn capture_compact_extended_core<'a>(
     context:&CheckpointContext<'_>,frost:&'a FrostSurface,economy:&ForestEconomy,
     story:&GlobalStoryAdapter,objects:Option<ObjectMarkSnapshot>,configured:bool,expected_profile:u64,
 )->Result<CompactCheckpointRead<'a>,String>{
     capture_compact_inner(context,frost,economy,story,None,objects,configured,Some(expected_profile))
+}
+/// Exact independently selected typed Extended Host envelope only. The
+/// same borrowed authoritative compact FrostHost supplies the real peer
+/// frontier and compensated paid bits, never a reconstructed leaf snapshot.
+/// The outer typed ledger remains required for spend validation.
+pub(crate) fn capture_compact_extended_host_core<'a>(
+    context:&CheckpointContext<'_>,frost:&'a FrostSurface,economy:&ForestEconomy,
+    story:&GlobalStoryAdapter,host:&FrostHost,objects:Option<ObjectMarkSnapshot>,
+    configured:bool,expected_profile:u64,
+)->Result<CompactCheckpointRead<'a>,String>{
+    capture_compact_inner(context,frost,economy,story,Some(host),objects,configured,Some(expected_profile))
 }
 fn capture_compact_inner<'a>(
     context:&CheckpointContext<'_>,frost:&'a FrostSurface,economy:&ForestEconomy,
@@ -179,7 +193,7 @@ fn capture_compact_inner<'a>(
     let(wallet,_)=capture_wallet_metadata(economy,configured)?;
     let extended=extension_profile.is_some();
     let profile=if let Some(profile)=extension_profile{
-        if profile==0||host.is_some(){return Err("compact extended core requires exact selected local Solo identity".into());}
+        if profile==0{return Err("compact extended core requires exact selected authority identity".into());}
         profile
     }else{
         let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
@@ -266,6 +280,10 @@ pub(crate) fn encode_compact_extended_core(read:&CompactCheckpointRead<'_>,limit
     if !read.extended||read.network.is_some(){return Err("compact extended envelope requires actual selected Solo core".into());}
     encode_compact_core(read,limits,max_bytes)
 }
+pub(crate) fn encode_compact_extended_host_core(read:&CompactCheckpointRead<'_>,limits:CompactFrostLimits,max_bytes:usize)->Result<Vec<u8>,String>{
+    if !read.extended||read.network.is_none(){return Err("compact extended Host envelope requires actual selected Host core".into());}
+    encode_compact_core(read,limits,max_bytes)
+}
 fn encode_compact_core(read:&CompactCheckpointRead<'_>,limits:CompactFrostLimits,max_bytes:usize)->Result<Vec<u8>,String>{
     let wallet=postcard::to_stdvec(&read.metadata).map_err(|e|e.to_string())?;
     let story=postcard::to_stdvec(&read.story).map_err(|e|e.to_string())?;
@@ -281,7 +299,9 @@ fn encode_compact_core(read:&CompactCheckpointRead<'_>,limits:CompactFrostLimits
     let frost=encode_compact_frost(read.frost,limits,remaining)?;
     let total=overhead.checked_add(frost.len()).filter(|&n|n<=limit).ok_or("compact checkpoint frame bound")?;
     let mut out=Vec::with_capacity(total);
-    out.extend(if read.extended{EXTENDED_CORE_MAGIC}else{MAGIC});out.extend(SCHEMA.to_le_bytes());out.extend((read.configured as u16).to_le_bytes());
+    let magic=if read.extended&&read.network.is_some(){EXTENDED_HOST_CORE_MAGIC}
+        else if read.extended{EXTENDED_CORE_MAGIC}else{MAGIC};
+    out.extend(magic);out.extend(SCHEMA.to_le_bytes());out.extend((read.configured as u16).to_le_bytes());
     for v in [read.profile,read.source,read.area.correction().to_bits(),wallet.len()as u64,story.len()as u64,
         network.len()as u64,objects.len()as u64,frost.len()as u64,0]{
         out.extend(v.to_le_bytes());
@@ -318,12 +338,25 @@ pub(crate) fn decode_compact_extended_core(
     }
     decode_compact_core(bytes,context,configured,expectation,limits,max_bytes,Some(expected_profile))
 }
+/// New explicit Host-only inner read. The caller must independently verify
+/// the real typed outer profile; this detached payload never authorizes
+/// external spending or mutates a live wallet/replica.
+pub(crate) fn decode_compact_extended_host_core(
+    bytes:&[u8],context:&CheckpointContext<'_>,configured:bool,
+    expectation:CheckpointExpectation,limits:CompactFrostLimits,max_bytes:usize,expected_profile:u64,
+)->Result<CompactGlobalCheckpoint,String>{
+    if expected_profile==0||!matches!(expectation.authority,AuthorityExpectation::Host(_)){
+        return Err("compact extended Host core requires exact selected Host expectation".into());
+    }
+    decode_compact_core(bytes,context,configured,expectation,limits,max_bytes,Some(expected_profile))
+}
 fn decode_compact_core(
     bytes:&[u8],context:&CheckpointContext<'_>,configured:bool,expectation:CheckpointExpectation,
     limits:CompactFrostLimits,max_bytes:usize,extension_profile:Option<u64>,
 )->Result<CompactGlobalCheckpoint,String>{
     let extended=extension_profile.is_some();
-    let magic=if extended{EXTENDED_CORE_MAGIC}else{MAGIC};
+    let magic=if extended&&matches!(expectation.authority,AuthorityExpectation::Host(_)){EXTENDED_HOST_CORE_MAGIC}
+        else if extended{EXTENDED_CORE_MAGIC}else{MAGIC};
     let limit=max_bytes.min(MAX_COMPACT_CHECKPOINT_BYTES);
     if bytes.len()<HEADER||bytes.len()>limit||bytes[..8]!=magic
         ||u16::from_le_bytes(bytes[8..10].try_into().unwrap())!=SCHEMA
@@ -571,11 +604,23 @@ impl CompactCheckpointRead<'_>{
         if !self.extended||self.network.is_some(){return Err("not an explicit compact extended Solo capture".into());}
         Ok((&self.metadata.wallet,self.area.bits()))
     }
+    pub(crate) fn extended_host_wallet(&self)->Result<(&ForestWallet,(u64,u64),WorldIdentity),String>{
+        if !self.extended{return Err("not an explicit compact extended Host capture".into());}
+        let n=self.network.as_ref().ok_or("compact extended Host capture lacks real peer frontier")?;
+        if n.sequence!=self.source||n.world.profile!=self.profile{return Err("foreign captured compact Host metadata".into());}
+        Ok((&self.metadata.wallet,self.area.bits(),n.world))
+    }
 }
 impl CompactGlobalCheckpoint{
     pub(crate) fn extended_core_parts(&self)->Result<(&PreparedGlobalRestore,&ForestWallet,(u64,u64),u64,u64),String>{
         if !self.extended||self.network.is_some(){return Err("not an explicit compact extended Solo candidate".into());}
         Ok((&self.prepared,&self.metadata.wallet,self.area.bits(),self.source,self.profile))
+    }
+    pub(crate) fn extended_host_core_parts(&self)->Result<(&PreparedGlobalRestore,&ForestWallet,(u64,u64),u64,u64,WorldIdentity),String>{
+        if !self.extended{return Err("not an explicit compact extended Host candidate".into());}
+        let n=self.network.as_ref().ok_or("compact extended Host candidate lacks real peer frontier")?;
+        if n.sequence!=self.source||n.world.profile!=self.profile{return Err("foreign detached compact Host metadata".into());}
+        Ok((&self.prepared,&self.metadata.wallet,self.area.bits(),self.source,self.profile,n.world))
     }
 }
 /// Finish only after the actual typed extended ledger has validated and
@@ -589,6 +634,29 @@ pub(crate) fn finish_compact_extended_core(cp:CompactGlobalCheckpoint,economy:Fo
     cp.story.validate_confirmed_area(economy.area()).map_err(|e|e.to_string())?;
     let CompactGlobalCheckpoint{prepared,story,objects,profile,source,..}=cp;
     Ok(LoadedCompactGlobalCheckpoint{authority:LoadedCompactAuthority::Solo(prepared.frost),
+        economy,story,source_sequence:source,authority_profile:profile,object_marks:objects})
+}
+/// Exact counterpart for the new role. Requires the complete reconstructed
+/// real wallet from the typed outer ledger before consuming the one actual
+/// detached Frost and restoring the existing compensated FrostHost. No
+/// legacy snapshot, replay, second mask or raw external spending argument.
+pub(crate) fn finish_compact_extended_host_core(cp:CompactGlobalCheckpoint,economy:ForestEconomy)
+    ->Result<LoadedCompactGlobalCheckpoint,String>{
+    if !cp.extended||cp.network.is_none(){return Err("not an explicit compact extended Host candidate".into());}
+    let (actual,_)=capture_wallet_metadata(&economy,cp.configured)?;
+    if actual!=cp.metadata.wallet||economy.compact_paid_area_bits()!=Some(cp.area.bits()){
+        return Err("compact extended Host wallet recapture differs from actual persisted metadata".into());
+    }
+    cp.story.validate_confirmed_area(economy.area()).map_err(|e|e.to_string())?;
+    let CompactGlobalCheckpoint{prepared,area,story,network,objects,profile,source,..}=cp;
+    let n=network.ok_or("missing actual compact extended Host metadata")?;
+    if n.sequence!=source||n.world.profile!=profile{return Err("foreign actual compact extended Host metadata".into());}
+    let meta=CompactReplicaMeta{version:n.version,world:n.world,sequence:n.sequence,area,peers:n.peers};
+    let host=FrostHost::restore_compact(meta,prepared.frost,n.world).map_err(|e|format!("compact extended Host restore: {e:?}"))?;
+    if host.compact_paid_area().is_none_or(|a|a.bits()!=area.bits())||economy.compact_paid_area_bits()!=Some(area.bits()){
+        return Err("restored compact extended Host/wallet exact frontier differs".into());
+    }
+    Ok(LoadedCompactGlobalCheckpoint{authority:LoadedCompactAuthority::Host(host),
         economy,story,source_sequence:source,authority_profile:profile,object_marks:objects})
 }
 
@@ -616,6 +684,54 @@ mod tests{
     }
     fn limits()->CompactFrostLimits{CompactFrostLimits{clear_runs:256,mixed_tiles:256,mixed_bytes:256*256}}
     fn recalc(bytes:&mut[u8]){let sum=frame_sum(bytes);bytes[CHECKSUM_AT..HEADER].copy_from_slice(&sum.to_le_bytes());}
+
+    #[test]
+    fn actual_compact_extended_host_inner_role_and_paid_frontier(){
+        let root=PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets");
+        let (layout,profile,settings)=world();
+        let context=CheckpointContext{profile,layout,story_settings:settings,asset_root:&root,sandbox:false};
+        // Inner-frame fixture only; the selected native opaque V13 identity
+        // and full typed external ledger are verified separately by the outer.
+        let mut economy=ForestEconomy::load_for_extended(&root,true).unwrap();
+        economy.enable_compact_paid_area().unwrap();
+        let profile_token=global_checkpoint_network_profile(profile,&economy,settings).unwrap()^0x15;
+        assert_ne!(profile_token,0);
+        let world=WorldIdentity{epoch:17,profile:profile_token};
+        let mut host=FrostHost::new_compact(world,FrostSurface::new_compact(R,FINE_FACE_RESOLUTION).unwrap()).unwrap();
+        host.authorize_session(1,2).unwrap();host.authorize_session(2,7).unwrap();
+        let mut story=GlobalStoryAdapter::new(layout,host.surface(),settings).unwrap();
+        let center=layout.villages().iter().find(|v|v.is_homebase).unwrap().direction;
+        let(pulse,_)=economy.server_pulse_profile(0).unwrap();
+        let(result,before)=host.apply_with_before(AuthorizedThaw{world,id:CommandId{peer:2,session:7,sequence:1},
+            center,radius_m:f64::from(pulse.radius_m),budget_m2:pulse.budget_m2}).unwrap();
+        let HostResult::Accepted{delta,receipt:Some(receipt)}=result else{panic!("actual compact positive receipt");};
+        let(a,b)=receipt.compact_frontier().unwrap();
+        economy.record_compact_confirmed_receipt(receipt.into_area_m2(),a.bits(),b.bits()).unwrap();
+        story.accept_host_delta_with_frontier(delta.sequence,host.surface(),&delta.frost,&before.unwrap(),economy.area()).unwrap();
+        let read=capture_compact_extended_host_core(&context,host.surface(),&economy,&story,&host,None,true,profile_token).unwrap();
+        let bytes=encode_compact_extended_host_core(&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).unwrap();
+        assert_eq!(&bytes[..8],&EXTENDED_HOST_CORE_MAGIC);
+        assert!(encode_compact_extended_core(&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());
+        assert!(encode_compact_checkpoint(&read,limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());
+        let expect=CheckpointExpectation::host(Some(world),host.sequence());
+        assert!(decode_compact_extended_core(&bytes,&context,true,CheckpointExpectation::solo(),limits(),MAX_COMPACT_CHECKPOINT_BYTES,profile_token).is_err());
+        assert!(decode_compact_extended_host_core(&bytes,&context,true,CheckpointExpectation::solo(),limits(),MAX_COMPACT_CHECKPOINT_BYTES,profile_token).is_err());
+        assert!(decode_compact_checkpoint(&bytes,&context,true,expect,limits(),MAX_COMPACT_CHECKPOINT_BYTES).is_err());
+        let restored=decode_compact_extended_host_core(&bytes,&context,true,expect,limits(),MAX_COMPACT_CHECKPOINT_BYTES,profile_token).unwrap();
+        validate_compact_extended_encoded_capture(&read,&restored).unwrap();
+        assert_eq!(restored.extended_host_core_parts().unwrap().5,world);
+        assert!(restored.extended_core_parts().is_err());
+        assert!(read.extended_wallet().is_err());
+        // No external spend in this inner fixture: reconstruct the exact
+        // actual tool-only wallet via existing detached arithmetic.
+        let(p,w,bits,_,_,_)=restored.extended_host_core_parts().unwrap();
+        let detached=p.economy.detached_compact_tool_restore(bits,w.spent,&p.owned,p.selected).unwrap();
+        let loaded=finish_compact_extended_host_core(restored,detached).unwrap();
+        assert_eq!(loaded.authority.compact_replica_metadata().unwrap(),Some(host.compact_metadata().unwrap()));
+        assert_eq!(loaded.economy.compact_paid_area_bits(),economy.compact_paid_area_bits());
+        assert_eq!(loaded.authority.surface().compact_snapshot(limits()).unwrap(),host.surface().compact_snapshot(limits()).unwrap());
+        assert_eq!(loaded.economy.balance().to_bits(),economy.balance().to_bits());
+    }
 
     #[test]
     fn actual_compact_tool_only_host_checkpoint_and_wrong_header(){

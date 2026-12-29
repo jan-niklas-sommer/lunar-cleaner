@@ -7,7 +7,11 @@ use crate::terrain::{ForestTerrain, ForestTerrainSettings, WaterKind};
 use bevy::math::{DVec2, DVec3};
 #[path = "preview_building_data.rs"]
 mod building_data;
-use building_data::{BoxData, CABIN_DATA, CabinData, DoorData};
+use building_data::{BoxData, CABIN_DATA, CabinData};
+pub(crate) use building_data::DoorData;
+#[path="global_door_state.rs"]
+mod door_state;
+pub(crate) use door_state::{NativeDoorWorld,NativeDoorKey,NativeDoorState,NativeDoorGroup,PreparedNativeDoorToggle};
 use std::collections::BTreeMap;
 #[path = "global_homebase.rs"]
 mod global_homebase;
@@ -20,7 +24,7 @@ pub(crate) use station_contact::{NormalStationWing,StationContactSolid,StationPh
 #[path="preview_vehicle_contact.rs"]
 mod vehicle_contact;
 pub(crate) use vehicle_contact::{VehicleContactBox,VehicleContactRead,VehicleContactStatus,NormalBaseVehicleSurface,
-    BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES};
+    BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES,BASE_STATIC_SURFACE_TRIANGLES,BASE_DOOR_SURFACE_TRIANGLES};
 use std::sync::Arc;
 
 // Same existing preview walking envelope and stair geometry contract.
@@ -137,22 +141,11 @@ fn circle_rect(p: DVec2, x0: f64, x1: f64, z0: f64, z1: f64, r: f64) -> bool {
     dx * dx + dz * dz < r * r
 }
 fn door_blocks(d: &DoorData, p: DVec2, foot: f64) -> bool {
-    let h0 = f64::from(d.hinge[1] + d.leaf[2]);
-    let h1 = f64::from(d.hinge[1] + d.leaf[3]);
-    if h0 >= foot + BODY_HEIGHT || h1 <= foot + LOW_STEP {
-        return false;
-    }
-    let p = p - DVec2::new(d.hinge[0] as f64, d.hinge[2] as f64);
-    let (sin, cos) = f64::from(d.open_degrees).to_radians().sin_cos();
-    let q = DVec2::new(cos * p.x - sin * p.y, sin * p.x + cos * p.y);
-    circle_rect(
-        q,
-        d.leaf[0] as f64,
-        d.leaf[1] as f64,
-        d.depth[0] as f64,
-        d.depth[1] as f64,
-        BODY_RADIUS,
-    )
+    door_state::blocks_angle(d,p,foot,f64::from(d.open_degrees),BODY_HEIGHT,BODY_RADIUS,LOW_STEP,0.)
+}
+fn door_blocks_closed(d:&DoorData,p:DVec2,foot:f64,closed:bool)->bool{
+    if !closed{return door_blocks(d,p,foot);}
+    door_state::blocks_angle(d,p,foot,f64::from(d.closed_degrees),BODY_HEIGHT,BODY_RADIUS,LOW_STEP,0.)
 }
 fn entry_footprint(data: &CabinData) -> [f64; 6] {
     if let Some(step) = data.boxes.iter().find(|b| b.name == "Stufe") {
@@ -354,7 +347,8 @@ impl SupportedBuilding {
     }
     /// `foot_body` is the actual supported radial point (same as terrain or
     /// floor query below). Testing body height avoids snap-to-roof collisions.
-    pub fn blocked(&self, foot_body: DVec3) -> bool {
+    pub fn blocked(&self, foot_body: DVec3) -> bool {self.blocked_with_doors(foot_body,false)}
+    fn blocked_with_doors(&self,foot_body:DVec3,closed:bool)->bool{
         let Some(dir) = foot_body.try_normalize() else {
             return true;
         };
@@ -375,7 +369,7 @@ impl SupportedBuilding {
             y0 < foot + BODY_HEIGHT
                 && y1 > foot + LOW_STEP
                 && p.distance_squared(DVec2::new(x, z)) < (r + BODY_RADIUS).powi(2)
-        }) || self.data.doors.iter().any(|d| door_blocks(d, p, foot))
+        }) || self.data.doors.iter().any(|d| door_blocks_closed(d,p,foot,closed))
     }
 }
 
@@ -387,6 +381,20 @@ pub enum WeatherSupportSite {
     InteriorCandidate { id:PlacementId, frame:BuildingFrame, roof_min_y:f64 },
     Uncertain,
 }
+/// Auxiliary original structure only. Unlike a visible roof witness, a
+/// geometry candidate proves neither cover nor payment or a closed room.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum OriginalShelterKind{NormalBase,StationWing(NormalStationWing)}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct OriginalShelterCandidate{
+    pub kind:OriginalShelterKind,pub frame:BuildingFrame,
+    pub source_path:&'static str,pub source_fnv64:u64,
+    /// Original roof-height band at this exact local eye projection; native
+    /// must still intersect a current actual visible original roof triangle.
+    pub roof_min_y:f64,pub roof_max_y:f64,
+    /// Conservative partial optical attenuation ceiling, never sealed.
+    pub coverage_cap:f32,
+}
 #[derive(Default)]
 pub struct WorldSupport {
     villages: BTreeMap<VillageId, Vec<SupportedBuilding>>,
@@ -395,6 +403,9 @@ pub struct WorldSupport {
     normal_homebase: bool, // explicit selected real scene, never the Complete sandbox
     station_supports:[Option<BoundStationPhysicalSupport>;2], // actual original paid-wing contacts only
     normal_base_vehicle:Option<Arc<NormalBaseVehicleSurface>>, // one actual loaded structural source, shared across mirrors
+    // Actual selected native Solo only; one state, preserved by move across
+    // same-world support mirrors. Legacy/remote worlds retain fixed-open.
+    native_doors:Option<NativeDoorState>,
 }
 /// A fully validated, exclusive, prepared physical support publication.
 /// Holding the mutable actual WorldSupport prevents reordering/duplicate
@@ -407,6 +418,83 @@ impl PreparedNormalStationSupport<'_>{
     pub(crate) fn publish(self){self.owner.station_supports[self.index]=Some(self.value);}
 }
 impl WorldSupport {
+    /// Explicit new/restored selected Solo lifetime: authored open baseline.
+    /// The caller must establish the actual selected native identity/role.
+    /// Existing save bytes, legacy views and remote owners remain untouched.
+    pub(crate) fn begin_native_doors(&mut self,world:NativeDoorWorld)->Result<(),String>{
+        if self.native_doors.is_some()||self.profile.is_some_and(|p|p.0!=world.seed){return Err("duplicate lifetime or foreign selected native door terrain seed".into());}
+        let state=NativeDoorState::new(world).ok_or("invalid selected native door lifetime")?;
+        self.native_doors=Some(state);Ok(())
+    }
+    /// Move (never copy) the sole closed-door set across the existing
+    /// same-world resident support rebuild. Validate before taking from the
+    /// old support, so a failed mirror never destroys the actual door state.
+    pub(crate) fn transfer_native_doors_from(&mut self,previous:&mut WorldSupport,world:NativeDoorWorld)->Result<(),String>{
+        if self.native_doors.is_some()||previous.native_doors.as_ref().is_none_or(|s|s.world()!=world)
+            ||self.profile.is_some_and(|p|p.0!=world.seed)||previous.profile.is_some_and(|p|p.0!=world.seed){
+            return Err("foreign or duplicate native door state".into());
+        }
+        self.native_doors=previous.native_doors.take();Ok(())
+    }
+    /// Only actual selected-session teardown (all door art hidden/removed)
+    /// or explicit same-tick proven original rest restoration may clear it.
+    pub(crate) fn clear_native_doors(&mut self){self.native_doors=None;}
+    pub(crate) fn native_doors(&self)->Option<&NativeDoorState>{self.native_doors.as_ref()}
+    /// Exact current supported authored group. No door is fabricated for an
+    /// unselected base or an unsupported original village/Frost pair.
+    pub(crate) fn native_door_group(&self,key:NativeDoorKey)->Option<NativeDoorGroup>{
+        let state=self.native_doors.as_ref()?;let world=state.world();
+        let (frame,model,leaves)=match key{
+            NativeDoorKey::Cabin(id)=>{
+                if id.seed!=world.seed{return None;}
+                let b=self.buildings().find(|b|b.id==id&&b.model==door_state::NATIVE_DOOR_CABIN)?;
+                (b.frame,b.model,b.data.doors)
+            }
+            NativeDoorKey::BaseFront|NativeDoorKey::BaseBedroom=>{
+                if !self.normal_homebase{return None;}
+                let h=self.homebase.as_ref()?;if h.seed!=world.seed{return None;}
+                (h.frame,HOMEBASE_MODEL_PATH,h.native_door_leaves(key==NativeDoorKey::BaseBedroom))
+            }
+        };
+        if leaves.is_empty(){return None;}
+        Some(NativeDoorGroup{world,revision:state.revision(),key,frame,model,leaves,closed:state.is_closed(key)})
+    }
+    fn native_door_groups(&self)->impl Iterator<Item=NativeDoorGroup>+'_{
+        let state=self.native_doors.as_ref();
+        // One already resident support pass, not an N-by-N ID lookup.
+        self.buildings().filter_map(move |b|{
+            let state=state?;let world=state.world();
+            if b.id.seed!=world.seed||b.model!=door_state::NATIVE_DOOR_CABIN||b.data.doors.is_empty(){return None;}
+            let key=NativeDoorKey::Cabin(b.id);
+            Some(NativeDoorGroup{world,revision:state.revision(),key,frame:b.frame,model:b.model,
+                leaves:b.data.doors,closed:state.is_closed(key)})
+        }).chain([NativeDoorKey::BaseFront,NativeDoorKey::BaseBedroom].into_iter().filter_map(|key|self.native_door_group(key)))
+    }
+    /// Near current confirmed own foot/eye/orientation only. The native
+    /// owner must still prove the real visible hinge and safe ray/vehicle.
+    pub(crate) fn pick_native_door(&self,world:NativeDoorWorld,foot:DVec3,eye:DVec3,forward:DVec3)->Option<NativeDoorGroup>{
+        if self.native_doors.as_ref()?.world()!=world{return None;}
+        self.native_door_groups().filter_map(|group|group.pick_distance(foot,eye,forward).map(|d|(d,group)))
+            .min_by(|(a,ga),(b,gb)|a.total_cmp(b).then(ga.key.cmp(&gb.key))).map(|(_,group)|group)
+    }
+    /// No state change until the native prepared original scene publication.
+    /// Exact unchanged revision/identity/group and whole door spin clear of
+    /// the actual body are mandatory. The caller separately admits the real
+    /// visible geometry, current input and parked vehicle envelope.
+    pub(crate) fn prepare_native_door_toggle(&mut self,group:NativeDoorGroup,foot:DVec3,eye:DVec3,forward:DVec3,height:f64,radius:f64)
+        ->Result<PreparedNativeDoorToggle<'_>,String>{
+        let current=self.pick_native_door(group.world,foot,eye,forward).ok_or("actual nearby native authored door group unavailable")?;
+        if !current.same(group)||current.blocks_toggle_body(foot,height,radius){
+            return Err("native door changed or actual body obstructs full swing".into());
+        }
+        if matches!(current.key,NativeDoorKey::BaseFront|NativeDoorKey::BaseBedroom)
+            &&self.normal_base_vehicle.as_ref().is_some_and(|g|!g.doors_partitioned()){
+            return Err("actual original Base vehicle geometry still contains immutable open doors".into());
+        }
+        let state=self.native_doors.as_mut().ok_or("actual native door lifetime unavailable")?;
+        let next=state.next(group.key).ok_or("native door closed-state/revision budget reached")?;
+        Ok(PreparedNativeDoorToggle::new(state,current,next))
+    }
     pub fn install_homebase(
         &mut self,
         terrain: &ForestTerrain,
@@ -481,6 +569,14 @@ impl WorldSupport {
     /// Cold/fresh placement only: broad original surface envelope proves
     /// definite exterior. An overlap is not a collision; a surface-only
     /// structural aggregate cannot prove interior occupancy for a teleport.
+    /// Actual parked chassis occupancy before a Base toggle. Conservative
+    /// original continuous sweep bound only; this cannot grant a toggle or
+    /// represent a motion collider. Missing/nonpartitioned real source denies.
+    pub(crate) fn native_base_door_vehicle_sweep_clear(&self,group:NativeDoorGroup,query:VehicleContactBox)->Option<bool>{
+        let current=self.native_door_group(group.key)?;
+        if !current.same(group)||!self.normal_homebase{return None;}
+        self.normal_base_vehicle.as_ref()?.door_sweep_clear(self.homebase.as_ref()?.frame,query,group.key)
+    }
     pub(crate) fn normal_base_vehicle_exterior(&self,query:VehicleContactBox)->Option<bool>{
         if !self.normal_homebase{return None;}
         self.normal_base_vehicle.as_ref()?.exterior(self.homebase.as_ref()?.frame,query)
@@ -495,7 +591,12 @@ impl WorldSupport {
         if !query.valid(){return VehicleContactRead::new(S::Invalid);}
         if !self.normal_homebase||self.station_supports[1].is_some()&&self.station_supports[0].is_none(){return VehicleContactRead::new(S::Unavailable);}
         let (Some(base),Some(geometry))=(self.homebase.as_ref(),self.normal_base_vehicle.as_ref())else{return VehicleContactRead::new(S::Unavailable);};
-        let mut result=geometry.box_surface(base.frame,query,remaining);
+        let closed=match self.native_doors.as_ref(){
+            Some(state) if state.world().seed==base.seed=>[state.is_closed(NativeDoorKey::BaseFront),state.is_closed(NativeDoorKey::BaseBedroom)],
+            Some(_)=>return VehicleContactRead::new(S::Unavailable),
+            None=>[false,false],
+        };
+        let mut result=geometry.box_surface_with_doors(base.frame,query,remaining,closed);
         if result.status!=S::Clear{return result;}
         for station in self.station_supports.iter().flatten(){
             result.add(station.vehicle_box(query,result.remaining(remaining)[2]));
@@ -602,6 +703,28 @@ impl WorldSupport {
         }
         result
     }
+    /// Auxiliary candidate for the selected normal original base and already
+    /// installed original station solids ONLY. The existing Exterior/Uncertain
+    /// contract above remains unchanged until the native roof presenter can
+    /// positively prove current visible source/ownership/roof geometry. No
+    /// uninstalled planned wing, historical Complete base or ambiguous overlap.
+    pub(crate) fn original_shelter_candidate(&self,eye_body:DVec3)->Option<OriginalShelterCandidate>{
+        if !self.normal_homebase||!eye_body.is_finite()||eye_body.try_normalize().is_none(){return None;}
+        let base=self.homebase.as_ref()?;
+        let mut candidate=base.original_weather_roof_band(eye_body).map(|(roof_min_y,roof_max_y)|OriginalShelterCandidate{
+            kind:OriginalShelterKind::NormalBase,frame:base.frame,source_path:HOMEBASE_MODEL_PATH,
+            source_fnv64:NORMAL_HOMEBASE_MODEL_FNV64,roof_min_y,roof_max_y,coverage_cap:0.85,
+        });
+        for wing in self.station_supports.iter().flatten(){
+            // Installed physical support is a candidate, not another paid
+            // station flag. Native must additionally read the actual owner.
+            if let Some(next)=wing.original_shelter_candidate(eye_body){
+                if next.frame!=base.frame||candidate.is_some(){return None;}
+                candidate=Some(next);
+            }
+        }
+        candidate
+    }
     pub fn village(&self, id: VillageId) -> Option<&[SupportedBuilding]> {
         self.villages.get(&id).map(Vec::as_slice)
     }
@@ -637,9 +760,17 @@ impl WorldSupport {
     fn blocked_existing(&self,foot_body:DVec3)->bool{
         !foot_body.is_finite()
             ||foot_body.length_squared()<=0.
-            ||self.buildings().any(|b|b.blocked(foot_body))
-            ||self.homebase.as_ref().is_some_and(|h|
-                (!self.normal_homebase||h.contains_normal_body_envelope(foot_body))&&h.blocked(foot_body))
+            ||self.buildings().any(|b|{
+                let closed=b.model==door_state::NATIVE_DOOR_CABIN&&self.native_doors.as_ref()
+                    .is_some_and(|s|s.world().seed==b.id.seed&&s.is_closed(NativeDoorKey::Cabin(b.id)));
+                b.blocked_with_doors(foot_body,closed)
+            })
+            ||self.homebase.as_ref().is_some_and(|h|{
+                let doors=self.native_doors.as_ref().filter(|s|self.normal_homebase&&s.world().seed==h.seed);
+                (!self.normal_homebase||h.contains_normal_body_envelope(foot_body))
+                    &&h.blocked_with_doors(foot_body,doors.is_some_and(|s|s.is_closed(NativeDoorKey::BaseFront)),
+                        doors.is_some_and(|s|s.is_closed(NativeDoorKey::BaseBedroom)))
+            })
     }
     pub fn blocked(&self,foot_body:DVec3)->bool{
         self.blocked_existing(foot_body)||self.station_blocks_body(foot_body,BODY_HEIGHT)
@@ -655,6 +786,11 @@ impl WorldSupport {
     pub(crate) fn movement_blocked(&self,from:DVec3,to:DVec3,height_m:f64,max_step_m:f64)->bool{
         self.blocked_existing(to)||self.station_supports.iter().flatten()
             .any(|s|s.blocks_sweep(from,to,BODY_RADIUS,height_m,max_step_m))
+            // The one selected normal Solo door state supplies the complete
+            // actual body movement sweep; all older fixed-open routes keep
+            // their existing endpoint behavior.
+            ||self.native_doors.is_some()&&self.native_door_groups().any(|g|
+                g.blocks_movement(from,to,height_m,BODY_RADIUS,max_step_m))
     }
     pub fn walkable_ground(&self, terrain: &ForestTerrain, dir: DVec3) -> Option<DVec3> {
         let dir = dir.try_normalize()?;

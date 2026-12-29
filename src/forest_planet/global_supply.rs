@@ -7,10 +7,10 @@ use serde::{Deserialize, Deserializer, Serialize, de::{self, SeqAccess, Visitor}
 use std::{collections::{BTreeMap, BTreeSet}, marker::PhantomData, sync::Arc};
 
 pub(crate) const GAS_CATALOG_VERSION:u32=1; // shared actual immutable seeded catalogue recipe
-const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
+pub(crate) const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
 const MAX_REQUESTS: usize = 128;
 pub(crate) const MAX_TICK_S: f64 = 1.0; // no unbounded offline catch-up
-const MIN_PIPE_M: f64 = 1.0; // existing supply/placement.rs route minimum
+pub(crate) const MIN_PIPE_M: f64 = 1.0; // existing supply/placement.rs route minimum
 
 macro_rules! id {
     ($name:ident) => {
@@ -806,6 +806,13 @@ impl GlobalSupply {
     }
 
     pub(crate) fn last_tick(&self) -> Option<u64> { self.last_tick }
+    /// Read-only current settled ownership check, not a cloned checkpoint
+    /// or a source/consumer mutation.
+    pub(crate) fn confirmed_topology_revision(&self)->u64{self.revision}
+    pub(crate) fn confirmed_read_settled(&self)->bool{
+        self.pending.is_empty()&&self.awaiting_power.is_none()&&self.paid.len()==self.buildings.len()
+            &&self.buildings.keys().all(|id|self.paid.contains_key(id))
+    }
     pub(crate) fn paid_rows(&self) -> impl Iterator<Item = (&Building, PaidOrder)> {
         self.buildings.values().map(|b| (b, self.paid[&b.id]))
     }

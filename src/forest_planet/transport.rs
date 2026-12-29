@@ -68,6 +68,15 @@ mod remote_tools_wire;
 pub(crate) use remote_tools_wire::{RemoteHostToolsRequest,RemoteHostToolsReply,RemoteHostToolsFrame,
     RemoteHostToolStamp,RemoteHostToolEquipment,RemoteHostToolEvent,RemoteHostConfiguredLaunch,
     REMOTE_TOOLS_WIRE_VERSION,MAX_REMOTE_TOOLS_GUEST_BYTES,MAX_REMOTE_TOOLS_HOST_BYTES,REMOTE_TOOLS_EVENT_SLOTS};
+// V15 mandatory authenticated structural handshake. Same reliable TCP
+// queue, separate fixed layout; V14 stays optional and unchanged.
+#[path="global_industry_topology_wire.rs"]
+mod industry_topology_wire;
+pub(crate) use industry_topology_wire::{IndustryTopologyChallenge,IndustryTopologyOffer,IndustryTopologyGuestMessage,
+    IndustryTopologyHostMessage,INDUSTRY_TOPOLOGY_WIRE_VERSION,MAX_INDUSTRY_TOPOLOGY_GUEST_BYTES,
+    MAX_INDUSTRY_TOPOLOGY_HOST_BYTES,is_industry_topology_frame,industry_topology_frame_size_ok,
+    encode_industry_topology_offer,encode_industry_topology_host_message,encode_industry_topology_guest_message,
+    decode_industry_topology_host_message,decode_industry_topology_guest_message,industry_topology_body_frontier};
 pub const FOREST_WIRE_MAGIC: [u8; 8] = *b"FSTNET01";
 pub const FOREST_WIRE_VERSION: u32 = 1;
 /// Version 2 is reserved exclusively for movement intents and movement ACKs.
@@ -84,6 +93,13 @@ pub(crate) const STORY_REQUEST_WIRE_VERSION:u32=7;
 pub(crate) const MAX_STORY_PACKET_BYTES:usize=256*1024;
 const STORY_HOST_MAGIC:[u8;8]=*b"FRSTORY1";
 const COMPACT_STORY_HOST_MAGIC:[u8;8]=*b"FRSTORC1";
+// Explicit V14 optional read-only E268. The raw bounded payload is kept
+// separate from path-only CPU examples that do not declare industry state.
+pub(crate) const INDUSTRY_VIEW_WIRE_VERSION:u32=14;
+pub(crate) const MAX_INDUSTRY_VIEW_BODY_BYTES:usize=72+512*(28+52)+64*52+8;
+pub(crate) const MAX_INDUSTRY_VIEW_WIRE_BYTES:usize=HEADER_LEN+MAX_INDUSTRY_VIEW_BODY_BYTES;
+pub(crate) const INDUSTRY_VIEW_MAX_AGE_FRAMES:u64=30;
+const INDUSTRY_VIEW_BODY_MAGIC:[u8;8]=*b"FRINDVW1";
 const MAX_WORLD_TIME_WIRE_BYTES: usize = 128;
 const MAX_POSE_WIRE_BYTES: usize = 512;
 /// Matches src/net/transport.rs MAX_MESSAGE: outer WebSocket message boundary.
@@ -555,6 +571,8 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
         && version != CONFIGURED_EQUIPMENT_WIRE_VERSION
         && version != REMOTE_BREATH_WIRE_VERSION
         && version != REMOTE_TOOLS_WIRE_VERSION
+        && version != INDUSTRY_VIEW_WIRE_VERSION
+        && version != INDUSTRY_TOPOLOGY_WIRE_VERSION
     {
         return Err(WireError::WrongVersion { received: version });
     }
@@ -565,6 +583,14 @@ fn parse_header(bytes: &[u8], role: u8) -> Result<(SessionBinding, &[u8]), WireE
     }
     let remote_tools_limit=if role==GUEST_ROLE{MAX_REMOTE_TOOLS_GUEST_BYTES}else{MAX_REMOTE_TOOLS_HOST_BYTES};
     if version==REMOTE_TOOLS_WIRE_VERSION&&bytes.len()>remote_tools_limit{return Err(WireError::Oversize);}
+    if version==INDUSTRY_VIEW_WIRE_VERSION {
+        let limit=if role==GUEST_ROLE{HEADER_LEN+1}else{MAX_INDUSTRY_VIEW_WIRE_BYTES};
+        if bytes.len()>limit{return Err(WireError::Oversize);}
+    }
+    if version==INDUSTRY_TOPOLOGY_WIRE_VERSION {
+        let limit=if role==GUEST_ROLE{MAX_INDUSTRY_TOPOLOGY_GUEST_BYTES}else{MAX_INDUSTRY_TOPOLOGY_HOST_BYTES};
+        if bytes.len()>limit{return Err(WireError::Oversize);}
+    }
     if bytes[12] != role {
         return Err(WireError::WrongDirection);
     }
@@ -619,7 +645,7 @@ pub fn decode_guest(
     // Never let an unregistered/unsolicited v6 guest subscriber fall through
     // to legacy heat, movement or world-time postcard decoders.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
     let request = body_decode(body)?;
     validate_guest(&request)?;
     let version = match request {
@@ -678,7 +704,7 @@ pub fn decode_host(expected: SessionBinding, bytes: &[u8]) -> Result<HostPacket,
     // A v6 chassis/driver is not a v3 standing BodyPose. No fallback or
     // allocation through the legacy HostPacket enum for this separate lane.
     if is_fleet_frame(bytes)||is_story_request(bytes)||is_action_frame(bytes)||is_equipment_frame(bytes)
-        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes){return Err(WireError::UnexpectedPacket);}
+        ||is_remote_host_breath_frame(bytes)||is_remote_host_tools_frame(bytes)||is_industry_view_frame(bytes)||is_industry_topology_frame(bytes){return Err(WireError::UnexpectedPacket);}
     if u32::from_le_bytes(bytes[8..12].try_into().unwrap()) == WORLD_TIME_WIRE_VERSION {
         // Decode only the small fixed-field status type, never a legacy Vec payload.
         if bytes.len() > MAX_WORLD_TIME_WIRE_BYTES { return Err(WireError::Oversize); }
@@ -754,6 +780,75 @@ fn story_host_frontier_selected(expected:SessionBinding,bytes:&[u8],compact:bool
     let at=|i:usize|u64::from_le_bytes(bytes[i..i+8].try_into().unwrap());
     SessionBinding::new(WorldIdentity{epoch:at(12),profile:at(20)},at(28),at(36))?.ensure_expected(expected)?;
     Ok(at(44))
+}
+/// Raw routing hint only. Actual authenticated socket binding/direction,
+/// bounded canonical inner header and frozen terms are checked separately.
+pub(crate) fn is_industry_view_frame(bytes:&[u8])->bool{
+    bytes.len()>=12&&bytes[..8]==FOREST_WIRE_MAGIC
+        &&u32::from_le_bytes(bytes[8..12].try_into().unwrap())==INDUSTRY_VIEW_WIRE_VERSION
+}
+pub(crate) fn industry_view_frame_size_ok(bytes:&[u8])->bool{
+    is_industry_view_frame(bytes)&&match bytes.get(12){
+        Some(&GUEST_ROLE)=>bytes.len()==HEADER_LEN+1,
+        Some(&HOST_ROLE)=>(HEADER_LEN+80..=MAX_INDUSTRY_VIEW_WIRE_BYTES).contains(&bytes.len()),
+        _=>false,
+    }
+}
+pub(crate) fn encode_industry_view_request(binding:SessionBinding)->Result<Vec<u8>,WireError>{
+    let mut bytes=frame(binding,GUEST_ROLE,&0u8)?;
+    bytes[8..12].copy_from_slice(&INDUSTRY_VIEW_WIRE_VERSION.to_le_bytes());Ok(bytes)
+}
+pub(crate) fn decode_industry_view_request(expected:SessionBinding,bytes:&[u8])->Result<(),WireError>{
+    if !industry_view_frame_size_ok(bytes)||bytes.len()!=HEADER_LEN+1{return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,GUEST_ROLE)?;binding.ensure_expected(expected)?;
+    if body!=[0]{return Err(WireError::UnexpectedPacket);}Ok(())
+}
+/// Cheap fixed preflight before copy/typed row parsing. The actual domain
+/// codec separately checks checksum, immutable terms, physical row bounds,
+/// chronology and paid topology; this raw envelope confers NO write rights.
+fn industry_view_body_frontier(expected:SessionBinding,body:&[u8])->Result<(u64,u64),WireError>{
+    if body.len()<80||body.len()>MAX_INDUSTRY_VIEW_BODY_BYTES||body[..8]!=INDUSTRY_VIEW_BODY_MAGIC
+        ||body[8..10]!=1u16.to_le_bytes()||body[10..12]!=[0;2]||body[70..72]!=[0;2]{
+        return Err(malformed("invalid optional industry view header"));
+    }
+    let at=|i:usize|u64::from_le_bytes(body[i..i+8].try_into().unwrap());
+    if (WorldIdentity{epoch:at(12),profile:at(20)})!=expected.world{return Err(malformed("foreign industry view world"));}
+    let count=|i:usize|usize::from(u16::from_le_bytes(body[i..i+2].try_into().unwrap()));
+    let(nf,nb,nr)=(count(64),count(66),count(68));
+    if nf>512||nb>512||nr>64||body.len()!=80+nf*28+nb*52+nr*52{
+        return Err(malformed("invalid industry view row bounds"));
+    }
+    Ok((at(36),at(44)))
+}
+pub(crate) fn encode_industry_view_payload(binding:SessionBinding,body:Vec<u8>)->Result<Vec<u8>,WireError>{
+    industry_view_body_frontier(binding,&body)?;
+    let mut bytes=frame(binding,HOST_ROLE,&0u8)?;
+    bytes.truncate(HEADER_LEN);
+    bytes[8..12].copy_from_slice(&INDUSTRY_VIEW_WIRE_VERSION.to_le_bytes());
+    bytes[48..52].copy_from_slice(&(body.len()as u32).to_le_bytes());
+    bytes.extend(body);
+    Ok(bytes)
+}
+pub(crate) fn industry_view_payload_frontier(expected:SessionBinding,bytes:&[u8])->Result<(u64,u64),WireError>{
+    if !industry_view_frame_size_ok(bytes){return Err(WireError::UnexpectedPacket);}
+    let(binding,body)=parse_header(bytes,HOST_ROLE)?;binding.ensure_expected(expected)?;
+    industry_view_body_frontier(expected,body)
+}
+/// Only a successfully parsed authenticated outer envelope creates this
+/// read candidate. The owner still must supply actual current Frost/clock
+/// and frozen catalogue before the typed domain decoder accepts it.
+pub(crate) struct IndustryViewPacket{
+    binding:SessionBinding,source:u64,frame:u64,body:Vec<u8>,
+}
+impl IndustryViewPacket{
+    pub(crate) fn binding(&self)->SessionBinding{self.binding}
+    pub(crate) fn source(&self)->u64{self.source}
+    pub(crate) fn frame(&self)->u64{self.frame}
+    pub(crate) fn body(&self)->&[u8]{&self.body}
+}
+pub(crate) fn decode_industry_view_payload(expected:SessionBinding,bytes:&[u8])->Result<IndustryViewPacket,WireError>{
+    let(source,frame)=industry_view_payload_frontier(expected,bytes)?;
+    Ok(IndustryViewPacket{binding:expected,source,frame,body:bytes[HEADER_LEN..].to_vec()})
 }
 /// Routing only. V8 binding and exact role are checked again before decoding.
 pub(crate) fn is_action_frame(bytes:&[u8])->bool{
@@ -1369,6 +1464,38 @@ mod tests {
         SessionBinding::new(WORLD, PEER, session).unwrap()
     }
     #[test]
+    fn v14_industry_view_uses_exact_separate_bounded_read_envelope(){
+        let b=binding(1);let foreign=binding(2);
+        let request=encode_industry_view_request(b).unwrap();
+        assert_eq!(request.len(),HEADER_LEN+1);
+        assert!(decode_industry_view_request(b,&request).is_ok());
+        assert!(decode_industry_view_request(foreign,&request).is_err());
+        assert!(decode_guest(b,&request).is_err());
+        assert!(!is_story_request(&request)&&!is_remote_host_tools_frame(&request));
+        // Raw header fixture only. Domain checks its own actual checksum
+        // and terms, and can never accept this fabricated payload as state.
+        let mut body=vec![0;80];
+        body[..8].copy_from_slice(b"FRINDVW1");
+        body[8..10].copy_from_slice(&1u16.to_le_bytes());
+        body[12..20].copy_from_slice(&b.world.epoch.to_le_bytes());
+        body[20..28].copy_from_slice(&b.world.profile.to_le_bytes());
+        body[36..44].copy_from_slice(&7u64.to_le_bytes());
+        body[44..52].copy_from_slice(&10u64.to_le_bytes());
+        let reply=encode_industry_view_payload(b,body.clone()).unwrap();
+        assert!(industry_view_frame_size_ok(&reply));
+        assert_eq!(industry_view_payload_frontier(b,&reply).unwrap(),(7,10));
+        assert_eq!(decode_industry_view_payload(b,&reply).unwrap().body(),body.as_slice());
+        assert!(decode_industry_view_payload(foreign,&reply).is_err());
+        assert!(decode_industry_view_request(b,&reply).is_err());
+        assert!(decode_host(b,&reply).is_err());
+        assert!(!is_compact_frost_frame(&reply)&&!is_compact_legacy_host_control(&reply));
+        let mut malformed=reply.clone();
+        malformed[HEADER_LEN+64..HEADER_LEN+66].copy_from_slice(&513u16.to_le_bytes());
+        assert!(industry_view_payload_frontier(b,&malformed).is_err());
+        malformed.resize(MAX_INDUSTRY_VIEW_WIRE_BYTES+1,0);
+        assert!(!industry_view_frame_size_ok(&malformed));
+    }
+    #[test]
     fn v13_observation_has_distinct_bounded_authenticated_header(){
         let b=binding(1);let foreign=binding(2);
         let request=encode_remote_host_tools_request(b,RemoteHostToolsRequest::Subscribe).unwrap();
@@ -1380,7 +1507,7 @@ mod tests {
         assert!(decode_remote_host_breath_request(b,&request).is_err());
         let equipment=RemoteHostToolEquipment{index:1,generation:2};
         let reply=RemoteHostToolsReply::Frame(RemoteHostToolsFrame{
-            stamp:RemoteHostToolStamp{host_session:19,generation:2,index:Some(1),source_sequence:8,confirmed_frame:4},
+            stamp:RemoteHostToolStamp{host_session:19,generation:2,index:Some(1),source_sequence:8,confirmed_frame:4,configured_owner_bits:None},
             events:[Some(RemoteHostToolEvent::Direct{equipment,command_sequence:3,source_sequence:7,
                 ray:ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]},
                 contact:ActionContact::Ground{point_body:[2001.7,0.,1.],normal_body:[1.,0.,0.],changed:true}}),None,None,None],

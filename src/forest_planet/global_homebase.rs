@@ -1,6 +1,6 @@
 //! Explicit opt-in globe showcase homebase; the approved authored local geometry
 //! is reused, not replaced by a fictitious cabin or terrain modification.
-use super::{BuildingFrame, DoorData, circle_rect as circle_rect64, door_blocks, earth_local};
+use super::{BuildingFrame, DoorData, circle_rect as circle_rect64, door_blocks_closed, earth_local};
 use crate::{
     layout::{ForestLayout, VillageId},
     preview_world_placements::place_village,
@@ -22,6 +22,9 @@ fn circle_rect(p: Vec2, x0: f32, x1: f32, z0: f32, z1: f32, r: f32) -> bool {
 #[path = "preview_homebase.rs"]
 mod authored;
 pub const HOMEBASE_MODEL_PATH: &str = "forest/claude/infrastructure/base/models/homebase_lod0.glb";
+/// Same exact original open/closed hinge data as the foot controller and GLB
+/// selector. Index 0/1: front pair, index 2: bedroom. No duplicate geometry.
+pub(super) fn native_base_door_sources()->&'static [DoorData]{authored::DOORS}
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlobalHomebase {
     pub frame: BuildingFrame,
@@ -178,7 +181,13 @@ impl GlobalHomebase {
         }
         result
     }
-    pub fn blocked(&self, foot: DVec3) -> bool {
+    pub fn blocked(&self, foot: DVec3) -> bool {self.blocked_with_doors(foot,false,false)}
+    /// Three explicitly authored dynamic leaves; the paired front door is
+    /// one group, the bedroom another. Side doors without landing stay shut.
+    pub(super) fn native_door_leaves(&self,bedroom:bool)->&'static [DoorData]{
+        if bedroom{&authored::DOORS[2..]}else{&authored::DOORS[..2]}
+    }
+    pub(super) fn blocked_with_doors(&self,foot:DVec3,front_closed:bool,bedroom_closed:bool)->bool{
         let p = self.frame.to_local(foot);
         if p.x.abs() > 8. || p.z < -18. || p.z > 9. {
             return false;
@@ -197,9 +206,8 @@ impl GlobalHomebase {
         foundation
             || (walking && authored::blocked(at))
             || (p.y < 2.8 && support.is_none() && authored::blocked(at))
-            || authored::DOORS
-                .iter()
-                .any(|d| door_blocks(d, DVec2::new(p.x, p.z), p.y))
+            || authored::DOORS.iter().enumerate().any(|(i,d)|
+                door_blocks_closed(d,DVec2::new(p.x,p.z),p.y,if i<2{front_closed}else{bedroom_closed}))
     }
     pub fn contains_visual_envelope(&self, body: DVec3) -> bool {
         let p = self.frame.to_local(body);
@@ -214,6 +222,23 @@ impl GlobalHomebase {
     pub(super) fn contains_normal_body_envelope(&self,body:DVec3)->bool{
         let p=self.frame.to_local(body);
         p.is_finite()&&p.x.abs()<=8.&&(-18. ..=9.).contains(&p.z)&&(-3. ..=16.).contains(&p.y)
+    }
+    /// Genuine selected authored room candidate, not the broad visual
+    /// envelope, porch, ramp, cellar, gallery or an invented sealed room.
+    /// Sources: preview_homebase wall plates/deck and original base/build.py:
+    /// main deck H=2.8, inner side/front/back walls 5.64/-5.12/6.64,
+    /// main wall top about 5.4; original roof midpoint 10.35 - .8*abs(x).
+    /// Opening the authored front doors is not changed by the weather read.
+    pub(super) fn original_weather_roof_band(&self,eye:DVec3)->Option<(f64,f64)>{
+        if !self.contains_normal_body_envelope(eye){return None;}
+        let p=self.frame.to_local(eye);const INSET:f64=0.65;
+        if p.x.abs()>=5.64-INSET||p.z<=-5.12+INSET||p.z>=6.64-INSET
+            ||p.y<=f64::from(authored::DECK)+0.15||p.y>=5.30{return None;}
+        // Bound the *actual* roof triangle search to its authored slope,
+        // tolerating the original planks/shingles, not furniture or gallery.
+        let roof=10.35-0.8*p.x.abs();
+        if !(roof.is_finite()&&roof-0.30>p.y+0.20){return None;}
+        Some((roof-0.30,roof+0.65))
     }
 }
 

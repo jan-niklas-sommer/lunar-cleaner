@@ -5,11 +5,11 @@ use super::*;
 use bevy::ecs::system::SystemState;
 use cozy_menu::{ForestBookIndustry,ForestIndustryCommand as Command,ForestIndustryOption};
 use crate::locale::Language;
-use global_extended_owner::{ExtendedSessionOwner,NativeResearchAccess};
+use global_extended_owner::{ExtendedSessionOwner,GuestIndustryRead,GuestIndustryTopologyRead,NativeResearchAccess};
 use global_research::{ResearchNode,ResearchTrack};
 use global_supply::{BuildKind,BuildingId,GasFieldId};
 use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,ActionOutcome,OfferTarget};
-use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate};
+use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate,NetworkIndustryScene};
 use native_robots::{RobotModels,RobotPresentation,RobotScene};
 use global_automation::{RobotId,RobotKind,RobotActivity};
 #[path="forest_session_station_runtime.rs"]
@@ -17,9 +17,16 @@ mod station_runtime;
 
 #[derive(Clone,Copy)]
 enum Candidate{Building(BuildCandidate),Robot{kind:RobotKind,ground:DVec3}}
+fn building_quote(command:Command)->bool{matches!(command,Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..})}
+fn topology_locked_label(lang:Language)->&'static str{lang.text("Koop-Topologie gesperrt: Bau erst ohne verbundenen Gast.","Co-op topology locked: build after the guest disconnects.")}
+
 #[derive(Resource)]
 struct IndustryInput{home:DVec3,legacy_home:DVec3,combined_world:Option<replica::WorldIdentity>,pending:Option<(replica::WorldIdentity,Command)>,offer:Option<(OfferId,Candidate)>}
 impl IndustryInput{fn clear(&mut self){self.pending=None;self.offer=None;}}
+/// Presentation cache key only. Keep the actual typed read in its sole
+/// Guest adjunct; don't allocate/reformat every bounded row at render FPS.
+#[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
+struct GuestIndustryPanelStamp{world:replica::WorldIdentity,source:u64,frame:u64,lang:Language}
 
 pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
     let view=world.get_resource::<WorldView>().ok_or("actual forest layout missing")?;
@@ -38,9 +45,64 @@ pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{
         native_gas::NativeGasSites::install(app.world_mut())?;
         app.add_systems(PreUpdate,(IndustryModels::refresh,native_gas::NativeGasSites::refresh,RobotModels::refresh).chain());
     }
+    // One existing native industry owner/presentation. The new systems are
+    // inert for every unselected role/profile (including optional V14),
+    // but exist even if original industry loading is unexpectedly missing:
+    // an actual V15 grant then fails closed before dispatch.
+    app.init_resource::<NetworkIndustryScene>()
+        .add_systems(Update,topology_before_dispatch.before(native_session_input).before(native_session_dispatch))
+        .add_systems(Update,topology_after_close.after(finish_native_extended_frame)
+            .before(native_book::book_sync).before(GlobalStreamingRenderSet))
+        .add_systems(PostUpdate,topology_after_propagation.after(native_object_scene)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     app.add_systems(Update,dispatch.after(native_fleet::dispatch_confirmed).before(finish_native_extended_frame).before(GlobalStreamingRenderSet))
         .add_systems(Update,present_ui.after(dispatch).after(native_book::book_sync));
     Ok(())
+}
+fn topology_selected(world:&World)->bool{world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.industry_topology_selected())}
+fn note_topology_error(world:&mut World,error:String){
+    if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){
+        if play.bridge.industry_topology_selected(){play.bridge.note_industry_topology_wire_error(Some(error));}
+    }
+}
+/// Prior propagated observer, before the next physical input/tick. The
+/// lower bridge locally closes the live grant (including accepted pending
+/// commands) before an attempted reliable revoke enqueue.
+fn topology_before_dispatch(world:&mut World){
+    if !topology_selected(world){return;}
+    match NetworkIndustryScene::recheck_before_dispatch(world){
+        Ok(true)=>{},
+        Ok(false)=>note_topology_error(world,"Actual original industry topology is being reconfirmed.".into()),
+        Err(e)=>note_topology_error(world,e),
+    }
+}
+/// Exactly one canonical owner frame already closed. Work on idle Host
+/// offer demand too, without opening a new world-time or industry frame.
+fn topology_after_close(world:&mut World){
+    if !topology_selected(world){return;}
+    let host=world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.bridge.role()==SessionRole::Host);
+    if host{
+        if !world.contains_resource::<ExtendedSessionOwner>(){
+            note_topology_error(world,"Actual selected Host industry owner missing.".into());return;
+        }
+        world.resource_scope(|w,mut play:Mut<NativeSessionPlay>|{
+            if play.fatal_visual||play.bridge.fault().is_some()||play.bridge.extended_active_frame().is_some(){return;}
+            w.resource_scope(|_,mut owner:Mut<ExtendedSessionOwner>|{let _=owner.sync_industry_topology_offer(&mut play.bridge);});
+        });
+    }
+    if let Err(e)=NetworkIndustryScene::synchronize(world){note_topology_error(world,e);}
+}
+/// Original model, root/collision and exact actual object-scene proof AFTER
+/// propagation, never merely a loaded asset or a read-only V14 snapshot.
+fn topology_after_propagation(world:&mut World){
+    if !topology_selected(world){return;}
+    match NetworkIndustryScene::prove_pending(world){
+        Ok(true)=>if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.bridge.note_industry_topology_wire_error(None);},
+        Ok(false)=>{},
+        Err(e)=>note_topology_error(world,e),
+    }
 }
 pub(super) fn originals_ready(world:&World)->bool{IndustryModels::ready(world)&&native_gas::NativeGasSites::ready(world)&&RobotModels::ready(world)}
 /// Bind the one native industry input/presentation to its *actual* selected
@@ -65,15 +127,22 @@ fn current_home_matches(world:&World,play:&NativeSessionPlay,owner:&ExtendedSess
         &&native_homebase::selected_station_reservation(world,&play.bridge).is_some_and(|p|p.base().frame.origin.try_normalize()==Some(input.home))
 }
 pub(super) fn clear(world:&mut World){
+    // Close the real mandatory proof/binding before removing its adjunct
+    // or the actual session bridge in the existing fieldbook teardown.
+    NetworkIndustryScene::clear(world);
+    world.remove_resource::<GuestIndustryTopologyRead>();
     station_runtime::clear(world);
     if let Some(mut input)=world.get_resource_mut::<IndustryInput>(){input.clear();input.home=input.legacy_home;input.combined_world=None;}
     if let Some(mut industry)=world.get_resource_mut::<NativeSessionIndustry>(){industry.clear();}
     if world.contains_resource::<IndustryPresentation>(){world.resource_scope(|w,mut p:Mut<IndustryPresentation>|p.clear(w));}
     if world.contains_resource::<RobotPresentation>(){world.resource_scope(|w,mut p:Mut<RobotPresentation>|p.clear(w));}
     if world.contains_resource::<native_gas::NativeGasSites>(){world.resource_scope(|w,mut p:Mut<native_gas::NativeGasSites>|p.clear(w));}
+    world.remove_resource::<GuestIndustryRead>();
+    world.remove_resource::<GuestIndustryPanelStamp>();
     world.remove_resource::<ForestBookIndustry>();
 }
 pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Result<(),String>{
+    if command==Command::ReadOnly{return Err("Eine Nur-Ansicht-Zeile ist keine Industrieaktion.".into());}
     let state=world.resource::<cozy_menu::FieldState>();
     if state.is_hidden()||state.page!=cozy_menu::Page::Industry{return Err("Industrie-Feldbuch nicht aktiv.".into());}
     let expected=replica::WorldIdentity{epoch,profile};let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine echte Runde.")?;
@@ -83,7 +152,12 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
     if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err("Fahrzeug zuerst verlassen.".into());}
     if !world.get_resource::<IndustryInput>().is_some_and(|input|current_home_matches(world,play,owner,input)){
         return Err("Aktueller Industriebasis-Nachweis fehlt.".into());}
+    let locked=play.bridge.host_industry_topology_locked();
+    let lang=local_language(world);
     let mut input=world.get_resource_mut::<IndustryInput>().ok_or("Industrie-Feldbuch nicht verbunden.")?;
+    if locked&&(building_quote(command)||matches!(command,Command::ConfirmOffer{serial} if input.offer.is_some_and(|(id,c)|id.serial()==serial&&matches!(c,Candidate::Building(_))))){
+        return Err(topology_locked_label(lang).into());
+    }
     if input.pending.is_some(){return Err("Eine Industrieaktion ist bereits offen.".into());}
     input.pending=Some((expected,command));Ok(())
 }
@@ -174,6 +248,7 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
     if world.resource::<cozy_menu::FieldState>().is_hidden()||world.resource::<cozy_menu::FieldState>().page!=cozy_menu::Page::Industry
         ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()){return Err(lang.text("Lokaler Feldbuch-Zugang nicht bestaetigt.","Local fieldbook access not confirmed.").into());}
     match command{
+        Command::ReadOnly=>Err(lang.text("Nur Ansicht: keine Aktion.","Read only: no action.").into()),
         Command::QuoteStation{..}|Command::ConfirmStation{..}=>Err(lang.text("Originalstation braucht den aktuellen exklusiven Stationsauftrag.","The original station requires its current exclusive order.").into()),
         Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}=>{
             let kind=match command{Command::QuoteStorage=>BuildKind::Speicher,Command::QuoteSolar{storage_id}=>BuildKind::Solarzelle{speicher:BuildingId(storage_id)},
@@ -262,7 +337,11 @@ fn tick_actual_industry<'a>(world:&'a World,play:&'a mut NativeSessionPlay,owner
     let scene=match (scene,fleet_power){
         (Some(s),Some(fleet))=>{
             let frame=play.bridge.extended_active_frame().ok_or("actual confirmed storage frame missing")?;
-            Some(s.with_storage_power(&play.bridge,frame,fleet)?)
+            // The same pending paid native topology gate used for robot
+            // movement also protects new HD parked-hull storage demand.
+            // Supply itself still ticks; prior Legacy behavior stays intact.
+            if !allow_robot_work&&(play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some()){Some(s)}
+            else{Some(s.with_storage_power(play,owner,frame,fleet)?)}
         },(Some(s),None)=>Some(s),(None,_)=>None,
     };
     let stream=world.resource::<GlobalStreamRender>();
@@ -320,6 +399,18 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     if play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some(){input.clear();adapter.clear();return;}
                     let page=world.resource::<cozy_menu::FieldState>();
                     if page.is_hidden()||page.page!=cozy_menu::Page::Industry{if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}input.pending=None;}
+                    // The actual authenticated peer can arrive after a
+                    // local quote/click. Cancel the still-unpaid old build
+                    // offer and queued quote/confirm before any geometry
+                    // or debit. Research/stock and other roles unchanged.
+                    if play.bridge.host_industry_topology_locked(){
+                        let canceled=input.offer.filter(|(_,c)|matches!(c,Candidate::Building(_))).map(|(id,_)|id);
+                        if let Some(id)=canceled{adapter.cancel_offer(id);input.offer=None;}
+                        if input.pending.is_some_and(|(_,command)|building_quote(command)
+                            ||matches!(command,Command::ConfirmOffer{serial} if canceled.is_some_and(|id|id.serial()==serial))){
+                            input.pending=None;let reason=topology_locked_label(local_language(world));notice(world,Err(reason.into()),false);
+                        }
+                    }
                     // A new paid original root may still await its presentation
                     // row. Do not let another robot traverse that changed yard
                     // until the immutable paid envelope is installed below.
@@ -334,7 +425,13 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     // Actual newly clear deterministic source, not a scanner
                     // hint or an arbitrary point. Revalidate exact stamp in
                     // the same bridge before invoking the owner once.
-                    let gas=world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.next_reveal(world,&play,owner.industry().unwrap().supply().revealed_fields()));
+                    // V15's active authenticated peer freezes structural
+                    // admission until a dynamic barrier exists. The newly
+                    // clear field remains physically clear, but actual
+                    // reveal is deferred (expected, not a visual failure).
+                    let gas=if play.bridge.host_industry_topology_locked(){None}else{
+                        world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.next_reveal(world,&play,owner.industry().unwrap().supply().revealed_fields()))
+                    };
                     if let Some(proof)=gas{
                         if let Some(scene)=IndustryScene::current(world,&play,&owner,input.home,None){
                             match scene.with_gas(&play.bridge,proof).and_then(|mut s|adapter.confirmed_field_discovery(&mut play.bridge,&mut owner,&mut s,proof.id,proof.ground)){
@@ -425,6 +522,7 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
             summary=format!("{}\n{}\n{}",station_summary.lines().next().unwrap_or(t("Station nicht bestaetigt","Station not confirmed")),stock_line,detail_line);
         }else{summary=station_summary;}
         options.extend(station_options);}}
+    let topology_locked=play.is_some_and(|p|p.bridge.host_industry_topology_locked());
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
         BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){
             t("Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge.","Aim at clear ground; later supplies parked vehicles.")}
@@ -433,7 +531,9 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},t("Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung.","Select uncovered gas field; actual ground check.")),
         BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},t("Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen.","Aim at clear ground; physical pipe route check.")),
     };
-        options.push(ForestIndustryOption{title:build_title(kind,lang),detail:detail.into(),availability:availability(&data.supply.access,lang),enabled:data.supply.access.enabled()&&input.pending.is_none(),command});
+        options.push(ForestIndustryOption{title:build_title(kind,lang),detail:detail.into(),
+            availability:if topology_locked{topology_locked_label(lang).into()}else{availability(&data.supply.access,lang)},
+            enabled:!topology_locked&&data.supply.access.enabled()&&input.pending.is_none(),command});
     }
     let robots_available=play.is_some_and(|p|p.bridge.role()==SessionRole::Solo&&RobotModels::ready(world))&&data.robotics.access.enabled();
     for (large,title) in [(false,t("Kleiner Roboter","Small robot")),(true,t("Grosser Roboter","Large robot"))].into_iter().filter(|_|!selected_station||combined){
@@ -454,7 +554,10 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     if let Some(offer)=data.offer.filter(|o|input.offer.is_some_and(|(id,_)|id==o.id)){
         let title=match offer.target{OfferTarget::Build{kind,..}=>build_title(kind,lang),OfferTarget::Robot(quote)=>if quote.kind==RobotKind::Large{t("Grosser Roboter","Large robot").into()}else{t("Kleiner Roboter","Small robot").into()}};
         let title=if lang==Language::De{format!("{title} bestaetigen")}else{format!("Confirm {title}")};
-        options.push(ForestIndustryOption{title,detail:format!("{}: {} EUR",t("Bestaetigtes Angebot","Confirmed offer"),lang.plain_decimal(offer.euros,2)),availability:availability(&offer.access,lang),enabled:offer.access.enabled()&&input.pending.is_none(),command:Command::ConfirmOffer{serial:offer.id.serial()}});
+        let build_locked=topology_locked&&matches!(&offer.target,OfferTarget::Build{..});
+        options.push(ForestIndustryOption{title,detail:format!("{}: {} EUR",t("Bestaetigtes Angebot","Confirmed offer"),lang.plain_decimal(offer.euros,2)),
+            availability:if build_locked{topology_locked_label(lang).into()}else{availability(&offer.access,lang)},
+            enabled:!build_locked&&offer.access.enabled()&&input.pending.is_none(),command:Command::ConfirmOffer{serial:offer.id.serial()}});
     }
     for r in data.research.ranks.iter().filter(|r|r.node.level==r.confirmed_rank+1){
         let price=r.quote.as_ref().and_then(|q|q.price).map_or_else(||t("Kein Angebot.","No offer.").into(),|p|format!("{} EUR",lang.plain_decimal(p,2)));
@@ -462,4 +565,92 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     }
     Some(ForestBookIndustry{world:Some((stamp.world.epoch,stamp.world.profile)),summary,options})
 }
-fn present_ui(world:&mut World){let value=read_ui(world);match value{Some(v)=>{if let Some(mut old)=world.get_resource_mut::<ForestBookIndustry>(){old.set_if_neq(v);}else{world.insert_resource(v);}},None=>{world.remove_resource::<ForestBookIndustry>();}}}
+fn set_ui(world:&mut World,value:Option<ForestBookIndustry>){
+    match value{Some(v)=>{if let Some(mut old)=world.get_resource_mut::<ForestBookIndustry>(){old.set_if_neq(v);}else{world.insert_resource(v);}},
+        None=>{world.remove_resource::<ForestBookIndustry>();}}
+}
+fn guest_read_row(title:String,detail:String,availability:String)->ForestIndustryOption{
+    ForestIndustryOption{title,detail,availability,enabled:false,command:Command::ReadOnly}
+}
+fn guest_industry_ui(view:&global_industry_state::IndustryView,lang:Language)->ForestBookIndustry{
+    let t=|de:&'static str,en:&'static str|lang.text(de,en);
+    let read_only=t("Host-bestaetigt / nur Ansicht","Host confirmed / read only");
+    let storage_count=view.buildings().iter().filter(|b|b.stored_kwh.is_some()).count();
+    let stored:f64=view.buildings().iter().filter_map(|b|b.stored_kwh).sum();
+    let summary=format!("{} {} | {} {} | {} {}\n{} {}: {} kWh\n{} #{}",
+        view.buildings().len(),t("Anlagen","Facilities"),view.fields().len(),t("Felder","Fields"),
+        view.robots().len(),t("Roboter","Robots"),storage_count,t("Speicher","Storage"),
+        lang.plain_decimal(stored,2),t("Host-Stand","Host frame"),view.confirmed_frame());
+    let mut options=Vec::with_capacity(view.fields().len()+view.buildings().len()+view.robots().len());
+    for field in view.fields(){
+        options.push(guest_read_row(format!("{} #{}",t("Gasfeld","Gas field"),field.id.0),
+            t("Tatsaechlich freigelegt; kein Durchflusswert.","Confirmed uncovered; no flow data.").into(),read_only.into()));
+    }
+    for building in view.buildings(){
+        let mut detail=format!("{}: {} EUR",t("Bezahlt","Paid"),lang.plain_decimal(building.paid_euros,2));
+        if let Some(stock)=building.stored_kwh{
+            detail.push_str(&format!(" | {} kWh",lang.plain_decimal(stock,2)));
+        }
+        options.push(guest_read_row(format!("{} #{}",build_title(building.kind,lang),building.id.0),
+            detail,read_only.into()));
+    }
+    for robot in view.robots(){
+        let title=if robot.kind==RobotKind::Large{t("Grosser Roboter","Large robot")}else{t("Kleiner Roboter","Small robot")};
+        let job=robot.job.map_or_else(||t("Kein Auftrag","No job").into(),|id|format!("{} #{}",t("Auftrag","Job"),id.0));
+        let detail=format!("{} EUR | {}\n{} | {} {} m2",lang.plain_decimal(robot.paid_euros,2),
+            activity_name(robot.activity,lang),job,t("Zuletzt","Last"),lang.plain_decimal(robot.last_confirmed_m2,3));
+        options.push(guest_read_row(format!("{title} #{}",robot.id.0),detail,read_only.into()));
+    }
+    if options.is_empty(){
+        options.push(guest_read_row(t("Noch keine Eintraege","No entries yet").into(),
+            t("Host hat keine bezahlten Anlagen, Roboter oder freigelegten Felder bestaetigt.",
+                "Host confirmed no paid facilities, robots or uncovered fields.").into(),read_only.into()));
+    }
+    let world=view.world();
+    ForestBookIndustry{world:Some((world.epoch,world.profile)),summary,options}
+}
+/// Runs after the real session dispatch, owner finalizer and book_sync.
+/// Open panel only requests the actual selected V14 snapshot. Loss of
+/// source/clock/binding/lease hides it immediately; never reconstruct an
+/// IndustryState, GasSites, robot/collider or flow visualization on Guest.
+fn present_guest_industry(world:&mut World)->bool{
+    if !world.contains_resource::<GuestIndustryRead>(){return false;}
+    let page_open=world.get_resource::<cozy_menu::FieldState>()
+        .is_some_and(|s|!s.is_hidden()&&s.page==cozy_menu::Page::Industry);
+    if world.contains_resource::<NativeSessionPlay>(){
+        world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
+            world.resource_scope(|_,mut read:Mut<GuestIndustryRead>|{
+                let interested=page_open&&play.bridge.role()==SessionRole::Guest&&!play.fatal_visual&&play.bridge.fault().is_none();
+                // Optional presentation failure never interrupts gameplay.
+                let _=read.sync(&mut play.bridge,interested);
+            });
+        });
+    }
+    if !page_open{
+        world.remove_resource::<GuestIndustryPanelStamp>();set_ui(world,None);return true;
+    }
+    let lang=local_language(world);
+    let view=world.get_resource::<NativeSessionPlay>()
+        .filter(|p|p.bridge.role()==SessionRole::Guest&&!p.fatal_visual)
+        .and_then(|p|world.get_resource::<GuestIndustryRead>()?.view(&p.bridge));
+    if let Some(view)=view{
+        let stamp=GuestIndustryPanelStamp{world:view.world(),source:view.source_sequence(),frame:view.confirmed_frame(),lang};
+        if world.get_resource::<GuestIndustryPanelStamp>()==Some(&stamp)&&world.contains_resource::<ForestBookIndustry>(){return true;}
+        let data=guest_industry_ui(view,lang);
+        world.insert_resource(stamp);set_ui(world,Some(data));
+    }else{
+        world.remove_resource::<GuestIndustryPanelStamp>();
+        let t=|de:&'static str,en:&'static str|lang.text(de,en);
+        set_ui(world,Some(ForestBookIndustry{world:None,
+            summary:t("Host-Industrie aktuell nicht bestaetigt.","Current Host industry unavailable.").into(),
+            options:vec![guest_read_row(t("Warte auf Host","Waiting for Host").into(),
+                t("Kein aktueller bestaetigter Lesestand; keine Anzeige alter Werte.",
+                    "No current confirmed snapshot; stale data is hidden.").into(),t("Nur Ansicht","Read only").into())]}));
+    }
+    true
+}
+fn present_ui(world:&mut World){
+    if present_guest_industry(world){return;}
+    world.remove_resource::<GuestIndustryPanelStamp>();
+    let value=read_ui(world);set_ui(world,value);
+}

@@ -60,6 +60,18 @@ pub fn required_open_radius(id:&str)->Option<HeatOpenVolume>{
     Some(HeatOpenVolume{source_radius_m:(a.source_lm>0.).then_some(a.range),contact_radius_m:a.range*0.72,contact_offset_m:CONTACT_OFFSET_M})
 }
 
+/// Actual currently rendered effect source, supplied only after a separate
+/// exact art-radius open-volume proof. For a configured flight this is its
+/// real presented head, NOT a camera or fictitious new nozzle.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct EffectLightSource{pub point_body:DVec3,pub emission:f32}
+/// A currently re-proven positive accepted contact. Serial belongs to the
+/// actual selected actor/effect lifetime, not a payment or invented clock.
+/// `fresh` is consumed by the actual terminal/command observer once; an old
+/// current tail revalidates the plane but never restarts it.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct EffectLightContact{pub point_body:DVec3,pub normal_body:DVec3,pub serial:u64,pub fresh:bool}
+
 /// Exact shared E263 view and optional rendered outlet. Outlet/opacity come
 /// from the actual mounted paint after its Mount/Animate stages. Without
 /// that exhibit there is no invented camera-centred nozzle light. Open
@@ -74,6 +86,11 @@ pub struct HeatObservation {
     contact_open: bool,
     contact: Option<Plane>,
     fresh: bool,
+    // Ordinary mounted tool heat retains its existing material/shimmer
+    // semantics. Other visible effects must not impersonate that mount.
+    mount_source:bool,
+    effect_scope:Option<(u64,LocalFrame)>,
+    effect_contact_serial:Option<u64>,
 }
 impl HeatObservation {
     pub fn from_tool(
@@ -107,7 +124,25 @@ impl HeatObservation {
         };
         let fresh=s.pulse && contact.is_some();
         Some(Self { owner, tool:s.id, outlet, emission:if outlet.is_some(){actual_emission}else{0.},
-            source_open, contact_open, contact, fresh })
+            source_open, contact_open, contact, fresh,mount_source:true,effect_scope:None,effect_contact_serial:None })
+    }
+    /// A genuine current accepted/presented configured or observed effect,
+    /// with independently proven exact source/contact light volumes. None
+    /// is fail-closed; a visual stroke alone never asserts either volume.
+    /// Bind the actual presentation lifetime/frame and use the same art and
+    /// owner slot, without fabricating a ToolSubmission or heat receipt.
+    pub(crate) fn from_visible_effect(owner:HeatOwner,epoch:u64,frame:LocalFrame,tool:&'static str,
+        source:Option<EffectLightSource>,positive_contact:Option<EffectLightContact>)->Option<Self>{
+        if owner.actor==0||owner.mount==0||epoch==0||art(tool).is_none()||source.is_none()&&positive_contact.is_none(){return None;}
+        if source.is_some_and(|s|!s.point_body.is_finite()||!s.emission.is_finite()||!(0. ..=1.).contains(&s.emission)){return None;}
+        let contact=match positive_contact{
+            Some(c) if c.serial>0&&c.point_body.is_finite()=>Some(Plane{point:c.point_body,normal:c.normal_body.try_normalize()?}),
+            Some(_)=>return None,
+            None=>None,
+        };
+        Some(Self{owner,tool,outlet:source.map(|s|s.point_body),emission:source.map_or(0.,|s|s.emission),
+            source_open:source.is_some(),contact_open:contact.is_some(),contact,fresh:positive_contact.is_some_and(|c|c.fresh),
+            mount_source:false,effect_scope:Some((epoch,frame)),effect_contact_serial:positive_contact.map(|c|c.serial)})
     }
 }
 
@@ -132,9 +167,25 @@ impl HeatLightFrame {
     }
     pub fn submit(&mut self, sample:HeatObservation) -> bool {
         if self.frame.is_none() || self.observations.len()>=MAX_OWNERS
+            || sample.effect_scope.is_some_and(|(epoch,frame)|self.epoch!=epoch||self.frame!=Some(frame))
             || self.observations.iter().any(|o|o.owner.actor==sample.owner.actor)
         {return false;}
         self.observations.push(sample); true
+    }
+    /// Add only the independently proven CURRENT actual object contact-light
+    /// volume to the already-submitted local mounted actor1 observation.
+    /// It must be the same existing contact (no new activation), exact frame,
+    /// lifetime, selected tool and owner. Use the actual newly revalidated
+    /// geometric plane for the lamp and preserve the original fresh bit.
+    pub(crate) fn confirm_existing_object_contact(&mut self,owner:HeatOwner,epoch:u64,frame:LocalFrame,tool:&str,
+        point_body:DVec3,normal_body:DVec3)->bool{
+        if owner.actor!=1||owner.mount==0||epoch==0||self.epoch!=epoch||self.frame!=Some(frame)||!point_body.is_finite(){return false;}
+        let Some(normal)=normal_body.try_normalize()else{return false;};
+        let Some(o)=self.observations.iter_mut().find(|o|o.owner==owner&&o.tool==tool&&o.mount_source&&o.effect_scope.is_none())else{return false;};
+        if o.contact_open{return false;} // never overwrite an existing ground/other volume
+        let Some(prior)=o.contact else{return false;};
+        if prior.point.distance(point_body)>MAX_CONTACT_SHIFT_M||prior.normal.dot(normal)<0.9995{return false;}
+        o.contact=Some(Plane{point:point_body,normal});o.contact_open=true;true
     }
 }
 #[derive(Clone,Copy)]
@@ -143,11 +194,12 @@ struct WarmState {
     tool:&'static str, glow:f32, contact:Option<ContactWarmth>,
     outlet:Option<DVec3>, source_open:bool, contact_open:bool,
     flicker_phase:f32,
+    mount_source:bool,effect_contact_frontier:Option<u64>,
 }
 impl WarmState {
     fn new(tool:&'static str)->Self {
         Self { tool,glow:0.,contact:None,outlet:None,source_open:false,
-            contact_open:false,flicker_phase:0. }
+            contact_open:false,flicker_phase:0.,mount_source:false,effect_contact_frontier:None }
     }
 }
 /// Continuous scalar for the existing authored thermal-emission owner.
@@ -170,12 +222,13 @@ impl GlobalHeatLighting {
         if self.high_frame!=Some(frame)||self.epoch!=Some(epoch){return None;}
         let source=self.states.get(&owner)?;
         let outlet_body=source.outlet?;
-        (source.source_open&&outlet_body.is_finite()&&source.glow.is_finite()&&source.glow>0.015
+        (source.mount_source&&source.source_open&&outlet_body.is_finite()&&source.glow.is_finite()&&source.glow>0.015
             &&source.flicker_phase.is_finite()).then_some(HeatSourceRead{id:source.tool,outlet_body,
                 strength:source.glow.clamp(0.,1.),phase:source.flicker_phase})
     }
     pub fn glow(&self,owner:HeatOwner)->Option<GlowSample>{
         let s=self.states.get(&owner)?;
+        if !s.mount_source{return None;}
         let h=s.glow.clamp(0.,1.);
         Some(GlowSample{fraction:h,tint:LinearRgba::new(
             h, h*h*0.68, h*h*h*0.23,1.)})
@@ -239,7 +292,14 @@ fn present(
             let Some(a)=art(o.tool) else { continue; };
             let s=state.states.entry(o.owner).or_insert_with(||WarmState::new(o.tool));
             if s.tool!=o.tool { *s=WarmState::new(o.tool); }
-            s.outlet=o.outlet; s.source_open=o.source_open; s.contact_open=o.contact_open;
+            // The same numeric owner must not carry a previously mounted
+            // material/glow or configured contact across observation kinds.
+            if s.mount_source!=o.mount_source{*s=WarmState::new(o.tool);}
+            s.mount_source=o.mount_source;s.outlet=o.outlet;s.source_open=o.source_open;s.contact_open=o.contact_open;
+            let fresh=if let Some(serial)=o.effect_contact_serial{
+                let fresh=o.fresh&&s.effect_contact_frontier.is_none_or(|old|serial>old);
+                s.effect_contact_frontier=Some(s.effect_contact_frontier.map_or(serial,|old|old.max(serial)));fresh
+            }else{o.fresh};
             // Glow is continuous and independent of short contact accent.
             // Device disappearance/selection change never carries old warmth.
             if s.outlet.is_none() { s.glow=0.; }
@@ -254,7 +314,7 @@ fn present(
             // cancels the accent; reopening cannot resurrect an old pulse.
             s.contact=if !o.contact_open { None } else {
                 match (o.contact,s.contact) {
-                    (Some(plane),_) if o.fresh=>Some(ContactWarmth{plane,remaining:CONTACT_TIME_S}),
+                    (Some(plane),_) if fresh=>Some(ContactWarmth{plane,remaining:CONTACT_TIME_S}),
                     (Some(current),Some(mut old))
                         if current.point.distance(old.plane.point)<=MAX_CONTACT_SHIFT_M
                             && current.normal.dot(old.plane.normal)>0.95 => {

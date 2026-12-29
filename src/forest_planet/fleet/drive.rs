@@ -275,6 +275,10 @@ impl Fleet {
                 self.rate = 0.;
             }
             self.work.active = true;
+            // Count only this actual active work substep. A flight can cross
+            // its work-height gate halfway through a frame; preceding travel
+            // must not dilute the confirmed pulse-rate denominator.
+            self.elapsed += h;
             self.work.carry += h;
             if self.work.carry + f64::EPSILON >= self.profiles.pulse_s {
                 self.work.carry = (self.work.carry - self.profiles.pulse_s).max(0.);
@@ -285,9 +289,7 @@ impl Fleet {
                     .push(self.work.shot(self.dir, self.heading));
             }
         }
-        if self.work.active {
-            self.elapsed += dt;
-        } else {
+        if !self.work.active {
             self.rate = 0.;
         }
         Ok(())

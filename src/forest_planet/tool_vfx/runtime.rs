@@ -50,12 +50,39 @@ pub enum Aim {
 #[derive(Resource)]
 pub struct MeltBudget(pub usize);
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+// Ordered only for the immutable startup paint-detail ceiling. This is not a
+// heat/contact budget: the legacy MeltBudget resource remains independent.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Quality {
     Off,
     Low,
     Medium,
     High,
+}
+
+#[derive(Resource, Clone, Copy)]
+struct StartupQuality(Quality);
+
+/// Live presentation detail for the native globe's existing graphics owner.
+/// Neither Off nor the old contact-work budget is a selectable live detail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaintDetail { Low, Medium, High }
+
+/// Reuses the same single startup-created local/remote paint pool. The original
+/// developer-selected ceiling, including Off, cannot be raised by an ordinary
+/// graphics selection. Never touch MeltBudget, mount state, accepted strokes,
+/// impact positions or the canonical heat/receipt owner here.
+pub(crate) fn set_paint_detail(world:&mut World,detail:PaintDetail)->Option<PaintDetail>{
+    let cap=world.get_resource::<StartupQuality>()?.0;
+    let requested=match detail{
+        PaintDetail::Low=>Quality::Low,PaintDetail::Medium=>Quality::Medium,PaintDetail::High=>Quality::High,
+    };
+    let applied=requested.min(cap);
+    world.get_resource_mut::<Quality>()?.set_if_neq(applied);
+    match applied{
+        Quality::Off=>None,Quality::Low=>Some(PaintDetail::Low),
+        Quality::Medium=>Some(PaintDetail::Medium),Quality::High=>Some(PaintDetail::High),
+    }
 }
 
 #[derive(Resource)]
@@ -77,6 +104,9 @@ pub(super) struct Frame {
     pub(super) surface: Option<(Vec3, Vec3)>,
     pub(super) hot: bool,
     pub(super) flash: f32,
+    // Native-only actual object receiver provenance. Retained release still
+    // requires current proof; legacy standalone inputs leave this false.
+    pub(super) object_receiver:bool,
     previous: Aim,
 }
 
@@ -95,6 +125,18 @@ pub(super) enum Stage {
 /// ordinary tool paths retain the Update draw, never both draws in one frame.
 #[derive(Resource,Default)]
 pub(super) struct LatePaint(pub(super) bool);
+/// Ephemeral actual per-outlet permission for the EXISTING local direct
+/// draw. Animate clears it before every frame, including a retained fade.
+#[derive(Resource,Default)]
+pub(super) struct ObjectPaintGate(pub(super) [bool;2]);
+pub(super) fn native_object_draw_pending(world:&World)->bool{
+    world.get_resource::<Frame>().is_some_and(|f|f.object_receiver&&f.end.is_some()&&f.equipped)
+}
+pub(super) fn native_object_strokes(world:&World)->[Option<strokes::NativeObjectStrokeRead>;2]{
+    let (Some(f),Some(tips),Some(q))=(world.get_resource::<Frame>(),world.get_resource::<mount::Outlets>(),world.get_resource::<Quality>())else{return [None;2];};
+    if !f.object_receiver{return [None;2];}
+    std::array::from_fn(|i|tips.0[i].and_then(|tip|strokes::native_object_stroke(f,tip,i,*q)))
+}
 fn ordinary_paint(mode:Res<LatePaint>)->bool{!mode.0}
 fn deferred_paint(mode:Res<LatePaint>)->bool{mode.0}
 fn late_root_visibility(mut slots:Query<(&Visibility,&mut InheritedVisibility),(With<strokes::Slot>,Without<ChildOf>)>){
@@ -135,8 +177,10 @@ impl Plugin for ToolPresentation {
         app.insert_resource(MeltBudget(limit))
             .insert_resource(AssetDirectory(self.0.clone()))
             .insert_resource(quality)
+            .insert_resource(StartupQuality(quality))
             .init_resource::<ToolView>()
             .init_resource::<LatePaint>()
+            .init_resource::<ObjectPaintGate>()
             .insert_resource(Frame {
                 reduced,
                 ..default()
@@ -167,12 +211,13 @@ impl Plugin for ToolPresentation {
 /// One local view for this frame, in the same render-origin space as the
 /// camera. A missing submission (e.g. a disconnect) cancels stale effects.
 #[derive(Resource, Default)]
-pub struct ToolView(Option<Sample>, Option<(Vec3, Vec3)>, Option<bool>);
+pub struct ToolView(Option<Sample>, Option<(Vec3, Vec3)>, Option<bool>,bool);
 
 impl ToolView {
     pub fn submit(&mut self, sample: Sample) {
         self.1 = None;
         self.2 = None;
+        self.3 = false;
         if !IDS.contains(&sample.id) {
             error!("E263 unknown tool ID {:?}", sample.id);
             self.0 = None;
@@ -185,6 +230,10 @@ impl ToolView {
     pub fn set_trigger(&mut self, trigger: bool) {
         self.2 = Some(trigger);
     }
+
+    /// Only the actual native object-contact adapter sets this after the
+    /// ordinary submission. Ground/free/standalone callers are unchanged.
+    pub(super) fn set_native_object_receiver(&mut self){self.3=true;}
 
     /// Optional first visible plane from this sample's existing contact query.
     /// The caller still owns all heat, receipt and sound decisions.
@@ -216,9 +265,11 @@ pub struct Sample {
     pub clearance: f32,
 }
 
-fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>, time: Res<Time>) {
-    if let Some(sample) = view.0.take() {
-        frame.step_with_action(sample, time.delta_secs(), view.1.take(), view.2.take());
+fn animate(mut view: ResMut<ToolView>, mut frame: ResMut<Frame>,time:Res<Time>,mut gate:ResMut<ObjectPaintGate>){
+    gate.0=[false;2]; // no stale approval across a frame or release
+    if let Some(sample)=view.0.take(){
+        let object=std::mem::take(&mut view.3);
+        frame.step_with_object_action(sample,time.delta_secs(),view.1.take(),view.2.take(),object);
     } else if !frame.id.is_empty() {
         *frame = Frame {
             reduced: frame.reduced,
@@ -238,6 +289,19 @@ impl Frame {
     #[cfg(test)]
     fn step_with_surface(&mut self, s: Sample, dt: f32, surface: Option<(Vec3, Vec3)>) {
         self.step_with_action(s, dt, surface, None)
+    }
+
+    fn step_with_object_action(&mut self,s:Sample,dt:f32,surface:Option<(Vec3,Vec3)>,trigger:Option<bool>,object:bool){
+        // Idle may retain the prior object's original visual fade, but only
+        // the next actual late scope can make it visible. On receiver-kind
+        // changes, never lend a previous object's endpoint/flash to ground.
+        let prior=self.object_receiver;
+        let object=if s.aim==Aim::Idle{prior&&self.id==s.id&&s.equipped}else{object&&surface.is_some()};
+        if prior!=object&&s.aim!=Aim::Idle{
+            self.end=None;self.surface=None;self.splash=None;self.active=false;self.opacity=0.;self.hot=false;self.flash=0.;
+        }
+        self.step_with_action(s,dt,surface,trigger);
+        self.object_receiver=object&&self.equipped&&self.end.is_some()&&self.surface.is_some();
     }
 
     fn step_with_action(
@@ -521,6 +585,7 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(Time::<()>::default())
             .init_resource::<ToolView>()
+            .init_resource::<ObjectPaintGate>()
             .insert_resource(Frame {
                 reduced: true,
                 ..default()

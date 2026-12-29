@@ -6,11 +6,15 @@ use super::*;
 use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use preview_world_support::{NormalHomebasePlan,NormalBaseVehicleSurface,HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_BYTES,
-    NORMAL_HOMEBASE_MODEL_FNV64,BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES};
+    NORMAL_HOMEBASE_MODEL_FNV64,BASE_SURFACE_PRIMITIVES,BASE_SURFACE_VERTICES,BASE_SURFACE_TRIANGLES,
+    BASE_STATIC_SURFACE_TRIANGLES,BASE_DOOR_SURFACE_TRIANGLES,NativeDoorGroup,NativeDoorKey};
 use replica::WorldIdentity;
 use global_extended_owner::ExtendedSessionOwner;
 use global_vegetation_icicles::owner_tree_bank::VerifiedOwnerTreeBank;
 use std::{io::Read as _,sync::Arc,time::SystemTime};
+#[path="forest_session_station_cloth.rs"]
+pub(super) mod station_cloth;
+use station_cloth::StationCloth;
 const MAX_VERTICES:usize=500_000;
 const MAX_DESCENDANTS:usize=4096;
 // The pinned source has 306 GLB primitives. Permit a small importer margin,
@@ -81,11 +85,14 @@ pub(super) struct SelectedNormalHomebase{world:WorldIdentity,prepared:PreparedNo
 #[derive(Component)]
 struct NormalHomebaseRoot;
 #[derive(Resource)]
-struct NativeNormalHomebase{
+pub(super) struct NativeNormalHomebase{
     world:WorldIdentity,plan:NormalHomebasePlan,homebase_selection:Vec<u8>,tree_profile:u64,scene:Handle<WorldAsset>,root:Option<Entity>,
     file:PathBuf,stamp:BaseFileStamp,source_meshes:Vec<BaseOriginalPrimitive>,
     station_vehicle:bool,vehicle_surface:Option<Arc<NormalBaseVehicleSurface>>,
     revealed:bool,ready:bool,visible_confirmed:bool,live_meshes:Vec<LiveBasePrimitive>,
+    cloth:Option<StationCloth>,cloth_attempted:bool,
+    // Exact current original door primitive poses, not another closed-state map.
+    door_poses:BTreeMap<Entity,Affine3A>,
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) enum NormalHomebaseStatus{NotSelected,Loading,Ready}
@@ -175,7 +182,9 @@ fn source_shape(scene:&WorldAsset,server:&AssetServer,meshes:&Assets<Mesh>,mater
     let mut low=Vec3::splat(f32::INFINITY);let mut high=Vec3::splat(f32::NEG_INFINITY);let mut vertices=0usize;let mut pot_meshes=0usize;
     let mut source=Vec::new();let mut actual_pot=None;
     let mut rows=[(0u64,0usize,0usize);BASE_STRUCTURE.len()];let mut role_primitives=0usize;let mut role_vertices=0usize;
-    let mut triangles=if station_vehicle{Vec::with_capacity(BASE_SURFACE_TRIANGLES)}else{Vec::new()};
+    let mut triangles=if station_vehicle{Vec::with_capacity(BASE_STATIC_SURFACE_TRIANGLES)}else{Vec::new()};
+    let mut door_triangles:[Vec<[Vec3;3]>;3]=std::array::from_fn(|_|if station_vehicle{Vec::with_capacity(BASE_DOOR_SURFACE_TRIANGLES)}else{Vec::new()});
+    let mut total_triangles=0usize;
     for (entity,mesh) in q.iter(w){
         if source.len()>=MAX_PRIMITIVES{return Err("actual original Homebase primitive bound exceeded".into());}
         let m=local_pose(w,entity).filter(|m|m.is_finite()).ok_or("invalid original Homebase mesh ancestry")?;
@@ -203,12 +212,16 @@ fn source_shape(scene:&WorldAsset,server:&AssetServer,meshes:&Assets<Mesh>,mater
             row.2=row.2.checked_add(indices.len()).ok_or("actual Base structural index overflow")?;
             role_primitives+=1;role_vertices+=p.len();
             if row.1>expected_vertices||row.2>expected_indices||indices.len()==0||indices.len()%3!=0
-                ||triangles.len()+indices.len()/3>BASE_SURFACE_TRIANGLES||role_vertices>BASE_SURFACE_VERTICES||role_primitives>BASE_SURFACE_PRIMITIVES{
+                ||total_triangles+indices.len()/3>BASE_SURFACE_TRIANGLES||role_vertices>BASE_SURFACE_VERTICES||role_primitives>BASE_SURFACE_PRIMITIVES{
                 return Err("actual original Base structural source inventory exceeded".into());}
+            let target=match mesh_index{5=>&mut door_triangles[0],6=>&mut door_triangles[1],156=>&mut door_triangles[2],_=>&mut triangles};
+            let limit=if matches!(mesh_index,5|6|156){BASE_DOOR_SURFACE_TRIANGLES}else{BASE_STATIC_SURFACE_TRIANGLES};
+            if target.len()+indices.len()/3>limit{return Err("actual original Base door/static partition inventory exceeded".into());}
+            total_triangles+=indices.len()/3;
             let mut it=indices.iter();while let Some(a)=it.next(){
                 let b=it.next().ok_or("partial actual Base structural triangle")?;let c=it.next().ok_or("partial actual Base structural triangle")?;
                 if [a,b,c].iter().any(|&i|i>=p.len()){return Err("actual Base structural vertex index out of bounds".into());}
-                triangles.push([a,b,c].map(|i|m.transform_point3(Vec3::from_array(p[i]))));
+                target.push([a,b,c].map(|i|m.transform_point3(Vec3::from_array(p[i]))));
             }
         }}
         for &v in p{let p=m.transform_point3(Vec3::from_array(v));if !p.is_finite(){return Err("invalid original Homebase vertex".into());}low=low.min(p);high=high.max(p);}
@@ -224,8 +237,8 @@ fn source_shape(scene:&WorldAsset,server:&AssetServer,meshes:&Assets<Mesh>,mater
     let vehicle=if station_vehicle{
         if rows.iter().zip(BASE_STRUCTURE).any(|(actual,(_,count,vertices,indices))|*actual!=((1u64<<count)-1,vertices,indices)){
             return Err("actual original Base structural primitive inventory incomplete".into());}
-        Some(Arc::new(NormalBaseVehicleSurface::from_verified_original(HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_FNV64,
-            role_primitives,role_vertices,triangles,pot_min,pot_max)?))
+        Some(Arc::new(NormalBaseVehicleSurface::from_verified_original_partitioned(HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_FNV64,
+            role_primitives,role_vertices,triangles,door_triangles,pot_min,pot_max)?))
     }else{None};
     Ok((source,vehicle))
 }
@@ -260,7 +273,7 @@ pub(super) fn install_selected(world:&mut World,selected:SelectedNormalHomebase)
     }
     world.insert_resource(NativeNormalHomebase{world:selected.world,plan:selected.prepared.plan,homebase_selection,tree_profile,
         scene:selected.prepared.scene,root:None,file:selected.prepared.file,stamp:selected.prepared.stamp,source_meshes:Vec::new(),
-        station_vehicle,vehicle_surface:None,revealed:false,ready:false,visible_confirmed:false,live_meshes:Vec::new()});Ok(())
+        station_vehicle,vehicle_surface:None,revealed:false,ready:false,visible_confirmed:false,live_meshes:Vec::new(),cloth:None,cloth_attempted:false,door_poses:BTreeMap::new()});Ok(())
 }
 /// Actual materialized source instance must match the pinned original
 /// primitives one-to-one (shared handles and exact neutral structure).
@@ -350,7 +363,16 @@ fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,fr
             ||!world.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|m.0.id()==original.material)||materials.get(original.material).is_none(){
             return Err("actual normal Homebase original live mesh/material handle changed".into());}
         let local=relative_pose(world,e,root,!original.collider).ok_or("normal Homebase original mesh hierarchy changed")?;
-        if !propagated_affine_matches(local,original.pose){return Err("normal Homebase original neutral structural pose changed".into());}
+        // The entire original neutral seal remains immutable. Only the exact
+        // locally owned and already admitted cloth may supply its independently
+        // computed dynamic pose; every structural/COL/other node is identical.
+        let cloth_pose=if original.collider{None}else{
+            s.cloth.as_ref().map(|cloth|cloth.expected_pose(world,root,e,original.pose)).transpose()?.flatten()
+        };
+        let door_pose=state_door_pose(s,e,original);
+        if cloth_pose.is_some()&&door_pose.is_some()||!propagated_affine_matches(local,door_pose.or(cloth_pose).unwrap_or(original.pose)){
+            return Err("normal Homebase original neutral/owned cloth/door structural pose changed".into());
+        }
         if original.collider{
             if world.get::<Visibility>(e)!=Some(&Visibility::Hidden)||world.get::<SceneContactTag>(e)!=Some(&SceneContactTag::Ignore){
                 return Err("normal Homebase transparent original pot helper became a visible/ray collider".into());}
@@ -364,9 +386,32 @@ fn base_presentation_current(world:&World,s:&NativeNormalHomebase,root:Entity,fr
                 if s.visible_confirmed{return Err("normal Homebase visible mesh disappeared".into());}pending=true;
             }
         }
-        pending|=!check_global(e,root_pose*local)?;
+        pending|=!check_global(e,root_pose*door_pose.or(cloth_pose).unwrap_or(local))?;
     }
     Ok(!pending)
+}
+fn state_door_pose(s:&NativeNormalHomebase,e:Entity,original:&BaseOriginalPrimitive)->Option<Affine3A>{
+    (!original.collider).then(||s.door_poses.get(&e).copied()).flatten()
+}
+/// Actual ready root and immutable original structural seal, not a second
+/// door state. The support transaction supplies the exact current group.
+pub(super) fn prepare_door_art(world:&World,play:&NativeSessionPlay,group:NativeDoorGroup,frame:LocalFrame)->Option<native_doors::DoorArt>{
+    let state=world.get_resource::<NativeNormalHomebase>()?;
+    let root=state.root?;
+    if !state.ready||!state.revealed||!state.visible_confirmed||!binding_current(world,state,&play.bridge)
+        ||state.world.epoch!=group.world.epoch||state.world.profile!=group.world.profile
+        ||!base_presentation_current(world,state,root,frame).ok()?{return None;}
+    let plan=native_doors::prepare_art(world,root,root,HOMEBASE_MODEL_PATH,group,frame,true,!group.closed)?;
+    if !plan.mesh_poses.keys().all(|e|state.live_meshes.iter().any(|m|m.entity==*e&&!m.original.collider)){return None;}
+    Some(plan)
+}
+pub(super) fn publish_door_art(world:&mut World,group:NativeDoorGroup,plan:native_doors::DoorArt){
+    world.resource_scope(|world,mut state:Mut<NativeNormalHomebase>|{
+        debug_assert_eq!(state.root,Some(plan.root));
+        let applied=plan.publish(world);
+        if group.closed{for e in applied.keys(){state.door_poses.remove(e);}}
+        else{state.door_poses.extend(applied);}
+    });
 }
 fn binding_current_with_owner(world:&World,s:&NativeNormalHomebase,bridge:&GlobalSessionBridge,owner:&ExtendedSessionOwner)->bool{
     bridge.role()==SessionRole::Solo&&bridge.extended_world_identity()==Some(s.world)&&bridge.fault().is_none()
@@ -429,17 +474,155 @@ pub(super) fn sync(world:&mut World,view:&mut WorldView,frame:LocalFrame)->Resul
             view.support.install_normal_homebase(&view.terrain,&view.layout,&state.plan)?;
             if state.station_vehicle{let actual=state.vehicle_surface.as_ref().ok_or("actual selected Base structural vehicle surface unavailable")?;
                 view.support.install_normal_base_vehicle_surface(&state.plan,actual)?;}
-            state.ready=true;state.visible_confirmed=true;Ok(NormalHomebaseStatus::Ready)
+            // If a currently selected closed door's root has actually been
+            // rebuilt, reapply exactly the immutable source group before
+            // returning the installed support as usable again.
+            for key in [NativeDoorKey::BaseFront,NativeDoorKey::BaseBedroom]{
+                if let Some(group)=view.support.native_door_group(key).filter(|g|g.closed){
+                    // The current structural seal already proved every live
+                    // applied mesh. Only rebind a newly materialized group.
+                    let expected=if key==NativeDoorKey::BaseFront{8}else{4};
+                    let count=state.live_meshes.iter().filter(|m|state.door_poses.contains_key(&m.entity)
+                        &&original_mesh_label(world.resource::<AssetServer>(),m.original.mesh).is_ok_and(|(mesh,_)|
+                            if key==NativeDoorKey::BaseFront{matches!(mesh,5|6)}else{mesh==156})).count();
+                    if count==expected{continue;}
+                    if count!=0{return Err("partial actual original Base door lease".into());}
+                    let plan=native_doors::prepare_art(world,root,root,HOMEBASE_MODEL_PATH,group,frame,false,true)
+                        .ok_or("actual closed original Base door could not be rebound")?;
+                    if plan.mesh_poses.len()!=expected{return Err("actual original Base rebound door primitive count differs".into());}
+                    state.door_poses.extend(plan.publish(world));
+                }
+            }
+            state.ready=true;state.visible_confirmed=true;
+            // Bind once, only after the actual originally verified visible
+            // model and its exact original physical support are admitted.
+            if !state.cloth_attempted{
+                state.cloth_attempted=true;
+                let cloth=StationCloth::bind(world,root,HOMEBASE_MODEL_PATH,pose.transform(frame).compute_affine(),
+                    |entity,mesh,material,neutral|state.live_meshes.iter().any(|m|m.entity==entity&&!m.original.collider
+                        &&m.original.mesh==mesh&&m.original.material==material&&propagated_affine_matches(m.original.pose,neutral)));
+                if cloth.is_none(){eprintln!("E255_CLOTH original Homebase fabric unavailable; keeping neutral original");}
+                state.cloth=cloth;
+            }
+            Ok(NormalHomebaseStatus::Ready)
         })();
         if !matches!(&result,Ok(NormalHomebaseStatus::Ready)){
             let cleared=view.support.clear_normal_homebase(&state.plan);state.ready=false;
-            if result.is_err()||cleared.is_err(){if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
-                world.entity_mut(root).insert(Visibility::Hidden);
-            }state.revealed=false;state.live_meshes.clear();}
+            if result.is_err()||cleared.is_err(){
+                if let Some(root)=state.root.filter(|r|world.get_entity(*r).is_ok()){
+                    if (state.cloth.is_some()||!state.door_poses.is_empty())&&world.get::<NormalHomebaseRoot>(root).is_some()
+                        &&world.get::<WorldAssetRoot>(root).is_some_and(|a|a.0==state.scene){
+                        // Never re-seal an old dynamic cloth as a new neutral
+                        // original. Retire only our own original scene; any
+                        // fresh staging must pass the complete neutral source
+                        // proof again, with no concurrent duplicate root.
+                        let _=world.despawn(root);state.root=None;state.cloth=None;
+                        state.cloth_attempted=false;state.visible_confirmed=false;state.door_poses.clear();
+                    }else{world.entity_mut(root).insert(Visibility::Hidden);}
+                }
+                state.revealed=false;state.live_meshes.clear();
+            }
             cleared?;
         }
         result
     })
+}
+/// Drive the one actual admitted Homebase original's fabric from the current
+/// native presentation owner. No current wind/phase means neutral rest; no
+/// current selected scene/propagation means no mutation and no new permit.
+/// A later native visual hook must invoke this after the true scene/transform
+/// phase; the original live readiness observes the same stored pose.
+pub(super) fn drive_cloth(world:&mut World,input:Option<(u64,&global_living_nature::LivingNatureInput<'_>)>)->Result<bool,String>{
+    if !world.contains_resource::<NativeNormalHomebase>(){return Ok(false);}
+    world.resource_scope(|world,mut state:Mut<NativeNormalHomebase>|{
+        if !state.ready||!state.visible_confirmed||!state.revealed||state.cloth.is_none(){return Ok(false);}
+        let Some(root)=state.root else{return Ok(false);};
+        let Some(play)=world.get_resource::<NativeSessionPlay>()else{return Ok(false);};
+        let Some(frame)=world.get_resource::<Pilot>().map(|p|p.frame)else{return Ok(false);};
+        if !binding_current(world,&state,&play.bridge)||!base_root_current(world,&state,root){return Ok(false);}
+        let accepted=input.filter(|(seed,i)|*seed==play.bridge.profile().identity().seed
+            &&i.frame==frame&&!play.fatal_visual&&!play.shop&&!play.bridge.station_solo_pending()
+            &&play.history_ready&&play.snow_ready&&play.object_scene_frame==Some(frame)&&play.object_stamp.is_some()
+            &&play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())==play.object_stamp
+            &&play.bridge.confirmed_world_time().is_some_and(|t|
+                (t.phase_tick as f64/f64::from(global_world_time::WORLD_TICK_HZ)-i.visual_time_s).abs()<=1e-8));
+        let root_pose=actual_pose(&state.plan).transform(frame).compute_affine();
+        state.cloth.as_mut().expect("checked owned actual base cloth").drive(world,root,root_pose,accepted)
+    })
+}
+/// Read-only bounded optical evidence. The geometry/paid owners remain
+/// authoritative and publish neither an extra collider nor a weather state.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(super) struct OriginalRoofSource{pub root:Entity,pub scene:AssetId<WorldAsset>,pub world:WorldIdentity}
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct OriginalRoofPrimitive{pub entity:Entity,pub mesh:AssetId<Mesh>,pub material:AssetId<StandardMaterial>,pub pose:Affine3A}
+pub(super) fn roof_asset_path<A:bevy::asset::Asset>(server:&AssetServer,id:AssetId<A>,path:&str,label:impl FnOnce(&str)->bool)->bool{
+    server.get_path(id).is_some_and(|p|p.source().as_str().is_none()&&p.path()==Path::new(path)&&p.label().is_some_and(label))
+}
+/// Exact visible original roof group and pinned neutral primitive. The
+/// selected materials are structural opaque art, never a hidden COL, glass,
+/// moving cloth, lamp, icicle or alpha-decorated weather receiver.
+pub(super) fn roof_primitive(world:&World,source:OriginalRoofSource,path:&str,e:Entity,mesh:AssetId<Mesh>,
+    material:AssetId<StandardMaterial>,pose:Affine3A,art:&str,parent:&str,mesh_index:usize,primitives:&[usize])->Option<OriginalRoofPrimitive>{
+    let art_entity=world.get::<ChildOf>(e)?.parent();let art_parent=world.get::<ChildOf>(art_entity)?.parent();
+    if world.get::<Name>(art_entity)?.as_str()!=art||world.get::<Name>(art_parent)?.as_str()!=parent
+        ||world.get::<Mesh3d>(e)?.0.id()!=mesh||world.get::<MeshMaterial3d<StandardMaterial>>(e)?.0.id()!=material
+        ||world.get::<SceneContactTag>(e)!=Some(&SceneContactTag::SolidBlocker)
+        ||world.get::<InheritedVisibility>(e)!=Some(&InheritedVisibility::VISIBLE){return None;}
+    let current=relative_pose(world,e,source.root,true)?;
+    if !propagated_affine_matches(current,pose)||!propagated_affine_matches(world.get::<GlobalTransform>(e)?.affine(),
+        world.get::<GlobalTransform>(source.root)?.affine()*pose){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    if !roof_asset_path(server,mesh,path,|label|primitives.iter().any(|i|label==format!("Mesh{mesh_index}/Primitive{i}")))
+        ||!roof_asset_path(server,material,path,|label|label.starts_with("Material")&&label.ends_with("/std")){
+        return None;
+    }
+    let actual=world.get_resource::<Assets<StandardMaterial>>()?.get(material)?;
+    if !matches!(actual.alpha_mode,AlphaMode::Opaque)||actual.specular_transmission!=0.
+        ||world.get_resource::<Assets<Mesh>>()?.get(mesh)?.primitive_topology()!=PrimitiveTopology::TriangleList{return None;}
+    Some(OriginalRoofPrimitive{entity:e,mesh,material,pose})
+}
+/// Revalidate the actual selected source owner at consumption as well as
+/// at the previous PostUpdate triangle proof. No replay across teardown or
+/// loss of the current original/world/HD selection.
+pub(super) fn weather_roof_owner_current(state:&NativeNormalHomebase,source:OriginalRoofSource,candidate:preview_world_support::OriginalShelterCandidate,
+    bridge:&GlobalSessionBridge,owner:Option<&ExtendedSessionOwner>,bank:Option<&VerifiedOwnerTreeBank>)->bool{
+    use preview_world_support::OriginalShelterKind;
+    if candidate.kind!=OriginalShelterKind::NormalBase||candidate.source_path!=HOMEBASE_MODEL_PATH
+        ||candidate.source_fnv64!=NORMAL_HOMEBASE_MODEL_FNV64||candidate.frame!=state.plan.base().frame
+        ||source.world!=state.world||bridge.scene_world_identity()!=Some(state.world)||bridge.role()!=SessionRole::Solo
+        ||bridge.fault().is_some()||state.root!=Some(source.root)||state.scene.id()!=source.scene
+        ||!state.ready||!state.visible_confirmed||!state.revealed||bank.and_then(VerifiedOwnerTreeBank::profile_tag)!=Some(state.tree_profile){return false;}
+    if bridge.hd_sandbox_world().is_some(){
+        owner.is_none()&&!state.station_vehicle&&bridge.hd_sandbox_world()==Some(state.world)
+            &&bridge.economy().is_some_and(|e|e.sandbox())&&bridge.hd_sandbox_homebase_selection()==Some(state.homebase_selection.as_slice())
+            &&bridge.hd_sandbox_tree_profile_tag()==Some(state.tree_profile)
+    }else{
+        bridge.extended_world_identity()==Some(state.world)&&owner.is_some_and(|o|o.world_identity()==state.world&&o.fault().is_none()
+            &&o.normal_homebase_selection()==Some(state.homebase_selection.as_slice())&&o.normal_tree_profile_tag()==Some(state.tree_profile)
+            &&o.station_selection().is_some()==state.station_vehicle)
+    }
+}
+pub(super) fn weather_roof_source(world:&World,candidate:preview_world_support::OriginalShelterCandidate,frame:LocalFrame)->Option<OriginalRoofSource>{
+    use preview_world_support::OriginalShelterKind;
+    let state=world.get_resource::<NativeNormalHomebase>()?;let play=world.get_resource::<NativeSessionPlay>()?;
+    let root=state.root?;let actual_pose=actual_pose(&state.plan).transform(frame).compute_affine();
+    if candidate.kind!=OriginalShelterKind::NormalBase||candidate.source_path!=HOMEBASE_MODEL_PATH
+        ||candidate.source_fnv64!=NORMAL_HOMEBASE_MODEL_FNV64||candidate.frame!=state.plan.base().frame
+        ||!state.ready||!state.visible_confirmed||!state.revealed||!binding_current(world,state,&play.bridge)
+        ||!base_root_current(world,state,root)||world.get::<InheritedVisibility>(root)!=Some(&InheritedVisibility::VISIBLE)
+        ||!propagated_affine_matches(world.get::<GlobalTransform>(root)?.affine(),actual_pose)
+        ||file_stamp(&state.file).ok()!=Some(state.stamp){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    if !server.is_loaded_with_dependencies(state.scene.id())||!roof_asset_path(server,state.scene.id(),candidate.source_path,|l|l=="Scene0")
+        ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**world.get::<WorldInstance>(root)?){return None;}
+    Some(OriginalRoofSource{root,scene:state.scene.id(),world:state.world})
+}
+pub(super) fn weather_roof_primitives(world:&World,source:OriginalRoofSource,only:Option<Entity>)->Vec<OriginalRoofPrimitive>{
+    let Some(state)=world.get_resource::<NativeNormalHomebase>().filter(|s|s.root==Some(source.root)&&s.scene.id()==source.scene&&s.world==source.world)else{return Vec::new();};
+    state.live_meshes.iter().filter(|p|!p.original.collider&&only.is_none_or(|e|e==p.entity)).filter_map(|p|
+        roof_primitive(world,source,HOMEBASE_MODEL_PATH,p.entity,p.original.mesh,p.original.material,p.original.pose,
+            "Art / Dach","Dach",7,&[0,1,2,3,4])).collect()
 }
 /// Read-only actual original base availability. A future paid wing quote
 /// still requires actual imported/post/sweep/occupancy proof at this site.
@@ -477,9 +660,10 @@ pub(super) fn selected_station_reservation<'a>(world:&'a World,bridge:&GlobalSes
         .then_some(&state.plan)
 }
 pub(super) fn clear(world:&mut World,view:&mut WorldView)->Result<(),String>{
+    let reset=world.get_resource::<Pilot>().map(|p|p.frame).map_or(Ok(()),|frame|native_doors::sync_owner(world,view,None,frame));
     if let Some(state)=world.remove_resource::<NativeNormalHomebase>(){
         let cleared=view.support.clear_normal_homebase(&state.plan);
         if let Some(root)=state.root{let _=world.despawn(root);}
         cleared?;
-    }Ok(())
+    }reset
 }

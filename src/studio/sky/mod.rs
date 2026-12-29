@@ -255,7 +255,8 @@ pub(crate) struct SkyBackgroundReady;
 /// No captured pixels/second camera; high-frequency clouds are not inferred.
 #[derive(Clone,Copy)]
 pub(crate) struct PaintedLightRead {pub input:SkyInput,pub art:PaintedSky}
-pub(crate) fn current_painted_light(world:&mut World)->Option<PaintedLightRead>{
+pub(crate) struct PaintedCloudRead {pub sky:PaintedLightRead,pub relief:Handle<Image>,pub motion:Vec2}
+fn current_painted(world:&mut World)->Option<PaintedCloudRead>{
     let (input,layer,art)={let s=world.get_resource::<SkyPresentation>()?;
         if !s.enabled{return None;}(s.input,s.layer,*world.get_resource::<PaintedSky>()?)};
     if art.orbit!=0.||input.intensity<=0.||input.frame().is_err()||art.validate().is_err(){return None;}
@@ -273,7 +274,14 @@ pub(crate) fn current_painted_light(world:&mut World)->Option<PaintedLightRead>{
     if !server.is_loaded_with_dependencies(relief.id())||!server.get_path(relief.id())
         .is_some_and(|p|p.source().as_str().is_none()&&p.path()==std::path::Path::new(CLOUD_RELIEF))
         ||world.get_resource::<Assets<Image>>()?.get(relief).is_none(){return None;}
-    Some(PaintedLightRead{input,art})
+    Some(PaintedCloudRead{sky:PaintedLightRead{input,art},relief:relief.clone(),motion:material.published_motion()})
+}
+pub(crate) fn current_painted_light(world:&mut World)->Option<PaintedLightRead>{Some(current_painted(world)?.sky)}
+/// Current actual original relief handle and actual displayed motion --
+/// use the same validated painted sky witness, not a local replacement image.
+pub(crate) fn current_painted_cloud(world:&mut World)->Option<PaintedCloudRead>{
+    let read=current_painted(world)?;
+    (read.motion.is_finite()&&(read.motion.length_squared()-1.).abs()<1e-4).then_some(read)
 }
 pub struct StudioSkyPlugin;
 impl Plugin for StudioSkyPlugin {

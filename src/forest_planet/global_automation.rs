@@ -9,10 +9,10 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::{BTreeMap, BTreeSet, VecDeque}, sync::Arc};
 
-const MAX_ROBOTS: usize = 64;
+pub(crate) const MAX_ROBOTS: usize = 64;
 pub(crate) const MAX_ROUTE_CELLS: usize = 2048;
 const SCANS_PER_TICK: usize = 16;
-const MAX_TICK_S: f64 = 1.0; // bounded frame work, not a balance rate
+pub(crate) const MAX_TICK_S: f64 = 1.0; // bounded frame work, not a balance rate
 const DISTANCE_EPS_M: f64 = 1e-7;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize, Deserialize)]
@@ -457,6 +457,11 @@ impl GlobalAutomation {
 
     pub(crate) fn next_robot_id(&self) -> RobotId { RobotId(self.next_robot) }
     pub(crate) fn last_tick(&self) -> Option<u64> { self.last_tick }
+    pub(crate) fn confirmed_job_frontier(&self)->u32{self.next_job}
+    pub(crate) fn confirmed_read_settled(&self)->bool{
+        !self.faulted&&self.pending.is_empty()&&self.paid.len()==self.robots.len()
+            &&self.robots.keys().all(|id|self.paid.contains_key(id))
+    }
     pub(crate) fn paid_rows(&self) -> impl Iterator<Item = (&Robot, PaidOrder)> {
         self.robots.values().map(|r| (r,self.paid[&r.id]))
     }

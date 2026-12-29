@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
 
 from forest_weather_assets import WEATHER_PROFILE, WEATHER_ASSETS, check_weather_manifest
-from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, FIELDBOOK_MENU_AUDIO, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES, FIELDBOOK_INDUSTRY_ASSETS, check_fieldbook_manifest
+from forest_fieldbook_assets import FIELDBOOK_ROOT, FIELDBOOK_PROFILE, FIELDBOOK_ASSETS, FIELDBOOK_MARKER, FIELDBOOK_MARKER_BYTES, FIELDBOOK_MENU_AUDIO, FIELDBOOK_INDUSTRY_MODELS, FIELDBOOK_INDUSTRY_TEXTURES, FIELDBOOK_INDUSTRY_ASSETS, FIELDBOOK_JETPACK_MODELS, FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_DRY_WEAR_ASSETS, FIELDBOOK_ENGINE_CABIN_AUDIO, FIELDBOOK_ENGINE_CABIN_PINS, verify_dry_wear_sources, check_fieldbook_manifest
 from forest_owner_tree_bank import (
     OWNER_TREE_COMMIT, OWNER_TREE_STEMS, OWNER_TREE_SOURCE_LABEL,
     OWNER_TREE_RUNTIME, OWNER_TREE_MATERIAL_RUNTIME, ORIGINAL_TREE_SOURCES,
@@ -89,6 +89,9 @@ EXTRA_ROOTS = (
     FIELDBOOK_ROOT,
     *sorted(FIELDBOOK_MENU_AUDIO),
     *sorted(FIELDBOOK_INDUSTRY_ASSETS),
+    *sorted(FIELDBOOK_JETPACK_ASSETS),
+    *sorted(FIELDBOOK_DRY_WEAR_ASSETS),
+    *sorted(FIELDBOOK_ENGINE_CABIN_AUDIO),
     *sorted(WEATHER_ASSETS),
     "assets/forest_preview/",
 )
@@ -419,8 +422,16 @@ def stage(repo, commit, out, verify_only=False, *, owner_trees=False, fieldbook=
         raise ValueError("--owner-trees must use a fresh, empty output directory")
     if not owner_trees and (out / OWNER_TREE_MATERIAL_RUNTIME).exists():
         raise ValueError("Candidate texture aliases are not allowed in the default nature package")
+    if fieldbook:
+        # Before staging: exact compiled-mask source + original shader.
+        # The mask has no staging root or runtime manifest row.
+        verify_dry_wear_sources(repo, commit, run_git)
     inventory = blob_inventory(repo, commit)
-    required = EXTRA_FILES | (FIELDBOOK_ASSETS if fieldbook else set()) | (WEATHER_ASSETS if weather else set())
+    if fieldbook:
+        for path, oid in FIELDBOOK_ENGINE_CABIN_PINS.items():
+            if inventory.get(path) != oid:
+                raise ValueError(f"Original Firing Order cabin source differs from approved Git pin: {path}")
+    required = EXTRA_FILES | ((FIELDBOOK_ASSETS | FIELDBOOK_JETPACK_MODELS) if fieldbook else set()) | (WEATHER_ASSETS if weather else set())
     missing = required - inventory.keys()
     if missing:
         raise ValueError(f"Missing required ancillary assets: {sorted(missing)}")

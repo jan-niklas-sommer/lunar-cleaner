@@ -30,6 +30,61 @@ FIELDBOOK_INDUSTRY_TEXTURES = frozenset(
 ) | {"assets/materials/trims/tech/emissive.png"}
 FIELDBOOK_INDUSTRY_AUDIO = frozenset({"assets/audio/world/robot_small.wav", "assets/audio/world/robot_large.wav"})
 FIELDBOOK_INDUSTRY_ASSETS = FIELDBOOK_INDUSTRY_MODELS | FIELDBOOK_INDUSTRY_TEXTURES | FIELDBOOK_INDUSTRY_AUDIO
+# The approved Cozy pack LODs are already ordinary original Claude payloads;
+# require those exact three in Fieldbook without making them exclusive to it or
+# copying the older decorative E84 GLB as a runtime fallback. The original
+# E84 catalog render/PCM assets are genuinely optional outside Fieldbook.
+FIELDBOOK_JETPACK_MODELS = frozenset(
+    f"art/claude-cozy/infrastructure/equipment/jetpack_lod{lod}.glb" for lod in range(3)
+)
+FIELDBOOK_JETPACK_CATALOG = frozenset({"assets/ui/catalog/jetpack.png"})
+FIELDBOOK_JETPACK_AUDIO = frozenset(
+    f"assets/audio/world/jetpack_{cue}.wav" for cue in ("ignite", "thrust", "cool")
+)
+FIELDBOOK_JETPACK_ASSETS = FIELDBOOK_JETPACK_CATALOG | FIELDBOOK_JETPACK_AUDIO
+# Current approved Firing Order cabin counterparts, not regenerated audio or
+# broad engine directory selection. The outside/UFO bank remains separate.
+FIELDBOOK_ENGINE_CABIN_PINS = {
+    "assets/audio/engines/air/cessna_idle_cabin.wav": "28e2e4e81ce43e084a8719e2cc6461585e42d130",
+    "assets/audio/engines/air/cessna_load_cabin.wav": "59453357a0e41c8e0bfbaff05a8b100a95654dcb",
+    "assets/audio/engines/air/hovercraft_idle_cabin.wav": "53476e85bf198f76063df668129766a1920bb6f9",
+    "assets/audio/engines/air/hovercraft_load_cabin.wav": "743119d0e5f6f3e594e48a8fefb6c7a71c3bf4bf",
+    "assets/audio/engines/road/g_klasse_idle_cabin.wav": "73363bbe87f08f630a42fdf76779dcab80f95088",
+    "assets/audio/engines/road/g_klasse_load_cabin.wav": "ddc2b20374fe3189b574c628979924597130f55f",
+    "assets/audio/engines/road/unimog_idle_cabin.wav": "500ced8e9071a798e239b8cebdbe13bab5cae355",
+    "assets/audio/engines/road/unimog_load_cabin.wav": "4ee0d429573f44827b7ff29e327684c746748216",
+}
+FIELDBOOK_ENGINE_CABIN_AUDIO = frozenset(FIELDBOOK_ENGINE_CABIN_PINS)
+FIELDBOOK_ENGINE_CABIN_BYTES = 259244
+# E259 uses the unchanged original E154 shader and its original packed mask.
+# Only the shader is a runtime payload. The same mask is compiled into the
+# native adapter with include_bytes!, never duplicated in runtime-assets.
+FIELDBOOK_DRY_WEAR_SHADER = "assets/shaders/e154_wear_surface.wesl"
+FIELDBOOK_DRY_WEAR_MASK_SOURCE = "assets/materials/trims/wear/wear-mask-mips.rgba8"
+FIELDBOOK_DRY_WEAR_ASSETS = frozenset({FIELDBOOK_DRY_WEAR_SHADER})
+FIELDBOOK_DRY_WEAR_SOURCE_PINS = (
+    (FIELDBOOK_DRY_WEAR_SHADER, "6f1c3411e0ff6ccedb506dbfa8f23e65c6e9ff63", 7394),
+    (FIELDBOOK_DRY_WEAR_MASK_SOURCE, "fc51e5937c13ec977613196b08e2bac025b4480b", 1398100),
+)
+
+
+def verify_dry_wear_sources(repo, commit, git_read):
+    """Verify exact original Git source pins, not an executable or GPU upload."""
+    rows = []
+    for path, oid, length in FIELDBOOK_DRY_WEAR_SOURCE_PINS:
+        raw = git_read(repo, "ls-tree", "-l", "-z", commit, "--", path)
+        records = raw.split(b"\0")
+        if len(records) != 2 or records[1] or b"\t" not in records[0]:
+            raise ValueError(f"Missing exact original E154 source: {path}")
+        metadata, name = records[0].split(b"\t", 1)
+        if (metadata.split() != [b"100644", b"blob", oid.encode("ascii"), str(length).encode("ascii")]
+                or name.decode("utf-8", "strict") != path):
+            raise ValueError(f"Original E154 source differs from approved Git pin: {path}")
+        rows.append({"source_path": path, "git_blob": oid, "bytes": length,
+                     "runtime_payload": path in FIELDBOOK_DRY_WEAR_ASSETS})
+    return rows
+
+
 FIELDBOOK_ASSETS = frozenset(
     FIELDBOOK_ROOT + name + ".png"
     for name in (
@@ -38,7 +93,7 @@ FIELDBOOK_ASSETS = frozenset(
         "icon-settings", "icon-back", "glutchen-sticker", "postcard-radio",
         "postcard-camp", "postcard-thaw", "postcard-field",
     )
-) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS
+) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS | FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_DRY_WEAR_ASSETS | FIELDBOOK_ENGINE_CABIN_AUDIO
 
 def check_fieldbook_manifest(manifest, enabled):
     files = manifest.get("files", {})
@@ -49,10 +104,21 @@ def check_fieldbook_manifest(manifest, enabled):
     found.update(FIELDBOOK_CONFIGURED_AUDIO.intersection(files))
     found.update(FIELDBOOK_INDUSTRY_MODELS.intersection(files))
     found.update(FIELDBOOK_INDUSTRY_AUDIO.intersection(files))
+    found.update(FIELDBOOK_JETPACK_ASSETS.intersection(files))
+    found.update(FIELDBOOK_DRY_WEAR_ASSETS.intersection(files))
+    found.update(FIELDBOOK_ENGINE_CABIN_AUDIO.intersection(files))
     # Shared trim textures may be used independently of fieldbook in future.
     if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
-        if manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS:
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, six articulated robot LODs, seven exact trim dependencies and two original robot cues")
+        if FIELDBOOK_DRY_WEAR_MASK_SOURCE in files:
+            raise ValueError("E154 packed mask is an embedded original source, not a duplicate runtime payload")
+        for source, oid in FIELDBOOK_ENGINE_CABIN_PINS.items():
+            row = files.get(source)
+            if (not isinstance(row, dict) or row.get("path") != source.removeprefix("assets/")
+                    or row.get("git_blob") != oid or row.get("bytes") != FIELDBOOK_ENGINE_CABIN_BYTES):
+                raise ValueError(f"Missing or altered original Firing Order cabin PCM: {source}")
+        if (manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS
+                or not FIELDBOOK_JETPACK_MODELS <= files.keys()):
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, six articulated robot LODs, seven exact trim dependencies, two original robot cues, original Jetpack catalog/three PCM cues, all three approved Cozy Jetpack LODs, exact original E154 WESL shader, and eight original Firing Order cabin PCM loops")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")

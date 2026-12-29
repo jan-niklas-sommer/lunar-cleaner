@@ -14,11 +14,16 @@ import hashlib
 import json
 from pathlib import Path
 
-from forest_evening_package_check import APPROVED_FOLEY_COMMIT, CheckError, verify_assets, require, is_link
+from forest_evening_package_check import APPROVED_FOLEY_COMMIT, CheckError, verify_assets, require, is_link, git
 from forest_fleet_assets import FLEET_MODELS, ENGINE_AUDIO, TOOL_AUDIO, FONTS
-from forest_fieldbook_assets import FIELDBOOK_CONFIGURED_AUDIO, FIELDBOOK_INDUSTRY_ASSETS
+from forest_fieldbook_assets import (FIELDBOOK_CONFIGURED_AUDIO, FIELDBOOK_INDUSTRY_ASSETS,
+                                     FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_JETPACK_MODELS,
+                                     FIELDBOOK_DRY_WEAR_ASSETS, FIELDBOOK_ENGINE_CABIN_AUDIO,
+                                     FIELDBOOK_ENGINE_CABIN_PINS, FIELDBOOK_ENGINE_CABIN_BYTES, verify_dry_wear_sources)
 
-REQUIRED_FLEET = FLEET_MODELS | ENGINE_AUDIO | TOOL_AUDIO | FONTS | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS
+REQUIRED_FLEET = (FLEET_MODELS | ENGINE_AUDIO | TOOL_AUDIO | FONTS | FIELDBOOK_CONFIGURED_AUDIO
+                  | FIELDBOOK_INDUSTRY_ASSETS | FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_JETPACK_MODELS
+                  | FIELDBOOK_DRY_WEAR_ASSETS | FIELDBOOK_ENGINE_CABIN_AUDIO)
 
 def verify_candidate_assets(repo: Path, source: str, manifest: Path, *,
                             owner_trees: bool = False,
@@ -40,12 +45,28 @@ def verify_candidate_assets(repo: Path, source: str, manifest: Path, *,
     current = json.loads(raw.decode("utf-8"))
     names = set(current["files"])
     missing = REQUIRED_FLEET - names
-    require(not missing, f"Missing required Forest fleet/audio/fonts: {sorted(missing)}")
+    require(not missing, f"Missing required Forest fleet/audio/fonts/Jetpack/E154 shader/original cabin: {sorted(missing)}")
+    # verify_assets already read the real files and source tree; use exact
+    # current original pins, never accept a generated substitute by count.
+    cabin_pins = []
+    for path, oid in sorted(FIELDBOOK_ENGINE_CABIN_PINS.items()):
+        row = current["files"][path]
+        require(row["git_blob"] == oid and row["bytes"] == FIELDBOOK_ENGINE_CABIN_BYTES
+                and row["path"] == path.removeprefix("assets/"), f"Original cabin source mismatch: {path}")
+        cabin_pins.append({"source_path": path, "runtime_path": row["path"], "git_blob": oid, "bytes": row["bytes"]})
+    # Independently re-read the exact source Git tree; do not trust a staged
+    # claim about embedded data. This does not inspect the compiled binary.
+    dry_wear_sources = verify_dry_wear_sources(repo, report["source_commit"], git)
     result = {"schema": "forest-candidate-assets/1", "status": "assets_verified_only",
             "root": str(root), "manifest_sha256": digest,
             "fleet_models": len(FLEET_MODELS), "fleet_engine_cues": len(ENGINE_AUDIO),
+            "fleet_engine_cabin_cues": len(cabin_pins), "fleet_engine_cabin_original_pins": cabin_pins,
             "configured_tool_cues": len(FIELDBOOK_CONFIGURED_AUDIO),
             "industry_original_payloads": len(FIELDBOOK_INDUSTRY_ASSETS),
+            "jetpack_original_payloads": len(FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_JETPACK_MODELS),
+            "dry_wear_original_shader_payloads": len(FIELDBOOK_DRY_WEAR_ASSETS),
+            "dry_wear_source_pins": dry_wear_sources,
+            "dry_wear_executable_embedding_verified": False,
             "fieldbook": True, "weather": True, "owner_trees_candidate": owner_trees,
             "verified": report, "native_gameplay_proof": False,
             "visual_audio_performance_proof": False, "release_approved": False}

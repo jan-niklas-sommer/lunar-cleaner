@@ -4,7 +4,7 @@
 use super::*;
 use crate::{
     fleet::{Fleet,FleetAuthority,FleetPaidRead,FleetBodyRead,FleetAvailability,FleetWoodMode,FleetWoodRead,Garage,GarageSpend,GarageSpendKind,GroundDisc},
-    global_extended_checkpoint::LocalExternalAdmission,
+    global_extended_checkpoint::{LocalExternalAdmission,station::StationAuthorityRead},
     fleet_profiles::FleetProfiles,
     global_extended_owner::ExtendedSessionOwner,
     global_object_frost::{GroundWitness, ObjectMarkResult, VegetationFrostAttachment},
@@ -15,6 +15,9 @@ use crate::{
 use crate::{native_industry_scene::IndustryPresentation,native_robots::RobotPresentation};
 #[path="forest_session_remote_fleet.rs"]
 mod remote;
+#[path="forest_session_fleet_weather.rs"]
+mod weather;
+pub(super) use weather::FleetCabinRead;
 use bevy::{asset::AssetEvent,ecs::system::SystemState,world_serialization::{WorldAsset,WorldInstance,WorldInstanceSpawner}};
 use crate::global_decor_bridge::DecorBridgeView;
 use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
@@ -274,7 +277,7 @@ pub(super) fn hd_seat_observer_ready(world:&World,play:&NativeSessionPlay,fleet:
         &&!owner.fault().is_some()&&gate.hd_model_tag==bank.profile_tag()&&models.tier_ready(bank,tier)
         &&world.get_resource::<Pilot>().is_some_and(|p|p.dir.distance_squared(dir)<=1e-20)
 }
-fn same_rig_transform(a:&Transform,b:&Transform)->bool{
+pub(super) fn same_rig_transform(a:&Transform,b:&Transform)->bool{
     a.translation.is_finite()&&a.rotation.is_finite()&&a.scale.is_finite()&&b.translation.is_finite()&&b.rotation.is_finite()&&b.scale.is_finite()
         &&a.translation.distance_squared(b.translation)<=1e-6&&a.rotation.dot(b.rotation).abs()>=1.-1e-6
         &&(a.scale-b.scale).abs().max_element()<=1e-5
@@ -343,6 +346,68 @@ impl NativeFleetFrame {
     }
 }
 
+/// Read-only current original local driver's pelvis anchor. This is a
+/// cosmetic pose, not an additional seat, input, camera or movement owner.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct LocalExteriorDriverRead{
+    pub world:replica::WorldIdentity,pub root:Entity,pub seat:Entity,
+    scene:bevy::asset::AssetId<WorldAsset>,tier:usize,
+    pub frame:LocalFrame,pub source:u64,pub confirmed_frame:u64,pub pose:Transform,
+}
+/// Before propagation prepare the actual local seat pose; after propagation
+/// require the exact freshly published HD physical seat and matching global
+/// anchor. A cached anchor is only reusable on the same immutable original
+/// rig instance. No scans of its mesh vertices or an additional hull query.
+pub(super) fn local_exterior_driver(world:&World,prior:Option<LocalExteriorDriverRead>,post:bool)->Option<LocalExteriorDriverRead>{
+    let play=world.get_resource::<NativeSessionPlay>()?;let fleet=world.get_resource::<Fleet>()?;
+    let pilot=world.get_resource::<Pilot>()?;let view=world.get_resource::<WorldView>()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;let gate=world.get_resource::<NativeFleetFrame>()?;
+    let identity=play.bridge.extended_world_identity()?;
+    if !fleet.exterior_driver_body_selected()||!pilot.captured||!hd_seat_observer_ready(world,play,fleet,identity)
+        ||!world.get_resource::<cozy_menu::FieldState>()?.is_hidden()||world.get_resource::<native_interface::NativeMapFrame>()?.blocks_input()
+        ||play.fatal_visual||play.bridge.fault().is_some()||!play.history_ready||!play.snow_ready{return None;}
+    let mut windows=world.try_query_filtered::<&Window,With<PrimaryWindow>>()?;
+    if !windows.single(world).ok()?.focused{return None;}
+    if post{
+        let mut cameras=world.try_query_filtered::<&Camera,With<GlobalCamera>>()?;
+        if !cameras.single(world).ok()?.is_active||!gate.stationary_seat_current(play,fleet,pilot,stream,
+            world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<NativeOwnerTreeCollision>(),
+            world.get_resource::<VerifiedHdFleetModelBank>(),world.get_resource::<NativeFleetOriginals>()){return None;}
+    }
+    let (root,tier,lod)=fleet::actual_wear_rig(world)?;
+    if lod!=0||post&&gate.current_seat_rig()!=Some(root){return None;}
+    let asset=world.get::<WorldAssetRoot>(root)?;
+    let models=world.get_resource::<NativeFleetOriginals>()?;
+    if !models.matches_seated_lod0(tier,asset){return None;}
+    let root_pose=world.get::<Transform>(root)?;
+    let expected=fleet.native_model_pose(view,pilot.frame,play.bridge.surface()?,world.get_resource::<Time>()?.elapsed_secs())?;
+    if !same_rig_transform(root_pose,&expected){return None;}
+    let seat=if let Some(old)=prior.filter(|r|r.world==identity&&r.root==root&&r.scene==asset.0.id()&&r.tier==tier){old.seat}else{
+        let mut stack=vec![root];let mut count=0usize;let mut found=None;
+        while let Some(e)=stack.pop(){
+            count+=1;if count>4096||world.get_entity(e).is_err(){return None;}
+            if world.get::<Name>(e).is_some_and(|n|n.as_str()=="Seat_Driver")&&found.replace(e).is_some(){return None;}
+            if let Some(children)=world.get::<Children>(e){if count+stack.len()+children.len()>4096{return None;}stack.extend(children.iter());}
+        }found?
+    };
+    if world.get::<Name>(seat)?.as_str()!="Seat_Driver"||world.get::<Mesh3d>(seat).is_some(){return None;}
+    let mut at=seat;let mut pose=Transform::IDENTITY;
+    for _ in 0..32{
+        let local=world.get::<Transform>(at)?;
+        if !local.translation.is_finite()||!local.rotation.is_finite()||(local.rotation.length_squared()-1.).abs()>1e-4
+            ||(local.scale-Vec3::ONE).abs().max_element()>1e-5||world.get::<Visibility>(at)==Some(&Visibility::Hidden){return None;}
+        pose=local.mul_transform(pose);
+        if post&&world.get::<InheritedVisibility>(at).is_some_and(|v|!v.get()){return None;}
+        if at==root{
+            if post&&!same_rig_transform(&world.get::<GlobalTransform>(seat)?.compute_transform(),&pose){return None;}
+            let time=play.bridge.confirmed_world_time()?;
+            return Some(LocalExteriorDriverRead{world:identity,root,seat,scene:asset.0.id(),tier,frame:pilot.frame,
+                source:play.bridge.source_sequence()?,confirmed_frame:time.confirmed_frame,pose});
+        }
+        at=world.get::<ChildOf>(at)?.parent();
+    }None
+}
+
 /// Register the existing native fleet presentation once with its immutable
 /// real catalog, before Startup. The empty inactive Fleet only gives the HUD
 /// its original tier labels; without an attached extended Solo role it has no
@@ -356,6 +421,7 @@ pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)-
         .init_resource::<NativeFleetFrame>();
     Fleet::install_unified_presentation(app);
     remote::install(app);
+    weather::install(app);
     app.add_systems(Update,(control_confirmed,dispatch_confirmed).chain()
         .run_if(resource_exists::<NativeSessionPlay>)
         .run_if(resource_exists::<ExtendedSessionOwner>)
@@ -513,6 +579,46 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     let mode=wood.as_ref().map_or(if selected{FleetWoodMode::Unavailable}else{FleetWoodMode::Legacy},NativeFleetWoodRead::mode);
     let grounded=play.bridge.runtime().movement().grounded()&&!play.bridge.runtime().movement().swimming();
     Some(fleet.availability_with_wood(view,pilot,play.bridge.economy()?,play.bridge.surface()?,paid.query(),mode,true,ready,grounded))
+}
+
+/// One operation-local parked Fleet demand for the same actual confirmed
+/// Industry/Storage frame. The Fleet is explicitly borrowed out of World
+/// by that owner; re-use the actual original HD collision read instead of
+/// pretending the missing Resource is an old unbound Legacy vehicle. No
+/// hull/pose authority or mutable battery leaves this call, just the real
+/// Fleet-created opaque non-copy storage demand.
+pub(super) fn prepare_industry_storage_demand(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,
+    fleet:&Fleet,frame:ConfirmedWorldFrame)->Result<Option<crate::fleet::FleetStorageDemand>,String>{
+    let bridge=&play.bridge;let identity=owner.world_identity();
+    if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(identity)
+        ||bridge.extended_active_frame()!=Some(frame)||bridge.fault().is_some()||owner.fault().is_some(){
+        return Err("foreign current industry Fleet storage authority".into());
+    }
+    let view=world.get_resource::<WorldView>().ok_or("actual storage vehicle terrain missing")?;
+    let frost=bridge.surface().ok_or("actual storage vehicle frost missing")?;
+    let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
+    let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
+    if !selected{
+        // Historical non-HD local storage contract, exactly as before.
+        return fleet.prepare_storage_power(view,frost,paid.query(),identity,frame);
+    }
+    let wood=(||{
+        let gate=world.get_resource::<NativeFleetFrame>()?;
+        let pilot=world.get_resource::<Pilot>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
+        if !owner_current(play,owner,frame)||!gate.can_work(play)||!stream.observers_ready()||stream.stats().last_error.is_some(){return None;}
+        // A newly paid stage must really have its original support/physical
+        // geometry installed. An unresolved stage is not empty space.
+        let plan=native_homebase::ready_plan_with_owner(world,bridge,owner)?;
+        let paid_stage=owner.station_read(bridge).ok()?.paid_stage();
+        if !view.support.normal_vehicle_support_ready(plan,paid_stage.paid_wings().len()){return None;}
+        hd_read(play,owner,fleet,gate.hd_model_tag,pilot.frame,stream.stats().ticks,Some(pilot.dir),None,view,
+            world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>()?,world.get_resource::<NativeOwnerTreeCollision>()?,
+            world.get_resource::<VerifiedHdFleetModelBank>()?,world.get_resource::<NativeFleetOriginals>()?)
+    })();
+    // Same exact bounded original woody + paid station/base swept-hull
+    // proof. An unknown current scene never falls back to legacy circles.
+    let Some(wood)=wood else{return Ok(None);};
+    fleet.prepare_storage_power_with_wood(view,frost,paid.query(),wood.mode(),identity,frame)
 }
 
 /// Exact operation-local routing for all actual session/vehicle/robot

@@ -6,7 +6,7 @@ use crate::{
         GlobalHeatReceipt, GlobalHeatTick, GroundContact, standing_ground_reach,
         tick_global_heat_with_receipt, tick_global_heat_with_standing_receipt,
     },
-    global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings, MovementStep},
+    global_movement::{CameraPose, GlobalMovement, MovementInput, MovementSettings, MovementStep,jetpack::JetpackStep},
     preview_economy::{ForestEconomy, HeatPulse},
     preview_streaming_mesh::LocalFrame,
     preview_world_support::WorldSupport,
@@ -347,6 +347,7 @@ impl GlobalGameplayRuntime {
             input,
             dt_s,
             obstacle,
+            None,
             |frost, economy, aim, dt| {
                 let base_reach = f64::from(economy.selected().reach_m);
                 let reach = aim.standing_eye_m.map_or(base_reach, |eye| {
@@ -449,7 +450,7 @@ impl GlobalGameplayRuntime {
         on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
     ) -> Result<DispatchedRuntimeTick<T, O>, String> {
         self.tick_dispatched_mode(terrain,support,frost,economy,input,dt_s,false,
-            obstacle,resolve,dispatch,on_receipt)
+            obstacle,None,resolve,dispatch,on_receipt)
     }
 
     /// Only for a session owner with the explicit delayed configured-action
@@ -504,7 +505,21 @@ impl GlobalGameplayRuntime {
         on_receipt: impl FnMut(&FrostSurface, &GlobalHeatReceipt),
     ) -> Result<DispatchedRuntimeTick<T, O>, String> {
         self.tick_dispatched_mode(terrain,support,frost,economy,input,dt_s,true,
-            obstacle,resolve,dispatch,on_receipt)
+            obstacle,None,resolve,dispatch,on_receipt)
+    }
+
+    /// Actual selected Solo owner seam. No second movement/heat timeline;
+    /// each already accepted runtime slice reborrows the same paid pack.
+    pub(crate) fn tick_dispatched_configured_with_sweep_jetpack<T,O>(
+        &mut self,terrain:&ForestTerrain,support:&WorldSupport,frost:&mut FrostSurface,
+        economy:&mut ForestEconomy,input:RuntimeInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,jetpack:Option<&mut JetpackStep<'_>>,
+        resolve:impl FnMut(&FrostSurface,&ForestEconomy,RuntimeHeatAim)->Result<RuntimeResolvedTarget<T>,String>,
+        dispatch:impl FnMut(&mut FrostSurface,&mut ForestEconomy,RuntimeHeatAim,HeatPulse)->Result<RuntimeRoutedPulse<T,O>,String>,
+        on_receipt:impl FnMut(&FrostSurface,&GlobalHeatReceipt),
+    )->Result<DispatchedRuntimeTick<T,O>,String>{
+        self.tick_dispatched_mode(terrain,support,frost,economy,input,dt_s,true,
+            obstacle,jetpack,resolve,dispatch,on_receipt)
     }
 
     fn tick_dispatched_mode<T, O>(
@@ -517,6 +532,7 @@ impl GlobalGameplayRuntime {
         dt_s: f64,
         configured_route: bool,
         obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
+        jetpack:Option<&mut JetpackStep<'_>>,
         mut resolve: impl FnMut(
             &FrostSurface,
             &ForestEconomy,
@@ -543,6 +559,7 @@ impl GlobalGameplayRuntime {
             input,
             dt_s,
             obstacle,
+            jetpack,
             |frost, economy, aim, dt| {
                 let mut out = GlobalHeatTick::default();
                 let picked = match resolve(frost, economy, aim) {
@@ -614,6 +631,7 @@ impl GlobalGameplayRuntime {
         input: RuntimeInput,
         dt_s: f64,
         mut obstacle: impl FnMut(DVec3, DVec3, f64) -> bool,
+        mut jetpack:Option<&mut JetpackStep<'_>>,
         mut heat_step: impl FnMut(
             &mut FrostSurface,
             &mut ForestEconomy,
@@ -648,17 +666,23 @@ impl GlobalGameplayRuntime {
 
         for i in 0..n {
             let was_grounded = self.movement.grounded();
-            let step = match self.movement.step_with_sweep(
+            let slice=jetpack.as_deref_mut().map(|pack|pack.reborrow(enabled));
+            let step = match self.movement.step_with_sweep_jetpack(
                 terrain,
                 support,
                 &self.settings,
                 frame_motion(motion, i),
                 h,
                 &mut obstacle,
+                slice,
             ) {
                 Ok(step) => step,
-                Err(e) if i == 0 => return Err(e.into()),
+                Err(e) if i == 0 => {
+                    if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+                    return Err(e.into());
+                }
                 Err(e) => {
+                    if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
                     out.movement_rejected = Some(e.into());
                     break;
                 }

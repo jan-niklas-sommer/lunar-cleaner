@@ -33,7 +33,7 @@ use crate::{
         GlobalGameplayRuntime, RuntimeHeatAim, RuntimeInput, RuntimeResolvedTarget, RuntimeRoutedPulse,
         RuntimeTick, ShopAction, ShopOutcome,
     },
-    global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep},
+    global_movement::{CameraPose, MovementInput, MovementSettings, MovementStep,jetpack::JetpackStep},
     global_object_frost::{
         ConfirmedObjectFrostRead, GlobalObjectMarks, GroundWitness, ObjectContactOutcome,
         ObjectFrostContact, ObjectMarkEntry, ObjectMarkResult, ObjectMarkSnapshot,
@@ -50,12 +50,13 @@ use crate::{
     preview_story::{StoryHud, StoryReceiptOutcome, StorySettings},
     preview_streaming_mesh::LocalFrame,
     preview_world_support::{NormalHomebasePlan,WorldSupport},
-    replica::WorldIdentity,
+    replica::{FrostHost,WorldIdentity},
     terrain::ForestTerrain,
     thaw::{BeforeTiles,CompactFrostLimits,FINE_FACE_RESOLUTION, FrostSurface,ThawDelta},
     transport::{BodyPose,FleetPoseFrame,FleetRigPose,HostPresence,ObjectHostPacket,SessionBinding,ActionHint,DirectNoContact,
         GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS,
-        EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock},
+        EquipmentWireMode,ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,ConfiguredClock,
+        RemoteHostToolEquipment,RemoteHostToolStamp,RemoteHostToolEvent,RemoteHostConfiguredLaunch},
 };
 use bevy::{
     math::DVec3,
@@ -168,6 +169,15 @@ enum SessionAuthority {
     },
 }
 
+/// The real immutable checkpoint capture role. Compact Host is borrowed
+/// directly; no historical leaf snapshot (even an empty stand-in) can
+/// describe this authority or its paid correction/peer frontier.
+pub(crate) enum ExtendedReplicaCapture<'a>{
+    Solo,
+    LegacyHost(&'a crate::replica::ReplicaSnapshot),
+    CompactHost(&'a FrostHost),
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SessionFrameInput {
     pub local: RuntimeInput,
@@ -195,6 +205,15 @@ pub enum SessionFrameAuthority {
         equipment_order:Option<Result<u64,String>>,
     },
 }
+/// Actual local Host direct optical scene read from its one trusted heat
+/// resolver. No command, new contact query, grant, receipt or V13 dry event.
+/// `object_revision` is the actual post-commit revision for this exact direct
+/// object, or the observed revision when no object pulse was accepted.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct HostLocalDirectScene{
+    pub binding:SessionBinding,pub tool_index:usize,pub camera:CameraPose,pub target:SessionHeatTarget,
+    pub object_revision:Option<u64>,
+}
 #[derive(Debug)]
 pub struct SessionTick {
     pub movement: MovementStep,
@@ -211,6 +230,7 @@ pub struct SessionTick {
     /// Real accepted configured fictional game effect events for E263 only.
     /// Never reuse as scene proof, aim grant, damage, payout or owner clock.
     pub configured_visual:ConfiguredVisualBatch,
+    pub(crate) host_local_direct:Option<HostLocalDirectScene>,
     // Actual source IDs assigned by the synchronous Solo Story observer.
     solo_receipt_sequences:Vec<u64>,
     // At most 64 exact prior changed tiles across the actual Host frame.
@@ -345,6 +365,29 @@ enum GuestConfiguredTerminal {
 }
 #[derive(Clone,Copy)]
 struct GuestConfiguredVisual { binding:SessionBinding,launch:ConfiguredLaunchId,terminal:Option<GuestConfiguredTerminal> }
+#[derive(Clone,Copy)]
+struct HostConfiguredVisual { binding:SessionBinding,equipment:RemoteHostToolEquipment,launch:RemoteHostConfiguredLaunch,terminal:Option<GuestConfiguredTerminal> }
+fn configured_observation_phase(event:ConfiguredVisualEvent,terminal:Option<GuestConfiguredTerminal>)->Option<ConfiguredLifecyclePhase>{
+    Some(match event{
+        ConfiguredVisualEvent::ActivationOnly{..}=>ConfiguredLifecyclePhase::ActivationOnly,
+        ConfiguredVisualEvent::Path{action,stage:ConfiguredVisualStage::Started,..}=>ConfiguredLifecyclePhase::Started{
+            origin_body:action.origin_body.to_array(),end_body:action.end_body.to_array(),due_owner_s:action.due_owner_s},
+        ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Ground{point_body,normal_body,changed},..}=>{
+            let GuestConfiguredTerminal::Ground{source,session,command,changed:actual}=terminal? else{return None;};
+            if changed!=actual{return None;}
+            ConfiguredLifecyclePhase::Ground{source_sequence:source,receipt_session:session,receipt_command:command,
+                point_body:point_body.to_array(),normal_body:normal_body.map(|n|n.to_array()),changed}
+        }
+        ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Object{point_body,normal_body,changed},..}=>{
+            let GuestConfiguredTerminal::Object{source,revision,changed:actual}=terminal? else{return None;};
+            if changed!=actual{return None;}
+            ConfiguredLifecyclePhase::Object{source_sequence:source,object_revision:revision,point_body:point_body.to_array(),
+                normal_body:normal_body.map(|n|n.to_array()),changed}
+        }
+        ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::NoContact,..}=>ConfiguredLifecyclePhase::NoContact,
+        ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Cancelled,..}=>ConfiguredLifecyclePhase::Cancelled,
+    })
+}
 #[derive(Default)]
 struct HostConfiguredEffects {
     queue:ConfiguredHeatQueue,
@@ -357,6 +400,7 @@ struct HostConfiguredEffects {
     // Presentation provenance only, using the very same queue serial. No
     // additional effect/timer, payment or pending command owner exists here.
     guest_visuals:BTreeMap<u64,GuestConfiguredVisual>,
+    host_visuals:BTreeMap<u64,HostConfiguredVisual>,
 }
 impl HostConfiguredEffects {
     const EPOCH:u64=1; // fresh/reloaded bridge never keeps old launch tokens
@@ -408,6 +452,28 @@ impl HostConfiguredEffects {
         self.guest_visuals.insert(serial,GuestConfiguredVisual{binding,launch:ConfiguredLaunchId{equipped,command_sequence:command,
             source_sequence:source,serial,mount_generation:owner.mount_generation},terminal:None});
     }
+    fn note_host(&mut self,binding:SessionBinding,equipment:Option<RemoteHostToolEquipment>,tool:usize,command:u64,source:u64,owner:ConfiguredHeatOwner,serial:u64){
+        let Some(equipment)=equipment.filter(|e|owner.actor==crate::preview_coop::HOST_PEER&&binding.peer==owner.actor&&usize::from(e.index)==tool)else{return;};
+        if self.host_visuals.len()>=ConfiguredHeatQueue::visual_capacity(){self.host_visuals.pop_first();}
+        self.host_visuals.insert(serial,HostConfiguredVisual{binding,equipment,launch:RemoteHostConfiguredLaunch{command_sequence:command,
+            source_sequence:source,serial,mount_generation:owner.mount_generation},terminal:None});
+    }
+    fn host_lifecycles(&mut self,events:&[ConfiguredVisualEvent],world:Option<WorldIdentity>)->Vec<RemoteHostToolEvent>{
+        let mut out=Vec::new();
+        for &event in events{
+            if event.actor()!=crate::preview_coop::HOST_PEER{continue;}
+            let(serial,generation,tool,now)=match event{
+                ConfiguredVisualEvent::Path{action,observed_owner_s,..}=>(action.serial,action.mount_generation,action.tool_index,observed_owner_s),
+                ConfiguredVisualEvent::ActivationOnly{serial,mount_generation,tool_index,observed_owner_s,..}=>(serial,mount_generation,tool_index,observed_owner_s),
+            };
+            let Some(meta)=self.host_visuals.get(&serial).copied().filter(|m|Some(m.binding.world)==world&&m.binding.peer==crate::preview_coop::HOST_PEER
+                &&m.launch.mount_generation==generation&&usize::from(m.equipment.index)==tool)else{continue;};
+            let Some(phase)=configured_observation_phase(event,meta.terminal)else{continue;};
+            if !matches!(phase,ConfiguredLifecyclePhase::Started{..}){self.host_visuals.remove(&serial);}
+            out.push(RemoteHostToolEvent::Configured{equipment:meta.equipment,launch:meta.launch,owner_now_s:now,phase});
+        }
+        let tokens=&self.tokens;self.host_visuals.retain(|serial,_|tokens.contains_key(serial));out
+    }
     fn guest_lifecycles(&mut self,events:&[ConfiguredVisualEvent])->Vec<(SessionBinding,ConfiguredLifecycle)>{
         let mut out=Vec::new();
         for &event in events{
@@ -417,25 +483,7 @@ impl HostConfiguredEffects {
                 ConfiguredVisualEvent::ActivationOnly{serial,mount_generation,tool_index,observed_owner_s,..}=>(serial,mount_generation,tool_index,observed_owner_s),
             };
             let Some(meta)=self.guest_visuals.get(&serial).copied().filter(|m|m.launch.mount_generation==generation&&usize::from(m.launch.equipped.index)==tool)else{continue;};
-            let phase=match event{
-                ConfiguredVisualEvent::ActivationOnly{..}=>ConfiguredLifecyclePhase::ActivationOnly,
-                ConfiguredVisualEvent::Path{action,stage:ConfiguredVisualStage::Started,..}=>ConfiguredLifecyclePhase::Started{
-                    origin_body:action.origin_body.to_array(),end_body:action.end_body.to_array(),due_owner_s:action.due_owner_s},
-                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Ground{point_body,normal_body,changed},..}=>{
-                    let Some(GuestConfiguredTerminal::Ground{source,session,command,changed:actual})=meta.terminal else{continue;};
-                    if changed!=actual{continue;}
-                    ConfiguredLifecyclePhase::Ground{source_sequence:source,receipt_session:session,receipt_command:command,
-                        point_body:point_body.to_array(),normal_body:normal_body.map(|n|n.to_array()),changed}
-                }
-                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Object{point_body,normal_body,changed},..}=>{
-                    let Some(GuestConfiguredTerminal::Object{source,revision,changed:actual})=meta.terminal else{continue;};
-                    if changed!=actual{continue;}
-                    ConfiguredLifecyclePhase::Object{source_sequence:source,object_revision:revision,point_body:point_body.to_array(),
-                        normal_body:normal_body.map(|n|n.to_array()),changed}
-                }
-                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::NoContact,..}=>ConfiguredLifecyclePhase::NoContact,
-                ConfiguredVisualEvent::Path{stage:ConfiguredVisualStage::Cancelled,..}=>ConfiguredLifecyclePhase::Cancelled,
-            };
+            let Some(phase)=configured_observation_phase(event,meta.terminal)else{continue;};
             if !matches!(phase,ConfiguredLifecyclePhase::Started{..}){self.guest_visuals.remove(&serial);}
             let v=ConfiguredLifecycle{launch:meta.launch,owner_now_s:now,phase};
             if v.validate().is_ok(){out.push((meta.binding,v));}
@@ -456,7 +504,9 @@ struct SessionHostRouter<'a, 'w, 's> {
     marks: &'a mut GlobalObjectMarks,
     configured:&'a mut HostConfiguredEffects,
     guest_configured:Option<(SessionBinding,GuestEquipment)>,
+    host_observed_equipment:Option<RemoteHostToolEquipment>,
     configured_source:Option<u64>,
+    host_local_direct:Option<HostLocalDirectScene>,
 }
 impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
     fn resolve(
@@ -465,6 +515,8 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         frost: &FrostSurface,
         tool: &ForestTool,
     ) -> Result<Option<RoutedHeatContact>, String> {
+        let local_direct=q.binding.peer==crate::preview_coop::HOST_PEER&&matches!(&tool.effect,ForestHeatEffect::Direct);
+        if local_direct{self.host_local_direct=None;}
         let aim = BodyHeatAim {
             frame: self.frame,
             origin: q.view.view.camera.origin_body,
@@ -481,6 +533,10 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             self.thickness,
         )
         .map_err(|e| format!("{e:?}"))?;
+        if local_direct{
+            self.host_local_direct=Some(HostLocalDirectScene{binding:q.binding,tool_index:q.tool_index,camera:q.view.view.camera,
+                target,object_revision:matches!(target,SessionHeatTarget::Object(_)).then(||self.marks.revision())});
+        }
         Ok(match target {
             SessionHeatTarget::Ground(g) => Some(RoutedHeatContact::Ground(g)),
             SessionHeatTarget::Object(h) => Some(RoutedHeatContact::Object(h)),
@@ -552,6 +608,14 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         if !matches!(result.outcome,ObjectContactOutcome::Object(h) if h.site==contact.site) {
             return Err("confirmed object changed unexpectedly".into());
         }
+        // Observe the actual completed local direct object revision only
+        // for its exact recorded query/site. Other actor or due work cannot
+        // lend its mark to this visual source.
+        if let Some(read)=self.host_local_direct.as_mut().filter(|r|r.binding==q.binding&&r.tool_index==q.tool_index
+            &&r.camera==q.view.view.camera&&matches!(r.target,SessionHeatTarget::Object(o) if o.site==contact.site
+                &&o.live_body_point.distance(contact.live_body_point)<=1e-6)){
+            read.object_revision=Some(self.marks.revision());
+        }
         Ok(result.changed)
     }
     fn commit_configured_activation(&mut self,q:HostRouteQuery,accepted:AcceptedConfiguredActivation,
@@ -566,6 +630,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
         self.configured.queue.note_activation_only(HostConfiguredEffects::EPOCH,now,owner,serial,
             q.tool_index,economy,accepted.pulse()).map_err(|e|format!("{e:?}"))?;
         self.configured.note_guest(q.binding,guest,accepted.sequence(),accepted.source_sequence(),owner,serial);
+        self.configured.note_host(q.binding,self.host_observed_equipment,q.tool_index,accepted.sequence(),accepted.source_sequence(),owner,serial);
         Ok(())
     }
     fn commit_configured(
@@ -591,6 +656,7 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
             owner,serial,q.tool_index,economy,accepted.pulse(),aim,distance,visual_end)
             .map_err(|e|format!("{e:?}"))?;
         self.configured.note_guest(q.binding,guest,accepted.sequence(),accepted.source_sequence(),owner,serial);
+        self.configured.note_host(q.binding,self.host_observed_equipment,q.tool_index,accepted.sequence(),accepted.source_sequence(),owner,serial);
         self.configured.tokens.insert(serial,accepted);
         Ok(())
     }
@@ -639,6 +705,9 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
                 if let (Some(source),Some(meta))=(self.configured_source,self.configured.guest_visuals.get_mut(&visual.serial)){
                     meta.terminal=Some(GuestConfiguredTerminal::Object{source,revision:self.marks.revision(),changed:result.changed});
                 }
+                if let (Some(source),Some(meta))=(self.configured_source,self.configured.host_visuals.get_mut(&visual.serial)){
+                    meta.terminal=Some(GuestConfiguredTerminal::Object{source,revision:self.marks.revision(),changed:result.changed});
+                }
                 self.configured.queue.note_visual(visual,ConfiguredVisualStage::Object{point_body:hit.live_body_point,normal_body:hit.body_normal.try_normalize(),changed:result.changed},now);
                 Ok(Some(HostConfiguredCompletion::NoGround))
             }
@@ -649,6 +718,13 @@ impl GlobalRoutedHeat for SessionHostRouter<'_, '_, '_> {
     fn configured_ground_receipt(&mut self,visual:ConfiguredVisualAction,contact:crate::global_heat::GroundContact,action:&HostAction,now:f64){
         if let (Some(d),Some(meta))=(action.delta.as_deref(),self.configured.guest_visuals.get_mut(&visual.serial)){
             if d.accepted.peer==crate::preview_coop::HOST_PEER&&action.initiating_peer==crate::preview_coop::GUEST_PEER{
+                meta.terminal=Some(GuestConfiguredTerminal::Ground{source:d.sequence,session:d.accepted.session,command:d.accepted.sequence,
+                    changed:!d.frost.changed_tiles.is_empty()});
+            }
+        }
+        if let (Some(d),Some(meta))=(action.delta.as_deref(),self.configured.host_visuals.get_mut(&visual.serial)){
+            if d.accepted.peer==crate::preview_coop::HOST_PEER&&action.initiating_peer==crate::preview_coop::HOST_PEER
+                &&d.accepted.session==meta.binding.session{
                 meta.terminal=Some(GuestConfiguredTerminal::Ground{source:d.sequence,session:d.accepted.session,command:d.accepted.sequence,
                     changed:!d.frost.changed_tiles.is_empty()});
             }
@@ -902,6 +978,17 @@ pub struct GlobalSessionBridge {
     // One bounded encoded optional frame (or proof failure) at exact source.
     // Retries of the same frontier never rescan the canonical sparse surface.
     host_story_cache:Option<(SessionBinding,u64,Result<Vec<u8>,String>)>,
+    // Optional source-only E268 read. The typed IndustryView lives with the
+    // native read adjunct, keeping standalone path-imported bridge consumers
+    // independent of the industry domain.
+    industry_view_enabled:bool,
+    industry_view_lease:Arc<()>,
+    industry_view_wire_error:Option<String>,
+    // Mandatory structural candidate is independent of the V14 panel.
+    // The native typed read/root proof remains outside this portable bridge.
+    industry_topology_enabled:bool,
+    industry_topology_lease:Arc<()>,
+    industry_topology_wire_error:Option<String>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -940,6 +1027,8 @@ impl GlobalSessionBridge {
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
             guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
+            industry_view_enabled:false,industry_view_lease:Arc::new(()),industry_view_wire_error:None,
+            industry_topology_enabled:false,industry_topology_lease:Arc::new(()),industry_topology_wire_error:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1246,7 +1335,8 @@ impl GlobalSessionBridge {
         let runtime=start.runtime()?;
         let (frost,economy,story)=start.empty_extended_authority(configured_heat)?;
         let identity=identity_for(&economy)?;
-        if identity.compact_solo_storage(){return Err("compact extended token requires explicit compact Solo constructor".into());}
+        if identity.compact_solo_storage()||identity.compact_network_storage(){
+            return Err("compact extended token requires explicit compact authority constructor".into());}
         let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy,story,marks:GlobalObjectMarks::default()});
@@ -1265,7 +1355,7 @@ impl GlobalSessionBridge {
         let mut economy=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
         economy.enable_compact_paid_area()?;
         let identity=identity_for(&economy)?;
-        if !identity.compact_solo_storage(){return Err("explicit compact extended identity missing".into());}
+        if !identity.compact_solo_storage()||identity.compact_network_storage(){return Err("explicit compact extended Solo identity missing".into());}
         let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
         let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
@@ -1288,6 +1378,34 @@ impl GlobalSessionBridge {
         let runtime=start.runtime()?;
         let (frost,economy,story)=start.empty_extended_authority(configured_heat)?;
         let identity=identity_for(&economy)?;
+        if identity.compact_solo_storage()||identity.compact_network_storage(){
+            return Err("historical extended Host cannot select a compact role".into());}
+        let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
+        let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
+        let network=GlobalCoopWorld::for_extended_network(start.profile,&economy,start.story_settings,world,identity.clone())?;
+        let host=GlobalCoopHost::bind_fresh_scoped(address,network,start.profile,start.terrain,frost,economy,scope)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story,marks:GlobalObjectMarks::default()});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
+    /// Explicit non-HD compact-network Extended Host. The opaque selected
+    /// frozen profile is minted from the actual configured economy; transfer
+    /// the one pristine compact FrostHost, never a second paid authority.
+    pub(crate) fn fresh_compact_extended_host_scoped_with_configured(
+        start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,configured_heat:bool,
+        identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        scope.validate_bind(address)?;
+        let runtime=start.runtime()?;
+        let frost=FrostSurface::new_compact(start.profile.identity().radius_m,FINE_FACE_RESOLUTION)?;
+        let mut economy=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
+        economy.enable_compact_paid_area()?;
+        let identity=identity_for(&economy)?;
+        if !identity.compact_network_storage()||identity.compact_solo_storage(){
+            return Err("explicit compact extended network identity missing".into());
+        }
+        let story=GlobalStoryAdapter::new(start.layout,&frost,start.story_settings).map_err(|e|e.to_string())?;
         let world=crate::preview_coop::fresh_world(identity.fingerprint())?;
         let time=identity.world_time_enabled().then(||GlobalWorldTime::fresh(world.profile)).transpose().map_err(str::to_string)?;
         let network=GlobalCoopWorld::for_extended_network(start.profile,&economy,start.story_settings,world,identity.clone())?;
@@ -1319,7 +1437,7 @@ impl GlobalSessionBridge {
     )->Result<Self,String>{
         Self::validate_compact_solo_start(start)?;
         identity.validate_base(start.profile,&core.economy,start.story_settings)?;
-        if !identity.compact_solo_storage()||world.epoch==0||world.profile!=identity.fingerprint()
+        if !identity.compact_solo_storage()||identity.compact_network_storage()||world.epoch==0||world.profile!=identity.fingerprint()
             ||core.authority_profile!=world.profile||core.source_sequence!=core.story.last_source_sequence()
             ||identity.world_time_enabled()!=time.is_some()||core.economy.compact_paid_area_bits().is_none(){
             return Err("compact extended core/authority identity mismatch".into());
@@ -1351,6 +1469,38 @@ impl GlobalSessionBridge {
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)
     }
+    /// Actual typed compact Extended Host core from the already fully
+    /// validated outer ledger/domain loader, same old epoch and live peer
+    /// frontier. The existing network adapter renews sessions, not receipts.
+    pub(crate) fn resume_compact_extended_host_scoped(
+        start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,identity:ExtendedProfileIdentity,
+        world:WorldIdentity,core:LoadedCompactGlobalCheckpoint,time:Option<GlobalWorldTime>,
+    )->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        scope.validate_bind(address)?;
+        identity.validate_base(start.profile,&core.economy,start.story_settings)?;
+        if !identity.compact_network_storage()||identity.compact_solo_storage()||world.epoch==0
+            ||world.profile!=identity.fingerprint()||core.authority_profile!=world.profile
+            ||core.source_sequence!=core.story.last_source_sequence()||identity.world_time_enabled()!=time.is_some()
+            ||core.economy.compact_paid_area_bits().is_none(){
+            return Err("compact extended Host core/authority identity mismatch".into());
+        }
+        let LoadedCompactAuthority::Host(actual)=core.authority else{return Err("not an explicit compact extended Host core".into());};
+        let meta=actual.compact_metadata().map_err(|e|format!("compact extended Host metadata: {e:?}"))?;
+        if meta.world!=world||meta.sequence!=core.source_sequence||core.economy.compact_paid_area_bits()!=Some(meta.area.bits())
+            ||!actual.surface().is_compact()||actual.surface().face_resolution()!=FINE_FACE_RESOLUTION
+            ||actual.surface().radius_m().to_bits()!=start.profile.identity().radius_m.to_bits(){
+            return Err("foreign actual compact extended Host frost/source/paid frontier".into());
+        }
+        if let Some(t)=&time{t.snapshot().validate(world.profile).map_err(str::to_string)?;}
+        core.story.validate_confirmed_area(core.economy.area()).map_err(|e|e.to_string())?;
+        let runtime=start.runtime()?;
+        let network=GlobalCoopWorld::for_extended_network(start.profile,&core.economy,start.story_settings,world,identity.clone())?;
+        let host=GlobalCoopHost::restore_compact_extended_checkpoint_scoped(address,network,start.profile,start.terrain,actual,core.economy,scope)?;
+        let mut bridge=Self::new(start,runtime,SessionAuthority::Host{host,story:core.story,marks:core.object_marks});
+        bridge.install_extended_owner(world,identity,time)?;
+        Ok(bridge)
+    }
     /// Read-only guest takes the exact separately negotiated extended identity;
     /// no host wallet survives the disposable immutable configuration read.
     pub(crate) fn join_extended_guest(
@@ -1362,10 +1512,25 @@ impl GlobalSessionBridge {
         start:&SessionStart<'_>,ticket:JoinTicket,configured_heat:bool,
         identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
     )->Result<Self,String>{
+        Self::join_extended_guest_selected(start,ticket,configured_heat,false,identity_for)
+    }
+    pub(crate) fn join_compact_extended_guest_with_configured(
+        start:&SessionStart<'_>,ticket:JoinTicket,configured_heat:bool,
+        identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String>{
+        Self::validate_compact_solo_start(start)?;
+        Self::join_extended_guest_selected(start,ticket,configured_heat,true,identity_for)
+    }
+    fn join_extended_guest_selected(
+        start:&SessionStart<'_>,ticket:JoinTicket,configured_heat:bool,compact_network:bool,
+        identity_for:impl FnOnce(&ForestEconomy)->Result<ExtendedProfileIdentity,String>,
+    )->Result<Self,String>{
         if start.sandbox {return Err("extended guest requires normal mode".into());}
         let runtime=start.runtime()?;
         let config=ForestEconomy::load_for_extended(start.asset_root,configured_heat)?;
         let identity=identity_for(&config)?;
+        if identity.compact_solo_storage()||identity.compact_network_storage()!=compact_network{
+            return Err("explicit extended Guest storage identity mismatch".into());}
         let world=GlobalCoopWorld::for_extended_network(start.profile,&config,start.story_settings,ticket.world,identity.clone())?;
         drop(config);
         let guest=GlobalCoopGuest::connect(world,ticket)?;
@@ -1374,14 +1539,18 @@ impl GlobalSessionBridge {
         bridge.extended_configured_heat=identity.configured_heat_enabled();
         bridge.extended_research=identity.research_enabled();
         bridge.guest_world_time_opt_in=identity.world_time_enabled();
+        let mandatory_topology=identity.industry_topology_v15();
         bridge.story_wire_identity=Some(identity);
+        // The salted selected Guest must arm the real mandatory lane before
+        // any controls/tick/poll can observe the returned bridge.
+        if mandatory_topology{bridge.enable_industry_topology_v15()?;}
         Ok(bridge)
     }
     fn validate_extended_core(start:&SessionStart<'_>,identity:&ExtendedProfileIdentity,
         world:WorldIdentity,core:&LoadedGlobalCheckpoint,time:&Option<GlobalWorldTime>,
     )->Result<(),String> {
         identity.validate_base(start.profile,&core.economy,start.story_settings)?;
-        if identity.compact_solo_storage() || start.sandbox || world.epoch==0 || world.profile!=identity.fingerprint()
+        if identity.compact_solo_storage()||identity.compact_network_storage()||start.sandbox || world.epoch==0 || world.profile!=identity.fingerprint()
             || core.authority_profile!=world.profile || core.source_sequence!=core.story.last_source_sequence()
             || identity.world_time_enabled()!=time.is_some() {
             return Err("schema-3 core/authority identity mismatch".into());
@@ -1392,13 +1561,17 @@ impl GlobalSessionBridge {
     fn install_extended_owner(&mut self,world:WorldIdentity,identity:ExtendedProfileIdentity,time:Option<GlobalWorldTime>)->Result<(),String> {
         if self.compact_tool_only_profile.is_some() || self.extended_authority.is_some() || self.world_time.is_some() || self.authority_started || self.legacy_checkpoint_resume
             || self.fault.is_some() || world.epoch==0 || world.profile!=identity.fingerprint()
-            || identity.world_time_enabled()!=time.is_some() {
+            || identity.world_time_enabled()!=time.is_some()
+            ||identity.jetpack_solo_enabled()&&(self.role()!=SessionRole::Solo||self.sandbox||time.is_none()) {
             return Err("extended identity install requires explicit unstarted owner".into());
         }
         let economy=self.economy().ok_or("read-only guest cannot install extended owner")?;
         identity.validate_base(&self.profile,economy,&self.story_settings)?;
-        let compact=identity.compact_solo_storage();
-        if compact&&self.role()!=SessionRole::Solo
+        let compact_solo=identity.compact_solo_storage();
+        let compact_network=identity.compact_network_storage();
+        let compact=compact_solo||compact_network;
+        if compact_solo&&compact_network||compact_solo&&self.role()!=SessionRole::Solo
+            ||compact_network&&self.role()!=SessionRole::Host
             ||economy.compact_paid_area_bits().is_some()!=compact
             ||self.surface().is_none_or(|f|f.is_compact()!=compact){
             return Err("actual extended storage/profile/paid frontier mismatch".into());
@@ -1412,14 +1585,37 @@ impl GlobalSessionBridge {
         self.extended_authority=Some(world);
         self.extended_configured_heat=identity.configured_heat_enabled();
         self.extended_research=identity.research_enabled();
+        let mandatory_topology=identity.industry_topology_v15();
         self.story_wire_identity=Some(identity);
+        // Actual selected compact Host is never returned with its mandatory
+        // topology lane absent (including a validated cold HostV15 resume).
+        if mandatory_topology{self.enable_industry_topology_v15()?;}
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
+    /// Immutable actual selected local-only profile, not a held key or an
+    /// owned tool. A V7 pack never crosses the old network/ground-only path.
+    pub(crate) fn jetpack_solo_selected(&self)->bool{
+        let Some(world)=self.extended_authority else{return false;};
+        self.role()==SessionRole::Solo&&!self.sandbox
+            &&self.story_wire_identity.as_ref().is_some_and(|id|id.fingerprint()==world.profile&&id.jetpack_solo_enabled())
+            &&self.world_time.as_ref().is_some_and(|(id,_)|*id==world)
+    }
     /// Read the actual immutable installed extended token, never infer from
     /// a save filename, current visible snow, or a caller's requested flag.
     pub(crate) fn compact_extended_selected(&self)->bool{
-        self.extended_authority.is_some()&&self.story_wire_identity.as_ref().is_some_and(ExtendedProfileIdentity::compact_solo_storage)
+        self.extended_authority.is_some()&&self.story_wire_identity.as_ref()
+            .is_some_and(|id|id.compact_solo_storage()||id.compact_network_storage())
+    }
+    pub(crate) fn compact_extended_network_selected(&self)->bool{
+        let Some(world)=self.extended_authority else{return false;};
+        let Some(identity)=self.story_wire_identity.as_ref()else{return false;};
+        if !identity.compact_network_storage()||identity.compact_solo_storage()||identity.fingerprint()!=world.profile{return false;}
+        match &self.authority{
+            SessionAuthority::Host{host,..}=>host.world().network()==world&&host.world().compact_frost_enabled(),
+            SessionAuthority::Guest{guest}=>guest.world().network()==world&&guest.world().compact_frost_enabled(),
+            _=>false,
+        }
     }
     /// Called only by the actual prepared station owner after validating the
     /// selected immutable original scene/Fleet terms, before controls attach.
@@ -1514,6 +1710,217 @@ impl GlobalSessionBridge {
             _=>(false,false,false),
         }
     }
+    /// Independent explicit V13 observation before any actual owner tick.
+    /// Both peers must opt in; no selection inferred from the guest inventory.
+    pub(crate) fn enable_remote_host_tools_v13(&mut self)->Result<(),String>{
+        if self.extended_authority.is_none()||self.authority_started||self.fault.is_some(){return Err("V13 observation requires a real unstarted extended session".into());}
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_remote_host_tools_v13(),
+            SessionAuthority::Guest{guest}=>guest.enable_remote_host_tools_v13(),
+            _=>Err("V13 Host observation is only a network capability".into()),
+        }
+    }
+    /// Explicit matching-build V14 only. Actual typed owner or validated
+    /// Guest selection must additionally prove that industry is selected.
+    /// No default or legacy connection receives a new packet.
+    pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
+        if self.industry_view_enabled||self.authority_started||self.fault.is_some()
+            ||!self.compact_extended_network_selected()
+            ||self.story_wire_identity.as_ref().is_none_or(|i|!i.world_time_enabled()){
+            return Err("V14 needs an unstarted actual compact Extended network world".into());
+        }
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_industry_view_v14()?,
+            SessionAuthority::Guest{guest}=>guest.enable_industry_view_v14()?,
+            _=>return Err("V14 only supports the real network owner/reader".into()),
+        }
+        self.industry_view_enabled=true;Ok(())
+    }
+    /// Explicit matching-build mandatory V15; native typed selected owner
+    /// controls installation. Historical and optional V14 scopes unchanged.
+    pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
+        if self.fault.is_some()||!self.compact_extended_network_selected()
+            ||self.story_wire_identity.as_ref().is_none_or(|i|!i.world_time_enabled()||!i.industry_topology_v15()){
+            return Err("V15 needs actual immutable selected compact topology profile".into());
+        }
+        // Explicit typed factory already enables it; repeated requests on
+        // that exact profile are reads, never a new network selection.
+        if self.industry_topology_enabled{return Ok(());}
+        if self.authority_started{return Err("V15 topology must be installed before actual network polling".into());}
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_industry_topology_v15()?,
+            SessionAuthority::Guest{guest}=>guest.enable_industry_topology_v15()?,
+            _=>return Err("V15 requires actual network role".into()),
+        }
+        self.industry_topology_enabled=true;Ok(())
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{
+        self.industry_topology_enabled&&self.compact_extended_network_selected()
+            &&self.story_wire_identity.as_ref().is_some_and(ExtendedProfileIdentity::industry_topology_v15)
+    }
+    pub(crate) fn industry_topology_wire_error(&self)->Option<&str>{self.industry_topology_wire_error.as_deref()}
+    pub(crate) fn note_industry_topology_wire_error(&mut self,error:Option<String>){self.industry_topology_wire_error=error;}
+    /// Actual Host socket's active peer, not the Guest-only session getter
+    /// or speculative presence. Until a dynamic barrier exists, freeze new
+    /// physical building and revealed-field topology throughout peer life.
+    pub(crate) fn host_industry_topology_locked(&self)->bool{
+        self.industry_topology_enabled&&matches!(&self.authority,SessionAuthority::Host{host,..} if host.industry_topology_locked())
+    }
+    pub(crate) fn host_industry_topology_binding(&self)->Option<SessionBinding>{
+        if !self.industry_topology_enabled||self.fault.is_some(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.industry_topology_active_binding(),_=>None}
+    }
+    pub(crate) fn host_industry_topology_control_ready(&self,binding:SessionBinding)->bool{
+        !self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Host{host,..}
+            if self.fault.is_none()&&host.industry_topology_control_ready(binding))
+    }
+    pub(crate) fn guest_industry_topology_control_ready(&self)->bool{
+        !self.industry_topology_enabled||matches!(&self.authority,SessionAuthority::Guest{guest}
+            if self.fault.is_none()&&guest.industry_topology_control_ready())
+    }
+    pub(crate) fn host_industry_topology_offer_needed(&self)->Option<SessionBinding>{
+        if !self.industry_topology_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected()||self.confirmed_world_time().is_none(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.industry_topology_offer_needed(),_=>None}
+    }
+    pub(crate) fn publish_host_industry_topology_offer(&mut self,binding:SessionBinding,source:u64,clock:WorldTimeSnapshot,
+        stamp:u64,body:Vec<u8>)->Result<bool,String>{
+        if self.host_industry_topology_offer_needed()!=Some(binding)||self.extended_world_identity()!=Some(binding.world)
+            ||self.confirmed_world_time()!=Some(clock)||self.source_sequence()!=Some(source){
+            return Err("industry topology offer needs actual closed current Host Frost/time".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry topology offer requires actual Host".into());};
+        // Actual same existing V5 confirmed clock, no second timer.
+        host.publish_world_time(clock,true)?;
+        host.publish_industry_topology_offer(binding,stamp,body)
+    }
+    pub(crate) fn pending_host_industry_topology_ack(&self)->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge)>{
+        if !self.industry_topology_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected(){return None;}
+        match &self.authority{SessionAuthority::Host{host,..}=>host.pending_industry_topology_ack(),_=>None}
+    }
+    /// Only actual typed native Host proof wrapper should call this raw
+    /// adapter seam. Exact current owner Frost/time and outstanding ACK
+    /// are rechecked again; no authority granted by V14 observations.
+    pub(crate) fn grant_host_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
+        current_source:u64,clock:WorldTimeSnapshot,current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        if self.pending_host_industry_topology_ack()!=Some((binding,c))
+            ||self.extended_world_identity()!=Some(binding.world)||self.source_sequence()!=Some(current_source)
+            ||self.confirmed_world_time()!=Some(clock){
+            return Err("industry topology grant lacks exact current closed Host proof".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry topology grant requires actual Host".into());};
+        host.grant_industry_topology(binding,c,current_revision,current_stamp)
+    }
+    pub(crate) fn revoke_host_industry_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        if !self.industry_topology_enabled{return Ok(false);}
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry topology revoke requires Host".into());};
+        if host.industry_topology_active_binding()!=Some(binding){return Err("foreign current topology binding".into());}
+        // Stop accepted-but-not-resolved configured guest effects at the
+        // same real owner. The next controller tick neutralizes movement.
+        self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
+        host.revoke_industry_topology(binding)
+    }
+    /// Exact captured challenge plus actual now-current Guest Frost/time
+    /// and presentation lifetime. Source can advance monotonically while
+    /// preparing frozen rows; never derived from V14 panel state.
+    pub(crate) fn guest_industry_topology_frontier(&self)
+        ->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge,u64,WorldTimeSnapshot,Arc<()>)>{
+        if !self.industry_topology_enabled||self.fault.is_some()||!self.compact_extended_network_selected(){return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        let(binding,c)=guest.industry_topology_challenge()?;
+        if self.guest_binding!=Some(binding)||self.extended_world_identity()!=Some(binding.world){return None;}
+        let source=guest.sequence()?;let clock=self.confirmed_world_time()?;
+        if source<c.source||clock.confirmed_frame<c.frame{return None;}
+        Some((binding,c,source,clock,self.industry_topology_lease.clone()))
+    }
+    /// Current exact sent ACK can exist before a Grant is received. A real
+    /// native presentation reset must revoke that already-ACKed challenge
+    /// immediately rather than wait for the possible next-poll Grant.
+    pub(crate) fn guest_industry_topology_acknowledged(&self)->bool{
+        self.guest_industry_topology_frontier().is_some()
+            &&matches!(&self.authority,SessionAuthority::Guest{guest} if guest.industry_topology_acknowledged())
+    }
+    pub(crate) fn take_guest_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
+        self.guest_industry_topology_frontier()?;
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
+        guest.take_industry_topology_offer()
+    }
+    /// Only actual typed native Guest root/collider proof wrapper calls
+    /// this seam, immediately in its exact current authenticated lifetime.
+    pub(crate) fn ack_guest_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
+        current_source:u64,clock:WorldTimeSnapshot,lease:&Arc<()>)->Result<bool,String>{
+        let Some((b,current,source,time,l))=self.guest_industry_topology_frontier()else{
+            return Err("current Guest topology challenge unavailable".into());};
+        if b!=binding||current!=c||source!=current_source||time!=clock||!Arc::ptr_eq(&l,lease){
+            return Err("foreign/stale actual native Guest topology proof".into());
+        }
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("industry topology ACK requires actual Guest".into());};
+        guest.ack_industry_topology(binding,c)
+    }
+    pub(crate) fn revoke_guest_industry_topology(&mut self)->Result<bool,String>{
+        if !self.industry_topology_enabled{return Ok(false);}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Err("industry topology revoke requires actual Guest".into());};
+        self.industry_topology_lease=Arc::new(());
+        guest.revoke_industry_topology()
+    }
+    pub(crate) fn industry_view_wire_error(&self)->Option<&str>{self.industry_view_wire_error.as_deref()}
+    pub(crate) fn note_industry_view_wire_error(&mut self,error:Option<String>){self.industry_view_wire_error=error;}
+    pub(crate) fn take_host_industry_view_request(&mut self)->Option<SessionBinding>{
+        if !self.industry_view_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected()||self.confirmed_world_time().is_none(){return None;}
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.take_industry_view_request(),
+            _=>None,
+        }
+    }
+    /// Real closed-frame owner publication only. Recheck exact source,
+    /// actual single confirmed world clock and existing binding before
+    /// handing the bounded body to the lower authenticated V14 lane.
+    pub(crate) fn send_host_industry_view(&mut self,binding:SessionBinding,source:u64,clock:WorldTimeSnapshot,body:Vec<u8>)->Result<bool,String>{
+        if !self.industry_view_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected()||self.extended_world_identity()!=Some(binding.world)
+            ||self.confirmed_world_time()!=Some(clock)||self.source_sequence()!=Some(source){
+            return Err("industry reply needs actual current closed owner Frost/WorldTime".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry reply requires actual Host".into());};
+        // If this clock is already queued, force is harmless. If its slot
+        // is congested, the lower lane refuses the mismatched sent clock.
+        host.publish_world_time(clock,true)?;
+        host.send_industry_view(binding,body)
+    }
+    /// No industry domain or second Guest authority here. Return only the
+    /// real exact current authenticated Frost+clock witness and an opaque
+    /// in-process presentation lifetime, renewed on each actual recovery.
+    pub(crate) fn guest_industry_frontier(&self)->Option<(SessionBinding,u64,WorldTimeSnapshot,Arc<()>)>{
+        if !self.industry_view_enabled||self.fault.is_some()||!self.compact_extended_network_selected(){return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        let binding=guest.industry_view_binding()?;
+        if self.guest_binding!=Some(binding)||self.extended_world_identity()!=Some(binding.world){return None;}
+        Some((binding,guest.sequence()?,self.confirmed_world_time()?,self.industry_view_lease.clone()))
+    }
+    pub(crate) fn request_guest_industry_view(&mut self)->Result<bool,String>{
+        if self.guest_industry_frontier().is_none(){return Ok(false);}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Ok(false);};
+        guest.request_industry_view()
+    }
+    pub(crate) fn take_guest_industry_view(&mut self)->Option<crate::transport::IndustryViewPacket>{
+        self.guest_industry_frontier()?;
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
+        guest.take_industry_view()
+    }
+    pub(crate) fn remote_host_tools_v13_status(&self)->(bool,bool,bool){
+        match &self.authority{SessionAuthority::Guest{guest}=>(guest.remote_host_tools_opted(),self.fault.is_none()&&guest.remote_host_tools_ready(),guest.remote_host_tools_unsupported()),_ =>(false,false,false)}
+    }
+    /// Actual current authenticated Host selection; no sticky equipment after
+    /// disconnect/rejoin, expired read or missing canonical object scene.
+    pub(crate) fn remote_host_tool_stamp(&self)->Option<(SessionBinding,RemoteHostToolStamp)>{
+        if self.fault.is_some(){return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        let(binding,stamp)=guest.remote_host_tool_stamp()?;
+        if self.guest_binding!=Some(binding)||self.guest_objects.as_ref()?.current(guest,self.guest_binding)?.read().is_none(){return None;}
+        Some((binding,stamp))
+    }
     pub(crate) fn host_guest_configured_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
         if self.fault.is_some(){return None;}
         match &self.authority{SessionAuthority::Host{host,..}=>host.guest_configured_equipment(binding),_=>None}
@@ -1571,7 +1978,7 @@ impl GlobalSessionBridge {
     }
     pub(crate) fn with_extended_capture<T>(&self,layout:&ForestLayout,
         f:impl FnOnce(&CheckpointContext<'_>,&FrostSurface,&ForestEconomy,&GlobalStoryAdapter,
-            Option<&crate::replica::ReplicaSnapshot>,&GlobalObjectMarks,WorldIdentity,Option<&GlobalWorldTime>)->Result<T,String>,
+            ExtendedReplicaCapture<'_>,&GlobalObjectMarks,WorldIdentity,Option<&GlobalWorldTime>)->Result<T,String>,
     )->Result<T,String>{
         let world=self.extended_authority.ok_or("legacy session has no schema-3 authority")?;
         if self.fault.is_some() || self.extended_active_frame.is_some()
@@ -1581,10 +1988,16 @@ impl GlobalSessionBridge {
         let ctx=self.checkpoint_context(layout);
         let time=self.world_time.as_ref().map(|(_,t)|t);
         match &self.authority {
-            SessionAuthority::Solo{frost,economy,story,marks}=>f(&ctx,frost,economy,story,None,marks,world,time),
+            SessionAuthority::Solo{frost,economy,story,marks}=>f(&ctx,frost,economy,story,ExtendedReplicaCapture::Solo,marks,world,time),
             SessionAuthority::Host{host,story,marks}=>{
-                let snapshot=host.snapshot();
-                f(&ctx,host.surface(),host.economy(),story,Some(&snapshot),marks,world,time)
+                if self.compact_extended_network_selected(){
+                    let actual=host.compact_authority().ok_or("missing actual compact extended Host authority")?;
+                    f(&ctx,host.surface(),host.economy(),story,ExtendedReplicaCapture::CompactHost(actual),marks,world,time)
+                }else{
+                    if host.compact_authority().is_some(){return Err("foreign compact Host cannot capture legacy extended core".into());}
+                    let snapshot=host.snapshot();
+                    f(&ctx,host.surface(),host.economy(),story,ExtendedReplicaCapture::LegacyHost(&snapshot),marks,world,time)
+                }
             },
             SessionAuthority::Guest{..}=>Err("read-only guest cannot capture extended owner".into()),
         }
@@ -1822,7 +2235,7 @@ impl GlobalSessionBridge {
     pub fn invalidate_configured_scene(&mut self){
         self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
         self.host_configured.cancel_all();
-        self.solo_configured.queue.reset_visual();self.host_configured.queue.reset_visual();self.host_configured.guest_visuals.clear();
+        self.solo_configured.queue.reset_visual();self.host_configured.queue.reset_visual();self.host_configured.guest_visuals.clear();self.host_configured.host_visuals.clear();
     }
     fn take_configured_visual_batch(&mut self)->ConfiguredVisualBatch {
         let active=self.economy().is_some_and(ForestEconomy::configured_heat_enabled)&&self.extended_authority.is_some();
@@ -1836,6 +2249,7 @@ impl GlobalSessionBridge {
         let mut guest_events=Vec::new();
         if self.role()==SessionRole::Host{
             let mut notices=self.host_configured.guest_lifecycles(&events);
+            let mut host_notices=self.host_configured.host_lifecycles(&events,self.extended_authority);
             if active&&self.fault.is_none(){if let SessionAuthority::Host{host,marks,..}=&mut self.authority{
                 // Preserve the existing optional V10 delivery exactly. A
                 // congested optical reply does not erase the local Host's
@@ -1858,6 +2272,20 @@ impl GlobalSessionBridge {
                 });
                 guest_events=notices;
             }}
+            // V13 direct selection read is independent of configured support;
+            // real configured events use the same accepted queue and receipts.
+            // No frame is published on an owner fault or from a Guest clock.
+            if self.fault.is_none(){
+                if let (Some(clock),SessionAuthority::Host{host,marks,..})=(self.world_time.as_ref().map(|(_,t)|t.snapshot()),&mut self.authority){
+                    if !active{host_notices.clear();}
+                    host_notices.retain(|event|match event{
+                        RemoteHostToolEvent::Configured{owner_now_s:observed,phase,..}=>owner_now_s.is_some_and(|now|*observed<=now)
+                            &&match phase{ConfiguredLifecyclePhase::Object{object_revision,..}=>*object_revision==marks.revision(),_=>true},
+                        _=>false,
+                    });
+                    host.publish_remote_host_tools(clock.confirmed_frame,&host_notices);
+                }
+            }
         }
         if active {
             ConfiguredVisualBatch{world:self.extended_authority,owner_now_s,reset,events,guest_events}
@@ -2080,7 +2508,8 @@ impl GlobalSessionBridge {
         if self.fault.is_some()||self.extended_active_frame.is_some(){
             if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return;
         }
-        let compact=self.compact_network_selected();
+        let direct_compact=self.compact_network_selected();
+        let compact=direct_compact||self.compact_extended_network_selected();
         let identity=self.story_wire_identity.as_ref();
         if !compact&&identity.is_none(){return;}
         let profile=&self.profile;let settings=&self.story_settings;
@@ -2088,13 +2517,14 @@ impl GlobalSessionBridge {
         let context=&mut self.story_context;
         let ensure_context=|context:&mut Option<StoryWireContext>,binding:SessionBinding,economy:&ForestEconomy|->Result<(),String>{
             if owner_world!=Some(binding.world){return Err("foreign current story authority".into());}
-            let verified=if compact{
-                // Recheck the independently selected compact world and
-                // immutable actual catalog, not a purported packet digest.
+            let verified=if direct_compact{
+                // Recheck the independently selected direct compact world
+                // and immutable real catalog, not a purported packet digest.
                 GlobalCoopWorld::for_compact_network_with_story(profile,economy,settings,binding.world)?.network().profile
             }else{
-                let identity=identity.ok_or("missing selected historical extended story identity")?;
-                if identity.fingerprint()!=binding.world.profile{return Err("foreign current story authority".into());}
+                let identity=identity.ok_or("missing selected extended story identity")?;
+                if identity.fingerprint()!=binding.world.profile||identity.compact_network_storage()!=compact{
+                    return Err("foreign current story authority".into());}
                 identity.validate_base(profile,economy,settings)?;
                 identity.fingerprint()
             };
@@ -2140,7 +2570,7 @@ impl GlobalSessionBridge {
                     // no guest wallet survives this local validation. A broken
                     // selected binding does not retry TOML/partition every frame.
                     if let Some((old,error))=&self.guest_story_context_failure{if *old==binding{return Err(error.clone());}}
-                    let built=(if compact{ForestEconomy::load(&self.asset_root,false)}
+                    let built=(if direct_compact{ForestEconomy::load(&self.asset_root,false)}
                         else{ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)})
                         .and_then(|economy|ensure_context(context,binding,&economy));
                     if let Err(error)=built{self.guest_story_context_failure=Some((binding,error.clone()));return Err(error);}
@@ -2218,6 +2648,8 @@ impl GlobalSessionBridge {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.reconnect(ticket)?;
             self.guest_binding = None;
+            if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
+            if self.industry_topology_enabled{self.industry_topology_lease=Arc::new(());}
             self.object_wire_error = None;
             Ok(())
         } else {
@@ -2228,6 +2660,8 @@ impl GlobalSessionBridge {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.disconnect();
             self.guest_binding = None;
+            if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
+            if self.industry_topology_enabled{self.industry_topology_lease=Arc::new(());}
             Ok(())
         } else {
             Err("only guest disconnect is valid".into())
@@ -2409,7 +2843,7 @@ impl GlobalSessionBridge {
         let fault=story.validate_confirmed_area(economy.area()).err().map(|e|e.to_string());
         let mut session=SessionTick{movement:runtime.movement,camera:runtime.camera,grounded_distance_m:0.0,
             authority:SessionFrameAuthority::Solo(runtime),story_outcomes:Vec::new(),authority_fault:fault.clone(),
-            confirmed_world_frame:None,configured_visual:ConfiguredVisualBatch::default(),solo_receipt_sequences:Vec::new(),host_wetness:Vec::new()};
+            confirmed_world_frame:None,configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,solo_receipt_sequences:Vec::new(),host_wetness:Vec::new()};
         if fault.is_some(){self.fault=fault;}
         self.commit_confirmed_world_time(&mut session,false);
         if self.fault.is_some(){self.invalidate_configured_scene();}
@@ -2429,6 +2863,37 @@ impl GlobalSessionBridge {
         dt_s: f64,
         obstacle: impl FnMut(DVec3,DVec3,f64) -> bool,
     ) -> Result<SessionSceneTick, String> {
+        if self.jetpack_solo_selected(){return Err("selected local Jetpack requires its actual owner scene route".into());}
+        self.tick_solo_scene_with_sweep_inner(world,scene,frame,terrain,support,input,dt_s,obstacle,None)
+    }
+
+    /// The actual local selected owner supplies a short-lived paid reserve
+    /// capability only for this exact already installed epoch/profile and
+    /// prior confirmed frame. None is legitimate before purchase or on an
+    /// explicitly revoked controls lease, not an alternative authority.
+    pub(crate) fn tick_solo_scene_with_sweep_jetpack(
+        &mut self,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,mut jetpack:Option<&mut JetpackStep<'_>>,
+    )->Result<SessionSceneTick,String>{
+        let current=self.extended_authority.zip(self.confirmed_world_time());
+        if !self.jetpack_solo_selected()||current.is_none()||jetpack.as_ref().is_some_and(|pack|
+            current.is_none_or(|(id,time)|!pack.matches_authority(id.epoch,id.profile,time.confirmed_frame))) {
+            if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+            return Err("foreign/stale selected local Jetpack owner step".into());
+        }
+        let result=self.tick_solo_scene_with_sweep_inner(world,scene,frame,terrain,support,input,dt_s,obstacle,jetpack.as_deref_mut());
+        if result.as_ref().is_err()||result.as_ref().is_ok_and(|t|t.session.authority_fault.is_some())||self.fault.is_some(){
+            if let Some(pack)=jetpack.as_deref_mut(){pack.suppress_input();}
+        }
+        result
+    }
+
+    fn tick_solo_scene_with_sweep_inner(
+        &mut self,world:&World,scene:&SceneContactQuery<'_, '_>,frame:LocalFrame,
+        terrain:&ForestTerrain,support:&WorldSupport,input:SessionFrameInput,dt_s:f64,
+        obstacle:impl FnMut(DVec3,DVec3,f64)->bool,jetpack:Option<&mut JetpackStep<'_>>,
+    )->Result<SessionSceneTick,String>{
         if self.station_solo_pending{return Err("actual station Solo activation still pending, gameplay tick denied".into());}
         if self.station_solo_seated{return Err("actual station Solo seat owns this frame, parked foot tick denied".into());}
         self.validate_frame(terrain, dt_s)?;
@@ -2457,7 +2922,7 @@ impl GlobalSessionBridge {
         };
         let configured = &mut self.solo_configured;
         let owner = configured.owner(economy.authority_time_s(),economy.selected_index())?;
-        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep(
+        let mut dispatched = self.runtime.tick_dispatched_configured_with_sweep_jetpack(
             terrain,
             support,
             frost,
@@ -2465,6 +2930,7 @@ impl GlobalSessionBridge {
             input.local,
             dt_s,
             obstacle,
+            jetpack,
             |f, e, a| {
                 let target = resolve_heat_target(
                     world,
@@ -2602,7 +3068,7 @@ impl GlobalSessionBridge {
             story_outcomes: outcomes,
             authority_fault: fault.clone(),
             confirmed_world_frame: None,
-            configured_visual:ConfiguredVisualBatch::default(),
+            configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
             solo_receipt_sequences,
             host_wetness:Vec::new(),
         };
@@ -2657,6 +3123,7 @@ impl GlobalSessionBridge {
             self.invalidate_configured_scene();
             return Err("explicit configured world requires current native scene route".into());
         }
+        if self.jetpack_solo_selected(){return Err("selected local Jetpack requires its actual owner scene route".into());}
         self.solo_configured.queue.cancel_actor(SoloConfiguredEffects::ACTOR);
         self.host_configured.cancel_all();
         self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None, None)
@@ -2818,7 +3285,7 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
-                    configured_visual:ConfiguredVisualBatch::default(),
+                    configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
                     solo_receipt_sequences,
                     host_wetness:Vec::new(),
                 }
@@ -2853,7 +3320,8 @@ impl GlobalSessionBridge {
                         },
                         controls_enabled: enabled,
                     }),
-                    guest: input.trusted_guest,
+                    guest: if self.industry_topology_enabled&&host.industry_topology_active_binding()
+                        .is_none_or(|b|!host.industry_topology_control_ready(b)){None}else{input.trusted_guest},
                     // Ring swimming can begin on this very movement frame;
                     // the earlier input/stance gate alone then becomes stale.
                     // Preserve the actual Host/guest clock and due dispatch.
@@ -2886,6 +3354,10 @@ impl GlobalSessionBridge {
                             Err(e) => fault = Some(e.to_string()),
                         }
                     };
+                // Capture actual pre-dispatch Host selection generation, then
+                // publish only still-current events after shop/time commit.
+                let host_observed_equipment=host.prepare_remote_host_tools();
+                let mut host_local_direct=None;
                 let network_result = if let Some((world, scene, frame, guest)) = host_scene {
                     let eye_height_m = if enabled {
                         self.runtime
@@ -2894,6 +3366,7 @@ impl GlobalSessionBridge {
                     } else {
                         0.
                     };
+                    let guest=guest.filter(|g|!self.industry_topology_enabled||host.industry_topology_control_ready(g.binding));
                     let guest_configured=guest.and_then(|g|host.guest_configured_equipment(g.binding).map(|e|(g.binding,e)));
                     let mut owner = SessionHostRouter {
                         world,
@@ -2903,9 +3376,9 @@ impl GlobalSessionBridge {
                         thickness: self.runtime.snow_depth_m(),
                         marks,
                         configured:&mut self.host_configured,
-                        guest_configured,configured_source:None,
+                        guest_configured,host_observed_equipment,configured_source:None,host_local_direct:None,
                     };
-                    host.tick_routed_observed(
+                    let result=host.tick_routed_observed(
                         terrain,
                         RoutedHostFrameInput {
                             host: Some(RoutedHostView {
@@ -2918,7 +3391,9 @@ impl GlobalSessionBridge {
                         movement.simulated_dt_s,
                         &mut owner,
                         &mut observe,
-                    )
+                    );
+                    host_local_direct=owner.host_local_direct;
+                    result
                 } else {
                     host.tick_observed(terrain, host_input, movement.simulated_dt_s, &mut observe)
                 };
@@ -2942,6 +3417,10 @@ impl GlobalSessionBridge {
                         HostEvent::Disconnected(_)=>true,_=>false,
                     };
                     if stale{self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);}
+                }
+                if self.industry_topology_enabled&&host.industry_topology_active_binding()
+                    .is_none_or(|b|!host.industry_topology_control_ready(b)){
+                    self.host_configured.cancel_actor(crate::preview_coop::GUEST_PEER);
                 }
                 // A routed callback error AFTER a canonical command advanced
                 // must never be treated as an ordinary missed visual. The
@@ -3026,18 +3505,30 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
-                    configured_visual:ConfiguredVisualBatch::default(),
+                    configured_visual:ConfiguredVisualBatch::default(),host_local_direct,
                     solo_receipt_sequences:Vec::new(),
                     host_wetness,
                 }
             }
             SessionAuthority::Guest { guest } => {
                 let mut network = guest.poll();
+                // Same-binding recovery also invalidates a presentation
+                // lifetime. Do not let old zero-area paid topology reappear
+                // merely because the Frost sequence happens to match.
+                if self.industry_view_enabled&&network.events.iter().any(|e|matches!(e,
+                    GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
+                    self.industry_view_lease=Arc::new(());
+                }
+                if self.industry_topology_enabled&&network.events.iter().any(|e|matches!(e,
+                    GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
+                    self.industry_topology_lease=Arc::new(());
+                }
                 if guest.guest_action_opted(){guest.request_action_support()?;}
                 if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
                 // Optional V11 observation cannot interrupt the real owner
                 // frame or established V8-V10 commands if the read is lost.
                 if guest.remote_host_breath_opted(){let _=guest.request_remote_host_breath();}
+                if guest.remote_host_tools_opted(){let _=guest.request_remote_host_tools();}
                 if self.guest_world_time_opt_in && guest.surface().is_some() {
                     self.world_time_wire_error = guest.enable_world_time_replication().err();
                 }
@@ -3087,6 +3578,22 @@ impl GlobalSessionBridge {
                 // current authenticated binding may expose configured or
                 // reverse Host Hauch observation events.
                 let mark_revision=self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).and_then(|m|m.read()).map(|m|m.revision());
+                // Keep only current selection and actually validated canonical
+                // marks; the low-level V13 lane alone is not object proof.
+                let host_stamp=guest.remote_host_tool_stamp();
+                for event in &mut network.events{
+                    if let GuestEvent::RemoteHostTools{binding,frame}=event{
+                        let allowed=host_stamp.is_some_and(|(b,s)|b==*binding&&s.host_session==frame.stamp.host_session
+                            &&s.generation==frame.stamp.generation&&s.index==frame.stamp.index);
+                        let mut valid=[None;crate::transport::REMOTE_TOOLS_EVENT_SLOTS];let mut len=0;
+                        if allowed&&mark_revision.is_some(){for e in frame.events.into_iter().flatten(){
+                            let correct=match e{
+                                RemoteHostToolEvent::Direct{contact:crate::transport::ActionContact::Object{revision,..},..}=>mark_revision==Some(revision),
+                                RemoteHostToolEvent::Configured{phase:ConfiguredLifecyclePhase::Object{object_revision,..},..}=>mark_revision==Some(object_revision),_=>true,
+                            };if correct{valid[len]=Some(e);len+=1;}
+                        }}frame.events=valid;
+                    }
+                }
                 network.events.retain(|event|match event {
                     GuestEvent::ConfiguredLifecycle{binding,event}=>self.guest_binding==Some(*binding)&&mark_revision.is_some()
                         &&match event.phase{ConfiguredLifecyclePhase::Object{object_revision,..}=>mark_revision==Some(object_revision),_=>true},
@@ -3097,9 +3604,15 @@ impl GlobalSessionBridge {
                             crate::transport::ActionContact::Object{revision,..}=>mark_revision==Some(revision),
                             crate::transport::ActionContact::NoContact(_)=>false,
                         },
+                    GuestEvent::RemoteHostTools{binding,frame}=>guest.remote_host_tools_ready()&&self.guest_binding==Some(*binding)
+                        &&mark_revision.is_some()&&host_stamp.is_some_and(|(b,s)|b==*binding&&s.host_session==frame.stamp.host_session
+                            &&s.generation==frame.stamp.generation&&s.index==frame.stamp.index)
+                        &&guest.sequence().is_some_and(|s|s>=frame.stamp.source_sequence),
                     _=>true,
                 });
+                let topology_ready=guest.industry_topology_control_ready();
                 let enabled = guest.surface().is_some()
+                    && topology_ready
                     && input.local.controls_enabled
                     && !input.local.shop_open;
                 let motion = if enabled {
@@ -3130,7 +3643,7 @@ impl GlobalSessionBridge {
                 } else {
                     Some(camera)
                 };
-                let equipment_order=if guest.guest_equipment_opted(){input.local.shop.map(|action|{
+                let equipment_order=if topology_ready&&guest.guest_equipment_opted(){input.local.shop.map(|action|{
                     let Some((_,_,_,tool,Some(expected)))=guest_scene else{return Err("V9 shop lacks validated actual guest scene/catalogue".into());};
                     if !input.local.shop_open||!input.local.shop_allowed||dt_s<=0.||guest.confirmed_guest_foot_pose().is_none()
                         ||self.guest_objects.as_ref().and_then(|state|state.current(guest,self.guest_binding)).is_none()
@@ -3233,7 +3746,7 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: None,
                     confirmed_world_frame: None,
-                    configured_visual:ConfiguredVisualBatch::default(),
+                    configured_visual:ConfiguredVisualBatch::default(),host_local_direct:None,
                     solo_receipt_sequences:Vec::new(),
                     host_wetness:Vec::new(),
                 }

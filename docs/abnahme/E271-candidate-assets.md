@@ -71,3 +71,131 @@ Der Builder bindet alle Schritte an dasselbe vollständige, saubere Git-HEAD, Ca
 Der isolierte Kandidat enthält einen einzigen ausdrücklich auswählenden Windows-Starter (`Start-ForestCandidate.cmd` / lokale `Start-ForestCandidate.ps1`), einen fest gebundenen Profile-Descriptor, das vollständige neue SHA-256-Dateimanifest, den Asset-/Original-Notice-Bericht und einen offline lesenden `Verify-ForestCandidate.ps1` (exakte Dateien, Original-Modelle, Runtime-Asset-Ziele, Original- und Cargo-Notice-Closure). Der Starter löscht ausschließlich im **Kindprozess** alle geerbten `FOREST_*`-Entwicklungsvariablen und setzt dann die expliziten tatsächlichen Original-Station-Optionen inkl. `FOREST_OWNER_TREE_BANK=1`, `FOREST_FIELDBOOK_NORMAL_STATION_COMPACT=1/0`, Feldbuch/Configured-Heat/Wetter und die zugehörige neue private Checkpoint-Erweiterung. Industrie-/Storage-/Netzwerk-Lanes bleiben aus, keine Entwicklungsargumente. Speichern/Continue ausschließlich im eigenen, nach Paket-ID benannten echten Benutzer-Home-Unterordner `EisplanetForestCandidates` (nicht im Paket), eigener Slot `.forest-globe-checkpoint` bzw. `.forest-globe-compact-extended-checkpoint`; kein Zugriff, keine Suche oder Überschreibung anderer Alt-/Privatslots. Keine Änderung der PowerShell-Ausführungsrichtlinie, kein Installations-/Upload-Schritt. Erst nach vollständiger Dateiverifikation wird der eindeutige neue lokale Paketordner ohne Überschreibung veröffentlicht, bei explizitem `-Archive` zusätzlich die unabhängig auf Dateiinventar/Hashes geprüfte ZIP. Nie ein bestehendes Paket ersetzen.
 
 **Status:** Implementierung der isolierten Kandidaten-Build-/Paketlogik, noch kein durchgeführter Build oder Release-/Native-Nachweis. Der Kandidaten-Wrapper ist gerade **kein** endgültiger reiner Produkt-Binärpfad; die intern kompilierte Example-Quelle enthält weiterhin historische Entwicklerzweige und soll nur durch den expliziten Kandidatenstarter gestartet werden. Das spätere einzige produktive `eisplanet`-Entrypoint- und normale Host/Guest-Setup bleiben nach echten E265/E249/E269/E270/E275- und E250-Nachweisen separat umzustellen. Auf Jans PC keine CPU-/GPU-/Cargo-/Paket- oder Installationsprüfung ausgeführt.
+
+### Lokale Sprache des expliziten Windows-Kandidaten
+
+Der bestehende getrennte `Start-ForestCandidate.ps1` übergibt im neuen Child-Environment zusätzlich `FOREST_BOOK_LANGUAGE_FILE` auf `language.forest-language` im bereits vorhandenen privaten kandidatenbezogenen `$saveDir`. Das ist eine vom eindeutigen Spielcheckpoint getrennte Datei, ihr Pfad erhält die bestehende No-Reparse-/Regular-File-Prüfung. Das Native-Feldbuch prüft den eigenen kleinen exakten Marker und schreibt erstmals ausschließlich nach einem tatsächlich akzeptierten Sprachwechsel. Der Starter schreibt weder den Marker noch alte Einstellungen/Spielstände. Kandidaten-ID, Asset-/EXE-/Manifestverträge und explizite Solo-Auswahl bleiben unverändert. Quellarbeit ohne Start/Build/Test; reale sichere Wiederaufnahme der lokalen Sprache als Teil von E265/E271/E250 prüfen.
+
+
+### Explizite kombinierte Originalstations-Kandidaten (Solo-V6)
+
+Zusätzlich zu `NormalStationHd` und `CompactStationHd` selektieren die zwei neuen Kandidatenprofile ausschließlich die tatsächlich vorhandene Normal+HD+Station-Solo-Route mit kombiniertem Industrie-/Speicherstrom-Owner. Der Starter prüft das neu ausgewählte Profil in Descriptor, Paket-ID und Manifest wie bisher, entfernt alle geerbten `FOREST_*`-Überschreibungen im Kindprozess und setzt explizit gemeinsam `FOREST_FIELDBOOK_NORMAL_STATION_INDUSTRY=1`, `FOREST_FIELDBOOK_INDUSTRY=1` und `FOREST_FIELDBOOK_STORAGE_POWER=1`. Die beiden bisherigen reinen Stationsprofile setzen dieselben drei Flags auf `0`. Normaler Produktstart und historische Kandidaten bleiben unverändert.
+
+| Kandidatenprofil | Exakter privater Solo-Slot-Schlüssel | Dateierweiterung |
+| --- | --- | --- |
+| `NormalStationHd` | `FOREST_BOOK_NORMAL_STATION_SOLO_SLOT` | `.forest-globe-checkpoint` |
+| `CompactStationHd` | `FOREST_BOOK_COMPACT_STATION_SOLO_SLOT` | `.forest-globe-compact-extended-checkpoint` |
+| `CombinedStationHd` | `FOREST_BOOK_COMBINED_STATION_SOLO_SLOT` | `.forest-globe-checkpoint` |
+| `CompactCombinedStationHd` | `FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT` | `.forest-globe-compact-extended-checkpoint` |
+
+Die Paket-ID enthält ausdrücklich den exakten ausgewählten Profilnamen. Ihr eigener privater Home-Unterordner hält `world.<Erweiterung>` und optional `language.forest-language` getrennt. Auch gleichlautende V5-/V6-Dateierweiterungen führen deshalb weder zu Slot-Wiederverwendung noch zu einer Migration; der tatsächliche Native-Owner prüft die eingefrorene Identität. Keine Netzwerk-/Gast-, Sandbox-, Legacy- oder alternativen Speicherpfade aktiv. Die zusätzliche Physik-/Industrie-/Fahrzeug-/Fortschrittslogik ist die bestehende tatsächliche Native-Session, kein zweiter Launcher-Modus oder Ersatzmodell. Die Kandidatenwahl erfolgt ausdrücklich beim isolierten Paketbau; kein Standardwechsel.
+
+Quellarbeit: Starter und Selektionsvertrag angepasst, kein Build, Start, Schreiben eines Spielstands, Paketieren oder technischer/nativer Test ausgeführt. Tatsächlicher Fresh/Continue/Checkpoint, Industrie-/Station-/Fleet-/Research-Pfad, Originalasset-Schließung und native Bild-/Ton-/Input-/Performance-Abnahme bleiben reale E250/E271-Nachweise.
+
+Der bestehende explizite `Build-ForestCandidate.ps1` akzeptiert nun auch genau diese beiden neuen Profilnamen; Beispiel (nur vorgesehener Abnahmerechner, noch nicht ausgeführt):
+
+```powershell
+pwsh -NoProfile -File tools/studio/build/Build-ForestCandidate.ps1 -Profile CompactCombinedStationHd -SourceCommit <full-commit> -OutputDirectory <separate-candidate-directory> -TargetDirectory <existing-target-cache> -Jobs 2
+```
+
+Vor Staging/Build bleibt vollständig sauberes gepinntes Git-HEAD erforderlich; der kombinierte Fall verlangt außerdem die tatsächlichen Native-Selektoren, seinen eigenen Slot, die echten gemischten Detached-/Live-Aktivierungsbelege und den vorhandenen Schema-6-Owner im Quellstand. Compact benötigt auch den tatsächlichen Compact-Fresh-/Resume-Pfad. Keine Präsenzprüfung gilt als Compiler- oder Laufzeitbeleg. Derselbe bestehende Feldbuch-/Wetter-/HD-Assetvertrag prüft unveränderliche Original-Git-/Hash-/GLB-URI-/Notice-Closure. Für beide kombinierte Varianten verlangt der Builder zusätzlich den exakten Industrieumfang; der unabhängige lokale Paketverifier prüft alle 10 Originalmodelle, 7 Original-Trimdateien und 2 Original-Roboter-Tondateien einzeln mit exakt zugeordneten Quell-/Runtime-Pfaden und gepackten Hashes. Profilname, privates Speicherformat, Paket-ID, Descriptor, Manifest, Assetbericht und Starter bleiben explizit verbunden. Kein zusätzliches Assetarchiv/kein zweiter Build, keine Ausführung, kein Produktstandardwechsel.
+
+
+### Expliziter CompactExtendedNetwork-Kandidat (Original-Nicht-HD, lokale oder Trusted-LAN-Abnahme)
+
+Als fünftes **separat beim Paketbau gewähltes** Profil gibt es jetzt `CompactExtendedNetwork`: tatsächliche vorhandene Compact-Extended-Host/Gast- und separate Compact-Extended-Solo-Owner, nicht historisches tool-only V12 und nicht HD Originalstation. Das normale Produkt-/Releaseziel bleibt unverändert. Kein zweiter Build, Runtime-Assetbestand oder Spielowner. Beispiel nur für den bereits vorgesehenen Abnahmerechner mit vorhandenem Target-Cache und sauberem exaktem Git-Commit (nicht ausgeführt):
+
+```powershell
+pwsh -NoProfile -File tools/studio/build/Build-ForestCandidate.ps1 -Profile CompactExtendedNetwork -SourceCommit <full-commit> -OutputDirectory <separate-candidate-directory> -TargetDirectory <existing-target-cache> -Jobs 2
+```
+
+Das Standardprofil dieses Kandidaten bindet im eindeutigen Paket-Descriptor und Manifest gemeinsam die tatsächliche `V10`-Gast-Werkzeugauswahl (14 echte Werkzeuge), `V11` Host-Hauch, `V13` weitere Host-Werkzeugansicht und vorhandene echte kompakte V6-Host-Fleet/bestätigte Gast-Fleet-Ansicht. V6 ist aus dem tatsächlichen neuen Compact-Netzwerkprofil mit neu gebundener immutable Fleet-Wire-Identität verfügbar, keine neue Gast-Physik oder unbeschränkte Koop-Fahrzeugbehauptung. Diese optionalen Kanäle bleiben ihrer tatsächlichen bestätigten Netz-/Szenen-/Action-Lifecycle-Gates unterworfen. Zum ausdrücklich anderen, ebenfalls fest gebundenen Prüfkandidatenbau gibt es `-GuestEquipment None|V9|V10`, `-NoHostBreathV11`, `-NoHostToolsV13` oder `-NoHostFleet`; keine dieser Optionen ändert die vier vorherigen Solo-Stationsprofile. Default-Host/Gast-Tests benötigen auf beiden PCs das gleiche echte Kandidatenpaket und dieselben ausgewählten Bedingungen. Industrie, Storage Power, Normal-HD-/Stations-/Sandbox- und alte Direct-Compact-Lanes sind ausdrücklich nicht aktiv. Lokaler gewöhnlicher Compact Extended Solo bleibt echte vorhandene separate Autorität ohne Netzwerkidentität.
+
+Der Quellguard verlangt jetzt echte Compact-Extended-Fresh-/Host-Resume-/Gast-/Solo- und Rollenslot-/Profil-APIs; ausgewählte V9/V10, V11/V13 und V6-Fleet-Quellen werden ebenfalls vor Build/Staging geprüft. Dies sind ausdrücklich keine Compile-/Native-Belege. Der Candidate-Builder nutzt denselben originalen Staging-/Git-/GLB-URI-/Notice-Vertrag, aber **ohne `--owner-trees`** und mit bestehendem `--release-contract fieldbook` statt `normal-station-hd`. Die Nicht-HD-Natur bleibt die echte normale originale Baum-Geometriefamilie, passend zum vorliegenden nicht-HD Kollisionsprofil. Der Offline-Verifier lehnt HD-Marker, Baum-Pin-Alias und HD-Texturpfade ab und verlangt null HD-Station-Pins sowie alle exakten gewöhnlich gestagten originalen 15 Fleet-GLBs/19 Industrie-Payloads (Industrieassets werden vom bestehenden Feldbuchvertrag mitverifiziert, die Industrie-Lane bleibt aus). Dieselben bereits unabhängigen Original- und Cargo-Notice-Prüfungen werden ohne HD-Quellen ausgeführt, nicht nachträglich umgelabelt. Die vier vorhandenen HD-/Station-Solo-Profile behalten unverändert ihre exakt 20 Originalmodell-Pins, ursprünglichen HD-Nachweise und separaten privaten Slots.
+
+Der neue Profile-Descriptor kennzeichnet `solo_only=false` ausschließlich für `CompactExtendedNetwork`; Manifest/Descriptor/Launcher/Assetbericht müssen exakt passen. Der Launcher entfernt alle geerbten `FOREST_*`-Überschreibungen im Kindprozess. Er setzt für dieses Profil die echten `FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1`, `FOREST_FIELDBOOK_EXTENDED=1`, `FOREST_FIELDBOOK_CONFIGURED_HEAT=1`, `FOREST_OWNER_TREE_BANK=0`, die expliziten gewählten V10/V11/V13/V6-Bedingungen und ausschließlich diese beiden privaten Role-Slots im nach Paket-ID isolierten Benutzer-Home:
+
+- `FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT=solo.forest-globe-compact-extended-checkpoint`
+- `FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT=host.forest-globe-compact-extended-host-checkpoint`
+
+Ein Gast besitzt keinen lokalen Speicherowner. Beim Fortsetzen nach tatsächlichen Solo- **und** Host-Saves öffnet dieselbe verifizierte Kandidaten-ZIP ohne `-ContinueRole` die native Rollen-Auswahl (1b02a4f2). Optional erzwingt `-ContinueRole solo` oder `-ContinueRole host` die vorhandene direkte Fortsetzung. Derselbe Source-SHA allein genügt nicht: ein neu gepacktes Archiv erhält eine neue Kandidaten-ID und damit einen anderen privaten Ordner. Für E250 exakt dieselbe ZIP, Profil und ID aufbewahren und beide Rollen kalt aus dem normalen Menü fortsetzen; die spätere Produktiven-Save-Namespace darf nicht von einem Build-Nonce abhängen. Separate `language.forest-language` bleibt wie bisher. Kein alter Slot wird gesucht, migriert, überschrieben oder anders interpretiert.
+
+**LocalOnly bleibt Standard:** `Start-ForestCandidate.cmd` startet den expliziten lokalen Kandidaten. Für den ausdrücklich gewählten vertrauenswürdigen privaten LAN-Test auf zwei PCs wird derselbe Paket-Starter manuell mit validierter tatsächlicher privater IPv4 gewählt:
+
+```powershell
+# auf dem Host, nur mit seiner tatsächlich gewählten privaten Schnittstelle
+powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan -HostIPv4 <private-RFC1918-IPv4>
+# auf dem Gast, ohne Host-Bind-Adresse
+powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -NetworkScope trusted-lan
+```
+
+Keine automatische Interface-/Adresssuche, kein Hostname, Wildcard oder öffentliche IP, kein Firewall-/Portforwarding-Schritt. Der Host benötigt die echte RFC1918-Adresse; der Gast ohne HostIPv4 bekommt keinen laxer gebundenen Host (ein solcher Hostversuch wird vom bestehenden realen native Scope-Guard abgelehnt). Trusted LAN bleibt ausdrücklich unverschlüsselte vertrauenswürdige lokale Verbindung, nicht Internet-/Tunnel-Sicherheit. Einmal pro Starteraufruf wird ein frischer privater erwarteter Einladungsdateiname `invite-<guid>.forest-join` im Kandidaten-Home gewählt; nur der Pfad wird angezeigt. Der Launcher erstellt/liest den Inhalt nicht. Erst die wirklich vorbereitete native Host-Sitzung veröffentlicht die tatsächliche Einladung mit `create_new`, niemals überschreiben. Ein weiterer Hoststart im selben Prozess kann über die vorhandene native sichere neue Geschwisterdatei erfolgen; für eine eindeutig neue angezeigte Zielwahl den Starter erneut öffnen. Die aktuelle echte Einladung ausschließlich privat an den vorgesehenen Gast geben, nie den Token in Chats/Repo/Paket oder öffentlichen/cloud-synchronisierten Ablagen. Reale Einladung, Start/Continue/Rejoin, 14 Werkzeuge, V11/V13, V6-Fleet, Audio, Bild, Eingabe und Performance bleiben gruppiert zu prüfen, keine native oder Zwei-PC-Abnahme ausgeführt.
+
+
+### Explizites Opt-in für die vorhandenen visuellen Kandidaten (E251–E256)
+
+Der Starter aller fünf bereits explizit ausgewählten Kandidaten kann jetzt zusätzlich mit **`-VisualEffectsCandidate`** gestartet werden. Ohne den Schalter (einschließlich bisheriger `.cmd`-Start) bleibt der exakte vorige Child-Environment-Vertrag unverändert. Kein Asset-/Build-/Save-/Netzwerkprofilwechsel, keine beliebige Variable und keine separate Spielinstanz. Zum späteren Abnahmelauf am vorgesehenen Rechner, zum Beispiel:
+
+```powershell
+powershell.exe -NoProfile -File .\Start-ForestCandidate.ps1 -VisualEffectsCandidate
+# Nur für das tatsächlich ausgewählte CompactExtendedNetwork-Paket optional zugleich die expliziten Trusted-LAN-Parameter.
+```
+
+Der Starter lässt ausschließlich diese zehn bereits im tatsächlichen nativen Visual-Owner existierenden Kandidaten zu: `FOREST_SSAO_CANDIDATE`, `FOREST_WATER_REFLECTION_CANDIDATE` (zugleich vorhandene Wet-Mirror-Quelle), `FOREST_HEAT_SHIMMER_CANDIDATE`, `FOREST_OUTDOOR_IBL_CANDIDATE`, `FOREST_COLOR_GRADING_CANDIDATE`, `FOREST_CABIN_FILL_CANDIDATE`, `FOREST_VOLUMETRIC_FOG_CANDIDATE`, `FOREST_TERRAIN_FOG_CANDIDATE`, `FOREST_CLOUD_SHADE_CANDIDATE` und `FOREST_GRAPHICS_PROFILE_CANDIDATE`, jeweils exakt `1`. Die echte gemeinsame HDR-Wasser-/Transmission-Quelle ist damit zugleich für Shimmer gewählt; Terrain Fog wird nur zusammen mit Volumetric Fog gewählt. Der bereits fest ausgewählte `FOREST_WEATHER=1` und die echten E235-Sky-Originale werden nicht ersetzt. Für dieses Opt-in prüft der Starter vor dem möglichen Launch lediglich die tatsächlichen erforderlichen Original-E176-/E235-Wetter-/Sky-Dateien sowie Ground-/Water-/Wet-Mirror-/Shimmer-Shader auf vorhanden/nicht leer/kein Reparse; die unveränderte vollständige separate Paket-Hash-/GLB-URI-Prüfung bleibt maßgeblich. Alle geerbten `FOREST_*`-Variablen werden weiterhin nur im Kindprozess entfernt.
+
+Die initiale reale Grafikqualität bleibt **Balanced**. Die vorhandene tatsächlich angebundene Feldbuch-Grafikoption kann High/Low wählen. Das zehnte Flag verbindet auch das Detail des bestehenden gemeinsamen Tool-VFX-Pools mit derselben tatsächlichen ausgewählten Profilqualität (1/2/3, unveränderte Kontakte und MeltBudget; separate ursprüngliche explizite Developer-Obergrenze bleibt). Grading hat auch einen begrenzten Balanced-Pfad; High-only-Effekte bleiben an ihre echten Geräte-/Kamera-/Sicht-/HDR-/Viewport-/Szenen-/Weather-/Reduced-Motion-Gates und die vorhandenen Fallbacks gebunden. Ein gesetztes Kandidatenflag behauptet weder verfügbares SSAO/Reflexions-/Volumetrie-Renderresultat noch real gemessene Leistung. Keine neuen Defaults, keine gefälschte Wirkung auf alten GPU-Backends und keine zusätzliche Shader-/Renderer-/Gameplay-Implementierung im Starter-Ticket. Kein Build/Lauf/Test/Spielstand/GPU- oder CPU-Test hier ausgeführt; die optische und Performance-Abnahme erfolgt gebündelt auf der vorgesehenen Referenzhardware.
+
+
+### E259 Original-E154-Zusatz im expliziten Fieldbook-Assetvertrag (Quellstand)
+
+Alle fünf vorhandenen expliziten Kandidaten erhalten im bereits gemeinsamen `--fieldbook`-Assetvertrag genau **eine weitere externe Datei**: `assets/shaders/e154_wear_surface.wesl` → `shaders/e154_wear_surface.wesl` (Original-Git-Blob `6f1c3411e0ff6ccedb506dbfa8f23e65c6e9ff63`, 7394 Bytes). Das alte E154-Wear-Mip-Paket `assets/materials/trims/wear/wear-mask-mips.rgba8` (Original-Git-Blob `fc51e5937c13ec977613196b08e2bac025b4480b`, 1.398.100 Bytes) ist tatsächlicher `include_bytes!`-Quellbestandteil des neuen nativen Materialadapters; **keine zweite Runtime-Kopie**. Originalbeschreibung: [E154-Wear](../../assets/materials/trims/wear/README.md), Git-Blob `c6dd7a47fe507050dc57baac77d7ed74328eeac1`. Der Staging-Einstieg und der unabhängige Kandidatenprüfer verifizieren beide konkreten regulären Original-Git-Blob- und Bytepins direkt am ausgewählten Quellcommit, der normale Assetvertrag prüft die tatsächliche kopierte externe Shaderdatei wie bisher. Der Prüfbericht weist die zwei Source-Pins getrennt als `runtime_payload` wahr/falsch aus; `dry_wear_executable_embedding_verified` bleibt ausdrücklich `false`. Compiler-/Bild-/Masken-Upload-Beweise werden nicht vorgetäuscht. Historische nicht-Fieldbook-Selektionsregeln, zuvor gepinnte Pakete/Starthilfen, aktuelle Jetpack-/Industry-/Fleet-/HD-/Netz- und Speicherprofile bleiben unverändert.
+
+Der externe Shader ist damit in der neuen Quellversion der Kandidatenpakete vollständig eingeplant. Der neue Starter führt ihn bei `-VisualEffectsCandidate` in der exakten Inputprüfung; noch **kein** `FOREST_DRY_WEAR_CANDIDATE` in der tatsächlichen Flagliste, solange NativeVisualInstall nicht registriert ist. Nach dem separaten tatsächlichen Anschluss ist dieser elfte, explizite visuelle Kandidat nur für vorhandenes High vorgesehen, mit originalen Fallbacks bei Low/Balanced. Kein zusätzliches Modellarchiv, kein neuer Renderer/Gameplayowner, kein veränderter Standardpfad. **Kein Paket erstellt, verifiziert, gestartet oder kompiliert**, keine CPU-/GPU-Tests ausgeführt.
+
+
+### Expliziter lokaler Jetpack-V7-Waldplanet (E267/E271, Quellstand)
+
+Zwei zusaetzliche explizite Kandidatennamen, **`CombinedStationJetpackHd`** und
+**`CompactCombinedStationJetpackHd`**, waehlen den vorhandenen echten
+Normal+HD+Station+Industry+Storage-Solo-Owner plus genau die echte gekaufte
+V7-Jetpack-Faehigkeit. Die bestehende Builder/Starter/Verifier-Kette fordert
+den expliziten Namen, unveraenderten vollen Quellcommit und vorhandenen
+Targetcache. Kein neuer Standard, kein alternativer Renderer, keine
+implizite Netzwerk- oder Altspielstand-Migration. Der alte V5/V6-/Compact
+Extended Network- und optionale Grafikpfad bleibt unveraendert. Der native
+bestehende Feldbuch-Owner installiert die echte originale Jetpack-Praesentation
+nur im expliziten V7-Profil.
+
+* `CombinedStationJetpackHd`: eigener privater Slot
+  `FOREST_BOOK_JETPACK_SOLO_SLOT`, `.forest-globe-checkpoint` (V7).
+* `CompactCombinedStationJetpackHd`: eigener privater Slot
+  `FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT`,
+  `.forest-globe-compact-extended-checkpoint` (V7).
+
+Starter und Offline-Pruefer verlangen die gleiche genaue V7-Deskriptor- und
+Manifestfaehigkeit `{schema:7,local_only:true,slot_key:...}`. Die bereits
+vorhandene unveraenderliche Paket-ID trennt die privaten Slot-Pfade von jedem
+alten Paket; alle geerbten `FOREST_*`-Variablen werden nur im Kindprozess
+entfernt. Nur fuer diese zwei Profile kommt `FOREST_FIELDBOOK_JETPACK=1` hinzu.
+Kein Host-/Guest-/Trusted-LAN-Schalter bei diesem lokalen Profil; der vorhandene
+`-VisualEffectsCandidate` bleibt unabhaengig optional.
+
+Der gemeinsame Fieldbook-Assetvertrag und eigene V7-Paketpruefung verlangen
+die sieben echten Originalpayloads: das Katalogbild, die drei originalen
+Jetpack-PCM-WAVs und die drei vorhandenen originalen Cozy-GLB-LODs. Die
+jeweiligen Git-Quelle/Runtime-Pfade, tatsaechlichen Bytes und SHA-256 sowie die
+Originalquellenhinweise (`assets/ui/catalog/QUELLE.md`,
+`assets/models/jetpack/README.md`, `assets/audio/world/CREDITS.md`,
+`art/claude-cozy/infrastructure/README.md`) werden durch die vorhandene exakte
+unabhaengige Asset-/Notice-Verifikation geprueft. Der Starter waehlt nur diese
+echten Dateien und prueft vorhanden/nicht leer/kein Reparse; die native
+Werkbank prueft tatsaechlich geladene LOD0- und PCM-Quellen vor dem Kauf.
+Kein doppeltes GLB oder zweites Overlay, keine Rechte- oder native
+Abnahmebehauptung. **Kein Build/Paket/Lauf/Test/Upload** hier durchgefuehrt;
+die spaetere gebuendelte echte Spielstand-/Continue-/Kauf-/Schub-/Audio-/Bild-
+und Performance-Abnahme bleibt E250/E271.
+
+
+### E270 Original-Firing-Order-Kabinenpaar-Closure
+
+Der gemeinsame explizite Fieldbook-Vertrag aller aktuell vorhandenen Kandidaten erhält exakt die acht schon vorhandenen Original-Payloads `assets/audio/engines/{road/g_klasse,air/cessna,road/unimog,air/hovercraft}_{idle,load}_cabin.wav` an demselben relativen `audio/engines/...`-Runtimepfad. Je 259244 Bytes, zusammen 2.073.952 Bytes; die [aktuelle Original-Header-/Git-Pin-Tabelle](E270-current-audio.md#e270-originale-cabin-perspektive--tatsächlicher-einzelner-seatsource) nennt alle acht tatsächlichen Original-Git-Blobs. Nur explizite `--fieldbook`-Selektion, bisherige Nicht-Fieldbook-Auswahl, acht Outside- und drei UFO-Loops (`fleet_engine_cues`) bleiben unverändert; keine neu erzeugte Engine, keine `.wav.json`-Runtimekopie, keine neue Modus- oder Startoption. Stage verweigert nicht exakt passende Original-Git-Pins; der vorhandene unabhängige Assetverifier prüft tatsächliche Datei-, Source- und Runtime-Hashes; `fleet_engine_cabin_cues=8` und `fleet_engine_cabin_original_pins` mit exakten acht echten Pfad-/Blob-/Bytezeilen, verpflichtend im Builder und vom eigenen Paket-Verify nochmals konkret geprüft. Bestehende Industry-/Jetpack-/HD-/Netz- und Speicherprofile unverändert. In der tatsächlichen nativen Quelle nutzt nur der eine bereits vorhandene lokale Fieldbook-Cockpit-SeatSource das passende Cabinetake, mit gemeinsamem Playhead und weichem Blend, kein weiterer Audioowner. Keine Paketerstellung, kein Start, kein Compile, keine Soundausgabe oder Tests. Aktuelle echte Hör-/Performance-/Gesamtmix-Abnahme mit E250/E270 offen.

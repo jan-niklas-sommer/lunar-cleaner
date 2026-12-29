@@ -121,8 +121,12 @@ fn current(world:&mut World,previous:Option<&Lease>)->Option<Current>{
     if weather.hud.in_shelter||weather.hud.confirmed_cover!=Some(0.)
         ||global_weather::sky::PaintedSky::from_weather(read.input,weather.shared.cloud_cover,0.).ok()?!=read.art{return None;}
     let radial=read.input.frame().ok()?;let rig=owner.rig()?;
+    // Keep the environment gradient/azimuth from the real painted solar
+    // input, not from the gentle approved artistic anti-solar night key.
+    // Both must still match their one real current declared light contract.
+    let expected_key=read.input.sun_direction(radial)*native_sky::key_direction_sign(read.input.sun_elevation_deg);
     if radial.up.dot(frame.vector_to_local(eye.try_normalize()?).as_vec3())<0.99999
-        ||read.input.sun_direction(radial).dot(frame.vector_to_local(rig.key_direction_body).as_vec3())<0.99999{return None;}
+        ||expected_key.dot(frame.vector_to_local(rig.key_direction_body).as_vec3())<0.99999{return None;}
     let base=world.get_resource::<GlobalAmbientLight>()?;let colour=base.color.to_linear();
     if base.brightness.to_bits()!=rig.fill_brightness.to_bits()||colour!=rig.fill_color.to_linear()
         ||!base.brightness.is_finite()||base.brightness<=0.||[colour.red,colour.green,colour.blue].iter().any(|v|!v.is_finite()||*v<0.){return None;}

@@ -31,11 +31,11 @@ use crate::{
     thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface, FrostTileKey},
     transport::{
         BodyPose, GuestMovementIntent, HostPoseSnapshot,FleetPoseFrame,FleetRigPose,FleetWireLimits,
-        FrozenTierTerms,HostPresence, MAX_OBJECT_WIRE_EDITS,
+        FrozenTierTerms,FleetTier,HostPresence, MAX_OBJECT_WIRE_EDITS,
         MAX_OBJECT_WIRE_MARKS, ObjectWireDelta, ObjectWireEdit, ObjectWireId, ObjectWireMark,
         ObjectWireSnapshot, SessionBinding,ActionHint,ActionRay,ActionContact,DirectNoContact,
         GuestEquipment,EquipmentSnapshot,EquipmentOrderKind,EquipmentOrder,DIRECT_COUNT,EQUIPMENT_IDS,
-        ConfiguredLifecycle,ConfiguredClock,
+        ConfiguredLifecycle,ConfiguredClock,RemoteHostToolEquipment,RemoteHostToolStamp,RemoteHostToolEvent,
     },
 };
 use bevy::{
@@ -114,13 +114,33 @@ fn profile_id(world: &ForestWorldIdentity, economy: &ForestEconomy) -> Result<u6
     Ok(h)
 }
 
+/// Retain the five original finite frozen wire inputs solely so a separately
+/// selected storage/network identity can revalidate and rebind the same V6
+/// limits to its newly computed digest. Exact bits preserve the equality law;
+/// no derived visual span is reconstructed into guessed original terms.
+#[derive(Clone,Debug,PartialEq,Eq)]
+struct FrozenFleetWireInputs{radius_bits:u64,tiers:[(FleetTier,bool,[u64;10]);5]}
+impl FrozenFleetWireInputs{
+    fn new(radius:f64,terms:[FrozenTierTerms;5])->Self{
+        Self{radius_bits:radius.to_bits(),tiers:terms.map(|p|(p.tier,p.can_heat,[p.travel_speed_m_s,p.max_altitude_m,
+            p.capacity_kwh,p.width_m,p.aim_m,p.front_fan_m,p.front_lead_m,p.front_z_m,p.aux_y_m,p.aux_z_m].map(f64::to_bits)))}
+    }
+    fn rebound(&self,digest:u64)->Result<FleetWireLimits,String>{
+        let terms=self.tiers.map(|(tier,can_heat,bits)|{
+            let [travel_speed_m_s,max_altitude_m,capacity_kwh,width_m,aim_m,front_fan_m,front_lead_m,front_z_m,aux_y_m,aux_z_m]=bits.map(f64::from_bits);
+            FrozenTierTerms{tier,travel_speed_m_s,max_altitude_m,capacity_kwh,can_heat,width_m,aim_m,front_fan_m,front_lead_m,front_z_m,aux_y_m,aux_z_m}
+        });
+        FleetWireLimits::from_frozen_terms(digest,f64::from_bits(self.radius_bits),terms)
+    }
+}
 /// Opaque computed extended identity; no constructor accepts a purported
 /// numeric extended hash. The native schema-3 module supplies its already
 /// validated typed FrozenBindings bytes. This keeps old standalone examples
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,
-    fleet_limits:Option<FleetWireLimits>,normal_scene:bool,compact_solo_storage:bool }
+pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,industry:bool,
+    fleet_limits:Option<FleetWireLimits>,fleet_wire_inputs:Option<FrozenFleetWireInputs>,
+    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool,industry_topology_v15:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -153,15 +173,17 @@ impl ExtendedProfileIdentity {
         // The native schema-3 typed caller derives limits from exactly the
         // same real immutable FleetProfiles as the already hashed fleet bytes.
         // Presentation adds no new hash terms or dynamic ownership/clock.
-        let fleet_limits=fleet_wire_terms.map(|terms|FleetWireLimits::from_frozen_terms(digest,profile.identity().radius_m,terms)).transpose()?;
-        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits,normal_scene:false,compact_solo_storage:false})
+        let fleet_wire_inputs=fleet_wire_terms.map(|terms|FrozenFleetWireInputs::new(profile.identity().radius_m,terms));
+        let fleet_limits=fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,industry:industry.is_some(),fleet_limits,fleet_wire_inputs,
+            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false})
     }
     /// Only the explicit native selected Solo profile extends a fully
     /// validated existing immutable token with its distinct normal scene
     /// contract. No bytes change in historical/absent selection; no second
     /// network protocol or guessed profile identifier is introduced.
     pub(crate) fn with_normal_scene(mut self,scene_terms:&[u8])->Result<Self,String>{
-        if self.compact_solo_storage||self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_some()
+        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||self.jetpack_solo||!self.world_time||!self.research||self.fleet_limits.is_some()
             ||scene_terms.is_empty()||scene_terms.len()>16*1024{
             return Err("invalid explicit normal Solo scene terms".into());
         }
@@ -179,7 +201,7 @@ impl ExtendedProfileIdentity {
     /// Solo cannot publish the base Fleet wire limits under a new digest;
     /// the distinct normal-scene flag rejects every network constructor.
     pub(crate) fn with_normal_station_scene(mut self,scene_terms:&[u8],station_terms:&[u8])->Result<Self,String>{
-        if self.compact_solo_storage||self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_none()
+        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||self.jetpack_solo||!self.world_time||!self.research||self.fleet_limits.is_none()
             ||scene_terms.is_empty()||scene_terms.len()>16*1024
             ||station_terms.is_empty()||station_terms.len()>128*1024{
             return Err("invalid explicit normal Solo station terms".into());
@@ -190,22 +212,79 @@ impl ExtendedProfileIdentity {
             .chain((station_terms.len() as u32).to_le_bytes()).chain(station_terms.iter().copied())
             .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==0||digest==old{return Err("invalid station scene authority fingerprint".into());}
-        self.digest=digest;self.normal_scene=true;self.fleet_limits=None;Ok(self)
+        self.digest=digest;self.normal_scene=true;self.fleet_limits=None;self.fleet_wire_inputs=None;Ok(self)
     }
+    /// Explicit separately selected local Solo original Jetpack capability,
+    /// applied AFTER actual normal/Station terms, BEFORE any compact storage
+    /// selection. The caller supplies the actual independently validated
+    /// immutable eight-term profile bytes, never runtime reserve or price.
+    pub(crate) fn with_jetpack_solo_terms(mut self,terms:&[u8])->Result<Self,String>{
+        if self.jetpack_solo||self.compact_solo_storage||self.compact_network_storage||!self.world_time
+            ||terms.is_empty()||terms.len()>256{return Err("invalid explicit Solo jetpack identity".into());}
+        let old=self.digest;
+        let digest=b"ExplicitForestJetpackSoloV1\0".iter().copied()
+            .chain((terms.len() as u32).to_le_bytes()).chain(terms.iter().copied())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid selected Solo jetpack fingerprint".into());}
+        self.digest=digest;self.jetpack_solo=true;
+        // Fleet's actual local typed terms are already part of old digest;
+        // explicitly local selected pack never publishes a V6 wire table.
+        self.fleet_limits=None;self.fleet_wire_inputs=None;Ok(self)
+    }
+    pub(crate) fn jetpack_solo_enabled(&self)->bool{self.jetpack_solo}
     /// Explicit local compact storage over the exact already validated
     /// V3/V4/V5 immutable identity, including normal HD/station terms.
     /// No legacy bytes change and no network lane receives this profile.
     pub(crate) fn with_compact_solo_storage(mut self)->Result<Self,String>{
-        if self.compact_solo_storage{return Err("compact extended storage already selected".into());}
+        if self.compact_solo_storage||self.compact_network_storage{return Err("compact extended storage already selected".into());}
         let old=self.digest;
         let digest=b"ExplicitCompactExtendedSoloStorageV1\0".iter().copied()
             .chain(crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes())
             .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==old||digest==0{return Err("invalid compact extended identity".into());}
         self.digest=digest;self.compact_solo_storage=true;
-        self.fleet_limits=None; // local Fleet uses its actual frozen profile, not a wire table
+        self.fleet_limits=None;self.fleet_wire_inputs=None; // local Fleet uses its actual frozen profile, not a wire table
         Ok(self)
     }
+    /// Separate explicit non-HD compact Host/Guest storage identity over the
+    /// exact already validated Extended terms. Network V12 and the on-disk
+    /// compact snapshot version are frozen in a distinct salt. V6, if present,
+    /// gets revalidated using the *original* immutable physical/economy terms
+    /// and newly computed digest, never the old profile or a permissive table.
+    pub(crate) fn with_compact_network_storage(mut self)->Result<Self,String>{
+        if self.compact_solo_storage||self.compact_network_storage||self.normal_scene||self.jetpack_solo
+            ||self.fleet_limits.is_some()!=self.fleet_wire_inputs.is_some(){
+            return Err("invalid explicit compact extended network selection".into());
+        }
+        let old=self.digest;
+        let digest=b"ExplicitCompactExtendedNetworkStorageV1\0".iter().copied()
+            .chain(crate::thaw::COMPACT_FROST_SNAPSHOT_VERSION.to_le_bytes())
+            .chain(crate::transport::COMPACT_FROST_WIRE_VERSION.to_le_bytes())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid compact extended network identity".into());}
+        let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        self.digest=digest;self.compact_network_storage=true;self.fleet_limits=rebound;Ok(self)
+    }
+    /// Mandatory physical V15 topology is a DISTINCT independently selected
+    /// compact network profile. Old V12/V14 peers cannot share the same
+    /// JoinTicket/profile and silently skip the structural barrier. The
+    /// actual frozen industry terms were already hashed above; no dynamic
+    /// topology/peer state, purchased rows or duplicate pricing enters it.
+    pub(crate) fn with_industry_topology_v15(mut self)->Result<Self,String>{
+        if self.industry_topology_v15||!self.compact_network_storage||self.compact_solo_storage||self.normal_scene||self.jetpack_solo
+            ||!self.industry||!self.world_time||self.fleet_limits.is_some()!=self.fleet_wire_inputs.is_some(){
+            return Err("invalid mandatory V15 compact industry topology selection".into());
+        }
+        let old=self.digest;
+        let digest=b"ExplicitCompactExtendedMandatoryIndustryTopologyV15\0".iter().copied()
+            .chain(crate::transport::INDUSTRY_TOPOLOGY_WIRE_VERSION.to_le_bytes())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid mandatory V15 compact industry fingerprint".into());}
+        let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        self.digest=digest;self.industry_topology_v15=true;self.fleet_limits=rebound;Ok(self)
+    }
+    pub(crate) fn industry_topology_v15(&self)->bool{self.industry_topology_v15}
+    pub(crate) fn compact_network_storage(&self)->bool{self.compact_network_storage}
     pub(crate) fn compact_solo_storage(&self)->bool{self.compact_solo_storage}
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
@@ -295,10 +374,14 @@ impl GlobalCoopWorld {
         network:WorldIdentity,identity:ExtendedProfileIdentity,
     )->Result<Self,String> {
         identity.validate_base(profile,economy,settings)?;
-        if identity.compact_solo_storage||identity.normal_scene||network.epoch==0 || network.profile!=identity.fingerprint() {
+        if identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo||network.epoch==0 || network.profile!=identity.fingerprint() {
             return Err("foreign or Solo-only extended globe coop world".into());
         }
-        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity),compact_frost:false})
+        let compact_frost=identity.compact_network_storage();
+        if identity.fleet_limits.as_ref().is_some_and(|limits|limits.profile_id()!=network.profile){
+            return Err("foreign extended fleet limit digest".into());
+        }
+        Ok(Self{network,save_world:profile.identity().clone(),story_settings:Some(settings.clone()),extended:Some(identity),compact_frost})
     }
     fn compact_profile(profile:&GlobalSaveProfile,economy:&ForestEconomy,settings:&StorySettings)->Result<u64,String>{
         if economy.sandbox()||economy.configured_heat_enabled()||settings.planet_completion_reward!=0
@@ -346,7 +429,9 @@ impl GlobalCoopWorld {
     ) -> Result<(), String> {
         if let Some(identity)=&self.extended {
             let settings=self.story_settings.as_ref().ok_or("extended globe missing story settings")?;
-            if profile.identity()!=&self.save_world || self.network.profile!=identity.fingerprint() {
+            if profile.identity()!=&self.save_world || self.network.profile!=identity.fingerprint()
+                ||identity.compact_network_storage()!=self.compact_frost||identity.compact_solo_storage||identity.normal_scene||identity.jetpack_solo
+                ||identity.fleet_limits.as_ref().is_some_and(|limits|limits.profile_id()!=self.network.profile) {
                 return Err("foreign extended coop authority".into());
             }
             return identity.validate_base(profile,economy,settings);
@@ -670,6 +755,7 @@ struct GlobalRouteBridge<'a> {
     direct_action_selected:bool,
     last_guest_action:Option<(SessionBinding,usize,DirectActionRead)>,
     host_observer_selected:bool,
+    host_tools_observer_selected:bool,
     last_host_action:Option<(SessionBinding,usize,DirectActionRead)>,
     equipment_selected:Option<(SessionBinding,GuestEquipment)>,
     equipment_configured:bool,
@@ -745,8 +831,10 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         // Observe only the actual selected local Host Hauch on a positive
         // current owner frame with the separate V11 subscriber. This is not
         // a guest request, grant, local dry activation or configured lifecycle.
-        let host_action=self.local_activation_enabled&&local&&binding.peer==HOST_PEER&&self.host_observer_selected
-            &&!configured&&query.tool_index==0&&tool.id=="atem";
+        let host_action=self.local_activation_enabled&&local&&binding.peer==HOST_PEER&&!configured
+            &&((self.host_observer_selected&&query.tool_index==0&&tool.id=="atem")
+                ||(self.host_tools_observer_selected&&(1..DIRECT_COUNT).contains(&query.tool_index)
+                    &&EQUIPMENT_IDS.get(query.tool_index).is_some_and(|id|tool.id==*id)));
         let ray=ActionRay{eye_body:camera.origin_body.to_array(),forward_body:camera.forward.to_array()};
         let (point, reported, kind, reach) = match contact {
             RoutedHeatContact::GuestDirectNoContact(kind)=>{
@@ -881,7 +969,8 @@ impl RoutedHostHeat for GlobalRouteBridge<'_> {
         self.owner.commit_object(query, accepted, contact, frost)
     }
     fn local_direct_action(&self,binding:SessionBinding,index:usize)->Option<DirectActionRead>{
-        if !self.host_observer_selected||!self.local_activation_enabled||binding.peer!=HOST_PEER||index!=0{return None;}
+        if !self.local_activation_enabled||binding.peer!=HOST_PEER
+            ||!((index==0&&self.host_observer_selected)||((1..DIRECT_COUNT).contains(&index)&&self.host_tools_observer_selected)){return None;}
         self.last_host_action.filter(|(b,i,_)|*b==binding&&*i==index).map(|(_,_,read)|read)
     }
     fn guest_direct_action(&self,binding:SessionBinding)->Option<DirectActionRead>{
@@ -1128,6 +1217,27 @@ impl GlobalCoopHost {
         if (wallet.spent-subtotal).abs()>tolerance{return Err("external spend cannot enter compact tool-only Host".into());}
         Ok(())
     }
+    /// The distinct typed Extended route retains the already reconstructed
+    /// complete wallet, including its validated external ledger. This adapter
+    /// checks the actual compact representation, selected configured terms,
+    /// canonical catalogue/gross arithmetic and real tool cost floor. The
+    /// corresponding external spend receipts are the typed outer loader's
+    /// responsibility; no raw numeric external spend is accepted here.
+    fn validate_compact_extended_wallet(frost:&FrostSurface,economy:&ForestEconomy,
+        identity:&ExtendedProfileIdentity,restored:bool)->Result<(),String>{
+        if !identity.compact_network_storage()||!frost.is_compact()||economy.compact_paid_area_bits().is_none()
+            ||economy.sandbox()||identity.configured_heat_enabled()!=economy.configured_heat_enabled(){
+            return Err("actual selected compact Extended Host frost/wallet required".into());
+        }
+        let(wallet,catalog)=crate::global_save_adapter::capture_wallet_metadata(economy,identity.configured_heat_enabled())?;
+        wallet.validate_catalog(frost.thawed_area_m2(),0.,catalog)?;
+        let owned:Vec<_>=(0..economy.tools().len()).filter(|&i|economy.is_owned(i)).collect();
+        let subtotal=economy.persisted_tool_subtotal(&owned,economy.selected_index())?;
+        let tolerance=64.*f64::EPSILON*wallet.spent.abs().max(subtotal.abs()).max(1.);
+        if wallet.spent<subtotal-tolerance||(!restored&&(wallet.spent-subtotal).abs()>tolerance){
+            return Err("compact Extended wallet does not match actual tool spending floor/fresh state".into());
+        }Ok(())
+    }
     /// New session only. Transfers the sole authoritative fresh surface and
     /// economy into transport. Never silently reset a previously played/save
     /// epoch's command frontiers; use restore_resume for that.
@@ -1155,8 +1265,13 @@ impl GlobalCoopHost {
             return Err("fresh global coop needs exact unplayed canonical globe authority".into());
         }
         let mut network=if world.compact_frost{
-            Self::validate_compact_wallet(&frost,&economy)?;
-            PreviewCoopHost::bind_compact_scoped(address,world.network,frost,&economy,scope)?
+            if let Some(identity)=world.extended.as_ref(){
+                Self::validate_compact_extended_wallet(&frost,&economy,identity,false)?;
+                PreviewCoopHost::bind_compact_extended_scoped(address,world.network,frost,&economy,scope,identity.configured_heat_enabled())?
+            }else{
+                Self::validate_compact_wallet(&frost,&economy)?;
+                PreviewCoopHost::bind_compact_scoped(address,world.network,frost,&economy,scope)?
+            }
         }else{PreviewCoopHost::bind_scoped(address,world.network,frost,&economy,scope)?};
         if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
         // Explicit v7 requests are accepted only on actual typed extended
@@ -1189,6 +1304,7 @@ impl GlobalCoopHost {
             return Err("foreign checkpoint globe coop authority".into());
         }
         if world.compact_frost{
+            if world.extended.is_some(){return Err("compact Extended Host requires its separate typed restore route".into());}
             let meta=host.compact_metadata().map_err(|e|format!("compact Host metadata: {e:?}"))?;
             // restore_compact_host_scoped also validates the real detached
             // physical/correction frontier before opening the listener.
@@ -1197,6 +1313,7 @@ impl GlobalCoopHost {
             }
             Self::validate_compact_wallet(host.surface(),&economy)?;
             let mut network=PreviewCoopHost::restore_compact_host_scoped(address,host,&economy,scope)?;
+            if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
             network.install_story_support(world.network)?;
             return Ok(Self{world,network,economy});
         }
@@ -1222,6 +1339,27 @@ impl GlobalCoopHost {
             economy,
         })
     }
+    /// Separate internal entry for the already validated detached compact
+    /// Extended Host core from the outer typed checkpoint. The old public
+    /// restore above cannot admit this external-ledger-capable profile.
+    pub(crate) fn restore_compact_extended_checkpoint_scoped(address:SocketAddrV4,world:GlobalCoopWorld,
+        profile:&GlobalSaveProfile,terrain:&ForestTerrain,host:FrostHost,economy:ForestEconomy,scope:TransportScope,
+    )->Result<Self,String>{
+        scope.validate_bind(address)?;world.profile_ok(profile,&economy)?;
+        let identity=world.extended.as_ref().filter(|i|i.compact_network_storage()).ok_or("missing actual compact Extended Host identity")?;
+        if !world.compact_frost||world.story_settings.is_none()||!world.terrain_ok(terrain)||!world.surface_ok(host.surface()){
+            return Err("foreign compact Extended checkpoint Host authority".into());
+        }
+        let meta=host.compact_metadata().map_err(|e|format!("compact Extended Host metadata: {e:?}"))?;
+        if meta.world!=world.network||economy.compact_paid_area_bits()!=Some(meta.area.bits()){
+            return Err("foreign compact Extended Host exact paid/world frontier".into());
+        }
+        Self::validate_compact_extended_wallet(host.surface(),&economy,identity,true)?;
+        let mut network=PreviewCoopHost::restore_compact_extended_host_scoped(address,host,&economy,scope,identity.configured_heat_enabled())?;
+        if let Some(limits)=world.fleet_limits(){network.install_fleet_pose(limits.clone())?;}
+        network.install_story_support(world.network)?;
+        Ok(Self{world,network,economy})
+    }
     pub(crate) fn enable_guest_action_v8(&mut self)->Result<(),String>{
         if self.world.extended.is_none(){return Err("V8 guest action requires actual extended world".into());}
         self.network.install_guest_action_support(self.world.network)
@@ -1239,6 +1377,12 @@ impl GlobalCoopHost {
         if self.world.extended.is_none(){return Err("V11 Host observation requires actual extended network world".into());}
         self.network.install_remote_host_breath(self.world.network)
     }
+    pub(crate) fn enable_remote_host_tools_v13(&mut self)->Result<(),String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::world_time_enabled){return Err("V13 Host observation requires actual confirmed extended time".into());}
+        self.network.install_remote_host_tools(self.world.network)
+    }
+    pub(crate) fn prepare_remote_host_tools(&mut self)->Option<RemoteHostToolEquipment>{self.network.prepare_remote_host_tools(&self.economy)}
+    pub(crate) fn publish_remote_host_tools(&mut self,confirmed_frame:u64,events:&[RemoteHostToolEvent]){self.network.publish_remote_host_tools(&self.economy,confirmed_frame,events);}
     pub(crate) fn guest_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{self.network.guest_equipment(binding)}
     pub(crate) fn guest_configured_equipment(&self,binding:SessionBinding)->Option<GuestEquipment>{
         self.network.guest_configured_equipment_supported().then_some(())?;
@@ -1267,6 +1411,53 @@ impl GlobalCoopHost {
         let before_owned=owned(&self.economy);
         self.network.commit_guest_equipment_frame(&mut self.economy,allowed)?;
         Ok(self.economy.persistence_terms().2.to_bits()!=before.to_bits()||owned(&self.economy)!=before_owned)
+    }
+    /// V14 is an explicit matching-build opt-in for the actual compact
+    /// Extended world only. It never grants Guest industry or wallet access.
+    /// V15 mandatory structural lane only on the exact selected compact
+    /// Extended world. No new default or implication from optional V14.
+    pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
+            return Err("V15 requires actual immutable selected compact Extended Host topology profile".into());
+        }
+        self.network.install_industry_topology_support(self.world.network)
+    }
+    pub(crate) fn industry_topology_locked(&self)->bool{self.network.industry_topology_locked()}
+    pub(crate) fn industry_topology_active_binding(&self)->Option<SessionBinding>{self.network.active_binding()}
+    pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
+        self.network.industry_topology_control_ready(binding)
+    }
+    pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{self.network.industry_topology_offer_needed()}
+    pub(crate) fn publish_industry_topology_offer(&mut self,binding:SessionBinding,stamp:u64,body:Vec<u8>)->Result<bool,String>{
+        self.network.publish_industry_topology_offer(binding,stamp,body)
+    }
+    pub(crate) fn pending_industry_topology_ack(&self)->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge)>{
+        self.network.pending_industry_topology_ack()
+    }
+    pub(crate) fn grant_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge,
+        current_revision:u64,current_stamp:u64)->Result<bool,String>{
+        self.network.grant_industry_topology(binding,c,current_revision,current_stamp)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        self.network.revoke_industry_topology(binding)
+    }
+    pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V14 requires actual compact Extended Host and canonical WorldTime".into());
+        }
+        self.network.install_industry_view_support(self.world.network)
+    }
+    pub(crate) fn take_industry_view_request(&mut self)->Option<SessionBinding>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return None;
+        }
+        self.network.take_industry_view_request()
+    }
+    pub(crate) fn send_industry_view(&mut self,binding:SessionBinding,body:Vec<u8>)->Result<bool,String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V14 requires actual selected compact Extended Host".into());
+        }
+        self.network.send_industry_view(binding,body)
     }
     pub(crate) fn take_story_request(&mut self)->Option<SessionBinding>{
         if self.world.extended.is_none()&&!self.world.compact_frost{return None;}
@@ -1553,6 +1744,7 @@ impl GlobalCoopHost {
             local_activation_enabled:dt>0.,
             direct_action_selected:self.network.guest_action_supported(),last_guest_action:None,
             host_observer_selected:self.network.remote_host_breath_observing(),last_host_action:None,
+            host_tools_observer_selected:self.network.remote_host_tools_observing(),
             equipment_selected:input.guest.and_then(|g|self.network.guest_equipment(g.binding).map(|e|(g.binding,e))),
             equipment_configured:self.network.guest_configured_equipment_supported(),
             guest_ground: None,
@@ -1583,7 +1775,12 @@ impl GlobalCoopHost {
             // Same host clock and immutable owner scene read. Commit each due
             // ground delta before asking the owner for the next overlapping one.
             let mut due_input=input;
-            if due_input.guest.is_some_and(|g|Some(g.binding)!=self.network.active_binding()) {
+            // The same poll may have revoked/resynced an authenticated V15
+            // peer while its earlier accepted configured effect was waiting.
+            // Remove the real guest route BEFORE due object/ground mutation;
+            // the existing owner's synchronize cancels that actor's queue.
+            if due_input.guest.is_some_and(|g|Some(g.binding)!=self.network.active_binding()
+                ||!self.network.industry_topology_control_ready(g.binding)) {
                 due_input.guest=None;
             }
             for _ in 0..64 {
@@ -1798,6 +1995,15 @@ impl GlobalCoopGuest {
         if self.world.extended.is_none(){return Err("V11 Guest observation requires actual extended network world".into());}
         self.network.install_remote_host_breath(self.world.network)
     }
+    pub(crate) fn enable_remote_host_tools_v13(&mut self)->Result<(),String>{
+        if !self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::world_time_enabled){return Err("V13 Guest observation requires actual confirmed extended time".into());}
+        self.network.install_remote_host_tools(self.world.network)
+    }
+    pub(crate) fn remote_host_tools_opted(&self)->bool{self.network.remote_host_tools_opted()}
+    pub(crate) fn remote_host_tools_ready(&self)->bool{self.surface().is_some()&&self.network.remote_host_tools_ready()}
+    pub(crate) fn remote_host_tools_unsupported(&self)->bool{self.network.remote_host_tools_unsupported()}
+    pub(crate) fn remote_host_tool_stamp(&self)->Option<(SessionBinding,RemoteHostToolStamp)>{self.surface()?;self.network.remote_host_tool_stamp()}
+    pub(crate) fn request_remote_host_tools(&mut self)->Result<(),String>{self.network.request_remote_host_tools()}
     pub(crate) fn remote_host_breath_opted(&self)->bool{self.network.remote_host_breath_opted()}
     pub(crate) fn remote_host_breath_ready(&self)->bool{self.surface().is_some()&&self.network.remote_host_breath_ready()}
     pub(crate) fn remote_host_breath_unsupported(&self)->bool{self.network.remote_host_breath_unsupported()}
@@ -1816,6 +2022,50 @@ impl GlobalCoopGuest {
     pub(crate) fn request_equipment_action(&mut self,expected:GuestEquipment,hint:ActionHint)->Result<Option<u64>,String>{
         if self.guest_equipment_snapshot().is_none_or(|s|s.equipped!=expected)||self.guest_equipment_pending().is_some(){return Ok(None);}
         self.network.send_equipment_action(hint).map(Some)
+    }
+    pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
+            return Err("V15 requires actual immutable selected compact Extended Guest topology profile".into());
+        }
+        self.network.install_industry_topology_support(self.world.network)
+    }
+    pub(crate) fn industry_topology_selected(&self)->bool{self.network.industry_topology_selected()}
+    pub(crate) fn industry_topology_control_ready(&self)->bool{
+        !self.industry_topology_selected()||self.surface().is_some()&&self.network.industry_topology_control_ready()
+    }
+    pub(crate) fn industry_topology_acknowledged(&self)->bool{
+        self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::industry_topology_v15)
+            &&self.surface().is_some()&&self.network.industry_topology_acknowledged()
+    }
+    pub(crate) fn take_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
+        self.surface()?;self.network.take_industry_topology_offer()
+    }
+    pub(crate) fn industry_topology_challenge(&self)->Option<(SessionBinding,crate::transport::IndustryTopologyChallenge)>{
+        self.surface()?;self.network.industry_topology_challenge()
+    }
+    pub(crate) fn ack_industry_topology(&mut self,binding:SessionBinding,c:crate::transport::IndustryTopologyChallenge)->Result<bool,String>{
+        if self.surface().is_none(){return Err("V15 ACK requires current actual Guest Frost".into());}
+        self.network.ack_industry_topology(binding,c)
+    }
+    pub(crate) fn revoke_industry_topology(&mut self)->Result<bool,String>{self.network.revoke_industry_topology()}
+    pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return Err("V14 requires actual compact Extended Guest and canonical WorldTime".into());
+        }
+        self.network.install_industry_view_support(self.world.network)
+    }
+    pub(crate) fn industry_view_binding(&self)->Option<SessionBinding>{
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
+            return None;
+        }
+        self.surface()?;self.network.industry_view_binding()
+    }
+    pub(crate) fn request_industry_view(&mut self)->Result<bool,String>{
+        if self.industry_view_binding().is_none(){return Ok(false);}
+        self.network.request_industry_view()
+    }
+    pub(crate) fn take_industry_view(&mut self)->Option<crate::transport::IndustryViewPacket>{
+        self.industry_view_binding()?;self.network.take_industry_view()
     }
     pub(crate) fn request_story_snapshot(&mut self)->Result<bool,String>{
         if self.world.extended.is_none()&&!self.world.compact_frost{return Err("story transport requires selected extended or compact world".into());}
@@ -1899,7 +2149,7 @@ impl GlobalCoopGuest {
             events.push(GuestEvent::Error("foreign global coop pose radius".into()));
         }
         if self.network.binding().is_none() {
-            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}));
+            events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}|GuestEvent::ConfiguredLifecycle{..}|GuestEvent::RemoteHostBreath{..}|GuestEvent::RemoteHostTools{..}));
         }
         let after = (self.session(), self.sequence());
         let frost_update = guest_frost_update(before, after, &events);

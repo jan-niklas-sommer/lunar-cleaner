@@ -12,6 +12,7 @@ use bevy::{
     shader::ShaderRef,
 };
 use density::{VolumeProfile, density_image};
+pub(crate) use density::{TERRAIN_POINTS,TERRAIN_SIDE};
 
 pub const WEATHER_LAYER: usize = 28;
 pub const MAX_SHELTERS: usize = 8;
@@ -333,6 +334,31 @@ impl Material for PrecipMaterial {
         false
     }
 }
+/// Optional native terrain witness for the same existing High E176 owner.
+/// The grid is an actual fixed body-anchored local height sample. Its pose is
+/// freshly reprojected in the *current* render frame; no camera/particle clock.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(crate) struct TerrainFogPatch {
+    revision:u64,geometry:WeatherGeometry,heights:[f32;TERRAIN_POINTS],
+    origin_world:Vec3,frame:RadialFrame,observed_origin:Vec3,
+}
+impl TerrainFogPatch {
+    pub(crate) fn new(revision:u64,geometry:WeatherGeometry,heights:[f32;TERRAIN_POINTS],origin_world:Vec3,
+        up_world:Vec3,east_world:Vec3,observed_origin:Vec3)->Option<Self>{
+        if revision==0||!origin_world.is_finite()||!observed_origin.is_finite()
+            ||origin_world.distance(observed_origin)> (geometry.half_east_m.min(geometry.half_south_m)*0.34).max(3.){return None;}
+        let frame=RadialFrame::from_up_east(up_world,east_world).ok()?;
+        density::terrain_profile(geometry,&heights)?;
+        Some(Self{revision,geometry,heights,origin_world,frame,observed_origin})
+    }
+    fn current(self,s:&WeatherPresentation)->bool{
+        s.quality==WeatherQuality::VolumeHigh&&s.geometry==self.geometry&&s.input.origin_world==self.observed_origin
+            &&s.input.fog>0.0001
+    }
+}
+#[derive(Resource,Default)]
+pub(crate) struct TerrainFogInput(pub Option<TerrainFogPatch>);
+
 #[derive(Resource)]
 struct Runtime {
     snow: Entity,
@@ -341,6 +367,10 @@ struct Runtime {
     rain_mesh: Handle<Mesh>,
     low_density: Handle<Image>,
     high_density: Handle<Image>,
+    // Only while the explicit terrain candidate is active: original CPU bytes
+    // for exact restoration and subsequent in-place vertical resampling.
+    high_original: Option<Vec<u8>>,
+    terrain_density: Option<(u64,VolumeProfile)>,
     geometry: WeatherGeometry,
     volume: Option<Entity>,
     presented: bool,
@@ -431,6 +461,7 @@ fn setup(
         rain_mesh,
         low_density: low,
         high_density: high,
+        high_original:None,terrain_density:None,
         geometry: geo,
         volume: None,
         presented: false,
@@ -447,18 +478,42 @@ fn clear_own(commands: &mut Commands, rt: &mut Runtime, stats: &mut WeatherFxSta
         *stats = WeatherFxStats::default();
     }
 }
+fn restore_terrain(rt:&mut Runtime,images:&mut Assets<Image>){
+    if let Some(bytes)=rt.high_original.take(){
+        if let Some(mut image)=images.get_mut(&rt.high_density){image.data=Some(bytes);}
+    }
+    rt.terrain_density=None;
+}
+fn current_terrain(rt:&mut Runtime,images:&mut Assets<Image>,s:&WeatherPresentation,patch:Option<TerrainFogPatch>)
+    ->Option<(VolumeProfile,Vec3,RadialFrame)>{
+    let Some(p)=patch.filter(|p|p.current(s))else{restore_terrain(rt,images);return None;};
+    if !rt.terrain_density.is_some_and(|(revision,_)|revision==p.revision){
+        if rt.high_original.is_none(){
+            rt.high_original=Some(images.get(&rt.high_density)?.data.as_ref()?.clone());
+        }
+        let Some((spec,bytes))=density::resample_terrain(p.geometry,&p.heights,rt.high_original.as_ref()?)else{
+            restore_terrain(rt,images);return None;
+        };
+        if let Some(mut high)=images.get_mut(&rt.high_density){high.data=Some(bytes);}
+        else{restore_terrain(rt,images);return None;}
+        rt.terrain_density=Some((p.revision,spec));
+    }
+    let (_,spec)=rt.terrain_density?;Some((spec,p.origin_world,p.frame))
+}
 fn update(
     mut commands: Commands,
     s: Res<WeatherPresentation>,
+    terrain:Option<Res<TerrainFogInput>>,
     mut rt: ResMut<Runtime>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut images: ResMut<Assets<Image>>,
     mut stats: ResMut<WeatherFxStats>,
 ) {
-    if !s.is_changed() {
+    if !s.is_changed()&&!terrain.as_ref().is_some_and(|p|p.is_changed()) {
         return;
     }
     if !s.active() {
+        restore_terrain(&mut rt,&mut images);
         clear_own(&mut commands, &mut rt, &mut stats);
         return;
     }
@@ -466,6 +521,7 @@ fn update(
         Ok(v) => v,
         Err(detail) => {
             warn!("E176 off: {detail}");
+            restore_terrain(&mut rt,&mut images);
             clear_own(&mut commands, &mut rt, &mut stats);
             return;
         }
@@ -477,6 +533,9 @@ fn update(
         ..default()
     };
     if s.geometry != rt.geometry {
+        // The old optional source belongs to a different geometry; the
+        // existing generator replaces the original bytes exactly once.
+        rt.high_original=None;rt.terrain_density=None;
         // Replace data in existing handles; never leak per-frame textures.
         if let Some(mut map) = images.get_mut(&rt.low_density) {
             *map = density_image(s.geometry, WeatherQuality::GroundLow);
@@ -486,8 +545,10 @@ fn update(
         }
         rt.geometry = s.geometry;
     }
+    let patch=terrain.as_ref().and_then(|p|p.0);
+    let terrain_volume=current_terrain(&mut rt,&mut images,&s,patch);
     if s.input.fog > 0.0001 {
-        let spec = VolumeProfile::new(s.geometry, s.quality);
+        let (spec,fog_origin,fog_frame)=terrain_volume.unwrap_or((VolumeProfile::new(s.geometry,s.quality),s.input.origin_world,v.frame));
         let texture = if s.quality == WeatherQuality::GroundLow {
             rt.low_density.clone()
         } else {
@@ -496,7 +557,9 @@ fn update(
         let wind = v.wind_local.xz().normalize_or_zero();
         let phase = (v.time * 0.14).sin() as f32;
         // Small cyclic drift, guaranteed to leave zero-density texel margins intact.
-        let offset = Vec3::new(wind.x, 0., wind.y) * phase * 0.025;
+        // An actual terrain-bound depression must not drift sideways across
+        // its true height lattice. Historical spherical default keeps drift.
+        let offset = if terrain_volume.is_some(){Vec3::ZERO}else{Vec3::new(wind.x, 0., wind.y) * phase * 0.025};
         let volume = FogVolume {
             fog_color: Color::srgb(0.80, 0.91, 1.0),
             density_factor: (if s.quality == WeatherQuality::GroundLow {
@@ -516,9 +579,9 @@ fn update(
                 6.8
             }) * (1. + 0.16 * optic.flash),
         };
-        let rotation = Quat::from_mat3(&Mat3::from_cols(v.frame.east, v.frame.up, -v.frame.north));
+        let rotation = Quat::from_mat3(&Mat3::from_cols(fog_frame.east, fog_frame.up, -fog_frame.north));
         let transform =
-            Transform::from_translation(s.input.origin_world + v.frame.up * spec.center_y)
+            Transform::from_translation(fog_origin + fog_frame.up * spec.center_y)
                 .with_rotation(rotation)
                 .with_scale(spec.scale);
         let e = rt

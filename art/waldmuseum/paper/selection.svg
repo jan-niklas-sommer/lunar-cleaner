@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="114" height="144">
+<title>Lesezeichen für die aufgeschlagene Tafel</title>
+<g fill="none" stroke-linecap="round" stroke-linejoin="round">
+ <path d="M6 9Q56 8 104 6L106 134Q62 135 9 138Z" stroke="#235c56" stroke-width="3.5"/>
+ <path d="M7 10Q54 9 103 7M10 137Q54 136 106 133" stroke="#528577" stroke-width="1.5"/>
+ <path d="M70 4L89 3L90 32L80 25L71 32Z" fill="#ca603c" stroke="#88452c" stroke-width="1.6"/>
+ <path d="M75 5V24M85 5L86 24" stroke="#ffca7b" stroke-dasharray="3 3" stroke-width="1"/>
+</g></svg>

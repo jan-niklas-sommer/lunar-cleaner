@@ -34,13 +34,23 @@ impl RemoteHostToolEquipment{
 pub(crate) struct RemoteHostToolStamp{
     pub host_session:u64,pub generation:u64,pub index:Option<u8>,
     pub source_sequence:u64,pub confirmed_frame:u64,
+    /// Existing configured queue's actual session-local owner time, exact
+    /// f64 bits. Present only for the current configured original tool. It
+    /// is not WorldTime phase, wall clock, or an extra simulation source.
+    pub configured_owner_bits:Option<u64>,
 }
 impl RemoteHostToolStamp{
     pub(crate) fn equipment(self)->Option<RemoteHostToolEquipment>{
         Some(RemoteHostToolEquipment{index:self.index?,generation:self.generation})
     }
+    pub(crate) fn configured_owner_s(self)->Option<f64>{self.configured_owner_bits.map(f64::from_bits)}
     pub(crate) fn validate(self)->Result<(),&'static str>{
-        if self.host_session==0||self.generation==0||self.equipment().is_some_and(|e|!e.validate()){
+        let configured=self.index.is_some_and(|i|usize::from(i)>=DIRECT_COUNT);
+        if self.host_session==0||self.generation==0||self.equipment().is_some_and(|e|!e.validate())
+            ||configured!=self.configured_owner_bits.is_some()
+            ||self.configured_owner_bits.is_some_and(|bits|{
+                let t=f64::from_bits(bits);!t.is_finite()||t<0.||(t==0.&&bits!=0)
+            }){
             return Err("invalid V13 Host equipment stamp");
         }Ok(())
     }
@@ -75,7 +85,8 @@ impl RemoteHostToolEvent{
                     outcome:EquipmentActionOutcome::Accepted{ray,contact}}.validate_for(EquipmentWireMode::DirectV9)
             }
             Self::Configured{launch,owner_now_s,phase,..}=>{
-                if usize::from(equipment.index)<DIRECT_COUNT||launch.source_sequence>stamp.source_sequence{
+                if usize::from(equipment.index)<DIRECT_COUNT||launch.source_sequence>stamp.source_sequence
+                    ||stamp.configured_owner_s().is_none_or(|now|!owner_now_s.is_finite()||owner_now_s>now){
                     return Err("invalid V13 actual configured observation");
                 }
                 match phase{
@@ -140,7 +151,8 @@ impl RemoteHostToolsReply{
 mod tests{
     use super::*;
     use super::super::DirectNoContact;
-    fn stamp(index:Option<u8>)->RemoteHostToolStamp{RemoteHostToolStamp{host_session:19,generation:3,index,source_sequence:7,confirmed_frame:5}}
+    fn stamp(index:Option<u8>)->RemoteHostToolStamp{RemoteHostToolStamp{host_session:19,generation:3,index,source_sequence:7,confirmed_frame:5,
+        configured_owner_bits:index.filter(|i|usize::from(*i)>=DIRECT_COUNT).map(|_|2.0f64.to_bits())}}
     fn direct(index:u8)->RemoteHostToolEvent{RemoteHostToolEvent::Direct{
         equipment:RemoteHostToolEquipment{index,generation:3},command_sequence:4,source_sequence:6,
         ray:ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]},
@@ -169,6 +181,13 @@ mod tests{
             source_sequence:source,receipt_session:session,receipt_command:5,point_body:[2001.7,0.,1.],normal_body:Some([1.,0.,0.]),changed:true}};
         let s=stamp(Some(10));
         assert!(start.validate(s).is_ok());assert!(ground(19,7).validate(s).is_ok());
+        assert_eq!(s.configured_owner_s(),Some(2.));
+        assert!(RemoteHostToolStamp{configured_owner_bits:None,..s}.validate().is_err());
+        for invalid in [f64::NAN,f64::INFINITY,-1.,-0.]{
+            assert!(RemoteHostToolStamp{configured_owner_bits:Some(invalid.to_bits()),..s}.validate().is_err());
+        }
+        assert!(RemoteHostToolStamp{configured_owner_bits:Some(1.0f64.to_bits()),..stamp(Some(1))}.validate().is_err());
+        assert!(ground(19,7).validate(RemoteHostToolStamp{configured_owner_bits:Some(1.9f64.to_bits()),..s}).is_err());
         assert!(ground(20,7).validate(s).is_err());assert!(ground(19,8).validate(s).is_err());
         assert!(RemoteHostToolsFrame{stamp:s,events:[Some(start),Some(ground(19,7)),None,None]}.validate().is_ok());
         assert!(RemoteHostToolsFrame{stamp:s,events:[Some(ground(19,7)),Some(start),None,None]}.validate().is_err());

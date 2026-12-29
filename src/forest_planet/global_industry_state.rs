@@ -15,6 +15,12 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}};
 
+// New read-only bounded network candidate nested here so historical
+// module declarations and the original checkpoint bytes remain unchanged.
+#[path="global_industry_view.rs"]
+mod industry_view;
+pub(crate) use industry_view::{IndustryView,IndustryViewTerms,IndustryBuildingRead,IndustryFieldRead,IndustryRobotRead,
+    IndustryStructuralRead,IndustryBuildingPlacement,MAX_INDUSTRY_VIEW_BYTES};
 pub const INDUSTRY_SCHEMA: u16 = 1;
 // Bound even the largest 64 x 2048 route/remaining arrays, building records
 // and nested snapshots. The outer checkpoint also owns length and checksum.

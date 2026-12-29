@@ -7,7 +7,8 @@ use bevy::{asset::AssetEventSystems,camera::{Hdr,visibility::{RenderLayers,Visib
     light::{FogVolume,VolumetricFog,VolumetricLight},render::{renderer::{RenderDevice,RenderAdapter},
     render_resource::{TextureFormat,TextureFormatFeatureFlags,TextureUsages,WgpuFeatures}},
     transform::TransformSystems};
-use global_weather::weather_fx::{WeatherFxSync,bounded_native_fog,high_fog_owner_read};
+use global_weather::weather_fx::{WeatherFxSync,bounded_native_fog,high_fog_owner_read,
+    TerrainFogInput,TerrainFogPatch,TERRAIN_POINTS,TERRAIN_SIDE};
 use preview_world_support::WeatherSupportSite;
 
 // One existing 48x32x48 R8 density (72 KiB) and 32 ray steps. Conservative
@@ -22,16 +23,30 @@ struct Key{world:replica::WorldIdentity,generation:u64,guest:Option<u64>,marks_g
 #[derive(Clone,Copy)]
 struct Lease{key:Key,fog:VolumetricFog,amount:f32}
 #[derive(Clone,Copy)]
-struct Candidate{lease:Lease,volume:Option<Entity>}
+struct TerrainSource{frame:LocalFrame,ground:DVec3,east:DVec3,geometry:global_weather::WeatherGeometry,observed_origin:Vec3,tick:u64}
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct TerrainKey{world:replica::WorldIdentity,generation:u64,guest:Option<u64>}
+#[derive(Clone,Copy)]
+struct TerrainCache{key:TerrainKey,geometry:global_weather::WeatherGeometry,anchor:DVec3,up:DVec3,east:DVec3,
+    heights:[f32;TERRAIN_POINTS],revision:u64}
+#[derive(Clone,Copy)]
+struct Candidate{lease:Lease,volume:Option<Entity>,terrain:TerrainSource}
 #[derive(Resource,Default)]
-struct NativeVolumetric{device_ticks:Option<(u32,u32)>,supported:bool,lease:Option<Lease>,retiring:Option<(Entity,VolumetricFog)>}
+struct NativeVolumetric{device_ticks:Option<(u32,u32)>,supported:bool,lease:Option<Lease>,retiring:Option<(Entity,VolumetricFog)>,
+    terrain_requested:bool,terrain_cache:Option<TerrainCache>,terrain_serial:u64,terrain_attempt:Option<(TerrainKey,u64)>}
 
 /// The native visuals owner calls this after actual E176 registration, only
 /// for the ordinary selected fieldbook. Low/Balanced/default remain intact.
 /// Missing explicit weather stage is not a silently substituted renderer.
 pub(super) fn install_if_requested(app:&mut App)->Result<(),String>{
+    let terrain=match std::env::var_os("FOREST_TERRAIN_FOG_CANDIDATE"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>return Err("FOREST_TERRAIN_FOG_CANDIDATE must be 0 or 1".into()),
+    };
     match std::env::var_os("FOREST_VOLUMETRIC_FOG_CANDIDATE"){
-        None=>return Ok(()),Some(v) if v=="0"=>return Ok(()),Some(v) if v=="1"=>{},
+        None if !terrain=>return Ok(()),Some(v) if v=="0"&&!terrain=>return Ok(()),Some(v) if v=="1"=>{},
+        None=>return Err("Terrain fog candidate requires FOREST_VOLUMETRIC_FOG_CANDIDATE=1".into()),
+        Some(v) if v=="0"=>return Err("Terrain fog candidate requires FOREST_VOLUMETRIC_FOG_CANDIDATE=1".into()),
         _=>return Err("FOREST_VOLUMETRIC_FOG_CANDIDATE must be 0 or 1".into()),
     }
     if !(app.world().contains_resource::<native_book::NativeBookController>()
@@ -45,6 +60,10 @@ pub(super) fn install_if_requested(app:&mut App)->Result<(),String>{
         .add_systems(PostUpdate,synchronize.after(native_object_scene).after(weather_shelter::tick)
             .after(native_book::NativeBookVisibilityReady).after(TransformSystems::Propagate)
             .after(VisibilitySystems::VisibilityPropagate).before(WeatherFxSync));
+    if terrain {
+        app.init_resource::<TerrainFogInput>();
+        app.world_mut().resource_mut::<NativeVolumetric>().terrain_requested=true;
+    }
     Ok(())
 }
 fn recheck_device(world:&World,s:&mut NativeVolumetric){
@@ -138,7 +157,9 @@ fn current(world:&mut World,previous:Option<Lease>)->Option<Candidate>{
     let mut settings=weather.clone();settings.input.fog=amount;
     let fog=settings.fog_view()?;
     let key=Key{world:world_id,generation:owner.generation,guest,marks_generation:marks.generation,camera,sun};
-    Some(Candidate{lease:Lease{key,fog,amount},volume})
+    let terrain=TerrainSource{frame,ground:confirmed.shared.ground_absolute,east:confirmed.shared.east_world,
+        geometry:weather.geometry,observed_origin:weather.input.origin_world,tick:time.phase_tick};
+    Some(Candidate{lease:Lease{key,fog,amount},volume,terrain})
 }
 fn same_fog(a:&VolumetricFog,b:&VolumetricFog)->bool{
     a.ambient_color.to_linear()==b.ambient_color.to_linear()
@@ -157,7 +178,64 @@ fn remove_camera(world:&mut World,camera:Entity,fog:VolumetricFog){
 fn finish_retired(world:&mut World,state:&mut NativeVolumetric){
     if let Some((camera,fog))=state.retiring.take(){remove_camera(world,camera,fog);}
 }
+fn publish_terrain(world:&mut World,patch:Option<TerrainFogPatch>){
+    if let Some(mut resource)=world.get_resource_mut::<TerrainFogInput>(){
+        if resource.0!=patch{resource.0=patch;}
+    }
+}
+fn project_patch(cache:TerrainCache,source:TerrainSource)->Option<TerrainFogPatch>{
+    let frame=source.frame;
+    TerrainFogPatch::new(cache.revision,cache.geometry,cache.heights,frame.body_to_local(cache.anchor).as_vec3(),
+        frame.vector_to_local(cache.up).as_vec3(),frame.vector_to_local(cache.east).as_vec3(),source.observed_origin)
+}
+fn terrain_patch(world:&World,s:&mut NativeVolumetric,candidate:Candidate)->Option<TerrainFogPatch>{
+    if !s.terrain_requested{return None;}
+    let t=candidate.terrain;let key=TerrainKey{world:candidate.lease.key.world,generation:candidate.lease.key.generation,guest:candidate.lease.key.guest};
+    if !t.ground.is_finite()||t.frame.local_to_body(t.observed_origin.as_dvec3()).distance(t.ground)>0.035{return None;}
+    let refresh=(0.25*t.geometry.half_east_m.min(t.geometry.half_south_m)).clamp(2.,12.)as f64;
+    if let Some(old)=s.terrain_cache.filter(|p|p.key==key&&p.geometry==t.geometry&&p.anchor.distance(t.ground)<=refresh){
+        return project_patch(old,t); // exact current render rebase, same body lattice, zero terrain samples
+    }
+    if s.terrain_attempt.is_some_and(|(previous,at)|previous==key&&t.tick.checked_sub(at)
+        .is_none_or(|delta|delta<2*u64::from(global_world_time::WORLD_TICK_HZ))){return None;}
+    // Even an unsuitable/failed patch consumes this bounded sampling window.
+    s.terrain_attempt=Some((key,t.tick));
+    let view=world.get_resource::<WorldView>()?;
+    let play=world.get_resource::<NativeSessionPlay>()?;let frost=play.bridge.surface()?;
+    let nominal=play.bridge.profile().identity().nominal_frost_thickness_m;
+    if view.terrain.radius_m() as f32!=t.geometry.planet_radius_m||!nominal.is_finite()||nominal<0.{return None;}
+    let up=t.ground.try_normalize()?;
+    let east=(t.east-up*t.east.dot(up)).try_normalize()?;
+    let south=east.cross(up).try_normalize()?;let east=up.cross(south).try_normalize()?;
+    let mut heights=[0.;TERRAIN_POINTS];
+    for z in 0..TERRAIN_SIDE{for x in 0..TERRAIN_SIDE{
+        let dx=(2.*x as f64/(TERRAIN_SIDE-1)as f64-1.)*f64::from(t.geometry.half_east_m);
+        let dz=(2.*z as f64/(TERRAIN_SIDE-1)as f64-1.)*f64::from(t.geometry.half_south_m);
+        let direction=(t.ground+east*dx+south*dz).try_normalize()?;
+        let sample=view.terrain.sample(direction)?;
+        if x==TERRAIN_SIDE/2&&z==TERRAIN_SIDE/2 {
+            // Weather's actual optical origin includes confirmed radial snow
+            // (or actual lake hydrostatic level), not bare earth. Validate
+            // exactly the existing E264 formula; visible snow is not a fake
+            // inconsistent terrain witness on the very first snowy patch.
+            let remaining=nominal*f64::from(frost.frost_at(direction)?)/255.;
+            let outer=(sample.ground_radius_m+remaining).max(sample.water_surface_radius_m.unwrap_or(sample.ground_radius_m));
+            if (sample.direction*outer).distance(t.ground)>0.05{return None;}
+        }
+        // Real lake surface (when present) is the optical lower boundary,
+        // never guess a fog-filled hidden underwater depression.
+        let surface=sample.direction*sample.water_surface_radius_m.unwrap_or(sample.ground_radius_m).max(sample.ground_radius_m);
+        let local=surface-t.ground;
+        if (local.dot(east)-dx).abs()>1.75||(local.dot(south)-dz).abs()>1.75{return None;}
+        heights[z*TERRAIN_SIDE+x]=local.dot(up) as f32;
+    }}
+    let revision=s.terrain_serial.checked_add(1)?;
+    let cache=TerrainCache{key,geometry:t.geometry,anchor:t.ground,up,east,heights,revision};
+    let patch=project_patch(cache,t)?;
+    s.terrain_cache=Some(cache);s.terrain_serial=revision;Some(patch)
+}
 fn clear(world:&mut World,state:&mut NativeVolumetric){
+    publish_terrain(world,None);
     let Some(v)=state.lease.take()else{return;};
     if world.get::<OwnedWeatherFogSun>(v.key.sun).is_some(){
         if let Ok(mut e)=world.get_entity_mut(v.key.sun){e.remove::<(VolumetricLight,OwnedWeatherFogSun)>();}
@@ -206,6 +284,8 @@ fn synchronize(world:&mut World){
         // This is the actual existing E176 owner, just before WeatherFxSync.
         // Nothing else in its weather input or existing camera rig changes.
         world.resource_mut::<WeatherPresentation>().input.fog=next.amount;
+        let patch=terrain_patch(world,&mut state,candidate);
+        publish_terrain(world,patch);
         state.lease=Some(next);
     });
 }

@@ -138,7 +138,9 @@ mod audit {
                 continue;
             }
             let asset = match path {
-                Some(ref p) if p.path().starts_with("forest") => p.to_string(),
+                Some(ref p) if p.path().starts_with("forest") || usage(p.path()).is_some() => {
+                    p.to_string()
+                }
                 None if (size.width, size.height, layers, levels) == (512, 512, 10, 10) => {
                     "brushes".to_string()
                 }
@@ -168,19 +170,57 @@ enum Usage {
 }
 
 fn usage(path: &Path) -> Option<Usage> {
-    if path.parent()? != Path::new("forest/claude/texturen") {
-        return None;
-    }
+    let parent = path.parent()?;
     let name = path.file_name()?.to_str()?;
-    if name.ends_with("_basecolor.png") || name.ends_with("_emissive.png") {
-        Some(Usage::Color)
-    } else if name.ends_with("_normal.png") {
-        Some(Usage::Normal)
-    } else if name.ends_with("_orm.png") {
-        Some(Usage::Orm)
-    } else {
-        None
+    // Keep the original Cozy delivery contract unchanged.
+    if parent == Path::new("forest/claude/texturen") {
+        return if name.ends_with("_basecolor.png") || name.ends_with("_emissive.png") {
+            Some(Usage::Color)
+        } else if name.ends_with("_normal.png") {
+            Some(Usage::Normal)
+        } else if name.ends_with("_orm.png") {
+            Some(Usage::Orm)
+        } else {
+            None
+        };
     }
+    // E259: exact external Runtime aliases from the verified HD tree bank.
+    // No directory-wide suffix matching: unrelated/generated maps keep their
+    // own loader contract. Image format/size/level checks still apply below.
+    if parent == Path::new("forest/texturen") {
+        return match name {
+            "hirnholz_basecolor.png" | "moos_basecolor.png" | "rinde_birke_basecolor.png"
+            | "rinde_eiche_basecolor.png" | "rinde_kiefer_basecolor.png" => Some(Usage::Color),
+            "hirnholz_normal.png" | "moos_normal.png" | "rinde_birke_normal.png"
+            | "rinde_eiche_normal.png" | "rinde_kiefer_normal.png" => Some(Usage::Normal),
+            "hirnholz_orm.png" | "moos_orm.png" | "rinde_birke_orm.png"
+            | "rinde_eiche_orm.png" | "rinde_kiefer_orm.png" => Some(Usage::Orm),
+            _ => None,
+        };
+    }
+    if parent == Path::new("models/player/texturen") {
+        return match name {
+            "gewebe_basecolor.png" | "leder_basecolor.png" | "metall_basecolor.png"
+            | "stoff_basecolor.png" => Some(Usage::Color),
+            "gewebe_normal.png" | "leder_normal.png" | "metall_normal.png" | "stoff_normal.png" => {
+                Some(Usage::Normal)
+            }
+            "gewebe_orm.png" | "leder_orm.png" | "metall_orm.png" | "stoff_orm.png" => Some(Usage::Orm),
+            _ => None,
+        };
+    }
+    if parent == Path::new("materials/trims/common") || parent == Path::new("materials/trims/tech") {
+        return match name {
+            "base_color.png" => Some(Usage::Color),
+            "normal.png" => Some(Usage::Normal),
+            "orm.png" => Some(Usage::Orm),
+            // Actual E151 optical strip/ring GLBs bind this PNG exclusively
+            // as emissiveTexture (sRGB), not as a linear data texture.
+            "emissive.png" if parent == Path::new("materials/trims/tech") => Some(Usage::Color),
+            _ => None,
+        };
+    }
+    None
 }
 
 fn srgb_to_lin(x: f32) -> f32 {
@@ -354,6 +394,49 @@ mod tests {
         assert_eq!(usage(Path::new("materials/trims/station/normal.png")), None);
         assert_eq!(usage(Path::new("forest/claude/texturen/unknown.png")), None);
         assert_eq!(usage(Path::new("claude_fx/holz_basecolor.png")), None);
+    }
+
+    #[test]
+    fn exact_current_external_aliases_and_trims_are_selected() {
+        let mut count = 0;
+        for (dir, stems) in [
+            ("forest/texturen", &[
+                "hirnholz", "moos", "rinde_birke", "rinde_eiche", "rinde_kiefer",
+            ][..]),
+            ("models/player/texturen", &["gewebe", "leder", "metall", "stoff"][..]),
+        ] {
+            for stem in stems {
+                for (suffix, expected) in [
+                    ("basecolor", Usage::Color), ("normal", Usage::Normal), ("orm", Usage::Orm),
+                ] {
+                    assert_eq!(usage(&Path::new(dir).join(format!("{stem}_{suffix}.png"))), Some(expected));
+                    count += 1;
+                }
+            }
+        }
+        for dir in ["materials/trims/common", "materials/trims/tech"] {
+            for (name, expected) in [
+                ("base_color.png", Usage::Color), ("normal.png", Usage::Normal), ("orm.png", Usage::Orm),
+            ] {
+                assert_eq!(usage(&Path::new(dir).join(name)), Some(expected));
+                count += 1;
+            }
+        }
+        assert_eq!(usage(Path::new("materials/trims/tech/emissive.png")), Some(Usage::Color));
+        count += 1;
+        assert_eq!(count, 34);
+        for path in [
+            "forest/texturen/other_normal.png",
+            "forest/texturen/rinde_kiefer_emissive.png",
+            "forest/texturen/sub/moos_normal.png",
+            "models/player/texturen/unknown_basecolor.png",
+            "materials/trims/common/emissive.png",
+            "materials/trims/tech/basecolor.png",
+            "materials/trims/station/normal.png",
+            "models/player/other/gewebe_orm.png",
+        ] {
+            assert_eq!(usage(Path::new(path)), None, "{path}");
+        }
     }
 
     #[test]

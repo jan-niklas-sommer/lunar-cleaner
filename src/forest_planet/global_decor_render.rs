@@ -13,6 +13,9 @@ use bevy::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "global_decor_lod_fade.rs"]
+pub(crate) mod lod_fade;
+
 #[derive(Clone, Copy, Debug)]
 pub struct NatureSpecies {
     pub stem: &'static str,
@@ -781,6 +784,11 @@ impl GlobalDecorRender {
         world: &mut World,
         ready: impl Fn(&World, Entity) -> bool,
     ) -> usize {
+        // Only a separately installed native presenter can admit an outgoing
+        // visual. Any hand-off it failed to consume is destroyed still hidden
+        // before this tick can create another. Old standalone worlds have no
+        // queue and keep the original immediate atomic replacement.
+        lod_fade::discard_unclaimed(world);
         let mut count = 0;
         for r in self.records.values_mut() {
             let Some(p) = r.pending else { continue };
@@ -792,7 +800,18 @@ impl GlobalDecorRender {
                 open_doors(world, f, &r.doors);
             }
             if let Some(old) = r.active.take() {
-                drop_pair(world, old);
+                // The old instance can ONLY be handed off hidden, never as
+                // another active DecorPresence/contact scene. Native current
+                // marks/material/clearance are required again before the late
+                // presenter may expose a purely visual outgoing instance.
+                let retirement = lod_fade::RetiredDecorPair {
+                    id:r.requested.id(),root:r.root,slot:r.base,old_scene:old.main,new_scene:p.main,
+                    old_lod:old.lod,new_lod:p.lod,
+                };
+                let retired = old.frost.is_none() && p.frost.is_none()
+                    && world.contains_resource::<lod_fade::DecorFadeQueue>()
+                    && ready(world,old.main) && lod_fade::retire_hidden(world,retirement);
+                if !retired {drop_pair(world, old);}
             }
             world.entity_mut(p.main).insert(Visibility::Inherited);
             if let Some(f) = p.frost {

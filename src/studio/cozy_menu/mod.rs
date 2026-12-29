@@ -71,6 +71,7 @@ impl Art {
 pub enum Page {
     #[default]
     Home,
+    Continue,
     Invite,
     Settings,
     Pause,
@@ -101,6 +102,9 @@ pub enum FieldIntent {
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ForestBookAccess {
     pub can_continue: bool,
+    /// Real native owner opens this exact bounded choice only when both
+    /// private role slots are present and no explicit preference was given.
+    pub continue_choice: Option<u64>,
     pub can_save: bool,
     pub can_leave: bool,
     pub can_host: bool,
@@ -123,6 +127,8 @@ impl ForestGraphicsLevel {
 pub struct ForestBookSettings {
     pub graphics: ForestGraphicsLevel,
     pub master_volume_percent: u8,
+    /// None means no actual native visor owner is installed, not Off.
+    pub visor_frost:Option<bool>,
 }
 /// One actual local language selection, shared by the existing fieldbook,
 /// HUD and map adapters. Omit in historical/isolated UI: German remains
@@ -133,17 +139,23 @@ pub struct ForestBookLanguage(pub Language);
 /// pad edge must not become another raw menu action before release/next frame.
 #[derive(Resource,Default)]
 pub struct ForestPadTransitionLock(pub bool);
+/// Only the role, never a path, checkpoint, or authority. The native owner
+/// must revalidate both actual selected slots and the current menu lifetime.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ForestContinueRole { Solo, Host }
 /// These commands contain no world authority or join token. The caller must
 /// validate private ticket paths, selected slots, role and generation itself.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub enum ForestBookIntent {
     Continue,
+    ContinueRole{role:ForestContinueRole,choice:u64},
     Pause,
     Save,
     Leave,
     JoinPrivateFile { path: String },
     SetGraphics(ForestGraphicsLevel),
     SetMasterVolume(u8),
+    SetVisorFrost(bool),
     SetLanguage(Language),
     Industry {world_epoch:u64,world_profile:u64,command:ForestIndustryCommand},
 }
@@ -151,6 +163,8 @@ pub enum ForestBookIntent {
 /// The real caller must check the same actual world and command/offer serial.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ForestIndustryCommand {
+    // Presentation-only paged row. Never a dispatchable industry order.
+    ReadOnly,
     QuoteStorage,
     QuoteSolar{storage_id:u32},
     QuoteGasTap{field_id:u32},
@@ -246,10 +260,13 @@ pub enum Action {
     Resume,
     StartHost,
     Continue,
+    ContinueSolo,
+    ContinueHost,
     Save,
     Leave,
     Graphics,
     MasterVolume,
+    VisorFrost,
     Language,
 }
 #[derive(Component)]
@@ -675,14 +692,26 @@ fn activated(
                 forest.write(ForestBookIntent::SetMasterVolume(next));
             }
         }
+        Action::VisorFrost if access.is_some()&&state.page==Page::Settings=>{
+            if let Some(enabled)=settings.as_ref().and_then(|s|s.visor_frost){
+                state.restore=Some(*a);
+                forest.write(ForestBookIntent::SetVisorFrost(!enabled));
+            }
+        }
         Action::Language if access.is_some() && state.page==Page::Settings => {
             if let Some(language)=language.as_ref(){
                 state.restore=Some(*a);
                 forest.write(ForestBookIntent::SetLanguage(language.0.other()));
             }
         }
-        Action::Continue if access.as_ref().is_some_and(|a| a.can_continue) => {
+        Action::Continue if state.page==Page::Home&&access.as_ref().is_some_and(|a| a.can_continue) => {
             forest.write(ForestBookIntent::Continue);
+        }
+        Action::ContinueSolo|Action::ContinueHost if state.page==Page::Continue=>{
+            if let Some(choice)=access.as_ref().and_then(|a|a.continue_choice){
+                let role=if *a==Action::ContinueSolo{ForestContinueRole::Solo}else{ForestContinueRole::Host};
+                forest.write(ForestBookIntent::ContinueRole{role,choice});
+            }
         }
         Action::Save if access.as_ref().is_some_and(|a| a.can_save) => {
             forest.write(ForestBookIntent::Save);
@@ -717,7 +746,7 @@ fn activated(
                 // that created it; never reinterpret an old click after the
                 // native owner's offers have changed or reordered.
                 if data.world==Some(binding.world)&&data.options.get(state.industry_index)
-                    .is_some_and(|o|o.enabled&&o.command==binding.command) {
+                    .is_some_and(|o|o.enabled&&o.command==binding.command&&o.command!=ForestIndustryCommand::ReadOnly) {
                     let (world_epoch,world_profile)=binding.world;
                     forest.write(ForestBookIntent::Industry{world_epoch,world_profile,command:binding.command});
                 }
@@ -755,6 +784,11 @@ fn activated(
     }
 }
 impl FieldState {
+    /// Only the actual native owner opens the role chooser after refreshing
+    /// its private saves. Keep existing Back/Esc/East focus restoration.
+    pub fn present_continue_choice(&mut self){
+        if !self.hidden&&self.page==Page::Home{visit(self,Page::Continue,Action::Continue);}
+    }
     /// Explicit handoff for accepted/failed commands. The renderer never starts rounds, pays, or saves.
     pub fn present(&mut self, page: Page, notice: impl Into<String>) {
         self.page = page;
@@ -872,6 +906,8 @@ fn rebuild(
             lang.text("Aufbrechen. Auftauen. Zusammen.","Explore. Thaw. Together."),
             Action::Solo,
         ),
+        Page::Continue => ("10",lang.text("Fortsetzen","Continue"),
+            lang.text("Welchen Spielstand möchtest du fortsetzen?","Which saved world would you like to continue?"),Action::ContinueSolo),
         Page::Invite => (
             "02",
             lang.text("Einladung","Invitation"),
@@ -999,6 +1035,18 @@ fn rebuild(
             }
             }
         }
+        Page::Continue=>{
+            let enabled=access.as_ref().is_some_and(|a|a.continue_choice.is_some());
+            for (i,(key,label,icon)) in [
+                (Action::ContinueSolo,lang.text("Solo-Spielstand","Solo save"),"icon-solo"),
+                (Action::ContinueHost,lang.text("Host-Spielstand","Host save"),"icon-duo"),
+            ].into_iter().enumerate(){
+                let e=action(&mut c,p,&a,key,label,icon,277.+i as f32*84.,i==0&&enabled,i as i32);
+                if enabled{buttons.push((key,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+            }
+            text(&mut c,p,&a,lang.text("Die beiden Spielstände bleiben getrennt.","The two save slots remain separate."),83.,480.,430.,21.,false,SECONDARY);
+            buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,lang.text("Zurück","Back"),"icon-back",560.,false,2)));
+        }
         Page::Invite => {
             if let Some(access) = access.as_ref() {
                 field_focus=Some(edit(&mut c,p,&a,lang.text("Private Einladungsdatei","Private invitation file"),&s.address,245.,false));
@@ -1084,9 +1132,15 @@ fn rebuild(
                     (Action::Graphics,graphics.as_str(),"icon-solo"),
                     (Action::MasterVolume,volume.as_str(),"icon-duo"),
                 ];
+                if let Some(enabled)=settings.visor_frost{
+                    let label=if enabled{lang.text("Visierfrost: Ein","Visor frost: On")}else{lang.text("Visierfrost: Aus","Visor frost: Off")};
+                    rows.push((Action::VisorFrost,label,"icon-settings"));
+                }
                 if actual_language.is_some(){rows.push((Action::Language,lang.text("Sprache: Deutsch","Language: English"),"icon-settings"));}
                 rows.push((Action::Back,lang.text("Zurück","Back"),"icon-back"));
-                let (step,height)=if actual_language.is_some(){(65.,58.)}else{(84.,70.)};
+                // The optional native visor and language make six actual
+                // rows at most. Keep Back within the original page bounds.
+                let (step,height)=if rows.len()>=6{(53.,48.)}else if rows.len()==5{(65.,58.)}else{(84.,70.)};
                 for (i,(key,label,icon)) in rows.into_iter().enumerate() {
                     let e=action_sized(&mut c,p,&a,key,label,icon,281.+i as f32*step,false,i as i32,height);
                     buttons.push((key,e));
@@ -1317,12 +1371,18 @@ fn rebuild(
                     text(&mut c,p,&a,&option.title,83.,323.,426.,27.,true,INK);
                     let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
                     let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
+                    if option.command==ForestIndustryCommand::ReadOnly{
+                        // A Guest read row has no order button, no command
+                        // binding and no focus/picker action to mutate it.
+                        text(&mut c,p,&a,lang.text("Nur Ansicht","Read only"),83.,477.,426.,18.,false,SECONDARY);
+                    }else{
                     let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}|ForestIndustryCommand::ConfirmStation{..}=>lang.text("Kauf bestätigen","Confirm purchase"),
                         ForestIndustryCommand::PurchaseRank{..}=>lang.text("Rang erforschen","Research rank"), ForestIndustryCommand::AssignRobot{..}=>lang.text("Route zuweisen","Assign route"), ForestIndustryCommand::PauseRobot{paused:true,..}=>lang.text("Pausieren","Pause"), ForestIndustryCommand::PauseRobot{paused:false,..}=>lang.text("Fortsetzen","Continue"), ForestIndustryCommand::CancelRobot{..}=>lang.text("Auftrag beenden","Cancel job"),_=>lang.text("Angebot prüfen","Review offer")};
                     let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
                                         if let Some(world)=data.world.filter(|_|option.enabled) {
                         c.entity(e).insert(IndustryButtonBinding{world,command:option.command});buttons.push((Action::IndustryOrder,e));
                     }else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
+                    }
                     let e=action_sized(&mut c,p,&a,Action::IndustryNext,lang.text("Weiterblättern","Next page"),"icon-solo",522.,false,1,55.);
                     if data.options.len()>1 {buttons.push((Action::IndustryNext,e));}else{c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();}
                 }else{text(&mut c,p,&a,lang.text("Noch keine bestätigten Angebote.","No confirmed offers yet."),83.,335.,426.,23.,false,INK);}

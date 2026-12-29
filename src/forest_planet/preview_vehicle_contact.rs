@@ -1,6 +1,7 @@
 //! Read-only vehicle envelope against selected original Homebase/station.
 //! No terrain sample, new body, separate collider state or paid-stage owner.
-use super::{BuildingFrame,HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_FNV64};
+use super::{BuildingFrame,DoorData,HOMEBASE_MODEL_PATH,NORMAL_HOMEBASE_MODEL_FNV64,NativeDoorKey};
+use super::global_homebase::native_base_door_sources;
 use bevy::math::{DVec3,Vec3};
 #[path="triangle_surface_collision.rs"]
 mod surface;
@@ -109,15 +110,99 @@ pub(super) fn wedge_box(query:VehicleContactBox,min:DVec3,max:DVec3,bottom:[f64;
 pub(crate) const BASE_SURFACE_PRIMITIVES:usize=87;
 pub(crate) const BASE_SURFACE_VERTICES:usize=207_031;
 pub(crate) const BASE_SURFACE_TRIANGLES:usize=196_232;
+// Actual Mesh5, Mesh6 and Mesh156, four primitives of each original hinge:
+// 3,576 indices per door. All other measured source triangles stay static.
+pub(crate) const BASE_DOOR_SURFACE_TRIANGLES:usize=1_192;
+pub(crate) const BASE_STATIC_SURFACE_TRIANGLES:usize=BASE_SURFACE_TRIANGLES-3*BASE_DOOR_SURFACE_TRIANGLES;
 const POT_MIN:DVec3=DVec3::new(3.8599999,2.79999995,-6.80000019);
 const POT_MAX:DVec3=DVec3::new(5.03999996,3.75,-5.65999985);
+fn rotate_y(v:DVec3,angle:f64)->DVec3{
+    let (sin,cos)=angle.sin_cos();DVec3::new(cos*v.x+sin*v.z,v.y,-sin*v.x+cos*v.z)
+}
+/// Actual immutable OPEN original leaf vertices. The same geometry is
+/// reused in either pose by transforming the moving vehicle query, never
+/// by rebuilding or leaving open-pose triangles in the static aggregate.
+struct BaseDoorSurface{
+    geometry:Geometry,hinge:DVec3,closed_delta_rad:f64,sweep_min:DVec3,sweep_max:DVec3,
+}
+impl BaseDoorSurface{
+    fn model_query(&self,q:VehicleContactBox,closed:bool)->Option<VehicleContactBox>{
+        if !q.valid(){return None;}
+        if !closed{return Some(q);}
+        // Open triangles were measured in authored Base model coordinates;
+        // rotate the ACTUAL current chassis center and axes by the inverse
+        // physical hinge delta, exactly once. Half extents stay unchanged.
+        let inverse=-self.closed_delta_rad;
+        let model=VehicleContactBox{center:self.hinge+rotate_y(q.center-self.hinge,inverse),
+            axes:q.axes.map(|a|rotate_y(a,inverse)),half:q.half};
+        model.valid().then_some(model)
+    }
+}
+/// Exact conservative continuous AABB of the original source vertices
+/// around the actual hinge, from authored open to closed. x/z extrema for
+/// each vertex occur at quarter-turn critical angles or interval endpoints.
+/// Used only as broad exterior/parked-occupancy rejection, never as the
+/// actual moving door collider.
+fn door_sweep_bounds(triangles:&[[Vec3;3]],hinge:DVec3,delta:f64)->Option<(DVec3,DVec3)>{
+    if !hinge.is_finite()||!delta.is_finite()||delta.abs()>std::f64::consts::PI{return None;}
+    let (start,end)=(delta.min(0.),delta.max(0.));
+    let mut low=DVec3::splat(f64::INFINITY);let mut high=DVec3::splat(f64::NEG_INFINITY);
+    for p in triangles.iter().flatten(){
+        if !p.is_finite()||p.abs().max_element()>100.{return None;}
+        let v=p.as_dvec3()-hinge;
+        let mut include=|a:f64|{
+            let point=hinge+rotate_y(v,a);low=low.min(point);high=high.max(point);
+        };
+        include(start);include(end);
+        let phase=v.z.atan2(v.x);
+        for k in -4..=4{
+            let critical=phase+f64::from(k)*std::f64::consts::FRAC_PI_2;
+            if critical>=start&&critical<=end{include(critical);}
+        }
+    }
+    (low.is_finite()&&high.is_finite()&&low.cmplt(high).all()).then_some((low,high))
+}
+/// Independent actual source check: the existing DoorData records the real
+/// original leaf POSITION extents (including handles). Reject a same-size
+/// but swapped Front/Bedroom row or a wrong neutral transform before the
+/// two immutable BVH constructors can classify it as a valid door.
+fn door_source_extent(triangles:&[[Vec3;3]],data:&DoorData,hinge:DVec3)->bool{
+    let open=f64::from(data.open_degrees).to_radians();
+    let mut low=DVec3::splat(f64::INFINITY);let mut high=DVec3::splat(f64::NEG_INFINITY);
+    for p in triangles.iter().flatten(){
+        if !p.is_finite(){return false;}
+        let local=rotate_y(p.as_dvec3()-hinge,-open);
+        low=low.min(local);high=high.max(local);
+    }
+    let expected_low=DVec3::new(f64::from(data.leaf[0]),f64::from(data.leaf[2]),f64::from(data.depth[0]));
+    let expected_high=DVec3::new(f64::from(data.leaf[1]),f64::from(data.leaf[3]),f64::from(data.depth[1]));
+    low.is_finite()&&high.is_finite()&&low.cmplt(high).all()
+        &&(low-expected_low).abs().max_element()<=0.015&&(high-expected_high).abs().max_element()<=0.015
+}
+fn original_geometry(triangles:Vec<[Vec3;3]>,zero:&mut usize)->Result<Geometry,String>{
+    let mut actual=Vec::with_capacity(triangles.len());
+    for p in triangles{
+        if p.iter().any(|v|!v.is_finite()||v.abs().max_element()>100.){return Err("invalid original Base source vertex".into());}
+        if let Some(t)=Triangle::new_surface(p){actual.push(t);}else{*zero+=1;}
+    }
+    if actual.is_empty(){return Err("actual Base structural surface absent".into());}
+    Geometry::new(actual).ok_or("actual Base structural BVH absent".into())
+}
+fn surface_box(geometry:&Geometry,q:VehicleContactBox,remaining:[usize;3])->VehicleContactRead{
+    use VehicleContactStatus as S;
+    let read=geometry.box_surface(OrientedBox{center:q.center,axes:q.axes,half:q.half},remaining);
+    let status=match read.status{SurfaceSweepStatus::Clear=>S::Clear,
+        SurfaceSweepStatus::Contact|SurfaceSweepStatus::ConservativeBlocked=>S::Blocked,
+        SurfaceSweepStatus::BudgetExceeded=>S::BudgetExceeded,SurfaceSweepStatus::Invalid=>S::Invalid};
+    VehicleContactRead{status,visited_nodes:read.visited_nodes,tested_triangles:read.tested_triangles,interval_tests:read.interval_tests}
+}
 /// Immutable single original near-base structural mesh witness. Actual
 /// loaded-source and visible-current native checks are required at creation
 /// and every publication. The triangle aggregate is a surface, not an
 /// invented closed volume. A cold placement must separately prove exterior;
 /// later movement must enclose the actual prior collision-clear trajectory.
 pub(crate) struct NormalBaseVehicleSurface {
-    geometry:Geometry,pot_min:DVec3,pot_max:DVec3,low:DVec3,high:DVec3,
+    geometry:Geometry,doors:Option<[BaseDoorSurface;3]>,pot_min:DVec3,pot_max:DVec3,low:DVec3,high:DVec3,
     pub source_triangles:usize,pub zero_area_triangles:usize,
 }
 impl NormalBaseVehicleSurface {
@@ -142,13 +227,66 @@ impl NormalBaseVehicleSurface {
         let geometry=Geometry::new(actual).ok_or("actual Base structural BVH absent")?;
         let bounds=geometry.actual_bounds();let low=bounds.min.as_dvec3().min(pot_min);let high=bounds.max.as_dvec3().max(pot_max);
         if !low.is_finite()||!high.is_finite()||!low.cmplt(high).all(){return Err("invalid measured Base structural bounds".into());}
-        Ok(Self{geometry,pot_min,pot_max,low,high,source_triangles:BASE_SURFACE_TRIANGLES,zero_area_triangles:zero})
+        Ok(Self{geometry,doors:None,pot_min,pot_max,low,high,source_triangles:BASE_SURFACE_TRIANGLES,zero_area_triangles:zero})
+    }
+    /// Actual original extractor must independently partition the measured
+    /// Mesh5/6/156 rows and certify the unchanged complete original inventory.
+    /// Input triangles are the loaded OPEN source in Base-model metres:
+    /// static + three proven door sources, never authored proxy geometry.
+    pub(crate) fn from_verified_original_partitioned(path:&str,fnv64:u64,primitives:usize,vertices:usize,
+        static_triangles:Vec<[Vec3;3]>,door_triangles:[Vec<[Vec3;3]>;3],pot_min:DVec3,pot_max:DVec3)->Result<Self,String>{
+        if path!=HOMEBASE_MODEL_PATH||fnv64!=NORMAL_HOMEBASE_MODEL_FNV64||primitives!=BASE_SURFACE_PRIMITIVES
+            ||vertices!=BASE_SURFACE_VERTICES||static_triangles.len()!=BASE_STATIC_SURFACE_TRIANGLES
+            ||door_triangles.iter().any(|v|v.len()!=BASE_DOOR_SURFACE_TRIANGLES)
+            ||static_triangles.len()+door_triangles.iter().map(Vec::len).sum::<usize>()!=BASE_SURFACE_TRIANGLES
+            ||!pot_min.is_finite()||!pot_max.is_finite()||!pot_min.cmplt(pot_max).all()
+            ||pot_min.distance(POT_MIN)>0.002||pot_max.distance(POT_MAX)>0.002{
+            return Err("foreign or incomplete partitioned original Base structural inventory".into());
+        }
+        let sources=native_base_door_sources();
+        if sources.len()!=3||sources[0].name!="Haustuer_0"||sources[1].name!="Haustuer_1"||sources[2].name!="Schlafzimmertuer"{
+            return Err("partitioned Base actual authored hinge order changed".into());
+        }
+        let mut zero=0usize;
+        let geometry=original_geometry(static_triangles,&mut zero)?;
+        let bounds=geometry.actual_bounds();
+        let mut low=bounds.min.as_dvec3().min(pot_min);let mut high=bounds.max.as_dvec3().max(pot_max);
+        let mut doors=Vec::with_capacity(3);
+        for (triangles,data) in door_triangles.into_iter().zip(sources){
+            let hinge=DVec3::from_array(data.hinge.map(f64::from));
+            let closed_delta_rad=(f64::from(data.closed_degrees)-f64::from(data.open_degrees)).to_radians();
+            if !door_source_extent(&triangles,data,hinge){return Err("actual Base door original local extents/hinge row differ".into());}
+            let(sweep_min,sweep_max)=door_sweep_bounds(&triangles,hinge,closed_delta_rad)
+                .ok_or("invalid actual original Base door continuous sweep bounds")?;
+            let geometry=original_geometry(triangles,&mut zero)?;
+            low=low.min(sweep_min);high=high.max(sweep_max);
+            doors.push(BaseDoorSurface{geometry,hinge,closed_delta_rad,sweep_min,sweep_max});
+        }
+        let doors:[BaseDoorSurface;3]=doors.try_into().map_err(|_|"actual original Base door partition count changed")?;
+        if !low.is_finite()||!high.is_finite()||!low.cmplt(high).all(){return Err("invalid partitioned Base actual structural bounds".into());}
+        Ok(Self{geometry,doors:Some(doors),pot_min,pot_max,low,high,source_triangles:BASE_SURFACE_TRIANGLES,zero_area_triangles:zero})
+    }
+    pub(super) fn doors_partitioned(&self)->bool{self.doors.is_some()}
+    /// Conservative parked actual OBB occupancy across a moving leaf's
+    /// full real continuous sweep bound. If not separated, deny the action
+    /// (not a movement collision). This avoids trapping a known chassis.
+    pub(super) fn door_sweep_clear(&self,frame:BuildingFrame,query:VehicleContactBox,key:NativeDoorKey)->Option<bool>{
+        let q=query.model(frame)?;let doors=self.doors.as_ref()?;
+        let selected=match key{NativeDoorKey::BaseFront=>&doors[..2],NativeDoorKey::BaseBedroom=>&doors[2..],_=>return None};
+        Some(selected.iter().all(|d|q.separated_aabb(d.sweep_min,d.sweep_max)))
     }
     pub(super) fn exterior(&self,frame:BuildingFrame,query:VehicleContactBox)->Option<bool>{
         Some(query.model(frame)?.separated_aabb(self.low,self.high))
     }
     pub(super) fn box_surface(&self,frame:BuildingFrame,query:VehicleContactBox,remaining:[usize;3])->VehicleContactRead{
+        self.box_surface_with_doors(frame,query,remaining,[false,false])
+    }
+    pub(super) fn box_surface_with_doors(&self,frame:BuildingFrame,query:VehicleContactBox,
+        remaining:[usize;3],closed:[bool;2])->VehicleContactRead{
         use VehicleContactStatus as S;
+        // A historical aggregate physically contains the original OPEN
+        // triangles. It must not pretend to support a different leaf pose.
+        if self.doors.is_none()&&closed.into_iter().any(|c|c){return VehicleContactRead::new(S::Unavailable);}
         let Some(q)=query.model(frame)else{return VehicleContactRead::new(S::Invalid);};
         if remaining[2]==0{return VehicleContactRead::new(S::BudgetExceeded);}
         let mut out=VehicleContactRead::new(S::Clear);out.interval_tests=1;
@@ -157,11 +295,19 @@ impl NormalBaseVehicleSurface {
         // surface intersections; it is not the whole Base or a guessed box.
         out.add(wedge_box(q,self.pot_min,self.pot_max,[self.pot_min.y;2],[self.pot_max.y;2],out.remaining(remaining)[2]));
         if out.status!=S::Clear{return out;}
-        let read=self.geometry.box_surface(OrientedBox{center:q.center,axes:q.axes,half:q.half},out.remaining(remaining));
-        let status=match read.status{SurfaceSweepStatus::Clear=>S::Clear,
-            SurfaceSweepStatus::Contact|SurfaceSweepStatus::ConservativeBlocked=>S::Blocked,
-            SurfaceSweepStatus::BudgetExceeded=>S::BudgetExceeded,SurfaceSweepStatus::Invalid=>S::Invalid};
-        out.add(VehicleContactRead{status,visited_nodes:read.visited_nodes,tested_triangles:read.tested_triangles,interval_tests:read.interval_tests});
+        out.add(surface_box(&self.geometry,q,out.remaining(remaining)));
+        if out.status!=S::Clear{return out;}
+        if let Some(doors)=&self.doors{
+            for(i,d)in doors.iter().enumerate(){
+                // Same actual frame budget across static geometry + pot +
+                // three independent exact source door trees, then wings.
+                let Some(model)=d.model_query(q,closed[if i<2{0}else{1}])else{
+                    out.add(VehicleContactRead::new(S::Invalid));return out;
+                };
+                out.add(surface_box(&d.geometry,model,out.remaining(remaining)));
+                if out.status!=S::Clear{return out;}
+            }
+        }
         out
     }
 }
