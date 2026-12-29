@@ -1351,18 +1351,6 @@
       "updated": "2026-12-29T12:16:19+00:00"
     },
     {
-      "task": "E269-RESEARCH-PROGRESSION",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_research.rs",
-        "src/forest_planet/global_progress_stats.rs",
-        "docs/abnahme/E269-research.md"
-      ],
-      "note": "Reuse actual pinned research profile and five-track prerequisites with separate forest typed ownership and genuine paid-order callbacks, receipt-derived stats. No base tool/profile hashing mutations, no old volume payout, no shared file edits or tests.",
-      "updated": "2026-12-29T12:18:25+00:00"
-    },
-    {
       "task": "E265-NATIVE-SESSION-FIELDBOOK",
       "slot": 1,
       "state": "working",
@@ -1385,6 +1373,19 @@
       ],
       "note": "Reuse actual five fleet controllers, native fleet access adapter to one canonical ForestSurfaceV1 state, prepare genuine ground receipt/charge/garage checkpoint hooks. No new physics/geometry/world or core bridge/native entry edits; coordinate developer API. No builds.",
       "updated": "2026-12-29T12:24:48+00:00"
+    },
+    {
+      "task": "E249-EXTENDED-LEDGER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_research.rs",
+        "docs/abnahme/E249-extended-ledger.md"
+      ],
+      "note": "One canonical external spend ledger and explicit extended checkpoint; use real typed fleet/industry/research proofs, validated world/profile/frontier and exact total. No raw arbitrary spend bypass, no silent migration, no native shared edits. GlobalCheckpoint inherited ready access only when coordinated.",
+      "updated": "2026-12-29T12:26:33+00:00"
     }
   ],
   "acks": [
@@ -1422,5 +1423,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:26:02+00:00"
+  "reported_at": "2026-12-29T12:26:33+00:00"
 }
