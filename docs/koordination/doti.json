@@ -1430,6 +1430,17 @@
       ],
       "note": "Inherited sole global_heat/object_heat/story_adapter and session/coop/preview_coop ownership: exact direct receipt metadata and source order, no new payment. Explicit late capability profile and actual presentation events follow coordinated. No tests.",
       "updated": "2026-12-29T12:54:31+00:00"
+    },
+    {
+      "task": "E256-FIELDBOOK-SETTINGS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "docs/abnahme/E256-fieldbook-settings.md"
+      ],
+      "note": "Real readback graphics/master-volume controls only with actual owner settings resource; Dev4 native owner applies to existing camera/materials/GlobalVolume. No fake settings or old Studio changes/tests.",
+      "updated": "2026-12-29T12:56:02+00:00"
     }
   ],
   "acks": [
@@ -1467,5 +1478,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:54:31+00:00"
+  "reported_at": "2026-12-29T12:56:02+00:00"
 }
