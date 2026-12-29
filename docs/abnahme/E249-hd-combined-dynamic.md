@@ -1,0 +1,62 @@
+# E249 – dynamischer Begleitkanal für das ausgewählte V17-HD-Netzprofil
+
+Isolierter V18-Quellvertrag, **nicht ausgeführt/nicht registriert**. V17s
+bisheriger stationärer Lease und seine V15/V16/V17-Bytes bleiben unverändert.
+Dieser Kanal verleiht weder einen Grant noch Kollisions-, Bewegungs-, Kauf-,
+Arbeits-, Wallet- oder Save-Autorität. Eine aktive Host-/Guest-Role ist noch
+nicht durch diesen Codec nachgewiesen.
+
+Ein gebundener Host-Frame enthält den exakten authentifizierten
+`SessionBinding`, aktuellen V17-`HdCombinedTopologyChallenge`, aktuelle
+Frost-Sequenz und den bestehenden bestätigten V5-WorldTime-Stand (Frame,
+Phase, Fraction). Maximal 64 sortierte eindeutige bezahlte Robot-ID/Kind-Zeilen:
+kanonische tatsächliche Bodenkoordinate und tatsächlich gemessene tangentiale
+Ausrichtung, Aktivität und das aktuelle native Bewegungsmerkmal. Keine Routen,
+Geschwindigkeitsextrapolation, Arbeits-/Kaufbefehle oder fremde Autorität.
+Optional nur der tatsächlich bezahlte Host-Jetpack-Reserve-/Schub-/Zündstand;
+fehlend ist kein Besitz und kein erfundener voller Akku. Native tatsächliche
+Pack-Entitlement-/Kapazitätsprüfung sowie Bindung an gültige aktuelle Host-
+Körperpose und Nicht-Sitz-Zustand bleiben beim ausgewählten Owner/Presenter.
+
+Feste äußere Rollen und Tags, 117 Byte ACK/Revoke, höchstens 3757 Byte Host
+mit 64 dynamischen Robotern und Pack (kein unbeschränkter Vec-Decoder).
+Feste Zeilenlängen, Zähler, reserved bytes, finite body/heading/pack-Werte,
+exakte statische Challenge/aktueller Frontier und Inhaltsstamp werden vor
+Ausgabe geprüft. Stamp ist reine Vergleichshilfe, keine Authentifizierung.
+Guest-Ack/Revoke sind ausschließlich aktuelle Frontier-Nachrichten; ein ACK
+belegt weder native Sichtbarkeit noch ein echtes Hindernis. Identische
+Doppel-Frames geben keine neue Präsentationsfreigabe. Geänderte Doppel-Frames,
+Rücksprünge in Welt/Frost/Uhr/Jetpack-Zündung und Wechsel bezahlter IDs/Typen
+innerhalb einer Lease werden abgelehnt. Neue Lease/Rejoin erlaubt nur den
+nachweisbar späteren gleichen Weltstand ohne Verlust alter bezahlter IDs.
+
+## Noch zwingend zu integrieren
+
+1. `transport.rs` registriert neues Modul/Version und feste Nachrichtengrenzen
+   (`parse_header` plus generische alte Decoder müssen V18 vor Postcard
+   verweigern). Bestehende Bindungs-/Rollen-/Scope-Prüfung in `preview_coop.rs`,
+   actual `global_coop_adapter.rs` und `global_session_bridge.rs` wählen V18
+   ausschließlich mit echter V17-Identität. Bounded latest-only Host-Read,
+   keine eigene Uhr, kein ungebundener Broadcast; altes V15/16 unverändert.
+2. Tatsächlicher `global_extended_owner.rs` bindet das bezahlte Inventar an
+   dieselben V17-Zeilen und den aktuellen Original-Host-Frame. ACK/Revoke,
+   Disconnect, Recover, Lease- und native Sichtverlust schließen die aktuelle
+   Beobachtung. Die alten Nonzero-Robot-Guards dürfen erst fallen, wenn das
+   echte native dynamische Read und die geprüfte Kollisions-/Pose-Freigabe
+   in beide Richtungen tatsächlich angeschlossen sind.
+3. Native Robot-Quelle: dieselbe eine originale Host-`RobotPresentation`,
+   tatsächliche bezahlte Bodenposition, gemessene Heading/Track-Support,
+   current WorldTime/Frost und Original-Asset-/Scene-Read. Read-only Guest
+   muss denselben Original-Support anhand seiner realen Welt neu prüfen und
+   dieselbe sichtbare Pose/Kollisionshülle bereitstellen; kein aus Drahtform
+   fabrizierter mutable Robot. Host-Roboterarbeit bleibt kanonisch und muss
+   reale aktuelle Peer-/Fleet-/Foot-Kollision berücksichtigen. Keine stale
+   Roboterhülle als Freigabe und kein neues Arbeiten durch fehlende Quelle.
+4. Host-Jetpack muss tatsächlich in der bestehenden autoritativen Bewegung
+   nach Kauf laufen; V18 liest nur dessen echten bestätigten Zustand und die
+   separate echte korrespondierende Host-Body-/Vehicle-Pose, kein Guest-Boost.
+5. E250: echte V17-Host/Gast-Verbindung/Rejoin mit bereits bezahlten Robotern,
+   fortlaufender tatsächlicher Arbeit, aktualisierten Original-Posen und
+   Kollision, Reserve/Power/Stop des tatsächlichen Host-Jetpacks, Body-/Seat-
+   Wechsel, fehlende/alte/ausgetauschte Quell- und Lease-Frames, keine extra
+   Zahlung und keine Doppelausführung. Kein Test oder Build auf Jans PC.
