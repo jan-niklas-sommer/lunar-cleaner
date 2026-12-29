@@ -1924,32 +1924,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-PEER-HOST-CONTROLS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_peer_support.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "examples/forest_global_session_controls_cpu.rs",
-        "examples/forest_global_pose_wire_cpu.rs",
-        "docs/abnahme/E249-native-peer-structure-support.md"
-      ],
-      "note": "Exact selected actual same verified original normal Homebase plan+layout union, one host controls bound support and authenticated ordered connection/movement cycle; shared standalone fixture module declarations only, no source recipe change",
-      "updated": "2026-12-29T19:04:40+00:00"
-    },
-    {
-      "task": "E249-ACTUAL-HD-RECONNECT-GATE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-hd-reconnect.md"
-      ],
-      "note": "Exact selected HD quarantined Guest with genuine lower current binding gone may reconnect only same verified current profile/ticket, fresh pending Arc, no input/grant/old fallback; concrete source static defect",
-      "updated": "2026-12-29T19:04:58+00:00"
-    },
-    {
       "task": "E271-ACTUAL-HD-V16-PACKAGE",
       "slot": 1,
       "state": "working",
@@ -1965,19 +1939,6 @@
       "updated": "2026-12-29T19:06:34+00:00"
     },
     {
-      "task": "E256-ACTUAL-FLEET-VARIANT-WITNESS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet/art_lod.rs",
-        "examples/support/forest_session_dry_wear.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E256-fleet-lod.md"
-      ],
-      "note": "Exact original verified pending and active original dry-wear variant owner read, actual source None Visibility normalized to required default Inherited, no canonical Rig restart or fake material/source",
-      "updated": "2026-12-29T19:11:38+00:00"
-    },
-    {
       "task": "E268-ACTUAL-ROBOT-TRACK-SELECT",
       "slot": 3,
       "state": "working",
@@ -1991,15 +1952,33 @@
       "updated": "2026-12-29T19:14:14+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-FAR-PLAN",
+      "task": "E249-ACTUAL-HD-FAR-MOVEMENT",
       "slot": 6,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_hd_network_activation.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/support/forest_session_owner_trees.rs",
         "docs/abnahme/E249-hd-network-geometry.md"
       ],
-      "note": "Read-only far movement source feasibility; central shared paths reserved to track activation, no code changes until new reservation",
-      "updated": "2026-12-29T19:14:15+00:00"
+      "note": "Exact isolated real authenticated remote movement support core; no far optical authority, no central activation until serialized; actual original remote tree and structure motion coverage, failure hold only peer",
+      "updated": "2026-12-29T19:14:38+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-PARKED-FLEET-FADE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/art_lod.rs",
+        "src/forest_planet/fleet/art_lod_fade.rs",
+        "src/forest_planet/fleet/joints.rs",
+        "src/forest_planet/fleet/mod.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_dry_wear.rs",
+        "docs/abnahme/E256-fleet-lod.md"
+      ],
+      "note": "Opt-in real stable parked original full scene crossfade using finite palette and exact source/pose/material proof; unsupported states atomic fail closed, one owner collider and shadow, no tests",
+      "updated": "2026-12-29T19:14:39+00:00"
     }
   ],
   "acks": [
@@ -2064,5 +2043,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:14:15+00:00"
+  "reported_at": "2026-12-29T19:14:40+00:00"
 }
