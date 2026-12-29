@@ -1909,6 +1909,19 @@
       ],
       "note": "Exact separate cold initial/recall placement, same actual swept hull and no debit before verified exterior; warm motion unchanged, coordinate native adapter",
       "updated": "2026-12-29T16:30:06+00:00"
+    },
+    {
+      "task": "E254-WEATHER-WATER-RINGS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "examples/support/forest_session_water_rings.rs",
+        "docs/abnahme/E254-weather-rings.md"
+      ],
+      "note": "Existing finite ring pool and true current weather/water triangle; rain weaker, direct receipts priority, no other simulation",
+      "updated": "2026-12-29T16:32:23+00:00"
     }
   ],
   "acks": [
@@ -1970,5 +1983,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:30:06+00:00"
+  "reported_at": "2026-12-29T16:32:23+00:00"
 }
