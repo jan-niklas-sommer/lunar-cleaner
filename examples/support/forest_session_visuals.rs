@@ -8,6 +8,8 @@ mod weather_shelter;
 mod heat_volume;
 #[path="forest_session_sky.rs"]
 mod native_sky;
+#[path="forest_session_ssao.rs"]
+mod native_ssao;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -124,6 +126,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+    native_ssao::install_if_requested(app).expect("valid explicit native SSAO candidate setting");
     if weather_assets {
         let radius=RADIUS as f32;
         let half=(radius*0.29).clamp(8.,58.);
