@@ -292,6 +292,63 @@ fn surface_distance_d2(a:DVec3,b:DVec3,t:[DVec3;3])->f64{
     d
 }
 
+/// An oriented enclosure in one proven metric coordinate frame. The axes
+/// may use either handedness (the original GLB forward basis is left-handed).
+/// Used read-only for a conservative actual vehicle envelope, never a new
+/// tree body or a physics volume. Only real wood triangles are queried.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct OrientedBox {
+    pub center:DVec3,
+    pub axes:[DVec3;3],
+    pub half:DVec3,
+}
+impl OrientedBox {
+    pub(crate) fn valid(self)->bool {
+        let [x,y,z]=self.axes;
+        self.center.is_finite()&&self.half.is_finite()&&self.half.min_element()>0.&&self.half.max_element()<=128.
+            &&self.axes.iter().all(|v|v.is_finite()&&(v.length_squared()-1.).abs()<=1e-8)
+            &&x.dot(y).abs()<=1e-8&&x.dot(z).abs()<=1e-8&&y.dot(z).abs()<=1e-8
+    }
+    fn bounds(self)->Option<Bounds>{
+        if !self.valid(){return None;}
+        let extent=self.axes[0].abs()*self.half.x+self.axes[1].abs()*self.half.y+self.axes[2].abs()*self.half.z;
+        // BVH stores f32 source vertex bounds. Expand the f64->f32 query
+        // conversion outward so the broad phase cannot hide a real face.
+        let pad=8.*f64::from(f32::EPSILON)*(self.center.abs().max_element()+extent.max_element()+1.)+0.00001;
+        let min=(self.center-extent-DVec3::splat(pad)).as_vec3();
+        let max=(self.center+extent+DVec3::splat(pad)).as_vec3();
+        (min.is_finite()&&max.is_finite()).then_some(Bounds{min,max})
+    }
+}
+/// Exact two-sided triangle vs the oriented conservative box enclosure via
+/// separating axes. Tiny actual triangles remain valid. A mere broad tree
+/// AABB overlap or near-direction match is never a narrow-phase hit.
+fn triangle_box_overlap(b:OrientedBox,t:Triangle)->Option<bool>{
+    let p=t.points.map(|v|{
+        let d=v.as_dvec3()-b.center;
+        DVec3::new(d.dot(b.axes[0]),d.dot(b.axes[1]),d.dot(b.axes[2]))
+    });
+    if p.iter().any(|v|!v.is_finite()){return None;}
+    let edges=[p[1]-p[0],p[2]-p[1],p[0]-p[2]];
+    let basis=[DVec3::X,DVec3::Y,DVec3::Z];
+    let mut axes=[DVec3::ZERO;13];
+    axes[..3].copy_from_slice(&basis);axes[3]=edges[0].cross(edges[1]);
+    for (i,e) in edges.into_iter().enumerate(){for (j,a) in basis.into_iter().enumerate(){axes[4+i*3+j]=e.cross(a);}}
+    for axis in axes {
+        let magnitude=axis.length();
+        if !magnitude.is_finite(){return None;}
+        // Zero/dependent separating axes have no independent information.
+        // Dropping numerically tiny axes is conservative, not a false clear.
+        if magnitude<=1e-14{continue;}
+        let n=axis/magnitude;
+        let limit=b.half.dot(n.abs())+0.00001;
+        let values=p.map(|v|v.dot(n));
+        if !limit.is_finite()||values.iter().any(|v|!v.is_finite()){return None;}
+        if values.iter().all(|&v|v>limit)||values.iter().all(|&v|v < -limit){return Some(false);}
+    }
+    Some(true)
+}
+
 /// Actual straight sweep of two capsule-axis endpoints in one proven local
 /// metric coordinate frame. Curved motion may supply a *proved* small bound
 /// on the difference, never a speculative broad radius. No winding test.
@@ -363,6 +420,33 @@ fn interval(s:CapsuleSweep,triangle:&Triangle,lo:f32,hi:f32,depth:u8,
 }
 impl Geometry {
     pub(crate) fn actual_bounds(&self)->Bounds {self.nodes[0].bounds}
+    /// Real wood triangle vs a conservative already-swept vehicle envelope.
+    /// The envelope is not the vehicle mesh, so an overlap is honestly a
+    /// conservative block, not exact metal-to-wood physical contact.
+    pub(crate) fn box_surface(&self,query:OrientedBox,remaining:[usize;3])->SurfaceSweepRead {
+        let Some(b)=query.bounds()else{return SurfaceSweepRead::new(SurfaceSweepStatus::Invalid);};
+        let (nodes,triangles,tests)=(remaining[0].min(MAX_NODES),remaining[1].min(MAX_TRIANGLES),remaining[2].min(MAX_INTERVAL_TESTS));
+        let mut read=SurfaceSweepRead::new(SurfaceSweepStatus::Clear);
+        let mut stack=vec![0];
+        while let Some(i)=stack.pop(){
+            if read.visited_nodes>=nodes{read.status=SurfaceSweepStatus::BudgetExceeded;return read;}
+            read.visited_nodes+=1;
+            let n=self.nodes[i];if !n.bounds.overlaps(b){continue;}
+            if let Some([a,b])=n.children {stack.push(a);stack.push(b);continue;}
+            for triangle in &self.triangles[n.first..n.first+n.len] {
+                if !triangle.bounds.overlaps(b){continue;}
+                if read.tested_triangles>=triangles||read.interval_tests>=tests{
+                    read.status=SurfaceSweepStatus::BudgetExceeded;return read;
+                }
+                read.tested_triangles+=1;read.interval_tests+=1;
+                match triangle_box_overlap(query,*triangle){
+                    Some(false)=>{},Some(true)=>{read.status=SurfaceSweepStatus::ConservativeBlocked;return read;},
+                    None=>{read.status=SurfaceSweepStatus::Invalid;return read;},
+                }
+            }
+        }
+        read
+    }
     pub(crate) fn sweep_surface(&self,s:CapsuleSweep)->SurfaceSweepRead {
         if !s.valid(){return SurfaceSweepRead::new(SurfaceSweepStatus::Invalid);}
         let mut read=SurfaceSweepRead::new(SurfaceSweepStatus::Clear);
@@ -395,6 +479,20 @@ mod surface_sweep_tests {
     }
     fn axis(x:f32,z:f32)->[Vec3;2]{[Vec3::new(x,0.30,z),Vec3::new(x,1.44,z)]}
     fn sweep(start:[Vec3;2],end:[Vec3;2])->CapsuleSweep{CapsuleSweep{start,end,radius:0.30,curve_margin:0.,tolerance:0.002}}
+    #[test]
+    fn actual_rotated_envelope_rejects_broad_only_corner_and_blocks_real_triangle(){
+        let c=std::f64::consts::FRAC_1_SQRT_2;
+        let q=OrientedBox{center:DVec3::ZERO,axes:[DVec3::new(c,0.,c),DVec3::Y,DVec3::new(-c,0.,c)],
+            half:DVec3::new(2.,0.3,0.2)};
+        let corner=Triangle::new([Vec3::new(1.,-0.1,-1.),Vec3::new(1.05,0.1,-1.),Vec3::new(1.,0.1,-1.05)]).unwrap();
+        let near=Geometry::new(vec![corner]).unwrap();
+        assert_eq!(near.box_surface(q,[MAX_NODES,MAX_TRIANGLES,MAX_INTERVAL_TESTS]).status,SurfaceSweepStatus::Clear);
+        let hit=Triangle::new([Vec3::new(0.,-0.1,0.),Vec3::new(0.1,0.1,0.),Vec3::new(0.,0.1,0.1)]).unwrap();
+        assert_eq!(Geometry::new(vec![hit]).unwrap().box_surface(q,[MAX_NODES,MAX_TRIANGLES,MAX_INTERVAL_TESTS]).status,SurfaceSweepStatus::ConservativeBlocked);
+        assert_eq!(near.box_surface(OrientedBox{half:DVec3::ZERO,..q},[MAX_NODES,MAX_TRIANGLES,MAX_INTERVAL_TESTS]).status,SurfaceSweepStatus::Invalid);
+        let exhausted=near.box_surface(q,[0,0,0]);
+        assert_eq!(exhausted.status,SurfaceSweepStatus::BudgetExceeded);assert_eq!(exhausted.visited_nodes,0);
+    }
     #[test]
     fn continuous_two_sided_thin_surface_not_endpoints(){
         let geometry=Geometry::new(wall(-1.,1.).to_vec()).unwrap();let a=axis(-1.,0.);let b=axis(1.,0.);

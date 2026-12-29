@@ -11,13 +11,14 @@ use std::collections::{BTreeMap,BTreeSet};
 #[path="../../src/forest_planet/owner_tree_surface_collision.rs"]
 mod surface;
 use surface::{OwnerTreePose,OwnerTreeSurface,OwnerTreeSurfaceCache,PublishedWoodWitness,SurfaceSweepStatus};
+pub(super) use surface::BodyTreeBox;
 const MAX_NEAR_TREES:usize=96;
 const MAX_QUERIED_TREES:usize=32;
 const PAD_M:f64=0.003; // conservative f32/model-query uncertainty; not a collider radius
 const MAX_CURVE_MARGIN_M:f64=0.002; // V3 measured sweep tolerance in world metres
 
-struct NearTree {stem:&'static str,direction:DVec3,extent_m:f64,pose:Option<OwnerTreePose>}
-struct NearRead {world:WorldIdentity,view:DecorBridgeView,radius_m:f64,cover_m:f64,max_tree_extent_m:f64,trees:Vec<NearTree>}
+struct NearTree {stem:&'static str,direction:DVec3,extent_m:f64,radial_m:[f64;2],pose:Option<OwnerTreePose>}
+struct NearRead {world:WorldIdentity,view:DecorBridgeView,radius_m:f64,cover_m:f64,max_tree_extent_m:f64,max_tree_radius_m:f64,trees:Vec<NearTree>}
 struct InstanceWitness {anchor:VegetationAnchor,pose:DecorBodyPose,root:Entity,scene:Entity,wood:PublishedWoodWitness}
 #[derive(Resource)]
 pub(super) struct NativeOwnerTreeCollision {
@@ -30,6 +31,40 @@ pub(super) struct NativeOwnerTreeCollision {
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(super) enum OwnerTreeFootRead {Clear,Contact,ConservativeBlocked,Unavailable,Invalid,BudgetExceeded}
 impl OwnerTreeFootRead {pub(super) fn blocked(self)->bool{self!=Self::Clear}}
+
+/// One candidate of the existing mechanical Fleet owner: one broad original
+/// hull, its tighter conservative subdivided enclosures, and the original
+/// articulated roof metal and steered wheel envelopes. No live body,
+/// transform or collision cache.
+pub(super) struct OwnerTreeVehicleSweep {
+    broad:BodyTreeBox,body_cells:Vec<BodyTreeBox>,appendages:Vec<BodyTreeBox>,
+}
+impl OwnerTreeVehicleSweep {
+    pub(super) fn new(broad:BodyTreeBox,body_cells:Vec<BodyTreeBox>,appendages:Vec<BodyTreeBox>)->Result<Self,String>{
+        if !broad.valid()||body_cells.is_empty()||body_cells.len()>18||appendages.len()>4
+            ||!body_cells.iter().chain(&appendages).all(|b|b.valid()) {
+            return Err("invalid bounded measured vehicle candidate".into());
+        }
+        // A broad clear is only a valid short-circuit when it encloses every
+        // proposed body cell. The independent appendages need their own read.
+        for cell in &body_cells{
+            for x in [-cell.half.x,cell.half.x]{for y in [-cell.half.y,cell.half.y]{for z in [-cell.half.z,cell.half.z]{
+                let d=cell.center-broad.center+cell.axes[0]*x+cell.axes[1]*y+cell.axes[2]*z;
+                let local=DVec3::new(d.dot(broad.axes[0]),d.dot(broad.axes[1]),d.dot(broad.axes[2]));
+                if !local.abs().cmple(broad.half+DVec3::splat(1e-8)).all(){return Err("vehicle sub-enclosure outside broad hull".into());}
+            }}}
+        }
+        Ok(Self{broad,body_cells,appendages})
+    }
+}
+/// The eventual sole Fleet input adapter keeps this one local budget across
+/// its actual motion/placement candidate queries in a confirmed owner frame.
+/// No separately clocked collision owner or persistent per-vehicle state.
+#[derive(Default)]
+pub(super) struct OwnerTreeVehicleBudget {queries:usize,nodes:usize,triangles:usize,intervals:usize}
+impl OwnerTreeVehicleBudget {
+    fn full(&self)->bool{self.queries>=128||self.nodes>=8192||self.triangles>=8192||self.intervals>=65536}
+}
 
 /// Actual current read preparation (including failure/clear) has completed.
 /// The same existing camera/loading presenter can gate on this set without
@@ -97,6 +132,16 @@ fn extent(f:&MeasuredFamily,scale:f64,ground_radius:f64,radius:f64)->Option<f64>
     if !radial.is_finite()||radial<=0.||!h.is_finite()||!scale.is_finite()||scale<=0.||!radius.is_finite()||radius<=0.{return None;}
     Some(radius*h.atan2(radial))
 }
+// Exact frozen model bounds and radial upright original tree anchor. The
+// horizontal component contributes to the outer radial bound; the inner
+// bound is conservative even for root wood below the model origin.
+fn radial_bounds(f:&MeasuredFamily,scale:f64,ground_radius:f64)->Option<[f64;2]>{
+    let x=f64::from(f.min[0].abs().max(f.max[0].abs()))*scale;
+    let z=f64::from(f.min[2].abs().max(f.max[2].abs()))*scale;
+    let low=ground_radius+f64::from(f.min[1]).min(0.)*scale-PAD_M;
+    let high=(ground_radius+f64::from(f.max[1]).max(0.)*scale).hypot(x.hypot(z))+PAD_M;
+    (scale.is_finite()&&scale>0.&&low.is_finite()&&high.is_finite()&&low>0.&&high>=low).then_some([low,high])
+}
 fn shape_matches(shape:&OwnerTreeSurface,f:&MeasuredFamily)->bool{
     let b=shape.actual_bounds();let i=shape.inventory;
     shape.stem==f.stem&&b.min.to_array()==f.min&&b.max.to_array()==f.max
@@ -135,9 +180,10 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
     let cover=bridge.decor().owner_tree_lod0_cover_m(view.observer)?;
     if !bridge.local_ready_current(world,view.observer,view.frame,cover){return None;}
     let radius=world_view.terrain.radius_m();let lowest_ground=radius+world_view.terrain.settings().elevation_bounds_m().0;
-    let max_tree_extent=bank.families()?.iter().try_fold(0_f64,|acc,f|{
-        let cap=approved_species().find(|s|s.stem==f.stem)?.scale_cap;
-        Some(acc.max(extent(f,f64::from(cap),lowest_ground,radius)?))
+    let highest_ground=radius+world_view.terrain.settings().elevation_bounds_m().1;
+    let (max_tree_extent,max_tree_radius)=bank.families()?.iter().try_fold((0_f64,0_f64),|(extent_max,radius_max),f|{
+        let cap=f64::from(approved_species().find(|s|s.stem==f.stem)?.scale_cap);
+        Some((extent_max.max(extent(f,cap,lowest_ground,radius)?),radius_max.max(radial_bounds(f,cap,highest_ground)?[1])))
     })?;
     if cover<=max_tree_extent+0.30{return None;}
     let mut entries=Vec::new();let mut keep=BTreeSet::new();
@@ -148,7 +194,9 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
         };
         if !anchor.direction.is_finite()||(anchor.direction.length_squared()-1.).abs()>1e-8||!anchor.ground_position.is_finite()||!anchor.scale_hint.is_finite(){return None;}
         if arc(view.observer,anchor.direction,radius)>=cover{continue;}
-        let scale=(anchor.scale_hint as f32).min(species.scale_cap);let row_extent=extent(f,f64::from(scale),anchor.ground_position.length(),radius)?;
+        let scale=f64::from((anchor.scale_hint as f32).min(species.scale_cap));
+        let row_extent=extent(f,scale,anchor.ground_position.length(),radius)?;
+        let row_radial=radial_bounds(f,scale,anchor.ground_position.length())?;
         if entries.len()>=MAX_NEAR_TREES{return None;}
         let id=resident.id();let mut confirmed=None;
         if let Some((root,scene,pose,owner_pose))=published_pose(world,bridge,id,anchor,view.frame,state.instances.get(&id)){
@@ -169,10 +217,10 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
         }
         // Missing/pending/foreign actual published LOD0 never turns into a
         // clear hit. The future query denies physically possible overlap only.
-        entries.push(NearTree{stem:f.stem,direction:anchor.direction,extent_m:row_extent,pose:confirmed});
+        entries.push(NearTree{stem:f.stem,direction:anchor.direction,extent_m:row_extent,radial_m:row_radial,pose:confirmed});
     }
     state.instances.retain(|id,_|keep.contains(id));
-    Some(NearRead{world:identity,view,radius_m:radius,cover_m:cover,max_tree_extent_m:max_tree_extent,trees:entries})
+    Some(NearRead{world:identity,view,radius_m:radius,cover_m:cover,max_tree_extent_m:max_tree_extent,max_tree_radius_m:max_tree_radius,trees:entries})
 }
 fn prepare_read(world:&mut World){
     world.resource_scope(|world,mut state:Mut<NativeOwnerTreeCollision>|{
@@ -209,6 +257,74 @@ impl NativeOwnerTreeCollision {
     /// Asset change invalidation clears both binding/read before dispatch.
     pub(super) fn read_ready(&self,world:WorldIdentity,view:DecorBridgeView)->bool{
         self.bound_world==Some(world)&&self.read.as_ref().is_some_and(|r|r.world==world&&r.view==view)
+    }
+    /// One conservative, already swept original vehicle enclosure, against
+    /// exactly the same current real tree surface inventory. A broad possible
+    /// overlap is only a query/budget gate; actual triangle SAT decides the
+    /// physical enclosure block. True high flight clears the measured radial
+    /// maximum without using an arbitrary old height or tree circle.
+    fn vehicle_box(&self,read:&NearRead,body:BodyTreeBox,budget:&mut OwnerTreeVehicleBudget)->OwnerTreeFootRead{
+        use OwnerTreeFootRead as R;
+        if !body.valid(){return R::Invalid;}
+        let Some(direction)=body.center.try_normalize()else{return R::Invalid;};
+        // Bound each corner's radial projection and tangential extent in the
+        // actual body frame. The lower radial projection permits high flight
+        // even for wide wings without extending their height by the wingspan.
+        let (mut vertical,mut horizontal)=(0_f64,0_f64);
+        for x in [-body.half.x,body.half.x]{for y in [-body.half.y,body.half.y]{for z in [-body.half.z,body.half.z]{
+            let d=body.axes[0]*x+body.axes[1]*y+body.axes[2]*z;
+            let radial=d.dot(direction);vertical=vertical.max(radial.abs());horizontal=horizontal.max((d-direction*radial).length());
+        }}}
+        let low=body.center.length()-vertical-PAD_M;
+        let high=(body.center.length()+vertical).hypot(horizontal)+PAD_M;
+        if !low.is_finite()||low<=0.||!high.is_finite()||!horizontal.is_finite(){return R::Invalid;}
+        if low>read.max_tree_radius_m{return R::Clear;}
+        let body_extent=read.radius_m*(horizontal+PAD_M).atan2(low);
+        let reach=arc(read.view.observer,direction,read.radius_m)+body_extent+read.max_tree_extent_m;
+        if !reach.is_finite()||reach>=read.cover_m{return R::Unavailable;}
+        for tree in &read.trees{
+            if low>tree.radial_m[1]||high<tree.radial_m[0]
+                ||arc(tree.direction,direction,read.radius_m)>tree.extent_m+body_extent{continue;}
+            if budget.full(){return R::BudgetExceeded;}
+            let Some(pose)=tree.pose else{return R::Unavailable;};
+            let Some(shape)=self.cache.get(tree.stem)else{return R::Unavailable;};
+            budget.queries+=1;
+            let remaining=[8192-budget.nodes,8192-budget.triangles,65536-budget.intervals];
+            let Ok(result)=shape.envelope_body(pose,body,remaining)else{return R::Invalid;};
+            budget.nodes=budget.nodes.saturating_add(result.visited_nodes);
+            budget.triangles=budget.triangles.saturating_add(result.tested_triangles);
+            budget.intervals=budget.intervals.saturating_add(result.interval_tests);
+            if budget.nodes>8192||budget.triangles>8192||budget.intervals>65536{return R::BudgetExceeded;}
+            match result.status {
+                SurfaceSweepStatus::Clear=>{},SurfaceSweepStatus::Contact|SurfaceSweepStatus::ConservativeBlocked=>return R::ConservativeBlocked,
+                SurfaceSweepStatus::BudgetExceeded=>return R::BudgetExceeded,SurfaceSweepStatus::Invalid=>return R::Invalid,
+            }
+        }
+        R::Clear
+    }
+    pub(super) fn sweep_vehicle(&self,world:WorldIdentity,view:DecorBridgeView,hull:&OwnerTreeVehicleSweep,
+        budget:&mut OwnerTreeVehicleBudget)->OwnerTreeFootRead {
+        use OwnerTreeFootRead as R;
+        if !self.read_ready(world,view){return R::Unavailable;}
+        let Some(read)=self.read.as_ref()else{return R::Unavailable;};
+        // The entire original resting body is covered by the cells. Refine
+        // broad overlap/unknown only by positively proving every smaller
+        // swept box; never skip an unavailable possible actual wood surface.
+        match self.vehicle_box(read,hull.broad,budget){
+            R::Clear=>{},R::ConservativeBlocked|R::Unavailable=>{
+                for &cell in &hull.body_cells{
+                    let result=self.vehicle_box(read,cell,budget);if result.blocked(){return result;}
+                }
+            }
+            R::Contact=>return R::ConservativeBlocked,
+            result=>return result,
+        }
+        // Articulated real roof metal and steerable wheels may extend
+        // beyond the resting box. Each has its own actual measured witness.
+        for &part in &hull.appendages{
+            let result=self.vehicle_box(read,part,budget);if result.blocked(){return result;}
+        }
+        R::Clear
     }
     /// Real next movement owner provides the exact accepted candidate's from/to
     /// feet and current body height, radius and proved curvature bound. Read

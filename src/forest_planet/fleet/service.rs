@@ -2,7 +2,8 @@
 //! service point, NOT a registered authored workshop/hangar or a new economy.
 use super::*;
 use crate::{layout::RoadId,global_supply::{ConsumerId,ServiceNeed,ServiceRequest},
-    global_world_time::ConfirmedWorldFrame,replica::WorldIdentity};
+    global_world_time::ConfirmedWorldFrame,replica::WorldIdentity,
+    native_owner_trees::{BodyTreeBox,OwnerTreeVehicleSweep}};
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum FieldService {
@@ -122,16 +123,17 @@ fn body_cell(pose:drive::MechanicalPose,center:DVec3,half:DVec3,pad:f64)->Option
     let curvature=r*r/(2.*(radius-r));
     Some((point,horizontal+pad+curvature,vertical+pad+curvature))
 }
+// Actual authored yaw and pitch pivot centres and enclosing radii from
+// all six Unimog/Hovercraft GLB headers, shared with the existing paid body
+// path. No heating swath dimensions enter either physical query.
+fn moving_head_bounds(i:usize)->&'static [(f64,f64,f64)]{
+    match i{2=>&[(3.27,1.15,1.52),(4.45,1.15,1.17)],
+        HOVER=>&[(2.85,1.65,1.36),(3.97,1.65,1.33)],_=>&[]}
+}
 fn envelope_overlap(pose:drive::MechanicalPose,i:usize,pad:f64,blocked:&dyn Fn(DVec3,f64,f64)->bool)->bool{
-    // Actual authored yaw and pitch pivot centres and enclosing radii from
-    // all six Unimog/Hovercraft GLB headers. A physical turret can swing
-    // outside the resting chassis rectangle; its finite metal geometry is
-    // covered separately, not by the 12m/18m heat swath. Pivots remain fixed
-    // along the local yaw axis. Bound each independently to avoid a giant
-    // artificial collision body extending down to the road.
-    let heads:&[(f64,f64,f64)]=match i{2=>&[(3.27,1.15,1.52),(4.45,1.15,1.17)],
-        HOVER=>&[(2.85,1.65,1.36),(3.97,1.65,1.33)],_=>&[]};
-    for &(y,z,r)in heads{
+    // A real turret can swing outside the resting hull, bound each actual
+    // pivot independently to avoid an artificial body down to the road.
+    for &(y,z,r)in moving_head_bounds(i){
         let point=pose.origin+pose.up*y+pose.forward*z;
         let d=r+pad+0.005;
         if !point.is_finite()||blocked(point,d,d){return true;}
@@ -153,6 +155,49 @@ fn envelope_overlap(pose:drive::MechanicalPose,i:usize,pad:f64,blocked:&dyn Fn(D
     }}}
     false
 }
+// Typed geometry only, for the explicit HD route. A swept box is an
+// enclosure of the real measured GLB hull between two actual owner candidate
+// mechanical poses. It is not a second interpolated movement or collider
+// attached to the scene. The native tree reader tests real woody triangles.
+fn swept_wood_box(from:drive::MechanicalPose,to:drive::MechanicalPose,
+    local_center:DVec3,local_half:DVec3,art_pad:f64)->Result<BodyTreeBox,String>{
+    let a=[from.right,from.up,from.forward];let b=[to.right,to.up,to.forward];
+    let frame_valid=|origin:DVec3,axes:[DVec3;3]|{
+        origin.is_finite()&&origin.length_squared()>0.&&(BodyTreeBox{center:origin,axes,half:DVec3::ONE}).valid()
+            &&axes[0].cross(axes[1]).dot(axes[2])<=-1.+1e-8
+    };
+    if !frame_valid(from.origin,a)||!frame_valid(to.origin,b)||!local_center.is_finite()||!local_half.is_finite()
+        ||local_half.min_element()<=0.||!art_pad.is_finite()||!(0. ..=2.).contains(&art_pad)
+        ||from.origin.distance(to.origin)>8.{return Err("invalid or overlong actual mechanical hull substep".into());}
+    let trace=a[0].dot(b[0])+a[1].dot(b[1])+a[2].dot(b[2]);
+    let angle=((trace-1.)*0.5).clamp(-1.,1.).acos();
+    // Normal Fleet integrates short substeps. Reject gross discontinuities
+    // rather than asserting an arbitrary unobserved rotation is collision free.
+    if !angle.is_finite()||angle>std::f64::consts::FRAC_PI_2{return Err("unproved actual mechanical hull rotation".into());}
+    let (r0,r1)=(from.origin.length(),to.origin.length());
+    let u=from.origin/r0;let v=to.origin/r1;
+    let theta=u.cross(v).length().atan2(u.dot(v));
+    // Enclose the continuous minor-arc radial transition between actual
+    // owner samples and the shortest rigid orientation transition. The
+    // endpoint corner hull alone omits the rotational sagitta; include that,
+    // radial/angular chord deviation, and the known real art displacement.
+    let curve=r0.max(r1)*theta*theta/8.+(r1-r0).abs()*(theta*0.5).sin()*0.5;
+    let rotation=(local_center.abs()+local_half).length()*(1.-(angle*0.5).cos());
+    let pad=curve+rotation+art_pad+0.03;
+    if !pad.is_finite()||pad>8.{return Err("unproved mechanical hull sweep margin".into());}
+    let in_a=|p:DVec3|{let d=p-from.origin;DVec3::new(d.dot(a[0]),d.dot(a[1]),d.dot(a[2]))};
+    let mut lo=DVec3::splat(f64::INFINITY);let mut hi=DVec3::splat(f64::NEG_INFINITY);
+    for x in [-local_half.x,local_half.x]{for y in [-local_half.y,local_half.y]{for z in [-local_half.z,local_half.z]{
+        let c=local_center+DVec3::new(x,y,z);
+        let old=c;let next=in_a(to.origin+b[0]*c.x+b[1]*c.y+b[2]*c.z);
+        lo=lo.min(old).min(next);hi=hi.max(old).max(next);
+    }}}
+    let center=(lo+hi)*0.5;
+    let result=BodyTreeBox{center:from.origin+a[0]*center.x+a[1]*center.y+a[2]*center.z,
+        axes:a,half:(hi-lo)*0.5+DVec3::splat(pad)};
+    result.valid().then_some(result).ok_or_else(||"invalid swept original vehicle enclosure".into())
+}
+
 /// Actual selected paid mechanical hull, copied once from the current real
 /// terrain/frost pose for reverse collision checks. No independent vehicle.
 #[derive(Clone,Copy)]
@@ -185,6 +230,54 @@ impl Fleet {
         if i==PLANE&&altitude>self.profiles.clearance_m{
             let e=ENVELOPES[i];2.*e.half_x.hypot(e.top)*0.09_f64.sin()
         }else if i==UFO{0.22}else{0.}
+    }
+    /// One actual prospective mechanic substep/standstill from an explicit
+    /// unified HD movement owner. No old tree probes or profile activation
+    /// here. The original resting hull, articulated metal and actual art
+    /// offsets are covered, not heat width or a fictitious bumper collider.
+    pub(crate) fn wood_sweep(&self,world:&WorldView,frost:&FrostSurface,i:usize,
+        from:(DVec3,DVec3,f64),to:(DVec3,DVec3,f64))->Result<OwnerTreeVehicleSweep,String>{
+        let e=*ENVELOPES.get(i).ok_or("unknown actual vehicle hull tier")?;
+        let p=self.profiles.tiers.get(i).ok_or("unknown actual vehicle profile")?;
+        let valid=|(q,h,a):(DVec3,DVec3,f64)|q.is_normalized()&&h.is_normalized()&&q.dot(h).abs()<=1e-8
+            &&a.is_finite()&&(0. ..=p.max_altitude_m).contains(&a)&&world.terrain.sample(q).is_some();
+        if !self.unified||!valid(from)||!valid(to)||world.terrain.radius_m().to_bits()!=frost.radius_m().to_bits(){
+            return Err("foreign or invalid actual selected vehicle hull".into());
+        }
+        let a=drive::mechanical_pose(world,frost,i,p,from.0,from.1,from.2);
+        let b=drive::mechanical_pose(world,frost,i,p,to.0,to.1,to.2);
+        let art_pad=self.art_collision_pad(i,from.2).max(self.art_collision_pad(i,to.2));
+        let center=DVec3::new(0.,(e.top+e.bottom)*0.5,(e.front-e.rear)*0.5);
+        let half=DVec3::new(e.half_x,(e.top-e.bottom)*0.5,(e.front+e.rear)*0.5);
+        let broad=swept_wood_box(a,b,center,half,art_pad)?;
+        // Same conservative original shape partition as the existing paid
+        // collision; subdivision tightens the rotation envelope without
+        // introducing additional colliders or losing any resting mesh region.
+        let tile=half/DVec3::new(3.,2.,3.);let mut body_cells=Vec::with_capacity(18);
+        for ix in 0..3{for iy in 0..2{for iz in 0..3{
+            let c=center+tile*DVec3::new(2.*ix as f64-2.,2.*iy as f64-1.,2.*iz as f64-2.);
+            if i==UFO&&(c.x.abs()-tile.x).max(0.).hypot((c.z.abs()-tile.z).max(0.))>e.half_x{continue;}
+            body_cells.push(swept_wood_box(a,b,c,tile,art_pad)?);
+        }}}
+        let mut appendages=Vec::with_capacity(4);
+        for &(y,z,r)in moving_head_bounds(i){
+            appendages.push(swept_wood_box(a,b,DVec3::new(0.,y,z),DVec3::splat(r),art_pad+0.005)?);
+        }
+        // Actual all-LOD front-wheel POSITION extrema under the existing
+        // joints.rs full X spin and +/-0.42-rad steering. The measured wheel
+        // envelope can extend beyond resting x (G 1.268m, Unimog 1.681m).
+        // Cover only those two actual low wheel pivots, not fake wider roofs.
+        let steering=match i{
+            0=>Some((0.93,0.48,1.42,DVec3::new(0.340,0.483,0.507))),
+            2=>Some((1.22,0.70,1.55,DVec3::new(0.463,0.705,0.731))),
+            _=>None,
+        };
+        if let Some((x,y,z,half))=steering{for side in [-1.,1.]{
+            appendages.push(swept_wood_box(a,b,DVec3::new(side*x,y,z),half,art_pad)?);
+        }}
+        // The actual Cessna/Hover propeller and UFO halo complete rotation
+        // extents remain inside their original measured whole body boxes.
+        OwnerTreeVehicleSweep::new(broad,body_cells,appendages)
     }
     pub(super) fn paid_clear(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize,q:DVec3,h:DVec3,a:f64,pad:f64)->bool{
         let Some(paid)=paid.filter(|_|self.unified)else{return true;};
@@ -387,5 +480,25 @@ impl Fleet {
         let charge_available=charge_reason==FieldService::Ready;
         FleetAvailability{field,selected_pad,authored:AuthoredGarageAvailability::NoRegisteredStation,
             tiers,selected,charge_available,charge_reason,balance}
+    }
+}
+
+#[cfg(test)]
+mod hd_hull_source_tests {
+    use super::*;
+    #[test]
+    fn swept_original_box_encloses_mid_turn_corner_and_real_translation(){
+        let a=drive::MechanicalPose{origin:DVec3::Y*2000.,right:DVec3::X,up:DVec3::Y,forward:-DVec3::Z};
+        let turn=0.1_f64;let q=DQuat::from_axis_angle(DVec3::Y,turn);
+        let b=drive::MechanicalPose{origin:a.origin+DVec3::Z,right:q*a.right,up:a.up,forward:q*a.forward};
+        let center=DVec3::new(0.,1.,0.);let half=DVec3::new(1.21,1.,2.57);
+        let bound=swept_wood_box(a,b,center,half,0.).unwrap();
+        let middle=DQuat::from_axis_angle(DVec3::Y,turn*0.5);
+        let corner=center+half;
+        let p=a.origin.lerp(b.origin,0.5)+middle*(a.right*corner.x+a.up*corner.y+a.forward*corner.z);
+        let d=p-bound.center;
+        let local=DVec3::new(d.dot(bound.axes[0]),d.dot(bound.axes[1]),d.dot(bound.axes[2]));
+        assert!(local.abs().cmple(bound.half).all());
+        assert!(swept_wood_box(a,drive::MechanicalPose{origin:a.origin+DVec3::X*100.,..b},center,half,0.).is_err());
     }
 }

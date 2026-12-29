@@ -8,6 +8,7 @@ use std::collections::{BTreeMap,BTreeSet};
 #[path="triangle_surface_collision.rs"]
 mod surface;
 pub(crate) use surface::{Bounds,CapsuleSweep,SurfaceSweepRead,SurfaceSweepStatus,Triangle,surface_distance_sq};
+pub(crate) use surface::OrientedBox as BodyTreeBox;
 use surface::Geometry;
 
 pub(crate) const OWNER_TREE_SOURCE_COMMIT:&str="0f0f728d541ad001b0a14cc68d0cc58eb628e73f";
@@ -262,6 +263,17 @@ impl OwnerTreeSurface {
     pub(crate) fn actual_bounds(&self)->Bounds{self.geometry.actual_bounds()}
     pub(crate) fn triangles(&self)->&[Triangle]{&self.geometry.triangles}
     pub(crate) fn sweep_model(&self,s:CapsuleSweep)->SurfaceSweepRead{self.geometry.sweep_surface(s)}
+    /// Reuse the one loaded, verified LOD0 woody triangle hierarchy. The
+    /// caller's already swept vehicle enclosure is transformed in f64 into
+    /// the exact currently published instance, including its uniform scale.
+    pub(crate) fn envelope_body(&self,pose:OwnerTreePose,body:BodyTreeBox,remaining:[usize;3])->Result<SurfaceSweepRead,String>{
+        if !body.valid(){return Err("invalid actual vehicle enclosure".into());}
+        let local=|v:DVec3|DVec3::new(v.dot(pose.x),v.dot(pose.y),v.dot(pose.z));
+        let model=BodyTreeBox{center:local(body.center-pose.origin)/pose.scale,
+            axes:body.axes.map(local),half:body.half/pose.scale};
+        if !model.valid(){return Err("vehicle enclosure outside verified model range".into());}
+        Ok(self.geometry.box_surface(model,remaining))
+    }
     /// Existing global owner supplies actual previous/next feet and actual
     /// standing/crouched body envelope. The cap axis follows each foot's
     /// radial up, not the nearby tree's radial Y. No broad phantom disc.
