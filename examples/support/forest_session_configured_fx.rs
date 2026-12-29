@@ -3,7 +3,7 @@
 use super::*;
 use bevy::audio::{GlobalVolume,Volume};
 use global_coop_adapter::{ConfiguredVisualAction,ConfiguredVisualEvent,ConfiguredVisualStage};
-use global_tool_presentation::{ConfiguredPaint,MountedToolRead,SharedToolEffects,SharedToolStroke};
+use global_tool_presentation::{ConfiguredPaint,LateConfiguredPaint,MountedToolRead,SharedToolEffects,SharedToolStroke};
 use global_object_frost::ObjectPresentationStamp;
 use transport::{ConfiguredLaunchId,ConfiguredLifecycle,ConfiguredLifecyclePhase,GuestEquipment,SessionBinding};
 use std::collections::{BTreeMap,VecDeque};
@@ -17,6 +17,7 @@ const CUES:[&str;7]=[
 const MAX_FLIGHTS:usize=64; // existing accepted visual queue bound
 const MAX_IMPACTS:usize=8;
 const MAX_VOICES:usize=8;
+const MAX_GUEST_EVENT_INBOX:usize=64; // bounded same-dispatch actual authenticated notices
 const MAX_GUEST_PATH_RECHECKS:usize=4; // only visual verification after actual scene revision changes
 const GUEST_EVENT_AGE_S:f64=0.65;
 const IMPACT_S:f64=0.32; // same current shared paint accent lifetime
@@ -90,12 +91,17 @@ impl NativeConfiguredFx {
 pub(super) fn install(app:&mut App,root:PathBuf){
     let active=app.world().contains_resource::<NativeSessionPlay>();
     app.insert_resource(NativeConfiguredFx{active,..default()}).insert_resource(ConfiguredRoot(root))
-        .add_systems(Startup,load_cues).add_systems(Update,present.after(native_book::book_sync).in_set(ConfiguredPaint));
+        .add_systems(Startup,load_cues)
+        .add_systems(Update,present_update.after(native_book::book_sync).in_set(ConfiguredPaint))
+        .add_systems(PostUpdate,present_late.after(native_object_scene).after(native_book::NativeBookVisibilityReady)
+            .in_set(LateConfiguredPaint));
 }
 pub(super) fn begin_session(world:&mut World){
+    global_tool_presentation::set_late_configured_paint(world,false);
     if world.contains_resource::<NativeConfiguredFx>(){world.resource_scope(|w,mut fx:Mut<NativeConfiguredFx>|fx.fresh(w,true));}
 }
 pub(super) fn end_session(world:&mut World){
+    global_tool_presentation::set_late_configured_paint(world,false);
     if world.contains_resource::<NativeConfiguredFx>(){world.resource_scope(|w,mut fx:Mut<NativeConfiguredFx>|fx.fresh(w,false));}
 }
 pub(super) fn begin_frame(world:&mut World){
@@ -118,7 +124,7 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
             if tick.hud.guest_session!=Some(binding.session)||tick.hud.confirmed_local_pose.is_none(){return None;}
             let scope=GuestScope{binding,equipped};
             let events=tick.received_guest_configured_lifecycles().filter_map(|(b,e)|
-                (b==binding&&e.launch.equipped==equipped).then_some(e)).take(256).collect();
+                (b==binding&&e.launch.equipped==equipped).then_some(e)).take(MAX_GUEST_EVENT_INBOX).collect();
             Some(Read{world:binding.world,now:play.bridge.confirmed_guest_configured_clock().map(|c|c.owner_now_s),reset:false,
                 // The actual applied delta may have dirtied the snow earlier
                 // this dispatch. Recheck the installed scene in Paint, after
@@ -263,7 +269,21 @@ fn ingest_guest(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sc
         }
     }
 }
-fn present(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+/// Update always performs the original local/Host paint. A real V10 high
+/// Guest inbox is held for this frame instead: dispatch intentionally disables
+/// its camera until native object marks and book visibility are authoritative.
+fn present_update(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+    let late=world.get_resource::<NativeConfiguredFx>().is_some_and(|fx|fx.active&&fx.read.as_ref().is_some_and(|r|r.guest.is_some()));
+    global_tool_presentation::set_late_configured_paint(world,late);
+    if !late{present_frame(world,contacts);}
+}
+/// Consume once after actual current scene/body/camera publication, not a
+/// predicted next frame or the deliberately disabled Update camera. The same
+/// existing fixed draw is scheduled directly after this producer.
+fn present_late(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
+    if global_tool_presentation::late_configured_paint_enabled(world){present_frame(world,contacts);}
+}
+fn present_frame(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<SceneContactQuery>){
     world.resource_scope(|world,mut fx:Mut<NativeConfiguredFx>|{
         let Some(r)=fx.read.take().filter(|_|fx.active) else{fx.drop_views(world);return;};
         let scope=r.guest.as_ref().map(|g|g.scope);

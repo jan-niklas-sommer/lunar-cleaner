@@ -20,6 +20,8 @@ mod object_wetness;
 mod water_rings;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
+#[path="forest_session_cabin_fill.rs"]
+mod cabin_fill;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -201,6 +203,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     object_wetness::install(app,&root);
     water_rings::install(app);
     thermal_glow::install(app);
+    cabin_fill::install(app);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(session_state(seed,weather_assets,sky))
         .init_resource::<weather_shelter::RoofWitnessState>()

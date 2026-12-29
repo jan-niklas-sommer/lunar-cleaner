@@ -14,6 +14,18 @@ pub use runtime::{Aim, Present, ToolView};
 pub use runtime::strokes::{Extra as SharedToolEffects, Stroke as SharedToolStroke};
 #[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
 pub struct ConfiguredPaint;
+/// Native V10 configured Guest only: actual installed object/book visibility
+/// precedes this producer, then the very same fixed E226 pool draws once.
+#[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+pub struct LateConfiguredPaint;
+#[derive(SystemSet, Debug, Eq, PartialEq, Clone, Copy, Hash)]
+struct LateConfiguredDraw;
+pub(crate) fn set_late_configured_paint(world:&mut World,enabled:bool){
+    if let Some(mut mode)=world.get_resource_mut::<runtime::LatePaint>(){mode.0=enabled;}
+}
+pub(crate) fn late_configured_paint_enabled(world:&World)->bool{
+    world.get_resource::<runtime::LatePaint>().is_some_and(|mode|mode.0)
+}
 use std::path::PathBuf;
 
 /// Installs the existing original models, hands, paint, depth and animations.
@@ -25,6 +37,8 @@ impl Plugin for ToolPresentation {
             .init_resource::<GlobalToolFrame>()
             .init_resource::<MountedToolRead>()
             .configure_sets(Update,ConfiguredPaint.after(runtime::Stage::Mount).before(runtime::Stage::Paint).in_set(Present))
+            .configure_sets(PostUpdate,LateConfiguredDraw.after(LateConfiguredPaint)
+                .before(bevy::asset::AssetEventSystems).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility))
             .add_systems(Update,publish_mounted_read.after(runtime::Stage::Mount).before(ConfiguredPaint).in_set(Present))
             .add_systems(
                 Update,
@@ -32,6 +46,7 @@ impl Plugin for ToolPresentation {
                     .before(runtime::Stage::Animate)
                     .in_set(Present),
             );
+        runtime::install_late_paint(app,LateConfiguredDraw);
     }
 }
 /// Tracks only the presentation coordinate frame, never a gameplay contact.
