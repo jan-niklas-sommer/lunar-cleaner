@@ -189,6 +189,50 @@ pub struct SessionTick {
     pub authority_fault: Option<String>,
     /// New successful actual time step or committed zero-dt authority action.
     pub confirmed_world_frame: Option<ConfirmedWorldFrame>,
+    // Actual source IDs assigned by the synchronous Solo Story observer.
+    solo_receipt_sequences:Vec<u64>,
+    // At most 64 exact prior changed tiles across the actual Host frame.
+    host_wetness:Vec<(u64,BeforeTiles)>,
+}
+/// Exact accepted direct tool receipt attribution; the delta is borrowed from
+/// the existing tick, not copied. Host before is a conservative bounded visual
+/// subset only (never use it as full Story/area partition proof).
+pub(crate) struct ConfirmedDirectReceipt<'a>{
+    pub sequence:u64,pub player:u8,pub tool_index:Option<usize>,pub delta:&'a ThawDelta,
+    pub paid_after_m2:f64,pub credited_euros:f64,pub before:Option<&'a BeforeTiles>,
+}
+impl SessionTick {
+    pub(crate) fn confirmed_direct_receipts(&self)->Result<Vec<ConfirmedDirectReceipt<'_>>,String>{
+        if self.authority_fault.is_some(){return Err("cannot attribute incomplete authority frame".into());}
+        let mut rows=Vec::new();
+        match &self.authority {
+            SessionFrameAuthority::Solo(runtime)=>{
+                if runtime.heat.receipts.len()!=self.solo_receipt_sequences.len(){return Err("missing actual Solo source receipt attribution".into());}
+                for (&sequence,receipt) in self.solo_receipt_sequences.iter().zip(&runtime.heat.receipts){
+                    rows.push(ConfirmedDirectReceipt{sequence,player:0,tool_index:Some(receipt.tool_index),delta:&receipt.delta,
+                        paid_after_m2:receipt.paid_after_m2,credited_euros:receipt.credited_euros,before:Some(&receipt.before)});
+                }
+            },
+            SessionFrameAuthority::Host{network,..}=>{
+                for action in network.accepted_actions(){
+                    let delta=action.delta.as_deref().ok_or("accepted action missing actual delta")?;
+                    let player=match action.initiating_peer {
+                        crate::preview_coop::HOST_PEER=>0,crate::preview_coop::GUEST_PEER=>1,
+                        _=>return Err("foreign accepted direct initiating actor".into()),
+                    };
+                    rows.push(ConfirmedDirectReceipt{sequence:delta.sequence,player,tool_index:action.tool_index,delta:&delta.frost,
+                        paid_after_m2:action.paid_after_m2,credited_euros:action.credited_euros,
+                        before:self.host_wetness.iter().find(|(seq,_)|*seq==delta.sequence).map(|(_,before)|before)});
+                }
+            },
+            SessionFrameAuthority::Guest{..}=>{},
+        }
+        if rows.iter().any(|r|r.sequence==0||!r.paid_after_m2.is_finite()||r.paid_after_m2<0.
+            ||!r.credited_euros.is_finite()||r.credited_euros<0.||(r.delta.newly_thawed_m2==0.&&r.credited_euros!=0.))
+            ||rows.windows(2).any(|p|p[0].sequence.checked_add(1)!=Some(p[1].sequence))
+        {return Err("invalid actual direct receipt attribution frontier".into());}
+        Ok(rows)
+    }
 }
 
 /// Only locally consumed, non-wire fleet/automation offers implement this
@@ -984,8 +1028,9 @@ impl GlobalSessionBridge {
             Option<&crate::replica::ReplicaSnapshot>,&GlobalObjectMarks,WorldIdentity,Option<&GlobalWorldTime>)->Result<T,String>,
     )->Result<T,String>{
         let world=self.extended_authority.ok_or("legacy session has no schema-3 authority")?;
-        if self.fault.is_some() || self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty(){
-            return Err("schema-3 capture blocked after fault or pending accepted effect".into());
+        if self.fault.is_some() || self.extended_active_frame.is_some()
+            || self.solo_configured.queue.pending_count()>0 || !self.host_configured.tokens.is_empty(){
+            return Err("schema-3 capture blocked after fault, open authority frame or pending accepted effect".into());
         }
         let ctx=self.checkpoint_context(layout);
         let time=self.world_time.as_ref().map(|(_,t)|t);
@@ -1568,7 +1613,7 @@ impl GlobalSessionBridge {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
         self.authority_started = true;
-        self.extended_active_frame=None;
+        if self.extended_active_frame.is_some(){return Err("previous extended owner frame must close before next tick".into());}
         self.external_robot_orders.clear();
         let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let SessionAuthority::Solo {
@@ -1582,7 +1627,7 @@ impl GlobalSessionBridge {
         };
         let mut outcomes = Vec::new();
         let mut fault = None;
-        let mut paid = economy.area();
+        let mut solo_receipt_sequences=Vec::new();
         let body = |a: crate::global_gameplay_runtime::RuntimeHeatAim| BodyHeatAim {
             frame,
             origin: a.camera.origin_body,
@@ -1658,15 +1703,12 @@ impl GlobalSessionBridge {
                 })
             },
             |after, receipt| {
-                paid += receipt.delta.newly_thawed_m2;
-                if fault.is_some() {
-                    return;
-                }
+                if fault.is_some() {return;}
                 match story.next_source_sequence().and_then(|sequence| {
-                    story.accept_global_receipt_with_frontier(sequence, after, receipt, paid)
+                    story.accept_global_receipt_with_frontier(sequence,after,receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
                 }) {
-                    Ok(outcome) => outcomes.push(outcome),
-                    Err(e) => fault = Some(e.to_string()),
+                    Ok((sequence,outcome))=>{solo_receipt_sequences.push(sequence);outcomes.push(outcome);},
+                    Err(e)=>fault=Some(e.to_string()),
                 }
             },
         )?;
@@ -1692,11 +1734,10 @@ impl GlobalSessionBridge {
                 completed_configured_pulses+=1;
                 match result {
                     Ok(PulseOutcome::Ground(receipt))=>{
-                        paid+=receipt.delta.newly_thawed_m2;
                         match story.next_source_sequence().and_then(|sequence|
-                            story.accept_global_receipt_with_frontier(sequence,frost,&receipt,paid)
+                            story.accept_global_receipt_with_frontier(sequence,frost,&receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
                         ){
-                            Ok(outcome)=>outcomes.push(outcome),
+                            Ok((sequence,outcome))=>{solo_receipt_sequences.push(sequence);outcomes.push(outcome);},
                             Err(err)=>fault=Some(err.to_string()),
                         }
                         // Preserve the actual current camera/contact in the
@@ -1726,6 +1767,8 @@ impl GlobalSessionBridge {
             story_outcomes: outcomes,
             authority_fault: fault.clone(),
             confirmed_world_frame: None,
+            solo_receipt_sequences,
+            host_wetness:Vec::new(),
         };
         if fault.is_some() {
             self.fault = fault;
@@ -1835,7 +1878,7 @@ impl GlobalSessionBridge {
         self.validate_frame(terrain, dt_s)?;
         // Extended identity/time can only be installed before gameplay.
         self.authority_started = true;
-        self.extended_active_frame=None;
+        if self.extended_active_frame.is_some(){return Err("previous extended owner frame must close before next tick".into());}
         self.external_robot_orders.clear();
         let prior_selection = self.economy().map(ForestEconomy::selected_index);
         let mut outcomes = Vec::new();
@@ -1847,7 +1890,7 @@ impl GlobalSessionBridge {
                 story,
                 ..
             } => {
-                let mut paid = economy.area();
+                let mut solo_receipt_sequences=Vec::new();
                 let runtime = self.runtime.tick(
                     terrain,
                     support,
@@ -1858,17 +1901,12 @@ impl GlobalSessionBridge {
                     &mut obstacle,
                     &mut scene_blocker,
                     |after, receipt| {
-                        paid += receipt.delta.newly_thawed_m2;
-                        if fault.is_some() {
-                            return;
-                        }
-                        let observed = story.next_source_sequence().and_then(|sequence| {
-                            story
-                                .accept_global_receipt_with_frontier(sequence, after, receipt, paid)
-                        });
-                        match observed {
-                            Ok(outcome) => outcomes.push(outcome),
-                            Err(e) => fault = Some(e.to_string()),
+                        if fault.is_some() {return;}
+                        match story.next_source_sequence().and_then(|sequence| {
+                            story.accept_global_receipt_with_frontier(sequence,after,receipt,receipt.paid_after_m2).map(|outcome|(sequence,outcome))
+                        }) {
+                            Ok((sequence,outcome))=>{solo_receipt_sequences.push(sequence);outcomes.push(outcome);},
+                            Err(e)=>fault=Some(e.to_string()),
                         }
                     },
                 )?;
@@ -1885,6 +1923,8 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
+                    solo_receipt_sequences,
+                    host_wetness:Vec::new(),
                 }
             }
             SessionAuthority::Host { host, story, marks } => {
@@ -1921,10 +1961,17 @@ impl GlobalSessionBridge {
                     host_heat_held: enabled && input.local.heat_held,
                 };
                 let prior_sequence = host.sequence();
+                let mut host_wetness=Vec::new();
+                let mut wetness_remaining=64usize;
                 let mut observe =
                     |after: &FrostSurface,
                      delta: &crate::replica::ReplicaDelta,
                      before: &crate::thaw::BeforeTiles| {
+                        if wetness_remaining>0 && delta.frost.newly_thawed_m2>0.0 && !delta.frost.changed_tiles.is_empty(){
+                            let take=wetness_remaining.min(delta.frost.changed_tiles.len());
+                            host_wetness.push((delta.sequence,before.bounded_delta_prefix(&delta.frost,take)));
+                            wetness_remaining-=take;
+                        }
                         if fault.is_some() {
                             return;
                         }
@@ -2047,6 +2094,8 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: fault.clone(),
                     confirmed_world_frame: None,
+                    solo_receipt_sequences:Vec::new(),
+                    host_wetness,
                 }
             }
             SessionAuthority::Guest { guest } => {
@@ -2186,6 +2235,8 @@ impl GlobalSessionBridge {
                     story_outcomes: outcomes,
                     authority_fault: None,
                     confirmed_world_frame: None,
+                    solo_receipt_sequences:Vec::new(),
+                    host_wetness:Vec::new(),
                 }
             }
         };

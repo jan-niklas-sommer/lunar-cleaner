@@ -115,6 +115,14 @@ impl BeforeTiles {
         self.tiles.is_empty()
     }
     pub fn face_resolution(&self) -> u32 { self.face_resolution }
+    /// Bounded presentation witness for the first actual changed tiles of a
+    /// confirmed receipt. Missing tiles remain unknown, never pristine. The
+    /// canonical full witness used by Story/receipts is not altered or cloned.
+    pub(crate) fn bounded_delta_prefix(&self,delta:&ThawDelta,max_tiles:usize)->Self {
+        let tiles=delta.changed_tiles.iter().take(max_tiles).filter_map(|t|
+            self.tiles.get(&t.key).map(|old|(t.key,old.clone()))).collect();
+        Self{face_resolution:self.face_resolution,tiles}
+    }
     /// Exact changed-tile witness, not a query against the live mask. None is
     /// outside this operation's witness; Some(true) is the stored pristine
     /// state (omission), Some(false) is an actual old mixed/clear tile.

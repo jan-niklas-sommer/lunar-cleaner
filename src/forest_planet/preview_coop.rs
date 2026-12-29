@@ -708,6 +708,7 @@ struct Grant {
     denial: Option<HeatDenial>,
     object: Option<(PeerAim, HeatPulse)>,
     configured: Option<(PeerAim, HeatPulse)>,
+    tool_index: Option<usize>,
 }
 fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
     Grant {
@@ -720,6 +721,7 @@ fn denied(hint: DVec3, denial: HeatDenial) -> Grant {
         denial: Some(denial),
         object: None,
         configured: None,
+        tool_index:None,
     }
 }
 fn grant_for_aim(
@@ -801,6 +803,7 @@ fn grant_for_aim(
             denial: None,
             object: (kind==HeatRouteKind::Object).then_some((aim,pulse)),
             configured: (kind==HeatRouteKind::Configured).then_some((aim,pulse)),
+            tool_index:Some(aim.tool_index),
         }
     } else {
         Grant {
@@ -813,6 +816,7 @@ fn grant_for_aim(
             denial: None,
             object: None,
             configured: None,
+            tool_index:Some(aim.tool_index),
         }
     }
 }
@@ -896,6 +900,12 @@ pub struct HostAction {
     /// denials are accepted zero-area deltas to advance its command frontier.
     pub delta: Option<Arc<ReplicaDelta>>,
     pub credited_m2: f64,
+    /// Local owner metadata only; not a new wire field/receipt or a second
+    /// payout. Deferred configured results retain the original actor/tool.
+    pub paid_after_m2:f64,
+    pub credited_euros:f64,
+    pub initiating_peer:u64,
+    pub tool_index:Option<usize>,
     /// A genuine accepted zero-area object pulse, distinct from a denied heat.
     pub accepted_object: bool,
     pub accepted_configured: bool,
@@ -1370,6 +1380,7 @@ impl PreviewCoopHost {
         peer: u64,
     ) -> Result<HostAction, String> {
         let area = receipt.map_or(0.0, |r| r.into_area_m2());
+        let before_balance=economy.balance();
         economy.record_area(area); // the single payout point; no snapshots/replay/ACK ever call this
         if grant.denial.is_none() && grant.step_s>0. {
             let gate = if peer == HOST_PEER {
@@ -1384,6 +1395,10 @@ impl PreviewCoopHost {
         Ok(HostAction {
             delta: Some(delta),
             credited_m2: area,
+            paid_after_m2:economy.area(),
+            credited_euros:economy.balance()-before_balance,
+            initiating_peer:peer,
+            tool_index:grant.tool_index,
             accepted_object: grant.object.is_some(),
             accepted_configured: grant.configured.is_some(),
             object_changed: false,
@@ -1557,10 +1572,12 @@ impl PreviewCoopHost {
         // Host-local result sequence publishes the real now-changed mask and
         // paid receipt. The earlier WIRE launch sequence already consumed
         // the actor's cadence. This result is not another activation.
-        self.submit_local_grant(economy,Grant{
+        let mut action=self.submit_local_grant(economy,Grant{
             heat:HostHeatGrant{center,radius_m:f64::from(canonical.radius_m),budget_m2:canonical.budget_m2},
-            step_s:0.,denial:None,object:None,configured:None,
-        },&mut Some(&mut observe),&mut None)
+            step_s:0.,denial:None,object:None,configured:None,tool_index:Some(accepted.aim.tool_index),
+        },&mut Some(&mut observe),&mut None)?;
+        action.initiating_peer=binding.peer;
+        Ok(action)
     }
     /// The bridge has consumed one real current local fleet/automation offer.
     /// Reuse the canonical host command sequence, replica, paid area and
@@ -1574,7 +1591,7 @@ impl PreviewCoopHost {
             return Err("invalid consumed external ground offer".into());
         }
         let sequence=self.local_sequence.checked_add(1).ok_or("Forest host command exhausted")?;
-        let grant=Grant{heat:HostHeatGrant{center,radius_m,budget_m2},step_s:0.,denial:None,object:None,configured:None};
+        let grant=Grant{heat:HostHeatGrant{center,radius_m,budget_m2},step_s:0.,denial:None,object:None,configured:None,tool_index:None};
         let command=AuthorizedThaw{world:self.ticket.world,id:CommandId{peer:HOST_PEER,session:self.local_session,sequence},center,radius_m,budget_m2};
         let (result,before)=self.apply_command(command,true).map_err(replica_error)?;
         let HostResult::Accepted{delta,receipt}=result else {return Err("external authority unexpectedly duplicated".into());};
@@ -1596,6 +1613,10 @@ impl PreviewCoopHost {
             return Ok(HostAction {
                 delta: None,
                 credited_m2: 0.,
+                paid_after_m2:economy.area(),
+                credited_euros:0.,
+                initiating_peer:HOST_PEER,
+                tool_index:grant.tool_index,
                 accepted_object: false,
                 accepted_configured: false,
                 object_changed: false,

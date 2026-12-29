@@ -316,6 +316,7 @@ fn dispatch_validated_pulse(
                     pulse.budget_m2,
                 )
                 .map_err(ObjectHeatError::Ground)?;
+            let before_balance=economy.balance();
             economy.record_area(delta.newly_thawed_m2);
             Ok(PulseOutcome::Ground(GlobalHeatReceipt {
                 contact,
@@ -323,6 +324,9 @@ fn dispatch_validated_pulse(
                 ground_reach,
                 delta,
                 before,
+                tool_index:economy.selected_index(),
+                paid_after_m2:economy.area(),
+                credited_euros:economy.balance()-before_balance,
             }))
         }
         HeatTarget::Object(_) => {

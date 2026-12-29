@@ -131,6 +131,11 @@ pub struct GlobalHeatReceipt {
     pub ground_reach: GroundReachWitness,
     pub delta: ThawDelta,
     pub before: BeforeTiles,
+    /// Actual selected immutable catalog index and exact live wallet evidence
+    /// captured at the single payout, not reconstructed from a budget or rate.
+    pub tool_index: usize,
+    pub paid_after_m2: f64,
+    pub credited_euros: f64,
 }
 
 #[derive(Debug, Default)]
@@ -455,6 +460,7 @@ fn tick_global_heat_at_reach(
             pulse.budget_m2,
         ) {
             Ok((delta, before)) => {
+                let before_balance=economy.balance();
                 economy.record_area(delta.newly_thawed_m2);
                 let receipt = GlobalHeatReceipt {
                     contact,
@@ -462,6 +468,9 @@ fn tick_global_heat_at_reach(
                     ground_reach,
                     delta,
                     before,
+                    tool_index:economy.selected_index(),
+                    paid_after_m2:economy.area(),
+                    credited_euros:economy.balance()-before_balance,
                 };
                 on_receipt(frost, &receipt);
                 out.receipts.push(receipt);

@@ -824,6 +824,9 @@ mod tests {
             ground_reach: GroundReachWitness::nominal(),
             delta,
             before,
+            tool_index:eco.selected_index(),
+            paid_after_m2:eco.area(),
+            credited_euros:0.0, // malformed-budget negative fixture only
         };
         assert!(adapter.accept_global_receipt(2, &frost, &invalid).is_err());
         println!(

@@ -838,20 +838,15 @@ impl HostFrameResult {
     /// cues. Replay/ACK never appears here. This AFTER-only interface is NOT a
     /// previous-cell witness for E248; do not pass it as story partition proof.
     pub fn accepted_deltas(&self) -> impl Iterator<Item = &ReplicaDelta> {
-        self.network_events
-            .iter()
-            .filter_map(|event| match event {
-                HostEvent::Heat(action) => action.delta.as_deref(),
-                _ => None,
-            })
-            .chain(self.local_action.iter().filter_map(|result| {
-                result
-                    .as_ref()
-                    .ok()
-                    .and_then(|action| action.delta.as_deref())
-            }))
-            // Due configured effects commit after socket events and the immediate local action.
-            .chain(self.configured_due_actions.iter().filter_map(|action| action.delta.as_deref()))
+        self.accepted_actions().filter_map(|action|action.delta.as_deref())
+    }
+    /// Exact actual committed local owner evidence in the identical order.
+    /// A denied-before-command action has no delta; no ACK/replay is included.
+    pub(crate) fn accepted_actions(&self)->impl Iterator<Item=&HostAction> {
+        self.network_events.iter().filter_map(|event|match event {
+            HostEvent::Heat(action)=>Some(action), _=>None,
+        }).chain(self.local_action.iter().filter_map(|result|result.as_ref().ok()))
+            .chain(self.configured_due_actions.iter()).filter(|action|action.delta.is_some())
     }
 }
 
