@@ -1917,58 +1917,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E255-REGIONAL-LEAF-PALETTE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_leaf_palette.rs",
-        "docs/abnahme/E255-regional-leaf-palette.md"
-      ],
-      "note": "Exact native pending actual foliage material/pigment in both original banks, stable regional palette and gentle native leaf transmission; central hook separately reserved",
-      "updated": "2026-12-29T17:24:46+00:00"
-    },
-    {
-      "task": "E249-NATIVE-COMPACT-EXTENDED",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_interface.rs",
-        "examples/support/forest_session_story.rs",
-        "docs/abnahme/E249-native-compact-extended.md"
-      ],
-      "note": "Actual separate non-HD compact Extended selected all14 Host Guest and private role slot; existing optional V13 and V11 both at explicit negotiated selection; maintain old V12 and Solo routes, no default switch",
-      "updated": "2026-12-29T17:25:30+00:00"
-    },
-    {
-      "task": "E255-CLOUD-SHADE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_cloud_shade.rs",
-        "src/studio/sky/mod.rs",
-        "src/studio/sky/painted.rs",
-        "docs/abnahme/E255-cloud-shade.md"
-      ],
-      "note": "One bounded true shadow-only camera-excluded caster using original published E235 relief and latched body-space phase, borrowed one existing key render layer, no additional light/clock/Cargo feature; central hook later",
-      "updated": "2026-12-29T17:25:51+00:00"
-    },
-    {
-      "task": "E263-V13-HOST-FX",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_remote_tool_fx.rs",
-        "examples/support/forest_heat_volume.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_session_configured_fx.rs",
-        "docs/abnahme/E263-remote-held-tools.md"
-      ],
-      "note": "Existing actual shared bounded V13 remote Host FX on Guest from authenticated stamp and actual queue clock original prop, confirmed contact only; preserve V9/10/V11 paths",
-      "updated": "2026-12-29T17:26:18+00:00"
-    },
-    {
       "task": "E268-CONFIRMED-INDUSTRY-VIEW",
       "slot": 6,
       "state": "working",
@@ -1995,6 +1943,30 @@
       ],
       "note": "Actual combined HD selected native collision witness used by existing storage energy grant, no second battery, ledger or bypass. Old original route unchanged",
       "updated": "2026-12-29T17:28:39+00:00"
+    },
+    {
+      "task": "E255-LEAF-NATIVE-HOOK",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_leaf_palette.rs",
+        "docs/abnahme/E255-regional-leaf-palette.md"
+      ],
+      "note": "One existing hidden pending import event, same actual terrain, before native decor prepared; no new renderer or timing",
+      "updated": "2026-12-29T17:30:32+00:00"
+    },
+    {
+      "task": "E255-CLOUD-NATIVE-HOOK",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_cloud_shade.rs",
+        "docs/abnahme/E255-cloud-shade.md"
+      ],
+      "note": "One selected optional real cloud shadow in existing native E235 visual lifecycle; no second lights or render pass",
+      "updated": "2026-12-29T17:30:32+00:00"
     }
   ],
   "acks": [
@@ -2056,5 +2028,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:28:39+00:00"
+  "reported_at": "2026-12-29T17:30:33+00:00"
 }
