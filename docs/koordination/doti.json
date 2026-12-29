@@ -1767,20 +1767,6 @@
       "updated": "2026-12-29T15:25:02+00:00"
     },
     {
-      "task": "E249-COMPACT-CHECKPOINT",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_compact_checkpoint.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "src/forest_planet/global_save_adapter.rs",
-        "src/forest_planet/receipt_regions.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "Separate typed actual compact checkpoint with canonical metadata/physical projection/sole detached Frost, bounded fixed sections; legacy bytes and old validators unchanged, no productive activation",
-      "updated": "2026-12-29T15:30:20+00:00"
-    },
-    {
       "task": "E251-E253-CURRENT-VISUAL-GATE",
       "slot": null,
       "state": "ready",
@@ -1868,6 +1854,20 @@
       ],
       "note": "Existing same fixed pool late actual current Guest V10 event paint after real PostUpdate visibility; old route remains Update; no duplicate source or owner",
       "updated": "2026-12-29T15:43:57+00:00"
+    },
+    {
+      "task": "E249-COMPACT-SOLO-CORE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/thaw.rs",
+        "src/forest_planet/frost_tile_store.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Actual explicit internal tool-only compact Solo selected authority through existing runtime/controls, no legacy snapshot expansion, atomic writer, bounded proven clear prune; no normal HD/extended/default activation",
+      "updated": "2026-12-29T15:45:48+00:00"
     }
   ],
   "acks": [
@@ -1929,5 +1929,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:43:58+00:00"
+  "reported_at": "2026-12-29T15:45:50+00:00"
 }
