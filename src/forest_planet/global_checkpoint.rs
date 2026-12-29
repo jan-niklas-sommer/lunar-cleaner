@@ -1640,31 +1640,74 @@ mod tests {
         // new heat/contact action: the E245 contact gate already owns that test.
         let model_point = |path: PathBuf, roof: bool| {
             let glb = gltf::Gltf::open(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let node = glb
+            // The canonical original bank groups bark and foliage primitives in
+            // one mesh node (e.g. Canopy); its MATERIAL, not the node name,
+            // identifies the actual leaf/needle surface. Roof snow has its own
+            // exact authored node and material. Do not select a bark primitive
+            // or fall back to an arbitrary mesh when the contract is missing.
+            let (node, primitive) = glb
                 .nodes()
-                .find(|n| {
-                    n.mesh().is_some()
-                        && n.name().is_some_and(|s| {
-                            if roof {
-                                s.starts_with("Frost_Dach_")
-                            } else {
-                                s.contains("Laub") || s.contains("Nadel")
-                            }
-                        })
+                .find_map(|node| {
+                    if roof && !node.name().is_some_and(|s| s.starts_with("Frost_Dach_")) {
+                        return None;
+                    }
+                    let primitive = node.mesh()?.primitives().find(|p| {
+                        p.mode() == gltf::mesh::Mode::Triangles
+                            && p.material().name().is_some_and(|name| {
+                                if roof {
+                                    name == "Snow"
+                                } else {
+                                    name.starts_with("needle_")
+                                        || matches!(name, "birch_leaf" | "oak_leaf" | "willow_leaf")
+                                }
+                            })
+                    })?;
+                    Some((node, primitive))
                 })
-                .expect("authored roof or crown node");
-            let mat = Mat4::from_cols_array_2d(&node.transform().matrix());
-            let mesh = node.mesh().unwrap();
-            let position = mesh
-                .primitives()
-                .next()
-                .unwrap()
-                .reader(|_| glb.blob.as_deref())
+                .unwrap_or_else(|| {
+                    panic!(
+                        "{}: no authored {} triangle primitive (roof Snow or crown leaf/needle material)",
+                        path.display(),
+                        if roof { "roof" } else { "crown" }
+                    )
+                });
+            let mut mat = Mat4::from_cols_array_2d(&node.transform().matrix());
+            let mut index = node.index();
+            while let Some(parent) = glb
+                .nodes()
+                .find(|candidate| candidate.children().any(|child| child.index() == index))
+            {
+                mat = Mat4::from_cols_array_2d(&parent.transform().matrix()) * mat;
+                index = parent.index();
+            }
+            // Use an actual indexed triangle vertex (or vertex 0 for an
+            // unindexed triangle list), transformed through the full hierarchy.
+            let reader = primitive.reader(|_| glb.blob.as_deref());
+            let vertex = reader
+                .read_indices()
+                .map(|indices| {
+                    indices.into_u32().next().unwrap_or_else(|| {
+                        panic!("{}: authored triangle primitive has no indices", path.display())
+                    }) as usize
+                })
+                .unwrap_or(0);
+            let position = reader
                 .read_positions()
-                .unwrap()
-                .next()
-                .unwrap();
-            mat.transform_point3(Vec3::from_array(position))
+                .and_then(|mut positions| positions.nth(vertex))
+                .unwrap_or_else(|| {
+                    panic!("{}: authored triangle vertex {vertex} missing", path.display())
+                });
+            let point = mat.transform_point3(Vec3::from_array(position));
+            assert!(point.is_finite(), "{}: non-finite authored vertex", path.display());
+            println!(
+                "E249_CHECKPOINT_AUTHORED_POINT path={} node={} material={} primitive={} vertex={} point={point:?}",
+                path.display(),
+                node.name().unwrap_or("<unnamed>"),
+                primitive.material().name().unwrap(),
+                primitive.index(),
+                vertex,
+            );
+            point
         };
         let roof = model_point(
             geometry.join(building_paths(building.model, DecorLod::Lod0).1),

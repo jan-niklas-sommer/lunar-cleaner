@@ -607,6 +607,18 @@ impl ForestEconomy {
         let (base,step)=Self::base_tool_profile(tool)?;
         Some((self.research_heat.effective(&tool.id,base)?,step))
     }
+    /// Read-only current catalog offer terms, including already-paid
+    /// research. Supported unowned tools may be compared without granting
+    /// ownership, cadence, a real pulse or a measured production rate.
+    pub(crate) fn catalog_heat_terms(&self,index:usize)->Option<(HeatPulse,f64,bool)>{
+        let tool=self.tools.get(index)?;
+        if !tool.supported{return None;}
+        let (offer,step)=self.effective_tool_profile(tool)?;
+        if !offer.budget_m2.is_finite()||offer.budget_m2<=0.||!step.is_finite()||step<=0.{return None;}
+        let configured=matches!(&tool.effect,ForestHeatEffect::Configured(_));
+        if !configured&&!(offer.budget_m2/step).is_finite(){return None;}
+        Some((offer,step,configured))
+    }
     pub(crate) fn authority_time_s(&self) -> f64 { self.clock_s }
 
     fn pulse(tool: &ForestTool, dt: f64) -> HeatPulse {

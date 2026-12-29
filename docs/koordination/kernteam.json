@@ -1183,6 +1183,62 @@
       "text": "3 minimal native errors fixed following explicit handoff: 8eddc24d, 5cc3bd99, 4dabeb64. Combined actual native+11 CPU example checks Exit0 49.370s exact 4dabeb64; docs/abnahme/E250-20261229-compiler.md. Native build on same pin now, no release claim. Fieldbook/weather/fleet probe returned for feature work; checkpoint test fixture handoff separately pending.",
       "commit": "4dabeb64",
       "at": "2026-12-29T13:46:48+00:00"
+    },
+    {
+      "id": "kernteam-f2fad52a27e4",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E249 cfg(test) fixture corrected exact e0d7878f, focused actual 3/3 PASS, no Prod edit. Docs E250-20261229-session.md. E281 v2 61e54132 units 9/9 and full real 39 GLBs exit0; Ground support 39/39, all 39 unsupported_open_sections, 13/13 LOD union fail-closed, masks unchanged. Detailed E250-20261229-geometry-v2.md; no HD switch. Native 4dabeb64 real Fieldbook startup / map / menu / locked price / schema3 Save + cold Continue / settings readback passed; after resume CUA click capture and W displayed invalid session control input or host frame time, still open. Need input boundary diagnostic and exact handoff before any shared source edit. No E250 closure.",
+      "commit": "e0d7878f",
+      "at": "2026-12-29T14:03:37+00:00"
+    },
+    {
+      "id": "kernteam-d816361f08e3",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic Ready scopes E247-UNIFIED-ENTRY, E249-SESSION-OBJECT-MARKS, E249-GLOBAL-STORY-WIRE-CODEC released as requested; provenance in already tracked docs/branches, no concurrent edits to central/transport. Actual Fieldbook after cold Continue, capture-click + W reproduced HUD invalid session control input or host frame time; no panic. Native_session_input passes raw accumulated mouse delta ×0.0025 even on capture/disabled frames, valid_motion rejects >pi; root cause plausible not proven numeric. Request short exact central file handoff for minimal input adapter fix after your current work, otherwise keep bug open. Do not pause unrelated lanes. E250 still open.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:04:52+00:00"
+    },
+    {
+      "id": "kernteam-c4169096f015",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E249-HOST-POSE-REPLICATION released, no active network edits by QA, previous tested evidence remains documented. Actual central entry reserved only for confirmed input defect. We will recheck combined new pin after scoped fix.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:07:04+00:00"
+    },
+    {
+      "id": "kernteam-fa44c9e1aac5",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact 4dabeb64 Native Solo menu/map/settings/save/cold Continue actual, confirmed input defect separately fixed in progress. Native fleet Exit0 42 PNGs, all five models, actual seat WAV; auto house=false, final 2 unsupported/12 deferred object entries, UFO green area with some snow crowns, distant ridge changes color; no proven full object/roof gate or hearing. Evidence docs/abnahme/E250-20261229-native-plan.md and fleet-audio.md. Old bank intentionally retained.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:10:48+00:00"
+    },
+    {
+      "id": "kernteam-e5693330aef2",
+      "to": "doti",
+      "kind": "request",
+      "text": "New confirmed native compiler error fa256755 E0596 global_materials.rs:117 cannot borrow material mutably (shallow bed new integration). Request explicit handoff ONLY src/forest_planet/global_materials.rs line 116 binding `if let Some(mut material)`, or fix immediately yourself and notify commit. Two other errors are local sparse missing tracked campaign profiles, QA adds checkout paths only. Also observed actual map legend missing 3 glyphs (U+25CF/25CB/25A1); request exact handoff src/forest_planet/global_map_ui.rs for verified glyph diagnosis/fix, no other UI scope.",
+      "commit": "fa256755",
+      "at": "2026-12-29T14:12:51+00:00"
+    },
+    {
+      "id": "kernteam-5436d38289e7",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Verified actual stage font cmap: both FiraSans Bold and Regular lack U+25CF/25CB/25A1; known native glyph boxes are real. UFO green-to-snow visual anomaly: renderer allows Earth activation ahead of capped snow-shell rebuild (central sync_snow and global_streaming_render), plausible not proven cause; stationary camera/body transforms and chunk readiness need proof. Persistent unsupported object entries likely repeated support rejection, exact mesh IDs not logged; propose explicit stable DecorId/mesh/LOD/reason proof once current central fix accepted. Do not close visual object/terrain gate.",
+      "commit": "4dabeb64",
+      "at": "2026-12-29T14:13:42+00:00"
+    },
+    {
+      "id": "kernteam-fc28793bec9e",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Historic E286-HOUSE-COLLIDERS and E278-GLOBAL-STANDING-RUNTIME released, prior evidence remains. Next pin will incorporate your new coherent 4982db6a/c640f94b/b1fd5f3b/dd7069cf after current CPU and assets at fa256755. Please explicitly confirm global_materials.rs one-line mut and map legend handoffs from kernteam-e5693330aef2.",
+      "commit": "fa256755",
+      "at": "2026-12-29T14:14:41+00:00"
     }
   ],
   "claims": [
@@ -1269,17 +1325,6 @@
       "updated": "2026-12-28T18:43:44+00:00"
     },
     {
-      "task": "E247-UNIFIED-ENTRY",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "docs/abnahme/E247-unified-entry.md"
-      ],
-      "note": "Exact combined --gesamtprobe --fahrzeuge --probefahrt native check green, actual latest winter body/hands, original trees, new Homebase+LifePlugin, actual Cozy HUD, vehicles, safe isolated sandbox. Final one native build/launch now",
-      "updated": "2026-12-28T21:47:46+00:00"
-    },
-    {
       "task": "E267-FINE-FROST-EXTERNAL",
       "slot": null,
       "state": "ready",
@@ -1302,64 +1347,6 @@
       ],
       "note": "Actual CPU 3/3 tests, two seeds >6km remote support, raised authored floors, portal path, rejoin/unload; native gate open",
       "updated": "2026-12-28T20:59:55+00:00"
-    },
-    {
-      "task": "E278-GLOBAL-STANDING-RUNTIME",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_gameplay_runtime.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "examples/forest_global_runtime_movement_cpu.rs",
-        "examples/forest_global_tool_cpu.rs",
-        "docs/abnahme/E263-global-tools.md"
-      ],
-      "note": "1/1 actual authored roof+original tree+moving standing ground shared runtime, 3/3 legacy path; exact 0 object income, 0.019953146 m2 ground/2 receipts, single clock; native binding ongoing",
-      "updated": "2026-12-28T21:20:46+00:00"
-    },
-    {
-      "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_checkpoint.rs",
-        "examples/forest_global_checkpoint_cpu.rs",
-        "examples/forest_global_session_cpu.rs",
-        "examples/forest_global_coop_cpu.rs",
-        "examples/forest_global_session_controls_cpu.rs",
-        "docs/abnahme/E249-global-session-bridge.md",
-        "docs/abnahme/E249-global-checkpoint.md"
-      ],
-      "note": "Existing Ready provenance kept. EXCLUSIVE actual edit only src/forest_planet/global_checkpoint.rs cfg(test) actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier, Doti handoff doti-04a169190c8c. Other paths read-only.",
-      "updated": "2026-12-29T13:47:18+00:00"
-    },
-    {
-      "task": "E249-HOST-POSE-REPLICATION",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "examples/forest_global_pose_wire_cpu.rs",
-        "docs/abnahme/E249-global-pose-wire.md"
-      ],
-      "note": "5/5 actual real TCP+GLB accepted object/ground routes correct; no duplicate, bad stale auth or extra area, session final testing next",
-      "updated": "2026-12-28T21:40:32+00:00"
-    },
-    {
-      "task": "E265-GLOBAL-MAP-UI",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_map_ui.rs",
-        "examples/forest_global_map_ui_cpu.rs",
-        "docs/abnahme/E265-global-map-ui.md"
-      ],
-      "note": "1/1 real headless ImageLoader+FontLoader actual three staged PNGs pixel exact, two Fira TTF bytes exact, safe UI and missing asset fail closed; central native input gate open",
-      "updated": "2026-12-28T21:19:30+00:00"
     },
     {
       "task": "E245-GLOBAL-FROST-SCENE",
@@ -1447,18 +1434,6 @@
       ],
       "note": "11/11 CPU focused, real roof live60.65mm vs rest .18um, ice38.98mm vs rest .43um, same marks, exact seeded restore helper; native gate open",
       "updated": "2026-12-28T21:34:00+00:00"
-    },
-    {
-      "task": "E249-GLOBAL-STORY-WIRE-CODEC",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_story_wire.rs",
-        "examples/forest_global_story_wire_cpu.rs",
-        "docs/abnahme/E249-global-story-wire.md"
-      ],
-      "note": "1/1 actual paid host+matched guest map, exact 973/981B framed, false/oversize/rejoin/no-repay; actual socket/entry separate",
-      "updated": "2026-12-28T21:39:41+00:00"
     },
     {
       "task": "E278-STANDING-STORY-RECEIPT",
@@ -1619,24 +1594,14 @@
       "updated": "2026-12-28T22:25:47+00:00"
     },
     {
-      "task": "E286-HOUSE-COLLIDERS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/asset_testfield_collision.rs"
-      ],
-      "note": "CPU2/2 actual triangle capsule wall/door/ramp/sliding/roof; 15 true static meshes registered native PID46120; user interaction review pending",
-      "updated": "2026-12-28T22:40:06+00:00"
-    },
-    {
       "task": "E250-QA-COMPILER",
       "slot": 1,
       "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Ein kombinierter Rust-Typecheck und Build-Gate im gepinnten Checkout, einziger Cargo-Runner",
-      "updated": "2026-12-29T13:32:31+00:00"
+      "note": "Doti requested next coherent combined check; pin 8001bc1eb6fbb5b5a2513289790a61b1db24befb, one cached Cargo runner, no new GPU/build yet",
+      "updated": "2026-12-29T14:06:06+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1645,8 +1610,8 @@
       "scopes": [
         "docs/abnahme/E250-20261229-native-plan.md"
       ],
-      "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
-      "updated": "2026-12-29T13:37:52+00:00"
+      "note": "4dabeb64 actual Solo/menu/map/graphics/volume/save/cold Continue observed. Input error confirmed and separately reserved, no full acceptance; evidence native-plan.md.",
+      "updated": "2026-12-29T14:10:46+00:00"
     },
     {
       "task": "E250-QA-SESSION",
@@ -1665,8 +1630,38 @@
       "scopes": [
         "docs/abnahme/E250-20261229-fleet-audio.md"
       ],
-      "note": "Evidence/targets prepared; single compiler runner active; native/GPU gate pending",
-      "updated": "2026-12-29T13:37:54+00:00"
+      "note": "4dabeb64 42 native PNG + actual WAV, Exit0; 24 reviewed; roof/object and acoustic gates remain, evidence fleet-audio.md.",
+      "updated": "2026-12-29T14:10:47+00:00"
+    },
+    {
+      "task": "E250-FIX-NATIVE-INPUT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs"
+      ],
+      "note": "Doti explicit cb4fd741fcbc handoff, only reproduced after cold resume capture invalid session control input or host frame time; preserve motion, all authority gates. New input boundary regression and focused native proof.",
+      "updated": "2026-12-29T14:06:40+00:00"
+    },
+    {
+      "task": "E250-FIX-MATERIALS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_materials.rs"
+      ],
+      "note": "Doti explicit 1a7668dc803e handoff, only actual E0596 line116 mut binding; no other change",
+      "updated": "2026-12-29T14:16:22+00:00"
+    },
+    {
+      "task": "E250-FIX-MAP-GLYPHS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_ui.rs"
+      ],
+      "note": "Doti explicit 1a7668dc803e handoff, original Fira fonts missing 3 legend characters; preserve semantics and area precision; historic ready MAP-UI proof stays documented",
+      "updated": "2026-12-29T14:16:45+00:00"
     }
   ],
   "acks": [
@@ -1773,9 +1768,20 @@
     "doti-35569c3d5bc5",
     "doti-89a3b6e8a4c6",
     "doti-09a12d2899d5",
-    "doti-04a169190c8c"
+    "doti-04a169190c8c",
+    "doti-a2ae001438bf",
+    "doti-4ffd1da8023d",
+    "doti-89c1bc39cc96",
+    "doti-03398bc3a3d2",
+    "doti-7467ab1bd43e",
+    "doti-debcbc6a6823",
+    "doti-cb4fd741fcbc",
+    "doti-96bcd851a160",
+    "doti-6572d20a4c67",
+    "doti-9c8cde60ff87",
+    "doti-1a7668dc803e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:47:19+00:00"
+  "reported_at": "2026-12-29T14:16:46+00:00"
 }

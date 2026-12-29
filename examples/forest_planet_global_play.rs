@@ -26,6 +26,22 @@ mod native_audio;
 mod native_visuals;
 #[path = "support/forest_session_configured_fx.rs"]
 mod native_configured_fx;
+#[path = "../src/forest_planet/global_village_presentation.rs"]
+mod global_village_presentation;
+#[path = "support/forest_session_story.rs"]
+mod native_story;
+#[path = "../src/forest_planet/global_gas_sites.rs"]
+mod global_gas_sites;
+#[path = "support/forest_session_gas_sites.rs"]
+mod native_gas;
+#[path = "support/forest_session_industry.rs"]
+mod native_industry;
+#[path = "support/forest_session_industry_scene.rs"]
+mod native_industry_scene;
+#[path = "support/forest_session_industry_runtime.rs"]
+mod native_industry_runtime;
+#[path = "support/forest_session_robots.rs"]
+mod native_robots;
 #[path = "../src/forest_planet/global_heat_lighting.rs"]
 mod global_heat_lighting;
 #[path = "../src/forest_planet/global_living_nature.rs"]
@@ -797,6 +813,8 @@ struct NativeExtendedPrepared {
     play:NativeSessionPlay,
     owner:Option<global_extended_owner::ExtendedSessionOwner>,
     fleet:Option<fleet::Fleet>,
+    guest_fleet:Option<fleet_profiles::FleetProfiles>,
+    ticket_out:Option<PathBuf>,
 }
 impl NativeSessionPlay {
     fn open(
@@ -891,48 +909,50 @@ impl NativeSessionPlay {
     /// Real explicit schema-3 fieldbook route; old direct/fieldbook constructors
     /// remain untouched, no automatic V1/V2 migration or fallback world.
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
-        support:&WorldSupport,direction:DVec3,heading:DVec3)->Result<NativeExtendedPrepared,String>{
-        use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,NoIndustrySceneWitness,ResearchProfileSource};
+        support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,
+        witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
+        use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
         let solo=matches!(&request,NativeSessionRequest::Solo {..});
-        let selection=ExtendedSelection {industry:false,research:Some(ResearchProfileSource::Balancing),fleet:solo,
-            progress_stats:true,world_time:true,configured_heat:false};
+        let selection=ExtendedSelection {industry,research:Some(ResearchProfileSource::Balancing),fleet:solo||host_fleet,
+            progress_stats:true,world_time:true,configured_heat};
         let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
         let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
         let context=SessionStart {profile:&profile,terrain,layout,support,
             spawn:SessionSpawn {direction,heading,pitch:-0.07,movement_settings:movement_settings()},
             story_settings:&story_settings,asset_root:root,sandbox:false};
-        let (bridge,owner,fleet,ticket_out)=match request {
+        let (bridge,owner,fleet,guest_fleet,ticket_out)=match request {
             NativeSessionRequest::Solo {resume}=>{
                 let prepared=match resume {
-                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,&NoIndustrySceneWitness)?,
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,witness)?,
                     None=>ExtendedSessionOwner::fresh_solo(&context,selection)?,
                 };
                 let mut fleet=native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real fleet profile")?,direction,heading)?;
                 let (bridge,owner)=prepared.finish(Some(&mut fleet))?;
-                (bridge,Some(owner),Some(fleet),None)
+                (bridge,Some(owner),Some(fleet),None,None)
             }
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
                 scope.validate_bind(address)?;
                 if let Some(path)=&ticket_out {if private_join_path(path)?.exists(){return Err("private join output already exists; choose a fresh path".into());}}
                 let prepared=match resume {
-                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_host_scoped(&context,&path,address,scope,selection,minimum,&NoIndustrySceneWitness)?,
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_host_scoped(&context,&path,address,scope,selection,minimum,witness)?,
                     None=>ExtendedSessionOwner::fresh_host_scoped(&context,address,scope,selection)?,
                 };
-                let (bridge,owner)=prepared.finish(None)?;
-                (bridge,Some(owner),None,ticket_out)
+                let mut fleet=if host_fleet {Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real Host fleet profile")?,direction,heading)?)}else{None};
+                let (bridge,owner)=prepared.finish(fleet.as_mut())?;
+                (bridge,Some(owner),fleet,None,ticket_out)
             }
             NativeSessionRequest::Guest {ticket}=>{
-                let mut bridge=ExtendedSessionOwner::join_guest(&context,ticket,selection)?;
+                let (mut bridge,profile)=ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?;
+                if profile.is_some()!=host_fleet{return Err("selected Guest fleet profile mismatch".into());}
                 bridge.enable_guest_world_time_replication()?;
-                (bridge,None,None,None)
+                (bridge,None,None,profile,None)
             }
         };
         let controls=GlobalSessionControls::attach(&context,&bridge)?;
         let play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true)?;
-        // Only a completely checked native Host assembly may publish its
-        // private capability. No secret file on failed owner/controls assembly.
-        if let Some(path)=ticket_out {write_private_join_ticket(&path,play.controls.private_join_ticket(&play.bridge)?)?;}
-        Ok(NativeExtendedPrepared {play,owner,fleet})
+        // The fieldbook publishes the private capability only AFTER actual
+        // native owner, fleet and industry presentation have attached.
+        Ok(NativeExtendedPrepared {play,owner,fleet,guest_fleet,ticket_out})
     }
     fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
         terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
@@ -1350,10 +1370,13 @@ fn main() -> AppExit {
         native_visuals::install(&mut app,root.clone(),visual_seed,weather_assets);
         native_configured_fx::install(&mut app,root);
     }
+    if session_role.is_some()||fieldbook {native_story::install(&mut app);}
     if fieldbook { native_book::install(&mut app); }
     if let Some(root)=native_fleet_root {
         native_fleet::install(&mut app,&root,start,initial_heading).expect("actual unified fleet presentation/catalog");
-        app.add_systems(Update,finish_native_extended_frame.after(native_fleet::dispatch_confirmed).before(GlobalStreamingRenderSet));
+        let industry=app.world().resource::<native_book::NativeBookController>().industry_enabled();
+        native_industry_runtime::install(&mut app,industry).expect("actual native industry originals/catalogue");
+        app.add_systems(Update,finish_native_extended_frame.after(native_industry_runtime::dispatch).after(native_fleet::dispatch_confirmed).before(GlobalStreamingRenderSet));
     }
     if vehicles {
         fleet::Fleet::install(&mut app);
@@ -1899,6 +1922,7 @@ fn native_decor_tick(world: &mut World) {
             }
         }
     }
+    if world.get_resource::<native_book::NativeBookController>().is_some_and(|b|b.industry_enabled()) {reach=reach.max(native_industry_scene::INDUSTRY_READY_M);}
     let result=world.resource_scope(|world,mut view:Mut<WorldView>|{
         // Gate pending descendants already instantiated from the real loader;
         // new roots this tick wait hidden until a subsequent preparation.
@@ -2275,6 +2299,14 @@ fn native_session_dispatch(
         let Some((mut input, dt)) = play.queued.take() else { return };
         world.resource_scope(|world, mut pilot: Mut<Pilot>| {
             world.resource_scope(|world, mut stream: Mut<GlobalStreamRender>| {
+                let fleet_pair=world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>());
+                let seated=fleet_pair.is_some_and(|(gate,fleet)|gate.owns_seat(&play,fleet));
+                // Actual Host physical seat owns the input even while waiting
+                // on the V6 peer or while a fault prevents vehicle movement.
+                if let Some((gate,fleet))=fleet_pair {
+                    if let Err(e)=native_fleet::sync_host_seat(&mut play,gate,fleet){play.fatal_visual=true;play.status=format!("Host-Fahrersitz: {e}");input.simulation_paused=true;}
+                }
+                if seated{input.local=RuntimeInput{controls_enabled:false,..default()};}
                 // Development host shares its ONE local decor/support query.
                 // Never route a remote ray outside the proven near scene. The
                 // final multiplayer streamer must certify both observers.
@@ -2283,8 +2315,6 @@ fn native_session_dispatch(
                     input.simulation_paused = true;
                     play.status = "Entwicklungs-Session: Gast ausserhalb der bestaetigten Nahregion; erneut verbinden.".into();
                 }
-                let seated=world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
-                    .is_some_and(|(gate,fleet)|gate.is_active(&play)&&fleet.seated());
                 let ready_for_audio=!seated&&native_audio::ready_before_dispatch(world,&play,&pilot,&stream,input);
                 let scene_before=stream.observers_ready()&&world.resource::<WorldView>().center.is_some()&&play.history_ready&&play.snow_ready
                     && play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
@@ -2293,9 +2323,12 @@ fn native_session_dispatch(
                 let tick = {
                     let scene = contacts.get(world).expect("session native scene query");
                     let view = world.resource::<WorldView>();
+                    let industry=world.get_resource::<native_industry_scene::IndustryPresentation>();
+                    let robots=world.get_resource::<native_robots::RobotPresentation>();
                     let NativeSessionPlay { controls, bridge, .. } = &mut *play;
                     controls.tick_scene(bridge, world, &scene, pilot.frame, &view.terrain, &view.support,
-                        input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55))
+                        input, dt, |foot,_| view.woody.iter().any(|q|arc(*q,foot.normalize()) < 0.55)
+                            ||industry.is_some_and(|p|p.blocks_ground(foot,0.30))||robots.is_some_and(|p|p.blocks_ground(foot,0.30)))
                 };
                 let mut camera_pose = None;
                 match tick {
@@ -2380,6 +2413,9 @@ fn native_session_dispatch(
 /// native owner, old sessions no active frame; neither gets a fake serial.
 fn finish_native_extended_frame(world:&mut World) {
     if !world.contains_resource::<NativeSessionPlay>()||!world.contains_resource::<global_extended_owner::ExtendedSessionOwner>() {return;}
+    // Real V6 publication after all actual Fleet/industry work, even an
+    // idle/paused Host update. Never publish a parked foot while in the seat.
+    if let Err(e)=native_fleet::publish_host_frame(world){if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>(){play.fatal_visual=true;play.status=format!("Host-Fahrzeugzustand: {e}");}}
     world.resource_scope(|world,mut play:Mut<NativeSessionPlay>|{
         let Some(frame)=play.bridge.extended_active_frame() else{return;};
         world.resource_scope(|_,mut owner:Mut<global_extended_owner::ExtendedSessionOwner>|{

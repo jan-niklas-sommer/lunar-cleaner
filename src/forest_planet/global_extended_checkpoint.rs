@@ -828,6 +828,12 @@ pub fn capture_extended_checkpoint(
             |id,kind,ground|witness.confirmed_robot(id,kind,ground),
             |rows|witness.confirmed_saved_topology(rows,frost),
         )?;
+        if expected_mode!=AuthorityMode::NormalSolo&&!state.robots().robots().is_empty(){
+            return Err("unreplicated robot ownership requires local Solo".into());
+        }
+        if !witness.confirmed_saved_robot_topology(state.robots().robots(),state.supply().buildings(),frost){
+            return Err("actual saved robot topology/route witness unavailable".into());
+        }
     }
     if let Some((state,profile))=parts.research.zip(profiles.research.as_ref()) {
         if state.frozen_identity_bytes()?!=profile.frozen_identity_bytes()? {
@@ -837,6 +843,7 @@ pub fn capture_extended_checkpoint(
     let machine=paid_research_machine_factors(parts.research)?;
     validate_machine_mode(expected_mode,profiles,machine)?;
     validate_scanner_rank(parts.research,profiles,context.profile.identity(),witness)?;
+    validate_robot_rank(parts.research,profiles,expected_mode,context.profile.identity(),witness)?;
     let proof=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()))?;
     if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
         return Err("actual effective heat does not match the confirmed paid research ranks".into());
@@ -969,6 +976,11 @@ pub trait ExtendedSceneWitness {
     /// Exact seeded gas catalogue for the selected actual world, not a
     /// fabricated hidden resource or a generic no-scene capability.
     fn confirmed_scanner_catalogue(&self,_forest:&ForestWorldIdentity)->bool{false}
+    fn confirmed_robot_consumer(&self,_forest:&ForestWorldIdentity)->bool{false}
+    /// Full original candidate robot/paid-building topology, including
+    /// persisted assigned route waypoints. No trust in current rendered roots.
+    fn confirmed_saved_robot_topology(&self,robots:&std::collections::BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
+        _buildings:&std::collections::BTreeMap<global_supply::BuildingId,global_supply::Building>,_frost:&FrostSurface)->bool{robots.is_empty()}
 }
 
 /// Read-only detached owner view used ONLY after decoding the same outer
@@ -1046,6 +1058,14 @@ fn validate_scanner_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProf
         .effective_scanner_range(state.effects().scanner_range,forest)?;
     Ok(())
 }
+fn validate_robot_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProfiles,mode:AuthorityMode,
+    forest:&ForestWorldIdentity,witness:&impl ExtendedSceneWitness)->Result<(),String>{
+    if research.is_some_and(|r|r.rank(global_research::ResearchTrack::Robotics)>0)
+        &&(mode!=AuthorityMode::NormalSolo||profiles.industry.is_none()||!witness.confirmed_robot_consumer(forest)){
+        return Err("paid Robotics requires actual native Solo robot consumer".into());
+    }
+    Ok(())
+}
 /// Restore the actual typed external ledger, matching domain state and all
 /// core validators, in one detached state. The outer Session installs only
 /// this complete result. Exact expected world must be selected by the true
@@ -1107,6 +1127,12 @@ fn restore_extended_payload(
         // RestoreOwner above. The full set must also fit together before any
         // live renderer/placement/authority installs those candidate rows.
         state.validate_checkpoint_topology(|rows|witness.confirmed_saved_topology(rows,&prepared.frost))?;
+        if mode!=AuthorityMode::NormalSolo&&!state.robots().robots().is_empty(){
+            return Err("unreplicated robot ownership requires local Solo".into());
+        }
+        if !witness.confirmed_saved_robot_topology(state.robots().robots(),state.supply().buildings(),&prepared.frost){
+            return Err("actual detached robot topology/route witness unavailable".into());
+        }
         if raw_time.is_none_or(|t|state.last_tick().unwrap_or(0)!=t.confirmed_frame) {
             return Err("restored industry tick/time frontier mismatch".into());
         }
@@ -1118,6 +1144,7 @@ fn restore_extended_payload(
     let machine=paid_research_machine_factors(research.as_ref())?;
     validate_machine_mode(mode,profiles,machine)?;
     validate_scanner_rank(research.as_ref(),profiles,context.profile.identity(),witness)?;
+    validate_robot_rank(research.as_ref(),profiles,mode,context.profile.identity(),witness)?;
     let garage=cp.garage.as_ref().zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
     let proof=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()))?;
     // Drop the detached pre-wallet view before restoring the complete spend.

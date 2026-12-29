@@ -5,7 +5,7 @@ use super::*;
 use bevy::{gltf::GltfAssetLabel,math::Affine3A,mesh::VertexAttributeValues,camera::primitives::Aabb,
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_gas_sites::{GasCatalogue,GasSite,GAS_HALF_M,GAS_SITE_RADIUS_M};
-use global_supply::GasFieldId;
+use global_supply::{GasFieldId,BuildKind,BuildingId,Building};
 use thaw::FrostTileKey;
 use std::collections::BTreeMap;
 
@@ -59,7 +59,7 @@ fn fully_clear(frost:&FrostSurface,site:&GasSite)->bool{
 }
 #[derive(Component)]
 struct GasFieldRoot(GasFieldId);
-fn root_id(world:&World,mut e:Entity)->Option<GasFieldId>{for _ in 0..32{
+pub(super) fn root_id(world:&World,mut e:Entity)->Option<GasFieldId>{for _ in 0..32{
     if let Some(root)=world.get::<GasFieldRoot>(e){return Some(root.0);}e=world.get::<ChildOf>(e)?.parent();
 }None}
 fn live_clear(world:&World,site:&GasSite)->bool{
@@ -115,8 +115,19 @@ impl NativeGasSites{
     /// Reserve also undiscovered actual seeded sources. A user can never
     /// silently cover one with a storage unit or solar cable.
     pub(super) fn clear_of_reserved(world:&World,ground:DVec3,margin:f64)->bool{
+        Self::clear_of_reserved_except(world,ground,margin,None)
+    }
+    pub(super) fn clear_of_reserved_except(world:&World,ground:DVec3,margin:f64,except:Option<GasFieldId>)->bool{
         world.get_resource::<Self>().is_some_and(|s|s.current(world)&&ground.is_finite()&&margin.is_finite()&&margin>=0.
-            &&ground.try_normalize().is_some_and(|dir|s.catalogue.sites().all(|site|arc(dir,site.direction)>GAS_SITE_RADIUS_M+margin)))
+            &&ground.try_normalize().is_some_and(|dir|s.catalogue.sites().all(|site|Some(site.id)==except||arc(dir,site.direction)>GAS_SITE_RADIUS_M+margin)))
+    }
+    pub(super) fn field_at(world:&World,ground:DVec3)->Option<GasFieldId>{
+        let gas=world.get_resource::<Self>()?;if !gas.current(world){return None;}
+        gas.catalogue.sites().find(|site|site.ground==ground).map(|site|site.id)
+    }
+    pub(super) fn confirms_catalogue(&self,world:&World,forest:&save::ForestWorldIdentity)->bool{
+        self.current(world)&&world.get_resource::<WorldView>().is_some_and(|v|
+            global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))
     }
     /// Cold actual loaded checkpoint validates its own frost and immutable
     /// seed-derived source anchor, not the current old session's state.
@@ -140,14 +151,41 @@ impl NativeGasSites{
         let s=near.into_iter().find(|s|fully_clear(frost,s)&&live_clear(world,s))?;
         Some(GasSiteProof{identity,source,id:s.id,ground:s.ground})
     }
+    /// Read-only actual scanner consumer: exact paid frozen range supplied
+    /// by the owner; no revealed-resource mutation. Deterministic closest
+    /// physical distance, stable source ID tie break, no guest prediction.
+    pub(super) fn scanner_hint(&self,world:&World,play:&NativeSessionPlay,range:f64,revealed:&BTreeMap<GasFieldId,DVec3>)->Result<Option<(f64,&'static str)>,String>{
+        let pilot=world.get_resource::<Pilot>().ok_or("Scanner: kein bestaetigter lokaler Beobachter")?;
+        if !self.confirms_catalogue(world,play.bridge.profile().identity())||play.bridge.role()==SessionRole::Guest||play.bridge.fault().is_some()||play.fatal_visual
+            ||!play.history_ready||!play.snow_ready||play.object_scene_frame!=Some(pilot.frame)||play.object_stamp.is_none()
+            ||play.bridge.confirmed_object_read().and_then(|r|r.presentation_stamp())!=play.object_stamp
+            ||world.get_resource::<WorldView>().is_none_or(|v|v.center.is_none())
+            ||!range.is_finite()||range<=0.||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()) {
+            return Err("Scanner nicht bestaetigt".into());
+        }
+        let movement=*play.bridge.runtime().movement();let observer=movement.direction();let heading=movement.heading();
+        if !observer.is_finite()||!heading.is_finite(){return Err("Scanner nicht bestaetigt".into());}
+        let Some((site,distance))=self.catalogue.sites().filter(|s|!revealed.contains_key(&s.id))
+            .map(|s|(s,arc(observer,s.direction))).filter(|(_,d)|*d<=range)
+            .min_by(|(a,ad),(b,bd)|ad.total_cmp(bd).then_with(||a.id.cmp(&b.id))) else{return Ok(None);};
+        let direction=(site.direction-observer*site.direction.dot(observer)).try_normalize().unwrap_or(heading);
+        let forward=heading.dot(direction);let right=heading.cross(observer).dot(direction);
+        let bearing=if forward.abs()>=right.abs(){if forward>=0.{"voraus"}else{"hinter dir"}}else if right>=0.{"rechts"}else{"links"};
+        Ok(Some((distance,bearing)))
+    }
     pub(super) fn clear(&mut self,world:&mut World){for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}}
     /// Canonical revealed IDs only, bound nearby render roots. Undiscovered
     /// sources have no entities, lights, sound or marker. Far saved sources
     /// remain canonical economy rows, not forced live model instances.
-    pub(super) fn sync(&mut self,world:&mut World,pilot:LocalFrame,observer:DVec3,revealed:&BTreeMap<GasFieldId,DVec3>)->Result<(),String>{
+    pub(super) fn sync(&mut self,world:&mut World,pilot:LocalFrame,observer:DVec3,revealed:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>)->Result<(),String>{
         if !self.current(world){return Err("original gas field art/catalogue unavailable".into());}
         if revealed.iter().any(|(&id,&p)|!self.catalogue.confirms(id,p)){return Err("foreign revealed gas source".into());}
-        let wanted:std::collections::BTreeSet<_>=revealed.keys().copied().filter(|id|self.catalogue.site(*id).is_some_and(|s|arc(observer,s.direction)<=CERTIFIED_RADIUS+8.)).collect();
+        // The connected source's original surface formation is replaced by
+        // its exact paid tap art, never rendered through the new footing or
+        // pipe. The revealed canonical field itself is retained by the owner.
+        let connected:std::collections::BTreeSet<_>=buildings.values().filter_map(|b|match b.kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None}).collect();
+        if connected.iter().any(|id|!revealed.contains_key(id)){return Err("paid tap lacks revealed source".into());}
+        let wanted:std::collections::BTreeSet<_>=revealed.keys().copied().filter(|id|!connected.contains(id)&&self.catalogue.site(*id).is_some_and(|s|arc(observer,s.direction)<=CERTIFIED_RADIUS+8.)).collect();
         self.rows.retain(|id,r|if wanted.contains(id){true}else{if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}false});
         for id in wanted{
             if !self.rows.contains_key(&id){let site=self.catalogue.site(id).unwrap();

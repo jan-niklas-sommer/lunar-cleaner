@@ -98,6 +98,9 @@ pub trait IndustryAuthority {
     fn traverse_robot(
         &self, id: RobotId, kind: RobotKind, from: DVec3, toward: DVec3, seconds: f64,
     ) -> Option<DVec3>;
+    fn robot_heat_contact(&self,_id:RobotId,_kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
+        crate::global_automation::default_work_contact(from,reached,frost)
+    }
     /// The *sole* canonical frost/area/wallet/story operation. Return its
     /// real confirmed delta; never apply a second pulse on receiving it.
     fn apply_robot_work(&mut self, intent: &WorkIntent) -> Result<ThawDelta, String>;
@@ -328,9 +331,10 @@ impl IndustryState {
                 owner.apply_service(t,consumer,delivered)?;
             }
             let permits = owner.work_permits(tick,dt_s,self.robots.robots())?;
-            let intents = self.robots.advance_with_route_factor(
+            let intents=self.robots.advance_with_contact(
                 tick,dt_s,owner.frost(),&permits,route_factor,
-                |id,kind,from,toward,seconds| owner.traverse_robot(id,kind,from,toward,seconds),
+                |id,kind,from,toward,seconds|owner.traverse_robot(id,kind,from,toward,seconds),
+                |id,kind,from,reached,frost|owner.robot_heat_contact(id,kind,from,reached,frost),
             )?;
             let mut receipts = Vec::new();
             for intent in intents {

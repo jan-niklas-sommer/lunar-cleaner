@@ -132,10 +132,18 @@ impl ExtendedSessionOwner {
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
     /// Guest authenticates profile only, never creates a native owner.
-    pub(crate) fn join_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)->Result<GlobalSessionBridge,String> {
+    pub(crate) fn join_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)->Result<GlobalSessionBridge,String>{
+        Self::join_guest_with_fleet_profile(start,ticket,selection).map(|(bridge,_)|bridge)
+    }
+    /// Guest receives only the same immutable fleet profile whose frozen
+    /// terms were just validated by the authenticated read-only bridge.
+    /// No local mutable Fleet, Garage, wallet or extended owner.
+    pub(crate) fn join_guest_with_fleet_profile(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>),String>{
         let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
-        GlobalSessionBridge::join_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
-            global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))
+        let bridge=GlobalSessionBridge::join_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
+        Ok((bridge,profiles.fleet))
     }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
@@ -238,8 +246,8 @@ impl ExtendedSessionOwner {
             ResearchTrack::Thermodynamics=>None,
             ResearchTrack::Plasma if self.profiles.configured_heat=>None,
             ResearchTrack::Plasma=>Some("Konfigurierte Plasma-Werkzeuge nicht aktiviert"),
-            ResearchTrack::Robotics if self.industry.is_some()=>None,
-            ResearchTrack::Robotics=>Some("Tatsächlicher Industrie-/Roboterowner fehlt"),
+            ResearchTrack::Robotics if self.industry.is_some()&&self.mode==AuthorityMode::NormalSolo=>None,
+            ResearchTrack::Robotics=>Some("Tatsächlicher lokaler Solo-Roboterowner fehlt"),
             ResearchTrack::Geology if self.industry.is_some()&&self.profiles.industry_environment.is_some()=>None,
             ResearchTrack::Geology=>Some("Tatsächlicher Gas-Scanner nicht aktiviert"),
             ResearchTrack::Engineering if self.mode==AuthorityMode::NormalSolo&&self.profiles.fleet.is_some()=>None,
@@ -365,6 +373,9 @@ impl ExtendedSessionOwner {
         if !access.local_rank_access(bridge,node){return Err("local research access denied".into());}
         if node.track==ResearchTrack::Geology&&!access.scanner_ready(bridge){
             return Err("actual matching gas catalogue unavailable".into());
+        }
+        if node.track==ResearchTrack::Robotics&&!access.robot_ready(bridge){
+            return Err("actual native robot models/consumer unavailable".into());
         }
         if let Some(reason)=self.research_consumer_issue(node.track){return Err(reason.into());}
         let quote=self.research_quote(bridge,node)?;
@@ -507,10 +518,12 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn quote_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotQuote,String> {
+        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.quote_robot(&view,0,kind,ground)
     }
     pub(crate) fn buy_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         kind:RobotKind,ground:DVec3)->Result<RobotId,String> {
+        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         let token=view.ledger.admit_industry(view.world,IndustryItem::Robot{id:industry.robots().next_robot_id(),kind})?;
         let order=token.order();view.admission=Some(token);
@@ -519,14 +532,17 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn assign_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId,route:Vec<FrostCell>)->Result<JobId,String>{
+        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.assign_robot(&view,0,id,route)
     }
     pub(crate) fn pause_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId,paused:bool)->Result<(),String>{
+        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.pause_robot(&view,0,id,paused)
     }
     pub(crate) fn cancel_robot(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
         id:RobotId)->Result<(),String>{
+        if self.mode!=AuthorityMode::NormalSolo{return Err("native robot ownership/control requires local Solo".into());}
         let(industry,view)=self.industry_view(bridge,scene)?;industry.cancel_robot(&view,0,id)
     }
     pub(crate) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
@@ -560,6 +576,7 @@ impl ExtendedSceneWitness for NoIndustrySceneWitness {
 pub(crate) trait NativeResearchAccess {
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool;
     fn scanner_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}
+    fn robot_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}
 }
 /// Real native ground/collision/station/consumer witnesses. No blanket true
 /// implementation or fake heat/power/receipt path is supplied here.
@@ -574,6 +591,9 @@ pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>;
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>;
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>;
+    /// No default under-chassis pulse for the real native scene. An actual
+    /// imported Effect anchor and authoritative first ground hit are required.
+    fn robot_heat_contact(&self,_id:RobotId,_kind:RobotKind,_from:DVec3,_reached:DVec3,_frost:&FrostSurface)->Option<DVec3>{None}
     fn observe_ground(&mut self,read:&ExternalGroundRead<'_>)->Result<(),String>;
 }
 struct ResearchLive<'a>{bridge:&'a mut GlobalSessionBridge,ledger:&'a mut SharedExternalLedger,world:WorldIdentity,
@@ -629,6 +649,9 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.scene.apply_service(tick,consumer,delivered)}
     fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.scene.work_permits(self.bridge,tick,dt,robots)}
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.scene.traverse_robot(id,kind,from,toward,seconds)}
+    fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
+        self.scene.robot_heat_contact(id,kind,from,reached,frost)
+    }
     fn apply_robot_work(&mut self,intent:&WorkIntent)->Result<ThawDelta,String>{
         let frame=self.bridge.extended_active_frame().ok_or("missing confirmed robot frame")?;
         let scene=&mut self.scene;let receipts=&mut self.receipts;

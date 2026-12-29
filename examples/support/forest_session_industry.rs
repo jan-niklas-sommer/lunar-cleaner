@@ -105,6 +105,7 @@ impl IndustryBookData {
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) struct OfferId {world:WorldIdentity,serial:u64}
+impl OfferId { pub(super) fn serial(self)->u64{self.serial} }
 #[derive(Clone,Copy,Debug)]
 pub(super) enum OfferTarget {Build{id:BuildingId,kind:BuildKind,ground:DVec3},Robot(RobotQuote)}
 #[derive(Clone,Debug)]
@@ -237,6 +238,8 @@ impl NativeSessionIndustry {
                         let access=if let Some(reason)=consumer_issue{Availability::Disabled(DisabledReason::EffectConsumerMissing(reason))}
                             else if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if !research_access.is_some_and(|a|a.local_rank_access(bridge,node)){Availability::Disabled(DisabledReason::LocalAccessDenied)}
+                            else if node.track==global_research::ResearchTrack::Geology&&!research_access.is_some_and(|a|a.scanner_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
+                            else if node.track==global_research::ResearchTrack::Robotics&&!research_access.is_some_and(|a|a.robot_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if q.status==QuoteStatus::Ready{Availability::Ready}else{Availability::Disabled(DisabledReason::QuoteDenied(q.status))};
                         (Some(q),access)
                     }
@@ -299,8 +302,8 @@ impl NativeSessionIndustry {
     /// Consume the one queued UI action against the actual local owner.
     /// Denials remain explicit, and the returned actual frame (if any) must
     /// finish with the other real consumers before a save or next tick.
-    pub(super) fn dispatch_pending(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
-        scene:Option<&mut dyn NativeIndustryScene>,research_access:Option<&dyn NativeResearchAccess>)->Option<DispatchResult> {
+    pub(super) fn dispatch_pending_with_fleet(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:Option<&mut dyn NativeIndustryScene>,research_access:Option<&dyn NativeResearchAccess>,fleet:Option<&mut crate::fleet::Fleet>)->Option<DispatchResult> {
         let queued=self.queued.take()?;
         let outcome=(||{
             let stamp=self.checked(bridge,owner)?;
@@ -308,7 +311,7 @@ impl NativeSessionIndustry {
             match queued.action {
                 BookAction::PurchaseRank(node)=>{
                     let access=ResearchRef{inner:research_access.ok_or("actual local research access missing")?};
-                    owner.purchase_local_rank(bridge,node,&access).map(ActionOutcome::Rank)
+                    owner.purchase_local_rank(bridge,node,&access,fleet).map(ActionOutcome::Rank)
                 }
                 BookAction::ConfirmOffer(id)=>{
                     let offer=self.offer.take().ok_or("placement offer no longer present")?;
@@ -350,12 +353,12 @@ impl NativeSessionIndustry {
     /// tick. No wallclock or second receipt path. The caller closes the
     /// global frame only AFTER fleet/industry/direct+external stats complete.
     pub(super) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
-        scene:Option<&mut dyn NativeIndustryScene>,sunlight:f64)->Result<Option<IndustryFrame>,String> {
+        scene:Option<&mut dyn NativeIndustryScene>)->Result<Option<IndustryFrame>,String> {
         let stamp=self.checked(bridge,owner)?;
         if owner.industry().is_none(){self.flow=None;return Ok(None);}
         let Some(frame)=bridge.extended_active_frame() else{return Ok(None);};
         let mut scene=SceneRef{inner:scene.ok_or("selected industry lacks actual native scene/consumer adapter")?};
-        let actual=owner.tick_industry(bridge,&mut scene,frame,sunlight)?;
+        let actual=owner.tick_industry(bridge,&mut scene,frame)?;
         if let Some(result)=actual.as_ref(){
             let m2=result.receipts.iter().map(|d|d.newly_thawed_m2).sum::<f64>();
             if !m2.is_finite()||m2<0.0{return Err("actual industry receipt total invalid".into());}
@@ -376,6 +379,8 @@ fn same_robot_quote(a:RobotQuote,b:RobotQuote)->bool {
 struct ResearchRef<'a>{inner:&'a dyn NativeResearchAccess}
 impl NativeResearchAccess for ResearchRef<'_>{
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool{self.inner.local_rank_access(bridge,node)}
+    fn scanner_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.scanner_ready(bridge)}
+    fn robot_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.robot_ready(bridge)}
 }
 struct SceneRef<'a>{inner:&'a mut dyn NativeIndustryScene}
 impl ExtendedSceneWitness for SceneRef<'_>{
@@ -385,6 +390,9 @@ impl ExtendedSceneWitness for SceneRef<'_>{
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.inner.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_building(b,link,frost)}
     fn confirmed_saved_topology(&self,rows:&[Building],frost:&FrostSurface)->bool{self.inner.confirmed_saved_topology(rows,frost)}
+    fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_scanner_catalogue(forest)}
+    fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_robot_consumer(forest)}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_robot_topology(robots,buildings,frost)}
 }
 impl NativeIndustryScene for SceneRef<'_>{
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}
@@ -397,5 +405,6 @@ impl NativeIndustryScene for SceneRef<'_>{
     fn apply_service(&mut self,tick:u64,consumer:ConsumerId,delivered:ServiceNeed)->Result<(),String>{self.inner.apply_service(tick,consumer,delivered)}
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.inner.work_permits(bridge,tick,dt,robots)}
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.inner.traverse_robot(id,kind,from,toward,seconds)}
+    fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.inner.robot_heat_contact(id,kind,from,reached,frost)}
     fn observe_ground(&mut self,read:&ExternalGroundRead<'_>)->Result<(),String>{self.inner.observe_ground(read)}
 }

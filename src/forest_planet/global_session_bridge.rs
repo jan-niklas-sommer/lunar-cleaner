@@ -11,6 +11,11 @@ mod object_heat_dispatch;
 #[path = "global_configured_heat.rs"]
 mod configured_heat;
 use configured_heat::{ConfiguredHeatOwner, ConfiguredHeatQueue, DueConfiguredHeat};
+// One existing story codec, nested here so path-imported historical examples
+// do not need a new top-level dependency or a second story authority.
+#[path = "global_story_wire.rs"]
+mod session_story_wire;
+use session_story_wire::{GuestStoryInbox,StoryWireContext,encode_host_story};
 use crate::{
     global_checkpoint::{
         self, AuthorityExpectation, CheckpointContext, CheckpointExpectation, GlobalCheckpoint,
@@ -35,7 +40,7 @@ use crate::{
         resolve_object_contact,
     },
     global_save_adapter::{GlobalSaveProfile, restart_global_runtime},
-    global_story_adapter::GlobalStoryAdapter,
+    global_story_adapter::{GlobalStoryAdapter,GlobalStoryView},
     global_world_time::{ConfirmedWorldFrame, GlobalWorldTime, WorldTimeSnapshot},
     layout::ForestLayout,
     preview_aim::AimRay,
@@ -778,6 +783,16 @@ pub struct GlobalSessionBridge {
     legacy_checkpoint_resume: bool,
     guest_world_time_opt_in: bool,
     world_time_wire_error: Option<String>,
+    // Optional read-only presentation braid. Identity is the actual typed
+    // validated extended profile, not a purported integer from guest data.
+    story_wire_identity:Option<ExtendedProfileIdentity>,
+    story_context:Option<StoryWireContext>,
+    story_inbox:Option<GuestStoryInbox>,
+    guest_story_interest:bool,
+    story_wire_error:Option<String>,
+    // One bounded encoded optional frame (or proof failure) at exact source.
+    // Retries of the same frontier never rescan the canonical sparse surface.
+    host_story_cache:Option<(SessionBinding,u64,Result<Vec<u8>,String>)>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -809,6 +824,8 @@ impl GlobalSessionBridge {
             legacy_checkpoint_resume: false,
             guest_world_time_opt_in: false,
             world_time_wire_error: None,
+            story_wire_identity:None,story_context:None,story_inbox:None,
+            guest_story_interest:false,story_wire_error:None,host_story_cache:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1045,6 +1062,7 @@ impl GlobalSessionBridge {
         bridge.extended_configured_heat=identity.configured_heat_enabled();
         bridge.extended_research=identity.research_enabled();
         bridge.guest_world_time_opt_in=identity.world_time_enabled();
+        bridge.story_wire_identity=Some(identity);
         Ok(bridge)
     }
     fn validate_extended_core(start:&SessionStart<'_>,identity:&ExtendedProfileIdentity,
@@ -1076,6 +1094,7 @@ impl GlobalSessionBridge {
         self.extended_authority=Some(world);
         self.extended_configured_heat=identity.configured_heat_enabled();
         self.extended_research=identity.research_enabled();
+        self.story_wire_identity=Some(identity);
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
@@ -1550,6 +1569,88 @@ impl GlobalSessionBridge {
                 consumed_visual_budget_m2,
             )
             .map_err(|e| format!("{e:?}"))
+    }
+    /// Explicit local UI demand for a negotiated v7-capable peer. Do not opt
+    /// in automatically on mixed-version hosts: legacy v1–v6 peers never see
+    /// a story request. No guessed/admitted guest story or host wallet.
+    pub(crate) fn set_guest_story_interest(&mut self,interested:bool)->Result<(),String>{
+        if self.role()!=SessionRole::Guest||self.story_wire_identity.is_none(){return Err("story interest requires actual extended guest".into());}
+        self.guest_story_interest=interested;
+        if !interested{if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}}
+        Ok(())
+    }
+    pub(crate) fn guest_story_view(&self)->Option<&GlobalStoryView>{
+        if self.fault.is_some()||!self.guest_story_interest{return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        self.story_inbox.as_ref()?.view(guest.story_binding()?,guest.sequence()?)
+    }
+    pub(crate) fn story_wire_error(&self)->Option<&str>{self.story_wire_error.as_deref()}
+    /// Call from the native after-owner-finalizer / after Guest poll boundary
+    /// with the real frozen terrain/layout. Optional proof failure is separate
+    /// from canonical gameplay, never a fatal bridge or paid transport error.
+    /// No new tick, payout or trusted client request; one demand-coalesced
+    /// full snapshot at most every two seconds, cached at an unchanged source.
+    pub(crate) fn sync_story_transport(&mut self,terrain:&ForestTerrain,layout:&ForestLayout){
+        if self.fault.is_some()||self.extended_active_frame.is_some(){
+            if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return;
+        }
+        let Some(identity)=self.story_wire_identity.as_ref() else{return;};
+        let profile=&self.profile;let settings=&self.story_settings;
+        let owner_world=self.extended_authority;
+        let context=&mut self.story_context;
+        let ensure_context=|context:&mut Option<StoryWireContext>,binding:SessionBinding,economy:&ForestEconomy|->Result<(),String>{
+            if owner_world!=Some(binding.world)||identity.fingerprint()!=binding.world.profile{return Err("foreign current story authority".into());}
+            identity.validate_base(profile,economy,settings)?;
+            if let Some(old)=context.as_ref(){
+                old.check_layout(layout).map_err(|e|e.to_string())?;
+                if old.binding()!=binding{*context=Some(old.for_binding(binding).map_err(|e|e.to_string())?);}
+            }else{
+                *context=Some(StoryWireContext::new_checked(binding,profile,terrain,layout,settings,identity.fingerprint()).map_err(|e|e.to_string())?);
+            }
+            Ok(())
+        };
+        let result=match &mut self.authority{
+            SessionAuthority::Host{host,story,..}=>(||->Result<(),String>{
+                let Some(binding)=host.take_story_request()else{return Ok(());};
+                let seq=host.sequence();
+                if self.host_story_cache.as_ref().is_none_or(|(b,s,_)|*b!=binding||*s!=seq){
+                    let packet=ensure_context(context,binding,host.economy()).and_then(|_|{
+                        encode_host_story(context.as_ref().expect("validated story context"),story,host.surface(),host.economy().area(),seq).map_err(|e|e.to_string())
+                    });
+                    self.host_story_cache=Some((binding,seq,packet));
+                }
+                let (_,_,packet)=self.host_story_cache.as_ref().expect("current optional story cache");
+                host.send_story_snapshot(binding,packet.as_ref().map_err(|e|e.clone())?.clone())?;
+                Ok(())
+            })(),
+            SessionAuthority::Guest{guest}=>(||->Result<(),String>{
+                let Some(binding)=guest.story_binding()else{if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}return Ok(());};
+                let Some(seq)=guest.sequence()else{return Ok(());};
+                if self.story_inbox.is_none(){self.story_inbox=Some(GuestStoryInbox::new(binding).map_err(|e|e.to_string())?);}
+                let inbox=self.story_inbox.as_mut().expect("actual guest inbox");
+                if inbox.binding()!=binding{inbox.reset_binding(binding).map_err(|e|e.to_string())?;}
+                inbox.observe_frontier(binding,seq).map_err(|e|e.to_string())?;
+                if !self.guest_story_interest{inbox.invalidate();let _=guest.take_story_snapshot();return Ok(());}
+                if context.as_ref().is_none_or(|c|c.binding()!=binding){
+                    // Read only immutable actual config on first demand/rejoin;
+                    // no guest wallet survives this local validation.
+                    let economy=ForestEconomy::load_for_extended(&self.asset_root,self.extended_configured_heat)?;
+                    ensure_context(context,binding,&economy)?;
+                }
+                if let Some((b,s,bytes))=guest.take_story_snapshot(){
+                    if b==binding&&s==seq{
+                        if inbox.view(binding,seq).is_some(){inbox.check_live_duplicate(binding,seq,&bytes).map_err(|e|e.to_string())?;}
+                        else{let surface=guest.surface().ok_or("actual guest frost unavailable")?;
+                            inbox.accept(context.as_ref().expect("validated story context"),layout,seq,surface,&bytes).map_err(|e|e.to_string())?;}
+                    }
+                }
+                if inbox.view(binding,seq).is_none(){guest.request_story_snapshot()?;}
+                Ok(())
+            })(),
+            SessionAuthority::Solo{..}=>Ok(()),
+        };
+        self.story_wire_error=result.err();
+        if self.story_wire_error.is_some(){if let Some(inbox)=&mut self.story_inbox{inbox.invalidate();}}
     }
     pub fn story(&self) -> Option<&GlobalStoryAdapter> {
         match &self.authority {

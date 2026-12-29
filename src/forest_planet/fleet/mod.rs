@@ -5,7 +5,7 @@ use crate::fleet_profiles::{FleetProfiles,VehicleProfile,FleetResearchFactors};
 mod art;
 mod audio;
 mod authority;
-pub(crate) use authority::{FleetAuthority, GroundDisc, GarageSpend, GarageSpendKind};
+pub(crate) use authority::{FleetAuthority, FleetPaidRead, GroundDisc, GarageSpend, GarageSpendKind};
 use authority::PlayRead;
 use std::path::Path;
 mod drive;
@@ -23,6 +23,58 @@ mod target;
 mod tests;
 mod work;
 pub(super) use art::Rig;
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) enum FleetArtSet {Joints}
+
+/// The authenticated Guest's immutable selected catalogue and one visible
+/// presentation row. No Fleet, Garage, control, physics or melt authority is
+/// created here. Binding is cleared on every native session teardown.
+#[derive(Resource,Default)]
+pub(super) struct RemoteFleetArtRead {
+    binding:Option<(replica::WorldIdentity,FleetProfiles)>,
+    frame:Option<RemoteFleetArtFrame>,
+}
+#[derive(Clone,Copy)]
+pub(super) struct RemoteFleetArtFrame {
+    pub world:replica::WorldIdentity,
+    pub session:u64,
+    pub confirmed_frame:u64,
+    pub rig:crate::transport::FleetRigPose,
+    pub root:Entity,
+    pub pose:Transform,
+    pub driven:bool,
+    // Points are the current, locally certified read of actual Host wire
+    // contacts/aim. Never infer paid spread, hit normal or an unknown aim.
+    pub front:Option<Vec3>,
+    pub auxiliary:Option<Vec3>,
+    pub aim:Option<Vec3>,
+}
+impl RemoteFleetArtRead {
+    pub(super) fn bind(&mut self,world:replica::WorldIdentity,profiles:FleetProfiles)->Result<(),String>{
+        profiles.validate()?;
+        if self.binding.is_some()||world.epoch==0||world.profile==0||profiles.face_resolution!=FINE_FACE_RESOLUTION{
+            return Err("remote art requires a fresh exact selected fine fleet catalogue".into());
+        }
+        self.binding=Some((world,profiles));self.frame=None;Ok(())
+    }
+    pub(super) fn clear(&mut self){self.binding=None;self.frame=None;}
+    pub(super) fn hide(&mut self){self.frame=None;}
+    pub(super) fn profiles_for(&self,world:replica::WorldIdentity)->Option<&FleetProfiles>{
+        self.binding.as_ref().and_then(|(id,p)|(*id==world).then_some(p))
+    }
+    pub(super) fn show(&mut self,row:RemoteFleetArtFrame){
+        self.frame=self.profiles_for(row.world).map(|_|row);
+    }
+    fn read(&self)->Option<(&FleetProfiles,&RemoteFleetArtFrame)>{
+        let row=self.frame.as_ref()?;Some((self.profiles_for(row.world)?,row))
+    }
+}
+/// Use the same physical surface as the local vehicle renderer; callers have
+/// already certified the actual current Guest frost/source and direction.
+pub(super) fn remote_ground(world:&WorldView,frost:&FrostSurface,dir:DVec3)->Option<DVec3>{
+    if !dir.is_normalized()||world.terrain.sample(dir).is_none()||frost.frost_at(dir).is_none(){return None;}
+    Some(drive::surface(world,frost,dir))
+}
 pub(super) use snow::{mask, remember};
 use work::*;
 pub(crate) use work::Garage;
@@ -166,7 +218,7 @@ impl Fleet {
                 Update,
                 (
                     art::present,
-                    joints::animate,
+                    joints::animate.in_set(FleetArtSet::Joints),
                     drive::driver_view,
                     art::effects,
                     audio::sound,
@@ -188,7 +240,7 @@ impl Fleet {
         audio::install(app);
         // The native fieldbook owns the single Lunex plugin group.
         app.add_systems(Startup, (hud::setup, art::setup))
-            .add_systems(Update, (art::present, joints::animate, drive::driver_view,
+            .add_systems(Update, (art::present, joints::animate.in_set(FleetArtSet::Joints), drive::driver_view,
                 art::effects, audio::sound, hud::paint).chain().after(sync_snow));
     }
 
@@ -216,6 +268,59 @@ impl Fleet {
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
     pub fn selected_profile(&self)->Option<&VehicleProfile>{self.index.and_then(|i|self.profiles.tiers.get(i))}
     pub fn home_pose(&self) -> (DVec3,DVec3) { (self.home,self.home_heading) }
+    /// Both local and authenticated read-only guest chassis use exactly the
+    /// original fleet-art registry path. No new rig catalogue.
+    pub(super) fn wire_model_path(tier:crate::transport::FleetTier,lod:u8)->Option<String>{
+        (lod<=2).then(||art::model_path(tier.index(),lod))
+    }
+    /// Actual single Host fleet physical/presentation state. This is only
+    /// called by the native confirmed owner after its existing dispatch.
+    /// The same chassis pose math as local Fleet art, at fixed cosmetic
+    /// phase (no wall-time UFO bob advancing a confirmed mechanical frame).
+    pub(super) fn host_wire_rig(&self,world:&WorldView,frame:LocalFrame,frost:&FrostSurface,generation:u64)
+        ->Result<Option<crate::transport::FleetRigPose>,String>{
+        use crate::transport::{FleetRigPose,FleetTier,FleetVisualHit,FleetVisualMode,FleetVisualWork};
+        let Some(i)=self.index else {
+            if self.driven{return Err("actual Host driver has no fleet tier".into());}
+            return Ok(None);
+        };
+        let p=self.profiles.tiers.get(i).ok_or("invalid actual Host fleet tier")?;
+        if !self.unified||generation==0||!self.garage.owned[i]||self.research_machine!=FleetResearchFactors::default(){
+            // V6 frozen caps are the current base profile. Engineering
+            // remains Solo-only until actual rank/limit replication exists.
+            return Err("unowned/foreign/researched Host fleet wire state".into());
+        }
+        let tier=FleetTier::from_profile_id(&p.id).ok_or("unknown actual fleet wire tier")?;
+        let mut pose=self.pose(world,frame,frost,0.);
+        // Local Cessna art banks cosmetically with current steering. A modal
+        // stop can zero steering without advancing the authoritative frame;
+        // the mechanical wire basis must therefore exclude that art offset.
+        if i==PLANE&&self.altitude>self.profiles.clearance_m{
+            pose.rotate_local_z(self.steer as f32*0.18);
+        }
+        let to_body_vec=|v:Vec3|(frame.local_to_body(v.as_dvec3())-frame.origin_body()).try_normalize();
+        let origin=frame.local_to_body(pose.translation.as_dvec3());
+        let forward=to_body_vec(pose.rotation*(-Vec3::Z)).ok_or("invalid actual chassis forward")?;
+        let up=to_body_vec(pose.rotation*Vec3::Y).ok_or("invalid actual chassis up")?;
+        if !origin.is_finite(){return Err("invalid actual chassis origin".into());}
+        let work=if p.can_heat(){
+            if !self.driven&&self.work.active{return Err("parked Host vehicle has active device".into());}
+            let mode=match self.work.mode{Mode::Off=>FleetVisualMode::Off,Mode::Auto=>FleetVisualMode::Auto,Mode::Manual=>FleetVisualMode::Manual};
+            // At most the strongest actual accepted contact in each physical
+            // heater lane. No guessed target, fabricated paint or paid area
+            // on this representation. Object requires its real body+normal.
+            let hit=|front:bool|self.work.contacts.iter().filter(|h|h.front==front&&h.area>0.
+                &&(h.body.is_none()||h.normal.is_some()))
+                .max_by(|a,b|a.area.total_cmp(&b.area)).map(|h|match (h.body,h.normal){
+                    (Some(body),Some(normal))=>FleetVisualHit::Object{body:body.to_array(),normal:normal.to_array()},
+                    _=>FleetVisualHit::Ground{direction:h.dir.to_array()},
+                });
+            FleetVisualWork{mode,active:self.work.active,aim_body:self.work.aim_body.map(|q|q.to_array()),
+                front:if self.work.active{hit(true)}else{None},auxiliary:if self.work.active{hit(false)}else{None}}
+        }else{FleetVisualWork::default()};
+        Ok(Some(FleetRigPose{generation,tier,origin_body:origin.to_array(),forward:forward.to_array(),up:up.to_array(),
+            altitude_m:self.altitude,speed_m_s:self.speed,steer:self.steer,battery_kwh:self.garage.battery[i],work}))
+    }
     /// A modal/focus/session barrier cancels only local input/work; preserve
     /// the actual parked/occupied seat and already confirmed Garage ledger.
     pub fn suspend_unified_controls(&mut self) {
@@ -311,7 +416,7 @@ impl Fleet {
     ) -> Result<(), String> {
         let pad=if self.unified {
             if !self.driven&&!play.foot_grounded(){return Err(FieldService::Airborne.label().into());}
-            Some(self.board_pad(world,pilot.dir,i).map_err(|why|why.label().to_owned())?)
+            Some(self.board_pad(world,play.frost(),play.paid_obstacles(),pilot.dir,i).map_err(|why|why.label().to_owned())?)
         } else {
             if !self.station(pilot.dir, play) {return Err("Zum Fahrzeugwechsel an die Basis - R halten".into());}
             None
@@ -396,9 +501,9 @@ impl Fleet {
         let right = self.heading.cross(self.dir);
         for (side_index,side) in [-right, right, -self.heading, self.heading].into_iter().enumerate() {
             let at = step_dir(self.dir, side, self.exit_extent(i,side_index));
-            if world.support.walkable_ground(&world.terrain, at).is_none()
-                || world.woody.iter().any(|q| arc(*q, at) < 0.55)
-            {
+            let Some(foot)=world.support.walkable_ground(&world.terrain,at)else{continue;};
+            if world.woody.iter().any(|q|arc(*q,at)<0.55)
+                ||self.unified&&play.paid_obstacles().is_some_and(|p|p.blocks_foot(foot,movement_settings().stand_body_m)){
                 continue;
             }
             let runtime = GlobalGameplayRuntime::new(
@@ -578,7 +683,8 @@ impl Fleet {
                     // the seat boundary and become a simultaneous foot tool.
                     Ok(()) => return true,
                 }
-            } else if self.index.is_some() && (!self.unified||play.foot_grounded()) && self.near_parked(world,pilot.dir) {
+            } else if self.index.is_some_and(|i|self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03))
+                && (!self.unified||play.foot_grounded())&&self.near_parked(world,pilot.dir) {
                 self.reset();
                 self.driven = true;
             } else {
@@ -599,7 +705,7 @@ impl Fleet {
             if self.recall >= self.profiles.station_recall_s {
                 let destination=if self.unified {
                     if let Some(i)=self.index {
-                        match self.recall_pad(world,i) {
+                        match self.recall_pad(world,play.frost(),play.paid_obstacles(),i) {
                             Ok(pad)=>(pad.direction,pad.heading),
                             Err(why)=>{self.recall=0.;self.msg=why.label().into();return true;}
                         }
@@ -657,7 +763,7 @@ impl Fleet {
         if hit(KeyL, B::DPadUp) {
             if self.unified {
                 if self.charging {self.charging=false;self.msg.clear();}
-                else {match self.field_charge(world) {
+                else {match self.field_charge(world,play.frost(),play.paid_obstacles()) {
                     Ok(())=>{self.charging=true;self.msg.clear();}
                     Err(why)=>{self.charging=false;self.msg=why.label().into();}
                 }}

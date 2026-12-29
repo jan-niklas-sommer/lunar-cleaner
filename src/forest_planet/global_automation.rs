@@ -80,6 +80,7 @@ pub struct Robot {
 }
 impl Robot {
     pub fn job(&self) -> Option<JobId> { self.job.as_ref().map(|j| j.id) }
+    pub(crate) fn route(&self)->Option<&[FrostCell]>{self.job.as_ref().map(|j|j.route.as_slice())}
 }
 /// Read-only current frozen price and exact proposed spawn; cannot authorize
 /// a payment or survive a changed spawn/ID/scene. Actual buy still validates.
@@ -182,6 +183,13 @@ fn advance_direction(a: DVec3, b: DVec3, metres: f64, radius_m: f64) -> Option<D
     let (sin, cos) = angle.sin_cos();
     normalized(a * cos + tangent * sin)
 }
+/// Historical/headless route fixture contact remains bit-identical.
+pub(crate) fn default_work_contact(old:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
+    let end=reached.normalize();
+    let mid=normalized(old.normalize()+end);
+    if frost.frost_at(end).is_some_and(|v|v>0){Some(end)}
+    else{mid.filter(|d|frost.frost_at(*d).is_some_and(|v|v>0))}
+}
 impl GlobalAutomation {
     pub fn new(settings: RobotSettings, frost: &FrostSurface) -> Result<Self, String> {
         settings.validate()?;
@@ -192,6 +200,7 @@ impl GlobalAutomation {
         })
     }
     pub fn robots(&self) -> &BTreeMap<RobotId, Robot> { &self.robots }
+    pub(crate) fn profile(&self,kind:RobotKind)->&RobotProfile{self.settings.profile(kind)}
     pub fn faulted(&self) -> bool { self.faulted }
     fn same_frost(&self, frost: &FrostSurface) -> bool {
         frost.radius_m().to_bits() == self.radius_m.to_bits()
@@ -310,7 +319,17 @@ impl GlobalAutomation {
     /// no bonus to work travel, working m², heat rate, idle or parking.
     pub(crate) fn advance_with_route_factor(
         &mut self,tick:u64,dt_s:f64,frost:&FrostSurface,permits:&[WorkPermit],route_factor:f64,
+        traverse:impl FnMut(RobotId,RobotKind,DVec3,DVec3,f64)->Option<DVec3>,
+    )->Result<Vec<WorkIntent>,String>{
+        self.advance_with_contact(tick,dt_s,frost,permits,route_factor,traverse,
+            |_,_,old,reached,f|default_work_contact(old,reached,f))
+    }
+    /// Production scene may supply an actual original heat-anchor first
+    /// ground contact. Missing/blocked contact never emits an unpaid intent.
+    pub(crate) fn advance_with_contact(
+        &mut self,tick:u64,dt_s:f64,frost:&FrostSurface,permits:&[WorkPermit],route_factor:f64,
         mut traverse:impl FnMut(RobotId,RobotKind,DVec3,DVec3,f64)->Option<DVec3>,
+        mut contact:impl FnMut(RobotId,RobotKind,DVec3,DVec3,&FrostSurface)->Option<DVec3>,
     )->Result<Vec<WorkIntent>,String>{
         self.validate_route_factor(route_factor)?;
         if self.faulted || !self.same_frost(frost) || !self.pending.is_empty()
@@ -389,11 +408,9 @@ impl GlobalAutomation {
             robot.ground = reached;
             robot.activity = RobotActivity::Travelling;
             if !job.reached_route { continue; } // transport to the work area is not thaw work
-            let end = reached.normalize();
-            let mid = normalized(old.normalize() + end);
-            let center = if frost.frost_at(end).is_some_and(|v| v > 0) { Some(end) }
-                else { mid.filter(|d| frost.frost_at(*d).is_some_and(|v| v > 0)) };
-            let Some(center) = center else { continue; };
+            let Some(center)=contact(robot.id,robot.kind,old,reached,frost).filter(|d|
+                d.is_finite()&&(d.length_squared()-1.0).abs()<=1e-6&&frost.frost_at(*d).is_some_and(|v|v>0))
+                else{continue;};
             let budget_m2 = traveled * p.breite_m;
             if !budget_m2.is_finite() || budget_m2 <= 0.0 { continue; }
             let id = IntentId { tick, robot: robot.id, job: job.id };

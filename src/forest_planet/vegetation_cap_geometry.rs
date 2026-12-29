@@ -186,12 +186,29 @@ pub(crate) fn extract(mesh: &Mesh, transform: &Affine3A, style: SnowStyle, resul
     }
 }
 
+// Retain the established cap texture density. The original source PNGs
+// are shared with other snow surfaces; no second texture set is generated.
+const CAP_UV_SCALE: f32 = 1.8;
+
+fn cap_top_tangent(normal: Vec3) -> Vec4 {
+    // U = model X, V = model Z. n x Z is dP/dU at fixed Z for the
+    // upward cap chart. The existing top normals are finite and upward.
+    let t = normal.cross(Vec3::Z).try_normalize()
+        .or_else(|| normal.cross(Vec3::X).try_normalize()).unwrap_or(Vec3::X);
+    t.extend(-1.) // n x tangent points opposite increasing model Z
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Anchor {
     pub(crate) base: Vec3,
     pub(crate) direction: Vec3,
     pub(crate) depth: f32,
     pub(crate) normal: Vec3,
+    // Immutable render chart: the animated melt never regenerates UVs or
+    // tangents from flattened (and potentially degenerate) triangles.
+    uv: Vec2,
+    tangent: Vec4,
+    skirt: bool,
     pub(crate) color: [f32; 3],
     pub(crate) shown: f32,
     pub(crate) target: f32,
@@ -240,6 +257,9 @@ pub(crate) fn anchor(
         direction: n,
         depth: depth * (0.78 + 0.22 * d),
         normal,
+        uv: p.xz() * CAP_UV_SCALE,
+        tangent: cap_top_tangent(normal),
+        skirt: false,
         color: [0.91 + 0.045 * d, 0.945 + 0.025 * d, 0.985 - 0.02 * d],
         shown,
         target: shown,
@@ -299,12 +319,46 @@ pub(crate) fn surface(
             continue;
         }
         let j = anchors.len() as u32;
-        anchors.extend([
+        let mut quad = [
             anchor(a.p, a.n, normal, depth, frost),
             anchor(b.p, b.n, normal, depth, frost),
             anchor(a.p, a.n, normal, 0., frost),
             anchor(b.p, b.n, normal, 0., frost),
-        ]);
+        ];
+        // Preserve the exact top-rim UV on the duplicated skirt vertices.
+        // Continue down the real full-depth edge on the outside of that UV
+        // chart, rather than giving top/bottom the same projected XZ UV.
+        // normal = edge x average extrusion, so B = normal x edge points
+        // along extrusion. The top's UV winding is mirrored (w=-1); carry
+        // that same winding into the skirt chart, without Mikk generation on
+        // the zero-thickness runtime melt or on the duplicate rim vertices.
+        let edge = b.p - a.p;
+        let along = edge.normalize(); // existing nonzero cross above guarantees it
+        let across = normal.cross(along).normalize();
+        let xz = edge.xz();
+        let (exterior, tangent, top_a, top_b) = if xz.length_squared() > 1e-12 {
+            let eu = xz.normalize();
+            let extrusion_uv = Vec2::new(eu.y, -eu.x);
+            let t = (along * (edge.length() / xz.length()) * eu.x
+                + across * extrusion_uv.x).normalize_or(along);
+            (-extrusion_uv, t, quad[0].uv, quad[1].uv)
+        } else {
+            // Valid upward support normally prevents a vertical edge. Keep
+            // even an exceptional nearly vertical rim chart nondegenerate:
+            // metric edge-local U, mirrored V; no geometry/alpha changes.
+            (Vec2::Y, along,
+                Vec2::new(a.p.dot(along), -a.p.dot(across)) * CAP_UV_SCALE,
+                Vec2::new(b.p.dot(along), -b.p.dot(across)) * CAP_UV_SCALE)
+        };
+        quad[0].uv = top_a;
+        quad[1].uv = top_b;
+        quad[2].uv = top_a + exterior * (quad[0].depth * CAP_UV_SCALE);
+        quad[3].uv = top_b + exterior * (quad[1].depth * CAP_UV_SCALE);
+        for v in &mut quad {
+            v.skirt = true;
+            v.tangent = tangent.extend(-1.);
+        }
+        anchors.extend(quad);
         indices.extend([j, j + 2, j + 1, j + 1, j + 2, j + 3]);
     }
     Surface {
@@ -352,9 +406,21 @@ fn unregister_triangle(users: &mut EdgeUsers, logical: &[u32], i: usize, ids: [u
 }
 fn midpoint(l: Anchor, r: Anchor) -> Anchor {
     let offset = (l.direction * l.depth + r.direction * r.depth) * 0.5;
+    let normal = (l.normal + r.normal).normalize_or(l.normal);
+    // Render-index edges stay within a single chart even when the geometric
+    // fan also contains the separate skirt rim. Interpolate UV exactly; the
+    // second render chart keeps its own normal/tangent, no topology aliasing.
+    debug_assert_eq!(l.skirt, r.skirt);
+    let tangent = if l.skirt {
+        let t = l.tangent.truncate() + r.tangent.truncate();
+        (t - normal * normal.dot(t)).normalize_or(l.tangent.truncate()).extend(-1.)
+    } else {cap_top_tangent(normal)};
     Anchor {
         base: (l.base + r.base) * 0.5,
-        normal: (l.normal + r.normal).normalize_or(l.normal),
+        normal,
+        uv: (l.uv + r.uv) * 0.5,
+        tangent,
+        skirt: l.skirt,
         depth: offset.length(),
         direction: offset.normalize_or(l.direction),
         color: std::array::from_fn(|i| (l.color[i] + r.color[i]) * 0.5),
@@ -478,8 +544,12 @@ pub(crate) fn mesh_from_anchors(anchors: &[Anchor], indices: &[u32]) -> Mesh {
         Mesh::ATTRIBUTE_UV_0,
         anchors
             .iter()
-            .map(|a| [a.base.x * 1.8, a.base.z * 1.8])
+            .map(|a| a.uv.to_array())
             .collect::<Vec<_>>(),
+    )
+    .with_inserted_attribute(
+        Mesh::ATTRIBUTE_TANGENT,
+        anchors.iter().map(|a| a.tangent.to_array()).collect::<Vec<_>>(),
     )
     .with_inserted_attribute(
         Mesh::ATTRIBUTE_COLOR,
@@ -507,6 +577,53 @@ mod refinement_tests {
             })
         }).count()
     }
+    #[test]
+    fn cap_pbr_chart_stays_finite_on_slope_skirt_and_zero_thickness() {
+        let face = Face::new([Vec3::ZERO, Vec3::new(0., 0.4, 2.), Vec3::new(2., 0.3, 0.)]).unwrap();
+        let mut cap = surface(&[face], 0.06, |_, _| 1.);
+        assert_eq!(cap.anchors.len(), 15); // unchanged: 3 top vertices + 3 quads
+        assert_eq!(cap.indices.len(), 21);
+        let assert_charts = |surface: &Surface| {
+            for a in &surface.anchors {
+                assert!(a.uv.is_finite() && a.tangent.is_finite());
+                assert!((a.tangent.truncate().length_squared() - 1.).abs() < 1e-5);
+                assert!(a.tangent.truncate().dot(a.normal).abs() < 1e-5);
+                assert_eq!(a.tangent.w, -1.);
+                if a.skirt && a.depth > 0. {
+                    // Separate render vertices at the physical rim maintain
+                    // exactly the same texture coordinates as their top.
+                    let top = surface.anchors.iter().find(|&&v| !v.skirt && geometry_key(v) == geometry_key(*a));
+                    if let Some(top) = top {assert_eq!(a.uv, top.uv);}
+                }
+            }
+            for tri in surface.indices.chunks_exact(3) {
+                let a = surface.anchors[tri[0] as usize];
+                let b = surface.anchors[tri[1] as usize];
+                let c = surface.anchors[tri[2] as usize];
+                assert_eq!(a.skirt,b.skirt);assert_eq!(b.skirt,c.skirt);
+                let du = b.uv - a.uv;
+                let dv = c.uv - a.uv;
+                // Every chart retains its actual nondegenerate UV winding;
+                // unlike the old XZ-only skirt, top/bottom are distinct.
+                assert!(du.x * dv.y - du.y * dv.x < -1e-9);
+            }
+        };
+        assert_charts(&cap);
+        assert!(cap.refine(&[(Vec3::new(0.5, 0.1, 0.5), 0.1)], 4096) > 0);
+        assert_charts(&cap);
+        let uv: Vec<_> = cap.anchors.iter().map(|a| a.uv.to_array()).collect();
+        let tangents: Vec<_> = cap.anchors.iter().map(|a| a.tangent.to_array()).collect();
+        let indices = cap.indices.clone();
+        for a in &mut cap.anchors {a.shown = 0.;}
+        let mesh = mesh_from_anchors(&cap.anchors, &cap.indices);
+        assert_eq!(cap.indices, indices);
+        let Some(VertexAttributeValues::Float32x2(actual_uv)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {panic!("cap UV");};
+        let Some(VertexAttributeValues::Float32x4(actual_tangents)) = mesh.attribute(Mesh::ATTRIBUTE_TANGENT) else {panic!("cap tangent");};
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else {panic!("cap color");};
+        assert_eq!(actual_uv, &uv);assert_eq!(actual_tangents, &tangents);
+        assert!(colors.iter().all(|c| c[3] == 0.));
+    }
+
     #[test]
     fn split_shared_diagonal_on_both_faces_before_budget_stops() {
         let a = Face::new([Vec3::ZERO, Vec3::Z * 2., Vec3::X * 2.]).unwrap();
@@ -567,21 +684,29 @@ pub(crate) fn snow_material(
     assets: &AssetServer,
     mats: &mut Assets<StandardMaterial>,
 ) -> Handle<StandardMaterial> {
-    let texture = assets
-        .load_builder()
-        .with_settings(|s: &mut ImageLoaderSettings| {
+    let map = |name: &'static str, color: bool| -> Handle<Image> {
+        assets.load_builder().with_settings(move |s: &mut ImageLoaderSettings| {
+            // Original authored manifest: basecolor sRGB, normal and ORM
+            // linear. CozyTextureMipsPlugin owns each existing map's chain.
+            s.is_srgb = color;
             s.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
                 address_mode_u: ImageAddressMode::Repeat,
                 address_mode_v: ImageAddressMode::Repeat,
                 ..ImageSamplerDescriptor::linear()
             });
-        })
-        .load("forest/claude/texturen/schnee_basecolor.png");
+        }).load(name)
+    };
+    let orm = map("forest/claude/texturen/schnee_orm.png", false);
     mats.add(StandardMaterial {
-        base_color_texture: Some(texture),
+        base_color_texture: Some(map("forest/claude/texturen/schnee_basecolor.png", true)),
+        normal_map_texture: Some(map("forest/claude/texturen/schnee_normal.png", false)),
+        occlusion_texture: Some(orm.clone()),
+        metallic_roughness_texture: Some(orm),
         base_color: Color::WHITE,
         alpha_mode: AlphaMode::Mask(crate::preview_snow_coverage::SNOW_DISCARD_ALPHA),
-        perceptual_roughness: 0.95,
+        // ORM carries authored roughness. Preserve its absolute response,
+        // existing matte nonmetallic snow and restrained dielectric sheen.
+        perceptual_roughness: 1.,
         reflectance: 0.18,
         metallic: 0.,
         ..default()

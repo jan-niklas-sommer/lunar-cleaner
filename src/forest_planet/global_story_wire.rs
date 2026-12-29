@@ -81,7 +81,18 @@ impl StoryWireContext {
         settings: &StorySettings,
         economy_config: &ForestEconomy,
     ) -> Result<Self, StoryWireError> {
-        let binding = checked_binding(binding)?;
+        let expected=global_checkpoint_network_profile(profile,economy_config,settings)
+            .map_err(|_| StoryWireError::ForeignProfile)?;
+        Self::new_checked(binding,profile,terrain,layout,settings,expected)
+    }
+    /// Bridge-only production seam. The parent owns the typed extended
+    /// identity, validates its actual immutable base/profile before calling;
+    /// the complete terrain/layout identity is independently verified here.
+    /// The historical public fixture constructor never accepts such a digest.
+    pub(super) fn new_checked(binding:SessionBinding,profile:&GlobalSaveProfile,
+        terrain:&ForestTerrain,layout:&ForestLayout,settings:&StorySettings,
+        verified_profile:u64)->Result<Self,StoryWireError>{
+        let binding=checked_binding(binding)?;
         let villages = layout.villages().len();
         let milestones = settings.village_milestones.len();
         if !(1..=MAX_VILLAGES).contains(&villages) || !(1..=MAX_MILESTONES).contains(&milestones) {
@@ -93,11 +104,7 @@ impl StoryWireContext {
             profile.identity().nominal_frost_thickness_m,
         )
         .map_err(|_| StoryWireError::ForeignProfile)?;
-        if actual != *profile
-            || global_checkpoint_network_profile(profile, economy_config, settings)
-                .map_err(|_| StoryWireError::ForeignProfile)?
-                != binding.world.profile
-        {
+        if actual != *profile || verified_profile!=binding.world.profile {
             return Err(StoryWireError::ForeignProfile);
         }
         let surface = FrostSurface::new(layout.radius_m(), FINE_FACE_RESOLUTION)
@@ -117,6 +124,9 @@ impl StoryWireContext {
     }
     pub fn binding(&self) -> SessionBinding {
         self.binding
+    }
+    pub(super) fn check_layout(&self,layout:&ForestLayout)->Result<(),StoryWireError>{
+        if layout_stamp(layout)!=self.layout_stamp{return Err(StoryWireError::ForeignProfile);}Ok(())
     }
     /// A freshly authenticated session in the same immutable world, e.g. new
     /// JoinTicket. Reuse its exact already-validated frozen partition safely.
@@ -703,6 +713,18 @@ impl GuestStoryInbox {
             confirmed: None,
         })
     }
+    pub(super) fn binding(&self)->SessionBinding{self.binding}
+    /// Only the actual native FrostGuest bridge calls this while its exact
+    /// authenticated replica frontier is unchanged. Check duplicate bytes
+    /// before any redundant full sparse-surface clone. Public accept retains
+    /// its independent strict physical validation for arbitrary fixtures.
+    pub(super) fn check_live_duplicate(&mut self,binding:SessionBinding,sequence:u64,bytes:&[u8])->Result<(),StoryWireError>{
+        let result=(||{let (header,_)=parse_frame(bytes)?;
+            if binding!=self.binding||header.binding!=binding{return Err(StoryWireError::InvalidBinding);}
+            if header.sequence!=sequence||self.view(binding,sequence).is_none(){return Err(StoryWireError::WrongSourceSequence);}
+            if self.accepted_checksum!=Some((sequence,header.checksum)){return Err(StoryWireError::Conflict);}Ok(())})();
+        if result.is_err(){self.invalidate();}result
+    }
     pub fn reset_binding(&mut self, binding: SessionBinding) -> Result<(), StoryWireError> {
         self.confirmed = None;
         let b = checked_binding(binding)?;
@@ -790,11 +812,14 @@ impl GuestStoryInbox {
 }
 
 #[cfg(test)]
+#[path = "global_map_adapter.rs"]
+mod wire_test_map;
+#[cfg(test)]
 mod wire_tests {
     use super::*;
+    use super::wire_test_map::{GlobalMapAdapter,MapPlayerPose};
     use crate::{
         global_heat::first_ground_contact,
-        global_map_adapter::{GlobalMapAdapter, MapPlayerPose},
         layout::{ForestLayout, ForestLayoutSettings},
         progression::{VillageMilestone, VillageStatus},
         replica::{AuthorizedThaw, CommandId, FrostGuest, FrostHost, HostResult},

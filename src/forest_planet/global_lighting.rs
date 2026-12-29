@@ -4,13 +4,15 @@ use crate::preview_streaming_mesh::LocalFrame;
 use bevy::{
     anti_alias::taa::TemporalAntiAliasing,
     camera::Hdr,
-    core_pipeline::tonemapping::Tonemapping,
+    core_pipeline::{tonemapping::Tonemapping, prepass::{DepthPrepass,NormalPrepass,MotionVectorPrepass}},
     light::{CascadeShadowConfig, CascadeShadowConfigBuilder},
     math::DVec3,
     pbr::{DistanceFog, FogFalloff, ScreenSpaceAmbientOcclusion, ScreenSpaceAmbientOcclusionQualityLevel},
     post_process::bloom::Bloom,
     prelude::*,
-    render::{camera::{MipBias, TemporalJitter}, view::Msaa},
+    render::{camera::{MipBias, TemporalJitter}, view::Msaa,
+        renderer::{RenderAdapter,RenderDevice}, render_resource::{DownlevelFlags,TextureFormat,
+            TextureFormatFeatureFlags,TextureUsages,WgpuFeatures}},
 };
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -187,6 +189,49 @@ impl CozyRig {
     }
 }
 
+/// Explicit native experiment only. A real device/format check is not a
+/// native visual/performance test or a value for `CozyOptions::ssao_verified`.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct CozySsaoCandidate {
+    depth:TextureFormat,
+    max_view:u32,
+}
+impl CozySsaoCandidate {
+    pub(crate) fn for_device(device:&RenderDevice,adapter:&RenderAdapter)->Result<Self,&'static str>{
+        if cfg!(target_arch="wasm32") {return Err("native SSAO candidate only");}
+        let limits=device.limits();
+        // Exact pinned Bevy SSAO plugin finish gate (five storage mips).
+        if limits.max_storage_textures_per_shader_stage<5
+            ||!adapter.get_downlevel_capabilities().flags.contains(DownlevelFlags::COMPUTE_SHADERS){
+            return Err("actual renderer lacks SSAO compute/storage limits");
+        }
+        let features=device.features();
+        // Match Bevy's actual R16Float selection; check device-enabled format
+        // usages too (adapter-specific storage is not automatically enabled).
+        let depth=if adapter.get_texture_format_features(TextureFormat::R16Float).allowed_usages.contains(TextureUsages::STORAGE_BINDING){
+            TextureFormat::R16Float
+        }else{TextureFormat::R32Float};
+        let usable=|format:TextureFormat|if features.contains(WgpuFeatures::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES){
+            adapter.get_texture_format_features(format)
+        }else{format.guaranteed_format_features(features)};
+        let required=TextureUsages::STORAGE_BINDING|TextureUsages::TEXTURE_BINDING;
+        let d=usable(depth);let mask=usable(TextureFormat::R32Uint);
+        if !d.allowed_usages.contains(required)||!d.flags.contains(TextureFormatFeatureFlags::STORAGE_WRITE_ONLY|TextureFormatFeatureFlags::FILTERABLE)
+            ||(depth==TextureFormat::R32Float&&!features.contains(WgpuFeatures::FLOAT32_FILTERABLE))
+            ||!mask.allowed_usages.contains(required)||!mask.flags.contains(TextureFormatFeatureFlags::STORAGE_WRITE_ONLY)
+            ||!usable(TextureFormat::R16Uint).allowed_usages.contains(TextureUsages::TEXTURE_BINDING){
+            return Err("actual renderer lacks SSAO selected writable/filterable formats");
+        }
+        Ok(Self{depth,max_view:limits.max_texture_dimension_2d})
+    }
+    pub(crate) fn viewport(self,pixels:UVec2)->bool{
+        // Bevy creates five depth mip levels. A minimized/tiny or overlimit
+        // actual viewport is not a candidate render target.
+        pixels.min_element()>=16&&pixels.max_element()<=self.max_view
+    }
+    pub(crate) fn depth_format(self)->TextureFormat{self.depth}
+}
+
 // Bevy's TAA required components outlive ordinary TAA removal. Keep the
 // pre-existing values on this exact camera, and remove only the auxiliary
 // components that this adapter introduced. The actual component check runs
@@ -195,6 +240,10 @@ impl CozyRig {
 struct CozyTemporalAuxiliaries {
     previous_jitter: Option<Vec2>,
     previous_mip_bias: Option<f32>,
+    candidate_only:bool,
+    previous_depth:bool,
+    previous_normal:bool,
+    previous_motion:bool,
 }
 
 /// Configure the *existing* primary perspective 3D camera. Call only when
@@ -206,6 +255,19 @@ pub fn configure_camera(
     options: CozyOptions,
     rig: &CozyRig,
 ) -> Result<(), &'static str> {
+    configure_camera_impl(commands,camera,options,rig,options.use_ssao(),false)
+}
+
+/// Separate explicit device-gated High experiment, using the same camera
+/// configuration as accepted settings. Never changes the verified flag.
+/// The caller checks the actual current viewport, owner and temporal cuts.
+pub(crate) fn configure_camera_candidate(commands:&mut Commands,camera:Entity,options:CozyOptions,
+    rig:&CozyRig,_candidate:CozySsaoCandidate)->Result<(),&'static str>{
+    if options.quality!=CozyQuality::High {return Err("SSAO candidate requires High");}
+    configure_camera_impl(commands,camera,options,rig,true,true)
+}
+fn configure_camera_impl(commands:&mut Commands,camera:Entity,options:CozyOptions,
+    rig:&CozyRig,ssao:bool,candidate_only:bool)->Result<(),&'static str>{
     rig.validate()?;
     let mut entity = commands.entity(camera);
     entity.insert((Hdr,Tonemapping::AgX));
@@ -214,14 +276,20 @@ pub fn configure_camera(
     if options.bloom && options.quality != CozyQuality::Low {
         entity.insert(Bloom { intensity: 0.075, ..Bloom::NATURAL });
     } else { entity.remove::<Bloom>(); }
-    if options.use_ssao() {
+    if ssao {
         // Pinned bevy_pbr SSAO requires Depth/NormalPrepass, which it declares.
         // TAA declares motion vectors/history; it must not run with MSAA.
-        entity.queue(|mut entity: EntityWorldMut| {
+        entity.queue(move |mut entity: EntityWorldMut| {
             if !entity.contains::<CozyTemporalAuxiliaries>() {
+                // The explicit candidate may not borrow an unrelated AA owner.
+                if candidate_only&&(entity.contains::<TemporalAntiAliasing>()||entity.contains::<ScreenSpaceAmbientOcclusion>()){return; }
                 let previous = CozyTemporalAuxiliaries {
                     previous_jitter: entity.get::<TemporalJitter>().map(|j| j.offset),
                     previous_mip_bias: entity.get::<MipBias>().map(|b| b.0),
+                    candidate_only,
+                    previous_depth:entity.contains::<DepthPrepass>(),
+                    previous_normal:entity.contains::<NormalPrepass>(),
+                    previous_motion:entity.contains::<MotionVectorPrepass>(),
                 };
                 entity.insert(previous);
             }
@@ -252,11 +320,19 @@ pub fn configure_camera(
                 } else {
                     entity.remove::<MipBias>();
                 }
+                // This explicit native candidate owns the one camera and
+                // introduces only missing prepass components. Preserve every
+                // component already used by the normal camera owner.
+                if previous.candidate_only {
+                    if !previous.previous_motion {entity.remove::<MotionVectorPrepass>();}
+                    if !previous.previous_normal {entity.remove::<NormalPrepass>();}
+                    if !previous.previous_depth {entity.remove::<DepthPrepass>();}
+                }
             }
             entity.insert(msaa);
         });
-        // Do not remove shared prepass components: another camera owner may
-        // require them. Low on a fresh camera adds none.
+        // Historical verified path still keeps shared prepass components;
+        // the explicit native trial removes only its own previously absent ones.
     }
     Ok(())
 }

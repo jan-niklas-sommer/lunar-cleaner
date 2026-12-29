@@ -50,13 +50,13 @@ pub(crate) struct FleetAvailability {
 /// x is right; negative GLB z is forward. Do not use heat width, wheel base
 /// or bumper width as the wing span / UFO footprint. Re-measure on art swaps.
 #[derive(Clone,Copy)]
-struct Envelope { half_x:f64, front:f64, rear:f64 }
+struct Envelope { half_x:f64, front:f64, rear:f64, bottom:f64,top:f64 }
 const ENVELOPES:[Envelope;5]=[
-    Envelope{half_x:1.21,front:2.57,rear:2.55},
-    Envelope{half_x:5.50,front:3.54,rear:4.96},
-    Envelope{half_x:1.43,front:3.32,rear:3.10},
-    Envelope{half_x:2.64,front:3.94,rear:4.05},
-    Envelope{half_x:5.21,front:5.21,rear:5.21},
+    Envelope{half_x:1.21,front:2.57,rear:2.55,bottom:-0.01,top:2.85},
+    Envelope{half_x:5.50,front:3.54,rear:4.96,bottom:0.,top:3.07},
+    Envelope{half_x:1.43,front:3.32,rear:3.10,bottom:-0.01,top:4.97},
+    Envelope{half_x:2.64,front:3.94,rear:4.05,bottom:-0.39,top:4.41},
+    Envelope{half_x:5.21,front:5.21,rear:5.21,bottom:0.,top:3.75},
 ];
 const EDGE:f64=0.55; // existing foot/tree clearance, not extra vehicle physics
 const STOP_EPS:f64=0.01;
@@ -106,7 +106,101 @@ fn footprint(world:&WorldView,q:DVec3,h:DVec3,i:usize,grade:f64)->Result<(),Fiel
     Ok(())
 }
 
+// Conservative cylinder enclosing a physical sub-box of the original
+// chassis in its actual mechanical pose. Radius is horizontal, not heat
+// width; vertical half is separate. Include radial curvature of its corners.
+fn body_cell(pose:drive::MechanicalPose,center:DVec3,half:DVec3,pad:f64)->Option<(DVec3,f64,f64)>{
+    let point=pose.origin+pose.right*center.x+pose.up*center.y+pose.forward*center.z;
+    let n=point.try_normalize()?;let mut horizontal=0_f64;let mut vertical=0_f64;
+    for x in [-half.x,half.x]{for y in [-half.y,half.y]{for z in [-half.z,half.z]{
+        let d=pose.right*x+pose.up*y+pose.forward*z;
+        let radial=d.dot(n);horizontal=horizontal.max((d-n*radial).length());vertical=vertical.max(radial.abs());
+    }}}
+    let radius=point.length();let r=half.length()+pad;
+    if radius<=r||!horizontal.is_finite()||!vertical.is_finite(){return None;}
+    let curvature=r*r/(2.*(radius-r));
+    Some((point,horizontal+pad+curvature,vertical+pad+curvature))
+}
+fn envelope_overlap(pose:drive::MechanicalPose,i:usize,pad:f64,blocked:&dyn Fn(DVec3,f64,f64)->bool)->bool{
+    // Actual authored yaw and pitch pivot centres and enclosing radii from
+    // all six Unimog/Hovercraft GLB headers. A physical turret can swing
+    // outside the resting chassis rectangle; its finite metal geometry is
+    // covered separately, not by the 12m/18m heat swath. Pivots remain fixed
+    // along the local yaw axis. Bound each independently to avoid a giant
+    // artificial collision body extending down to the road.
+    let heads:&[(f64,f64,f64)]=match i{2=>&[(3.27,1.15,1.52),(4.45,1.15,1.17)],
+        HOVER=>&[(2.85,1.65,1.36),(3.97,1.65,1.33)],_=>&[]};
+    for &(y,z,r)in heads{
+        let point=pose.origin+pose.up*y+pose.forward*z;
+        let d=r+pad+0.005;
+        if !point.is_finite()||blocked(point,d,d){return true;}
+    }
+    let Some(e)=ENVELOPES.get(i)else{return true;};
+    let center=DVec3::new(0.,(e.top+e.bottom)*0.5,(e.front-e.rear)*0.5);
+    let half=DVec3::new(e.half_x,(e.top-e.bottom)*0.5,(e.front+e.rear)*0.5);
+    let cell=|c,h|body_cell(pose,c,h,pad).is_none_or(|(q,r,y)|blocked(q,r,y));
+    if !cell(center,half){return false;} // one cheap broad test for empty road
+    // At most eighteen small conservative cylinders, only near an actual
+    // paid obstacle. Preserve body length/wing span and height independently;
+    // do not treat the heating swath as a collider. Ignore square corners
+    // outside the actual circular saucer footprint.
+    let tile=half/DVec3::new(3.,2.,3.);
+    for ix in 0..3{for iy in 0..2{for iz in 0..3{
+        let c=center+tile*DVec3::new(2.*ix as f64-2.,2.*iy as f64-1.,2.*iz as f64-2.);
+        if i==UFO&&(c.x.abs()-tile.x).max(0.).hypot((c.z.abs()-tile.z).max(0.))>e.half_x {continue;}
+        if cell(c,tile){return true;}
+    }}}
+    false
+}
 impl Fleet {
+    // Maximum displacement from the exact original art offsets. Mechanical
+    // pose remains unchanged; a visible wing or bobbing saucer cannot clip
+    // a paid model merely because the angle/phase is cosmetic.
+    fn art_collision_pad(&self,i:usize,altitude:f64)->f64{
+        if i==PLANE&&altitude>self.profiles.clearance_m{
+            let e=ENVELOPES[i];2.*e.half_x.hypot(e.top)*0.09_f64.sin()
+        }else if i==UFO{0.22}else{0.}
+    }
+    pub(super) fn paid_clear(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize,q:DVec3,h:DVec3,a:f64,pad:f64)->bool{
+        let Some(paid)=paid.filter(|_|self.unified)else{return true;};
+        let Some(p)=self.profiles.tiers.get(i)else{return false;};
+        if !q.is_normalized()||!h.is_normalized()||!a.is_finite()||a<0.{return false;}
+        let pose=drive::mechanical_pose(world,frost,i,p,q,h,a);
+        !envelope_overlap(pose,i,pad+self.art_collision_pad(i,a),&|point,r,y|paid.blocks_body(point,r,y))
+    }
+    /// A bounded sweep using the existing real chassis pose, not a second
+    /// simulation. Half-sample spacing pads each interval to avoid tunnelling
+    /// through a paid row during fast translation, turning or descent.
+    pub(super) fn paid_sweep_clear(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize,
+        from:(DVec3,DVec3,f64),to:(DVec3,DVec3,f64))->bool{
+        if !self.unified||paid.is_none(){return true;}
+        let e=ENVELOPES[i];let hull=e.half_x.hypot(e.front.max(e.rear)).hypot(e.top-e.bottom);
+        let travel=arc(from.0,to.0)+(from.2-to.2).abs()+from.1.angle_between(to.1).abs()*hull;
+        if !travel.is_finite(){return false;}
+        let count=(travel/0.30).ceil().max(1.);
+        if count>48.{return false;} // fail closed; no unbounded substep loop
+        let pad=travel/(count*2.)+0.03;
+        for j in 0..count as usize{
+            let t=(j as f64+0.5)/count;
+            let Some(q)=from.0.lerp(to.0,t).try_normalize()else{return false;};
+            let h=tangent(from.1.lerp(to.1,t),q);
+            let a=from.2+(to.2-from.2)*t;
+            if !self.paid_clear(world,frost,paid,i,q,h,a,pad){return false;}
+        }
+        self.paid_clear(world,frost,paid,i,to.0,to.1,to.2,0.03)
+    }
+    /// Read the actual selected owned, parked/occupied chassis for other paid
+    /// placement/movement checks. No independent persisted collider or heat
+    /// state. Caller supplies its real authoritative body dimensions/point.
+    pub(crate) fn blocks_paid_body(&self,world:&WorldView,frost:&FrostSurface,point:DVec3,r:f64,y:f64)->bool{
+        let Some(i)=self.index.filter(|&i|self.unified&&self.garage.owned[i])else{return false;};
+        let Some(q)=point.try_normalize()else{return true;};
+        if !r.is_finite()||r<0.||!y.is_finite()||y<0.{return true;}
+        let pose=drive::mechanical_pose(world,frost,i,&self.profiles.tiers[i],self.dir,self.heading,self.altitude);
+        envelope_overlap(pose,i,0.03+self.art_collision_pad(i,self.altitude),&|center,a,h|{
+            arc(center.normalize(),q)<=a+r&&(center.length()-point.length()).abs()<=h+y
+        })
+    }
     fn home_road(&self,world:&WorldView)->Result<RoadId,FieldService> {
         if !world.layout.matches_terrain(&world.terrain) {return Err(FieldService::NoHomeRoad);}
         let home=world.layout.villages().iter().find(|v|v.is_homebase).ok_or(FieldService::NoHomeRoad)?;
@@ -131,7 +225,7 @@ impl Fleet {
         field_point(world,pos,self.profiles.max_grade)?;
         Ok(road)
     }
-    pub(super) fn board_pad(&self,world:&WorldView,pos:DVec3,i:usize)->Result<FieldPad,FieldService> {
+    pub(super) fn board_pad(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,pos:DVec3,i:usize)->Result<FieldPad,FieldService> {
         let road=self.field_access(world,pos)?;
         // Prefer unchanged actual start. A small bounded ordered fallback on
         // the SAME home road may accommodate larger authored tiers.
@@ -140,7 +234,7 @@ impl Fleet {
             let h=tangent(self.home_heading,q);
             if arc(self.home,q)>self.profiles.service_radius_m ||
                 world.layout.road_proximity(road,q).is_none_or(|p|p.centerline_distance_m>p.half_width_m) {continue;}
-            if footprint(world,q,h,i,self.profiles.max_grade).is_ok() {
+            if footprint(world,q,h,i,self.profiles.max_grade).is_ok()&&self.paid_clear(world,frost,paid,i,q,h,0.,0.03) {
                 return Ok(FieldPad{direction:q,heading:h,road,seed:world.terrain.seed(),tier:i});
             }
         }
@@ -151,7 +245,7 @@ impl Fleet {
     /// is not currently streamed. Recheck road/terrain identity; the normal
     /// streamer must confirm the new scene before any subsequent input/debit.
     /// No new far away support/asset clearance is pretended.
-    pub(super) fn recall_pad(&self,world:&WorldView,i:usize)->Result<FieldPad,FieldService> {
+    pub(super) fn recall_pad(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,i:usize)->Result<FieldPad,FieldService> {
         let pad=self.field_pad.filter(|p|p.tier==i&&p.seed==world.terrain.seed())
             .ok_or(FieldService::NoPad)?;
         if self.home_road(world)?!=pad.road || arc(self.home,pad.direction)>self.profiles.service_radius_m {
@@ -168,12 +262,16 @@ impl Fleet {
                 if t.slope_radians().tan()>self.profiles.max_grade {return Err(FieldService::Blocked);}
             }}
         }
+        // Paid rows have canonical body poses even outside current rendering.
+        if !self.paid_clear(world,frost,paid,i,pad.direction,pad.heading,0.,0.03){return Err(FieldService::Blocked);}
         Ok(pad)
     }
-    pub(super) fn field_charge(&self,world:&WorldView)->Result<(),FieldService> {
+    pub(super) fn field_charge(&self,world:&WorldView,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>)->Result<(),FieldService> {
         let i=self.index.filter(|&i|self.driven&&self.garage.owned[i]).ok_or(FieldService::Unavailable)?;
         self.field_access(world,self.dir)?;
-        footprint(world,self.dir,self.heading,i,self.profiles.max_grade)
+        footprint(world,self.dir,self.heading,i,self.profiles.max_grade)?;
+        if !self.paid_clear(world,frost,paid,i,self.dir,self.heading,self.altitude,0.03){return Err(FieldService::Blocked);}
+        Ok(())
     }
     pub(super) fn exit_extent(&self,i:usize,side:usize)->f64 {
         if !self.unified {return self.profiles.entry_radius_m;}
@@ -203,7 +301,7 @@ impl Fleet {
     /// Immutable display read from actual paid Garage + same authoritative
     /// wallet. No cached purchase/charge claim. Caller supplies the actual
     /// active scene/owner gate, never a pre-session or guest resource.
-    pub(crate) fn availability(&self,world:&WorldView,pilot:&Pilot,e:&ForestEconomy,active:bool,ready:bool,foot_grounded:bool)->FleetAvailability {
+    pub(crate) fn availability(&self,world:&WorldView,pilot:&Pilot,e:&ForestEconomy,frost:&FrostSurface,paid:Option<&dyn FleetPaidRead>,active:bool,ready:bool,foot_grounded:bool)->FleetAvailability {
         let enabled=self.unified&&active&&!e.sandbox();
         let ready=ready&&self.ready;
         let field=if !enabled {FieldService::Unavailable} else if !ready {FieldService::Loading}
@@ -211,7 +309,7 @@ impl Fleet {
             else {self.field_access(world,pilot.dir).map_or_else(|e|e,|_|FieldService::Ready)};
         let selected=self.choice;
         let selected_pad=if field!=FieldService::Ready {field} else {
-            self.board_pad(world,pilot.dir,selected).map_or_else(|e|e,|_|FieldService::Ready)
+            self.board_pad(world,frost,paid,pilot.dir,selected).map_or_else(|e|e,|_|FieldService::Ready)
         };
         let balance=e.balance();
         let tiers=std::array::from_fn(|i|{
@@ -224,7 +322,7 @@ impl Fleet {
             FleetTierRead{ownership,battery_kwh:self.garage.battery[i],capacity_kwh:self.research_machine.capacity_kwh(p),price:p.price}
         });
         let charge_reason=if !enabled{FieldService::Unavailable}else if !ready{FieldService::Loading}
-            else{match self.field_charge(world) {
+            else{match self.field_charge(world,frost,paid) {
                 Err(why)=>why,
                 Ok(()) if self.index.is_some_and(|i|self.garage.battery[i]>=self.research_machine.capacity_kwh(&self.profiles.tiers[i]))=>FieldService::Full,
                 Ok(()) if !balance.is_finite()||balance<=0.=>FieldService::Funds,

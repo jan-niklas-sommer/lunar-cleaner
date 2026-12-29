@@ -74,108 +74,112 @@ impl Head {
     }
 }
 
+// The original mechanical joint equations are shared by local Fleet art
+// and the one authenticated remote Host rig. This state is cosmetic only.
+#[derive(Default)]
+pub(super) struct RemoteMotion {
+    key:Option<(replica::WorldIdentity,u64,u64,crate::transport::FleetTier)>,
+    body:Option<DVec3>,
+    confirmed:u64,
+    altitude_m:f64,
+    motion:Motion,
+}
+impl RemoteMotion {
+    fn sample(&mut self,row:&RemoteFleetArtFrame,p:&VehicleProfile,dt:f64){
+        let r=row.rig;let i=r.tier.index();
+        let key=(row.world,row.session,r.generation,r.tier);let point=DVec3::from_array(r.origin_body);
+        if self.key!=Some(key){*self=Self{key:Some(key),body:Some(point),confirmed:row.confirmed_frame,altitude_m:r.altitude_m,..default()};}
+        if row.confirmed_frame>self.confirmed{
+            if i!=PLANE||r.altitude_m<=0.&&self.altitude_m<=0.{
+                // Only distance actually transported by confirmed chassis
+                // poses, never a local simulation or elapsed input speed.
+                let delta=point-self.body.unwrap_or(point);let meters=delta.length();
+                // A long gap/recall is not continuous rolling animation.
+                if meters.is_finite()&&meters<=p.travel_speed_m_s*2.{
+                    self.motion.ground_m+=meters*delta.dot(DVec3::from_array(r.forward)).signum();
+                }
+            }
+            self.body=Some(point);self.confirmed=row.confirmed_frame;self.altitude_m=r.altitude_m;
+        }
+        if row.driven&&r.battery_kwh>0.{
+            // Exactly the original cosmetic rotor equation, with a bounded
+            // local display delta; no world time, driving or gain authority.
+            let load=r.speed_m_s.abs()/p.motion_reference_m_s();
+            let angular=match i{PLANE|HOVER=>-TAU*p.turn_rad_s*(1.+load),UFO=>p.turn_rad_s*(1.+load),_=>0.};
+            self.motion.rotor=(self.motion.rotor+dt.clamp(0.,0.10)*angular).rem_euclid(TAU);
+        }
+    }
+}
+struct JointRead {
+    tier:usize,steer:f64,speed_m_s:f64,altitude_m:f64,energy_fraction:f64,
+    active:bool,driven:bool,heating:bool,head:Head,
+}
+fn apply_joints(root:Entity,p:&VehicleProfile,motion:&Motion,r:JointRead,children:&Query<&Children>,joints:&mut Query<(&Name,&mut Transform),Without<Rig>>){
+    let i=r.tier;
+    let steer=if r.driven {r.steer.clamp(-1.,1.)}else{0.};
+    let steering_input=if i==PLANE&&r.altitude_m>0.{0.}else{steer};
+    let speed=r.speed_m_s.abs()/p.travel_speed_m_s;
+    let load=if r.driven{(p.drive_kw*speed+if r.active{p.heat_kw}else{0.})/(p.drive_kw+p.heat_kw)}else{0.};
+    let axis=match i{0=>Vec3::new(0.,0.50,0.78).normalize(),PLANE=>Vec3::Z,_=>Vec3::new(0.,0.48,0.88).normalize()};
+    let nose_radius=if i==PLANE{
+        children.iter_descendants(root).find_map(|e|{
+            let(name,tr)=joints.get(e).ok()?;(name.as_str()=="Joint_Steer_N").then_some(tr.translation.y as f64)
+        })
+    }else{None};
+    for entity in children.iter_descendants(root){
+        let Ok((name,mut tr))=joints.get_mut(entity)else{continue;};
+        let rotation=match name.as_str(){
+            "Joint_Steer_FL"|"Joint_Steer_FR"|"Joint_Steer_N"=>steering(p,steering_input,r.speed_m_s,tr.translation.x),
+            wheel if wheel.starts_with("Joint_Wheel_")=>{
+                let radius=if wheel=="Joint_Wheel_N"{let Some(r)=nose_radius else{continue;};r}else{p.wheel_radius_m};
+                if radius<=0.{continue;}
+                Quat::from_rotation_x((-motion.ground_m/radius%TAU)as f32)
+            }
+            "Joint_HeatYaw"=>Quat::from_rotation_y(r.head.yaw),
+            "Joint_HeatPitch"=>Quat::from_rotation_x(r.head.pitch),
+            "Joint_Propeller"=>Quat::from_rotation_z(motion.rotor as f32),
+            "Joint_Halo"=>Quat::from_rotation_y(motion.rotor as f32),
+            "Joint_Control"=>Quat::from_axis_angle(axis,-steer as f32*std::f32::consts::FRAC_PI_3),
+            "Joint_Gauge_Speed"=>needle(speed),
+            "Joint_Gauge_Load"=>needle(load),
+            "Joint_Gauge_Height" if p.max_altitude_m>0.=>needle(r.altitude_m/p.max_altitude_m),
+            "Joint_Gauge_Energy"=>needle(r.energy_fraction),
+            "Joint_Gauge_Work"=>needle(if r.heating{1.}else{0.}),
+            _=>continue,
+        };
+        if tr.rotation!=rotation{tr.rotation=rotation;}
+    }
+}
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate(
-    f: Res<Fleet>,
-    time: Res<Time>,
-    mut motion: Local<Motion>,
-    pilot: Res<Pilot>,
-    world: Res<WorldView>,
-    play: PlayRead,
-    roots: Query<(Entity, &Transform), With<Rig>>,
-    children: Query<&Children>,
-    mut joints: Query<(&Name, &mut Transform), Without<Rig>>,
-) {
-    let Some(play) = play.view() else { return; };
-    let Some(i) = f.index else {
-        *motion = Motion::default();
-        return;
-    };
-    let p = &f.profiles.tiers[i];
-    motion.sample(&f, i, time.delta_secs_f64());
-    let steer = if f.driven { f.steer.clamp(-1., 1.) } else { 0. };
-    let steering_input = if i == PLANE && f.altitude > 0. {
-        0.
-    } else {
-        steer
-    };
-    let speed = f.speed.abs() / p.travel_speed_m_s;
-    let heating = f.work.active && !f.work.contacts.is_empty();
-    let load = if f.driven {
-        (p.drive_kw * speed + if f.work.active { p.heat_kw } else { 0. }) / (p.drive_kw + p.heat_kw)
-    } else {
-        0.
-    };
-    let axis = match i {
-        0 => Vec3::new(0., 0.50, 0.78).normalize(),
-        PLANE => Vec3::Z,
-        _ => Vec3::new(0., 0.48, 0.88).normalize(),
-    };
-    // Only traverse the active rig. Other imported scenes can contain joints
-    // with the exact same names, and the rig itself owns terrain alignment.
-    for (root, pose) in &roots {
-        let head = if p.can_heat() && p.aim_m > 0. {
-            let at = f.work.target(p, f.dir, f.heading);
-            let target = pilot
-                .frame
-                .body_to_local(
-                    f.work
-                        .aim_body
-                        .unwrap_or_else(|| drive::surface(&world, play.frost, at)),
-                )
-                .as_vec3();
-            Head::solve(p, pose, target)
-        } else {
-            Head::default()
-        };
-        let nose_radius = if i == PLANE {
-            children.iter_descendants(root).find_map(|e| {
-                let (name, tr) = joints.get(e).ok()?;
-                (name.as_str() == "Joint_Steer_N").then_some(tr.translation.y as f64)
-            })
-        } else {
-            None
-        };
-        for entity in children.iter_descendants(root) {
-            let Ok((name, mut tr)) = joints.get_mut(entity) else {
-                continue;
-            };
-            let rotation = match name.as_str() {
-                "Joint_Steer_FL" | "Joint_Steer_FR" | "Joint_Steer_N" => {
-                    steering(p, steering_input, f.speed, tr.translation.x)
-                }
-                wheel if wheel.starts_with("Joint_Wheel_") => {
-                    let radius = if wheel == "Joint_Wheel_N" {
-                        // This hub sits at a different height to the main axle.
-                        let Some(r) = nose_radius else { continue };
-                        r
-                    } else {
-                        p.wheel_radius_m
-                    };
-                    if radius <= 0. {
-                        continue;
-                    }
-                    Quat::from_rotation_x((-motion.ground_m / radius % TAU) as f32)
-                }
-                "Joint_HeatYaw" => Quat::from_rotation_y(head.yaw),
-                "Joint_HeatPitch" => Quat::from_rotation_x(head.pitch),
-                "Joint_Propeller" => Quat::from_rotation_z(motion.rotor as f32),
-                "Joint_Halo" => Quat::from_rotation_y(motion.rotor as f32),
-                "Joint_Control" => {
-                    Quat::from_axis_angle(axis, -steer as f32 * std::f32::consts::FRAC_PI_3)
-                }
-                "Joint_Gauge_Speed" => needle(speed),
-                "Joint_Gauge_Load" => needle(load),
-                "Joint_Gauge_Height" if p.max_altitude_m > 0. => {
-                    needle(f.altitude / p.max_altitude_m)
-                }
-                "Joint_Gauge_Energy" => needle(f.garage.battery[i]/f.research_machine.capacity_kwh(p)),
-                "Joint_Gauge_Work" => needle(if heating { 1. } else { 0. }),
-                _ => continue,
-            };
-            if tr.rotation != rotation {
-                tr.rotation = rotation;
-            }
+    f:Res<Fleet>,time:Res<Time>,mut motion:Local<Motion>,mut remote_motion:Local<RemoteMotion>,
+    pilot:Res<Pilot>,world:Res<WorldView>,play:PlayRead,remote:Option<Res<RemoteFleetArtRead>>,
+    roots:Query<(Entity,&Transform),With<Rig>>,children:Query<&Children>,mut joints:Query<(&Name,&mut Transform),Without<Rig>>,
+){
+    if f.index.is_none(){
+        if let Some((profiles,row))=remote.as_deref().and_then(RemoteFleetArtRead::read){
+            let r=row.rig;let i=r.tier.index();let p=&profiles.tiers[i];
+            remote_motion.sample(row,p,time.delta_secs_f64());
+            let head=if p.can_heat()&&p.aim_m>0.{row.aim.or(row.auxiliary).map(|point|Head::solve(p,&row.pose,point)).unwrap_or_default()}else{Head::default()};
+            apply_joints(row.root,p,&remote_motion.motion,JointRead{tier:i,steer:r.steer,speed_m_s:r.speed_m_s,
+                altitude_m:r.altitude_m,energy_fraction:r.battery_kwh/p.capacity_kwh,active:r.work.active,driven:row.driven,
+                heating:r.work.active&&(row.front.is_some()||row.auxiliary.is_some()),head},&children,&mut joints);
+            return;
         }
+    }
+    *remote_motion=RemoteMotion::default();
+    let Some(play)=play.view()else{return;};
+    let Some(i)=f.index else{*motion=Motion::default();return;};
+    let p=&f.profiles.tiers[i];motion.sample(&f,i,time.delta_secs_f64());
+    // Same local authored rig/head and existing mechanical/garage values.
+    for(root,pose)in &roots{
+        let head=if p.can_heat()&&p.aim_m>0.{
+            let at=f.work.target(p,f.dir,f.heading);
+            let target=pilot.frame.body_to_local(f.work.aim_body.unwrap_or_else(||drive::surface(&world,play.frost,at))).as_vec3();
+            Head::solve(p,pose,target)
+        }else{Head::default()};
+        apply_joints(root,p,&motion,JointRead{tier:i,steer:f.steer,speed_m_s:f.speed,altitude_m:f.altitude,
+            energy_fraction:f.garage.battery[i]/f.research_machine.capacity_kwh(p),active:f.work.active,driven:f.driven,
+            heating:f.work.active&&!f.work.contacts.is_empty(),head},&children,&mut joints);
     }
 }

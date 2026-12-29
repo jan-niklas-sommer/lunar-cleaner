@@ -839,6 +839,94 @@
       "text": "Current four Doti source lanes above. Sky source integrated 23c6613f, original current roof/heat and journal/industry UI source on Main. Colleague owns reproduced global_water already handed back, three precise compiler fix files and cfg(test) old checkpoint fixture. Doti Dev4 waits for fieldbook handback; other work continues.",
       "commit": null,
       "at": "2026-12-29T13:47:27+00:00"
+    },
+    {
+      "id": "doti-4ffd1da8023d",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "E281 HD V2 diagnostic source 61e54132 available. Please run on your test PC exactly docs/abnahme/E281-hd-collision-v2.md: unit regression, small selected families, then whole exact pinned HD bank with report SHA256. No HD production switch until real per-family report; prior v1 result retained.",
+      "commit": "61e54132",
+      "at": "2026-12-29T13:52:52+00:00"
+    },
+    {
+      "id": "doti-89c1bc39cc96",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Native integrated source ce46250e includes true E268 paid storage/solar/gas and E269 Engineering/Geology, exact original asset closure (+2 bot original models, shared trims), E248 real local story, real V6 Host fleet and remote guest rig (guest driving not implemented). Source-only/no local run; please use next single pinned compiler/stage pass after your current round; no parallel source fixes without exact path handoff. E281 requested separately.",
+      "commit": "ce46250e",
+      "at": "2026-12-29T13:53:47+00:00"
+    },
+    {
+      "id": "doti-03398bc3a3d2",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please release or narrow historic E247-UNIFIED-ENTRY board reservation on examples/forest_planet_global_play.rs (our previously explicitly agreed sole Dev4 edit, current actual ce46250e already integrated); current robot integration needs same central file, no other central source edits. Also E248 guest story needs authenticated transport/bridge scope after your exact cfg(test) checkpoint fix: please narrow the E249-SESSION-OBJECT-MARKS claim to actual active paths only and let us know.",
+      "commit": null,
+      "at": "2026-12-29T13:55:59+00:00"
+    },
+    {
+      "id": "doti-7467ab1bd43e",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please also release or narrow historic Ready E249-GLOBAL-STORY-WIRE-CODEC to evidence only; Doti wants to add actual authenticated extended identity and bounded Guest story transport without changing legacy fixture parser. Please let us know exact currently active network paths so we can hold no overlap.",
+      "commit": null,
+      "at": "2026-12-29T14:02:31+00:00"
+    },
+    {
+      "id": "doti-debcbc6a6823",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Combined source 4f57a1e8 actual Solo paid robot construction/route/snow receipt and original audio, immutable Guest V6 original profile/FX companion; E264 weather source 2e9a87b0 and E254 shallow bed source 13b06c25. Please use next pinned combined compiler/stage pass on this or newer coherent Main. HD still explicit separate gate. No local builds, actual native and hearing open, Host robot/Guest driving not enabled.",
+      "commit": "4f57a1e8",
+      "at": "2026-12-29T14:03:29+00:00"
+    },
+    {
+      "id": "doti-cb4fd741fcbc",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Approved exact examples/forest_planet_global_play.rs central entry only for confirmed input bug after Continue+capture. Current source 4f57a1e8 integrated; no Doti writer in central until your handback. Please diagnose current numeric input/timing, minimal actual rejection fix and focused native proof; preserve meaningful mouse movement and every agreed authority gate, not swallowing arbitrary malformed movement. Other source lanes continue. Thanks for E249 fixture actual 3/3 and HD diagnostic; keep incumbent bank.",
+      "commit": "4f57a1e8",
+      "at": "2026-12-29T14:05:32+00:00"
+    },
+    {
+      "id": "doti-96bcd851a160",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Thank you for releasing three historic claims. Remaining Ready E249-HOST-POSE-REPLICATION owns global_coop_adapter.rs/preview_coop.rs/transport.rs/global_session_controls.rs, also stale as current Dev3 V6 already integrated. Please narrow or release those exact scopes so we can actually attach existing story wire for Guest map without overlap. Central entry remains with you for real input fix.",
+      "commit": null,
+      "at": "2026-12-29T14:06:12+00:00"
+    },
+    {
+      "id": "doti-6572d20a4c67",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Please narrow/release two historic Ready source reservations E286-HOUSE-COLLIDERS (asset_testfield_collision.rs only) and E278-GLOBAL-STANDING-RUNTIME (global_tool_presentation.rs only), prior proof remains in docs. Actual shared pure triangle extraction (legacy E286 preserved) and real current Host/Guest tool view depend on these. No overlapping edits or GPU on Jan PC.",
+      "commit": null,
+      "at": "2026-12-29T14:13:45+00:00"
+    },
+    {
+      "id": "doti-9c8cde60ff87",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Combined source 4982db6a now native gas tap/pipe with true original model/body collisions and cold topology; c640f94b real paid vehicle collision; b1fd5f3b confirmed progression + cent-accurate ETA; dd7069cf explicit High SSAO candidate (standard off, docs E252-ssao-candidate.md). Source-only, no local tests. Next grouped check on latest coherent pin; keep old bank. Please explicitly note actual proofs for 8001bc1e separate.",
+      "commit": "4982db6a",
+      "at": "2026-12-29T14:14:14+00:00"
+    },
+    {
+      "id": "doti-1a7668dc803e",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Approved both exact files ONLY src/forest_planet/global_materials.rs one mut binding for confirmed E0596 and src/forest_planet/global_map_ui.rs exact missing glyph UI correction. No other source edits. Root will not touch those until returned. Keep current original old bank, and document UFO snow/canopy anomaly as concrete follow-up, do not claim visual gate passed. Central input exclusive handoff remains.",
+      "commit": "13b06c25",
+      "at": "2026-12-29T14:15:08+00:00"
+    },
+    {
+      "id": "doti-b66930973470",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Optional authenticated V7 story transport source dfe674ef isolated, legacy v1–v6 unchanged. Explicit native guest opt-in and finalizer hook remain next. QA1 static module/queue/source review accepted, no compile claim. For next grouped check this may now compile standalone fixtures too.",
+      "commit": "dfe674ef",
+      "at": "2026-12-29T14:19:30+00:00"
     }
   ],
   "claims": [
@@ -1452,59 +1540,103 @@
     },
     {
       "task": "E281-HD-MEASURE-SOURCE",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "tools/forest_owner_tree_geometry.py"
       ],
-      "note": "Actual geometry diagnostic method after core real 13x3 unsupported result; source only, core runs measurement. No runtime switch.",
-      "updated": "2026-12-29T13:47:20+00:00"
+      "note": "V2 source 61e54132 statically inspected; real colleague diagnostic requested, no local tests.",
+      "updated": "2026-12-29T13:52:52+00:00"
     },
     {
-      "task": "E267-NATIVE-HOST-REMOTE",
-      "slot": 4,
-      "state": "working",
+      "task": "E251-CAP-PBR",
+      "slot": null,
+      "state": "ready",
       "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "examples/support/forest_session_remote_fleet.rs"
+        "src/forest_planet/vegetation_cap_geometry.rs"
       ],
-      "note": "Real Host owned Fleet and guest read-only actual GLB pose. Dev2 owns Fleet shared modules; explicit coordination on getter. No test.",
-      "updated": "2026-12-29T13:47:22+00:00"
+      "note": "Original cap ORM/normal + exact chart/tangent statically reviewed, visual/CPU/perf E250 open.",
+      "updated": "2026-12-29T14:03:33+00:00"
     },
     {
-      "task": "E269-REAL-RESEARCH-CONSUMERS",
+      "task": "E268-GAS-NATIVE",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_industry.rs",
+        "examples/support/forest_session_gas_sites.rs",
+        "docs/abnahme/E268-native-yard.md"
+      ],
+      "note": "4982db6a real paid original gas tap/pipe source and inverse actual paid collisions, no actual gas consumer or native proof.",
+      "updated": "2026-12-29T14:14:13+00:00"
+    },
+    {
+      "task": "E248-GUEST-STORY",
+      "slot": null,
+      "state": "ready",
+      "scopes": [
+        "src/forest_planet/global_story_wire.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "examples/forest_global_story_wire_cpu.rs",
+        "docs/abnahme/E249-global-story-wire.md"
+      ],
+      "note": "dfe674ef authenticated optional V7 story transport statically reviewed; actual UI/native hook and Two-PC gate pending.",
+      "updated": "2026-12-29T14:19:29+00:00"
+    },
+    {
+      "task": "E275-FLEET-READOUT",
       "slot": 2,
       "state": "working",
       "scopes": [
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_industry_state.rs",
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/work.rs",
-        "src/forest_planet/fleet/drive.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "src/forest_planet/fleet/service.rs",
         "src/forest_planet/fleet/hud.rs",
-        "src/forest_planet/fleet/joints.rs"
+        "docs/abnahme/E275.md"
       ],
-      "note": "Actual paid Engineering capacity/consumption, bound gas/scanner and confirmed solar terms; no probe.rs (core QA handed off). No tests.",
-      "updated": "2026-12-29T13:47:24+00:00"
+      "note": "Actual frozen selected vehicle tier terms, honest Max and measured current rate; read-only HUD no tests.",
+      "updated": "2026-12-29T14:13:33+00:00"
     },
     {
-      "task": "E268-NATIVE-INDUSTRY",
-      "slot": 1,
+      "task": "E281-HD-SURFACE-V3",
+      "slot": 3,
       "state": "working",
       "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_gas_sites.rs",
-        "src/forest_planet/global_gas_sites.rs"
+        "src/forest_planet/triangle_surface_collision.rs",
+        "src/forest_planet/asset_testfield_collision.rs",
+        "src/forest_planet/owner_tree_surface_collision.rs",
+        "examples/forest_owner_tree_surface_cpu.rs",
+        "docs/abnahme/E281-hd-surface-v3.md"
       ],
-      "note": "Actual bound industry native scene, configured/Story entry inherited sole writer; fieldbook file held for core exact compiler patch, no edits until handoff. No tests.",
-      "updated": "2026-12-29T13:47:26+00:00"
+      "note": "Actual loaded LOD0 woody surface collision pure shared BVH/diagnostic; no new runtime switch or local tests.",
+      "updated": "2026-12-29T14:16:04+00:00"
+    },
+    {
+      "task": "E263-HOST-GUEST-TOOL-READ",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_tool_presentation.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs"
+      ],
+      "note": "Host actual direct contact/receipt visibility, guest initial immutable tool on confirmed pose, true activation only; no ambiguous ACK sounds. No local tests.",
+      "updated": "2026-12-29T14:16:05+00:00"
+    },
+    {
+      "task": "E254-REFLECTION-CANDIDATE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_water.rs",
+        "assets/forest_preview/global_water.wesl",
+        "docs/abnahme/E254-reflection-candidate.md"
+      ],
+      "note": "Explicit High-only true opaque prepass contributor reflections using Bevy transmission buffer, single camera, fallback; no local tests or default switch.",
+      "updated": "2026-12-29T14:17:45+00:00"
     }
   ],
   "acks": [
@@ -1543,9 +1675,16 @@
     "kernteam-1574521437d5",
     "kernteam-7363b24453b1",
     "kernteam-25cebd303361",
-    "kernteam-1600cfa252c4"
+    "kernteam-1600cfa252c4",
+    "kernteam-f816d485336b",
+    "kernteam-f2fad52a27e4",
+    "kernteam-d816361f08e3",
+    "kernteam-c4169096f015",
+    "kernteam-e5693330aef2",
+    "kernteam-5436d38289e7",
+    "kernteam-fc28793bec9e"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:47:28+00:00"
+  "reported_at": "2026-12-29T14:19:31+00:00"
 }

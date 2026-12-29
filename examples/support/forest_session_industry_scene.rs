@@ -1,4 +1,4 @@
-//! Original supply art and actual current, certified near-home placement.
+//! Original supply art and actual current, certified near-home placement and pipe topology.
 //! No independent economy, ground state, gas discovery, station or robot
 //! authority. The owner alone purchases/loads buildings; residents are views.
 use super::*;
@@ -18,6 +18,11 @@ pub(super) const INDUSTRY_YARD_M:f64=48.;
 pub(super) const INDUSTRY_READY_M:f64=40.;
 const MAX_LINK_M:f64=16.; // first genuine local-art route, not a balance change
 const MAX_MODEL_VERTICES:usize=500_000;
+// Existing original E47 pipe barrel: unit length along +Y and radius 1.
+// A real 0.4m-high, 0.2m-radius gas line sits in authored V-saddles.
+const PIPE_HEIGHT_M:f64=0.40;
+const PIPE_RADIUS_M:f32=0.20;
+const PIPE_SPAN_M:f64=1.1;
 const MAX_BLOCKERS:usize=4096;
 // Fine 16-cell tiles shrink towards cube corners. Bounded actual whole
 // model-footprint read, not a coarse hidden cap that rejects cleared sites.
@@ -32,25 +37,33 @@ impl Bounds{
     fn corners(self)->[Vec3;8]{std::array::from_fn(|i|Vec3::new(if i&1!=0{self.max.x}else{self.min.x},if i&2!=0{self.max.y}else{self.min.y},if i&4!=0{self.max.z}else{self.min.z}))}
     fn center(self)->Vec3{(self.min+self.max)*0.5}
     fn overlap(self,b:Self)->bool{self.min.cmple(b.max).all()&&b.min.cmple(self.max).all()}
+    fn intersection(self,b:Self)->Self{Self{min:self.min.max(b.min),max:self.max.min(b.max)}}
+    fn contains(self,b:Self)->bool{self.min.cmple(b.min).all()&&b.max.cmple(self.max).all()}
+    fn transform(self,t:&Transform)->Self{let mut b=Self::new();let affine=t.compute_affine();for p in self.corners(){b.add(affine.transform_point3(p));}b}
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq,Ord,PartialOrd)]
-enum Model{Storage,Solar}
+enum Model{Storage,Solar,GasTap,Pipeline,Pipe,Sleeve,Saddle}
 impl Model{
-    fn from_kind(k:BuildKind)->Option<Self>{match k{BuildKind::Speicher=>Some(Self::Storage),BuildKind::Solarzelle{..}=>Some(Self::Solar),_=>None}}
-    fn path(self)->&'static str{match self{Self::Storage=>"models/supply/speicher.glb",Self::Solar=>"models/supply/solarzelle.glb"}}
-    fn connector(self)->&'static str{match self{Self::Storage=>"Sealed cable entry skirt",Self::Solar=>"Cable boot at mast"}}
+    const ALL:[Self;7]=[Self::Storage,Self::Solar,Self::GasTap,Self::Pipeline,Self::Pipe,Self::Sleeve,Self::Saddle];
+    fn from_kind(k:BuildKind)->Option<Self>{Some(match k{BuildKind::Speicher=>Self::Storage,BuildKind::Solarzelle{..}=>Self::Solar,BuildKind::Gasanschluss{..}=>Self::GasTap,BuildKind::Pipeline{..}=>Self::Pipeline})}
+    fn path(self)->&'static str{match self{Self::Storage=>"models/supply/speicher.glb",Self::Solar=>"models/supply/solarzelle.glb",Self::GasTap=>"models/supply/gasanschluss.glb",Self::Pipeline=>"models/supply/pipeline.glb",Self::Pipe=>"models/supply/pipe.glb",Self::Sleeve=>"models/supply/coupling.glb",Self::Saddle=>"models/supply/pipe_support.glb"}}
+    fn connector(self)->&'static str{match self{Self::Storage=>"Sealed cable entry skirt",Self::Solar=>"Cable boot at mast",Self::GasTap=>"Lower rotary manifold",Self::Pipeline=>"Rotary lower junction",Self::Pipe=>"Pipe barrel",Self::Sleeve=>"Connection sleeve",Self::Saddle=>"Embedded foot"}}
+    fn rotary(self)->bool{matches!(self,Self::GasTap|Self::Pipeline)}
 }
 #[derive(Clone,Copy,Debug)]
-struct Shape{bounds:Bounds,connector_center:Vec3,connector_edge:[Vec3;16],under_pedestal:bool}
+struct Shape{bounds:Bounds,connector_center:Vec3,connector_edge:[Vec3;16],connector_bounds:Bounds,under_pedestal:bool}
 struct ModelEntry{scene:Handle<WorldAsset>,shape:Option<Shape>}
 #[derive(Resource)]
 pub(super) struct IndustryModels{models:BTreeMap<Model,ModelEntry>}
 impl IndustryModels{
     pub(super) fn load(server:&AssetServer)->Self{
-        Self{models:[Model::Storage,Model::Solar].into_iter().map(|m|(m,ModelEntry{scene:server.load(GltfAssetLabel::Scene(0).from_asset(m.path())),shape:None})).collect()}
+        Self{models:Model::ALL.into_iter().map(|m|(m,ModelEntry{scene:server.load(GltfAssetLabel::Scene(0).from_asset(m.path())),shape:None})).collect()}
     }
     fn entry<'a>(&'a self,world:&World,kind:BuildKind)->Option<&'a ModelEntry>{
-        let e=self.models.get(&Model::from_kind(kind)?)?;
+        self.part(world,Model::from_kind(kind)?)
+    }
+    fn part<'a>(&'a self,world:&World,model:Model)->Option<&'a ModelEntry>{
+        let e=self.models.get(&model)?;
         (e.shape.is_some()&&world.resource::<AssetServer>().is_loaded_with_dependencies(e.scene.id())
             &&world.resource::<Assets<WorldAsset>>().get(&e.scene).is_some()).then_some(e)
     }
@@ -67,8 +80,7 @@ impl IndustryModels{
             }
         });
     }
-    pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|b|
-        b.entry(world,BuildKind::Speicher).is_some()&&b.entry(world,BuildKind::Solarzelle{speicher:BuildingId(0)}).is_some())}
+    pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|b|Model::ALL.into_iter().all(|m|b.part(world,m).is_some()))}
 }
 fn local_pose(world:&World,mut e:Entity,connector:&str)->Option<(Affine3A,bool)>{
     let mut mat=Affine3A::IDENTITY;let mut target=false;
@@ -103,7 +115,22 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,model:Model)->Option<Shap
     }
     // Exact original Ground anchor is authored at local zero. Small buried
     // sled/flange is intentional; reject foreign/scaled/floating imports.
-    if !bounds.valid()||!connector_bounds.valid()||bounds.min.y < -0.15||bounds.min.y>0.10||bounds.max.length()>=12.||bounds.min.length()>=12.{return None;}
+    if !bounds.valid()||!connector_bounds.valid()||bounds.max.length()>=12.||bounds.min.length()>=12.{return None;}
+    if matches!(model,Model::Pipe|Model::Sleeve){
+        let radius=if model==Model::Pipe{1.0}else{1.18};let extent=Vec3::new(radius,0.5,radius);
+        if (bounds.min+extent).abs().max_element()>0.015||(bounds.max-extent).abs().max_element()>0.015{return None;}
+    }else if bounds.min.y < -0.15||bounds.min.y>0.10{return None;}
+    if model==Model::Saddle && (bounds.max.y<0.28||bounds.max.y>0.55||bounds.min.x> -0.25||bounds.max.x<0.25){return None;}
+    if model.rotary(){
+        // This is the original high service Nozzle, not a fictional ground
+        // socket. The real round lower housing accepts radial pipe branches.
+        let mut nozzles=names.iter(w).filter(|(_,n)|n.as_str()=="Nozzle").map(|(e,_)|e);let nozzle=nozzles.next()?;
+        if nozzles.next().is_some(){return None;}
+        let nozzle=local_pose(w,nozzle,connector)?.0.transform_point3(Vec3::ZERO);
+        if !nozzle.is_finite()||nozzle.x.abs()>0.01||nozzle.z>= -0.27||nozzle.y<0.35||nozzle.y>1.5
+            ||connector_bounds.min.y>PIPE_HEIGHT_M as f32||connector_bounds.max.y<PIPE_HEIGHT_M as f32
+            ||connector_bounds.min.x> -0.34||connector_bounds.max.x<0.34||connector_bounds.min.z> -0.34||connector_bounds.max.z<0.34{return None;}
+    }
     // The existing skirt is an authored cable entry surface, not a made-up
     // socket at its center. For each approach direction retain an actual
     // connector mesh vertex on its perimeter (middle-height tie preference).
@@ -116,9 +143,34 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,model:Model)->Option<Shap
     for (i,p) in edge.iter_mut().enumerate(){let a=i as f32*std::f32::consts::TAU/16.;let dir=Vec3::new(a.cos(),0.,a.sin());
         *p=*points.iter().max_by(|a,b|dir.dot(**a).total_cmp(&dir.dot(**b)).then_with(||if under_pedestal{b.y.total_cmp(&a.y)}else{(b.y-center.y).abs().total_cmp(&(a.y-center.y).abs())}))?;
     }
-    Some(Shape{bounds,connector_center:center,connector_edge:edge,under_pedestal})
+    Some(Shape{bounds,connector_center:center,connector_edge:edge,connector_bounds,under_pedestal})
 }
 fn model_frame(ground:DVec3)->Option<LocalFrame>{LocalFrame::from_radial(ground,ground.try_normalize()?).ok()}
+/// Cold robot placement/route must also obey the actual paid original
+/// building topology, including hidden/uninstantiated rows. No live ECS.
+pub(super) fn saved_clear_of_buildings(world:&World,buildings:&BTreeMap<BuildingId,Building>,point:DVec3,clearance:f64)->bool{
+    point.is_finite()&&clearance.is_finite()&&clearance>=0.&&buildings.values().all(|b|{
+        let Some(m)=shape(world,b.kind) else{return false;};let Some(f)=model_frame(b.ground) else{return false;};
+        let p=f.body_to_local(point).as_vec3();let bound=conservative(m.bounds);
+        if projected_overlap(bound,p,clearance){return false;}
+        if let BuildKind::Pipeline{from}=b.kind{
+            // Detached restore has no scene entities. Only nearby actual paid
+            // route geometry is needed for this robot's immutable footprint.
+            if p.length()<=MAX_LINK_M as f32+clearance as f32+2.{
+                let Some(upstream)=buildings.get(&from) else{return false;};
+                let Some(path)=pipe_geometry(world,f,b.ground,upstream.ground) else{return false;};
+                if path.iter().any(|piece|projected_overlap(conservative(piece.bounds),p,clearance)){return false;}
+            }
+        }true
+    })
+}
+fn projected_overlap(bounds:Bounds,p:Vec3,radius:f64)->bool{
+    let dx=(bounds.min.x-p.x).max(p.x-bounds.max.x).max(0.);let dz=(bounds.min.z-p.z).max(p.z-bounds.max.z).max(0.);
+    dx*dx+dz*dz<=(radius as f32)*(radius as f32)
+}
+fn body_overlap(bounds:Bounds,p:Vec3,radius:f64,vertical_half:f64)->bool{
+    projected_overlap(bounds,p,radius)&&p.y>=bounds.min.y-vertical_half as f32&&p.y<=bounds.max.y+vertical_half as f32
+}
 fn connector_approach(shape:Shape,frame:LocalFrame,towards:DVec3)->Option<DVec3>{
     let d=frame.body_to_local(towards).as_vec3()-shape.connector_center;
     let dir=Vec3::new(d.x,0.,d.z).try_normalize()?;
@@ -148,11 +200,12 @@ fn vegetation_clear(world:&World,body_points:&[DVec3],radius:f64)->bool{
         if body_points.iter().any(|p|arc(p.normalize(),a.direction)<radius+margin*a.scale_hint){return false;}
     }}true
 }
-fn ground_frame(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,live:bool)->Option<LocalFrame>{
+fn ground_frame(world:&World,home:DVec3,ground:DVec3,bounds:Bounds,kind:BuildKind,live:bool)->Option<LocalFrame>{
     let view=world.get_resource::<WorldView>()?;let dir=ground.try_normalize()?;let radius=footprint_radius(bounds)+0.12;
+    let gas=match kind{BuildKind::Gasanschluss{field}=>{if native_gas::NativeGasSites::field_at(world,ground)!=Some(field){return None;}Some(field)},_=>None};
     if arc(home,dir)>INDUSTRY_YARD_M || !view.layout.matches_terrain(&view.terrain)
         ||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
-        ||!native_gas::NativeGasSites::clear_of_reserved(world,ground,radius)||!vegetation_clear(world,&[ground],radius){return None;}
+        ||!native_gas::NativeGasSites::clear_of_reserved_except(world,ground,radius,gas)||!vegetation_clear(world,&[ground],radius){return None;}
     if live{
         let pilot=world.get_resource::<Pilot>()?;let center=view.center?;
         if arc(center,dir)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,center,pilot.frame,INDUSTRY_READY_M){return None;}
@@ -195,19 +248,28 @@ fn owner_entity(world:&World,mut e:Entity)->Option<BuildingId>{for _ in 0..32{
     if let Some(id)=world.get::<IndustryResident>(e){return Some(id.0);}
     e=world.get::<ChildOf>(e)?.parent();
 }None}
-fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<BuildingId>,also_skip:Option<BuildingId>)->bool{
+fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<BuildingId>,also_skip:Option<BuildingId>,gas:Option<GasFieldId>,frost:Option<&FrostSurface>)->bool{
     let Some(pilot)=world.get_resource::<Pilot>() else{return false;};
     let Some(mut q)=world.try_query::<(Entity,&GlobalTransform,&Mesh3d,&SceneContactTag,Option<&InheritedVisibility>,Option<&Aabb>)>() else{return false;};
     // A real paid canonical row can still have a hidden/pending import. Its
     // immutable model bounds already occupy the yard, so visibility can never
     // grant a second overlapping purchase or cable.
-    if world.get_resource::<IndustryPresentation>().is_some_and(|p|p.rows.values().any(|r|{
-        Some(r.b.id)!=skip&&Some(r.b.id)!=also_skip&&bounds.overlap(mapped_bounds(r.frame,conservative(r.shape.bounds),frame))
-    })){return false;}
+    if world.get_resource::<IndustryPresentation>().is_some_and(|p|p.obstructs(frame,bounds,skip,also_skip)){return false;}
+    let body=frame.local_to_body(bounds.center().as_dvec3());let half=(bounds.max-bounds.min)*0.5;
+    let radius=f64::from(Vec2::new(half.x,half.z).length());let height=f64::from(half.y);
+    if world.get_resource::<native_robots::RobotPresentation>().is_some_and(|p|p.blocks_body(body,radius,height)){return false;}
+    let Some(fleet)=world.get_resource::<fleet::Fleet>() else{return false;};
+    let Some(view)=world.get_resource::<WorldView>() else{return false;};let Some(frost)=frost else{return false;};
+    if fleet.blocks_paid_body(view,frost,body,radius,height){return false;}
     let mut n=0usize;
     for (entity,tr,_,tag,visible,aabb) in q.iter(world){
         if !matches!(tag,SceneContactTag::SolidBlocker)||visible.is_some_and(|v|!v.get()){continue;}
-        let id=owner_entity(world,entity);if id.is_some()&&(id==skip||id==also_skip){continue;}
+        if gas.is_some()&&native_gas::root_id(world,entity)==gas{continue;}
+        // All actual paid roots and route pieces have their conservative
+        // immutable envelopes above, even before instance/visibility sync.
+        if let Some(id)=owner_entity(world,entity){
+            if world.get_resource::<IndustryPresentation>().is_some_and(|p|p.rows.contains_key(&id)){continue;}else{return false;}
+        }
         let origin=frame.body_to_local(pilot.frame.local_to_body(tr.translation().as_dvec3()));
         if origin.length()>80.{continue;}
         n+=1;if n>MAX_BLOCKERS{return false;}
@@ -219,10 +281,11 @@ fn actual_clear(world:&World,frame:LocalFrame,bounds:Bounds,skip:Option<Building
 }
 fn shape(world:&World,kind:BuildKind)->Option<Shape>{world.get_resource::<IndustryModels>()?.entry(world,kind)?.shape}
 fn site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->Option<LocalFrame>{
-    let m=shape(world,kind)?;let frame=ground_frame(world,home,ground,m.bounds,live)?;
+    let m=shape(world,kind)?;let frame=ground_frame(world,home,ground,m.bounds,kind,live)?;
     if frost.is_some_and(|f|!all_frost_clear(f,frame,m.bounds)){return None;}
     let b=conservative(m.bounds);
-    (!live||actual_clear(world,frame,b,skip,None)).then_some(frame)
+    let gas=match kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None};
+    (!live||actual_clear(world,frame,b,skip,None,gas,frost)).then_some(frame)
 }
 fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->Option<Vec<DVec3>>{
     let BuildKind::Solarzelle{speicher}=kind else{return None;};
@@ -237,22 +300,160 @@ fn cable_path(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,ski
         if s.water!=terrain::WaterKind::Dry||live&&view.support.blocked(s.ground_position())||view.layout.road_near(dir,0.15).is_some()||view.layout.village_near(dir,0.15).is_some()||!native_gas::NativeGasSites::clear_of_reserved(world,point,0.22){return None;}
         let frame=model_frame(point)?;let bounds=Bounds{min:Vec3::splat(-0.15),max:Vec3::splat(0.15)};
         if frost.is_some_and(|f|!all_frost_clear(f,frame,bounds)){return None;}
-        if live&&!actual_clear(world,frame,bounds,skip,Some(speicher)){return None;}
+        if live&&!actual_clear(world,frame,bounds,skip,Some(speicher),None,frost){return None;}
         path.push(point);
-    }path.push(b);vegetation_clear(world,&path,0.22).then_some(path)
+    }path.push(b);
+    if live{
+        let frame=model_frame(ground)?;
+        let presentation=world.get_resource::<IndustryPresentation>()?;
+        // Include both actual endpoints and the exact whole segment boxes
+        // used by cold validation, not just the intermediate sample points.
+        for bounds in cable_boxes(frame,&path){
+            if presentation.obstructs(frame,bounds,skip,Some(speicher)){return None;}
+            let center=frame.local_to_body(bounds.center().as_dvec3());let local=model_frame(center)?;
+            let b=mapped_bounds(frame,bounds,local);
+            if !actual_clear(world,local,b,skip,Some(speicher),None,frost){return None;}
+        }
+    }
+    vegetation_clear(world,&path,0.22).then_some(path)
 }
+fn link_id(kind:BuildKind)->Option<BuildingId>{match kind{BuildKind::Solarzelle{speicher}=>Some(speicher),BuildKind::Pipeline{from}=>Some(from),_=>None}}
+fn upstream_gas_kind(world:&World,ground:DVec3)->BuildKind{
+    native_gas::NativeGasSites::field_at(world,ground).map_or(BuildKind::Pipeline{from:BuildingId(0)},|field|BuildKind::Gasanschluss{field})
+}
+fn manifold_port(shape:Shape,frame:LocalFrame,towards:DVec3)->Option<DVec3>{
+    let d=frame.body_to_local(towards).as_vec3()-shape.connector_center;let dir=Vec3::new(d.x,0.,d.z).try_normalize()?;
+    let b=shape.connector_bounds;let radius=(b.max.x-b.min.x).min(b.max.z-b.min.z)*0.5;
+    if !(0.34..=0.55).contains(&radius){return None;}
+    // **Inside** the actual radial lower manifold, not a hollow dangling
+    // cap at a guessed high socket. Opposite branches can use the existing
+    // rotary body; the high authored Nozzle stays visible and unobstructed.
+    let entry=Vec3::new(shape.connector_center.x,0.42,shape.connector_center.z)+dir*(radius-0.21);
+    Some(frame.local_to_body(entry.as_dvec3()))
+}
+#[derive(Clone,Debug)]
+struct PipePiece{model:Model,local:Transform,bounds:Bounds}
+fn pipe_piece(world:&World,model:Model,local:Transform)->Option<PipePiece>{
+    let source=world.get_resource::<IndustryModels>()?.part(world,model)?.shape?;
+    let bounds=source.bounds.transform(&local);bounds.valid().then_some(PipePiece{model,local,bounds})
+}
+/// Exact same deterministic body-space parts for placement, capture/restore
+/// and rendering. Unit original barrels and sleeves are aligned along +Y,
+/// with gaps inside sleeves; V-saddles stand on sampled immutable ground.
+fn pipe_geometry(world:&World,frame:LocalFrame,ground:DVec3,link:DVec3)->Option<Vec<PipePiece>>{
+    let view=world.get_resource::<WorldView>()?;
+    let distance=arc(ground.try_normalize()?,link.try_normalize()?);
+    if !(1.0..=MAX_LINK_M).contains(&distance){return None;}
+    let a=manifold_port(shape(world,upstream_gas_kind(world,link))?,model_frame(link)?,ground)?;
+    let z=manifold_port(shape(world,BuildKind::Pipeline{from:BuildingId(0)})?,frame,link)?;
+    let n=(distance/PIPE_SPAN_M).ceil().clamp(2.,16.) as usize;
+    let mut points=vec![a];
+    for i in 1..n{
+        let d=a.lerp(z,i as f64/n as f64).try_normalize()?;let s=view.terrain.sample(d)?;
+        if s.water!=terrain::WaterKind::Dry||s.slope_radians().to_degrees()>12.{return None;}
+        let p=s.ground_position();points.push(p+d*PIPE_HEIGHT_M);
+    }
+    points.push(z);
+    let p:Vec<Vec3>=points.iter().map(|p|frame.body_to_local(*p).as_vec3()).collect();
+    let mut pieces=Vec::with_capacity(n*3);
+    for i in 0..n{
+        let (a,b)=(p[i],p[i+1]);let v=b-a;let length=v.length();let axis=v.try_normalize()?;
+        if !length.is_finite()||length<0.24||length>1.8{return None;}
+        // No coincident ends. There is exactly one sleeve over each internal
+        // gap and no secondary endpoint collar on the actual manifold.
+        let left=if i==0{0.}else{0.045};let right=if i+1==n{0.}else{0.045};
+        let start=a+axis*left;let end=b-axis*right;
+        let t=Transform::from_translation((start+end)*0.5).with_rotation(Quat::from_rotation_arc(Vec3::Y,axis))
+            .with_scale(Vec3::new(PIPE_RADIUS_M,length-left-right,PIPE_RADIUS_M));
+        pieces.push(pipe_piece(world,Model::Pipe,t)?);
+        // Ensure the original full-diameter pipe is not visibly buried or
+        // unsupported over sudden terrain changes between its saddles.
+        for step in 1..8{
+            let q=points[i].lerp(points[i+1],step as f64/8.);let d=q.try_normalize()?;
+            let s=view.terrain.sample(d)?;let height=q.length()-s.ground_position().length();
+            if s.water!=terrain::WaterKind::Dry||!(0.25..=0.58).contains(&height){return None;}
+        }
+    }
+    for i in 1..n{
+        let before=(p[i]-p[i-1]).try_normalize()?;let after=(p[i+1]-p[i]).try_normalize()?;
+        if before.dot(after)<0.954{return None;} // bounded actual sleeve bend (<18 degrees)
+        let axis=(p[i+1]-p[i-1]).try_normalize()?;
+        let sleeve=Transform::from_translation(p[i]).with_rotation(Quat::from_rotation_arc(Vec3::Y,axis)).with_scale(Vec3::new(PIPE_RADIUS_M,0.18,PIPE_RADIUS_M));
+        pieces.push(pipe_piece(world,Model::Sleeve,sleeve)?);
+    }
+    // Real V-saddles stand under barrel midspans, not the larger coupling
+    // sleeve at a joint. Short endpoint sections are held by their original
+    // grounded manifolds; never drive a new saddle through their footing.
+    let upstream=shape(world,upstream_gas_kind(world,link))?;let end=shape(world,BuildKind::Pipeline{from:BuildingId(0)})?;
+    for i in 0..n{
+        let center=points[i].lerp(points[i+1],0.5);let q=center.try_normalize()?;let sample=view.terrain.sample(q)?;let foot=sample.ground_position();
+        if arc(q,link.normalize())<footprint_radius(upstream.bounds)+0.40||arc(q,ground.normalize())<footprint_radius(end.bounds)+0.40{continue;}
+        if sample.water!=terrain::WaterKind::Dry||(center.length()-foot.length()-PIPE_HEIGHT_M).abs()>0.035{return None;}
+        let up=frame.vector_to_local(q).as_vec3().try_normalize()?;
+        let axis=(p[i+1]-p[i]).try_normalize()?;let forward=(axis-up*axis.dot(up)).try_normalize()?;
+        let rot=Quat::from_mat3(&Mat3::from_cols(forward.cross(up),up,-forward));
+        let saddle=Transform::from_translation(frame.body_to_local(foot).as_vec3()).with_rotation(rot);
+        pieces.push(pipe_piece(world,Model::Saddle,saddle)?);
+    }
+    Some(pieces)
+}
+fn pipe_plan(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:DVec3,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->Option<Vec<PipePiece>>{
+    let BuildKind::Pipeline{from}=kind else{return None;};
+    if arc(home,link.try_normalize()?)>INDUSTRY_YARD_M{return None;}
+    let frame=model_frame(ground)?;let pieces=pipe_geometry(world,frame,ground,link)?;
+    let view=world.get_resource::<WorldView>()?;
+    let gas=match upstream_gas_kind(world,link){BuildKind::Gasanschluss{field}=>Some(field),_=>None};
+    let mut checks=Vec::with_capacity(pieces.len());
+    for part in &pieces{
+        let center=frame.local_to_body(part.bounds.center().as_dvec3());let dir=center.try_normalize()?;let earth=view.terrain.sample(dir)?.ground_position();let local=model_frame(earth)?;
+        let bounds=conservative(mapped_bounds(frame,part.bounds,local));let radius=footprint_radius(bounds)+0.05;
+        if arc(home,dir)>INDUSTRY_YARD_M||view.layout.road_near(dir,radius).is_some()||view.layout.village_near(dir,radius).is_some()
+            ||!native_gas::NativeGasSites::clear_of_reserved_except(world,earth,radius,gas){return None;}
+        if live{
+            let p=world.get_resource::<Pilot>()?;let observer=view.center?;
+            if arc(observer,dir)+radius+1.>INDUSTRY_READY_M||!world.get_resource::<GlobalDecorBridge>()?.local_ready_current(world,observer,p.frame,INDUSTRY_READY_M)
+                ||!actual_clear(world,local,bounds,skip,Some(from),gas,frost){return None;}
+        }
+        if frost.is_some_and(|f|!all_frost_clear(f,local,bounds)){return None;}
+        // The entire authored load foot, not just its pivot, must sit on
+        // dry low-relief terrain. The surrounding pipe also has real clearance.
+        for x in [bounds.min.x,0.,bounds.max.x]{for z in [bounds.min.z,0.,bounds.max.z]{
+            let d=local.local_to_body(DVec3::new(x as f64,0.,z as f64)).try_normalize()?;let s=view.terrain.sample(d)?;
+            let p=s.ground_position();if s.water!=terrain::WaterKind::Dry||s.slope_radians().to_degrees()>12.
+                ||part.model==Model::Saddle&&local.body_to_local(p).y.abs()>0.065
+                ||live&&(view.support.blocked(p)||view.support.support_radius(&view.terrain,d).is_none_or(|r|(r-p.length()).abs()>0.025)){return None;}
+        }}
+        checks.push(earth);
+    }
+    // Include each physical span; no arbitrary long unsupported gap through
+    // a tree. Original local immutable cell queries are de-duplicated.
+    if live{
+        let presentation=world.get_resource::<IndustryPresentation>()?;
+        if pieces.iter().any(|piece|presentation.obstructs(frame,conservative(piece.bounds),skip,Some(from))){return None;}
+    }
+    vegetation_clear(world,&checks,0.8).then_some(pieces)
+}
+fn cable_boxes(frame:LocalFrame,path:&[DVec3])->Vec<Bounds>{path.windows(2).map(|p|{
+    let a=frame.body_to_local(p[0]).as_vec3();let b=frame.body_to_local(p[1]).as_vec3();
+    Bounds{min:a.min(b)-Vec3::splat(0.055),max:a.max(b)+Vec3::splat(0.055)}
+}).collect()}
 fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DVec3>,skip:Option<BuildingId>,frost:Option<&FrostSurface>,live:bool)->bool{
     site(world,home,ground,kind,skip,frost,live).is_some()&&match kind{
         BuildKind::Speicher=>link.is_none(),
+        BuildKind::Gasanschluss{field}=>link.is_none()&&native_gas::NativeGasSites::field_at(world,ground)==Some(field)
+            &&frost.is_none_or(|f|world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(world,field,ground,f))),
+        BuildKind::Pipeline{..}=>link.and_then(|l|pipe_plan(world,home,ground,kind,l,skip,frost,live)).is_some(),
         BuildKind::Solarzelle{..}=>link.and_then(|l|cable_path(world,home,ground,kind,l,skip,frost,live)).is_some(),
-        _=>false,
     }
 }
 /// Real candidate bound to the exact authority source at the instant of an
 /// explicit quote/confirm; caller must construct a fresh witness for each.
 #[derive(Clone,Copy)]
 pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Option<DVec3>}
-pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>}
+struct RobotGroundSink<'a>{dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
+    stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>}
+pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
+    allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>}
 impl<'a> IndustryScene<'a>{
     pub(super) fn current(world:&'a World,play:&NativeSessionPlay,home:DVec3,request:Option<BuildCandidate>)->Option<Self>{
         let bridge=&play.bridge;
@@ -268,22 +469,39 @@ impl<'a> IndustryScene<'a>{
         // local build witness; a scene boundary only disables placement.
         let actor=(current&&movement.grounded()&&!world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())).then_some(movement.foot_body());
         let frost=bridge.surface()?;
-        let candidate=request.filter(|c|actor.is_some()&&valid_site(world,home,c.ground,c.kind,c.link,None,Some(frost),true));
-        Some(Self{world,home,identity,source,actor,candidate,gas:None})
+        let candidate=request.filter(|c|actor.is_some_and(|foot|{
+            let Some(frame)=model_frame(c.ground) else{return false;};let Some(model)=shape(world,c.kind) else{return false;};
+            let p=frame.body_to_local(foot).as_vec3();
+            !projected_overlap(conservative(model.bounds),p,0.30)&&valid_site(world,home,c.ground,c.kind,c.link,None,Some(frost),true)
+                &&match (c.kind,c.link){
+                    (BuildKind::Pipeline{..},Some(link))=>pipe_geometry(world,frame,c.ground,link).is_some_and(|pieces|
+                        pieces.iter().all(|piece|!projected_overlap(conservative(piece.bounds),p,0.30))),
+                    _=>true,
+                }
+        }));
+        Some(Self{world,home,identity,source,actor,candidate,gas:None,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None})
     }
     pub(super) fn with_gas(mut self,bridge:&GlobalSessionBridge,proof:native_gas::GasSiteProof)->Result<Self,String>{
         if bridge.extended_world_identity()!=Some(self.identity)||bridge.source_sequence()!=Some(self.source)||!proof.matches(bridge,proof.id,proof.ground){return Err("foreign current gas-site proof".into());}
         self.gas=Some(proof);Ok(self)
+    }
+    pub(super) fn with_robots(mut self,robots:Option<native_robots::RobotScene<'a>>)->Self{
+        if self.allow_robots{self.robots=robots;}self
+    }
+    pub(super) fn with_robot_sink(mut self,dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
+        stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>)->Self{
+        self.robot_sink=Some(RobotGroundSink{dirty,pending,stream,history_ready,wet});self
     }
 }
 /// Cold and capture use the exact seeded outdoor yard, original shape and
 /// candidate canonical frost independent of the current streamed observer.
 /// Thus saving away from home is not artificially blocked by an unloaded
 /// old scene; live new purchases still need actual resident mesh clearance.
-pub(super) struct IndustryRestore<'a>{pub world:&'a World,pub home:DVec3}
+pub(super) struct IndustryRestore<'a>{pub world:&'a World,pub home:DVec3,pub allow_robots:bool}
 impl ExtendedSceneWitness for IndustryRestore<'_>{
     fn confirmed_field(&self,_:GasFieldId,_:DVec3)->bool{false}
     fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),None,false)}
+    fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_catalogue(self.world,forest))}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{
         self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(self.world,id,ground,frost))
     }
@@ -302,50 +520,91 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
         for (i,(_,frame,bounds)) in rows.iter().enumerate(){for (_,other,box_) in rows.iter().skip(i+1){
             if bounds.overlap(mapped_bounds(*other,*box_,*frame)){return false;}
         }}
-        for (b,_,_) in &rows{if let BuildKind::Solarzelle{speicher}=b.kind{
-            let Some((storage,_,_))=rows.iter().find(|(s,_,_)|s.id==speicher&&s.kind==BuildKind::Speicher) else{return false;};
-            let Some(path)=cable_path(self.world,self.home,b.ground,b.kind,storage.ground,Some(b.id),Some(frost),false) else{return false;};
-            for (other,frame,bounds) in &rows {if other.id==b.id||other.id==speicher{continue;}
-                for pair in path.windows(2){let a=frame.body_to_local(pair[0]).as_vec3();let z=frame.body_to_local(pair[1]).as_vec3();
-                    let segment=Bounds{min:a.min(z)-Vec3::splat(0.055),max:a.max(z)+Vec3::splat(0.055)};
-                    if bounds.overlap(segment){return false;}
-                }
+        let mut routes=Vec::new();
+        for (b,frame,_) in &rows{
+            let Some(link)=link_id(b.kind) else{continue;};
+            let Some((other,_,_))=rows.iter().find(|(s,_,_)|s.id==link) else{return false;};
+            let boxes=match b.kind{
+                BuildKind::Solarzelle{..} if other.kind==BuildKind::Speicher=>{
+                    let Some(path)=cable_path(self.world,self.home,b.ground,b.kind,other.ground,Some(b.id),Some(frost),false) else{return false;};cable_boxes(*frame,&path)
+                },
+                BuildKind::Pipeline{..} if matches!(other.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})=>{
+                    let Some(path)=pipe_plan(self.world,self.home,b.ground,b.kind,other.ground,Some(b.id),Some(frost),false) else{return false;};path.into_iter().map(|p|conservative(p.bounds)).collect()
+                },_=>return false,
+            };
+            if boxes.is_empty(){return false;}
+            for (other,other_frame,bounds) in &rows{if other.id==b.id||other.id==link{continue;}
+                if boxes.iter().any(|segment|segment.overlap(mapped_bounds(*other_frame,*bounds,*frame))){return false;}
             }
+            routes.push((b.id,link,*frame,boxes));
+        }
+        // A shared physical manifold/connector is the ONLY permitted
+        // route-to-route intersection. Outside its paid original envelope,
+        // neither an existing pipe nor an existing cable may be crossed.
+        for (i,(owner,link,frame,boxes)) in routes.iter().enumerate(){for (o,l,f,other_boxes) in routes.iter().skip(i+1){
+            if frame.origin_body().distance(f.origin_body())>2.*MAX_LINK_M+3.{continue;}
+            let shared=[*owner,*link].into_iter().filter(|id|id==o||id==l).filter_map(|id|
+                rows.iter().find(|(b,_,_)|b.id==id).map(|(_,f,b)|mapped_bounds(*f,*b,*frame))).collect::<Vec<_>>();
+            for a in boxes{for z in other_boxes{let z=mapped_bounds(*f,*z,*frame);
+                if a.overlap(z)&&!shared.iter().any(|joint|joint.contains(a.intersection(z))){return false;}
+            }}
         }}true
     }
-    fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
+    fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{
+        self.allow_robots&&native_robots::saved_robot(self.world,self.home,id,kind,ground)
+    }
+    fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{self.allow_robots&&native_robots::RobotModels::ready(self.world)&&self.world.get_resource::<WorldView>().is_some_and(|v|global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
+        robots.is_empty()||self.allow_robots&&native_robots::saved_topology(self.world,self.home,robots,buildings,frost)
+    }
 }
 impl ExtendedSceneWitness for IndustryScene<'_>{
     fn confirmed_field(&self,id:GasFieldId,ground:DVec3)->bool{self.gas.is_some_and(|proof|proof.id==id&&proof.ground==ground)}
-    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_building(b,link)}
-    fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_field(id,ground,frost)}
-    fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_building(b,link,frost)}
-    fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_topology(buildings,frost)}
-    fn confirmed_robot(&self,_:RobotId,_:RobotKind,_:DVec3)->bool{false}
+    fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_building(b,link)}
+    fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_scanner_catalogue(forest)}
+    fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_field(id,ground,frost)}
+    fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_topology(buildings,frost)}
+    fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot(id,kind,ground)}
+    fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot_consumer(forest)}
+    fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_robot_topology(robots,buildings,frost)}
 }
 impl NativeIndustryScene for IndustryScene<'_>{
     fn local_actor_ground(&self,b:&GlobalSessionBridge)->Option<DVec3>{
         (b.extended_world_identity()==Some(self.identity)&&b.source_sequence()==Some(self.source)&&b.fault().is_none()).then_some(self.actor).flatten()
     }
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.candidate.is_some_and(|c|c.kind==kind&&c.ground==ground&&c.link==link)}
-    fn verified_robot_ground(&self,_:Option<RobotId>,_:RobotKind,_:DVec3)->bool{false}
-    fn local_robot_purchase(&self,_:&GlobalSessionBridge,_:RobotKind,_:DVec3)->bool{false}
-    fn local_robot_control(&self,_:&GlobalSessionBridge,_:RobotId)->bool{false}
-    fn verified_job_route(&self,_:&GlobalSessionBridge,_:RobotId,_:&[FrostCell])->bool{false}
+    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
+        match id{None=>self.robots.as_ref().is_some_and(|r|r.spawn_available(kind,ground)),Some(id)=>self.confirmed_robot(id,kind,ground)}
+    }
+    fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.actor.is_some()&&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))}
+    fn local_robot_control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{self.robots.as_ref().is_some_and(|r|r.control(b,id))}
+    fn verified_job_route(&self,b:&GlobalSessionBridge,id:RobotId,cells:&[FrostCell])->bool{b.surface().is_some_and(|f|self.robots.as_ref().is_some_and(|r|r.verify_route(b,id,f,cells)))}
     fn service_requests(&self,b:&GlobalSessionBridge,tick:u64,_:f64)->Result<Vec<ServiceRequest>,String>{
         if b.extended_world_identity()!=Some(self.identity)||b.extended_active_frame().is_none_or(|f|f.frame!=tick){return Err("foreign supply frame".into());}
         Ok(Vec::new()) // no registered actual consumer; storage still fills canonically
     }
     fn apply_service(&mut self,_:u64,_:ConsumerId,_:ServiceNeed)->Result<(),String>{Err("no actual registered supply consumer".into())}
-    fn work_permits(&self,_:&GlobalSessionBridge,_:u64,_:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
-        if !robots.is_empty(){return Err("robot scene/operating policy not registered".into());}Ok(Vec::new())
+    fn work_permits(&self,b:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{
+        // Missing actual loaded scene/seat collision witness pauses work, not
+        // confirmed time or ownership. Never fabricate a permit in its place.
+        match &self.robots{Some(r) if self.robot_sink.is_some()=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
     }
-    fn traverse_robot(&self,_:RobotId,_:RobotKind,_:DVec3,_:DVec3,_:f64)->Option<DVec3>{None}
-    fn observe_ground(&mut self,_:&global_session_bridge::ExternalGroundRead<'_>)->Result<(),String>{Err("no admitted actual robot ground transaction".into())}
+    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64)->Option<DVec3>{self.robots.as_ref()?.traverse(id,kind,from,towards,seconds)}
+    fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.robots.as_ref()?.contact(id,kind,from,reached,frost)}
+    fn observe_ground(&mut self,read:&global_session_bridge::ExternalGroundRead<'_>)->Result<(),String>{
+        self.robots.as_ref().ok_or("actual robot witness missing")?.observe(read)?;
+        let sink=self.robot_sink.as_mut().ok_or("actual robot snow publication missing")?;
+        if !sink.history_ready{return Err("robot: no confirmed actual snow history".into());}
+        native_fleet::notice_delta_history(sink.dirty,sink.pending,read.delta,sink.stream)?;
+        if let Some(wet)=sink.wet.as_deref_mut(){notice_confirmed_wetness(wet,read.delta,read.before);}
+        Ok(())
+    }
 }
 
 /// Canonical source-to-render transform only; never used to mint a purchase.
-struct Resident{root:Entity,b:Building,frame:LocalFrame,shape:Shape,cable:Option<(Entity,Handle<Mesh>)>,prepared:bool,last_view:LocalFrame}
+struct Resident{root:Entity,b:Building,frame:LocalFrame,shape:Shape,cable:Option<(Entity,Handle<Mesh>)>,
+    route_parts:Vec<Entity>,route_bounds:Vec<Bounds>,prepared:bool,last_view:LocalFrame}
 #[derive(Resource,Default)]
 pub(super) struct IndustryPresentation{rows:BTreeMap<BuildingId,Resident>,material:Option<Handle<StandardMaterial>>}
 impl IndustryPresentation{
@@ -354,11 +613,30 @@ impl IndustryPresentation{
     }
     /// Movement's actual obstruction check must call this same paid-root
     /// envelope, including hidden/pending renderer rows; not a visual-only tag.
-    pub(super) fn blocks_ground(&self,foot:DVec3,clearance:f64)->bool{self.rows.values().any(|r|{
-        let p=r.frame.body_to_local(foot);let b=r.shape.bounds;
-        p.x>=f64::from(b.min.x)-clearance&&p.x<=f64::from(b.max.x)+clearance&&p.z>=f64::from(b.min.z)-clearance&&p.z<=f64::from(b.max.z)+clearance
-            &&p.y>=f64::from(b.min.y)-clearance&&p.y<=f64::from(b.max.y)+clearance
-    })}
+    pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()}
+    pub(super) fn blocks_ground(&self,foot:DVec3,clearance:f64)->bool{self.blocks_body(foot,clearance,clearance)}
+    pub(super) fn blocks_body(&self,point:DVec3,horizontal_radius:f64,vertical_half:f64)->bool{
+        if !point.is_finite()||!horizontal_radius.is_finite()||!vertical_half.is_finite()||horizontal_radius<0.||vertical_half<0.{return true;}
+        self.rows.values().any(|r|{
+            let p=r.frame.body_to_local(point).as_vec3();
+            // Actual paid pipeline parts also occupy the terrain while their
+            // renderer loads. Cables are small, walkable connectors.
+            body_overlap(conservative(r.shape.bounds),p,horizontal_radius,vertical_half)
+                ||matches!(r.b.kind,BuildKind::Pipeline{..})&&p.length()<=MAX_LINK_M as f32+horizontal_radius as f32+vertical_half as f32+3.
+                    &&r.route_bounds.iter().any(|b|body_overlap(*b,p,horizontal_radius,vertical_half))
+        })
+    }
+    fn obstructs(&self,frame:LocalFrame,bounds:Bounds,skip:Option<BuildingId>,connected:Option<BuildingId>)->bool{
+        let joint=connected.and_then(|id|self.rows.get(&id)).map(|r|mapped_bounds(r.frame,conservative(r.shape.bounds),frame));
+        self.rows.values().any(|r|{
+            if Some(r.b.id)==skip{return false;}
+            if Some(r.b.id)!=connected&&bounds.overlap(mapped_bounds(r.frame,conservative(r.shape.bounds),frame)){return true;}
+            let shared=connected.is_some_and(|id|r.b.id==id||link_id(r.b.kind)==Some(id));
+            if r.frame.origin_body().distance(frame.origin_body())>MAX_LINK_M+footprint_radius(bounds)+4.{return false;}
+            r.route_bounds.iter().any(|b|{let b=mapped_bounds(r.frame,*b,frame);
+                bounds.overlap(b)&&!(shared&&joint.is_some_and(|joint|joint.contains(bounds.intersection(b))))})
+        })
+    }
     /// Exact canonical paid rows, no persisted second topology. One original
     /// scene root and one optional route mesh per accepted BuildingId.
     pub(super) fn sync(&mut self,world:&mut World,home:DVec3,pilot:LocalFrame,buildings:&BTreeMap<BuildingId,Building>)->Result<(),String>{
@@ -368,20 +646,30 @@ impl IndustryPresentation{
             if !self.rows.contains_key(id){
                 let m=shape(world,b.kind).ok_or("actual supply art not loaded")?;let frame=model_frame(b.ground).ok_or("bad paid ground")?;
                 let handle=world.resource::<IndustryModels>().entry(world,b.kind).ok_or("missing original scene")?.scene.clone();
+                let mut route_bounds=Vec::new();let mut path=Vec::new();
                 let cable=if let BuildKind::Solarzelle{speicher}=b.kind{
                     let link=buildings.get(&speicher).filter(|s|s.kind==BuildKind::Speicher).ok_or("missing paid actual storage")?;
                     let points=cable_path(world,home,b.ground,b.kind,link.ground,Some(*id),None,false).ok_or("actual solar connector path unavailable")?;
-                    Some(self.spawn_cable(world,frame,pilot,&points)?)
+                    route_bounds=cable_boxes(frame,&points);Some(self.spawn_cable(world,frame,pilot,&points)?)
+                }else if let BuildKind::Pipeline{from}=b.kind{
+                    let link=buildings.get(&from).filter(|s|matches!(s.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})).ok_or("missing paid upstream gas link")?;
+                    path=pipe_plan(world,home,b.ground,b.kind,link.ground,Some(*id),None,false).ok_or("actual pipe connector path unavailable")?;
+                    route_bounds=path.iter().map(|p|conservative(p.bounds)).collect();None
                 }else{None};
+                // Resolve all actual original part handles before publishing
+                // the row. All roots remain hidden until ALL imports ready.
+                let parts:Vec<_>=path.into_iter().map(|p|world.resource::<IndustryModels>().part(world,p.model).map(|m|(m.scene.clone(),p.local))).collect::<Option<Vec<_>>>().ok_or("missing authored pipe art")?;
                 let root=world.spawn((IndustryResident(*id),WorldAssetRoot(handle),global_decor_render::DecorBodyPose::from_frame(frame).transform(pilot),Visibility::Hidden)).id();
-                self.rows.insert(*id,Resident{root,b:b.clone(),frame,shape:m,cable,prepared:false,last_view:pilot});
+                let route_parts=parts.into_iter().map(|(asset,local)|world.spawn((WorldAssetRoot(asset),ChildOf(root),local,Visibility::Inherited)).id()).collect();
+                self.rows.insert(*id,Resident{root,b:b.clone(),frame,shape:m,cable,route_parts,route_bounds,prepared:false,last_view:pilot});
             }
         }
         for r in self.rows.values_mut(){
             let tr=global_decor_render::DecorBodyPose::from_frame(r.frame).transform(pilot);
             if world.get_entity(r.root).is_err(){return Err("lost actual industry root".into());}
             if r.last_view!=pilot {world.entity_mut(r.root).insert(tr);if let Some((e,_))=&r.cable{world.entity_mut(*e).insert(tr);}r.last_view=pilot;}
-            let ready=world.get::<WorldInstance>(r.root).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i));
+            let ready=std::iter::once(r.root).chain(r.route_parts.iter().copied()).all(|e|
+                world.get::<WorldInstance>(e).is_some_and(|i|world.resource::<WorldInstanceSpawner>().instance_is_ready(**i)));
             if ready&&!r.prepared{
                 let mut stack=vec![r.root];let mut mesh_count=0;let mut total=0;
                 while let Some(e)=stack.pop(){total+=1;if total>8192{return Err("industry import exceeds bounded scene".into());}

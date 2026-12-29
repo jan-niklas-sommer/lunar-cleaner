@@ -11,6 +11,10 @@ use daylight_core::DaylightCycle;
 // Native ForestSurfaceV1 has no editable campaign day/night descriptor. The
 // existing E126 standard frozen presentation terms are compiled from the
 // exact tracked standard profile; never load a guest-local TOML or wallclock.
+// E269 FrozenIndustryEnvironment::from_toml rejects any different selected
+// terms bit-for-bit on both owners and guests before identity creation. The
+// native sky and actual solar supply therefore share this exact profile;
+// do not silently substitute a different cycle for an unaccepted profile.
 const STANDARD_TERMS:&str=include_str!("../../assets/campaign-profiles/standard.toml");
 // Actual E235 art distances, only when this camera really owns the original
 // orbit Skybox. No skybox is invented for the woodland camera.
@@ -90,6 +94,10 @@ impl NativeSkyProjection {
         let mut anchors=layout.villages().iter().filter(|v|v.is_homebase);
         let home=anchors.next().ok_or("E126 actual home meridian missing")?.direction;
         if anchors.next().is_some(){return Err("E126 multiple home meridians".into());}
+        // Same immutable root meridian as the E269 industry solar profile.
+        if home.to_array().map(f64::to_bits)!=bridge.profile().identity().layout.origin_direction.map(f64::to_bits){
+            return Err("E126 actual home meridian differs from frozen owner profile".into());
+        }
         if !self.cycle.is_some_and(|(old,anchor,_)|old==identity&&anchor==home){
             let cycle=DaylightCycle::from_terms(self.terms.tageslaenge_s,self.terms.achsenneigung_grad,self.terms.startphase,
                 home,f64::from(global_world_time::WORLD_TICK_HZ)).map_err(str::to_owned)?;

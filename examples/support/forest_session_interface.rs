@@ -37,7 +37,8 @@ pub(super) fn install(app:&mut App) {
         // Central consumed native key edges are cleared after actual input
         // collection and before the existing fieldbook's Escape/Update pass.
         .add_systems(PreUpdate,map_tick.after(bevy::input::InputSystems).after(native_book::book_intents))
-        .add_systems(Update,hud_snapshot.after(native_book::book_sync).after(sync_snow).before(FieldHudContentSet));
+        .add_systems(Update,hud_snapshot.after(native_book::book_sync).after(sync_snow)
+            .after(native_visuals::NativeWeatherReady).before(FieldHudContentSet));
 }
 fn setup_map(world:&mut World) {
     match GlobalMapUi::spawn(world) {
@@ -76,7 +77,9 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
         && play.object_scene_frame==Some(pilot.frame) && view.center.is_some() && stream.observers_ready()
         && play.history_ready && play.snow_ready && !play.fatal_visual && play.bridge.fault().is_none()
         && play.bridge.surface().is_some()
-        && play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some())
+        && (world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
+            .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
+            ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))
 }
 fn read_for_map(play:&NativeSessionPlay,ready:bool)->Option<MapConfirmedRead<'_>> {
     // Guest story is not yet a validated wire feature. Do not construct a
@@ -97,8 +100,9 @@ fn map_tick(world:&mut World) {
     let (active,ready,shop,has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
         (true,coherent(world,play),play.shop,play.map_adapter.is_some(),play.bridge.role()==SessionRole::Guest));
     let (fleet_context,fleet_garage)=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<native_fleet::NativeFleetFrame>())
-        .zip(world.get_resource::<fleet::Fleet>()).filter(|((play,gate),_)|gate.is_active(play))
-        .map_or((false,false),|((_,_),fleet)|(fleet.seated()||fleet.garage_open(),fleet.garage_open()));
+        .zip(world.get_resource::<fleet::Fleet>()).map_or((false,false),|((play,gate),fleet)|{
+            let garage=gate.is_active(play)&&fleet.garage_open();(gate.owns_seat(play,fleet)||garage,garage)
+        });
     let keys=world.resource::<ButtonInput<KeyCode>>();
     let key_map=keys.just_pressed(KeyCode::KeyM);
     let key_escape=keys.just_pressed(KeyCode::Escape);
@@ -188,11 +192,39 @@ fn map_tick(world:&mut World) {
     let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
     *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad,fleet_context,fleet_garage};
 }
+/// One persistent existing Cozy notice; use only the actual E264 field
+/// classification. The partial-roof label must not persist on the smoothed
+/// optical/audio tail after leaving the real roof. Unknown is not outdoors.
+fn severe_weather_notice(frame:&global_weather::WeatherHudFrame)->Option<NoticeView> {
+    use global_weather::WeatherNotice;
+    let cover=match frame.confirmed_cover {
+        None=>3,
+        Some(v) if !v.is_finite()||!(0. ..=1.).contains(&v)=>return None,
+        Some(v) if frame.in_shelter&&v>=0.95=>2,
+        Some(v) if v>0.=>1,
+        Some(_)=>0,
+    };
+    let (kind,text)=match (frame.notice,cover) {
+        (WeatherNotice::FrontApproaching,3)=>(1,"Schneefront: Schutz unklar"),
+        (WeatherNotice::FrontApproaching,2)=>(1,"Schneefront naht: geschuetzt"),
+        (WeatherNotice::FrontApproaching,1)=>(1,"Schneefront naht: Teilschutz"),
+        (WeatherNotice::FrontApproaching,_)=>(1,"Schneefront naht! Schutz suchen"),
+        (WeatherNotice::Blizzard,3)=>(2,"Blizzard: Schutzstatus unklar"),
+        (WeatherNotice::Blizzard,2)=>(2,"Blizzard: geschuetzt"),
+        (WeatherNotice::Blizzard,1)=>(2,"Blizzard: Teilschutz"),
+        (WeatherNotice::Blizzard,_)=>(2,"Blizzard! Schutz suchen"),
+        _=>return None,
+    };
+    // Stable while this exact notice/cover class remains; no repeated reveal
+    // pulse or fabricated countdown/second warning surface.
+    Some(NoticeView{id:0xe264_0000+kind*4+cover,text:text.into()})
+}
 fn hud_snapshot(
     state:Res<cozy_menu::FieldState>, map:Res<NativeMapFrame>,
     play:Option<Res<NativeSessionPlay>>,view:Res<WorldView>,pilot:Res<Pilot>,
     window:Single<&Window,With<PrimaryWindow>>,assets:Res<AssetServer>,art:Res<HudArt>,
     mut hud:ResMut<HudSnapshot>,mut viewport:ResMut<HudViewport>,fleet:Option<Res<fleet::Fleet>>,
+    weather:Option<Res<native_visuals::NativeVisualSession>>,
 ) {
     let size=Vec2::new(window.width(),window.height());
     if viewport.0!=size {viewport.0=size;}
@@ -207,7 +239,15 @@ fn hud_snapshot(
             if !current_guest || !direction.is_finite() || direction.length_squared()<=0. || play.bridge.surface().is_none() {HudSnapshot::default()}
             else {
                 let direction=direction.normalize();
-                let notice=if !play.status.is_empty() {
+                use global_session_controls::SessionPhase;
+                let critical=matches!(read.phase,SessionPhase::Faulted|SessionPhase::GuestDisconnected|SessionPhase::GuestConnecting);
+                let severe=(!critical).then(||play.bridge.confirmed_world_time().and_then(|stamp|
+                    weather.as_deref()?.current_weather(stamp.phase_tick)).and_then(|frame|severe_weather_notice(&frame.hud))).flatten();
+                // Fatal/connection state stays authoritative; a persistent
+                // ordinary untyped status (e.g. confirmed gas discovery)
+                // must not permanently mask a real active severe warning.
+                let notice=if let Some(notice)=severe {Some(notice)}
+                else if !play.status.is_empty() {
                     let mut hash=std::collections::hash_map::DefaultHasher::new();play.status.hash(&mut hash);
                     Some(NoticeView {id:hash.finish(),text:play.status.clone()})
                 } else if guest {

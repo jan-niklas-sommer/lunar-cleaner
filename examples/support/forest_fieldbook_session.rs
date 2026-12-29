@@ -15,6 +15,9 @@ struct OwnedSlot { path: PathBuf, already_owned: bool }
 pub(super) struct NativeBookController {
     root: PathBuf,
     extended:bool,
+    industry:bool,
+    configured_heat:bool,
+    host_fleet:bool,
     direction: DVec3,
     heading: DVec3,
     spawn_frame: LocalFrame,
@@ -70,6 +73,13 @@ fn configured_slot(key:&str)->Result<Option<PathBuf>,String> {
     }
     Ok(Some(path))
 }
+fn selected_extended_feature(key:&str,extended:bool,default_extended:bool)->Result<bool,String>{
+    match std::env::var_os(key){
+        None=>Ok(extended&&default_extended),Some(v) if v=="0"=>Ok(false),
+        Some(v) if v=="1"&&extended=>Ok(true),Some(v) if v=="1"=>Err(format!("{key}=1 requires explicit FOREST_FIELDBOOK_EXTENDED=1")),
+        _=>Err(format!("{key} must be 0 or 1")),
+    }
+}
 impl NativeBookController {
     pub(super) fn configured(root:&Path,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame)->Result<Self,String> {
         // Explicit packager contract; don't fall back to substitute menu art.
@@ -85,6 +95,17 @@ impl NativeBookController {
             None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
             _=>return Err("FOREST_FIELDBOOK_EXTENDED must be 0 or 1".into()),
         };
+        // New explicit extended candidates use actual configured tools and
+        // supply/research. A prior exact false capability profile remains
+        // selectable with 0; never infer or migrate from a saved file.
+        let configured_heat=selected_extended_feature("FOREST_FIELDBOOK_CONFIGURED_HEAT",extended,true)?;
+        let industry=selected_extended_feature("FOREST_FIELDBOOK_INDUSTRY",extended,true)?;
+        // Host/Guest V6 fleet remains explicit pending the two-machine proof;
+        // old Host profile and non-extended routes retain exact defaults.
+        let host_fleet=selected_extended_feature("FOREST_FIELDBOOK_HOST_FLEET",extended,false)?;
+        if industry&&["models/supply/speicher.glb","models/supply/solarzelle.glb","models/supply/gasfeld.glb","models/bots/kleiner_roboter.glb","models/bots/grosser_roboter.glb"].iter().any(|p|!root.join(p).is_file()) {
+            return Err("Extended industry requires current --fieldbook original supply asset closure (or explicit FOREST_FIELDBOOK_INDUSTRY=0).".into());
+        }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
         let solo_slot=configured_slot(if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"})?;
@@ -113,13 +134,14 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
     }
     pub(super) fn extended_enabled(&self)->bool {self.extended}
+    pub(super) fn industry_enabled(&self)->bool {self.industry}
     fn refresh_candidate(&mut self) {
         let solo=self.solo_slot.as_ref().filter(|p|regular_slot(p)).cloned();
         let host=self.host_slot.as_ref().filter(|p|regular_slot(p)).cloned();
@@ -240,8 +262,11 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
     let view=world.resource::<WorldView>();
     if owner.extended {
-        let NativeExtendedPrepared {play,owner:extended,fleet}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading)?;
+        if owner.industry&&!native_industry_runtime::originals_ready(world){return Err("Originale Industrie-Assets und echter Gas-Katalog laden noch.".into());}
+        let allow_robots=matches!(&request,NativeSessionRequest::Solo {..});
+        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?,allow_robots};
+        let NativeExtendedPrepared {play,owner:extended,fleet,guest_fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
+            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,&witness)?;
         let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
         let is_host=play.bridge.role()==SessionRole::Host;
         world.insert_resource(play);
@@ -251,10 +276,20 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
             if let Err(e)=attached {
                 // No previously active state was replaced, and no new ledger
                 // may survive a failed prepared-fleet installation.
-                world.remove_resource::<global_extended_owner::ExtendedSessionOwner>();
-                world.remove_resource::<NativeSessionPlay>();
+                clear_owner(world,owner);
                 return Err(e);
             }
+        }
+        if let Some(profile)=guest_fleet{
+            let identity=world.resource::<NativeSessionPlay>().bridge.extended_world_identity();
+            let attached=identity.ok_or_else(||"actual authenticated Guest identity missing".to_owned()).and_then(|id|native_fleet::attach_guest_profile(world,profile,id));
+            if let Err(e)=attached{clear_owner(world,owner);return Err(e);}
+        }
+        if let Err(e)=native_industry_runtime::sync_presentations(world){clear_owner(world,owner);return Err(e);}
+        if let Some(path)=ticket_out{
+            let publish={let play=world.resource::<NativeSessionPlay>();play.controls.private_join_ticket(&play.bridge)
+                .and_then(|ticket|write_private_join_ticket(&path,ticket))};
+            if let Err(e)=publish{clear_owner(world,owner);return Err(e);}
         }
         if is_host {owner.issued_host_ticket=true;}
     } else {
@@ -266,6 +301,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     native_audio::begin_session(world);
     native_visuals::begin_session(world);
     native_configured_fx::begin_session(world);
+    native_story::begin_session(world);
     native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
@@ -284,7 +320,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     if owner.extended {
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("Kein echter erweiterter Speicherbesitzer.")?;
         let fleet=if actual.fleet_profile().is_some(){Some(world.get_resource::<fleet::Fleet>().ok_or("Tatsaechliche Flotte nicht verfuegbar.")?)}else{None};
-        let witness=global_extended_owner::NoIndustrySceneWitness;
+        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?,allow_robots:play.bridge.role()==SessionRole::Solo};
         if slot.already_owned {actual.save(&play.bridge,layout,fleet,&slot.path,&witness)?;}
         else {actual.save_new(&play.bridge,layout,fleet,&slot.path,&witness)?;slot.already_owned=true;}
     } else if slot.already_owned {
@@ -300,6 +336,8 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     native_audio::end_session(world);
     native_visuals::end_session(world);
     native_configured_fx::end_session(world);
+    native_story::end_session(world);
+    native_industry_runtime::clear(world);
     if owner.extended {
         if let Err(e)=native_fleet::detach(world) {warn!("native fleet teardown unavailable: {e}");}
         world.remove_resource::<global_extended_owner::ExtendedSessionOwner>();
@@ -414,6 +452,12 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             owner.purchase=Some(ShopAction::PurchaseAndSelect(index));
             Ok(())
         }
+        Intent::Forest(ForestBookIntent::Industry{world_epoch,world_profile,command}) if active&&!hidden&&page==Page::Industry&&!owner.waiting_guest=>{
+            if let Err(e)=native_industry_runtime::queue(world,world_epoch,world_profile,command){
+                world.resource_mut::<FieldState>().present_industry(e);native_audio::menu_cue(world,MenuCue::Reject);
+            }
+            Ok(())
+        }
         Intent::Forest(ForestBookIntent::SetGraphics(level)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
             native_visuals::apply_graphics(world,level)?;
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
@@ -465,6 +509,35 @@ pub(super) fn reject_shop_result(world:&mut World) {
     let in_flight=world.get_resource_mut::<NativeBookController>().is_some_and(|mut owner|std::mem::take(&mut owner.purchase_in_flight));
     if in_flight {native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,"Kauf nicht bestaetigt.");}
 }
+/// Next financial goal among actual supported tools and sequential vehicle
+/// purchases. Does not authorize a purchase or assume a ready service pad,
+/// workshop, research station or an unavailable guest economy.
+fn next_equipment_goal(world:&World,play:&NativeSessionPlay)->Option<(String,f64)>{
+    let economy=play.bridge.economy()?;
+    let tool=economy.tools().iter().enumerate()
+        .filter(|(i,t)|!economy.is_owned(*i)&&economy.catalog_heat_terms(*i).is_some()&&t.price.is_finite()&&t.price>=0.)
+        .min_by(|(_,a),(_,b)|a.price.total_cmp(&b.price))
+        .map(|(_,t)|(t.name.clone(),t.price));
+    let vehicle=(||{
+        let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
+        let actual=world.get_resource::<fleet::Fleet>()?;
+        if play.bridge.extended_world_identity()!=Some(owner.world_identity())||owner.fault().is_some(){return None;}
+        let profile=owner.fleet_profile()?;
+        let research=global_extended_checkpoint::paid_research_machine_factors(owner.research()).ok()?;
+        let proof=actual.garage_ledger().ok()?;
+        if !proof.matches_researched_profile(profile,research){return None;}
+        let i=proof.owned().iter().position(|&owned|!owned)?;
+        // Actual Fleet requires the previous paid tier, even if a later
+        // vehicle's price is lower. The garage proof also checks the chain.
+        if i>0&&!proof.owned()[i-1]{return None;}
+        let t=profile.tiers.get(i)?;
+        Some((format!("{} (Basis)",t.name),t.price))
+    })();
+    match (tool,vehicle){
+        (Some(t),Some(v))=>Some(if v.1<t.1{v}else{t}),
+        (Some(t),None)=>Some(t),(None,Some(v))=>Some(v),(None,None)=>None,
+    }
+}
 /// Current native read only: actual confirmed area/wallet/story and the real
 /// bounded statistics owner. A guest without authenticated data is not zero.
 fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
@@ -475,31 +548,47 @@ fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
     let area=h.confirmed_area_m2.filter(|v|v.is_finite()&&*v>=0.)?;
     let wallet=h.confirmed_balance.filter(|v|v.is_finite()&&*v>=0.);
     let story=h.confirmed_local_pose.and_then(|p|DVec3::from_array(p.foot_body).try_normalize()).and_then(|d|play.bridge.story_hud(d));
-    let next=play.bridge.economy().and_then(|e|e.tools().iter().enumerate()
-        .filter(|(i,t)|t.supported&&!e.is_owned(*i)&&t.price.is_finite()&&t.price>=0.)
-        .min_by(|(_,a),(_,b)|a.price.total_cmp(&b.price)).map(|(_,t)|t));
+    let next=next_equipment_goal(world,play);
     let region=story.and_then(|s|s.nearby).map(|p|(p.progress.total_area.as_m2()-p.progress.thawed_area.as_m2()).max(0.));
-    let report=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().and_then(|o|
-        o.progress_report(&play.bridge,Scope::Team,region,next.map(|t|t.price)).ok());
+    let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
+    let report=owner.and_then(|o|o.progress_report(&play.bridge,Scope::Team,region,next.as_ref().map(|t|t.1)).ok());
+    // Personal observation is not the full historical team area. Actual
+    // canonical HostPlayer includes accepted local foot and fleet receipts,
+    // but neither another player nor autonomous robot work.
+    let personal=owner.and_then(|o|o.progress_report(&play.bridge,Scope::HostPlayer,None,None).ok())
+        .map(|r|format!("{:.3} m²",r.observed.area_m2)).unwrap_or_else(||"Nicht bestätigt".into());
     let eta=|v:Eta|match v {
         Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>if seconds<60.{format!("~{seconds:.0} s")}else{format!("~{:.1} min",seconds/60.)},
         Eta::Complete=>"Erreicht".into(),Eta::Waiting=>"Messung läuft".into(),Eta::Stopped=>"Keine aktuelle Rate".into(),
         Eta::Unstable=>"Rate schwankt".into(),_=>"Nicht verfügbar".into(),
     };
-    let rate=report.as_ref().map(|r|match r.area_rate_m2_s.stability {
-        Rate::Stable(v)=>format!("{v:.3} m²/s"),Rate::Learning{measured_seconds}=>format!("Messung {:.0}/30 s",measured_seconds),
-        Rate::Idle=>"Keine aktuelle Rate".into(),Rate::Unstable=>"Rate schwankt".into(),
+    let rate=report.as_ref().map(|r|{
+        let area=r.area_rate_m2_s.stability;let income=r.income_rate_euros_s.stability;
+        match (area,income){
+            (Rate::Stable(a),Rate::Stable(e))=>format!("{a:.3} m²/s | {e:.2} €/s"),
+            (Rate::Learning{measured_seconds},Rate::Learning{..})=>format!("Messung {:.0}/30 s",measured_seconds),
+            (Rate::Idle,Rate::Idle)=>"Keine aktuelle Rate".into(),
+            (Rate::Unstable,Rate::Unstable)=>"Rate schwankt".into(),
+            (a,e)=>{
+                let text=|r:Rate,unit:&str|match r{
+                    Rate::Stable(v)=>format!("{v:.2} {unit}"),Rate::Learning{..}=>"Messung".into(),
+                    Rate::Idle=>"Stillstand".into(),Rate::Unstable=>"Schwankt".into(),
+                };
+                format!("{} | {}",text(a,"m²/s"),text(e,"€/s"))
+            }
+        }
     }).unwrap_or_else(||"Noch nicht bestätigt".into());
-    let next_label=next.map(|t|format!("{} · {:.2} €",t.name,t.price)).unwrap_or_else(||"Keine bestätigte Auswahl".into());
+    let next_label=next.map(|(name,price)|format!("{name} · {price:.2} €")).unwrap_or_else(||"Keine bestätigte Auswahl".into());
     let region_label=report.as_ref().map(|r|eta(r.team_region_eta_if_focused)).unwrap_or_else(||"Nicht bestätigt".into());
     let next_eta=report.as_ref().map(|r|eta(r.team_next_purchase_eta)).unwrap_or_else(||"Nicht bestätigt".into());
     Some(cozy_menu::ForestBookJournal{rows:vec![
-        ("Freigelegte Fläche".into(),format!("{area:.3} m²")),
+        ("Teamfläche".into(),format!("{area:.3} m²")),
+        ("Du (seit Messbeginn)".into(),personal),
         ("Teamguthaben".into(),wallet.map(|v|format!("{v:.2} €")).unwrap_or_else(||"Nicht bestätigt".into())),
         ("Erwachte Dörfer".into(),story.map(|s|format!("{} / {} wiederhergestellt",s.villages_restored,s.villages_total)).unwrap_or_else(||"Nicht bestätigt".into())),
-        ("Team-Schmelzrate".into(),rate),
-        ("Nächstes Werkzeug".into(),next_label),
-        ("Zeit bis Kauf".into(),next_eta),
+        ("Teamrate / Einkommen".into(),rate),
+        ("Kaufziel (Tool/Fzg.)".into(),next_label),
+        ("Kauf-ETA (Teamtempo)".into(),next_eta),
         ("Dorf-ETA (Team dort)".into(),region_label),
     ]})
 }
@@ -508,11 +597,18 @@ fn catalog(play:Option<&NativeSessionPlay>)->Vec<CatalogItem> {
     economy.tools().iter().enumerate().filter_map(|(i,tool)|{
         let illustration=global_cozy_hud::equipment_icon(&tool.id)?;
         let owned=economy.is_owned(i);
+        let terms=economy.catalog_heat_terms(i);
+        let supported=terms.is_some();
+        let caption=match terms{
+            Some((offer,step,false))=>format!("Max. {:.3} m²/s | {:.2} m",offer.budget_m2/step,offer.reach_m),
+            Some((offer,step,true))=>format!("Max. {:.3} m²/Impuls | {:.2} s",offer.budget_m2,step),
+            None=>"Noch nicht freigegeben".into(),
+        };
         Some(CatalogItem {id:tool.id.clone(),name:tool.name.clone(),illustration,
-            caption:if tool.supported {format!("{:.3} m2/s | {:.2} m",tool.area_per_s,tool.reach_m)}else{"Noch nicht freigegeben".into()},
-            price_label:if owned {"Im Besitz".into()}else{format!("Preis {:.2}",tool.price)},
-            available:tool.supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
-            availability_label:if !tool.supported {"Nicht verfuegbar".into()}else if owned {"Ausruestbar".into()}
+            caption,
+            price_label:if owned {"Im Besitz".into()}else{format!("Preis {:.2} €",tool.price)},
+            available:supported&&(owned||economy.sandbox()||economy.balance()>=tool.price),
+            availability_label:if !supported {"Nicht verfuegbar".into()}else if owned {"Ausruestbar".into()}
                 else if economy.sandbox()||economy.balance()>=tool.price {"Kauf moeglich".into()}else{"Guthaben reicht nicht".into()},
         })
     }).collect()

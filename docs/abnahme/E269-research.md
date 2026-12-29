@@ -17,3 +17,11 @@ Umsetzung im Quellcode, **noch nicht produktiv registriert oder abgenommen**. Ke
 
 ## Noch offen
 Native Quelle für Forschungsangebot, reale Heat-/Route-Verbraucher und gemeinsames typisiertes Kauf-/Geldledger sowie Checkpoint-Verknüpfung sind angebunden. Die Solo-Engineering- sowie Industrie-Geologie-Quellpfade sind ergänzt. Tatsächliche UI-/Stations-/Industrie-Szenenfreigabe, Host-Report-/Rang-Replikation (insbesondere dynamische V6-Engineering-Grenzen) sowie native Funktions-/Koop-Abnahme bleiben offen. Homebase-Aufwertung, regionale 98-%-Restregel/Abschlussbonus gemeinsam mit E248, tatsächliche Flächensimulation und Progression Solo/Duo, kein ehemaliger E137-/Orbit-/Planet-2-Blocker. Repräsentativer echter Spielverlauf, Koop und native Abnahme fehlen. Keine Tests, Builds oder GPU-Läufe ausgeführt.
+
+
+## Erweiterung: tatsächlicher Robotik-Verbraucher
+Der native Solo-Roboter nutzt die tatsächlichen Original-Ground-/Effect- und Chassis-Grenzen, begrenzte unterstützte reale Wege und den bestätigten kanonischen Schmelzbeleg. Robotik-Kauf verlangt echten geladenen/verfügbaren nativen Solo-Verbraucher; bezahlte Ränge im Checkpoint verlangen dessen tatsächliche Modell-/Weltbestätigung, nicht bloß eine nominelle Industriesektion. Host-Robotik bleibt bis tatsächlicher Roboter-Koop-Replikation deaktiviert. Lauf-/Sicht-/Koop-Belege bleiben offen; keine Testläufe hier.
+
+
+## Tatsächlicher Shop- und Journal-Fortschritt
+Die bestehende native Shopansicht verwendet die tatsächlichen effektiven Policy-Angebotsterme aus ForestEconomy einschließlich bestätigter Heat-Ränge, nicht neu berechnete Preis-/Leistungsformeln. Kontinuierliche Werkzeuge: Maximalangebot m²/s/Reichweite. Konfigurierte Werkzeuge: Maximalfläche je Impuls und tatsächlicher Takt. Das Journal veröffentlicht gemessene Team-Fläche und Einnahmen pro Sekunde, persönliche bestätigte Fläche ausdrücklich seit Beobachterbeginn (ohne Robotik- oder andere Spielerbelege), echte Guthaben-/Dorfwerte und vorhandene bedingte ETA. Der finanzielle nächste Kaufzielpreis wird aus tatsächlich unterstützten unbesessenen Werkzeugen und der nächsten zulässigen, eingefrorenen und vorgängergeprüften Flottenstufe gewählt. Kein imaginärer Werkstattzugang, keine Nennleistung als tatsächliche Rate, keine neue Balancingquelle. Reale native/Koop-Abnahme weiterhin ausstehend; keine Testläufe ausgeführt.
