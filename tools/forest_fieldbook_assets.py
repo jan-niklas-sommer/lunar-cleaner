@@ -20,6 +20,9 @@ FIELDBOOK_INDUSTRY_MODELS = frozenset(
     "assets/models/supply/" + name + ".glb" for name in ("speicher", "solarzelle", "gasfeld", "gasanschluss", "pipeline", "pipe", "coupling", "pipe_support")
 ) | frozenset(
     "assets/models/bots/" + name + ".glb" for name in ("kleiner_roboter", "grosser_roboter")
+) | frozenset(
+    f"assets/models/bots/arbeitsroboter/{name}_lod{lod}.glb"
+    for name in ("kleiner_roboter", "grosser_roboter") for lod in range(3)
 )
 FIELDBOOK_INDUSTRY_TEXTURES = frozenset(
     "assets/materials/trims/" + family + "/" + name + ".png"
@@ -50,6 +53,6 @@ def check_fieldbook_manifest(manifest, enabled):
     if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
         if manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS:
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, seven exact trim dependencies and two original robot cues")
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, six articulated robot LODs, seven exact trim dependencies and two original robot cues")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")
