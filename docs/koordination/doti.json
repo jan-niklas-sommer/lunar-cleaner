@@ -1940,18 +1940,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-EVIDENCE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_supply.rs",
-        "src/forest_planet/global_generator_power.rs",
-        "docs/abnahme/E268-gas-generator-evidence.md"
-      ],
-      "note": "Exact isolated real generator per-root gas and per-generator accepted kWh evidence, bounded topology/monotone successor/frozen terms; old StoragePower v1 bytes unchanged, no activation or core V17 edits",
-      "updated": "2026-12-29T19:33:46+00:00"
-    },
-    {
       "task": "E271-ACTUAL-TYPED-PRIVATE-START",
       "slot": 1,
       "state": "working",
@@ -1979,18 +1967,6 @@
       "updated": "2026-12-29T19:37:26+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-ROUTES",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_gas_generator_geometry.rs",
-        "docs/abnahme/E268-gas-generator.md"
-      ],
-      "note": "Exact isolated explicit generator source and true two-link physical route planner reusing paid existing pipe/cable/terrain/frost/support; no new kind/ledger or default until core ready",
-      "updated": "2026-12-29T19:39:08+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-WIRE",
       "slot": 4,
       "state": "working",
@@ -2001,6 +1977,44 @@
       ],
       "note": "Exact isolated distinct bounded V17 static topology message challenge and real original Station/Fleet/Industry nested typed body; no dynamic proof or active grant until actual source, old wire unchanged",
       "updated": "2026-12-29T19:39:29+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-DOMAIN",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_industry_state.rs",
+        "src/forest_planet/global_industry_view.rs",
+        "src/forest_planet/global_generator_power.rs",
+        "docs/abnahme/E268-gas-generator-owner.md"
+      ],
+      "note": "Exact cohesive selected real paid generator BuildKind/two links, source budget, installed kWh and versioned actual industry sidecar; old bytes/terms, no activation until combined runtime match compilation source",
+      "updated": "2026-12-29T19:40:10+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-ROUTES",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_gas_generator_geometry.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "docs/abnahme/E268-gas-generator.md"
+      ],
+      "note": "Exact actual native physical generator route planner and exhaustive safe new kind site/restore/topology handling with Dev1; no false network activation or legacy alteration",
+      "updated": "2026-12-29T19:40:11+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-UI-MATCHES",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "docs/abnahme/E268-gas-generator-ui.md"
+      ],
+      "note": "Exact existing UI/build action exhaustive new generator kind source with actual selected profile and two-link quote not fabricated; coordinated atomic domain+native source batch, no old UI grant",
+      "updated": "2026-12-29T19:40:11+00:00"
     }
   ],
   "acks": [
@@ -2065,5 +2079,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:39:29+00:00"
+  "reported_at": "2026-12-29T19:40:11+00:00"
 }
