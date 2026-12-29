@@ -233,12 +233,10 @@ previously offered rows (not digest alone), exact offered challenge and
 actual current Frost/time, with the original owner lifetime. Guest
 native_request likewise references the authenticated typed candidate,
 actual current source/time and lease. HostIndustryTopologyProof and
-GuestIndustryTopologyProof are deliberately opaque with no constructor in
-this package: actual native original root/collider proof must construct
-them later in the owner boundary, never a caller Boolean. Grant and
-acknowledge consume their proof and recheck all exact request fields and
-lifetime immediately. There is no native grant/ACK until that constructor
-and genuine original readiness are implemented.
+GuestIndustryTopologyProof initially had no constructor. The next native
+source slice below binds them to actual opaque original root/collider reads,
+never a caller Boolean. Grant and acknowledge consume their proof and
+recheck all exact request fields and lifetime immediately.
 
 Upper controls now suppress neutral/real Guest movement, shop and heat
 while ungranted, even if an earlier input sample precedes same-frame loss;
@@ -270,3 +268,58 @@ Station, storage and normal HD remain separate. Existing Solo/Host guards unchan
 Source regressions for independent queues, exact envelope/role/binding,
 source/frame, prior typed chronology, exact structure and comparison bounds
 added; no tests/builds executed.
+
+## Actual native original topology proof (source candidate, not scheduled yet)
+
+NetworkIndustryScene in the existing native_industry_scene child is the
+V15-only presentation coordinator; not a new domain or renderer. The same
+actual immutable offered Host rows or authenticated Guest candidate select
+one bounded PreparedIndustryTopology. Optional V14 remains incapable of
+spawning any root, obstacle or ACK. Existing confirmed cold original
+support, connector, gas catalogue and topology proof validates all rows
+against the actual compact Frost. Same exact authenticated Guest challenge
+and lease / actual Host owner lifetime, identical immutable topology,
+original handles and immutable terrain/layout can reuse successful proof
+under a monotone confirmed Frost sequence. Recovery/foreign sources do not.
+
+Guest synchronization uses the existing IndustryPresentation::sync and
+NativeGasSites::sync to instantiate the actual original paid GLBs, modeled
+pipe parts and round cable -- no copied IndustryState, local payments or
+fake surfaces. Existing Host runtime maintains its same canonical roots.
+Exact original gas GLB transformed mesh bounds are now retained from the
+existing source validation. Connected gas source roots are excluded (their
+paid original tap is authoritative); measured remaining field envelopes are
+installed in the SAME IndustryPresentation movement-obstacle read on both
+roles. Far fields need no render root, but keep their actual body-space
+measured obstacle. Near fields must have real prepared original roots.
+Old non-V15 field handling remains unchanged with an empty additional map.
+
+NetworkIndustryScene::synchronize(world) consumes the actual current
+mandatory Guest read and prepares/synchronizes originals after network
+poll and closed Host frame. NetworkIndustryScene::prove_pending(world)
+must run AFTER native Transform/Visibility propagation, while the actual
+same object scene and local history are current. It deep-checks original
+visible loaded mesh/materials, SolidBlocker tags, exact root transforms,
+actual route geometry and the installed same original paid bounds before
+forming an opaque native request read. The sole owner proof constructors
+recheck the exact actual pending Host ACK / taken Guest challenge,
+current source/clock, complete rows and owner lifetime/Guest lease.
+No message is sent on mere rendering/asset loading.
+
+Call NetworkIndustryScene::recheck_before_dispatch(world) before the next
+actual stateful dispatch, while the previously propagated current observer
+is still available. A lost sent-proof readiness revokes local control
+before sending the reliable revoke; stale originals are cleared. Post-
+propagation maintenance also revokes lost readiness. Same-binding Host
+lower grant reset permits a new ACK/Grant rather than retaining stale
+proof. Clear on native teardown; Host retains its independently owned
+paid original roots, Guest's obsolete presentation roots are removed.
+Missing/too-large/invalid physical candidates never grant. Original loading
+can resume normally; a fully sourced rejected immutable candidate is not
+expensively rescanned at render FPS until a distinct offer/owner arrives.
+
+The actual central native scheduling, explicit matching V15 fieldbook
+selector/Guest adjunct installation, expected Host deferred-discovery
+handling and real two-machine proof remain open. No new Host purchases
+while connected, no Host robot work, no paid robot scene, no shared
+Combined Station/HD/Storage activation. No local builds/tests executed.

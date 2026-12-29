@@ -1247,6 +1247,12 @@ impl ExtendedSessionOwner {
             ||self.industry.as_ref()?.supply().confirmed_topology_revision()!=rows.revision(){return None;}
         Some((*b,rows))
     }
+    /// Trusted lifetime of the exact current offered Host topology. This
+    /// token only keys detached monotone physical preparation; it is not ACK.
+    pub(crate) fn offered_industry_topology_lifetime(&self,bridge:&GlobalSessionBridge)->Option<Arc<()>>{
+        self.offered_industry_topology(bridge)?;
+        Some(self.ledger.authority_lifetime().clone())
+    }
     pub(crate) fn enable_industry_view_v14(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
         self.check_bridge(bridge)?;
         if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
@@ -1441,16 +1447,25 @@ impl HostIndustryTopologyRequest{
     pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
     pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.current}
     pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
-    fn same(&self,next:&Self)->bool{
+    pub(crate) fn lifetime(&self)->&Arc<()>{&self.lifetime}
+    pub(crate) fn same(&self,next:&Self)->bool{
         self.binding==next.binding&&self.challenge==next.challenge&&self.clock==next.clock
             &&Arc::ptr_eq(&self.lifetime,&next.lifetime)&&self.current.same_topology(&next.current)
             &&self.current.source_sequence()==next.current.source_sequence()
             &&self.current.confirmed_frame()==next.current.confirmed_frame()
     }
 }
-/// Constructor deliberately absent until actual native original root and
-/// collider readiness is implemented. No Boolean/ad-hoc proof constructor.
+/// Construct only from the actual native original root and collider read,
+/// not a bool, optional observation or merely a received Guest ACK.
 pub(crate) struct HostIndustryTopologyProof{request:HostIndustryTopologyRequest}
+impl HostIndustryTopologyProof{
+    pub(crate) fn from_actual_native_read(read:&crate::native_industry_scene::NativeHostIndustryTopologyRead,
+        owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge)->Result<Self,String>{
+        let request=owner.pending_industry_topology_native_request(bridge)?.ok_or("actual current Host topology request missing")?;
+        if !read.matches(&request){return Err("actual original Host topology read differs from current request".into());}
+        Ok(Self{request})
+    }
+}
 
 pub(crate) struct GuestIndustryTopologyCandidate{
     binding:crate::transport::SessionBinding,challenge:crate::transport::IndustryTopologyChallenge,
@@ -1471,17 +1486,26 @@ impl GuestIndustryTopologyRequest{
     pub(crate) fn challenge(&self)->crate::transport::IndustryTopologyChallenge{self.challenge}
     pub(crate) fn current_source(&self)->u64{self.current_source}
     pub(crate) fn clock(&self)->WorldTimeSnapshot{self.clock}
+    pub(crate) fn lease(&self)->&Arc<()>{&self.lease}
     pub(crate) fn structural(&self)->&IndustryStructuralRead{&self.structural}
-    fn same(&self,next:&Self)->bool{
+    pub(crate) fn same(&self,next:&Self)->bool{
         self.binding==next.binding&&self.challenge==next.challenge&&self.current_source==next.current_source
             &&self.clock==next.clock&&Arc::ptr_eq(&self.lease,&next.lease)&&self.structural.same_topology(&next.structural)
             &&self.structural.source_sequence()==next.structural.source_sequence()
             &&self.structural.confirmed_frame()==next.structural.confirmed_frame()
     }
 }
-/// Constructor deliberately absent until actual Guest original propagated
-/// scene and paid obstacle set are ready. Receiving Offer is not proof.
+/// Receiving Offer is not proof. Construct only from the actual Guest
+/// original propagated scene and installed same-body paid obstacle set.
 pub(crate) struct GuestIndustryTopologyProof{request:GuestIndustryTopologyRequest}
+impl GuestIndustryTopologyProof{
+    pub(crate) fn from_actual_native_read(read:&crate::native_industry_scene::NativeGuestIndustryTopologyRead,
+        guest:&GuestIndustryTopologyRead,bridge:&GlobalSessionBridge)->Result<Self,String>{
+        let request=guest.native_request(bridge).ok_or("actual current Guest topology request missing")?;
+        if !read.matches(&request){return Err("actual original Guest topology read differs from current request".into());}
+        Ok(Self{request})
+    }
+}
 #[derive(Resource)]
 pub(crate) struct GuestIndustryTopologyRead{
     terms:IndustryViewTerms,candidate:Option<GuestIndustryTopologyCandidate>,

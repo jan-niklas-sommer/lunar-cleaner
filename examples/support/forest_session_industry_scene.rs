@@ -12,11 +12,12 @@ use global_extended_owner::NativeIndustryScene;
 use global_supply::{Building,BuildingId,BuildKind,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant};
 use thaw::{FrostCell,FrostTileKey};
 use std::collections::BTreeMap;
-// Isolated physical read-only staging. No renderer/collider is activated
-// from an optional V14 panel or through this candidate API.
+// The optional V14 read still cannot activate any root/collider. Mandatory
+// V15 uses the same original renderer and an opaque native root witness.
 #[path="forest_session_industry_topology.rs"]
 mod paid_topology;
-pub(super) use paid_topology::PreparedIndustryTopology;
+pub(super) use paid_topology::{PreparedIndustryTopology,NetworkIndustryScene};
+pub(crate) use paid_topology::{NativeHostIndustryTopologyRead,NativeGuestIndustryTopologyRead};
 
 // Initial explicit near-home yard. Cold restore can certify the same loaded
 // region before installing a saved owner; no far-off fictitious clearance.
@@ -747,9 +748,13 @@ pub(super) fn current_original_instance(world:&World,root:Entity,asset:&Handle<W
 struct Resident{root:Entity,b:Building,frame:LocalFrame,shape:Shape,cable:Option<(Entity,Handle<Mesh>)>,
     route_parts:Vec<Entity>,route_bounds:Vec<Bounds>,prepared:bool,last_view:LocalFrame}
 #[derive(Resource,Default)]
-pub(super) struct IndustryPresentation{rows:BTreeMap<BuildingId,Resident>,material:Option<Handle<StandardMaterial>>}
+pub(super) struct IndustryPresentation{rows:BTreeMap<BuildingId,Resident>,material:Option<Handle<StandardMaterial>>,
+    // V15 only, measured original unconnected gas source envelopes.
+    // These are view/obstacle rows, never a second paid industry owner.
+    network_fields:BTreeMap<GasFieldId,(LocalFrame,Bounds)>}
 impl IndustryPresentation{
     pub(super) fn clear(&mut self,world:&mut World){
+        self.network_fields.clear();
         for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}if let Some((e,m))=r.cable{if let Ok(e)=world.get_entity_mut(e){e.despawn();}world.resource_mut::<Assets<Mesh>>().remove(m.id());}}
     }
     /// Actual current canonical supply rows and their original mesh roots,
@@ -817,13 +822,26 @@ impl IndustryPresentation{
             safety.iter().all(|s|!(min-DVec3::splat(0.10)).cmple(s.max).all()||!(max+DVec3::splat(0.10)).cmpge(s.min).all())
         }))
     }
+    fn bind_network_fields(&mut self,world:&World,fields:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>)->Result<(),String>{
+        let rows=world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.network_shape_rows(world,fields,buildings))
+            .ok_or("actual original network gas bounds unavailable")?;
+        self.network_fields=rows.into_iter().map(|(id,(frame,min,max))|(id,(frame,Bounds{min,max}))).collect();
+        Ok(())
+    }
+    fn network_fields_current(&self,world:&World,fields:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>)->bool{
+        world.get_resource::<native_gas::NativeGasSites>().and_then(|g|g.network_shape_rows(world,fields,buildings)).is_some_and(|rows|
+            rows.len()==self.network_fields.len()&&rows.iter().all(|(id,(frame,min,max))|
+                self.network_fields.get(id).is_some_and(|(f,b)|f==frame&&b.min==*min&&b.max==*max)))
+    }
+    fn clear_network_fields(&mut self){self.network_fields.clear();}
     /// Movement's actual obstruction check must call this same paid-root
     /// envelope, including hidden/pending renderer rows; not a visual-only tag.
-    pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()}
+    pub(super) fn has_rows(&self)->bool{!self.rows.is_empty()||!self.network_fields.is_empty()}
     pub(super) fn blocks_ground(&self,foot:DVec3,clearance:f64)->bool{self.blocks_body(foot,clearance,clearance)}
     pub(super) fn blocks_body(&self,point:DVec3,horizontal_radius:f64,vertical_half:f64)->bool{
         if !point.is_finite()||!horizontal_radius.is_finite()||!vertical_half.is_finite()||horizontal_radius<0.||vertical_half<0.{return true;}
-        self.rows.values().any(|r|{
+        self.network_fields.values().any(|(frame,bounds)|body_overlap(conservative(*bounds),frame.body_to_local(point).as_vec3(),horizontal_radius,vertical_half))
+            ||self.rows.values().any(|r|{
             let p=r.frame.body_to_local(point).as_vec3();
             // Actual paid pipeline parts also occupy the terrain while their
             // renderer loads. Cables are small, walkable connectors.

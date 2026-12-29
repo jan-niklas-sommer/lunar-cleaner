@@ -27,15 +27,15 @@ const CERTIFIED_RADIUS:f64=40.;
 const MAX_TILE_RECT:u32=32768;
 /// Original source import must fit the catalogue's reserved footprint,
 /// including real node transforms instead of raw accessor min/max.
-fn authored_shape(scene:&WorldAsset,meshes:&Assets<Mesh>)->bool{
-    let w=&scene.world;let Some(mut names)=w.try_query::<(Entity,&Name)>() else{return false;};
+fn authored_shape(scene:&WorldAsset,meshes:&Assets<Mesh>)->Option<(Vec3,Vec3)>{
+    let w=&scene.world;let Some(mut names)=w.try_query::<(Entity,&Name)>() else{return None;};
     let mut anchors=names.iter(w).filter(|(_,n)|n.as_str()=="Ground").map(|(e,_)|e);
-    let Some(mut ground)=anchors.next() else{return false;};if anchors.next().is_some(){return false;}
+    let Some(mut ground)=anchors.next() else{return None;};if anchors.next().is_some(){return None;}
     let mut pose=Affine3A::IDENTITY;let mut ended=false;for _ in 0..32{
         if let Some(t)=w.get::<Transform>(ground){pose=t.compute_affine()*pose;}
         match w.get::<ChildOf>(ground){Some(p)=>ground=p.parent(),None=>{ended=true;break;}}
-    }let origin=pose.transform_point3(Vec3::ZERO);if !ended||!origin.is_finite()||origin.length()>0.001{return false;}
-    let Some(mut q)=w.try_query::<(Entity,&Mesh3d,&MeshMaterial3d<StandardMaterial>)>() else{return false;};
+    }let origin=pose.transform_point3(Vec3::ZERO);if !ended||!origin.is_finite()||origin.length()>0.001{return None;}
+    let Some(mut q)=w.try_query::<(Entity,&Mesh3d,&MeshMaterial3d<StandardMaterial>)>() else{return None;};
     let (mut lo,mut hi)=(Vec3::splat(f32::INFINITY),Vec3::splat(f32::NEG_INFINITY));let mut count=0usize;
     for (mut e,mesh,_) in q.iter(w){
         let mut transform=Affine3A::IDENTITY;let mut ended=false;let mut visible=true;
@@ -44,14 +44,14 @@ fn authored_shape(scene:&WorldAsset,meshes:&Assets<Mesh>)->bool{
             if let Some(t)=w.get::<Transform>(e){transform=t.compute_affine()*transform;}
             match w.get::<ChildOf>(e){Some(p)=>e=p.parent(),None=>{ended=true;break;}}
         }
-        if !visible{continue;}if !ended{return false;}
-        let Some(m)=meshes.get(&mesh.0) else{return false;};
-        let Ok(VertexAttributeValues::Float32x3(p))=m.try_attribute(Mesh::ATTRIBUTE_POSITION) else{return false;};
-        let Some(next)=count.checked_add(p.len()) else{return false;};count=next;if count>MAX_VERTICES{return false;}
-        for v in p{let p=transform.transform_point3(Vec3::from_array(*v));if !p.is_finite(){return false;}lo=lo.min(p);hi=hi.max(p);}
+        if !visible{continue;}if !ended{return None;}
+        let Some(m)=meshes.get(&mesh.0) else{return None;};
+        let Ok(VertexAttributeValues::Float32x3(p))=m.try_attribute(Mesh::ATTRIBUTE_POSITION) else{return None;};
+        let Some(next)=count.checked_add(p.len()) else{return None;};count=next;if count>MAX_VERTICES{return None;}
+        for v in p{let p=transform.transform_point3(Vec3::from_array(*v));if !p.is_finite(){return None;}lo=lo.min(p);hi=hi.max(p);}
     }
-    count>0&&lo.cmplt(hi).all()&&lo.x>=-GAS_HALF_M as f32&&hi.x<=GAS_HALF_M as f32
-        &&lo.z>=-GAS_HALF_M as f32&&hi.z<=GAS_HALF_M as f32&&lo.y>=-0.34&&hi.y<=0.9
+    (count>0&&lo.cmplt(hi).all()&&lo.x>=-GAS_HALF_M as f32&&hi.x<=GAS_HALF_M as f32
+        &&lo.z>=-GAS_HALF_M as f32&&hi.z<=GAS_HALF_M as f32&&lo.y>=-0.34&&hi.y<=0.9).then_some((lo,hi))
 }
 fn fully_clear(frost:&FrostSurface,site:&GasSite)->bool{
     let Ok(frame)=LocalFrame::from_radial(site.ground,site.direction) else{return false;};
@@ -104,23 +104,24 @@ impl GasSiteProof{
 }
 struct Resident{root:Entity,frame:LocalFrame,last:LocalFrame,prepared:bool}
 #[derive(Resource)]
-pub(super) struct NativeGasSites{catalogue:GasCatalogue,asset:Handle<WorldAsset>,ready:bool,rows:BTreeMap<GasFieldId,Resident>}
+pub(super) struct NativeGasSites{catalogue:GasCatalogue,asset:Handle<WorldAsset>,shape:Option<(Vec3,Vec3)>,rows:BTreeMap<GasFieldId,Resident>}
 impl NativeGasSites{
     pub(super) fn install(world:&mut World)->Result<(),String>{
         if world.contains_resource::<Self>(){return Err("gas catalogue already registered".into());}
         let view=world.resource::<WorldView>();let catalogue=GasCatalogue::derive(&view.terrain,&view.layout)?;
         let asset=world.resource::<AssetServer>().load(GltfAssetLabel::Scene(0).from_asset(PATH));
-        world.insert_resource(Self{catalogue,asset,ready:false,rows:BTreeMap::new()});Ok(())
+        world.insert_resource(Self{catalogue,asset,shape:None,rows:BTreeMap::new()});Ok(())
     }
     pub(super) fn refresh(world:&mut World){if !world.contains_resource::<Self>(){return;}
         world.resource_scope(|world,mut gas:Mut<Self>|{
-            if !gas.ready&&world.resource::<AssetServer>().is_loaded_with_dependencies(gas.asset.id()){
-                gas.ready=world.resource::<Assets<WorldAsset>>().get(&gas.asset).is_some_and(|s|authored_shape(s,world.resource::<Assets<Mesh>>()));
+            if gas.shape.is_none()&&world.resource::<AssetServer>().is_loaded_with_dependencies(gas.asset.id()){
+                gas.shape=world.resource::<Assets<WorldAsset>>().get(&gas.asset).and_then(|s|authored_shape(s,world.resource::<Assets<Mesh>>()));
             }
         });
     }
     pub(super) fn ready(world:&World)->bool{world.get_resource::<Self>().is_some_and(|s|s.current(world))}
-    fn current(&self,world:&World)->bool{self.ready&&world.resource::<AssetServer>().is_loaded_with_dependencies(self.asset.id())
+    fn current(&self,world:&World)->bool{self.shape.is_some()&&world.resource::<AssetServer>().is_loaded_with_dependencies(self.asset.id())
+        &&world.get_resource::<Assets<WorldAsset>>().is_some_and(|a|a.get(&self.asset).is_some())
         &&world.get_resource::<WorldView>().is_some_and(|v|self.catalogue.matches(&v.terrain,&v.layout))}
     /// Reserve also undiscovered actual seeded sources. A user can never
     /// silently cover one with a storage unit or solar cable.
@@ -188,19 +189,51 @@ impl NativeGasSites{
         let bearing=if forward.abs()>=right.abs(){if forward>=0.{ScannerBearing::Ahead}else{ScannerBearing::Behind}}else if right>=0.{ScannerBearing::Right}else{ScannerBearing::Left};
         Ok(Some((distance,bearing)))
     }
+    /// Real original measured source bounds, not a fictional gas cylinder.
+    /// The original source scene handle is a part of cached physical proof.
+    pub(super) fn network_original(&self,world:&World)->Option<(Handle<WorldAsset>,Vec3,Vec3)>{
+        if !self.current(world){return None;}let (lo,hi)=self.shape?;
+        Some((self.asset.clone(),lo,hi))
+    }
+    /// Exact canonical revealed, unconnected source rows. Connected fields
+    /// are replaced by the actual tap (already a paid building obstacle).
+    /// Body-space bounds remain valid for far fields without a local GLB.
+    pub(super) fn network_shape_rows(&self,world:&World,revealed:&BTreeMap<GasFieldId,DVec3>,
+        buildings:&BTreeMap<BuildingId,Building>)->Option<BTreeMap<GasFieldId,(LocalFrame,Vec3,Vec3)>>{
+        let (_,lo,hi)=self.network_original(world)?;
+        if revealed.len()>global_supply::MAX_BUILDINGS||buildings.len()>global_supply::MAX_BUILDINGS{return None;}
+        let connected:std::collections::BTreeSet<_>=buildings.values().filter_map(|b|match b.kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None}).collect();
+        if connected.iter().any(|id|!revealed.contains_key(id)){return None;}
+        let mut rows=BTreeMap::new();
+        for (&id,&ground) in revealed{
+            let site=self.catalogue.site(id)?;
+            if site.ground.to_array().map(f64::to_bits)!=ground.to_array().map(f64::to_bits){return None;}
+            if !connected.contains(&id){rows.insert(id,(LocalFrame::from_radial(site.ground,site.direction).ok()?,lo,hi));}
+        }Some(rows)
+    }
+    /// Mandatory network uses the actual seeded legacy home/layout, not the
+    /// separate selected original Station. Native roots are still the same.
+    pub(super) fn network_rows_current(&self,world:&World,pilot:LocalFrame,observer:DVec3,
+        revealed:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>,deep:bool)->bool{
+        self.rows_current(world,None,pilot,observer,revealed,buildings,deep)
+    }
     /// Current exact revealed catalogue and real resident roots. Connected
     /// fields are the independently checked paid tap mesh; a far canonical
     /// field need not force a local render instance. Every certifiably near
     /// unconnected field does require its actual loaded visible Original.
     pub(super) fn combined_rows_current(&self,world:&World,plan:&NormalHomebasePlan,pilot:LocalFrame,observer:DVec3,
         revealed:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>,deep:bool)->bool{
+        self.rows_current(world,Some(plan),pilot,observer,revealed,buildings,deep)
+    }
+    fn rows_current(&self,world:&World,plan:Option<&NormalHomebasePlan>,pilot:LocalFrame,observer:DVec3,
+        revealed:&BTreeMap<GasFieldId,DVec3>,buildings:&BTreeMap<BuildingId,Building>,deep:bool)->bool{
         let Some(view)=world.get_resource::<WorldView>()else{return false;};let Some(center)=view.center else{return false;};
-        if !self.current(world)||!plan.matches(&view.terrain,&view.layout)||revealed.len()>512{return false;}
+        if !self.current(world)||plan.is_some_and(|p|!p.matches(&view.terrain,&view.layout))||revealed.len()>global_supply::MAX_BUILDINGS{return false;}
         let connected:std::collections::BTreeSet<_>=buildings.values().filter_map(|b|match b.kind{BuildKind::Gasanschluss{field}=>Some(field),_=>None}).collect();
         if connected.iter().any(|id|!revealed.contains_key(id)){return false;}
         for (&id,&ground) in revealed{
             let Some(site)=self.catalogue.site(id)else{return false;};
-            if site.ground!=ground||plan.blocks_unrelated(ground,GAS_SITE_RADIUS_M){return false;}
+            if site.ground!=ground||plan.is_some_and(|p|p.blocks_unrelated(ground,GAS_SITE_RADIUS_M)){return false;}
             if connected.contains(&id){if self.rows.contains_key(&id){return false;}continue;}
             let needed=arc(center,site.direction)+GAS_SITE_RADIUS_M<=CERTIFIED_RADIUS&&arc(observer,site.direction)<=CERTIFIED_RADIUS+8.;
             if needed&&!self.rows.contains_key(&id){return false;}
