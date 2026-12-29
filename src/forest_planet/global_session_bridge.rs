@@ -41,7 +41,7 @@ use crate::{
     replica::WorldIdentity,
     terrain::ForestTerrain,
     thaw::{FINE_FACE_RESOLUTION, FrostSurface},
-    transport::{ObjectHostPacket, SessionBinding},
+    transport::{BodyPose, ObjectHostPacket, SessionBinding},
 };
 use bevy::{
     math::DVec3,
@@ -192,6 +192,43 @@ pub struct SessionSceneTick {
     pub object_outcomes: Vec<ObjectMarkResult>,
     pub consumed_pulses: usize,
     pub no_change_pulses: usize,
+}
+
+/// Floor-only standing witness for current host-authored peer poses. The
+/// body support and collision checks match the local runtime's rule; failure
+/// leaves the strict nominal reach (never extra reach for object contacts).
+pub(crate) fn standing_scene_eye_height(
+    terrain: &ForestTerrain,
+    support: &WorldSupport,
+    pose: &BodyPose,
+    stand_body_m: f64,
+    mut obstacle: impl FnMut(DVec3, f64) -> bool,
+) -> f64 {
+    if !pose.grounded || pose.crouched {
+        return 0.;
+    }
+    let foot = DVec3::from_array(pose.foot_body);
+    let eye = DVec3::from_array(pose.camera_origin);
+    let Some(actual) = foot.try_normalize().and_then(|d| support.walkable_ground(terrain, d)) else {
+        return 0.;
+    };
+    if !foot.is_finite() || !eye.is_finite() || actual.distance(foot) > 1e-5
+        || !stand_body_m.is_finite() || stand_body_m <= 0. || obstacle(foot, stand_body_m)
+    {
+        return 0.;
+    }
+    let height = eye.distance(foot);
+    if height.is_finite() && height > 0. && height <= 3. { height } else { 0. }
+}
+
+/// The guest can send only the radial direction of an actual eligible visible
+/// surface. For a deformed shell this is the live point, never its rest site.
+fn guest_scene_hint(target: SessionHeatTarget) -> Option<DVec3> {
+    match target {
+        SessionHeatTarget::Ground(g) => Some(g.direction),
+        SessionHeatTarget::Object(o) => o.live_body_point.try_normalize(),
+        _ => None,
+    }
 }
 
 /// Cache only the exact last successfully enqueued object snapshot and
@@ -1068,7 +1105,7 @@ impl GlobalSessionBridge {
         obstacle: impl FnMut(DVec3, f64) -> bool,
         scene_blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
     ) -> Result<SessionTick, String> {
-        self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None)
+        self.tick_inner(terrain, support, input, dt_s, obstacle, scene_blocker, None, None)
     }
     /// Real host scene path with current authenticated remote witness supplied
     /// by the existing host movement authority. Old ground-only tick remains
@@ -1098,6 +1135,30 @@ impl GlobalSessionBridge {
             obstacle,
             |_, _| None,
             Some((world, scene, frame, guest)),
+            None,
+        )
+    }
+    /// Real guest display path: same one poll/motion tick and input cadence,
+    /// with a read-only actual scene pick from an authenticated confirmed pose.
+    /// Caller opts into the existing object replica before scene heat is sent.
+    pub(crate) fn tick_guest_scene(
+        &mut self,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: SessionFrameInput,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        display_tool: &ForestTool,
+    ) -> Result<SessionTick, String> {
+        if self.role() != SessionRole::Guest || input.trusted_guest.is_some() {
+            return Err("guest scene route requires guest role and no host witness".into());
+        }
+        self.tick_inner(
+            terrain, support, input, dt_s, obstacle, |_, _| None,
+            None, Some((world, scene, frame, display_tool)),
         )
     }
     fn tick_inner(
@@ -1114,6 +1175,7 @@ impl GlobalSessionBridge {
             LocalFrame,
             Option<RoutedGuestView>,
         )>,
+        guest_scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame, &ForestTool)>,
     ) -> Result<SessionTick, String> {
         self.validate_frame(terrain, dt_s)?;
         let mut outcomes = Vec::new();
@@ -1391,7 +1453,7 @@ impl GlobalSessionBridge {
                 // Prediction can still be presented smoothly. A native guest
                 // opted into confirmed poses must never heat from predicted or
                 // stale local coordinates; wait for its current-session witness.
-                let heat_camera = if guest.pose_replication_enabled() {
+                let heat_camera = if guest_scene.is_some() || guest.pose_replication_enabled() {
                     guest
                         .confirmed_pose()
                         .map(|p| crate::global_coop_adapter::body_pose_camera(&p.guest))
@@ -1406,6 +1468,36 @@ impl GlobalSessionBridge {
                             return Err("invalid guest display reach".into());
                         }
                         let camera = heat_camera.ok_or("confirmed guest pose unavailable")?;
+                        if let Some((world, scene, frame, tool)) = guest_scene {
+                            // Re-check the active binding/replica after poll.
+                            // No private/fabricated fallback marks or predicted
+                            // camera, and no display-only hit grants authority.
+                            if self.guest_objects.as_ref()
+                                .and_then(|state| state.current(guest, self.guest_binding)).is_none()
+                            {
+                                return Ok(None);
+                            }
+                            let Some(pose) = guest.confirmed_pose().map(|p| p.guest) else {
+                                return Ok(None);
+                            };
+                            let Some(frost) = guest.surface() else { return Ok(None) };
+                            if !tool.supported || reach.to_bits() != f64::from(tool.reach_m).to_bits() {
+                                return Err("invalid guest scene tool reach".into());
+                            }
+                            let eye_height_m = standing_scene_eye_height(
+                                terrain, support, &pose, self.runtime.settings().stand_body_m,
+                                &mut obstacle,
+                            );
+                            let target = resolve_heat_target(
+                                world, scene, terrain, frost, tool,
+                                BodyHeatAim { frame, origin: camera.origin_body, forward: camera.forward, eye_height_m },
+                                self.runtime.snow_depth_m(),
+                            ).map_err(|e| format!("guest scene contact: {e:?}"))?;
+                            return match guest_scene_hint(target) {
+                                Some(direction) => guest.request_routed_heat_hint(direction),
+                                None => Ok(None),
+                            };
+                        }
                         guest.request_visible_heat(
                             terrain,
                             HostView {
@@ -1488,6 +1580,39 @@ impl GlobalSessionBridge {
         )
     }
 }
+#[cfg(test)]
+mod scene_display_tests {
+    use super::*;
+    use crate::{
+        global_decor_stream::DecorLod,
+        global_decor_stream::DecorId,
+        global_heat::GroundContact,
+        global_object_frost::{ActiveObjectGeometry, ObjectFrostSite, ObjectSurface},
+        layout::VegetationId,
+    };
+    use bevy::math::Vec3;
+
+    #[test]
+    fn guest_scene_hint_uses_live_hit_not_rest_and_denies_dry_or_blocked() {
+        let ground = GroundContact { point: DVec3::X * 100., direction: DVec3::X, distance_m: 0.5 };
+        assert_eq!(guest_scene_hint(SessionHeatTarget::Ground(ground)), Some(DVec3::X));
+        assert_eq!(guest_scene_hint(SessionHeatTarget::ExposedGround(ground)), None);
+        assert_eq!(guest_scene_hint(SessionHeatTarget::Blocked { distance_m: 0.5 }), None);
+        assert_eq!(guest_scene_hint(SessionHeatTarget::Miss), None);
+        let entity = World::new().spawn_empty().id();
+        let id = DecorId::Vegetation(VegetationId(1));
+        let surface = ObjectSurface::VegetationSnow;
+        let hit = ObjectFrostContact {
+            site: ObjectFrostSite { id, surface, model_point: DVec3::ZERO, object_point_m: Vec3::ZERO, body_point: DVec3::X * 100. },
+            geometry: ActiveObjectGeometry { id, lod: DecorLod::Lod0, surface, root: entity, slot: entity, scene: entity, mesh: entity },
+            distance_m: 0.3,
+            live_body_point: DVec3::Y * 100.,
+            body_normal: DVec3::Y,
+        };
+        assert_eq!(guest_scene_hint(SessionHeatTarget::Object(hit)), Some(DVec3::Y));
+    }
+}
+
 fn host_shop(
     host: &mut GlobalCoopHost,
     action: ShopAction,

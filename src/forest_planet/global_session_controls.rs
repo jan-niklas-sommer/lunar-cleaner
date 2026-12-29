@@ -3,24 +3,28 @@
 //! presentation and the existing host-authoritative peer movement bridge.
 use crate::{
     global_coop_adapter::{
-        HostView, TrustedGuestView, body_pose_camera, body_pose_from_movement, body_pose_from_peer,
+        HostView, RoutedGuestView, RoutedHostView, TrustedGuestView, body_pose_camera,
+        body_pose_from_movement, body_pose_from_peer,
     },
     global_gameplay_runtime::RuntimeInput,
     global_movement::{CameraPose, MovementInput},
+    global_object_frost::ObjectMarkResult,
     global_peer_movement::{GlobalPeerMovement, HostSpawn, PeerMovementPolicy, PeerPoseSnapshot},
     global_session_bridge::{
         GlobalSessionBridge, SessionFrameAuthority, SessionFrameInput, SessionRole, SessionStart,
-        SessionTick,
+        SessionHeatTarget, SessionTick, standing_scene_eye_height,
     },
     layout::ForestLayout,
     preview_coop::{GuestEvent, JoinTicket},
-    preview_economy::ForestEconomy,
+    preview_economy::{ForestEconomy, ForestTool},
+    preview_scene_contact::SceneContactQuery,
+    preview_streaming_mesh::LocalFrame,
     preview_world_support::WorldSupport,
     replica::WorldIdentity,
     terrain::ForestTerrain,
     transport::{BodyPose, ObjectHostPacket, SessionBinding},
 };
-use bevy::{math::DVec3, prelude::Resource};
+use bevy::{math::DVec3, prelude::{Resource, World}};
 use std::{net::SocketAddrV4, path::Path};
 
 const INPUT_INTERVAL_S: f64 = 0.05;
@@ -71,6 +75,14 @@ pub struct SessionHud {
     pub confirmed_remote_pose: Option<BodyPose>,
     pub confirmed_pose_sequence: Option<u64>,
 }
+/// Actual solo scene results for presentation only, never a second receipt.
+#[derive(Debug)]
+pub struct ControlsSceneFeedback {
+    pub target: Option<SessionHeatTarget>,
+    pub object_outcomes: Vec<ObjectMarkResult>,
+    pub consumed_pulses: usize,
+    pub no_change_pulses: usize,
+}
 #[derive(Debug)]
 pub struct ControlsTick {
     pub session: SessionTick,
@@ -79,12 +91,13 @@ pub struct ControlsTick {
     pub sent_movement: Option<u64>,
     pub movement_backpressure: bool,
     pub movement_warning: Option<String>,
+    pub solo_scene: Option<ControlsSceneFeedback>,
 }
 
 impl ControlsTick {
-    /// Ordered authenticated wire events only. Caller must apply each through
-    /// GuestObjectReplica before sampling marks and disconnect on rejection.
-    /// A v4 object event never changes ground frost/story/wallet counters.
+    /// Ordered authenticated wire events for observation only. The session
+    /// bridge owns validation and the guest replica; presentation uses its
+    /// confirmed object read, never applies packets to a second mark owner.
     pub fn received_object_packets(
         &self,
     ) -> impl Iterator<Item = (SessionBinding, &ObjectHostPacket)> {
@@ -114,6 +127,7 @@ pub struct GlobalSessionControls {
     last_enabled: bool,
     guest_tool_reach_m: f64,
     guest_tool_period_s: f64,
+    guest_display_tool: ForestTool,
     fault: Option<String>,
 }
 impl GlobalSessionControls {
@@ -144,6 +158,7 @@ impl GlobalSessionControls {
         let (pulse, period) = config
             .server_pulse_profile(0)
             .ok_or("missing supported initial tool")?;
+        let guest_display_tool = config.tools().first().cloned().ok_or("missing initial display tool")?;
         Ok(Self {
             role,
             world,
@@ -163,6 +178,7 @@ impl GlobalSessionControls {
             last_enabled: false,
             guest_tool_reach_m: f64::from(pulse.reach_m),
             guest_tool_period_s: period,
+            guest_display_tool,
             fault: None,
         })
     }
@@ -385,10 +401,42 @@ impl GlobalSessionControls {
         bridge: &mut GlobalSessionBridge,
         terrain: &ForestTerrain,
         support: &WorldSupport,
+        input: ControlFrame,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+        blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+    ) -> Result<ControlsTick, String> {
+        self.tick_inner(bridge, terrain, support, input, dt_s, obstacle, blocker, None)
+    }
+    /// Actual native scene route. The same controls cadence calls exactly one
+    /// session authority tick for each role. A guest must opt into the bridge's
+    /// canonical object replication and wait for its current confirmed pose
+    /// and object snapshot before any scene heat hint can be sent.
+    pub fn tick_scene(
+        &mut self,
+        bridge: &mut GlobalSessionBridge,
+        world: &World,
+        scene: &SceneContactQuery<'_, '_>,
+        frame: LocalFrame,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
+        input: ControlFrame,
+        dt_s: f64,
+        obstacle: impl FnMut(DVec3, f64) -> bool,
+    ) -> Result<ControlsTick, String> {
+        self.tick_inner(bridge, terrain, support, input, dt_s, obstacle, |_, _| None,
+            Some((world, scene, frame)))
+    }
+    fn tick_inner(
+        &mut self,
+        bridge: &mut GlobalSessionBridge,
+        terrain: &ForestTerrain,
+        support: &WorldSupport,
         mut input: ControlFrame,
         dt_s: f64,
         mut obstacle: impl FnMut(DVec3, f64) -> bool,
         mut blocker: impl FnMut(CameraPose, f64) -> Option<f64>,
+        scene: Option<(&World, &SceneContactQuery<'_, '_>, LocalFrame)>,
     ) -> Result<ControlsTick, String> {
         self.matches(bridge)?;
         if self.fault.is_some() {
@@ -408,6 +456,7 @@ impl GlobalSessionControls {
             input.local.shop = None;
         }
         let mut trusted_guest = None;
+        let mut routed_guest = None;
         let mut movement_sent = None;
         let mut backpressure = false;
         let mut warning = None;
@@ -437,14 +486,38 @@ impl GlobalSessionControls {
                     if let Some((pulse, _)) =
                         bridge.economy().and_then(|e| e.server_pulse_profile(0))
                     {
-                        trusted_guest = Some(TrustedGuestView {
-                            view: HostView {
-                                camera,
-                                scene_blocker_m: blocker(camera, f64::from(pulse.reach_m)),
-                                controls_enabled: true,
-                            },
-                            tool_index: 0,
-                        });
+                        if scene.is_some() {
+                            // Only the current validated host simulation can
+                            // supply the remote binding, camera and support.
+                            if let Some(binding) = self.active_peer {
+                                if let Ok(pose) = peer.snapshot(binding) {
+                                    if pose.binding == binding && pose.camera == camera {
+                                        let body = body_pose_from_peer(&pose);
+                                        let eye_height_m = standing_scene_eye_height(
+                                            terrain, support, &body,
+                                            bridge.runtime().settings().stand_body_m, &mut obstacle,
+                                        );
+                                        routed_guest = Some(RoutedGuestView {
+                                            binding,
+                                            view: RoutedHostView {
+                                                view: HostView { camera, scene_blocker_m: None, controls_enabled: true },
+                                                eye_height_m,
+                                            },
+                                            tool_index: 0,
+                                        });
+                                    }
+                                }
+                            }
+                        } else {
+                            trusted_guest = Some(TrustedGuestView {
+                                view: HostView {
+                                    camera,
+                                    scene_blocker_m: blocker(camera, f64::from(pulse.reach_m)),
+                                    controls_enabled: true,
+                                },
+                                tool_index: 0,
+                            });
+                        }
                     }
                 }
             }
@@ -506,6 +579,7 @@ impl GlobalSessionControls {
             if enabled
                 && self.pose_age_s <= MAX_CONFIRMED_POSE_AGE_S
                 && bridge.confirmed_guest_poses().is_some()
+                && (scene.is_none() || bridge.confirmed_object_read().is_some())
                 && input.local.heat_held
                 && self.heat_elapsed + EPS >= self.guest_tool_period_s
             {
@@ -513,18 +587,36 @@ impl GlobalSessionControls {
                 self.heat_elapsed = 0.;
             }
         }
-        let tick = bridge.tick(
-            terrain,
-            support,
-            SessionFrameInput {
-                local: input.local,
-                trusted_guest,
-                guest_intent_display_reach_m: guest_reach,
-            },
-            dt,
-            &mut obstacle,
-            &mut blocker,
-        )?;
+        let input = SessionFrameInput {
+            local: input.local,
+            trusted_guest,
+            guest_intent_display_reach_m: guest_reach,
+        };
+        let mut solo_scene = None;
+        let tick = if let Some((world, scene, frame)) = scene {
+            match self.role {
+                SessionRole::Solo => {
+                    let routed = bridge.tick_solo_scene(
+                        world, scene, frame, terrain, support, input, dt, &mut obstacle,
+                    )?;
+                    solo_scene = Some(ControlsSceneFeedback {
+                        target: routed.target,
+                        object_outcomes: routed.object_outcomes,
+                        consumed_pulses: routed.consumed_pulses,
+                        no_change_pulses: routed.no_change_pulses,
+                    });
+                    routed.session
+                }
+                SessionRole::Host => bridge.tick_host_scene(
+                    world, scene, frame, terrain, support, input, dt, &mut obstacle, routed_guest,
+                )?,
+                SessionRole::Guest => bridge.tick_guest_scene(
+                    world, scene, frame, terrain, support, input, dt, &mut obstacle, &self.guest_display_tool,
+                )?,
+            }
+        } else {
+            bridge.tick(terrain, support, input, dt, &mut obstacle, &mut blocker)?
+        };
         match &tick.authority {
             SessionFrameAuthority::Host { network, .. } => {
                 let peer = self
@@ -578,6 +670,7 @@ impl GlobalSessionControls {
             sent_movement: movement_sent,
             movement_backpressure: backpressure,
             movement_warning: warning,
+            solo_scene,
         })
     }
 }
