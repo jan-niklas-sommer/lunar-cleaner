@@ -17,7 +17,10 @@ use crate::{
     preview_snow_coverage::SnowCoverageMode,
     preview_streaming_mesh::LocalFrame,
 };
-use bevy::{camera::primitives::Aabb, light::NotShadowCaster, math::DVec3, prelude::*};
+use bevy::{
+    camera::primitives::Aabb, light::NotShadowCaster, material::OpaqueRendererMethod,
+    math::DVec3, mesh::VertexAttributeValues, prelude::*,
+};
 use std::collections::{BTreeMap, BTreeSet};
 const MAX_SCENES: usize = 4096;
 const MAX_TREE_SOURCES: usize = 256;
@@ -27,6 +30,47 @@ const MAX_ROOT_SCALE: f32 = 1.25;
 const THAW_RATE: f32 = 2.1; // existing local anchored retraction, no alpha
 const HIDDEN_FRACTION: f32 = 0.012;
 const AXIS_STEPS: usize = 8; // max .45*1.25/16 axial error < .036m; radius < .049m
+
+/// Native global art only. Preserve every original cone position, normal, UV,
+/// index and measured support dimension; add just a linear RGB vertex tint.
+/// The authored cone's +Y tip points down after the hanging transform, so the
+/// cloudy attachment transitions smoothly into cooler blue ice at the tip.
+fn native_ice_mesh() -> Mesh {
+    let mut mesh = Mesh::from(Cone::new(anchors::ICE_CONE_RADIUS_M, 1.));
+    let Ok(VertexAttributeValues::Float32x3(positions)) =
+        mesh.try_attribute(Mesh::ATTRIBUTE_POSITION)
+    else {
+        return mesh;
+    };
+    let frosted_base = Vec3::new(0.76, 0.88, 0.96);
+    let blue_tip = Vec3::new(0.37, 0.61, 0.81);
+    let pigment = positions
+        .iter()
+        .map(|p| {
+            let t = (p[1] + 0.5).clamp(0., 1.);
+            frosted_base.lerp(blue_tip, t).extend(1.).to_array()
+        })
+        .collect::<Vec<_>>();
+    mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, pigment);
+    mesh
+}
+
+/// Opaque dielectric ice with a modest forward PBR highlight, not metallic
+/// blue plastic or a transparency-dependent second mesh/coverage layer.
+fn native_ice_material() -> StandardMaterial {
+    StandardMaterial {
+        base_color: Color::WHITE,
+        alpha_mode: AlphaMode::Opaque,
+        opaque_render_method: OpaqueRendererMethod::Forward,
+        metallic: 0.,
+        perceptual_roughness: 0.43,
+        reflectance: 0.44,
+        ior: 1.31,
+        clearcoat: 0.22,
+        clearcoat_perceptual_roughness: 0.28,
+        ..default()
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 struct Source {
@@ -414,14 +458,14 @@ impl GlobalVegetationIcicles {
                 self.mesh = Some(
                     world
                         .resource_mut::<Assets<Mesh>>()
-                        .add(Cone::new(anchors::ICE_CONE_RADIUS_M, 1.)),
+                        .add(native_ice_mesh()),
                 );
             }
             if self.material.is_none() {
                 self.material = Some(
                     world
                         .resource_mut::<Assets<StandardMaterial>>()
-                        .add(anchors::ice_material()),
+                        .add(native_ice_material()),
                 );
             }
         }
@@ -540,5 +584,57 @@ impl GlobalVegetationIcicles {
         stats.trees = self.trees.len();
         stats.resident = self.trees.values().map(|t| t.ice.len()).sum();
         stats
+    }
+}
+
+#[cfg(test)]
+mod pigment_tests {
+    use super::*;
+
+    #[test]
+    fn native_pigment_changes_only_color_on_the_original_opaque_cone() {
+        let original = Mesh::from(Cone::new(anchors::ICE_CONE_RADIUS_M, 1.));
+        let painted = native_ice_mesh();
+        for attribute in [
+            Mesh::ATTRIBUTE_POSITION,
+            Mesh::ATTRIBUTE_NORMAL,
+            Mesh::ATTRIBUTE_UV_0,
+        ] {
+            assert_eq!(
+                original.try_attribute(attribute).unwrap(),
+                painted.try_attribute(attribute).unwrap()
+            );
+        }
+        assert_eq!(
+            original.try_indices_option().unwrap(),
+            painted.try_indices_option().unwrap()
+        );
+        let VertexAttributeValues::Float32x3(positions) =
+            painted.try_attribute(Mesh::ATTRIBUTE_POSITION).unwrap()
+        else {
+            panic!("original cone positions changed");
+        };
+        let VertexAttributeValues::Float32x4(colors) =
+            painted.try_attribute(Mesh::ATTRIBUTE_COLOR).unwrap()
+        else {
+            panic!("expected opaque linear vertex pigment");
+        };
+        assert_eq!(colors.len(), positions.len());
+        for (p, c) in positions.iter().zip(colors) {
+            assert_eq!(c[3], 1.);
+            assert!(c.iter().all(|v| v.is_finite() && (0. ..=1.).contains(v)));
+            let expected = if p[1] > 0. {
+                Vec3::new(0.37, 0.61, 0.81)
+            } else {
+                Vec3::new(0.76, 0.88, 0.96)
+            };
+            assert!(Vec3::new(c[0], c[1], c[2]).distance(expected) < 1e-6);
+        }
+        let material = native_ice_material();
+        assert_eq!(material.alpha_mode, AlphaMode::Opaque);
+        assert_eq!(material.metallic, 0.);
+        assert_eq!(material.specular_transmission, 0.);
+        assert_eq!(material.diffuse_transmission, 0.);
+        assert!(material.clearcoat > 0. && material.clearcoat < 0.30);
     }
 }
