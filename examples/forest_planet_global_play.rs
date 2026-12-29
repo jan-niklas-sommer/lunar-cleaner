@@ -950,16 +950,17 @@ impl NativeSessionPlay {
                 NativeSessionRequest::Guest { ticket }
             }
         };
-        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox,false,false)
+        Self::open_typed(request,root,terrain,layout,support,direction,heading,sandbox,false,false,false)
     }
     fn open_typed(
         request:NativeSessionRequest, root:&Path, terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
-        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,fieldbook:bool,compact_solo:bool,
+        support:&WorldSupport,direction:DVec3,heading:DVec3,sandbox:bool,fieldbook:bool,compact_solo:bool,compact_network:bool,
     ) -> Result<Self,String> {
-        // Explicit internal fieldbook candidate only. No implicit profile
-        // detection from a checkpoint suffix, and never an external role.
-        if compact_solo&&(!fieldbook||sandbox||!matches!(&request,NativeSessionRequest::Solo{..})){
-            return Err("compact Frost requires explicit local direct-tool Solo fieldbook".into());
+        // Explicit selected candidate only. No selection from suffix or
+        // network bytes. The old Solo-only choice still forbids other roles.
+        if compact_solo&&compact_network||(compact_solo||compact_network)&&(!fieldbook||sandbox)
+            ||compact_solo&&!matches!(&request,NativeSessionRequest::Solo{..}){
+            return Err("compact Frost requires explicit direct-tool fieldbook and matching selected role".into());
         }
         let profile=global_save_adapter::global_save_profile(terrain,layout,SNOW_M)?;
         let story_settings:preview_story::StorySettings=global_story_settings::load(root)?;
@@ -967,7 +968,7 @@ impl NativeSessionPlay {
             spawn:SessionSpawn { direction,heading,pitch:-0.07,movement_settings:movement_settings() },
             story_settings:&story_settings,asset_root:root,sandbox };
         let (controls,mut bridge)=match request {
-            NativeSessionRequest::Solo { resume }=>match (compact_solo,resume) {
+            NativeSessionRequest::Solo { resume }=>match (compact_solo||compact_network,resume) {
                 (true,Some((path,minimum)))=>GlobalSessionControls::resume_compact_solo(&context,&path,minimum)?,
                 (true,None)=>GlobalSessionControls::fresh_compact_solo(&context)?,
                 (false,Some((path,minimum)))=>GlobalSessionControls::resume_solo(&context,&path,minimum)?,
@@ -978,14 +979,18 @@ impl NativeSessionPlay {
                 if let Some(path)=&ticket_out {
                     if private_join_path(path)?.exists() { return Err("private join output already exists; choose a fresh path".into()); }
                 }
-                let (controls,bridge)=match resume {
-                    Some((path,minimum))=>GlobalSessionControls::resume_host_scoped(&context,&path,address,None,minimum,scope)?,
-                    None=>GlobalSessionControls::fresh_host_scoped(&context,address,scope)?,
+                let (controls,bridge)=match (compact_network,resume) {
+                    (true,Some((path,minimum)))=>GlobalSessionControls::resume_compact_host_scoped(&context,&path,address,None,minimum,scope)?,
+                    (true,None)=>GlobalSessionControls::fresh_compact_host_scoped(&context,address,scope)?,
+                    (false,Some((path,minimum)))=>GlobalSessionControls::resume_host_scoped(&context,&path,address,None,minimum,scope)?,
+                    (false,None)=>GlobalSessionControls::fresh_host_scoped(&context,address,scope)?,
                 };
                 if let Some(path)=ticket_out { write_private_join_ticket(&path,controls.private_join_ticket(&bridge)?)?; }
                 (controls,bridge)
             },
-            NativeSessionRequest::Guest { ticket }=>GlobalSessionControls::join_guest(&context,ticket)?,
+            NativeSessionRequest::Guest { ticket }=>if compact_network{
+                GlobalSessionControls::join_compact_guest(&context,ticket)?
+            }else{GlobalSessionControls::join_guest(&context,ticket)?},
         };
         Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,fieldbook,None)
     }
@@ -1300,11 +1305,18 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_SOLO must be 0 or 1"),
     };
-    assert!(!compact_solo||(fieldbook&&!normal_world
+    let compact_network=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_NETWORK"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_COMPACT_NETWORK must be 0 or 1"),
+    };
+    assert!(!(compact_solo&&compact_network),"select one explicit compact authority candidate");
+    assert!(!(compact_solo||compact_network)||(fieldbook&&!normal_world&&!hd_sandbox
         &&std::env::var_os("FOREST_FIELDBOOK_EXTENDED").is_none_or(|v|v=="0")),
-        "compact Solo candidate requires explicit nonextended fieldbook; no normal HD profile");
-    assert!(compact_solo||std::env::var_os("FOREST_BOOK_COMPACT_SOLO_SLOT").is_none(),
-        "compact private slot requires explicit FOREST_FIELDBOOK_COMPACT_SOLO=1");
+        "compact candidate requires explicit nonextended fieldbook; no normal HD/Sandbox profile");
+    assert!(compact_solo||compact_network||std::env::var_os("FOREST_BOOK_COMPACT_SOLO_SLOT").is_none(),
+        "compact private Solo slot requires explicit compact candidate");
+    assert!(compact_network||std::env::var_os("FOREST_BOOK_COMPACT_HOST_SLOT").is_none(),
+        "compact private Host slot requires explicit FOREST_FIELDBOOK_COMPACT_NETWORK=1");
     // Exact 147 pinned files verified once before AssetServer can consume any
     // replacement tree at the historical canonical paths. A staged HD bank
     // without the new explicit selected collision/profile is rejected outright.
@@ -1336,7 +1348,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,hd_sandbox)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,hd_sandbox)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)

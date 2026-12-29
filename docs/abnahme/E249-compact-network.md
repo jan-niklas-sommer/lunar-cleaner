@@ -115,3 +115,28 @@ or stale Guest presentation unavailable, not fabricated. Existing historical
 extended V7 and all prior paid protocol encodings unchanged. No native launch
 flag, no compact Extended Host, no tests/builds executed; central fieldbook
 and real two-computer validation remain separate.
+
+### Phase D: actual native selected fieldbook V12
+
+Source candidate, not the normal released default. Select on matching builds:
+FOREST_FIELDBOOK=1, FOREST_FIELDBOOK_COMPACT_NETWORK=1, EXTENDED unset/0,
+COMPACT_SOLO unset/0, NORMAL_WORLD/Sandbox and prior optional V8--11 off.
+The existing Solo/Host/Join/Continue menu chooses one actual role. No new
+visible game mode or automatic fallback. For local or Host durable roles
+provide separate private FOREST_BOOK_COMPACT_SOLO_SLOT and
+FOREST_BOOK_COMPACT_HOST_SLOT, each extension forest-globe-compact-checkpoint;
+normal foreign/legacy slot variables fail closed, matching private paths and
+roles are checked before start/resume and every save. The private Host invite
+output and actual configured local/private-LAN scope remain the sole existing
+transport workflow. Guest copies only the authenticated invitation; no local
+slot or economy. Old COMPACT_SOLO remains explicitly Solo-only.
+
+Guest Map/visit demand now uses the authenticated selected compact world and
+FRSTORC1 view automatically only under V12. Extended V7 still needs explicit
+old compatible opt-in. Pending map, post-poll stale close and actual confirmed
+body/frost/story proof unchanged. A local mouse click on the real displayed
+map image can place a single body-space ping using the pinned Bevy physical
+viewport/computed UI node inverse and actual current raster/world/source;
+right click clears. No paid/network/story effect, no second map. See
+E265-local-map-ping.md. Native test matrix, real two-PC session, cold Host
+resume, Guest reconnection and DPI/input visual proof still deferred.

@@ -64,7 +64,7 @@ pub(super) struct NativeBookController {
     equipment_v10:bool,remote_breath_v11:bool,
     normal_plan:Option<preview_world_support::NormalHomebasePlan>,
     normal_station:bool,compact_station:bool,combined_industry:bool,station_wait:Option<StationStartWait>,
-    compact_solo:bool,hd_sandbox:bool,
+    compact_solo:bool,compact_network:bool,hd_sandbox:bool,
     direction: DVec3,
     heading: DVec3,
     spawn_frame: LocalFrame,
@@ -138,7 +138,7 @@ fn selected_extended_feature(key:&str,extended:bool,default_extended:bool)->Resu
     }
 }
 impl NativeBookController {
-    pub(super) fn configured(root:&Path,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame,normal_plan:Option<preview_world_support::NormalHomebasePlan>,compact_solo:bool,hd_sandbox:bool)->Result<Self,String> {
+    pub(super) fn configured(root:&Path,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame,normal_plan:Option<preview_world_support::NormalHomebasePlan>,compact_solo:bool,compact_network:bool,hd_sandbox:bool)->Result<Self,String> {
         // Explicit packager contract; don't fall back to substitute menu art.
         const PROFILE:&[u8]=b"forest-fieldbook-v1\n";
         let marker=root.join("studio/cozy/menus/fieldbook-profile.txt");
@@ -152,17 +152,25 @@ impl NativeBookController {
             None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
             _=>return Err("FOREST_FIELDBOOK_EXTENDED must be 0 or 1".into()),
         };
-        if compact_solo&&(extended||normal_plan.is_some()){
-            return Err("compact Solo candidate cannot select extended/normal HD authority".into());
+        let compact=compact_solo||compact_network;
+        if compact_solo&&compact_network||compact&&(extended||normal_plan.is_some()||hd_sandbox){
+            return Err("compact candidate cannot select extended/normal HD/Sandbox authority or both compact profiles".into());
+        }
+        if compact_network&&["FOREST_BOOK_SOLO_SLOT","FOREST_BOOK_HOST_SLOT","FOREST_BOOK_EXTENDED_SOLO_SLOT","FOREST_BOOK_EXTENDED_HOST_SLOT"]
+            .iter().any(|key|std::env::var_os(key).is_some()){
+            return Err("V12 uses explicit private compact slots only; no historical slot selection".into());
+        }
+        if !compact_network&&std::env::var_os("FOREST_BOOK_COMPACT_HOST_SLOT").is_some(){
+            return Err("private compact Host slot requires explicit V12 selection".into());
         }
         if hd_sandbox{
-            if extended||compact_solo||normal_plan.is_none(){return Err("HD Sandbox requires fresh nonextended original-bank Solo".into());}
+            if extended||compact||normal_plan.is_none(){return Err("HD Sandbox requires fresh nonextended original-bank Solo".into());}
             // No career slot is even resolved/inspected. An explicit stale
             // slot/continue/invitation setting is a configuration error, not
             // permission to interpret it as a new Sandbox start or to write.
             if ["FOREST_BOOK_SOLO_SLOT","FOREST_BOOK_HOST_SLOT","FOREST_BOOK_EXTENDED_SOLO_SLOT","FOREST_BOOK_EXTENDED_HOST_SLOT",
                 "FOREST_BOOK_STORAGE_SOLO_SLOT","FOREST_BOOK_NORMAL_SOLO_SLOT","FOREST_BOOK_NORMAL_STATION_SOLO_SLOT",
-                "FOREST_BOOK_COMPACT_SOLO_SLOT","FOREST_BOOK_COMPACT_STATION_SOLO_SLOT","FOREST_BOOK_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_CONTINUE_ROLE","FOREST_BOOK_TICKET_OUT","FOREST_SESSION_RESUME"]
+                "FOREST_BOOK_COMPACT_SOLO_SLOT","FOREST_BOOK_COMPACT_HOST_SLOT","FOREST_BOOK_COMPACT_STATION_SOLO_SLOT","FOREST_BOOK_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_CONTINUE_ROLE","FOREST_BOOK_TICKET_OUT","FOREST_SESSION_RESUME"]
                 .iter().any(|key|std::env::var_os(key).is_some()){
                 return Err("fresh HD Sandbox must not select a career slot, resume or invitation".into());}
         }
@@ -218,8 +226,11 @@ impl NativeBookController {
         }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
-        let solo_slot=if hd_sandbox{None}else{configured_slot(if compact_solo{"FOREST_BOOK_COMPACT_SOLO_SLOT"}else if combined_industry&&compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"}else if combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT"}else if compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT"}else if normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT"}else if normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT"}else if storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"},compact_solo,compact_station)?};
-        let host_slot=if compact_solo||storage_power||normal_plan.is_some(){None}else{configured_slot(if extended{"FOREST_BOOK_EXTENDED_HOST_SLOT"}else{"FOREST_BOOK_HOST_SLOT"},false,false)?};
+        let solo_slot=if hd_sandbox{None}else{configured_slot(if compact{"FOREST_BOOK_COMPACT_SOLO_SLOT"}else if combined_industry&&compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"}else if combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT"}else if compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT"}else if normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT"}else if normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT"}else if storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"},compact,compact_station)?};
+        let host_slot=if compact_solo||storage_power||normal_plan.is_some(){None}else{
+            configured_slot(if compact_network{"FOREST_BOOK_COMPACT_HOST_SLOT"}else if extended{"FOREST_BOOK_EXTENDED_HOST_SLOT"}
+                else{"FOREST_BOOK_HOST_SLOT"},compact_network,false)?
+        };
         if solo_slot.as_deref().zip(host_slot.as_deref()).is_some_and(|(a,b)|same_private_path(a,b)) {
             return Err("Solo and Host need separate explicit new-format slots".into());
         }
@@ -249,7 +260,7 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,remote_breath_v11,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,equipment_v9,equipment_v10,remote_breath_v11,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
@@ -259,9 +270,19 @@ impl NativeBookController {
     pub(super) fn industry_enabled(&self)->bool {self.industry}
     pub(super) fn normal_station_enabled(&self)->bool{self.normal_station}
     fn solo_only(&self)->bool{self.hd_sandbox||self.compact_solo||self.storage_power||self.normal_plan.is_some()}
-    fn selected_compact_slot(&self,slot:&OwnedSlot)->bool{
-        self.compact_solo&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(true,false))
-            &&self.solo_slot.as_deref().is_some_and(|p|same_private_path(p,&slot.path))
+    fn compact_enabled(&self)->bool{self.compact_solo||self.compact_network}
+    fn selected_compact_slot(&self,slot:&OwnedSlot,role:SessionRole)->bool{
+        self.compact_enabled()&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(true,false))
+            &&(match role{
+                SessionRole::Solo=>self.solo_slot.as_deref(),
+                SessionRole::Host if self.compact_network=>self.host_slot.as_deref(),
+                _=>None,
+            }).is_some_and(|p|same_private_path(p,&slot.path))
+    }
+    fn matching_compact_selection(&self,play:&NativeSessionPlay)->bool{
+        play.bridge.compact_tool_only_profile().is_some()==self.compact_enabled()
+            &&play.bridge.compact_network_selected()==(self.compact_network&&play.bridge.role()!=SessionRole::Solo)
+            &&(!self.compact_solo||play.bridge.role()==SessionRole::Solo)
     }
     fn selected_station_slot(&self,slot:&OwnedSlot)->bool{
         self.normal_station&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(false,self.compact_station))
@@ -407,13 +428,26 @@ fn hide_book(world:&mut World,owner:&mut NativeBookController) {
 }
 fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionRequest,slot:Option<OwnedSlot>,guest:bool) -> Result<(),String> {
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()||owner.station_wait.is_some() {return Err("Eine Runde laeuft oder laedt bereits.".into());}
-    if owner.compact_solo{
-        if owner.extended||owner.normal_plan.is_some()||guest{return Err("Compact-Solo-Auswahl stimmt nicht mit der Sitzung ueberein.".into());}
-        let Some(slot)=slot.as_ref().filter(|s|owner.selected_compact_slot(s))else{return Err("Nur den explizit ausgewaehlten privaten Compact-Solo-Slot verwenden.".into());};
-        match &request{
-            NativeSessionRequest::Solo{resume:None} if !slot.already_owned=>absent_slot(&slot.path)?,
-            NativeSessionRequest::Solo{resume:Some((path,_))} if slot.already_owned&&same_private_path(path,&slot.path)&&regular_slot(path)=>{},
-            _=>return Err("Compact-Solo-Speicherplatz oder Rolle stimmt nicht ueberein.".into()),
+    if owner.compact_enabled(){
+        if owner.extended||owner.normal_plan.is_some()||owner.hd_sandbox{
+            return Err("Compact-Auswahl stimmt nicht mit der Sitzung ueberein.".into());}
+        let (role,resume)=match &request{
+            NativeSessionRequest::Solo{resume}=>(SessionRole::Solo,resume.as_ref()),
+            NativeSessionRequest::Host{resume,..} if owner.compact_network=>(SessionRole::Host,resume.as_ref()),
+            NativeSessionRequest::Guest{..} if owner.compact_network=>(SessionRole::Guest,None),
+            _=>return Err("Compact-Solo erlaubt keine Netzwerkrolle.".into()),
+        };
+        if guest!=(role==SessionRole::Guest){return Err("Compact-Rollenwahl stimmt nicht ueberein.".into());}
+        if guest{
+            if slot.is_some(){return Err("V12-Gast besitzt keinen Speicherplatz.".into());}
+        }else{
+            let Some(slot)=slot.as_ref().filter(|s|owner.selected_compact_slot(s,role))else{
+                return Err("Nur den exakt ausgewaehlten privaten Compact-Rollenslot verwenden.".into());};
+            match resume{
+                None if !slot.already_owned=>absent_slot(&slot.path)?,
+                Some((path,_)) if slot.already_owned&&same_private_path(path,&slot.path)&&regular_slot(path)=>{},
+                _=>return Err("Compact-Speicherplatz oder Rolle stimmt nicht ueberein.".into()),
+            }
         }
     }
     if owner.normal_plan.is_some()&&!owner.hd_sandbox&&(!owner.extended||owner.industry!=owner.combined_industry||owner.host_fleet
@@ -516,9 +550,9 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
         if is_host {owner.issued_host_ticket=true;}
     } else {
         let play=NativeSessionPlay::open_typed(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading,false,true,owner.compact_solo)?;
-        if play.bridge.compact_tool_only_profile().is_some()!=owner.compact_solo{
-            return Err("Actual Compact-Solo profile differs from selected fieldbook owner".into());
+            owner.direction,owner.heading,false,true,owner.compact_solo,owner.compact_network)?;
+        if !owner.matching_compact_selection(&play){
+            return Err("Actual compact profile/role differs from selected fieldbook owner".into());
         }
         if play.bridge.role()==SessionRole::Host {owner.issued_host_ticket=true;}
         world.insert_resource(play);
@@ -568,12 +602,12 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     if owner.hd_sandbox||play.bridge.hd_sandbox_world().is_some(){return Err("Die isolierte HD Sandbox wird nie gespeichert.".into());}
     if owner.station_wait.is_some()||play.bridge.station_solo_pending(){return Err("Originalstation noch im Laden, Speichern gesperrt.".into());}
     if !normal_save_ready(world,owner,play){return Err("Original-Homebase/HD-Baumbank noch nicht aktuell bestaetigt; kein normaler Speicherstand geschrieben.".into());}
-    if play.bridge.compact_tool_only_profile().is_some()!=owner.compact_solo{
-        return Err("Tatsaechliche Compact-Solo-Autoritaet passt nicht zum Feldbuch.".into());
+    if !owner.matching_compact_selection(play){
+        return Err("Tatsaechliche Compact-Autoritaet/Rolle passt nicht zum Feldbuch.".into());
     }
     if play.bridge.compact_extended_selected()!=owner.compact_station{return Err("Tatsaechlicher Compact-V5-Eigentuemertyp passt nicht zum Feldbuch.".into());}
-    if owner.compact_solo&&!owner.active_slot.as_ref().is_some_and(|s|owner.selected_compact_slot(s)){
-        return Err("Falscher privater Compact-Solo-Speicherplatz.".into());
+    if owner.compact_enabled()&&!owner.active_slot.as_ref().is_some_and(|s|owner.selected_compact_slot(s,play.bridge.role())){
+        return Err("Falscher privater Compact-Rollenspeicherplatz.".into());
     }
     if owner.normal_station&&!owner.active_slot.as_ref().is_some_and(|s|owner.selected_station_slot(s)){return Err("Falscher privater Originalstationsspeicherplatz.".into());}
     if owner.extended&&!world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|actual|owner.matching_extended_selection(actual)){
@@ -685,7 +719,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     match intent {
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
             if owner.hd_sandbox{return start(world,owner,NativeSessionRequest::Solo{resume:None},None,false);}
-            let path=owner.solo_slot.clone().ok_or(if owner.compact_solo{"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
+            let path=owner.solo_slot.clone().ok_or(if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
         }
@@ -693,7 +727,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Host nicht verfuegbar.".into());}
             if owner.normal_plan.is_some(){return Err("Original-Homebase/HD-Welt: Host erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit STORAGE_POWER=0 neu starten.".into());}
-            let path=owner.host_slot.clone().ok_or(if owner.extended{"FOREST_BOOK_EXTENDED_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
+            let path=owner.host_slot.clone().ok_or(if owner.compact_network{"FOREST_BOOK_COMPACT_HOST_SLOT: expliziten privaten Compact-V12-Host-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_HOST_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
             absent_slot(&path)?;
             let request=owner.host_request(port,None)?;
             owner.host_port=port;
@@ -1119,8 +1153,8 @@ pub(super) fn book_sync(world:&mut World) {
         let extended_ok=!owner.extended||world.get_resource::<global_extended_owner::ExtendedSessionOwner>().is_some_and(|o|o.fault().is_none()&&owner.matching_extended_selection(o));
         let can_save=owner.active_slot.is_some()&&!fleet_owns&&extended_ok && play.is_some_and(|p|
             (owner.normal_plan.is_none()||!world.resource::<FieldState>().is_hidden()&&normal_save_ready(world,&owner,p))
-            &&p.bridge.compact_tool_only_profile().is_some()==owner.compact_solo&&p.bridge.compact_extended_selected()==owner.compact_station
-            &&(!owner.compact_solo||owner.active_slot.as_ref().is_some_and(|s|owner.selected_compact_slot(s)))
+            &&owner.matching_compact_selection(p)&&p.bridge.compact_extended_selected()==owner.compact_station
+            &&(!owner.compact_enabled()||owner.active_slot.as_ref().is_some_and(|s|owner.selected_compact_slot(s,p.bridge.role())))
             &&(!owner.normal_station||owner.active_slot.as_ref().is_some_and(|s|owner.selected_station_slot(s)))
             &&p.controls.hud(&p.bridge).ok().is_some_and(|h|h.checkpoint_available));
         let guest=play.is_some_and(|p|p.bridge.role()==SessionRole::Guest);
