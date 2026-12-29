@@ -119,8 +119,13 @@ fn current(world:&World)->Option<Current>{
             &&grant.withdrawn_kwh.is_finite()&&grant.installed_kwh>0.&&grant.withdrawn_kwh>=grant.installed_kwh
             &&flow.storage.contains(&grant.source)&&rows.get(&grant.source).is_some_and(|b|b.kind==BuildKind::Speicher){active.insert(grant.source,Cue::Power);}
     }
+    // Existing storage connector feedback on positive actual generator
+    // electricity only. No generator-specific unverified surface or new FX.
+    for receipt in &flow.generator_flow{
+        if receipt.frame==flow.confirmed_frame&&receipt.installed_kwh>0.&&receipt.consumed_l>0.&&rows.get(&receipt.storage).is_some_and(|b|b.kind==BuildKind::Speicher){active.insert(receipt.storage,Cue::Power);}
+    }
     // Present only completed actual consumed gas, never a speculative
-    // connected source. Current Forest native has no active gas consumer.
+    // connected source. Generator deliveries publish the real upstream chain.
     for &id in &flow.gas{if rows.get(&id).is_some_and(|b|matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})){active.insert(id,Cue::Gas);}}
     let mut near:Vec<_>=active.into_iter().filter_map(|(id,cue)|{
         let b=rows.get(&id)?;let d=eye.distance(b.ground);(d.is_finite()&&d<RANGE_M).then_some((id,cue,d))

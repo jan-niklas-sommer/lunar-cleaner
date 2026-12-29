@@ -8,7 +8,7 @@ use crate::{
     global_industry_state::{IndustryFrame,IndustryItem},
     global_research::{self,QuoteStatus,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt},
     global_session_bridge::{ExternalGroundRead,GlobalSessionBridge,SessionRole},
-    global_supply::{BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead},
+    global_supply::{BuildKind,BuildLinks,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant,PowerDeliveryRead,GeneratorDeliveryRead,gas_generator::FrozenGasGeneratorTerms},
     global_world_time::ConfirmedWorldFrame,
     layout::{ForestLayout,VillageId},preview_story::VillagePresentation,
     replica::WorldIdentity,thaw::{FrostCell,FrostSurface},
@@ -76,7 +76,16 @@ pub(super) struct GasFieldRead {pub id:GasFieldId,pub ground:DVec3}
 pub(super) struct FlowRead {
     pub world:WorldIdentity,pub confirmed_frame:u64,pub source_sequence:u64,pub gas:BTreeSet<BuildingId>,
     pub solar:BTreeSet<BuildingId>,pub storage:BTreeSet<BuildingId>,pub installed_power:Vec<PowerDeliveryRead>,
+    pub generator_flow:Vec<GeneratorDeliveryRead>,
     pub actual_receipt_count:usize,pub actual_thawed_m2:f64,
+}
+impl FlowRead{
+    /// Existing charge consumers may observe only accepted current generator
+    /// electricity, not paid topology or inferred gas supply.
+    pub(super) fn generated_power_at(&self,storage:BuildingId)->bool{
+        self.generator_flow.iter().any(|r|r.storage==storage&&r.frame==self.confirmed_frame&&r.installed_kwh.is_finite()&&r.installed_kwh>0.
+            &&r.consumed_l.is_finite()&&r.consumed_l>0.)
+    }
 }
 #[derive(Clone,Debug)]
 pub(super) struct SupplyRead {
@@ -174,6 +183,28 @@ fn home(bridge:&GlobalSessionBridge,layout:Option<&ForestLayout>)->Option<HomeRe
         ||h.clearing_radius_m.to_bits()!=world.layout.patch_half_extent_m.to_bits(){return None;}
     Some(HomeRead{village:h.id,ground:h.ground_position,confirmed_progress:bridge.story().and_then(|story|story.village(h.id.0))})
 }
+/// Limit menu targets to the nearest actual paid connectors. The fieldbook
+/// is a paged view, not an all-pairs topology solver. Current geometric
+/// eligibility, two routes, price and payment are checked by the real owner.
+fn generator_targets(rows:&BTreeMap<BuildingId,Building>,actor:DVec3)->Vec<BuildKind>{
+    const MAX_NEAR_PER_KIND:usize=8;
+    if !actor.is_finite(){return Vec::new();}
+    let mut gas=Vec::new();let mut storage=Vec::new();
+    for (&id,b) in rows{
+        let d=actor.distance_squared(b.ground);if !d.is_finite(){continue;}
+        match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>gas.push((d,id)),
+            BuildKind::Speicher=>storage.push((d,id)),_=>{}}
+    }
+    let by_distance=|a:&(f64,BuildingId),b:&(f64,BuildingId)|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1));
+    gas.sort_by(by_distance);storage.sort_by(by_distance);
+    let mut targets=Vec::new();
+    for &(_,from) in gas.iter().take(MAX_NEAR_PER_KIND){for &(_,speicher) in storage.iter().take(MAX_NEAR_PER_KIND){
+        // Both actual route legs must fit the native local 16m scale; a
+        // generous chord cutoff removes only clearly unrelated pairs.
+        if rows[&from].ground.distance_squared(rows[&speicher].ground)<=34.*34.{targets.push(BuildKind::GasGenerator{from,speicher});}
+    }}
+    targets
+}
 fn scene_access(bridge:&GlobalSessionBridge,scene:Option<&dyn NativeIndustryScene>)->Availability {
     match scene {None=>Availability::Disabled(DisabledReason::MissingActualScene),
         Some(s) if s.local_actor_ground(bridge).is_none()=>Availability::Disabled(DisabledReason::LocalAccessDenied),
@@ -224,6 +255,12 @@ impl NativeSessionIndustry {
                 data.supply.buildings.push(SupplyBuildingRead{id,kind:b.kind,ground:b.ground,paid_euros:building_paid.get(&id).copied(),stored_kwh:supply.stored_kwh(id)});
                 match b.kind{BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}=>data.supply.build_targets.push(BuildKind::Pipeline{from:id}),
                     BuildKind::Speicher=>data.supply.build_targets.push(BuildKind::Solarzelle{speicher:id}),_=>{}}
+            }
+            if bridge.role()==SessionRole::Solo&&supply.generator_enabled()&&owner.generator_terms().is_some(){
+                if let Some(actor)=scene.filter(|s|s.confirmed_generator_profile(bridge.profile().identity(),owner.generator_terms()))
+                    .and_then(|s|s.local_actor_ground(bridge)){
+                    data.supply.build_targets.extend(generator_targets(supply.buildings(),actor));
+                }
             }
             for (&id,r) in industry.robots().robots(){
                 let control=if !access.enabled(){access.clone()}else if scene.is_some_and(|s|s.local_robot_control(bridge,id)){Availability::Ready}
@@ -391,8 +428,21 @@ impl NativeSessionIndustry {
             let installed_power=result.installed_power.clone();
             if installed_power.iter().any(|r|r.frame!=frame.frame||!r.withdrawn_kwh.is_finite()||!r.installed_kwh.is_finite()
                 ||r.installed_kwh<=0.||r.installed_kwh>r.withdrawn_kwh){return Err("invalid actual storage power readback".into());}
+            let generator_flow=result.generator_flow.clone();
+            let rows=owner.industry().ok_or("actual industry owner missing after tick")?.supply().buildings();
+            let mut seen=BTreeSet::new();
+            if generator_flow.len()>512||!generator_flow.is_empty()&&(bridge.role()!=SessionRole::Solo||owner.generator_terms().is_none())
+                ||generator_flow.iter().any(|r|r.frame!=frame.frame||!seen.insert(r.generator)||!r.consumed_l.is_finite()||r.consumed_l<=0.
+                    ||!r.installed_kwh.is_finite()||r.installed_kwh<=0.
+                    ||rows.get(&r.generator).is_none_or(|b|b.kind!=(BuildKind::GasGenerator{from:r.gas_from,speicher:r.storage}))
+                    ||rows.get(&r.storage).is_none_or(|b|b.kind!=BuildKind::Speicher)
+                    ||rows.get(&r.gas_from).is_none_or(|b|!matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..}))
+                    ||rows.get(&r.root).is_none_or(|b|!matches!(b.kind,BuildKind::Gasanschluss{..}))
+                    ||!result.gas_flow.contains(&r.gas_from)||!result.gas_flow.contains(&r.root)){
+                return Err("invalid actual selected generator delivery readback".into());
+            }
             self.flow=Some(FlowRead{world:stamp.world,confirmed_frame:frame.frame,source_sequence:bridge.source_sequence().ok_or("actual industry source missing after tick")?,gas:result.gas_flow.clone(),
-                solar:result.solar_flow.clone(),storage:result.storage_flow.clone(),installed_power,actual_receipt_count:result.receipts.len(),actual_thawed_m2:m2});
+                solar:result.solar_flow.clone(),storage:result.storage_flow.clone(),installed_power,generator_flow,actual_receipt_count:result.receipts.len(),actual_thawed_m2:m2});
         }
         Ok(actual)
     }
@@ -419,6 +469,8 @@ impl ExtendedSceneWitness for SceneRef<'_>{
     fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{self.inner.confirmed_robot(id,kind,ground)}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.inner.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_building_links(&self,b:&Building,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_building_links(b,links,rows,frost)}
+    fn confirmed_generator_profile(&self,forest:&crate::save::ForestWorldIdentity,expected:Option<FrozenGasGeneratorTerms>)->bool{self.inner.confirmed_generator_profile(forest,expected)}
     fn confirmed_saved_topology(&self,rows:&[Building],frost:&FrostSurface)->bool{self.inner.confirmed_saved_topology(rows,frost)}
     fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_scanner_catalogue(forest)}
     fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_robot_consumer(forest)}
@@ -428,6 +480,7 @@ impl ExtendedSceneWitness for SceneRef<'_>{
 impl NativeIndustryScene for SceneRef<'_>{
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.inner.verified_build(ground,kind,link)}
+    fn verified_build_links(&self,ground:DVec3,kind:BuildKind,links:BuildLinks,rows:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{self.inner.verified_build_links(ground,kind,links,rows,frost)}
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{self.inner.verified_robot_ground(id,kind,ground)}
     fn verified_robot_ground_with_frost(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3,frost:&FrostSurface)->bool{self.inner.verified_robot_ground_with_frost(id,kind,ground,frost)}
     fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.inner.local_robot_purchase(bridge,kind,ground)}

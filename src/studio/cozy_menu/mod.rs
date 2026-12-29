@@ -259,6 +259,7 @@ pub enum ForestIndustryCommand {
     QuoteSolar{storage_id:u32},
     QuoteGasTap{field_id:u32},
     QuotePipeline{from_id:u32},
+    QuoteGasGenerator{from_id:u32,storage_id:u32},
     QuoteRobot{large:bool},
     AssignRobot{robot_id:u32},
     PauseRobot{robot_id:u32,paused:bool},

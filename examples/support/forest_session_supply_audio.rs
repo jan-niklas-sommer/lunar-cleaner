@@ -96,7 +96,7 @@ fn retained_positions(world:&World,mix:&SupplyAudioMix)->Option<BTreeMap<Buildin
         let active=match v.cue{
             Cue::Gas=>matches!(row.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})&&flow.gas.contains(&id),
             Cue::Charge=>row.kind==BuildKind::Speicher&&(flow.installed_power.iter().any(|r|r.source==id&&installed_charge(r,flow))
-                ||flow.solar.iter().any(|solar|rows.get(solar).is_some_and(|b|matches!(b.kind,BuildKind::Solarzelle{speicher} if speicher==id)))),
+                ||flow.generated_power_at(id)||flow.solar.iter().any(|solar|rows.get(solar).is_some_and(|b|matches!(b.kind,BuildKind::Solarzelle{speicher} if speicher==id)))),
         };
         let position=pilot.frame.body_to_local(v.body).as_vec3();
         let distance=listener.distance(v.body);
@@ -146,7 +146,7 @@ fn current(world:&mut World)->Option<Current>{
     let owner=world.get_resource::<global_extended_owner::ExtendedSessionOwner>()?;
     let adapter=world.get_resource::<native_industry::NativeSessionIndustry>()?;
     let flow=adapter.current_completed_flow(bridge,owner)?;
-    if flow.solar.is_empty()&&flow.installed_power.is_empty()&&flow.gas.is_empty(){return None;}
+    if flow.solar.is_empty()&&flow.installed_power.is_empty()&&flow.gas.is_empty()&&flow.generator_flow.is_empty(){return None;}
     let rows=owner.industry()?.supply().buildings();
     let presentation=world.get_resource::<native_industry_scene::IndustryPresentation>()?;
     let bank=world.get_resource::<SupplyAudioCues>()?;
@@ -174,8 +174,17 @@ fn current(world:&mut World)->Option<Current>{
     for r in &flow.installed_power{
         if installed_charge(r,flow)&&rows.get(&r.source).is_some_and(|b|b.kind==BuildKind::Speicher){sources.insert(r.source,Cue::Charge);installed.insert(r.source);}
     }
-    // Real consumed gas grant path only. Current native service sink has no
-    // gas request: placed/refilled/revealed/connected idle gas is silent.
+    // Actual accepted generator electricity arrives at an existing storage
+    // connector. Use the same one original charge cue, deduplicated against
+    // solar/Fleet, never a speculative generator-specific voice.
+    let mut generated=BTreeSet::new();
+    for r in &flow.generator_flow{
+        if r.frame==flow.confirmed_frame&&r.installed_kwh>0.&&r.consumed_l>0.&&rows.get(&r.storage).is_some_and(|b|b.kind==BuildKind::Speicher){
+            sources.insert(r.storage,Cue::Charge);generated.insert(r.storage);
+        }
+    }
+    // Real consumed gas path only. Native generator receipts also publish
+    // the actual paid upstream gas chain; idle or merely connected is silent.
     for &id in &flow.gas{
         if rows.get(&id).is_some_and(|b|matches!(b.kind,BuildKind::Gasanschluss{..}|BuildKind::Pipeline{..})){
             sources.insert(id,Cue::Gas);
@@ -189,7 +198,7 @@ fn current(world:&mut World)->Option<Current>{
     let mut desired=Vec::new();
     for (id,cue,_) in near.into_iter().take(MAX_NEAR_CHECKS){
         let Some(row)=rows.get(&id)else{continue;};
-        if cue==Cue::Charge&&!installed.contains(&id)&&!solar.get(&id).is_some_and(|v|v.iter().any(|id|
+        if cue==Cue::Charge&&!installed.contains(&id)&&!generated.contains(&id)&&!solar.get(&id).is_some_and(|v|v.iter().any(|id|
             rows.get(id).is_some_and(|b|presentation.audio_source_ready(world,b,pilot.frame).is_some()))){continue;}
         let Some(point)=presentation.audio_source_ready(world,row,pilot.frame)else{continue;};
         let distance=listener.distance(point);let position=pilot.frame.body_to_local(point).as_vec3();

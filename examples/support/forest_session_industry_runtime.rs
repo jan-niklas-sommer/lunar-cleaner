@@ -7,9 +7,9 @@ use cozy_menu::{ForestBookIndustry,ForestIndustryCommand as Command,ForestIndust
 use crate::locale::Language;
 use global_extended_owner::{ExtendedSessionOwner,GuestIndustryRead,GuestIndustryTopologyRead,NativeResearchAccess};
 use global_research::{ResearchNode,ResearchTrack};
-use global_supply::{BuildKind,BuildingId,GasFieldId};
+use global_supply::{BuildKind,BuildLinks,BuildingId,GasFieldId};
 use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,ActionOutcome,OfferTarget};
-use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate,NetworkIndustryScene};
+use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate,GeneratorBuildCandidate,NetworkIndustryScene};
 use native_robots::{RobotModels,RobotPresentation,RobotScene};
 use crate::global_extended_checkpoint::robot_contact_plane::{FrozenRobotTrackProfile,VerifiedRobotTrackSource};
 use global_automation::{RobotId,RobotKind,RobotActivity};
@@ -17,8 +17,9 @@ use global_automation::{RobotId,RobotKind,RobotActivity};
 mod station_runtime;
 
 #[derive(Clone,Copy)]
-enum Candidate{Building(BuildCandidate),Robot{kind:RobotKind,ground:DVec3}}
-fn building_quote(command:Command)->bool{matches!(command,Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..})}
+enum Candidate{Building(BuildCandidate),Generator(GeneratorBuildCandidate),Robot{kind:RobotKind,ground:DVec3}}
+impl Candidate{fn is_building(self)->bool{matches!(self,Self::Building(_)|Self::Generator(_))}}
+fn building_quote(command:Command)->bool{matches!(command,Command::QuoteStorage|Command::QuoteSolar{..}|Command::QuoteGasTap{..}|Command::QuotePipeline{..}|Command::QuoteGasGenerator{..})}
 fn topology_locked_label(lang:Language)->&'static str{lang.text("Koop-Topologie gesperrt: Bau erst ohne verbundenen Gast.","Co-op topology locked: build after the guest disconnects.")}
 
 #[derive(Resource)]
@@ -165,7 +166,7 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
     let locked=play.bridge.host_industry_topology_locked();
     let lang=local_language(world);
     let mut input=world.get_resource_mut::<IndustryInput>().ok_or("Industrie-Feldbuch nicht verbunden.")?;
-    if locked&&(building_quote(command)||matches!(command,Command::ConfirmOffer{serial} if input.offer.is_some_and(|(id,c)|id.serial()==serial&&matches!(c,Candidate::Building(_))))){
+    if locked&&(building_quote(command)||matches!(command,Command::ConfirmOffer{serial} if input.offer.is_some_and(|(id,c)|id.serial()==serial&&c.is_building()))){
         return Err(topology_locked_label(lang).into());
     }
     if input.pending.is_some(){return Err("Eine Industrieaktion ist bereits offen.".into());}
@@ -246,6 +247,22 @@ fn placement(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,ki
     };
     Ok(BuildCandidate{ground,kind,link})
 }
+fn generator_selected(play:&NativeSessionPlay,owner:&ExtendedSessionOwner)->bool{
+    play.bridge.role()==SessionRole::Solo&&play.bridge.extended_world_identity()==Some(owner.world_identity())
+        &&owner.generator_terms().is_some()&&owner.industry().is_some_and(|i|i.generator_enabled())
+        &&!owner.station_activation_pending()&&!play.bridge.station_solo_pending()
+}
+fn generator_placement(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,kind:BuildKind,scene:&SceneContactQuery)->Result<GeneratorBuildCandidate,String>{
+    if !generator_selected(play,owner)||!matches!(kind,BuildKind::GasGenerator{..}){return Err("Kein ausgewaehlter echter Gasgenerator-Baupfad.".into());}
+    let links=owner.industry().ok_or("Keine echte Versorgung.")?.supply().resolved_build_links(kind)?;
+    if !matches!(links,BuildLinks::Generator{..}){return Err("Zwei bestaetigte Generatoranschluesse erforderlich.".into());}
+    let ground=placement_ground(world,play,scene)?;
+    Ok(GeneratorBuildCandidate{ground,kind,links})
+}
+fn generator_candidate_current(play:&NativeSessionPlay,owner:&ExtendedSessionOwner,c:GeneratorBuildCandidate)->bool{
+    generator_selected(play,owner)&&matches!(c.kind,BuildKind::GasGenerator{..})&&matches!(c.links,BuildLinks::Generator{..})
+        &&owner.industry().and_then(|i|i.supply().resolved_build_links(c.kind).ok())==Some(c.links)
+}
 fn current_robots<'a>(world:&'a World,play:&NativeSessionPlay,home:DVec3)->Option<RobotScene<'a>>{
     // Initial true robot view is Solo only. An actually occupied vehicle
     // must not be replaced by its old parked foot blocker; until the full
@@ -280,6 +297,14 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
             let offer=adapter.quote_build(&mut play.bridge,owner,&mut scene,kind,candidate.ground)?;
             input.offer=Some((offer.id,Candidate::Building(candidate)));Ok((format!("{}: {} EUR. {}",lang.text("Geprueftes Angebot","Verified offer"),lang.plain_decimal(offer.euros,2),lang.text("Bitte ausdruecklich bestaetigen.","Please confirm explicitly.")),false))
         }
+        Command::QuoteGasGenerator{from_id,storage_id}=>{
+            let kind=BuildKind::GasGenerator{from:BuildingId(from_id),speicher:BuildingId(storage_id)};
+            if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}
+            let candidate={let scene=contacts.get(world).map_err(|_|"Keine native Generator-Bauzielabfrage.")?;generator_placement(world,play,owner,kind,&scene)?};
+            let mut scene=IndustryScene::current_generator(world,play,owner,input.home,candidate).ok_or("Keine echte aktuelle Generator-Zweifachanschlusspruefung.")?;
+            let offer=adapter.quote_build(&mut play.bridge,owner,&mut scene,kind,candidate.ground)?;
+            input.offer=Some((offer.id,Candidate::Generator(candidate)));Ok((format!("{}: {} EUR. {}",lang.text("Geprueftes Angebot","Verified offer"),lang.plain_decimal(offer.euros,2),lang.text("Bitte ausdruecklich bestaetigen.","Please confirm explicitly.")),false))
+        }
         Command::QuoteRobot{large}=>{
             let kind=if large{RobotKind::Large}else{RobotKind::Small};
             if let Some((id,_))=input.offer.take(){adapter.cancel_offer(id);}
@@ -293,8 +318,9 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
             let (action,candidate)=match command {
                 Command::ConfirmOffer{serial}=>{let (id,c)=input.offer.take().ok_or("Kein aktuelles Bauangebot.")?;
                     if id.serial()!=serial{input.offer=Some((id,c));return Err("Bauangebot nicht mehr aktuell.".into());}
-                    if matches!(c,Candidate::Building(BuildCandidate{kind:BuildKind::GasGenerator{..},..})){
-                        adapter.cancel_offer(id);return Err("Gasgenerator-Bauangebot braucht den echten Zweifachanschluss.".into());
+                    if matches!(c,Candidate::Building(BuildCandidate{kind:BuildKind::GasGenerator{..},..}))
+                        ||matches!(c,Candidate::Generator(g) if !generator_candidate_current(play,owner,g)){
+                        adapter.cancel_offer(id);return Err("Gasgenerator-Bauangebot braucht den aktuellen echten Zweifachanschluss.".into());
                     }
                     (BookAction::ConfirmOffer(id),Some(c))},
                 Command::PurchaseRank{track,rank}=>{let track=ResearchTrack::ALL.get(track as usize).copied().ok_or("Unbekannter Forschungszweig.")?;
@@ -331,7 +357,10 @@ fn handle_command(world:&mut World,play:&mut NativeSessionPlay,owner:&mut Extend
                 let bots=if robot_action{current_robots(world,play,input.home).filter(|r|{
                     match candidate{Some(Candidate::Robot{kind,ground})=>r.purchase_access(&play.bridge,kind,ground),_=>true}
                 })}else{None};
-                let mut scene=IndustryScene::current(world,play,owner,input.home,build).map(|s|s.with_robots(bots));
+                let mut scene=match candidate{
+                    Some(Candidate::Generator(c))=>IndustryScene::current_generator(world,play,owner,input.home,c),
+                    _=>IndustryScene::current(world,play,owner,input.home,build).map(|s|s.with_robots(bots)),
+                };
                 adapter.dispatch_pending_with_fleet(&mut play.bridge,owner,scene.as_mut().map(|s|s as &mut dyn global_extended_owner::NativeIndustryScene),Some(&access),None)
             }.ok_or("Kein bestaetigter Industrieauftrag.")?;
             match result.outcome?{
@@ -428,7 +457,7 @@ pub(super) fn dispatch(world:&mut World,contacts:&mut SystemState<SceneContactQu
                     // offer and queued quote/confirm before any geometry
                     // or debit. Research/stock and other roles unchanged.
                     if play.bridge.host_industry_topology_locked(){
-                        let canceled=input.offer.filter(|(_,c)|matches!(c,Candidate::Building(_))).map(|(id,_)|id);
+                        let canceled=input.offer.filter(|(_,c)|c.is_building()).map(|(id,_)|id);
                         if let Some(id)=canceled{adapter.cancel_offer(id);input.offer=None;}
                         if input.pending.is_some_and(|(_,command)|building_quote(command)
                             ||matches!(command,Command::ConfirmOffer{serial} if canceled.is_some_and(|id|id.serial()==serial))){
@@ -484,7 +513,10 @@ pub(super) fn sync_presentations(world:&mut World)->Result<(),String>{
         let frost=play.bridge.surface().ok_or("actual confirmed surface unavailable")?;
         world.resource_scope(|world,owner:Mut<ExtendedSessionOwner>|{
             let Some(industry)=owner.industry() else{return Ok(());};let supply=industry.supply();
-            world.resource_scope(|w,mut presentation:Mut<IndustryPresentation>|presentation.sync(w,home,frame,supply.buildings()))?;
+            world.resource_scope(|w,mut presentation:Mut<IndustryPresentation>|match owner.generator_terms(){
+                Some(terms)=>presentation.sync_selected_generator(w,&play,&owner,home,frame,terms),
+                None=>presentation.sync(w,home,frame,supply.buildings()),
+            })?;
             world.resource_scope(|w,mut gas:Mut<native_gas::NativeGasSites>|gas.sync(w,frame,observer,supply.revealed_fields(),supply.buildings()))?;
             world.resource_scope(|w,mut robot:Mut<RobotPresentation>|robot.sync(w,frame,frost,industry.robots().robots()))
         })
@@ -539,7 +571,14 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
     let gas_status=if data.supply.buildings.iter().any(|b|matches!(b.kind,BuildKind::GasGenerator{..})){
         t("Gasgenerator: aktueller Fluss nicht bestaetigt","Gas generator: current flow unconfirmed")
     }else{t("Gasnetz: kein Gasverbraucher","Gas network: no consumer")};
-    let detail_line=actual_charge.as_deref().or(scanner.as_deref()).unwrap_or(gas_status);
+    let generator_selected=play.zip(owner).is_some_and(|(p,o)|generator_selected(p,o));
+    let actual_generator=data.supply.flow.as_ref().filter(|f|!f.generator_flow.is_empty()).map(|f|{
+        let wh=f.generator_flow.iter().map(|r|r.installed_kwh*1000.).sum::<f64>();
+        let litres=f.generator_flow.iter().map(|r|r.consumed_l).sum::<f64>();
+        let amount=|value:f64|if value<0.01{format!("<{}",lang.plain_decimal(0.01,2))}else{lang.plain_decimal(value,2)};
+        format!("{}: +{} Wh / {} L",t("Generator","Generator"),amount(wh),amount(litres))
+    });
+    let detail_line=actual_generator.as_deref().or(actual_charge.as_deref()).or(scanner.as_deref()).unwrap_or(gas_status);
     summary.push('\n');summary.push_str(detail_line);
     let mut options=Vec::new();
     let selected_station=owner.is_some_and(|o|o.station_selection().is_some());
@@ -553,6 +592,11 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         options.extend(station_options);}}
     let topology_locked=play.is_some_and(|p|p.bridge.host_industry_topology_locked());
     let generator_unavailable=t("Echter Bauplatz- und Zweifachanschluss-Nachweis fehlt","Actual placement and dual-connection proof unavailable");
+    if generator_selected&&!data.supply.build_targets.iter().any(|k|matches!(k,BuildKind::GasGenerator{..})){
+        options.push(ForestIndustryOption{title:t("Gasgenerator","Gas generator").into(),
+            detail:t("Nahe bezahlte Gasquelle und Speicher erforderlich.","Nearby paid gas connection and storage required.").into(),
+            availability:generator_unavailable.into(),enabled:false,command:Command::ReadOnly});
+    }
     for &kind in &data.supply.build_targets{let (command,detail)=match kind{
         BuildKind::Speicher=>(Command::QuoteStorage,if owner.is_some_and(|o|o.storage_power_enabled()){
             t("Freien Boden anvisieren; versorgt spaeter geparkte Fahrzeuge.","Aim at clear ground; later supplies parked vehicles.")}
@@ -560,6 +604,8 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
         BuildKind::Solarzelle{speicher}=>(Command::QuoteSolar{storage_id:speicher.0},t("Auf freien Bodenplatz zielen; Solarkabel wird geprueft.","Aim at clear ground; solar cable will be checked.")),
         BuildKind::Gasanschluss{field}=>(Command::QuoteGasTap{field_id:field.0},t("Freigelegtes Gasfeld auswaehlen; echte Bodenpruefung.","Select uncovered gas field; actual ground check.")),
         BuildKind::Pipeline{from}=>(Command::QuotePipeline{from_id:from.0},t("Auf freien Bodenplatz zielen; physische Rohrstrecke pruefen.","Aim at clear ground; physical pipe route check.")),
+        BuildKind::GasGenerator{from,speicher} if generator_selected=>(Command::QuoteGasGenerator{from_id:from.0,storage_id:speicher.0},
+            t("Freien Boden anvisieren; Gasrohr UND Stromkabel pruefen.","Aim at clear ground; verify gas pipe AND power cable.")),
         BuildKind::GasGenerator{..}=>(Command::ReadOnly,generator_unavailable),
     };
         let selectable=command!=Command::ReadOnly;
@@ -583,8 +629,11 @@ fn read_ui(world:&World)->Option<ForestBookIndustry>{
             options.push(ForestIndustryOption{title:format!("{robot_name} {}: {}",robot.id.0,t("Auftrag beenden","cancel job")),detail:t("Roboter bleibt bezahlt und vorhanden.","The robot remains paid and present.").into(),availability:access_label.into(),enabled,command:Command::CancelRobot{robot_id:robot.id.0}});
         }
     }
-    if let Some(offer)=data.offer.filter(|o|input.offer.is_some_and(|(id,_)|id==o.id)
-        &&!matches!(o.target,OfferTarget::Build{kind:BuildKind::GasGenerator{..},..})){
+    if let Some(offer)=data.offer.filter(|o|input.offer.is_some_and(|(id,c)|id==o.id&&match o.target{
+        OfferTarget::Build{kind:kind@BuildKind::GasGenerator{..},ground,..}=>generator_selected
+            &&matches!(c,Candidate::Generator(g) if g.kind==kind&&g.ground==ground),
+        _=>!matches!(c,Candidate::Generator(_)),
+    })){
         let title=match offer.target{OfferTarget::Build{kind,..}=>build_title(kind,lang),OfferTarget::Robot(quote)=>if quote.kind==RobotKind::Large{t("Grosser Roboter","Large robot").into()}else{t("Kleiner Roboter","Small robot").into()}};
         let title=if lang==Language::De{format!("{title} bestaetigen")}else{format!("Confirm {title}")};
         let build_locked=topology_locked&&matches!(&offer.target,OfferTarget::Build{..});
