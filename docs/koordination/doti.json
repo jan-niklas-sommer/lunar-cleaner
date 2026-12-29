@@ -1937,18 +1937,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E268-INDUSTRY-V15-NATIVE-SCHEDULE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Actual V15 resource/schedule in existing runtime after canonical owner finalizer, before control dispatch recheck, actual propagated source grant; no central selector path yet",
-      "updated": "2026-12-29T18:24:15+00:00"
-    },
-    {
       "task": "E270-ACTUAL-AUDIO-GROUPS",
       "slot": 1,
       "state": "working",
@@ -1991,6 +1979,20 @@
       ],
       "note": "Real compiler 365891b1 E0599 exact missing trait import at paid_stage; no feature mutation",
       "updated": "2026-12-29T18:26:47+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V15-NATIVE-SELECT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Existing actual V15 schedule and explicit isolated native Compact Host/Guest selector, typed profile/session matching and real owner/read installation, no older role/save fallback or topology fake admission",
+      "updated": "2026-12-29T18:28:13+00:00"
     }
   ],
   "acks": [
@@ -2054,5 +2056,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:26:50+00:00"
+  "reported_at": "2026-12-29T18:28:13+00:00"
 }
