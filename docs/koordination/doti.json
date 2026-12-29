@@ -1993,6 +1993,18 @@
       ],
       "note": "Actual selected same language Fleet readout typed values and optional exact private candidate language path, no change to vehicle state or normal user saves/launch",
       "updated": "2026-12-29T17:14:24+00:00"
+    },
+    {
+      "task": "E249-COMPACT-EXTENDED-HOST-CHECKPOINT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_compact_checkpoint.rs",
+        "src/forest_planet/global_checkpoint.rs",
+        "docs/abnahme/E249-compact-extended-host.md"
+      ],
+      "note": "Exact distinct Host-only compact extended inner framing, actual borrowed FrostHost and typed selected metadata/witness, preserve historical and Solo bytes, no bridge/adapter edits",
+      "updated": "2026-12-29T17:15:25+00:00"
     }
   ],
   "acks": [
@@ -2054,5 +2066,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:14:24+00:00"
+  "reported_at": "2026-12-29T17:15:25+00:00"
 }
