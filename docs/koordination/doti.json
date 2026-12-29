@@ -1996,16 +1996,31 @@
       "updated": "2026-12-29T18:28:25+00:00"
     },
     {
+      "task": "E270-ACTUAL-SECONDARY-GROUP-CONSUMERS",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_session_remote_tool_fx.rs",
+        "examples/support/forest_session_remote_breath.rs",
+        "examples/support/forest_session_jetpack.rs",
+        "docs/abnahme/E270-group-consumers.md"
+      ],
+      "note": "Exact original four actual audio consumer group-only gains plus sole master, keep accepted frontier and one voice lifecycle; no visual changes",
+      "updated": "2026-12-29T18:29:10+00:00"
+    },
+    {
       "task": "E267-ACTUAL-LOCAL-DRIVER",
       "slot": 3,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_remote_player.rs",
         "examples/support/forest_session_fleet.rs",
+        "src/forest_planet/fleet/mod.rs",
         "docs/abnahme/E267-local-driver.md"
       ],
-      "note": "Actual local selected original occupied LOD0 third-person driver from real existing seated original avatar/Seat_Driver; hide cockpit/unknown/seat-loss, separate current remote Guest existing owner, no fake passenger or movement",
-      "updated": "2026-12-29T18:28:40+00:00"
+      "note": "Actual local selected original occupied LOD0 third-person driver from real existing seated original avatar/Seat_Driver; narrow real exterior camera read, hide cockpit/manual roof/seat-loss, no fake passenger",
+      "updated": "2026-12-29T18:29:11+00:00"
     }
   ],
   "acks": [
@@ -2069,5 +2084,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:28:40+00:00"
+  "reported_at": "2026-12-29T18:29:12+00:00"
 }
