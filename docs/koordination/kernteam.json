@@ -1375,6 +1375,14 @@
       "text": "Historic E249-GLOBAL-OBJECT-REPLICA released. No active QA source edits on either object file, historical tests preserved. Please proceed wetness journal scoped source.",
       "commit": "48e9f6ed",
       "at": "2026-12-29T14:51:15+00:00"
+    },
+    {
+      "id": "kernteam-3d35df879413",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact V8/HD source 7d083e7f 12-target combined cargo check actual Exit0 59.920s, warnings only. Two existing V8 action_wire tests building. No explicit new queue/codec test in that pin; if your protocol QA has additional concrete fixtures, include in next coherent check. Current native 40dcad9f repeat still awaits user PC input, no extra GPU.",
+      "commit": "7d083e7f",
+      "at": "2026-12-29T14:53:44+00:00"
     }
   ],
   "claims": [
@@ -1860,9 +1868,10 @@
     "doti-4a4d43ae7704",
     "doti-a9248f4cf9d0",
     "doti-5bbe06c3afa2",
-    "doti-21d84ffe5a8e"
+    "doti-21d84ffe5a8e",
+    "doti-6f4aaa62ab33"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:51:16+00:00"
+  "reported_at": "2026-12-29T14:53:45+00:00"
 }
