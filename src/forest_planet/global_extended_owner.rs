@@ -10,6 +10,7 @@ use crate::{
         CompactExtendedCheckpointRead,CompactExtendedLoaded,COMPACT_EXTENDED_FROST_LIMITS,
         MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,
         CombinedStationIndustryRead,ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger,
+        robot_contact_plane::{FrozenRobotTrackProfile,VerifiedRobotTrackSource},
         station::{FrozenStationSelection,PreparedStationPublication,StationAuthorityRead,StationPurchaseIntent,StationPurchaseReceipt,StationStage}},
     global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,hd_fleet_model_bank::VerifiedHdFleetModelBank},
     preview_world_support::NormalHomebasePlan,
@@ -160,12 +161,31 @@ impl PreparedStationProfile{
         }
         select_jetpack_profile(start,&mut self.profiles)?;Ok(self)
     }
+    /// New explicit compact V7 Solo identity, only over this actual already
+    /// prepared combined Station/Industry/Storage/Fleet/Jetpack profile.
+    /// A native caller must separately select its NEW private compact slot
+    /// and install the same actual verified imported source before release.
+    pub(crate) fn with_robot_tracks_selected(mut self,start:&SessionStart<'_>,source:&VerifiedRobotTrackSource)->Result<Self,String>{
+        if start.sandbox||start.asset_root.canonicalize().map_err(|e|e.to_string())?!=self.root||start.profile.identity()!=&self.forest
+            ||!self.combined_station_industry_enabled()||self.profiles.jetpack.is_none()||!self.profiles.configured_heat{
+            return Err("original robot tracks require explicit actual combined Station/Industry/Storage/Jetpack with configured tools".into());
+        }
+        let scene=self.profiles.normal_scene.take().ok_or("actual original normal scene missing")?;
+        self.profiles.normal_scene=Some(scene.with_robot_tracks(start.asset_root,source)?);Ok(self)
+    }
+    pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profiles.robot_track_profile()}
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
     pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("actual prepared station Fleet")}
     pub(crate) fn combined_station_industry_enabled(&self)->bool{self.profiles.industry.is_some()&&self.profiles.storage_power}
     fn validate_context(&self,start:&SessionStart<'_>,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank)->Result<(),String>{
         let root=start.asset_root.canonicalize().map_err(|e|e.to_string())?;
-        let actual=FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,&self.plan,bank)?;
+        let mut actual=FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,&self.plan,bank)?;
+        if self.robot_track_profile().is_some(){
+            // Actual immutable original source/terms rechecked for this
+            // precise root before minting fresh or detached resume identity.
+            let current=VerifiedRobotTrackSource::verify(start.asset_root)?;
+            actual=actual.with_robot_tracks(start.asset_root,&current)?;
+        }
         if start.sandbox||root!=self.root||start.profile.identity()!=&self.forest
             ||self.profiles.normal_scene.as_ref()!=Some(&actual)||!self.station_selection().matches_plan(&self.plan)
             ||!self.station_selection().matches_verified_fleet_bank(start.asset_root,fleet_bank){
@@ -387,7 +407,8 @@ impl StationActivationProof{
         let selection=owner.station_selection().ok_or("actual combined station selection missing")?;
         let frost=bridge.surface().ok_or("actual combined Frost missing")?;
         let combined=CombinedStationIndustryRead::new(guard.world,guard.source,guard.time.confirmed_frame,guard.stage,selection,industry,frost);
-        if !witness.confirmed_combined_station_industry(&combined)||!witness.confirmed_live_combined_station_industry(&combined){
+        if !witness.confirmed_robot_support_profile(&owner.forest,owner.robot_track_profile())
+            ||!witness.confirmed_combined_station_industry(&combined)||!witness.confirmed_live_combined_station_industry(&combined){
             return Err("actual combined station/industry candidate and live publication proof unavailable".into());
         }
         Ok(proof)
@@ -519,6 +540,7 @@ impl ExtendedSessionOwner {
     }
     pub(crate) fn fresh_station_solo_prepared(start:&SessionStart<'_>,profile:PreparedStationProfile,bank:&VerifiedOwnerTreeBank,
         fleet_bank:&VerifiedHdFleetModelBank)->Result<PreparedExtendedSession,String>{
+        if profile.robot_track_profile().is_some(){return Err("selected original robot tracks require explicit compact Solo slot".into());}
         profile.validate_context(start,bank,fleet_bank)?;
         Self::fresh_solo_from_profiles(start,profile.profiles)
     }
@@ -746,6 +768,7 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_selected_station_solo_prepared(start:&SessionStart<'_>,path:&Path,profile:PreparedStationProfile,
         bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
+        if profile.robot_track_profile().is_some(){return Err("selected original robot tracks require explicit compact Solo slot".into());}
         profile.validate_context(start,bank,fleet_bank)?;
         Self::resume_selected_solo_from_profiles(start,path,profile.profiles,minimum_source,witness)
     }
@@ -925,6 +948,8 @@ impl ExtendedSessionOwner {
     pub(crate) fn normal_tree_profile_tag(&self)->Option<u64>{
         self.profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::tree_profile_tag)
     }
+    pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.profiles.robot_track_profile()}
+
     pub(crate) fn hd_network_scene_selection(&self)->Option<(&[u8],u64)>{
         self.profiles.network_hd_scene.as_ref().map(|s|(s.homebase_selection(),s.tree_profile_tag()))
     }
@@ -1243,7 +1268,7 @@ impl ExtendedSessionOwner {
         if node.track==ResearchTrack::Geology&&!access.scanner_ready(bridge){
             return Err("actual matching gas catalogue unavailable".into());
         }
-        if node.track==ResearchTrack::Robotics&&!access.robot_ready(bridge){
+        if node.track==ResearchTrack::Robotics&&!access.robot_support_ready(bridge,self.robot_track_profile()){
             return Err("actual native robot models/consumer unavailable".into());
         }
         if let Some(reason)=self.research_consumer_issue(node.track){return Err(reason.into());}
@@ -1481,6 +1506,9 @@ impl ExtendedSessionOwner {
     fn industry_view<'a,S:NativeIndustryScene>(&'a mut self,bridge:&'a mut GlobalSessionBridge,scene:&'a mut S)
         ->Result<(&'a mut IndustryState,IndustryLive<'a,S>),String> {
         self.check_bridge(bridge)?;
+        if !scene.confirmed_robot_support_profile(&self.forest,self.robot_track_profile()){
+            return Err("actual industry robot support binding unavailable or foreign".into());
+        }
         let industry=self.industry.as_mut().ok_or("industry capability unavailable")?;
         let view=IndustryLive{world:self.world,forest:&self.forest,bridge,ledger:&mut self.ledger,scene,
             receipts:self.stats.is_some().then_some(&mut self.receipts),admission:None};
@@ -1730,6 +1758,7 @@ pub(crate) trait NativeResearchAccess {
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool;
     fn scanner_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}
     fn robot_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}
+    fn robot_support_ready(&self,bridge:&GlobalSessionBridge,expected:Option<&FrozenRobotTrackProfile>)->bool{expected.is_none()&&self.robot_ready(bridge)}
 }
 /// Real native ground/collision/station/consumer witnesses. No blanket true
 /// implementation or fake heat/power/receipt path is supplied here.
@@ -1737,6 +1766,8 @@ pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>;
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool;
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool;
+    fn verified_robot_ground_with_frost(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3,_frost:&FrostSurface)->bool{self.verified_robot_ground(id,kind,ground)}
+
     fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool;
     fn local_robot_control(&self,bridge:&GlobalSessionBridge,id:RobotId)->bool;
     fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool;
@@ -1747,6 +1778,8 @@ pub(crate) trait NativeIndustryScene:ExtendedSceneWitness {
     }
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>;
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>;
+    fn traverse_robot_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64,_frost:&FrostSurface)->Option<DVec3>{self.traverse_robot(id,kind,from,toward,seconds)}
+
     /// No default under-chassis pulse for the real native scene. An actual
     /// imported Effect anchor and authoritative first ground hit are required.
     fn robot_heat_contact(&self,_id:RobotId,_kind:RobotKind,_from:DVec3,_reached:DVec3,_frost:&FrostSurface)->Option<DVec3>{None}
@@ -1790,7 +1823,9 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
     fn verified_field(&self,id:GasFieldId,ground:DVec3)->bool{self.scene.confirmed_field(id,ground)}
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.scene.verified_build(ground,kind,link)}
     fn verified_restored_build(&self,b:&Building,link:Option<DVec3>)->bool{self.scene.confirmed_building(b,link)}
-    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{self.scene.verified_robot_ground(id,kind,ground)}
+    fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
+        self.bridge.surface().is_some_and(|f|self.scene.verified_robot_ground_with_frost(id,kind,ground,f))
+    }
     fn authorized_robot_purchase(&self,player:u8,kind:RobotKind,ground:DVec3)->bool{player==0&&self.scene.local_robot_purchase(self.bridge,kind,ground)}
     fn authorize_robot_control(&self,player:u8,id:RobotId)->bool{player==0&&self.scene.local_robot_control(self.bridge,id)}
     fn verified_job_route(&self,player:u8,id:RobotId,route:&[FrostCell])->bool{player==0&&self.scene.verified_job_route(self.bridge,id,route)}
@@ -1815,7 +1850,11 @@ impl<S:NativeIndustryScene> IndustryAuthority for IndustryLive<'_,S>{
         self.scene.apply_grant(grant)
     }
     fn work_permits(&self,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.scene.work_permits(self.bridge,tick,dt,robots)}
-    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.scene.traverse_robot(id,kind,from,toward,seconds)}
+    fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{
+        // Borrow exactly the actual current immutable owner surface. The
+        // subsequent canonical work intent is settled once by the same bridge.
+        self.scene.traverse_robot_with_frost(id,kind,from,toward,seconds,self.bridge.surface()?)
+    }
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
         self.scene.robot_heat_contact(id,kind,from,reached,frost)
     }

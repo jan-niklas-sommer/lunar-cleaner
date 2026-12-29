@@ -6,7 +6,7 @@ use bevy::{camera::primitives::Aabb,gltf::GltfAssetLabel,math::Affine3A,
     mesh::{VertexAttributeValues,Indices,PrimitiveTopology},asset::RenderAssetUsages,
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_automation::{Robot,RobotId,RobotKind,WorkPermit};
-use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::StationBounds};
+use global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,station::StationBounds,robot_contact_plane::FrozenRobotTrackProfile};
 use preview_world_support::NormalHomebasePlan;
 use global_extended_owner::NativeIndustryScene;
 use global_supply::{Building,BuildingId,BuildKind,GasFieldId,ConsumerId,ServiceNeed,ServiceRequest,ConsumedServiceGrant,InstalledServiceGrant};
@@ -511,7 +511,7 @@ struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
 /// Industry dispatch. The opaque demand was prepared by that Fleet itself;
 /// no battery copy, requested kWh from the UI or independent power clock.
 struct StoragePowerSink<'a>{fleet:&'a mut fleet::Fleet,demand:Option<fleet::FleetStorageDemand>,frame:global_world_time::ConfirmedWorldFrame}
-pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
+pub(super) struct IndustryScene<'a>{world:&'a World,home:DVec3,identity:replica::WorldIdentity,forest:save::ForestWorldIdentity,source:u64,scene_ready:bool,actor:Option<DVec3>,candidate:Option<BuildCandidate>,gas:Option<native_gas::GasSiteProof>,
     station_plan:Option<&'a NormalHomebasePlan>,
     allow_robots:bool,robots:Option<native_robots::RobotScene<'a>>,robot_sink:Option<RobotGroundSink<'a>>,storage_power:Option<StoragePowerSink<'a>>}
 impl<'a> IndustryScene<'a>{
@@ -552,7 +552,7 @@ impl<'a> IndustryScene<'a>{
                     _=>true,
                 }
         }));
-        Some(Self{world,home,identity,source,scene_ready:current,actor,candidate,gas:None,station_plan,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None,storage_power:None})
+        Some(Self{world,home,identity,forest:bridge.profile().identity().clone(),source,scene_ready:current,actor,candidate,gas:None,station_plan,allow_robots:bridge.role()==SessionRole::Solo,robots:None,robot_sink:None,storage_power:None})
     }
     pub(super) fn with_gas(mut self,bridge:&GlobalSessionBridge,proof:native_gas::GasSiteProof)->Result<Self,String>{
         if bridge.extended_world_identity()!=Some(self.identity)||bridge.source_sequence()!=Some(self.source)||!proof.matches(bridge,proof.id,proof.ground)
@@ -648,6 +648,11 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
         self.allow_robots&&native_robots::saved_robot(self.world,self.home,id,kind,ground)
     }
     fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{self.allow_robots&&native_robots::RobotModels::ready(self.world)&&self.world.get_resource::<WorldView>().is_some_and(|v|global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))}
+    fn confirmed_robot_support_profile(&self,forest:&save::ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{
+        native_robots::RobotModels::matches_support_profile(self.world,expected)
+            &&(expected.is_none()||self.confirmed_robot_consumer(forest))
+    }
+
     fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{
         robots.is_empty()||self.allow_robots&&native_robots::saved_topology(self.world,self.home,robots,buildings,frost)
     }
@@ -663,6 +668,14 @@ impl ExtendedSceneWitness for IndustryScene<'_>{
     fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_topology(buildings,frost)}
     fn confirmed_robot(&self,id:RobotId,kind:RobotKind,ground:DVec3)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot(id,kind,ground)}
     fn confirmed_robot_consumer(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_robot_consumer(forest)}
+    fn confirmed_robot_support_profile(&self,forest:&save::ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{
+        // Bound to the actual current bridge/owner when building this
+        // short-lived witness. Do not recalculate/hash world recipes every
+        // industry tick merely to compare immutable selected robot terms.
+        &self.forest==forest&&native_robots::RobotModels::matches_support_profile(self.world,expected)
+            &&(expected.is_none()||self.allow_robots)
+    }
+
     fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home,allow_robots:self.allow_robots}.confirmed_saved_robot_topology(robots,buildings,frost)}
 }
 impl NativeIndustryScene for IndustryScene<'_>{
@@ -673,6 +686,10 @@ impl NativeIndustryScene for IndustryScene<'_>{
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{
         match id{None=>self.robots.as_ref().is_some_and(|r|r.spawn_available(kind,ground)),Some(id)=>self.confirmed_robot(id,kind,ground)}
     }
+    fn verified_robot_ground_with_frost(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3,frost:&FrostSurface)->bool{
+        match id{None=>self.robots.as_ref().is_some_and(|r|r.spawn_available_with_frost(kind,ground,frost)),Some(id)=>self.confirmed_robot(id,kind,ground)}
+    }
+
     fn local_robot_purchase(&self,b:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.actor.is_some()&&self.robots.as_ref().is_some_and(|r|r.purchase_access(b,kind,ground))}
     fn local_robot_control(&self,b:&GlobalSessionBridge,id:RobotId)->bool{self.robots.as_ref().is_some_and(|r|r.control(b,id))}
     fn verified_job_route(&self,b:&GlobalSessionBridge,id:RobotId,cells:&[FrostCell])->bool{b.surface().is_some_and(|f|self.robots.as_ref().is_some_and(|r|r.verify_route(b,id,f,cells)))}
@@ -701,6 +718,10 @@ impl NativeIndustryScene for IndustryScene<'_>{
         match &self.robots{Some(r) if self.robot_sink.is_some()=>r.permits(b,tick,dt,robots),_=>Ok(Vec::new())}
     }
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64)->Option<DVec3>{self.robots.as_ref()?.traverse(id,kind,from,towards,seconds)}
+    fn traverse_robot_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,towards:DVec3,seconds:f64,frost:&FrostSurface)->Option<DVec3>{
+        self.robots.as_ref()?.traverse_with_frost(id,kind,from,towards,seconds,frost)
+    }
+
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.robots.as_ref()?.contact(id,kind,from,reached,frost)}
     fn observe_ground(&mut self,read:&global_session_bridge::ExternalGroundRead<'_>)->Result<(),String>{
         self.robots.as_ref().ok_or("actual robot witness missing")?.observe(read)?;

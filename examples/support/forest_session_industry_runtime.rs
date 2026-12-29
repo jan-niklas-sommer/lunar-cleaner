@@ -11,6 +11,7 @@ use global_supply::{BuildKind,BuildingId,GasFieldId};
 use native_industry::{NativeSessionIndustry,OfferId,BookAction,Availability,ActionOutcome,OfferTarget};
 use native_industry_scene::{IndustryModels,IndustryPresentation,IndustryScene,BuildCandidate,NetworkIndustryScene};
 use native_robots::{RobotModels,RobotPresentation,RobotScene};
+use crate::global_extended_checkpoint::robot_contact_plane::{FrozenRobotTrackProfile,VerifiedRobotTrackSource};
 use global_automation::{RobotId,RobotKind,RobotActivity};
 #[path="forest_session_station_runtime.rs"]
 mod station_runtime;
@@ -34,14 +35,21 @@ pub(super) fn home_direction(world:&World)->Result<DVec3,String>{
     let home=homes.next().ok_or("actual home anchor missing")?.direction;
     if homes.next().is_some(){return Err("ambiguous actual home anchor".into());}Ok(home)
 }
-pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{
+pub(super) fn install(app:&mut App,industry:bool)->Result<(),String>{install_with_robot_tracks(app,industry,None)}
+/// Same native industry installation, with an independent explicit verified
+/// original-track token only when the future compact Solo selector chose it.
+/// No environment inference, migration, or second renderer/robot resource.
+pub(super) fn install_with_robot_tracks(app:&mut App,industry:bool,selected:Option<(&Path,VerifiedRobotTrackSource)>)->Result<(),String>{
+    if selected.is_some()&&!industry{return Err("selected original robot tracks require actual industry".into());}
     let home=home_direction(app.world())?;
     app.insert_resource(IndustryInput{home,legacy_home:home,combined_world:None,pending:None,offer:None})
         .init_resource::<NativeSessionIndustry>().init_resource::<IndustryPresentation>().init_resource::<RobotPresentation>()
         .init_resource::<station_runtime::NativeStationUi>();
     if industry{
         let bank=IndustryModels::load(app.world().resource::<AssetServer>());app.insert_resource(bank);
-        let robots=RobotModels::load(app.world().resource::<AssetServer>());app.insert_resource(robots);
+        let server=app.world().resource::<AssetServer>();
+        let robots=match selected{Some((root,source))=>RobotModels::load_selected(server,root,source)?,None=>RobotModels::load(server)};
+        app.insert_resource(robots);
         native_gas::NativeGasSites::install(app.world_mut())?;
         app.add_systems(PreUpdate,(IndustryModels::refresh,native_gas::NativeGasSites::refresh,RobotModels::refresh).chain());
     }
@@ -164,7 +172,7 @@ pub(super) fn queue(world:&mut World,epoch:u64,profile:u64,command:Command)->Res
 /// Local fieldbook research access, NOT an invented Workshop/Hangar station.
 /// The exact actual grounded current actor must be near this frozen basis;
 /// the owner separately gates all actual installed rank consumers and quotes.
-struct ResearchAccess{identity:Option<replica::WorldIdentity>,source:Option<u64>,allowed:bool,scanner:bool,robots:bool}
+struct ResearchAccess{identity:Option<replica::WorldIdentity>,source:Option<u64>,allowed:bool,scanner:bool,robots:bool,robot_tracks:Option<FrozenRobotTrackProfile>}
 impl ResearchAccess{
     fn current(world:&World,play:&NativeSessionPlay,home:DVec3,owner:Option<&ExtendedSessionOwner>)->Self{
         let bridge=&play.bridge;let position=bridge.runtime().movement().foot_body().normalize();
@@ -187,8 +195,9 @@ impl ResearchAccess{
             && world.get_resource::<Pilot>().is_some_and(|p|play.object_scene_frame==Some(p.frame))
             && world.get_resource::<WorldView>().is_some_and(|v|v.center.is_some())
             && !world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open());
+        let expected=owner.and_then(ExtendedSessionOwner::robot_track_profile);
         Self{identity:bridge.extended_world_identity(),source:bridge.source_sequence(),allowed,scanner:world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_catalogue(world,bridge.profile().identity())),
-            robots:bridge.role()==SessionRole::Solo&&RobotModels::ready(world)}
+            robots:bridge.role()==SessionRole::Solo&&RobotModels::ready(world)&&RobotModels::matches_support_profile(world,expected),robot_tracks:expected.cloned()}
     }
     fn bound(&self,b:&GlobalSessionBridge)->bool{self.allowed&&self.identity.is_some()&&b.extended_world_identity()==self.identity&&b.source_sequence()==self.source&&b.fault().is_none()}
 }
@@ -196,6 +205,9 @@ impl NativeResearchAccess for ResearchAccess{
     fn local_rank_access(&self,b:&GlobalSessionBridge,_:ResearchNode)->bool{self.bound(b)}
     fn scanner_ready(&self,b:&GlobalSessionBridge)->bool{self.bound(b)&&self.scanner}
     fn robot_ready(&self,b:&GlobalSessionBridge)->bool{self.bound(b)&&self.robots}
+    fn robot_support_ready(&self,b:&GlobalSessionBridge,expected:Option<&FrozenRobotTrackProfile>)->bool{
+        self.robot_ready(b)&&self.robot_tracks.as_ref()==expected
+    }
 }
 fn placement_ground(world:&World,play:&NativeSessionPlay,scene:&SceneContactQuery)->Result<DVec3,String>{
     let view=world.resource::<WorldView>();let pilot=world.resource::<Pilot>();

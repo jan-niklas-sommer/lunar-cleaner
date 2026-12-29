@@ -10,34 +10,9 @@ use thaw::FrostCell;
 use preview_world_support::NormalHomebasePlan;
 use crate::global_extended_checkpoint::station::StationBounds;
 use std::{cell::RefCell,collections::{BTreeMap,BTreeSet},sync::Mutex};
-use std::{fs,io::Read,path::Path};
-use global_vegetation_icicles::owner_tree_bank::VerifiedPinnedAsset;
-#[path="../../src/forest_planet/robot_contact_plane.rs"]
-pub(super) mod contact_plane;
-use contact_plane::{FrozenRobotSupportTerms,ImportedRobotHull,MatchedOriginalTracks,RobotContactPlane,RobotSupportEnvelope,RobotSupportTerms,ShoeBounds};
-
-/// Actual original bytes and frozen measured support terms. This token is
-/// NOT a profile activation; a future explicit immutable native profile
-/// must bind the exact term bits/paths/pins before choosing load_selected.
-pub(super) struct VerifiedRobotTrackSource{terms:FrozenRobotSupportTerms,small:VerifiedPinnedAsset,large:VerifiedPinnedAsset}
-impl VerifiedRobotTrackSource{
-    pub(super) fn verify(asset_root:&Path)->Result<Self,String>{
-        let root=asset_root.canonicalize().map_err(|e|e.to_string())?;
-        let balance=root.join("balancing.toml").canonicalize().map_err(|e|e.to_string())?;
-        if !balance.starts_with(&root)||!balance.is_file(){return Err("robot support terms outside actual asset root".into());}
-        let file=fs::File::open(balance).map_err(|e|e.to_string())?;
-        if file.metadata().map_err(|e|e.to_string())?.len()>1024*1024{return Err("robot support terms exceed bounded size".into());}
-        let mut text=String::new();file.take(1024*1024+1).read_to_string(&mut text).map_err(|e|e.to_string())?;
-        if text.len()>1024*1024{return Err("robot support terms exceed bounded size".into());}
-        let terms=FrozenRobotSupportTerms::from_toml(&text)?;
-        let pin=|kind|{let p=contact_plane::original_robot_pin(kind);VerifiedPinnedAsset::verify(&root,p.path,p.bytes,p.blob)};
-        Ok(Self{terms,small:pin(RobotKind::Small)?,large:pin(RobotKind::Large)?})
-    }
-    pub(super) fn terms(&self)->&FrozenRobotSupportTerms{&self.terms}
-    pub(super) fn matches_root(&self,root:&Path)->bool{self.small.matches_root(root)&&self.large.matches_root(root)}
-    fn current(&self)->bool{self.small.unchanged()&&self.large.unchanged()}
-}
-
+use std::path::Path;
+pub(super) use crate::global_extended_checkpoint::robot_contact_plane::{self as contact_plane,VerifiedRobotTrackSource};
+use contact_plane::{FrozenRobotTrackProfile,ImportedRobotHull,MatchedOriginalTracks,RobotContactPlane,RobotSupportEnvelope,RobotSupportTerms,ShoeBounds};
 
 const MAX_ROBOTS:usize=64;
 const YARD_M:f64=48.;
@@ -73,6 +48,14 @@ impl RobotModels{
         let mut out=Self::load(server);out.selected=Some(source);Ok(out)
     }
     pub(super) fn selected_source(&self)->Option<&VerifiedRobotTrackSource>{self.selected.as_ref().filter(|_|!self.selected_invalid)}
+    /// A selected invalid bank cannot masquerade as an unselected legacy bank.
+    /// Matching selected support requires BOTH actual original imports ready.
+    pub(super) fn matches_support_profile(world:&World,expected:Option<&FrozenRobotTrackProfile>)->bool{
+        let bank=world.get_resource::<Self>();match expected{
+            None=>bank.is_none_or(|b|b.selected.is_none()),
+            Some(expected)=>bank.and_then(Self::selected_source).is_some_and(|s|s.profile()==expected)&&Self::ready(world),
+        }
+    }
     fn model(&self,kind:RobotKind)->&Model{match kind{RobotKind::Small=>&self.small,RobotKind::Large=>&self.large}}
     fn entry<'a>(&'a self,world:&World,kind:RobotKind)->Option<(&'a Model,Shape)>{
         let m=self.model(kind);
@@ -160,7 +143,7 @@ fn source_shape(scene:&WorldAsset,meshes:&Assets<Mesh>,kind:RobotKind,selected:O
     let tracks=if let Some(source)=selected{
         let hull=ImportedRobotHull{horizontal_radius_m:radius,bottom_m:f64::from(min_y),top_m:f64::from(max_y)};
         let source_shape=MatchedOriginalTracks::match_imported(kind,pin.path,pin.blob,pin.bytes,shoes.try_into().ok()?,hull).ok()?;
-        Some(SelectedTracks{terms:source.terms.terms(kind),source:source_shape})
+        Some(SelectedTracks{terms:source.terms().terms(kind),source:source_shape})
     }else{None};
     Some(Shape{radius:radius+BODY_PAD,height:f64::from(max_y)+BODY_PAD,effect,tracks})
 }

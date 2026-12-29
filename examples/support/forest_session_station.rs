@@ -9,7 +9,7 @@ use crate::global_extended_checkpoint::station::{self as global_station,ClearSta
 use bevy::{asset::AssetId,math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},
     world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_extended_owner::{ExtendedSessionOwner,StationActivationGuard};
-use crate::global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead};
+use crate::global_extended_checkpoint::{ExtendedSceneWitness,CombinedStationIndustryRead,robot_contact_plane::FrozenRobotTrackProfile};
 use global_research::ResearchTrack;
 use preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalStationWing,PreparedNormalStationSupport};
 use replica::WorldIdentity;
@@ -648,6 +648,7 @@ macro_rules! combined_industry_witness_methods {()=>{
     fn confirmed_saved_topology(&self,buildings:&[crate::global_supply::Building],frost:&FrostSurface)->bool{self.industry.confirmed_saved_topology(buildings,frost)}
     fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.industry.confirmed_scanner_catalogue(forest)}
     fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.industry.confirmed_robot_consumer(forest)}
+    fn confirmed_robot_support_profile(&self,forest:&crate::save::ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{self.industry.confirmed_robot_support_profile(forest,expected)}
     fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
         buildings:&BTreeMap<crate::global_supply::BuildingId,crate::global_supply::Building>,frost:&FrostSurface)->bool{
         self.industry.confirmed_saved_robot_topology(robots,buildings,frost)}
@@ -712,7 +713,8 @@ fn combined_actual_rows_current(world:&World,view:&WorldView,play:&NativeSession
         ||!world.get_resource::<WorldView>().is_some_and(|v|std::ptr::eq(v,view))||view.center.is_none()
         ||bridge.surface().is_none_or(|f|!std::ptr::eq(f,read.frost))||!std::ptr::eq(industry.supply().buildings(),read.buildings)
         ||!std::ptr::eq(industry.supply().revealed_fields(),read.fields)||!std::ptr::eq(industry.robots().robots(),read.robots)
-        ||!combined_sources_ready(world,plan)||!view.support.normal_vehicle_support_ready(plan,read.stage.paid_wings().len()){return false;}
+        ||!combined_sources_ready(world,plan)||!native_robots::RobotModels::matches_support_profile(world,owner.robot_track_profile())
+        ||!view.support.normal_vehicle_support_ready(plan,read.stage.paid_wings().len()){return false;}
     world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|p|p.combined_rows_current(world,home,pilot.frame,read.buildings,deep))
         &&world.get_resource::<native_robots::RobotPresentation>().is_some_and(|p|p.combined_rows_current(world,pilot.frame,read.frost,read.robots,deep))
         &&world.get_resource::<native_gas::NativeGasSites>().is_some_and(|p|p.combined_rows_current(world,plan,pilot.frame,pilot.dir,read.fields,read.buildings,deep))

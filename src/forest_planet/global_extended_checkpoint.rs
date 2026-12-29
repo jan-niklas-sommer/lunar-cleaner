@@ -30,6 +30,9 @@ use std::{collections::BTreeSet,path::Path,sync::Arc};
 mod industry_daylight;
 #[path="global_station.rs"]
 pub(crate) mod station;
+#[path="robot_contact_plane.rs"]
+pub(crate) mod robot_contact_plane;
+use robot_contact_plane::{FrozenRobotTrackProfile,VerifiedRobotTrackSource};
 use station::{FrozenStationSelection,StationAdmittedTerms,StationPurchaseReceipt,StationStage};
 #[path="global_compact_extended_checkpoint.rs"]
 mod compact_extended;
@@ -862,6 +865,7 @@ impl FrozenIndustryEnvironment {
 #[derive(Clone,Debug,PartialEq,Eq)]
 pub(crate) struct FrozenNormalSceneTerms {
     homebase:Vec<u8>,tree_profile:u64,tree_source:&'static str,other_source:&'static str,
+    robot_tracks:Option<FrozenRobotTrackProfile>,
 }
 impl FrozenNormalSceneTerms {
     pub(crate) fn verified(terrain:&crate::terrain::ForestTerrain,layout:&crate::layout::ForestLayout,
@@ -875,13 +879,25 @@ impl FrozenNormalSceneTerms {
         if homebase.is_empty()||homebase.len()>12*1024||tree_source.len()!=40||other_source.len()!=40{
             return Err("invalid bounded frozen normal scene terms".into());
         }
-        Ok(Self{homebase,tree_profile,tree_source,other_source})
+        Ok(Self{homebase,tree_profile,tree_source,other_source,robot_tracks:None})
     }
     pub(crate) fn homebase_selection(&self)->&[u8]{&self.homebase}
     pub(crate) fn tree_profile_tag(&self)->u64{self.tree_profile}
+    pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.robot_tracks.as_ref()}
+    pub(crate) fn with_robot_tracks(mut self,root:&Path,source:&VerifiedRobotTrackSource)->Result<Self,String>{
+        if self.robot_tracks.is_some()||!source.matches_root(root)||!source.current(){return Err("foreign or repeated original robot track selection".into());}
+        self.robot_tracks=Some(source.profile().clone());Ok(self)
+    }
     fn frozen_bytes(&self)->Result<Vec<u8>,String>{
-        postcard::to_stdvec(&("forest-original-homebase-owner-hd-v1",self.homebase.as_slice(),self.tree_profile,
-            self.tree_source,self.other_source)).map_err(|e|e.to_string())
+        if let Some(tracks)=self.robot_tracks.as_ref(){
+            // Explicit new original-source terms, not a mutable checkpoint
+            // section. Existing None branch retains exactly its v1 tuple.
+            postcard::to_stdvec(&("forest-original-homebase-owner-hd-robot-tracks-v2",self.homebase.as_slice(),self.tree_profile,
+                self.tree_source,self.other_source,tracks.frozen_bytes()?)).map_err(|e|e.to_string())
+        }else{
+            postcard::to_stdvec(&("forest-original-homebase-owner-hd-v1",self.homebase.as_slice(),self.tree_profile,
+                self.tree_source,self.other_source)).map_err(|e|e.to_string())
+        }
     }
 }
 #[derive(Clone)]
@@ -902,6 +918,9 @@ pub struct ExtendedProfiles {
     pub(crate) network_industry_topology_v15:bool,
     // Independently selected original HD on-foot compact network only.
     pub(crate) network_hd_scene:Option<FrozenNormalSceneTerms>,
+}
+impl ExtendedProfiles{
+    pub(crate) fn robot_track_profile(&self)->Option<&FrozenRobotTrackProfile>{self.normal_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile)}
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
@@ -931,6 +950,14 @@ impl FrozenBindings {
             return Err("storage power needs actual timed industry and fleet".into());
         }
         let combined_station=profiles.station.is_some()&&profiles.industry.is_some()&&profiles.storage_power;
+        if profiles.robot_track_profile().is_some()&&(!combined_station||profiles.fleet.is_none()||profiles.jetpack.is_none()
+            ||profiles.research.is_none()||!profiles.world_time||!profiles.progress_stats||!profiles.configured_heat
+            ||profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some()){
+            return Err("selected original robot tracks need explicit combined timed Solo Station/Industry/Fleet/Storage/Jetpack with configured tools".into());
+        }
+        if profiles.network_hd_scene.as_ref().and_then(FrozenNormalSceneTerms::robot_track_profile).is_some(){
+            return Err("selected original robot tracks have no network profile".into());
+        }
         if profiles.normal_scene.is_some()&&(!profiles.world_time||!profiles.progress_stats||profiles.research.is_none()
             ||profiles.fleet.is_some()!=profiles.station.is_some()
             ||(profiles.industry.is_some()||profiles.storage_power)&&!combined_station){
@@ -981,6 +1008,7 @@ pub(crate) fn validated_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String> {
     if profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some(){return Err("selected mandatory V15 or HD scene requires explicit compact network identity".into());}
+    if profiles.robot_track_profile().is_some(){return Err("selected original robot tracks require explicit compact Solo storage identity".into());}
     validated_extended_identity_terms(context,economy,profiles)
 }
 /// Shared base terms for the actual typed compact-network constructor only.
@@ -1557,6 +1585,11 @@ pub trait ExtendedSceneWitness {
     /// fabricated hidden resource or a generic no-scene capability.
     fn confirmed_scanner_catalogue(&self,_forest:&ForestWorldIdentity)->bool{false}
     fn confirmed_robot_consumer(&self,_forest:&ForestWorldIdentity)->bool{false}
+    /// Both selected and unselected actual native source must match. A new
+    /// selected profile is never inferred from paths/asset ready alone; the
+    /// default witness cannot admit it even with zero paid robot rows.
+    fn confirmed_robot_support_profile(&self,_forest:&ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{expected.is_none()}
+
     /// A paid Workshop/Hangar requires real exact original model geometry,
     /// current neutral mechanical support/occupancy and the SAME detached
     /// candidate frost. A tools-only witness cannot grant a paid stage.
@@ -1661,6 +1694,9 @@ fn validate_scanner_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProf
 }
 fn validate_robot_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProfiles,mode:AuthorityMode,
     forest:&ForestWorldIdentity,witness:&impl ExtendedSceneWitness)->Result<(),String>{
+    if !witness.confirmed_robot_support_profile(forest,profiles.robot_track_profile()){
+        return Err("actual selected original robot support profile/import differs".into());
+    }
     if research.is_some_and(|r|r.rank(global_research::ResearchTrack::Robotics)>0)
         &&(mode!=AuthorityMode::NormalSolo||profiles.industry.is_none()||!witness.confirmed_robot_consumer(forest)){
         return Err("paid Robotics requires actual native Solo robot consumer".into());

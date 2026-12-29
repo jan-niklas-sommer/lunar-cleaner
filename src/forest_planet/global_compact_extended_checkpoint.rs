@@ -54,7 +54,13 @@ pub(crate) const COMPACT_EXTENDED_FROST_LIMITS:CompactFrostLimits=CompactFrostLi
 pub(crate) fn validated_compact_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String>{
-    validated_extended_identity(context,economy,profiles)?.with_compact_solo_storage()
+    if profiles.robot_track_profile().is_some(){
+        // New selected original-track identity can only enter this explicit
+        // compact Solo constructor, never dense or compact network. The
+        // same exact typed frozen terms are carried through every validator.
+        if profiles.network_industry_topology_v15||profiles.network_hd_scene.is_some(){return Err("selected original robot tracks are Solo only".into());}
+        validated_extended_identity_terms(context,economy,profiles)?.with_compact_solo_storage()
+    }else{validated_extended_identity(context,economy,profiles)?.with_compact_solo_storage()}
 }
 /// Existing immutable actual extended terms, with separately selected
 /// compact network identity. The current non-HD Host supports only domain

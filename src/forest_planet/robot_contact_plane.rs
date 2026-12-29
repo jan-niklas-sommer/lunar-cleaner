@@ -5,6 +5,9 @@ use crate::{global_automation::RobotKind,preview_streaming_mesh::LocalFrame,
     terrain::{ForestTerrain,WaterKind},thaw::FrostSurface};
 use bevy::math::DVec3;
 use serde::Deserialize;
+use std::{fs,io::Read,path::Path};
+use crate::global_vegetation_icicles::owner_tree_bank::VerifiedPinnedAsset;
+
 
 const SHOES:usize=10;
 const GEOMETRY_EPS_M:f64=1e-5; // measured f32/import-coordinate rounding only
@@ -63,6 +66,42 @@ pub(crate) fn original_robot_pin(kind:RobotKind)->OriginalRobotPin{match kind{
     RobotKind::Small=>OriginalRobotPin{path:"models/bots/kleiner_roboter.glb",blob:"2440b49d7d1b54fe91de3132a4932815370da08c",bytes:400220},
     RobotKind::Large=>OriginalRobotPin{path:"models/bots/grosser_roboter.glb",blob:"92c2cc141dbf3ed9044ab0d28629a0344645f0f7",bytes:588820},
 }}
+/// Immutable identity of both actual original track sources and exact
+/// frozen running-gear terms. No mutable pose, owner, or checkpoint payload.
+/// Only a verified original source can construct this typed profile.
+#[derive(Clone,Debug,Eq,PartialEq)]
+pub(crate) struct FrozenRobotTrackProfile{terms:[[u64;19];2]}
+impl FrozenRobotTrackProfile{
+    pub(crate) fn frozen_bytes(&self)->Result<Vec<u8>,String>{
+        let p=original_robot_pin(RobotKind::Small);let q=original_robot_pin(RobotKind::Large);
+        postcard::to_stdvec(&("forest-original-tracked-robot-support-v1",(p.path,p.blob,p.bytes),(q.path,q.blob,q.bytes),self.terms)).map_err(|e|e.to_string())
+    }
+}
+/// Verify exact actual root, original source bytes and frozen support terms
+/// once before constructing a new explicitly selected world. This is a
+/// shared immutable proof, not another native resource or physical owner.
+pub(crate) struct VerifiedRobotTrackSource{terms:FrozenRobotSupportTerms,profile:FrozenRobotTrackProfile,small:VerifiedPinnedAsset,large:VerifiedPinnedAsset}
+impl VerifiedRobotTrackSource{
+    pub(crate) fn verify(asset_root:&Path)->Result<Self,String>{
+        let root=asset_root.canonicalize().map_err(|e|e.to_string())?;
+        let balance=root.join("balancing.toml").canonicalize().map_err(|e|e.to_string())?;
+        if !balance.starts_with(&root)||!balance.is_file(){return Err("robot support terms outside actual asset root".into());}
+        let file=fs::File::open(balance).map_err(|e|e.to_string())?;
+        if file.metadata().map_err(|e|e.to_string())?.len()>1024*1024{return Err("robot support terms exceed bounded size".into());}
+        let mut text=String::new();file.take(1024*1024+1).read_to_string(&mut text).map_err(|e|e.to_string())?;
+        if text.len()>1024*1024{return Err("robot support terms exceed bounded size".into());}
+        let terms=FrozenRobotSupportTerms::from_toml(&text)?;
+        if terms.kleiner_roboter.modell_breite_m.to_bits()!=1f64.to_bits()||terms.grosser_roboter.modell_breite_m.to_bits()!=3f64.to_bits(){return Err("selected original robot support width differs from measured model".into());}
+        let profile=FrozenRobotTrackProfile{terms:[terms.terms(RobotKind::Small).exact_terms(),terms.terms(RobotKind::Large).exact_terms()]};
+        let pin=|kind|{let p=original_robot_pin(kind);VerifiedPinnedAsset::verify(&root,p.path,p.bytes,p.blob)};
+        Ok(Self{terms,profile,small:pin(RobotKind::Small)?,large:pin(RobotKind::Large)?})
+    }
+    pub(crate) fn profile(&self)->&FrozenRobotTrackProfile{&self.profile}
+    pub(crate) fn terms(&self)->&FrozenRobotSupportTerms{&self.terms}
+    pub(crate) fn matches_root(&self,root:&Path)->bool{self.small.matches_root(root)&&self.large.matches_root(root)}
+    pub(crate) fn current(&self)->bool{self.small.unchanged()&&self.large.unchanged()}
+}
+
 /// Actual transformed POSITION bounds of one original named `Track shoe`
 /// primitive in the unscaled model Ground frame. These are conservative
 /// support-footprint bounds, not a new chassis mesh or fake ground hit.

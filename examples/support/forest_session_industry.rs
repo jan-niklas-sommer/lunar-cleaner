@@ -3,7 +3,7 @@
 //! Only real scene witnesses and owner-created quotes can make an offer.
 use crate::{
     global_automation::{JobId,Robot,RobotActivity,RobotId,RobotKind,RobotQuote,WorkPermit,MAX_ROUTE_CELLS},
-    global_extended_checkpoint::ExtendedSceneWitness,
+    global_extended_checkpoint::{ExtendedSceneWitness,robot_contact_plane::FrozenRobotTrackProfile},
     global_extended_owner::{ExtendedSessionOwner,NativeIndustryScene,NativeResearchAccess},
     global_industry_state::{IndustryFrame,IndustryItem},
     global_research::{self,QuoteStatus,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt},
@@ -410,6 +410,7 @@ impl NativeResearchAccess for ResearchRef<'_>{
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool{self.inner.local_rank_access(bridge,node)}
     fn scanner_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.scanner_ready(bridge)}
     fn robot_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.robot_ready(bridge)}
+    fn robot_support_ready(&self,bridge:&GlobalSessionBridge,expected:Option<&FrozenRobotTrackProfile>)->bool{self.inner.robot_support_ready(bridge,expected)}
 }
 struct SceneRef<'a>{inner:&'a mut dyn NativeIndustryScene}
 impl ExtendedSceneWitness for SceneRef<'_>{
@@ -421,12 +422,14 @@ impl ExtendedSceneWitness for SceneRef<'_>{
     fn confirmed_saved_topology(&self,rows:&[Building],frost:&FrostSurface)->bool{self.inner.confirmed_saved_topology(rows,frost)}
     fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_scanner_catalogue(forest)}
     fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_robot_consumer(forest)}
+    fn confirmed_robot_support_profile(&self,forest:&crate::save::ForestWorldIdentity,expected:Option<&FrozenRobotTrackProfile>)->bool{self.inner.confirmed_robot_support_profile(forest,expected)}
     fn confirmed_saved_robot_topology(&self,robots:&BTreeMap<RobotId,Robot>,buildings:&BTreeMap<BuildingId,Building>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_robot_topology(robots,buildings,frost)}
 }
 impl NativeIndustryScene for SceneRef<'_>{
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}
     fn verified_build(&self,ground:DVec3,kind:BuildKind,link:Option<DVec3>)->bool{self.inner.verified_build(ground,kind,link)}
     fn verified_robot_ground(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3)->bool{self.inner.verified_robot_ground(id,kind,ground)}
+    fn verified_robot_ground_with_frost(&self,id:Option<RobotId>,kind:RobotKind,ground:DVec3,frost:&FrostSurface)->bool{self.inner.verified_robot_ground_with_frost(id,kind,ground,frost)}
     fn local_robot_purchase(&self,bridge:&GlobalSessionBridge,kind:RobotKind,ground:DVec3)->bool{self.inner.local_robot_purchase(bridge,kind,ground)}
     fn local_robot_control(&self,bridge:&GlobalSessionBridge,id:RobotId)->bool{self.inner.local_robot_control(bridge,id)}
     fn verified_job_route(&self,bridge:&GlobalSessionBridge,id:RobotId,route:&[FrostCell])->bool{self.inner.verified_job_route(bridge,id,route)}
@@ -435,6 +438,7 @@ impl NativeIndustryScene for SceneRef<'_>{
     fn apply_grant(&mut self,grant:ConsumedServiceGrant)->Result<InstalledServiceGrant,String>{self.inner.apply_grant(grant)}
     fn work_permits(&self,bridge:&GlobalSessionBridge,tick:u64,dt:f64,robots:&BTreeMap<RobotId,Robot>)->Result<Vec<WorkPermit>,String>{self.inner.work_permits(bridge,tick,dt,robots)}
     fn traverse_robot(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64)->Option<DVec3>{self.inner.traverse_robot(id,kind,from,toward,seconds)}
+    fn traverse_robot_with_frost(&self,id:RobotId,kind:RobotKind,from:DVec3,toward:DVec3,seconds:f64,frost:&FrostSurface)->Option<DVec3>{self.inner.traverse_robot_with_frost(id,kind,from,toward,seconds,frost)}
     fn robot_heat_contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{self.inner.robot_heat_contact(id,kind,from,reached,frost)}
     fn observe_ground(&mut self,read:&ExternalGroundRead<'_>)->Result<(),String>{self.inner.observe_ground(read)}
 }
