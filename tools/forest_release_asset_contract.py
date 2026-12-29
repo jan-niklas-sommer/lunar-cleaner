@@ -31,7 +31,7 @@ from forest_fleet_assets import FLEET_MODELS, FLEET_ROOT, ENGINE_AUDIO, TOOL_AUD
 from forest_owner_tree_bank import OWNER_TREE_COMMIT, ORIGINAL_TREE_SOURCES, plan_owner_trees
 from forest_weather_assets import WEATHER_ASSETS
 
-PROFILES = ("fieldbook", "normal-station-hd", "hd-network-v16")
+PROFILES = ("fieldbook", "normal-station-hd", "hd-network-v16", "normal-station-hd-tracks")
 MAX_GLB_JSON = 64 * 1024 * 1024
 MAX_NOTICE_BYTES = 8 * 1024 * 1024
 FORBIDDEN_COMPONENTS = {"review", "reviews", "proof", "proofs", "test", "tests", "fixtures", "private", "raw", "source", "sources", "preview", "previews", "probes"}
@@ -236,6 +236,20 @@ def hd_network_base_pin(repo: Path, commit: str, entries: dict) -> list[dict]:
     return original_model_pins(entries, {path: (size, oid)})
 
 
+def robot_track_model_pins(repo: Path, commit: str, entries: dict) -> list[dict]:
+    # The separately selected support-plane profile binds both actual original
+    # robot GLB byte identities; the ordinary historical industry inventory
+    # is not by itself the track support recipe. Read the actual Rust pins.
+    source = source_text(repo, commit, "src/forest_planet/robot_contact_plane.rs")
+    hits = re.findall(r'OriginalRobotPin\s*\{\s*path\s*:\s*"([^"\r\n]+)"\s*,\s*blob\s*:\s*"([0-9a-f]{40})"\s*,\s*bytes\s*:\s*([0-9_]+)\s*\}', source)
+    expected = {"models/bots/kleiner_roboter.glb", "models/bots/grosser_roboter.glb"}
+    require(len(hits) == 2 and {path for path, _, _ in hits} == expected
+            and source.count('"forest-original-tracked-robot-support-v1"') == 1,
+            "Current original robot track pin inventory/recipe incomplete or ambiguous")
+    pins = {path: (int(size.replace("_", "")), oid) for path, oid, size in hits}
+    return original_model_pins(entries, pins)
+
+
 # Exact source-document closure for the staged families. These are provenance
 # and original license documents, not a claim that every source has a license
 # appropriate for commercial publication. Cargo license closure remains E171.
@@ -301,14 +315,14 @@ def verify_notices(notice_root: Path | None, runtime_root: Path, rows: list[dict
 def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest: dict, *,
                                   profile: str, owner_trees: bool, notice_root: Path | None = None) -> dict:
     require(profile in PROFILES, "Unknown explicit candidate asset contract")
-    require(profile not in ("normal-station-hd", "hd-network-v16") or owner_trees,
+    require(profile not in ("normal-station-hd", "hd-network-v16", "normal-station-hd-tracks") or owner_trees,
             "Selected original HD world requires explicit approved HD trees")
     pinned_commit, tree = git_tree(repo, commit)
     require(pinned_commit == commit == manifest.get("source_commit"), "Candidate contract requires exact immutable selected commit")
     entries = manifest.get("files")
     require(isinstance(entries, dict) and bool(entries), "Candidate source inventory missing")
     inventory, pinned = exact_inventory(repo, commit, tree, root, entries, owner_trees)
-    if profile == "normal-station-hd":
+    if profile in ("normal-station-hd", "normal-station-hd-tracks"):
         pins = station_model_pins(repo, commit, entries)
     elif profile == "hd-network-v16":
         require(inventory["pinned_aliases_previously_verified"] == 54, "V16 requires the exact 39 GLB + 15 texture HD aliases")
@@ -318,11 +332,15 @@ def verify_release_asset_contract(repo: Path, commit: str, root: Path, manifest:
     notice_plan = notice_rows(repo, commit, tree, CURRENT_NOTICES)
     if pinned:
         notice_plan.extend(notice_rows(repo, pinned[0], pinned[1], PINNED_TREE_NOTICES))
-    return {"schema": "forest-release-asset-contract/1", "selected_contract": profile,
-            "exact_asset_inventory_verified": True, "ordinary_glb_uri_closure_verified": True,
-            "immutable_original_station_fleet_pins": pins, "inventory": inventory,
-            "notices": verify_notices(notice_root, root, notice_plan),
-            "native_gameplay_proof": False, "release_approved": False}
+    result = {"schema": "forest-release-asset-contract/1", "selected_contract": profile,
+              "exact_asset_inventory_verified": True, "ordinary_glb_uri_closure_verified": True,
+              "immutable_original_station_fleet_pins": pins, "inventory": inventory,
+              "notices": verify_notices(notice_root, root, notice_plan),
+              "native_gameplay_proof": False, "release_approved": False}
+    if profile == "normal-station-hd-tracks":
+        require(inventory["pinned_aliases_previously_verified"] == 54, "Selected original tracked Solo needs the exact HD bank")
+        result["immutable_original_robot_track_pins"] = robot_track_model_pins(repo, commit, entries)
+    return result
 
 
 def main(argv=None):

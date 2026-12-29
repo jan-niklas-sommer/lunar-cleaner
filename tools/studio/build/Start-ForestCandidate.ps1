@@ -32,14 +32,15 @@ try {
     $commit=[string]$descriptor.source_commit
     $id=[string]$descriptor.package_id
     $selected=[string]$descriptor.profile
+    $tracks=$selected -ceq 'CompactCombinedStationJetpackTracksHd'
     $v15=$selected -ceq 'CompactExtendedIndustryV15'
     $v16=$selected -ceq 'CompactExtendedHdNetworkV16'
     $network=$v15 -or $v16 -or $selected -ceq 'CompactExtendedNetwork'
     $hostExtension=if($v16){'forest-globe-compact-extended-host-hd-v16-checkpoint'}elseif($v15){'forest-globe-compact-extended-host-v15-checkpoint'}else{'forest-globe-compact-extended-host-checkpoint'}
     if($descriptor.schema -cne 'eisplanet.forest-candidate-profile/v1' -or $manifest.schema -cne 'eisplanet.forest-candidate/v1' -or
        $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $manifest.commit -cne $commit -or
-       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or $manifest.candidate_profile -cne $selected -or
-       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
+       $selected -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd') -or $manifest.candidate_profile -cne $selected -or
+       $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd)-[a-f0-9]{12}$' -or
        !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$selected+'-'),[StringComparison]::Ordinal) -or
        $manifest.package_id -cne $id -or $descriptor.release_approved -ne $false -or $manifest.release_approved -ne $false -or
        $descriptor.solo_only -ne (!$network) -or $descriptor.entrypoint -cne 'eisplanet.exe' -or $descriptor.asset_root -cne 'runtime-assets'){
@@ -103,13 +104,13 @@ try {
             throw 'Network arguments require an explicit Compact Extended network candidate.'
         }
     }
-    $compact=$selected -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
-    $jetpack=$selected -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
-    $combined=$selected -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+    $compact=$selected -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+    $jetpack=$selected -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+    $combined=$selected -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
     $extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
     # The combined owner has a separate exact schema/profile and slot binding.
     # Do not resolve an earlier V5 key even when the file extension is shared.
-    $slotKey=if($v16){'FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT'}elseif($v15){'FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT'}elseif($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
+    $slotKey=if($v16){'FOREST_BOOK_COMPACT_HD_V16_HOST_SLOT'}elseif($v15){'FOREST_BOOK_COMPACT_INDUSTRY_V15_HOST_SLOT'}elseif($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($jetpack){if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}}elseif($network){'FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT'}elseif($combined){
         if($compact){'FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT'}else{'FOREST_BOOK_COMBINED_STATION_SOLO_SLOT'}
     }elseif($compact){'FOREST_BOOK_COMPACT_STATION_SOLO_SLOT'}else{'FOREST_BOOK_NORMAL_STATION_SOLO_SLOT'}
     if($descriptor.checkpoint_extension -cne $extension){throw 'Candidate save extension/profile mismatch.'}
@@ -121,6 +122,17 @@ try {
             if(($v.schema -isnot [int] -and $v.schema -isnot [long]) -or $v.schema -ne 7 -or $v.local_only -isnot [bool] -or !$v.local_only -or
                 $v.slot_key -cne $slotKey){throw 'Explicit V7 Jetpack schema/private local slot differs.'}}
     }elseif($dJetpack -or $mJetpack){throw 'V7 Jetpack capability requires its exact selected profile.'}
+    $dTracks=@($descriptor.PSObject.Properties.Name) -ccontains 'robot_tracks'
+    $mTracks=@($manifest.PSObject.Properties.Name) -ccontains 'robot_tracks'
+    if($tracks){
+        if(!$dTracks -or !$mTracks -or $null -eq $descriptor.robot_tracks -or $null -eq $manifest.robot_tracks){throw 'Explicit original robot track capability missing.'}
+        foreach($v in @($descriptor.robot_tracks,$manifest.robot_tracks)){
+            $keys=@($v.PSObject.Properties.Name)
+            if($keys.Count -ne 3 -or @($keys|Where-Object {$_ -cnotin @('recipe','local_only','slot_key')}).Count -or
+                $v.recipe -cne 'forest-original-tracked-robot-support-v1' -or $v.local_only -isnot [bool] -or !$v.local_only -or
+                $v.slot_key -cne $slotKey){throw 'Selected original robot track recipe/private Solo slot differs.'}
+        }
+    }elseif($dTracks -or $mTracks){throw 'Original robot track capability requires its exact selected profile.'}
     $row=@($manifest.files|Where-Object {$_.path -ceq 'candidate-profile.json'})
     if($row.Count -ne 1 -or $row[0].bytes -ne (Get-Item -LiteralPath $profilePath).Length -or
        $row[0].sha256 -cne (Get-FileHash -LiteralPath $profilePath -Algorithm SHA256).Hash.ToLowerInvariant()){
@@ -168,6 +180,14 @@ try {
             if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -lt 1){throw "Required original V7 Jetpack input missing: $relative"}
         }
     }
+    if($tracks){
+        # The complete immutable source/GLB closure is checked offline; the
+        # actual selected native source verifies the original bytes + shoes.
+        foreach($pin in @(@{path='models/bots/kleiner_roboter.glb';bytes=400220},@{path='models/bots/grosser_roboter.glb';bytes=588820})){
+            $p=Join-Path $assets $pin.path;No-Reparse $p
+            if(!(Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -ne $pin.bytes){throw "Required original tracked robot model missing or invalid: $($pin.path)"}
+        }
+    }
     if($VisualEffectsCandidate){
         # These are the existing original E176/E235 + water/wet/shimmer
         # inputs required by the actual optional native registrations. The
@@ -196,7 +216,7 @@ try {
     # V15 and HD V16 never resolve or create a Solo slot, even if a historical
     # Compact Extended save happens to exist elsewhere in user-home.
     if(!$v15 -and !$v16){
-        $slot=Join-Path $saveDir ($(if($network){'solo.'}else{'world.'})+$extension)
+        $slot=Join-Path $saveDir ($(if($tracks){'world-tracks.'}elseif($network){'solo.'}else{'world.'})+$extension)
         No-Reparse $slot
         if((Test-Path -LiteralPath $slot) -and !(Test-Path -LiteralPath $slot -PathType Leaf)){throw 'Candidate private slot is nonregular.'}
     }
@@ -242,6 +262,7 @@ try {
         FOREST_FIELDBOOK_HOST_BREATH_V11='0';FOREST_SESSION_NETWORK_SCOPE='local';FOREST_VISUAL_PROFILE='balanced'
     }
     if($jetpack){$flags['FOREST_FIELDBOOK_JETPACK']='1'}
+    if($tracks){$flags['FOREST_FIELDBOOK_ROBOT_TRACKS']='1'}
     if($network){
         $flags['FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK']='1'
         $flags['FOREST_FIELDBOOK_COMPACT_NETWORK']='0'

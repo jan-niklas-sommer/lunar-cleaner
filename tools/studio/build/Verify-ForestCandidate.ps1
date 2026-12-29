@@ -31,8 +31,8 @@ $commit=[string]$m.commit;$candidateKind=[string]$m.candidate_profile;$id=[strin
 if($m.schema -cne 'eisplanet.forest-candidate/v1' -or $m.world_family -cne 'ForestSurfaceV1' -or $m.project -cne 'Eisplanet' -or
    $m.locked -ne $true -or $m.source_clean_verified -ne $true -or $m.target -cne 'x86_64-pc-windows-msvc' -or
    $m.profile -cne 'release' -or $m.cargo_target_kind -cne 'example' -or $m.cargo_target -cne 'forest_planet_global_play' -or
-   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd') -or
-   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd)-[a-f0-9]{12}$' -or
+   $commit -cnotmatch '^(?:[a-f0-9]{40}|[a-f0-9]{64})$' -or $candidateKind -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd') -or
+   $id -cnotmatch '^ForestCandidate-[a-f0-9]{12}-(NormalStationHd|CompactStationHd|CombinedStationHd|CompactCombinedStationHd|CompactExtendedNetwork|CompactExtendedIndustryV15|CompactExtendedHdNetworkV16|CombinedStationJetpackHd|CompactCombinedStationJetpackHd|CompactCombinedStationJetpackTracksHd)-[a-f0-9]{12}$' -or
    !$id.StartsWith(('ForestCandidate-'+$commit.Substring(0,12)+'-'+$candidateKind+'-'),[StringComparison]::Ordinal) -or
    $m.source_lock_sha256 -cnotmatch '^[a-f0-9]{64}$' -or $m.release_approved -ne $false -or
    $m.native_gameplay_proof -ne $false -or $m.visual_audio_performance_proof -ne $false -or
@@ -63,9 +63,10 @@ if($all['eisplanet.exe'].sha256 -cne $m.executable_sha256 -or $all['runtime-asse
     throw 'Compiler executable / actual runtime manifest digest witness differs.'
 }
 $d=Read-Json 'candidate-profile.json' 65536
-$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
-$jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
-$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+$compact=$candidateKind -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+$jetpack=$candidateKind -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+$combined=$candidateKind -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+$tracks=$candidateKind -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$candidateKind -ceq 'CompactExtendedIndustryV15'
 $v16=$candidateKind -ceq 'CompactExtendedHdNetworkV16'
 $network=$v15 -or $v16 -or $candidateKind -ceq 'CompactExtendedNetwork'
@@ -108,16 +109,25 @@ if($network){
     }
 }elseif($d.ContainsKey('network') -or $m.ContainsKey('network')){throw 'Network descriptor requires its exact selected network profile.'}
 if($jetpack){
-    $slotKey=if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+    $slotKey=if($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
     if(!$d.ContainsKey('jetpack') -or !$m.ContainsKey('jetpack') -or $null -eq $d.jetpack -or $null -eq $m.jetpack){throw 'Missing exact selected V7 Jetpack descriptor.'}
     foreach($v in @($d.jetpack,$m.jetpack)){
         if(($v.schema -isnot [int] -and $v.schema -isnot [long]) -or $v.schema -ne 7 -or $v.local_only -isnot [bool] -or !$v.local_only -or
             $v.slot_key -cne $slotKey){throw 'Explicit V7 Jetpack schema/private local slot differs.'}}
 }elseif($d.ContainsKey('jetpack') -or $m.ContainsKey('jetpack')){throw 'V7 Jetpack descriptor requires its exact selected profile.'}
+if($tracks){
+    if(!$d.ContainsKey('robot_tracks') -or !$m.ContainsKey('robot_tracks') -or $null -eq $d.robot_tracks -or $null -eq $m.robot_tracks){throw 'Explicit original robot track capability missing.'}
+    foreach($v in @($d.robot_tracks,$m.robot_tracks)){
+        $keys=@($v.Keys)
+        if($keys.Count -ne 3 -or @($keys|Where-Object {$_ -cnotin @('recipe','local_only','slot_key')}).Count -or
+            $v.recipe -cne 'forest-original-tracked-robot-support-v1' -or $v.local_only -isnot [bool] -or !$v.local_only -or
+            $v.slot_key -cne $slotKey){throw 'Selected original robot track recipe/private Solo slot differs.'}
+    }
+}elseif($d.ContainsKey('robot_tracks') -or $m.ContainsKey('robot_tracks')){throw 'Original robot track capability requires its exact selected profile.'}
 $a=Read-Json 'runtime-assets/forest/asset-manifest.json' (16MB)
 $r=Read-Json 'asset-contract-report.json' (16MB)
 $c=$r.explicit_release_asset_contract
-$contract=if($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+$contract=if($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $pinCount=if($v16){1}elseif($network){0}else{20}
 if(!$ownerTrees){
     # No HD alias or marker can accompany this actual historical-tree
@@ -126,8 +136,8 @@ if(!$ownerTrees){
     if($a.ContainsKey('nature_profile') -or $a.ContainsKey('tree_source_commit') -or $r.owner_trees_candidate -ne $false -or
         $c.inventory.pinned_aliases_previously_verified -ne 0){throw 'Compact Extended must use non-HD original nature.'}
 }else{if($a.nature_profile -cne 'owner-hd-candidate'){throw 'Selected original HD candidate requires exact HD nature selection.'}}
-if($v16 -and ($a.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or $r.owner_trees_candidate -ne $true -or
-    $c.inventory.pinned_aliases_previously_verified -ne 54)){throw 'HD V16 requires the exact original pinned tree bank.'}
+if(($v16 -or $tracks) -and ($a.tree_source_commit -cne '0f0f728d541ad001b0a14cc68d0cc58eb628e73f' -or $r.owner_trees_candidate -ne $true -or
+    $c.inventory.pinned_aliases_previously_verified -ne 54)){throw 'Selected explicit HD profile requires the exact original pinned tree bank.'}
 if($a.source_commit -cne $commit -or $a.fieldbook_profile -cne 'forest-fieldbook-v1' -or
    $a.weather_profile -cne 'forest-weather-v1' -or $r.status -cne 'assets_verified_only' -or $r.verified.source_commit -cne $commit -or
    $r.manifest_sha256 -cne $m.asset_manifest_sha256 -or $r.release_approved -ne $false -or $r.native_gameplay_proof -ne $false -or
@@ -227,6 +237,8 @@ if($v16){
         $pin.git_blob -cnotmatch '^[a-f0-9]{40}$' -or $file.git_blob -cne $pin.git_blob -or
         $pin.bytes -lt 1 -or $file.bytes -ne $pin.bytes){throw 'Actual frozen original HD V16 Base pin differs.'}
     Require-File ('runtime-assets/'+$path)
+}
+if($v16 -or $tracks){
     # The independent Git verifier validated exact source bytes and linked
     # textures. Offline, independently require every specific alias, not only
     # a count or marker, and forbid substituted old geometry at its key.
@@ -237,7 +249,7 @@ if($v16){
         foreach($lod in 0..2){
             $suffix="${stem}_lod$lod.glb";$key='art/claude-cozy/nature/'+$suffix
             $aliases.Add($key,'forest/nature/'+$suffix)
-            if($a.files.ContainsKey('art/vegetation/'+$suffix)){throw 'Old tree geometry is forbidden for selected HD V16.'}
+            if($a.files.ContainsKey('art/vegetation/'+$suffix)){throw 'Old tree geometry is forbidden for this selected HD profile.'}
         }
     }
     foreach($material in @('hirnholz','moos','rinde_birke','rinde_eiche','rinde_kiefer')){
@@ -249,12 +261,12 @@ if($v16){
         $runtimePath=$aliases[$key];$file=$a.files[$key]
         $src=if($key.StartsWith('forest/texturen/',[StringComparison]::Ordinal)){'art/claude-cozy/texturen/'+$key.Substring('forest/texturen/'.Length)}else{$key}
         if(!$file -or $file.path -cne $runtimePath -or $file.source_path -cne $src -or $file.source_commit -cne $hdCommit -or
-            $file.git_blob -cnotmatch '^[a-f0-9]{40}$' -or $file.bytes -lt 1){throw "Original HD V16 alias differs: $key"}
+            $file.git_blob -cnotmatch '^[a-f0-9]{40}$' -or $file.bytes -lt 1){throw "Original selected HD alias differs: $key"}
         Require-File ('runtime-assets/'+$runtimePath)
     }
     $actualPinned=@($a.files.GetEnumerator()|Where-Object {$_.Value.ContainsKey('source_commit')})
     if($actualPinned.Count -ne $aliases.Count -or @($actualPinned|Where-Object {!$aliases.ContainsKey($_.Key)}).Count){
-        throw 'Unexpected additional original HD V16 pinned alias.'
+        throw 'Unexpected additional selected original HD pinned alias.'
     }
 }
 if($network){
@@ -284,6 +296,22 @@ if($network){
     }
     if($modelPaths.Count){throw 'Original station/Fleet pin closure incomplete.'}
 }
+# Separate exact original tracked robot support source; historical V7 keeps
+# its old inventory/report and cannot acquire this profile by renaming it.
+if($tracks){
+    if(!$c.ContainsKey('immutable_original_robot_track_pins') -or @($c.immutable_original_robot_track_pins).Count -ne 2){
+        throw 'Selected original tracked robot support source report incomplete.'}
+    foreach($pin in @(@{path='models/bots/kleiner_roboter.glb';blob='2440b49d7d1b54fe91de3132a4932815370da08c';bytes=400220},
+                       @{path='models/bots/grosser_roboter.glb';blob='92c2cc141dbf3ed9044ab0d28629a0344645f0f7';bytes=588820})){
+        $source='assets/'+$pin.path;$relative='runtime-assets/'+$pin.path;$file=$a.files[$source]
+        $rows=@($c.immutable_original_robot_track_pins|Where-Object {$_.path -ceq $pin.path})
+        if(!$file -or $file.path -cne $pin.path -or $file.git_blob -cne $pin.blob -or $file.bytes -ne $pin.bytes -or
+            $rows.Count -ne 1 -or $rows[0].source_path -cne $source -or $rows[0].git_blob -cne $pin.blob -or $rows[0].bytes -ne $pin.bytes){
+            throw "Wrong actual original selected tracked robot model: $source"}
+        Require-File $relative
+        if($all[$relative].sha256 -cne $file.sha256 -or $all[$relative].bytes -ne $pin.bytes){throw "Original tracked robot runtime differs: $relative"}
+    }
+}elseif($c.ContainsKey('immutable_original_robot_track_pins')){throw 'Original robot track source report requires its exact selected profile.'}
 # Exact original asset notice rows were re-derived against immutable Git by
 # the builder. Offline verify their actual packaged file bytes and closure.
 $noticeRows=@($c.notices.original_asset_notice_rows)

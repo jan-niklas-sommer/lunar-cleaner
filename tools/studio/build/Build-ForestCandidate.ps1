@@ -4,7 +4,7 @@
    the designated build/QA machine and use its existing target cache. #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')][string]$CandidateProfile,
+    [Parameter(Mandatory)][Alias('Profile')][ValidateSet('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')][string]$CandidateProfile,
     [Parameter(Mandatory)][ValidatePattern('^(?:[a-f0-9]{40}|[a-f0-9]{64})$')][string]$SourceCommit,
     [Parameter(Mandatory)][string]$OutputDirectory,
     [Parameter(Mandatory)][string]$TargetDirectory,
@@ -20,7 +20,8 @@ param(
 $PSNativeCommandUseErrorActionPreference=$false
 if(!$IsWindows){throw 'E271 builds a native Windows x64 local candidate only.'}
 # Match the exact ordinal profile identifiers used in the launcher and verifier.
-if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')){throw 'Use an exact Forest candidate profile name.'}
+if($CandidateProfile -cnotin @('NormalStationHd','CompactStationHd','CombinedStationHd','CompactCombinedStationHd','CompactExtendedNetwork','CompactExtendedIndustryV15','CompactExtendedHdNetworkV16','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')){throw 'Use an exact Forest candidate profile name.'}
+$tracks=$CandidateProfile -ceq 'CompactCombinedStationJetpackTracksHd'
 $v15=$CandidateProfile -ceq 'CompactExtendedIndustryV15'
 $v16=$CandidateProfile -ceq 'CompactExtendedHdNetworkV16'
 $network=$v15 -or $v16 -or $CandidateProfile -ceq 'CompactExtendedNetwork'
@@ -42,7 +43,7 @@ $networkProfile=if($network){[ordered]@{host_checkpoint_extension=$hostExtension
 if($v15){$networkProfile['industry_topology_v15']=$true}
 if($v16){$networkProfile['hd_network_v16']=$true}
 [string[]]$ownerTreeArgs=@(if($ownerTrees){'--owner-trees'})
-$assetContract=if($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
+$assetContract=if($tracks){'normal-station-hd-tracks'}elseif($v16){'hd-network-v16'}elseif($network){'fieldbook'}else{'normal-station-hd'}
 $repo=[IO.Path]::GetFullPath((Get-Git $PSScriptRoot @('rev-parse','--show-toplevel')))
 $sourceRoot=[IO.Path]::TrimEndingDirectorySeparator($repo)+[IO.Path]::DirectorySeparatorChar
 $out=[IO.Path]::TrimEndingDirectorySeparator([IO.Path]::GetFullPath($OutputDirectory))
@@ -66,9 +67,9 @@ if($commit -cne $SourceCommit){throw 'Full immutable source commit required.'}
 Assert-Source $repo $commit
 $entry=[IO.File]::ReadAllText((Join-Path $repo 'examples/forest_planet_global_play.rs'))
 $book=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_fieldbook_session.rs'))
-$compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd')
-$jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
-$combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd')
+$compact=$CandidateProfile -cin @('CompactStationHd','CompactCombinedStationHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+$jetpack=$CandidateProfile -cin @('CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
+$combined=$CandidateProfile -cin @('CombinedStationHd','CompactCombinedStationHd','CombinedStationJetpackHd','CompactCombinedStationJetpackHd','CompactCombinedStationJetpackTracksHd')
 if($network){
     # Presence guards from the exact clean pinned source, not historical
     # direct Compact V12, and not a different selected network owner.
@@ -193,7 +194,7 @@ if($network){
         # Explicit local-only schema-7 combined owner; old V5/V6 routes and
         # old shared-extension slots are not interchangeable. These are
         # pinned source presence checks, not a native/compile pass.
-        $jpSlot=if($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
+        $jpSlot=if($tracks){'FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT'}elseif($compact){'FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT'}else{'FOREST_BOOK_JETPACK_SOLO_SLOT'}
         foreach($term in @('FOREST_FIELDBOOK_JETPACK','tick_scene_with_sweep_jetpack','native_jetpack::install')){
             if(!$entry.Contains($term)){throw "Selected V7 Jetpack native route missing: $term"}}
         foreach($term in @($jpSlot,'selected_jetpack_slot','matching_extended_selection','native_jetpack::clear','purchase_local_jetpack')){
@@ -206,9 +207,31 @@ if($network){
             !$integration.Contains('with_jetpack_selected') -or !$mixedCheckpoint.Contains('JETPACK_EXTENDED_SCHEMA:u16=7')){
             throw 'Actual selected V7 Jetpack combined checkpoint owner missing.'}
     }
+    if($tracks){
+        # Distinct profile, original physical shoes, bound immutable source,
+        # and own private V7 slot. Presence is not a native fit/receipt proof.
+        foreach($term in @('FOREST_FIELDBOOK_ROBOT_TRACKS','FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT','native_industry_runtime::install_with_robot_tracks')){
+            if(!$entry.Contains($term)){throw "Selected original tracked robot native route missing: $term"}
+        }
+        foreach($term in @('FOREST_FIELDBOOK_ROBOT_TRACKS',$jpSlot,'VerifiedRobotTrackSource::verify','prepare_selected_profile_with_robot_tracks','matches_support_profile','robot_track_profile')){
+            if(!$book.Contains($term)){throw "Selected original track private slot/owner binding missing: $term"}
+        }
+        if(!$integration.Contains('prepare_selected_profile_with_robot_tracks') -or !$integration.Contains('with_robot_tracks_selected') -or
+            !$integration.Contains('matches_support_profile') -or !$mixedOwner.Contains('fn with_robot_tracks_selected(') -or
+            !$mixedCheckpoint.Contains('fn with_robot_tracks(')){throw 'Actual selected immutable original track profile missing.'}
+        $trackCore=[IO.File]::ReadAllText((Join-Path $repo 'src/forest_planet/robot_contact_plane.rs'))
+        $trackRuntime=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_industry_runtime.rs'))
+        $trackScene=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_industry_scene.rs'))
+        $trackModels=[IO.File]::ReadAllText((Join-Path $repo 'examples/support/forest_session_robots.rs'))
+        if(!$trackCore.Contains('forest-original-tracked-robot-support-v1') -or !$trackCore.Contains('VerifiedRobotTrackSource') -or
+            !$trackRuntime.Contains('fn install_with_robot_tracks(') -or !$trackScene.Contains('spawn_available_with_frost') -or
+            !$trackScene.Contains('traverse_with_frost') -or !$trackModels.Contains('matches_support_profile')){
+            throw 'Actual original tracked robot loaded source and selected Frost support callbacks missing.'}
+    }
 }
 $extension=if($v15 -or $v16){$hostExtension}elseif($compact -or $network){'forest-globe-compact-extended-checkpoint'}else{'forest-globe-checkpoint'}
 $jetpackProfile=if($jetpack){[ordered]@{schema=7;local_only=$true;slot_key=$jpSlot}}else{$null}
+$tracksProfile=if($tracks){[ordered]@{recipe='forest-original-tracked-robot-support-v1';local_only=$true;slot_key=$jpSlot}}else{$null}
 $lockHash=Get-Sha (Join-Path $repo 'Cargo.lock')
 $triple='x86_64-pc-windows-msvc'
 $offlineArgs=if($AllowDependencyFetch){@()}else{@('--offline')}
@@ -297,6 +320,9 @@ try {
         if(!$row -or $row.path -cne $pin.path -or $row.git_blob -cne $pin.blob -or $row.bytes -ne $pin.bytes){throw "Required original supply PCM differs: $($pin.path)"}
     }
     if($jetpack -and $assetReport.jetpack_original_payloads -ne 7){throw 'Exact original V7 Jetpack model/catalog/PCM closure failed.'}
+    if($tracks -and (@($assetReport.explicit_release_asset_contract.immutable_original_robot_track_pins).Count -ne 2 -or
+        $assetReport.explicit_release_asset_contract.inventory.pinned_aliases_previously_verified -ne 54 -or $assetReport.owner_trees_candidate -ne $true)){
+        throw 'Exact selected original tracked robot support source/HD bank closure failed.'}
     if($assetReport.fleet_engine_cabin_cues -ne 8 -or @($assetReport.fleet_engine_cabin_original_pins).Count -ne 8){
         throw 'Exact eight original Firing Order cabin PCM source rows missing.'}
     Assert-Source $repo $commit
@@ -359,8 +385,9 @@ These are provenance and available original documents, not a commercial redistri
         checkpoint_extension=$extension;entrypoint='eisplanet.exe';asset_root='runtime-assets';solo_only=!$network;release_approved=$false}
     if($network){$descriptor['network']=$networkProfile}
     if($jetpack){$descriptor['jetpack']=$jetpackProfile}
+    if($tracks){$descriptor['robot_tracks']=$tracksProfile}
     Write-Utf8 (Join-Path $stage 'candidate-profile.json') ($descriptor|ConvertTo-Json)
-    $profileRole=if($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
+    $profileRole=if($tracks){'original Compact Normal+HD+Station+Industry+Storage+Jetpack+tracked robot support Solo schema-7'}elseif($jetpack){'original Normal+HD+Station+Industry+Storage+Jetpack Solo schema-7'}elseif($combined){'original Normal+HD+Station+Industry+Storage Solo schema-6'}else{'original Normal+HD+Station Solo schema-5'}
     if($network){
         $roleIntro=if($v16){
             'Mandatory same-bank HD V16 Compact Extended Host/Guest only; real original Normal Base, HD tree geometry and on-foot configured tools. Both current scene reads must pass native quarantine. No Solo, Fleet, Industry, Storage Power, paid Station, Jetpack or Sandbox.'
@@ -394,6 +421,7 @@ Selected profile: $CandidateProfile | $commit
 Use Start-ForestCandidate.cmd (local Windows PowerShell, no execution-policy changes).
 This deliberately selects the $profileRole route with locked original assets and a dedicated private $extension slot under your current user home. Different candidate profiles and packages never share their slot.
 $(if($jetpack){'V7 Jetpack is bought in the actual workbench after the first real tool. Hold jump after takeoff; the actual reserve meter reports paid remaining seconds. No network mode or previous save migration.'})
+$(if($tracks){'This distinct tracked robot profile additionally selects the exact original ten-shoe support source and its own private world-tracks slot. No prior V7 or flat-support fallback.'})
 Do not launch eisplanet.exe directly: this internal candidate executable also contains developer routes. No developer-mode options are offered by the packaged launcher.
 No existing player data, legacy mode migration, LAN/Guest feature claim, upload, update or public release.
 Optional offline inventory/hash verification: pwsh -File Verify-ForestCandidate.ps1 -Directory .
@@ -413,6 +441,7 @@ Real first start/Continue/checkpoint, vehicle/tool/industry progress, audio, GPU
         native_gameplay_proof=$false;visual_audio_performance_proof=$false;release_approved=$false;files=$files}
     if($network){$manifest['network']=$networkProfile}
     if($jetpack){$manifest['jetpack']=$jetpackProfile}
+    if($tracks){$manifest['robot_tracks']=$tracksProfile}
     Write-Utf8 (Join-Path $stage 'manifest.json') ($manifest|ConvertTo-Json -Depth 10)
     & (Join-Path $stage 'Verify-ForestCandidate.ps1') -Directory $stage
     Assert-Source $repo $commit
