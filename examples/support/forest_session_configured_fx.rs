@@ -220,7 +220,7 @@ fn guest_terminal_contact(world:&World,contacts:&mut bevy::ecs::system::SystemSt
     };
     if source!=stamp.source||revision.is_some_and(|r|r!=stamp.marks.revision){return None;}
     // Do not move an old paid/marked endpoint to an adjacent or receded point.
-    let normal=DVec3::from_array(normal?).try_normalize()?;let point=DVec3::from_array(point_body);
+    let normal=DVec3::from_array(normal?).try_normalize()?;let point=DVec3::from_array(point);
     let scene=contacts.get(world).ok()?;
     let(actual_object,actual_point,actual_normal)=guest_ray_receiver(world,&scene,scope,stamp,a)?;
     if actual_object!=object||actual_point.distance(point)>0.002||actual_normal.dot(normal)<0.9995{return None;}
