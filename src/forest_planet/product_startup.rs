@@ -12,6 +12,7 @@ const BALANCING:&str="balancing.toml";
 const MAX_MANIFEST_BYTES:usize=4*1024*1024;
 const MAX_BALANCING_BYTES:usize=1024*1024;
 const MAX_TRACK_TERMS_BYTES:usize=16*1024;
+const MAX_GENERATOR_TERMS_BYTES:usize=1024;
 const MAX_JOIN_BYTES:u64=512;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -26,6 +27,7 @@ pub(crate) struct ProductCapabilities<'a>{
     pub tree_tag:u64,
     pub fleet_tag:Option<u64>,
     pub robot_track_terms:Option<&'a [u8]>,
+    pub generator_terms:Option<&'a [u8]>,
     pub configured_heat:bool,
     pub station:bool,pub industry:bool,pub storage_power:bool,pub jetpack:bool,
     pub research:bool,pub progress_stats:bool,pub world_time:bool,
@@ -34,6 +36,7 @@ impl ProductCapabilities<'_>{
     fn complete(self)->bool{
         self.tree_tag!=0&&self.fleet_tag.is_some_and(|tag|tag!=0)
             &&self.robot_track_terms.is_some_and(|terms|!terms.is_empty()&&terms.len()<=MAX_TRACK_TERMS_BYTES)
+            &&self.generator_terms.is_some_and(|terms|!terms.is_empty()&&terms.len()<=MAX_GENERATOR_TERMS_BYTES)
             &&self.configured_heat&&self.station&&self.industry&&self.storage_power&&self.jetpack
             &&self.research&&self.progress_stats&&self.world_time
     }
@@ -63,6 +66,13 @@ impl ProductRoleProfiles{
             return Err("actual verified original model banks differ from the approved product roles".into());
         }Ok(())
     }
+    /// Exact same original gas-to-electric terms on every product role.
+    /// A Solo-only generator candidate cannot make the V17 role complete.
+    pub(crate) fn check_generator_terms(self,actual:&[u8])->Result<(),String>{
+        if [self.solo,self.host_guest].iter().any(|r|!r.capabilities.complete()||r.capabilities.generator_terms!=Some(actual)){
+            return Err("actual selected generator terms differ from approved product roles".into());}
+        Ok(())
+    }
     /// At the real chosen role admission, not merely from requested flags.
     pub(crate) fn check_actual_role(self,role:ProductRole,actual:ActualProductIdentity<'_>)->Result<(),String>{
         let expect=self.terms(role);
@@ -80,10 +90,9 @@ struct ApprovedProduct{
     asset_manifest:&'static [u8],balancing:&'static [u8],
     solo:RoleTerms,host:RoleTerms,
 }
-// Deliberately absent: the distinct compact normal HD V7 tracked Solo and
-// HD V16 on-foot Host/Guest review profiles are not one compatible complete
-// product world. An optional actual fleet read describes the latter honestly
-// but does not permit approving incomplete or unequal roles. Do not fill
+// Deliberately absent: the distinct compact normal HD V7 generator Solo and
+// V17 combined Host/Guest review profiles still lack identical actual
+// generator and dynamic/native proof. Do not fill
 // this from a candidate descriptor, a historical test or an env command.
 static APPROVED_PRODUCT:Option<ApprovedProduct>=None;
 
@@ -381,6 +390,7 @@ impl ProductStartup{
     pub(crate) fn slot(&self,role:ProductRole)->Result<ProductSlot,String>{
         let (stem,terms)=match role{ProductRole::Solo=>("solo",self.approved.solo),ProductRole::Host=>("host",self.approved.host),
             ProductRole::Guest=>return Ok(ProductSlot::GuestOnly)};
+        self.private_root().validate()?;
         let path=self.data_root.join(format!("{stem}.{}",terms.checkpoint_extension));
         // Presence is not decoded content/profile verification. Actual typed
         // loader before Continue and actual create-new writer before Fresh.

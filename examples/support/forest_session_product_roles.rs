@@ -1,0 +1,100 @@
+//! Dormant normal-product role selector. Only the compiled approved startup
+//! can create this selector, and only the existing typed native owner routes
+//! may consume its selected requests. No env, candidate slot or migration.
+use super::*;
+use crate::product_startup::{ProductStartup,ProductRole,ProductSlot,ProductInviteTarget,ProductRoleProfiles,ActualProductIdentity,ProductCapabilities};
+use crate::global_supply::gas_generator::FrozenGasGeneratorTerms;
+use crate::global_extended_owner::ExtendedSessionOwner;
+use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
+
+pub(super) fn role(value:SessionRole)->ProductRole{match value{SessionRole::Solo=>ProductRole::Solo,SessionRole::Host=>ProductRole::Host,SessionRole::Guest=>ProductRole::Guest}}
+pub(super) struct ProductRoles{
+    startup:ProductStartup,roles:ProductRoleProfiles,generator:FrozenGasGeneratorTerms,
+    selected:Option<SessionRole>,invite:Option<ProductInviteTarget>,
+}
+impl ProductRoles{
+    pub(super) fn new(startup:ProductStartup,generator:FrozenGasGeneratorTerms)->Result<Self,String>{
+        let roles=startup.role_profiles();roles.check_generator_terms(&generator.frozen_identity_bytes()?)?;
+        roles.check_owner_codec(ProductRole::Solo,global_extended_checkpoint::COMPACT_EXTENDED_CHECKPOINT_EXTENSION)?;
+        roles.check_owner_codec(ProductRole::Host,global_extended_checkpoint::COMPACT_EXTENDED_HOST_HD_COMBINED_V17_CHECKPOINT_EXTENSION)?;
+        Ok(Self{startup,roles,generator,selected:None,invite:None})
+    }
+    pub(super) fn slot(&self,which:SessionRole)->Result<ProductSlot,String>{self.startup.slot(role(which))}
+    pub(super) fn generator(&self)->FrozenGasGeneratorTerms{self.generator}
+    pub(super) fn select(&mut self,which:SessionRole){self.invite=None;self.selected=Some(which);}
+    pub(super) fn clear(&mut self){self.invite=None;self.selected=None;}
+    pub(super) fn selected(&self)->Option<SessionRole>{self.selected}
+    pub(super) fn check_slot(&self,which:SessionRole,path:Option<&Path>,resume:bool)->Result<(),String>{
+        let slot=self.slot(which)?;
+        match (slot,path,resume){
+            (ProductSlot::GuestOnly,None,false)=>Ok(()),
+            (ProductSlot::Fresh(expected),Some(path),false)|(ProductSlot::Continue(expected),Some(path),true) if expected==path=>Ok(()),
+            _=>Err("actual selected private product slot or role differs".into()),
+        }
+    }
+    pub(super) fn host_request(&mut self,address:SocketAddrV4,scope:preview_coop::TransportScope,resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String>{
+        if self.selected!=Some(SessionRole::Host)||self.invite.is_some(){return Err("actual selected product Host request unavailable".into());}
+        scope.validate_bind(address)?;
+        let target=self.startup.private_root().new_invite_target()?;
+        let path=target.revalidate()?.to_path_buf();
+        self.invite=Some(target);
+        Ok(NativeSessionRequest::Host{address,scope,resume,ticket_out:Some(path)})
+    }
+    pub(super) fn join_request(&self,path:&Path,scope:preview_coop::TransportScope)->Result<NativeSessionRequest,String>{
+        if self.selected!=Some(SessionRole::Guest){return Err("actual selected product Guest request unavailable".into());}
+        let source=self.startup.private_root().selected_join_source(path)?;
+        let ticket=read_product_join_ticket(&source,scope)?;
+        Ok(NativeSessionRequest::Guest{ticket})
+    }
+    pub(super) fn publish_invitation(&mut self,path:&Path,ticket:preview_coop::JoinTicket)->Result<PathBuf,String>{
+        if self.selected!=Some(SessionRole::Host){return Err("actual selected product Host invitation unavailable".into());}
+        let target=self.invite.take().ok_or("actual one-use product invitation target missing")?;
+        if target.revalidate()?!=path{return Err("private product invitation target changed".into());}
+        write_product_join_ticket(target,ticket)
+    }
+    /// Exact actual role identity after the existing native release. A
+    /// read-only Guest cannot use a local owner as capability proof. If any
+    /// expected selected domain is absent, actual cohort check rejects it.
+    pub(super) fn check_actual(&self,world:&World,play:&NativeSessionPlay)->Result<(),String>{
+        if self.selected!=Some(play.bridge.role())||play.root.as_path()!=self.startup.asset_root()||play.bridge.fault().is_some()||play.fatal_visual||play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined(){
+            return Err("actual product role/world/root differs".into());}
+        let identity=play.bridge.extended_world_identity().ok_or("actual product role identity missing")?;
+        let tree=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual product tree bank missing")?;
+        let fleet=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual product Fleet bank missing")?;
+        let tag=tree.profile_tag().filter(|v|Some(*v)==play.normal_tree_tag&&tree.matches_root(&play.root)).ok_or("actual product tree bank changed")?;
+        let fleet_tag=fleet.profile_tag().filter(|_|fleet.matches_root(&play.root)).ok_or("actual product Fleet bank changed")?;
+        let (track_terms,generator_terms,station,industry,storage_power,jetpack,research,progress_stats,world_time)=match play.bridge.role(){
+            SessionRole::Solo|SessionRole::Host=>{
+                let a=world.get_resource::<ExtendedSessionOwner>().filter(|o|o.world_identity()==identity&&o.fault().is_none())
+                    .ok_or("actual product local authority missing")?;
+                if a.station_fleet_model_tag()!=Some(fleet_tag)||a.station_fleet_model_terms()!=fleet.frozen_bytes(){return Err("actual product owner Fleet source differs".into());}
+                let tracks=a.robot_track_profile().ok_or("actual product robot terms missing")?.frozen_bytes()?;
+                let generator=a.generator_terms().map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
+                let (research,progress,clock)=a.product_profile_switches();
+                // Same actual frozen owner selection and confirmed clock;
+                // an absent installed local research/stats read is not proof.
+                (tracks,generator,a.station_selection().is_some(),a.industry().is_some(),a.storage_power_enabled(),a.jetpack_selected(),
+                    research&&a.research().is_some(),progress&&a.progress_report(&play.bridge,global_progress_stats::Scope::Team,None,None).is_ok(),
+                    clock&&play.bridge.confirmed_world_time().is_some())
+            },SessionRole::Guest=>{
+                if world.contains_resource::<ExtendedSessionOwner>()||world.contains_resource::<fleet::Fleet>()||play.bridge.economy().is_some(){
+                    return Err("actual product Guest has local authority".into());}
+                let t=&world.get_resource::<native_hd_combined_activation::CombinedGuestTerms>().ok_or("actual product Guest terms missing")?.0;
+                if t.world()!=identity||!t.station_selection().matches_verified_fleet_bank(&play.root,fleet){return Err("actual product Guest source differs".into());}
+                let (_,station_bytes,pack_bytes)=play.bridge.hd_combined_network_terms().ok_or("actual product Guest combined source missing")?;
+                let station=station_bytes==t.station_selection().frozen_bytes();
+                let jetpack=pack_bytes==t.jetpack_profile().frozen_bytes().as_slice();
+                let (research,progress,clock,storage)=t.product_profile_switches();
+                let generator=t.generator_terms().map(FrozenGasGeneratorTerms::frozen_identity_bytes).transpose()?;
+                // Industry is the real mandatory authenticated topology
+                // selection plus actual current Grant, not a local State.
+                let industry=play.bridge.industry_topology_selected()&&play.bridge.guest_industry_topology_control_ready();
+                (t.robot_track_profile().frozen_bytes()?,generator,station,industry,storage,jetpack,research,progress,clock&&play.bridge.confirmed_world_time().is_some())
+            }
+        };
+        let actual=ActualProductIdentity{profile:identity.profile,capabilities:ProductCapabilities{tree_tag:tag,fleet_tag:Some(fleet_tag),
+            robot_track_terms:Some(&track_terms),generator_terms:generator_terms.as_deref(),configured_heat:play.bridge.configured_heat_capability(),
+            station,industry,storage_power,jetpack,research,progress_stats,world_time}};
+        self.roles.check_actual_role(role(play.bridge.role()),actual)
+    }
+}

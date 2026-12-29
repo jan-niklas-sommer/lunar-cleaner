@@ -7,6 +7,7 @@ use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::Veri
 use crate::global_extended_checkpoint::robot_contact_plane::VerifiedRobotTrackSource;
 use crate::product_startup::{ProductStartup,ProductRole,ProductRoleProfiles,ProductPreferences};
 
+#[derive(Clone)]
 pub(super) struct NativeWorldSource{
     pub(super) terrain:Arc<ForestTerrain>,pub(super) layout:Arc<ForestLayout>,
     pub(super) home:layout::VillageAnchor,pub(super) endpoint:DVec3,pub(super) start:DVec3,
@@ -38,6 +39,7 @@ pub(super) struct NativeProductSources{
     pub(super) heading:DVec3,pub(super) frame:LocalFrame,
     pub(super) tree_bank:VerifiedOwnerTreeBank,pub(super) fleet_bank:VerifiedHdFleetModelBank,
     pub(super) tracks:VerifiedRobotTrackSource,
+    pub(super) generator:global_supply::gas_generator::FrozenGasGeneratorTerms,
 }
 impl NativeProductSources{
     pub(super) fn prepare()->Result<Self,String>{
@@ -54,6 +56,8 @@ impl NativeProductSources{
         let tracks=VerifiedRobotTrackSource::verify(root)?;
         if !fleet_bank.matches_root(root)||!tracks.matches_root(root)||!tracks.current(){return Err("actual original product bank root changed".into());}
         let track_terms=tracks.profile().frozen_bytes()?;
+        let generator=global_extended_checkpoint::load_verified_generator_terms(root)?;
+        roles.check_generator_terms(&generator.frozen_identity_bytes()?)?;
         roles.check_original_models(tree_bank.profile_tag().ok_or("actual tree profile unavailable")?,
             fleet_bank.profile_tag().ok_or("actual Fleet profile unavailable")?,&track_terms)?;
         let world=world_source()?;
@@ -64,10 +68,14 @@ impl NativeProductSources{
         // Same previously shared lazy movement/asset root; do this only
         // after actual approval, bank/role and world-source validation.
         if bind_native_asset_root(root)?!=root{return Err("actual product runtime asset root differs".into());}
-        Ok(Self{startup,roles,world,plan,heading,frame,tree_bank,fleet_bank,tracks})
+        Ok(Self{startup,roles,world,plan,heading,frame,tree_bank,fleet_bank,tracks,generator})
     }
 }
 
+/// Only the opaque approved product preferences/verified bank path below
+/// installs this presentation tag. It has no authority or gameplay state.
+#[derive(Resource)]
+pub(super) struct ApprovedProductPresentation;
 pub(super) enum FieldbookPreferences{
     Candidate,
     Product{files:ProductPreferences,fleet_bank:VerifiedHdFleetModelBank},
@@ -93,6 +101,7 @@ pub(super) fn install_fieldbook_session(app:&mut App,root:PathBuf,start:DVec3,he
             if !jetpack||!fleet||!station||!industry||!fleet_bank.matches_root(&root){
                 return Err("actual full product fieldbook presentation selection unavailable".into());}
             native_audio::install_product(app,root.clone(),files.audio)?;
+            app.insert_resource(ApprovedProductPresentation);
             (Some(files.language),Some(fleet_bank))
         },
     };
@@ -100,7 +109,7 @@ pub(super) fn install_fieldbook_session(app:&mut App,root:PathBuf,start:DVec3,he
     native_configured_fx::install(app,root.clone());
     native_story::install(app);
     if let Some(file)=product_language{native_book::install_product(app,file)?;}else{native_book::install(app);}
-    if combined_v17{native_jetpack::install_combined(app,root.clone())?;}else if jetpack{native_jetpack::install(app,root.clone());}
+    if combined_v17||product_fleet_bank.is_some(){native_jetpack::install_combined(app,root.clone())?;}else if jetpack{native_jetpack::install(app,root.clone());}
     if fleet{
         native_fleet::install(app,&root,start,heading).map_err(|e|format!("actual unified fleet presentation/catalog: {e}"))?;
         let robot_source=app.world_mut().resource_mut::<native_book::NativeBookController>().take_robot_track_source()?;

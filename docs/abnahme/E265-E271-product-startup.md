@@ -220,3 +220,52 @@ visual/weather settings remain future actual integration work. The currently
 compiled approval remains None; no product startup/private file/folder access,
 asset verification, socket, compilation, build, launch or test performed for
 this source prerequisite.
+
+
+### Dormant shared typed role controller (source preparation only)
+
+The existing native example now has `run_approved_product()` feeding its same
+`run_native` app setup, original world/banks, Fieldbook, renderer, audio,
+preferences and single authority/finalizer. `main()` still calls the
+historical candidate route `run_native(None)`. Neither Cargo/default targets
+nor legacy mode packaging were switched. `APPROVED_PRODUCT` is still `None`;
+this entry fails before filesystem/user-folder access without the genuine
+reviewed approval. No product binary or direct launch was built or tested.
+
+`forest_session_product_roles.rs` retains the opaque approved `ProductStartup`,
+its exact immutable role profile and one-use invitation target. The same
+`NativeBookController` has a typed product constructor, fixed private
+Solo/Host slot metadata, existing Fresh/Continue role choice, and actual
+role-specific `start`/wait/clear/save handlers. Guest reads only an explicitly
+selected typed private invitation, receives its existing authenticated
+read-only V17 terms, and never reads a Guest checkpoint or owns a wallet.
+Host invitation is written through the typed no-clobber product target only
+after real release and actual cohort/profile check. Slot path/state and
+actual owner profile are revalidated before saving; no old file scan/import.
+
+The approved cohort now additionally requires identical bounded exact
+frozen gas-generator terms in both role profiles, and compares actual owner
+and Guest immutable terms, original model tags and actual installed domain
+switches; it cannot represent missing V17 generator capability as present.
+The current native Solo route selects the actual original compact V7 Tracks
+Generator, but current V17 constructors explicitly deny a generator. Therefore
+this source remains deliberately unavailable as a complete normal product;
+actual matching generator/domain source and dynamic two-peer native proof
+are still required. Product approval must not be filled from these source
+changes. Existing candidate launch profiles remain unchanged.
+
+The dedicated product role request accepts the existing vetted typed
+`SocketAddrV4`/`TransportScope` contract, not arbitrary developer flags.
+The current Fieldbook Host entry has a port-only form, so the dormant product
+controller defaults to LocalOnly; a real explicit in-menu trusted private
+LAN endpoint/scope choice is still required for final normal two-PC product
+acceptance, not implicitly binding a public or guessed address. Candidate
+trusted-LAN selectors remain independent and unchanged.
+
+E271 cutover remains blocked on genuine complete equal role capabilities,
+verified tested E250 normal play/Save/Load/Host/Join/Rejoin, immutable exact
+asset/package provenance and approved role hashes, and a documented verified
+remote last-startable Legacy archive. Existing local archive tags dated
+2026-12-27 are not assumed to be that final verified startable ref. No
+archive ref, personal save, release/default, external upload or migration
+was changed here. No local builds, tests or runtime execution.

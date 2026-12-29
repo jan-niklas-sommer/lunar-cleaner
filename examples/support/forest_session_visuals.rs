@@ -282,6 +282,9 @@ pub(super) fn apply_master(world:&mut World,percent:u8)->Result<(),String> {
 /// Explicit verified --weather stage is required for native decorative assets.
 /// The exact runtime paths are checked before adding any shaders or providers.
 /// Do not parse a JSON manifest with an undeclared dependency.
+pub(super) fn product_weather_assets(root:&Path)->Result<bool,String>{
+    if WEATHER_ASSETS.iter().all(|p|root.join(p).is_file()){Ok(true)}else{Err("approved product original weather closure unavailable".into())}
+}
 pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
     match std::env::var_os("FOREST_WEATHER") {
         None=>Ok(false),Some(v) if v=="0"=>Ok(false),Some(v) if v=="1"=>{
@@ -453,12 +456,14 @@ pub(super) fn begin_session(world:&mut World) {
         // Native fieldbook calls this once, before its first actual owner poll.
         // Explicit opt-in only. A bad network selection may not silently fall
         // back to historic heat. Solo has no guest action capability.
+        let product=world.contains_resource::<native_product::ApprovedProductPresentation>();
         if let Some(mut play)=world.get_resource_mut::<NativeSessionPlay>().filter(|p|p.bridge.role()!=SessionRole::Solo){
             let flag=|name:&str|match std::env::var_os(name){None=>Ok(false),Some(v) if v=="0"=>Ok(false),Some(v) if v=="1"=>Ok(true),_=>Err(format!("{name} must be 0 or 1"))};
             let result=(||->Result<(),String>{
-                let v8=flag("FOREST_FIELDBOOK_GUEST_ACTION_V8")?;
-                let v9=flag("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9")?;
-                let v10=flag("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10")?;
+                let (v8,v9,v10)=if product{
+                    if play.bridge.hd_combined_network_terms().is_none(){return Err("approved product needs actual selected combined network profile".into());}
+                    (false,false,true)
+                }else{(flag("FOREST_FIELDBOOK_GUEST_ACTION_V8")?,flag("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9")?,flag("FOREST_FIELDBOOK_GUEST_CONFIGURED_V10")?)};
                 if (v8 as u8)+(v9 as u8)+(v10 as u8)>1{return Err("V8, V9 and V10 are mutually exclusive".into());}
                 if v10{
                     if !play.bridge.configured_heat_capability()||play.bridge.role()==SessionRole::Guest&&!play.bridge.guest_equipment_v10_status().0{

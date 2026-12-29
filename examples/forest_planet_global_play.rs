@@ -22,6 +22,8 @@ mod locale;
 mod product_startup;
 #[path = "support/forest_session_product.rs"]
 mod native_product;
+#[path = "support/forest_session_product_roles.rs"]
+mod native_product_roles;
 #[path = "support/forest_session_language.rs"]
 mod native_language;
 #[path = "support/forest_fieldbook_session.rs"]
@@ -1410,9 +1412,19 @@ impl NativeSessionPlay {
         Ok(())
     }
 }
-fn main() -> AppExit {
-    let requested_root=std::env::var_os("FOREST_ASSET_ROOT").map(PathBuf::from)
-        .unwrap_or_else(||std::env::current_dir().expect("actual native working directory").join("runtime-assets"));
+fn main() -> AppExit {run_native(None)}
+/// Dormant future normal entry: approval is currently absent, and no Cargo
+/// target or candidate launch switches reach this function. Same native App,
+/// renderer, fieldbook and authority, not a second runtime registration.
+fn run_approved_product()->Result<AppExit,String>{
+    let sources=native_product::NativeProductSources::prepare()?;
+    Ok(run_native(Some(sources)))
+}
+fn run_native(mut product:Option<native_product::NativeProductSources>)->AppExit{
+    let product_selected=product.is_some();
+    let requested_root=if let Some(source)=&product{source.startup.asset_root().to_owned()}else{
+        std::env::var_os("FOREST_ASSET_ROOT").map(PathBuf::from)
+            .unwrap_or_else(||std::env::current_dir().expect("actual native working directory").join("runtime-assets"))};
     // Exactly the same resolved root goes to the existing AssetServer,
     // original banks, owner factories and the single lazy swim profile.
     let root=bind_native_asset_root(&requested_root).expect("actual native asset root")
@@ -1421,8 +1433,8 @@ fn main() -> AppExit {
     if let Some(p) = &proof {
         std::fs::create_dir_all(p).expect("proof folder");
     }
-    let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=
-        native_product::world_source().expect("actual native world source");
+    let native_product::NativeWorldSource{terrain,layout,home,endpoint,mut start}=if let Some(source)=&product{source.world.clone()}
+        else{native_product::world_source().expect("actual native world source")};
     let swim_proof = native_swim_proof::requested();
     let mut swim_lake = None;
     let swim_shore = swim_proof.as_ref().map(|_| if std::env::var_os("FOREST_SESSION_ROLE").is_some() {
@@ -1452,7 +1464,7 @@ fn main() -> AppExit {
         && proof.is_none() && game_proof.is_none();
     let vehicles = (complete || std::env::args().any(|a| a == "--fahrzeuge"))
         && proof.is_none() && game_proof.is_none();
-    let fieldbook=std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
+    let fieldbook=product_selected||std::env::var("FOREST_FIELDBOOK").as_deref()==Ok("1");
     assert!(fieldbook||std::env::var_os("FOREST_BOOK_LANGUAGE_FILE").is_none(),"private Forest language preference requires explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GUEST_EQUIPMENT_V9").is_none_or(|v|v=="0"),
         "V9 equipment requires explicit compatible extended fieldbook builds");
@@ -1490,7 +1502,7 @@ fn main() -> AppExit {
         "Combined V6 Station requires explicit fieldbook profile");
     assert!(fieldbook||["FOREST_BOOK_COMBINED_STATION_SOLO_SLOT","FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
         "Combined V6 Station slot requires explicit fieldbook profile");
-    let normal_world=match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
+    let normal_world=product_selected||match std::env::var_os("FOREST_FIELDBOOK_NORMAL_WORLD"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_NORMAL_WORLD must be 0 or 1"),
     };
@@ -1500,7 +1512,7 @@ fn main() -> AppExit {
     };
     assert!(!hd_sandbox||(fieldbook&&normal_world&&std::env::var_os("FOREST_FIELDBOOK_EXTENDED").is_none_or(|v|v=="0")),
         "isolated fresh HD Sandbox requires the explicit nonextended original-bank fieldbook");
-    assert!(!normal_world||(fieldbook&&(hd_sandbox||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1"))),
+    assert!(!normal_world||(fieldbook&&(product_selected||hd_sandbox||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1"))),
         "normal original Homebase/HD requires explicit extended fieldbook or separate fresh HD Sandbox");
     let compact_solo=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_SOLO"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
@@ -1510,7 +1522,7 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_NETWORK must be 0 or 1"),
     };
-    let compact_extended_network=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK"){
+    let compact_extended_network=product_selected||match std::env::var_os("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK must be 0 or 1"),
     };
@@ -1518,14 +1530,14 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_HD_NETWORK_V16 must be 0 or 1"),
     };
-    let hd_combined_v17=match std::env::var_os("FOREST_FIELDBOOK_HD_COMBINED_V17"){
+    let hd_combined_v17=product_selected||match std::env::var_os("FOREST_FIELDBOOK_HD_COMBINED_V17"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_HD_COMBINED_V17 must be 0 or 1"),
     };
     assert!(!(hd_v16&&hd_combined_v17),"select exactly one original HD network profile");
     let hd_network=hd_v16||hd_combined_v17;
     assert!(!hd_network||(fieldbook&&normal_world&&!hd_sandbox&&compact_extended_network
-        &&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
+        &&(product_selected||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1"))),
         "HD network candidate requires explicit original verified matching compact Extended Fieldbook");
     let hd_remote_movement=match std::env::var_os("FOREST_FIELDBOOK_HD_REMOTE_MOVEMENT"){
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
@@ -1540,7 +1552,7 @@ fn main() -> AppExit {
     assert!(u8::from(compact_solo)+u8::from(compact_network)+u8::from(compact_extended_network)<=1,
         "select one explicit compact authority candidate");
     assert!(!compact_extended_network||(fieldbook&&(!normal_world||hd_network)&&!hd_sandbox
-        &&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
+        &&(product_selected||std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1"))),
         "Compact Extended requires its explicit extended network-compatible fieldbook, not HD/Station/Sandbox");
     assert!(compact_extended_network||["FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT","FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
         "Compact Extended private slots require explicit FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1");
@@ -1554,10 +1566,13 @@ fn main() -> AppExit {
     // Exact 147 pinned files verified once before AssetServer can consume any
     // replacement tree at the historical canonical paths. A staged HD bank
     // without the new explicit selected collision/profile is rejected outright.
-    let owner_bank=VerifiedOwnerTreeBank::requested(Path::new(&root),fieldbook).expect("invalid explicit owner tree bank");
+    let (owner_bank,product_parts)=if let Some(s)=product.take(){
+        assert_eq!(s.frame,frame,"actual approved product spawn frame differs");
+        (Some(s.tree_bank),Some((s.startup,s.plan,s.heading,s.tracks,s.fleet_bank,s.generator)))
+    }else{(VerifiedOwnerTreeBank::requested(Path::new(&root),fieldbook).expect("invalid explicit owner tree bank"),None)};
     assert_eq!(owner_bank.is_some(),normal_world,"normal Homebase and verified HD tree bank must be selected together");
-    let normal_plan=normal_world.then(||preview_world_support::NormalHomebasePlan::place(&layout,&terrain,start)
-        .expect("no actual deterministic dry normal Homebase/yard on this frozen world"));
+    let normal_plan=if let Some((_,plan,_,_,_,_))=&product_parts{Some(plan.clone())}else{normal_world.then(||preview_world_support::NormalHomebasePlan::place(&layout,&terrain,start)
+        .expect("no actual deterministic dry normal Homebase/yard on this frozen world"))};
     let session_role = std::env::var("FOREST_SESSION_ROLE").ok().map(|value| match value.as_str() {
         "solo" => SessionRole::Solo, "host" => SessionRole::Host, "guest" => SessionRole::Guest,
         _ => panic!("FOREST_SESSION_ROLE must be solo, host or guest"),
@@ -1581,9 +1596,16 @@ fn main() -> AppExit {
             .expect("authored complete sandbox homebase support");
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
+    let mut fieldbook_preferences=native_product::FieldbookPreferences::Candidate;
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_remote_movement)
-            .expect("invalid explicit fieldbook development setup");
+        let owner=if let Some((startup,plan,heading,tracks,fleet_bank,generator))=product_parts{
+            assert_eq!(heading,initial_heading,"actual approved product heading differs");
+            let files=startup.preferences().expect("actual approved product preference paths");
+            fieldbook_preferences=native_product::FieldbookPreferences::Product{files,fleet_bank};
+            native_book::NativeBookController::configured_product(startup,start,heading,frame,plan,tracks,generator)
+                .expect("actual approved product role controller")
+        }else{native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_remote_movement)
+            .expect("invalid explicit fieldbook development setup")};
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
             .add_systems(Update,mark_solid_meshes.before(native_session_input))
@@ -1692,7 +1714,7 @@ fn main() -> AppExit {
             );
     }
     let visual_seed=terrain.seed();
-    let weather_assets=if fieldbook {native_visuals::weather_requested(Path::new(&root)).expect("invalid explicit weather asset profile")}else{false};
+    let weather_assets=if product_selected{native_visuals::product_weather_assets(Path::new(&root)).expect("actual approved product weather assets")}else if fieldbook {native_visuals::weather_requested(Path::new(&root)).expect("invalid explicit weather asset profile")}else{false};
     app.insert_resource(WorldView {
         terrain,
         layout,
@@ -1731,7 +1753,7 @@ fn main() -> AppExit {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: if session_role.is_some() || fieldbook {
+                    title: if product_selected{"Eisplanet".into()}else if session_role.is_some() || fieldbook {
                         "Eisplanet - Waldplanet / E249 Entwicklungs-Session".into()
                     } else if complete {
                         "Eisplanet – Waldplanet / Gesamtprobe".into()
@@ -1826,7 +1848,7 @@ fn main() -> AppExit {
     }
     if fieldbook {
         native_product::install_fieldbook_session(&mut app,PathBuf::from(&root),start,initial_heading,visual_seed,weather_assets,
-            native_product::FieldbookPreferences::Candidate).expect("actual native fieldbook presentation/authority registration");
+            fieldbook_preferences).expect("actual native fieldbook presentation/authority registration");
         // Same existing fieldbook/industry installation, only its explicit
         // selected original generator capability adds the pinned source.
         let generator=app.world().resource::<native_book::NativeBookController>().generator_terms();

@@ -64,6 +64,7 @@ struct HdNetworkWait{startup:Option<native_hd_combined_start::PendingStart>,slot
 #[derive(Resource)]
 pub(super) struct NativeBookController {
     root: PathBuf,
+    product:Option<native_product_roles::ProductRoles>,
     extended:bool,
     industry:bool,
     configured_heat:bool,
@@ -385,11 +386,50 @@ impl NativeBookController {
         let robot_track_source=(robot_tracks||hd_combined_v17).then(||VerifiedRobotTrackSource::verify(root)).transpose()?;
         let robot_track_profile=robot_track_source.as_ref().map(|s|s.profile().clone());
         let generator_terms=gas_generator.then(||global_extended_checkpoint::load_verified_generator_terms(root)).transpose()?;
-        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_remote_movement,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),product:None,extended,industry,configured_heat,host_fleet,storage_power,jetpack,robot_track_profile,generator_terms,robot_track_source,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,hd_network,hd_combined_v17,hd_remote_movement,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
+    }
+    /// The one dormant normal product owns typed approval/slots instead of
+    /// environment keys. Both Home role buttons use their actual private
+    /// fixed paths, then the existing role-specific constructors and wait.
+    pub(super) fn configured_product(startup:product_startup::ProductStartup,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame,
+        normal_plan:preview_world_support::NormalHomebasePlan,tracks:VerifiedRobotTrackSource,generator:FrozenGasGeneratorTerms)->Result<Self,String>{
+        let root=startup.asset_root().to_owned();
+        if !tracks.matches_root(&root)||!tracks.current(){return Err("actual product Tracks source differs".into());}
+        let product=native_product_roles::ProductRoles::new(startup,generator)?;
+        let solo_slot=match product.slot(SessionRole::Solo)?{product_startup::ProductSlot::Fresh(p)|product_startup::ProductSlot::Continue(p)=>Some(p),_=>return Err("actual product Solo slot missing".into())};
+        let host_slot=match product.slot(SessionRole::Host)?{product_startup::ProductSlot::Fresh(p)|product_startup::ProductSlot::Continue(p)=>Some(p),_=>return Err("actual product Host slot missing".into())};
+        let mut owner=Self{root,product:Some(product),extended:true,industry:true,configured_heat:true,host_fleet:true,storage_power:false,jetpack:false,
+            robot_track_profile:Some(tracks.profile().clone()),generator_terms:Some(generator),robot_track_source:Some(tracks),equipment_v9:false,equipment_v10:true,
+            remote_breath_v11:true,remote_tools_v13:true,industry_view_v14:false,industry_topology_v15:false,normal_plan:Some(normal_plan),
+            normal_station:false,compact_station:false,combined_industry:false,station_wait:None,compact_solo:false,compact_network:false,compact_extended_network:true,
+            hd_sandbox:false,hd_network:true,hd_combined_v17:true,hd_remote_movement:false,hd_wait:None,direction,heading,spawn_frame,solo_slot,host_slot,
+            continue_preference:None,continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,
+            fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip:Ipv4Addr::LOCALHOST,host_port:0,scope:TransportScope::LocalOnly,
+            ticket_out:None,issued_host_ticket:false,active_slot:None,waiting_guest:false,discard_confirm:false,suppress_input:true,purchase:None,
+            purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
+        owner.refresh_candidate();Ok(owner)
+    }
+    pub(super) fn product_enabled(&self)->bool{self.product.is_some()}
+    fn select_product_role(&mut self,role:SessionRole){
+        let Some(p)=self.product.as_mut()else{return;};p.select(role);
+        let solo=role==SessionRole::Solo;
+        self.storage_power=solo;self.jetpack=solo;self.normal_station=solo;self.compact_station=solo;self.combined_industry=solo;
+        self.generator_terms=solo.then(||p.generator());self.host_fleet=!solo;self.equipment_v10=!solo;
+        self.remote_breath_v11=!solo;self.remote_tools_v13=!solo;self.compact_extended_network=!solo;self.hd_network=!solo;self.hd_combined_v17=!solo;
+    }
+    fn reset_product_home(&mut self){
+        if let Some(product)=self.product.as_mut(){
+            product.clear();self.storage_power=false;self.jetpack=false;self.normal_station=false;self.compact_station=false;self.combined_industry=false;
+            self.generator_terms=Some(product.generator());self.host_fleet=true;self.equipment_v10=true;self.remote_breath_v11=true;self.remote_tools_v13=true;
+            self.compact_extended_network=true;self.hd_network=true;self.hd_combined_v17=true;
+        }
+    }
+    fn check_product_role(&self,world:&World,play:&NativeSessionPlay)->Result<(),String>{
+        self.product.as_ref().map_or(Ok(()),|p|p.check_actual(world,play))
     }
     pub(super) fn extended_enabled(&self)->bool {self.extended}
     pub(super) fn hd_network_enabled(&self)->bool{self.hd_network}
@@ -406,7 +446,7 @@ impl NativeBookController {
         }Ok(source)
     }
 
-    fn solo_only(&self)->bool{self.jetpack||self.hd_sandbox||self.compact_solo||self.storage_power||self.normal_plan.is_some()&&!self.hd_network}
+    fn solo_only(&self)->bool{if self.product.as_ref().is_some_and(|p|p.selected().is_none()){return false;}self.jetpack||self.hd_sandbox||self.compact_solo||self.storage_power||self.normal_plan.is_some()&&!self.hd_network}
     fn selected_jetpack_slot(&self,slot:&OwnedSlot,role:SessionRole)->bool{
         self.jetpack&&role==SessionRole::Solo&&slot.path.extension().and_then(|v|v.to_str())==Some(selected_slot_extension(false,self.compact_station))
             &&self.solo_slot.as_deref().is_some_and(|p|same_private_path(p,&slot.path))
@@ -467,6 +507,10 @@ impl NativeBookController {
     /// actual typed checkpoint loader. Never infer a different role/profile.
     fn read_role_slot(&self,role:SessionRole)->(ForestFreshRole,Option<PathBuf>){
         use ForestFreshRole as R;
+        if let Some(product)=&self.product{return match product.slot(role){
+            Ok(product_startup::ProductSlot::Fresh(_))=>(R::Ready,None),Ok(product_startup::ProductSlot::Continue(path))=>(R::Occupied,Some(path)),
+            Ok(product_startup::ProductSlot::GuestOnly)=>(R::Unsupported,None),Err(_)=>(R::Unavailable,None),
+        };}
         let selected=match role{
             SessionRole::Solo if self.industry_topology_v15||self.hd_network=>return (R::Unsupported,None),
             SessionRole::Solo if self.hd_sandbox=>return (R::Ready,None),
@@ -539,7 +583,8 @@ impl NativeBookController {
     pub(super) fn cancel_unsent_guest_purchase(&mut self){
         if self.guest_queued.take().is_some(){self.purchase=None;}
     }
-    fn host_request(&self, port:u16, resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String> {
+    fn host_request(&mut self, port:u16, resume:Option<(PathBuf,u64)>)->Result<NativeSessionRequest,String> {
+        if let Some(product)=self.product.as_mut(){return product.host_request(SocketAddrV4::new(self.host_ip,port),self.scope,resume);}
         if self.jetpack{return Err("Selected V7 Jetpack: local Solo only".into());}
         if self.compact_solo{return Err("Compact-Solo-Kandidat: kein Host/Koop-Profil.".into());}
         if self.normal_plan.is_some()&&!self.hd_network{return Err("Original-Homebase/HD-Welt: aktuell nur lokales Solo zu Fuss; Host erst mit eigener bestaetigter HD-Kollision.".into());}
@@ -663,6 +708,12 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     if world.contains_resource::<NativeSessionPlay>()||world.contains_resource::<global_extended_owner::ExtendedSessionOwner>()
         ||world.contains_resource::<global_extended_owner::GuestIndustryTopologyRead>()||owner.station_wait.is_some()||owner.hd_wait.is_some(){
         return Err("Eine Runde laeuft oder laedt bereits.".into());}
+    if let Some(product)=&owner.product{
+        let role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest};
+        if product.selected()!=Some(role)||guest!=(role==SessionRole::Guest){return Err("actual product role selection differs".into());}
+        let resume=match &request{NativeSessionRequest::Solo{resume}|NativeSessionRequest::Host{resume,..}=>resume.is_some(),_=>false};
+        product.check_slot(role,slot.as_ref().map(|s|s.path.as_path()),resume)?;
+    }
     if (owner.industry_topology_v15||owner.hd_network)&&matches!(&request,NativeSessionRequest::Solo{..}){
         return Err(lang.text("V15-Industrieprofil: Host oder Gast waehlen; kein Solo-Ersatz.","V15 industry profile: select Host or Guest; no Solo fallback.").into());
     }
@@ -872,6 +923,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     finish_started(world,owner,slot,guest)
 }
 fn finish_started(world:&mut World,owner:&mut NativeBookController,slot:Option<OwnedSlot>,guest:bool)->Result<(),String>{
+    owner.check_product_role(world,world.resource::<NativeSessionPlay>())?;
     native_audio::begin_session(world);
     native_visuals::begin_session(world);
     native_configured_fx::begin_session(world);
@@ -934,6 +986,11 @@ fn normal_save_ready(world:&World,owner:&NativeBookController,play:&NativeSessio
 fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> {
     let play=world.get_resource::<NativeSessionPlay>().ok_or("Keine aktive Runde.")?;
     if play.bridge.role()==SessionRole::Guest {return Err("Nur der Host darf speichern.".into());}
+    owner.check_product_role(world,play)?;
+    if let Some(product)=&owner.product{
+        let slot=owner.active_slot.as_ref().ok_or("actual private product slot missing")?;
+        product.check_slot(play.bridge.role(),Some(&slot.path),slot.already_owned)?;
+    }
     if owner.hd_sandbox||play.bridge.hd_sandbox_world().is_some(){return Err("Die isolierte HD Sandbox wird nie gespeichert.".into());}
     if owner.station_wait.is_some()||owner.hd_wait.is_some()||play.bridge.station_solo_pending()||play.bridge.hd_network_quarantined(){return Err("Originalstation/HD-Netzwerk noch im Laden, Speichern gesperrt.".into());}
     if !normal_save_ready(world,owner,play){return Err("Original-Homebase/HD-Baumbank noch nicht aktuell bestaetigt; kein normaler Speicherstand geschrieben.".into());}
@@ -1020,6 +1077,7 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
         // Drop the sole bridge; old transport workers stop with its link.
     }
     if owner.hd_combined_v17{if let Err(e)=native_fleet::restore_dormant_catalog(world){warn!("V17 dormant catalogue restoration: {e}");}}
+    owner.reset_product_home();
     owner.active_slot=None;
     owner.waiting_guest=false;
     owner.purchase=None;
@@ -1065,6 +1123,7 @@ fn resume_selected_slot(world:&mut World,owner:&mut NativeBookController,role:Se
     if !owner.available_continue_slot(role).is_some_and(|p|same_private_path(&p,&path)){
         return Err(lang.text("Der gewählte private Spielstand ist nicht mehr verfügbar.","The selected private save is no longer available.").into());}
     owner.continue_choice_open=None;
+    owner.select_product_role(role);
     let request=match role{
         SessionRole::Solo=>NativeSessionRequest::Solo{resume:Some((path.clone(),0))},
         SessionRole::Host=>owner.host_request(owner.host_port,Some((path.clone(),0)))?,
@@ -1105,6 +1164,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
             let fresh=owner.read_role_slot(SessionRole::Solo).0;
             if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
+            owner.select_product_role(SessionRole::Solo);
             if owner.hd_network{return Err(lang.text("HD-Netzwerk: Host oder Gast waehlen; kein Solo-Ersatz.","HD network: select Host or Guest; no Solo fallback.").into());}
             if owner.industry_topology_v15{return Err(lang.text("V15-Industrieprofil: Host oder Gast waehlen; kein Solo-Ersatz.","V15 industry profile: select Host or Guest; no Solo fallback.").into());}
             if owner.hd_sandbox{return start(world,owner,NativeSessionRequest::Solo{resume:None},None,false);}
@@ -1115,6 +1175,7 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
         Intent::Field(FieldIntent::Host{port}) if !active&&!hidden&&page==Page::Host=>{
             let fresh=owner.read_role_slot(SessionRole::Host).0;
             if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
+            owner.select_product_role(SessionRole::Host);
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Host nicht verfuegbar.".into());}
             if owner.normal_plan.is_some()&&!owner.hd_network{return Err("Original-Homebase/HD-Welt: Host erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit STORAGE_POWER=0 neu starten.".into());}
@@ -1151,12 +1212,14 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             resume_selected_slot(world,owner,role,path)
         }
         Intent::Forest(ForestBookIntent::JoinPrivateFile{path}) if !active&&!hidden&&page==Page::Invite=>{
+            owner.select_product_role(SessionRole::Guest);
             if owner.jetpack{return Err("V7 Jetpack has no Guest role".into());}
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Beitreten nicht verfuegbar.".into());}
             if owner.normal_plan.is_some()&&!owner.hd_network{return Err("Original-Homebase/HD-Welt: Beitreten erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Beitreten mit STORAGE_POWER=0 neu starten.".into());}
-            let ticket=read_private_join_ticket(Path::new(&path),owner.scope)?;
-            start(world,owner,NativeSessionRequest::Guest {ticket},None,true)
+            let request=if let Some(product)=&owner.product{product.join_request(Path::new(&path),owner.scope)?}
+                else{NativeSessionRequest::Guest{ticket:read_private_join_ticket(Path::new(&path),owner.scope)?}};
+            start(world,owner,request,None,true)
         }
         Intent::Forest(ForestBookIntent::Pause) if active&&hidden=>{
             owner.purchase=None;owner.guest_queued=None;owner.jetpack_queued=None;
@@ -1278,6 +1341,7 @@ pub(super) fn book_intents(world:&mut World, readers:&mut SystemState<(MessageRe
             if let Err(e)=handle(world,&mut owner,intent) {
                 native_audio::menu_cue(world,if connection {MenuCue::ConnectionError}else{MenuCue::Reject});
                 let active=world.contains_resource::<NativeSessionPlay>();
+                if !active&&owner.station_wait.is_none()&&owner.hd_wait.is_none(){owner.reset_product_home();}
                 owner.refresh_candidate();
                 present(world,if active {Page::Pause}else{Page::Home},e);
             }
@@ -1647,6 +1711,7 @@ fn advance_station_wait(world:&mut World,owner:&mut NativeBookController)->Resul
             let Some(read)=native_station_activation::current_activation_read(world,&guard)? else{
                 owner.station_wait=Some(StationStartWait::Quarantine{guard,slot,deadline});return Ok(());};
             native_station_activation::release(world,guard,read)?;
+            owner.check_product_role(world,world.resource::<NativeSessionPlay>())?;
             // Same actual pair, now released. Existing real lifecycle owners
             // begin only after successful native geometry/model/HD proof.
             native_audio::begin_session(world);native_visuals::begin_session(world);native_configured_fx::begin_session(world);native_story::begin_session(world);
@@ -1695,10 +1760,12 @@ fn advance_hd_network_wait(world:&mut World,owner:&mut NativeBookController)->Re
         native_hd_network_activation::release(world,proof)?;
     }
     let wait=owner.hd_wait.take().ok_or("actual pending HD native transaction disappeared")?;
+    owner.check_product_role(world,world.resource::<NativeSessionPlay>())?;
     if let Some(path)=wait.ticket_out{
         let play=world.resource::<NativeSessionPlay>();
         let ticket=play.controls.private_join_ticket(&play.bridge)?;
-        write_private_join_ticket(&path,ticket)?;
+        if let Some(product)=owner.product.as_mut(){product.publish_invitation(&path,ticket)?;}
+        else{write_private_join_ticket(&path,ticket)?;}
         owner.issued_host_ticket=true;
     }
     if wait.recovery{
