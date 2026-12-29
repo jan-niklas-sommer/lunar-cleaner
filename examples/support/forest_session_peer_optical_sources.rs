@@ -109,6 +109,9 @@ fn primitive_label(label:&str)->bool{
         .is_some_and(|(m,p)|!m.is_empty()&&!p.is_empty()&&m.bytes().all(|b|b.is_ascii_digit())&&p.bytes().all(|b|b.is_ascii_digit()))
 }
 fn material_label(label:&str)->bool{
+    // Bevy 0.20.1 GltfAssetLabel names the source GltfMaterial; the PBR
+    // extension registers the actual imported StandardMaterial as {label}/std.
+    let Some(label)=label.strip_suffix("/std")else{return false;};
     if label=="DefaultMaterial"{return true;}
     label.strip_prefix("Material").is_some_and(|x|{
         let n=x.strip_suffix(" (inverted)").unwrap_or(x);
