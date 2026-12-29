@@ -14,6 +14,7 @@ use surface::{OwnerTreePose,OwnerTreeSurface,OwnerTreeSurfaceCache,PublishedWood
 const MAX_NEAR_TREES:usize=96;
 const MAX_QUERIED_TREES:usize=32;
 const PAD_M:f64=0.003; // conservative f32/model-query uncertainty; not a collider radius
+const MAX_CURVE_MARGIN_M:f64=0.002; // V3 measured sweep tolerance in world metres
 
 struct NearTree {stem:&'static str,direction:DVec3,extent_m:f64,pose:Option<OwnerTreePose>}
 struct NearRead {world:WorldIdentity,view:DecorBridgeView,radius_m:f64,cover_m:f64,max_tree_extent_m:f64,trees:Vec<NearTree>}
@@ -173,7 +174,36 @@ fn prepare_read(world:&mut World){
         if state.read.is_none(){state.instances.clear();}
     });
 }
+/// Conservative bound on the actual candidate body-axis interpolation.
+/// `r(t)u(t)` (radial linear interpolation + minor great-circle direction)
+/// differs from its chord by at most R_max*theta²/8 plus the radial-direction
+/// cross term. The existing actual jump integrator can reverse its vertical
+/// velocity within one substep; g*h²/8 covers that parabolic deviation even
+/// when its endpoints coincide. No new physics or motion: this is only an
+/// upper bound on the existing candidate query. Coincident stationary stance
+/// reads intentionally get the same submillimetre conservative allowance.
+pub(super) fn curve_margin(from:DVec3,to:DVec3,height_m:f64,settings:&MovementSettings)->Option<f64>{
+    if !from.is_finite()||!to.is_finite()||!height_m.is_finite()||height_m<=0.
+        ||!settings.gravity_m_s2.is_finite()||settings.gravity_m_s2<=0.
+        ||!settings.max_substep_s.is_finite()||settings.max_substep_s<=0.{return None;}
+    let (a,b)=(from.try_normalize()?,to.try_normalize()?);
+    let (r0,r1)=(from.length(),to.length());
+    if !r0.is_finite()||!r1.is_finite()||r0<=0.||r1<=0.{return None;}
+    let theta=a.cross(b).length().atan2(a.dot(b));
+    let arc=(r0.max(r1)+height_m)*theta*theta/8.;
+    let radial=(r1-r0).abs()*(theta*0.5).sin()*0.5;
+    let vertical=settings.gravity_m_s2*settings.max_substep_s*settings.max_substep_s/8.;
+    let margin=arc+radial+vertical+0.00001;
+    (margin.is_finite()&&(0. ..=MAX_CURVE_MARGIN_M).contains(&margin)).then_some(margin)
+}
 impl NativeOwnerTreeCollision {
+    /// Cheap exact previous-publication readiness. A current complete prefix
+    /// read may contain an unavailable *specific* near tree; sweep_foot must
+    /// still test each candidate and deny possible overlap with that row.
+    /// Asset change invalidation clears both binding/read before dispatch.
+    pub(super) fn read_ready(&self,world:WorldIdentity,view:DecorBridgeView)->bool{
+        self.bound_world==Some(world)&&self.read.as_ref().is_some_and(|r|r.world==world&&r.view==view)
+    }
     /// Real next movement owner provides the exact accepted candidate's from/to
     /// feet and current body height, radius and proved curvature bound. Read
     /// must match the current preceding published bridge view and actual world.
@@ -181,9 +211,10 @@ impl NativeOwnerTreeCollision {
     /// never combine HD with the historical woody circle fallback.
     pub(super) fn sweep_foot(&self,world:WorldIdentity,view:DecorBridgeView,from:DVec3,to:DVec3,height_m:f64,radius_m:f64,curve_margin_m:f64)->OwnerTreeFootRead{
         use OwnerTreeFootRead as R;
-        let Some(read)=self.read.as_ref().filter(|r|r.world==world&&r.view==view&&self.bound_world==Some(world))else{return R::Unavailable;};
+        if !self.read_ready(world,view){return R::Unavailable;}
+        let Some(read)=self.read.as_ref()else{return R::Unavailable;};
         if !from.is_finite()||!to.is_finite()||!height_m.is_finite()||!radius_m.is_finite()||radius_m<=0.||height_m<2.*radius_m
-            ||!curve_margin_m.is_finite()||!(0. ..=0.002).contains(&curve_margin_m){return R::Invalid;}
+            ||!curve_margin_m.is_finite()||!(0. ..=MAX_CURVE_MARGIN_M).contains(&curve_margin_m){return R::Invalid;}
         let (Some(a),Some(b))=(from.try_normalize(),to.try_normalize())else{return R::Invalid;};
         let radial=from.length().min(to.length())-radius_m-curve_margin_m-PAD_M;
         if !radial.is_finite()||radial<=0.{return R::Invalid;}
