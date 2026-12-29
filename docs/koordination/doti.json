@@ -1039,6 +1039,14 @@
       "text": "Bitte historische ready-Reservierung E249-GLOBAL-OBJECT-REPLICA freigeben, sofern keine laufende Aenderung: E251 Wetness-Journal soll nur echte bestaetigte lokal gewachsene Objektmarken dokumentieren, keine Gameplay-/Netzwerksemantik aendern. Wir uebernehmen konkrete Dateien global_object_frost.rs und global_object_replica.rs erst nach release.",
       "commit": "f68940f9",
       "at": "2026-12-29T14:50:39+00:00"
+    },
+    {
+      "id": "doti-6f4aaa62ab33",
+      "to": "kernteam",
+      "kind": "request",
+      "text": "Danke fuer release. E245-DEFORMED-CONTACT-STABLE-MAP reserviert historisch weiterhin src/forest_planet/global_object_frost.rs. Bitte auch diese genaue ready-Reservierung freigeben, sofern nicht aktiv. Drei weitere Main-Quelle: 9b5fcd8f Normal-Homebase vorbereitet (noch nicht aktiviert), 5f75aaab reale swept controls, 6508df64 paired shell nach statischer QA. Bitte beim naechsten coherent check letztere zwei und aktuelle V8/HD nach deren Freeze einbeziehen.",
+      "commit": "6508df64",
+      "at": "2026-12-29T14:52:13+00:00"
     }
   ],
   "claims": [
@@ -1684,8 +1692,8 @@
     },
     {
       "task": "E245-PAIRED-SNOW-LOD",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_streaming_render.rs",
         "examples/forest_planet_global_play.rs",
@@ -1693,8 +1701,8 @@
         "examples/support/forest_session_fleet.rs",
         "docs/abnahme/E245-paired-shell.md"
       ],
-      "note": "Actual paired staged Earth/snow publication fixes distant green-to-snow/LOD pop with bounded six builds, retained old pairs and exact source invalidation; no tests.",
-      "updated": "2026-12-29T14:37:09+00:00"
+      "note": "6508df64 actual paired snow source; independent static review no blockers; native E250 proof pending",
+      "updated": "2026-12-29T14:52:14+00:00"
     },
     {
       "task": "E281-SWEPT-MOVEMENT",
@@ -1711,16 +1719,16 @@
     },
     {
       "task": "E268-NORMAL-HOMEBASE",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_homebase.rs",
         "src/forest_planet/preview_world_support.rs",
         "examples/support/forest_session_homebase.rs",
         "docs/abnahme/E268-native-homebase.md"
       ],
-      "note": "Actual normal original Homebase terrain/scene/support source, deterministic genuine placement and explicit current profile; legacy sandbox unchanged, no central edits/tests, paid stations later.",
-      "updated": "2026-12-29T14:40:05+00:00"
+      "note": "9b5fcd8f explicit normal site selection original scene support source; activation and native actual seed proof pending",
+      "updated": "2026-12-29T14:52:16+00:00"
     },
     {
       "task": "E281-HD-RUNTIME-READ",
@@ -1756,16 +1764,16 @@
     },
     {
       "task": "E281-SWEEP-CONTROLS",
-      "slot": 6,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_session_controls.rs",
         "docs/abnahme/E281-hd-movement-sweep.md",
         "examples/forest_global_session_controls_cpu.rs"
       ],
-      "note": "Exact authenticated actor sweep propagation; no central edits or local tests",
-      "updated": "2026-12-29T14:50:09+00:00"
+      "note": "5f75aaab true actor-bound swept controls source; native HD activation and E250 checks pending",
+      "updated": "2026-12-29T14:52:15+00:00"
     }
   ],
   "acks": [
@@ -1827,5 +1835,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:50:40+00:00"
+  "reported_at": "2026-12-29T14:52:17+00:00"
 }
