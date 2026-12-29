@@ -223,6 +223,22 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    nicht auf Compact migriert. Der Slot-Suffix allein aktiviert nichts.
    Kein nativer Lauf/kein Abnahmebeleg in diesem Schritt. Compact
    Host/Gast und atomarer Extended-V5-Writer bleiben nicht angebunden.
+   **Shared Extended-Vorbereitung:** Die bestehenden V3/V4/V5-Wrapper
+   verwenden jetzt dieselben privaten, speicherunabhängigen
+   ExtendedSections- und Frame-Reader-Helfer. Historische Core-Bytes,
+   Abschnittsreihenfolge, Schemata, Längen und Checksumme bleiben
+   unverändert. Der geborgte Frame prüft alle Grenzen, danach erst
+   den ausgewählten realen Core und die gebundenen Domänen.
+   Dieselbe Capture-Prüfung verlangt exakte World-/Slot-/Frame-/
+   Pointer-/Kontostands-/Region-/Scene-Witnesses; dieselbe Restore-
+   Prüfung ermittelt im detached echten Frost den opaken
+   ValidatedExternalSpend, bevor die Wallet wiederhergestellt wird.
+   Der nachfolgende gemeinsame Rank-/Stats-Abgleich und monotone
+   Ledger-/Garage-/Station-/Industry-/Zeit-Successor werden nicht
+   neu nachprogrammiert. Noch kein Compact-Extended-Codec, kein
+   aktiviertes Profil, keine leere Legacy-Maske, kein zweiter Owner.
+   Bestehende V3/V4/V5-Tests bleiben als Quellregressionen erhalten;
+   kein Lauf in dieser Phase.
 7. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-

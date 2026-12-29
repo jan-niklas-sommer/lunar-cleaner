@@ -936,6 +936,47 @@ pub struct ExtendedCheckpoint {
     storage_power:Option<StoragePowerSnapshot>,
     station:Option<StationSnapshot>,
 }
+/// The one existing typed external domain payload, independent of the
+/// physical Frost storage representation. No second mutable authority.
+struct ExtendedSections {
+    ledger:LedgerSnapshot,
+    industry:Option<Vec<u8>>,
+    research:Option<Vec<u8>>,
+    garage:Option<GarageSnapshot>,
+    stats:Option<Vec<u8>>,
+    time:Option<WorldTimeSnapshot>,
+    storage_power:Option<StoragePowerSnapshot>,
+    station:Option<StationSnapshot>,
+}
+#[derive(Clone,Copy)]
+struct ExtendedSectionsRead<'a> {
+    ledger:&'a LedgerSnapshot,
+    industry:Option<&'a [u8]>,
+    research:Option<&'a [u8]>,
+    garage:Option<&'a GarageSnapshot>,
+    stats:Option<&'a [u8]>,
+    time:Option<WorldTimeSnapshot>,
+    storage_power:Option<&'a StoragePowerSnapshot>,
+    station:Option<StationSnapshot>,
+}
+impl ExtendedSections {
+    fn read(&self)->ExtendedSectionsRead<'_>{
+        ExtendedSectionsRead{ledger:&self.ledger,industry:self.industry.as_deref(),
+            research:self.research.as_deref(),garage:self.garage.as_ref(),stats:self.stats.as_deref(),
+            time:self.time,storage_power:self.storage_power.as_ref(),station:self.station}
+    }
+}
+impl ExtendedCheckpoint {
+    fn sections(&self)->ExtendedSectionsRead<'_>{
+        ExtendedSectionsRead{ledger:&self.ledger,industry:self.industry.as_deref(),
+            research:self.research.as_deref(),garage:self.garage.as_ref(),stats:self.stats.as_deref(),
+            time:self.time,storage_power:self.storage_power.as_ref(),station:self.station}
+    }
+    fn from_sections(core:GlobalCheckpoint,sections:ExtendedSections)->Self{
+        let ExtendedSections{ledger,industry,research,garage,stats,time,storage_power,station}=sections;
+        Self{core,ledger,industry,research,garage,stats,time,storage_power,station}
+    }
+}
 pub struct ExtendedLoaded {
     pub core:LoadedGlobalCheckpoint,
     pub ledger:SharedExternalLedger,
@@ -973,13 +1014,43 @@ pub fn capture_extended_checkpoint(
     replica:Option<&ReplicaSnapshot>,objects:&GlobalObjectMarks,parts:ExtendedCapture<'_>,
     witness:&impl ExtendedSceneWitness,
 )->Result<ExtendedCheckpoint,String> {
+    let identity=validated_extended_identity(context,economy,profiles)?;
+    let actual_profile=identity.fingerprint();
+    let world=parts.ledger.world;
+    let frontier=story.last_source_sequence();
+    let (sections,proof)=capture_extended_sections(context,profiles,owner,frost,economy,story,
+        replica.map(|r|r.world),&identity,parts,witness)?;
+    let marks=objects.snapshot();
+    let marks=if marks.entries.is_empty()&&marks.revision==0{None}else{Some(marks)};
+    let core=global_checkpoint::capture_checkpoint_payload_for_extended(
+        context,frost,economy,story,replica,marks,actual_profile,profiles.configured_heat,
+    )?;
+    let expected=match replica {
+        Some(_)=>CheckpointExpectation::host(Some(world),frontier),
+        None=>CheckpointExpectation {authority:AuthorityExpectation::Solo,minimum_source_sequence:frontier},
+    };
+    let loaded=restore_wallet(context,core.forest(),&proof,profiles.configured_heat)?;
+    global_checkpoint::restore_checkpoint_structure(context,&core,expected,loaded,actual_profile)?;
+    Ok(ExtendedCheckpoint::from_sections(core,sections))
+}
+
+/// Same real typed external authority witnesses for legacy and explicitly
+/// selected Compact storage. Callers must mint the opaque actual immutable
+/// identity first and pass the real (not guessed) network world, if any.
+fn capture_extended_sections(
+    context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,owner:&impl ExtendedCaptureAuthority,
+    frost:&FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
+    replica_world:Option<WorldIdentity>,identity:&ExtendedProfileIdentity,parts:ExtendedCapture<'_>,
+    witness:&impl ExtendedSceneWitness,
+)->Result<(ExtendedSections,ValidatedExternalSpend),String> {
     if context.sandbox||economy.sandbox()||!sections_match(profiles,parts.industry.is_some(),
         parts.research.is_some(),parts.garage.is_some(),parts.stats.is_some(),parts.time.is_some())
     {return Err("extended checkpoint capability/normal-mode mismatch".into());}
-    let actual_profile=extended_network_profile(context,economy,profiles)?;
+    identity.validate_base(context.profile,economy,context.story_settings)?;
+    let actual_profile=identity.fingerprint();
     let world=parts.ledger.world;
     let frontier=story.last_source_sequence();
-    let expected_mode=if replica.is_some(){AuthorityMode::NormalHost}else{AuthorityMode::NormalSolo};
+    let expected_mode=if replica_world.is_some(){AuthorityMode::NormalHost}else{AuthorityMode::NormalSolo};
     if ResearchAuthority::mode(owner)!=expected_mode||ProgressAuthority::mode(owner)!=expected_mode
         ||profiles.normal_scene.is_some()&&expected_mode!=AuthorityMode::NormalSolo
         || !std::ptr::eq(IndustryAuthority::frost(owner),frost)
@@ -997,7 +1068,7 @@ pub fn capture_extended_checkpoint(
         || ProgressAuthority::forest_identity(owner)!=context.profile.identity()
         || ProgressAuthority::confirmed_source_sequence(owner)!=frontier
         || ProgressAuthority::paid_area_m2(owner).to_bits()!=economy.area().to_bits()
-        || replica.is_some_and(|r|r.world!=world)
+        || replica_world.is_some_and(|r|r!=world)
     {
         return Err("mixed extended capture world/profile/source frontier".into());
     }
@@ -1045,17 +1116,6 @@ pub fn capture_extended_checkpoint(
     if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
         return Err("actual effective heat does not match the confirmed paid research ranks".into());
     }
-    let marks=objects.snapshot();
-    let marks=if marks.entries.is_empty()&&marks.revision==0{None}else{Some(marks)};
-    let core=global_checkpoint::capture_checkpoint_payload_for_extended(
-        context,frost,economy,story,replica,marks,actual_profile,profiles.configured_heat,
-    )?;
-    let expected=match replica {
-        Some(_)=>CheckpointExpectation::host(Some(world),frontier),
-        None=>CheckpointExpectation {authority:AuthorityExpectation::Solo,minimum_source_sequence:frontier},
-    };
-    let loaded=restore_wallet(context,core.forest(),&proof,profiles.configured_heat)?;
-    global_checkpoint::restore_checkpoint_structure(context,&core,expected,loaded,actual_profile)?;
     if let Some(t)=time {
         t.validate(actual_profile).map_err(str::to_string)?;
         if let Some(industry)=parts.industry {
@@ -1072,13 +1132,14 @@ pub fn capture_extended_checkpoint(
     } else if parts.ledger.charge.iter().any(|c|c.last_confirmed_frame.is_some()) {
         return Err("extended charging requires persisted actual frame frontier".into());
     }
-    Ok(ExtendedCheckpoint {
-        core,ledger:parts.ledger.snapshot(frontier)?,
+    let sections=ExtendedSections {
+        ledger:parts.ledger.snapshot(frontier)?,
         industry:parts.industry.map(|s|s.capture_chunk(owner)).transpose()?,
         research:parts.research.map(|s|s.capture_chunk(owner)).transpose()?,
         garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f,machine)).transpose()?,
         stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,storage_power,station,
-    })
+    };
+    Ok((sections,proof))
 }
 
 fn encode_optional<T:Serialize>(v:Option<&T>)->Result<Vec<u8>,String> {
@@ -1098,17 +1159,20 @@ fn decode_optional<'a,T:Deserialize<'a>>(bytes:&'a [u8])->Result<Option<T>,Strin
 /// explicitly captured typed envelope (or validated successor) is encodable.
 pub fn encode_extended_checkpoint(cp:&ExtendedCheckpoint)->Result<Vec<u8>,String> {
     let core=global_checkpoint::encode_checkpoint_payload(&cp.core)?;
-    let ledger=encode_required(&cp.ledger)?;
-    let garage=encode_optional(cp.garage.as_ref())?;
+    encode_extended_frame(&core,cp.sections(),global_checkpoint::GLOBAL_CHECKPOINT_MAGIC,MAX_FILE_BYTES)
+}
+fn encode_extended_frame(core:&[u8],cp:ExtendedSectionsRead<'_>,magic:[u8;8],max_core_bytes:usize)->Result<Vec<u8>,String> {
+    let ledger=encode_required(cp.ledger)?;
+    let garage=encode_optional(cp.garage)?;
     let time=encode_optional(cp.time.as_ref())?;
-    let storage=encode_optional(cp.storage_power.as_ref())?;
+    let storage=encode_optional(cp.storage_power)?;
     let station=encode_optional(cp.station.as_ref())?;
     if cp.storage_power.is_some()&&cp.station.is_some(){return Err("unsupported mixed storage/station checkpoint".into());}
     let mut sections:Vec<&[u8]>=vec![
-        &core,&ledger,cp.industry.as_deref().unwrap_or(&[]),cp.research.as_deref().unwrap_or(&[]),
-        &garage,cp.stats.as_deref().unwrap_or(&[]),&time,
+        core,&ledger,cp.industry.unwrap_or(&[]),cp.research.unwrap_or(&[]),
+        &garage,cp.stats.unwrap_or(&[]),&time,
     ];
-    let mut limits=vec![MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
+    let mut limits=vec![max_core_bytes,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
     let schema=if cp.storage_power.is_some(){
         if storage.is_empty(){return Err("missing required schema-4 storage evidence".into());}
@@ -1125,7 +1189,7 @@ pub fn encode_extended_checkpoint(cp:&ExtendedCheckpoint)->Result<Vec<u8>,String
     for b in &sections{payload.extend((b.len() as u64).to_le_bytes());}
     for b in sections{payload.extend(b);}
     let mut bytes=Vec::with_capacity(FRAME_HEADER+payload.len());
-    bytes.extend(global_checkpoint::GLOBAL_CHECKPOINT_MAGIC);
+    bytes.extend(magic);
     bytes.extend(schema.to_le_bytes());
     bytes.extend((payload.len() as u64).to_le_bytes());
     bytes.extend(checksum(&payload).to_le_bytes());
@@ -1136,8 +1200,35 @@ fn u64_at(bytes:&[u8],i:usize)->u64 {
     u64::from_le_bytes(bytes[i..i+8].try_into().expect("bounded framing"))
 }
 pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
-    if bytes.len()<FRAME_HEADER+SECTION_HEADER||bytes.len()>MAX_EXTENDED_BYTES
-        ||bytes[..8]!=global_checkpoint::GLOBAL_CHECKPOINT_MAGIC{
+    let frame=parse_extended_frame(bytes,global_checkpoint::GLOBAL_CHECKPOINT_MAGIC,MAX_FILE_BYTES,MAX_EXTENDED_BYTES)?;
+    let core=global_checkpoint::decode_checkpoint_payload(frame.core())?;
+    Ok(ExtendedCheckpoint::from_sections(core,frame.decode_sections()?))
+}
+/// Bounded borrowed frame; first validate all lengths/checksum, then the
+/// selected actual core before any typed domain allocations. Old decode
+/// order is retained.
+struct ExtendedFrameRead<'a>{
+    sections:[&'a [u8];SECTION_COUNT+1],
+    storage:bool,
+    station:bool,
+}
+impl ExtendedFrameRead<'_>{
+    fn core(&self)->&[u8]{self.sections[0]}
+    fn decode_sections(self)->Result<ExtendedSections,String>{
+        let Self{sections,storage,station}=self;
+        let chunk=|i:usize|if sections[i].is_empty(){None}else{Some(sections[i].to_vec())};
+        Ok(ExtendedSections{
+            ledger:decode_required(sections[1])?,industry:chunk(2),research:chunk(3),
+            garage:decode_optional(sections[4])?,stats:chunk(5),time:decode_optional(sections[6])?,
+            storage_power:if storage{Some(decode_required(sections[7])?)}else{None},
+            station:if station{Some(decode_required(sections[7])?)}else{None},
+        })
+    }
+}
+fn parse_extended_frame(bytes:&[u8],magic:[u8;8],max_core_bytes:usize,max_total_bytes:usize)
+    ->Result<ExtendedFrameRead<'_>,String>{
+    if bytes.len()<FRAME_HEADER+SECTION_HEADER||bytes.len()>max_total_bytes
+        ||bytes[..8]!=magic{
         return Err("not an explicit extended checkpoint".into());
     }
     let schema=u16::from_le_bytes(bytes[8..10].try_into().unwrap());
@@ -1149,7 +1240,7 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
     if u64_at(bytes,10)!=payload.len() as u64||u64_at(bytes,18)!=checksum(payload) {
         return Err("extended checkpoint checksum/length mismatch".into());
     }
-    let mut limits=vec![MAX_FILE_BYTES,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
+    let mut limits=vec![max_core_bytes,MAX_LEDGER_BYTES,MAX_INDUSTRY_BYTES,MAX_RESEARCH_BYTES,
         MAX_GARAGE_BYTES,MAX_STATS_BYTES,MAX_TIME_BYTES];
     if storage{limits.push(MAX_STORAGE_POWER_BYTES);}
     if station{limits.push(MAX_STATION_BYTES);}
@@ -1164,14 +1255,8 @@ pub(crate) fn parse_extended(bytes:&[u8])->Result<ExtendedCheckpoint,String> {
         previous=end;
     }
     if previous!=payload.len(){return Err("trailing extended checkpoint data".into());}
-    let chunk=|i:usize|if sections[i].is_empty(){None}else{Some(sections[i].to_vec())};
-    Ok(ExtendedCheckpoint {
-        core:global_checkpoint::decode_checkpoint_payload(sections[0])?,
-        ledger:decode_required(sections[1])?,industry:chunk(2),research:chunk(3),
-        garage:decode_optional(sections[4])?,stats:chunk(5),time:decode_optional(sections[6])?,
-        storage_power:if storage{Some(decode_required(sections[7])?)}else{None},
-        station:if station{Some(decode_required(sections[7])?)}else{None},
-    })
+    if sections[0].is_empty(){return Err("missing required extended core section".into());}
+    Ok(ExtendedFrameRead{sections,storage,station})
 }
 
 /// Actual restore scene witnesses, not a synthetic "all clear" placement or
@@ -1302,20 +1387,10 @@ fn restore_extended_payload(
     cp:&ExtendedCheckpoint,context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,
     expected_world:WorldIdentity,expectation:CheckpointExpectation,witness:&impl ExtendedSceneWitness,
 )->Result<ExtendedLoaded,String> {
-    if context.sandbox||!sections_match(profiles,cp.industry.is_some(),cp.research.is_some(),
-        cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
-        ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
-        ||(profiles.storage_power||profiles.normal_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
-        || cp.ledger.world!=expected_world||cp.core.source_sequence()<expectation.minimum_source_sequence
-        || cp.core.network().is_some_and(|n|n.world!=expected_world)
-    {
-        return Err("foreign or mismatching extended checkpoint capabilities".into());
-    }
-    match (expectation.authority,cp.core.network()) {
-        (AuthorityExpectation::Solo,None)=>{},
-        (AuthorityExpectation::Host(expected),Some(_)) if expected.is_none_or(|w|w==expected_world)=>{},
-        _=>return Err("extended checkpoint authority mismatch".into()),
-    }
+    let sections=cp.sections();
+    let frontier=cp.core.source_sequence();
+    let mode=validate_extended_sections_binding(context,profiles,sections,expected_world,expectation,
+        frontier,cp.core.network().map(|n|n.world))?;
     let prepared=global_save_adapter::prepare_global_restore_for_extended(
         context.profile,cp.core.forest(),context.asset_root,profiles.configured_heat,
     )?;
@@ -1323,14 +1398,52 @@ fn restore_extended_payload(
     if expected_world.profile!=actual_profile||cp.core.authority_profile()!=actual_profile{
         return Err("extended immutable profile mismatch".into());
     }
-    let mode=match (expectation.authority,cp.core.network()) {
+    let domains=restore_extended_domains(context,profiles,sections,expected_world,actual_profile,frontier,mode,&prepared,witness)?;
+    let mut loaded=restore_prepared_wallet(context,cp.core.forest(),&domains.proof,prepared)?;
+    let restored=finish_extended_domains(context,sections,expected_world,frontier,mode,&loaded.frost,&mut loaded.economy,
+        domains,witness)?;
+    let core=global_checkpoint::restore_checkpoint_structure(context,&cp.core,expectation,loaded,actual_profile)?;
+    let RestoredExtendedSections{ledger,industry,research,garage,stats,time}=restored;
+    Ok(ExtendedLoaded {core,ledger,industry,research,garage,stats,time})
+}
+
+/// Before allocating detached domains, bind exactly the selected outer role,
+/// source and typed capability sections to the known actual core metadata.
+fn validate_extended_sections_binding(
+    context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,cp:ExtendedSectionsRead<'_>,
+    expected_world:WorldIdentity,expectation:CheckpointExpectation,frontier:u64,network_world:Option<WorldIdentity>,
+)->Result<AuthorityMode,String>{
+    if context.sandbox||!sections_match(profiles,cp.industry.is_some(),cp.research.is_some(),
+        cp.garage.is_some(),cp.stats.is_some(),cp.time.is_some())
+        ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
+        ||(profiles.storage_power||profiles.normal_scene.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
+        || cp.ledger.world!=expected_world||frontier<expectation.minimum_source_sequence
+        || network_world.is_some_and(|w|w!=expected_world)
+    {
+        return Err("foreign or mismatching extended checkpoint capabilities".into());
+    }
+    let mode=match (expectation.authority,network_world) {
         (AuthorityExpectation::Solo,None)=>AuthorityMode::NormalSolo,
         (AuthorityExpectation::Host(expected),Some(_)) if expected.is_none_or(|w|w==expected_world)=>AuthorityMode::NormalHost,
         _=>return Err("extended checkpoint authority mismatch".into()),
     };
-    let frontier=cp.core.source_sequence();
+    Ok(mode)
+}
+struct ValidatedExtendedDomains {
+    ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
+    garage:Option<ValidatedGarageLedger>,time:Option<crate::global_world_time::GlobalWorldTime>,
+    raw_time:Option<WorldTimeSnapshot>,proof:ValidatedExternalSpend,
+}
+/// All original typed ledger/station/industry/research/garage checks run on
+/// the actual detached Frost and empty frozen catalogue before any wallet
+/// is restored. The private proof is the only external spending authority.
+fn restore_extended_domains(
+    context:&CheckpointContext<'_>,profiles:&ExtendedProfiles,cp:ExtendedSectionsRead<'_>,
+    expected_world:WorldIdentity,actual_profile:u64,frontier:u64,mode:AuthorityMode,
+    prepared:&global_save_adapter::PreparedGlobalRestore,witness:&impl ExtendedSceneWitness,
+)->Result<ValidatedExtendedDomains,String>{
     let ledger=SharedExternalLedger::restore_snapshot(
-        &cp.ledger,expected_world,context.profile.identity(),frontier,profiles,
+        cp.ledger,expected_world,context.profile.identity(),frontier,profiles,
     )?;
     let raw_time=cp.time;
     let time=raw_time.map(|t|crate::global_world_time::GlobalWorldTime::restore(actual_profile,t))
@@ -1343,9 +1456,9 @@ fn restore_extended_payload(
     // canonical detached ledger and actual scene/frost before accepting it.
     let old_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
         frost:&prepared.frost,economy:&prepared.economy,ledger:&ledger,witness,time:raw_time};
-    let mut industry=cp.industry.as_deref().zip(profiles.industry.as_ref())
+    let mut industry=cp.industry.zip(profiles.industry.as_ref())
         .map(|(b,p)|IndustryState::restore_chunk(b,p,&old_owner)).transpose()?;
-    if let Some(storage)=cp.storage_power.clone(){
+    if let Some(storage)=cp.storage_power.cloned(){
         industry.as_mut().ok_or("schema-4 storage needs actual detached industry")?.restore_storage_power(storage)?;
     }
     if let Some(state)=industry.as_ref() {
@@ -1363,7 +1476,7 @@ fn restore_extended_payload(
             return Err("restored industry tick/time frontier mismatch".into());
         }
     }
-    let research=cp.research.as_deref().zip(profiles.research.as_ref())
+    let research=cp.research.zip(profiles.research.as_ref())
         .map(|(b,p)|GlobalResearch::restore_chunk(b,p,&old_owner)).transpose()?;
     // Derive the effective machine capacity from the validated paid rank;
     // no untrusted multiplier in the snapshot and no purchase/charge replay.
@@ -1371,7 +1484,7 @@ fn restore_extended_payload(
     validate_machine_mode(mode,profiles,machine)?;
     validate_scanner_rank(research.as_ref(),profiles,context.profile.identity(),witness)?;
     validate_robot_rank(research.as_ref(),profiles,mode,context.profile.identity(),witness)?;
-    let garage=cp.garage.as_ref().zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
+    let garage=cp.garage.zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
     let (proof,station)=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()),
         profiles.station.as_ref(),frontier,raw_time.map(|t|t.confirmed_frame))?;
     if station!=cp.station{return Err("saved station stage differs from exact canonical paid orders".into());}
@@ -1382,18 +1495,31 @@ fn restore_extended_payload(
     }
     // Drop the detached pre-wallet view before restoring the complete spend.
     drop(old_owner);
-    let mut loaded=restore_prepared_wallet(context,cp.core.forest(),&proof,prepared)?;
+    Ok(ValidatedExtendedDomains{ledger,industry,research,garage,time,raw_time,proof})
+}
+struct RestoredExtendedSections {
+    ledger:SharedExternalLedger,industry:Option<IndustryState>,research:Option<GlobalResearch>,
+    garage:Option<ValidatedGarageLedger>,stats:Option<GlobalProgressStats>,
+    time:Option<crate::global_world_time::GlobalWorldTime>,
+}
+/// After restoring the actual detached wallet exactly once, apply only the
+/// genuinely purchased research factors and validate the actual stats.
+fn finish_extended_domains(
+    context:&CheckpointContext<'_>,cp:ExtendedSectionsRead<'_>,expected_world:WorldIdentity,
+    frontier:u64,mode:AuthorityMode,frost:&FrostSurface,economy:&mut ForestEconomy,
+    domains:ValidatedExtendedDomains,witness:&impl ExtendedSceneWitness,
+)->Result<RestoredExtendedSections,String>{
+    let ValidatedExtendedDomains{ledger,industry,research,garage,time,raw_time,proof:_}=domains;
     // Only the detached actual wallet reconstructed above, AFTER all paid
     // research rows close. Never replay a purchase, alter the catalog or
     // publish a runtime with a paid heat rank's effect silently missing.
     let factors=paid_research_heat_factors(research.as_ref())?;
-    loaded.economy.install_research_heat_factors(factors)?;
+    economy.install_research_heat_factors(factors)?;
     let stats_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
-        frost:&loaded.frost,economy:&loaded.economy,ledger:&ledger,witness,time:raw_time};
-    let stats=cp.stats.as_deref().map(|b|GlobalProgressStats::restore_chunk(b,&stats_owner)).transpose()?;
+        frost,economy,ledger:&ledger,witness,time:raw_time};
+    let stats=cp.stats.map(|b|GlobalProgressStats::restore_chunk(b,&stats_owner)).transpose()?;
     drop(stats_owner);
-    let core=global_checkpoint::restore_checkpoint_structure(context,&cp.core,expectation,loaded,actual_profile)?;
-    Ok(ExtendedLoaded {core,ledger,industry,research,garage,stats,time})
+    Ok(RestoredExtendedSections{ledger,industry,research,garage,stats,time})
 }
 
 /// Load only the bounded explicit same slot type and exact actual world.
@@ -1510,6 +1636,9 @@ mod admission_successor_regressions {
 /// trusted expectations and then this monotone successor relation.
 pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoint)->Result<(),String> {
     global_checkpoint::validate_extended_core_successor(&old.core,&new.core)?;
+    validate_extended_sections_successor(old.sections(),new.sections())
+}
+fn validate_extended_sections_successor(old:ExtendedSectionsRead<'_>,new:ExtendedSectionsRead<'_>)->Result<(),String>{
     if old.ledger.world!=new.ledger.world||old.ledger.forest!=new.ledger.forest
         || old.ledger.source_frontier>new.ledger.source_frontier
         || old.ledger.admitted.iter().zip(new.ledger.admitted).any(|(a,b)|*a>b)
