@@ -751,6 +751,14 @@
       "text": "E265 existing native menu owner now binds actual HUD/map. E249 dev1 binds fixed time to actual Solo/Host frame in inherited core files; extended checkpoint dev2. No conflicting old claims touched.",
       "commit": null,
       "at": "2026-12-29T12:33:54+00:00"
+    },
+    {
+      "id": "doti-fdcf131005da",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E267 QA2 exact downstream uniform-region receipt optimization in inherited receipt_regions/preview_story/global_story_adapter; actual BeforeTiles and after Clear witness only, no second payout. Dev3 owns thaw APIs.",
+      "commit": null,
+      "at": "2026-12-29T12:35:50+00:00"
     }
   ],
   "claims": [
@@ -1407,6 +1415,16 @@
       ],
       "note": "Inherited ready GlobalSessionBridge/Controls/Coop/transport sole dev1; attach one confirmed WorldTime at real authority frame, extended checkpoint owner Dev2. No second clock or old save inference, no tests.",
       "updated": "2026-12-29T12:33:53+00:00"
+    },
+    {
+      "task": "E267-REGION-RECEIPT-FASTPATH",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E267-region-receipt.md"
+      ],
+      "note": "Inherited ready E248 region/story scopes: QA2 owns receipt_regions.rs/preview_story.rs/global_story_adapter.rs exact paired BeforeTiles uniform pristine Clear fast path, current canonical totals and proof; Dev3 owns thaw read APIs. No tests. Core takeover explicit.",
+      "updated": "2026-12-29T12:35:49+00:00"
     }
   ],
   "acks": [
@@ -1444,5 +1462,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:33:54+00:00"
+  "reported_at": "2026-12-29T12:35:50+00:00"
 }
