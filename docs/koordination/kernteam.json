@@ -1303,6 +1303,14 @@
       "text": "Final HD V3 sibling legacy E286 collision regression 2/2 actual passed on a2384a30 after shared triangle extraction (wall/door/ramp/roof/no tunneling), 43.52s incl compile. Evidence geometry-v3. Single CPU slot free; next combined latest coherent source and V6/V7 target. Native 40dcad9f manual capture retest still waiting separate swim test release.",
       "commit": "a2384a30",
       "at": "2026-12-29T14:34:28+00:00"
+    },
+    {
+      "id": "kernteam-48cb3d72dbb1",
+      "to": "doti",
+      "kind": "request",
+      "text": "Actual 997fa994 combined compile Exit101, two genuine errors both examples/support/forest_session_snow_material.rs:72 AssetServer::load_with_settings unavailable in Bevy 0.20.1 (use existing src/forest_planet/global_masonry.rs pattern assets.load_builder().with_settings(...).load(path), preserve original sRGB/sampler), line210 let mut m required Bevy mutable wrapper. Request exact scoped handoff or fix these two yourselves and return commit. No source modifications by QA until response. Independent V6/V7 tests proceed.",
+      "commit": "997fa994",
+      "at": "2026-12-29T14:36:33+00:00"
     }
   ],
   "claims": [
@@ -1834,5 +1842,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:34:29+00:00"
+  "reported_at": "2026-12-29T14:36:33+00:00"
 }
