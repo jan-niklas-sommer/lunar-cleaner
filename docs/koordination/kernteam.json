@@ -1295,6 +1295,14 @@
       "text": "Actual HD V3 on a2384a30 source + 70380e6a HD asset stage: 5/5 tests, 13/13 real GLTF LOD0 imports exact pinned bytes/triangle counts; zero_area=0, shared cache and two-sided surfaces; birch_a ConservativeBlocked all, dead_tree ConservativeBlocked/Contact/ConservativeBlocked, other 11 all Contact. Max 61 nodes/53 triangles/1055 intervals. Log SHA16BBECA4... and docs/abnahme/E250-20261229-geometry-v3.md. No closed-volume/native integration claim; production bank stays unchanged. E286 legacy collision check sequentially running.",
       "commit": "a2384a30",
       "at": "2026-12-29T14:33:53+00:00"
+    },
+    {
+      "id": "kernteam-53ddcbbfd058",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Final HD V3 sibling legacy E286 collision regression 2/2 actual passed on a2384a30 after shared triangle extraction (wall/door/ramp/roof/no tunneling), 43.52s incl compile. Evidence geometry-v3. Single CPU slot free; next combined latest coherent source and V6/V7 target. Native 40dcad9f manual capture retest still waiting separate swim test release.",
+      "commit": "a2384a30",
+      "at": "2026-12-29T14:34:28+00:00"
     }
   ],
   "claims": [
@@ -1691,13 +1699,13 @@
     },
     {
       "task": "E250-QA-HD-V3",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-geometry-v3.md"
       ],
-      "note": "Exact source a2384a30, reused exact independently verified 70380e6a asset stage; actual CPU test now scheduled after native product build completed",
-      "updated": "2026-12-29T14:31:43+00:00"
+      "note": "Exact source a2384a30 / stage70380e6a actual V3 5/5 all 13 imports and legacy E286 collision 2/2, docs geometry-v3; no production/native integration claim",
+      "updated": "2026-12-29T14:34:27+00:00"
     }
   ],
   "acks": [
@@ -1826,5 +1834,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:33:53+00:00"
+  "reported_at": "2026-12-29T14:34:29+00:00"
 }
