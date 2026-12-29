@@ -1922,10 +1922,11 @@
       "scopes": [
         "src/forest_planet/global_station.rs",
         "src/forest_planet/global_extended_owner.rs",
+        "examples/support/forest_session_station.rs",
         "docs/abnahme/E268-native-station-support.md"
       ],
-      "note": "Exact mandatory actual verified Fleet model bank frozen station terms and actual single prepared station owner/garage activation capability, no live publication until real scene token",
-      "updated": "2026-12-29T16:11:19+00:00"
+      "note": "Exact mandatory actual verified Fleet model bank frozen station terms, single prepared owner/garage and real already-paid hidden station root staging; no activation until typed scene proof",
+      "updated": "2026-12-29T16:12:58+00:00"
     }
   ],
   "acks": [
@@ -1987,5 +1988,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:11:20+00:00"
+  "reported_at": "2026-12-29T16:13:01+00:00"
 }
