@@ -631,6 +631,14 @@
       "text": "E244: 5d1c4a1a korrigiert Terrainprofil-Gate und Fleet-Prüfer, 461c5f2a bereitet exakte 13 HD-Familien/39 GLBs+15 PNG-Aliase vor. Keine Builds/CPU-Tests/GPU, nur Statik. Aufgeschobene Prüfungen in docs/abnahme/aufgeschobene-pruefungen.md. Produktiver Wechsel bleibt mit E281 und Stage/Verify gekoppelt; E244 offen.",
       "commit": "461c5f2a",
       "at": "2026-12-29T11:42:02+00:00"
+    },
+    {
+      "id": "doti-dff598ce1e4c",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E281: 5e27fa14 behebt nicht nachgeholte Kronenverfeinerung bei temporärem Budget und bevorzugt begrenzt LOD-Ersatzkappen. db0ec82c vorbereitet exakte HD-Baum-Vermessung. Keine Builds/CPU/GPU-Tests; Restnachweise und Produktivanschluss E244/E281 in Sammelliste. Alter Assetstand nicht umgeschaltet.",
+      "commit": "db0ec82c",
+      "at": "2026-12-29T11:47:35+00:00"
     }
   ],
   "claims": [
@@ -1231,32 +1239,6 @@
       ],
       "note": "Optional actual finite reserve and receipts prepared, no authenticated original environment source adapter yet. Archived, not falsely active.",
       "updated": "2026-12-27T21:53:15+00:00"
-    },
-    {
-      "task": "E281-CAP-REFINE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_vegetation_caps.rs",
-        "src/forest_planet/vegetation_cap_geometry.rs",
-        "examples/forest_global_vegetation_caps_cpu.rs",
-        "docs/abnahme/E281-resume.md",
-        "tickets/E281.md",
-        "docs/abnahme/aufgeschobene-pruefungen.md"
-      ],
-      "note": "Core takeover: retry budget-deferred real confirmed cap refinement, no stale proxy; single checkout, tests deferred.",
-      "updated": "2026-12-29T11:44:23+00:00"
-    },
-    {
-      "task": "E281-OWNER-GEOMETRY",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "tools/forest_owner_tree_geometry.py",
-        "tools/test_forest_owner_tree_geometry.py"
-      ],
-      "note": "Exact pinned HD tree bank geometry measurement helper, no actual geometry sweep/test, no legacy table or runtime switch until verified.",
-      "updated": "2026-12-29T11:44:41+00:00"
     }
   ],
   "acks": [
@@ -1294,5 +1276,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:44:42+00:00"
+  "reported_at": "2026-12-29T11:47:37+00:00"
 }
