@@ -1870,19 +1870,6 @@
       "updated": "2026-12-29T16:23:57+00:00"
     },
     {
-      "task": "E268-FLEET-STATION-COLLISION",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_vehicle_contact.rs",
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/preview_station_contact.rs",
-        "docs/abnahme/E268-fleet-station-collision.md"
-      ],
-      "note": "Exact convex paid station COL vehicle contact and immutable shared support source, not a second solver or invented geometry",
-      "updated": "2026-12-29T16:24:08+00:00"
-    },
-    {
       "task": "E254-WET-MIRROR-HOOK",
       "slot": null,
       "state": "ready",
@@ -1916,6 +1903,17 @@
       ],
       "note": "Explicit actual compact extended Solo owner, all14 economy, typed atomic save/restore; preserve native station guard and V11; coordinate constructor",
       "updated": "2026-12-29T16:27:22+00:00"
+    },
+    {
+      "task": "E268-FLEET-STATION-SWEEP",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_owner_trees.rs",
+        "docs/abnahme/E268-fleet-station-collision.md"
+      ],
+      "note": "Existing measured body sweep uses exact support geometry and same bounded budget; cold exterior proof with no default activation",
+      "updated": "2026-12-29T16:28:31+00:00"
     }
   ],
   "acks": [
@@ -1977,5 +1975,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:27:23+00:00"
+  "reported_at": "2026-12-29T16:28:31+00:00"
 }
