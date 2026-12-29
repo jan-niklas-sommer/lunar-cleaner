@@ -2,8 +2,10 @@
 
 **Not registered, not approved, and not a second playable mode.** The current
 native example/Fieldbook and all candidate scripts/slots remain unchanged.
-Normal ForestSurfaceV1 is the one future sole product, but selected V7 normal
-HD Solo and non-HD compact V15 Host/Guest are still separate review profiles.
+Normal ForestSurfaceV1 is the one future sole product. The selected compact
+normal HD V7 tracked Solo and actual same-bank HD V16 on-foot Host/Guest remain
+separate review profiles, not an equal complete gameplay cohort. V16 is not a
+Fleet/Station/Industry/Storage/Jetpack/robot-track network profile.
 Do not enable the normal startup before genuine same-world feature completion,
 actual E250 acceptance, E271 package and reproducibility/license verification
 and protected documented remote Legacy archive. No save migration at all in
@@ -14,9 +16,18 @@ role contract for the future actual single entry. `ProductStartup::prepare`
 first checks the **compiled** approval record (`None` now); no filesystem,
 launch flags, user folders or writes are accessed when it is absent. Only the
 future actual reviewed product cohort may supply the compiled source commit,
-exact asset-manifest and balancing bytes, actual authoritative frozen Solo and
-Host checkpoint profile/extension, and common verified original HD tree/Fleet
-tags. Guest has the exact Host profile, not a second wallet/world/slot. A
+exact asset-manifest and balancing bytes, and distinct actual authoritative
+Solo and Host checkpoint/profile terms. The read-only `ProductCapabilities`
+values include the real verified tree tag, optional Fleet bank tag, exact
+optional frozen robot-track support profile bytes, configured heat, Station,
+Industry, Storage Power, Jetpack, research, progress statistics and world time.
+Incomplete roles can be represented honestly (the V16 on-foot role has no
+Fleet/robot terms), but compiled product approval requires both complete and
+equal capability readbacks, including nonzero verified Fleet/HD tags and the
+same bounded exact original robot-track terms. Each role still has its own
+actual frozen owner profile and own checkpoint extension; there is no invented
+shared profile hash or old save migration. Guest matches only the exact Host
+profile/capability read, not a second wallet/world/slot. A
 candidate descriptor, environment setting, JSON `release_approved` value or
 renaming the example cannot produce that approval. Actual owner/peer profile
 and original bank readback must pass `check_actual_role`; it is not an owner
@@ -34,10 +45,16 @@ factory or authority proof in place of the real E249/HD constructors.
   cannot be used to configure the future normal entry.
 - Private product files are under the actual OS platform LocalAppData folder
   in the actual user profile, `Eisplanet/ForestSurfaceV1/ProductData-v1/`.
-  The trusted Windows platform entry must provide the **actual Known Folder**
-  results (not environment fallback) via the lazy `PlatformUserFolders`
-  adapter. This preparation deliberately adds no OS FFI or new dependency;
-  the genuine future platform entry provider remains to bind. Stable
+  The isolated `product_platform_folders.rs` uses the real Windows shell
+  `SHGetKnownFolderPath` with the exact current-user `FOLDERID_Profile` and
+  `FOLDERID_LocalAppData` GUIDs, zero flags (no create/default-path override),
+  null current-user token, bounded NUL-terminated UTF-16 read and matching
+  `CoTaskMemFree` on every returned allocation. No dependency, externally
+  injected folder path, environment fallback, other-user query or enumeration.
+  Non-Windows fails closed. `ProductStartup::prepare()` calls the private
+  provider only after compiled approval, developer-switch rejection and exact
+  installed package input checks. Approval is still `None`, so this code has
+  not queried or touched any user folders. Stable
   namespace is not package/commit dependent, contains only its fixed new
   `solo.<approved checkpoint extension>`, `host.<approved extension>`,
   existing native preference names `language.forest-language` and
@@ -50,15 +67,29 @@ factory or authority proof in place of the real E249/HD constructors.
   file is a hard error, never a fresh slot. Existing regular selected file
   yields a Continue path, still requiring the existing actual typed loader;
   Fresh is only an absent path, with the actual E249 no-clobber create-new
-  writer. No checkpoint/preference contents written here.
+  writer. The exact approved private data root can be passed to the existing
+  future Host invitation owner, but this preparation creates/reads no token
+  or invitation and writes no checkpoint/preference contents.
 
 Future remaining actual integration after full compatible authority: pass this
 one typed start configuration to existing fieldbook, asset server, verified
 bank constructors, local preferences and explicit private Host/Join controls
 instead of mutating any environment key or adding a launcher/gameplay owner.
 Preserve the exact role/frozen world/checkpoint proof and private invite path
-contract. Supply actual OS user-folder provider, full native display/input
-settings, E271 immutable build identity/package and cutover in the normal
-entry only after the real proof. Refuse all old dev/proof arguments and do
+contract. The actual Known Folder provider is now implemented and isolated;
+its real future call remains gated by approval. Add typed actual product
+entry/role selection and complete shared capability integration, full native
+display/input settings, E271 immutable build identity/package and cutover in
+the normal entry only after the real proof. Refuse all old dev/proof arguments and do
 not register legacy gameplay or a mode-selection UI. This source is not a
 product PASS, compilation, native run, test, build or save migration.
+
+
+Static preparation only: no Cargo target/central entry/default change, no
+Windows folder/API invocation, real file read, test, build, game start, user
+save or installation action. E250 still requires actual approved same-bank
+full Solo and Host/Guest capabilities/physics, no stale/incomplete peer
+release, real m2/economy/Save/Continue/Rejoin, full original asset/UI/audio
+and performance proof, and E271 actual archive and verified sole product
+entry. This contract does not make the current V16 near-only network a complete
+product or enable the distinct selected track candidate by itself.

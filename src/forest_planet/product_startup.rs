@@ -2,17 +2,42 @@
 //! current example or application: the complete same-world HD Solo/Host/Guest
 //! and real acceptance still do not exist. No environment/descriptor can opt in.
 use std::{env,fs::{self,File,Metadata},io::{ErrorKind,Read},path::{Component,Path,PathBuf}};
+#[path="product_platform_folders.rs"]
+mod product_platform_folders;
 
 const DATA_NAMESPACE:[&str;3]=["Eisplanet","ForestSurfaceV1","ProductData-v1"];
 const ASSET_MANIFEST:&str="forest/asset-manifest.json";
 const BALANCING:&str="balancing.toml";
 const MAX_MANIFEST_BYTES:usize=4*1024*1024;
 const MAX_BALANCING_BYTES:usize=1024*1024;
+const MAX_TRACK_TERMS_BYTES:usize=16*1024;
 
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub(crate) enum ProductRole{Solo,Host,Guest}
+/// Actual selected capability readback, not a second owner or a way to
+/// declare a candidate approved. The caller must take these values from the
+/// genuine frozen role/profile and verified original model banks. Robot
+/// terms are the exact canonical FrozenRobotTrackProfile bytes, not a name,
+/// filename, pose, or boolean substitute for the original support recipe.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) struct ProductCapabilities<'a>{
+    pub tree_tag:u64,
+    pub fleet_tag:Option<u64>,
+    pub robot_track_terms:Option<&'a [u8]>,
+    pub configured_heat:bool,
+    pub station:bool,pub industry:bool,pub storage_power:bool,pub jetpack:bool,
+    pub research:bool,pub progress_stats:bool,pub world_time:bool,
+}
+impl ProductCapabilities<'_>{
+    fn complete(self)->bool{
+        self.tree_tag!=0&&self.fleet_tag.is_some_and(|tag|tag!=0)
+            &&self.robot_track_terms.is_some_and(|terms|!terms.is_empty()&&terms.len()<=MAX_TRACK_TERMS_BYTES)
+            &&self.configured_heat&&self.station&&self.industry&&self.storage_power&&self.jetpack
+            &&self.research&&self.progress_stats&&self.world_time
+    }
+}
 #[derive(Clone,Copy)]
-struct RoleTerms{profile:u64,checkpoint_extension:&'static str}
+struct RoleTerms{profile:u64,checkpoint_extension:&'static str,capabilities:ProductCapabilities<'static>}
 /// A future reviewed compile-time release cohort. Only the actual verified
 /// product build may fill it after the common acceptance. It is not parsed
 /// from the package or generated from user-supplied flags. Role hashes are the
@@ -20,25 +45,22 @@ struct RoleTerms{profile:u64,checkpoint_extension:&'static str}
 struct ApprovedProduct{
     source_commit:&'static str,
     asset_manifest:&'static [u8],balancing:&'static [u8],
-    solo:RoleTerms,host:RoleTerms,tree_tag:u64,fleet_tag:u64,
+    solo:RoleTerms,host:RoleTerms,
 }
-// Deliberately absent: the current normal HD V7 Solo and non-HD compact Host
-// V15 review profiles are not one compatible complete product world. Do not
-// fill this from a candidate descriptor, a historical test or an env command.
+// Deliberately absent: the distinct compact normal HD V7 tracked Solo and
+// HD V16 on-foot Host/Guest review profiles are not one compatible complete
+// product world. An optional actual fleet read describes the latter honestly
+// but does not permit approving incomplete or unequal roles. Do not fill
+// this from a candidate descriptor, a historical test or an env command.
 static APPROVED_PRODUCT:Option<ApprovedProduct>=None;
 
-/// The platform owner supplies actual OS Known Folder results. There is no
-/// LOCALAPPDATA/USERPROFILE lookup, cwd fallback or argument parsing here.
-/// The future Windows entry must obtain these roots from its own trusted
-/// platform integration, never the existing demonstration environment keys.
+/// The private Windows provider returns actual current-user Known Folder
+/// results. No public injected-path or LOCALAPPDATA/USERPROFILE fallback.
 #[derive(Debug)]
-pub(crate) struct PlatformUserFolders{profile:PathBuf,local_app_data:PathBuf}
-impl PlatformUserFolders{
-    pub(crate) fn from_platform_known_folders(profile:PathBuf,local_app_data:PathBuf)->Self{Self{profile,local_app_data}}
-}
+struct PlatformUserFolders{profile:PathBuf,local_app_data:PathBuf}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-pub(crate) struct ActualProductIdentity{
-    pub profile:u64,pub tree_tag:u64,pub fleet_tag:u64,
+pub(crate) struct ActualProductIdentity<'a>{
+    pub profile:u64,pub capabilities:ProductCapabilities<'a>,
 }
 /// Exact approved install-root manifest and config read, plus the stable
 /// explicitly isolated private namespace. Does not grant gameplay, construct
@@ -61,7 +83,8 @@ fn forest_checkpoint_extension(s:&str)->bool{
 }
 fn approval()->Result<&'static ApprovedProduct,String>{
     let a=APPROVED_PRODUCT.as_ref().ok_or("Normaler Waldplanet-Produktstart noch nicht freigegeben (E265/E271/E250).")?;
-    if !lowercase_hex_commit(a.source_commit)||a.solo.profile==0||a.host.profile==0||a.tree_tag==0||a.fleet_tag==0
+    if !lowercase_hex_commit(a.source_commit)||a.solo.profile==0||a.host.profile==0
+        ||!a.solo.capabilities.complete()||!a.host.capabilities.complete()||a.solo.capabilities!=a.host.capabilities
         ||!forest_checkpoint_extension(a.solo.checkpoint_extension)||!forest_checkpoint_extension(a.host.checkpoint_extension)
         ||a.asset_manifest.is_empty()||a.asset_manifest.len()>MAX_MANIFEST_BYTES
         ||a.balancing.is_empty()||a.balancing.len()>MAX_BALANCING_BYTES{return Err("invalid compiled product cohort".into());}
@@ -168,25 +191,28 @@ impl ProductStartup{
     /// environment before the immutable compiled approval. The OS-folder
     /// provider is lazy and never called in the current unapproved source.
     /// No default or secondary game is registered here.
-    pub(crate) fn prepare(platform_folders:impl FnOnce()->Result<PlatformUserFolders,String>)->Result<Self,String>{
+    pub(crate) fn prepare()->Result<Self,String>{
         let approved=approval()?;
         reject_development_entry()?;
         let (installation,asset_root)=install_roots(approved)?;
-        let (user_profile,data_root)=private_roots(platform_folders()?)?;
+        let (user_profile,data_root)=private_roots(product_platform_folders::current_user()?)?;
         Ok(Self{installation,asset_root,user_profile,data_root,approved})
     }
     pub(crate) fn installation(&self)->&Path{&self.installation}
     pub(crate) fn asset_root(&self)->&Path{&self.asset_root}
     pub(crate) fn user_profile(&self)->&Path{&self.user_profile}
+    /// Existing future Host invite and preference owners may use this one
+    /// private root. No invitation creation, discovery or token read here.
+    pub(crate) fn private_data_root(&self)->&Path{&self.data_root}
     pub(crate) fn source_commit(&self)->&str{self.approved.source_commit}
     /// The actual normal owner/handshake must prove these values using the
     /// existing real frozen profile and verified original model banks. This
     /// compatibility check is not an owner constructor or a trust token.
-    pub(crate) fn check_actual_role(&self,role:ProductRole,actual:ActualProductIdentity)->Result<(),String>{
-        let expect=match role{ProductRole::Solo=>self.approved.solo.profile,
-            ProductRole::Host|ProductRole::Guest=>self.approved.host.profile};
-        if actual.profile!=expect||actual.tree_tag!=self.approved.tree_tag||actual.fleet_tag!=self.approved.fleet_tag{
-            return Err("actual owner/peer world or original model bank differs from the compiled product cohort".into());
+    pub(crate) fn check_actual_role(&self,role:ProductRole,actual:ActualProductIdentity<'_>)->Result<(),String>{
+        let expect=match role{ProductRole::Solo=>self.approved.solo,
+            ProductRole::Host|ProductRole::Guest=>self.approved.host};
+        if actual.profile!=expect.profile||!actual.capabilities.complete()||actual.capabilities!=expect.capabilities{
+            return Err("actual owner/peer world, selected capabilities or original model banks differ from the compiled product cohort".into());
         }Ok(())
     }
     pub(crate) fn slot(&self,role:ProductRole)->Result<ProductSlot,String>{
