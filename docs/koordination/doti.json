@@ -1818,19 +1818,6 @@
       "updated": "2026-12-29T15:37:05+00:00"
     },
     {
-      "task": "E268-STATION-PHYSICAL-SUPPORT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_movement.rs",
-        "src/forest_planet/preview_station_contact.rs",
-        "docs/abnahme/E268-native-station-support.md"
-      ],
-      "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, no phantom deck; legacy unchanged; native publication follows",
-      "updated": "2026-12-29T15:33:53+00:00"
-    },
-    {
       "task": "E266-V10-NATIVE-PRESENT",
       "slot": 4,
       "state": "working",
@@ -1857,15 +1844,29 @@
       "updated": "2026-12-29T15:37:06+00:00"
     },
     {
+      "task": "E268-STATION-ACTUAL-PUBLICATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_station.rs",
+        "examples/support/forest_session_station.rs",
+        "src/forest_planet/preview_station_contact.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact original verified COL geometry mapped to existing physical support and actual prepared hidden scene publication; same owner/frame, no debit before verified infallible prepared transaction",
+      "updated": "2026-12-29T15:39:57+00:00"
+    },
+    {
       "task": "E252-REAL-CABIN-FILL",
       "slot": 5,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_cabin_fill.rs",
+        "src/forest_planet/preview_world_support.rs",
         "docs/abnahme/E252-cabin-fill.md"
       ],
-      "note": "Single existing actual covered cabin+warm original lamp diffuse indoor probe, bounded local RGB texture zero at edges, same world clock; no duplicate source",
-      "updated": "2026-12-29T15:38:03+00:00"
+      "note": "Single existing actual covered cabin+warm original lamp diffuse indoor probe; tiny read-only exact supported building bounds getter, no second source",
+      "updated": "2026-12-29T15:39:58+00:00"
     }
   ],
   "acks": [
@@ -1927,5 +1928,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:38:04+00:00"
+  "reported_at": "2026-12-29T15:39:58+00:00"
 }
