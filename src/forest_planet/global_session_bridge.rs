@@ -1539,7 +1539,11 @@ impl GlobalSessionBridge {
         bridge.extended_configured_heat=identity.configured_heat_enabled();
         bridge.extended_research=identity.research_enabled();
         bridge.guest_world_time_opt_in=identity.world_time_enabled();
+        let mandatory_topology=identity.industry_topology_v15();
         bridge.story_wire_identity=Some(identity);
+        // The salted selected Guest must arm the real mandatory lane before
+        // any controls/tick/poll can observe the returned bridge.
+        if mandatory_topology{bridge.enable_industry_topology_v15()?;}
         Ok(bridge)
     }
     fn validate_extended_core(start:&SessionStart<'_>,identity:&ExtendedProfileIdentity,
@@ -1581,7 +1585,11 @@ impl GlobalSessionBridge {
         self.extended_authority=Some(world);
         self.extended_configured_heat=identity.configured_heat_enabled();
         self.extended_research=identity.research_enabled();
+        let mandatory_topology=identity.industry_topology_v15();
         self.story_wire_identity=Some(identity);
+        // Actual selected compact Host is never returned with its mandatory
+        // topology lane absent (including a validated cold HostV15 resume).
+        if mandatory_topology{self.enable_industry_topology_v15()?;}
         Ok(())
     }
     pub(crate) fn extended_world_identity(&self)->Option<WorldIdentity>{ self.extended_authority }
@@ -1731,11 +1739,14 @@ impl GlobalSessionBridge {
     /// Explicit matching-build mandatory V15; native typed selected owner
     /// controls installation. Historical and optional V14 scopes unchanged.
     pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
-        if self.industry_topology_enabled||self.authority_started||self.fault.is_some()
-            ||!self.compact_extended_network_selected()
-            ||self.story_wire_identity.as_ref().is_none_or(|i|!i.world_time_enabled()){
-            return Err("V15 needs actual unstarted compact Extended network world".into());
+        if self.fault.is_some()||!self.compact_extended_network_selected()
+            ||self.story_wire_identity.as_ref().is_none_or(|i|!i.world_time_enabled()||!i.industry_topology_v15()){
+            return Err("V15 needs actual immutable selected compact topology profile".into());
         }
+        // Explicit typed factory already enables it; repeated requests on
+        // that exact profile are reads, never a new network selection.
+        if self.industry_topology_enabled{return Ok(());}
+        if self.authority_started{return Err("V15 topology must be installed before actual network polling".into());}
         match &mut self.authority{
             SessionAuthority::Host{host,..}=>host.enable_industry_topology_v15()?,
             SessionAuthority::Guest{guest}=>guest.enable_industry_topology_v15()?,
@@ -1743,7 +1754,10 @@ impl GlobalSessionBridge {
         }
         self.industry_topology_enabled=true;Ok(())
     }
-    pub(crate) fn industry_topology_selected(&self)->bool{self.industry_topology_enabled}
+    pub(crate) fn industry_topology_selected(&self)->bool{
+        self.industry_topology_enabled&&self.compact_extended_network_selected()
+            &&self.story_wire_identity.as_ref().is_some_and(ExtendedProfileIdentity::industry_topology_v15)
+    }
     pub(crate) fn industry_topology_wire_error(&self)->Option<&str>{self.industry_topology_wire_error.as_deref()}
     pub(crate) fn note_industry_topology_wire_error(&mut self,error:Option<String>){self.industry_topology_wire_error=error;}
     /// Actual Host socket's active peer, not the Guest-only session getter
@@ -1819,6 +1833,13 @@ impl GlobalSessionBridge {
         let source=guest.sequence()?;let clock=self.confirmed_world_time()?;
         if source<c.source||clock.confirmed_frame<c.frame{return None;}
         Some((binding,c,source,clock,self.industry_topology_lease.clone()))
+    }
+    /// Current exact sent ACK can exist before a Grant is received. A real
+    /// native presentation reset must revoke that already-ACKed challenge
+    /// immediately rather than wait for the possible next-poll Grant.
+    pub(crate) fn guest_industry_topology_acknowledged(&self)->bool{
+        self.guest_industry_topology_frontier().is_some()
+            &&matches!(&self.authority,SessionAuthority::Guest{guest} if guest.industry_topology_acknowledged())
     }
     pub(crate) fn take_guest_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
         self.guest_industry_topology_frontier()?;

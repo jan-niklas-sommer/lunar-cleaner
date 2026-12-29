@@ -3901,6 +3901,12 @@ impl PreviewCoopGuest {
         (self.binding==Some(row.0)&&self.sequence()? >= row.1.source
             &&self.confirmed_world_time()?.confirmed_frame>=row.1.frame).then_some(row)
     }
+    /// Actual current matching sent ACK even before its Grant reaches us.
+    /// A native presentation reset must revoke this challenge before polling
+    /// a possible in-flight Grant; receipt of Offer alone remains false.
+    pub(crate) fn industry_topology_acknowledged(&self)->bool{
+        self.industry_topology_challenge().is_some_and(|row|self.industry_topology.ack==Some(row))
+    }
     /// Caller only after actual original roots + physical collider readiness.
     /// Receipt of Offer alone never ACKs or enables input.
     pub(crate) fn ack_industry_topology(&mut self,binding:SessionBinding,c:transport::IndustryTopologyChallenge)->Result<bool,String>{

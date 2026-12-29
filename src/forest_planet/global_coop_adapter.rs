@@ -138,9 +138,9 @@ impl FrozenFleetWireInputs{
 /// validated typed FrozenBindings bytes. This keeps old standalone examples
 /// independent of fleet/industry module declarations.
 #[derive(Clone,Debug,PartialEq,Eq)]
-pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,
+pub(crate) struct ExtendedProfileIdentity { base:u64, digest:u64, world_time:bool, configured_heat:bool,research:bool,industry:bool,
     fleet_limits:Option<FleetWireLimits>,fleet_wire_inputs:Option<FrozenFleetWireInputs>,
-    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool }
+    normal_scene:bool,compact_solo_storage:bool,compact_network_storage:bool,jetpack_solo:bool,industry_topology_v15:bool }
 impl ExtendedProfileIdentity {
     pub(crate) fn from_validated_frozen_terms(
         profile:&GlobalSaveProfile, economy:&ForestEconomy, settings:&StorySettings,
@@ -175,8 +175,8 @@ impl ExtendedProfileIdentity {
         // Presentation adds no new hash terms or dynamic ownership/clock.
         let fleet_wire_inputs=fleet_wire_terms.map(|terms|FrozenFleetWireInputs::new(profile.identity().radius_m,terms));
         let fleet_limits=fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
-        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,fleet_limits,fleet_wire_inputs,
-            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false})
+        Ok(Self{base,digest,world_time,configured_heat,research:research_enabled,industry:industry.is_some(),fleet_limits,fleet_wire_inputs,
+            normal_scene:false,compact_solo_storage:false,compact_network_storage:false,jetpack_solo:false,industry_topology_v15:false})
     }
     /// Only the explicit native selected Solo profile extends a fully
     /// validated existing immutable token with its distinct normal scene
@@ -265,6 +265,25 @@ impl ExtendedProfileIdentity {
         let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
         self.digest=digest;self.compact_network_storage=true;self.fleet_limits=rebound;Ok(self)
     }
+    /// Mandatory physical V15 topology is a DISTINCT independently selected
+    /// compact network profile. Old V12/V14 peers cannot share the same
+    /// JoinTicket/profile and silently skip the structural barrier. The
+    /// actual frozen industry terms were already hashed above; no dynamic
+    /// topology/peer state, purchased rows or duplicate pricing enters it.
+    pub(crate) fn with_industry_topology_v15(mut self)->Result<Self,String>{
+        if self.industry_topology_v15||!self.compact_network_storage||self.compact_solo_storage||self.normal_scene||self.jetpack_solo
+            ||!self.industry||!self.world_time||self.fleet_limits.is_some()!=self.fleet_wire_inputs.is_some(){
+            return Err("invalid mandatory V15 compact industry topology selection".into());
+        }
+        let old=self.digest;
+        let digest=b"ExplicitCompactExtendedMandatoryIndustryTopologyV15\0".iter().copied()
+            .chain(crate::transport::INDUSTRY_TOPOLOGY_WIRE_VERSION.to_le_bytes())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==old||digest==0{return Err("invalid mandatory V15 compact industry fingerprint".into());}
+        let rebound=self.fleet_wire_inputs.as_ref().map(|inputs|inputs.rebound(digest)).transpose()?;
+        self.digest=digest;self.industry_topology_v15=true;self.fleet_limits=rebound;Ok(self)
+    }
+    pub(crate) fn industry_topology_v15(&self)->bool{self.industry_topology_v15}
     pub(crate) fn compact_network_storage(&self)->bool{self.compact_network_storage}
     pub(crate) fn compact_solo_storage(&self)->bool{self.compact_solo_storage}
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
@@ -1398,8 +1417,8 @@ impl GlobalCoopHost {
     /// V15 mandatory structural lane only on the exact selected compact
     /// Extended world. No new default or implication from optional V14.
     pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
-        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
-            return Err("V15 requires actual compact Extended Host + WorldTime".into());
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
+            return Err("V15 requires actual immutable selected compact Extended Host topology profile".into());
         }
         self.network.install_industry_topology_support(self.world.network)
     }
@@ -2005,14 +2024,18 @@ impl GlobalCoopGuest {
         self.network.send_equipment_action(hint).map(Some)
     }
     pub(crate) fn enable_industry_topology_v15(&mut self)->Result<(),String>{
-        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()){
-            return Err("V15 requires actual compact Extended Guest + WorldTime".into());
+        if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
+            return Err("V15 requires actual immutable selected compact Extended Guest topology profile".into());
         }
         self.network.install_industry_topology_support(self.world.network)
     }
     pub(crate) fn industry_topology_selected(&self)->bool{self.network.industry_topology_selected()}
     pub(crate) fn industry_topology_control_ready(&self)->bool{
         !self.industry_topology_selected()||self.surface().is_some()&&self.network.industry_topology_control_ready()
+    }
+    pub(crate) fn industry_topology_acknowledged(&self)->bool{
+        self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::industry_topology_v15)
+            &&self.surface().is_some()&&self.network.industry_topology_acknowledged()
     }
     pub(crate) fn take_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
         self.surface()?;self.network.take_industry_topology_offer()

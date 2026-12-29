@@ -83,7 +83,16 @@ fn load_profiles_with_storage(root:&Path,select:ExtendedSelection,storage_power:
     }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
     Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
-        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None})
+        configured_heat:select.configured_heat,storage_power,normal_scene:None,station:None,jetpack:None,network_industry_topology_v15:false})
+}
+/// Trusted explicit selected compact matching-build Host/Guest topology
+/// factory; legacy/ordinary compact profiles remain false. Actual frozen
+/// industry catalog and canonical time are prerequisites, not defaults.
+fn load_network_topology_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,String>{
+    if !select.industry||!select.world_time{return Err("V15 requires actual selected timed network industry".into());}
+    let mut profiles=load_profiles(root,select)?;
+    if profiles.industry.is_none()||profiles.industry_environment.is_none(){return Err("V15 needs actual independently frozen industry/environment terms".into());}
+    profiles.network_industry_topology_v15=true;Ok(profiles)
 }
 fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank)
     ->Result<ExtendedProfiles,String>{
@@ -532,11 +541,25 @@ impl ExtendedSessionOwner {
     /// frozen configured/Fleet/research/time terms and actual single owner.
     pub(crate) fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start.asset_root,selection)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
+    /// Distinct selected mandatory-topology matching-build Host. The opaque
+    /// V15 identity automatically activates its real lane before the bridge
+    /// can be returned or its first controls/network poll can occur.
+    pub(crate) fn fresh_compact_host_v15_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
+        let profiles=load_network_topology_profiles(start.asset_root,selection)?;
+        Self::fresh_compact_host_from_profiles(start,address,scope,profiles)
+    }
+    fn fresh_compact_host_from_profiles(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        profiles:ExtendedProfiles)->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
         let mut bridge=GlobalSessionBridge::fresh_compact_extended_host_scoped_with_configured(start,address,scope,
             profiles.configured_heat,|actual|
                 global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
-        if !bridge.compact_extended_network_selected(){return Err("actual compact extended Host identity missing".into());}
+        if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{
+            return Err("actual compact extended Host immutable topology identity missing".into());}
         let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
@@ -586,15 +609,16 @@ impl ExtendedSessionOwner {
     /// creates a mutable Guest industry, wallet, ledger or second bridge.
     pub(crate) fn join_compact_guest_with_industry_topology(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection,view_v14:bool)
         ->Result<(GlobalSessionBridge,Option<FleetProfiles>,Option<GuestIndustryRead>,GuestIndustryTopologyRead),String>{
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        // Independently derive mandatory salt from the same real frozen
+        // selection BEFORE ticket/profile validation and any connection.
+        let profiles=load_network_topology_profiles(start.asset_root,selection)?;let ctx=context(start);
         let settings=profiles.industry.as_ref().ok_or("V15 requires actual selected industry catalogue")?;
         if !profiles.world_time{return Err("V15 requires canonical world time".into());}
         let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
             global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
         let world=bridge.extended_world_identity().ok_or("actual compact Extended Guest world missing")?;
-        if !bridge.compact_extended_network_selected(){return Err("actual compact Extended Guest identity missing".into());}
+        if !bridge.compact_extended_network_selected()||!bridge.industry_topology_selected(){return Err("actual immutable mandatory V15 Guest identity missing".into());}
         let terms=IndustryViewTerms::new(world,bridge.profile().identity(),settings)?;
-        bridge.enable_industry_topology_v15()?;
         let panel=if view_v14{
             bridge.enable_industry_view_v14()?;
             Some(GuestIndustryRead{terms:terms.clone(),frontier:None,visible:None})
@@ -608,7 +632,8 @@ impl ExtendedSessionOwner {
         let frost=bridge.surface().ok_or("missing actual fine frost")?;
         let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
         let compact_storage=bridge.compact_extended_selected();
-        if bridge.compact_extended_network_selected()!=(compact_storage&&mode==AuthorityMode::NormalHost)
+        if bridge.industry_topology_selected()!=profiles.network_industry_topology_v15
+            ||bridge.compact_extended_network_selected()!=(compact_storage&&mode==AuthorityMode::NormalHost)
             ||frost.is_compact()!=compact_storage||economy.compact_paid_area_bits().is_some()!=compact_storage
             ||frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
             ||(profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&mode!=AuthorityMode::NormalSolo
@@ -745,13 +770,29 @@ impl ExtendedSessionOwner {
     pub(crate) fn resume_selected_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
         selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
         ->Result<PreparedExtendedSession,String>{
-        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let profiles=load_profiles(start.asset_root,selection)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
+    /// Cold actual HostV15 only from its independent selected outer magic,
+    /// extension, salted immutable profile and full existing typed ledger.
+    /// No implicit migration or fallback to an ordinary compact Host save.
+    pub(crate) fn resume_selected_compact_host_v15_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_network_topology_profiles(start.asset_root,selection)?;
+        Self::resume_compact_host_from_profiles(start,path,address,scope,profiles,expected_world,minimum_source,witness)
+    }
+    fn resume_compact_host_from_profiles(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        profiles:ExtendedProfiles,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let ctx=context(start);
         let(world,loaded)=global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
             expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
         let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?;
         let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time,jetpack}=loaded;
         let mut bridge=GlobalSessionBridge::resume_compact_extended_host_scoped(start,address,scope,identity,world,core,time)?;
-        if !bridge.compact_extended_network_selected(){return Err("actual restored compact extended Host identity missing".into());}
+        if !bridge.compact_extended_network_selected()||bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{
+            return Err("actual restored compact extended Host immutable topology identity missing".into());}
         let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats,jetpack)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
     }
@@ -768,6 +809,7 @@ impl ExtendedSessionOwner {
         industry:Option<IndustryState>,research:Option<GlobalResearch>,stats:Option<GlobalProgressStats>,jetpack:Option<JetpackReserveRecord>)->Result<Self,String> {
         let station_activation_pending=profiles.station.is_some();
         let mode=role(bridge)?;
+        if bridge.industry_topology_selected()!=profiles.network_industry_topology_v15{return Err("restored immutable mandatory topology role mismatch".into());}
         if profiles.jetpack.is_some()&&mode!=AuthorityMode::NormalSolo||ledger.jetpack_owned()!=jetpack.is_some(){
             return Err("restored selected Solo Jetpack role/paid reserve mismatch".into());
         }
@@ -886,6 +928,7 @@ impl ExtendedSessionOwner {
             ||bridge.compact_extended_selected()!=self.compact_storage
             ||bridge.jetpack_solo_selected()!=self.profiles.jetpack.is_some()
             ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
+            ||bridge.industry_topology_selected()!=self.profiles.network_industry_topology_v15
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
             ||(self.profiles.storage_power||self.profiles.normal_scene.is_some()||self.profiles.jetpack.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||self.ledger.jetpack_owned()!=self.jetpack.is_some()||self.jetpack.is_some()&&self.profiles.jetpack.is_none()
@@ -1185,8 +1228,8 @@ impl ExtendedSessionOwner {
     pub(crate) fn enable_industry_topology_v15(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
         self.check_bridge(bridge)?;
         if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
-            ||self.industry.is_none()||!self.profiles.world_time{
-            return Err("V15 requires actual selected compact Extended Host industry".into());
+            ||self.industry.is_none()||!self.profiles.world_time||!self.profiles.network_industry_topology_v15{
+            return Err("V15 requires actual immutable selected compact Extended Host industry profile".into());
         }
         bridge.enable_industry_topology_v15()
     }

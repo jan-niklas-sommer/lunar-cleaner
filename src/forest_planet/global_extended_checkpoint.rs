@@ -38,7 +38,7 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     validated_compact_extended_identity,capture_compact_extended_checkpoint,
     load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
     write_compact_extended_checkpoint,write_compact_extended_checkpoint_new,
-    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
+    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,COMPACT_EXTENDED_HOST_V15_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
     capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
     load_compact_extended_host_checkpoint_successor,
     write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
@@ -897,12 +897,15 @@ pub struct ExtendedProfiles {
     pub(crate) normal_scene:Option<FrozenNormalSceneTerms>, // immutable separate selected Solo profile
     pub(crate) station:Option<FrozenStationSelection>, // explicit schema-5 normal scene + actual Solo Fleet
     pub(crate) jetpack:Option<FrozenJetpackProfile>, // explicit schema-7 selected Solo only
+    // Explicit actual matching-build compact Host/Guest topology profile.
+    // Never inferred from a packet, slot filename or legacy checkpoint.
+    pub(crate) network_industry_topology_v15:bool,
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
     industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
     progress_stats:bool,world_time:bool,configured_heat:bool,storage_power:bool,normal_scene:Option<Vec<u8>>,
-    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,
+    station:Option<Vec<u8>>,jetpack:Option<Vec<u8>>,network_industry_topology_v15:bool,
 }
 impl FrozenBindings {
     fn new(profiles:&ExtendedProfiles)->Result<Self,String> {
@@ -912,6 +915,10 @@ impl FrozenBindings {
         }
         if profiles.industry.is_some()!=profiles.industry_environment.is_some(){
             return Err("industry needs actual frozen gas/scanner/daylight profile".into());
+        }
+        if profiles.network_industry_topology_v15&&(!profiles.world_time||profiles.industry.is_none()
+            ||profiles.normal_scene.is_some()||profiles.station.is_some()||profiles.storage_power||profiles.jetpack.is_some()){
+            return Err("mandatory V15 requires actual non-HD timed network industry terms".into());
         }
         if profiles.storage_power&&(!profiles.world_time||profiles.industry.is_none()||profiles.fleet.is_none()){
             return Err("storage power needs actual timed industry and fleet".into());
@@ -944,7 +951,7 @@ impl FrozenBindings {
             progress_stats:profiles.progress_stats,world_time:profiles.world_time,configured_heat:profiles.configured_heat,storage_power:profiles.storage_power,
             normal_scene:profiles.normal_scene.as_ref().map(FrozenNormalSceneTerms::frozen_bytes).transpose()?,
             station:profiles.station.as_ref().map(|s|s.frozen_bytes().to_vec()),
-            jetpack:profiles.jetpack.map(FrozenJetpackProfile::frozen_bytes),
+            jetpack:profiles.jetpack.map(FrozenJetpackProfile::frozen_bytes),network_industry_topology_v15:profiles.network_industry_topology_v15,
         })
     }
 }
@@ -965,6 +972,15 @@ pub fn extended_network_profile(
 pub(crate) fn validated_extended_identity(
     context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
 )->Result<ExtendedProfileIdentity,String> {
+    if profiles.network_industry_topology_v15{return Err("mandatory V15 topology requires explicit compact network identity".into());}
+    validated_extended_identity_terms(context,economy,profiles)
+}
+/// Shared base terms for the actual typed compact-network constructor only.
+/// Mandatory V15 is salted AFTER the compact network identity, never an
+/// unsalted public legacy/Solo alternative. All old digest bytes unchanged.
+fn validated_extended_identity_terms(
+    context:&CheckpointContext<'_>,economy:&ForestEconomy,profiles:&ExtendedProfiles,
+)->Result<ExtendedProfileIdentity,String>{
     let binding=FrozenBindings::new(profiles)?;
     // Same exact frozen typed fleet selected into the profile digest; no
     // fallback tier table or mutable wallet/catalog/guest pose input. V6
@@ -989,7 +1005,15 @@ pub(crate) fn validated_extended_identity(
             if binding.storage_power&&binding.station.is_some(){
                 // The exact combined profile deliberately has its own terms
                 // domain before sealing the immutable normal/station bytes.
-                postcard::to_stdvec(&(b"forest-normal-station-industry-storage-v1",pricing,environment))
+                // Serde supports arrays only up to 32 bytes. Postcard's
+                // fixed tuple/byte-array representation is exactly these
+                // raw u8 bytes followed by the two serialized terms, with
+                // no slice-length prefix. Preserve the intended domain and
+                // leave the two already valid legacy branches untouched.
+                postcard::to_stdvec(&(pricing,environment)).map(|terms|{
+                    let mut bytes=b"forest-normal-station-industry-storage-v1".to_vec();
+                    bytes.extend(terms);bytes
+                })
             }else if binding.storage_power{postcard::to_stdvec(&(b"forest-industry-storage-power-v1",pricing,environment))}
             else{postcard::to_stdvec(&(b"forest-industry-environment-v1",pricing,environment))}
                 .map_err(|e|e.to_string())
@@ -1172,6 +1196,10 @@ fn capture_extended_sections(
         parts.research.is_some(),parts.garage.is_some(),parts.stats.is_some(),parts.time.is_some())
     {return Err("extended checkpoint capability/normal-mode mismatch".into());}
     identity.validate_base(context.profile,economy,context.story_settings)?;
+    if identity.industry_topology_v15()!=profiles.network_industry_topology_v15
+        ||profiles.network_industry_topology_v15&&replica_world.is_none(){
+        return Err("foreign mandatory V15 actual Host capture profile".into());
+    }
     let actual_profile=identity.fingerprint();
     let world=parts.ledger.world;
     let frontier=story.last_source_sequence();
@@ -1673,6 +1701,7 @@ fn validate_extended_sections_binding(
         ||profiles.storage_power!=cp.storage_power.is_some()||profiles.station.is_some()!=cp.station.is_some()
         ||profiles.jetpack.is_some()!=cp.jetpack.is_some()
         ||(profiles.storage_power||profiles.normal_scene.is_some()||profiles.jetpack.is_some())&&!matches!(expectation.authority,AuthorityExpectation::Solo)
+        ||profiles.network_industry_topology_v15&&!matches!(expectation.authority,AuthorityExpectation::Host(_))
         || cp.ledger.world!=expected_world||frontier<expectation.minimum_source_sequence
         || network_world.is_some_and(|w|w!=expected_world)
     {
