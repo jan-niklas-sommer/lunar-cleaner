@@ -1956,19 +1956,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-COMBINED-NATIVE-WITNESS",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_hd_combined_activation.rs",
-        "examples/support/forest_session_hd_network_activation.rs",
-        "examples/support/forest_session_hd_combined_station.rs",
-        "docs/abnahme/E249-hd-combined-native-activation.md"
-      ],
-      "note": "Exact necessary actual native same-world V17 activation and ongoing real station/industry/Fleet/source/role witness including live paid station read, no second renderer or fake dynamic grant",
-      "updated": "2026-12-29T20:02:32+00:00"
-    },
-    {
       "task": "E249-V17-GUEST-FLEET-LIFECYCLE",
       "slot": 1,
       "state": "working",
@@ -1989,22 +1976,6 @@
       "updated": "2026-12-29T20:05:52+00:00"
     },
     {
-      "task": "E249-V17-CENTRAL",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_product.rs",
-        "examples/support/forest_session_hd_combined_start.rs",
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_interface.rs",
-        "docs/abnahme/E249-V17-native-entry.md"
-      ],
-      "note": "Actual V17 central role activation and one owner, one existing Jetpack device meter, source only; no default or migration",
-      "updated": "2026-12-29T20:10:07+00:00"
-    },
-    {
       "task": "E249-V17-DYNAMIC-ROBOTS",
       "slot": 5,
       "state": "working",
@@ -2017,21 +1988,6 @@
       "updated": "2026-12-29T20:11:18+00:00"
     },
     {
-      "task": "E249-V17-DYNAMIC-TRANSPORT",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/transport.rs",
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E249-hd-combined-dynamic-transport.md"
-      ],
-      "note": "Mandatory V18 bound dynamic transport on same V17 one-owner path, bounded capacity and real native proof; guards remain closed until genuine scene read",
-      "updated": "2026-12-29T20:11:45+00:00"
-    },
-    {
       "task": "E268-V17-NATIVE-INDUSTRY",
       "slot": 6,
       "state": "working",
@@ -2042,6 +1998,51 @@
       ],
       "note": "Mandatory existing V17 current Host industry native pending and real parked vehicle storage service, one owner one receipt, no fake robot/Engineering access",
       "updated": "2026-12-29T20:13:26+00:00"
+    },
+    {
+      "task": "E268-V17-PAID-STATION",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_station.rs",
+        "examples/support/forest_session_hd_combined_station.rs",
+        "examples/support/forest_session_station_runtime.rs",
+        "docs/abnahme/E268-V17-paid-station.md"
+      ],
+      "note": "Existing real paid Workshop/Hangar native V17 no-peer Host using same original physical prepared transaction; no fake topology",
+      "updated": "2026-12-29T20:15:33+00:00"
+    },
+    {
+      "task": "E271-ACTUAL-PRODUCT-ROLE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/product_startup.rs",
+        "examples/support/forest_session_product_roles.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_product.rs",
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E265-E271-product-startup.md"
+      ],
+      "note": "Dormant actual typed product role controller reuses one existing world, no approval/default or legacy removal until E250 proof",
+      "updated": "2026-12-29T20:15:34+00:00"
+    },
+    {
+      "task": "E249-V17-DYNAMIC-TRANSPORT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "docs/abnahme/E249-hd-combined-dynamic-transport.md"
+      ],
+      "note": "Mandatory V18 bound dynamic transport + existing actual no-peer paid station support read/refresh; no fake guards or additional systems",
+      "updated": "2026-12-29T20:15:35+00:00"
     }
   ],
   "acks": [
@@ -2106,5 +2107,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:13:26+00:00"
+  "reported_at": "2026-12-29T20:15:36+00:00"
 }
