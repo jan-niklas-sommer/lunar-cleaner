@@ -22,3 +22,18 @@ Neues Modul `examples/support/forest_session_homebase.rs`:
 - Erst danach Werkstatt/Hangar mit tatsächlichen Original-COL-Körpern, exakten Stützenfüßen, realen bewegten Türen/Hebebühne, tatsächlichen Fahr-/Roboterberths/Korridoren und gemeinsamer kanonischer Kauf-/Save-Order (vorhandene eingefrorene Stationpreise, keine zweite Inventarquelle). Native Coop- und Performanceprüfung gemeinsam.
 
 Keine Builds, Tests, GPU-Läufe oder künstliche Beweise in diesem Quellblock gestartet. Normale Profil-/Central-Entry-Aktivierung und reale Abnahme bleiben offen.
+
+## Normal-Homebase: planetenweite Lokalitätskorrektur
+
+Nur im explizit ausgewählten Normalpfad prüft `WorldSupport` zusätzlich die
+physische lokale Original-Base-Hülle (bisheriger XZ-Rahmen, konservativ
+-3..16 m vertikal inkl. bestehendem Körpermaß). Die tatsächliche alte
+Ramp-/Tür-/Sockel-Kollision bleibt unverändert; die Normalkorrektur verhindert
+lediglich XZ-Projektionen einer weit entfernten/antipodalen Körperposition.
+E264-Wetter zeigt nur in diesem tatsächlichen Basisvolumen noch `Uncertain`,
+bis eine echte Dachprüfung angebunden ist. Unabhängige Außenwelt/andere
+Dörfer durchlaufen weiterhin den bestehenden Außen-/Dachkandidatenpfad;
+kein erfundener Basisschutz. Der historische Complete-Modus behält seine
+vorherige konservative Behandlung exakt. Quellregression gegen den
+antipodalen Handrail-Falschblock, tatsächlichen lokalen Railblock und
+Außen-/Oben-/Antipoden-Wetter; keine Tests auf Jans Rechner durchgeführt.
