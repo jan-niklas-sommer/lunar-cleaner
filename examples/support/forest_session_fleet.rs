@@ -856,9 +856,19 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
 pub(super) fn prepare_industry_storage_demand(world:&World,play:&NativeSessionPlay,owner:&ExtendedSessionOwner,
     fleet:&Fleet,frame:ConfirmedWorldFrame)->Result<Option<crate::fleet::FleetStorageDemand>,String>{
     let bridge=&play.bridge;let identity=owner.world_identity();
-    if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(identity)
+    let combined=bridge.role()==SessionRole::Host&&bridge.hd_combined_network_terms().is_some();
+    if !(bridge.role()==SessionRole::Solo||combined)||bridge.extended_world_identity()!=Some(identity)
         ||bridge.extended_active_frame()!=Some(frame)||bridge.fault().is_some()||owner.fault().is_some(){
         return Err("foreign current industry Fleet storage authority".into());
+    }
+    if combined{
+        // The existing selected storage grant is local-only until the full
+        // dynamic peer and paid state has its actual reciprocal proof.
+        if bridge.hd_network_quarantined()||bridge.host_industry_topology_locked()||owner.station_activation_pending()
+            ||!owner.combined_station_industry_enabled()||!owner.storage_power_enabled()||fleet.hd_wood_world()!=Some(identity)
+            ||play.normal_tree_tag.is_none(){return Ok(None);}
+        let Ok(peer)=play.controls.host_peer_body_read(bridge)else{return Ok(None);};
+        if !peer.matches(bridge,&play.controls)||peer.body().is_some(){return Ok(None);}
     }
     let view=world.get_resource::<WorldView>().ok_or("actual storage vehicle terrain missing")?;
     let frost=bridge.surface().ok_or("actual storage vehicle frost missing")?;

@@ -96,3 +96,12 @@ current post-peer witness. The existing inverse native peer/spawn path
 must include the actual prior Fleet swept hull; Guest's continuing dynamic
 source proof and rank-aware wire remain separate mandatory gates. No
 compiler, runtime, native or two-PC proof was run.
+
+The existing source-backed parked vehicle storage demand also admits the
+actual released combined V17 Host only when its selected original station,
+industry/storage and Fleet identity match the current owner frame, and the
+actual authenticated post-peer read positively confirms no peer. A pending
+or connected Host receives no storage-mediated vehicle demand. The same
+existing paid-obstacle/original wood, dry stationary parked vehicle, exact
+current paid support stage and capacity/rate checks still apply. No new
+energy source, conversion, debit or free battery is introduced.
