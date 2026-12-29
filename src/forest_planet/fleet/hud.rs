@@ -483,7 +483,8 @@ pub(super) fn paint(
     mut cards: Query<(&Dock, &mut Node, &mut Visibility, &mut UiTransform), Without<Tint>>,
     mut tints: Query<(&Tint, &mut Node, &mut BackgroundColor), Without<Dock>>,
     mut lines: Query<(&Label, &mut Text)>,
-    progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>),
+    progression:(Option<Res<NativeSessionPlay>>,Option<Res<crate::global_extended_owner::ExtendedSessionOwner>>,
+        Option<Res<crate::native_fleet::NativeFleetFrame>>,Option<Res<crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank>>),
 ) {
     let Some(play) = play.view() else {
         for (_, _, mut vis, _) in &mut cards { *vis = Visibility::Hidden; }
@@ -563,8 +564,20 @@ pub(super) fn paint(
     // Evaluate the physical selected-pad preview only while the real menu
     // is open. Ownership and wallet are borrowed from the actual live state.
     let paid=crate::native_fleet::PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref());
-    let availability=(!play.legacy&&f.unified&&f.menu).then(||f.availability(
-        &world,&pilot,play.economy,play.frost,paid.query(),!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded));
+    let availability=(!play.legacy&&f.unified&&f.menu).then(||{
+        if f.hd_wood_world().is_some(){
+            // Actual selected HD offers are the last positively confirmed
+            // quote from this same owner's before-stream control frame. The
+            // current stream tick has advanced since that query; never fake
+            // readiness by querying an old HD prefix as if it were current.
+            if let Some(quote)=progression.2.as_deref().zip(progression.0.as_deref()).and_then(|(gate,actual)|
+                gate.confirmed_hd_quote(actual,&f,&pilot,&world,&stream,f.choice,progression.3.as_deref())) {return quote;}
+        }
+        // Bound HD with no valid quote resolves this old wrapper to Loading;
+        // the actual unbound historical case takes the unchanged old path.
+        f.availability(&world,&pilot,play.economy,play.frost,paid.query(),!play.fatal_visual,
+            f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded)
+    });
     let price_eta=availability.as_ref().and_then(|a|selected_price_eta(&f,a,progression.0.as_deref(),progression.1.as_deref()));
     let fraction = (f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.);
     for (k, mut node, mut bg) in &mut tints {

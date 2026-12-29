@@ -6,6 +6,8 @@ use bevy::prelude::Resource;
 use std::{collections::BTreeMap,fs::{self,File},io::Read,path::{Path,PathBuf},time::SystemTime};
 #[path="owner_tree_bank_pins.rs"]
 mod pins;
+#[path="hd_fleet_model_bank.rs"]
+pub(crate) mod hd_fleet_model_bank;
 
 pub(crate) const OWNER_TREE_SOURCE_COMMIT:&str="0f0f728d541ad001b0a14cc68d0cc58eb628e73f";
 const ORIGINAL_NATURE_COMMIT:&str="ee089a17a467870c480bbabc21356eef60918172";

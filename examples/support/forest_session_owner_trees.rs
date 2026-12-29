@@ -172,7 +172,12 @@ fn prepare_inner(world:&World,state:&mut NativeOwnerTreeCollision)->Option<NearR
     let bank=world.get_resource::<VerifiedOwnerTreeBank>()?;if bank.profile_tag()!=Some(state.bank_tag){return None;}
     let identity=state.bound_world?;let play=world.get_resource::<NativeSessionPlay>()?;
     if play.bridge.extended_world_identity()!=Some(identity)||play.bridge.role()!=SessionRole::Solo||!play.history_ready||!play.snow_ready||play.fatal_visual{return None;}
-    if world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()){return None;}
+    if let Some(fleet)=world.get_resource::<fleet::Fleet>().filter(|f|f.seated()){
+        // Only a genuinely attached explicit selected Solo HD Fleet may
+        // replace the on-foot observer. A foreign/old/guest seat cannot
+        // obtain this existing verified tree prefix.
+        if !native_fleet::hd_seat_observer_ready(world,play,fleet,identity){return None;}
+    }
     let bridge=world.get_resource::<GlobalDecorBridge>()?;let view=bridge.status().view?;
     let pilot=world.get_resource::<Pilot>()?;let direction=pilot.dir.try_normalize().filter(|v|v.is_finite())?;
     if pilot.frame!=view.frame||direction.distance_squared(view.observer)>1e-20{return None;}

@@ -3,7 +3,7 @@
 //! owns vehicles/garage, not another FrostSurface or foot simulation.
 use super::*;
 use crate::{
-    fleet::{Fleet,FleetAuthority,FleetPaidRead,FleetBodyRead,Garage,GarageSpend,GarageSpendKind,GroundDisc},
+    fleet::{Fleet,FleetAuthority,FleetPaidRead,FleetBodyRead,FleetAvailability,FleetWoodMode,FleetWoodRead,Garage,GarageSpend,GarageSpendKind,GroundDisc},
     global_extended_checkpoint::LocalExternalAdmission,
     fleet_profiles::FleetProfiles,
     global_extended_owner::ExtendedSessionOwner,
@@ -15,7 +15,11 @@ use crate::{
 use crate::{native_industry_scene::IndustryPresentation,native_robots::RobotPresentation};
 #[path="forest_session_remote_fleet.rs"]
 mod remote;
-use bevy::ecs::system::SystemState;
+use bevy::{asset::AssetEvent,ecs::system::SystemState,world_serialization::{WorldAsset,WorldInstance,WorldInstanceSpawner}};
+use crate::global_decor_bridge::DecorBridgeView;
+use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
+use crate::native_owner_trees::{NativeOwnerTreeCollision,OwnerTreeFootRead,OwnerTreeVehicleSweep,OwnerTreeVehicleBudget};
+use std::cell::{Cell,RefCell};
 
 impl ConsumedLocalGroundOffer for GroundDisc {
     fn into_ground_terms(self) -> (ExternalGroundCause,DVec3,f64,f64) {
@@ -23,23 +27,141 @@ impl ConsumedLocalGroundOffer for GroundDisc {
     }
 }
 
+/// Strong handles to the verified original scenes only. No duplicate Rig,
+/// WorldInstance, Fleet, physics or collider is spawned merely to preload.
+#[derive(Resource)]
+pub(super) struct NativeFleetOriginals{tag:u64,scenes:Vec<WorldAssetRoot>,ready:[bool;5]}
+impl NativeFleetOriginals{
+    fn tier_ready(&self,bank:&VerifiedHdFleetModelBank,tier:usize)->bool{
+        bank.profile_tag()==Some(self.tag)&&self.ready.get(tier).copied()==Some(true)
+    }
+    fn matches_seated_lod0(&self,tier:usize,handle:&WorldAssetRoot)->bool{
+        tier<5&&self.scenes.get(tier*3).is_some_and(|r|r.0.id()==handle.0.id())
+    }
+}
+/// Explicit upcoming normal-station Fleet selection only. Historical routes
+/// do not read extra files or preload additional assets. The actual verified
+/// bank is separately read by the new immutable owner profile constructor.
+pub(super) fn install_hd_originals(app:&mut App,root:&Path)->Result<(),String>{
+    if app.world().contains_resource::<NativeFleetOriginals>()||app.world().contains_resource::<VerifiedHdFleetModelBank>(){
+        return Err("competing HD Fleet original bank".into());
+    }
+    let bank=VerifiedHdFleetModelBank::verify(root)?;
+    let tag=bank.profile_tag().ok_or("unverified original HD Fleet bank")?;
+    let server=app.world().get_resource::<AssetServer>().ok_or("original HD Fleet asset server missing")?;
+    let mut scenes=Vec::with_capacity(15);
+    for tier in 0..5{for lod in 0..3u8{
+        let rel=VerifiedHdFleetModelBank::model_path(tier,lod).ok_or("missing exact original Fleet pin")?;
+        let transport_tier=FleetTier::from_profile_id(["g_klasse","cessna","unimog","hovercraft","ufo"][tier]).ok_or("missing actual Fleet tier")?;
+        if Fleet::wire_model_path(transport_tier,lod).as_deref()!=Some(rel){return Err("actual Fleet art path differs from measured pin".into());}
+        scenes.push(scene(server,rel.to_owned()));
+    }}
+    app.insert_resource(bank).insert_resource(NativeFleetOriginals{tag,scenes,ready:[false;5]})
+        .add_systems(PreUpdate,refresh_hd_originals);
+    Ok(())
+}
+fn refresh_hd_originals(mut bank:ResMut<VerifiedHdFleetModelBank>,mut originals:ResMut<NativeFleetOriginals>,
+    server:Res<AssetServer>,assets:Res<Assets<WorldAsset>>,mut worlds:MessageReader<AssetEvent<WorldAsset>>,
+    mut meshes:MessageReader<AssetEvent<Mesh>>) {
+    let mut invalid=false;
+    for event in worlds.read(){match *event{
+        AssetEvent::Modified{id}|AssetEvent::Removed{id}=>invalid|=originals.scenes.iter().any(|r|r.0.id()==id)
+            ||server.get_path(id).is_some_and(|p|VerifiedHdFleetModelBank::known_path(p.path())),_=>{},}}
+    for event in meshes.read(){match *event{
+        AssetEvent::Modified{id}|AssetEvent::Removed{id}=>invalid|=server.get_path(id).is_some_and(|p|VerifiedHdFleetModelBank::known_path(p.path())),_=>{},}}
+    if invalid||bank.profile_tag()!=Some(originals.tag){bank.invalidate();originals.ready=[false;5];return;}
+    for tier in 0..5{
+        let loaded=(0..3u8).all(|lod|{
+            let Some(rel)=VerifiedHdFleetModelBank::model_path(tier,lod)else{return false;};
+            let h=&originals.scenes[tier*3+usize::from(lod)].0;
+            let expected=GltfAssetLabel::Scene(0).from_asset(rel.to_owned());
+            server.is_loaded_with_dependencies(h.id())&&assets.get(h).is_some()
+                &&server.get_path(h.id()).is_some_and(|p|p.path()==expected.path()&&p.label()==expected.label()&&p.source()==expected.source())
+        });
+        if loaded&&!originals.ready[tier]{
+            if !(0..3u8).all(|lod|VerifiedHdFleetModelBank::model_path(tier,lod).is_some_and(|p|bank.unchanged_file(Path::new(p)))){
+                bank.invalidate();originals.ready=[false;5];return;
+            }
+        }else if !loaded&&originals.ready[tier]{bank.invalidate();originals.ready=[false;5];return;}
+        originals.ready[tier]=loaded;
+    }
+}
+
+/// The same actual selected-world/decor publication and bank used by the
+/// previous current stationary proof. A local confirmed movement frame has
+/// one bounded query budget, and one exact repeated-foot read can be reused
+/// by the canonical runtime replacement rather than re-running the BVH.
+struct NativeFleetWoodRead<'a>{
+    world:replica::WorldIdentity,view:DecorBridgeView,collision:&'a NativeOwnerTreeCollision,
+    models:&'a NativeFleetOriginals,bank:&'a VerifiedHdFleetModelBank,settings:MovementSettings,
+    budget:RefCell<OwnerTreeVehicleBudget>,foot:Cell<Option<(DVec3,f64,OwnerTreeFootRead)>>,
+}
+impl FleetWoodRead for NativeFleetWoodRead<'_>{
+    fn vehicle_ready(&self,tier:usize)->bool{self.models.tier_ready(self.bank,tier)}
+    fn sweep_hull(&self,hull:&OwnerTreeVehicleSweep)->OwnerTreeFootRead{
+        self.collision.sweep_vehicle(self.world,self.view,hull,&mut *self.budget.borrow_mut())
+    }
+    fn foot_at(&self,foot:DVec3,height_m:f64)->OwnerTreeFootRead{
+        if let Some((origin,height,result))=self.foot.get(){if origin==foot&&height.to_bits()==height_m.to_bits(){return result;}}
+        let result=if let Some(margin)=native_owner_trees::curve_margin(foot,foot,height_m,&self.settings){
+            self.collision.sweep_foot(self.world,self.view,foot,foot,height_m,0.30,margin)
+        }else{OwnerTreeFootRead::Invalid};
+        self.foot.set(Some((foot,height_m,result)));result
+    }
+}
+impl NativeFleetWoodRead<'_>{
+    fn mode(&self)->FleetWoodMode<'_>{FleetWoodMode::Verified{world:self.world,read:self}}
+}
+/// Borrow actual immutable resources only. Expected observer/frame are from
+/// the prior published physical actor, never the parked foot of a driver.
+fn hd_read<'a>(play:&NativeSessionPlay,owner:&ExtendedSessionOwner,fleet:&Fleet,tag:Option<u64>,
+    frame:LocalFrame,stream_tick:u64,observer:Option<DVec3>,exact_view:Option<DecorBridgeView>,view:&WorldView,
+    decor:Option<&GlobalDecorBridge>,tree:&'a VerifiedOwnerTreeBank,collision:&'a NativeOwnerTreeCollision,
+    bank:&'a VerifiedHdFleetModelBank,models:&'a NativeFleetOriginals)->Option<NativeFleetWoodRead<'a>>{
+    let identity=play.bridge.extended_world_identity()?;
+    let normal=play.normal_tree_tag?;let model_tag=tag?;
+    let decor=decor?;let read=decor.status().view?;
+    if play.bridge.role()!=SessionRole::Solo||owner.station_selection().is_none()||owner.world_identity()!=identity
+        ||owner.normal_tree_profile_tag()!=Some(normal)||tree.profile_tag()!=Some(normal)||fleet.hd_wood_world()!=Some(identity)
+        ||bank.profile_tag()!=Some(model_tag)||models.tag!=model_tag
+        ||play.fatal_visual||play.bridge.fault().is_some()||owner.fault().is_some()||!play.history_ready||!play.snow_ready
+        ||play.object_scene_frame!=Some(frame)||play.object_stamp.is_none()
+        ||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
+        ||decor.status().error.is_some()||read.frame!=frame||read.stream_tick!=stream_tick
+        ||exact_view.is_some_and(|expected|expected!=read)
+        ||observer.is_some_and(|d|d.distance_squared(read.observer)>1e-20)
+        ||view.center.is_none_or(|d|d.distance_squared(read.observer)>1e-20)||!collision.read_ready(identity,read){return None;}
+    Some(NativeFleetWoodRead{world:identity,view:read,collision,models,bank,settings:*play.bridge.runtime().settings(),
+        budget:RefCell::new(OwnerTreeVehicleBudget::default()),foot:Cell::new(None)})
+}
+
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct HdSeatStamp{world:replica::WorldIdentity,source:u64,view:DecorBridgeView,pose:(usize,DVec3,DVec3,f64),model_tag:u64,rig:Entity}
+#[derive(Clone,Copy)]
+struct HdGarageQuote{world:replica::WorldIdentity,source:u64,frame:u64,view:DecorBridgeView,pose:Option<(usize,DVec3,DVec3,f64)>,model_tag:u64,read:FleetAvailability}
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(super) struct NativeFleetWoodReady;
+
 /// One native input edge, one confirmed owner frame, one consumed work pass.
 /// No wall time or independent frame counter; no retained authority on close.
 #[derive(Resource,Default)]
 pub(super) struct NativeFleetFrame {
     active: Option<replica::WorldIdentity>,
+    hd_model_tag:Option<u64>,
+    seat_ready:Option<HdSeatStamp>,
+    quote:Option<HdGarageQuote>,
     rig_generation:u64,
     rig_tier:Option<FleetTier>,
     wire_frame:Option<HostWireRead>,
     armed_frame: Option<(LocalFrame,Option<Entity>)>,
     control: Option<(ConfirmedWorldFrame,LocalFrame,Option<Entity>)>,
-    work: Option<(ConfirmedWorldFrame,LocalFrame,LocalFrame)>,
+    work: Option<(ConfirmedWorldFrame,LocalFrame,LocalFrame,Option<DecorBridgeView>)>,
 }
 #[derive(Clone,Copy)]
 struct HostWireRead { frame:u64, driven:bool, rig:Option<FleetRigPose> }
 impl NativeFleetFrame {
     fn reset_frame(&mut self) {
-        self.armed_frame=None; self.control=None; self.work=None;
+        self.armed_frame=None; self.control=None; self.work=None;self.quote=None;
     }
     fn attached(&self,play:&NativeSessionPlay)->bool{
         self.active.is_some()&&self.active==play.bridge.extended_world_identity()
@@ -54,7 +176,21 @@ impl NativeFleetFrame {
     fn can_work(&self,play:&NativeSessionPlay)->bool{
         self.is_active(play)&&(play.bridge.role()==SessionRole::Solo||play.bridge.host_fleet_peer_ready())
     }
-    fn reset_wire(&mut self){self.rig_generation=0;self.rig_tier=None;self.wire_frame=None;}
+    fn reset_wire(&mut self){self.rig_generation=0;self.rig_tier=None;self.wire_frame=None;self.seat_ready=None;self.quote=None;}
+    /// A garage quote is the positively witnessed actual preceding scene of
+    /// this exact confirmed owner frame, not an always-stale post-stream
+    /// query. Actual admission revalidates the live candidate before debit.
+    pub(crate) fn confirmed_hd_quote(&self,play:&NativeSessionPlay,fleet:&Fleet,pilot:&Pilot,view:&WorldView,
+        stream:&GlobalStreamRender,selected:usize,bank:Option<&VerifiedHdFleetModelBank>)->Option<FleetAvailability>{
+        let q=self.quote?;
+        (self.is_active(play)&&fleet.garage_open()&&fleet.hd_wood_world()==Some(q.world)
+            &&self.hd_model_tag==Some(q.model_tag)&&bank?.profile_tag()==Some(q.model_tag)
+            &&play.bridge.source_sequence()==Some(q.source)&&play.bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==q.frame)
+            &&q.pose==fleet.wood_pose_key()&&q.read.selected==selected&&play.bridge.economy()?.balance().to_bits()==q.read.balance.to_bits()
+            &&pilot.frame==q.view.frame&&pilot.dir.distance_squared(q.view.observer)<=1e-20
+            &&view.center.is_some_and(|d|d.distance_squared(q.view.observer)<=1e-20)
+            &&stream.observers_ready()&&stream.stats().last_error.is_none()&&play.history_ready&&play.snow_ready).then_some(q.read)
+    }
 
     /// Call in native_session_input before committing any local RuntimeInput.
     /// The `modal_clear` and `ready` bits must come from the actual fieldbook,
@@ -69,7 +205,10 @@ impl NativeFleetFrame {
             return self.owns_seat(play,fleet);
         }
         let requested=fleet.requests_unified_input(keys,accepted_pad.map(|(_,pad)|pad));
-        if requested && modal_clear && ready && self.can_work(play) {
+        let hd_seat_ready=fleet.hd_wood_world().is_none()||!fleet.seated()||self.seat_ready.is_some_and(|stamp|
+            fleet.hd_wood_world()==Some(stamp.world)&&fleet.wood_pose_key()==Some(stamp.pose)
+                &&play.bridge.source_sequence()==Some(stamp.source)&&stamp.view.frame==pilot.frame&&pilot.dir.distance_squared(stamp.view.observer)<=1e-20);
+        if requested && modal_clear && ready && hd_seat_ready && self.can_work(play) {
             self.armed_frame=Some((pilot.frame,accepted_pad.map(|(entity,_)|entity)));
         } else if fleet.seated() || fleet.garage_open() {
             fleet.suspend_unified_controls();
@@ -89,6 +228,88 @@ impl NativeFleetFrame {
     }
 }
 
+/// The actual HD reader may follow a physically occupied solo vehicle only
+/// after the selected station/Fleet and original bank were truly attached.
+/// The old parked foot is not the observer and cannot unlock this prefix.
+pub(super) fn hd_seat_observer_ready(world:&World,play:&NativeSessionPlay,fleet:&Fleet,identity:replica::WorldIdentity)->bool{
+    let Some((gate,owner))=world.get_resource::<NativeFleetFrame>().zip(world.get_resource::<ExtendedSessionOwner>())else{return false;};
+    let Some((bank,models))=world.get_resource::<VerifiedHdFleetModelBank>().zip(world.get_resource::<NativeFleetOriginals>())else{return false;};
+    let Some((tier,dir,_,_))=fleet.wood_pose_key()else{return false;};
+    play.bridge.role()==SessionRole::Solo&&gate.owns_seat(play,fleet)&&gate.is_active(play)
+        &&fleet.hd_wood_world()==Some(identity)&&owner.world_identity()==identity&&owner.station_selection().is_some()
+        &&owner.normal_tree_profile_tag()==play.normal_tree_tag&&play.normal_tree_tag.is_some()
+        &&!owner.fault().is_some()&&gate.hd_model_tag==bank.profile_tag()&&models.tier_ready(bank,tier)
+        &&world.get_resource::<Pilot>().is_some_and(|p|p.dir.distance_squared(dir)<=1e-20)
+}
+fn same_rig_transform(a:&Transform,b:&Transform)->bool{
+    a.translation.is_finite()&&a.rotation.is_finite()&&a.scale.is_finite()&&b.translation.is_finite()&&b.rotation.is_finite()&&b.scale.is_finite()
+        &&a.translation.distance_squared(b.translation)<=1e-6&&a.rotation.dot(b.rotation).abs()>=1.-1e-6
+        &&(a.scale-b.scale).abs().max_element()<=1e-5
+}
+fn visible_rig_meshes(world:&World,root:Entity)->bool{
+    let Some(meshes)=world.get_resource::<Assets<Mesh>>()else{return false;};
+    let mut stack=vec![root];let mut count=0usize;let mut visible=0usize;
+    while let Some(e)=stack.pop(){
+        count+=1;if count>4096||world.get_entity(e).is_err(){return false;}
+        if let Some(mesh)=world.get::<Mesh3d>(e){
+            if meshes.get(&mesh.0).is_none()||world.get::<GlobalTransform>(e).is_none(){return false;}
+            if world.get::<InheritedVisibility>(e).is_some_and(|v|v.get()){visible+=1;}
+        }
+        if let Some(children)=world.get::<Children>(e){stack.extend(children.iter());}
+    }
+    visible>0
+}
+fn prepare_hd_seat(world:&mut World,rigs:&mut SystemState<Query<(Entity,&WorldAssetRoot,&WorldInstance,&InheritedVisibility,&GlobalTransform,&Transform),With<fleet::Rig>>>) {
+    if !world.contains_resource::<NativeFleetFrame>(){return;}
+    let stamp=(||->Option<HdSeatStamp>{
+        let play=world.get_resource::<NativeSessionPlay>()?;let fleet=world.get_resource::<Fleet>()?;
+        let gate=world.get_resource::<NativeFleetFrame>()?;let identity=play.bridge.extended_world_identity()?;
+        if !hd_seat_observer_ready(world,play,fleet,identity){return None;}
+        let owner=world.get_resource::<ExtendedSessionOwner>()?;let pilot=world.get_resource::<Pilot>()?;
+        let view=world.get_resource::<WorldView>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
+        if !stream.observers_ready()||stream.frame()!=pilot.frame||stream.stats().last_error.is_some(){return None;}
+        let bank=world.get_resource::<VerifiedHdFleetModelBank>()?;let models=world.get_resource::<NativeFleetOriginals>()?;
+        let reader=hd_read(play,owner,fleet,gate.hd_model_tag,pilot.frame,stream.stats().ticks,Some(pilot.dir),None,view,
+            world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>()?,
+            world.get_resource::<NativeOwnerTreeCollision>()?,bank,models)?;
+        let pose=fleet.wood_pose_key()?;
+        // This is the actual single visible original LOD0 instance of this
+        // selected local seat, not just a successful asset request or a stale
+        // old rig. Verify against the same existing art pose at current time.
+        let instances=rigs.get(world).ok()?;
+        let (root,asset,instance,visibility,global,local)=instances.single().ok()?;
+        if !visibility.get()||world.get::<ChildOf>(root).is_some()||world.get::<Visibility>(root)==Some(&Visibility::Hidden)
+            ||world.get::<SolidSceneRoot>(root).is_none()||!models.matches_seated_lod0(pose.0,asset)
+            ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**instance)||!visible_rig_meshes(world,root){return None;}
+        let frost=play.bridge.surface()?;
+        let expected=fleet.native_model_pose(view,pilot.frame,frost,world.get_resource::<Time>()?.elapsed_secs())?;
+        if !same_rig_transform(local,&expected)||!same_rig_transform(&global.compute_transform(),&expected){return None;}
+        if fleet.selected_wood_pose_status(view,frost,reader.mode())!=OwnerTreeFootRead::Clear{return None;}
+        Some(HdSeatStamp{world:identity,source:play.bridge.source_sequence()?,view:reader.view,pose,model_tag:bank.profile_tag()?,rig:root})
+    })();
+    world.resource_mut::<NativeFleetFrame>().seat_ready=stamp;
+}
+impl NativeFleetFrame {
+    /// Central selected normal seat input/camera uses this exact completed
+    /// current physical vehicle stamp, never the parked foot's readiness.
+    pub(super) fn current_seat_rig(&self)->Option<Entity>{self.seat_ready.map(|stamp|stamp.rig)}
+    pub(super) fn stationary_seat_current(&self,play:&NativeSessionPlay,fleet:&Fleet,pilot:&Pilot,stream:&GlobalStreamRender,
+        decor:Option<&GlobalDecorBridge>,tree:Option<&VerifiedOwnerTreeBank>,collision:Option<&NativeOwnerTreeCollision>,
+        bank:Option<&VerifiedHdFleetModelBank>,models:Option<&NativeFleetOriginals>)->bool {
+        let Some(stamp)=self.seat_ready else{return false;};
+        let (Some(decor),Some(tree),Some(collision),Some(bank),Some(models))=(decor,tree,collision,bank,models)else{return false;};
+        self.owns_seat(play,fleet)&&self.is_active(play)&&fleet.hd_wood_world()==Some(stamp.world)
+            &&play.normal_tree_tag.is_some()&&tree.profile_tag()==play.normal_tree_tag&&bank.profile_tag()==Some(stamp.model_tag)
+            &&self.hd_model_tag==Some(stamp.model_tag)&&models.tier_ready(bank,stamp.pose.0)
+            &&play.bridge.source_sequence()==Some(stamp.source)&&fleet.wood_pose_key()==Some(stamp.pose)
+            &&decor.status().view==Some(stamp.view)&&decor.status().error.is_none()&&collision.read_ready(stamp.world,stamp.view)
+            &&stream.observers_ready()&&stream.stats().last_error.is_none()&&stream.stats().ticks==stamp.view.stream_tick
+            &&pilot.frame==stamp.view.frame&&stream.frame()==pilot.frame&&pilot.dir.distance_squared(stamp.view.observer)<=1e-20
+            &&play.history_ready&&play.snow_ready&&play.object_scene_frame==Some(pilot.frame)&&play.object_stamp.is_some()
+            &&play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==play.object_stamp
+    }
+}
+
 /// Register the existing native fleet presentation once with its immutable
 /// real catalog, before Startup. The empty inactive Fleet only gives the HUD
 /// its original tier labels; without an attached extended Solo role it has no
@@ -105,7 +326,9 @@ pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)-
     app.add_systems(Update,(control_confirmed,dispatch_confirmed).chain()
         .run_if(resource_exists::<NativeSessionPlay>)
         .run_if(resource_exists::<ExtendedSessionOwner>)
-        .after(native_session_dispatch).before(GlobalStreamingRenderSet));
+        .after(native_session_dispatch).before(GlobalStreamingRenderSet))
+        .add_systems(PostUpdate,prepare_hd_seat.in_set(NativeFleetWoodReady)
+            .after(native_owner_trees::NativeOwnerTreeReadReady).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     Ok(())
 }
 
@@ -132,7 +355,7 @@ pub(super) fn attach_guest_profile(world:&mut World,profile:FleetProfiles,identi
     let mut read=world.get_resource_mut::<crate::fleet::RemoteFleetArtRead>().ok_or("Guest-Fahrzeugdarstellung nicht installiert")?;
     read.bind(identity,profile)
 }
-pub(super) fn attach_prepared(world:&mut World,fleet:Fleet,identity:replica::WorldIdentity)->Result<(),String> {
+pub(super) fn attach_prepared(world:&mut World,mut fleet:Fleet,identity:replica::WorldIdentity)->Result<(),String> {
     let gate=world.get_resource::<NativeFleetFrame>().ok_or("Flottendarstellung nicht installiert")?;
     if gate.active.is_some() || !world.contains_resource::<Fleet>() {
         return Err("Flottenbesitzer bereits aktiv".into());
@@ -149,10 +372,30 @@ pub(super) fn attach_prepared(world:&mut World,fleet:Fleet,identity:replica::Wor
         || owner.world_identity()!=identity || !profile_matches || fleet.seated() || fleet.garage_open() {
         return Err("Fahrzeuge gehoeren nicht zur aktiven Solo-/authentischen Host-Welt".into());
     }
+    let hd_model_tag=if let Some(normal)=play.normal_tree_tag{
+        let tree=world.get_resource::<VerifiedOwnerTreeBank>().ok_or("actual selected HD tree proof missing")?;
+        let bank=world.get_resource::<VerifiedHdFleetModelBank>().ok_or("actual selected HD Fleet original proof missing")?;
+        let models=world.get_resource::<NativeFleetOriginals>().ok_or("actual selected HD Fleet originals not staged")?;
+        let tag=bank.profile_tag().ok_or("invalid HD Fleet original pin bank")?;
+        if play.bridge.role()!=SessionRole::Solo||owner.station_selection().is_none()||owner.normal_tree_profile_tag()!=Some(normal)
+            ||tree.profile_tag()!=Some(normal)||!tree.matches_root(&play.root)||!bank.matches_root(&play.root)||models.tag!=tag{
+            return Err("HD Fleet original/station/world selection differs".into());
+        }
+        // Check the same actual file stamps at each new selected attachment,
+        // never merely a previous session's successfully loaded handle.
+        for tier in 0..5{for lod in 0..3u8{
+            let rel=VerifiedHdFleetModelBank::model_path(tier,lod).ok_or("missing original Fleet pin")?;
+            if !bank.unchanged_file(Path::new(rel)){return Err("actual original HD Fleet file changed; new verified package required".into());}
+        }}
+        fleet.bind_hd_wood_world(identity)?;Some(tag)
+    }else{
+        if owner.station_selection().is_some()||fleet.hd_wood_world().is_some(){return Err("foreign normal station Fleet binding".into());}
+        None
+    };
     world.insert_resource(fleet);
     Fleet::reset_unified_ground(world);
     let mut gate=world.resource_mut::<NativeFleetFrame>();
-    gate.reset_frame();gate.reset_wire();gate.active=Some(identity);
+    gate.reset_frame();gate.reset_wire();gate.active=Some(identity);gate.hd_model_tag=hd_model_tag;
     Ok(())
 }
 
@@ -164,7 +407,7 @@ pub(super) fn detach(world:&mut World) -> Result<(),String> {
     if let Some(mut read)=world.get_resource_mut::<crate::fleet::RemoteFleetArtRead>(){read.clear();}
     if !world.contains_resource::<NativeFleetFrame>() {return Ok(());}
     let mut gate=world.resource_mut::<NativeFleetFrame>();
-    gate.reset_frame();gate.reset_wire();gate.active=None;
+    gate.reset_frame();gate.reset_wire();gate.active=None;gate.hd_model_tag=None;
     drop(gate);
     let f=world.resource::<Fleet>();
     let (home,heading)=f.home_pose();
@@ -200,6 +443,11 @@ impl NativeFleetBodyRead{
     pub(super) fn blocks_body(&self,point:DVec3,radius:f64,vertical_half:f64)->bool{
         self.body.is_some_and(|b|b.blocks_body(point,radius,vertical_half))
     }
+    /// Same actual bound parked body for the later selected native foot sweep.
+    /// A valid explicit no-chassis read differs from a missing/foreign read.
+    pub(super) fn blocks_hd_foot_sweep(&self,from:DVec3,to:DVec3,height_m:f64,radius:f64,curve_margin:f64)->bool{
+        self.body.is_some_and(|b|b.blocks_hd_foot_sweep(from,to,height_m,radius,curve_margin))
+    }
 }
 /// Read actual current Solo Fleet ownership, selected berth feasibility and
 /// wallet for fieldbook/HUD. No dormant catalogue, guest wallet or simulated
@@ -217,7 +465,13 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     let ready=gate.can_work(play)&&play.snow_ready&&play.history_ready&&stream.observers_ready()&&view.center.is_some()
         && play.object_scene_frame==Some(pilot.frame)&&stamp.is_some()&&stamp==play.object_stamp;
     let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
-    Some(fleet.availability(view,pilot,play.bridge.economy()?,play.bridge.surface()?,paid.query(),true,ready,play.bridge.runtime().movement().grounded()))
+    let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
+    let wood=if selected{(||hd_read(play,owner,fleet,gate.hd_model_tag,pilot.frame,stream.stats().ticks,Some(pilot.dir),None,view,
+        world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>()?,world.get_resource::<NativeOwnerTreeCollision>()?,
+        world.get_resource::<VerifiedHdFleetModelBank>()?,world.get_resource::<NativeFleetOriginals>()?))()}else{None};
+    let mode=wood.as_ref().map_or(if selected{FleetWoodMode::Unavailable}else{FleetWoodMode::Legacy},NativeFleetWoodRead::mode);
+    let grounded=play.bridge.runtime().movement().grounded()&&!play.bridge.runtime().movement().swimming();
+    Some(fleet.availability_with_wood(view,pilot,play.bridge.economy()?,play.bridge.surface()?,paid.query(),mode,true,ready,grounded))
 }
 
 /// Exact operation-local routing for all actual session/vehicle/robot
@@ -252,6 +506,8 @@ struct Authority<'a> {
     frame:ConfirmedWorldFrame,
     view:&'a WorldView,
     paid:PaidObstacles<'a>,
+    hd_expected:bool,
+    wood:Option<NativeFleetWoodRead<'a>>,
     wet:Option<&'a mut MeltWetness>,
     replaced_foot:bool,
     purchase_admission:Option<LocalExternalAdmission>,
@@ -265,6 +521,7 @@ impl Authority<'_> {
             && self.play.bridge.economy().is_some_and(|e|!e.sandbox())
             && self.play.bridge.object_marks().is_some()
             && self.play.bridge.fault().is_none() && self.owner.fault().is_none() && !self.play.fatal_visual
+            && (!self.hd_expected||self.wood.is_some())
             && self.play.bridge.extended_active_frame()==Some(self.frame)
             && self.play.bridge.confirmed_world_time().is_some_and(|t|t.confirmed_frame==self.frame.frame)
             && self.frame.simulated_dt_s>0.
@@ -277,13 +534,20 @@ impl FleetAuthority for Authority<'_> {
     fn snow_ready(&self)->bool {self.play.snow_ready && self.play.history_ready}
     fn fatal_visual(&self)->bool {!self.valid()}
     fn shop_open(&self)->bool {self.play.shop}
-    fn foot_grounded(&self)->bool{self.valid()&&self.play.bridge.runtime().movement().grounded()}
+    fn foot_grounded(&self)->bool{let actual=self.play.bridge.runtime().movement();self.valid()&&actual.grounded()&&!actual.swimming()}
     fn paid_obstacles(&self)->Option<&dyn FleetPaidRead>{self.paid.query()}
+    fn wood_mode(&self)->FleetWoodMode<'_>{self.wood.as_ref().map_or(if self.hd_expected{FleetWoodMode::Unavailable}else{FleetWoodMode::Legacy},NativeFleetWoodRead::mode)}
     fn replace_foot_runtime(&mut self,runtime:GlobalGameplayRuntime)->Result<(),String> {
-        let view=self.view;let paid=self.paid;
+        let view=self.view;let paid=self.paid;let wood=self.wood.as_ref();let hd_expected=self.hd_expected;
+        if hd_expected&&(!runtime.movement().grounded()||runtime.movement().swimming()||wood.is_none()){
+            return Err("selected HD seat exit requires actual dry confirmed foot".into());
+        }
         self.play.bridge.replace_extended_foot_runtime(self.owner.world_identity(),runtime,
-            &view.terrain,&view.support, |foot,height|view.woody.iter().any(|q|arc(*q,foot.normalize())<0.55)
-                ||paid.query().is_some_and(|p|p.blocks_foot(foot,height)))?;
+            &view.terrain,&view.support, |foot,height|{
+                let blocked=if hd_expected{wood.is_none_or(|read|read.foot_at(foot,height).blocked())}
+                    else{view.woody.iter().any(|q|arc(*q,foot.normalize())<0.55)};
+                blocked||paid.query().is_some_and(|p|p.blocks_foot(foot,height))
+            })?;
         self.replaced_foot=true;
         Ok(())
     }
@@ -383,6 +647,8 @@ fn foot_camera(play:&NativeSessionPlay,pilot:&mut Pilot,stream:&mut GlobalStream
 fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
     mut play:ResMut<NativeSessionPlay>,mut owner:ResMut<ExtendedSessionOwner>,
     mut pilot:ResMut<Pilot>,view:Res<WorldView>,paid_rows:(Option<Res<IndustryPresentation>>,Option<Res<RobotPresentation>>),mut stream:ResMut<GlobalStreamRender>,
+    hd_rows:(Option<Res<GlobalDecorBridge>>,Option<Res<VerifiedOwnerTreeBank>>,Option<Res<NativeOwnerTreeCollision>>,
+        Option<Res<VerifiedHdFleetModelBank>>,Option<Res<NativeFleetOriginals>>),
     mut camera:Single<(&mut Transform,&mut Camera),With<GlobalCamera>>,
     keys:Res<ButtonInput<KeyCode>>,mouse:Res<ButtonInput<MouseButton>>,
     motion:Res<AccumulatedMouseMotion>,pads:Query<&Gamepad>,
@@ -400,10 +666,25 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
         || !stream.observers_ready() || view.center.is_none() || !window.focused {
         fleet.suspend_unified_controls();return;
     }
-    let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,paid:PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref()),wet:None,replaced_foot:false,purchase_admission:None};
+    let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
+    let wood=if selected{(||hd_read(&play,&owner,&fleet,gate.hd_model_tag,published,stream.stats().ticks,Some(pilot.dir),None,&view,
+        hd_rows.0.as_deref(),hd_rows.1.as_deref()?,hd_rows.2.as_deref()?,hd_rows.3.as_deref()?,hd_rows.4.as_deref()?))()}else{None};
+    if selected&&wood.is_none(){fleet.suspend_unified_controls();play.status="HD-Flotte: bisheriger Szenen-/Originalmodellzeuge fehlt".into();return;}
+    let accepted_hd_view=wood.as_ref().map(|r|r.view);
+    let mut authority=Authority {play:&mut play,owner:&mut owner,frame,view:&view,paid:PaidObstacles::new(paid_rows.0.as_deref(),paid_rows.1.as_deref()),
+        hd_expected:selected,wood,wet:None,replaced_foot:false,purchase_admission:None};
     if !authority.valid() {fleet.suspend_unified_controls();return;}
     let consumed=fleet.control_authority(&mut authority,&mut pilot,&view,&mut stream,&mut camera.0,
         &keys,&mouse,motion.delta,pad.and_then(|id|pads.get(id).ok()),&mut cursor,frame.simulated_dt_s,window.focused);
+    // One actual selected-menu quote from the same before-stream bound read.
+    // Do not repeatedly query a stale PostUpdate prefix in the old HUD paint.
+    if let Some(read)=authority.wood.as_ref().filter(|r|fleet.garage_open()&&pilot.frame==r.view.frame&&pilot.dir.distance_squared(r.view.observer)<=1e-20){
+        if let (Some(source),Some(model_tag))=(authority.play.bridge.source_sequence(),gate.hd_model_tag){
+            let quote=fleet.availability_with_wood(&view,&pilot,authority.economy(),authority.frost(),authority.paid_obstacles(),
+                read.mode(),true,authority.snow_ready(),authority.foot_grounded());
+            gate.quote=Some(HdGarageQuote{world:read.world,source,frame:frame.frame,view:read.view,pose:fleet.wood_pose_key(),model_tag,read:quote});
+        }
+    }
     let replaced=authority.replaced_foot;
     drop(authority);
     if propagate_owner_fault(&mut play,&owner) {
@@ -418,12 +699,12 @@ fn control_confirmed(mut gate:ResMut<NativeFleetFrame>,mut fleet:ResMut<Fleet>,
     }
     if fleet.seated() {camera.1.is_active=!play.fatal_visual;}
     if consumed && fleet.seated() && !play.fatal_visual && play.bridge.fault().is_none() {
-        gate.work=Some((frame,published,pilot.frame));
+        gate.work=Some((frame,published,pilot.frame,accepted_hd_view));
     }
 }
 
 fn dispatch_work(world:&World,play:&mut NativeSessionPlay,owner:&mut ExtendedSessionOwner,
-    fleet:&mut Fleet,frame:ConfirmedWorldFrame,published:LocalFrame,local:LocalFrame,
+    fleet:&mut Fleet,frame:ConfirmedWorldFrame,published:LocalFrame,local:LocalFrame,expected_hd:Option<DecorBridgeView>,
     contacts:&mut SystemState<(SceneContactQuery,Query<(Entity,&'static VegetationFrostAttachment)>)>,
     wet:Option<&mut MeltWetness>) -> Option<Transform> {
     let view=world.resource::<WorldView>();
@@ -434,7 +715,14 @@ fn dispatch_work(world:&World,play:&mut NativeSessionPlay,owner:&mut ExtendedSes
         Ok(v)=>v,Err(e)=>{fleet.stop_work();play.status=format!("Flottenkontakt: {e:?}");return None;}
     };
     let paid=PaidObstacles::new(world.get_resource::<IndustryPresentation>(),world.get_resource::<RobotPresentation>());
-    let mut authority=Authority {play,owner,frame,view,paid,wet,replaced_foot:false,purchase_admission:None};
+    let selected=play.normal_tree_tag.is_some()||fleet.hd_wood_world().is_some();
+    let wood=if selected{(||{
+        let exact=expected_hd?;let stream=world.get_resource::<GlobalStreamRender>()?;
+        hd_read(play,owner,fleet,world.get_resource::<NativeFleetFrame>()?.hd_model_tag,published,stream.stats().ticks,None,Some(exact),view,
+            world.get_resource::<GlobalDecorBridge>(),world.get_resource::<VerifiedOwnerTreeBank>()?,world.get_resource::<NativeOwnerTreeCollision>()?,
+            world.get_resource::<VerifiedHdFleetModelBank>()?,world.get_resource::<NativeFleetOriginals>()?)})()}else{None};
+    if selected&&wood.is_none(){fleet.stop_work();play.status="HD-Flotte: bestaetigter Szenenzeuge fuer Arbeit fehlt".into();return None;}
+    let mut authority=Authority {play,owner,frame,view,paid,hd_expected:selected,wood,wet,replaced_foot:false,purchase_admission:None};
     if !authority.valid() {fleet.stop_work();return None;}
     if let Err(e)=fleet.dispatch_work(&mut authority,world,&scene,published,local,&caps) {
         // The bridge faults on an observer failure after accepting a receipt.
@@ -449,16 +737,16 @@ fn dispatch_work(world:&World,play:&mut NativeSessionPlay,owner:&mut ExtendedSes
 
 pub(super) fn dispatch_confirmed(world:&mut World,
     contacts:&mut SystemState<(SceneContactQuery,Query<(Entity,&'static VegetationFrostAttachment)>)>) {
-    let Some((frame,published,local))=world.resource_mut::<NativeFleetFrame>().work.take() else {return;};
+    let Some((frame,published,local,expected_hd))=world.resource_mut::<NativeFleetFrame>().work.take() else {return;};
     world.resource_scope(|world, mut fleet:Mut<Fleet>| {
         world.resource_scope(|world, mut play:Mut<NativeSessionPlay>| {
             world.resource_scope(|world, mut owner:Mut<ExtendedSessionOwner>| {
                 let manual=if world.contains_resource::<MeltWetness>() {
                     world.resource_scope(|world,mut wet:Mut<MeltWetness>| {
-                        dispatch_work(world,&mut play,&mut owner,&mut fleet,frame,published,local,contacts,Some(&mut *wet))
+                        dispatch_work(world,&mut play,&mut owner,&mut fleet,frame,published,local,expected_hd,contacts,Some(&mut *wet))
                     })
                 } else {
-                    dispatch_work(world,&mut play,&mut owner,&mut fleet,frame,published,local,contacts,None)
+                    dispatch_work(world,&mut play,&mut owner,&mut fleet,frame,published,local,expected_hd,contacts,None)
                 };
                 let mut cameras=world.query_filtered::<(&mut Transform,&mut Camera),With<GlobalCamera>>();
                 if let Ok((mut camera,mut visibility))=cameras.single_mut(world) {

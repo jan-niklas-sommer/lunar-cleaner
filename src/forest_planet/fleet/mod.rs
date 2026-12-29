@@ -286,6 +286,15 @@ impl Fleet {
     pub(crate) fn wood_pose_key(&self)->Option<(usize,DVec3,DVec3,f64)>{
         self.index.map(|tier|(tier,self.dir,self.heading,self.altitude))
     }
+    /// Same existing mechanical + cosmetic original root pose consumed by
+    /// art::present; allows the native current visible instance proof, not a
+    /// second vehicle pose or controller. No model when no selected body.
+    pub(crate) fn native_model_pose(&self,world:&WorldView,frame:LocalFrame,frost:&FrostSurface,now:f32)->Option<Transform>{
+        let i=self.index?;
+        if self.garage.owned.get(i).copied()!=Some(true)||!now.is_finite()||!self.dir.is_normalized()
+            ||!self.heading.is_normalized()||!self.altitude.is_finite(){return None;}
+        Some(self.pose(world,frame,frost,now))
+    }
     pub fn seated(&self) -> bool { self.driven }
     pub fn garage_open(&self) -> bool { self.menu }
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
