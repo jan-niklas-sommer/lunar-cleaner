@@ -207,7 +207,7 @@ fn synchronize(world:&mut World) {
                 drop(assets);restore_unwanted(world,Some(&material),&BTreeSet::new());state.material=None;state.chart=None;return;
             }
             if state.chart!=Some((frame,quality)) {
-                let m=assets.get_mut(&material).expect("already resident shared ground material");
+                let mut m=assets.get_mut(&material).expect("already resident shared ground material");
                 m.extension.body_from_world=r;m.extension.origin_and_detail=origin;
                 state.chart=Some((frame,quality));
             }
