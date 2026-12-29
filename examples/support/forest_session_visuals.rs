@@ -6,6 +6,8 @@ use super::*;
 mod weather_shelter;
 #[path="forest_heat_volume.rs"]
 mod heat_volume;
+#[path="forest_session_sky.rs"]
+mod native_sky;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -31,6 +33,7 @@ pub(super) struct NativeVisualSession {
     heat_volume:heat_volume::HeatVolumeProbe,
     weather_assets:bool,
     weather:Option<WeatherState>,
+    sky:Option<native_sky::NativeSkyProjection>,
     weather_frame:Option<ForestWeatherFrame>,
     adjusted:Option<CozyRig>,
     wind:Option<(DVec3,f64)>,
@@ -105,8 +108,9 @@ pub(super) fn weather_requested(root:&Path)->Result<bool,String> {
     }
 }
 pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
+    let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
-        tool_input:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,weather_frame:None,adjusted:None,wind:None,
+        tool_input:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None})
         .init_resource::<weather_shelter::RoofWitnessState>()
         .add_plugins((global_tool_presentation::ToolPresentation(root),GlobalHeatLightingPostUpdatePlugin))
@@ -138,6 +142,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     state.tool_input=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     state.living.clear(world);
+    native_sky::clear(world);if let Some(sky)=&mut state.sky{sky.reset();}
     if let Some(visor)=&state.visor {visor.sync(world,None,false);}
     if let Some(mut weather)=world.get_resource_mut::<WeatherPresentation>() {weather.enabled=false;}
     if let Some(mut frame)=world.get_resource_mut::<HeatLightFrame>() {*frame=HeatLightFrame::default();}
@@ -265,60 +270,77 @@ fn heat_submit(world:&mut World) {
             current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open) {let _=heat.submit(obs);}
     });
 }
-fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut WeatherPresentation>) {
+fn no_weather(state:&mut NativeVisualSession,weather:Option<&mut WeatherPresentation>,sky:&mut native_sky::SkyTargets) {
+    sky.clear();
     state.weather_frame=None;state.adjusted=None;state.wind=None;
     if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
     if let Some(w)=weather {w.enabled=false;}
 }
 fn weather_tick(
     mut state:ResMut<NativeVisualSession>,profile:Res<NativeVisualRig>,play:Option<Res<NativeSessionPlay>>,
-    view:Res<WorldView>,pilot:Res<Pilot>,camera:Single<&Transform,With<GlobalCamera>>,time:Res<Time>,
+    view:Res<WorldView>,pilot:Res<Pilot>,camera:Single<(&Transform,Has<bevy::light::Skybox>),With<GlobalCamera>>,time:Res<Time>,
     book:Res<cozy_menu::FieldState>,map:Res<native_interface::NativeMapFrame>,mut decorative:Option<ResMut<WeatherPresentation>>,
     fleet:Option<Res<fleet::Fleet>>,
     roof:Res<weather_shelter::RoofWitnessState>,decor:Option<Res<GlobalDecorBridge>>,
+    mut sky_targets:native_sky::SkyTargets,fleet_gate:Option<Res<native_fleet::NativeFleetFrame>>,
 ) {
     let Some(play)=play.as_deref().filter(|p|state.active&&book.is_hidden()&&!map.blocks_input()&&p.history_ready&&p.snow_ready
-        && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
-        && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_deref_mut());return;};
+        && fleet.as_ref().is_none_or(|f|!f.garage_open())
+        && !p.fatal_visual&&p.bridge.fault().is_none()) else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
     let binding=(play.bridge.role()==SessionRole::Guest).then(||(play.bridge.guest_session(),play.bridge.guest_object_generation()));
-    if binding!=state.guest_binding {state.weather=None;state.guest_binding=binding;state.reset_living=true;}
-    let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_deref_mut());return;};
-    let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_deref_mut());return;};
-    let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_deref_mut());return;};
+    if binding!=state.guest_binding {state.weather=None;state.guest_binding=binding;state.reset_living=true;if let Some(sky)=&mut state.sky{sky.reset();}}
+    let Some(stamp)=play.bridge.confirmed_world_time() else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    let (render_camera,has_orbit_skybox)=*camera;
+    let seated=fleet.as_ref().is_some_and(|f|f.seated());
+    let observer=if seated {
+        // No old parked foot pose in a real vehicle. Only the current actual
+        // same-world Fleet owner and its rebased native camera are accepted.
+        if !fleet_gate.as_ref().is_some_and(|g|g.is_active(play))||view.center!=Some(pilot.dir)
+            ||!render_camera.translation.is_finite(){no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;}
+        pilot.frame.local_to_body(render_camera.translation.as_dvec3())
+    }else{
+        let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+        DVec3::from_array(body.camera_origin)
+    };
+    let Some(frost)=play.bridge.surface() else {no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
     let identity=play.bridge.profile().identity();
     let hz=f64::from(global_world_time::WORLD_TICK_HZ);
     if state.weather.is_none() {
         match ForestWeatherField::new(identity,&view.terrain,&view.layout,hz) {
             Ok(field)=>{let presenter=ForestWeatherPresenter::new(&field);state.weather=Some(WeatherState {field,presenter});},
-            Err(_)=>{no_weather(&mut state,decorative.as_deref_mut());return;},
+            Err(_)=>{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;},
         }
     }
-    let observer=DVec3::from_array(body.camera_origin);
     let sample=state.weather.as_ref().expect("actual weather field").field.sample_at(&view.terrain,&view.layout,frost,observer,
         ConfirmedWeatherTime {profile:identity,tick:stamp.phase_tick,tick_hz:hz});
-    let Ok(sample)=sample else{no_weather(&mut state,decorative.as_deref_mut());return;};
+    let Ok(sample)=sample else{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
     // Same confirmed E127 wind/phase for actual safe cosmetics, even if a
     // decorative weather profile cannot yet claim an interior/exterior read.
     state.wind=Some((sample.weather.wind_world_mps*(0.65+0.75*f64::from(sample.weather.wind)),stamp.phase_tick as f64/hz));
     // Real current decor readiness, not whole-valley building residency. In an
     // uncertain portal/LOD transition, keep the same confirmed weather phase
     // and smoothly remove shelter credit. No indoor flakes or invented seal.
-    if !state.weather_assets||view.center!=Some(pilot.dir) {
-        state.weather_frame=None;state.adjusted=None;
+    if (!state.weather_assets&&state.sky.is_none())||view.center!=Some(pilot.dir) {
+        state.weather_frame=None;state.adjusted=None;sky_targets.clear();
         if let Some(existing)=state.weather.as_mut(){existing.presenter.clear();}
         if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
         return;
     }
-    let coverage=roof.coverage(state.generation,view.support.weather_support_site(observer),observer,decor.as_deref());
+    let coverage=if seated {None}else{roof.coverage(state.generation,view.support.weather_support_site(observer),observer,decor.as_deref())};
     let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
-    let options=ForestWeatherOptions {quality:weather_quality,flakes:coverage==Some(0.),decorative_fog:false,
+    let options=ForestWeatherOptions {quality:weather_quality,flakes:state.weather_assets&&coverage==Some(0.),decorative_fog:false,
         visor_frost:true,reduced_motion:book.quiet,reduce_flashes:true};
     // Existing distance fog owns whiteout; no additional unverified volumetric
     // camera flag/sky/key or shelter guessed in an authored building region.
-    let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,**camera,
+    let result=state.weather.as_mut().expect("weather presenter").presenter.present(&sample,pilot.frame,*render_camera,
         LocalShelter {coverage:coverage.unwrap_or(0.),sealed:false,boxes:&[]},options,time.delta_secs());
-    let Ok(frame)=result else{no_weather(&mut state,decorative.as_deref_mut());return;};
-    state.adjusted=frame.adjust_rig(profile.rig).ok();
+    let Ok(frame)=result else{no_weather(&mut state,decorative.as_deref_mut(),&mut sky_targets);return;};
+    // Native sky uses the same accepted weather frame; its returned rig is
+    // already weather-adjusted once. Static fixture fallback remains separate.
+    let dynamic=state.sky.as_mut().and_then(|owner|owner.project(&play.bridge,&view.layout,pilot.frame,observer,&frame,has_orbit_skybox).ok());
+    state.adjusted=if let Some(sky_frame)=dynamic {
+        if sky_targets.publish(sky_frame,book.quiet){Some(sky_frame.rig)}else{sky_targets.clear();frame.adjust_rig(profile.rig).ok()}
+    }else{sky_targets.clear();frame.adjust_rig(profile.rig).ok()};
     if let Some(w)=decorative.as_deref_mut() {
         if let Some(mut x)=frame.decorative.clone(){x.layer=NATIVE_WEATHER_LAYER;*w=x;}else{w.enabled=false;}
     }

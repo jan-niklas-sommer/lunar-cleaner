@@ -9,33 +9,10 @@ use crate::{
 use bevy::{math::DVec3, prelude::*};
 pub(crate) mod review;
 
-const TAU: f64 = std::f64::consts::TAU;
-/// At f64's last integer precision step the phase is still deterministic.
-/// Reject periods beyond this rather than silently saturating a u64 cast.
-const MAX_PERIOD_TICKS: f64 = (1_u64 << 53) as f64;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DaylightCycle {
-    period_ticks: u64,
-    start_phase: f64,
-    /// Fixed effective declination for this frozen campaign/planet (no
-    /// separate yearly cycles until the planet descriptor supplies that).
-    declination: f64,
-    /// One frozen, body-space noon meridian, from the agreed station anchor.
-    meridian: DVec3,
-    east: DVec3,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SolarInstant {
-    pub tick: u64,
-    /// Global rotational phase; zero = midnight on the reference meridian.
-    pub phase: f64,
-    /// Observer-independent, planet-body direction TO the sun.
-    pub direction_to_sun: DVec3,
-    reference_meridian: DVec3,
-    reference_east: DVec3,
-}
+#[path = "daylight_core.rs"]
+mod solar_core;
+pub use solar_core::{DaylightCycle,SolarInstant};
+use solar_core::{checked_unit,phase01,smooth};
 
 #[derive(Clone, Copy, Debug)]
 pub struct DaylightObserver {
@@ -63,30 +40,9 @@ pub struct CampaignDaylight {
     pub station_factor: f32,
 }
 
-fn checked_unit(v: DVec3) -> Option<DVec3> {
-    let len = v.length_squared();
-    if len.is_finite() && len > 1e-20 {
-        v.try_normalize()
-    } else {
-        None
-    }
-}
-
-fn smooth(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
 fn unit_interval(x: f32) -> bool {
     (0.0..=1.0).contains(&x)
 }
-/// Floating remainder of a tiny negative number can round up to exactly 1.
-/// Midnight must remain in the canonical half-open domain after longitude
-/// projection, sandbox rebase or a very long real tick history.
-fn phase01(x: f64) -> f64 {
-    let p = x.rem_euclid(1.0);
-    if p == 1.0 || p == 0.0 { 0.0 } else { p }
-}
-
 /// Rebase only the existing frozen-cycle presentation phase at a confirmed
 /// shared sandbox tick. Neither the simulation tick nor stored campaign
 /// settings change. All real clients and station/sky consumers still use the
@@ -109,100 +65,13 @@ pub fn sandbox_day_settings(
 }
 
 impl DaylightCycle {
-    /// Build once from the host-frozen E113 settings and the actual same
-    /// HomeBase.anchor on both sides, never a camera or a guest-local TOML.
-    pub fn from_settings(
-        s: &DayNightSettings,
-        station_radial: DVec3,
-    ) -> Result<Self, &'static str> {
-        let ticks = (s.tageslaenge_s * TICK_HZ).round();
-        if !(1.0..=MAX_PERIOD_TICKS).contains(&ticks) {
-            return Err(
-                "kampagne.tag_nacht.tageslaenge_s: nicht als positive Simulationsperiode darstellbar",
-            );
-        }
-        if !(0.0..1.0).contains(&s.startphase) {
-            return Err("kampagne.tag_nacht.startphase: muss in [0,1) liegen");
-        }
-        if !(-90.0..=90.0).contains(&s.achsenneigung_grad) {
-            return Err("kampagne.tag_nacht.achsenneigung_grad: muss in [-90,90] liegen");
-        }
-        let home = checked_unit(station_radial).ok_or("E126 invalid station radial")?;
-        // Near a pole, the home longitude is intrinsically ill-defined.
-        // Fall back to the fixed body +Z meridian for this planet (not to
-        // a camera or animator), which is shared and stable after rejoin.
-        let meridian = checked_unit(DVec3::new(home.x, 0.0, home.z)).unwrap_or(DVec3::Z);
-        let east = DVec3::Y.cross(meridian).normalize();
-        Ok(Self {
-            period_ticks: ticks as u64,
-            start_phase: s.startphase,
-            declination: s.achsenneigung_grad.to_radians(),
-            meridian,
-            east,
-        })
-    }
-
-    pub fn period_ticks(self) -> u64 {
-        self.period_ticks
-    }
-
-    /// Keep the modulo in integer space. Directly converting a long-running
-    /// save's u64 to f32/f64 would lose the final ticks and introduce drift.
-    pub fn instant(self, simulation_tick: u64) -> SolarInstant {
-        let phase = phase01(
-            self.start_phase
-                + (simulation_tick % self.period_ticks) as f64 / self.period_ticks as f64,
-        );
-        // East at sunrise (quarter phase), west at sunset. At exact polar
-        // declinations, the body-space vector approaches the fixed pole.
-        let (s, c) = (TAU * (phase - 0.5)).sin_cos();
-        let (polar, equatorial) = self.declination.sin_cos();
-        let direction = (self.meridian * c * equatorial - self.east * s * equatorial
-            + DVec3::Y * polar)
-            .normalize();
-        SolarInstant {
-            tick: simulation_tick,
-            phase,
-            direction_to_sun: direction,
-            reference_meridian: self.meridian,
-            reference_east: self.east,
-        }
+    /// Existing host-frozen E113 profile and fixed legacy tick frequency.
+    pub fn from_settings(s:&DayNightSettings,station_radial:DVec3)->Result<Self,&'static str>{
+        Self::from_terms(s.tageslaenge_s,s.achsenneigung_grad,s.startphase,station_radial,TICK_HZ)
     }
 }
 
 impl SolarInstant {
-    /// A truly local elevation from the shared solar vector. No special
-    /// latitude table, no per-hex/per-player independently advancing phase.
-    pub fn elevation_deg(self, radial: DVec3) -> Result<f32, &'static str> {
-        let up = checked_unit(radial).ok_or("E126 invalid observer radial")?;
-        Ok(self
-            .direction_to_sun
-            .dot(up)
-            .clamp(-1.0, 1.0)
-            .asin()
-            .to_degrees() as f32)
-    }
-
-    pub fn local_phase(self, radial: DVec3) -> Result<f64, &'static str> {
-        let up = checked_unit(radial).ok_or("E126 invalid observer radial")?;
-        let eq = DVec3::new(up.x, 0.0, up.z);
-        let longitude = if eq.length_squared() <= 1e-20 {
-            0.0
-        } else {
-            eq.dot(self.reference_east)
-                .atan2(eq.dot(self.reference_meridian))
-        };
-        Ok(phase01(self.phase + longitude / TAU))
-    }
-
-    /// A presentation multiplier for the actual station/work lamps, sampled
-    /// at their own radial location. Existing warm hue and shadows stay with
-    /// the original light rig. No dependence on host/guest camera route.
-    pub fn station_light_factor(self, station_radial: DVec3) -> Result<f32, &'static str> {
-        let daylight = smooth(-9., 10., self.elevation_deg(station_radial)?);
-        Ok(0.28 + 0.72 * (1.0 - daylight))
-    }
-
     /// Single source of input to the existing sky pass and the existing light
     /// rig. E127 later supplies *confirmed local weather optics*; clarity,
     /// cloud_cover, orbit and forest_cover are never inferred from local time.
