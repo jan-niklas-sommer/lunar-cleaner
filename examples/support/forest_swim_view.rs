@@ -7,6 +7,8 @@ use global_swim_view::{Body, EgoView, Figure, Ripples, floats};
 
 /// Hides the coarser cadence of confirmed network poses.
 const PARTNER_SMOOTH_S:f32=0.07;
+/// Both start on the same spot: never look out of the partner's hood.
+const INSIDE_PARTNER_M:f64=0.75;
 const HINT:&str="Der Schwimmring trägt dich. Werkzeuge ruhen im Wasser. Umschalt paddelt schneller.";
 
 #[derive(Resource,Default)]
@@ -94,7 +96,8 @@ pub(super) fn present(world:&mut World) {
             let before=scene.partner.motion;
             scene.partner.motion.advance(&profile,&body,floats(&terrain,&profile,&body),PARTNER_SMOOTH_S,dt);
             scene.ripples.follow(world,&profile,&body,&before,&scene.partner.motion);
-            if let Err(e)=avatar.sync(world,frame,scene.partner.motion.shown_foot,body.heading,true,false) {
+            let inside=first_person&&party.own.is_some_and(|(own,_)|own.foot.distance(scene.partner.motion.shown_foot)<INSIDE_PARTNER_M);
+            if let Err(e)=avatar.sync(world,frame,scene.partner.motion.shown_foot,body.heading,!inside,false) {
                 eprintln!("Partnerfigur: {e}");
             }
             scene.partner.present(world,&profile,frame,body.heading,avatar.entity());

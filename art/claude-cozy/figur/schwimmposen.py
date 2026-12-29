@@ -28,10 +28,15 @@ def pose(p, zug):
         o['Joint_Hip_'+q] = rz(s*mische(.10, .03, zug))@rx(mische(.26+.20*S, -.16+.26*S, zug)); o['Joint_Knee_'+q] = rx(-mische(.62+.24*C, .34+.22*C, zug))
     return o, neig, RING[0]*(1-zug)+RING[1]*zug, reich
 def wurzel(neig): R = rx(-neig); return R, ANKER-R@ANKER
+def ichhand(s, p, zug, f):
+    """Haltung des Paddelns, damit nie das offene Aermelende zu sehen ist; beim Treiben wabern beide Haende klein und gemeinsam."""
+    q = p+(np.pi*zug if s < 0 else 0); S, C = np.sin(q), np.cos(q); m = lambda a, b: a+(b-a)*zug
+    wo = np.array([s*m(.600-.030*S, .615-.065*S-.020*C), m(1.150+.018*C, 1.118+.068*C-.01*f), m(-.375-.060*S, -.355-.170*S)])
+    return wo, ry(-s*(m(.16+.12*S, .16+.10*S)-.62))@rx(-m(.50-.10*S-.05*C, .62-.34*S-.10*C))@rz(s*1.30)
 def ego(p, zug, blick):
     """Ich-Ansicht: Ring, Jacke und Haende ruecken bei geradem Blick gemeinsam ins Bild und beim Hinunterschauen an ihren echten Ort. -> Versatz (die Jacke folgt nur nach vorn), Neigung, Ringneigung, {seite: (Griffknoten, Drehung)}"""
     f = np.clip(-blick/np.radians(38), 0, 1); f = 1-f*f*(3-2*f); v = np.array([0, .20, -.32])*f; neig = NEIG[0]*(1-zug)+np.radians(9)*zug; H = {}
-    for s in (1, -1): wo, h = hand(s, p, zug, .62*zug); wo = wo+np.array([s*.02*(1-zug), -.01*f*zug, -.12*zug]); H[s] = (wo-h@(W0*(s, 1, 1))+v, h)
+    for s in (1, -1): wo, h = ichhand(s, p, zug, f); H[s] = (wo-h@(W0*(s, 1, 1))+v, h)
     return v, neig, RING[0]*(1-zug)+RING[1]*zug, H
 def pruefen(n=16):
     import geo; from schwimmring import RX, RZ, R as SR, KY, KZ, KR; aus = 0
@@ -51,9 +56,9 @@ def pruefen(n=16):
         b = sorted(tief.items(), key=lambda z: z[1][0])[:5]; print('Zug', zug, 'Reichweite', round(reich, 3), *b, sep='\n  '); aus += b[0][1][0] < .002
     for q in (1, -1):                              # Ich-Haende samt Aermelende gegen den mitgerueckten Ring
         T = np.concatenate([np.unique(x[2].reshape(-1, 3), axis=0) for x in geo.welt(HIER_+f"/hand_{'r' if q > 0 else 'l'}.glb")]); w = []
-        for zug in (0, .5, 1):
+        for zug, bl in [(z, b) for z in (0, .25, .5, .75, 1) for b in (0, -.33, -.7)]:
             for i in range(n):
-                v, ne, rn, H = ego(TAU_*i/n, zug, 0.); x = (T@H[q][1].T+H[q][0]-v-ANKER)@rx(-rn); a = np.arctan2(x[:, 0]/RX, -x[:, 2]/RZ)
+                v, ne, rn, H = ego(TAU_*i/n, zug, bl); x = (T@H[q][1].T+H[q][0]-v-ANKER)@rx(-rn); a = np.arctan2(x[:, 0]/RX, -x[:, 2]/RZ)
                 for _ in range(3): c = np.c_[RX*np.sin(a), -RZ*np.cos(a)]; tg = np.c_[RX*np.cos(a), RZ*np.sin(a)]; a = a+((x[:, [0, 2]]-c)*tg).sum(1)/(tg**2).sum(1)
                 c = np.c_[RX*np.sin(a), -RZ*np.cos(a)]; d = np.sqrt(((x[:, [0, 2]]-c)**2).sum(1)+x[:, 1]**2)-SR; j = d.argmin(); w.append((round(float(d[j]), 4), zug, i, [round(float(y), 2) for y in x[j]]))
         print('Ich-Hand', q, sorted(w)[:3]); aus += min(w)[0] < .002

@@ -64,7 +64,7 @@ fn twist(q: Quat, axis: Vec3) -> f32 {
 /// Wrist and glove rotation before the body leans. Paddling: dip in front,
 /// push back beside the ring, return above the surface. Floating: both hands
 /// sway gently on the water.
-fn hand(side: f32, phase: f32, stroke: f32, inward: f32) -> (Vec3, Quat) {
+fn hand(side: f32, phase: f32, stroke: f32) -> (Vec3, Quat) {
     let (s, c) = (phase + if side < 0. { PI } else { 0. } * stroke).sin_cos();
     let float = Vec3::new(0.645 + 0.015 * c, 1.130 + 0.015 * c, -0.120 + 0.105 * s);
     let paddle = Vec3::new(
@@ -75,7 +75,7 @@ fn hand(side: f32, phase: f32, stroke: f32, inward: f32) -> (Vec3, Quat) {
     let mut at = float.lerp(paddle, stroke);
     at.x *= side;
     let down = mix(0.50 + 0.10 * c, 0.62 - 0.34 * s - 0.10 * c, stroke);
-    let yaw = mix(0.55 - 0.30 * s, 0.16 + 0.10 * s, stroke) - inward;
+    let yaw = mix(0.55 - 0.30 * s, 0.16 + 0.10 * s, stroke);
     let roll = mix(1.15 + 0.25 * s, 1.30, stroke);
     (
         at,
@@ -121,7 +121,7 @@ pub fn swim(phase: f32, stroke: f32, lean: [f32; 2]) -> Pose {
     let tilt = mix(lean[0], lean[1], stroke);
     let back = Quat::from_rotation_x(tilt);
     let side_pose = |side: f32| {
-        let (at, rot) = hand(side, phase, stroke, 0.);
+        let (at, rot) = hand(side, phase, stroke);
         let arm = water_arm(side, back * (at - ANCHOR) + ANCHOR, back * rot);
         let (s, c) = (phase + if side < 0. { PI } else { 0. }).sin_cos();
         let hip = Quat::from_rotation_z(side * mix(0.10, 0.03, stroke))
@@ -191,6 +191,28 @@ pub fn blend(a: Pose, b: Pose, t: f32) -> Pose {
     }
 }
 
+/// Keeps the paddling grip so the open sleeve never faces the camera. While
+/// floating both hands sway gently and together.
+fn ego_hand(side: f32, phase: f32, stroke: f32, level: f32) -> (Vec3, Quat) {
+    let (s, c) = (phase + if side < 0. { PI } else { 0. } * stroke).sin_cos();
+    let float = Vec3::new(0.600 - 0.030 * s, 1.150 + 0.018 * c, -0.375 - 0.060 * s);
+    let paddle = Vec3::new(
+        0.615 - 0.065 * s - 0.020 * c,
+        1.118 + 0.068 * c - 0.01 * level,
+        -0.355 - 0.170 * s,
+    );
+    let mut at = float.lerp(paddle, stroke);
+    at.x *= side;
+    let yaw = mix(0.16 + 0.12 * s, 0.16 + 0.10 * s, stroke) - 0.62;
+    let down = mix(0.50 - 0.10 * s - 0.05 * c, 0.62 - 0.34 * s - 0.10 * c, stroke);
+    (
+        at,
+        Quat::from_rotation_y(-side * yaw)
+            * Quat::from_rotation_x(-down)
+            * Quat::from_rotation_z(side * 1.30),
+    )
+}
+
 /// With a level gaze ring and hands move up into the 45° view; looking down
 /// they settle at their true place around the hip.
 pub fn ego(phase: f32, stroke: f32, look_pitch: f32, lean: [f32; 2]) -> EgoPose {
@@ -198,9 +220,7 @@ pub fn ego(phase: f32, stroke: f32, look_pitch: f32, lean: [f32; 2]) -> EgoPose 
     let level = 1. - f * f * (3. - 2. * f);
     let shift = Vec3::new(0., 0.20, -0.32) * level;
     let glove = |side: f32| {
-        let (at, rot) = hand(side, phase, stroke, 0.62 * stroke);
-        let at = at
-            + Vec3::new(side * 0.02 * (1. - stroke), -0.01 * level * stroke, -0.12 * stroke);
+        let (at, rot) = ego_hand(side, phase, stroke, level);
         (at - rot * wrist(side) + shift, rot)
     };
     EgoPose {
@@ -231,7 +251,7 @@ mod tests {
                 let pose = swim(phase, stroke, LEAN);
                 let back = Quat::from_rotation_x(pose.lean);
                 for (arm, side) in pose.arms.iter().zip([1., -1.]) {
-                    let (at, rot) = hand(side, phase, stroke, 0.);
+                    let (at, rot) = hand(side, phase, stroke);
                     let target = back * (at - ANCHOR) + ANCHOR;
                     let lower = arm.shoulder * arm.elbow;
                     let hand_world = lower * arm.hand;
@@ -253,7 +273,7 @@ mod tests {
         assert!(a.arms[0].shoulder.dot(b.arms[0].shoulder).abs() > 0.99999);
         assert!(a.lean < 25_f32.to_radians() && a.ring_lean < a.lean);
         // Opposite arms while paddling, both together while floating.
-        let z = |p: f32, s: f32, side: f32| hand(side, p, s, 0.).0.z;
+        let z = |p: f32, s: f32, side: f32| hand(side, p, s).0.z;
         assert!((z(1.2, 1., 1.) - z(1.2 + PI, 1., -1.)).abs() < 1e-5);
         assert!((z(1.2, 0., 1.) - z(1.2, 0., -1.)).abs() < 1e-5);
         // Smooth from frame to frame, also through both blends.

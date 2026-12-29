@@ -113,7 +113,7 @@ fn sync_water_bed(
 ) {
     let next = water.as_ref().map_or(Vec4::ZERO, |w| w.0);
     if ground.get(&palette.0).is_some_and(|m| m.extension.water_bed != next) {
-        if let Some(material) = ground.get_mut(&palette.0) {
+        if let Some(mut material) = ground.get_mut(&palette.0) {
             material.extension.water_bed = next;
         }
     }

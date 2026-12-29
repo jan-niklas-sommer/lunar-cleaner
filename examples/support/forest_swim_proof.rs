@@ -14,6 +14,11 @@ pub(super) struct SwimProof {
     shot:usize,
     warm:f64,
     turned:f64,
+    /// Seconds inside the photographed part of a phase.
+    seen:f64,
+    /// Last checked place, time to the next check and remaining sidestep.
+    check:(DVec3,f64),
+    aside:f64,
     /// Session route: the lake point both walk to and the metres before its shore.
     lake:Option<(DVec3,f64)>,
 }
@@ -34,15 +39,19 @@ const SOLO:&[Phase]=&[
     ("11-paddeln-hinten",-0.07,1.,Eye::Behind,1.2,2),
     ("12-hinaus",-0.10,-1.,Eye::Side,14.,14),
 ];
+/// The development session keeps both within ten metres: the guest leads, the
+/// host follows closely, then each films the other.
 const HOST:&[Phase]=&[
-    ("01-ufer",-0.10,0.,Eye::Own,1.,1),
-    ("02-hinein",-0.10,1.,Eye::Own,-17.5,2),
-    ("03-umdrehen",-0.12,0.,Eye::Own,14.,24),
+    ("01-warten",-0.10,0.,Eye::Own,120.,1),
+    ("02-hinterher",-0.10,1.,Eye::Own,-16.5,6),
+    ("03-treiben",-0.12,0.,Eye::Own,5.,5),
+    ("04-heran",-0.14,1.,Eye::Own,2.2,4),
+    ("05-treiben",-0.14,0.,Eye::Own,6.,3),
 ];
 const GUEST:&[Phase]=&[
-    ("01-warten",-0.10,0.,Eye::Own,4.,2),
-    ("02-hinterher",-0.10,1.,Eye::Own,-14.,16),
-    ("03-treiben",-0.10,0.,Eye::Own,5.,8),
+    ("01-warten",-0.10,0.,Eye::Own,2.,1),
+    ("02-hinein",-0.10,1.,Eye::Own,-22.,2),
+    ("03-umdrehen",-0.12,0.,Eye::Own,11.,16),
 ];
 /// Deterministic search for a dry start with open water straight ahead.
 pub(super) fn shore(terrain:&ForestTerrain,layout:&ForestLayout)->(DVec3,DVec3) {
@@ -86,7 +95,7 @@ pub(super) fn home_lake(terrain:&ForestTerrain,home:DVec3,clearing_m:f64)->(DVec
 pub(super) fn requested()->Option<PathBuf> {std::env::var_os("FOREST_SWIM_PROOF").map(PathBuf::from)}
 pub(super) fn install(app:&mut App,out:PathBuf,start:DVec3,lake:Option<(DVec3,f64)>) {
     std::fs::create_dir_all(&out).expect("swim proof folder");
-    app.insert_resource(SwimProof {out,start,phase:0,at:0.,shot:0,warm:0.,turned:0.,lake})
+    app.insert_resource(SwimProof {out,start,phase:0,at:0.,shot:0,warm:0.,turned:0.,seen:0.,check:(start,1.),aside:0.,lake})
         .add_systems(Update,(
             drive.after(pilot_control).after(native_session_input).before(native_foot_dispatch).before(native_session_dispatch),
             picture.after(native_swim::present).before(GlobalStreamingRenderSet),
@@ -103,33 +112,53 @@ fn drive(world:&mut World) {
     let pilot=world.resource::<Pilot>();
     let (dir,pitch,ahead)=(pilot.dir,pilot.pitch,pilot.heading);
     let (streamed,near)=(world.resource::<GlobalStreamRender>().observers_ready(),world.resource::<WorldView>().center.is_some());
+    let shown=world.query_filtered::<&Camera,With<GlobalCamera>>().single(world).is_ok_and(|c|c.is_active);
+    let partner=world.get_resource::<NativeSessionPlay>().and_then(|p|p.controls.hud(&p.bridge).ok()?.confirmed_remote_pose)
+        .map(|p|DVec3::from_array(p.foot_body).normalize());
     let connected=world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.controls.hud(&p.bridge)
         .is_ok_and(|h|h.role==SessionRole::Solo||h.confirmed_remote_pose.is_some()));
-    let ready=streamed&&near&&connected&&world.get_resource::<GlobePlay>().is_none_or(|p|p.snow_ready)
+    let ready=shown&&streamed&&near&&connected&&world.get_resource::<GlobePlay>().is_none_or(|p|p.snow_ready)
         &&world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.snow_ready);
+    let status=world.get_resource::<NativeSessionPlay>().map_or(String::new(),|p|p.status.clone());
     let mut proof=world.resource_mut::<SwimProof>();
     if !ready&&proof.warm<8. {return;}
     proof.warm+=dt;
     if proof.warm<8. {return;} // textures and near scene settle first
     let Some(&(_,target,forward,_,length,_))=list.get(proof.phase) else {return};
     proof.at+=dt;
+    let start=proof.start;
+    // The host sets off as soon as the leading guest does.
+    let follow=list==HOST&&proof.phase==0&&partner.is_some_and(|p|arc(start,p)>2.);
     let gone=arc(proof.start,dir);
     let far=proof.lake.map_or(0.,|l|l.1);
-    if if length<0. {gone>=far-length||proof.at>40.+far} else {proof.at>=length} {
+    if if length<0. {gone>=far-length||proof.at>40.+far} else {proof.at>=length||follow} {
         println!("SWIM_PROOF phase={} seconds={:.1} metres={gone:.1}",list[proof.phase].0,proof.at);
-        proof.phase+=1;proof.at=0.;proof.shot=0;
+        proof.phase+=1;proof.at=0.;proof.shot=0;proof.seen=0.;
         if proof.phase>=list.len() {return;}
     }
+    if length>=0.||gone>far-2. {proof.seen+=dt;}
     let mut yaw=0.;
     if let Some((lake,_))=proof.lake.filter(|_|length<0.) {
         let to=tangent(lake,dir);
         yaw=ahead.cross(to).dot(-dir).atan2(ahead.dot(to)).clamp(-2.*dt,2.*dt);
     }
     let sprint=gone<far;
-    if list==HOST&&proof.phase==2&&proof.turned<std::f64::consts::PI {
+    // Walk round a tree instead of pushing against it.
+    proof.check.1-=dt;proof.aside-=dt;
+    if proof.check.1<=0. {
+        let moved=arc(proof.check.0,dir);
+        println!("SWIM_PROOF walk={gone:.1} moved={moved:.2} partner_m={:.1} status={status}",partner.map_or(-1.,|p|arc(p,dir)));
+        if length<0.&&gone<far&&!partner.is_some_and(|p|gone>arc(start,p)+3.)&&moved<0.4 {proof.aside=0.8;}
+        proof.check=(dir,1.);
+    }
+    // Whoever leads waits for the other, the session keeps them close.
+    let leads=length<0.&&partner.is_some_and(|p|gone>arc(start,p)+4.);
+    let forward=if leads {0.}else{forward};
+    let right=if !leads&&proof.aside>0. {1.}else{0.};
+    if list==GUEST&&proof.phase==2&&proof.turned<std::f64::consts::PI {
         yaw=(2.6*dt).min(std::f64::consts::PI-proof.turned);proof.turned+=yaw;
     }
-    let movement=MovementInput {forward,sprint,yaw_rad:yaw,pitch_rad:(target-pitch)*(6.*dt).min(1.),..default()};
+    let movement=MovementInput {forward,right,sprint,yaw_rad:yaw,pitch_rad:(target-pitch)*(6.*dt).min(1.),..default()};
     if let Some(mut play)=world.get_resource_mut::<GlobePlay>() {
         play.queued_foot=Some(QueuedFoot {input:RuntimeInput {movement,controls_enabled:true,..default()},dt_s:dt,proof:false});
     }
@@ -166,8 +195,8 @@ fn picture(world:&mut World) {
         if proof.warm>1e6||proof.shot>240 {world.write_message(AppExit::Success);return;}
         proof.shot+=1;return;
     };
-    let span=if length<0. {8.}else{length};
-    if proof.shot<count&&proof.at>=span*(proof.shot as f64+0.8)/(count as f64+0.2) {
+    let span=if length<0. {8.}else{length.min(12.)};
+    if proof.shot<count&&proof.seen>=span*(proof.shot as f64+0.8)/(count as f64+0.2) {
         proof.shot+=1;
         let path=proof.out.join(format!("{name}-{:02}.png",proof.shot));
         world.spawn(Screenshot::primary_window()).observe(save_to_disk(path));
