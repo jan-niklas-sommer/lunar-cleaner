@@ -1283,6 +1283,12 @@ pub trait ExtendedSceneWitness {
     fn confirmed_saved_station(&self,stage:StationStage,_selection:&FrozenStationSelection,_frost:&FrostSurface)->bool{
         stage==StationStage::Base
     }
+    /// Restore (including existing-slot writer validation) requires the
+    /// exact detached original candidate geometry and its Frost. Do not
+    /// compare the old paid stage with today's newer live station root.
+    fn confirmed_detached_station_source(&self,stage:StationStage,_selection:&FrozenStationSelection,_frost:&FrostSurface)->bool{
+        stage==StationStage::Base
+    }
     /// Full original candidate robot/paid-building topology, including
     /// persisted assigned route waypoints. No trust in current rendered roots.
     fn confirmed_saved_robot_topology(&self,robots:&std::collections::BTreeMap<crate::global_automation::RobotId,crate::global_automation::Robot>,
@@ -1489,8 +1495,8 @@ fn restore_extended_domains(
         profiles.station.as_ref(),frontier,raw_time.map(|t|t.confirmed_frame))?;
     if station!=cp.station{return Err("saved station stage differs from exact canonical paid orders".into());}
     if let Some((stage,selection))=station.zip(profiles.station.as_ref()){
-        if !witness.confirmed_saved_station(stage.stage,selection,&prepared.frost){
-            return Err("detached original paid station geometry/neutral support witness unavailable".into());
+        if !witness.confirmed_detached_station_source(stage.stage,selection,&prepared.frost){
+            return Err("detached original paid station geometry/source witness unavailable".into());
         }
     }
     // Drop the detached pre-wallet view before restoring the complete spend.
