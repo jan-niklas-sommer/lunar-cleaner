@@ -1319,8 +1319,8 @@
     },
     {
       "task": "E249-SESSION-OBJECT-MARKS",
-      "slot": null,
-      "state": "ready",
+      "slot": 5,
+      "state": "working",
       "scopes": [
         "src/forest_planet/global_session_bridge.rs",
         "src/forest_planet/global_checkpoint.rs",
@@ -1331,8 +1331,8 @@
         "docs/abnahme/E249-global-session-bridge.md",
         "docs/abnahme/E249-global-checkpoint.md"
       ],
-      "note": "Feierabend: tested mixed real object session saved on origin feature/core-next-session-real-object-heat 2aa61c87; older object marks origin c3194396; not unverified merge; Jan needs current Main transplant and recheck.",
-      "updated": "2026-12-28T22:43:27+00:00"
+      "note": "Existing Ready provenance kept. EXCLUSIVE actual edit only src/forest_planet/global_checkpoint.rs cfg(test) actual_seeded_roof_tree_marks_atomic_v1_v2_story_and_host_frontier, Doti handoff doti-04a169190c8c. Other paths read-only.",
+      "updated": "2026-12-29T13:47:18+00:00"
     },
     {
       "task": "E249-HOST-POSE-REPLICATION",
@@ -1777,5 +1777,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:46:52+00:00"
+  "reported_at": "2026-12-29T13:47:19+00:00"
 }
