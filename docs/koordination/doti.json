@@ -1845,21 +1845,6 @@
       "updated": "2026-12-29T15:31:24+00:00"
     },
     {
-      "task": "E268-STATION-PHYSICAL-SUPPORT",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_movement.rs",
-        "src/forest_planet/global_station.rs",
-        "examples/support/forest_session_station.rs",
-        "src/forest_planet/station_physical_support.rs",
-        "docs/abnahme/E268-native-station.md"
-      ],
-      "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, real prepared publication no phantom deck; legacy unchanged",
-      "updated": "2026-12-29T15:33:20+00:00"
-    },
-    {
       "task": "E249-COMPACT-SAME-MASK-FRONTIER",
       "slot": 3,
       "state": "working",
@@ -1868,6 +1853,19 @@
       ],
       "note": "Reject changed paid bits with newer sequence but exactly unchanged compact physical mask; source regression, no other behavior",
       "updated": "2026-12-29T15:33:37+00:00"
+    },
+    {
+      "task": "E268-STATION-PHYSICAL-SUPPORT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_world_support.rs",
+        "src/forest_planet/global_movement.rs",
+        "src/forest_planet/preview_station_contact.rs",
+        "docs/abnahme/E268-native-station-support.md"
+      ],
+      "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, no phantom deck; legacy unchanged; native publication follows",
+      "updated": "2026-12-29T15:33:53+00:00"
     }
   ],
   "acks": [
@@ -1929,5 +1927,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:33:37+00:00"
+  "reported_at": "2026-12-29T15:33:53+00:00"
 }
