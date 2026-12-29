@@ -15,6 +15,9 @@ use crate::{
 use crate::{native_industry_scene::IndustryPresentation,native_robots::RobotPresentation};
 #[path="forest_session_remote_fleet.rs"]
 mod remote;
+#[path="forest_session_fleet_weather.rs"]
+mod weather;
+pub(super) use weather::FleetCabinRead;
 use bevy::{asset::AssetEvent,ecs::system::SystemState,world_serialization::{WorldAsset,WorldInstance,WorldInstanceSpawner}};
 use crate::global_decor_bridge::DecorBridgeView;
 use crate::global_vegetation_icicles::owner_tree_bank::hd_fleet_model_bank::VerifiedHdFleetModelBank;
@@ -356,6 +359,7 @@ pub(super) fn install(app:&mut App, asset_root:&Path, home:DVec3,heading:DVec3)-
         .init_resource::<NativeFleetFrame>();
     Fleet::install_unified_presentation(app);
     remote::install(app);
+    weather::install(app);
     app.add_systems(Update,(control_confirmed,dispatch_confirmed).chain()
         .run_if(resource_exists::<NativeSessionPlay>)
         .run_if(resource_exists::<ExtendedSessionOwner>)

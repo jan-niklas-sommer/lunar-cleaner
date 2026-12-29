@@ -27,7 +27,7 @@ pub(super) use art::Rig;
 /// Exact local original art read for reversible cosmetic materials only.
 pub(super) fn actual_wear_rig(world:&World)->Option<(Entity,usize,u8)>{art::actual_wear_rig(world)}
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
-pub(super) enum FleetArtSet {Joints}
+pub(super) enum FleetArtSet {Joints,DriverView}
 
 /// The authenticated Guest's immutable selected catalogue and one visible
 /// presentation row. No Fleet, Garage, control, physics or melt authority is
@@ -227,7 +227,7 @@ impl Fleet {
                 (
                     art::present,
                     joints::animate.in_set(FleetArtSet::Joints),
-                    drive::driver_view,
+                    drive::driver_view.in_set(FleetArtSet::DriverView),
                     art::effects,
                     audio::sound,
                     hud::paint,
@@ -248,7 +248,7 @@ impl Fleet {
         audio::install(app);
         // The native fieldbook owns the single Lunex plugin group.
         app.add_systems(Startup, (hud::setup, art::setup))
-            .add_systems(Update, (art::present, joints::animate.in_set(FleetArtSet::Joints), drive::driver_view,
+            .add_systems(Update, (art::present, joints::animate.in_set(FleetArtSet::Joints), drive::driver_view.in_set(FleetArtSet::DriverView),
                 art::effects, hud::paint).chain().after(sync_snow))
             // Native dispatch deliberately leaves the Guest camera inactive
             // until its current object and visibility proof in PostUpdate.
@@ -303,6 +303,16 @@ impl Fleet {
         if self.garage.owned.get(i).copied()!=Some(true)||!now.is_finite()||!self.dir.is_normalized()
             ||!self.heading.is_normalized()||!self.altitude.is_finite(){return None;}
         Some(self.pose(world,frame,frost,now))
+    }
+    /// Actual selected owned first-person driver view only, not the parked
+    /// actor, chase camera or the separate manually aimed roof device view.
+    pub(super) fn cabined_cockpit_selected(&self)->bool{
+        self.unified&&self.driven&&self.cockpit&&!self.menu&&!self.manual_roof()
+            &&self.index.is_some_and(|i|self.garage.owned.get(i).copied()==Some(true))
+    }
+    /// Existing actual orbit/tilt camera equation, no second camera or pose.
+    pub(super) fn cabin_camera_pose(&self,anchor:Transform)->Option<Transform>{
+        self.cabined_cockpit_selected().then(||self.seat_view(anchor))
     }
     pub fn seated(&self) -> bool { self.driven }
     pub fn garage_open(&self) -> bool { self.menu }
