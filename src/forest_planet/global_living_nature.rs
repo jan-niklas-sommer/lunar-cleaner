@@ -19,7 +19,12 @@ use crate::{
 use bevy::{animation::AnimationPlayer,asset::AssetId,gltf::{GltfMaterialName,GltfMeshName},math::DVec3,mesh::{PrimitiveTopology,VertexAttributeValues},prelude::*,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use std::{collections::{BTreeMap,BTreeSet},path::Path};
 
-const MAX_PLANTS: usize = 96;
+// Same deterministic contact-bearing foliage set and pose at every playable
+// graphics level. The former Balanced cap/strength is a bounded compromise
+// between detailed wind and the cost of updating actual mesh contacts. Only
+// genuinely cosmetic layers (authored smoke/pollen etc.) scale with quality.
+const CONTACT_PLANTS: usize = 64;
+const CONTACT_WIND_DETAIL: f64 = 0.90;
 const MAX_BUILDINGS: usize = 8;
 const MAX_NODES: usize = 512;
 const MAX_MOVING_MESHES: usize = 24;
@@ -38,9 +43,9 @@ impl LivingNatureQuality {
     fn budgets(self) -> (usize, usize, f64) {
         match self {
             Self::Disabled => (0, 0, 0.),
-            Self::Low => (32, 3, 0.72),
-            Self::Balanced => (64, 5, 0.90),
-            Self::High => (MAX_PLANTS, MAX_BUILDINGS, 1.),
+            Self::Low => (CONTACT_PLANTS, 3, 0.72),
+            Self::Balanced => (CONTACT_PLANTS, 5, 0.90),
+            Self::High => (CONTACT_PLANTS, MAX_BUILDINGS, 1.),
         }
     }
 }
@@ -659,7 +664,7 @@ impl GlobalLivingNature {
             self.clear(world);
             return Err("invalid living-nature visual frame");
         }
-        let (plant_cap, building_cap, detail) = input.quality.budgets();
+        let (plant_cap, building_cap, cosmetic_detail) = input.quality.budgets();
         let mut stats = LivingNatureStats::default();
         if plant_cap == 0 {
             self.clear(world);
@@ -729,8 +734,8 @@ impl GlobalLivingNature {
             let mut failed = false;
             let mut released_crown=None;
             let sample = sample_plant(self.seed,anchor.id,anchor.ground_position,anchor.direction,frost,&input);
-            // Fade before the distance or density cut, so changing a nearby
-            // budget never removes a fully-tilted distant plant.
+            // Fade before the common distance/admission cut, so changing the
+            // nearby observer never removes a fully-tilted distant plant.
             let fade = smooth((range-distance)/6.).min(smooth((plant_cut-distance)/3.));
             for node in &mut self.bindings.get_mut(&id).unwrap().nodes {
                 let Motion::Plant { tree, flexibility } = node.motion else { continue };
@@ -751,7 +756,7 @@ impl GlobalLivingNature {
                 let t = if input.reduced_motion { 0. } else { input.visual_time_s };
                 let p = (t*1.25+phase(self.seed,anchor.id.0)).rem_euclid(TAU);
                 let angle = if input.reduced_motion { 0. } else {
-                    flexibility * detail * fade * (wind.length()/9.).min(1.0) * (0.73+0.27*p.sin())
+                    flexibility * CONTACT_WIND_DETAIL * fade * (wind.length()/9.).min(1.0) * (0.73+0.27*p.sin())
                 };
                 let mut transform=node.rest;
                 if axis.length_squared()>0.0 && angle>0.0 {
@@ -823,7 +828,7 @@ impl GlobalLivingNature {
                     let envelope=smooth(age/0.18)*smooth((1.-age)/0.28);
                     transform.translation+=Vec3::Y*(0.14+age as f32*1.7)
                         +local*age.powf(1.3) as f32*0.18;
-                    transform.scale*= (0.12+0.78*age as f32)*(envelope*fade*detail) as f32;
+                    transform.scale*= (0.12+0.78*age as f32)*(envelope*fade*cosmetic_detail) as f32;
                     visibility=Some(if envelope*fade>0.06 { Visibility::Inherited } else { Visibility::Hidden });
                 }
                 if !apply(world,scene,node,transform,visibility) { failed=true;break; }

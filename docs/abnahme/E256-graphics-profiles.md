@@ -1,0 +1,21 @@
+# E256 - Native Grafikprofile, tatsaechliche Qualitaetsbindung (Quellkandidat)
+
+- Der vorhandene Fieldbook-`SetGraphics`-Intent wechselt die wirklichen Kamera-/Sonnen-/Schatten- und Wasserkomponenten in Low/Ausgewogen/High. Kein weiterer Grafik-, Welt-, Uhr-, Gameplay-, Balancing- oder Save-Owner. Expliziter gebuendelter nativer Testpfad `FOREST_GRAPHICS_PROFILE_CANDIDATE=1` soll die bereits vorhandenen einzeln abgesicherten Effektkandidaten an denselben aktuellen Auswahl-Owner anschliessen. Kein ungepruefter Produktionsdefault-Wechsel. Der konkrete native Wrapper/Start-Opt-in wird separat installiert; diese Datei dokumentiert die vorbereitete Runtime-Schnittstelle.
+- `tool_vfx/runtime.rs::set_paint_detail(world, PaintDetail::{Low,Medium,High}) -> Option<PaintDetail>` schreibt nur die bereits existierende visuelle `Quality`-Resource. Das immutable urspruengliche `FOREST_TOOL_VFX`-Startup-Limit bleibt Obergrenze (einschliesslich explizitem separaten Off; Rueckgabe None bei Off/fehlender Runtime). Dieselben CAP12-Slots, tatsaechliche sichtbare lokale/Remote-Outlets, Endpunkte/Impact-Ebene, bestaetigte Aktivierung, Mount, Rigg, Zeit, Freiluftreaktion, kein zweiter Partikelpool. Bestehende Sculpt-Detailziffern 1/2/3 reduzieren in Low/Medium Nebelloben, Sekundaerpartikel, Flammen-/Glas-/Plasma-Tessellation bzw. feinere Kontakteffekte; lesbare Hauptformen und tatsaechliche Impacts bleiben. `MeltBudget` **unangetastet** (historisches Gameplay nutzt diesen bereits fuer Kontaktarbeit), keine Frost-/Geld-/Reichweiten-/Schmelzaenderung und kein Umschalten des separaten Developer-Off in der normalen UI.
+- Kontakttragende echte Vegetation war zuvor unabsichtlich unterschiedlich je Grafikstufe: Low/Medium/High animierten je 32/64/96 Pflanzen mit .72/.90/1.0 Winddetail und damit auch den echten `SolidBlocker`. Jetzt in allen drei spielbaren Profilen derselbe echte, deterministische und begrenzte 64er-Praefix (frueherer Balanced-Cap) und gleicher Winddetail-Faktor .90, ausschliesslich mit derselben aktuellen kanonischen Zeit/Wind/Koerperraum/EXPOSED-/Scene-/Kontaktwitness wie vorher. Visuelle Pose und das tatsaechlich gerenderte/abgefragte Mesh bleiben gemeinsam; keine unsichtbaren Treffer, keine vegetative Collider-Abschaltung, keine niedriger aufgeloeste Kontakt-Geometrie. Der Develop/Owner-`Disabled`-Pfad ist kein spielbares Profil. Unterschiedliche ausdrueckliche Reduced-Motion-Einstellung ist nicht der Grafikprofilwechsel. Kosmetische Rauchdichte 3/5/8 Gebaeude und .72/.90/1.0, Pollen 0/4/8 Quellen, Weather- und Lichtbudgets weiterhin profilabhaengig; echte bereits vorhandene Vegetationsresidenz und IDs werden nie zur Kostenschaetzung entfernt.
+
+## Profilmatrix (vor Realabnahme)
+
+| Eigenschaft | Low | Ausgewogen | High |
+|---|---|---|---|
+| Nativer Key/Schatten | 2 Kaskaden, 80 m | 3, 110 m | 3, 140 m |
+| Kamera / bestehende Low-Baseline | 2x MSAA, kein Bloom | 4x MSAA, Bloom | 4x MSAA, Bloom; tatsaechlich verfuegbarer eigener SSAO/TAA-Kandidat |
+| Tool-Mesh-Detail (bei nativer Kandidat-Anbindung) | 1 | 2 | 3 |
+| Kontakttragende Vegetation | gleicher 64er-Praefix/.90 | gleicher | gleicher |
+| Rauch / Pollen | 3 / 0 | 5 / 4 | 8 / 8 |
+| Wetter-Partikel / Hitze / Wasser-Grundoptik | begrenzte Low | Medium bzw. GroundLow | High-Budgets |
+| Optionale neue Shader/Reflexion/Licht/Volume | aus | nur gueltige Balanced-Kandidaten | nur einzeln aktuell belegte High-Kandidaten |
+
+## Noch offen
+
+Native Live-Quality-Wrapper und versiegelter expliziter Kandidat-Start separat anzuschliessen. Die wirklichen Flora-/Objekt-/Shadow-LOD-Ueberblendungen und sichere geometrische Terrainnähte bleiben eigene E256-Grafik-Integrationsgates; gleichbleibende Residency/Gameplay ist kein Blend-Nachweis. E250 gemeinsame reale Paket-/Native-Shader-/Bild-/Profilwechsel-/Koop-/RTX2070Super-Leistungspruefung auf Kollegenrechner. Identischer Seed/Spielstand/Host/Gast und exakt gleicher kanonischer Hauch-/Objekttreffer vor/nach Low/Medium/High; tatsaechliche Sicht-/SFX-Rueckmeldung und gepaarte High-Kandidaten pruefen, gleiche Frost/Area/Wallet und keine zusaetzlichen Kontaktarbeiten. 64er gemeinsamer Kontaktpraefix begrenzt; reale CPU-Kosten insbesondere Low (vorher 32) und gemeinsame FPS-Gates ausdruecklich nachweisen, nicht aus Quellcode behaupten. Keine Tests, Builds, GPU-Läufe oder visuelle Abnahme in diesem Quellpaket.

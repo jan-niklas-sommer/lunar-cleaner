@@ -50,12 +50,39 @@ pub enum Aim {
 #[derive(Resource)]
 pub struct MeltBudget(pub usize);
 
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+// Ordered only for the immutable startup paint-detail ceiling. This is not a
+// heat/contact budget: the legacy MeltBudget resource remains independent.
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Quality {
     Off,
     Low,
     Medium,
     High,
+}
+
+#[derive(Resource, Clone, Copy)]
+struct StartupQuality(Quality);
+
+/// Live presentation detail for the native globe's existing graphics owner.
+/// Neither Off nor the old contact-work budget is a selectable live detail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PaintDetail { Low, Medium, High }
+
+/// Reuses the same single startup-created local/remote paint pool. The original
+/// developer-selected ceiling, including Off, cannot be raised by an ordinary
+/// graphics selection. Never touch MeltBudget, mount state, accepted strokes,
+/// impact positions or the canonical heat/receipt owner here.
+pub(crate) fn set_paint_detail(world:&mut World,detail:PaintDetail)->Option<PaintDetail>{
+    let cap=world.get_resource::<StartupQuality>()?.0;
+    let requested=match detail{
+        PaintDetail::Low=>Quality::Low,PaintDetail::Medium=>Quality::Medium,PaintDetail::High=>Quality::High,
+    };
+    let applied=requested.min(cap);
+    world.get_resource_mut::<Quality>()?.set_if_neq(applied);
+    match applied{
+        Quality::Off=>None,Quality::Low=>Some(PaintDetail::Low),
+        Quality::Medium=>Some(PaintDetail::Medium),Quality::High=>Some(PaintDetail::High),
+    }
 }
 
 #[derive(Resource)]
@@ -135,6 +162,7 @@ impl Plugin for ToolPresentation {
         app.insert_resource(MeltBudget(limit))
             .insert_resource(AssetDirectory(self.0.clone()))
             .insert_resource(quality)
+            .insert_resource(StartupQuality(quality))
             .init_resource::<ToolView>()
             .init_resource::<LatePaint>()
             .insert_resource(Frame {
