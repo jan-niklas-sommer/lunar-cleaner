@@ -1923,32 +1923,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E271-COMBINED-SOLO-PACKAGER",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "tools/studio/build/Build-ForestCandidate.ps1",
-        "tools/studio/build/Verify-ForestCandidate.ps1",
-        "docs/abnahme/E271-candidate-assets.md"
-      ],
-      "note": "Exact same four selected profile descriptor/verifier/private stage contract as launcher; no actual build or default switch",
-      "updated": "2026-12-29T17:21:49+00:00"
-    },
-    {
-      "task": "E249-COMPACT-EXTENDED-HOST-OUTER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "docs/abnahme/E249-compact-extended-host.md",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_extended_owner.rs"
-      ],
-      "note": "Exact outer Host and actual selected Extended network bridge/owner; delegate opaque profile + paid frontier adapter and preview to slot3, do not edit those until released",
-      "updated": "2026-12-29T17:22:52+00:00"
-    },
-    {
       "task": "E263-REMOTE-HOST-PROP",
       "slot": 2,
       "state": "working",
@@ -1984,6 +1958,20 @@
       ],
       "note": "Exact native pending actual foliage material/pigment in both original banks, stable regional palette and gentle native leaf transmission; central hook separately reserved",
       "updated": "2026-12-29T17:24:46+00:00"
+    },
+    {
+      "task": "E249-NATIVE-COMPACT-EXTENDED",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_interface.rs",
+        "examples/support/forest_session_story.rs",
+        "docs/abnahme/E249-native-compact-extended.md"
+      ],
+      "note": "Actual separate non-HD compact Extended selected all14 Host Guest and private role slot; existing optional V13 and V11 both at explicit negotiated selection; maintain old V12 and Solo routes, no default switch",
+      "updated": "2026-12-29T17:25:30+00:00"
     }
   ],
   "acks": [
@@ -2045,5 +2033,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:24:47+00:00"
+  "reported_at": "2026-12-29T17:25:31+00:00"
 }
