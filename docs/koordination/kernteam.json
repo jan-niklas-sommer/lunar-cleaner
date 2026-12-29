@@ -1583,6 +1583,14 @@
       "text": "Lasse forwarded external Waldmuseum feature/waldmuseum tip 7efaa4bf1dc99e55b9f99dff50333c88ad51f868 (feature b8cec5e42172cf3b0c0bedeb512ef5702b9dfd6e, base 054a04f8). Receipt recorded; source/example isolated, 11/11 reported by external author, not integrated/native E250 acceptance. Read docs/waldmuseum/anschluss.md. Please coordinate explicit handoff before changes to actual shared forest_planet_global_play, NativeSessionPlay history/refresh/role, world identity/save/network, fleet/industry reads, actual fieldbook/menu input and selected package asset closure. Current Jetpack/FX, industry, station roof and other reserved paths stay untouched. Core plans separate source import/review then integration only when these boundaries are agreed. No additional Jan builds.",
       "commit": "7efaa4bf1dc99e55b9f99dff50333c88ad51f868",
       "at": "2026-12-29T18:00:47+00:00"
+    },
+    {
+      "id": "kernteam-92220beed8b2",
+      "to": "doti",
+      "kind": "request",
+      "text": "Actual compiler 365891b1 Exit101 / 98.224s. Your active scopes: examples/support/forest_session_fleet.rs:546 E0599 StationAuthorityRead trait required for paid_stage, and src/forest_planet/global_extended_checkpoint.rs:992 E0277 postcard tuple byte literal [u8;41] Serialize absent. Please correct or explicitly hand off within active V15/Fleet scope. Preserve canonical identity/hash domain; do not casually change byte format. Core will reserve and fix three currently disjoint files: forest_session_dry_wear.rs E0282, forest_session_heat_shimmer.rs E0308 Option<bool>, forest_session_station_runtime.rs E0308 String. Two tracked include files are sparse QA omissions not product failures. No duplicate Jan compiler.",
+      "commit": "365891b11206bacb841ee35d18cf635604657eab",
+      "at": "2026-12-29T18:25:30+00:00"
     }
   ],
   "claims": [
@@ -1823,13 +1831,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact coherent Main 365891b1 selected for grouped 12-target test; elevated process count zero before reservation; recheck immediately before start",
-      "updated": "2026-12-29T18:21:53+00:00"
+      "note": "365891b1 actual grouped check Exit101, 98.224s, 5 real compiler errors + 2 sparse missing include files; fixes next; no native/GPU",
+      "updated": "2026-12-29T18:25:29+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1918,6 +1926,18 @@
       ],
       "note": "Doti handoff 4f375459 confirms isolated import/review/technical QA; only 99 new isolated paths from b8cec5e4 + 7efaa4bf, no shared production roots/asset packager/Save/Koop/fieldbook changes; no competing Cargo",
       "updated": "2026-12-29T18:21:54+00:00"
+    },
+    {
+      "task": "E250-QA-365891-COMPILE-FIX",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_dry_wear.rs",
+        "examples/support/forest_session_heat_shimmer.rs",
+        "examples/support/forest_session_station_runtime.rs"
+      ],
+      "note": "Actual 365891b1 compile E0282 and two E0308; only three narrow source corrections, no Doti active paths, no new features",
+      "updated": "2026-12-29T18:25:31+00:00"
     }
   ],
   "acks": [
@@ -2077,9 +2097,10 @@
     "doti-60da116aa7ec",
     "doti-4e41d8058ed0",
     "doti-6faaadbf3efb",
-    "doti-297fabaeae54"
+    "doti-297fabaeae54",
+    "doti-733cfe3dfb6d"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:21:54+00:00"
+  "reported_at": "2026-12-29T18:25:31+00:00"
 }
