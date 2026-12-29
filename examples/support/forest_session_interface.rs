@@ -434,9 +434,14 @@ fn hud_snapshot(
                     Some(NoticeView {id:hash.finish(),text:play.status.clone()})
                 } else if guest {
                     let (v9,_,unsupported)=play.bridge.guest_equipment_v9_status();
+                    let (v13,host_tools_ready,host_tools_unsupported)=play.bridge.remote_host_tools_v13_status();
                     if v9&&unsupported{Some(NoticeView{id:0xe266_0900,text:lang.text("Gast-V9: Host unterstützt diese Ausrüstung nicht.","Guest V9: host does not support this equipment.").into()})}
                     else if v9&&play.controls.guest_equipment_read(&play.bridge).is_none(){Some(NoticeView{id:0xe266_0901,text:lang.text("Gast: bestätigter Host-Katalog lädt ...","Guest: loading confirmed host catalog ...").into()})}
                     else if v9&&play.bridge.guest_equipment_pending().is_some(){Some(NoticeView{id:0xe266_0902,text:lang.text("Gast: Werkzeuganfrage wartet auf Host.","Guest: equipment request awaiting host.").into()})}
+                    // V13 is an optional presentation lane, never a gameplay or
+                    // control gate. Ready means negotiated, not a visible stamp.
+                    else if v13&&host_tools_unsupported{Some(NoticeView{id:0xe263_1300,text:lang.text("Host-Werkzeugansicht nicht unterstützt (V13).","Host tool observation not supported (V13).").into()})}
+                    else if v13&&!host_tools_ready{Some(NoticeView{id:0xe263_1301,text:lang.text("Optionale Host-Werkzeugansicht lädt (V13) ...","Loading optional host tool observation (V13) ...").into()})}
                     else if v9{Some(NoticeView{id:0xe266_0903,text:lang.text("B: Gast-Werkbank | M: Karte | Esc: Pause","B: Guest workbench | M: Map | Esc: Pause").into()})}
                     else{
                         // Old Guest has confirmed area only, no invented

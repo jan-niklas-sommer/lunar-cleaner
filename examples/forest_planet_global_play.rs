@@ -1018,11 +1018,16 @@ impl NativeSessionPlay {
     }
     fn open_extended(request:NativeSessionRequest,root:&Path,terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,
         support:&WorldSupport,direction:DVec3,heading:DVec3,industry:bool,configured_heat:bool,host_fleet:bool,storage_power:bool,
-        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,
+        normal:Option<(&preview_world_support::NormalHomebasePlan,&VerifiedOwnerTreeBank)>,equipment_v9:bool,equipment_v10:bool,remote_breath_v11:bool,remote_tools_v13:bool,compact_extended_network:bool,
         witness:&impl global_extended_checkpoint::ExtendedSceneWitness)->Result<NativeExtendedPrepared,String>{
         use global_extended_owner::{ExtendedSelection,ExtendedSessionOwner,ResearchProfileSource};
-        let solo=matches!(&request,NativeSessionRequest::Solo {..});
-        if remote_breath_v11&&(storage_power||normal.is_some()){return Err("V11 Host breath requires an explicit network-compatible extended profile".into());}
+        let expected_role=match &request{NativeSessionRequest::Solo{..}=>SessionRole::Solo,
+            NativeSessionRequest::Host{..}=>SessionRole::Host,NativeSessionRequest::Guest{..}=>SessionRole::Guest};
+        let solo=expected_role==SessionRole::Solo;
+        if (remote_breath_v11||remote_tools_v13)&&(storage_power||normal.is_some()){
+            return Err("Optional Host tool observation requires an explicit network-compatible extended profile".into());}
+        if compact_extended_network&&(storage_power||normal.is_some()||!configured_heat){
+            return Err("Compact Extended requires its own configured network-compatible profile, not a local-only world".into());}
         if equipment_v10&&(equipment_v9||!configured_heat||storage_power||normal.is_some()){
             return Err("V10 requires the explicit configured extended network capability without V9 or a Solo-only profile".into());
         }
@@ -1044,7 +1049,10 @@ impl NativeSessionPlay {
                         Some((path,minimum))=>ExtendedSessionOwner::resume_selected_normal_solo(&context,&path,selection,plan,bank,minimum,witness)?,
                         None=>ExtendedSessionOwner::fresh_normal_solo(&context,selection,plan,bank)?,
                     }
-                }else{match (storage_power,resume) {
+                }else if compact_extended_network{match resume {
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_compact_solo(&context,&path,selection,false,minimum,witness)?,
+                    None=>ExtendedSessionOwner::fresh_compact_solo(&context,selection,false)?,
+                }}else{match (storage_power,resume) {
                     (true,Some((path,minimum)))=>ExtendedSessionOwner::resume_selected_solo_with_storage_power(&context,&path,selection,minimum,witness)?,
                     (true,None)=>ExtendedSessionOwner::fresh_solo_with_storage_power(&context,selection)?,
                     (false,Some((path,minimum)))=>ExtendedSessionOwner::resume_selected_solo(&context,&path,selection,minimum,witness)?,
@@ -1060,21 +1068,31 @@ impl NativeSessionPlay {
             NativeSessionRequest::Host {address,scope,resume,ticket_out}=>{
                 scope.validate_bind(address)?;
                 if let Some(path)=&ticket_out {if private_join_path(path)?.exists(){return Err("private join output already exists; choose a fresh path".into());}}
-                let prepared=match resume {
+                let prepared=if compact_extended_network{match resume {
+                    Some((path,minimum))=>ExtendedSessionOwner::resume_selected_compact_host_scoped(&context,&path,address,scope,selection,None,minimum,witness)?,
+                    None=>ExtendedSessionOwner::fresh_compact_host_scoped(&context,address,scope,selection)?,
+                }}else{match resume {
                     Some((path,minimum))=>ExtendedSessionOwner::resume_selected_host_scoped(&context,&path,address,scope,selection,minimum,witness)?,
                     None=>ExtendedSessionOwner::fresh_host_scoped(&context,address,scope,selection)?,
-                };
+                }};
                 let mut fleet=if host_fleet {Some(native_fleet::prepare_for_profile(prepared.fleet_profile().ok_or("missing selected real Host fleet profile")?,direction,heading)?)}else{None};
                 let (bridge,owner)=prepared.finish(fleet.as_mut())?;
                 (bridge,Some(owner),fleet,None,ticket_out)
             }
             NativeSessionRequest::Guest {ticket}=>{
-                let (mut bridge,profile)=ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?;
+                let (mut bridge,profile)=if compact_extended_network{ExtendedSessionOwner::join_compact_guest_with_fleet_profile(&context,ticket,selection)?}
+                    else{ExtendedSessionOwner::join_guest_with_fleet_profile(&context,ticket,selection)?};
                 if profile.is_some()!=host_fleet{return Err("selected Guest fleet profile mismatch".into());}
                 bridge.enable_guest_world_time_replication()?;
                 (bridge,None,None,profile,None)
             }
         };
+        // The real installed typed identity, not a filename/flag, distinguishes
+        // compact Extended Solo storage from compact Extended Host/Guest wire.
+        if bridge.role()!=expected_role||bridge.compact_extended_selected()!=compact_extended_network
+            ||bridge.compact_extended_network_selected()!=(compact_extended_network&&!solo)
+            ||owner.as_ref().is_some_and(|actual|actual.compact_storage_enabled()!=compact_extended_network){
+            return Err("Actual Compact Extended role/profile differs from explicit selection".into());}
         if bridge.role()!=SessionRole::Solo{
             // Exactly one explicit compatible mode, before controls, the first
             // owner poll and private ticket publication. Negotiation still must
@@ -1085,6 +1103,10 @@ impl NativeSessionPlay {
             // Hauch presentation lane. Never replace V8/V9/V10 or authorize
             // a new action; opt in before controls/first poll/invitation.
             if remote_breath_v11{bridge.enable_remote_host_breath_v11()?;}
+            // V13 is independent accepted Host tools 1..13; V11 exclusively
+            // owns Hauch (index zero). Both may be explicitly selected without
+            // replacing V8/V9/V10 commands or creating a second authority.
+            if remote_tools_v13{bridge.enable_remote_host_tools_v13()?;}
         }
         // The selected standalone marker must come from the SAME immutable
         // actual normal owner as its original geometry and HD tree bank. Do
@@ -1282,6 +1304,8 @@ fn main() -> AppExit {
         "V10 equipment requires explicit compatible configured extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_HOST_BREATH_V11").is_none_or(|v|v=="0"),
         "V11 Host breath requires explicit compatible extended fieldbook builds");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_HOST_TOOLS_V13").is_none_or(|v|v=="0"),
+        "V13 Host tool observation requires explicit compatible extended fieldbook builds");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
         "selected normal station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
@@ -1312,7 +1336,17 @@ fn main() -> AppExit {
         None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
         _=>panic!("FOREST_FIELDBOOK_COMPACT_NETWORK must be 0 or 1"),
     };
-    assert!(!(compact_solo&&compact_network),"select one explicit compact authority candidate");
+    let compact_extended_network=match std::env::var_os("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK"){
+        None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
+        _=>panic!("FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK must be 0 or 1"),
+    };
+    assert!(u8::from(compact_solo)+u8::from(compact_network)+u8::from(compact_extended_network)<=1,
+        "select one explicit compact authority candidate");
+    assert!(!compact_extended_network||(fieldbook&&!normal_world&&!hd_sandbox
+        &&std::env::var("FOREST_FIELDBOOK_EXTENDED").as_deref()==Ok("1")),
+        "Compact Extended requires its explicit extended network-compatible fieldbook, not HD/Station/Sandbox");
+    assert!(compact_extended_network||["FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT","FOREST_BOOK_COMPACT_EXTENDED_HOST_SLOT"].iter().all(|key|std::env::var_os(key).is_none()),
+        "Compact Extended private slots require explicit FOREST_FIELDBOOK_COMPACT_EXTENDED_NETWORK=1");
     assert!(!(compact_solo||compact_network)||(fieldbook&&!normal_world&&!hd_sandbox
         &&std::env::var_os("FOREST_FIELDBOOK_EXTENDED").is_none_or(|v|v=="0")),
         "compact candidate requires explicit nonextended fieldbook; no normal HD/Sandbox profile");
@@ -1351,7 +1385,7 @@ fn main() -> AppExit {
         app.insert_resource(CompleteHomebase(base)).init_resource::<CompletePreview>();
     }
     if fieldbook {
-        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,hd_sandbox)
+        let owner=native_book::NativeBookController::configured(Path::new(&root),start,initial_heading,frame,normal_plan,compact_solo,compact_network,compact_extended_network,hd_sandbox)
             .expect("invalid explicit fieldbook development setup");
         app.insert_resource(owner)
             .add_systems(Startup,setup_globe_gameplay)
