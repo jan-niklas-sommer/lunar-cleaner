@@ -1071,7 +1071,12 @@ fn main() -> AppExit {
         .expect("home-connected road");
     let mut start = step_dir(home.direction, tangent(endpoint, home.direction), 10.);
     let swim_proof = native_swim_proof::requested();
-    let swim_shore = swim_proof.as_ref().map(|_| native_swim_proof::shore(&terrain, &layout));
+    let mut swim_lake = None;
+    let swim_shore = swim_proof.as_ref().map(|_| if std::env::var_os("FOREST_SESSION_ROLE").is_some() {
+        let (start, lake, metres) = native_swim_proof::home_lake(&terrain, home.direction, home.clearing_radius_m);
+        swim_lake = Some((lake, metres));
+        (start, tangent(lake, start))
+    } else { native_swim_proof::shore(&terrain, &layout) });
     if let Some((shore, _)) = swim_shore { start = shore; }
     let first = terrain.ground_position(start).unwrap();
     let frame = LocalFrame::from_radial(first, start).unwrap();
@@ -1361,7 +1366,7 @@ fn main() -> AppExit {
     }
     if let Some(out) = swim_proof {
         assert!(native_decor && !complete && !vehicles && !fieldbook, "swim proof runs alone or with one session role");
-        native_swim_proof::install(&mut app, out, start);
+        native_swim_proof::install(&mut app, out, start, swim_lake);
     }
     if complete {
         // Fleet installs Lunex already. The actual field HUD uses that same UI

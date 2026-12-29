@@ -196,10 +196,11 @@ pub fn blend(a: Pose, b: Pose, t: f32) -> Pose {
 pub fn ego(phase: f32, stroke: f32, look_pitch: f32, lean: [f32; 2]) -> EgoPose {
     let f = (-look_pitch / 38_f32.to_radians()).clamp(0., 1.);
     let level = 1. - f * f * (3. - 2. * f);
-    let shift = Vec3::new(0., 0.24, -0.32) * level;
+    let shift = Vec3::new(0., 0.20, -0.32) * level;
     let glove = |side: f32| {
         let (at, rot) = hand(side, phase, stroke, 0.62 * stroke);
-        let at = at + Vec3::new(-side * 0.05, -0.01 * level, -0.12) * stroke;
+        let at = at
+            + Vec3::new(side * 0.02 * (1. - stroke), -0.01 * level * stroke, -0.12 * stroke);
         (at - rot * wrist(side) + shift, rot)
     };
     EgoPose {

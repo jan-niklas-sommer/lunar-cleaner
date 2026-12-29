@@ -3,7 +3,7 @@ Bauweise wie echte Badeartikel: zwei verschweisste Folien mit schmaler Naht inne
 import os, shutil, sys
 from figurkit import *
 HIER = os.path.dirname(os.path.abspath(__file__)); ANKER = (0., 1., .055)                    # Hueftmitte samt Rucksack und Schlafrolle
-MATS.update(Gummi=('FFD21E', .0, .34), GummiNaht=('EFA91A', .0, .42), Fluegel=('FFE066', .0, .36), Schnabel=('F27A22', .0, .36), Auge=('2B2422', .0, .22), AugeGlanz=('FFFFFF', .0, .25), Ventil=('FFF0C8', .0, .40))
+MATS.update(Gummi=('FFBE00', .0, .34), GummiNaht=('E88F08', .0, .42), Fluegel=('FFD23A', .0, .36), Schnabel=('F2600C', .0, .36), Auge=('2B2422', .0, .22), AugeGlanz=('FFFFFF', .0, .25), Ventil=('FFF0C8', .0, .40))
 RX, RZ, R = .420, .458, .122                       # Mittellinie quer und laengs, Schlauch
 def mitte(a): return np.array((RX*math.sin(a), 0., -RZ*math.cos(a)))
 def raff(a, w):

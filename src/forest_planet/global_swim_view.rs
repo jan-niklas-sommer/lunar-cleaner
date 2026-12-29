@@ -513,7 +513,7 @@ impl Ripples {
                         Transform::from_translation(frame.body_to_local(r.at).as_vec3())
                             .with_rotation(Quat::from_rotation_arc(Vec3::Y, up))
                             .with_scale(Vec3::splat(
-                                0.16 + (0.5 + 0.9 * r.strength) * (1. - (1. - t).powi(2)),
+                                0.14 + (0.35 + 0.55 * r.strength) * (1. - (1. - t).powi(2)),
                             )),
                     );
                 }
@@ -525,7 +525,7 @@ impl Ripples {
                 {
                     m.base_color = m
                         .base_color
-                        .with_alpha(0.55 * r.strength.min(1.) * (1. - t).powi(2) * (t * 12.).min(1.));
+                        .with_alpha(0.42 * r.strength.min(1.) * (1. - t).powi(2) * (t * 12.).min(1.));
                 }
             }
         }

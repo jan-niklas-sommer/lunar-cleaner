@@ -30,8 +30,8 @@ def pose(p, zug):
 def wurzel(neig): R = rx(-neig); return R, ANKER-R@ANKER
 def ego(p, zug, blick):
     """Ich-Ansicht: Ring, Jacke und Haende ruecken bei geradem Blick gemeinsam ins Bild und beim Hinunterschauen an ihren echten Ort. -> Versatz (die Jacke folgt nur nach vorn), Neigung, Ringneigung, {seite: (Griffknoten, Drehung)}"""
-    f = np.clip(-blick/np.radians(38), 0, 1); f = 1-f*f*(3-2*f); v = np.array([0, .24, -.32])*f; neig = NEIG[0]*(1-zug)+np.radians(9)*zug; H = {}
-    for s in (1, -1): wo, h = hand(s, p, zug, .62*zug); wo = wo+np.array([-s*.05, -.01*f, -.12])*zug; H[s] = (wo-h@(W0*(s, 1, 1))+v, h)
+    f = np.clip(-blick/np.radians(38), 0, 1); f = 1-f*f*(3-2*f); v = np.array([0, .20, -.32])*f; neig = NEIG[0]*(1-zug)+np.radians(9)*zug; H = {}
+    for s in (1, -1): wo, h = hand(s, p, zug, .62*zug); wo = wo+np.array([s*.02*(1-zug), -.01*f*zug, -.12*zug]); H[s] = (wo-h@(W0*(s, 1, 1))+v, h)
     return v, neig, RING[0]*(1-zug)+RING[1]*zug, H
 def pruefen(n=16):
     import geo; from schwimmring import RX, RZ, R as SR, KY, KZ, KR; aus = 0

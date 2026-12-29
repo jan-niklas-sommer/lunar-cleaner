@@ -14,6 +14,8 @@ pub(super) struct SwimProof {
     shot:usize,
     warm:f64,
     turned:f64,
+    /// Session route: the lake point both walk to and the metres before its shore.
+    lake:Option<(DVec3,f64)>,
 }
 /// name, pitch, forward, camera, length in seconds, pictures; a negative
 /// length runs until that many metres from the start are reached.
@@ -61,10 +63,30 @@ pub(super) fn shore(terrain:&ForestTerrain,layout:&ForestLayout)->(DVec3,DVec3) 
     }
     panic!("FOREST_SWIM_PROOF: kein echtes Ufer gefunden")
 }
+/// A session may only start inside the home clearing: closest real lake from
+/// there, the dry start nearest to it and the metres left to its shore.
+pub(super) fn home_lake(terrain:&ForestTerrain,home:DVec3,clearing_m:f64)->(DVec3,DVec3,f64) {
+    let depth=|d:DVec3|terrain.sample(d).map_or(0.,|s|s.water_surface_radius_m.map_or(0.,|w|w-s.ground_radius_m));
+    let side=home.any_orthonormal_vector();
+    for metre in 12..3000 {
+        for k in 0..180 {
+            let (s,c)=(f64::from(k)*std::f64::consts::PI/90.).sin_cos();
+            let heading=side*c+home.cross(side)*s;
+            let at=|m:f64|step_dir(home,heading,m);
+            let shore=f64::from(metre);
+            if ![8.,14.,22.].iter().all(|&m|depth(at(shore+m))>1.6) {continue;}
+            let begin=(shore-8.).min(clearing_m-2.);
+            if begin<4.||terrain.sample(at(begin)).is_none_or(|s|s.water!=terrain::WaterKind::Dry) {continue;}
+            println!("SWIM_PROOF home_shore_m={shore} start_m={begin}");
+            return (at(begin),at(shore+60.),shore-8.-begin);
+        }
+    }
+    panic!("FOREST_SWIM_PROOF: kein See in Reichweite")
+}
 pub(super) fn requested()->Option<PathBuf> {std::env::var_os("FOREST_SWIM_PROOF").map(PathBuf::from)}
-pub(super) fn install(app:&mut App,out:PathBuf,start:DVec3) {
+pub(super) fn install(app:&mut App,out:PathBuf,start:DVec3,lake:Option<(DVec3,f64)>) {
     std::fs::create_dir_all(&out).expect("swim proof folder");
-    app.insert_resource(SwimProof {out,start,phase:0,at:0.,shot:0,warm:0.,turned:0.})
+    app.insert_resource(SwimProof {out,start,phase:0,at:0.,shot:0,warm:0.,turned:0.,lake})
         .add_systems(Update,(
             drive.after(pilot_control).after(native_session_input).before(native_foot_dispatch).before(native_session_dispatch),
             picture.after(native_swim::present).before(GlobalStreamingRenderSet),
@@ -79,7 +101,7 @@ fn drive(world:&mut World) {
     let list=phases(world);
     let dt=world.resource::<Time>().delta_secs_f64();
     let pilot=world.resource::<Pilot>();
-    let (dir,pitch)=(pilot.dir,pilot.pitch);
+    let (dir,pitch,ahead)=(pilot.dir,pilot.pitch,pilot.heading);
     let (streamed,near)=(world.resource::<GlobalStreamRender>().observers_ready(),world.resource::<WorldView>().center.is_some());
     let connected=world.get_resource::<NativeSessionPlay>().is_none_or(|p|p.controls.hud(&p.bridge)
         .is_ok_and(|h|h.role==SessionRole::Solo||h.confirmed_remote_pose.is_some()));
@@ -92,16 +114,22 @@ fn drive(world:&mut World) {
     let Some(&(_,target,forward,_,length,_))=list.get(proof.phase) else {return};
     proof.at+=dt;
     let gone=arc(proof.start,dir);
-    if if length<0. {gone>=-length||proof.at>40.} else {proof.at>=length} {
+    let far=proof.lake.map_or(0.,|l|l.1);
+    if if length<0. {gone>=far-length||proof.at>40.+far} else {proof.at>=length} {
         println!("SWIM_PROOF phase={} seconds={:.1} metres={gone:.1}",list[proof.phase].0,proof.at);
         proof.phase+=1;proof.at=0.;proof.shot=0;
         if proof.phase>=list.len() {return;}
     }
     let mut yaw=0.;
+    if let Some((lake,_))=proof.lake.filter(|_|length<0.) {
+        let to=tangent(lake,dir);
+        yaw=ahead.cross(to).dot(-dir).atan2(ahead.dot(to)).clamp(-2.*dt,2.*dt);
+    }
+    let sprint=gone<far;
     if list==HOST&&proof.phase==2&&proof.turned<std::f64::consts::PI {
         yaw=(2.6*dt).min(std::f64::consts::PI-proof.turned);proof.turned+=yaw;
     }
-    let movement=MovementInput {forward,yaw_rad:yaw,pitch_rad:(target-pitch)*(6.*dt).min(1.),..default()};
+    let movement=MovementInput {forward,sprint,yaw_rad:yaw,pitch_rad:(target-pitch)*(6.*dt).min(1.),..default()};
     if let Some(mut play)=world.get_resource_mut::<GlobePlay>() {
         play.queued_foot=Some(QueuedFoot {input:RuntimeInput {movement,controls_enabled:true,..default()},dt_s:dt,proof:false});
     }
