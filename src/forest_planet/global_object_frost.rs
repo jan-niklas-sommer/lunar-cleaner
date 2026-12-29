@@ -59,6 +59,16 @@ pub struct VegetationFrostAttachment {
     pub produced_frame: LocalFrame,
 }
 
+/// One render mesh derived from a *single* active GLB. The paired building
+/// scene is mandatory for a cabin. This carries ownership, never frost state.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct IceFrostAttachment {
+    pub id: DecorId,
+    pub base: Entity,
+    pub paired_frost: Option<Entity>,
+    pub produced_frame: LocalFrame,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ActiveObjectGeometry {
     pub id: DecorId,
@@ -196,6 +206,30 @@ pub fn active_geometry(
     if hidden(world, mesh) {
         return Err(ObjectFrostError::StaleOrHidden);
     }
+    if let Some(ice) = world.get::<IceFrostAttachment>(mesh) {
+        let base = chain_to_root(world, ice.base)?;
+        let mut g = if let Some(frost) = ice.paired_frost {
+            let g = geometry_from_chain(world, mesh, &chain_to_root(world, frost)?)?;
+            if g.surface != ObjectSurface::BuildingShell
+                || base.len() != 3 || base[2] != g.root
+                || !world.get::<DecorBaseSlot>(base[1]).is_some_and(|s| s.0 == g.id)
+                || !world.get::<DecorScene>(ice.base)
+                    .is_some_and(|s| !s.frost && s.id == g.id && s.lod == g.lod)
+            {
+                return Err(ObjectFrostError::StaleOrHidden);
+            }
+            g
+        } else {
+            geometry_from_chain(world, mesh, &base)?
+        };
+        if g.id != ice.id || ice.paired_frost.is_none() && g.surface != ObjectSurface::VegetationSource {
+            return Err(ObjectFrostError::ForeignOrMalformedHierarchy);
+        }
+        if g.surface == ObjectSurface::VegetationSource {
+            g.surface = ObjectSurface::VegetationSnow;
+        }
+        return Ok(g);
+    }
     if let Some(attached) = world.get::<VegetationFrostAttachment>(mesh) {
         // A generated mesh is usable only with the *current* actual source
         // scene. This also invalidates it on a LOD swap, eviction or revisit.
@@ -274,7 +308,7 @@ impl DeformedObjectRestMap {
         live: Vec<[f32; 3]>,
         triangles: Vec<u32>,
     ) -> Option<Self> {
-        if geometry.surface != ObjectSurface::BuildingShell
+        if !matches!(geometry.surface, ObjectSurface::BuildingShell | ObjectSurface::VegetationSnow)
             || original == owned
             || rest_model.is_empty()
             || rest_model.len() != live.len()
@@ -296,7 +330,7 @@ impl DeformedObjectRestMap {
         })
     }
 }
-fn canonical_site(
+pub(crate) fn canonical_site(
     g: ActiveObjectGeometry,
     pose: DecorBodyPose,
     model: DVec3,
@@ -320,6 +354,7 @@ fn checked_rest_map<'a>(
     map: &DeformedObjectRestMap,
 ) -> Result<(&'a Mesh, &'a [[f32; 3]], &'a [u32]), ObjectFrostError> {
     if map.geometry != g
+        || (g.surface == ObjectSurface::VegetationSnow && world.get::<IceFrostAttachment>(g.mesh).is_none())
         || world
             .get::<Mesh3d>(g.mesh)
             .is_none_or(|h| h.0.id() != map.owned)
@@ -456,7 +491,11 @@ fn validated_pose(
         .get::<GlobalTransform>(g.mesh)
         .ok_or(ObjectFrostError::InvalidPose)?
         .affine();
-    if let Some(attached) = world.get::<VegetationFrostAttachment>(g.mesh) {
+    if let Some(ice) = world.get::<IceFrostAttachment>(g.mesh) {
+        if ice.produced_frame != frame || !transform_matches(mesh_global, expected) {
+            return Err(ObjectFrostError::InvalidPose);
+        }
+    } else if let Some(attached) = world.get::<VegetationFrostAttachment>(g.mesh) {
         if attached.produced_frame != frame || !transform_matches(mesh_global, mesh_global) {
             return Err(ObjectFrostError::InvalidPose);
         }
@@ -1404,3 +1443,7 @@ mod wet_journal_tests {
         assert_eq!(next.snapshot().entries.len(),6);
     }
 }
+
+#[cfg(test)]
+#[path = "ice_shell/contact_tests.rs"]
+mod ice_contact_tests;

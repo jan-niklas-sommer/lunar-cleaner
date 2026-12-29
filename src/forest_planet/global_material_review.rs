@@ -17,6 +17,8 @@ use bevy::{
 };
 #[path = "../studio/metrics/render_timer.rs"]
 mod timer;
+#[path = "ice_shell/review.rs"]
+mod ice_review;
 use std::sync::{
     OnceLock,
     atomic::{AtomicUsize, Ordering},
@@ -35,6 +37,7 @@ pub fn trace(path: &str) {
 pub struct MaterialReview;
 impl Plugin for MaterialReview {
     fn build(&self, app: &mut App) {
+        ice_review::install(app);
         if std::env::var_os("FOREST_GLOBAL_PROOF").is_none()
             || std::env::var_os("FOREST_MATERIAL_GLOBE").is_none()
         {
