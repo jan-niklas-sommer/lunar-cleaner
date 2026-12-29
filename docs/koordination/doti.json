@@ -1814,19 +1814,6 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E251-E253-CURRENT-VISUAL-GATE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_object_wetness.rs",
-        "examples/support/forest_session_thermal_glow.rs",
-        "docs/abnahme/E251-object-wetness.md",
-        "docs/abnahme/E253-thermal-glow.md"
-      ],
-      "note": "c8005f51 actual current normal visibility gate and original material cleanup",
-      "updated": "2026-12-29T15:38:03+00:00"
-    },
-    {
       "task": "E268-FLEET-COLD-PLACEMENT",
       "slot": null,
       "state": "ready",
@@ -1957,28 +1944,28 @@
     },
     {
       "task": "E255-RELEASED-FOREST-AUDIO",
-      "slot": 5,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "src/forest_planet/global_living_nature.rs",
         "examples/support/forest_session_audio.rs",
         "examples/support/forest_session_visuals.rs",
         "docs/abnahme/E255-released-forest-audio.md"
       ],
-      "note": "Existing actual released_forest original WAV and one ambience mixer derived from exact current verified clear foliage; same-frame real scene/marks/pose, no extra scan or new audio owner",
-      "updated": "2026-12-29T17:04:16+00:00"
+      "note": "000b6109 native true cleared forest original ambience on existing bus; E250 hearing",
+      "updated": "2026-12-29T17:10:50+00:00"
     },
     {
       "task": "E263-REMOTE-ORIGINAL-HELD-TOOLS",
-      "slot": 2,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_remote_player.rs",
         "examples/support/forest_session_remote_tools.rs",
         "docs/abnahme/E263-remote-held-tools.md"
       ],
-      "note": "One actual imported selected remote original tool with original visible avatar grips/joints/outlets and actual bound pose. No fake contact/payment, no duplicate ego props or VFX",
-      "updated": "2026-12-29T17:04:32+00:00"
+      "note": "Exact currently equipped original prop, current original arm/hand rig, true outlet proof, actual remote effect consumer pending",
+      "updated": "2026-12-29T17:10:49+00:00"
     },
     {
       "task": "E251-MELT-EDGE-RIVULETS",
@@ -2017,6 +2004,30 @@
       ],
       "note": "Actual private selected local language helper/install and real typed menu Setting intent; HUD, map, catalogue and journal read same value, preserve V12 local map",
       "updated": "2026-12-29T17:08:30+00:00"
+    },
+    {
+      "task": "E251-ROOF-DRIPS",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_building_frost_deform.rs",
+        "examples/support/forest_session_object_wetness.rs",
+        "examples/support/forest_session_roof_drips.rs",
+        "docs/abnahme/E251-roof-drips.md"
+      ],
+      "note": "Read-only existing actual authored cleared roof triangle and positive local wet journal, bounded surface-attached droplets, no deform/material/coverage edits",
+      "updated": "2026-12-29T17:10:51+00:00"
+    },
+    {
+      "task": "E252-CAMERA-GRADING",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_grading.rs",
+        "docs/abnahme/E252-camera-grading.md"
+      ],
+      "note": "Existing camera actual confirmed optical sky/time and one bounded ColorGrading owner; no extra camera/pass/automatic exposure",
+      "updated": "2026-12-29T17:10:52+00:00"
     }
   ],
   "acks": [
@@ -2078,5 +2089,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:08:31+00:00"
+  "reported_at": "2026-12-29T17:10:52+00:00"
 }
