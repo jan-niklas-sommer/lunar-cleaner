@@ -75,8 +75,15 @@ pub(super) struct OriginalRoofRead<'w,'s>{
     meshes:Res<'w,Assets<Mesh>>,materials:Res<'w,Assets<StandardMaterial>>,assets:Res<'w,AssetServer>,instances:Res<'w,WorldInstanceSpawner>,
     base:Option<Res<'w,native_homebase::NativeNormalHomebase>>,station:Option<Res<'w,native_station::NativeStationInspection>>,
     owner:Option<Res<'w,ExtendedSessionOwner>>,bank:Option<Res<'w,VerifiedOwnerTreeBank>>,
+    cabin:native_fleet::FleetCabinRead<'w,'s>,
 }
 impl OriginalRoofRead<'_, '_>{
+    /// One actual currently occupied original cabin source, independently
+    /// witnessed by the existing Fleet. Never alter the building/exterior
+    /// classifier or infer cover just from a seat flag.
+    pub(super) fn fleet_coverage(&self,play:&NativeSessionPlay,fleet:&fleet::Fleet,pilot:&Pilot,view:&WorldView,camera:&Transform)->Option<f32>{
+        self.cabin.coverage(play,fleet,pilot,view,camera)
+    }
     fn current(&self,proof:OriginalProof,candidate:OriginalShelterCandidate,bridge:&GlobalSessionBridge,frame:LocalFrame)->Option<()> {
         if bridge.scene_world_identity()!=Some(proof.source.world){return None;}
         let owner_current=match proof.kind{

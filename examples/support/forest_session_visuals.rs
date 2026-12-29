@@ -47,6 +47,8 @@ mod grading;
 mod cloud_shade;
 #[path="forest_session_pollen.rs"]
 mod flower_pollen;
+#[path="forest_session_bird.rs"]
+mod native_bird;
 #[path="forest_session_ground_contacts.rs"]
 mod ground_contacts;
 #[path="forest_session_tracks.rs"]
@@ -166,6 +168,7 @@ pub(super) struct NativeVisualSession {
     reset_living:bool,
     living:GlobalLivingNature,
     pollen:flower_pollen::FlowerPollen,
+    bird:native_bird::Bird,
     visor:Option<ForestWeatherVisor>,
     // Live applied local visual choice, independent of world/session lifetime.
     visor_frost_enabled:bool,
@@ -286,7 +289,7 @@ pub(super) struct NativeWeatherReady;
 fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
     NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
         tool_input:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,direct_object_input:None,direct_object_prepared:None,guest_object_tail:None,prepared:None,prepared_ground:false,direct_object_heat:None,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
-        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),visor:None,visor_frost_enabled:true}
+        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),bird:native_bird::Bird::default(),visor:None,visor_frost_enabled:true}
 }
 /// Swim proof only: this owner's remote player body in a plain session.
 pub(super) fn install_remote_player_only(app:&mut App,seed:u64) {
@@ -327,7 +330,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .after(bevy::transform::TransformSystems::Propagate)
             .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
             .before(present_local_direct_object).before(native_configured_fx::present_late).before(HeatLightingPresent))
-        .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
+        .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).after(fleet::FleetArtSet::DriverView).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.in_set(global_living_nature::LivingNatureReady).after(native_object_scene)
             .after(native_book::NativeBookVisibilityReady)
@@ -1069,7 +1072,7 @@ fn weather_tick(
         if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
         return;
     }
-    let coverage=if seated {None}else{roof.coverage_with_original(state.generation,view.support.weather_support_site(observer),
+    let coverage=if seated {fleet.as_deref().and_then(|f|original_roof.fleet_coverage(play,f,&pilot,&view,render_camera))}else{roof.coverage_with_original(state.generation,view.support.weather_support_site(observer),
         view.support.original_shelter_candidate(observer),observer,grounded,decor.as_deref(),&play.bridge,pilot.frame,&original_roof)};
     let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
     let options=ForestWeatherOptions {quality:weather_quality,flakes:state.weather_assets&&coverage==Some(0.),decorative_fog:false,
@@ -1096,6 +1099,7 @@ fn weather_tick(
 fn clear_living(world:&mut World,state:&mut NativeVisualSession){
     state.living.clear(world);
     state.pollen.clear(world);
+    state.bird.clear(world);
 }
 fn living_tick(world:&mut World) {
     // The existing one native contact snapshot was published earlier in this
@@ -1219,8 +1223,20 @@ fn living_tick(world:&mut World) {
         let generation=state.generation;
         let weather=state.weather_frame.as_ref();
         let probe=&mut state.heat_volume;
-        let _=state.pollen.present_butterfly(world,|world,request|
-            weather.is_some_and(|w|probe.prove_butterfly(world,generation,request,w)));
+        // Butterfly priority spends the shared per-frame allowance when it
+        // attempts a proof, even if current geometry denies the candidate.
+        // Never stack two expensive neutral scans and never retain an old draw.
+        let mut proof_used=false;
+        let _=state.pollen.present_butterfly(world,|world,request|{
+            proof_used=true;
+            weather.is_some_and(|w|probe.prove_butterfly(world,generation,request,w))
+        });
+        if proof_used || !foot_current {
+            state.bird.clear(world);
+        }else{
+            let _=state.bird.present(world,|world,request|
+                weather.is_some_and(|w|probe.prove_crown_bird(world,generation,request,w)));
+        }
         // Original smoke pairs publish the current propagated cosmetic pose
         // after the actual Frost and same-frame camera/HD readiness gates.
         // Pollen uses those same gates and additionally proves its own visible

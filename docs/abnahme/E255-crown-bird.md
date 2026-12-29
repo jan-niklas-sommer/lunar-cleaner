@@ -61,3 +61,37 @@ scene/focus/reduced-motion/weather/seat/crouch/swim gating, butterfly contention
 and strictly bounded current proof; no hidden render or false fauna. No local
 build/test/game execution was performed. Existing wind, smoke, pollen and
 released forest audio logic unchanged.
+
+
+## Exact shared neutral native clearance (source only)
+
+`HeatVolumeProbe::prove_crown_bird` uses the same fixed generation-scoped
+terrain mesh cache, bounded tagged solid scan and terrain build/inspect
+budgets as `prove_butterfly`, with the existing neutral-sphere safety margin.
+No receiver or tree exemption. Independently rechecks actual focus/camera and
+own grounded standing confirmed Solo/Host or authenticated current own Guest
+body, no swimming/seat/shop/menu/map, same present source/marks/scene/radial
+frame/current HD foot, High/calm/daylight/exterior and exact current confirmed
+weather phase. The request equals the real `ReleasedCrownRead` and its
+actual original mesh/AABB/pose/scene identity still verifies. The actual
+original tree root's existing `DecorBodyPose` must agree with the unchanged
+terrain ground and radial anchor; actual ground frost zero and actual current
+cap AND icicle clearance at this exact crown are mandatory. Missing or
+inconsistent proof refuses, before any shared bounded scene query. No actual
+native execution or independent second scan scheduler was added here. The
+separate central hook must still enforce one attempted fauna proof, butterfly
+priority; real E250 native acceptance remains deferred.
+
+
+## Native integration (source only)
+
+The existing `native_visuals::living_tick` now privately owns the Bird and
+uses its original current released-crown sample only after the actual
+play/decor/object resources have been restored. The same one neutral proof
+budget is shared with the existing butterfly: a butterfly callback spends
+its priority even when weather or geometry refuses it. No foot-current
+witness also hides the bird. Otherwise the Bird independently consumes at
+most one current candidate using the same actual weather frame, visual owner
+generation, and HeatVolumeProbe. Every living-owner teardown/reset/gap clears
+the owned draw. No extra schedule, camera, entity population, external asset
+or simulation owner. Actual E250 native proof deferred; no local execution.

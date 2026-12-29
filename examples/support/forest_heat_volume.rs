@@ -257,6 +257,22 @@ impl HeatVolumeProbe {
         let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
         self.terrain_clearance(world,request.frame,s,&mut build_budget,&mut inspect_budget)
     }
+    /// E255 actual crown bird, same one native neutral sphere/cache and
+    /// bounded source/terrain proof as the flower butterfly. Its own exact
+    /// current exposed original split crown must pass first; no crown or
+    /// receiver exemption and no independent local heat/physics authority.
+    pub(super) fn prove_crown_bird(&mut self,world:&mut World,generation:u64,
+        request:native_bird::CrownBirdRequest,weather:&global_weather::ForestWeatherFrame)->bool {
+        if generation==0||request.radius.to_bits()!=0.24f32.to_bits(){return false;}
+        if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
+        let Some(s)=Sphere::neutral(request.frame.body_to_local(request.center_body).as_vec3(),request.radius)else{return false;};
+        let focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
+        let camera_active={let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();cameras.single(world).ok().is_some_and(|c|c.is_active)};
+        if !focused||!camera_active||!crown_bird_scene_current(world,request,weather,s){return false;}
+        if !solid_clearance(world,[Some(s),None])[0]{return false;}
+        let mut build_budget=MAX_TERRAIN_TRIANGLES;let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
+        self.terrain_clearance(world,request.frame,s,&mut build_budget,&mut inspect_budget)
+    }
     /// The at-most-two actual remote outlet/path/accent envelopes share the
     /// existing solid scan and terrain budget. Actual object reception uses
     /// only its own current geometry, a stricter plane and bounded triangles.
@@ -472,6 +488,82 @@ fn butterfly_scene_current(world:&World,r:flower_pollen::ButterflyRequest,w:&glo
     }
     // Same exact local resident margin as the existing neutral proof. The
     // whole sphere needs real currently applied terrain and decorated area.
+    let reach=f64::from(s.center.length()+s.radius)+16.;
+    reach.is_finite()&&decor.local_ready_current(world,pilot.dir,r.frame,reach)
+}
+/// Revalidate the actual current own foot, weather, exact original crown
+/// and same frost/mark/decor frontiers after the resource scopes return. This
+/// is deliberately stricter than simply accepting a released forest value
+/// or a tree-shaped decorator ID as a neutral visual permission.
+fn crown_bird_scene_current(world:&World,r:native_bird::CrownBirdRequest,w:&global_weather::ForestWeatherFrame,s:Sphere)->bool{
+    let Some(pilot)=world.get_resource::<Pilot>()else{return false;};
+    let Some(play)=world.get_resource::<NativeSessionPlay>()else{return false;};
+    let Some(view)=world.get_resource::<WorldView>()else{return false;};
+    let Some(decor)=world.get_resource::<GlobalDecorBridge>()else{return false;};
+    let Some(stream)=world.get_resource::<GlobalStreamRender>()else{return false;};
+    let Some(visuals)=world.get_resource::<NativeObjectVisuals>()else{return false;};
+    let Some(frost)=play.bridge.surface()else{return false;};
+    let Some(marks)=play.bridge.confirmed_object_read()else{return false;};
+    let Some(time)=play.bridge.confirmed_world_time()else{return false;};
+    let Some(source)=world.get_resource::<global_living_nature::ReleasedCrownRead>()else{return false;};
+    let Ok(hud)=play.controls.hud(&play.bridge)else{return false;};
+    let Some(body)=hud.confirmed_local_pose else{return false;};
+    let foot=DVec3::from_array(body.foot_body);
+    let Some(foot_dir)=foot.try_normalize()else{return false;};
+    let Some(dir)=r.center_body.try_normalize()else{return false;};
+    let own_current=match play.bridge.role(){
+        SessionRole::Guest=>play.bridge.guest_session().is_some()&&hud.guest_session==play.bridge.guest_session()
+            &&play.guest_camera_frame==Some(r.frame)&&play.bridge.confirmed_guest_body_pose()==Some(&body),
+        SessionRole::Solo|SessionRole::Host=>true,
+    };
+    if !own_current||!body.grounded||body.crouched||native_swim::occupied_hands(world,&body)||DVec3::from_array(body.camera_origin)!=r.observer
+        ||pilot.frame!=r.frame||stream.frame()!=r.frame||!stream.observers_ready()||view.center!=Some(pilot.dir)
+        ||play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()
+        ||play.bridge.station_solo_pending()||play.bridge.station_solo_seated()
+        ||play.object_scene_frame!=Some(r.frame)||play.object_stamp!=Some(r.stamp)||marks.presentation_stamp()!=Some(r.stamp)
+        ||play.bridge.guest_session()!=play.object_guest_session||play.bridge.profile().identity().seed!=r.seed
+        ||!world.contains_resource::<Assets<Mesh>>()
+        ||world.get_resource::<Time>().is_none_or(|t|t.elapsed_secs_f64().to_bits()!=r.sampled_at_s.to_bits())
+        ||world.get_resource::<cozy_menu::FieldState>().is_none_or(|book|!book.is_hidden()||book.quiet)
+        ||world.get_resource::<native_interface::NativeMapFrame>().is_none_or(|m|m.blocks_input())
+        ||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open())
+        ||world.get_resource::<NativeVisualRig>().is_none_or(|rig|rig.options.quality!=CozyQuality::High)
+        ||world.get_resource::<global_weather::sky::SkyPresentation>().is_none_or(|sky|!sky.enabled||sky.reduced_motion
+            ||!sky.input.sun_elevation_deg.is_finite()||sky.input.sun_elevation_deg<10.)
+        ||time.phase_tick!=w.shared.tick||w.visual_time_s.to_bits()!=r.visual_time_s.to_bits()
+        ||w.hud.confirmed_cover!=Some(0.)
+        ||!matches!(view.support.weather_support_site(r.observer),preview_world_support::WeatherSupportSite::Exterior)
+        ||!matches!(view.support.weather_support_site(r.center_body),preview_world_support::WeatherSupportSite::Exterior)
+        ||[w.shared.storm,w.shared.snow,w.shared.ice_rain,w.shared.fog].iter().any(|v|!v.is_finite())
+        ||w.shared.storm>0.05||w.shared.snow>0.02||w.shared.ice_rain>0.01||w.shared.fog>0.35
+        ||!w.nature_wind_body_mps.is_finite()||w.nature_wind_body_mps.length()>3.5
+        ||!r.center_body.is_finite()||!r.observer.is_finite()||!r.crown_top_body.is_finite()
+        ||!r.ground_direction.is_finite()||!r.ground_direction.is_normalized()
+        ||r.center_body.distance_squared(r.crown_top_body+r.ground_direction*0.37)>1e-14
+        ||r.crown_top_body.distance(r.observer)>20.
+        ||view.terrain.sample(foot_dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)
+        ||view.terrain.sample(dir).is_none_or(|g|g.water!=terrain::WaterKind::Dry)
+        ||frost.frost_at(dir)!=Some(0)||frost.frost_at(r.ground_direction)!=Some(0)
+        ||(play.normal_tree_tag.is_some()&&!normal_foot_is_current(play,pilot,stream,Some(decor),
+            world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>())){
+        return false;
+    }
+    // Same exact current original split geometry that supplied the bounded
+    // crown AABB support. Source-specific actual original cap AND icicle
+    // completion is required; no missing attachment interpreted as dry.
+    if !r.matches_read(source)||!source.current(world)||!matches!(r.id,global_decor_stream::DecorId::Vegetation(_))
+        ||!decor.decor().presence(r.id).is_some_and(|p|p.visible==Some(r.lod)&&p.active_main==Some(r.scene)&&p.root==r.root)
+        ||!visuals.caps.original_foliage_clear(world,r.id,r.scene,r.frame,r.stamp)
+        ||!visuals.icicles.original_foliage_clear(world,r.id,r.scene,r.frame,r.stamp)
+        ||current_transform(world,r.root).is_none(){return false;}
+    // The existing original DecorBodyPose comes from the actual semantic
+    // tree ground anchor, not an arbitrary upward/world-space point.
+    let Some(pose)=world.get::<DecorBodyPose>(r.root)else{return false;};
+    let Some(ground)=view.terrain.sample(r.ground_direction)else{return false;};
+    if ground.water!=terrain::WaterKind::Dry||!pose.origin.is_finite()||!pose.y.is_finite()
+        ||pose.origin.distance(ground.ground_position())>1e-6||pose.y.distance_squared(r.ground_direction)>1e-12{return false;}
+    // Require the whole actual local current decorated and terrain margin,
+    // not a claim that a crown can exempt itself from the neutral sphere.
     let reach=f64::from(s.center.length()+s.radius)+16.;
     reach.is_finite()&&decor.local_ready_current(world,pilot.dir,r.frame,reach)
 }
