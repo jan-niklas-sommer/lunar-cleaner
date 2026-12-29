@@ -195,7 +195,11 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
             .after(bevy::camera::visibility::VisibilitySystems::CalculateBounds).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
-        .add_systems(PostUpdate,living_tick.after(native_object_scene).before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
+        .add_systems(PostUpdate,living_tick.after(native_object_scene)
+            .after(native_book::NativeBookVisibilityReady)
+            .after(bevy::transform::TransformSystems::Propagate)
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     native_ssao::install_if_requested(app).expect("valid explicit native SSAO candidate setting");
     remote_player::install(app);
     if weather_assets {
@@ -615,7 +619,12 @@ fn living_tick(world:&mut World) {
             && world.get_resource::<fleet::Fleet>().is_none_or(|f|!f.seated()&&!f.garage_open())
             && world.get_resource::<NativeSessionPlay>().is_some_and(|p|p.object_scene_frame==Some(frame)
                 && p.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())==p.object_stamp&&p.object_stamp.is_some()
-                && p.bridge.guest_session()==p.object_guest_session&&p.snow_ready&&p.history_ready&&!p.fatal_visual);
+                && p.bridge.guest_session()==p.object_guest_session&&p.snow_ready&&p.history_ready&&!p.fatal_visual
+                && p.bridge.fault().is_none()
+                && (p.bridge.role()!=SessionRole::Guest||p.bridge.guest_session().is_some()&&p.guest_camera_frame==Some(frame))
+                && (p.normal_tree_tag.is_none()||world.get_resource::<GlobalStreamRender>().is_some_and(|stream|
+                    normal_foot_is_current(p,world.resource::<Pilot>(),stream,world.get_resource::<GlobalDecorBridge>(),
+                        world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))));
         if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),current);}
         let Some((wind,phase))=state.wind.filter(|_|current) else{state.living.clear(world);return;};
         if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {state.living.clear(world);return;}
@@ -630,12 +639,19 @@ fn living_tick(world:&mut World) {
                 world.resource_scope(|world,visuals:Mut<NativeObjectVisuals>| {
                     let _=state.living.sync(world,decor.decor(),frost,LivingNatureInput {frame,observer_body:observer,
                         wind_body_mps:wind,visual_time_s:phase,contacts_body:if body.grounded&&foot.is_finite(){&contacts}else{&[]},
-                        quality,reduced_motion:reduced},|id|play.bridge.story().and_then(|story|story.village(id)),|_|false,
+                        quality,reduced_motion:reduced},|id|match play.bridge.role(){
+                            // guest_story_view is already authenticated against
+                            // this exact current binding/frontier. No locally
+                            // inferred habitability or duplicate story owner.
+                            SessionRole::Guest=>play.bridge.guest_story_view().and_then(|story|story.village(id)),
+                            _=>play.bridge.story().and_then(|story|story.village(id)),
+                        },|_|false,
                         &visuals.buildings,marks);
                 });
             });
         });
-        // Same actual E255 source witnesses after Frost propagation; only
-        // cosmetic transforms/visibility follow normal next-frame propagation.
+        // Original smoke pairs publish the current propagated cosmetic pose
+        // after the actual Frost and same-frame camera/HD readiness gates.
+        // Unproven vegetation remains untouched by that narrow smoke path.
     });
 }

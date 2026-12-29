@@ -30,11 +30,18 @@ mehr nachweisbar ist, keine fremden Nodes schreiben. Das bestehende
 Binding/Restore ist unveraendert die einzige Bewegungsentscheidung;
 vorhandene Staub-/Schnee-, Frost- und Lichtbesitzer bleiben getrennt.
 
-Native Anschluss: nur im bestehenden PostUpdate nach tatsaechlicher
-Transform-/Visibility-Propagation und vor VisibilitySystems::CheckVisibility
-aufrufen. Bestehende normale Kamera-/Guest-Readiness- und E248-Story-Witness
-bleiben obligatorisch; authentifizierte Gast-Story-Anbindung ist eigener
-schmaler nativer Anschluss. E250/E255-Sichtprobe: stehen, bewegen/Rebase,
+Nativer Anschluss: im bestehenden PostUpdate nach tatsaechlicher
+Transform-/Visibility-Propagation, `native_object_scene` und
+`NativeBookVisibilityReady` vor `VisibilitySystems::CheckVisibility`.
+Beim expliziten Normalprofil wird der tatsaechlich aktuelle bereits
+bestaetigte stationaere HD-Foot-Stamp verwendet (kein zweiter Sweep), beim
+Gast die aktuelle tatsaechliche Session/Kamera/Objektfreigabe. Solo/Host
+lesen ausschliesslich ihren bestehenden Story-Owner; Gast liest jetzt nur
+`guest_story_view`, der vom Bridge-Owner bereits gegen authentifizierten
+aktuellen Binding-/Source-Frontier geprueft wird. Fehlende/alte Story gibt
+keine Habitability und keinen Rauch, auch bei freiem Schornstein. Bei
+Sichtbarkeitsverlust wird der bestehende Clear-/Restore-Pfad sofort benutzt.
+E250/E255-Sichtprobe: stehen, bewegen/Rebase,
 letztes reales Schornsteinstueck entfernen, warmes Dorf, Verlust/Rejoin/LOD,
 Menue, Reduce Motion, echter fremder AnimationPlayer, gleicher Frame kein
-Ghost-Puff, Alpha/Pose korrekt, keinerlei veränderte Dach-/Baum-/Tool-Hits.
+Ghost-Puff, Alpha/Pose korrekt, keinerlei veraenderte Dach-/Baum-/Tool-Hits.
