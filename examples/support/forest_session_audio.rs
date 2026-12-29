@@ -240,6 +240,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,fieldbook:bool) {
         .add_systems(PostUpdate,present_audio.after(native_object_scene).after(global_living_nature::LivingNatureReady));
     if fieldbook {
         app.init_resource::<MenuQueue>().init_resource::<supply_audio::SupplyAudioMix>()
+            .add_systems(PostUpdate,supply_audio::rebase_existing.before(bevy::transform::TransformSystems::Propagate))
             // Same current session read and existing real camera, after
             // propagated paid originals and actual loading visibility.
             .add_systems(PostUpdate,supply_audio::present.after(native_book::NativeBookVisibilityReady)
