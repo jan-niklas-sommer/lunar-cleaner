@@ -1,11 +1,11 @@
 //! E256 real bounded complementary PBR LOD dither. Phase B is deliberately
-//! restricted to fully clear, static original rocks/deadwood on a current Solo
-//! ground/foot view outside every owned direct tool's possible real contact.
+//! restricted to fully clear original rocks/deadwood and verified far HD
+//! canopy LOD1/2 on a current Solo ground/foot view outside direct contact.
 //! No old canonical geometry, no new renderer or simulation.
 use super::*;
 use bevy::{asset::{Asset,AssetEventSystems,AssetId},animation::AnimationPlayer,
     camera::{primitives::Aabb,visibility::{RenderLayers,VisibilityRange,VisibilitySystems}},
-    light::{NotShadowCaster,SimulationLightSystems},mesh::PrimitiveTopology,
+    light::{NotShadowCaster,SimulationLightSystems},math::Affine3A,mesh::PrimitiveTopology,
     transform::TransformSystems,world_serialization::{WorldAsset,WorldAssetRoot,WorldInstance,WorldInstanceSpawner}};
 use global_decor_render::{DecorBaseSlot,DecorBodyPose,DecorCurrentLod,DecorIdentity,DecorScene,DecorPresence,nature_path,nature_species,
     lod_fade::{self,DecorFadeAdmission,DecorFadeQueue,RetiredDecorPair,RetiredDecorVisual,MAX_RETIRED_NODES}};
@@ -22,18 +22,18 @@ const MAX_ACTIVE:usize=3;
 const FADE_S:f64=0.24;
 const BAND_M:f32=4.;
 #[derive(Clone,Copy,Debug,PartialEq)]
-struct Key{world:replica::WorldIdentity,generation:u64,source:u64,marks:ObjectPresentationStamp,camera:Entity}
+struct Key{world:replica::WorldIdentity,generation:u64,source:u64,marks:ObjectPresentationStamp,camera:Entity,quality:CozyQuality}
 #[derive(Clone,Copy)]
-struct Current{key:Key,frame:LocalFrame,eye:Vec3,body:DVec3,safe_m:f32,now:f64}
+struct Current{key:Key,frame:LocalFrame,eye:Vec3,body:DVec3,safe_m:f32,now:f64,hd_tag:Option<u64>}
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-struct Primitive{entity:Entity,mesh:AssetId<Mesh>,material:AssetId<StandardMaterial>}
+struct Primitive{entity:Entity,mesh:AssetId<Mesh>,material:AssetId<StandardMaterial>,original:AssetId<StandardMaterial>}
 #[derive(Clone,Debug,PartialEq,Eq)]
 struct SceneRead{asset:AssetId<WorldAsset>,meshes:Vec<Primitive>,visible_nodes:Vec<Entity>}
 struct Prior{token:DecorFadeAdmission,key:Key,pose:DecorBodyPose,read:SceneRead}
 #[derive(Component,Clone,Copy,Debug,PartialEq,Eq)]
 struct DitherMesh{pair:RetiredDecorPair,outgoing:bool}
 struct RangeLease{entity:Entity,marker:DitherMesh,range:VisibilityRange}
-struct Active{pair:RetiredDecorPair,key:Key,pose:DecorBodyPose,old:SceneRead,new:SceneRead,started:f64,ranges:Vec<RangeLease>}
+struct Active{pair:RetiredDecorPair,key:Key,pose:DecorBodyPose,old:SceneRead,new:SceneRead,started:f64,ranges:Vec<RangeLease>,canopy:bool}
 #[derive(Resource,Default)]
 struct NativeDecorFade{prior:BTreeMap<DecorId,Prior>,active:Vec<Active>}
 /// Native material owner must finish before this actual dither lease uses its current handles.
@@ -103,10 +103,13 @@ fn current(world:&mut World)->Option<Current>{
     }
     let safe_m=(max_reach+6.).max(12.);
     if !safe_m.is_finite()||!decor.local_ready_current(world,pilot.dir,frame,24_f64.max(f64::from(max_reach)+16.)){return None;}
+    let quality=world.get_resource::<NativeVisualRig>()?.options.quality;
+    let hd_tag=play.normal_tree_tag.filter(|tag|world.get_resource::<VerifiedOwnerTreeBank>()
+        .and_then(VerifiedOwnerTreeBank::profile_tag)==Some(*tag));
     let key=Key{world:play.bridge.extended_world_identity()?,generation:state.generation,
-        source:play.bridge.source_sequence()?,marks,camera};
+        source:play.bridge.source_sequence()?,marks,camera,quality};
     let now=world.get_resource::<Time>()?.elapsed_secs_f64();if !now.is_finite(){return None;}
-    Some(Current{key,frame,eye,body,safe_m,now})
+    Some(Current{key,frame,eye,body,safe_m,now,hd_tag})
 }
 fn exact_asset<A:Asset>(world:&World,handle:&Handle<A>,path:&str,label:impl FnOnce(&str)->bool)->bool{
     world.get_resource::<AssetServer>().and_then(|a|a.get_path(handle.id()))
@@ -148,7 +151,27 @@ fn outside(world:&World,e:Entity,c:Current)->bool{
     let radius=m.matrix3.x_axis.length()*h.x+m.matrix3.y_axis.length()*h.y+m.matrix3.z_axis.length()*h.z;
     radius.is_finite()&&center.distance(c.eye)-radius>c.safe_m
 }
-fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:DecorLod,mode:SceneMode,c:Current)->Option<SceneRead>{
+/// Exact original unanimated metre poses from the already loaded Scene0.
+/// Only far HD canopy uses this additional bounded neutral-source proof.
+/// The existing old/new meshes remain unchanged; never read vertex arrays.
+fn relative_pose(world:&World,mut e:Entity,stop:Option<Entity>)->Option<Affine3A>{
+    let mut m=Affine3A::IDENTITY;
+    for _ in 0..64{
+        if stop==Some(e){return m.is_finite().then_some(m);}
+        if let Some(t)=world.get::<Transform>(e){m=t.compute_affine()*m;}
+        match world.get::<ChildOf>(e){Some(p)=>e=p.parent(),None=>return (stop.is_none()&&m.is_finite()).then_some(m)}
+    }None
+}
+fn neutral_source(world:&World,asset:&Handle<WorldAsset>)->Option<BTreeMap<(AssetId<Mesh>,AssetId<StandardMaterial>),Affine3A>>{
+    let source=&world.get_resource::<Assets<WorldAsset>>()?.get(asset)?.world;
+    let mut q=source.try_query::<(Entity,&Mesh3d,&MeshMaterial3d<StandardMaterial>)>()?;
+    let mut rows=BTreeMap::new();
+    for(e,m,mat)in q.iter(source){
+        if rows.len()>=MAX_RANGE_MESHES||rows.insert((m.0.id(),mat.0.id()),relative_pose(source,e,None)?).is_some(){return None;}
+    }
+    (!rows.is_empty()).then_some(rows)
+}
+fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:DecorLod,mode:SceneMode,c:Current,canopy:bool)->Option<SceneRead>{
     let marker=world.get::<DecorScene>(scene);
     if mode==SceneMode::VisualOld{
         if marker.is_some()||!visible(world,scene){return None;}
@@ -159,6 +182,7 @@ fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:Dec
     let asset=&world.get::<WorldAssetRoot>(scene)?.0;
     if !exact_asset(world,asset,path,|l|l=="Scene0")||!world.get_resource::<AssetServer>()?.is_loaded_with_dependencies(asset.id())
         ||!world.get_resource::<WorldInstanceSpawner>()?.instance_is_ready(**world.get::<WorldInstance>(scene)?){return None;}
+    let neutral=if canopy{Some(neutral_source(world,asset)?)}else{None};
     let mut stack=vec![scene];let mut visited=BTreeSet::new();let mut visible_nodes=Vec::new();let mut meshes=Vec::new();
     while let Some(e)=stack.pop(){
         if !visited.insert(e)||visited.len()>MAX_RETIRED_NODES||!current_node(world,e)||world.get::<AnimationPlayer>(e).is_some()
@@ -173,7 +197,9 @@ fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:Dec
         }
         let Some(mesh)=world.get::<Mesh3d>(e)else{continue;};
         if meshes.len()>=MAX_RANGE_MESHES||world.get::<InheritedVisibility>(e).is_none()
-            ||world.get::<Visibility>(e)!=Some(&Visibility::Inherited)||world.get::<TreeSurface>(e).is_some()
+            ||world.get::<Visibility>(e)!=Some(&Visibility::Inherited)
+            ||world.get::<TreeSurface>(e).is_some_and(|t|!canopy||mode==SceneMode::VisualOld
+                ||!matches!(t,TreeSurface::Branch(token) if *token==e.to_bits()))
             ||world.get::<VegetationFrostAttachment>(e).is_some()
             ||world.get::<RenderLayers>(e).is_some_and(|l|*l!=RenderLayers::layer(0))||!outside(world,e,c){return None;}
         let tag=if mode==SceneMode::VisualOld{SceneContactTag::Ignore}else{SceneContactTag::SolidBlocker};
@@ -183,14 +209,23 @@ fn scene_read(world:&World,scene:Entity,path:&str,id:DecorId,root:Entity,lod:Dec
             if g.id!=id||g.root!=root||g.scene!=scene||g.lod!=lod||g.surface!=ObjectSurface::VegetationSource{return None;}
         }
         let material=&world.get::<MeshMaterial3d<StandardMaterial>>(e)?.0;
-        if !exact_asset(world,&mesh.0,path,mesh_label)||!exact_asset(world,material,path,material_label){return None;}
+        if !exact_asset(world,&mesh.0,path,mesh_label){return None;}
+        let original=if exact_asset(world,material,path,material_label){material.id()}
+            else if canopy{native_leaf_palette::fade_original_material(world,e,mesh.0.id(),material,Path::new(path))?}
+            else{return None;};
+        if let Some(rows)=neutral.as_ref(){
+            let expected=*rows.get(&(mesh.0.id(),original))?;
+            if !native_homebase::propagated_affine_matches(relative_pose(world,e,Some(scene))?,expected){return None;}
+        }
         let geometry=world.get_resource::<Assets<Mesh>>()?.get(&mesh.0)?;
         if geometry.primitive_topology()!=PrimitiveTopology::TriangleList||geometry.count_vertices()==0{return None;}
         let mat=world.get_resource::<Assets<StandardMaterial>>()?.get(material)?;
         if !matches!(mat.alpha_mode,AlphaMode::Opaque|AlphaMode::Mask(_))||mat.specular_transmission!=0.{return None;}
-        meshes.push(Primitive{entity:e,mesh:mesh.0.id(),material:material.id()});
+        meshes.push(Primitive{entity:e,mesh:mesh.0.id(),material:material.id(),original});
     }
     visible_nodes.sort_unstable();meshes.sort_unstable_by_key(|m|m.entity);
+    if neutral.as_ref().is_some_and(|rows|rows.len()!=meshes.len()
+        ||meshes.iter().map(|p|(p.mesh,p.original)).collect::<BTreeSet<_>>().len()!=rows.len()){return None;}
     (!meshes.is_empty()).then_some(SceneRead{asset:asset.id(),meshes,visible_nodes})
 }
 
@@ -199,15 +234,30 @@ fn static_anchor(a:&layout::VegetationAnchor)->bool{
     // foliage, frost shells or an arbitrary model that happens to be nearby.
     a.kind==layout::VegetationKind::Deadwood&&nature_species(a).stem.starts_with("rocks-deadwood/")
 }
+fn canopy_kind(a:&layout::VegetationAnchor)->bool{
+    matches!(a.kind,layout::VegetationKind::Conifer|layout::VegetationKind::Broadleaf|layout::VegetationKind::Birch)
+}
+fn canopy_admitted(world:&World,a:&layout::VegetationAnchor,lod:DecorLod,c:Current)->bool{
+    canopy_kind(a)&&lod!=DecorLod::Lod0&&c.key.quality!=CozyQuality::Low
+        // Native living wind stops at 38m from the real anchor. Both prior
+        // and incoming neutral pose are independently checked as well.
+        &&a.ground_position.distance(c.body)>40.
+        &&world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|bank|
+            c.hd_tag.is_some()&&bank.profile_tag()==c.hd_tag
+                &&bank.family(nature_species(a).stem).is_some()
+                &&VerifiedOwnerTreeBank::known_path(Path::new(&nature_path(a,lod))))
+}
 fn cleared(world:&World,id:DecorId,scene:Entity,a:&layout::VegetationAnchor,c:Current)->bool{
     world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.surface()).and_then(|f|f.frost_at(a.direction))==Some(0)
-        &&world.get_resource::<NativeObjectVisuals>().is_some_and(|v|v.caps.original_foliage_clear(world,id,scene,c.frame,c.key.marks))
+        &&world.get_resource::<NativeObjectVisuals>().is_some_and(|v|
+            v.caps.original_foliage_clear(world,id,scene,c.frame,c.key.marks)
+            &&(!canopy_kind(a)||v.icicles.original_foliage_clear(world,id,scene,c.frame,c.key.marks)))
 }
 fn resident(world:&World,id:DecorId)->Option<(layout::VegetationAnchor,DecorPresence)>{
     let decor=world.get_resource::<GlobalDecorBridge>()?.decor();let p=decor.presence(id)?;
     let row=decor.residents().find(|r|r.id()==id)?;
     let DecorAnchor::Vegetation(a)=&row.anchor else{return None;};
-    static_anchor(a).then_some((*a,p))
+    (static_anchor(a)||canopy_kind(a)).then_some((*a,p))
 }
 fn exact_pair(world:&World,pair:RetiredDecorPair,p:DecorPresence)->bool{
     p.root==pair.root&&p.active_main==Some(pair.new_scene)&&p.visible==Some(pair.new_lod)&&p.requested==pair.new_lod
@@ -272,11 +322,15 @@ fn start(world:&mut World,prior:&Prior,pair:RetiredDecorPair,c:Current,budget:us
     if prior.key!=c.key||prior.token.id!=pair.id||prior.token.root!=pair.root
         ||prior.token.old_scene!=pair.old_scene||prior.token.old_lod!=pair.old_lod{return None;}
     let(a,p)=resident(world,pair.id)?;
+    let canopy=canopy_kind(&a);
+    if canopy&&(!canopy_admitted(world,&a,pair.old_lod,c)||!canopy_admitted(world,&a,pair.new_lod,c)
+        ||!world.get_resource::<VerifiedOwnerTreeBank>().is_some_and(|b|
+            b.unchanged_file(Path::new(&nature_path(&a,pair.old_lod)))&&b.unchanged_file(Path::new(&nature_path(&a,pair.new_lod))))){return None;}
     let pose=root_pose(world,pair.root,c)?;
     if !same_pose(pose,prior.pose)||!current_node(world,pair.slot)||!exact_pair(world,pair,p)
         ||!cleared(world,pair.id,pair.new_scene,&a,c){return None;}
-    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::HiddenOld,c)?;
-    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c)?;
+    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::HiddenOld,c,canopy)?;
+    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c,canopy)?;
     if old!=prior.read||old.meshes.len()+new.meshes.len()>budget{return None;}
     let ranges=make_ranges(world,pair,&old,&new,c,0.)?;
     if ranges.iter().any(|l|world.get::<VisibilityRange>(l.entity).is_some()||world.get::<DitherMesh>(l.entity).is_some()){
@@ -287,23 +341,30 @@ fn start(world:&mut World,prior:&Prior,pair:RetiredDecorPair,c:Current,budget:us
     // by object frost, and every physical query sees only Ignore. Stock pinned
     // Bevy shadow specialization does not opt into per-mesh LOD dithering;
     // keep the incoming canonical caster only, not a duplicate old shadow.
-    for p in &old.meshes{world.entity_mut(p.entity).insert((SceneContactTag::Ignore,NotShadowCaster));}
+    for p in &old.meshes{
+        let mut e=world.entity_mut(p.entity);
+        e.insert((SceneContactTag::Ignore,NotShadowCaster));
+        // No old branch can participate in object picking/coverage again.
+        if canopy{e.remove::<TreeSurface>();}
+    }
     world.entity_mut(pair.old_scene).remove::<DecorScene>();
     install_ranges(world,&ranges);
     world.entity_mut(pair.old_scene).insert(Visibility::Inherited);
     for &e in &old.visible_nodes{world.entity_mut(e).insert(InheritedVisibility::VISIBLE);}
-    Some(Active{pair,key:c.key,pose,old,new,started:c.now,ranges})
+    Some(Active{pair,key:c.key,pose,old,new,started:c.now,ranges,canopy})
 }
 fn continue_fade(world:&mut World,active:&mut Active,c:Current)->bool{
     let pair=active.pair;
     if active.key!=c.key||c.now<active.started||c.now-active.started>=FADE_S
         ||active.ranges.iter().any(|l|!exact_lease(world,l)){return false;}
     let Some((a,p))=resident(world,pair.id)else{return false;};
+    let canopy=canopy_kind(&a);
+    if canopy&&(!canopy_admitted(world,&a,pair.old_lod,c)||!canopy_admitted(world,&a,pair.new_lod,c)){return false;}
     if root_pose(world,pair.root,c).is_none_or(|pose|!same_pose(pose,active.pose))||!current_node(world,pair.slot)
         ||!exact_pair(world,pair,p)||!cleared(world,pair.id,pair.new_scene,&a,c)
         ||active.old.meshes.iter().any(|p|world.get::<NotShadowCaster>(p.entity).is_none()){return false;}
-    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::VisualOld,c);
-    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c);
+    let old=scene_read(world,pair.old_scene,&nature_path(&a,pair.old_lod),pair.id,pair.root,pair.old_lod,SceneMode::VisualOld,c,canopy);
+    let new=scene_read(world,pair.new_scene,&nature_path(&a,pair.new_lod),pair.id,pair.root,pair.new_lod,SceneMode::Current,c,canopy);
     if old.as_ref()!=Some(&active.old)||new.as_ref()!=Some(&active.new){return false;}
     let t=((c.now-active.started)/FADE_S).clamp(0.,1.)as f32;let eased=t*t*(3.-2.*t);
     let Some(ranges)=make_ranges(world,pair,&active.old,&active.new,c,eased)else{return false;};
@@ -315,20 +376,26 @@ fn prior_admissions(world:&World,c:Current)->BTreeMap<DecorId,Prior>{
     // historical globe-preview selector thresholds. No second layout/terrain
     // scan or modified LOD distance. Final actual mesh bounds still decide.
     let mut ranked=decor.residents().filter_map(|r|{
-        let DecorAnchor::Vegetation(a)=&r.anchor else{return None;};if !static_anchor(a){return None;}
-        let d=a.ground_position.distance(c.body);let edge=(d-16.).abs().min((d-45.).abs());
-        (d.is_finite()&&d>f64::from(c.safe_m)&&edge<8.).then_some((edge,r.id(),*a))
+        let DecorAnchor::Vegetation(a)=&r.anchor else{return None;};
+        let canopy=canopy_kind(a);
+        if !static_anchor(a)&&!canopy{return None;}
+        let d=a.ground_position.distance(c.body);
+        let edge=if canopy{(d-45.).abs()}else{(d-16.).abs().min((d-45.).abs())};
+        if !d.is_finite()||d<=f64::from(c.safe_m)||edge>=8.||canopy&&!canopy_admitted(world,a,r.lod,c){return None;}
+        Some((edge,r.id(),*a))
     }).collect::<Vec<_>>();
     ranked.sort_unstable_by(|a,b|a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));ranked.truncate(MAX_PRIOR);
     let mut result=BTreeMap::new();
     for(_,id,a)in ranked{
         let Some(p)=decor.presence(id)else{continue;};let(Some(scene),Some(lod))=(p.active_main,p.visible)else{continue;};
+        let canopy=canopy_kind(&a);
+        if canopy&&!canopy_admitted(world,&a,lod,c){continue;}
         let Some(pose)=root_pose(world,p.root,c)else{continue;};
         let Some(slot)=world.get::<ChildOf>(scene).map(ChildOf::parent)else{continue;};
         if p.active_frost.is_some()||!visible(world,p.root)||!current_node(world,slot)
             ||world.get::<DecorBaseSlot>(slot).is_none_or(|s|s.0!=id)
             ||world.get::<ChildOf>(slot).is_none_or(|s|s.parent()!=p.root)||!cleared(world,id,scene,&a,c){continue;}
-        let Some(read)=scene_read(world,scene,&nature_path(&a,lod),id,p.root,lod,SceneMode::Current,c)else{continue;};
+        let Some(read)=scene_read(world,scene,&nature_path(&a,lod),id,p.root,lod,SceneMode::Current,c,canopy)else{continue;};
         if read.meshes.iter().any(|p|world.get::<VisibilityRange>(p.entity).is_some()||world.get::<DitherMesh>(p.entity).is_some()){continue;}
         let token=DecorFadeAdmission{id,root:p.root,old_scene:scene,old_lod:lod};
         result.insert(id,Prior{token,key:c.key,pose,read});
@@ -360,7 +427,11 @@ fn synchronize(world:&mut World){
         }
         for pair in rows{
             let prior=state.prior.remove(&pair.id);
-            if next.len()<MAX_ACTIVE&&!next.iter().any(|a|a.pair.id==pair.id){
+            // Balanced keeps just one additional canopy silhouette overlap;
+            // High shares the same total three-pair/48-range budget as rocks.
+            let extra_canopy=resident(world,pair.id).is_some_and(|(a,_)|canopy_kind(&a));
+            let allow_quality=!extra_canopy||c.key.quality==CozyQuality::High||!next.iter().any(|a|a.canopy);
+            if allow_quality&&next.len()<MAX_ACTIVE&&!next.iter().any(|a|a.pair.id==pair.id){
                 if let Some(active)=prior.as_ref().and_then(|p|start(world,p,pair,c,MAX_RANGE_MESHES.saturating_sub(used))){
                     used+=active.ranges.len();next.push(active);continue;
                 }

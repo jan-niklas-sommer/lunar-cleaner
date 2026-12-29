@@ -236,6 +236,45 @@ struct Variant {original:Handle<StandardMaterial>,handle:Handle<StandardMaterial
 #[derive(Resource,Default)]
 struct LeafPalette {variants:BTreeMap<Key,Variant>}
 struct Candidate {entity:Entity,mesh:AssetId<Mesh>,original:Handle<StandardMaterial>,rule:Rule}
+/// Exact owner-created shared material provenance. Stored once at the real
+/// pending-source publication; no global variant scan or material lookalike.
+#[derive(Component)]
+struct LeafVariantProof{key:Key,mesh:AssetId<Mesh>,variant:AssetId<StandardMaterial>,rule:Rule}
+/// Fade admission can accept an actual original leaf palette variant only
+/// through this exact live mesh/source/cache relation. Unknown overrides,
+/// subsequent wetness or arbitrary matching colours get no source proof.
+pub(super) fn fade_original_material(world:&World,entity:Entity,mesh:AssetId<Mesh>,material:&Handle<StandardMaterial>,path:&Path)->Option<AssetId<StandardMaterial>>{
+    let proof=world.get::<LeafVariantProof>(entity)?;
+    if proof.mesh!=mesh||proof.variant!=material.id()
+        ||world.get::<Mesh3d>(entity)?.0.id()!=mesh
+        ||world.get::<MeshMaterial3d<StandardMaterial>>(entity)?.0.id()!=proof.variant
+        ||!world.get::<GltfMeshName>(entity).is_some_and(|n|n.0.as_str()==proof.rule.mesh)
+        ||!world.get::<GltfMaterialName>(entity).is_some_and(|n|n.0.as_str()==proof.rule.name)
+        ||proof.key.role!=proof.rule.role{return None;}
+    let path_name=path.to_str()?.replace('\\',"/");
+    let suffix=path_name.strip_prefix("forest/nature/")?.strip_prefix(proof.rule.stem)?;
+    let lod=match suffix{"_lod0.glb"=>0,"_lod1.glb"=>1,"_lod2.glb"=>2,_=>return None};
+    let [mi,pi,mat]=proof.rule.lod[lod]?;
+    let cache=world.get_resource::<LeafPalette>()?.variants.get(&proof.key)?;
+    if cache.original.id()!=proof.key.original||cache.handle.id()!=proof.variant
+        ||!path_label(world,&world.get::<Mesh3d>(entity)?.0,path,&format!("Mesh{mi}/Primitive{pi}"))
+        ||!path_label(world,&cache.original,path,&format!("Material{mat}/std")){return None;}
+    let original=original_material(world,&cache.original,proof.rule)?;
+    let actual=world.get_resource::<Assets<StandardMaterial>>()?.get(&cache.handle)?;
+    let (tint,transmission)=optical(proof.key.region,proof.key.role);
+    let src=original.base_color.to_linear();let color=actual.base_color.to_linear();
+    let expected=(Vec3::new(src.red,src.green,src.blue)*tint).clamp(Vec3::ZERO,Vec3::ONE);
+    let got=Vec3::new(color.red,color.green,color.blue);
+    if !got.is_finite()||(got-expected).abs().max_element()>1e-5
+        ||color.alpha!=src.alpha||actual.diffuse_transmission.to_bits()!=transmission.to_bits()
+        ||actual.perceptual_roughness!=original.perceptual_roughness||actual.metallic!=original.metallic
+        ||actual.alpha_mode!=original.alpha_mode||actual.specular_transmission!=0.
+        ||actual.unlit!=original.unlit||actual.double_sided!=original.double_sided
+        ||actual.cull_mode!=original.cull_mode||actual.opaque_render_method!=original.opaque_render_method
+        ||actual.emissive!=original.emissive{return None;}
+    let mut untextured=true;bevy::asset::VisitAssetDependencies::visit_dependencies(actual,&mut |_|untextured=false);
+    untextured.then_some(cache.original.id())
+}
 
 fn hash(mut x:u64)->u64 {
     x=x.wrapping_add(0x9e3779b97f4a7c15);x=(x^(x>>30)).wrapping_mul(0xbf58476d1ce4e5b9);
@@ -383,7 +422,8 @@ pub(super) fn prepare_pending(world:&mut World,scene:Entity,terrain:&terrain::Fo
                 cache.variants.insert(k,Variant{original:row.original.clone(),handle});
             }
             let handle=cache.variants.get(&k).expect("prepared leaf variant").handle.clone();
-            world.entity_mut(row.entity).insert(MeshMaterial3d(handle));
+            let proof=LeafVariantProof{key:k,mesh:row.mesh,variant:handle.id(),rule:row.rule};
+            world.entity_mut(row.entity).insert((MeshMaterial3d(handle),proof));
         }
     });
 }
