@@ -1411,16 +1411,6 @@
       "updated": "2026-12-29T12:47:57+00:00"
     },
     {
-      "task": "E269-RECEIPT-ATTRIBUTION",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E269-confirmed-attribution.md"
-      ],
-      "note": "Inherited sole global_heat/object_heat/story_adapter and session/coop/preview_coop ownership: exact direct receipt metadata and source order, no new payment. Explicit late capability profile and actual presentation events follow coordinated. No tests.",
-      "updated": "2026-12-29T12:54:31+00:00"
-    },
-    {
       "task": "E256-FIELDBOOK-SETTINGS",
       "slot": null,
       "state": "ready",
@@ -1442,6 +1432,17 @@
       ],
       "note": "Inherited sole native entry writer. Apply real graphics/master settings readback, no mock slider; exact Host wetness bounded observer when Dev1 committed; next real ExtendedOwner registration. No tests.",
       "updated": "2026-12-29T12:57:56+00:00"
+    },
+    {
+      "task": "E266-EXTENDED-CAPABILITY",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/preview_economy.rs",
+        "docs/abnahme/E266-extended-capability.md"
+      ],
+      "note": "Inherited sole bridge/coop/configured heat runtime ownership. Explicit new configured game restoration capability, exact profile digest and actual accepted launch/due presentation metadata with actor/tool; old direct save/profile default unchanged, no tests/native claim.",
+      "updated": "2026-12-29T12:58:34+00:00"
     }
   ],
   "acks": [
@@ -1479,5 +1480,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:57:56+00:00"
+  "reported_at": "2026-12-29T12:58:34+00:00"
 }
