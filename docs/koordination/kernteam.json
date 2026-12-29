@@ -1869,6 +1869,16 @@
       ],
       "note": "Actual independent E269 source unit tests and conditional forecast; no live claim",
       "updated": "2026-12-29T16:53:52+00:00"
+    },
+    {
+      "task": "E250-QA-CANDIDATE-ASSETS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E250-20261229-candidate-assets.md"
+      ],
+      "note": "Exact 19f87fb6 independent original HD asset inventory + GLB URI closure and notice plan; no release or native",
+      "updated": "2026-12-29T16:56:02+00:00"
     }
   ],
   "acks": [
@@ -2024,5 +2034,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:54:35+00:00"
+  "reported_at": "2026-12-29T16:56:03+00:00"
 }
