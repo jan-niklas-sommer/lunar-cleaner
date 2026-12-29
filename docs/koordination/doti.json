@@ -1980,6 +1980,19 @@
       ],
       "note": "Exact selected HD quarantined Guest with genuine lower current binding gone may reconnect only same verified current profile/ticket, fresh pending Arc, no input/grant/old fallback; concrete source static defect",
       "updated": "2026-12-29T19:04:58+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-NATIVE-SELECT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact distinct actual verified HD V16 network-only candidate native selected roles/typed slot/input/read proof, one timed finalizer without Fleet, real near original bounds, no unsafe far/old/default route or migration",
+      "updated": "2026-12-29T19:05:13+00:00"
     }
   ],
   "acks": [
@@ -2044,5 +2057,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:04:58+00:00"
+  "reported_at": "2026-12-29T19:05:13+00:00"
 }
