@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+<title>Zur Illustration</title>
+<g stroke-linecap="round" stroke-linejoin="round">
+ <circle cx="50" cy="54" r="44" fill="#ad7c42" opacity=".21"/>
+ <circle cx="50" cy="49" r="44" fill="#fbebc4" stroke="#99643b" stroke-width="2.8"/>
+ <circle cx="50" cy="49" r="39" fill="none" stroke="#c39058" stroke-width="1.8" stroke-dasharray="3 5"/>
+ <g stroke="#1b4143" stroke-width="3">
+  <path d="M21 33L59 24 72 70 32 80Z" fill="#fffcdd"/>
+  <path d="M28 42L50 37M30 50L43 47M33 59L39 57" fill="none" stroke="#b48b60" stroke-width="2.8"/>
+  <path d="M40 69C48 58 53 70 61 61" fill="none" stroke="#32665c" stroke-width="2.5"/>
+  <path d="M43 61L46 46 71 17Q76 15 81 21Q84 24 80 29L56 56Z" fill="#ee994b"/>
+  <path d="M43 61L46 46 56 56Z" fill="#f4d293"/>
+  <path d="M45 54L50 58 43 61Z" fill="#183c42" stroke-width="1"/>
+  <path d="M65 24L75 35 81 28Q85 22 76 18Q72 16 70 19Z" fill="#e67356"/>
+  <path d="M65 24L76 35 71 40 61 29Z" fill="#8bbcaf" stroke-width="2"/>
+  <path d="M59 35L49 47" fill="none" stroke="#fff1ba" stroke-width="2.5"/>
+ </g>
+</g>
+</svg>

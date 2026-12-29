@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Regenkonzert</title>
+  <defs>
+    <linearGradient id="oak-fruit" x1="0" y1="0" x2="95%" y2="22%">
+      <stop stop-color="#fff0ac"/><stop offset=".41" stop-color="#ffbf52"/><stop offset=".83" stop-color="#df782f"/><stop offset="1" stop-color="#a24e27"/>
+    </linearGradient>
+    <g id="oak-nut">
+      <path d="M-25 -5 Q-29 25 -15 34 L0 44 Q3 51 6 46 L7 42 Q30 30 25 -5 Z" fill="url(#oak-fruit)"/>
+      <path d="M-16 8 Q-17 13 -14 20 M-10 26 L-8 28" stroke="#fff9dc" stroke-width="5"/>
+      <path d="M4 35 Q18 28 17 10" stroke="#a95725" stroke-width="2.5" fill="none"/>
+      <path d="M-4 -21 Q-5 -32 4 -39 L10 -35 Q3 -29 4 -21 Z" fill="#d6965f"/>
+      <path d="M-29 3 C-32 -33 33 -34 29 3 Q25 9 18 5 Q-3 1 -21 5 Q-29 8 -29 3Z" fill="#94452c"/>
+      <path d="M-24 -6 Q-9 -26 15 -14 Q-11 -7 -12 1 L-26 1 Z" fill="#d2854c" stroke="none"/>
+      <path d="M-22 -6 l4 4 5 -5 M-11 -14 l5 5 5 -5 M-6 -4 l5 4 4 -5 M7 -13 l5 5 4 -3 M11 -4 l4 4 4 -4" fill="none" stroke="#583f2a" stroke-width="2.4"/>
+    </g>
+    <g id="oak-sprig">
+      <path d="M0 4 C-18 7 -39 -16 -22 -21 C-56 -38 -48 -68 -24 -54 C-35 -86 -12 -94 1 -75 C18 -118 42 -87 32 -65 C70 -80 62 -40 38 -34 C71 -31 41 -1 21 -10 Q13 2 0 4Z" fill="#99b553"/>
+      <path d="M0 0 L12 -54 Q5 -53 2 -63 Q-1 -55 -13 -50 L-3 -38 Q-19 -37 -30 -45 Q-26 -34 -13 -29 L-8 -15 Z" stroke="none" fill="#dfe582"/>
+      <path d="M-8 28 Q8 -15 20 -77 M4 -7 L-14 -14 M10 -31 L-17 -46 M10 -27 L37 -51 M4 -10 L25 -21" fill="none" stroke-width="3.3"/>
+    </g>
+  </defs>
+  <g transform="translate(73 2) scale(.84)">
+    <!-- plate -->
+  </g>
+  <g id="false-bottom">
+    <path d="M37 394 L73 374 379 367 466 424 396 458 351 453 285 470 199 448 139 447 62 423 82 417Z M407 468 l54 -19" fill="#607554" opacity=".52" stroke="none"/>
+    <path d="M55 356 L120 289 340 333 340 374 278 447 55 401 Z" fill="#935138" stroke-width="5"/>
+    <path d="M55 356 L120 289 340 333 278 405Z" fill="#ffca7e" stroke-width="5"/>
+    <path d="M73 350 L124 300 321 340 271 392Z" fill="#663627" stroke-width="3.4"/>
+    <path d="M87 353 L125 320 301 356 271 391 Z" fill="#ae5d31" stroke="none"/>
+    <path d="M126 303 L126 318 M285 404 L333 348 M291 415 L323 378" stroke="#c77b4e" stroke-width="3.2" fill="none"/>
+    <g id="spilled-seeds">
+      <use href="#oak-nut" transform="translate(125 332) rotate(47) scale(.9)"/>
+      <use href="#oak-nut" transform="translate(202 321) rotate(-35) scale(.86)"/>
+      <use href="#oak-nut" transform="translate(274 350) rotate(54) scale(.92)"/>
+      <use href="#oak-nut" transform="translate(169 351) rotate(98) scale(.76)"/>
+    </g>
+    <path d="M55 356 L278 405 278 447 55 401Z" fill="#d48848" stroke-width="5"/>
+    <path d="M62 365 L130 380 M192 392 L265 410 M75 388 l33 7 M227 425 l32 7" stroke="#ffe0a2" stroke-width="3.4"/>
+    <path d="M83 379 l24 5 M115 385 l9 2 M188 408 l27 6 M223 416 l12 2 M290 430 l25 -30" stroke="#87402a" stroke-width="2.4"/>
+    <path d="M55 356 L74 361 74 405 55 401Z M258 400 L278 405 278 447 258 443Z" fill="#8da79b"/>
+    <path d="M65 375 l0 1 M267 416 l0 1" stroke-width="6"/>
+    <path d="M137 381 L195 393 195 417 137 405 Z" fill="#47726f"/>
+    <path d="M149 393 Q147 428 164 430 Q181 434 184 400" stroke-width="14" fill="none"/>
+    <path d="M149 393 Q147 428 164 430 Q181 434 184 400" stroke-width="6" stroke="#ffba48" fill="none"/>
+    <path d="M153 414 Q154 420 158 423" stroke="#fff2b0" stroke-width="3.6" fill="none"/>
+    <use href="#oak-sprig" transform="translate(390 397) rotate(-27) scale(.87)"/>
+    <use href="#oak-sprig" transform="translate(393 403) rotate(39) scale(.85)"/>
+    <use href="#oak-nut" transform="translate(380 413) rotate(60) scale(1.13)"/>
+    <use href="#oak-nut" transform="translate(420 406) rotate(-30) scale(.94)"/>
+  </g>
+  <g id="rain-notes">
+    <path d="M53 113 Q55 144 54 151 C47 171 18 159 32 141Z M106 75 Q105 106 103 110 C99 124 78 117 85 105Z M77 173 Q78 191 75 199 C68 211 54 199 62 192Z" fill="#68c7c7" stroke-width="3.5"/>
+    <path d="M36 149 l5 -8 M89 108 l3 -4" stroke="#eafff6" stroke-width="4"/>
+    <path d="M50 239 Q28 268 41 299 M35 236 Q21 255 22 275 M328 421 L313 433 M326 435 L321 441 M433 461 l22 -7" stroke="#8f522b" fill="none" stroke-width="3"/>
+  </g>
+</svg>

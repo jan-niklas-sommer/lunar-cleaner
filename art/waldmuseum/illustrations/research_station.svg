@@ -1,0 +1,157 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" stroke="#173d42" stroke-linecap="round" stroke-linejoin="round" stroke-width="4">
+  <title>Der letzte Windstreifen</title>
+  <defs>
+    <linearGradient id="cream" x1="20%" y1="0%" x2="46%" y2="100%">
+      <stop stop-color="#fff8d7"/><stop offset=".58" stop-color="#f6dbac"/><stop offset="1" stop-color="#dab984"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="27%" y1="10%" x2="71%" y2="95%">
+      <stop stop-color="#d7ebd8"/><stop offset=".45" stop-color="#91b5ae"/><stop offset="1" stop-color="#597b7c"/>
+    </linearGradient>
+    <linearGradient id="face" x1="38%" y1="7%" x2="46%" y2="89%">
+      <stop stop-color="#4f948b"/><stop offset=".66" stop-color="#296367"/><stop offset="1" stop-color="#1f4d54"/>
+    </linearGradient>
+    <linearGradient id="screen" x1="0%" y1="32%" x2="100%" y2="71%">
+      <stop stop-color="#255255"/><stop offset=".45" stop-color="#67b6a4"/><stop offset="1" stop-color="#468285"/>
+    </linearGradient>
+    <radialGradient id="dish" cx="47%" cy="59%" r="52%">
+      <stop stop-color="#ad7854"/><stop offset=".54" stop-color="#d7a674"/><stop offset="1" stop-color="#ffebbc"/>
+    </radialGradient>
+    <pattern id="wear" width="82" height="57" patternUnits="userSpaceOnUse">
+      <path d="M37 18l1 2m25 14h2M79 7h1M14 39l1 -1M4 23h2m40 0 3 2" stroke="#75472d" stroke-width="2.1" opacity=".58"/>
+      <path d="M20 53l2 -3m50 -32 2 -1M82 42l1 2M14 15h1M58 31h3" stroke="#fff4d8" stroke-width="2.3" opacity=".76"/>
+    </pattern>
+    <path id="box" d="M69 334L69 226Q70 201 86 191L176 147Q186 141 205 146L355 184Q379 190 377 211L374 312Q373 328 363 334L276 390Q267 397 249 393L84 354Q69 350 69 334Z"/>
+    <path id="cut" d="M104 244l63 14v39l-63 -15zM381 155q27 27 72 24 -16 17 -43 10 -16 -6 -29 -34Z" fill="#000"/>
+    <linearGradient id="glass" x1="25%" y1="0%" x2="53%" y2="100%">
+      <stop stop-color="#28537c"/><stop offset=".52" stop-color="#4f99ce"/><stop offset="1" stop-color="#244571"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="18%" y1="0%" x2="28%" y2="100%">
+      <stop stop-color="#f8d08c"/><stop offset=".47" stop-color="#d18e52"/><stop offset="1" stop-color="#b67040"/>
+    </linearGradient>
+    <g id="dial">
+      <circle r="19" fill="#edb24c" stroke-width="3.9"/>
+      <circle r="14" fill="#fdf2d2" stroke-width="2.1"/>
+      <path d="M-10 -2l2 -6m9 -2 5 1M-3 -2L5 7" stroke-width="2.6"/>
+      <circle r="3" fill="#173d42" stroke="none"/>
+    </g>
+  </defs>
+  <!-- field -->
+  <g id="reed-bank">
+    <path d="M19 362l56 -24 148 -24 175 -13 66 27 -41 21 41 2 -30 20 -64 25 8 8 -79 27 -57 5 -72 -17 12 -5 -93 -15 -63 -24 28 -2z" stroke="none" fill="#b9c9a0"/>
+    <path d="M37 370l73 -38 283 -15 44 14 -33 15 18 2 -88 37 -66 43 -112 -29 12 -9 -78 1z" fill="#839987" stroke="none"/>
+    <path d="M26 383l33 12m16 0 18 9m35 -1 40 14m11 5 35 8m25 9 23 3m16 -4 13 -4m44 -7 33 -13m20 -13 30 -15m12 -4 13 -4m-6 -57 18 2" stroke="#638070" fill="none" stroke-width="2.7"/>
+    <path d="M83 344Q25 267 37 215M82 330Q35 222 80 159m-8 71Q44 159 50 131" fill="none" stroke-width="3.1"/>
+    <path d="M57 287Q48 245 22 230 27 268 57 287ZM62 260Q49 231 75 199 73 249 62 260ZM56 192Q22 164 30 147 51 149 56 192ZM63 192Q60 142 86 131 86 164 63 192Z" fill="#95b171" stroke-width="3.1"/>
+    <path d="M43 149q-14 -39 -1 -51 21 5 11 51zM31 221q-16 -32 -4 -43 23 5 15 40zM73 144q3 -41 23 -47 13 19 -13 51z" fill="#c47b43" stroke-width="3.2"/>
+    <path d="M45 138l-1 -27m-9 99 -5 -21m51 -53 12 -26" stroke="#fed493" stroke-width="3.2"/>
+    <path d="M193 65q-12 -21 -7 -42M177 70q-17 -12 -15 -33m-6 44 -16 -18M440 247l12 -15m2 32 20 -5" fill="none" stroke="#b87741" stroke-width="3.1"/>
+  </g>
+  <g id="platform" stroke-width="5.6">
+    <path d="M22 358L200 256 470 316 477 345 271 470 25 392Z" fill="#935b38"/>
+    <path d="M22 359L200 256 470 316 268 445Z" fill="url(#wood)"/>
+    <path d="M64 371l187 -103m-140 118 188 -110m-138 126 186 -116M213 424l179 -127m-144 142 175 -135M64 374l1 28m46 -15v29m50 -11 1 32m49 -16 3 28m35 -13 1 28m16 -17 4 25" stroke-width="3" fill="none"/>
+    <path d="M34 363l210 70m41 -7 166 -104M51 368l22 -13m20 22 17 -11m37 28 39 -24m24 48 59 -38m7 39 48 -34m47 -41 44 -24" stroke="#fdcc84" stroke-width="3.2" fill="none"/>
+    <path d="M42 360l4 -3m8 5 4 -3m32 18 2 -1m41 21 3 -2m69 23 3 -1m17 6 3 -1m17 9 2 -2m10 3 3 -1m22 -4 5 -4m39 -53 23 -16m14 -6 21 -15m-38 38 18 -10m-330 16 22 7m71 26 6 2m64 18 32 11m51 -2 37 -23" stroke-width="2.5" fill="none"/>
+  </g>
+  <!-- /field -->
+  <g id="specimen">
+    <g id="equipment" transform="translate(7 5) scale(.93)">
+    <g id="skid">
+      <path d="M43 339Q43 330 55 326L179 268 392 297Q412 297 412 312L412 328Q412 339 395 348L286 415Q270 425 245 419L54 370Q43 367 43 356Z" fill="url(#face)" stroke-width="6.3"/>
+      <path d="M49 334L165 275 388 302Q410 302 403 314L282 391Q268 400 251 395L53 348Z" fill="#75ad98" stroke-width="4"/>
+      <path d="M53 356l41 11m19 4 120 31m15 4 21 2m9 -4 15 -10m56 -34 39 -24" stroke="#9cd1ab" stroke-width="3.4" fill="none"/>
+      <path d="M146 376l1 12m5 -10 1 11m-59 -23 2 10m5 -8 2 9m198 13 1 8m5 -12 1 7" fill="none" stroke-width="2.3"/>
+    </g>
+    <use href="#box" fill="url(#cream)" stroke-width="6.3"/>
+    <use href="#box" fill="url(#wear)" stroke="none"/>
+    <path d="M262 391l7 -12 3 -125q2 -12 20 -18l77 -40 5 13 -3 110 -16 17z" fill="#bc855c" stroke="none"/>
+    <path d="M79 200L245 239Q269 244 269 260L266 389M268 250Q275 241 289 235L369 194" fill="none" stroke-width="3.5"/>
+    <path d="M79 301l1 -72q0 -25 22 -21l109 25m12 4 19 5m10 5 6 9 -3 91m24 -55 1 -37 36 -20" stroke="#fffbe4" stroke-width="5.6" fill="none"/>
+    <path d="M90 321l110 27m14 4 29 6m-153 -28 43 12m-48 -1 12 3M284 278l61 -37m-61 47 54 -33m-54 44 43 -28" fill="none" stroke-width="3.1"/>
+    <path d="M199 358l24 7m-39 -6 15 5m92 -17 15 -11m-18 25 47 -34" stroke="#9c603e" fill="none" stroke-width="2.7"/>
+    <g id="cover">
+      <path d="M53 189L159 83 389 132 391 158 283 258 55 210Z" fill="#a54330" stroke-width="5.8"/>
+      <path d="M53 189L159 83 389 132 282 239Z" fill="#f37146" stroke-width="6.3"/>
+      <path d="M91 181L165 103 350 144 274 219Z" fill="url(#glass)" stroke-width="5.3"/>
+      <path d="M100 178l67 -68 25 5 -66 69zm94 17 62 -66 42 10 -57 66zm60 11 62 -61 11 3 -63 62z" fill="#8bcde5" stroke="none" opacity=".47"/>
+      <path d="M140 194l73 -79m-28 88 74 -81m-30 90 76 -80m-175 11 180 38" fill="none" stroke-width="4.3"/>
+      <path d="M74 177l90 -85 102 23m18 4 57 11M94 174l73 -68 35 8m28 7 11 2m56 12 35 8" fill="none" stroke="#ffdaad" stroke-width="3.4"/>
+      <path d="M71 198l1 5m10 -1v4m174 35v4m7 -4v4m52 -34 9 -7m-6 15 13 -12" stroke-width="2.6"/>
+    </g>
+    <g id="console">
+      <path d="M83 226q0 -6 8 -5l95 23q8 1 8 9v74q0 7 -9 5L91 310Q82 308 82 302Z" fill="url(#face)" stroke-width="5.3"/>
+      <path d="M99 243l79 19q5 1 5 8v49l-86 -21v-52z" fill="url(#screen)" stroke-width="5.7"/>
+      <path d="M104 264l13 -13 22 5 -33 34 -3 -1zm16 31 33 -35 10 2 -35 35z" fill="#add7b7" opacity=".55" stroke="none"/>
+      <path d="M106 277l16 4 7 -4 5 9 10 -19 6 29 5 -11 8 5 14 2" fill="none" stroke="#d8fac3" stroke-width="3"/>
+      <path d="M91 300l-1 -61m99 26 1 45" fill="none" stroke="#8ac4af" stroke-width="2.7"/>
+    </g>
+
+    <g id="barometers">
+      <use href="#dial" transform="translate(208 275) scale(.85)"/>
+      <use href="#dial" transform="translate(240 284) rotate(72) scale(.85)"/>
+      <path d="M201 302l1 1m13 -1 1 1m13 1 1 1m12 0 1 1" stroke-width="8.2"/>
+      <path d="M193 314l53 12" stroke-width="11"/>
+      <path d="M201 316q-12 13 -4 33 11 36 -11 54l42 9q20 -14 10 -38 -10 -37 2 -49z" fill="#fff5d5" stroke-width="3.3"/>
+      <path d="M201 336l29 6m-25 6 26 6m-24 6 24 6m-23 7 19 4m-19 6 23 5m-28 4 20 4" stroke-width="1.8" stroke="#aa8050"/>
+      <path d="M216 334l-6 11 11 7 -4 17 9 9 -18 13 10 5" stroke="#ce5a34" stroke-width="2.6" fill="none"/>
+    </g>
+    </g>
+    <g id="mast">
+      <path d="M313 314l62 -38 40 18v31l-49 29 -52 -16Z" fill="url(#steel)" stroke-width="5"/>
+      <path d="M319 314l48 16 44 -32m-44 34v18" fill="none" stroke-width="3"/>
+      <path d="M347 316L345 65" stroke-width="22"/>
+      <path d="M347 316L345 65" stroke="#5b7e7b" stroke-width="12.4"/>
+      <path d="M344 254l-1 -147" stroke="#daebcb" stroke-width="2.7"/>
+      <path d="M330 313l15 -138 58 133" fill="none" stroke-width="3.4"/>
+      <path d="M331 153l75 16" stroke-width="14"/>
+      <path d="M333 152l70 15" stroke="#7ea595" stroke-width="6.1"/>
+      <path d="M330 103h29v13h-29zm1 81h29v11h-29zm3 111h27v16h-27z" fill="#e2a04a" stroke-width="3.7"/>
+      <path d="M316 222l44 -6 16 10v40l-44 10 -16 -8z" fill="#edad49" stroke-width="4.7"/>
+      <path d="M316 222l18 11 41 -7m-43 8 1 41" fill="none" stroke-width="3"/>
+      <path d="M342 237l24 -4v16l-24 5z" fill="#345865" stroke-width="2.8"/>
+      <path d="M351 264C333 336 285 364 275 352 256 336 270 320 258 307" fill="none" stroke-width="11"/>
+      <path d="M351 264C333 336 285 364 275 352 256 336 270 320 258 307" fill="none" stroke="#d68452" stroke-width="4.8"/>
+    </g>
+    <g id="anemometer">
+      <path d="M286 57l60 10 64 -19m-64 19 20 -25" fill="none" stroke-width="9"/>
+      <path d="M315 59l31 5 47 -14" stroke="#bdcfcb" stroke-width="3.2" fill="none"/>
+      <path d="M345 31q29 -9 35 10 4 17 -21 19z" fill="#fff3cc" stroke-width="4.8"/>
+      <path d="M343 36q-5 -14 5 -13 16 0 23 19 8 20 -4 18 -13 2 -24 -24z" fill="#c59a65" stroke-width="3.4"/>
+      <path d="M306 42q-28 -27 -45 2 -9 25 34 31z" fill="#f0683c" stroke-width="5.1"/>
+      <ellipse cx="302" cy="58" rx="10" ry="19" transform="rotate(15 302 58)" fill="#a74335" stroke-width="3.5"/>
+      <path d="M402 40q10 -28 40 -17 16 15 -13 37z" fill="#e15b3b" stroke-width="4.7"/>
+      <ellipse cx="414" cy="51" rx="22" ry="12" transform="rotate(31 414 51)" fill="#ffefc0" stroke-width="4"/>
+      <path d="M270 44q8 -11 18 -6m132 -10 8 -2" stroke="#ffd99d" fill="none" stroke-width="3.9"/>
+      <circle cx="345" cy="67" r="13" fill="#355864" stroke-width="4.4"/>
+      <path d="M340 65l3 -4" stroke="#bce6ce" stroke-width="3.5"/>
+    </g>
+    <g id="reflector" transform="translate(114 69) scale(.76) rotate(7 390 163)">
+      <path d="M351 158C321 118 352 54 407 48 436 46 469 88 466 125 463 177 390 199 351 158Z" fill="#af7c55" stroke-width="6.1"/>
+      <ellipse cx="413" cy="108" rx="50" ry="73" transform="rotate(-37 413 108)" fill="url(#dish)" stroke="#d65238" stroke-width="8.5"/>
+      <path d="M380 94C367 49 397 36 426 59 449 75 468 119 458 143 448 169 417 152 402 137" stroke="#fff7d6" fill="none" stroke-width="5.5"/>
+      <path d="M382 79q-3 17 16 42 20 25 43 25m-78 -29 5 14m-20 1 6 13m0 -17 6 15m55 39 15 -4m-23 -1 13 -2" stroke="#7f503c" stroke-width="2.8" fill="none"/>
+      <path d="M413 115l38 -40" fill="none" stroke-width="15"/>
+      <path d="M413 115l38 -40" fill="none" stroke="#d59849" stroke-width="7.8"/>
+      <path d="M433 88l17 -24 14 13 -22 21Z" fill="#e3a14c" stroke-width="4.2"/>
+      <path d="M441 86l10 -14" stroke="#ffe8aa" stroke-width="3.2"/>
+      <ellipse cx="411" cy="116" rx="6" ry="10" transform="rotate(-37 411 116)" fill="#f9bd61" stroke-width="3.4"/>
+    </g>
+  </g>
+  <!-- field -->
+  <g id="field-kit" transform="translate(301 362) rotate(-8)">
+    <path d="M0 -4l31 -21 64 18v46l-32 19 -63 -17z" fill="url(#face)" stroke-width="5"/>
+    <path d="M0 -4l31 -21 65 16v13l-35 22 -61 -18z" fill="#fff4cc" stroke-width="4.1"/>
+    <path d="M63 23v31m16 -49 12 -8M6 4l29 9" fill="none" stroke-width="3.1"/>
+    <path d="M29 -4q4 -15 13 -11l17 4 2 12" fill="none" stroke-width="5.1"/>
+    <path d="M14 9l8 3v15l-8 -3zm26 9 8 2v15l-8 -2z" fill="#ffc758" stroke-width="2.5"/>
+  </g>
+  <g id="lamp">
+    <path d="M211 419L209 395l27 7 -1 24z" fill="#ffda8f" stroke-width="4"/>
+    <path d="M204 397q5 -27 22 -20 11 1 15 23l-5 5z" fill="#f36a39" stroke-width="3.7"/>
+    <path d="M207 419l31 7m-15 -24 -1 18m0 -46q-2 -18 13 -11l-2 17" fill="none" stroke-width="4.5"/>
+    <path d="M215 387l4 -4m-3 24v4" stroke="#fff4ce" stroke-width="3.4"/>
+  </g>
+  <path d="M441 394q6 -24 9 -49 17 13 6 37 16 -45 32 -39 -9 29 -34 43 31 -17 41 0 -21 9 -54 8zM73 383q-11 -7 -12 -31 15 2 16 19 7 -25 20 -21 -7 21 -24 33z" fill="#8fbb82" stroke-width="3.2"/>
+  <path d="M461 374l20 -25m-3 32 9 -2M75 374l-6 -11" stroke="#dfedab" stroke-width="3.2"/>
+  <!-- /field -->
+</svg>
