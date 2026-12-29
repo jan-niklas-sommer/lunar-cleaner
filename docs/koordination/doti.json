@@ -647,6 +647,14 @@
       "text": "E249: Jan explizite Kernübernahme 29.12. Geprüfte gesicherte Branch-Spitze 2aa61c87 wird im einzigen lokalen Checkout zusammengeführt. Sechs Vergleichsaudits; sechs Transport/Story/Heat/Pose-Dateien bytegleich, nur Session/Checkpoint/Session-Test und Belegdokument fehlen, neuer Main-Pose-Nachweis bleibt erhalten. Core Ready-Claims bleiben als Herkunft dokumentiert. Keine andere Arbeit oder Worktree des Kollegen ändern.",
       "commit": null,
       "at": "2026-12-29T11:49:14+00:00"
+    },
+    {
+      "id": "doti-7a5db4c972dd",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E249 Native-Adapterarbeit im selben Branch: global_session_controls und global_session_bridge (Scene-API), + shared ConfirmedObjectFrostRead in global_object_frost/global_object_replica und bestaande global_frost_scene/global_vegetation_caps/global_vegetation_icicles/global_building_frost_deform read-only presentation. Jan hat Kernteamübernahme ausdrücklich erlaubt; die Ready-Claims der früheren Arbeit bleiben erhalten, keine konkurrierende Arbeit starten. Keine native Registrierung oder GPU-Tests.",
+      "commit": null,
+      "at": "2026-12-29T11:53:21+00:00"
     }
   ],
   "claims": [
@@ -1271,6 +1279,16 @@
       ],
       "note": "Extract actual existing normal garage persisted-cost verification into reusable immutable validated ledger; same slot format and restore, no second debit or new balance.",
       "updated": "2026-12-29T11:52:32+00:00"
+    },
+    {
+      "task": "E249-READONLY-FROST-ADAPTER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_vegetation_caps.rs"
+      ],
+      "note": "Jan core takeover: adapt existing presenters to immutable confirmed marks, exact float host and guest, no second owner; other touched ready scopes remain Core provenance and are explicitly noted.",
+      "updated": "2026-12-29T11:53:20+00:00"
     }
   ],
   "acks": [
@@ -1308,5 +1326,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:52:33+00:00"
+  "reported_at": "2026-12-29T11:53:21+00:00"
 }
