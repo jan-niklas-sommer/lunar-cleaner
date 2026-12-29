@@ -1983,15 +1983,16 @@
       "updated": "2026-12-29T17:20:25+00:00"
     },
     {
-      "task": "E271-COMBINED-SOLO-CANDIDATE",
+      "task": "E271-COMBINED-SOLO-PACKAGER",
       "slot": 1,
       "state": "working",
       "scopes": [
-        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
         "docs/abnahme/E271-candidate-assets.md"
       ],
-      "note": "Existing explicit real Solo CombinedStationHd and CompactCombinedStationHd private candidate profile launcher; no legacy save read, build or launch",
-      "updated": "2026-12-29T17:20:26+00:00"
+      "note": "Exact same four selected profile descriptor/verifier/private stage contract as launcher; no actual build or default switch",
+      "updated": "2026-12-29T17:21:49+00:00"
     }
   ],
   "acks": [
@@ -2053,5 +2054,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:20:28+00:00"
+  "reported_at": "2026-12-29T17:21:49+00:00"
 }
