@@ -1823,13 +1823,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "blocked",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "No own Cargo started; after bounded 75s elevated probe six external Cargo, four rustc; exact prepared 19f87fb6 grouped compilation pending",
-      "updated": "2026-12-29T16:57:17+00:00"
+      "note": "Exact coherent Main 365891b1 selected for grouped 12-target test; elevated process count zero before reservation; recheck immediately before start",
+      "updated": "2026-12-29T18:21:53+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1903,6 +1903,21 @@
       ],
       "note": "Exact 19f87fb6: 748 payloads, stage/verify/independent all Exit0, GLB URI closure and 44 original notices independently verified; no full package/native",
       "updated": "2026-12-29T16:58:20+00:00"
+    },
+    {
+      "task": "E199-E201-MUSEUM-IMPORT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/museum/",
+        "examples/forest_planet_museum.rs",
+        "assets/museum/",
+        "art/waldmuseum/",
+        "tools/waldmuseum/",
+        "docs/waldmuseum/"
+      ],
+      "note": "Doti handoff 4f375459 confirms isolated import/review/technical QA; only 99 new isolated paths from b8cec5e4 + 7efaa4bf, no shared production roots/asset packager/Save/Koop/fieldbook changes; no competing Cargo",
+      "updated": "2026-12-29T18:21:54+00:00"
     }
   ],
   "acks": [
@@ -2060,9 +2075,11 @@
     "doti-d80e704348d1",
     "doti-f99220137647",
     "doti-60da116aa7ec",
-    "doti-4e41d8058ed0"
+    "doti-4e41d8058ed0",
+    "doti-6faaadbf3efb",
+    "doti-297fabaeae54"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:00:48+00:00"
+  "reported_at": "2026-12-29T18:21:54+00:00"
 }
