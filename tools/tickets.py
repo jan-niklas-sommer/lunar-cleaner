@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-FEATURE_COMPLETE = {"erledigt", "abnahmebereit"}
+# Source-complete is an implementation dependency, not a passed acceptance.
+FEATURE_COMPLETE = {"erledigt", "abnahmebereit", "codefertig"}
 COLLECTION = "E238"  # historical proof only
 ACTIVE_COLLECTION = "E250"
 DEFAULT_GOAL = "E250"
@@ -31,15 +32,17 @@ def load():
         fields = dict(re.findall(r"^- \*\*(\w+)\*\* (.+)$", text, re.M))
         if not text.startswith(f"# {key} · ") or not {"Status", "Braucht", "Dateien"} <= fields.keys():
             raise SystemExit(f"{path.name} – Kopf unvollständig")
-        if fields["Status"] not in {"offen", "erledigt", "optional", "pausiert", "abnahmebereit"}:
+        if fields["Status"] not in {"offen", "erledigt", "optional", "pausiert", "abnahmebereit", "codefertig"}:
             raise SystemExit(f"{path.name} – unbekannter Status")
         cards[key] = text
         states[key] = fields["Status"]
         needs[key] = [] if fields["Braucht"] == "-" else fields["Braucht"].split()
-        if states[key] == "abnahmebereit":
+        if states[key] == "codefertig" and is_historical(key):
+            raise SystemExit(f"{path.name} - codefertig nur fuer den aktiven Waldplanet")
+        if states[key] in {"abnahmebereit", "codefertig"}:
             collection = collection_for(key)
             if key == collection or fields.get("Sammelabnahme") != collection:
-                raise SystemExit(f"{path.name} - abnahmebereit braucht Sammelabnahme {collection}")
+                raise SystemExit(f"{path.name} - {states[key]} braucht Sammelabnahme {collection}")
             if not fields.get("Restnachweis") or not fields.get("Featurebeleg"):
                 raise SystemExit(f"{path.name} - Featurebeleg und konkreter Restnachweis erforderlich")
             deferred[key] = collection
@@ -85,12 +88,31 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("id", nargs="?", help="Einzelauftrag ausgeben (E01–E240 nur historisch)")
     mode.add_argument("--ziel", type=str.upper, help="Nur dieses Ziel und seine Vorgänger")
+    mode.add_argument("--abnahme", action="store_true", help="Konkrete offene Sammelpruefungen der implementierten Waldtickets")
+    mode.add_argument("--gesamt", action="store_true", help="Alle aktiven Waldtickets einschliesslich separater Testfelder")
     parser.add_argument("--alle", action="store_true", help="Auch wartende und erledigte Tickets im aktiven Ziel E250")
     parser.add_argument("--historisch", "--archiv", action="store_true", help="Archiv E01–E240, keine Arbeitsaufträge")
     args = parser.parse_args()
     cards, needs, states = load()
+    if args.abnahme:
+        if args.historisch or args.alle:
+            parser.error("--abnahme ist die aktuelle Wald-Sammelliste")
+        scope = dependency_scope(ACTIVE_COLLECTION, needs)
+        waiting = [key for key in sorted(scope, key=lambda x: int(x[1:]))
+                   if states[key] in {"codefertig", "abnahmebereit"}]
+        print(f"Sammelabnahme E250 - {len(waiting)} implementierte Tickets mit Pflichtpruefungen; kein PASS")
+        for key in waiting:
+            fields = dict(re.findall(r"^- \*\*(\w+)\*\* (.+)$", cards[key], re.M))
+            print(f"{key} [{states[key]}] {fields['Featurebeleg']}: {fields['Restnachweis']}")
+        print("Gemeinsamer Ablauf: docs/abnahme/aufgeschobene-pruefungen.md")
+        return
 
-    if args.id:
+    if args.gesamt:
+        if args.historisch:
+            parser.error("--gesamt gilt nur fuer aktive Waldtickets")
+        scope = {key for key in cards if not is_historical(key)}
+        goal = "Waldplanet gesamt"
+    elif args.id:
         key = args.id.upper()
         if key not in cards:
             parser.error(f"Unbekanntes Ticket {args.id}")
@@ -122,14 +144,19 @@ def main():
     if goal:
         done = sum(states[key] == "erledigt" for key in scope)
         deferred = sum(states[key] == "abnahmebereit" for key in scope)
-        print(f"Ziel {goal} · {done} von {len(scope)} Tickets erledigt; "
-              f"{deferred} feature-complete mit Sammelabnahme; {len(scope)-done-deferred} sonstige")
+        code = sum(states[key] == "codefertig" for key in scope)
+        print(f"Ziel {goal}: {done} von {len(scope)} Tickets voll abgenommen; "
+              f"{deferred} abnahmebereit; {code} codefertig (Pflichtpruefungen offen); "
+              f"{len(scope)-done-deferred-code} sonstige/offene Umsetzung. "
+              f"{done+deferred+code} von {len(scope)} implementiert.")
     shown = 0
     for key, body in cards.items():
         if key not in scope:
             continue
         pending = [dep for dep in needs[key] if states[dep] not in FEATURE_COMPLETE]
         status = states[key]
+        if status == "codefertig":
+            status = f"codefertig; Pflichtpruefungen in {collection_for(key)} offen"
         if status == "abnahmebereit":
             status = f"feature-complete; {collection_for(key)} offen"
         if status == "offen":
@@ -142,7 +169,7 @@ def main():
         if args.id:
             print(f"{status} · feature/{key.lower()}\n\n{body}")
             return
-        if args.alle or status in {"bereit", "in Arbeit"}:
+        if args.alle or args.gesamt or status in {"bereit", "in Arbeit"}:
             print(f"{body.splitlines()[0][2:]:60}  {status}")
             shown += 1
     if not shown:
