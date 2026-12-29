@@ -655,6 +655,14 @@
       "text": "E249 Native-Adapterarbeit im selben Branch: global_session_controls und global_session_bridge (Scene-API), + shared ConfirmedObjectFrostRead in global_object_frost/global_object_replica und bestaande global_frost_scene/global_vegetation_caps/global_vegetation_icicles/global_building_frost_deform read-only presentation. Jan hat Kernteamübernahme ausdrücklich erlaubt; die Ready-Claims der früheren Arbeit bleiben erhalten, keine konkurrierende Arbeit starten. Keine native Registrierung oder GPU-Tests.",
       "commit": null,
       "at": "2026-12-29T11:53:21+00:00"
+    },
+    {
+      "id": "doti-be59d12ce8a9",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Jan 29.12. 12:54: neuer schneller Modus 4 Codeagenten + 2 statische QA-Agenten, nur ein Checkout. Keine Cargo-/GPU-/schweren Prüfläufe, alle offenen Nachweise in docs/abnahme/aufgeschobene-pruefungen.md. Native E249-Session-Einstieg examples/forest_planet_global_play.rs und Stage/Verify E244 tools/forest_preview_assets.py + forest_evening_package_check.py sind übernommene bestehende Ready-Pfade; alte Teamdatei unverändert, andere Bereiche nicht konkurrierend editieren. Die QA-Agents lesen, keine Worktrees.",
+      "commit": null,
+      "at": "2026-12-29T11:56:17+00:00"
     }
   ],
   "claims": [
@@ -1269,18 +1277,6 @@
       "updated": "2026-12-29T11:49:13+00:00"
     },
     {
-      "task": "E249-GARAGE-LEDGER",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/fleet_profiles.rs",
-        "src/forest_planet/fleet/save.rs",
-        "src/forest_planet/fleet/work.rs"
-      ],
-      "note": "Extract actual existing normal garage persisted-cost verification into reusable immutable validated ledger; same slot format and restore, no second debit or new balance.",
-      "updated": "2026-12-29T11:52:32+00:00"
-    },
-    {
       "task": "E249-READONLY-FROST-ADAPTER",
       "slot": 3,
       "state": "working",
@@ -1289,6 +1285,28 @@
       ],
       "note": "Jan core takeover: adapt existing presenters to immutable confirmed marks, exact float host and guest, no second owner; other touched ready scopes remain Core provenance and are explicitly noted.",
       "updated": "2026-12-29T11:53:20+00:00"
+    },
+    {
+      "task": "E249-COMMON-CHECKPOINT",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_save_adapter.rs",
+        "src/forest_planet/preview_economy.rs",
+        "src/forest_planet/global_fleet_checkpoint.rs"
+      ],
+      "note": "One-checkout fast source mode; typed Garage proof and shared restore seam, no legacy activation or compile.",
+      "updated": "2026-12-29T11:56:15+00:00"
+    },
+    {
+      "task": "E244-OWNER-PACKAGE-CANDIDATE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "tools/test_forest_approved_nature.py"
+      ],
+      "note": "Actual optional owner-tree packaging candidate in old Ready packager paths under Jan core takeover, preserves old default until E281 geometry; static QA only.",
+      "updated": "2026-12-29T11:56:16+00:00"
     }
   ],
   "acks": [
@@ -1326,5 +1344,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:53:21+00:00"
+  "reported_at": "2026-12-29T11:56:17+00:00"
 }
