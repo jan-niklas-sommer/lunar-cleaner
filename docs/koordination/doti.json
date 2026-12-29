@@ -1386,6 +1386,17 @@
       ],
       "note": "One canonical external spend ledger and explicit extended checkpoint; use real typed fleet/industry/research proofs, validated world/profile/frontier and exact total. No raw arbitrary spend bypass, no silent migration, no native shared edits. GlobalCheckpoint inherited ready access only when coordinated.",
       "updated": "2026-12-29T12:26:33+00:00"
+    },
+    {
+      "task": "E264-WEATHER-ASSET-CLOSURE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/forest_weather_assets.py",
+        "docs/abnahme/E264-assets.md"
+      ],
+      "note": "Inherited existing preview packager/checker sole coordinator edits; exact weather/mixer/sky original assets optional marker. No output copy/packaging or native run.",
+      "updated": "2026-12-29T12:27:10+00:00"
     }
   ],
   "acks": [
@@ -1423,5 +1434,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:26:33+00:00"
+  "reported_at": "2026-12-29T12:27:10+00:00"
 }
