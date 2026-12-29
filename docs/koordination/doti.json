@@ -775,6 +775,14 @@
       "text": "E249 inherited Dev1 now actual extended bridge authority constructors and external receipt/typed wallet route; Dev2 native extended owner, Dev4 central entry (released E270). Prior ready scopes untouched, no concurrent edits.",
       "commit": null,
       "at": "2026-12-29T12:46:42+00:00"
+    },
+    {
+      "id": "doti-1cfaa9a032a8",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E249 native owner developer also prepares disjoint new examples/support/forest_session_industry.rs for real industry/research interaction; no additional owner mutation during pending QA.",
+      "commit": null,
+      "at": "2026-12-29T13:05:02+00:00"
     }
   ],
   "claims": [
@@ -1399,16 +1407,16 @@
     },
     {
       "task": "E267-NATIVE-FLEET-OWNER",
-      "slot": 4,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_fleet.rs",
         "src/forest_planet/fleet/authority.rs",
         "src/forest_planet/fleet/mod.rs",
         "docs/abnahme/E267-native-fleet.md"
       ],
-      "note": "Actual native FleetAuthority against existing single extended bridge and current typed Garage ledger, actual scene/work receipts; dev1 core API, dev2 ExtendedOwner, dev4 central entry. No second world or old save migration; no tests.",
-      "updated": "2026-12-29T12:47:57+00:00"
+      "note": "Source 5f96fee4 static QA clean; actual Solo entry integration and native/physical station/Coop gates open",
+      "updated": "2026-12-29T13:05:00+00:00"
     },
     {
       "task": "E256-FIELDBOOK-SETTINGS",
@@ -1418,20 +1426,20 @@
         "src/studio/cozy_menu/mod.rs",
         "docs/abnahme/E256-fieldbook-settings.md"
       ],
-      "note": "Fieldbook typed settings source frozen, awaiting real native owner handler in same coherent commit.",
-      "updated": "2026-12-29T12:57:55+00:00"
+      "note": "Source 6fc6aa42 actual settings readback integrated; deferred runtime",
+      "updated": "2026-12-29T13:04:59+00:00"
     },
     {
       "task": "E256-SETTINGS-NATIVE",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_visuals.rs",
         "examples/support/forest_fieldbook_session.rs",
         "docs/abnahme/E256-native-settings.md"
       ],
-      "note": "Inherited sole native entry writer. Apply real graphics/master settings readback, no mock slider; exact Host wetness bounded observer when Dev1 committed; next real ExtendedOwner registration. No tests.",
-      "updated": "2026-12-29T12:57:56+00:00"
+      "note": "Source 6fc6aa42 actual graphics/master/Host wetness integrated; native and runtime gates deferred",
+      "updated": "2026-12-29T13:04:58+00:00"
     },
     {
       "task": "E266-EXTENDED-CAPABILITY",
@@ -1480,5 +1488,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:02:33+00:00"
+  "reported_at": "2026-12-29T13:05:03+00:00"
 }
