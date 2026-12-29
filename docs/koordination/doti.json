@@ -711,6 +711,14 @@
       "text": "E266 inherited owner scope expanded to preview_coop.rs and replica.rs to sequence a genuine confirmed configured snow-restoration event, not immediate fake impact or second authority; dev4 edits native entry only.",
       "commit": null,
       "at": "2026-12-29T12:20:11+00:00"
+    },
+    {
+      "id": "doti-9aa505429d0e",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E265 explicit opt-in fieldbook asset closure extends inherited previously ready tools/forest_preview_assets.py and forest_evening_package_check.py. No package generation, preserve historic default and existing claims.",
+      "commit": null,
+      "at": "2026-12-29T12:21:32+00:00"
     }
   ],
   "claims": [
@@ -1368,6 +1376,17 @@
       ],
       "note": "Inherited ready example entry sole writer, real FieldbookPlugin menu intents, slot/new/continue, private file join, real save/leave pause replicates. No main/legacy switch or compile; E266 developer owns underlying transport separately.",
       "updated": "2026-12-29T12:20:28+00:00"
+    },
+    {
+      "task": "E265-FIELDBOOK-ASSET-CLOSURE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "tools/forest_fieldbook_assets.py",
+        "docs/abnahme/E265-fieldbook-assets.md"
+      ],
+      "note": "Inherited ready E244 staging/checker scopes tools/forest_preview_assets.py and tools/forest_evening_package_check.py; exact 17 original menu PNGs, opt-in marker and checker, no asset staging or builds. Old manifests untouched.",
+      "updated": "2026-12-29T12:21:31+00:00"
     }
   ],
   "acks": [
@@ -1405,5 +1424,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:20:29+00:00"
+  "reported_at": "2026-12-29T12:21:32+00:00"
 }
