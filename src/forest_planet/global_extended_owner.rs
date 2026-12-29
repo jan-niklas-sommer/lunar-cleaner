@@ -9,7 +9,7 @@ use crate::{
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
         CompactExtendedCheckpointRead,CompactExtendedLoaded,COMPACT_EXTENDED_FROST_LIMITS,
         MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,
-        ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger,
+        CombinedStationIndustryRead,ExtendedSceneWitness,FrozenIndustryEnvironment,FrozenNormalSceneTerms,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger,
         station::{FrozenStationSelection,PreparedStationPublication,StationAuthorityRead,StationPurchaseIntent,StationPurchaseReceipt,StationStage}},
     global_vegetation_icicles::owner_tree_bank::{VerifiedOwnerTreeBank,hd_fleet_model_bank::VerifiedHdFleetModelBank},
     preview_world_support::NormalHomebasePlan,
@@ -98,10 +98,17 @@ fn load_normal_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan
 /// capacity/drive consumer, no free rank or invented station price.
 fn load_station_profiles(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,
     fleet_bank:&VerifiedHdFleetModelBank)->Result<ExtendedProfiles,String>{
-    if start.sandbox||selection.industry||!selection.fleet||!selection.world_time||!selection.progress_stats||selection.research.is_none(){
-        return Err("explicit normal station requires timed Solo research/tools and actual Fleet; no industry/storage yet".into());
+    load_station_profiles_mode(start,selection,plan,bank,fleet_bank,false)
+}
+/// Only the separately selected combined capability opts into industry AND
+/// the exact existing electrical storage/Fleet service. The old V5 station
+/// constructor cannot reinterpret an industry request as this new profile.
+fn load_station_profiles_mode(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,
+    fleet_bank:&VerifiedHdFleetModelBank,combined_industry:bool)->Result<ExtendedProfiles,String>{
+    if start.sandbox||selection.industry!=combined_industry||!selection.fleet||!selection.world_time||!selection.progress_stats||selection.research.is_none(){
+        return Err("explicit normal station requires timed Solo research/tools and actual Fleet; industry/storage must match the selected combined capability".into());
     }
-    let mut profiles=load_profiles(start.asset_root,selection)?;
+    let mut profiles=load_profiles_with_storage(start.asset_root,selection,combined_industry)?;
     profiles.normal_scene=Some(FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,plan,bank)?);
     let campaign=match selection.research.ok_or("actual station research profile missing")?{
         ResearchProfileSource::Balancing=>start.asset_root.join("balancing.toml"),
@@ -124,6 +131,7 @@ pub(crate) struct PreparedStationProfile{profiles:ExtendedProfiles,forest:Forest
 impl PreparedStationProfile{
     pub(crate) fn station_selection(&self)->&FrozenStationSelection{self.profiles.station.as_ref().expect("actual prepared station selection")}
     pub(crate) fn fleet_profile(&self)->&FleetProfiles{self.profiles.fleet.as_ref().expect("actual prepared station Fleet")}
+    pub(crate) fn combined_station_industry_enabled(&self)->bool{self.profiles.industry.is_some()&&self.profiles.storage_power}
     fn validate_context(&self,start:&SessionStart<'_>,bank:&VerifiedOwnerTreeBank,fleet_bank:&VerifiedHdFleetModelBank)->Result<(),String>{
         let root=start.asset_root.canonicalize().map_err(|e|e.to_string())?;
         let actual=FrozenNormalSceneTerms::verified(start.terrain,start.layout,start.spawn.direction,start.asset_root,&self.plan,bank)?;
@@ -156,6 +164,7 @@ impl PreparedExtendedSession {
     pub(crate) fn station_selection(&self)->Option<&FrozenStationSelection>{self.owner.station_selection()}
     pub(crate) fn station_fleet_model_tag(&self)->Option<u64>{self.owner.station_fleet_model_tag()}
     pub(crate) fn station_fleet_model_terms(&self)->Option<&[u8]>{self.owner.station_fleet_model_terms()}
+    pub(crate) fn combined_station_industry_enabled(&self)->bool{self.owner.combined_station_industry_enabled()}
     pub(crate) fn station_stage(&self)->Result<Option<StationStage>,String>{
         if self.station_selection().is_none(){return Ok(None);}
         Ok(Some(self.owner.station_read(&self.bridge)?.paid_stage()))
@@ -231,7 +240,7 @@ impl PreparedStationActivation{
 pub(crate) struct StationActivationGuard{
     guard_id:Arc<()>,lifetime:Arc<()>,world:WorldIdentity,source:u64,time:WorldTimeSnapshot,stage:StationStage,
     objects:ObjectPresentationStamp,station_terms:Vec<u8>,model_tag:u64,model_terms:Vec<u8>,
-    wallet:Vec<u8>,garage:Vec<u8>,
+    wallet:Vec<u8>,garage:Vec<u8>,combined_industry:bool,
 }
 impl StationActivationGuard{
     fn new(owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge,fleet:&Fleet,asset_root:&Path,bank:&VerifiedHdFleetModelBank)->Result<Self,String>{
@@ -245,7 +254,8 @@ impl StationActivationGuard{
             ||fleet.selected_profile().is_some()||fleet.seated()||fleet.garage_open(){return Err("actual station activation quarantine is not pristine".into());}
         Ok(Self{guard_id:Arc::new(()),lifetime:read.authority_lifetime().clone(),world:owner.world,source:read.source_sequence(),time,stage:read.paid_stage(),objects,
             station_terms:selection.frozen_bytes().to_vec(),model_tag:selection.fleet_model_tag(),model_terms:selection.fleet_model_terms().to_vec(),
-            wallet:activation_wallet_stamp(bridge)?,garage:activation_garage_stamp(owner,fleet)?})
+            wallet:activation_wallet_stamp(bridge)?,garage:activation_garage_stamp(owner,fleet)?,
+            combined_industry:owner.combined_station_industry_enabled()})
     }
     pub(crate) fn world(&self)->WorldIdentity{self.world}
     pub(crate) fn stage(&self)->StationStage{self.stage}
@@ -253,9 +263,11 @@ impl StationActivationGuard{
     pub(crate) fn confirmed_frame(&self)->u64{self.time.confirmed_frame}
     pub(crate) fn model_tag(&self)->u64{self.model_tag}
     pub(crate) fn station_terms(&self)->&[u8]{&self.station_terms}
+    pub(crate) fn combined_station_industry_enabled(&self)->bool{self.combined_industry}
     pub(crate) fn matches_current(&self,owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge,fleet:&Fleet,asset_root:&Path,bank:&VerifiedHdFleetModelBank)->bool{
         let Ok(read)=owner.station_read(bridge)else{return false;};let Some(selection)=owner.station_selection()else{return false;};
         owner.station_activation_pending&&bridge.station_solo_pending()&&bridge.station_solo_world()==Some(self.world)
+            &&owner.combined_station_industry_enabled()==self.combined_industry
             &&read.world()==self.world&&Arc::ptr_eq(read.authority_lifetime(),&self.lifetime)
             &&read.source_sequence()==self.source&&read.paid_stage()==self.stage&&read.confirmed_frame()==0
             &&bridge.extended_active_frame().is_none()&&bridge.confirmed_world_time()==Some(self.time)
@@ -295,9 +307,38 @@ fn activation_garage_stamp(owner:&ExtendedSessionOwner,fleet:&Fleet)->Result<Vec
 /// collision read must all be checked together by the central quarantined
 /// activation. Only the opaque actual native read can create this proof; a
 /// bool, asset loading request, local transform or Stage cannot release it.
-pub(crate) struct StationActivationProof{guard_id:Arc<()>,lifetime:Arc<()>,world:WorldIdentity,source:u64,time:WorldTimeSnapshot,stage:StationStage,model_tag:u64}
+pub(crate) struct StationActivationProof{guard_id:Arc<()>,lifetime:Arc<()>,world:WorldIdentity,source:u64,time:WorldTimeSnapshot,stage:StationStage,model_tag:u64,combined_industry:bool}
 impl StationActivationProof{
     pub(crate) fn from_actual_native_read(
+        guard:&StationActivationGuard,read:&crate::native_station_activation::NativeStationActivationRead,
+        owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge,fleet:&Fleet,root:&Path,bank:&VerifiedHdFleetModelBank,
+    )->Result<Self,String>{
+        if guard.combined_industry{
+            return Err("selected combined station requires additional actual industry publication proof".into());
+        }
+        Self::checked_station(guard,read,owner,bridge,fleet,root,bank)
+    }
+    /// A combined selected owner cannot pass the station-only constructor.
+    /// Check the same current real Base/Fleet/wood proof and the additional
+    /// actual canonical industry candidate AND live publication in the very
+    /// same quarantined world, Frost, source and confirmed frame.
+    pub(crate) fn from_actual_native_combined_read(
+        guard:&StationActivationGuard,read:&crate::native_station_activation::NativeStationActivationRead,
+        owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge,fleet:&Fleet,root:&Path,bank:&VerifiedHdFleetModelBank,
+        witness:&impl ExtendedSceneWitness,
+    )->Result<Self,String>{
+        if !guard.combined_industry{return Err("not an explicit combined station activation".into());}
+        let proof=Self::checked_station(guard,read,owner,bridge,fleet,root,bank)?;
+        let industry=owner.industry().ok_or("actual combined industry owner missing")?;
+        let selection=owner.station_selection().ok_or("actual combined station selection missing")?;
+        let frost=bridge.surface().ok_or("actual combined Frost missing")?;
+        let combined=CombinedStationIndustryRead::new(guard.world,guard.source,guard.time.confirmed_frame,guard.stage,selection,industry,frost);
+        if !witness.confirmed_combined_station_industry(&combined)||!witness.confirmed_live_combined_station_industry(&combined){
+            return Err("actual combined station/industry candidate and live publication proof unavailable".into());
+        }
+        Ok(proof)
+    }
+    fn checked_station(
         guard:&StationActivationGuard,read:&crate::native_station_activation::NativeStationActivationRead,
         owner:&ExtendedSessionOwner,bridge:&GlobalSessionBridge,fleet:&Fleet,root:&Path,bank:&VerifiedHdFleetModelBank,
     )->Result<Self,String>{
@@ -305,11 +346,12 @@ impl StationActivationProof{
             return Err("actual current combined native station readiness missing".into());
         }
         Ok(Self{guard_id:guard.guard_id.clone(),lifetime:guard.lifetime.clone(),world:guard.world,
-            source:guard.source,time:guard.time,stage:guard.stage,model_tag:guard.model_tag})
+            source:guard.source,time:guard.time,stage:guard.stage,model_tag:guard.model_tag,combined_industry:guard.combined_industry})
     }
     fn matches(&self,guard:&StationActivationGuard)->bool{
         Arc::ptr_eq(&self.guard_id,&guard.guard_id)&&Arc::ptr_eq(&self.lifetime,&guard.lifetime)&&self.world==guard.world
             &&self.source==guard.source&&self.time==guard.time&&self.stage==guard.stage&&self.model_tag==guard.model_tag
+            &&self.combined_industry==guard.combined_industry
     }
 }
 /// One read of the actual selected canonical ledger, rank, balance and
@@ -370,6 +412,17 @@ impl ExtendedSessionOwner {
     pub(crate) fn prepare_station_profile(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,
         fleet_bank:&VerifiedHdFleetModelBank)->Result<PreparedStationProfile,String>{
         let profiles=load_station_profiles(start,selection,plan,bank,fleet_bank)?;
+        let root=start.asset_root.canonicalize().map_err(|e|e.to_string())?;
+        Ok(PreparedStationProfile{profiles,forest:start.profile.identity().clone(),root,plan:plan.clone()})
+    }
+    /// Explicit schema-6 mixed selection. The same normal original plan,
+    /// HD/Fleet banks and price/research profile are selected once; the
+    /// existing industry and electrical storage have real same-owner
+    /// terms. Later activation requires an independent current combined
+    /// scene witness, not a station-only readiness boolean.
+    pub(crate) fn prepare_combined_station_profile(start:&SessionStart<'_>,selection:ExtendedSelection,plan:&NormalHomebasePlan,bank:&VerifiedOwnerTreeBank,
+        fleet_bank:&VerifiedHdFleetModelBank)->Result<PreparedStationProfile,String>{
+        let profiles=load_station_profiles_mode(start,selection,plan,bank,fleet_bank,true)?;
         let root=start.asset_root.canonicalize().map_err(|e|e.to_string())?;
         Ok(PreparedStationProfile{profiles,forest:start.profile.identity().clone(),root,plan:plan.clone()})
     }
@@ -598,6 +651,9 @@ impl ExtendedSessionOwner {
     pub(crate) fn fleet_profile(&self)->Option<&FleetProfiles>{self.profiles.fleet.as_ref()}
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
     pub(crate) fn storage_power_enabled(&self)->bool{self.profiles.storage_power}
+    pub(crate) fn combined_station_industry_enabled(&self)->bool{
+        self.profiles.station.is_some()&&self.profiles.industry.is_some()&&self.profiles.storage_power
+    }
     pub(crate) fn compact_storage_enabled(&self)->bool{self.compact_storage}
     /// Read back actual selected immutable bytes, never copy a caller's
     /// placement into a previously created authority. The native presenter
