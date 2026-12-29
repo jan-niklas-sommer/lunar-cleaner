@@ -111,6 +111,64 @@ pub(crate) fn density_bytes(g: WeatherGeometry, q: WeatherQuality) -> (VolumePro
     }
     (spec, data)
 }
+/// Small bounded actual terrain-height lattice in the fixed horizontal fog
+/// patch. The native caller samples only 25 real terrain points on movement,
+/// not a full scene/terrain scan. Studio/default keeps the original texture.
+pub(crate) const TERRAIN_SIDE:usize=5;
+pub(crate) const TERRAIN_POINTS:usize=TERRAIN_SIDE*TERRAIN_SIDE;
+pub(crate) fn terrain_profile(g:WeatherGeometry,heights:&[f32;TERRAIN_POINTS])->Option<VolumeProfile>{
+    if !g.valid()||heights.iter().any(|h|!h.is_finite()||h.abs()>16.){return None;}
+    let mut spec=VolumeProfile::new(g,WeatherQuality::VolumeHigh);
+    let mut lo=f32::INFINITY;let mut hi=f32::NEG_INFINITY;
+    for &h in heights{lo=lo.min(h);hi=hi.max(h);}
+    spec.bottom=spec.bottom.min(lo-0.65);spec.top=spec.top.max(hi+24.);
+    let height=spec.top-spec.bottom;
+    // Fixed voxel/ray budget; refuse steep/unknown regions rather than an
+    // inappropriately stretched sparse fog texture or enlarged world scan.
+    if !(0.<height&&height<=40.){return None;}
+    spec.center_y=(spec.top+spec.bottom)*0.5;spec.scale.y=height;Some(spec)
+}
+fn terrain_height(heights:&[f32;TERRAIN_POINTS],u:f32,v:f32)->f32{
+    let x=u.clamp(0.,1.)*(TERRAIN_SIDE-1)as f32;let z=v.clamp(0.,1.)*(TERRAIN_SIDE-1)as f32;
+    let ix=(x.floor()as usize).min(TERRAIN_SIDE-2);let iz=(z.floor()as usize).min(TERRAIN_SIDE-2);
+    let fx=x-ix as f32;let fz=z-iz as f32;
+    let a=heights[iz*TERRAIN_SIDE+ix];let b=heights[iz*TERRAIN_SIDE+ix+1];
+    let c=heights[(iz+1)*TERRAIN_SIDE+ix];let d=heights[(iz+1)*TERRAIN_SIDE+ix+1];
+    (a+(b-a)*fx)*(1.-fz)+(c+(d-c)*fx)*fz
+}
+/// The already existing original high density bytes are the sole noise/fog
+/// basis. Resample only their vertical coordinate for each actual terrain
+/// column (fixed 73728 output bytes) and mildly favor real local depressions.
+/// No expensive noise rebuild, time step, new texture handle or fluid model.
+pub(crate) fn resample_terrain(g:WeatherGeometry,heights:&[f32;TERRAIN_POINTS],original:&[u8])->Option<(VolumeProfile,Vec<u8>)>{
+    let spec=terrain_profile(g,heights)?;let base=VolumeProfile::new(g,WeatherQuality::VolumeHigh);let d=base.dims;
+    let len=(d.x*d.y*d.z)as usize;if original.len()!=len{return None;}
+    let mut bytes=vec![0;len];let across=1./(TERRAIN_SIDE-1)as f32;
+    for z in 0..d.z{for x in 0..d.x{
+        let u=x as f32/(d.x-1)as f32;let v=z as f32/(d.z-1)as f32;
+        let h=terrain_height(heights,u,v);
+        let nearby=(terrain_height(heights,u-across,v)+terrain_height(heights,u+across,v)
+            +terrain_height(heights,u,v-across)+terrain_height(heights,u,v+across))*0.25;
+        let basin=smooth(0.20,2.4,(nearby-h).max(0.));
+        let spherical=g.surface_y((2.*u-1.)*g.half_east_m,(2.*v-1.)*g.half_south_m);
+        for y in 1..d.y-1{
+            let t=y as f32/(d.y-1)as f32;
+            let above=spec.bottom+t*(spec.top-spec.bottom)-h;
+            // Shift the actual original stratified/noisy column to the true
+            // terrain height, preserving all the original X/Z zero margins.
+            let sy=(spherical+above-base.bottom)/(base.top-base.bottom)*(d.y-1)as f32;
+            if !(0.<=sy&&sy<=(d.y-1)as f32){continue;}
+            let iy=(sy.floor()as u32).min(d.y-2);let frac=sy-iy as f32;
+            let a=f32::from(original[((z*d.y+iy)*d.x+x)as usize]);
+            let b=f32::from(original[((z*d.y+iy+1)*d.x+x)as usize]);
+            let gain=1.+0.32*basin*(1.-smooth(0.55,4.,above.max(0.)));
+            let edge=smooth(0.,0.055,t)*smooth(0.,0.065,1.-t);
+            let no_underground=smooth(-0.2,0.12,above);
+            bytes[((z*d.y+y)*d.x+x)as usize]=((a+(b-a)*frac)*gain*edge*no_underground).round().clamp(0.,255.)as u8;
+        }
+    }}
+    Some((spec,bytes))
+}
 pub(crate) fn density_image(g: WeatherGeometry, q: WeatherQuality) -> Image {
     let (s, data) = density_bytes(g, q);
     let d = s.dims;
