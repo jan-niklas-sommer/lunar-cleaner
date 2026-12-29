@@ -12,11 +12,12 @@ struct AudioSourceRoot { root:PathBuf,fieldbook:bool }
 // One weather ambience owner instead of the ordinary preview wind when an
 // actual current E264 frame and original E180 bank both exist. Keep loops
 // alive through gain changes; no per-frame decoder restart or music.
-use global_weather::ambience::{AmbienceInput,AmbiencePlanner,Layer,AMBIENCE_BUS_BUDGET};
+use global_weather::ambience::{AmbienceInput,AmbiencePlanner,Layer,AMBIENCE_BUS_BUDGET,CALL_PATHS};
 #[derive(Resource)]
 struct WeatherAmbienceCues {
     base:[Handle<pcm::PcmClip>;3],
     forest:Option<Handle<pcm::PcmClip>>,
+    calls:[Option<Handle<pcm::PcmClip>>;3],
 }
 // Keep the historical first three voice indices exactly unchanged.
 const WEATHER_LAYERS:[Layer;4]=[Layer::Ice,Layer::Hangar,Layer::Storm,Layer::Forest];
@@ -37,31 +38,89 @@ impl WeatherAmbienceCues {
             Ok(clip)=>Some(clips.add(clip)),
             Err(e)=>{eprintln!("E255_RELEASED_FOREST_AUDIO original unavailable: {e}");None}
         };
-        Ok(Self{base,forest})
+        // E110's existing three CC0 field calls, independently optional.
+        // Never fail or replace the weather bed when one call is unavailable.
+        let calls=CALL_PATHS.map(|path|match std::fs::read(root.join(path)).map_err(|e|format!("{path}: {e}"))
+            .and_then(|bytes|pcm::PcmClip::from_wav(&bytes).map_err(|e|format!("{path}: {e}")))
+            .and_then(|clip|if (0.1..=1.5).contains(&clip.seconds()){Ok(clip)}else{Err(format!("{path}: not a short original call"))}){
+                Ok(clip)=>Some(clips.add(clip)),
+                Err(e)=>{eprintln!("E255_FOREST_CALL original unavailable: {e}");None}
+            });
+        Ok(Self{base,forest,calls})
     }
     fn handle(&self,index:usize)->Option<&Handle<pcm::PcmClip>> {
         if index==3 {self.forest.as_ref()}else{self.base.get(index)}
     }
 }
+// Sparse cosmetic calls follow the existing accepted 30 Hz world phase.
+// No new clock, population, actual animal entity or random number state.
+const CALL_SLOT:u64=20*(global_world_time::WORLD_TICK_HZ as u64);
+const CALL_SLACK:u64=global_world_time::WORLD_TICK_HZ as u64;
+#[derive(Default,Debug)]
+struct ForestCallClock {
+    previous:Option<u64>,
+    highest:Option<u64>,
+}
+fn call_hash(mut n:u64)->u64 {
+    n=(n^(n>>30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    n=(n^(n>>27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    n^(n>>31)
+}
+fn call_event(seed:u64,slot:u64)->Option<(u64,usize)> {
+    let h=call_hash(seed^slot.wrapping_mul(0x9e37_79b9_7f4a_7c15)^0x395a_420f_255c_180b);
+    // Keep events away from slot edges; bounded accepted single-tick-gap
+    // crossings can then only contain an event from their destination slot.
+    let tick=slot.checked_mul(CALL_SLOT)?.checked_add(90+h%390)?;
+    Some((tick,((h>>32)%3)as usize))
+}
+impl ForestCallClock {
+    fn gap(&mut self){self.previous=None;}
+    fn observe(&mut self,seed:u64,tick:u64,eligible:bool)->Option<usize>{
+        let prior=self.previous.take();
+        let ordered=self.highest.is_none_or(|old|tick>=old);
+        self.highest=Some(self.highest.map_or(tick,|old|old.max(tick)));
+        if !eligible||!ordered{return None;}
+        self.previous=Some(tick);
+        let previous=prior?;
+        if tick<=previous||tick-previous>CALL_SLACK{return None;}
+        let (event,index)=call_event(seed,tick/CALL_SLOT)?;
+        (previous<event&&event<=tick).then_some(index)
+    }
+}
+#[derive(Clone,Copy)]
+struct ForestCallVoice{entity:Entity,anchor:DVec3,expires:u64}
 #[derive(Default)]
 struct WeatherAmbience {
     planner:AmbiencePlanner,
     voices:[Option<Entity>;4],
     generation:Option<u64>,
+    call_clock:ForestCallClock,
+    call_binding:Option<(u64,DVec3)>,
+    call:Option<ForestCallVoice>,
 }
 impl WeatherAmbience {
-    fn clear(&mut self,commands:&mut Commands) {
+    fn stop_call(&mut self,commands:&mut Commands){
+        if let Some(voice)=self.call.take(){commands.entity(voice.entity).try_despawn();}
+    }
+    fn clear_beds(&mut self,commands:&mut Commands){
         for e in self.voices.iter_mut().filter_map(Option::take) {commands.entity(e).try_despawn();}
+        self.stop_call(commands);self.call_clock.gap();self.call_binding=None;self.planner=AmbiencePlanner::default();
+    }
+    fn clear(&mut self,commands:&mut Commands) {
+        self.clear_beds(commands);
         *self=Self::default();
     }
     fn present(&mut self,commands:&mut Commands,sinks:&mut Query<&mut AudioSink>,bank:Option<&WeatherAmbienceCues>,
         weather:Option<&global_weather::ForestWeatherFrame>,forest:Option<&global_living_nature::ReleasedForestRead>,
+        call_allowed:bool,players:&Query<(),With<AudioPlayer<pcm::PcmClip>>>,
         generation:u64,dt:f32,master:f32) {
-        let (Some(bank),Some(weather))=(bank,weather) else {self.clear(commands);return;};
         if generation==0||!master.is_finite()||!(0.0..=1.0).contains(&master)||!dt.is_finite()||dt<0. {
             self.clear(commands);return;
         }
         if self.generation!=Some(generation) {self.clear(commands);self.generation=Some(generation);}
+        // Absence resets audible loops but retains the same lifetime's call
+        // high-water mark. No calls are replayed after reconnect/focus gaps.
+        let (Some(bank),Some(weather))=(bank,weather) else {self.clear_beds(commands);return;};
         let mut input=AmbienceInput {epoch:generation,since_epoch_s:weather.visual_time_s,..default()};
         // Only the actual verified current exterior crown read can add the
         // original released-forest bed to the existing shared mix.
@@ -72,8 +131,52 @@ impl WeatherAmbience {
             input.forest_anchor_abs_m=Some(read.anchor.to_array());
         }
         let planned=self.planner.update(input,dt);
+        // Actual nearby released crown only. A call is a short diffuse cue
+        // modulated by real proximity, not a purported located bird mesh.
+        let shared=&weather.shared;
+        let calm=shared.wind.is_finite()&&shared.wind<=0.55
+            &&shared.storm.is_finite()&&shared.storm<=0.12
+            &&shared.snow.is_finite()&&shared.snow<=0.05
+            &&shared.ice_rain.is_finite()&&shared.ice_rain<=0.03
+            &&shared.fog.is_finite()&&shared.fog<=0.35;
+        let tick=shared.tick;
+        let forward=self.call_clock.highest.is_none_or(|prior|tick>=prior);
+        let call_source=forest.filter(|_|call_allowed&&master>0.&&calm&&forward&&weather.hud.confirmed_cover==Some(0.));
+        let binding=call_source.map(|r|(r.seed,r.anchor));
+        if self.call_binding!=binding
+            ||self.call_clock.previous.is_some_and(|prior|tick<prior||tick-prior>CALL_SLACK){
+            self.stop_call(commands);self.call_clock.gap();
+        }
+        self.call_binding=binding;
+        let admitted=self.call_clock.observe(call_source.map_or(0,|r|r.seed),tick,call_source.is_some());
+        if self.call.is_some_and(|v|!players.contains(v.entity)){self.call=None;}
+        if self.call.is_some_and(|v|tick>=v.expires||call_source.is_none_or(|r|r.anchor!=v.anchor)){
+            self.stop_call(commands);
+        }
+        let call_gain=call_source.map_or(0.,|r|{
+            let proximity=((38.-r.distance_m)/24.).clamp(0.,1.);
+            // Calls have a quieter original RMS than the existing loops, so
+            // reserve an audible but bounded fraction of the same 0.12 bus.
+            0.078*r.release.sqrt()*proximity*proximity*(3.-2.*proximity)
+        });
+        if call_gain<=0.0001{self.stop_call(commands);}
+        if let Some(voice)=self.call{
+            if let Ok(mut sink)=sinks.get_mut(voice.entity){
+                let absolute_gain=call_gain*master;
+                if sink.volume().to_linear()!=absolute_gain{sink.set_volume(Volume::Linear(absolute_gain));}
+            }
+        }else if call_gain>0.0001{
+            if let Some((source,handle))=call_source.zip(admitted.and_then(|i|bank.calls[i].as_ref())){
+                let entity=commands.spawn((AudioPlayer(handle.clone()),
+                    PlaybackSettings::DESPAWN.with_volume(Volume::Linear(call_gain)))).id();
+                // Additional fixed upper lifetime even if an unavailable
+                // output device fails to create the automatically retired sink.
+                self.call=Some(ForestCallVoice{entity,anchor:source.anchor,expires:tick.saturating_add(2*CALL_SLACK)});
+            }
+        }
+        let bed_budget=(AMBIENCE_BUS_BUDGET-self.call.map_or(0.,|_|call_gain)).max(0.);
         for (index,layer) in WEATHER_LAYERS.iter().copied().enumerate() {
-            let local_gain=(planned[layer.index()].gain*AMBIENCE_BUS_BUDGET).clamp(0.,AMBIENCE_BUS_BUDGET);
+            let local_gain=(planned[layer.index()].gain*bed_budget).clamp(0.,bed_budget);
             let absolute_gain=local_gain*master;
             if let Some(e)=self.voices[index] {
                 // Bevy applies GlobalVolume to new sinks once; live changes use
@@ -268,9 +371,10 @@ fn present_audio(
     volume:Option<Res<GlobalVolume>>,mut last_gain:Local<Option<f32>>,mut audio:Local<SessionAudioBridge>,
     weather_context:(Option<Res<WeatherAmbienceCues>>,Option<Res<native_visuals::NativeVisualSession>>,
         Local<WeatherAmbience>,Query<&mut AudioSink>,Res<Time>,Option<Res<fleet::Fleet>>,robot_audio::RobotAudioContext,
-        Option<Res<global_living_nature::ReleasedForestRead>>),
+        Option<Res<global_living_nature::ReleasedForestRead>>,Option<Res<global_weather::sky::SkyPresentation>>,
+        Query<(),With<AudioPlayer<pcm::PcmClip>>>),
 ) {
-    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest)=weather_context;
+    let (weather_bank,visuals,mut weather_bed,mut sinks,time,fleet,mut robots,released_forest,sky,players)=weather_context;
     let gain=master_volume(volume.as_deref());
     // Bevy applies GlobalVolume to new sources itself, not existing sinks.
     // Stop owned voices on actual level change/mute, never double-multiply.
@@ -321,7 +425,12 @@ fn present_audio(
     // Do not layer the existing generic wind plus the weather mix.
     if weather.is_some() {cfg.wind_gain=0.;}
     audio.present(&mut commands,&clips,cues.as_deref(),current.and_then(|p|p.bridge.surface()),read,cfg);
-    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,forest,clock.generation,time.delta_secs(),gain);
+    let daylight=sky.as_ref().is_some_and(|s|s.enabled&&s.input.sun_elevation_deg.is_finite()&&s.input.sun_elevation_deg>=10.);
+    // The existing confirmed local audio frame supplies actual grounded feet
+    // (Guest receives them from the authenticated pose); no predicted path.
+    let call_allowed=daylight&&read.is_some_and(|r|r.grounded);
+    weather_bed.present(&mut commands,&mut sinks,weather_bank.as_deref(),weather,forest,call_allowed,&players,
+        clock.generation,time.delta_secs(),gain);
     robots.present(&mut commands,&mut sinks,current,read,clock.generation,gain);
 }
 
@@ -367,6 +476,40 @@ fn present_menu_audio(
     else{audio.stop(&mut commands);}
     // FieldState.quiet is explicitly reduced motion, not an audio-mute alias.
     // Existing GlobalVolume owns real global mute/mix; no fake menu preference.
+}
+
+#[cfg(test)]
+mod forest_call_clock_tests {
+    use super::*;
+    #[test]
+    fn only_a_current_small_contiguous_crossing_admits_once(){
+        let seed=42;
+        let (event,index)=call_event(seed,4).unwrap();
+        let mut clock=ForestCallClock::default();
+        assert_eq!(clock.observe(seed,event-1,true),None);
+        assert_eq!(clock.observe(seed,event,true),Some(index));
+        assert_eq!(clock.observe(seed,event,true),None);
+        assert_eq!(clock.observe(seed,event-1,true),None);
+        assert_eq!(clock.observe(seed,event,true),None);
+        let (next,_)=call_event(seed,5).unwrap();
+        assert_eq!(clock.observe(seed,next,true),None);
+        let (later,index)=call_event(seed,6).unwrap();
+        assert_eq!(clock.observe(seed,later-1,true),None);
+        assert_eq!(clock.observe(seed,later,true),Some(index));
+    }
+    #[test]
+    fn no_replay_after_hidden_muted_or_new_crown_gap(){
+        let seed=95;
+        let (event,_)=call_event(seed,3).unwrap();
+        let mut clock=ForestCallClock::default();
+        assert_eq!(clock.observe(seed,event-1,true),None);
+        assert_eq!(clock.observe(seed,event,false),None);
+        assert_eq!(clock.observe(seed,event,true),None);
+        let (later,_)=call_event(seed,4).unwrap();
+        assert_eq!(clock.observe(seed,later-1,true),None);
+        clock.gap();
+        assert_eq!(clock.observe(seed,later,true),None);
+    }
 }
 
 #[cfg(test)]
