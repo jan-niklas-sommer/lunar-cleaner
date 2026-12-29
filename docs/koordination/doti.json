@@ -1967,6 +1967,19 @@
       ],
       "note": "One selected optional real cloud shadow in existing native E235 visual lifecycle; no second lights or render pass",
       "updated": "2026-12-29T17:30:32+00:00"
+    },
+    {
+      "task": "E271-COMPACT-EXTENDED-NETWORK-PACKAGE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/studio/build/Build-ForestCandidate.ps1",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "tools/studio/build/Verify-ForestCandidate.ps1",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact distinct fifth non-HD CompactExtendedNetwork real role profiles, existing original fieldbook asset and notice inventory, sealed private slots and explicit trusted-LAN only options; no actual build or default switch",
+      "updated": "2026-12-29T17:30:54+00:00"
     }
   ],
   "acks": [
@@ -2028,5 +2041,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:30:33+00:00"
+  "reported_at": "2026-12-29T17:30:55+00:00"
 }
