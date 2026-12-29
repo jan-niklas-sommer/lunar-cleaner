@@ -1682,13 +1682,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": null,
-      "state": "ready",
+      "slot": 1,
+      "state": "working",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact 7d083e7f 12-target combined check and 2/2 V8 structural CPU pass. No active Cargo. Waiting coherent Doti freeze incl paired shell/swept controls/V8 HD. Native manual cold capture retest separate.",
-      "updated": "2026-12-29T14:55:21+00:00"
+      "note": "Exact Doti coherent 2900a259, external build finished; independently verified HD stage 735 assets; one combined 12-target check, no extra GPU",
+      "updated": "2026-12-29T15:12:03+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1866,9 +1866,10 @@
     "doti-ec785ea3f745",
     "doti-a84665bab4f1",
     "doti-c38bb3f26310",
-    "doti-94eb234a975d"
+    "doti-94eb234a975d",
+    "doti-d9b0f203b455"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:09:33+00:00"
+  "reported_at": "2026-12-29T15:12:04+00:00"
 }
