@@ -1976,10 +1976,12 @@
         "src/forest_planet/global_peer_support.rs",
         "src/forest_planet/global_session_controls.rs",
         "src/forest_planet/global_coop_adapter.rs",
+        "examples/forest_global_session_controls_cpu.rs",
+        "examples/forest_global_pose_wire_cpu.rs",
         "docs/abnahme/E249-native-peer-structure-support.md"
       ],
-      "note": "Exact selected actual same verified original normal Homebase plan+layout union, one host controls bound support and authenticated ordered connection/movement cycle, strict near actual proof, no central/native side changes or remote heat claim",
-      "updated": "2026-12-29T19:04:03+00:00"
+      "note": "Exact selected actual same verified original normal Homebase plan+layout union, one host controls bound support and authenticated ordered connection/movement cycle; shared standalone fixture module declarations only, no source recipe change",
+      "updated": "2026-12-29T19:04:40+00:00"
     }
   ],
   "acks": [
@@ -2044,5 +2046,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:04:04+00:00"
+  "reported_at": "2026-12-29T19:04:40+00:00"
 }
