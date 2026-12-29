@@ -1754,13 +1754,13 @@
     },
     {
       "task": "E281-HD-READ-READY",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_owner_trees.rs"
       ],
-      "note": "One exact system set for post-update normal camera/readiness ordering, no other changes",
-      "updated": "2026-12-29T15:05:12+00:00"
+      "note": "8aaec8e0 actual frame set source, native integration under QA",
+      "updated": "2026-12-29T15:07:12+00:00"
     },
     {
       "task": "E268-E281-NATIVE-SOLO",
@@ -1838,10 +1838,22 @@
       "state": "working",
       "scopes": [
         "src/forest_planet/frost_tile_store.rs",
+        "src/forest_planet/frost_clear_runs.rs",
+        "src/forest_planet/thaw.rs",
         "docs/abnahme/E248-compact-frost.md"
       ],
-      "note": "Exact isolated legacy/compact tile storage abstraction; no thaw.rs editing until release; no profile activation",
-      "updated": "2026-12-29T15:06:34+00:00"
+      "note": "Exact canonical compact tile storage explicit alternative, legacy bytes and action deltas unchanged; new mode unselected until full compact save/transport",
+      "updated": "2026-12-29T15:07:11+00:00"
+    },
+    {
+      "task": "E248-VICTORY-HUD",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_cozy_hud.rs"
+      ],
+      "note": "Confirmed actual story planet victory HUD; no fake completion or progression mutation",
+      "updated": "2026-12-29T15:07:13+00:00"
     }
   ],
   "acks": [
@@ -1903,5 +1915,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:06:34+00:00"
+  "reported_at": "2026-12-29T15:07:13+00:00"
 }
