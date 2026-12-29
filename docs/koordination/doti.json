@@ -1779,31 +1779,6 @@
       "updated": "2026-12-29T15:31:23+00:00"
     },
     {
-      "task": "E266-V10-CONFIGURED-AUTHORITY",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_configured_heat.rs",
-        "docs/abnahme/E266-guest-configured-v10.md"
-      ],
-      "note": "Actual authenticated V10 configured fictional heating scene and existing queue owner, source/due exact canonical receipts, no V9 fallback or fake credits",
-      "updated": "2026-12-29T15:29:07+00:00"
-    },
-    {
-      "task": "E255-AUTHENTICATED-GUEST-SMOKE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E255-current-smoke.md"
-      ],
-      "note": "708b3cd3 exact real authenticated current original smoke hook, native proof pending",
-      "updated": "2026-12-29T15:33:36+00:00"
-    },
-    {
       "task": "E249-COMPACT-CHECKPOINT",
       "slot": 6,
       "state": "working",
@@ -1866,6 +1841,20 @@
       ],
       "note": "Exact original measured station physical support and blockers, foot-height bounded actual grounded/airborne cap, no phantom deck; legacy unchanged; native publication follows",
       "updated": "2026-12-29T15:33:53+00:00"
+    },
+    {
+      "task": "E266-V10-NATIVE-PRESENT",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_configured_fx.rs",
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_session_audio.rs",
+        "src/forest_planet/global_tool_presentation.rs",
+        "docs/abnahme/E266-guest-configured-v10.md"
+      ],
+      "note": "Existing original fictional configured heating effect/audio, true current V10 launch/terminal lifecycle, exact contact and same confirmed owner clock; no prediction/second owner",
+      "updated": "2026-12-29T15:36:35+00:00"
     }
   ],
   "acks": [
@@ -1927,5 +1916,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:33:53+00:00"
+  "reported_at": "2026-12-29T15:36:35+00:00"
 }
