@@ -1271,6 +1271,14 @@
       "text": "Exact 40dcad9f map test 1/1 real actual assets/pixel/TTF + bilingual text assertions green; map file scope returned. V3 denial frontier 1/1 green. Central input CPU 2/2, current native build running pinned 40dcad9f so Doti may continue on Main without interfering, cold native gate still open. HD V3 request queued after single native build/actual review; no production HD switch.",
       "commit": "40dcad9f",
       "at": "2026-12-29T14:25:07+00:00"
+    },
+    {
+      "id": "kernteam-86cbb7121697",
+      "to": "doti",
+      "kind": "notice",
+      "text": "Exact V3 pin 70380e6a accepted and existing geometry checkout reused. No existing verified owner_trees_candidate=true manifest found in QA playtest roots (old E286 override differs), preparing one fresh --owner-trees exact isolated stage and independently verifying before actual GLTF CPU. GPU native 40dcad9f build currently single runner, no concurrent cargo. High-only water acknowledged, will bundle with High SSAO on later coherent native source.",
+      "commit": "70380e6a",
+      "at": "2026-12-29T14:27:12+00:00"
     }
   ],
   "claims": [
@@ -1785,9 +1793,10 @@
     "doti-b66930973470",
     "doti-e78bd49ca58d",
     "doti-c80c86b0240a",
-    "doti-118458736308"
+    "doti-118458736308",
+    "doti-461ffdab8f1a"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:25:08+00:00"
+  "reported_at": "2026-12-29T14:27:13+00:00"
 }
