@@ -1909,18 +1909,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E255-BUTTERFLY-SOURCE",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_butterfly.rs",
-        "examples/support/forest_session_pollen.rs",
-        "docs/abnahme/E255-butterfly.md"
-      ],
-      "note": "One original small hand-crafted cozy butterfly from genuine current exposed flower anchor and confirmed phase, bounded geometry, no population or new clock; actual neutral-clearance proof and native hook later",
-      "updated": "2026-12-29T17:40:54+00:00"
-    },
-    {
       "task": "E267-JETPACK-LEDGER",
       "slot": 3,
       "state": "working",
@@ -1959,6 +1947,20 @@
       ],
       "note": "Exact bounded prepared previous/new native decor scene retirement queue, canonical one active scene/LOD, old hidden until true visual-only native proof; ordinary/default path untouched",
       "updated": "2026-12-29T17:44:02+00:00"
+    },
+    {
+      "task": "E255-BUTTERFLY-NATIVE",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "examples/support/forest_heat_volume.rs",
+        "examples/support/forest_session_butterfly.rs",
+        "examples/support/forest_session_pollen.rs",
+        "docs/abnahme/E255-butterfly.md"
+      ],
+      "note": "Exact all-role current confirmed cosmetic free volume proof (no existing tool collision exemptions) and actual butterfly integration, one tiny original mesh, no new clock or gameplay state",
+      "updated": "2026-12-29T17:44:25+00:00"
     }
   ],
   "acks": [
@@ -2020,5 +2022,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:44:02+00:00"
+  "reported_at": "2026-12-29T17:44:26+00:00"
 }
