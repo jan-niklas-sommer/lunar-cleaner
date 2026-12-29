@@ -1691,20 +1691,6 @@
       "updated": "2026-12-29T14:24:57+00:00"
     },
     {
-      "task": "E245-PAIRED-SNOW-LOD",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_fleet.rs",
-        "docs/abnahme/E245-paired-shell.md"
-      ],
-      "note": "6508df64 actual paired snow source; independent static review no blockers; native E250 proof pending",
-      "updated": "2026-12-29T14:52:14+00:00"
-    },
-    {
       "task": "E281-SWEPT-MOVEMENT",
       "slot": null,
       "state": "ready",
@@ -1805,6 +1791,18 @@
       ],
       "note": "Phase A only isolated V9 fixed bounded encoding, transport negotiation and authenticated queue, no shared adapter or controls until handoff",
       "updated": "2026-12-29T14:55:38+00:00"
+    },
+    {
+      "task": "E268-E281-NATIVE-SOLO",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E268-E281-normal-solo.md"
+      ],
+      "note": "Explicit selected isolated normal Solo with original Homebase and actual HD bank movement, no legacy activation or unbound Fleet/Host",
+      "updated": "2026-12-29T14:56:42+00:00"
     }
   ],
   "acks": [
@@ -1866,5 +1864,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:55:39+00:00"
+  "reported_at": "2026-12-29T14:56:43+00:00"
 }
