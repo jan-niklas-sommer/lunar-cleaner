@@ -1935,18 +1935,6 @@
       "updated": "2026-12-29T18:15:07+00:00"
     },
     {
-      "task": "E255-ACTUAL-CROWN-BIRD",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_living_nature.rs",
-        "examples/support/forest_session_bird.rs",
-        "docs/abnahme/E255-crown-bird.md"
-      ],
-      "note": "One actual current exposed original crown resident and exact body-space verified clearance/pose; same shared limited fauna proof, no simulation or new asset; isolated source first",
-      "updated": "2026-12-29T18:15:59+00:00"
-    },
-    {
       "task": "E277-NATIVE-DOOR-EXTRACTOR",
       "slot": 5,
       "state": "working",
@@ -2003,6 +1991,17 @@
       ],
       "note": "Actual optional native visor owner only, real fieldbook settings row/readback and clear on disable, default preserved; no gameplay or duplicate config",
       "updated": "2026-12-29T18:21:06+00:00"
+    },
+    {
+      "task": "E255-CROWN-NEUTRAL-CLEARANCE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_heat_volume.rs",
+        "docs/abnahme/E255-crown-bird.md"
+      ],
+      "note": "Exact current original crown and own foot/weather/confirmed source+caps+icicles identity; shared neutral sphere no receiver exception; actual native hook once Dev2 releases",
+      "updated": "2026-12-29T18:22:10+00:00"
     }
   ],
   "acks": [
@@ -2065,5 +2064,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:21:06+00:00"
+  "reported_at": "2026-12-29T18:22:11+00:00"
 }
