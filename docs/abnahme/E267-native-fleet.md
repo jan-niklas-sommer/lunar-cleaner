@@ -191,3 +191,13 @@ Fahrzeugweg: keine Aktivierung ohne echte passende Extended-Solo-Identität.
   E129/E130 Hangar-/Garagenasset-Registrierung und physische Servicebuchten,
   Cessna-/Hovercraft-Rampen/Ufer und gegenseitige Sitzpersistenz. Keine
   Builds, Tests, GPU-Lauf oder visuelle Belege in diesem beauftragten Pass.
+
+- Native Feldservice-Freigabe verlangt die **tatsaechlich zertifizierte**
+  lokale Dekor-Bereitschaft `FIELD_SERVICE_READY_RADIUS_M = 40 m` vom
+  aktuellen `WorldView.center`; 140m globaler Dekor-Budgetradius ist
+  keine Zusage fuer residenten Support. Eigentlicher native Decor-Owner
+  muss diese Mindestbereitschaft fuer die aktive Flotte anwenden; die
+  weitere echte Werkzeug-/Fahrzeugreichweite wird getrennt geprueft.
+  Fusskauf und Wieder-Einstieg brauchen zudem den tatsaechlichen
+  kanonischen `movement().grounded()`-Zustand. Ein Terrain-Sample unterhalb
+  eines fallenden/springenden Spielers ist kein Besitz-/Sitzbeleg.

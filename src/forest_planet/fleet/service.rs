@@ -60,6 +60,10 @@ const ENVELOPES:[Envelope;5]=[
 ];
 const EDGE:f64=0.55; // existing foot/tree clearance, not extra vehicle physics
 const STOP_EPS:f64=0.01;
+/// Native decor owner must certify this actual local radius while Fleet is
+/// attached, before setting WorldView.center. The global decor budget is
+/// NOT an equivalent readiness certificate.
+pub(crate) const FIELD_SERVICE_READY_RADIUS_M:f64=40.;
 #[derive(Clone,Copy,Debug)]
 pub(super) struct FieldPad {
     pub direction:DVec3,
@@ -116,7 +120,7 @@ impl Fleet {
     }
     fn field_access(&self,world:&WorldView,pos:DVec3)->Result<RoadId,FieldService> {
         if !pos.is_normalized() || arc(self.home,pos)>self.profiles.service_radius_m {return Err(FieldService::Outside);}
-        if world.center.is_none_or(|center|arc(center,self.home)+self.profiles.service_radius_m+8. > DECOR_RADIUS) {
+        if world.center.is_none_or(|center|arc(center,self.home)+self.profiles.service_radius_m+8. > FIELD_SERVICE_READY_RADIUS_M) {
             return Err(FieldService::Loading);
         }
         if self.driven {
@@ -153,7 +157,7 @@ impl Fleet {
         if self.home_road(world)?!=pad.road || arc(self.home,pad.direction)>self.profiles.service_radius_m {
             return Err(FieldService::NoHomeRoad);
         }
-        if world.center.is_some_and(|center|arc(center,pad.direction)+8.<DECOR_RADIUS) {
+        if world.center.is_some_and(|center|arc(center,pad.direction)+8.<=FIELD_SERVICE_READY_RADIUS_M) {
             footprint(world,pad.direction,pad.heading,i,self.profiles.max_grade)?;
         } else {
             let e=ENVELOPES[i];
@@ -199,10 +203,11 @@ impl Fleet {
     /// Immutable display read from actual paid Garage + same authoritative
     /// wallet. No cached purchase/charge claim. Caller supplies the actual
     /// active scene/owner gate, never a pre-session or guest resource.
-    pub(crate) fn availability(&self,world:&WorldView,pilot:&Pilot,e:&ForestEconomy,active:bool,ready:bool)->FleetAvailability {
+    pub(crate) fn availability(&self,world:&WorldView,pilot:&Pilot,e:&ForestEconomy,active:bool,ready:bool,foot_grounded:bool)->FleetAvailability {
         let enabled=self.unified&&active&&!e.sandbox();
         let ready=ready&&self.ready;
         let field=if !enabled {FieldService::Unavailable} else if !ready {FieldService::Loading}
+            else if !self.driven&&!foot_grounded {FieldService::Airborne}
             else {self.field_access(world,pilot.dir).map_or_else(|e|e,|_|FieldService::Ready)};
         let selected=self.choice;
         let selected_pad=if field!=FieldService::Ready {field} else {

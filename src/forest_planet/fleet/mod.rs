@@ -16,7 +16,7 @@ mod probe;
 mod ready;
 mod save;
 mod service;
-pub(crate) use service::{AuthoredGarageAvailability, FieldService, FleetAvailability, FleetTierRead, TierAvailability};
+pub(crate) use service::{AuthoredGarageAvailability, FieldService, FleetAvailability, FleetTierRead, TierAvailability, FIELD_SERVICE_READY_RADIUS_M};
 mod snow;
 mod target;
 #[cfg(test)]
@@ -212,6 +212,7 @@ impl Fleet {
     pub fn seated(&self) -> bool { self.driven }
     pub fn garage_open(&self) -> bool { self.menu }
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
+    pub fn selected_profile(&self)->Option<&VehicleProfile>{self.index.and_then(|i|self.profiles.tiers.get(i))}
     pub fn home_pose(&self) -> (DVec3,DVec3) { (self.home,self.home_heading) }
     /// A modal/focus/session barrier cancels only local input/work; preserve
     /// the actual parked/occupied seat and already confirmed Garage ledger.
@@ -294,6 +295,7 @@ impl Fleet {
         world: &WorldView,
     ) -> Result<(), String> {
         let pad=if self.unified {
+            if !self.driven&&!play.foot_grounded(){return Err(FieldService::Airborne.label().into());}
             Some(self.board_pad(world,pilot.dir,i).map_err(|why|why.label().to_owned())?)
         } else {
             if !self.station(pilot.dir, play) {return Err("Zum Fahrzeugwechsel an die Basis - R halten".into());}
@@ -561,7 +563,7 @@ impl Fleet {
                     // the seat boundary and become a simultaneous foot tool.
                     Ok(()) => return true,
                 }
-            } else if self.index.is_some() && self.near_parked(world,pilot.dir) {
+            } else if self.index.is_some() && (!self.unified||play.foot_grounded()) && self.near_parked(world,pilot.dir) {
                 self.reset();
                 self.driven = true;
             } else {

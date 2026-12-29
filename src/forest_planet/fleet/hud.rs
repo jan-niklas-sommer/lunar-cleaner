@@ -538,7 +538,7 @@ pub(super) fn paint(
     // Evaluate the physical selected-pad preview only while the real menu
     // is open. Ownership and wallet are borrowed from the actual live state.
     let availability=(!play.legacy&&f.unified&&f.menu).then(||f.availability(
-        &world,&pilot,play.economy,!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready));
+        &world,&pilot,play.economy,!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded));
     let fraction = (f.garage.battery[i] / t.capacity_kwh).clamp(0., 1.);
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {

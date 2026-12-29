@@ -153,7 +153,7 @@ pub(super) fn availability(world:&World)->Option<crate::fleet::FleetAvailability
     let stamp=play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp());
     let ready=play.snow_ready&&play.history_ready&&stream.observers_ready()&&view.center.is_some()
         && play.object_scene_frame==Some(pilot.frame)&&stamp.is_some()&&stamp==play.object_stamp;
-    Some(fleet.availability(view,pilot,play.bridge.economy()?,true,ready))
+    Some(fleet.availability(view,pilot,play.bridge.economy()?,true,ready,play.bridge.runtime().movement().grounded()))
 }
 
 /// The exact native dirty history merge used for both accepted session and
@@ -198,6 +198,7 @@ impl FleetAuthority for Authority<'_> {
     fn snow_ready(&self)->bool {self.play.snow_ready && self.play.history_ready}
     fn fatal_visual(&self)->bool {!self.valid()}
     fn shop_open(&self)->bool {self.play.shop}
+    fn foot_grounded(&self)->bool{self.valid()&&self.play.bridge.runtime().movement().grounded()}
     fn replace_foot_runtime(&mut self,runtime:GlobalGameplayRuntime)->Result<(),String> {
         let view=self.view;
         self.play.bridge.replace_extended_foot_runtime(self.owner.world_identity(),runtime,

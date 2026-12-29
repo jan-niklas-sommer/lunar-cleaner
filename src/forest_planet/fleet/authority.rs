@@ -81,6 +81,9 @@ pub(crate) trait FleetAuthority {
     fn snow_ready(&self) -> bool;
     fn fatal_visual(&self) -> bool;
     fn shop_open(&self) -> bool;
+    /// Existing actual canonical local foot state. A dry terrain sample
+    /// under the actor is not permission to board while jumping/falling.
+    fn foot_grounded(&self)->bool {false}
     fn replace_foot_runtime(&mut self, runtime: GlobalGameplayRuntime) -> Result<(), String>;
     /// Suppress any pending foot pulse while the vehicle owns the input.
     fn suppress_foot_contact(&mut self);
@@ -122,6 +125,7 @@ impl FleetAuthority for GlobePlay {
     fn snow_ready(&self) -> bool { self.snow_ready }
     fn fatal_visual(&self) -> bool { self.fatal_visual }
     fn shop_open(&self) -> bool { self.shop }
+    fn foot_grounded(&self)->bool{self.runtime.movement().grounded()}
     fn replace_foot_runtime(&mut self, runtime: GlobalGameplayRuntime) -> Result<(), String> {
         self.runtime = runtime;
         Ok(())
@@ -171,16 +175,18 @@ pub(super) struct Presentation<'a> {
     pub shop: bool,
     pub fatal_visual: bool,
     pub snow_ready: bool,
+    pub foot_grounded: bool,
 }
 impl PlayRead<'_> {
     pub fn view(&self) -> Option<Presentation<'_>> {
         match (self.legacy.as_deref(), self.unified.as_deref()) {
             (Some(p), None) => Some(Presentation { legacy: true, frost: &p.frost,
                 economy: &p.economy, root: &p.root, status: &p.status, shop: p.shop,
-                fatal_visual: p.fatal_visual, snow_ready: p.snow_ready }),
+                fatal_visual: p.fatal_visual, snow_ready: p.snow_ready, foot_grounded:p.runtime.movement().grounded() }),
             (None, Some(p)) => Some(Presentation { legacy: false, frost: p.bridge.surface()?,
                 economy: p.bridge.economy()?, root: &p.root, status: &p.status, shop: p.shop,
-                fatal_visual: p.fatal_visual || p.bridge.fault().is_some(), snow_ready: p.snow_ready }),
+                fatal_visual: p.fatal_visual || p.bridge.fault().is_some(), snow_ready: p.snow_ready,
+                foot_grounded:p.bridge.runtime().movement().grounded() }),
             _ => None,
         }
     }
