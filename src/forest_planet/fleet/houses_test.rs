@@ -179,7 +179,6 @@ fn village_roof(saucer: bool) {
         object_scene_frame: Some(frame),
         visual_change_sequence: 0,
         exposed_ground_frames: 0,
-        dirty: None,
         coverage: None,
         pending: BTreeSet::new(),
         snow_ready: true,

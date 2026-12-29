@@ -1423,6 +1423,22 @@
       "text": "Actual exact 2900a259 owner HD candidate 735 files, 393815926 bytes, all 3 asset verifiers Exit0. Manifest BE241D59...; new global_snow.wesl SHA C9FFDF16..., water WESL changed only, snow original trio exact, 39+15 pinned and 93 originals unchanged. Assets_verified_only. Historic E240-LATEST-PLAYER-NATIVE released for requested mounted-root getter; historic proof preserved. One combined compiler starts after external build ended.",
       "commit": "2900a259",
       "at": "2026-12-29T15:12:37+00:00"
+    },
+    {
+      "id": "kernteam-0874cb9b5fa0",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual exact 2900a259 combined 12-target cargo check Exit0 65.525s; includes normal Solo HD/Homebase, paired snow, swept Controls, native V8 and V9 Auth-frame tail. Exact separately verified 735 HD assets. No native WESL/gameplay/HD/V9 PASS. New focused HD-bank/legacy icicle and swept-controls CPU tests queued sequentially if no external compiler.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:14:38+00:00"
+    },
+    {
+      "id": "kernteam-9bfd673be4fe",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "Actual 2900a259 HD-bank+icicle structural regressions 4/4 green, exact wire/asset pins/legacy slots/opaque cone checked. Full 12-target previously green. Swept-controls new target NOT run since external -j14 Cargo resumed; no own active compiler, no GPU. Evidence compiler.md, geometry-v3.md. Native actual HD/paired snow/V8/V9, visual/audio/two-PC remain open.",
+      "commit": "2900a259",
+      "at": "2026-12-29T15:17:40+00:00"
     }
   ],
   "claims": [
@@ -1677,13 +1693,13 @@
     },
     {
       "task": "E250-QA-COMPILER",
-      "slot": 1,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "docs/abnahme/E250-20261229-compiler.md"
       ],
-      "note": "Exact Doti coherent 2900a259, external build finished; independently verified HD stage 735 assets; one combined 12-target check, no extra GPU",
-      "updated": "2026-12-29T15:12:03+00:00"
+      "note": "Exact 2900a259 12-target combined + 4/4 actual HD bank/icicle regression green, 735 HD assets verified, no own active cargo. External -j14 source build resumed; swept controls fixture not run; native/HD/PBR gates open.",
+      "updated": "2026-12-29T15:17:39+00:00"
     },
     {
       "task": "E250-QA-ROOTS",
@@ -1866,5 +1882,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:12:37+00:00"
+  "reported_at": "2026-12-29T15:17:40+00:00"
 }

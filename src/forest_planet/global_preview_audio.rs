@@ -288,6 +288,7 @@ pub struct GlobalPreviewAudio {
     activation_mode: Option<bool>,
     confirmed_revision: Option<u64>,
     guest_action_serial:u64,
+    guest_equipment_key:Option<(usize,u64)>,guest_equipment_tail_s:f32,
     epoch: Option<u64>,
 }
 impl GlobalPreviewAudio {
@@ -353,6 +354,7 @@ impl GlobalPreviewAudio {
     ) -> GlobalAudioDecision {
         let mut decision = self.tick_ambient(commands, clips, cues, mask, frame, cfg);
         self.begin_tool_mode(commands, clips, cues, frame.world_epoch, true);
+        self.clear_guest_equipment_mode(commands);
         let cue = cues
             .tool(input.tool_id)
             .and_then(|h| clips.get(h).map(|p| (h, p.seconds())));
@@ -442,6 +444,7 @@ impl GlobalPreviewAudio {
         mask:&FrostSurface,frame:GlobalAudioFrame<'_>,enabled:bool,pulse_s:f32,accepted:Option<(u64,bool)>,cfg:GlobalAudioConfig)->GlobalAudioDecision{
         let mut decision=self.tick_ambient(commands,clips,cues,mask,frame,cfg);
         self.begin_tool_mode(commands,clips,cues,frame.world_epoch,true);
+        self.clear_guest_equipment_mode(commands);
         let cue=cues.tool("atem").and_then(|h|clips.get(h).map(|p|(h,p.seconds())));
         let enabled=enabled&&cue.is_some()&&valid_gain(cfg.heat_gain)&&frame.dt_s.is_finite()&&frame.dt_s>=0.
             &&pulse_s.is_finite()&&pulse_s>0.;
@@ -454,6 +457,55 @@ impl GlobalPreviewAudio {
         self.melt.tick(commands,enabled&&duration>0.,0,enabled&&fresh.is_some_and(|(_,changed)|changed),frame.dt_s,
             &cues.melt_hiss,duration,0.013);
         decision
+    }
+    /// V9 accepted direct tool on the actual current binding-owned mount.
+    /// A looping original cue starts solely from a fresh Host decision. Its
+    /// bounded tail can smooth packet gaps for an *already running* voice;
+    /// keyhold never manufactures a command or starts another voice.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn tick_confirmed_guest_equipment(&mut self,commands:&mut Commands,clips:&Assets<PcmClip>,cues:&GlobalAudioCues,
+        mask:&FrostSurface,frame:GlobalAudioFrame<'_>,index:usize,generation:u64,tool_id:&str,pulse_s:f32,
+        enabled:bool,held:bool,accepted:Option<(u64,bool)>,cfg:GlobalAudioConfig)->GlobalAudioDecision{
+        let mut decision=self.tick_ambient(commands,clips,cues,mask,frame,cfg);
+        self.begin_tool_mode(commands,clips,cues,frame.world_epoch,true);
+        let key=(index,generation);
+        if self.guest_equipment_key!=Some(key){
+            self.heat.stop_all(commands);self.melt.stop_all(commands);stop(commands,&mut self.ignition);
+            self.guest_equipment_key=Some(key);self.guest_action_serial=0;self.guest_equipment_tail_s=0.;
+        }
+        let cue=cues.tool(tool_id).and_then(|h|clips.get(h).map(|p|(h,p.seconds())));
+        let enabled=enabled&&generation>0&&APPROVED_DIRECT_TOOLS.get(index).is_some_and(|(id,_)|*id==tool_id)
+            &&cue.is_some()&&valid_gain(cfg.heat_gain)&&frame.dt_s.is_finite()&&frame.dt_s>=0.&&pulse_s.is_finite()&&pulse_s>0.;
+        let continuous=cue.is_some_and(|(_,duration)|f64::from(duration)>f64::from(pulse_s)+0.00001);
+        let fresh=accepted.filter(|(serial,_)|*serial>self.guest_action_serial);
+        if let Some((serial,_))=fresh{self.guest_action_serial=serial;}
+        self.guest_equipment_tail_s=(self.guest_equipment_tail_s-frame.dt_s.max(0.)).max(0.);
+        let audible=fresh.filter(|_|enabled&&(!continuous||held));
+        if audible.is_some(){
+            self.heat.confirm_local_pulse(self.guest_action_serial);
+            if continuous{self.guest_equipment_tail_s=(pulse_s*2.5+0.10).clamp(0.10,0.35);}
+        }
+        if !enabled||continuous&&!held{self.guest_equipment_tail_s=0.;}
+        let valid=enabled&&if continuous{held&&(audible.is_some()||self.guest_equipment_tail_s>0.)}
+            else{audible.is_some()||self.heat.finishing_local_impulse(tool_id,self.guest_action_serial)};
+        decision.heat=self.heat.tick(commands,frame.dt_s,valid,self.guest_action_serial,tool_id,pulse_s,cue,cfg.heat_gain);
+        if decision.heat.stop||decision.heat.play.is_some(){stop(commands,&mut self.ignition);}
+        if decision.heat.play==Some(HeatPlayback::ContinuousLoop)&&tool_id=="feuerzeug"&&clips.get(&cues.ignition).is_some(){
+            self.ignition=Some(commands.spawn((AudioPlayer(cues.ignition.clone()),PlaybackSettings::DESPAWN.with_volume(Volume::Linear(cfg.heat_gain)))).id());
+        }
+        let duration=clips.get(&cues.melt_hiss).map_or(0.,|p|p.seconds());
+        let gain=match tool_id{"atem"=>0.013,"feuerstock"|"feuerzeug"=>0.026,_=>0.046};
+        self.melt.tick(commands,enabled&&duration>0.,index,audible.is_some_and(|(_,changed)|changed),frame.dt_s,&cues.melt_hiss,duration,gain);
+        decision
+    }
+    fn clear_guest_equipment_mode(&mut self,commands:&mut Commands){
+        if self.guest_equipment_key.take().is_some(){
+            // A temporary missing V9 catalogue/pose must not let an old
+            // already-stopped continuous voice reappear on return. A new V9
+            // decision with exact fresh equipment/source is required again.
+            self.heat.stop_all(commands);self.melt.stop_all(commands);stop(commands,&mut self.ignition);
+            self.guest_action_serial=0;self.guest_equipment_tail_s=0.;self.action=ToolUse::default();
+        }
     }
     fn begin_tool_mode(
         &mut self,
@@ -480,7 +532,7 @@ impl GlobalPreviewAudio {
                 clips.get(&cues.melt_hiss).map_or(0., |p| p.seconds()),
                 0.,
             );
-            self.confirmed_revision = None;self.guest_action_serial=0;
+            self.confirmed_revision = None;self.guest_action_serial=0;self.guest_equipment_key=None;self.guest_equipment_tail_s=0.;
         }
         same_world && same_mode
     }

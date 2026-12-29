@@ -11,7 +11,7 @@ use super::{
         ReplicaError, ReplicaSnapshot, WorldIdentity,
     },
     save::{ForestSave, ForestWallet, ForestWorldIdentity},
-    thaw::{BeforeTiles, FrostSurface},
+    thaw::{BeforeTiles, FrostSurface, FrostTileKey},
     transport::{
         self, GuestHeatIntent, GuestMovementIntent, GuestRequest, HostHeatGrant, HostPacket,
         HostPoseSnapshot, ObjectHostPacket, ObjectWireDelta, ObjectWireSnapshot, SessionBinding,
@@ -1109,6 +1109,10 @@ pub enum GuestEvent {
     Delta {
         sequence: u64,
         area_m2: f64,
+        /// Exact keys of the already validated/applied canonical packet, not
+        /// a guest-generated receipt. Empty means no frost invalidation even
+        /// when an accepted dry/action/denial command advanced the frontier.
+        changed_tiles: Vec<FrostTileKey>,
     },
     Recovered {
         sequence: u64,
@@ -3031,7 +3035,14 @@ impl PreviewCoopGuest {
                                     command,source:delta.sequence,ground_changed:delta.frost.newly_thawed_m2>0.,received:Instant::now()}});
                             }
                         }
-                        Ok(Some(GuestEvent::Delta{sequence:replica.sequence(),area_m2:replica.area_m2()}))
+                        // The wire codec bounds this tile vector; FrostGuest
+                        // has just verified shape/ordering and merged it. Copy
+                        // only those addresses, never Mixed tile contents or
+                        // an inferred change of the cumulative paid area.
+                        Ok(Some(GuestEvent::Delta {
+                            sequence: replica.sequence(), area_m2: replica.area_m2(),
+                            changed_tiles: delta.frost.changed_tiles.iter().map(|t| t.key).collect(),
+                        }))
                     },
                     Ok(GuestResult::Duplicate) => Ok(Some(GuestEvent::Duplicate {
                         sequence: delta.sequence,

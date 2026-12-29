@@ -17,7 +17,7 @@ use crate::{
     preview_world_placements::{PlacementId, place_village},
     receipt_regions::{RegionAccumulator, RegionOwner, RegionPartition},
     replica::{FrostHost, PeerFrontier, REPLICA_VERSION, ReplicaSnapshot, WorldIdentity},
-    save::{self, ForestSave},
+    save::{self,ForestSave,ForestWalletCatalog},
     terrain::ForestTerrain,
     thaw::{FULL_FROST, FrostSurface, FrostTileState, ThawDelta},
 };
@@ -402,10 +402,17 @@ pub(crate) fn capture_checkpoint_payload(
     object_marks: Option<ObjectMarkSnapshot>,
     profile: u64,
 ) -> Result<GlobalCheckpoint, String> {
-    if context.sandbox != economy.sandbox() || profile == 0 {
-        return Err("checkpoint sandbox/normal role or profile mismatch".into());
-    }
-    let forest = global_save_adapter::capture_global(context.profile, frost, economy)?;
+    capture_checkpoint_payload_for_extended(context,frost,economy,story,replica,object_marks,profile,false)
+}
+/// Same actual world payload, only the explicitly selected extended tool
+/// capability may choose the versioned configured nested wallet. Direct
+/// historical callers still execute the wrapper above with false.
+pub(crate) fn capture_checkpoint_payload_for_extended(
+    context:&CheckpointContext<'_>,frost:&FrostSurface,economy:&ForestEconomy,story:&GlobalStoryAdapter,
+    replica:Option<&ReplicaSnapshot>,object_marks:Option<ObjectMarkSnapshot>,profile:u64,configured_heat:bool,
+)->Result<GlobalCheckpoint,String>{
+    if context.sandbox!=economy.sandbox()||profile==0{return Err("checkpoint sandbox/normal role or profile mismatch".into());}
+    let forest=global_save_adapter::capture_global_for_extended(context.profile,frost,economy,configured_heat)?;
     let story_snapshot = story
         .checkpoint(frost, economy.area())
         .map_err(|e| e.to_string())?;
@@ -465,8 +472,8 @@ pub(crate) fn restore_checkpoint_structure(
     actual_profile: u64,
 ) -> Result<LoadedGlobalCheckpoint, String> {
     if loaded.paid_area_m2.to_bits() != checkpoint.forest.wallet.paid_area_m2.to_bits()
-        || global_save_adapter::capture_global(context.profile, &loaded.frost, &loaded.economy)?
-            != checkpoint.forest
+        ||global_save_adapter::capture_global_for_extended(context.profile,&loaded.frost,&loaded.economy,
+            loaded.economy.configured_heat_enabled())?!=checkpoint.forest
     {
         return Err("extended prepared state differs from exact checkpoint wallet/frost".into());
     }
@@ -630,8 +637,11 @@ fn unpack_objects(bytes: &[u8]) -> Result<ObjectMarkSnapshot, String> {
     Ok(ObjectMarkSnapshot { revision, entries })
 }
 
-fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
-    let forest = save::encode(&checkpoint.forest)?;
+fn frame(checkpoint:&GlobalCheckpoint)->Result<Vec<u8>,String>{
+    frame_for_catalog(checkpoint,ForestWalletCatalog::DirectV1)
+}
+fn frame_for_catalog(checkpoint:&GlobalCheckpoint,catalog:ForestWalletCatalog)->Result<Vec<u8>,String>{
+    let forest=save::encode_for_catalog(&checkpoint.forest,catalog)?;
     let story = postcard::to_stdvec(&checkpoint.story)
         .map_err(|e| format!("checkpoint story encoding: {e}"))?;
     let network = match &checkpoint.network {
@@ -691,10 +701,17 @@ fn frame(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
 pub fn encode_global_checkpoint(checkpoint: &GlobalCheckpoint) -> Result<Vec<u8>, String> {
     frame(checkpoint)
 }
+/// Internal nested extended payload, not the public V1/V2 checkpoint codec.
+/// Outer owner has already captured/restored the actual selected capability.
+pub(crate) fn encode_checkpoint_payload(checkpoint:&GlobalCheckpoint)->Result<Vec<u8>,String>{
+    let catalog=ForestWalletCatalog::validate_wallet(&checkpoint.forest.wallet,true)?;
+    frame_for_catalog(checkpoint,catalog)
+}
 fn u64_at(bytes: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(bytes[i..i + 8].try_into().unwrap())
 }
-fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
+fn parse(bytes:&[u8])->Result<GlobalCheckpoint,String>{parse_payload(bytes,false)}
+fn parse_payload(bytes:&[u8],extended:bool)->Result<GlobalCheckpoint,String>{
     if bytes.len() < HEADER_LEN + CHUNK_HEADER_LEN || bytes.len() > MAX_FILE_BYTES {
         return Err("checkpoint truncated header or codec size limit".into());
     }
@@ -747,7 +764,7 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
     let b = a + f as usize;
     let c = b + s as usize;
     let d = c + n as usize;
-    let forest = save::decode(&payload[a..b])?;
+    let forest=if extended{save::decode_extended_catalog(&payload[a..b])?}else{save::decode(&payload[a..b])?};
     let (story, rest) = postcard::take_from_bytes::<StorySnapshot>(&payload[b..c])
         .map_err(|e| format!("checkpoint story decode: {e}"))?;
     if !rest.is_empty() {
@@ -780,7 +797,7 @@ fn parse(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
 /// Bounded structural read for the explicit extended wrapper. Never a
 /// restore or acceptance: all typed extension and base validators still run.
 pub(crate) fn decode_checkpoint_payload(bytes: &[u8]) -> Result<GlobalCheckpoint, String> {
-    parse(bytes)
+    parse_payload(bytes,true)
 }
 pub fn decode_global_checkpoint(
     bytes: &[u8],
@@ -851,8 +868,20 @@ pub fn load_global_checkpoint_successor(
     Ok(loaded)
 }
 
-pub(crate) fn validate_successor(old: &GlobalCheckpoint, new: &GlobalCheckpoint) -> Result<(), String> {
-    old.forest.validate_for_world(&new.forest.world)?;
+pub(crate) fn validate_successor(old:&GlobalCheckpoint,new:&GlobalCheckpoint)->Result<(),String>{
+    validate_successor_catalog(old,new,false)
+}
+/// Outer extended writer validates both states with its exact selected
+/// configured capability. A real newly-owned configured tool may advance
+/// direct catalogue1 to configured catalogue2; never the reverse.
+pub(crate) fn validate_extended_core_successor(old:&GlobalCheckpoint,new:&GlobalCheckpoint)->Result<(),String>{
+    validate_successor_catalog(old,new,true)
+}
+fn validate_successor_catalog(old:&GlobalCheckpoint,new:&GlobalCheckpoint,extended:bool)->Result<(),String>{
+    let a_catalog=ForestWalletCatalog::validate_wallet(&old.forest.wallet,extended)?;
+    let b_catalog=ForestWalletCatalog::validate_wallet(&new.forest.wallet,extended)?;
+    if a_catalog==ForestWalletCatalog::ConfiguredV2&&b_catalog!=a_catalog{return Err("checkpoint configured wallet catalogue rollback".into());}
+    old.forest.validate_for_world_catalog(&new.forest.world,a_catalog)?;
     let a = &old.forest.wallet;
     let b = &new.forest.wallet;
     if old.authority_profile != new.authority_profile

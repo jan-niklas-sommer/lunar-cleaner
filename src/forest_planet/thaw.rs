@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 mod clear_runs;
 #[path = "frost_tile_store.rs"]
 mod tile_store;
+#[path = "compact_frost_codec.rs"]
+mod compact_frost_codec;
+pub use compact_frost_codec::{decode_compact_frost, encode_compact_frost, MAX_COMPACT_FROST_CODEC_BYTES};
 pub use clear_runs::{ClearRun, ClearSquare};
 pub use tile_store::{CompactFrostLimits, CompactFrostSnapshot, CompactFrostStorage,
     COMPACT_FROST_SNAPSHOT_VERSION};

@@ -23,6 +23,11 @@ pub const FOREST_SAVE_SCHEMA: u16 = 1;
 pub const FOREST_LAYOUT_VERSION: u32 = 1;
 pub const FOREST_PROGRESSION_SCHEMA: u16 = 1;
 pub const FOREST_TOOL_CATALOG_VERSION: u16 = 1;
+const CONFIGURED_TOOL_CATALOG_VERSION: u16=2;
+// Nested only inside explicitly selected extended checkpoints. Same scalar
+// frost/wallet layout; separate magic/schema rejects standalone old readers.
+const CONFIGURED_SAVE_MAGIC:[u8;8]=*b"FORESTV2";
+const CONFIGURED_SAVE_SCHEMA:u16=2;
 const HEADER_LEN: usize = 8 + 2 + 8 + 8;
 /// Explicit CPU-preview bounds, not a claim that the final whole-world save
 /// fits this envelope. Revisit with bounded streaming before raising limits.
@@ -30,8 +35,7 @@ pub const MAX_SAVE_PAYLOAD_BYTES: usize = 64 * 1024 * 1024;
 const MAX_STORED_TILES: usize = 1_000_000;
 const MAX_PROGRESS_REGIONS: usize = 100_000;
 const MAX_PROGRESS_RECEIPTS: usize = MAX_PROGRESS_REGIONS + 1;
-// Current Forest direct-tool catalog only. Projectile names are not yet valid
-// owned/selected Forest tools. Bump catalog identity when enabling them.
+// Original direct-only vocabulary; its public V1 byte contract is retained.
 const TOOL_IDS: &[&str] = &[
     "atem",
     "feuerstock",
@@ -44,6 +48,31 @@ const TOOL_IDS: &[&str] = &[
     "grosser_flammenwerfer",
     "lava_gun",
 ];
+const CONFIGURED_TOOL_IDS:&[&str]=&["lavawerfer","plasmapistole","plasmagewehr","plasmawerfer"];
+/// Explicit selected inner wallet catalogue. Configured worlds which still
+/// own only direct equipment retain valid historical V1 bytes; the first
+/// actually owned configured tool selects V2. No implicit old-world upgrade.
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+pub(crate) enum ForestWalletCatalog{DirectV1,ConfiguredV2}
+impl ForestWalletCatalog{
+    pub(crate) fn for_owned_tools(owned:&[String],configured_enabled:bool)->Result<Self,String>{
+        let configured=owned.iter().any(|id|CONFIGURED_TOOL_IDS.contains(&id.as_str()));
+        if configured&&!configured_enabled{return Err("configured owned tool in direct-only Forest authority".into());}
+        Ok(if configured{Self::ConfiguredV2}else{Self::DirectV1})
+    }
+    pub(crate) fn validate_wallet(wallet:&ForestWallet,configured_enabled:bool)->Result<Self,String>{
+        let catalog=Self::for_owned_tools(&wallet.owned_tools,configured_enabled)?;
+        if wallet.tool_catalog_version!=catalog.version()||catalog==Self::ConfiguredV2&&wallet.sandbox{
+            return Err("Forest wallet catalogue differs from actual configured ownership/authority".into());
+        }
+        Ok(catalog)
+    }
+    pub(crate) fn version(self)->u16{match self{Self::DirectV1=>FOREST_TOOL_CATALOG_VERSION,Self::ConfiguredV2=>CONFIGURED_TOOL_CATALOG_VERSION}}
+    fn magic(self)->[u8;8]{match self{Self::DirectV1=>FOREST_SAVE_MAGIC,Self::ConfiguredV2=>CONFIGURED_SAVE_MAGIC}}
+    fn schema(self)->u16{match self{Self::DirectV1=>FOREST_SAVE_SCHEMA,Self::ConfiguredV2=>CONFIGURED_SAVE_SCHEMA}}
+    fn contains(self,id:&str)->bool{TOOL_IDS.contains(&id)||self==Self::ConfiguredV2&&CONFIGURED_TOOL_IDS.contains(&id)}
+    fn max_tools(self)->usize{TOOL_IDS.len()+if self==Self::ConfiguredV2{CONFIGURED_TOOL_IDS.len()}else{0}}
+}
 
 /// Stable wire values, intentionally separate from the live terrain struct (it
 /// does not derive Serialize). No defaults are substituted during loading.
@@ -194,8 +223,8 @@ impl ForestWallet {
         // Sort, but deliberately do not erase duplicate purchases silently.
         self.owned_tools.sort();
     }
-    fn validate(&self, thawed: f64, bonus: f64) -> Result<(), String> {
-        if self.tool_catalog_version != FOREST_TOOL_CATALOG_VERSION {
+    fn validate_catalog(&self, thawed:f64, bonus:f64,catalog:ForestWalletCatalog) -> Result<(),String>{
+        if ForestWalletCatalog::validate_wallet(self,catalog==ForestWalletCatalog::ConfiguredV2)?!=catalog{
             return Err("unsupported Forest tool catalog version".into());
         }
         for (name, value) in [
@@ -215,12 +244,12 @@ impl ForestWallet {
         if self.sandbox && self.spent != 0.0 {
             return Err("sandbox purchases cannot debit the wallet".into());
         }
-        if self.owned_tools.len() > TOOL_IDS.len()
+        if self.owned_tools.len() > catalog.max_tools()
             || self.owned_tools.windows(2).any(|p| p[0] >= p[1])
             || self
                 .owned_tools
                 .iter()
-                .any(|id| !TOOL_IDS.contains(&id.as_str()))
+                .any(|id| !catalog.contains(id.as_str()))
         {
             return Err("invalid, duplicate or unsorted Forest tool ownership".into());
         }
@@ -325,18 +354,17 @@ impl ForestSave {
         wallet: ForestWallet,
         progression: Option<ForestProgression>,
     ) -> Result<Self, String> {
-        let save = Self {
-            world,
-            frost: frost.snapshot(),
-            wallet,
-            progression,
-        };
-        save.validate()?;
-        Ok(save)
+        Self::capture_for_catalog(world,frost,wallet,progression,ForestWalletCatalog::DirectV1)
     }
-    /// Validates all serialized geometry and identities, the canonical frost
-    /// tile representation, and the already-paid ledger against actual thaw.
-    pub fn validate(&self) -> Result<(), String> {
+    pub(crate) fn capture_for_catalog(world:ForestWorldIdentity,frost:&FrostSurface,wallet:ForestWallet,
+        progression:Option<ForestProgression>,catalog:ForestWalletCatalog)->Result<Self,String>{
+        let save=Self{world,frost:frost.try_legacy_snapshot()?,wallet,progression};
+        save.validate_for_catalog(catalog)?;Ok(save)
+    }
+    /// Public historical codec never admits configured ownership. Extended
+    /// actual frozen profile binds the exact specific catalogue explicitly.
+    pub fn validate(&self)->Result<(),String>{self.validate_for_catalog(ForestWalletCatalog::DirectV1)}
+    pub(crate) fn validate_for_catalog(&self,catalog:ForestWalletCatalog)->Result<(),String>{
         self.world.validate()?;
         if self.frost.radius_m.to_bits() != self.world.radius_m.to_bits() {
             return Err("foreign FrostSnapshot radius".into());
@@ -381,10 +409,13 @@ impl ForestSave {
             .map(ForestProgression::validate)
             .transpose()?
             .unwrap_or(0.0);
-        self.wallet.validate(thawed, bonus)
+        self.wallet.validate_catalog(thawed,bonus,catalog)
     }
-    pub fn validate_for_world(&self, expected: &ForestWorldIdentity) -> Result<(), String> {
-        self.validate()?;
+    pub fn validate_for_world(&self,expected:&ForestWorldIdentity)->Result<(),String>{
+        self.validate_for_world_catalog(expected,ForestWalletCatalog::DirectV1)
+    }
+    pub(crate) fn validate_for_world_catalog(&self,expected:&ForestWorldIdentity,catalog:ForestWalletCatalog)->Result<(),String>{
+        self.validate_for_catalog(catalog)?;
         expected.validate()?;
         if &self.world != expected {
             return Err("foreign Forest world seed/radius/frozen terrain/layout identity".into());
@@ -393,9 +424,9 @@ impl ForestSave {
     }
     /// Return the exact sparse frost state without producing any delta or
     /// touching wallet/progression balances. Caller restores wallet directly.
-    pub fn restore_frost(&self) -> Result<FrostSurface, String> {
-        self.validate()?;
-        FrostSurface::from_snapshot(self.frost.clone())
+    pub fn restore_frost(&self)->Result<FrostSurface,String>{self.restore_frost_for_catalog(ForestWalletCatalog::DirectV1)}
+    pub(crate) fn restore_frost_for_catalog(&self,catalog:ForestWalletCatalog)->Result<FrostSurface,String>{
+        self.validate_for_catalog(catalog)?;FrostSurface::from_snapshot(self.frost.clone())
     }
 }
 
@@ -406,32 +437,44 @@ fn checksum(bytes: &[u8]) -> u64 {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     })
 }
-fn frame(payload: &[u8]) -> Result<Vec<u8>, String> {
+fn frame(payload:&[u8])->Result<Vec<u8>,String>{frame_for_catalog(payload,ForestWalletCatalog::DirectV1)}
+fn frame_for_catalog(payload:&[u8],catalog:ForestWalletCatalog)->Result<Vec<u8>,String>{
     if payload.len() > MAX_SAVE_PAYLOAD_BYTES {
         return Err("Forest save payload exceeds bounded codec limit".into());
     }
     let mut output = Vec::with_capacity(HEADER_LEN + payload.len());
-    output.extend(FOREST_SAVE_MAGIC);
-    output.extend(FOREST_SAVE_SCHEMA.to_le_bytes());
+    output.extend(catalog.magic());
+    output.extend(catalog.schema().to_le_bytes());
     output.extend((payload.len() as u64).to_le_bytes());
     output.extend(checksum(payload).to_le_bytes());
     output.extend(payload);
     Ok(output)
 }
-pub fn encode(save: &ForestSave) -> Result<Vec<u8>, String> {
-    save.validate()?;
-    let payload = postcard::to_stdvec(save).map_err(|e| format!("Forest save encoding: {e}"))?;
-    frame(&payload)
+pub fn encode(save:&ForestSave)->Result<Vec<u8>,String>{
+    save.validate()?;let payload=postcard::to_stdvec(save).map_err(|e|format!("Forest save encoding: {e}"))?;frame(&payload)
 }
-pub fn decode(bytes: &[u8]) -> Result<ForestSave, String> {
+pub(crate) fn encode_for_catalog(save:&ForestSave,catalog:ForestWalletCatalog)->Result<Vec<u8>,String>{
+    save.validate_for_catalog(catalog)?;
+    let payload=postcard::to_stdvec(save).map_err(|e|format!("Forest save encoding: {e}"))?;
+    frame_for_catalog(&payload,catalog)
+}
+pub fn decode(bytes:&[u8])->Result<ForestSave,String>{decode_for_catalog(bytes,ForestWalletCatalog::DirectV1)}
+/// Internal structural nested extended parser only. Actual selected profile
+/// must still validate declared ownership and configured capability against
+/// its real economy before this can become a save/restore acceptance.
+pub(crate) fn decode_extended_catalog(bytes:&[u8])->Result<ForestSave,String>{
+    let catalog=if bytes.get(..8)==Some(CONFIGURED_SAVE_MAGIC.as_slice()){ForestWalletCatalog::ConfiguredV2}else{ForestWalletCatalog::DirectV1};
+    decode_for_catalog(bytes,catalog)
+}
+fn decode_for_catalog(bytes:&[u8],catalog:ForestWalletCatalog)->Result<ForestSave,String>{
     if bytes.len() < HEADER_LEN {
         return Err("truncated Forest save header".into());
     }
-    if bytes[..8] != FOREST_SAVE_MAGIC {
+    if bytes[..8] != catalog.magic() {
         return Err("not a ForestSurfaceV1 save (legacy/foreign format untouched)".into());
     }
     let version = u16::from_le_bytes(bytes[8..10].try_into().unwrap());
-    if version != FOREST_SAVE_SCHEMA {
+    if version != catalog.schema() {
         return Err(format!("unsupported Forest save schema {version}"));
     }
     let length = u64::from_le_bytes(bytes[10..18].try_into().unwrap());
@@ -448,7 +491,7 @@ pub fn decode(bytes: &[u8]) -> Result<ForestSave, String> {
     if !rest.is_empty() {
         return Err("trailing bytes in Forest save payload".into());
     }
-    save.validate()?;
+    save.validate_for_catalog(catalog)?;
     Ok(save)
 }
 pub fn decode_for_world(
@@ -603,6 +646,30 @@ mod tests {
         assert!((0.0099..=0.01).contains(&a));
         assert!(b > 0.0 && b < a);
         ForestSave::capture(world(), &f, wallet(a + b), None).unwrap()
+    }
+    #[test]
+    fn configured_inner_wallet_catalogue_is_explicit_and_preserves_direct_bytes() {
+        let old=fine();let bytes=encode(&old).unwrap();
+        assert_eq!(ForestWalletCatalog::validate_wallet(&old.wallet,true).unwrap(),ForestWalletCatalog::DirectV1);
+        assert_eq!(encode_for_catalog(&old,ForestWalletCatalog::DirectV1).unwrap(),bytes);
+        assert_eq!(decode_extended_catalog(&bytes).unwrap(),old);
+        // Structural codec fixtures only. Actual ownership costs and purchase
+        // receipts are separately verified by the real frozen economy owner.
+        for id in CONFIGURED_TOOL_IDS {
+            let mut configured=old.clone();configured.wallet.owned_tools.push((*id).into());
+            configured.wallet.selected_tool=(*id).into();configured.wallet.canonicalize_ownership_order();
+            assert!(ForestWalletCatalog::validate_wallet(&configured.wallet,true).is_err()); // old declared V1 cannot contain it
+            configured.wallet.tool_catalog_version=CONFIGURED_TOOL_CATALOG_VERSION;
+            assert_eq!(ForestWalletCatalog::validate_wallet(&configured.wallet,true).unwrap(),ForestWalletCatalog::ConfiguredV2);
+            assert!(ForestWalletCatalog::validate_wallet(&configured.wallet,false).is_err());
+            assert!(configured.validate().is_err());assert!(encode(&configured).is_err());
+            let extended=encode_for_catalog(&configured,ForestWalletCatalog::ConfiguredV2).unwrap();
+            assert_eq!(&extended[..8],&CONFIGURED_SAVE_MAGIC);
+            assert!(decode(&extended).is_err());
+            assert_eq!(decode_extended_catalog(&extended).unwrap(),configured);
+        }
+        let mut wrong=old.clone();wrong.wallet.tool_catalog_version=CONFIGURED_TOOL_CATALOG_VERSION;
+        assert!(encode_for_catalog(&wrong,ForestWalletCatalog::ConfiguredV2).is_err()); // no fabricated upgrade before actual ownership
     }
     #[test]
     fn fine_roundtrip_preserves_authority_and_paid_ledger() {

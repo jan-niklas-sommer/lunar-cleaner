@@ -28,7 +28,7 @@ use crate::{
     replica::{FrostHost, ReplicaDelta, ReplicaSnapshot, WorldIdentity},
     save::{ForestSave, ForestWallet, ForestWorldIdentity, FrozenTerrainSettings},
     terrain::ForestTerrain,
-    thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface},
+    thaw::{BeforeTiles, FINE_FACE_RESOLUTION, FINE_FROST_VERSION, FrostSurface, FrostTileKey},
     transport::{
         BodyPose, GuestMovementIntent, HostPoseSnapshot,FleetPoseFrame,FleetRigPose,FleetWireLimits,
         FrozenTierTerms,HostPresence, MAX_OBJECT_WIRE_EDITS,
@@ -41,7 +41,7 @@ use bevy::{
     math::DVec3,
     prelude::{Resource, Vec3},
 };
-use std::net::SocketAddrV4;
+use std::{collections::BTreeSet, net::SocketAddrV4};
 /// Narrow borrow of the one actual normal-world economy. Native typed
 /// ledger code can check proven terms and debit, but cannot mint income,
 /// change selected equipment, thaw cells or extract mutable wallet ownership.
@@ -170,6 +170,26 @@ impl ExtendedProfileIdentity {
             .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
         if digest==0||digest==old{return Err("invalid normal scene authority fingerprint".into());}
         self.digest=digest;self.normal_scene=true;Ok(self)
+    }
+    /// Separate explicit new paid station capability. The original selected
+    /// tools-only normal profile above is byte-for-byte unchanged. Typed
+    /// caller validates the actual Fleet/Engineering profile and its exact
+    /// original Homebase/station source terms before minting this token.
+    /// Solo cannot publish the base Fleet wire limits under a new digest;
+    /// the distinct normal-scene flag rejects every network constructor.
+    pub(crate) fn with_normal_station_scene(mut self,scene_terms:&[u8],station_terms:&[u8])->Result<Self,String>{
+        if self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_none()
+            ||scene_terms.is_empty()||scene_terms.len()>16*1024
+            ||station_terms.is_empty()||station_terms.len()>128*1024{
+            return Err("invalid explicit normal Solo station terms".into());
+        }
+        let old=self.digest;
+        let digest=b"ExplicitNormalForestStationV1\0".iter().copied()
+            .chain((scene_terms.len() as u32).to_le_bytes()).chain(scene_terms.iter().copied())
+            .chain((station_terms.len() as u32).to_le_bytes()).chain(station_terms.iter().copied())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==0||digest==old{return Err("invalid station scene authority fingerprint".into());}
+        self.digest=digest;self.normal_scene=true;self.fleet_limits=None;Ok(self)
     }
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
@@ -1076,7 +1096,10 @@ impl GlobalCoopHost {
         {
             return Err("foreign checkpoint globe coop authority".into());
         }
-        let save = capture_global(profile, host.surface(), &economy)?;
+        let save = crate::global_save_adapter::capture_global_for_extended(
+            profile, host.surface(), &economy,
+            world.extended.as_ref().is_some_and(ExtendedProfileIdentity::configured_heat_enabled),
+        )?;
         if save.frost != snapshot.frost
             || save.wallet.paid_area_m2.to_bits() != snapshot.authoritative_area_m2.to_bits()
         {
@@ -1518,13 +1541,56 @@ impl GlobalCoopHost {
     }
 }
 
+/// Local renderer invalidation from the real applied replica only. No wire
+/// contract, heat, payout, or guest-side mutable frost authority is added.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GuestFrostUpdate {
+    Unchanged,
+    /// Sorted, distinct canonical tile keys within this one poll.
+    ChangedKeys(Vec<FrostTileKey>),
+    /// Welcome/recovery/disconnect, impossible frontier, or excessive union:
+    /// rebuild the bounded visible scene from the current real replica.
+    Full,
+}
+// Same address count ceiling as the existing dirty renderer; no count grows
+// with total paid area or retained history of this connection.
+const MAX_GUEST_DIRTY_KEYS: usize = 400_000;
+fn guest_frost_update(
+    before: (Option<u64>, Option<u64>), after: (Option<u64>, Option<u64>),
+    events: &[GuestEvent],
+) -> GuestFrostUpdate {
+    if before.0 != after.0 || events.iter().any(|e| matches!(e,
+        GuestEvent::Ready(_) | GuestEvent::Recovered { .. } | GuestEvent::Disconnected(_) | GuestEvent::Error(_))) {
+        return GuestFrostUpdate::Full;
+    }
+    let mut frontier = before.1;
+    let mut keys = BTreeSet::new();
+    for event in events {
+        let GuestEvent::Delta { sequence, changed_tiles, .. } = event else { continue };
+        // Every Applied event, including zero-key accepted commands, must be
+        // consecutive within the same still authenticated session.
+        if before.0.is_none() || frontier.and_then(|seq| seq.checked_add(1)) != Some(*sequence) {
+            return GuestFrostUpdate::Full;
+        }
+        frontier = Some(*sequence);
+        for &key in changed_tiles {
+            if keys.len() >= MAX_GUEST_DIRTY_KEYS && !keys.contains(&key) {
+                return GuestFrostUpdate::Full;
+            }
+            keys.insert(key);
+        }
+    }
+    if frontier != after.1 { return GuestFrostUpdate::Full; }
+    if keys.is_empty() { GuestFrostUpdate::Unchanged }
+    else { GuestFrostUpdate::ChangedKeys(keys.into_iter().collect()) }
+}
 #[derive(Debug)]
 pub struct GuestFrameResult {
     pub events: Vec<GuestEvent>,
-    /// The existing PreviewCoopGuest exposes full canonical replica, not
-    /// per-delta changed tiles. Refresh visible frost after an accepted sequence
-    /// change/Welcome/Recovery; never infer or credit area on guest.
+    /// Legacy coarse invalidation for old callers. New rendering consumes the
+    /// precise `frost_update` so action-only sequence steps do not rebuild.
     pub refresh_visible_frost: bool,
+    pub frost_update: GuestFrostUpdate,
 }
 #[derive(Resource)]
 pub struct GlobalCoopGuest {
@@ -1682,7 +1748,9 @@ impl GlobalCoopGuest {
             events.retain(|e| !matches!(e, GuestEvent::ObjectPacket { .. }|GuestEvent::ActionDecision{..}|GuestEvent::EquipmentShop{..}|GuestEvent::EquipmentAction{..}));
         }
         let after = (self.session(), self.sequence());
+        let frost_update = guest_frost_update(before, after, &events);
         GuestFrameResult {
+            frost_update,
             refresh_visible_frost: before != after
                 || events
                     .iter()

@@ -31,6 +31,7 @@ pub struct SessionAudioRead {
     /// Real negotiated local Guest mode. `guest_confirmed_action` is filled
     /// from the same native visual decision/current scene, never input/ACK.
     pub(crate) guest_action_v8:bool,
+    pub(crate) guest_equipment_v9:Option<crate::transport::GuestEquipment>,
     pub(crate) guest_confirmed_action:Option<(u64,bool)>,
 }
 impl SessionAudioRead {
@@ -83,7 +84,7 @@ impl SessionAudioRead {
         Some(Self { generation,serial,dt_s:dt as f32,direction,
             grounded_distance_m:distance,grounded:local.is_some() && bridge.runtime().movement().grounded(),
             controls_enabled:enabled,held:enabled && input.local.heat_held,selected_index:index,
-            tool_id:tool,pulse_s:pulse,supported,local_confirmed_change:confirmed,guest_action_v8:false,guest_confirmed_action:None })
+            tool_id:tool,pulse_s:pulse,supported,local_confirmed_change:confirmed,guest_action_v8:false,guest_equipment_v9:None,guest_confirmed_action:None })
     }
 }
 
@@ -121,6 +122,10 @@ impl SessionAudioBridge {
         self.distance_m=distance;
         let frame=GlobalAudioFrame{dt_s:r.dt_s,body_direction:r.direction,distance_m:self.distance_m,
             grounded:r.grounded,world_epoch:r.generation,heat:None};
+        if let Some(equipment)=r.guest_equipment_v9{
+            return self.voices.tick_confirmed_guest_equipment(commands,clips,cues,surface,frame,usize::from(equipment.index),equipment.generation,
+                &r.tool_id,r.pulse_s,r.controls_enabled&&r.supported,r.held,r.guest_confirmed_action,cfg);
+        }
         if r.guest_action_v8{
             return self.voices.tick_confirmed_guest_action(commands,clips,cues,surface,frame,
                 r.controls_enabled&&r.supported&&r.tool_id=="atem",r.pulse_s,r.guest_confirmed_action,cfg);

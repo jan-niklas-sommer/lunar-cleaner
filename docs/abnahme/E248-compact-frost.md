@@ -63,22 +63,69 @@ gehören **nicht** in den Index. Kein zweiter sichtbarer/physischer Zustand.
    Predecode-Grenzen, keine automatische Migration. Keine Aktivierung des
    neuen Modus solange äußere Legacy-Snapshot-Aufrufer ihn nicht typgerecht
    behandeln.
-3. Exakte analytische Flächen-/Regionsreconciliation über die maximalen
-   Quadrate und vorhandene RegionPartition. Nur bei mehrdeutigen
-   Regionsgrenzen rekursiv teilen. Neue kompakte Gesamtfläche numerisch
-   stabil summieren; alte Summenordnung und bestehende Belege nicht
-   rückwirkend verändern. Snapshotprüfung ist keine weitere Auszahlung.
-4. Transportbegrenzungen, Guest-Story-/Checkpoint-Verifikation und
-   Restore/Superset-Prüfung auf die tatsächlich ausgewählte kompakte
-   Darstellung umstellen; alte V1–V2 und bestehende V6–V8 Zusatzkanäle
-   nicht implizit überschreiben. Optionaler Story-Blick bei veraltetem
+3. **Quellimplementiert:** `compact_frost_codec.rs` kodiert den tatsächlichen
+   ausgewählten Compact-Store in einem festen, unabhängigen 40-Byte-Header
+   mit Magic FRCMP001, Schema, exakter Shape, Counts und Checksumme. Neun
+   Bytes je Clear-Intervall, neun plus exakt Kachelkantenquadrat je Mixed.
+   64 MiB harte Grenze zusätzlich zu caller-seitigen Zeilen-/Bytegrenzen.
+   Vor Row-Allokation: Form, erwartete echte Shape, exakte Framelänge,
+   Checksumme, feste Feldgrenzen, kanonische Reihenfolge, Mixed-Skalare,
+   und disjunkte Clear/Mixed-Punkte (binäre Suche direkt in validierten
+   Raw-Run-Bytes). Kein variabler fremder Vec-Length-Decode, keine
+   Rückübersetzung zur alten Blattkodierung. Die vollständige Fine-Kugel
+   hat genau 94 Byte Codec-Frame (ohne äußeren Save/Coop-Container).
+4. **Quellimplementierte physische Projektion, noch ohne produktiven
+   Verbraucher:** `RegionPartition::project_compact_regions` misst
+   maximale disjunkte Clear-Quadrate anhand des vorhandenen geometrischen
+   Block-/Owner-Nachweises, rekursiv nur bei mehrdeutigen Grenzen, und
+   tatsächliche Mixed-Skalare. Prüfung von Zellzahlen, kanonischer Fläche
+   sowie derselben `credited_for`-Kapazität/Rundungs-/Final-Unit-Regel.
+   Kompensierte Summen je echter Region; unveränderte alte Summenordnung.
+   Ausgabe sind ausschließlich read-only physische Regionszeilen, kein
+   `ConfirmedThawReceipt`, keine neue Source-Sequence, kein Aufruf von
+   `RegionAccumulator::apply`, keine Auszahlung. Save-/Story-Consumer
+   müssen diese Projektion mit ihren echten gespeicherten Frontiers und
+   tatsächlichen Wallet/Story-Werten vergleichen.
+5. **Quellimplementierter Replica-Unterbau, ohne aktuelles Einschalten:**
+   `replica.rs` benutzt dieselbe einzelne tatsächliche Host-Apply-,
+   Command-/Peer-Frontier-, History- und Blatt-Delta-/AreaReceipt-Route.
+   Der Legacy-Flächenwert bleibt exakt das bisherige f64-Addieren. Nur
+   der ausdrücklich gewählte Compact-Host/Gast benutzt die versionierte
+   kompensierte PaidArea-Frontier (Wert+Korrektur) aus
+   `compact_paid_area.rs`; positive tatsächliche Rezepte fortschreiben,
+   echte Nullbefehle lassen beide Bits unverändert. Kein Rechnen eines
+   zweiten Payouts, keine neue Fach-Quittung. Echte neue positive
+   `AreaReceipt` enthält optional das gebundene Before/After hierfür.
+   Legacy-Host-Konstruktor und Snapshot-/Join-/Resync-Aufrufer können
+   Compact nicht still benutzen. Neuer Compact-Host nur aus echter
+   unberührter FrostSurface; fortgeschrittene Authority nur aus
+   exaktem gebundenem Restore, keine gespeicherte Fläche bei Source 0.
+   Compact-Gast verifiziert dieselbe Rechnung vor tatsächlichem Leaf-Merge;
+   Duplicate/ACK zahlt nie. Compact-Rejoin prüft exakten monotonen
+   Clear-/Mixed-Nachfolger (gleiche Sequenz auch umgekehrt plus identische
+   PaidArea-Bits), neue Sequenz erlaubt keinen erneuten Frost.
+   `compact_replica_codec.rs` ist der separate feste FRCREP01-Frame:
+   72-Byte-Kopf mit World/Epoch/Source/Wert/Korrektur/Peer-Count/Frost-Länge
+   und Checksumme, höchstens 64 feste 24-Byte-Peerfrontiers, danach der
+   bereits begrenzte tatsächliche FRCMP001-Frostframe. Vor variabler
+   Allokation echte erwartete WorldIdentity, Shape, Counts, Länge,
+   Checksumme, monotone Peerfrontiers und Source-Summe; derselbe
+   validierte Frost wird detached konsumiert. Keine zweite mutable
+   FrostSurface, kein ReplicaSnapshot mit ausgedehnten Leafs.
+   **Offen:** ausdrückliche unveränderliche neue Compact-World-Profile/
+   Native-Session-Auswahl und authentifizierter Transport, tatsächliche
+   gemeinsame Wallet-Verknüpfung an diese positiv akzeptierte Frontiers-
+   Änderung mit persistierter Korrektur (Solo/Host eine bestehende
+   Wirtschaft), atomarer äußerer Save-/Extended-Checkpoint-Codec,
+   GuestStory-Stamp/Validierung. Alte V1–V9 bleiben unverändert,
+   keine automatische Migration. Optionaler Story-Blick bei veraltetem
    Frost bleibt verborgen.
-5. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
+6. Native Rendering-/History-Pfade separat auf tatsächliche lokal relevante
    Kacheln begrenzen: aktuell wird bei Guest-Deltas ein globales Snapshot-
    History-Budget von 16384 Kacheln getroffen; die kumulative Render-
    Dirty-Menge kann bei 400000 eindeutigen Kacheln anstoßen. Ein
    kompakter Index allein behebt diese Pfade nicht.
-6. Verbleibende kleine Restflächen im Kartenziel nicht mit visuell bereits
+7. Verbleibende kleine Restflächen im Kartenziel nicht mit visuell bereits
    erwachtem 98-%-Dorf verwechseln. Nächste tatsächliche unfreie Kachel
    liefert lediglich kanonische Suchreihenfolge, kein nächstes geografisches
    Ziel. Alle positiven Skalare und Restfläche bleiben echte Autorität.
@@ -94,7 +141,10 @@ Indexbaustein ist getrennt von laufenden älteren Froständerungen abgelegt;
 der Speicher/Scalaranschluss in thaw.rs ist jetzt quellimplementiert.
 Zusätzliche Quellregressionen vergleichen echte Legacy-/Compact-Quittungen
 und Vorher-Witnesses, Merge/Overlap, Restore/Overlap-Abweisung sowie
-sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation.
+sechs Vollflächen bei echter Fine-Auflösung ohne globale Blattallokation,
+94-Byte-Fixed-Codec, strukturelle Raw-Decode-Fehler, tatsächliche Leaf-Replica-/Receipt-/Duplicate-/Zero-/Rejoin-Regressionsquelle und exakte kompakte
+Regionsprojektion gegen kleinen unabhängigen Scalar-Oracle und analytische
+Fine-Vollkugel mit echter kleiner Regionsgrenze.
 Ausführung, äußere Codec-/Profileinbindung und vollständige Produktprüfung
 sind noch ausstehend. Kein Test-/Laufzeit-/Performance-PASS in diesem Schritt.
 E247/E248/E249/E250 bleiben offen.

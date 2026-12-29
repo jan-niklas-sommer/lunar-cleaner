@@ -162,6 +162,16 @@ pub struct ForestIndustryOption {
 pub struct ForestBookIndustry {
     pub world:Option<(u64,u64)>,pub summary:String,pub options:Vec<ForestIndustryOption>,
 }
+/// Presentation-only verb supplied by the actual game owner; no price or
+/// action is inferred from arbitrary display strings, and no new intent.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum CatalogActionLabel { PurchaseRequest, Equip, Equipped, Unavailable }
+impl CatalogActionLabel {
+    fn text(self)->&'static str {match self {
+        Self::PurchaseRequest=>"Kauf anfragen",Self::Equip=>"Ausrüsten",
+        Self::Equipped=>"Ausgerüstet",Self::Unavailable=>"Nicht verfügbar",
+    }}
+}
 /// Only view data. The game supplies authoritative eligibility and a display-formatted quote.
 #[derive(Clone, Debug)]
 pub struct CatalogItem {
@@ -170,6 +180,7 @@ pub struct CatalogItem {
     pub caption: String,
     pub illustration: String,
     pub price_label: String,
+    pub action_label: CatalogActionLabel,
     pub available: bool,
     pub availability_label: String,
 }
@@ -1344,7 +1355,7 @@ fn rebuild(
                     p,
                     &a,
                     Action::Order,
-                    "Kauf anfragen",
+                    item.action_label.text(),
                     "icon-settings",
                     460.,
                     true,

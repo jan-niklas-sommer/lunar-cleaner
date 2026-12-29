@@ -95,6 +95,7 @@ fn main() -> AppExit {
             caption: caption.into(),
             illustration: format!("studio/cozy/icons/equipment/raster/{id}-96.png"),
             price_label: format!("Preis  ·  {:.2}", price).replace('.', ","),
+            action_label:book::CatalogActionLabel::PurchaseRequest,
             available: false,
             availability_label: "Nur Ansicht · kein Rundenguthaben verbunden".into(),
         }

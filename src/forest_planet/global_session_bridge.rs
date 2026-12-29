@@ -1032,7 +1032,7 @@ impl GlobalSessionBridge {
         Self::validate_extended_core(start,&identity,world,&core,&time)?;
         let runtime=start.runtime()?;
         let LoadedAuthority::Solo(frost)=core.authority else {return Err("not an extended solo core".into());};
-        crate::global_save_adapter::capture_global(start.profile,&frost,&core.economy)?;
+        crate::global_save_adapter::capture_global_for_extended(start.profile,&frost,&core.economy,identity.configured_heat_enabled())?;
         let mut bridge=Self::new(start,runtime,SessionAuthority::Solo{frost,economy:core.economy,story:core.story,marks:core.object_marks});
         bridge.install_extended_owner(world,identity,time)?;
         Ok(bridge)

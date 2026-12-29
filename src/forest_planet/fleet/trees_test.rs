@@ -132,7 +132,6 @@ fn vehicle_auto_targets_live_tree_cap_before_ground_once_without_payment() {
         object_scene_frame: Some(frame),
         visual_change_sequence: 0,
         exposed_ground_frames: 0,
-        dirty: None,
         coverage: None,
         pending: BTreeSet::new(),
         snow_ready: true,

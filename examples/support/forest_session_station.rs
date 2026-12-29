@@ -1,0 +1,277 @@
+//! Native selected original Workshop/Hangar preparation and actual local
+//! inspection for ForestSurfaceV1. Hidden/uninstalled source assets only.
+//! No scene reveal, support registration, mutable stage/vehicle assignment,
+//! new balance, second authority or purchase before the shared V5 owner.
+use super::*;
+use crate::global_station::{self,ClearStationTiles,FrozenStationSelection,StationAssetPin,StationAuthorityRead,
+    StationBounds,StationFrostRead,StationFrostScan,StationImportMeasurement,StationPurchaseIntent,StationQuoteRead,
+    StationQuoteStatus,StationReference,StationSiteWitness,StationStage,VerifiedStationGeometry};
+use bevy::{math::Affine3A,mesh::{PrimitiveTopology,VertexAttributeValues},world_serialization::WorldAsset};
+use global_extended_owner::ExtendedSessionOwner;
+use global_research::ResearchTrack;
+use preview_world_support::{BuildingFrame,NormalHomebasePlan};
+use replica::WorldIdentity;
+use std::{io::Read as _,sync::Arc,time::SystemTime};
+const MAX_SCENE_VERTICES:usize=800_000;
+const MAX_COLLIDER_INDICES:usize=150_000;
+const MAX_NODES:usize=4096;
+
+#[derive(Clone,Copy,Debug,Eq,PartialEq)]
+struct FileStamp{bytes:u64,modified:SystemTime}
+fn stamp(p:&Path)->Result<FileStamp,String>{let m=std::fs::metadata(p).map_err(|e|e.to_string())?;
+    if !m.is_file(){return Err("selected original station path isn't a file".into());}
+    Ok(FileStamp{bytes:m.len(),modified:m.modified().map_err(|e|e.to_string())?})}
+fn verify_bytes(asset_root:&Path,pin:StationAssetPin)->Result<(PathBuf,FileStamp),String>{
+    let root=asset_root.canonicalize().map_err(|e|e.to_string())?;let file=root.join(pin.path).canonicalize().map_err(|e|e.to_string())?;
+    if !file.starts_with(&root){return Err("selected station path escapes actual root".into());}
+    let before=stamp(&file)?;if before.bytes!=pin.bytes{return Err("selected original station byte count changed".into());}
+    let mut f=std::fs::File::open(&file).map_err(|e|e.to_string())?;let mut hash=0xcbf29ce484222325u64;let mut total=0u64;let mut buf=[0;64*1024];
+    loop{let n=f.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}
+        total=total.checked_add(n as u64).ok_or("station original bytes overflow")?;if total>pin.bytes{return Err("selected station source changed during read".into());}
+        for &b in &buf[..n]{hash=(hash^u64::from(b)).wrapping_mul(0x100000001b3);}
+    }
+    if total!=pin.bytes||hash!=pin.fnv64||stamp(&file)?!=before{return Err("selected original station source identity changed".into());}Ok((file,before))
+}
+struct ModelEntry {target:StationStage,scene:Handle<WorldAsset>,file:PathBuf,stamp:FileStamp,geometry:Option<VerifiedStationGeometry>}
+/// Authoring source only, bound to one actual selected authority lifetime.
+/// Drop on leave/restore (same epoch is not permission to reuse a mask scan).
+#[derive(Resource)]
+pub(super) struct NativeStationInspection {
+    world:WorldIdentity,authority_lifetime:Arc<()>,selection:FrozenStationSelection,models:[ModelEntry;2],terrain_fit:[Option<bool>;2],
+    frost_scan:Option<StationFrostScan>,
+}
+#[derive(Clone,Copy,Debug)]
+pub(super) struct NativeStationQuote {pub quote:StationQuoteRead,pub checked_tiles:Option<(u64,u64)>}
+impl NativeStationInspection {
+    pub(super) fn prepare(asset_root:&Path,server:&AssetServer,selection:FrozenStationSelection,actual:&dyn StationAuthorityRead)->Result<Self,String>{
+        let world=actual.world();
+        if world.epoch==0||world.profile==0||actual.selected_station_terms()!=Some(selection.frozen_bytes()){
+            return Err("foreign selected station authority".into());
+        }
+        let authority_lifetime=actual.authority_lifetime().clone();
+        let mut models=Vec::new();for target in [StationStage::Workshop,StationStage::Hangar]{
+            let pin=selection.reference(target).ok_or("missing actual selected station reference")?.asset();
+            let (file,stamp)=verify_bytes(asset_root,pin)?;let scene=server.load(GltfAssetLabel::Scene(0).from_asset(pin.path));
+            models.push(ModelEntry{target,scene,file,stamp,geometry:None});
+        }
+        Ok(Self{world,authority_lifetime,selection,models:models.try_into().map_err(|_|"station source entry count changed")?,terrain_fit:[None;2],frost_scan:None})
+    }
+    pub(super) fn frozen_selection(&self)->&FrozenStationSelection{&self.selection}
+    fn index(target:StationStage)->Option<usize>{match target{StationStage::Workshop=>Some(0),StationStage::Hangar=>Some(1),StationStage::Base=>None}}
+    /// Real source WorldAsset with actual loaded mesh/materials, once per
+    /// stage. Never instantiate duplicate WorldEntities or scan per tick.
+    pub(super) fn refresh(&mut self,world:&World,target:StationStage)->Result<bool,String>{
+        let idx=Self::index(target).ok_or("invalid paid station target")?;
+        let e=&mut self.models[idx];if stamp(&e.file)?!=e.stamp{return Err("selected original station file changed after verification".into());}
+        if !world.resource::<AssetServer>().is_loaded_with_dependencies(e.scene.id()){
+            if e.geometry.is_some(){return Err("verified station source scene no longer loaded".into());}return Ok(false);
+        }
+        if e.geometry.is_none(){
+            let source=world.resource::<Assets<WorldAsset>>().get(&e.scene).ok_or("actual station source scene missing")?;
+            let expected=self.selection.reference(e.target).ok_or("actual station reference missing")?;
+            let measured=measure_source(source,world.resource::<Assets<Mesh>>(),world.resource::<Assets<StandardMaterial>>(),expected)?;
+            e.geometry=Some(VerifiedStationGeometry::verify(&self.selection,e.target,measured)?);
+        }Ok(true)
+    }
+    pub(super) fn verified_geometry(&self,target:StationStage)->Option<&VerifiedStationGeometry>{self.models.get(Self::index(target)?)?.geometry.as_ref()}
+    /// Actual current native read only. The future external paid ledger must
+    /// provide `StationAuthorityRead`; absent in today's tools-only profile.
+    pub(super) fn quote(&mut self,world:&World,play:&NativeSessionPlay,authority:Option<&dyn StationAuthorityRead>,target:StationStage)
+        ->Result<NativeStationQuote,String>{
+        let preliminary=global_station::quote_station(&self.selection,target,authority,None,StationQuoteStatus::AwaitingAsset);
+        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Ok(NativeStationQuote{quote:preliminary,checked_tiles:None});}
+        let (status,checked_tiles,witness)=self.inspect_actual(world,play,authority.ok_or("actual station owner unavailable")?,target)?;
+        Ok(NativeStationQuote{quote:global_station::quote_station(&self.selection,target,authority,witness.as_ref(),status),checked_tiles})
+    }
+    /// Recompute physical/authorization witness on the actual confirmed
+    /// click, not a held UI preview. Produces no debit; caller must use the
+    /// one canonical future shared ledger and atomic installed stage.
+    pub(super) fn current_admission(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+        ->Result<StationPurchaseIntent,String>{
+        let preliminary=global_station::quote_station(&self.selection,target,Some(authority),None,StationQuoteStatus::AwaitingAsset);
+        if preliminary.status!=StationQuoteStatus::AwaitingAsset{return Err(format!("actual station admission denied: {:?}",preliminary.status));}
+        let (status,_,witness)=self.inspect_actual(world,play,authority,target)?;
+        let actual=witness.ok_or_else(||format!("actual station scene admission denied: {status:?}"))?;
+        StationPurchaseIntent::admit(&self.selection,target,authority,actual)
+    }
+    fn inspect_actual(&mut self,world:&World,play:&NativeSessionPlay,authority:&dyn StationAuthorityRead,target:StationStage)
+        ->Result<(StationQuoteStatus,Option<(u64,u64)>,Option<StationSiteWitness>),String>{
+        let no=|reason|Ok((reason,None,None));
+        let bridge=&play.bridge;
+        let Some(frame)=bridge.extended_active_frame()else{return no(StationQuoteStatus::AwaitingActualFrame);};
+        let source=bridge.source_sequence().ok_or("missing actual station source")?;
+        if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(self.world)||bridge.fault().is_some()||play.fatal_visual
+            ||authority.world()!=self.world||!Arc::ptr_eq(&self.authority_lifetime,authority.authority_lifetime())
+            ||authority.source_sequence()!=source||authority.confirmed_frame()!=frame.frame
+            ||authority.selected_station_terms()!=Some(self.selection.frozen_bytes()){
+            return no(StationQuoteStatus::ForeignSelection);
+        }
+        let owner=world.get_resource::<ExtendedSessionOwner>().ok_or("actual extended station owner missing")?;
+        let research=owner.research().ok_or("actual frozen station research missing")?;
+        let economy=bridge.economy().ok_or("actual station wallet missing")?;
+        if owner.world_identity()!=self.world||!self.selection.matches_research(research)?
+            ||authority.engineering_rank()!=research.rank(ResearchTrack::Engineering)||authority.balance().to_bits()!=economy.balance().to_bits(){return no(StationQuoteStatus::ForeignSelection);}
+        let Some(plan)=native_homebase::ready_plan(world,bridge)else{return no(StationQuoteStatus::AwaitingBase);};
+        if !self.selection.matches_plan(plan){return no(StationQuoteStatus::ForeignSelection);}
+        let Some(view)=world.get_resource::<WorldView>()else{return no(StationQuoteStatus::AwaitingBase);};
+        let Some(pilot)=world.get_resource::<Pilot>()else{return no(StationQuoteStatus::AwaitingBase);};
+        let Some(center)=view.center else{return no(StationQuoteStatus::AwaitingBase);};
+        if !plan.matches(&view.terrain,&view.layout){return no(StationQuoteStatus::ForeignSelection);}
+        let movement=*bridge.runtime().movement();let actor=movement.foot_body();let local=plan.base().frame.to_local(actor);
+        // Actual actor stands on the original populated central deck. Not
+        // merely somewhere near the seeded village or an old road radius.
+        if !movement.grounded()||!local.is_finite()||(local.y-2.8).abs()>0.22||local.x.abs()>5.8||!(-6.8..=6.8).contains(&local.z){return no(StationQuoteStatus::Occupied);}
+        let fleet_required=owner.fleet_profile().is_some();let fleet_active=world.get_resource::<native_fleet::NativeFleetFrame>().is_some_and(|f|f.is_active(play));
+        if fleet_required!=fleet_active{return no(StationQuoteStatus::Occupied);}
+        let fleet=if fleet_required{let Some(f)=world.get_resource::<fleet::Fleet>()else{return no(StationQuoteStatus::Occupied);};
+            if f.seated()||f.garage_open(){return no(StationQuoteStatus::Occupied);}Some(f)}else{None};
+        if !self.refresh(world,target)?{return no(StationQuoteStatus::AwaitingAsset);}
+        let idx=Self::index(target).ok_or("invalid actual station target")?;
+        let reference=self.selection.reference(target).ok_or("actual selected station reference missing")?;
+        let base=plan.base().frame;let mut reach=1_f64;
+        for b in reference.safety_bounds(){for x in [b.min.x,b.max.x]{for z in [b.min.z,b.max.z]{
+            let q=base.to_body(DVec3::new(x,0.,z)).normalize();reach=reach.max(center.angle_between(q)*view.terrain.radius_m()+1.);
+        }}}
+        if !world.get_resource::<GlobalDecorBridge>().is_some_and(|d|d.local_ready_current(world,center,pilot.frame,reach)){return no(StationQuoteStatus::AwaitingBase);}
+        // Immutable exact real foundation fit calculated once for this
+        // selected live terrain. If old nominal E81 feet/ramp/berths do not
+        // meet the actual earth, no quote until genuine support adaptation.
+        let fits=*self.terrain_fit[idx].get_or_insert_with(||terrain_fit(&view.terrain,base,reference));
+        if !fits{return no(StationQuoteStatus::AwaitingTerrainFit);}
+        let frost=bridge.surface().ok_or("actual station frost surface missing")?;
+        // Same actual currently selected physical hull only. Paid robot or
+        // industry rows require a future exact complete current body witness;
+        // partial render rows cannot prove unseen entities free. Until that
+        // typed integration, deny rather than omit paid objects from sweep.
+        if owner.industry().is_some_and(|s|!s.supply().buildings().is_empty()||!s.robots().robots().is_empty()){
+            return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);
+        }
+        if world.get_resource::<native_robots::RobotPresentation>().is_some_and(|r|r.has_rows())
+            ||world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|r|r.has_rows()){
+            return no(StationQuoteStatus::Occupied);
+        }
+        for b in reference.safety_bounds(){
+            if b.contains_body(local,0.30,1.74){return no(StationQuoteStatus::Occupied);}
+            if let Some(f)=fleet{
+                let c=base.to_body(b.center());let h=b.half();let r=h.x.hypot(h.z)+0.10;
+                // Conservative actual body-space sweep using verified paid
+                // chassis geometry. Never treat the reference zone as a wall.
+                if f.blocks_paid_body(view,frost,c,r,h.y+0.15){return no(StationQuoteStatus::Occupied);}
+            }
+        }
+        if self.frost_scan.as_ref().is_none_or(|scan|!scan.matches(self.world,&self.selection,target,authority.authority_lifetime(),frost)){
+            self.frost_scan=Some(StationFrostScan::new(self.world,&self.selection,target,authority.authority_lifetime(),plan,frost)?);
+        }
+        let clear:ClearStationTiles=match self.frost_scan.as_mut().unwrap().step(self.world,source,frame.frame,authority.authority_lifetime(),frost)?{
+            StationFrostRead::Checking{checked,total}=>return Ok((StationQuoteStatus::CheckingSnow,Some((checked,total)),None)),
+            StationFrostRead::RetainedSnow{checked,total,..}=>return Ok((StationQuoteStatus::RetainedSnow,Some((checked,total)),None)),
+            StationFrostRead::Clear(clear)=>clear,
+        };
+        let geometry=self.models[idx].geometry.as_ref().ok_or("actual selected station geometry unavailable")?;
+        let proof=StationSiteWitness::from_actual_scene(&self.selection,geometry,clear,frost,authority.authority_lifetime(),self.world,source,frame.frame)?;
+        // This is a true physical admission witness, not a Ready purchase:
+        // quote_station still checks actual support/atomic V5 owner gate.
+        Ok((StationQuoteStatus::Ready,None,Some(proof)))
+    }
+}
+
+fn local_pose(w:&World,mut e:Entity)->Option<Affine3A>{let mut a=Affine3A::IDENTITY;
+    for _ in 0..64{if let Some(t)=w.get::<Transform>(e){a=t.compute_affine()*a;}
+        match w.get::<ChildOf>(e){Some(parent)=>e=parent.parent(),None=>return Some(a)}}None}
+fn under(w:&World,mut e:Entity,ancestor:Entity)->bool{for _ in 0..64{if e==ancestor{return true;}
+    let Some(parent)=w.get::<ChildOf>(e)else{return false;};e=parent.parent();}false}
+fn visible(w:&World,mut e:Entity)->bool{for _ in 0..64{if w.get::<Visibility>(e)==Some(&Visibility::Hidden){return false;}
+    match w.get::<ChildOf>(e){Some(parent)=>e=parent.parent(),None=>return true}}false}
+fn loaded_material(w:&World,e:Entity,materials:&Assets<StandardMaterial>)->bool{w.get::<MeshMaterial3d<StandardMaterial>>(e).is_some_and(|m|materials.get(&m.0).is_some())}
+fn mesh_positions(w:&World,e:Entity,meshes:&Assets<Mesh>,budget:&mut usize)->Result<(Vec<DVec3>,Vec<usize>),String>{
+    let data=meshes.get(&w.get::<Mesh3d>(e).ok_or("station source mesh missing")?.0).ok_or("actual loaded station mesh missing")?;
+    if data.primitive_topology()!=PrimitiveTopology::TriangleList{return Err("actual station mesh isn't triangles".into());}
+    let Ok(VertexAttributeValues::Float32x3(p))=data.try_attribute(Mesh::ATTRIBUTE_POSITION)else{return Err("actual station mesh lacks positions".into());};
+    *budget=budget.checked_add(p.len()).ok_or("station source vertex count overflow")?;if *budget>MAX_SCENE_VERTICES||p.is_empty(){return Err("station source vertex budget exceeded".into());}
+    let m=local_pose(w,e).ok_or("actual station mesh bad transform chain")?;
+    let vertices:Vec<_>=p.iter().map(|p|m.transform_point3(Vec3::from_array(*p)).as_dvec3()).collect();
+    let indices=data.indices().map_or_else(||(0..p.len()).collect::<Vec<_>>(),|i|i.iter().collect());
+    if vertices.iter().any(|v|!v.is_finite())||indices.len()<3||indices.len()%3!=0||indices.iter().any(|i|*i>=vertices.len()){
+        return Err("invalid loaded station mesh indices/vertices".into());}
+    Ok((vertices,indices))
+}
+/// Actual selected source WorldAsset. This adapts the already-used E129/E130
+/// named import proof to independent Forest geometry; no old world state.
+fn measure_source(scene:&WorldAsset,meshes:&Assets<Mesh>,materials:&Assets<StandardMaterial>,reference:&StationReference)->Result<StationImportMeasurement,String>{
+    let w=&scene.world;let mut q=w.try_query::<(Entity,&Name)>().ok_or("station source named nodes missing")?;
+    let mut names:BTreeMap<String,Vec<Entity>>=BTreeMap::new();let mut node_count=0usize;
+    for (e,n) in q.iter(w){node_count+=1;if node_count>MAX_NODES{return Err("station source node budget exceeded".into());}names.entry(n.as_str().to_string()).or_default().push(e);}
+    let named=|name:&str|->Result<Entity,String>{let row=names.get(name).ok_or_else(||format!("missing actual station node {name}"))?;
+        if row.len()!=1{return Err(format!("nonunique actual station node {name}"));}Ok(row[0])};
+    let mut anchors=BTreeMap::new();
+    for name in reference.markers().keys(){let e=named(name)?;
+        if w.get::<Mesh3d>(e).is_some(){return Err(format!("station anchor {name} isn't an empty reference"));}
+        anchors.insert(name.clone(),local_pose(w,e).ok_or("invalid station marker ancestry")?.transform_point3(Vec3::ZERO).as_dvec3());
+    }
+    let collider_nodes:Vec<_>=reference.solids().iter().map(|s|named(s.name())).collect::<Result<_,_>>()?;
+    for (name,row) in &names{if name.starts_with("COL_")&&row.iter().any(|&e|!collider_nodes.iter().any(|&c|under(w,e,c))){
+        return Err("unexpected original station COL root".into());}}
+    let joints:Vec<_>=reference.joints().iter().map(|j|named(&j.name)).collect::<Result<_,_>>()?;
+    let mut collider_triangles:BTreeMap<String,Vec<[DVec3;3]>>=reference.solids().iter().map(|s|(s.name().to_string(),Vec::new())).collect();
+    let mut joint_bounds:BTreeMap<String,StationBounds>=BTreeMap::new();let mut mesh_query=w.try_query::<(Entity,&Mesh3d)>().ok_or("source station mesh query missing")?;
+    let mut budget=0usize;let mut visible_meshes=0usize;let mut visible_top=f64::NEG_INFINITY;
+    for (e,_) in mesh_query.iter(w){
+        let collider=collider_nodes.iter().position(|&n|under(w,e,n));
+        if collider.is_none()&&!visible(w,e){continue;}
+        let (vertices,indices)=mesh_positions(w,e,meshes,&mut budget)?;
+        if let Some(i)=collider{
+            if indices.len()>MAX_COLLIDER_INDICES{return Err("station actual COL index bound exceeded".into());}
+            let key=reference.solids()[i].name();let out=collider_triangles.get_mut(key).ok_or("station actual COL destination missing")?;
+            if out.len()+indices.len()/3>MAX_COLLIDER_INDICES/3{return Err("station actual COL triangle bound exceeded".into());}
+            out.extend(indices.chunks_exact(3).map(|t|[vertices[t[0]],vertices[t[1]],vertices[t[2]]]));continue;
+        }
+        if !loaded_material(w,e,materials){return Err("actual visible station material missing".into());}
+        visible_meshes+=1;let mut min=DVec3::splat(f64::INFINITY);let mut max=DVec3::splat(f64::NEG_INFINITY);
+        for p in vertices {min=min.min(p);max=max.max(p);visible_top=visible_top.max(p.y);}
+        for (i,&joint) in joints.iter().enumerate(){if under(w,e,joint){let key=&reference.joints()[i].name;
+            joint_bounds.entry(key.clone()).and_modify(|b|{b.min=b.min.min(min);b.max=b.max.max(max);}).or_insert(StationBounds{min,max});
+        }}
+    }
+    Ok(StationImportMeasurement{asset:reference.asset(),anchors,triangles:collider_triangles,joints:joint_bounds,visible_meshes,visible_top})
+}
+fn real_ground(terrain:&ForestTerrain,frame:BuildingFrame,x:f64,z:f64)->Option<(f64,f64)>{
+    let dir=frame.to_body(DVec3::new(x,0.,z)).try_normalize()?;let s=terrain.sample(dir)?;
+    (s.water==terrain::WaterKind::Dry).then(|| (frame.to_local(s.ground_position()).y,s.slope_radians().to_degrees()))
+}
+/// Strict original physical post/ramp/berth terrain-fit witness. Existing
+/// old E81 nominal foot heights are not automatically true on the new
+/// planet. When they don't match, the corresponding actual support meshes
+/// and colliders need coherent adjustment BEFORE any paid scene is allowed.
+fn terrain_fit(terrain:&ForestTerrain,frame:BuildingFrame,r:&StationReference)->bool{
+    let mut posts=0usize;
+    for (name,p) in r.markers(){if name.starts_with("Post_Foot_"){
+        posts+=1;if real_ground(terrain,frame,p.x,p.z).is_none_or(|(y,slope)|(y-p.y).abs()>0.06||slope>14.){return false;}
+    }}
+    let expected_posts=if r.target()==StationStage::Workshop{4}else{8};if posts!=expected_posts{return false;}
+    if r.target()==StationStage::Workshop{
+        let Some(p)=r.markers().get("Ramp_Toe")else{return false;};let Some(width)=r.detail("lane_width_m")else{return false;};
+        if !width.is_finite()||width<1.0||width>12.0{return false;}
+        for x in [-width*0.42,0.,width*0.42]{if real_ground(terrain,frame,p.x+x,p.z).is_none_or(|(y,slope)|(y-p.y).abs()>0.12||slope>14.){return false;}}
+    }else{
+        for (name,p) in r.markers(){if name.starts_with("Berth_")||name.starts_with("Exit_"){
+            if real_ground(terrain,frame,p.x,p.z).is_none_or(|(y,slope)|(y-p.y).abs()>0.12||slope>12.){return false;}
+        }}
+    }
+    let b=r.ground_bounds();let d=b.max-b.min;let nx=(d.x/1.5).ceil() as usize;let nz=(d.z/1.5).ceil() as usize;
+    if nx==0||nz==0||nx>100||nz>100{return false;}
+    let roof=r.solids().iter().find(|s|s.name()=="COL_Roof");let aircraft=r.detail("cessna_height_m");
+    for i in 0..=nx{for j in 0..=nz{
+        let x=b.min.x+d.x*i as f64/nx as f64;let z=b.min.z+d.z*j as f64/nz as f64;
+        let Some((y,slope))=real_ground(terrain,frame,x,z)else{return false;};
+        if slope>14.{return false;}
+        for solid in r.solids().iter().filter(|s|matches!(s.name(),"COL_Ramp"|"COL_Deck")){
+            let q=solid.bounds();if x>=q.min.x&&x<=q.max.x&&z>=q.min.z&&z<=q.max.z&&y>solid.top_y(z)+0.04{return false;}
+        }
+        if r.target()==StationStage::Hangar{
+            for (name,zone) in r.zones(){if name.starts_with("Bay_Aircraft_")&&x>=zone.min.x&&x<=zone.max.x&&z>=zone.min.z&&z<=zone.max.z{
+                let (Some(roof),Some(h))=(roof,aircraft)else{return false;};
+                let rb=roof.bounds();if x>=rb.min.x&&x<=rb.max.x&&z>=rb.min.z&&z<=rb.max.z&&y+h+0.10>roof.bottom_y(z){return false;}
+            }}
+        }
+    }}true
+}

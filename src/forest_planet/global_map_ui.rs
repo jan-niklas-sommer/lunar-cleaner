@@ -80,6 +80,9 @@ pub struct MapRasterStats {
 pub struct MapRaster {
     pub pixels: Vec<u8>,
     pub markers: Vec<MapUiMarker>,
+    /// Standalone selected Homebase marker(s) on the visible hemispheres.
+    /// Separate from village clicks, progress counts and story identity.
+    pub standalone_homebase_pixels:Vec<Vec2>,
     pub stats: MapRasterStats,
 }
 impl MapRaster {
@@ -88,6 +91,9 @@ impl MapRaster {
             return None;
         }
         let p = uv * Vec2::new(W as f32, H as f32);
+        if self.standalone_homebase_pixels.iter().any(|q|(p-*q).abs().max_element()<=5.){
+            return None; // standalone base has no village click ID
+        }
         self.markers
             .iter()
             .filter_map(|m| {
@@ -197,6 +203,7 @@ pub fn rasterize(
     probes: &[MapFrostProbe],
 ) -> Result<MapRaster, String> {
     if frame.story.world != adapter.world()
+        || frame.homebase.direction!=adapter.homebase_direction()||frame.homebase.village!=adapter.homebase_village()
         || frame.villages.len() != adapter.villages().len()
         || adapter.roads().len() > MAX_DRAW_ROADS
         || probes.len() > crate::global_map_adapter::MAX_MAP_PROBES
@@ -211,6 +218,7 @@ pub fn rasterize(
     }
     let mut stats = MapRasterStats::default();
     let mut markers = Vec::new();
+    let mut standalone_homebase_pixels=Vec::with_capacity(2);
     for h in hemis {
         disk(&mut data, h.center, R as i32, SEA);
         ring(&mut data, h.center, R as i32 + 1, INK);
@@ -260,7 +268,7 @@ pub fn rasterize(
             let nearest = frame
                 .nearest_remaining_village
                 .is_some_and(|n| n.target == anchor.id);
-            let base = anchor.is_homebase;
+            let base = frame.homebase.village==Some(anchor.id);
             if nearest {
                 ring(&mut data, center, 11, GOLD);
             }
@@ -293,6 +301,16 @@ pub fn rasterize(
                 stats.restored_markers += 1;
             }
         }
+        // The selected standalone original base is a navigation square only.
+        // Its exact projected origin is not a fake story village/mint disc.
+        if frame.homebase.village.is_none()&&h.visible(frame.homebase.direction){
+            let center=h.project(frame.homebase.direction);
+            for x in -5i32..=5 {for y in -5i32..=5 {
+                let c=if x.abs()==5||y.abs()==5||(x.abs()<=2&&y.abs()<=2){INK}else{PAPER};
+                pixel(&mut data,center.x.round() as i32+x,center.y.round() as i32+y,c);
+            }}
+            standalone_homebase_pixels.push(center.as_vec2());
+        }
     }
     // Current player at front-centre; map up is their actual heading, not
     // north or camera render origin. Arrow stays legible over home/roads.
@@ -316,6 +334,7 @@ pub fn rasterize(
     Ok(MapRaster {
         pixels: data,
         markers,
+        standalone_homebase_pixels,
         stats,
     })
 }
@@ -336,13 +355,16 @@ fn exact_area(a: AreaUnits, lang: MapUiLanguage) -> String {
         frac.trim_end_matches('0')
     )
 }
-fn bearing_label(b: MapBearing, lang: MapUiLanguage) -> String {
-    let distance = if b.distance_m >= 1000. {
-        format!("{:.1} km", b.distance_m / 1000.)
+fn bearing_label(b: MapBearing, lang:MapUiLanguage)->String {
+    direction_label(b.distance_m,b.relative_rad,lang)
+}
+fn direction_label(distance_m:f64,relative_rad:Option<f64>,lang: MapUiLanguage) -> String {
+    let distance = if distance_m >= 1000. {
+        format!("{:.1} km", distance_m / 1000.)
     } else {
-        format!("{:.0} m", b.distance_m)
+        format!("{:.0} m", distance_m)
     };
-    let direction = match b.relative_rad {
+    let direction = match relative_rad {
         Some(r) if r.abs() < 0.20 => {
             if lang == MapUiLanguage::German {
                 "geradeaus"
@@ -373,7 +395,7 @@ fn bearing_label(b: MapBearing, lang: MapUiLanguage) -> String {
             }
         }
         None => {
-            if b.distance_m < 0.01 {
+            if distance_m < 0.01 {
                 if lang == MapUiLanguage::German {
                     "hier"
                 } else {
@@ -424,7 +446,7 @@ pub fn labels(frame: &GlobalMapFrame, lang: MapUiLanguage) -> MapUiLabels {
         metrics:if german{format!("{thaw} m² aufgetaut · {remaining} m² Rest · {}/{} Dörfer wiederhergestellt",frame.story.villages_restored,frame.story.villages_total)}else{format!("{thaw} m² thawed · {remaining} m² remaining · {}/{} villages restored",frame.story.villages_restored,frame.story.villages_total)},
         front:if german{"VORNE · BLICKRICHTUNG"}else{"FRONT · HEADING"}.into(),back:if german{"GEGENSEITE"}else{"OPPOSITE SIDE"}.into(),
         legend:if german{"Mint: wiederhergestellt · Rostring: Restfläche · Quadrat: Basis · Goldring: nächster Rest"}else{"Mint: restored · Rust ring: remaining · Square: homebase · Gold ring: next remaining"}.into(),
-        home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},bearing_label(frame.homebase,lang)),nearest,
+        home:format!("{} · {}",if german{"Heimatbasis"}else{"Homebase"},direction_label(frame.homebase.distance_m,frame.homebase.relative_rad,lang)),nearest,
         footer:if german{"Frostpunkte sind Stichproben, keine Flächenabdeckung."}else{"Frost dots are individual samples, not area coverage."}.into(),
     }
 }
@@ -686,7 +708,9 @@ impl GlobalMapUi {
         viewport: Vec2,
         dt_s: f32,
     ) -> Result<bool, String> {
-        if frame.story.world != adapter.world() {
+        if frame.story.world!=adapter.world()||frame.homebase.direction!=adapter.homebase_direction()
+            ||frame.homebase.village!=adapter.homebase_village(){
+            // Fail before raster cadence could retain the old selected marker.
             return Err("foreign confirmed map frame".into());
         }
         match self.asset_state(world) {
@@ -963,7 +987,7 @@ mod map_ui_tests {
             planet_completion_reward: 13,
         };
         let mut story = GlobalStoryAdapter::new(&layout, &frost, &settings).unwrap();
-        let adapter = GlobalMapAdapter::new(&layout, &frost, &settings, 17).unwrap();
+        let mut adapter = GlobalMapAdapter::new(&layout, &frost, &settings, 17).unwrap();
         let pose = MapPlayerPose::new(home.direction, home.access_heading).unwrap();
         let first = adapter.host_frame(&frost, &story, pose).unwrap();
         let probes = adapter.frost_probes(&frost).unwrap();
@@ -1226,5 +1250,31 @@ mod map_ui_tests {
             wide.panel.x,
             wide.panel.y
         );
+        // Presentation-only detached-anchor fixture on this same real story
+        // and frost. No extra expensive Homebase placement or claimed import
+        // proof; the production constructor requires its actual frozen plan.
+        let angle=180./layout.radius_m();
+        let detached=(home.direction*angle.cos()+home.access_heading*angle.sin()).normalize();
+        adapter.detached_marker_fixture(detached);
+        let normal=adapter.host_frame(&frost,&story,pose).unwrap();
+        assert_eq!(normal.homebase.village,None);
+        assert_eq!(normal.homebase.direction,detached);
+        assert!((normal.homebase.distance_m-180.).abs()<1e-8);
+        assert_eq!(normal.story,frame.story);
+        assert_eq!(normal.villages,frame.villages);
+        assert_eq!(normal.nearest_remaining_village,frame.nearest_remaining_village);
+        let normal_raster=rasterize(&adapter,&normal,&probes).unwrap();
+        assert_eq!(normal_raster.stats.restored_markers,after.stats.restored_markers);
+        assert_eq!(normal_raster.stats.marker_count,after.stats.marker_count);
+        assert!(normal_raster.markers.iter().all(|m|!m.homebase));
+        assert_eq!(normal_raster.standalone_homebase_pixels.len(),1);
+        let base_pixel=normal_raster.standalone_homebase_pixels[0];
+        let x=base_pixel.x.round() as usize;let y=base_pixel.y.round() as usize;
+        let i=4*(y*W as usize+x);
+        assert_eq!(&normal_raster.pixels[i..i+4],&INK);
+        assert_eq!(normal_raster.marker_at(base_pixel/Vec2::new(W as f32,H as f32)),None);
+        assert!(labels(&normal,MapUiLanguage::English).home.contains("180 m"));
+        assert!(rasterize(&adapter,&frame,&probes).is_err()); // old base read now foreign
+        assert!(adapter.guest_frame(&replica,&guest,pose).is_err()); // normal Guest not authenticated
     }
 }

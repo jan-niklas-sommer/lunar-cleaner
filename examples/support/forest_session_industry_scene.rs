@@ -455,7 +455,7 @@ fn valid_site(world:&World,home:DVec3,ground:DVec3,kind:BuildKind,link:Option<DV
 /// explicit quote/confirm; caller must construct a fresh witness for each.
 #[derive(Clone,Copy)]
 pub(super) struct BuildCandidate{pub ground:DVec3,pub kind:BuildKind,pub link:Option<DVec3>}
-struct RobotGroundSink<'a>{dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
+struct RobotGroundSink<'a>{pending:&'a mut BTreeSet<ChunkId>,
     stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>}
 /// A temporary borrow of the one actual Fleet during the same confirmed
 /// Industry dispatch. The opaque demand was prepared by that Fleet itself;
@@ -525,9 +525,9 @@ impl<'a> IndustryScene<'a>{
         }
         Ok(self)
     }
-    pub(super) fn with_robot_sink(mut self,dirty:&'a mut Option<DirtyFrostTiles>,pending:&'a mut BTreeSet<ChunkId>,
+    pub(super) fn with_robot_sink(mut self,pending:&'a mut BTreeSet<ChunkId>,
         stream:&'a GlobalStreamRender,history_ready:bool,wet:Option<&'a mut MeltWetness>)->Self{
-        self.robot_sink=Some(RobotGroundSink{dirty,pending,stream,history_ready,wet});self
+        self.robot_sink=Some(RobotGroundSink{pending,stream,history_ready,wet});self
     }
 }
 /// Cold and capture use the exact seeded outdoor yard, original shape and
@@ -647,7 +647,7 @@ impl NativeIndustryScene for IndustryScene<'_>{
         self.robots.as_ref().ok_or("actual robot witness missing")?.observe(read)?;
         let sink=self.robot_sink.as_mut().ok_or("actual robot snow publication missing")?;
         if !sink.history_ready{return Err("robot: no confirmed actual snow history".into());}
-        native_fleet::notice_delta_history(sink.dirty,sink.pending,read.delta,sink.stream)?;
+        native_fleet::notice_delta_visible(sink.pending,read.delta,sink.stream)?;
         if let Some(wet)=sink.wet.as_deref_mut(){notice_confirmed_wetness(wet,read.delta,read.before);}
         Ok(())
     }

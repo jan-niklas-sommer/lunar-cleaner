@@ -10,6 +10,13 @@ use std::sync::Arc;
 
 use super::thaw::{BeforeTiles, FrostSnapshot, FrostSurface, FrostTileState, ThawDelta};
 
+#[path = "compact_paid_area.rs"]
+mod compact_paid_area;
+#[path = "compact_replica_codec.rs"]
+mod compact_replica_codec;
+pub use compact_paid_area::CompactPaidArea;
+pub use compact_replica_codec::{decode_compact_replica,encode_compact_replica,MAX_COMPACT_REPLICA_BYTES};
+
 pub const REPLICA_VERSION: u16 = 1;
 const MAX_PEERS: usize = 64;
 const HISTORY_PACKETS: usize = 64;
@@ -75,6 +82,50 @@ pub struct ReplicaDelta {
     pub frost: ThawDelta,
 }
 
+/// Explicit compact bootstrap/checkpoint metadata. Frost is carried once
+/// by the separate compact codec, not duplicated in this frontier.
+pub const COMPACT_REPLICA_VERSION:u16=1;
+#[derive(Clone, Debug, PartialEq)]
+pub struct CompactReplicaMeta {
+    pub version:u16,
+    pub world:WorldIdentity,
+    pub sequence:u64,
+    pub area:CompactPaidArea,
+    pub peers:Vec<PeerFrontier>,
+}
+impl CompactReplicaMeta {
+    pub fn validate(&self,surface:&FrostSurface,expected:WorldIdentity)->Result<(),ReplicaError>{
+        if self.version!=COMPACT_REPLICA_VERSION||self.world!=expected||!self.world.valid()
+            ||!surface.is_compact(){return Err(ReplicaError::ForeignWorld);}
+        validate_peers(&self.peers,self.sequence)?;
+        if self.sequence==0&&(surface.stored_tiles()!=0||self.area.value()!=0.||self.area.correction()!=0.){
+            return Err(ReplicaError::Malformed("compact progress without actual source frontier".into()));
+        }
+        if !self.area.matches_physical(surface.thawed_area_m2()){
+            return Err(ReplicaError::Malformed("compact frontier area disagrees with actual frost".into()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum AreaTracker {
+    Legacy(f64),
+    Compact(CompactPaidArea),
+}
+impl AreaTracker {
+    fn value(self)->f64{match self{Self::Legacy(v)=>v,Self::Compact(v)=>v.value()}}
+    fn compact(self)->Option<CompactPaidArea>{match self{Self::Legacy(_)=>None,Self::Compact(v)=>Some(v)}}
+    fn after(self,area:f64)->Result<Self,ReplicaError>{
+        match self{
+            // Exact original reduction order and wire bits.
+            Self::Legacy(v)=>Ok(Self::Legacy(v+area)),
+            Self::Compact(v)=>v.after_receipt(area).map(Self::Compact)
+                .map_err(|e|ReplicaError::Malformed(e.into())),
+        }
+    }
+}
+
 /// Only produced by a new host operation, never from a guest packet, snapshot,
 /// history or duplicate. Not Clone or serializable: consume once at payout.
 #[derive(Debug)]
@@ -84,6 +135,7 @@ pub struct AreaReceipt {
     sequence: u64,
     id: CommandId,
     area_m2: f64,
+    compact_frontier:Option<(CompactPaidArea,CompactPaidArea)>,
 }
 
 impl AreaReceipt {
@@ -95,6 +147,12 @@ impl AreaReceipt {
     }
     pub fn id(&self) -> CommandId {
         self.id
+    }
+    /// Before/after of this single new accepted positive compact receipt.
+    /// The future selected wallet must consume this exact typed frontier,
+    /// never replay it from an ACK, bootstrap or duplicate.
+    pub fn compact_frontier(&self)->Option<(CompactPaidArea,CompactPaidArea)>{
+        self.compact_frontier
     }
     pub fn into_area_m2(self) -> f64 {
         self.area_m2
@@ -138,7 +196,7 @@ pub struct FrostHost {
     world: WorldIdentity,
     surface: FrostSurface,
     sequence: u64,
-    area_m2: f64,
+    area: AreaTracker,
     peers: BTreeMap<u64, PeerFrontier>,
     history: VecDeque<(usize, Arc<ReplicaDelta>)>,
     history_bytes: usize,
@@ -149,16 +207,29 @@ impl FrostHost {
         if !world.valid() {
             return Err(ReplicaError::InvalidIdentity);
         }
+        if surface.is_compact(){return Err(ReplicaError::Malformed("explicit compact Host constructor required".into()));}
         let area_m2 = surface.thawed_area_m2();
         Ok(Self {
             world,
             surface,
             sequence: 0,
-            area_m2,
+            area:AreaTracker::Legacy(area_m2),
             peers: BTreeMap::new(),
             history: VecDeque::new(),
             history_bytes: 0,
         })
+    }
+
+    /// Explicit new compact authority only, with pristine real mask. A
+    /// progressed session must restore its exact paid correction/peer
+    /// frontier instead of creating a fresh sequence zero from existing thaw.
+    pub fn new_compact(world:WorldIdentity,surface:FrostSurface)->Result<Self,ReplicaError>{
+        if !world.valid(){return Err(ReplicaError::InvalidIdentity);}
+        if !surface.is_compact()||surface.stored_tiles()!=0{
+            return Err(ReplicaError::Malformed("new compact Host requires pristine compact frost".into()));
+        }
+        Ok(Self{world,surface,sequence:0,area:AreaTracker::Compact(CompactPaidArea::zero()),
+            peers:BTreeMap::new(),history:VecDeque::new(),history_bytes:0})
     }
 
     /// Called only by trusted host connection/session handling. Session
@@ -196,8 +267,9 @@ impl FrostHost {
         self.sequence
     }
     pub fn area_m2(&self) -> f64 {
-        self.area_m2
+        self.area.value()
     }
+    pub fn compact_paid_area(&self)->Option<CompactPaidArea>{self.area.compact()}
 
     /// Legacy authority operation: no before-witness allocation or clone. The
     /// compile-time branch uses FrostSurface's original no-witness path.
@@ -264,6 +336,12 @@ impl FrostHost {
         {
             return Err(ReplicaError::InvalidCommand);
         }
+        // Before touching actual frost, reject a compact numerical
+        // envelope whose conservative possible receipt could not be tracked.
+        // Real budgeted receipts cannot exceed the admitted budget.
+        if self.area.compact().is_some(){
+            self.area.after(command.budget_m2.min(self.surface.total_area_m2()))?;
+        }
         // Thaw validates all geometry/work caps before changing any tile.
         let (frost, before) = if WITNESS {
             let (delta, before) = self
@@ -283,15 +361,18 @@ impl FrostHost {
             (delta, None)
         };
         let new_area = frost.newly_thawed_m2;
+        let previous_area=self.area;
+        // The actual accepted receipt is guaranteed inside the preflighted
+        // finite envelope. For legacy this is exactly the previous addition.
+        self.area=self.area.after(new_area).expect("validated bounded actual receipt");
         self.sequence = sequence;
-        self.area_m2 += new_area;
         self.peers.get_mut(&id.peer).unwrap().sequence = id.sequence;
         let delta = Arc::new(ReplicaDelta {
             version: REPLICA_VERSION,
             world: self.world,
             sequence,
             accepted: id,
-            authoritative_area_m2: self.area_m2,
+            authoritative_area_m2: self.area.value(),
             frost,
         });
         self.remember(delta.clone());
@@ -300,6 +381,7 @@ impl FrostHost {
             sequence,
             id,
             area_m2: new_area,
+            compact_frontier:previous_area.compact().zip(self.area.compact()),
         });
         Ok((HostResult::Accepted { delta, receipt }, before))
     }
@@ -351,14 +433,28 @@ impl FrostHost {
     }
 
     pub fn snapshot(&self) -> ReplicaSnapshot {
-        ReplicaSnapshot {
-            version: REPLICA_VERSION,
-            world: self.world,
-            sequence: self.sequence,
-            authoritative_area_m2: self.area_m2,
-            peers: self.peers.values().copied().collect(),
-            frost: self.surface.snapshot(),
-        }
+        self.try_legacy_snapshot().expect("legacy snapshot called on compact Host")
+    }
+    pub fn try_legacy_snapshot(&self)->Result<ReplicaSnapshot,ReplicaError>{
+        if self.area.compact().is_some(){return Err(ReplicaError::ForeignWorld);}
+        Ok(ReplicaSnapshot{
+            version:REPLICA_VERSION,world:self.world,sequence:self.sequence,
+            authoritative_area_m2:self.area.value(),peers:self.peers.values().copied().collect(),
+            frost:self.surface.try_legacy_snapshot().map_err(ReplicaError::Malformed)?,
+        })
+    }
+    /// Exact compact metadata, no copied FrostSnapshot or paid-area reset.
+    pub fn compact_metadata(&self)->Result<CompactReplicaMeta,ReplicaError>{
+        let area=self.area.compact().ok_or(ReplicaError::ForeignWorld)?;
+        Ok(CompactReplicaMeta{version:COMPACT_REPLICA_VERSION,world:self.world,
+            sequence:self.sequence,area,peers:self.peers.values().copied().collect()})
+    }
+    /// Consume the one detached compact surface and typed exact metadata.
+    /// No history/payout is regenerated on restore.
+    pub fn restore_compact(meta:CompactReplicaMeta,surface:FrostSurface,expected:WorldIdentity)->Result<Self,ReplicaError>{
+        meta.validate(&surface,expected)?;
+        Ok(Self{world:meta.world,surface,sequence:meta.sequence,area:AreaTracker::Compact(meta.area),
+            peers:meta.peers.into_iter().map(|p|(p.peer,p)).collect(),history:VecDeque::new(),history_bytes:0})
     }
 
     /// Host restart: no historical receipts are re-issued.
@@ -368,7 +464,7 @@ impl FrostHost {
             world: snapshot.world,
             surface,
             sequence: snapshot.sequence,
-            area_m2: snapshot.authoritative_area_m2,
+            area: AreaTracker::Legacy(snapshot.authoritative_area_m2),
             peers: snapshot.peers.into_iter().map(|p| (p.peer, p)).collect(),
             history: VecDeque::new(),
             history_bytes: 0,
@@ -381,7 +477,7 @@ pub struct FrostGuest {
     world: WorldIdentity,
     surface: FrostSurface,
     sequence: u64,
-    area_m2: f64,
+    area: AreaTracker,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -391,13 +487,17 @@ pub enum GuestResult {
 }
 
 impl FrostGuest {
+    pub fn join_compact(meta:CompactReplicaMeta,surface:FrostSurface,expected:WorldIdentity)->Result<Self,ReplicaError>{
+        meta.validate(&surface,expected)?;
+        Ok(Self{world:meta.world,surface,sequence:meta.sequence,area:AreaTracker::Compact(meta.area)})
+    }
     pub fn join(snapshot: ReplicaSnapshot) -> Result<Self, ReplicaError> {
         let surface = validate_snapshot(&snapshot)?;
         Ok(Self {
             world: snapshot.world,
             surface,
             sequence: snapshot.sequence,
-            area_m2: snapshot.authoritative_area_m2,
+            area: AreaTracker::Legacy(snapshot.authoritative_area_m2),
         })
     }
 
@@ -408,8 +508,9 @@ impl FrostGuest {
         self.sequence
     }
     pub fn area_m2(&self) -> f64 {
-        self.area_m2
+        self.area.value()
     }
+    pub fn compact_paid_area(&self)->Option<CompactPaidArea>{self.area.compact()}
 
     /// Accept only the next host packet. Lower sequences are duplicates; a
     /// missing packet or foreign epoch requires explicit recovery, not guessing.
@@ -450,10 +551,11 @@ impl FrostGuest {
             });
         }
         let increase = delta.frost.newly_thawed_m2;
+        let next_area=self.area.after(increase)?;
         if !increase.is_finite()
             || increase < 0.
             || !delta.authoritative_area_m2.is_finite()
-            || delta.authoritative_area_m2.to_bits() != (self.area_m2 + increase).to_bits()
+            || delta.authoritative_area_m2.to_bits() != next_area.value().to_bits()
             || delta.authoritative_area_m2 > self.surface.total_area_m2() * (1. + 1e-8)
             || (increase == 0.) != delta.frost.changed_tiles.is_empty()
         {
@@ -465,20 +567,20 @@ impl FrostGuest {
             .merge_delta(&delta.frost)
             .map_err(ReplicaError::Malformed)?;
         self.sequence = delta.sequence;
-        self.area_m2 = delta.authoritative_area_m2;
+        self.area = next_area;
         Ok(GuestResult::Applied)
     }
 
     /// Same-world resync or late join; never allow an old snapshot to undo
     /// previously applied host updates. To join a new epoch create a new guest.
     pub fn resync(&mut self, snapshot: ReplicaSnapshot) -> Result<(), ReplicaError> {
-        if snapshot.world != self.world
+        if self.area.compact().is_some()||snapshot.world != self.world
             || snapshot.frost.radius_m.to_bits() != self.surface.radius_m().to_bits()
             || snapshot.frost.face_resolution != self.surface.face_resolution()
         {
             return Err(ReplicaError::ForeignWorld);
         }
-        if snapshot.sequence < self.sequence || snapshot.authoritative_area_m2 < self.area_m2 {
+        if snapshot.sequence < self.sequence || snapshot.authoritative_area_m2 < self.area.value() {
             return Err(ReplicaError::StaleSnapshot);
         }
         let next = Self::join(snapshot)?;
@@ -490,29 +592,46 @@ impl FrostGuest {
         *self = next;
         Ok(())
     }
+
+    /// Explicit compact recovery, never legacy expansion or an equal-area
+    /// substituted location. Every previously cleared/mixed cell is still
+    /// monotone; equal sequence requires exact same canonical state+area.
+    pub fn resync_compact(&mut self,meta:CompactReplicaMeta,surface:FrostSurface)->Result<(),ReplicaError>{
+        let old=self.area.compact().ok_or(ReplicaError::ForeignWorld)?;
+        if !surface.is_compact()||surface.radius_m().to_bits()!=self.surface.radius_m().to_bits()
+            ||surface.face_resolution()!=self.surface.face_resolution(){
+            return Err(ReplicaError::ForeignWorld);
+        }
+        if meta.sequence<self.sequence||meta.area.value()<old.value(){return Err(ReplicaError::StaleSnapshot);}
+        let next=Self::join_compact(meta,surface,self.world)?;
+        self.surface.validate_compact_successor(&next.surface).map_err(ReplicaError::Malformed)?;
+        if next.sequence==self.sequence{
+            next.surface.validate_compact_successor(&self.surface).map_err(ReplicaError::Malformed)?;
+            if !old.same_bits(next.area.compact().expect("same compact mode")){
+                return Err(ReplicaError::Malformed("same sequence, different compact paid frontier".into()));
+            }
+        }
+        *self=next;Ok(())
+    }
 }
 
+fn validate_peers(peers:&[PeerFrontier],sequence:u64)->Result<(),ReplicaError>{
+    if peers.len()>MAX_PEERS{return Err(ReplicaError::PeerCapacity);}
+    let mut prev=0;let mut sum=0u64;
+    for p in peers{
+        if p.peer<=prev||p.session==0||p.sequence>sequence{
+            return Err(ReplicaError::Malformed("invalid peer frontier".into()));
+        }
+        prev=p.peer;sum=sum.checked_add(p.sequence).ok_or(ReplicaError::Exhausted)?;
+    }
+    if sum>sequence{return Err(ReplicaError::Malformed("frontiers exceed global sequence".into()));}
+    Ok(())
+}
 fn validate_snapshot(snapshot: &ReplicaSnapshot) -> Result<FrostSurface, ReplicaError> {
     if snapshot.version != REPLICA_VERSION || !snapshot.world.valid() {
         return Err(ReplicaError::ForeignWorld);
     }
-    if snapshot.peers.len() > MAX_PEERS {
-        return Err(ReplicaError::PeerCapacity);
-    }
-    let mut prev = 0;
-    let mut sum = 0u64;
-    for p in &snapshot.peers {
-        if p.peer <= prev || p.session == 0 || p.sequence > snapshot.sequence {
-            return Err(ReplicaError::Malformed("invalid peer frontier".into()));
-        }
-        prev = p.peer;
-        sum = sum.checked_add(p.sequence).ok_or(ReplicaError::Exhausted)?;
-    }
-    if sum > snapshot.sequence {
-        return Err(ReplicaError::Malformed(
-            "frontiers exceed global sequence".into(),
-        ));
-    }
+    validate_peers(&snapshot.peers,snapshot.sequence)?;
     let surface =
         FrostSurface::from_snapshot(snapshot.frost.clone()).map_err(ReplicaError::Malformed)?;
     let measured = surface.thawed_area_m2();

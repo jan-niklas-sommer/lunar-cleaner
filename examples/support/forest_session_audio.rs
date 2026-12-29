@@ -169,7 +169,8 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
     // Capture only the actual prior-ready scene/camera policy; PostUpdate
     // must recheck the current installed scene before any sound is played.
     let v8_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_action_v8_status().1;
-    let ready=ready&&play.history_ready&&(play.snow_ready||v8_guest)&&!play.fatal_visual;
+    let v9_guest=play.bridge.role()==SessionRole::Guest&&play.bridge.guest_equipment_v9_status().1;
+    let ready=ready&&play.history_ready&&(play.snow_ready||v8_guest||v9_guest)&&!play.fatal_visual;
     let mut read=SessionAudioRead::from_confirmed(clock.generation,serial,ready,&play.bridge,tick,input);
     if play.bridge.role()==SessionRole::Guest{
         let current=if ready&&read.is_some()&&input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused
@@ -196,7 +197,16 @@ pub(super) fn record(world:&mut World,play:&NativeSessionPlay,tick:&ControlsTick
             // contains no predicted/held activation. PostUpdate fills the
             // identical accepted native visual decision, if current there.
             r.controls_enabled=false;r.held=false;r.supported=false;r.local_confirmed_change=None;
-            if v8_guest{
+            if v9_guest{
+                if let Some((eq,tool,offer))=play.controls.guest_equipped_tool(&play.bridge){
+                    r.guest_equipment_v9=Some(eq);r.controls_enabled=input.local.controls_enabled&&!input.local.shop_open
+                        &&!input.simulation_paused&&play.bridge.guest_equipment_pending().is_none();
+                    // Held is only a release/stop gate for a real existing
+                    // accepted continuous voice. It never starts a V9 voice.
+                    r.held=r.controls_enabled&&input.local.heat_held;
+                    r.supported=tool.supported;r.tool_id=tool.id.clone();r.selected_index=usize::from(eq.index);r.pulse_s=offer.step_s as f32;
+                }
+            }else if v8_guest{
                 if let Some(tool)=play.controls.guest_idle_tool(&play.bridge){
                     r.guest_action_v8=true;r.controls_enabled=input.local.controls_enabled&&!input.local.shop_open&&!input.simulation_paused;
                     r.supported=tool.supported;r.tool_id=tool.id.clone();r.selected_index=0;r.pulse_s=tool.pulse_s;
@@ -227,8 +237,18 @@ fn present_audio(
         && fleet.as_ref().is_none_or(|f|!f.seated()&&!f.garage_open())
         && book.as_ref().is_none_or(|s|s.is_hidden()) && map.as_ref().is_none_or(|m|!m.blocks_input())
         && current_scene(p,&pilot,&stream,&view));
-    if let Some(r)=read.as_mut().filter(|r|r.guest_action_v8){
-        r.guest_confirmed_action=current.and_then(|p|visuals.as_deref().and_then(|v|v.guest_action_audio(p,&pilot,&stream,&view)));
+    if let Some(r)=read.as_mut(){
+        if let Some(equipment)=r.guest_equipment_v9{
+            // Revalidate the actual current original selected mount. No V8
+            // fallback, no old equipment voice on a new equip generation.
+            let matching=current.is_some_and(|p|p.bridge.guest_equipment_pending().is_none()
+                &&p.controls.guest_equipped_tool(&p.bridge).is_some_and(|(current,_,_)|current==equipment));
+            if !matching{r.controls_enabled=false;r.held=false;}
+            r.guest_confirmed_action=current.and_then(|p|visuals.as_deref().and_then(|v|v.guest_equipment_audio(p,&pilot,&stream,&view)))
+                .filter(|(eq,_,_)|matching&&*eq==equipment).map(|(_,serial,changed)|(serial,changed));
+        }else if r.guest_action_v8{
+            r.guest_confirmed_action=current.and_then(|p|visuals.as_deref().and_then(|v|v.guest_action_audio(p,&pilot,&stream,&view)));
+        }
     }
     let read=read.as_ref().filter(|r|r.generation==clock.generation&&gain.is_finite()&&gain>0.&&current.is_some());
     // Never accumulate hidden/muted/disconnected movement for later replay.
