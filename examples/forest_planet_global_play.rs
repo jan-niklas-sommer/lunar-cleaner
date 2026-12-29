@@ -820,6 +820,9 @@ struct NativeSessionPlay {
     // Actual immutable selected owner readback; never infer HD mode from a
     // filename, or fall back to legacy woody circles if the read is lost.
     normal_tree_tag: Option<u64>,
+    // One immutable selected original Homebase anchor, independent of the
+    // optional map raster. Never use the historical home village as fallback.
+    normal_homebase_direction:Option<DVec3>,
     normal_foot_ready:Option<NativeNormalFootStamp>,
     queued: Option<(ControlFrame, f64)>,
     mouse_look: NativeMouseLook,
@@ -931,7 +934,7 @@ impl NativeSessionPlay {
             },
             NativeSessionRequest::Guest { ticket }=>GlobalSessionControls::join_guest(&context,ticket)?,
         };
-        Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,fieldbook)
+        Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,fieldbook,None)
     }
     /// Real explicit schema-3 fieldbook route or separately selected
     /// schema-4 Solo storage power. No older-slot migration/fallback world.
@@ -996,12 +999,27 @@ impl NativeSessionPlay {
             // Do this before controls, first owner poll and private ticket publication.
             bridge.enable_guest_equipment_v9()?;
         }
-        let controls=GlobalSessionControls::attach(&context,&bridge)?;
-        let mut play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true)?;
+        // The selected standalone marker must come from the SAME immutable
+        // actual normal owner as its original geometry and HD tree bank. Do
+        // not create a historical-village map before validating that proof.
         let actual_tag=owner.as_ref().and_then(ExtendedSessionOwner::normal_tree_profile_tag);
         if actual_tag!=normal.and_then(|(_,bank)|bank.profile_tag())||actual_tag.is_some()!=normal.is_some(){
             return Err("actual selected normal scene profile readback differs".into());
         }
+        let selected_plan=match (normal,owner.as_ref()) {
+            (Some((plan,_)),Some(actual))=>{
+                let frozen=plan.frozen_selection_bytes();
+                if bridge.role()!=SessionRole::Solo||bridge.extended_world_identity()!=Some(actual.world_identity())
+                    ||actual.normal_homebase_selection()!=Some(frozen.as_slice()) {
+                    return Err("actual selected normal Homebase marker profile differs".into());
+                }
+                Some(plan)
+            }
+            (None,actual) if actual.and_then(ExtendedSessionOwner::normal_homebase_selection).is_none()=>None,
+            _=>return Err("selected normal Homebase marker has no matching actual owner".into()),
+        };
+        let controls=GlobalSessionControls::attach(&context,&bridge)?;
+        let mut play=Self::from_pair(controls,bridge,root,terrain,layout,&story_settings,true,selected_plan)?;
         play.normal_tree_tag=actual_tag;
         // The fieldbook publishes the private capability only AFTER actual
         // native owner, fleet and industry presentation have attached.
@@ -1009,20 +1027,27 @@ impl NativeSessionPlay {
     }
     fn from_pair(controls:GlobalSessionControls,mut bridge:GlobalSessionBridge,root:&Path,
         terrain:&Arc<ForestTerrain>,layout:&Arc<ForestLayout>,story_settings:&preview_story::StorySettings,
-        fieldbook:bool)->Result<Self,String> {
+        fieldbook:bool,normal_plan:Option<&preview_world_support::NormalHomebasePlan>)->Result<Self,String> {
         if bridge.role()==SessionRole::Guest {
             bridge.enable_guest_object_replication(Arc::clone(terrain),Arc::clone(layout))?;
         }
+        // The read-only radio anchor survives optional map generation failure,
+        // but only the exact frozen standalone plan may supply its direction.
+        let normal_homebase_direction=normal_plan.map(|plan|
+            global_map_adapter::normal_homebase_direction(layout,terrain,plan)).transpose()?;
         // The real story and frost profile are already fixed by SessionStart.
-        // Construct the read-only map just once for explicit fieldbook authority.
+        // Construct a single read-only map for explicit fieldbook authority.
         let (map_adapter,map_status)=if fieldbook && bridge.role()!=SessionRole::Guest {
             match bridge.surface().ok_or_else(||"confirmed map surface unavailable".to_owned())
-                .and_then(|surface|global_map_adapter::GlobalMapAdapter::new(layout,surface,story_settings,17)) {
+                .and_then(|surface|match normal_plan {
+                    Some(plan)=>global_map_adapter::GlobalMapAdapter::new_with_normal_homebase(layout,terrain,surface,story_settings,17,plan),
+                    None=>global_map_adapter::GlobalMapAdapter::new(layout,surface,story_settings,17),
+                }) {
                 Ok(adapter)=>(Some(adapter),String::new()),Err(e)=>(None,format!("Karte: {e}")),
             }
         }else{(None,String::new())};
         Ok(Self {
-            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_foot_ready:None, queued: None, object_scene_frame: None,
+            map_adapter,controls, bridge, root: root.to_owned(), normal_tree_tag:None, normal_homebase_direction, normal_foot_ready:None, queued: None, object_scene_frame: None,
             mouse_look: NativeMouseLook::default(),
             object_stamp: None, object_guest_session: None, guest_camera_frame: None,
             wetness_frontier: None,
