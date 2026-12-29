@@ -216,11 +216,11 @@ impl HeatVolumeProbe {
     /// object owner. direct_ground must come from the actual prepared Ground
     /// contact (not a ray/normal reconstructed to guess a hit).
     pub(super) fn prove(&mut self,world:&mut World,generation:u64,frame:LocalFrame,
-        prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool)->OpenHeatVolumes {
+        prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool,guest_direct_current:bool)->OpenHeatVolumes {
         if self.generation!=Some(generation){self.clear();self.generation=Some(generation);}
         let Some(vol)=required_open_radius(prepared.sample.id) else{return OpenHeatVolumes::default();};
         if generation==0||!prepared.sample.equipped||mounted.id!=Some(prepared.sample.id)||mounted.frame!=Some(frame){return OpenHeatVolumes::default();}
-        let (source,contact)=match scene_spheres(world,frame,prepared,mounted,direct_ground,vol){Some(s)=>s,None=>return OpenHeatVolumes::default()};
+        let (source,contact)=match scene_spheres(world,frame,prepared,mounted,direct_ground,guest_direct_current,vol){Some(s)=>s,None=>return OpenHeatVolumes::default()};
         let mut open=solid_clearance(world,[source,contact]);
         let mut build_budget=MAX_TERRAIN_TRIANGLES;
         let mut inspect_budget=MAX_TERRAIN_TRIANGLES;
@@ -309,6 +309,19 @@ impl HeatVolumeProbe {
             local_direct_scene_current(world,scope,s).then_some(s)
         }));
         self.prove_paint_spheres(world,scope.frame,spheres)
+    }
+    /// Separate exact art contact-light volume for the same actually
+    /// current direct receiver already admitted to the original paint.
+    /// A smaller verified stroke sphere is not evidence for the lamp.
+    pub(super) fn prove_direct_object_contact_light(&mut self,world:&mut World,generation:u64,scope:LocalDirectPaintScope,
+        id:&str,receiver:ObjectPaintReceiver,point_body:DVec3,normal_body:DVec3)->bool{
+        if transport::EQUIPMENT_IDS.get(scope.index).copied()!=Some(id){return false;}
+        let Some(art)=required_open_radius(id)else{return false;};
+        let Some(normal)=normal_body.try_normalize()else{return false;};
+        let point=scope.frame.body_to_local(point_body).as_vec3();let n=scope.frame.vector_to_local(normal).as_vec3();
+        let Some(object)=receiver.for_stroke_plane(point,n)else{return false;};
+        let center=scope.frame.body_to_local(point_body+normal*art.contact_offset_m).as_vec3();
+        self.prove_local_direct_objects(world,generation,scope,[Some(RemotePaintVolume{center,radius:art.contact_radius_m,ground:None,object:Some(object)}),None])[0]
     }
     /// Current independently sized art light volumes for one selected
     /// actually presented effect. Do not copy the paint radius or use an
@@ -600,12 +613,12 @@ fn local_direct_scene_current(world:&World,scope:LocalDirectPaintScope,s:Sphere)
     let reach=f64::from(s.center.length()+s.radius)+16.;
     reach.is_finite()&&decor.local_ready_current(world,p.dir,scope.frame,reach)
 }
-fn scene_spheres(world:&World,frame:LocalFrame,prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool,
+fn scene_spheres(world:&World,frame:LocalFrame,prepared:&ToolSubmission,mounted:MountedToolRead,direct_ground:bool,guest_direct_current:bool,
     vol:global_heat_lighting::HeatOpenVolume)->Option<(Option<Sphere>,Option<Sphere>)>{
     let p=world.get_resource::<Pilot>()?;let play=world.get_resource::<NativeSessionPlay>()?;
     let view=world.get_resource::<WorldView>()?;let bridge=world.get_resource::<GlobalDecorBridge>()?;
     let frost=play.bridge.surface()?;
-    if p.frame!=frame||view.center!=Some(p.dir)||play.bridge.role()==SessionRole::Guest||play.shop||play.fatal_visual
+    if p.frame!=frame||view.center!=Some(p.dir)||(play.bridge.role()==SessionRole::Guest&&!guest_direct_current)||play.shop||play.fatal_visual
         ||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()||play.object_scene_frame!=Some(frame)
         ||play.object_stamp.is_none()||play.bridge.confirmed_object_read().and_then(|m|m.presentation_stamp())!=play.object_stamp
         ||play.bridge.guest_session()!=play.object_guest_session{return None;}

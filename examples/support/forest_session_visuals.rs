@@ -31,6 +31,8 @@ mod water_rings;
 mod wet_reflection;
 #[path="forest_session_thermal_glow.rs"]
 mod thermal_glow;
+#[path="forest_session_dry_wear.rs"]
+mod dry_wear;
 #[path="forest_session_heat_shimmer.rs"]
 mod heat_shimmer;
 #[path="forest_session_cabin_fill.rs"]
@@ -150,6 +152,9 @@ pub(super) struct NativeVisualSession {
     direct_object_input:Option<DirectObjectCandidate>,direct_object_prepared:Option<DirectObjectCandidate>,guest_object_tail:Option<DirectObjectCandidate>,
     prepared:Option<ToolSubmission>,
     prepared_ground:bool,
+    // Existing local mounted actor observation only; object late proof may
+    // supplement its exact current contact, never add a second actor.
+    direct_object_heat:Option<HeatOwner>,
     heat_volume:heat_volume::HeatVolumeProbe,
     weather_assets:bool,
     weather:Option<WeatherState>,
@@ -259,7 +264,7 @@ pub(super) struct NativeWeatherReady;
 
 fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
     NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
-        tool_input:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,direct_object_input:None,direct_object_prepared:None,guest_object_tail:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
+        tool_input:None,host_direct_source:None,host_direct_object_revision:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,direct_object_input:None,direct_object_prepared:None,guest_object_tail:None,prepared:None,prepared_ground:false,direct_object_heat:None,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
         guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),visor:None}
 }
 /// Swim proof only: this owner's remote player body in a plain session.
@@ -283,6 +288,7 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
     tracks::install(app);
     wet_reflection::install(app);
     thermal_glow::install(app);
+    dry_wear::install(app,&root).expect("valid explicit native dry wear candidate setting");
     cabin_fill::install(app);
     let sky=native_sky::install(app,&root).expect("valid existing original native sky");
     app.insert_resource(session_state(seed,weather_assets,sky))
@@ -298,7 +304,8 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .add_systems(PostUpdate,heat_submit.after(native_object_scene)
             .after(native_book::NativeBookVisibilityReady)
             .after(bevy::transform::TransformSystems::Propagate)
-            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate).before(HeatLightingPresent))
+            .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
+            .before(present_local_direct_object).before(native_configured_fx::present_late).before(HeatLightingPresent))
         .add_systems(Update,weather_tick.after(native_book::book_sync).after(sync_snow).before(apply_native_visual_rig).in_set(NativeWeatherReady))
         .add_systems(PostUpdate,weather_shelter::tick.after(native_object_scene).before(living_tick))
         .add_systems(PostUpdate,living_tick.in_set(global_living_nature::LivingNatureReady).after(native_object_scene)
@@ -331,6 +338,12 @@ pub(super) fn install(app:&mut App,root:PathBuf,seed:u64,weather_assets:bool) {
         .after(bevy::transform::TransformSystems::Propagate)
         .after(bevy::camera::visibility::VisibilitySystems::VisibilityPropagate)
         .before(native_configured_fx::present_late).in_set(global_tool_presentation::LateConfiguredPaint));
+    // Both genuine effect producers have consumed their one real read and
+    // submitted to the original shared paint before a light candidate can
+    // receive its independent exact art-radius proof. The one E253 present
+    // follows the single begin, local direct and these bounded actor reads.
+    app.add_systems(PostUpdate,submit_presented_effect_lights.after(present_remote_tools)
+        .before(HeatLightingPresent).in_set(global_tool_presentation::LateConfiguredPaint));
     if weather_assets {
         let radius=RADIUS as f32;
         let half=(radius*0.29).clamp(8.,58.);
@@ -359,7 +372,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     remote_tool_fx::clear(world);
     remote_player::clear(world);
     remote_breath::clear(world);
-    state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.guest_object_tail=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
+    state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.guest_object_tail=None;state.prepared=None;state.prepared_ground=false;state.direct_object_heat=None;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
     clear_living(world,state);
     cloud_shade::clear(world);
@@ -416,7 +429,7 @@ pub(super) fn end_session(world:&mut World) {
 pub(super) fn begin_frame(world:&mut World) {
     remote_breath::begin_frame(world);
     remote_tool_fx::begin_frame(world);
-    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.prepared=None;state.prepared_ground=false;}
+    if let Some(mut state)=world.get_resource_mut::<NativeVisualSession>() {state.tool_input=None;state.host_direct_source=None;state.host_direct_object_revision=None;state.guest_presented=None;state.direct_object_input=None;state.direct_object_prepared=None;state.prepared=None;state.prepared_ground=false;state.direct_object_heat=None;}
 }
 /// Real current on-foot owner pose only. A seated actor's parked foot is
 /// not a swimmer and cannot suppress another actor's accepted presentation.
@@ -778,39 +791,80 @@ fn submit_tool(world:&mut World,contacts:&mut bevy::ecs::system::SystemState<Sce
         }
     });
 }
+/// Actual currently propagated native observer/scene; the local player
+/// need not have an equipped tool (a genuine remote effect may be visible).
+fn current_heat_frame(world:&mut World)->Option<(LocalFrame,DVec3,HeatQuality,bool)>{
+    let focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
+    if !focused{return None;}
+    let eye={let mut cameras=world.query_filtered::<(&Camera,&GlobalTransform),With<GlobalCamera>>();
+        cameras.single(world).ok().filter(|(cam,_)|cam.is_active).map(|(_,t)|t.translation()).filter(|p|p.is_finite())?};
+    let play=world.get_resource::<NativeSessionPlay>()?;let p=world.get_resource::<Pilot>()?;
+    let stream=world.get_resource::<GlobalStreamRender>()?;let view=world.get_resource::<WorldView>()?;
+    let book=world.get_resource::<cozy_menu::FieldState>()?;
+    let marks=play.bridge.confirmed_object_read()?.presentation_stamp()?;
+    if play.shop||play.fatal_visual||!play.history_ready||!play.snow_ready||play.bridge.fault().is_some()||play.bridge.surface().is_none()
+        ||play.object_stamp!=Some(marks)||play.object_scene_frame!=Some(p.frame)||play.bridge.guest_session()!=play.object_guest_session
+        ||stream.frame()!=p.frame||!stream.observers_ready()||view.center!=Some(p.dir)||!book.is_hidden()
+        ||world.get_resource::<native_interface::NativeMapFrame>().is_some_and(|m|m.blocks_input())
+        ||play.bridge.role()==SessionRole::Guest&&play.guest_camera_frame!=Some(p.frame){return None;}
+    let observer=p.frame.local_to_body(eye.as_dvec3());if !observer.is_finite(){return None;}
+    let quality=match world.get_resource::<NativeVisualRig>()?.options.quality {CozyQuality::Low=>HeatQuality::Low,CozyQuality::Balanced=>HeatQuality::Medium,CozyQuality::High=>HeatQuality::High};
+    Some((p.frame,observer,quality,book.quiet))
+}
 fn heat_submit(world:&mut World) {
     heat_shimmer::clear_pending(world);
-    // Current propagated frame, not last Update's potentially stale transforms.
-    // The existing mounted read and canonical contact remain the only sources.
+    let scene=current_heat_frame(world);
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
-        let Some(prepared)=state.prepared.take() else {state.mounted_id=None;return;};
-        let direct_ground=std::mem::take(&mut state.prepared_ground);
-        if !state.active||state.generation==0||!prepared.sample.equipped {state.mounted_id=None;return;}
-        let id=prepared.sample.id;
-        if state.mounted_id!=Some(id) {
-            let Some(next)=state.mount_generation.checked_add(1) else{return;};state.mount_generation=next;state.mounted_id=Some(id);
-        }
-        let frame=world.resource::<Pilot>().frame;
-        let mounted=*world.resource::<MountedToolRead>();
-        let observer=frame.local_to_body(prepared.sample.eye.translation.as_dvec3());
-        let quality=match world.resource::<NativeVisualRig>().options.quality {CozyQuality::Low=>HeatQuality::Low,CozyQuality::Balanced=>HeatQuality::Medium,CozyQuality::High=>HeatQuality::High};
+        let prepared=state.prepared.take();let direct_ground=std::mem::take(&mut state.prepared_ground);
+        state.direct_object_heat=None;
+        let Some((frame,observer,quality,reduce_flashes))=scene.filter(|_|state.active&&state.generation>0)else{
+            state.mounted_id=None;*world.resource_mut::<HeatLightFrame>()=HeatLightFrame::default();return;
+        };
         let generation=state.generation;
-        let current=mounted.id==Some(id)&&mounted.frame==Some(frame);
-        // Independent source/receiving-ground open-volume witnesses from the
-        // actual current scene and immutable terrain handles; fail closed at
-        // unknown geometry, seams, walls or stale room/LOD/mesh data.
-        let proof=state.heat_volume.prove(world,generation,frame,&prepared,mounted,direct_ground);
-        let mut heat=world.resource_mut::<HeatLightFrame>();
-        heat.begin(generation,frame,observer,quality,true);
+        // Exactly one begin, including an otherwise idle/unequipped local
+        // observer. The actual fieldbook reduced setting keeps its existing
+        // one-lamp/no-flicker safeguard; ordinary quality may use up to 4.
+        world.resource_mut::<HeatLightFrame>().begin(generation,frame,observer,quality,reduce_flashes);
+        let Some(prepared)=prepared.filter(|p|p.sample.equipped)else{state.mounted_id=None;return;};
+        let id=prepared.sample.id;
+        if state.mounted_id!=Some(id){let Some(next)=state.mount_generation.checked_add(1)else{return;};state.mount_generation=next;state.mounted_id=Some(id);}
+        // Configured selection is only an idle original mount in this
+        // adapter. Its genuine existing configured producer supplies actor1
+        // instead, not a duplicate inert observation or guessed heat.
+        if !transport::EQUIPMENT_IDS[..transport::DIRECT_COUNT].contains(&id){return;}
+        let mounted=*world.resource::<MountedToolRead>();
+        let current=mounted.id==Some(id)&&mounted.frame==Some(frame)&&mounted.outlet_local.is_some()
+            &&(id=="atem"||global_tool_presentation::actual_mounted_root(world,id).is_some());
+        // Own Guest source/ground proof requires the actual same confirmed
+        // authenticated V8/V9 action/tail, not its idle mount or held input.
+        let guest_direct_current=world.get_resource::<NativeSessionPlay>().is_some_and(|play|play.bridge.role()==SessionRole::Guest
+            &&state.guest_tail.is_some_and(|stamp|!matches!(stamp.mode,GuestToolMode::V10Configured(_))
+                &&guest_stamp_current(stamp,play,world.resource::<Pilot>(),world.resource::<GlobalStreamRender>(),world.resource::<WorldView>())));
+        let proof=if current{state.heat_volume.prove(world,generation,frame,&prepared,mounted,direct_ground,guest_direct_current)}
+            else{heat_volume::OpenHeatVolumes::default()};
         let owner=HeatOwner {actor:1,mount:state.mount_generation};
-        let submitted=HeatObservation::from_tool(owner,&prepared,frame,
-            current.then_some(mounted.outlet_local).flatten(),if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open)
-            .is_some_and(|obs|heat.submit(obs));
-        drop(heat);
-        if submitted&&quality==HeatQuality::High&&current {
-            heat_shimmer::record(world,generation,owner,frame,mounted,proof.source_region);
-        }
+        let submitted=HeatObservation::from_tool(owner,&prepared,frame,current.then_some(mounted.outlet_local).flatten(),
+            if current{mounted.opacity}else{0.},proof.source_open,proof.contact_open)
+            .is_some_and(|obs|world.resource_mut::<HeatLightFrame>().submit(obs));
+        if submitted&&current&&state.direct_object_prepared.is_some()&&!direct_ground&&matches!(prepared.sample.aim,global_tool_presentation::Aim::Contact(_))
+            &&prepared.surface.is_some(){state.direct_object_heat=Some(owner);}
+        if submitted&&quality==HeatQuality::High&&current{heat_shimmer::record(world,generation,owner,frame,mounted,proof.source_region);}
     });
+}
+fn submit_presented_effect_lights(world:&mut World){
+    // Take even if the frame/scene is unavailable: no hidden candidate can
+    // be replayed. Each real producer offers only its bounded one actor.
+    let requests=[native_configured_fx::take_effect_light(world),remote_tool_fx::take_effect_light(world)];
+    for request in requests.into_iter().flatten(){
+        if !world.get_resource::<NativeVisualSession>().is_some_and(|s|s.active&&s.generation>0){continue;}
+        // Original remote mount reader needs NativeVisualSession installed.
+        // Only this noncloneable actual proof enters the one cache scope.
+        let Some(verified)=request.verify_original_scope(world)else{continue;};
+        let observation=world.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
+            let generation=state.generation;state.heat_volume.prove_effect_light(w,generation,verified)
+        });
+        if let Some(obs)=observation{world.resource_mut::<HeatLightFrame>().submit(obs);}
+    }
 }
 /// Only a real still-current accepted remote candidate (V11, V9/V10 or
 /// V13 in its distinct actual direction) moves the existing shared paint
@@ -851,7 +905,7 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
     let focused={let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();windows.single(world).ok().is_some_and(|w|w.focused)};
     let camera_active={let mut cameras=world.query_filtered::<&Camera,With<GlobalCamera>>();cameras.single(world).ok().is_some_and(|cam|cam.is_active)};
     if !focused||!camera_active||local_swimming(world){return;}
-    let prepared=(||->Option<[Option<RemotePaintVolume>;2]>{
+    let prepared=(||->Option<([Option<RemotePaintVolume>;2],ObjectPaintReceiver,DVec3,DVec3,&'static str)>{
         let play=world.get_resource::<NativeSessionPlay>()?;let p=world.get_resource::<Pilot>()?;
         let view=world.get_resource::<WorldView>()?;let stream=world.get_resource::<GlobalStreamRender>()?;
         let mount=*world.get_resource::<MountedToolRead>()?;
@@ -885,7 +939,7 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
             ||hit.site.id!=c.hit.site.id||hit.site.surface!=c.hit.site.surface||hit.site.object_point_m.distance(c.hit.site.object_point_m)>0.003
             ||hit.live_body_point.distance(c.hit.live_body_point)>0.002||hit.body_normal.dot(c.hit.body_normal)<0.9995{return None;}
         let receiver=ObjectPaintReceiver::from_contact(world,c.scope.frame,hit,c.scope.source,c.scope.marks.revision)?;
-        Some(std::array::from_fn(|i|{
+        let pair=std::array::from_fn(|i|{
             let s=strokes[i]?;
             // Actual first published original tip and, for the double
             // burner, the same Mount owner's second tip. Hauch uses its
@@ -896,13 +950,25 @@ fn present_local_direct_object(world:&mut World,contacts:&mut bevy::ecs::system:
             let object=receiver.for_stroke_plane(s.end,n)?;
             let radius=len*0.5+s.width*3.4;
             (radius<=5.75).then_some(RemotePaintVolume{center:(s.start+s.end)*0.5,radius,ground:None,object:Some(object)})
-        }))
+        });
+        Some((pair,receiver,hit.live_body_point,hit.body_normal,id))
     })();
-    let Some(pair)=prepared else{return;};
-    let allowed=world.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
-        let generation=state.generation;state.heat_volume.prove_local_direct_objects(w,generation,c.scope,pair)
+    let Some((pair,receiver,point,normal,id))=prepared else{return;};
+    let (allowed,contact_light)=world.resource_scope(|w,mut state:Mut<NativeVisualSession>|{
+        let generation=state.generation;
+        let allowed=state.heat_volume.prove_local_direct_objects(w,generation,c.scope,pair);
+        // Positive contact bit remains on the existing actor1 observation.
+        // Prove the actual independent larger art light radius at this exact
+        // current receiver (never substitute the admitted paint radius).
+        let contact_light=state.direct_object_heat.filter(|_|allowed.iter().any(|a|*a)&&state.mounted_id==Some(id))
+            .filter(|_|state.heat_volume.prove_direct_object_contact_light(w,generation,c.scope,id,receiver,point,normal))
+            .map(|owner|(owner,generation));
+        (allowed,contact_light)
     });
     global_tool_presentation::authorize_native_object_strokes(world,allowed);
+    if let Some((owner,generation))=contact_light{
+        world.resource_mut::<HeatLightFrame>().confirm_existing_object_contact(owner,generation,c.scope.frame,id,point,normal);
+    }
 }
 /// Same one bounded geometry/cache owner; the actual current selected local
 /// configured actor is not a remote observed actor (own Guest V10 needs no V13).

@@ -200,11 +200,12 @@ try {
         # actual E235 originals are already required. The initial Balanced
         # profile is unchanged: the real in-game Settings selects High/Low.
         # Exact E154 shader/source is sealed in the new Fieldbook inventory.
-        # Do NOT enable FOREST_DRY_WEAR_CANDIDATE until its actual native
-        # installer is registered in the same successor source batch.
+        # The actual selected native dry-wear installer is now registered;
+        # its explicit candidate flag still requires actual High/device/scene gates.
         foreach($key in @('FOREST_SSAO_CANDIDATE','FOREST_WATER_REFLECTION_CANDIDATE','FOREST_HEAT_SHIMMER_CANDIDATE',
             'FOREST_OUTDOOR_IBL_CANDIDATE','FOREST_COLOR_GRADING_CANDIDATE','FOREST_CABIN_FILL_CANDIDATE',
-            'FOREST_VOLUMETRIC_FOG_CANDIDATE','FOREST_TERRAIN_FOG_CANDIDATE','FOREST_CLOUD_SHADE_CANDIDATE','FOREST_GRAPHICS_PROFILE_CANDIDATE')){
+            'FOREST_VOLUMETRIC_FOG_CANDIDATE','FOREST_TERRAIN_FOG_CANDIDATE','FOREST_CLOUD_SHADE_CANDIDATE','FOREST_GRAPHICS_PROFILE_CANDIDATE',
+            'FOREST_DRY_WEAR_CANDIDATE')){
             $flags[$key]='1'
         }
         Write-Host 'Explicit visual candidate installed; initial Balanced. Use the existing Fieldbook graphics setting for High/Low. Device and scene gates still apply.'
