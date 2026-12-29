@@ -155,6 +155,9 @@ pub struct BookData {
     /// Optional synchronous transport-syntax check; the connected client still requires host acceptance.
     pub check_join: Option<fn(&str, &str) -> bool>,
 }
+/// Optional currently confirmed native journal. No estimates are invented by UI.
+#[derive(Resource,Clone,Debug,Default,PartialEq,Eq)]
+pub struct ForestBookJournal { pub rows:Vec<(String,String)> }
 #[derive(Resource, Default)]
 pub struct FieldState {
     pub page: Page,
@@ -165,6 +168,7 @@ pub struct FieldState {
     drawn: Option<Page>,
     drawn_access: Option<ForestBookAccess>,
     drawn_settings: Option<ForestBookSettings>,
+    drawn_journal: Option<Vec<String>>,
     restore: Option<Action>,
     trail: Vec<(Page, Action)>,
     port: String,
@@ -221,6 +225,8 @@ struct ErrRing;
 struct Hint;
 #[derive(Component)]
 struct OptionLabel(Action);
+#[derive(Component)]
+struct JournalValue(usize);
 pub struct FieldbookPlugin;
 impl Plugin for FieldbookPlugin {
     fn build(&self, app: &mut App) {
@@ -232,7 +238,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, update_journal_values, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated);
@@ -351,7 +357,10 @@ fn text(
     ))
     .id()
 }
-fn action(
+fn action(c:&mut Commands,p:Entity,a:&Art,key:Action,caption:&str,icon:&str,y:f32,primary:bool,order:i32)->Entity {
+    action_sized(c,p,a,key,caption,icon,y,primary,order,70.)
+}
+fn action_sized(
     c: &mut Commands,
     p: Entity,
     a: &Art,
@@ -361,6 +370,7 @@ fn action(
     y: f32,
     primary: bool,
     order: i32,
+    height:f32,
 ) -> Entity {
     let e = c
         .spawn((
@@ -375,18 +385,18 @@ fn action(
             } else {
                 "button-rest"
             }),
-            pos(74., y, 442., 70.),
+            pos(74., y, 442., height),
         ))
         .id();
     if primary {
         c.entity(e).insert(Primary);
     }
-    image(c, e, a, icon, 18., 13., 42., 42.);
-    let label = text(c, e, a, caption, 76., 15., 338., 26., true, INK);
+    image(c, e, a, icon, 18., (height-44.)*0.5, 42., 42.);
+    let label = text(c, e, a, caption, 76., (height-40.)*0.5, 338., 26., true, INK);
     if matches!(key, Action::Dusk | Action::Quiet) {
         c.entity(label).insert(OptionLabel(key));
     }
-    let ring = image(c, e, a, "focus-ring", -1., -1., 444., 72.);
+    let ring = image(c, e, a, "focus-ring", -1., -1., 444., height+2.);
     c.entity(ring).insert((Ring(e), Visibility::Hidden));
     e
 }
@@ -701,6 +711,7 @@ fn rebuild(
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
     settings: Option<Res<ForestBookSettings>>,
+    journal: Option<Res<ForestBookJournal>>,
 ) {
     if s.hidden {
         if !old.is_empty() {
@@ -712,14 +723,17 @@ fn rebuild(
     }
     let actual_access=access.as_ref().map(|a|**a);
     let actual_settings=settings.as_ref().map(|v|**v);
+    let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(7).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let changed=s.drawn_access!=actual_access
-        || (s.page==Page::Settings && s.drawn_settings!=actual_settings);
+        || (s.page==Page::Settings && s.drawn_settings!=actual_settings)
+        || (s.page==Page::Journal && s.drawn_journal!=actual_journal);
     if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) && !changed {
         return;
     }
     s.drawn = Some(s.page);
     s.drawn_access=actual_access;
     s.drawn_settings=actual_settings;
+    s.drawn_journal=actual_journal;
     for e in &old {
         c.entity(e).despawn();
     }
@@ -1095,11 +1109,12 @@ fn rebuild(
                 for (i,(key,label,icon,enabled)) in [
                     (Action::Resume,"Weitermachen","icon-back",true),
                     (Action::Shelf,"Werkbank","icon-settings",true),
+                    (Action::Notes,"Feldnotizen","icon-solo",true),
                     (Action::Settings,"Einstellungen","icon-settings",true),
                     (Action::Save,"Speichern","icon-solo",access.can_save),
                     (Action::Leave,"Runde verlassen","icon-back",access.can_leave),
                 ].into_iter().enumerate() {
-                    let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,i==0,i as i32);
+                    let e=action_sized(&mut c,p,&a,key,label,icon,244.+i as f32*66.,i==0,i as i32,61.);
                     if !enabled || access.busy {
                         c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
                     } else { buttons.push((key,e)); }
@@ -1132,6 +1147,17 @@ fn rebuild(
             }
         }
         Page::Journal => {
+            if access.is_some() {
+                if let Some(data)=journal.as_ref().filter(|j|!j.rows.is_empty()) {
+                    for (i,(label,value)) in data.rows.iter().take(7).enumerate() {
+                        let y=235.+i as f32*45.;
+                        text(&mut c,p,&a,label,83.,y,172.,16.,true,RUST);
+                        let e=text(&mut c,p,&a,value,257.,y,254.,19.,false,INK);
+                        c.entity(e).insert(JournalValue(i));
+                    }
+                }else{ text(&mut c,p,&a,"Noch keine bestätigten Spielstandsdaten.",83.,285.,421.,25.,false,INK); }
+                buttons.push((Action::Back,action(&mut c,p,&a,Action::Back,"Heft zuklappen","icon-back",558.,true,0)));
+            }else{
             image(&mut c, p, &a, "postcard-thaw", 76., 247., 438., 123.);
             text(
                 &mut c,
@@ -1171,6 +1197,7 @@ fn rebuild(
                     0,
                 ),
             ));
+            }
         }
         Page::Shop => {
             if let Some(item) = data.catalog.get(s.catalog_index) {
@@ -1285,6 +1312,15 @@ fn rebuild(
         focus.set(e, FocusCause::Navigated);
     } else {
         focus.clear();
+    }
+}
+/// Live Host receipts may update statistics while the book is open. Do not
+/// rebuild the paper, back button or focus ring on each authoritative frame.
+fn update_journal_values(journal:Option<Res<ForestBookJournal>>,mut values:Query<(&JournalValue,&mut Text)>) {
+    let Some(journal)=journal else{return;};
+    if !journal.is_changed(){return;}
+    for (row,mut text) in &mut values {
+        if let Some((_,value))=journal.rows.get(row.0) {if text.0!=*value {text.0.clone_from(value);}}
     }
 }
 #[allow(clippy::type_complexity)]

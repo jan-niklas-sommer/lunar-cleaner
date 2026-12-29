@@ -175,7 +175,7 @@ pub(super) fn install(app:&mut App) {
         // input. Escape also releases local capture on its own frame.
         .add_systems(PreUpdate,book_intents.after(bevy::input::InputSystems))
         .add_systems(Update,open_book_key.before(native_session_input))
-        .add_systems(Update,book_sync.after(native_session_dispatch).before(GlobalStreamingRenderSet))
+        .add_systems(Update,book_sync.after(native_session_dispatch).after(finish_native_extended_frame).before(GlobalStreamingRenderSet))
         .add_systems(PostUpdate,book_visibility.after(native_object_scene)
             .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility));
     // The existing visual profile was installed before this caller. Keep the
@@ -465,6 +465,44 @@ pub(super) fn reject_shop_result(world:&mut World) {
     let in_flight=world.get_resource_mut::<NativeBookController>().is_some_and(|mut owner|std::mem::take(&mut owner.purchase_in_flight));
     if in_flight {native_audio::menu_cue(world,MenuCue::Reject);present(world,Page::Pause,"Kauf nicht bestaetigt.");}
 }
+/// Current native read only: actual confirmed area/wallet/story and the real
+/// bounded statistics owner. A guest without authenticated data is not zero.
+fn journal_read(world:&World)->Option<cozy_menu::ForestBookJournal> {
+    use global_progress_stats::{Rate,Eta,Scope};
+    let play=world.get_resource::<NativeSessionPlay>()?;
+    if play.fatal_visual||play.bridge.fault().is_some(){return None;}
+    let h=play.controls.hud(&play.bridge).ok()?;
+    let area=h.confirmed_area_m2.filter(|v|v.is_finite()&&*v>=0.)?;
+    let wallet=h.confirmed_balance.filter(|v|v.is_finite()&&*v>=0.);
+    let story=h.confirmed_local_pose.and_then(|p|DVec3::from_array(p.foot_body).try_normalize()).and_then(|d|play.bridge.story_hud(d));
+    let next=play.bridge.economy().and_then(|e|e.tools().iter().enumerate()
+        .filter(|(i,t)|t.supported&&!e.is_owned(*i)&&t.price.is_finite()&&t.price>=0.)
+        .min_by(|(_,a),(_,b)|a.price.total_cmp(&b.price)).map(|(_,t)|t));
+    let region=story.and_then(|s|s.nearby).map(|p|(p.progress.total_area.as_m2()-p.progress.thawed_area.as_m2()).max(0.));
+    let report=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().and_then(|o|
+        o.progress_report(&play.bridge,Scope::Team,region,next.map(|t|t.price)).ok());
+    let eta=|v:Eta|match v {
+        Eta::Estimate{seconds} if seconds.is_finite()&&seconds>=0.=>if seconds<60.{format!("~{seconds:.0} s")}else{format!("~{:.1} min",seconds/60.)},
+        Eta::Complete=>"Erreicht".into(),Eta::Waiting=>"Messung läuft".into(),Eta::Stopped=>"Keine aktuelle Rate".into(),
+        Eta::Unstable=>"Rate schwankt".into(),_=>"Nicht verfügbar".into(),
+    };
+    let rate=report.as_ref().map(|r|match r.area_rate_m2_s.stability {
+        Rate::Stable(v)=>format!("{v:.3} m²/s"),Rate::Learning{measured_seconds}=>format!("Messung {:.0}/30 s",measured_seconds),
+        Rate::Idle=>"Keine aktuelle Rate".into(),Rate::Unstable=>"Rate schwankt".into(),
+    }).unwrap_or_else(||"Noch nicht bestätigt".into());
+    let next_label=next.map(|t|format!("{} · {:.2} €",t.name,t.price)).unwrap_or_else(||"Keine bestätigte Auswahl".into());
+    let region_label=report.as_ref().map(|r|eta(r.team_region_eta_if_focused)).unwrap_or_else(||"Nicht bestätigt".into());
+    let next_eta=report.as_ref().map(|r|eta(r.team_next_purchase_eta)).unwrap_or_else(||"Nicht bestätigt".into());
+    Some(cozy_menu::ForestBookJournal{rows:vec![
+        ("Freigelegte Fläche".into(),format!("{area:.3} m²")),
+        ("Teamguthaben".into(),wallet.map(|v|format!("{v:.2} €")).unwrap_or_else(||"Nicht bestätigt".into())),
+        ("Erwachte Dörfer".into(),story.map(|s|format!("{} / {} wiederhergestellt",s.villages_restored,s.villages_total)).unwrap_or_else(||"Nicht bestätigt".into())),
+        ("Team-Schmelzrate".into(),rate),
+        ("Nächstes Werkzeug".into(),next_label),
+        ("Zeit bis Kauf".into(),next_eta),
+        ("Dorf-ETA (Team dort)".into(),region_label),
+    ]})
+}
 fn catalog(play:Option<&NativeSessionPlay>)->Vec<CatalogItem> {
     let Some(economy)=play.and_then(|p|p.bridge.economy()) else {return Vec::new()};
     economy.tools().iter().enumerate().filter_map(|(i,tool)|{
@@ -508,6 +546,12 @@ pub(super) fn book_sync(world:&mut World) {
         let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play)}else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
+        let journal=(!world.resource::<FieldState>().is_hidden()&&world.resource::<FieldState>().page==Page::Journal)
+            .then(||journal_read(world)).flatten();
+        match journal {
+            Some(value)=>if let Some(mut old)=world.get_resource_mut::<cozy_menu::ForestBookJournal>() {old.set_if_neq(value);}else{world.insert_resource(value);},
+            None=>{world.remove_resource::<cozy_menu::ForestBookJournal>();}
+        }
         // Publish only the actual applied native owner readback. Missing/mismatched
         // audio or visual resources do not leave a fake enabled setting behind.
         match native_visuals::settings_read(world) {
