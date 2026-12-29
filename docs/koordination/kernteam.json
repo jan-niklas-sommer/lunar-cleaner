@@ -1654,6 +1654,16 @@
       ],
       "note": "Doti explicit cb4fd741fcbc handoff, only reproduced after cold resume capture invalid session control input or host frame time; preserve motion, all authority gates. New input boundary regression and focused native proof.",
       "updated": "2026-12-29T14:06:40+00:00"
+    },
+    {
+      "task": "E250-FIX-MATERIALS",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_materials.rs"
+      ],
+      "note": "Doti explicit 1a7668dc803e handoff, only actual E0596 line116 mut binding; no other change",
+      "updated": "2026-12-29T14:16:22+00:00"
     }
   ],
   "acks": [
@@ -1770,9 +1780,10 @@
     "doti-cb4fd741fcbc",
     "doti-96bcd851a160",
     "doti-6572d20a4c67",
-    "doti-9c8cde60ff87"
+    "doti-9c8cde60ff87",
+    "doti-1a7668dc803e"
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:14:42+00:00"
+  "reported_at": "2026-12-29T14:16:23+00:00"
 }
