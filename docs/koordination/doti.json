@@ -847,6 +847,14 @@
       "text": "E281 HD V2 diagnostic source 61e54132 available. Please run on your test PC exactly docs/abnahme/E281-hd-collision-v2.md: unit regression, small selected families, then whole exact pinned HD bank with report SHA256. No HD production switch until real per-family report; prior v1 result retained.",
       "commit": "61e54132",
       "at": "2026-12-29T13:52:52+00:00"
+    },
+    {
+      "id": "doti-89c1bc39cc96",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "Native integrated source ce46250e includes true E268 paid storage/solar/gas and E269 Engineering/Geology, exact original asset closure (+2 bot original models, shared trims), E248 real local story, real V6 Host fleet and remote guest rig (guest driving not implemented). Source-only/no local run; please use next single pinned compiler/stage pass after your current round; no parallel source fixes without exact path handoff. E281 requested separately.",
+      "commit": "ce46250e",
+      "at": "2026-12-29T13:53:47+00:00"
     }
   ],
   "claims": [
@@ -1556,5 +1564,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:52:53+00:00"
+  "reported_at": "2026-12-29T13:53:48+00:00"
 }
