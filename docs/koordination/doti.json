@@ -1814,34 +1814,6 @@
       "updated": "2026-12-29T15:25:02+00:00"
     },
     {
-      "task": "E254-ACTUAL-WATER-RINGS",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_water.rs",
-        "assets/forest_preview/global_water.wesl",
-        "examples/support/forest_session_water_rings.rs",
-        "docs/abnahme/E254-water-rings.md",
-        "src/forest_planet/global_streaming_render.rs",
-        "examples/support/forest_session_visuals.rs",
-        "examples/support/forest_fieldbook_session.rs"
-      ],
-      "note": "Actual shallow local ring effect plus smallest same-frame existing provider re-export, visual hook and Book visibility readiness set; no other authority changes",
-      "updated": "2026-12-29T15:22:15+00:00"
-    },
-    {
-      "task": "E255-CURRENT-SMOKE-PUBLISH",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_decor_cosmetics.rs",
-        "src/forest_planet/global_living_nature.rs",
-        "docs/abnahme/E255-current-smoke.md"
-      ],
-      "note": "Reuse actual authored chimney rig, current visibility/transform publication only, no fake assets/clock/authority",
-      "updated": "2026-12-29T15:25:06+00:00"
-    },
-    {
       "task": "E249-COMPACT-WALLET",
       "slot": 6,
       "state": "working",
@@ -1893,6 +1865,17 @@
       ],
       "note": "Actual authenticated V10 configured fictional heating scene and existing queue owner, source/due exact canonical receipts, no V9 fallback or fake credits",
       "updated": "2026-12-29T15:29:07+00:00"
+    },
+    {
+      "task": "E255-AUTHENTICATED-GUEST-SMOKE",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E255-current-smoke.md"
+      ],
+      "note": "Exact authenticated Guest current village habitability and normal current visibility gate, existing same authored smoke nodes, no authority changes",
+      "updated": "2026-12-29T15:29:31+00:00"
     }
   ],
   "acks": [
@@ -1954,5 +1937,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:29:08+00:00"
+  "reported_at": "2026-12-29T15:29:31+00:00"
 }
