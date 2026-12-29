@@ -1833,17 +1833,6 @@
       "updated": "2026-12-29T15:16:25+00:00"
     },
     {
-      "task": "E249-GUEST-APPLIED-FROST-KEYS",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_coop.rs",
-        "src/forest_planet/global_coop_adapter.rs"
-      ],
-      "note": "Exact actually applied delta tile keys and full recovery distinction, bounded; one configured host restore call to actual validated adapter as agreed",
-      "updated": "2026-12-29T15:19:13+00:00"
-    },
-    {
       "task": "E245-CANONICAL-RESIDENT-FROST",
       "slot": 1,
       "state": "working",
@@ -1886,6 +1875,19 @@
       ],
       "note": "Actual shallow local ring effect plus smallest same-frame existing provider re-export, visual hook and Book visibility readiness set; no other authority changes",
       "updated": "2026-12-29T15:22:15+00:00"
+    },
+    {
+      "task": "E266-V10-CONFIGURED-WIRE",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_equipment_wire.rs",
+        "src/forest_planet/transport.rs",
+        "src/forest_planet/preview_coop.rs",
+        "docs/abnahme/E266-guest-configured-v10.md"
+      ],
+      "note": "Explicit compatible configured fictional game heating V10 bounded lifecycle protocol and real existing accepted queue tokens; V9/legacy unchanged; no native activation until full read",
+      "updated": "2026-12-29T15:22:33+00:00"
     }
   ],
   "acks": [
@@ -1947,5 +1949,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:22:15+00:00"
+  "reported_at": "2026-12-29T15:22:33+00:00"
 }
