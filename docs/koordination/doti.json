@@ -615,6 +615,14 @@
       "text": "Jan hat 29.12. 12:35 CET ausdrücklich Kernarbeit übernommen, da Lasse nicht arbeiten kann. E244 zuerst, nur ein Checkout pro Rechner, keine aufwendigen Tests; neue Prüfbedarfe separat dokumentieren. Bestehende fremde Branches und Ready-Claims erhalten.",
       "commit": null,
       "at": "2026-12-29T11:37:23+00:00"
+    },
+    {
+      "id": "doti-f7b44e356657",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E244: vorbereiteter exakter 18:23-Baumquellen-Vertrag in neuer Helper-Datei. Keine produktive Umpaketierung bis geänderte E281-Zapfenauflagen/Trunk-Kollision und Paketprüfer gemeinsam angeschlossen sind. Vorhandene Ready-Claims für Packager/Prüfer bleiben erhalten.",
+      "commit": null,
+      "at": "2026-12-29T11:38:34+00:00"
     }
   ],
   "claims": [
@@ -1228,6 +1236,17 @@
       ],
       "note": "Jan übernimmt Kernteam während Lasse offline ist. Ein Checkout, E244 einzeln, keine schweren Testläufe; bestehende fremde Ready-Claims bleiben erhalten.",
       "updated": "2026-12-29T11:37:22+00:00"
+    },
+    {
+      "task": "E244-OWNER-TREE-POLICY",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "tools/forest_owner_tree_bank.py",
+        "tools/test_forest_owner_tree_bank.py"
+      ],
+      "note": "Exact source/alias policy for the 13 approved HD tree families, no package staging, existing E281 anchors remain separate.",
+      "updated": "2026-12-29T11:38:33+00:00"
     }
   ],
   "acks": [
@@ -1265,5 +1284,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:37:24+00:00"
+  "reported_at": "2026-12-29T11:38:35+00:00"
 }
