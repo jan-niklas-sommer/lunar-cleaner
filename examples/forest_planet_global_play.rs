@@ -38,6 +38,8 @@ mod global_map_adapter;
 mod global_map_controller;
 #[path = "../src/forest_planet/global_map_ui.rs"]
 mod global_map_ui;
+#[path = "../src/forest_planet/global_pad_input.rs"]
+mod global_pad_input;
 #[path = "../src/forest_planet/global_cozy_hud.rs"]
 mod global_cozy_hud;
 #[path = "../src/forest_planet/global_building_frost_deform.rs"]
@@ -2037,7 +2039,8 @@ fn native_session_input(
         }
     }
     let map_blocks=map_frame.as_ref().is_some_and(|map|map.blocks_input());
-    if !map_blocks && mouse.just_pressed(MouseButton::Left) && !play.shop && window.focused {
+    let pad=map_frame.as_ref().and_then(|map|map.gameplay_pad());
+    if !map_blocks && (mouse.just_pressed(MouseButton::Left)||pad.is_some_and(|p|p.wants_capture)) && !play.shop && window.focused {
         pilot.captured = true;
         cursor.visible = false;
         cursor.grab_mode = CursorGrabMode::Locked;
@@ -2082,6 +2085,18 @@ fn native_session_input(
     };
     // The map's central modal decision filters only local control. Keep the
     // same host/guest poll and never turn a local map into global pause.
+    let input=pad.map_or(input,|p|p.merge_movement(input));
+    let input=if let Some(pad)=pad.filter(|_|input.controls_enabled&&!input.shop_open) {
+        // Bumpers can select already-owned supported catalog equipment via
+        // the existing authority. No implicit purchase or concurrent heat.
+        if let Some(e)=play.bridge.economy().filter(|_|pad.previous_tool||pad.next_tool) {
+            let count=e.tools().len();let selected=e.selected_index();
+            let next=(1..count).map(|offset|if pad.previous_tool {(selected+count-offset)%count}else{(selected+offset)%count})
+                .find(|&index|e.is_owned(index)&&e.tools()[index].supported);
+            next.map_or(input,|index|RuntimeInput {controls_enabled:false,shop_open:true,shop_allowed:true,
+                shop:Some(ShopAction::Select(index)),..default()})
+        }else{input}
+    }else{input};
     let input=map_frame.as_ref().map_or(input,|map|map.filter(input));
     // Even while loading, poll the sole session once; no gameplay authority
     // advances without a real current scene and snow presentation.

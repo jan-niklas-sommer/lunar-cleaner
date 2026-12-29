@@ -61,6 +61,21 @@ pub struct NativePadInput {
 }
 impl NativePadInput {
     pub fn reset(&mut self){ self.selected=None; self.armed=false; }
+    /// A real keyboard/mouse/modal transition keeps the accepted device
+    /// identity but requires all its controls to become neutral again.
+    pub fn disarm(&mut self){self.armed=false;}
+    /// Callers may use this identity only together with a frame actually
+    /// returned by sample/sample_map_navigation, never arbitrary first pad.
+    pub fn accepted_entity(&self)->Option<Entity>{self.selected}
+    /// The map is itself the current modal owner. Reuse this same neutral
+    /// gate exactly once, but return only exit/navigation edges; all movement,
+    /// trigger, shop and pause actions are discarded before leaving this API.
+    pub fn sample_map_navigation<'a>(&mut self,pads:impl IntoIterator<Item=(Entity,&'a Gamepad)>,
+        focused:bool,ready:bool,dt_s:f64,deadzone:f32)->Option<NativePadFrame> {
+        let frame=self.sample(pads,focused,ready,false,dt_s,deadzone)?;
+        if frame.open_map||frame.back {self.armed=false;}
+        Some(NativePadFrame {open_map:frame.open_map,back:frame.back,..default()})
+    }
 
     /// The existing input owner calls once per native frame with actual focused
     /// window/current playable scene and no modal/fleet ownership. Re-arm only

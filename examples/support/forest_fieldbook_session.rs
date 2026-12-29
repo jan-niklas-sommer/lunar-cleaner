@@ -161,6 +161,7 @@ pub(super) fn install(app:&mut App) {
     let initial=ForestBookAccess {can_continue:owner.continue_candidate.is_some(),can_join_file:true,..default()};
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
     app.insert_resource(initial).insert_resource(data)
+        .init_resource::<cozy_menu::ForestPadTransitionLock>()
         .add_plugins((UiLunexPlugins,TabNavigationPlugin,cozy_menu::FieldbookPlugin))
         // Process actual typed messages from the prior UI pass before gameplay
         // input. Escape also releases local capture on its own frame.
@@ -176,13 +177,32 @@ pub(super) fn install(app:&mut App) {
     if let Some(settings)=native_visuals::settings_read(app.world()) {app.insert_resource(settings);}
     native_interface::install(app);
 }
-fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>) {
+fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>,mut pad_lock:ResMut<cozy_menu::ForestPadTransitionLock>) {
     if !map.blocks_input() && state.is_hidden() && keys.just_pressed(KeyCode::KeyB)
         && play.as_ref().is_some_and(|p|p.bridge.economy().is_some()) {
         state.present(Page::Pause,"Werkbank im Feldbuch oeffnen.");
         owner.suppress_input=true;
+        pad_lock.0=true;
         cues.offer(MenuCue::Activate);
     }
+}
+/// Accepted central pad modal edge, not synthetic keyboard/button input.
+pub(super) fn pad_modal(world:&mut World,pause:bool,shop:bool)->bool {
+    if !(pause||shop)||!world.resource::<FieldState>().is_hidden() {
+        return false;
+    }
+    let Some(play)=world.get_resource::<NativeSessionPlay>() else{return false;};
+    if !pause&&play.bridge.economy().is_none(){return false;}
+    world.resource_scope(|world,mut owner:Mut<NativeBookController>| {
+        owner.purchase=None;
+        owner.suppress_input=true;
+        world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=true;
+        release_capture(world);
+        if pause {world.resource_mut::<FieldState>().present(Page::Pause,"Runde pausiert.");}
+        else {world.resource_mut::<FieldState>().present_workbench("Werkbank.");}
+        native_audio::menu_cue(world,MenuCue::Activate);
+    });
+    true
 }
 fn release_capture(world:&mut World) {
     if let Some(mut pilot)=world.get_resource_mut::<Pilot>() {pilot.captured=false;}

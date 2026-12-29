@@ -121,6 +121,10 @@ pub struct ForestBookSettings {
     pub graphics: ForestGraphicsLevel,
     pub master_volume_percent: u8,
 }
+/// Native input owner opens a gameplay modal this frame. Its same physical
+/// pad edge must not become another raw menu action before release/next frame.
+#[derive(Resource,Default)]
+pub struct ForestPadTransitionLock(pub bool);
 /// These commands contain no world authority or join token. The caller must
 /// validate private ticket paths, selected slots, role and generation itself.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -499,6 +503,7 @@ fn controller_next(current: Option<usize>, len: usize, forward: bool) -> Option<
 fn forest_gamepad_navigation(
     mut commands: Commands,
     access: Option<Res<ForestBookAccess>>,
+    transition:Option<Res<ForestPadTransitionLock>>,
     mut state: ResMut<FieldState>,
     pads: Query<(Entity,&Gamepad)>,
     windows: Query<&Window,With<PrimaryWindow>>,
@@ -509,7 +514,8 @@ fn forest_gamepad_navigation(
     mut intents: MessageWriter<FieldIntent>,
 ) {
     let Some(access)=access else {return;};
-    if state.hidden || access.busy || windows.single().ok().is_none_or(|w| !w.focused) { return; }
+    if state.hidden || access.busy || transition.as_ref().is_some_and(|lock|lock.0)
+        || windows.single().ok().is_none_or(|w| !w.focused) { return; }
     use GamepadButton as B;
     let mut keys: Vec<_>=candidates.iter().filter(|(_,tab,_)|tab.0>=0).collect();
     keys.sort_unstable_by_key(|(e,tab,_)|(tab.0,e.to_bits()));
@@ -662,6 +668,13 @@ impl FieldState {
         self.restore = None;
         self.notice = notice.into();
         self.trail.clear();
+    }
+    /// Actual native workbench shortcut retains the normal Back path to Pause.
+    /// Caller is responsible for accepted live local session/economy access.
+    pub fn present_workbench(&mut self,notice:impl Into<String>) {
+        self.present(Page::Pause,notice);
+        self.trail.push((Page::Pause,Action::Shelf));
+        self.page=Page::Shop;
     }
     /// Called only after the actual session owner accepts Start/Resume.
     /// The menu is despawned, not left over the gameplay camera.

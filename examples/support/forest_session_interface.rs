@@ -5,6 +5,7 @@ use cozy_hud::{FieldHudContentSet, FieldHudPlugin, HudArt, HudSnapshot, HudViewp
 use global_map_adapter::MapPlayerPose;
 use global_map_controller::{GlobalMapController, MapCaptureAction, MapConfirmedRead, MapControlDecision, MapInputFrame};
 use global_map_ui::GlobalMapUi;
+use global_pad_input::{NativePadFrame,NativePadInput,DEFAULT_FOREST_PAD_DEADZONE};
 use std::hash::{Hash,Hasher};
 
 #[derive(Resource,Default)]
@@ -13,10 +14,14 @@ pub(super) struct NativeMapFrame {
     // The complete previous propagated scene, before the sole movement tick.
     // HUD then reads the actual new receipt/pose, not a second local prediction.
     coherent_before_tick:bool,
+    accepted_pad:Option<Entity>,
+    pad:Option<NativePadFrame>,
 }
 impl NativeMapFrame {
     pub(super) fn blocks_input(&self)->bool {self.decision.block_local_input}
     pub(super) fn filter(&self,input:RuntimeInput)->RuntimeInput {self.decision.filter_runtime_input(input)}
+    pub(super) fn gameplay_pad(&self)->Option<NativePadFrame>{self.pad}
+    pub(super) fn accepted_pad(&self)->Option<Entity>{self.accepted_pad}
 }
 #[derive(Resource)]
 struct MapSetupFailure(String);
@@ -25,6 +30,7 @@ pub(super) fn install(app:&mut App) {
     app.add_plugins(FieldHudPlugin)
         .init_resource::<GlobalMapController>()
         .init_resource::<NativeMapFrame>()
+        .init_resource::<NativePadInput>()
         .add_systems(PostStartup,setup_map)
         // Central consumed native key edges are cleared after actual input
         // collection and before the existing fieldbook's Escape/Update pass.
@@ -33,7 +39,7 @@ pub(super) fn install(app:&mut App) {
 }
 fn setup_map(world:&mut World) {
     match GlobalMapUi::spawn(world) {
-        Ok(mut ui)=>{ui.set_close_hint(Some("M / Esc".into()));world.insert_resource(ui);}
+        Ok(mut ui)=>{ui.set_close_hint(Some("M / Esc | Gamepad: D-Pad Up / East".into()));world.insert_resource(ui);}
         Err(e)=>world.insert_resource(MapSetupFailure(e)),
     }
 }
@@ -58,6 +64,7 @@ pub(super) fn clear(world:&mut World) {
     release_or_restore(world,action,false);
     if world.contains_resource::<NativeMapFrame>() {world.insert_resource(NativeMapFrame::default());}
     if world.contains_resource::<GlobalMapController>() {world.insert_resource(GlobalMapController::default());}
+    if let Some(mut pad)=world.get_resource_mut::<NativePadInput>() {pad.reset();}
     if let Some(mut hud)=world.get_resource_mut::<HudSnapshot>() {*hud=HudSnapshot::default();}
 }
 fn coherent(world:&World,play:&NativeSessionPlay)->bool {
@@ -80,19 +87,42 @@ fn read_for_map(play:&NativeSessionPlay,ready:bool)->Option<MapConfirmedRead<'_>
     Some(MapConfirmedRead::Host {surface,story,pose})
 }
 fn map_tick(world:&mut World) {
+    world.resource_mut::<cozy_menu::ForestPadTransitionLock>().0=false;
     let mut windows=world.query_filtered::<&Window,With<PrimaryWindow>>();
     let (focused,viewport)=windows.single(world).ok().map_or((false,Vec2::ZERO),|w|(w.focused,Vec2::new(w.width(),w.height())));
-    let menu=!world.resource::<cozy_menu::FieldState>().is_hidden();
+    let mut menu=!world.resource::<cozy_menu::FieldState>().is_hidden();
     let captured=world.resource::<Pilot>().captured;
     let (active,ready,shop,has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
         (true,coherent(world,play),play.shop,play.map_adapter.is_some(),play.bridge.role()==SessionRole::Guest));
     let keys=world.resource::<ButtonInput<KeyCode>>();
-    let input=MapInputFrame {toggle_pressed:keys.just_pressed(KeyCode::KeyM),escape_pressed:keys.just_pressed(KeyCode::Escape),
-        focused,captured,competing_modal:menu||shop,fleet_owns_toggle:false,allow_map:active,
-        heat_held:world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
+    let key_map=keys.just_pressed(KeyCode::KeyM);
+    let key_escape=keys.just_pressed(KeyCode::Escape);
     let previous_rearm=world.resource::<NativeMapFrame>().decision.block_heat_until_release;
     let was_open=world.get_resource::<GlobalMapUi>().is_some_and(|ui|ui.is_open());
     let dt_s=world.resource::<Time>().delta_secs();
+    // Exactly one real neutral-gated local pad sample. While a map owns focus
+    // it can consume only its own exit edges, never motion/heat or a purchase.
+    let (pad,accepted_pad,pad_heat)=world.resource_scope(|world,mut owner:Mut<NativePadInput>| {
+        let mut pads=world.query::<(Entity,&Gamepad)>();
+        let sampled=if was_open&&!menu&&!shop {
+            owner.sample_map_navigation(pads.iter(world),focused,ready,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+        }else{
+            owner.sample(pads.iter(world),focused,ready,menu||shop,f64::from(dt_s),DEFAULT_FOREST_PAD_DEADZONE)
+        };
+        let accepted=sampled.as_ref().and_then(|_|owner.accepted_entity());
+        let heat=accepted.and_then(|e|pads.get(world,e).ok()).is_some_and(|(_,p)|p.pressed(GamepadButton::RightTrigger2));
+        (sampled,accepted,heat)
+    });
+    let pad_pause=!was_open&&pad.is_some_and(|p|p.pause);
+    if pad_pause&&native_book::pad_modal(world,true,false) {
+        menu=true;
+        // Same Pause request cannot also trigger fieldbook Escape/Resume.
+        if key_escape {world.resource_mut::<ButtonInput<KeyCode>>().clear_just_pressed(KeyCode::Escape);}
+    }
+    let input=MapInputFrame {toggle_pressed:(!pad_pause&&key_map)||(!pad_pause&&pad.is_some_and(|p|p.open_map)),
+        escape_pressed:(!pad_pause&&key_escape)||(was_open&&pad.is_some_and(|p|p.back)),
+        focused,captured,competing_modal:menu||shop,fleet_owns_toggle:false,allow_map:active,
+        heat_held:pad_heat||world.resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left)};
     let mut decision=if has_adapter&&world.contains_resource::<GlobalMapUi>() {
         world.resource_scope(|world,mut controller:Mut<GlobalMapController>| {
             world.resource_scope(|world,mut ui:Mut<GlobalMapUi>| {
@@ -122,6 +152,9 @@ fn map_tick(world:&mut World) {
     // button is released, even if an adapter becomes available meanwhile.
     decision.block_heat_until_release|=input.heat_held&&previous_rearm;
     release_or_restore(world,decision.capture,focused);
+    if decision.open!=was_open||decision.consumed_toggle||decision.consumed_escape||decision.capture==MapCaptureAction::Release {
+        world.resource_mut::<NativePadInput>().disarm();
+    }
     if decision.consumed_toggle||decision.consumed_escape {
         let mut keys=world.resource_mut::<ButtonInput<KeyCode>>();
         if decision.consumed_toggle {keys.clear_just_pressed(KeyCode::KeyM);}
@@ -135,7 +168,12 @@ fn map_tick(world:&mut World) {
     } else if was_open&&!decision.open&&(decision.consumed_toggle||decision.consumed_escape) {
         native_audio::menu_cue(world,global_session_audio::MenuCue::Back);
     }
-    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready};
+    let pad_shop=!was_open&&!pad_pause&&!key_escape&&!key_map&&pad.is_some_and(|p|p.open_shop);
+    if pad_shop&&!decision.open&&!decision.block_local_input&&native_book::pad_modal(world,false,true) {menu=true;}
+    let gameplay=!was_open&&!menu&&!decision.open&&!decision.block_local_input;
+    let pad=pad.filter(|p|gameplay&&!p.pause&&!p.open_map&&!p.open_shop);
+    let accepted_pad=accepted_pad.filter(|_|pad.is_some());
+    *world.resource_mut::<NativeMapFrame>()=NativeMapFrame {decision,coherent_before_tick:ready,pad,accepted_pad};
 }
 fn hud_snapshot(
     state:Res<cozy_menu::FieldState>, map:Res<NativeMapFrame>,
