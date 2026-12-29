@@ -1897,17 +1897,6 @@
       "updated": "2026-12-29T16:41:09+00:00"
     },
     {
-      "task": "E251-GROUND-MICROCRYSTALS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/forest_preview/global_snow.wesl",
-        "docs/abnahme/E251-ground-microcrystals.md"
-      ],
-      "note": "5743a210 High only native snow PBR shader, E250 visibility/perf required",
-      "updated": "2026-12-29T16:53:34+00:00"
-    },
-    {
       "task": "E265-LOCAL-MAP-PING-CORE",
       "slot": null,
       "state": "ready",
@@ -1919,21 +1908,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E256-ACTUAL-TERRAIN-PAIR-PRESENT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_session_terrain_fade.rs",
-        "examples/support/forest_session_snow_material.rs",
-        "assets/forest_preview/global_ground.wesl",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E256-terrain-dither.md"
-      ],
-      "note": "Exact paired old hidden shell transfer and actual selected pristine proof + one native complementary PBR phase, same stream owner/one canonical collision and incoming shadow, no renderer rebuild",
-      "updated": "2026-12-29T18:44:55+00:00"
-    },
-    {
       "task": "E249-ACTUAL-ORIGINAL-NATURE-ENVELOPES",
       "slot": 2,
       "state": "working",
@@ -1943,17 +1917,6 @@
       ],
       "note": "Exact verified original loaded 44x3 nature Scene0 geometry bounding source index, opaque complete bank/source only, no unproved coverage/terrain/heat/payout activation, one family at a time",
       "updated": "2026-12-29T18:49:32+00:00"
-    },
-    {
-      "task": "E256-ACTUAL-COMBINED-DECOR-GATE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_decor_fade.rs",
-        "docs/abnahme/E256-decor-dither.md"
-      ],
-      "note": "Exact real selected current foot station and no actual deployed/paid robot/chassis/configured work in existing bounded fade, no blanket disabled industry flag; source fail closed, no overlap terrain range",
-      "updated": "2026-12-29T18:49:33+00:00"
     },
     {
       "task": "E268-ACTUAL-ROBOT-PLANE-SOURCE",
@@ -1990,6 +1953,18 @@
       ],
       "note": "Real selected role and current fresh private save slot availability in menu, disable unsupported or occupied role actions with truthful reason and keep Continue path, no old files scan/migration/delete",
       "updated": "2026-12-29T18:51:15+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-LOW-SNOW-MATERIAL",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_snow_material.rs",
+        "assets/forest_preview/global_snow.wesl",
+        "docs/abnahme/E256-low-snow-material.md"
+      ],
+      "note": "Exact actual Low original snow color/materiality with bounded cheaper shader sampling; same shared original GroundSnow and actual selected quality, preserve retained paired shell lease, no defaults/mesh changes",
+      "updated": "2026-12-29T18:52:22+00:00"
     }
   ],
   "acks": [
@@ -2053,5 +2028,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:51:15+00:00"
+  "reported_at": "2026-12-29T18:52:22+00:00"
 }
