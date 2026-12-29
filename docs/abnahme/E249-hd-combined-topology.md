@@ -65,3 +65,58 @@ Statische Quelle und Diff-Check. Neue synthetische Wire-Regression
 abweichenden Robot-Count sowie fremde Richtungen/Legacy. Keine echte
 Industry-Domain-/Native-/CPU-/GPU-Prüfung, kein lokaler Build. Gemeinsame
 Prüfungen auf dem Kollegen-PC bleiben E250.
+
+
+## B2 – tatsächliche gebundene Relay-/Owner-Quellphase
+
+Der getrennt ausgewählte V17-Host und -Gast installieren jetzt tatsächlich
+jeweils ihren eigenen kombinierten Challenge-Zustand am vorhandenen
+zuverlässigen Forest-TCP-Link. Keine zweite Netzwerkverbindung oder
+neue Simulation. Die Worker-Größenprüfung unterscheidet V17 von V15.
+Die bestehende V15-Auswahl installiert nur die alte Lane; der exakte
+V17-Profilmarker installiert ausschließlich die neue.
+
+- Host-Offer nur für dieselbe aktuelle authentifizierte Binding, tatsächlichen
+  aktuellen Frost-Source, bereits gesendeten echten V5-Owner-Clock-Frame und
+  monotonen Offer-Serial. Ein tatsächliches ACK wird als _pending_ für genau
+  die aktuelle Binding/Challenge gelesen, niemals als Freigabe. Revoke
+  widerruft den ausgewählten aktuellen Challenge vor dem zuverlässigen Send.
+  Wechsel der Socket-Lifetime, Resync und Close verwerfen die jeweilige
+  kombinierte Frontier/Packet; ein alter ACK/Grant wird nicht wiederbelebt.
+- `station_topology_frontier` liefert den tatsächlichen durch die vorhandenen
+  getypten SharedExternalLedger-Stationkäufe rekonstruierten Stage und letzte
+  bestätigte Kauf-Source/Frame. `confirmed_hd_combined_topology` erfasst
+  genau das echte vollständige geschlossene IndustryView und denselben
+  tatsächlichen bestätigten Frost-/Clock-Owner-Frame. `HdCombinedStaticRead`
+  vergleicht stationäre Felder/Gebäude mit exakten Positions-Bits, IDs,
+  Link-Kinds und unveränderlicher Station-Auswahl/Paid-Frontier; bezahlte
+  dynamische Roboter-IDs/Kinds sind explizite Teilmenge, keine körperliche
+  Freigabe. Mutable Stocks/Bewegungspositionen sind nicht in diesem statischen
+  Gleichheitsbeweis. Exakte Gleichheitsprüfung zusätzlich zum Stamp. Der
+  Host behält die tatsächlichen ausgesandten Zeilen und liest auf ein ACK
+  die tatsächlichen aktuellen Zeilen neu; ein abweichender Satz bleibt Fehler.
+- `GuestHdCombinedTopologyRead` besitzt ausschließlich unabhängig bestätigte
+  immutable `HdCombinedGuestTerms`, tatsächliche aktuelle Session-Lease,
+  erhaltenen echten V17-Challenge und mit `IndustryView::decode` überprüfte
+  eingefrorene tatsächliche Zeilen. Station-Terms und Fleet-Bank-Tag müssen
+  der unabhängig geprüften Originalauswahl entsprechen; der tatsächliche
+  Robot-Count muss exakt passen. Kein Guest-Industry-/Frost-/Wallet-Owner.
+  Fehler widerrufen den aktuellen tatsächlichen Challenge. Kein ACK- oder
+  Grant-Producer im Bridge-/Owner-Vertrag dieser Phase. Bei einem rohen
+  behaupteten Grant bleibt die kombinierte Guest-Control-Sperre erhalten.
+- Vorhandene Host-/Guest-Heat/Movement/Equipment-Autoritätsgates prüfen nun
+  auch tatsächlich die neue kombinierte Sperre. Bezahlte Station-Topologie
+  darf während der authentifizierten obligatorischen Peer-Lifetime nicht
+  geändert werden. V17 verweigert bewusst den neuen Generator (selektierter
+  Generator-Owner oder GasGenerator-/fremde Building-Kinds) bis zur echten
+  separaten Network-Generator-Topologie. Keine alte V15-Relaxation.
+
+B2 enthält bewusst weder einen V17-native Activation-Proof noch echten
+ACK-/Grant-Sender. Host bleibt derzeit komplett quarantänisiert; ein späterer
+Host-Offer setzt den tatsächlichen künftigen abgeschlossenen lokalen
+Combined-Scene-Start voraus. Der reine Guest-Offer-Read darf während der
+Guest-Quarantäne die dortigen Originale vorbereiten. Erst B3 kann Original-
+Terrain/Station-/Industry-Physical-Proof und den separaten aktuellen
+Dynamic-Proof mit dem echten typisierten Challenge verbinden. Keine
+Koop-Ready-Meldung, kein Body-/Physics-/Payout-Fallback, keine Ausführung
+von Build/Tests/GPU; statische Quell-/Diff-Prüfung.

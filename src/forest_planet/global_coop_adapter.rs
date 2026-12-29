@@ -1515,7 +1515,9 @@ impl GlobalCoopHost {
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
             return Err("V15 requires actual immutable selected compact Extended Host topology profile".into());
         }
-        self.network.install_industry_topology_support(self.world.network)
+        if self.world.extended.as_ref().is_some_and(|i|i.hd_combined_network_terms().is_some()){
+            self.network.install_hd_combined_topology_support(self.world.network)
+        }else{self.network.install_industry_topology_support(self.world.network)}
     }
     pub(crate) fn industry_topology_locked(&self)->bool{self.network.industry_topology_locked()}
     pub(crate) fn reject_hd_unadmitted_spawn(&mut self,binding:SessionBinding)->Result<(),String>{
@@ -1527,6 +1529,24 @@ impl GlobalCoopHost {
     pub(crate) fn industry_topology_active_binding(&self)->Option<SessionBinding>{self.network.active_binding()}
     pub(crate) fn industry_topology_control_ready(&self,binding:SessionBinding)->bool{
         self.network.industry_topology_control_ready(binding)
+    }
+    pub(crate) fn hd_combined_topology_offer_needed(&self)->Option<SessionBinding>{
+        self.world.extended.as_ref()?.hd_combined_network_terms()?;self.network.hd_combined_topology_offer_needed()
+    }
+    pub(crate) fn offered_hd_combined_topology(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
+        self.world.extended.as_ref()?.hd_combined_network_terms()?;self.network.offered_hd_combined_topology()
+    }
+    pub(crate) fn pending_hd_combined_topology_ack(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
+        self.world.extended.as_ref()?.hd_combined_network_terms()?;self.network.pending_hd_combined_topology_ack()
+    }
+    pub(crate) fn publish_hd_combined_topology_offer(&mut self,binding:SessionBinding,source:u64,frame:u64,revision:u64,stamp:u64,
+        station:crate::transport::CombinedStationRead,industry:Vec<u8>)->Result<bool,String>{
+        if self.hd_combined_topology_offer_needed()!=Some(binding){return Err("foreign current selected combined Host offer".into());}
+        self.network.publish_hd_combined_topology_offer(binding,source,frame,revision,stamp,station,industry)
+    }
+    pub(crate) fn revoke_hd_combined_topology(&mut self,binding:SessionBinding)->Result<bool,String>{
+        if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign current selected combined Host revoke".into());}
+        self.network.revoke_hd_combined_topology(binding)
     }
     pub(crate) fn industry_topology_offer_needed(&self)->Option<SessionBinding>{self.network.industry_topology_offer_needed()}
     pub(crate) fn publish_industry_topology_offer(&mut self,binding:SessionBinding,stamp:u64,body:Vec<u8>)->Result<bool,String>{
@@ -2131,7 +2151,9 @@ impl GlobalCoopGuest {
         if !self.world.compact_frost||!self.world.extended.as_ref().is_some_and(|i|i.compact_network_storage()&&i.world_time_enabled()&&i.industry_topology_v15()){
             return Err("V15 requires actual immutable selected compact Extended Guest topology profile".into());
         }
-        self.network.install_industry_topology_support(self.world.network)
+        if self.world.extended.as_ref().is_some_and(|i|i.hd_combined_network_terms().is_some()){
+            self.network.install_hd_combined_topology_support(self.world.network)
+        }else{self.network.install_industry_topology_support(self.world.network)}
     }
     pub(crate) fn industry_topology_selected(&self)->bool{self.network.industry_topology_selected()}
     pub(crate) fn industry_topology_control_ready(&self)->bool{
@@ -2140,6 +2162,16 @@ impl GlobalCoopGuest {
     pub(crate) fn industry_topology_acknowledged(&self)->bool{
         self.world.extended.as_ref().is_some_and(ExtendedProfileIdentity::industry_topology_v15)
             &&self.surface().is_some()&&self.network.industry_topology_acknowledged()
+    }
+    pub(crate) fn hd_combined_topology_challenge(&self)->Option<(SessionBinding,crate::transport::HdCombinedTopologyChallenge)>{
+        self.world.extended.as_ref()?.hd_combined_network_terms()?;self.surface()?;self.network.hd_combined_topology_challenge()
+    }
+    pub(crate) fn take_hd_combined_topology_offer(&mut self)->Option<crate::transport::HdCombinedTopologyOffer>{
+        self.hd_combined_topology_challenge()?;self.network.take_hd_combined_topology_offer()
+    }
+    pub(crate) fn revoke_hd_combined_topology(&mut self)->Result<bool,String>{
+        if self.world.extended.as_ref().is_none_or(|i|i.hd_combined_network_terms().is_none()){return Err("foreign selected combined Guest revoke".into());}
+        self.network.revoke_hd_combined_topology()
     }
     pub(crate) fn take_industry_topology_offer(&mut self)->Option<crate::transport::IndustryTopologyOffer>{
         self.surface()?;self.network.take_industry_topology_offer()
