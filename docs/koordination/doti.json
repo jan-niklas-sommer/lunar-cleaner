@@ -1752,17 +1752,6 @@
       "updated": "2026-12-29T15:07:12+00:00"
     },
     {
-      "task": "E248-TRUE-REST-MAP",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_map_adapter.rs",
-        "src/forest_planet/global_map_ui.rs"
-      ],
-      "note": "80a1a3c6 correct exact remaining area, milestone and final map label; E250 native test pending",
-      "updated": "2026-12-29T15:05:11+00:00"
-    },
-    {
       "task": "E268-STATION-TERMS",
       "slot": null,
       "state": "ready",
@@ -1797,16 +1786,6 @@
       "updated": "2026-12-29T15:08:18+00:00"
     },
     {
-      "task": "E248-VICTORY-HUD",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_cozy_hud.rs"
-      ],
-      "note": "edc3470d exact actual full restoration HUD source",
-      "updated": "2026-12-29T15:09:30+00:00"
-    },
-    {
       "task": "E266-V9-NATIVE-PRESENT",
       "slot": 4,
       "state": "working",
@@ -1836,15 +1815,15 @@
     },
     {
       "task": "E253-ORIGINAL-THERMAL-GLOW",
-      "slot": 3,
-      "state": "working",
+      "slot": null,
+      "state": "ready",
       "scopes": [
         "examples/support/forest_session_thermal_glow.rs",
         "src/forest_planet/tool_vfx/mount.rs",
         "docs/abnahme/E253-thermal-glow.md"
       ],
-      "note": "Exact original mounted root getter and local owner-confirmed emission; new module and docs only, no central V9 edits",
-      "updated": "2026-12-29T15:13:13+00:00"
+      "note": "202104b4 original mount and actual thermal source, native hook 7d33cf42; E250 native proof pending",
+      "updated": "2026-12-29T15:16:23+00:00"
     },
     {
       "task": "E249-COMPACT-CODEC-REGIONS",
@@ -1886,6 +1865,18 @@
       ],
       "note": "Exact extended-only configured wallet catalogue fix for 14 actual IDs; preserve valid historical V1/V3/V4 reads and direct serialized bytes, no second balance",
       "updated": "2026-12-29T15:16:09+00:00"
+    },
+    {
+      "task": "E268-TRUE-HOMEBASE-MAP",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_map_adapter.rs",
+        "src/forest_planet/global_map_ui.rs",
+        "src/forest_planet/global_cozy_hud.rs"
+      ],
+      "note": "Selected real original HomebasePlan direction as distinct map marker and actual HUD distance, preserve village story and old map behavior",
+      "updated": "2026-12-29T15:16:25+00:00"
     }
   ],
   "acks": [
@@ -1947,5 +1938,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T15:16:09+00:00"
+  "reported_at": "2026-12-29T15:16:25+00:00"
 }
