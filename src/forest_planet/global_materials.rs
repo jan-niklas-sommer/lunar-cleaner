@@ -28,6 +28,9 @@ mod ground_detail;
 #[path = "global_wetness.rs"]
 mod wetness;
 pub use wetness::MeltWetness;
+#[path = "global_wet_mirror.rs"]
+mod wet_mirror;
+pub(crate) use wet_mirror::WetMirror;
 
 // A bounded, low-frequency habitat mask. Only updated when the E244
 // placement patch changes, never on a camera rebase or a chunk LOD change.

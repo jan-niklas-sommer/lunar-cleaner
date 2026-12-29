@@ -22,7 +22,7 @@ use std::{
 #[path = "global_water.rs"]
 mod styled_water;
 pub use styled_water::{GlobalWaterPlugin, GlobalWaterQuality, GlobalWaterSettings};
-pub(crate) use styled_water::{WaterBedRead, WaterOpticsReady, WaterRingEvents, WaterRingUpload};
+pub(crate) use styled_water::{WaterBedRead, WaterOpticsReady, WaterRingEvents, WaterRingUpload, WaterReflectionReady, current_reflection_camera};
 
 #[derive(Clone, Debug)]
 pub struct GlobalStreamMaterials {

@@ -221,6 +221,10 @@ pub(crate) struct WaterOpticsReady;
 /// Native confirmed ring submit runs before this same-frame material upload.
 #[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
 pub(crate) struct WaterRingUpload;
+/// The one existing real HDR/depth/transmission camera selection has been
+/// refreshed. Optional reflectors may borrow it after this set, never own it.
+#[derive(SystemSet,Debug,Clone,Copy,PartialEq,Eq,Hash)]
+pub(crate) struct WaterReflectionReady;
 
 #[derive(Default)]
 pub struct GlobalWaterPlugin;
@@ -238,7 +242,7 @@ impl Plugin for GlobalWaterPlugin {
             // target dimensions update. If E252 removes its borrowed depth
             // later in Last, WESL's final extracted layout falls back safely.
             app.init_resource::<ReflectionCandidate>().add_systems(PostUpdate,
-                sync_reflection_candidate.after(CameraUpdateSystems).before(AssetEventSystems));
+                sync_reflection_candidate.in_set(WaterReflectionReady).after(CameraUpdateSystems).before(AssetEventSystems));
         }
     }
 }
@@ -305,6 +309,32 @@ fn selected_reflection_camera(world: &mut World, max_target: u32) -> Option<(Ent
         v.physical_position.y > target.y - viewport.y) { return None; }
     Some((entity, transmission.is_some()))
 }
+/// Read the same current transmission owner, not simply the quality label.
+/// The optional caller uses this after WaterReflectionReady. Recheck actual
+/// camera/device state because another owner may change the view meanwhile.
+/// Query initialization is the only mutable World access; no rendering
+/// component, texture, asset, or gameplay state is modified here.
+pub(crate) fn current_reflection_camera(world:&mut World)->Option<Entity> {
+    let (active,limit,ticks) = {
+        let state=world.get_resource::<ReflectionCandidate>()?;
+        (state.active?.0,state.max_target?,state.device_ticks?)
+    };
+    if world.get_resource::<GlobalWaterSettings>()?.quality!=GlobalWaterQuality::High {
+        return None;
+    }
+    let current_ticks=(
+        world.get_resource_ref::<RenderDevice>()?.last_changed().get(),
+        world.get_resource_ref::<RenderAdapter>()?.last_changed().get(),
+    );
+    if current_ticks!=ticks {return None;}
+    let (camera,has_transmission)=selected_reflection_camera(world,limit)?;
+    if camera!=active||!has_transmission {return None;}
+    let palette=world.get_resource::<WaterPalette>()?;
+    let material=world.get_resource::<Assets<WaterMaterial>>()?.get(&palette.0)?;
+    (material.extension.horizon.w==1.0&&material.base.specular_transmission==REFLECTION_SENTINEL)
+        .then_some(camera)
+}
+
 fn set_reflection_material(world: &mut World, enabled: bool) -> bool {
     let Some(handle) = world.get_resource::<WaterPalette>().map(|p| p.0.clone()) else { return false; };
     let Some(mut materials) = world.get_resource_mut::<Assets<WaterMaterial>>() else { return false; };
