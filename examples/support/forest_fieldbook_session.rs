@@ -2,6 +2,8 @@
 //! real E249 authority, never a second scene/session/wallet. Source only until
 //! the joint native acceptance; this is not the normal application entry.
 use super::*;
+#[path="forest_session_graphics_status.rs"]
+mod graphics_status;
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
     input_focus::{InputFocus, tab_navigation::TabNavigationPlugin}};
 use bevy_lunex::prelude::UiLunexPlugins;
@@ -498,6 +500,7 @@ pub(super) fn install(app:&mut App) {
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
     app.insert_resource(initial).insert_resource(data)
         .init_resource::<cozy_menu::ForestPadTransitionLock>()
+        .init_resource::<graphics_status::GraphicsReadCache>()
         .add_plugins((UiLunexPlugins,TabNavigationPlugin,cozy_menu::FieldbookPlugin))
         // Process actual typed messages from the prior UI pass before gameplay
         // input. Escape also releases local capture on its own frame.
@@ -1592,6 +1595,7 @@ pub(super) fn book_sync(world:&mut World) {
             }
             None=>{world.remove_resource::<cozy_menu::ForestBookSettings>();}
         }
+        graphics_status::sync_book_status(world);
         native_audio::sync_book_settings(world);
     });
 }

@@ -146,6 +146,49 @@ pub struct ForestBookSettings {
     /// None means no actual native visor owner is installed, not Off.
     pub visor_frost:Option<bool>,
 }
+/// Current camera/presentation readback, not a graphics setting or a native
+/// acceptance result. Optional effects must not imply GPU support from High.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub enum ForestGraphicsEffect {
+    OffByProfile, NotRequested, DevicePending, DeviceUnavailable,
+    ViewportUnavailable, InGameOnly, AwaitingProof, Installed,
+}
+impl ForestGraphicsEffect {
+    fn label(self,lang:Language)->&'static str {match self {
+        Self::OffByProfile=>lang.text("Profil aus","Profile off"),
+        Self::NotRequested=>lang.text("nicht gew\u{00e4}hlt","Not selected"),
+        Self::DevicePending=>lang.text("Ger\u{00e4}t offen","Device pending"),
+        Self::DeviceUnavailable=>lang.text("GPU nicht geeignet","GPU unsupported"),
+        Self::ViewportUnavailable=>lang.text("Aufl\u{00f6}sung ungeeignet","Viewport unsupported"),
+        Self::InGameOnly=>lang.text("im Spiel pr\u{00fc}fen","Check in game"),
+        Self::AwaitingProof=>lang.text("Voraussetzung offen","Prerequisite pending"),
+        Self::Installed=>lang.text("Kamera aktiv","Camera active"),
+    }}
+}
+#[derive(Resource,Clone,Copy,Debug,PartialEq,Eq)]
+pub struct ForestBookGraphicsStatus {
+    pub graphics:ForestGraphicsLevel,
+    pub msaa_samples:u32,
+    pub taa:bool,
+    pub hdr:bool,
+    pub bloom:bool,
+    pub ssao:ForestGraphicsEffect,
+    pub reflection:ForestGraphicsEffect,
+}
+impl ForestBookGraphicsStatus {
+    fn subtitle(self,lang:Language)->String {
+        let switch=|on|if on { lang.text("an","on") }else{lang.text("aus","off")};
+        let aa=match (self.taa,self.msaa_samples) {
+            (true,1)=>"TAA".to_owned(),
+            (true,n)=>format!("TAA + {n}x MSAA"),
+            (false,1)=>lang.text("AA aus","AA off").to_owned(),
+            (false,n)=>format!("{n}x MSAA"),
+        };
+        format!("{}: {aa}  |  HDR {}  |  Bloom {}\nSSAO: {}  |  {}: {}",
+            lang.text("Kamera","Camera"),switch(self.hdr),switch(self.bloom),self.ssao.label(lang),
+            lang.text("Wasser","Water"),self.reflection.label(lang))
+    }
+}
 /// Optional, applied native mixer read. The fieldbook owns no gain or preference.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
 pub enum ForestAudioGroup { Ui, World, Tools, Machines, Ambience }
@@ -352,6 +395,8 @@ enum AudioText {Value(Option<ForestAudioGroup>),Notice}
 struct AudioAdjustment(i32);
 #[derive(Component)]
 struct JournalValue(usize);
+#[derive(Component)]
+struct GraphicsStatusText;
 #[derive(Component,Clone,Copy)]
 enum IndustryValue {Summary,Detail,Availability}
 #[derive(Component,Clone,Copy)]
@@ -367,7 +412,7 @@ impl Plugin for FieldbookPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (viewport, escape, rebuild, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
+                (viewport, escape, rebuild, update_graphics_status, update_audio_values, update_journal_values, update_industry_values, validate, forest_gamepad_navigation, style, animate).chain(),
             )
             .add_systems(PostUpdate, apply_lunex.after(UiSystems::Compute))
             .add_observer(activated);
@@ -1092,6 +1137,7 @@ fn rebuild(
     let subtitle = if access.is_some() && !s.notice.is_empty() { s.notice.as_str() } else { sub };
     let subtitle_entity=text(&mut c, p, &a, subtitle, 81., 196., 435., 23., false, SECONDARY);
     if s.page==Page::Audio{c.entity(subtitle_entity).insert(AudioText::Notice);}
+    if s.page==Page::Settings&&access.is_some(){c.entity(subtitle_entity).insert(GraphicsStatusText);}
     let sticker = image(&mut c, p, &a, "glutchen-sticker", 443., 26., 99., 99.);
     c.entity(sticker).insert(Sticker);
     if access.as_ref().is_some_and(|a| a.busy) {
@@ -1648,6 +1694,24 @@ fn rebuild(
 }
 /// Actual gain changes update the six existing captions and endpoint buttons
 /// in place. Do not recreate Focus/Cue entities on every accepted click.
+/// Update only the existing subtitle. Never rebuild Settings, its buttons or
+/// focus for a changing camera read, and never replace an actual error notice.
+fn update_graphics_status(state:Res<FieldState>,settings:Option<Res<ForestBookSettings>>,
+    status:Option<Res<ForestBookGraphicsStatus>>,language:Option<Res<ForestBookLanguage>>,
+    mut labels:Query<(&mut Text,&mut TextFont),With<GraphicsStatusText>>) {
+    if state.hidden||state.page!=Page::Settings{return;}
+    let lang=language.as_ref().map_or(Language::De,|v|v.0);
+    let current=status.as_deref().copied().filter(|r|settings.as_ref().is_some_and(|s|s.graphics==r.graphics));
+    let (value,size)=if !state.notice.is_empty(){(state.notice.clone(),23.)}
+        else if let Some(read)=current{(read.subtitle(lang),17.)}
+        else if settings.is_some(){(lang.text("Kamera noch nicht bereit.","Camera not ready yet.").to_owned(),23.)}
+        else{(lang.text("Mach es dir gem\u{00fc}tlich.","Make yourself comfortable.").to_owned(),23.)};
+    for (mut text,mut font) in &mut labels{
+        if text.0!=value{text.0.clone_from(&value);}
+        let size=bevy::text::FontSize::Px(size);
+        if font.font_size!=size{font.font_size=size;}
+    }
+}
 fn update_audio_values(mut c:Commands,state:Res<FieldState>,audio:Option<Res<ForestBookAudio>>,
     language:Option<Res<ForestBookLanguage>>,mut focus:ResMut<InputFocus>,
     mut labels:Query<(&AudioText,&mut Text)>,buttons:Query<(Entity,&Action,&AudioAdjustment,Has<InteractionDisabled>)>) {
