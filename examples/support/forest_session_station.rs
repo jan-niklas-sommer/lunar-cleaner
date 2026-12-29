@@ -504,8 +504,13 @@ impl NativeStationInspection {
                 return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);};
             let Some(home)=plan.base().frame.origin.try_normalize()else{return no(StationQuoteStatus::ForeignSelection);};
             let supply=industry.supply();let bots=industry.robots().robots();
-            if !buildings.combined_rows_current(world,home,pilot.frame,supply.buildings(),false)
-                ||!robots.combined_rows_current(world,pilot.frame,frost,bots,false)
+            let buildings_ready=if owner.generator_terms().is_some(){
+                let (Some(time),Some(selection))=(bridge.confirmed_world_time(),owner.station_selection())else{return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);};
+                let read=CombinedStationIndustryRead::new(authority.world(),authority.source_sequence(),time.confirmed_frame,authority.paid_stage(),selection,industry,frost);
+                native_industry_scene::generator_profile_matches(world,bridge.profile().identity(),read.generator_terms)
+                    &&buildings.combined_rows_current_with_generator(world,home,pilot.frame,&read,plan,false)
+            }else{buildings.combined_rows_current(world,home,pilot.frame,supply.buildings(),false)};
+            if !buildings_ready||!robots.combined_rows_current(world,pilot.frame,frost,bots,false)
                 ||!gas.combined_rows_current(world,plan,pilot.frame,pilot.dir,supply.revealed_fields(),supply.buildings(),false){
                 return no(StationQuoteStatus::AwaitingSupportAndCheckpoint);}
             let safety:Vec<_>=reference.safety_bounds().collect();
@@ -613,6 +618,13 @@ macro_rules! combined_industry_witness_methods {()=>{
     fn confirmed_robot(&self,id:crate::global_automation::RobotId,kind:crate::global_automation::RobotKind,ground:DVec3)->bool{self.industry.confirmed_robot(id,kind,ground)}
     fn confirmed_saved_field(&self,id:crate::global_supply::GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.industry.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&crate::global_supply::Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.industry.confirmed_saved_building(b,link,frost)}
+    fn confirmed_saved_building_links(&self,b:&crate::global_supply::Building,links:crate::global_supply::BuildLinks,
+        rows:&BTreeMap<crate::global_supply::BuildingId,crate::global_supply::Building>,frost:&FrostSurface)->bool{
+        self.industry.confirmed_saved_building_links(b,links,rows,frost)
+    }
+    fn confirmed_generator_profile(&self,forest:&crate::save::ForestWorldIdentity,expected:Option<crate::global_supply::gas_generator::FrozenGasGeneratorTerms>)->bool{
+        self.industry.confirmed_generator_profile(forest,expected)
+    }
     fn confirmed_saved_topology(&self,buildings:&[crate::global_supply::Building],frost:&FrostSurface)->bool{self.industry.confirmed_saved_topology(buildings,frost)}
     fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.industry.confirmed_scanner_catalogue(forest)}
     fn confirmed_robot_consumer(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.industry.confirmed_robot_consumer(forest)}
@@ -682,8 +694,9 @@ fn combined_actual_rows_current(world:&World,view:&WorldView,play:&NativeSession
         ||bridge.surface().is_none_or(|f|!std::ptr::eq(f,read.frost))||!std::ptr::eq(industry.supply().buildings(),read.buildings)
         ||!std::ptr::eq(industry.supply().revealed_fields(),read.fields)||!std::ptr::eq(industry.robots().robots(),read.robots)
         ||!combined_sources_ready(world,plan)||!native_robots::RobotModels::matches_support_profile(world,owner.robot_track_profile())
+        ||read.generator_terms!=owner.generator_terms()||!native_industry_scene::generator_profile_matches(world,bridge.profile().identity(),read.generator_terms)
         ||!view.support.normal_vehicle_support_ready(plan,read.stage.paid_wings().len()){return false;}
-    world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|p|p.combined_rows_current(world,home,pilot.frame,read.buildings,deep))
+    world.get_resource::<native_industry_scene::IndustryPresentation>().is_some_and(|p|p.combined_rows_current_with_generator(world,home,pilot.frame,read,plan,deep))
         &&world.get_resource::<native_robots::RobotPresentation>().is_some_and(|p|p.combined_rows_current(world,pilot.frame,read.frost,read.robots,deep))
         &&world.get_resource::<native_gas::NativeGasSites>().is_some_and(|p|p.combined_rows_current(world,plan,pilot.frame,pilot.dir,read.fields,read.buildings,deep))
 }

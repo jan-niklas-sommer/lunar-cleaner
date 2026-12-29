@@ -1472,6 +1472,10 @@ fn main() -> AppExit {
         "original robot tracks require explicit Compact Combined V7 Solo fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_BOOK_COMPACT_JETPACK_TRACKS_SOLO_SLOT").is_none(),
         "private original tracks slot requires explicit Compact Combined V7 Solo fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_GAS_GENERATOR").is_none_or(|v|v=="0"),
+        "original gas generator requires explicit Compact Combined original Tracks V7 Solo fieldbook profile");
+    assert!(fieldbook||std::env::var_os("FOREST_BOOK_COMPACT_JETPACK_TRACKS_GENERATOR_SOLO_SLOT").is_none(),
+        "private original gas generator slot requires explicit Compact Combined original Tracks V7 Solo fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION").is_none_or(|v|v=="0"),
         "selected normal station requires its explicit fieldbook profile");
     assert!(fieldbook||std::env::var_os("FOREST_FIELDBOOK_NORMAL_STATION_COMPACT").is_none_or(|v|v=="0"),
@@ -1806,6 +1810,11 @@ fn main() -> AppExit {
     if fieldbook {
         native_product::install_fieldbook_session(&mut app,PathBuf::from(&root),start,initial_heading,visual_seed,weather_assets,
             native_product::FieldbookPreferences::Candidate).expect("actual native fieldbook presentation/authority registration");
+        // Same existing fieldbook/industry installation, only its explicit
+        // selected original generator capability adds the pinned source.
+        let generator=app.world().resource::<native_book::NativeBookController>().generator_terms();
+        if let Some(expected)=generator{native_industry_scene::install_generator_source(&mut app,Path::new(&root),expected)
+            .expect("actual selected generator source registration");}
     } else if session_role.is_some() {
         // Bare explicit development session: same audio/story, no book or
         // selected Fleet/industry/Jetpack presentation consumers.
