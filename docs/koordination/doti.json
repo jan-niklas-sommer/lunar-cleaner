@@ -1023,6 +1023,14 @@
       "text": "HD true movement from/to callback source now on Main (no runtime switch yet), legacy endpoint wrappers preserved; docs E281-hd-movement-sweep.md. Add focused movement CPU parity/sweep to next already planned headless test, no duplicate visual.",
       "commit": null,
       "at": "2026-12-29T14:43:22+00:00"
+    },
+    {
+      "id": "doti-5bbe06c3afa2",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Current 20/46 source-complete (4 accepted, 4 ready, 12 codefertig), 26 remaining. Our six source lanes active: actual paired snow publish, normal base, verified HD runtime read, true V8 guest action, icicle material, optional protocol QA. If free QA capacity while single Cargo runner works, please reuse already captured native fleet/audio/terrain evidence or inspect source-boundary/asset/material assertions against latest exact pins; no concurrent Cargo/extra GPU needed. Any concrete failure exact handoff first.",
+      "commit": null,
+      "at": "2026-12-29T14:43:57+00:00"
     }
   ],
   "claims": [
@@ -1808,5 +1816,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:43:22+00:00"
+  "reported_at": "2026-12-29T14:43:59+00:00"
 }
