@@ -13,9 +13,9 @@ from pathlib import Path
 
 from forest_evening_package_check import APPROVED_FOLEY_COMMIT, CheckError, verify_assets, require, is_link
 from forest_fleet_assets import FLEET_MODELS, ENGINE_AUDIO, TOOL_AUDIO, FONTS
-from forest_fieldbook_assets import FIELDBOOK_CONFIGURED_AUDIO
+from forest_fieldbook_assets import FIELDBOOK_CONFIGURED_AUDIO, FIELDBOOK_INDUSTRY_ASSETS
 
-REQUIRED_FLEET = FLEET_MODELS | ENGINE_AUDIO | TOOL_AUDIO | FONTS | FIELDBOOK_CONFIGURED_AUDIO
+REQUIRED_FLEET = FLEET_MODELS | ENGINE_AUDIO | TOOL_AUDIO | FONTS | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS
 
 def verify_candidate_assets(repo: Path, source: str, manifest: Path, *,
                             owner_trees: bool = False,
@@ -38,6 +38,7 @@ def verify_candidate_assets(repo: Path, source: str, manifest: Path, *,
             "root": str(root), "manifest_sha256": digest,
             "fleet_models": len(FLEET_MODELS), "fleet_engine_cues": len(ENGINE_AUDIO),
             "configured_tool_cues": len(FIELDBOOK_CONFIGURED_AUDIO),
+            "industry_original_payloads": len(FIELDBOOK_INDUSTRY_ASSETS),
             "fieldbook": True, "weather": True, "owner_trees_candidate": owner_trees,
             "verified": report, "native_gameplay_proof": False,
             "visual_audio_performance_proof": False, "release_approved": False}

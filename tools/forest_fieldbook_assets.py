@@ -14,6 +14,16 @@ FIELDBOOK_CONFIGURED_AUDIO = frozenset(
     for name in ("lavawerfer", "plasmagewehr", "plasmapistole", "plasmawerfer",
                  "impact_lava", "impact_plasma", "impact_plasmaball")
 )
+# Original stored/solar/revealed gas models and exact external image URIs
+# from their actual GLB headers. No review PNGs or unrelated model families.
+FIELDBOOK_INDUSTRY_MODELS = frozenset(
+    "assets/models/supply/" + name + ".glb" for name in ("speicher", "solarzelle", "gasfeld")
+)
+FIELDBOOK_INDUSTRY_TEXTURES = frozenset(
+    "assets/materials/trims/" + family + "/" + name + ".png"
+    for family in ("common", "tech") for name in ("base_color", "orm", "normal")
+) | {"assets/materials/trims/tech/emissive.png"}
+FIELDBOOK_INDUSTRY_ASSETS = FIELDBOOK_INDUSTRY_MODELS | FIELDBOOK_INDUSTRY_TEXTURES
 FIELDBOOK_ASSETS = frozenset(
     FIELDBOOK_ROOT + name + ".png"
     for name in (
@@ -22,7 +32,7 @@ FIELDBOOK_ASSETS = frozenset(
         "icon-settings", "icon-back", "glutchen-sticker", "postcard-radio",
         "postcard-camp", "postcard-thaw", "postcard-field",
     )
-) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO
+) | {FIELDBOOK_MARKER} | FIELDBOOK_MENU_AUDIO | FIELDBOOK_CONFIGURED_AUDIO | FIELDBOOK_INDUSTRY_ASSETS
 
 def check_fieldbook_manifest(manifest, enabled):
     files = manifest.get("files", {})
@@ -31,8 +41,11 @@ def check_fieldbook_manifest(manifest, enabled):
     found = {name for name in files if name.casefold().startswith(FIELDBOOK_ROOT)}
     found.update(FIELDBOOK_MENU_AUDIO.intersection(files))
     found.update(FIELDBOOK_CONFIGURED_AUDIO.intersection(files))
+    found.update(FIELDBOOK_INDUSTRY_MODELS.intersection(files))
+    # Shared trim textures may be used independently of fieldbook in future.
+    if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
         if manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS:
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues")
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, three original industry models and seven exact trim dependencies")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")
