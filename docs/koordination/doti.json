@@ -783,6 +783,14 @@
       "text": "E249 native owner developer also prepares disjoint new examples/support/forest_session_industry.rs for real industry/research interaction; no additional owner mutation during pending QA.",
       "commit": null,
       "at": "2026-12-29T13:05:02+00:00"
+    },
+    {
+      "id": "doti-481764eb67b3",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E256 6fc6aa42, E267 5f96fee4, E249/E266 a9aacd2f integrated source only. Prior Core E247 entry claim stays provenance; user explicitly authorized takeover, Doti native developer solely owns entry, menus and pad. No build/test until requested.",
+      "commit": null,
+      "at": "2026-12-29T13:06:06+00:00"
     }
   ],
   "claims": [
@@ -1395,28 +1403,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E249-NATIVE-EXTENDED-OWNER",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E249-native-extended-owner.md"
-      ],
-      "note": "Actual native-only owner with validated profiles/ledger/industry/research/stats/garage/time attached to one bridge through typed refs. No copy of Frost or wallet, no old schema migration, no shared entry/core edits. Coordinate developer APIs.",
-      "updated": "2026-12-29T12:45:50+00:00"
-    },
-    {
-      "task": "E266-EXTENDED-CAPABILITY",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_economy.rs",
-        "docs/abnahme/E266-extended-capability.md"
-      ],
-      "note": "Inherited sole bridge/coop/configured heat runtime ownership. Explicit new configured game restoration capability, exact profile digest and actual accepted launch/due presentation metadata with actor/tool; old direct save/profile default unchanged, no tests/native claim.",
-      "updated": "2026-12-29T12:58:34+00:00"
-    },
-    {
       "task": "E267-STATION-INTERACTIONS",
       "slot": 4,
       "state": "working",
@@ -1426,6 +1412,40 @@
       ],
       "note": "Actual station/garage/water readiness and fleet UI state; no synthetic proof. Coordinate exact native APIs.",
       "updated": "2026-12-29T13:05:17+00:00"
+    },
+    {
+      "task": "E265-PAD-EXTENDED-ENTRY",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_pad_input.rs",
+        "src/studio/cozy_menu/mod.rs"
+      ],
+      "note": "Existing inherited native entry examples/forest_planet_global_play.rs + support E247 (kernteam ready provenance, owner authorized takeover); sole writer. Actual extended owner and pad. No builds.",
+      "updated": "2026-12-29T13:06:03+00:00"
+    },
+    {
+      "task": "E269-INDUSTRY-INTERACTIONS",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_supply.rs",
+        "src/forest_planet/global_automation.rs"
+      ],
+      "note": "Actual typed industry/research quote/eligibility and action; no fake or duplicate authority. No tests.",
+      "updated": "2026-12-29T13:06:04+00:00"
+    },
+    {
+      "task": "E263-CONFIGURED-PRESENTER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_configured_fx.rs"
+      ],
+      "note": "Actual canonical configured launch and due meta -> native visual/audio adapter, no entry changes. No tests.",
+      "updated": "2026-12-29T13:06:05+00:00"
     }
   ],
   "acks": [
@@ -1463,5 +1483,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:05:17+00:00"
+  "reported_at": "2026-12-29T13:06:06+00:00"
 }
