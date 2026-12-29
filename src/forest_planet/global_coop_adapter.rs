@@ -171,6 +171,26 @@ impl ExtendedProfileIdentity {
         if digest==0||digest==old{return Err("invalid normal scene authority fingerprint".into());}
         self.digest=digest;self.normal_scene=true;Ok(self)
     }
+    /// Separate explicit new paid station capability. The original selected
+    /// tools-only normal profile above is byte-for-byte unchanged. Typed
+    /// caller validates the actual Fleet/Engineering profile and its exact
+    /// original Homebase/station source terms before minting this token.
+    /// Solo cannot publish the base Fleet wire limits under a new digest;
+    /// the distinct normal-scene flag rejects every network constructor.
+    pub(crate) fn with_normal_station_scene(mut self,scene_terms:&[u8],station_terms:&[u8])->Result<Self,String>{
+        if self.normal_scene||!self.world_time||!self.research||self.fleet_limits.is_none()
+            ||scene_terms.is_empty()||scene_terms.len()>16*1024
+            ||station_terms.is_empty()||station_terms.len()>128*1024{
+            return Err("invalid explicit normal Solo station terms".into());
+        }
+        let old=self.digest;
+        let digest=b"ExplicitNormalForestStationV1\0".iter().copied()
+            .chain((scene_terms.len() as u32).to_le_bytes()).chain(scene_terms.iter().copied())
+            .chain((station_terms.len() as u32).to_le_bytes()).chain(station_terms.iter().copied())
+            .fold(old,|h,b|(h^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3));
+        if digest==0||digest==old{return Err("invalid station scene authority fingerprint".into());}
+        self.digest=digest;self.normal_scene=true;self.fleet_limits=None;Ok(self)
+    }
     pub(crate) fn fingerprint(&self)->u64 { self.digest }
     pub(crate) fn world_time_enabled(&self)->bool { self.world_time }
     pub(crate) fn configured_heat_enabled(&self)->bool {self.configured_heat}
