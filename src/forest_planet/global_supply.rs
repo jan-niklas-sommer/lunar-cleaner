@@ -6,6 +6,12 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Deserializer, Serialize, de::{self, SeqAccess, Visitor}};
 use std::{collections::{BTreeMap, BTreeSet}, marker::PhantomData, sync::Arc};
 
+// Explicit next selected generator proof; historical supply/checkpoint types below are unchanged.
+#[path = "global_gas_generator.rs"]
+pub(crate) mod gas_generator;
+#[path = "global_generator_power.rs"]
+pub(crate) mod generator_power;
+
 pub(crate) const GAS_CATALOG_VERSION:u32=1; // shared actual immutable seeded catalogue recipe
 pub(crate) const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
 const MAX_REQUESTS: usize = 128;
