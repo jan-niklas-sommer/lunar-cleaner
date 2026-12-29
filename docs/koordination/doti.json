@@ -1756,18 +1756,6 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E268-NORMAL-SUPPORT-PARITY",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/preview_world_support.rs",
-        "src/forest_planet/global_homebase.rs",
-        "docs/abnahme/E268-native-homebase.md"
-      ],
-      "note": "Static audit found unrelated weather exposure Uncertain and antipodal collision; fix normal selected only, legacy Complete remains unchanged",
-      "updated": "2026-12-29T14:53:25+00:00"
-    },
-    {
       "task": "E251-WET-OBJECT-JOURNAL",
       "slot": 5,
       "state": "working",
@@ -1788,6 +1776,22 @@
       ],
       "note": "Cheap actual selected owner read readiness and conservative candidate curvature helper, existing actual bounds",
       "updated": "2026-12-29T14:55:03+00:00"
+    },
+    {
+      "task": "E268-NORMAL-PROFILE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_homebase.rs",
+        "src/forest_planet/preview_world_support.rs",
+        "examples/support/forest_session_homebase.rs",
+        "docs/abnahme/E268-native-homebase.md"
+      ],
+      "note": "Exact immutable explicit Solo normal scene profile and real owner readback; legacy versions byte-identical; no central edits",
+      "updated": "2026-12-29T14:55:24+00:00"
     }
   ],
   "acks": [
@@ -1849,5 +1853,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:55:04+00:00"
+  "reported_at": "2026-12-29T14:55:25+00:00"
 }
