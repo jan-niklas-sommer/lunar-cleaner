@@ -1952,18 +1952,6 @@
       "updated": "2026-12-29T19:25:35+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ORIGINAL-ASSET",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "art/claude-cozy/infrastructure/supply/gasgenerator.py",
-        "assets/models/supply/gasgenerator.glb",
-        "docs/abnahme/E268-gas-generator.md"
-      ],
-      "note": "User approved stationary gas-electric generator; original own editable source and real Cozy housing/physical gas and electrical outlet anchors; no existing Claude overrides; lightweight generation only, no GPU/build",
-      "updated": "2026-12-29T19:28:32+00:00"
-    },
-    {
       "task": "E268-SUPPLY-FX-LEASE-QA",
       "slot": 5,
       "state": "working",
@@ -2014,6 +2002,17 @@
       ],
       "note": "Exact isolated real generator per-root gas and per-generator accepted kWh evidence, bounded topology/monotone successor/frozen terms; old StoragePower v1 bytes unchanged, no activation or core V17 edits",
       "updated": "2026-12-29T19:33:46+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-ACTUAL-GEOMETRY",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_gas_generator_geometry.rs",
+        "docs/abnahme/E268-gas-generator.md"
+      ],
+      "note": "Exact isolated real pinned model load/actual named separate inlet and outlet geometric source, two physical route endpoints and current source invalidation; no duplicate model/renderer or unproved placement",
+      "updated": "2026-12-29T19:34:17+00:00"
     }
   ],
   "acks": [
@@ -2078,5 +2077,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:33:46+00:00"
+  "reported_at": "2026-12-29T19:34:18+00:00"
 }
