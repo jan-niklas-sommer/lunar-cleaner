@@ -1,7 +1,11 @@
 """E269 career source regressions; only run in grouped Core CPU QA."""
 import unittest
+from dataclasses import replace
+import math
+from forest_industry_career import IndustryScenario, RobotWork, Storage, positive_solar_seconds
 from forest_career import (DEFAULT_PROFILE, MODES, E, G, P, Scenario, capability,
-                           effective_fleet, load_terms, prerequisites, run, report, render_html, validate_receipts)
+                           effective_fleet, load_terms, prerequisites, run, report, render_html, validate_receipts,
+                           State, R, current_hands, current_candidates)
 
 class CareerTests(unittest.TestCase):
     @classmethod
@@ -53,5 +57,79 @@ class CareerTests(unittest.TestCase):
         self.assertNotIn("__CAREER_DATA__",html);self.assertNotIn('src="http',html)
         self.assertIn("KEINE native Abnahme",html)
         self.assertRaises(ValueError,validate_receipts,{"schema":"forest-career-receipts/1","samples":[{"balance_sha256":"foreign"}]},r)
+
+class CurrentCareerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.terms=load_terms(DEFAULT_PROFILE,("balancing","standard"),current=True)
+        cls.actual,cls.standalone=cls.terms.campaigns
+        cls.cfg=cls.terms.industry
+
+    def test_selected_profile_role_and_rank_gates(self):
+        solo=MODES["combined_station_v7"]; host=MODES["compact_host_fleet_v15"]
+        self.assertIsNone(capability(solo,self.actual,Scenario(),1)["blocked_mode"])
+        self.assertIsNotNone(capability(solo,self.actual,Scenario(),2)["blocked_mode"])
+        self.assertIsNotNone(capability(solo,self.standalone,Scenario(),1)["blocked_mode"])
+        self.assertIsNotNone(capability(host,self.actual,Scenario(configured=False),2)["blocked_mode"])
+        g=capability(host,self.actual,Scenario(),2)
+        ranks={(r["track"],r["level"]) for r in g["ranks"] if r["structurally_reachable"]}
+        self.assertIn((G,1),ranks);self.assertIn((P,2),ranks);self.assertNotIn((P,3),ranks)
+        self.assertNotIn((E,1),ranks);self.assertNotIn((R,1),ranks)
+        self.assertFalse(g["paid_topology_allowed"]);self.assertFalse(g["storage_charge_modelled"])
+        self.assertTrue(capability(host,self.actual,Scenario(),1)["paid_topology_allowed"])
+
+    def test_independent_guest_current_equipment_and_connected_topology(self):
+        mode=MODES["compact_host_v15"]
+        state=State(tools=tuple(t.key for t in self.terms.forest.tools))
+        host,guest=current_hands(self.terms,self.actual,state,mode,Scenario(),2)
+        self.assertEqual(guest[0],"atem");self.assertGreater(host[1],guest[1])
+        v9=Scenario(current=IndustryScenario(guest_equipment="v9",assume_gas_site=True))
+        _,direct=current_hands(self.terms,self.actual,state,mode,v9,2)
+        self.assertTrue(next(t.direct for t in self.terms.forest.tools if t.key==direct[0]))
+        _,all14=current_hands(self.terms,self.actual,state,mode,replace(v9,current=replace(v9.current,guest_equipment="v10")),2)
+        self.assertEqual(all14,host)
+        rows=current_candidates(self.terms,self.actual,mode,State(),v9,2,Storage(),False,False,{},False)
+        self.assertFalse(any(x.kind in ("supply","robot","station","fleet","transport") for x in rows))
+        rows=current_candidates(self.terms,self.actual,mode,State(),v9,1,Storage(),False,False,{},False)
+        self.assertTrue(any(x.key=="gasanschluss" for x in rows));self.assertFalse(any(x.kind=="robot" for x in rows))
+
+    def test_actual_solar_and_finite_robot_accounting(self):
+        day=(720.,0.,0.)
+        self.assertAlmostEqual(positive_solar_seconds(day,0.,0.,0.,720.),720/math.pi)
+        self.assertAlmostEqual(positive_solar_seconds(day,0.,0.,0.,180.),0.)
+        self.assertAlmostEqual(positive_solar_seconds(day,90.,0.,0.,720.),0.)
+        s=IndustryScenario(robot_jobs_per_kind=1,robot_permit=1.,robot_fresh=.5)
+        r=RobotWork.start(self.cfg.robots[0],s)
+        self.assertEqual(r.time_to_boundary(s,1.25),r.time_to_boundary(s,1.)/1.25)
+        self.assertEqual(r.advance(s,1.25,r.time_to_boundary(s,1.25)),0.)
+        self.assertEqual(r.time_to_boundary(s,1.28),r.time_to_boundary(s,1.))
+        m2=r.advance(s,1.,r.time_to_boundary(s,1.))
+        self.assertAlmostEqual(m2,16*r.terms.width**2*s.robot_fresh)
+        self.assertEqual(r.phase,"finished");self.assertEqual(r.advance(s,1.,1000.),0.)
+        storage=Storage(owned=True,panel=True)
+        self.assertEqual(storage.deliver(100.),0.)
+        storage.advance(self.cfg,s,day,0.,720.*10000.)
+        self.assertAlmostEqual(storage.stock,self.cfg.storage_kwh)
+        self.assertGreater(storage.overflow,0.)
+        self.assertEqual(storage.deliver(self.cfg.storage_kwh*2),self.cfg.storage_kwh)
+        self.assertAlmostEqual(storage.incoming,storage.delivered+storage.stock)
+
+    def test_current_reproducibility_and_shared_cash_no_fake_observation(self):
+        mode=MODES["combined_station_v7"]
+        s=Scenario(goal=10000.,hours=6.,duty=1.,jitter=0.,old_share=0.)
+        r=run(self.terms,self.actual,mode,s,3,1,"industry")
+        self.assertEqual(r,run(self.terms,self.actual,mode,s,3,1,"industry"))
+        self.assertTrue(r["current"]["jetpack_owned"])
+        self.assertGreater(r["current"]["robot_new_area_m2"],0.)
+        bound=sum(16*x.width*x.width*s.current.robot_fresh*s.current.robot_jobs_per_kind for x in self.cfg.robots)
+        self.assertLessEqual(r["current"]["robot_new_area_m2"],bound+1e-8)
+        self.assertAlmostEqual(r["balance"],self.terms.forest.start+r["area_m2"]*self.terms.forest.income-r["purchase_spent"]-r["charging_spent"],places=5)
+        self.assertAlmostEqual(r["current"]["storage"]["delivered"],r["current"]["solar_delivered_kwh"])
+        rep=report(self.terms,replace(s,goal=100.),("combined_station_v7","compact_host_v15"),1)
+        self.assertEqual(rep["receipt_samples"],[]);self.assertIn("current_conditional_profiles",rep)
+        self.assertIn("KEINE native Abnahme",render_html(rep))
+        sample={"schema":"forest-career-receipts/1","samples":[{"balance_sha256":self.terms.forest.digest,
+            "campaign_sha256":self.actual.digest,"mode":"compact_host_v15","players":2,"commit":"1234567"}]}
+        self.assertRaises(ValueError,validate_receipts,sample,rep)
 
 if __name__=="__main__":unittest.main()

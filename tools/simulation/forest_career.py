@@ -24,6 +24,8 @@ for directory in (HERE,ROOT):
 from forest_m2 import DEFAULT_PROFILE, Profile, parse_profile as parse_forest
 from progression import ProfileError, number, table
 from tools.simulation.waldflotte import validate as validate_fleet, route, can_heat
+from forest_industry_career import (GUEST_EQUIPMENT, IndustryTerms, IndustryScenario, RobotWork, Storage,
+                                     NATIVE_LINK_M, parse_industry)
 
 TRACKS = ("thermodynamik", "geologie", "maschinenbau", "robotik", "plasmatechnologie")
 T, G, E, R, P = TRACKS
@@ -42,12 +44,19 @@ class Mode:
     station: bool
     native_players: tuple[int, ...]
     contract: str
+    current: bool=False
+    host: bool=False
+    storage: bool=False
+    jetpack: bool=False
 
 MODES = {
     "normal_tools": Mode("normal_tools", False, False, False, (1,), "Selected normal Homebase+HD tools/research only"),
     "normal_station": Mode("normal_station", True, False, True, (1,), "Selected normal Solo research/Fleet/paid Workshop+Hangar; no industry/storage"),
     "coop_tools": Mode("coop_tools", False, False, False, (2,), "Explicit extended Host/Gast tools, no guest Fleet authority"),
     "industry_fleet": Mode("industry_fleet", True, True, False, (1,), "Explicit separate local Solo industry/Fleet candidate, no selected normal paid station"),
+    "combined_station_v7": Mode("combined_station_v7", True, True, True, (1,), "Explicit Normal+HD combined Station/Industry/Storage, V7 Jetpack selected, local Solo", current=True, storage=True, jetpack=True),
+    "compact_host_v15": Mode("compact_host_v15", False, True, False, (1,2), "Actual configured non-HD Compact Extended Host V15; one Host before peer or Host+Guest after join", current=True, host=True),
+    "compact_host_fleet_v15": Mode("compact_host_fleet_v15", True, True, False, (1,2), "Same V15 with explicit optional V6 Host-owned Fleet; Guest never drives, base rank only", current=True, host=True),
 }
 
 @dataclass(frozen=True)
@@ -74,6 +83,7 @@ class Terms:
     fleet_rows: tuple[dict, ...]
     pulse: float
     campaigns: tuple[Campaign, ...]
+    industry: IndustryTerms | None = None
 
 @dataclass(frozen=True)
 class Scenario:
@@ -90,6 +100,7 @@ class Scenario:
     # Current normal example movement_settings() is 3.5 m/s, not generic 4.
     # Exposed as scenario input, never a new authority or modified balance.
     walk_m_s: float = 3.5
+    current: IndustryScenario = IndustryScenario()
     def validate(self, p: Profile):
         vals=(self.goal,self.hours,self.duty,self.jitter,self.overlap,self.distance,self.work_window,self.old_share,self.walk_m_s)
         if not all(map(math.isfinite,vals)) or not (0<self.goal<=p.nominal_area and 0<self.hours<=10000 and
@@ -127,12 +138,12 @@ def parse_campaign(key:str,raw:bytes)->Campaign:
     return Campaign(key,profile_id,hashlib.sha256(raw).hexdigest(),curves,
                     number(station,"werkstatt_preis","kampagne.station"),number(station,"hangar_preis","kampagne.station"),day_terms)
 
-def load_terms(balance:Path,campaigns:tuple[str,...])->Terms:
-    raw=balance.read_bytes();forest=parse_forest(raw);fleet=validate_fleet(tomllib.loads(raw.decode("utf-8")))
+def load_terms(balance:Path,campaigns:tuple[str,...],*,current:bool=False)->Terms:
+    raw=balance.read_bytes();forest=parse_forest(raw);data=tomllib.loads(raw.decode("utf-8"));fleet=validate_fleet(data)
     if not campaigns or any(c not in (*CAMPAIGNS,"balancing") for c in campaigns) or len(set(campaigns))!=len(campaigns):
         raise ValueError("Unknown or duplicate campaign source")
     selected=tuple(parse_campaign(c,raw if c=="balancing" else CAMPAIGNS[c].read_bytes()) for c in campaigns)
-    return Terms(forest,tuple(dict(row) for row in fleet["tiers"]),float(fleet["pulse_s"]),selected)
+    return Terms(forest,tuple(dict(row) for row in fleet["tiers"]),float(fleet["pulse_s"]),selected,parse_industry(data) if current else None)
 
 # Exact global_research::prerequisites TREE_VERSION=1. These are ranks, not
 # tool unlock gates: preview_economy permits any supported affordable tool.
@@ -146,12 +157,17 @@ def prerequisites(track:str,level:int)->tuple[tuple[str,int],...]:
 def consumer(mode:Mode,configured:bool,track:str)->str|None:
     if track==T:return None
     if track==P:return None if configured else "Configured heat capability off"
+    if track==R and mode.host:return "Actual robot owner requires local Solo"
     if track in (G,R):return None if mode.industry else "Actual industry scanner/robot owner absent in this profile"
-    if track==E:return None if mode.fleet else "Actual local Solo Fleet consumer absent in this profile"
+    if track==E:return None if mode.fleet and not mode.host else "Actual local Solo Fleet consumer absent in this profile"
     raise ValueError("Unknown research track")
 
 def capability(mode:Mode,campaign:Campaign,scenario:Scenario,players:int)->dict:
     blocked_mode="Selected industry daylight differs from accepted standard terms" if mode.industry and campaign.day!=STANDARD_DAY else None
+    if mode.current:
+        if campaign.key!="balancing":blocked_mode=blocked_mode or "Current native selects ResearchProfileSource::Balancing, not standalone campaign"
+        elif players not in mode.native_players:blocked_mode="Selected native V7 is exclusively local Solo"
+        elif mode.host and not scenario.configured:blocked_mode="Actual V15 requires configured heat"
     reached=set()
     if blocked_mode is None:
         while True:
@@ -172,12 +188,22 @@ def capability(mode:Mode,campaign:Campaign,scenario:Scenario,players:int)->dict:
         station.append({"key":key,"price":cost,"prerequisite":"maschinenbau:1" if key=="workshop" else "workshop",
                         "structurally_reachable":bool(reachable),"conditional_site_access":bool(reachable),
                         "blocked_reason":None if reachable else (blocked_mode or "Actual paid selected normal station profile absent")})
-    return {"mode":mode.key,"campaign":campaign.key,"players":players,"source_contract":mode.contract,
+    result={"mode":mode.key,"campaign":campaign.key,"players":players,"source_contract":mode.contract,
             "native_role_matches_source_contract":players in mode.native_players,"all_runs_are_forecasts":True,
             "blocked_mode":blocked_mode,"ranks":ranks,"station":station,"physical_site_access_assumed":scenario.assume_site_access,
             "robot_income_modelled":False,"storage_income_modelled":False,
             "fleet_purchase_prerequisite":"Exact next owned predecessor and actual field access; paid wing ownership is not a fabricated purchase unlock",
             "role_note":("Source role matches; native validation still pending" if players in mode.native_players else "Counterfactual comparison only: combined native role not admitted")}
+    if mode.current:
+        live=not blocked_mode
+        result.update(native_role_matches_source_contract=bool(live),role_note=("Conditional selected Solo source" if not mode.host else
+            ("Conditional Host only before peer joins, NOT local Solo" if players==1 else "Conditional Host+Guest, physical topology frozen while peer is connected")) if live else blocked_mode,
+            robot_income_modelled=bool(live and not mode.host),storage_income_modelled=False,
+            storage_charge_modelled=bool(live and mode.storage),jetpack_transport=bool(live and mode.jetpack),
+            paid_topology_allowed=bool(live and (not mode.host or players==1) and scenario.assume_site_access),
+            guest_equipment=scenario.current.guest_equipment if mode.host and players==2 else None,
+            guest_fleet=False)
+    return result
 
 @dataclass(frozen=True)
 class State:
@@ -283,6 +309,7 @@ def choose(terms,campaign,mode,state,scenario,players,active,strategy,rate,rows)
 
 def run(terms:Terms,campaign:Campaign,mode:Mode,scenario:Scenario,seed:int,players:int,strategy:str)->dict:
     scenario.validate(terms.forest)
+    if mode.current:return run_current(terms,campaign,mode,scenario,seed,players,strategy)
     if players not in (1,2) or strategy not in STRATEGIES or type(seed) is not int:raise ValueError("Invalid career comparison")
     if mode.industry and campaign.day!=STANDARD_DAY:raise ValueError("Industry profile rejected by actual frozen daylight guard")
     active=random.Random(seed).uniform(scenario.duty-scenario.jitter,scenario.duty+scenario.jitter)
@@ -321,6 +348,212 @@ def run(terms:Terms,campaign:Campaign,mode:Mode,scenario:Scenario,seed:int,playe
             "balance":max(0.,balance()),"events":events,"next_purchase":pending,"state":asdict(state),
             "last_rate":asdict(earning(terms,campaign,mode,state,scenario,players,active))}
 
+
+# Opt-in current profiles. Historical run() above deliberately retains its
+# legacy conditional assumptions and result schema for existing evidence.
+CURRENT_STRATEGIES=(*STRATEGIES,"industry","fleet")
+MAX_CURRENT_FLEET_CYCLES=2048
+
+
+def current_hands(terms,campaign,state,mode,scenario,players):
+    own=[t for t in terms.forest.tools if t.key in state.tools]
+    def best(rows):
+        t=max(rows,key=lambda t:(t.rate*hand_factor(campaign,state,t.key),-t.price,t.key))
+        return t.key,t.rate*hand_factor(campaign,state,t.key)
+    host=best(own)
+    if not mode.host or players!=2:return host, None
+    guest_mode=scenario.current.guest_equipment
+    guest=best([t for t in own if t.key=="atem" or guest_mode=="v10" or (guest_mode=="v9" and t.direct)])
+    return host,guest
+
+
+def current_hand_rate(terms,campaign,state,mode,scenario,players,active):
+    host,guest=current_hands(terms,campaign,state,mode,scenario,players)
+    area=host[1]+(guest[1]-min(host[1],guest[1])*scenario.overlap if guest else 0.)
+    area*=active*(1-scenario.old_share)
+    return Rate("tool:"+host[0]+("+guest:"+guest[0] if guest else ""),area,0.,0.,area*terms.forest.income)
+
+
+def current_candidates(terms,campaign,mode,state,scenario,players,storage,gas,pipe,robots,jetpack):
+    cfg=terms.industry;s=scenario.current
+    rows=candidates(terms,campaign,mode,state,scenario)
+    # A bought shared direct tool can be worthwhile for a V9 peer even if
+    # the Host already uses a stronger configured tool. Selection is per actor.
+    if mode.host and players==2 and s.guest_equipment=="v9":
+        _,guest=current_hands(terms,campaign,state,mode,scenario,players)
+        seen={x.key for x in rows if x.kind=="tool"}
+        rows.extend(Purchase("tool",t.key,t.price) for t in terms.forest.tools if t.direct and t.key not in state.tools
+                    and t.key not in seen and t.rate*hand_factor(campaign,state,t.key)>guest[1])
+    if mode.jetpack and not jetpack and len(state.tools)>1:rows.append(Purchase("transport","jetpack",cfg.jetpack_price))
+    if not scenario.assume_site_access or (mode.host and players==2):return rows
+    # This forecast does not add topology to an active V15 peer, nor guess
+    # a gas field identity. Explicit source/route/site conditions only.
+    if s.assume_gas_site and not gas and s.gas_site_distance_m<=min(cfg.build_reach_m,cfg.scanner_m*campaign.curves[G].factor(state.rank(G))):
+        rows.append(Purchase("supply","gasanschluss",cfg.gas_price))
+    if gas and not pipe and max(1.,cfg.build_gap_m)<=s.pipe_length_m<=min(NATIVE_LINK_M,cfg.build_reach_m):
+        rows.append(Purchase("supply","pipeline",cfg.pipe_eur_m*s.pipe_length_m))
+    if not storage.owned:rows.append(Purchase("supply","speicher",cfg.storage_price))
+    if storage.owned and not storage.panel and cfg.build_gap_m<=s.solar_link_m<=min(NATIVE_LINK_M,cfg.cable_max_m,cfg.build_reach_m):
+        rows.append(Purchase("supply","solarzelle",cfg.solar_price))
+    if not mode.host:
+        rows.extend(Purchase("robot",r.key,r.price) for r in cfg.robots if r.key not in robots and s.robot_jobs_per_kind>0)
+    return rows
+
+
+def current_choose(terms,campaign,mode,state,scenario,players,active,strategy,rows):
+    if not rows:return None
+    first=lambda rs:min(rs,key=lambda p:(p.price,p.kind,p.key,p.level)) if rs else None
+    tools=[p for p in rows if p.kind=="tool"]
+    hand=current_hand_rate(terms,campaign,state,mode,scenario,players,active)
+    # Explicit, deterministic policy; not an optimizer or a claim that the
+    # order is ideal. Progression-first prevents a multi-thousand-EUR purchase
+    # from being the first milestone of an infrastructure/fleet comparison.
+    nominal_host=current_hands(terms,campaign,state,mode,scenario,players)[0][1]
+    priority=lambda kinds,keys=None:first([p for p in rows if p.kind in kinds and (keys is None or p.key in keys)])
+    if len(state.tools)==1 and tools:return first(tools)
+    if strategy=="tools" and tools:return first(tools)
+    if strategy in ("industry","fleet"):
+        if nominal_host<2.5 and tools:return first(tools)
+        if strategy=="industry":
+            ordered=(("transport",None),("robot",{"kleiner_roboter"}),("supply",{"gasanschluss","pipeline"}),
+                     ("supply",{"speicher"}),("supply",{"solarzelle"}),("robot",None),("fleet",None))
+        else:
+            storage_first=(("supply",{"speicher","solarzelle"}),) if mode.storage and state.fleet_count>=3 else ()
+            ordered=(("transport",None),)+storage_first+(("fleet",None),("supply",None),("robot",None))
+        for kind,keys in ordered:
+            if choice:=priority({kind},keys):return choice
+    if strategy=="station" and mode.station:
+        if state.rank(E)<1 and (choice:=priority({"research"},{E})):return choice
+        if choice:=priority({"station"}):return choice
+        if choice:=priority({"fleet"}):return choice
+    scored=[]
+    for p in rows:
+        if p.kind not in ("tool","research"):continue
+        rate=current_hand_rate(terms,campaign,apply(state,p),mode,scenario,players,active)
+        benefit=(rate.income_s-hand.income_s)/p.price
+        if benefit>1e-12:scored.append((benefit,p))
+    if scored:return max(scored,key=lambda x:(x[0],-x[1].price,x[1].kind,x[1].key))[1]
+    return priority({"fleet"}) or first(rows)
+
+
+def current_fleet_cycle(terms,campaign,mode,state,scenario,players,active,storage,batteries,clock,balance,remaining,horizon,hand):
+    """One whole returned trip, then serial already-stocked solar / paid charging.
+    No charge from future daylight and no robot work while the driver is seated.
+    """
+    if not mode.fleet or not scenario.assume_site_access:return None
+    cfg=terms.industry;s=scenario.current
+    factor=campaign.curves[E].factor(state.rank(E)); guest=current_hands(terms,campaign,state,mode,scenario,players)[1]
+    on_foot=(guest[1],scenario.walk_m_s) if guest else None
+    best=None
+    for raw in terms.fleet_rows[:state.fleet_count]:
+        if not can_heat(raw):continue
+        row=effective_fleet(raw,factor); cap=row["capacity_kwh"]; before=batteries[raw["id"]]
+        # Actual purchase installs base battery only; researched additional
+        # headroom must be charged, cannot magically fund the first trip.
+        row["capacity_kwh"]=min(cap,before)
+        args=SimpleNamespace(anfahrt_m=scenario.distance,einsatz_s=scenario.work_window,ueberlappung=scenario.overlap,altanteil=scenario.old_share,rest_m2=remaining)
+        try:r=route([row],terms.pulse,active,args,on_foot=on_foot)
+        except ValueError:continue
+        if r.area<=0 or r.energy>before+1e-8:continue
+        travel_work=r.cycle_s-r.charge_s
+        if travel_work<=0 or not math.isfinite(travel_work):continue
+        when=clock+travel_work; stocked=replace(storage)
+        stocked.advance(cfg,s,campaign.day,clock,when)
+        need=min(cap,max(0.,cap-before+r.energy)); stored=0.
+        if mode.storage and s.storage_vehicle_service and stocked.owned and stocked.panel:
+            # Current native source has one typed parked/unseated vehicle
+            # consumer. Reserve only energy already generated/stored on return.
+            stored=stocked.deliver(need)
+            if stored>0:
+                dt=3600*stored/min(cfg.source_kw,row["charge_kw"])
+                stocked.advance(cfg,s,campaign.day,when,when+dt);when+=dt
+        paid=max(0.,need-stored); cost=paid*row["price_per_kwh"]
+        dt=3600*paid/row["charge_kw"]
+        stocked.advance(cfg,s,campaign.day,when,when+dt); when+=dt
+        elapsed=when-clock; income=r.area*terms.forest.income-cost
+        if elapsed<=0 or when>horizon or income<0 or cost>balance+r.area*terms.forest.income+1e-8:continue
+        rate=Rate("fleet:"+raw["id"],r.area/elapsed,cost/elapsed,r.energy/elapsed,income/elapsed)
+        if rate.income_s>hand.income_s+1e-12 and (best is None or rate.income_s>best[0].income_s):
+            best=(rate,elapsed,r.area,r.energy,cost,paid,stored,stocked,raw["id"],cap)
+    return best
+
+
+def run_current(terms,campaign,mode,scenario,seed,players,strategy):
+    if type(seed) is not int or players not in (1,2) or strategy not in CURRENT_STRATEGIES:
+        raise ValueError("Invalid current career comparison")
+    cfg=terms.industry
+    if cfg is None:raise ValueError("Current profiles require load_terms(..., current=True)")
+    s=scenario.current;s.validate(cfg)
+    if blocker:=capability(mode,campaign,scenario,players)["blocked_mode"]:raise ValueError(blocker)
+    p=terms.forest;active=random.Random(seed).uniform(scenario.duty-scenario.jitter,scenario.duty+scenario.jitter)
+    state=State();spent=p.tools[0].price;cost=kwh=area=clock=0.;charged_paid=charged_solar=0.
+    storage=Storage();gas=pipe=jetpack=False;robots={};batteries={};cycles=0
+    horizon=scenario.hours*3600; pending=None
+    balance=lambda:p.start+area*p.income-spent-cost
+    def current_rate():
+        hand=current_hand_rate(terms,campaign,state,mode,scenario,players,active)
+        extra=sum(j.rate(s) for j in robots.values())
+        return replace(hand,key=hand.key+("+robot" if extra else ""),area_s=hand.area_s+extra,income_s=(hand.area_s+extra)*p.income)
+    def options():return current_candidates(terms,campaign,mode,state,scenario,players,storage,gas,pipe,robots,jetpack)
+    def choose_next():return current_choose(terms,campaign,mode,state,scenario,players,active,strategy,options())
+    events=[{"kind":"tool","key":"atem","level":0,"price":spent,"time_s":0.,"area_m2":0.,"balance":balance(),"rate":asdict(current_rate())}]
+    last=current_rate()
+    # Bounded by real catalogue, explicit finite robot assignments and an
+    # explicit modeled route budget. The tail after cycle budget stays on foot.
+    max_events=100+6*s.robot_jobs_per_kind+MAX_CURRENT_FLEET_CYCLES
+    for _ in range(max_events):
+        if clock>=horizon-1e-8 or area>=scenario.goal-1e-8:break
+        next_buy=choose_next(); hand=current_rate()
+        if next_buy is not None and balance()+8*math.ulp(max(1.,abs(area*p.income),spent,cost,next_buy.price))>=next_buy.price:
+            spent+=next_buy.price
+            if next_buy.kind in ("tool","research","fleet","station"):
+                state=apply(state,next_buy)
+                if next_buy.kind=="fleet":batteries[next_buy.key]=terms.fleet_rows[state.fleet_count-1]["capacity_kwh"]
+            elif next_buy.kind=="robot":robots[next_buy.key]=RobotWork.start(next(r for r in cfg.robots if r.key==next_buy.key),s)
+            elif next_buy.kind=="transport":jetpack=True
+            elif next_buy.key=="gasanschluss":gas=True
+            elif next_buy.key=="pipeline":pipe=True
+            elif next_buy.key=="speicher":storage.owned=True
+            elif next_buy.key=="solarzelle":storage.panel=True
+            else:raise ValueError("Unknown current career purchase")
+            last=current_rate()
+            events.append({**asdict(next_buy),"time_s":clock,"area_m2":area,"balance":max(0.,balance()),"rate":asdict(last)})
+            continue
+        trip=current_fleet_cycle(terms,campaign,mode,state,scenario,players,active,storage,batteries,clock,balance(),scenario.goal-area,horizon,hand) if cycles<MAX_CURRENT_FLEET_CYCLES else None
+        if trip is not None:
+            last,dt,a,e,c,power_paid,power_solar,storage,key,cap=trip
+            clock+=dt;area=min(scenario.goal,area+a);kwh+=e;cost+=c;charged_paid+=power_paid;charged_solar+=power_solar
+            cycles+=1;batteries[key]=cap
+            continue
+        if hand.area_s<=0 or hand.income_s<=0:raise ValueError("No positive current hand income")
+        route_factor=campaign.curves[R].factor(state.rank(R))
+        boundary=min((r.time_to_boundary(s,route_factor) for r in robots.values()),default=math.inf)
+        wait=max(0.,next_buy.price-balance())/hand.income_s if next_buy else math.inf
+        dt=min(wait,boundary,(scenario.goal-area)/hand.area_s,horizon-clock)
+        if not math.isfinite(dt) or dt<=0:raise ValueError("Current career event failed to advance")
+        new_robot=sum(r.advance(s,route_factor,dt) for r in robots.values())
+        foot=current_hand_rate(terms,campaign,state,mode,scenario,players,active)
+        area=min(scenario.goal,area+foot.area_s*dt+new_robot)
+        storage.advance(cfg,s,campaign.day,clock,clock+dt); clock+=dt;last=hand
+    else:raise ValueError("Current event budget exhausted")
+    reason="goal" if area>=scenario.goal-1e-8 else "horizon"
+    if reason!="goal" and (next_buy:=choose_next()) is not None:
+        rate=current_rate();pending={**asdict(next_buy),"currency_gap":max(0.,next_buy.price-balance()),"wait_s":max(0.,next_buy.price-balance())/rate.income_s}
+    tol=1e-7*max(1.,spent+cost+area)
+    if (not all(map(math.isfinite,(area,clock,spent,cost,kwh,balance(),storage.stock,charged_paid,charged_solar))) or balance() < -tol
+        or abs(storage.incoming-storage.delivered-storage.stock)>1e-7*max(1.,storage.incoming) or not 0<=storage.stock<=cfg.storage_kwh+1e-8):
+        raise ValueError("Invalid current-career resource ledger")
+    return {"seed":seed,"players":players,"strategy":strategy,"active_fraction":active,"reason":reason,
+            "area_m2":area,"time_s":clock,"purchase_spent":spent,"charging_spent":cost,"energy_kwh":kwh,
+            "balance":max(0.,balance()),"events":events,"next_purchase":pending,"state":asdict(state),"last_rate":asdict(last),
+            "current":{"host":mode.host,"guest_equipment":s.guest_equipment if mode.host and players==2 else None,
+                "robot_new_area_m2":sum(r.area for r in robots.values()),"robots":[asdict(r) for r in robots.values()],
+                "storage":asdict(storage),"solar_delivered_kwh":charged_solar,"tariff_delivered_kwh":charged_paid,
+                "gas_connection":gas,"pipeline":pipe,"gas_capacity_l_s":cfg.gas_l_s if gas else 0.,"gas_delivered_l":0.,
+                "jetpack_owned":jetpack,"fleet_battery_kwh":batteries,"whole_fleet_cycles":cycles,
+                "fleet_cycle_budget_exhausted":cycles>=MAX_CURRENT_FLEET_CYCLES}}
+
+
 def _time(rows,predicate):
     values=[v for r in rows if (v:=next((e["time_s"] for e in r["events"] if predicate(e)),None)) is not None]
     return {"count":len(values),"min_s":min(values) if values else None,"median_s":statistics.median(values) if values else None,"max_s":max(values) if values else None}
@@ -331,7 +564,7 @@ def _comparison(terms,campaign,mode,scenario,seeds,players,strategy,gate):
     if gate["blocked_mode"]:return {**base,"runs":0,"blocked_reason":gate["blocked_mode"]}
     runs=[run(terms,campaign,mode,scenario,s,players,strategy) for s in range(seeds)]
     median=lambda k:statistics.median(r[k] for r in runs)
-    return {**base,"runs":seeds,"goal_reached":sum(r["reason"]=="goal" for r in runs),
+    result={**base,"runs":seeds,"goal_reached":sum(r["reason"]=="goal" for r in runs),
             "median_area_m2":median("area_m2"),"median_time_s":median("time_s"),"median_balance":median("balance"),
             "median_charging_spent":median("charging_spent"),"median_energy_kwh":median("energy_kwh"),
             "first_upgrade":_time(runs,lambda e:e["kind"]=="tool" and e["key"]!="atem"),
@@ -341,17 +574,29 @@ def _comparison(terms,campaign,mode,scenario,seeds,players,strategy,gate):
             "first_work_vehicle":_time(runs,lambda e:e["kind"]=="fleet" and e["key"]=="unimog"),
             "ufo":_time(runs,lambda e:e["kind"]=="fleet" and e["key"]=="ufo"),
             "median_last_rate_m2_s":statistics.median(r["last_rate"]["area_s"] for r in runs),"representative_seed0":runs[0]}
+    if mode.current:
+        result["current"]={"guest_equipment":gate["guest_equipment"],"median_robot_area_m2":statistics.median(r["current"]["robot_new_area_m2"] for r in runs),
+            "median_solar_delivered_kwh":statistics.median(r["current"]["solar_delivered_kwh"] for r in runs),
+            "median_tariff_delivered_kwh":statistics.median(r["current"]["tariff_delivered_kwh"] for r in runs),
+            "first_robot":_time(runs,lambda e:e["kind"]=="robot"),"storage":_time(runs,lambda e:e["key"]=="speicher"),
+            "solar":_time(runs,lambda e:e["key"]=="solarzelle"),"gas":_time(runs,lambda e:e["key"]=="gasanschluss"),
+            "jetpack":_time(runs,lambda e:e["key"]=="jetpack"),"route_budget_runs":sum(r["current"]["fleet_cycle_budget_exhausted"] for r in runs)}
+    return result
 
 def report(terms:Terms,scenario:Scenario,modes:tuple[str,...],seeds:int,*,receipts=None)->dict:
     scenario.validate(terms.forest)
     if not 1<=seeds<=10_000 or not modes or len(set(modes))!=len(modes) or any(m not in MODES for m in modes):raise ValueError("Use 1..10000 paired seeds and explicit supported modes")
+    current=any(MODES[m].current for m in modes)
+    if current:
+        if terms.industry is None:raise ValueError("Current modes require exact current supply terms")
+        scenario.current.validate(terms.industry)
     gates=[];comparisons=[];tier_rows=[]
     for campaign in terms.campaigns:
         for m in modes:
             mode=MODES[m]
             for players in (1,2):
                 gate=capability(mode,campaign,scenario,players);gates.append(gate)
-                for strategy in STRATEGIES:comparisons.append(_comparison(terms,campaign,mode,scenario,seeds,players,strategy,gate))
+                for strategy in CURRENT_STRATEGIES if mode.current else STRATEGIES:comparisons.append(_comparison(terms,campaign,mode,scenario,seeds,players,strategy,gate))
         for raw in terms.fleet_rows:
             for rank in (0,1,2,3):
                 factor=campaign.curves[E].factor(rank);v=effective_fleet(raw,factor)
@@ -376,6 +621,20 @@ def report(terms:Terms,scenario:Scenario,modes:tuple[str,...],seeds:int,*,receip
                 "No simulated robot/storage progression or second planet. G-Klasse/Cessna are transport under current tracked terms.",
                 "Goals are hypothetical new m2, not calculated walkable world or finished village. Receipt samples are user/QA-supplied, shown separately."],
             "capabilities":gates,"tool_terms":tools,"fleet_terms":tier_rows,"comparisons":comparisons,"receipt_samples":[]}
+    # Historical output contract is unchanged for the original four modes.
+    current_args=result["assumptions"].pop("current")
+    if current:
+        result["current_conditional_profiles"]={"schema":"forest-career-current/1","assumptions":current_args,"terms":asdict(terms.industry),
+            "status":"source_only_no_actual_receipts","fleet_cycle_budget":MAX_CURRENT_FLEET_CYCLES}
+        result["limitations"][6]="Historical modes have no robot/storage progression; current modes add separately labelled conditional models. G-Klasse/Cessna are transport under current tracked terms."
+        result["limitations"].extend([
+            "Current models explicitly use balancing campaign source; V7 is local Solo, V15 Host with optional Host Fleet; duo begins connected, so no new buildings/reveals and no co-op robots.",
+            "Guest Hauch/V9-direct/V10-all14 are explicit independent hypothetical accepted equipment policies, not proof of actual selected equipment or a wire run.",
+            "Current robot forecast uses at most one paid robot per kind, bounded manually reassigned fresh patches, explicit permit/fresh share, travel only Robotics bonus, no energy or gas conversion; no work during modeled Fleet trips/charging. Paid area still only conditional.",
+            "Current solar uses actual frozen day incidence at explicitly assumed coordinates, accepted capped stock and overflow. Actual paid storage starts empty; only preexisting return-site stock can fund serial parked Solo vehicle charging, never a Guest or gas consumer. Remaining charge uses tracked tariff, no passive EUR generation.",
+            "Current full fleet cycle is conservative: no partial-cycle payout at horizon, real initial base battery, reserve and top-up cost even after researched capacity increases; only whole return+recharge cycles up to explicit bound, then hand work. Hand purchases and robot retask time are modeled, not actual route/scene proof.",
+            "Current conditional site assumptions include dry/ready original access, paid terrain/route witnesses not simulated. Gas discovery requires explicit hypothetical site within scanner range, one source/link only, zero delivery and zero cash benefit. Jetpack is transport milestone without heat or assumed travel benefit.",
+            "Legacy /1 empirical receipt samples cannot be attached to these new current role/capability forecasts until a separate actual matching observation schema is defined."])
     if receipts is not None:result["receipt_samples"]=validate_receipts(receipts,result)
     return result
 
@@ -383,7 +642,7 @@ def validate_receipts(raw,result):
     """Optional caller-provided measured observations; no self-attested PASS."""
     if not isinstance(raw,dict) or raw.get("schema")!="forest-career-receipts/1" or not isinstance(raw.get("samples"),list) or len(raw["samples"])>1000:raise ValueError("Invalid receipt sample envelope")
     campaigns={c["sha256"]:c["key"] for c in result["campaigns"]};out=[]
-    scope={(r["mode"],r["campaign"],r["players"]) for r in result["comparisons"] if r["runs"] and r["native_role_matches_source_contract"]}
+    scope={(r["mode"],r["campaign"],r["players"]) for r in result["comparisons"] if r["runs"] and r["native_role_matches_source_contract"] and not MODES[r["mode"]].current}
     for s in raw["samples"]:
         if not isinstance(s,dict) or s.get("balance_sha256")!=result["balance_sha256"] or s.get("campaign_sha256") not in campaigns:raise ValueError("Receipt uses foreign tracked terms")
         name=campaigns[s["campaign_sha256"]];identity=(s.get("mode"),name,s.get("players"))
@@ -418,8 +677,8 @@ function el(tag,txt){let e=document.createElement(tag);if(txt!==undefined)e.text
 $('status').textContent='Nur konditioniertes Modell, KEINE native Abnahme. '+(d.assumptions.assume_site_access?'Standortfreigaben hypothetisch angenommen.':'Physische Standortfreigaben nicht angenommen.')+' '+d.assumptions.paired_seeds_per_comparison+' gepaarte Seeds je Vergleich.';
 const filters=['campaign','mode','players','strategy'];let choices={};for(const k of filters){let l=el('label',({campaign:'Profil',mode:'Modus',players:'Team',strategy:'Strategie'})[k]),s=el('select');s.append(new Option('Alle',''));for(const v of [...new Set(d.comparisons.map(r=>String(r[k])))])s.append(new Option(v,v));s.onchange=render;choices[k]=s;l.append(s);$('filters').append(l)}
 function match(r,keys){return keys.every(k=>!choices[k].value||String(r[k])===choices[k].value)}function table(container,headers,rows){let t=el('table'),h=el('thead'),tr=el('tr');headers.forEach(x=>tr.append(el('th',x)));h.append(tr);t.append(h);let b=el('tbody');for(const r of rows){let tr=el('tr');r.forEach(x=>tr.append(el('td',x)));b.append(tr)}t.append(b);container.append(t)}
-let selected=null;function render(){const rows=d.comparisons.filter(r=>match(r,filters));$('cards').replaceChildren();for(const r of rows){let a=el('article');a.append(el('strong',r.campaign+' / '+r.mode+' / '+r.players+'P / '+r.strategy));if(!r.runs){a.append(el('p',r.blocked_reason));$('cards').append(a);continue}a.append(el('p',num(r.median_area_m2)+' m2 · '+num(r.goal_reached)+' / '+r.runs+' Ziel'));let bar=el('div');bar.className='bar';bar.style.width=(100*r.goal_reached/r.runs)+'%';a.append(bar);a.append(el('p','Erster Kauf '+time(r.first_upgrade.median_s)+' · Werkstatt '+time(r.workshop.median_s)),el('p','Unimog '+time(r.first_work_vehicle.median_s)+' · UFO '+time(r.ufo.median_s)),el('small',r.native_role_matches_source_contract?'Quellrollen stimmen; Pruefung offen':'Rollenvergleich nur hypothetisch'));let b=el('button','Seed 0 ansehen');b.onclick=()=>{selected=r;timeline()};a.append(b);$('cards').append(a)}if(!rows.includes(selected)||!selected?.runs)selected=rows.find(r=>r.runs);timeline();$('gates').replaceChildren();for(const g of d.capabilities.filter(r=>match(r,['campaign','mode','players']))){let a=el('article');a.className='scroll';a.append(el('strong',g.campaign+' / '+g.mode+' / '+g.players+'P'),el('p',g.role_note));table(a,['Rang','Preis','Faktor','Voraussetzung oder Blocker'],g.ranks.map(r=>[r.track+':'+r.level,num(r.price),num(r.factor),r.blocked_reason||r.prerequisites.join(', ')||'Zusätzlich tatsächlicher Standort']));table(a,['Station','Preis','Voraussetzung'],g.station.map(r=>[r.key,num(r.price),r.blocked_reason||r.prerequisite]));$('gates').append(a)}$('tiers').replaceChildren();table($('tiers'),['Profil','Tier','Rang','Preis','kWh','kW','max. m2/s'],d.fleet_terms.filter(r=>match(r,['campaign'])).map(r=>[r.campaign,r.tier,r.engineering_rank,num(r.price),num(r.capacity_kwh),num(r.full_load_kw),num(r.max_m2_s)]));$('observed').replaceChildren();let obs=d.receipt_samples.filter(r=>match(r,['campaign','mode','players']));if(obs.length)table($('observed'),['Commit','Profil/Modus','m2/s','Netto EUR/s','Beleg'],obs.map(r=>[r.commit,r.campaign+'/'+r.mode,num(r.measured_m2_s),num(r.measured_net_eur_s),r.evidence]));else $('observed').append(el('p','Keine passenden gelieferten realen Messbelege.'))}
-function timeline(){$('timeline').replaceChildren();if(!selected)return;let r=selected.representative_seed0;let a=el('article');a.append(el('strong',selected.campaign+' / '+selected.mode+' / '+selected.strategy),el('p','Ende: '+num(r.area_m2)+' m2 · '+time(r.time_s)+' · '+num(r.balance)+' EUR'));table(a,['Aktion','Preis EUR','Zeit','m2','Guthaben EUR','Modell m2/s'],r.events.map(e=>[e.kind+' '+e.key+(e.level?':'+e.level:''),num(e.price),time(e.time_s),num(e.area_m2),num(e.balance),num(e.rate.area_s)]));if(r.next_purchase)a.append(el('p','Offen: '+r.next_purchase.key+' · '+num(r.next_purchase.currency_gap)+' EUR · '+time(r.next_purchase.wait_s)+' bei Modelltempo'));$('timeline').append(a)}
+let selected=null;function render(){const rows=d.comparisons.filter(r=>match(r,filters));$('cards').replaceChildren();for(const r of rows){let a=el('article');a.append(el('strong',r.campaign+' / '+r.mode+' / '+r.players+'P / '+r.strategy));if(!r.runs){a.append(el('p',r.blocked_reason));$('cards').append(a);continue}a.append(el('p',num(r.median_area_m2)+' m2 · '+num(r.goal_reached)+' / '+r.runs+' Ziel'));let bar=el('div');bar.className='bar';bar.style.width=(100*r.goal_reached/r.runs)+'%';a.append(bar);a.append(el('p','Erster Kauf '+time(r.first_upgrade.median_s)+' · Werkstatt '+time(r.workshop.median_s)),el('p','Unimog '+time(r.first_work_vehicle.median_s)+' · UFO '+time(r.ufo.median_s)),el('small',r.native_role_matches_source_contract?'Quellrollen stimmen; Pruefung offen':'Rollenvergleich nur hypothetisch'));if(r.current)a.append(el('p','Roboter '+num(r.current.median_robot_area_m2)+' m2 · Solar an Fahrzeug '+num(r.current.median_solar_delivered_kwh)+' kWh'),el('p','Erster Roboter '+time(r.current.first_robot.median_s)+' · Speicher '+time(r.current.storage.median_s)+' · Jetpack '+time(r.current.jetpack.median_s)));let b=el('button','Seed 0 ansehen');b.onclick=()=>{selected=r;timeline()};a.append(b);$('cards').append(a)}if(!rows.includes(selected)||!selected?.runs)selected=rows.find(r=>r.runs);timeline();$('gates').replaceChildren();for(const g of d.capabilities.filter(r=>match(r,['campaign','mode','players']))){let a=el('article');a.className='scroll';a.append(el('strong',g.campaign+' / '+g.mode+' / '+g.players+'P'),el('p',g.role_note));if('paid_topology_allowed' in g)a.append(el('p','Neue Topologie '+(g.paid_topology_allowed?'bedingt moeglich':'gesperrt')+' · Gast-Ausstattung '+(g.guest_equipment||'-')+' · Speicherladung '+(g.storage_charge_modelled?'bedingt':'nicht aktiv')+' · Roboter '+(g.robot_income_modelled?'bedingt':'kein lokaler Owner')));table(a,['Rang','Preis','Faktor','Voraussetzung oder Blocker'],g.ranks.map(r=>[r.track+':'+r.level,num(r.price),num(r.factor),r.blocked_reason||r.prerequisites.join(', ')||'Zusätzlich tatsächlicher Standort']));table(a,['Station','Preis','Voraussetzung'],g.station.map(r=>[r.key,num(r.price),r.blocked_reason||r.prerequisite]));$('gates').append(a)}$('tiers').replaceChildren();table($('tiers'),['Profil','Tier','Rang','Preis','kWh','kW','max. m2/s'],d.fleet_terms.filter(r=>match(r,['campaign'])).map(r=>[r.campaign,r.tier,r.engineering_rank,num(r.price),num(r.capacity_kwh),num(r.full_load_kw),num(r.max_m2_s)]));$('observed').replaceChildren();let obs=d.receipt_samples.filter(r=>match(r,['campaign','mode','players']));if(obs.length)table($('observed'),['Commit','Profil/Modus','m2/s','Netto EUR/s','Beleg'],obs.map(r=>[r.commit,r.campaign+'/'+r.mode,num(r.measured_m2_s),num(r.measured_net_eur_s),r.evidence]));else $('observed').append(el('p','Keine passenden gelieferten realen Messbelege.'))}
+function timeline(){$('timeline').replaceChildren();if(!selected)return;let r=selected.representative_seed0;let a=el('article');a.append(el('strong',selected.campaign+' / '+selected.mode+' / '+selected.strategy),el('p','Ende: '+num(r.area_m2)+' m2 · '+time(r.time_s)+' · '+num(r.balance)+' EUR'));table(a,['Aktion','Preis EUR','Zeit','m2','Guthaben EUR','Modell m2/s'],r.events.map(e=>[e.kind+' '+e.key+(e.level?':'+e.level:''),num(e.price),time(e.time_s),num(e.area_m2),num(e.balance),num(e.rate.area_s)]));if(r.next_purchase)a.append(el('p','Offen: '+r.next_purchase.key+' · '+num(r.next_purchase.currency_gap)+' EUR · '+time(r.next_purchase.wait_s)+' bei Modelltempo'));if(r.current){let x=r.current;a.append(el('p','Bedingtes aktuelles Profil: '+(x.host?'Host':'Solo')+(x.guest_equipment?' · Gast '+x.guest_equipment:'')+' · '+num(x.whole_fleet_cycles)+' vollstaendige Fahrzyklen'),el('p','Roboter '+num(x.robot_new_area_m2)+' m2 · Speicher '+num(x.storage.stock)+' kWh · Solarstrom '+num(x.solar_delivered_kwh)+' kWh · Tarif '+num(x.tariff_delivered_kwh)+' kWh'),el('p','Gas: '+num(x.gas_capacity_l_s)+' l/s Nennkapazitaet, keine simulierte Abgabe / Einnahme. Jetpack '+(x.jetpack_owned?'gekauft':'nicht gekauft')+'.'));if(x.fleet_cycle_budget_exhausted)a.append(el('p','Modellgrenze fuer Fahrzyklen erreicht; danach Handarbeit.'))}$('timeline').append(a)}
 table($('tools'),['Werkzeug','Preis','Max. mittlere m2/s','Preis / nominale Rate','Nominal dominiert durch'],d.tool_terms.map(t=>[t.key,num(t.price),num(t.max_average_m2_s),num(t.price_per_nominal_rate),t.supported_in_scenario?t.nominal_rank_zero_dominated_by.join(', '):'Nicht aktiviert']));for(const x of d.limitations)$('limits').append(el('li',x));render();</script></html>"""
 
 def render_html(result:dict)->str:
@@ -444,14 +703,30 @@ def main(argv=None):
     cli.add_argument("--work-window-s",type=float,default=90.)
     cli.add_argument("--old-share",type=float,default=.10)
     cli.add_argument("--walk-m-s",type=float,default=3.5)
+    cli.add_argument("--guest-equipment",choices=GUEST_EQUIPMENT,default="hauch",help="Current V15 only, independent explicit guest selection")
+    cli.add_argument("--robot-jobs",type=int,default=4)
+    cli.add_argument("--robot-permit",type=float,default=.75)
+    cli.add_argument("--robot-fresh",type=float,default=.65)
+    cli.add_argument("--robot-approach-m",type=float,default=10.)
+    cli.add_argument("--robot-retask-s",type=float,default=15.)
+    cli.add_argument("--assume-gas-site",action="store_true",help="Explicit conditional validated site; never a discovery proof")
+    cli.add_argument("--gas-site-distance-m",type=float,default=20.)
+    cli.add_argument("--pipe-length-m",type=float,default=10.)
+    cli.add_argument("--solar-link-m",type=float,default=10.)
+    cli.add_argument("--solar-lat-deg",type=float,default=0.)
+    cli.add_argument("--solar-longitude-deg",type=float,default=0.)
+    cli.add_argument("--no-storage-vehicle-service",action="store_true")
     cli.add_argument("--receipts",type=Path)
     cli.add_argument("--html",type=Path,help="Write explicitly requested offline report in addition to JSON stdout")
     a=cli.parse_args(argv)
     try:
-        terms=load_terms(a.profile,tuple(a.campaign or CAMPAIGNS))
-        scenario=Scenario(a.goal_m2,a.hours,a.duty,a.jitter,a.overlap,not a.direct_only,not a.no_assumed_site_access,a.distance_m,a.work_window_s,a.old_share,a.walk_m_s)
+        modes=tuple(a.mode or ("normal_station",));current=any(MODES[m].current for m in modes)
+        terms=load_terms(a.profile,tuple(a.campaign or (("balancing",) if current else CAMPAIGNS)),current=current)
+        source=IndustryScenario(a.guest_equipment,a.robot_jobs,a.robot_permit,a.robot_fresh,a.robot_approach_m,a.robot_retask_s,a.assume_gas_site,
+            a.gas_site_distance_m,a.pipe_length_m,a.solar_link_m,a.solar_lat_deg,a.solar_longitude_deg,not a.no_storage_vehicle_service)
+        scenario=Scenario(a.goal_m2,a.hours,a.duty,a.jitter,a.overlap,not a.direct_only,not a.no_assumed_site_access,a.distance_m,a.work_window_s,a.old_share,a.walk_m_s,source)
         measured=json.loads(a.receipts.read_text(encoding="utf-8")) if a.receipts else None
-        result=report(terms,scenario,tuple(a.mode or ("normal_station",)),a.seeds,receipts=measured)
+        result=report(terms,scenario,modes,a.seeds,receipts=measured)
         if a.html:a.html.write_text(render_html(result),encoding="utf-8",newline="\n")
     except (OSError,ValueError,TypeError,ProfileError) as e:cli.error(str(e))
     print(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False))
