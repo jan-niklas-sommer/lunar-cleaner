@@ -1934,34 +1934,6 @@
       "updated": "2026-12-29T18:44:55+00:00"
     },
     {
-      "task": "E249-ACTUAL-HD-NETWORK-PROFILE",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_extended_checkpoint.rs",
-        "src/forest_planet/global_compact_extended_checkpoint.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E249-hd-network-geometry.md"
-      ],
-      "note": "Exact distinct verified immutable HD V16 scene profile, fresh isolated new Host/Gast own slot no old migration, same original bank/plan, actual typed quarantined factories; no unsafe native admission",
-      "updated": "2026-12-29T18:46:24+00:00"
-    },
-    {
-      "task": "E265-ACTUAL-NATIVE-MENU-PAD",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_pad_input.rs",
-        "examples/support/forest_session_interface.rs",
-        "src/studio/cozy_menu/mod.rs",
-        "docs/abnahme/E265-native-menu-pad.md"
-      ],
-      "note": "One actual existing selected controller/neutral gate shared by gameplay/menu, typed menu read, no raw native lowest-device bypass, stable keyboard/back/focus and legacy unchanged",
-      "updated": "2026-12-29T18:47:44+00:00"
-    },
-    {
       "task": "E249-ACTUAL-ORIGINAL-NATURE-ENVELOPES",
       "slot": 2,
       "state": "working",
@@ -1993,6 +1965,31 @@
       ],
       "note": "Exact currently authored six wheel pivots and existing typed support values, bounded true bare-ground support plane, no activation or changed save/profile/robot burn; original external asset replacement separately validated",
       "updated": "2026-12-29T18:49:53+00:00"
+    },
+    {
+      "task": "E249-ACTUAL-HD-NATIVE-READ",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_homebase.rs",
+        "examples/support/forest_session_owner_trees.rs",
+        "examples/support/forest_session_hd_network_activation.rs",
+        "docs/abnahme/E249-hd-network-geometry.md"
+      ],
+      "note": "Exact selected actual original same-bank homebase and tree native current local/confirmed Guest proof, deterministic actual verified spawn capsule, no old mode or central activation",
+      "updated": "2026-12-29T18:51:13+00:00"
+    },
+    {
+      "task": "E265-ACTUAL-FRESH-ROLE-ACCESS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "src/studio/cozy_menu/mod.rs",
+        "examples/support/forest_fieldbook_session.rs",
+        "docs/abnahme/E265-native-menu-pad.md"
+      ],
+      "note": "Real selected role and current fresh private save slot availability in menu, disable unsupported or occupied role actions with truthful reason and keep Continue path, no old files scan/migration/delete",
+      "updated": "2026-12-29T18:51:15+00:00"
     }
   ],
   "acks": [
@@ -2056,5 +2053,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:49:53+00:00"
+  "reported_at": "2026-12-29T18:51:15+00:00"
 }
