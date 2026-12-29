@@ -1970,17 +1970,6 @@
       "updated": "2026-12-29T18:26:46+00:00"
     },
     {
-      "task": "E250-ACTUAL-FLEET-COMPILER-FIX",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_fleet.rs",
-        "docs/abnahme/E264-fleet-cabin.md"
-      ],
-      "note": "Real compiler 365891b1 E0599 exact missing trait import at paid_stage; no feature mutation",
-      "updated": "2026-12-29T18:26:47+00:00"
-    },
-    {
       "task": "E268-INDUSTRY-V15-NATIVE-SELECT",
       "slot": 6,
       "state": "working",
@@ -2005,6 +1994,18 @@
       ],
       "note": "Exact original fully thawed neutral far HD LOD1/2 canopy with current verified stable material/mesh/cap/icicle identity; existing bounded complementary cosmetic fade, canonical new sole collider/shadow; no terrain/global fallback",
       "updated": "2026-12-29T18:28:25+00:00"
+    },
+    {
+      "task": "E267-ACTUAL-LOCAL-DRIVER",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_remote_player.rs",
+        "examples/support/forest_session_fleet.rs",
+        "docs/abnahme/E267-local-driver.md"
+      ],
+      "note": "Actual local selected original occupied LOD0 third-person driver from real existing seated original avatar/Seat_Driver; hide cockpit/unknown/seat-loss, separate current remote Guest existing owner, no fake passenger or movement",
+      "updated": "2026-12-29T18:28:40+00:00"
     }
   ],
   "acks": [
@@ -2068,5 +2069,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:28:26+00:00"
+  "reported_at": "2026-12-29T18:28:40+00:00"
 }
