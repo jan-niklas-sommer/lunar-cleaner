@@ -145,6 +145,10 @@ pub enum ForestBookIntent {
 pub enum ForestIndustryCommand {
     QuoteStorage,
     QuoteSolar{storage_id:u32},
+    QuoteRobot{large:bool},
+    AssignRobot{robot_id:u32},
+    PauseRobot{robot_id:u32,paused:bool},
+    CancelRobot{robot_id:u32},
     ConfirmOffer{serial:u64},
     PurchaseRank{track:u8,rank:u8},
 }
@@ -1272,7 +1276,7 @@ fn rebuild(
                     let e=text(&mut c,p,&a,&option.detail,83.,364.,426.,19.,false,INK);c.entity(e).insert(IndustryValue::Detail);
                     let e=text(&mut c,p,&a,&option.availability,83.,417.,426.,18.,false,SECONDARY);c.entity(e).insert(IndustryValue::Availability);
                     let caption=match option.command {ForestIndustryCommand::ConfirmOffer{..}=>"Kauf bestätigen",
-                        ForestIndustryCommand::PurchaseRank{..}=>"Rang erforschen",_=>"Angebot prüfen"};
+                        ForestIndustryCommand::PurchaseRank{..}=>"Rang erforschen", ForestIndustryCommand::AssignRobot{..}=>"Route zuweisen", ForestIndustryCommand::PauseRobot{paused:true,..}=>"Pausieren", ForestIndustryCommand::PauseRobot{paused:false,..}=>"Fortsetzen", ForestIndustryCommand::CancelRobot{..}=>"Auftrag beenden",_=>"Angebot prüfen"};
                     let e=action_sized(&mut c,p,&a,Action::IndustryOrder,caption,"icon-settings",463.,true,0,55.);
                                         if let Some(world)=data.world.filter(|_|option.enabled) {
                         c.entity(e).insert(IndustryButtonBinding{world,command:option.command});buttons.push((Action::IndustryOrder,e));

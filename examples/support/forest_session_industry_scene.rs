@@ -284,6 +284,7 @@ pub(super) struct IndustryRestore<'a>{pub world:&'a World,pub home:DVec3}
 impl ExtendedSceneWitness for IndustryRestore<'_>{
     fn confirmed_field(&self,_:GasFieldId,_:DVec3)->bool{false}
     fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{valid_site(self.world,self.home,b.ground,b.kind,link,Some(b.id),None,false)}
+    fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_catalogue(self.world,forest))}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{
         self.world.get_resource::<native_gas::NativeGasSites>().is_some_and(|g|g.confirms_saved(self.world,id,ground,frost))
     }
@@ -318,6 +319,7 @@ impl ExtendedSceneWitness for IndustryRestore<'_>{
 impl ExtendedSceneWitness for IndustryScene<'_>{
     fn confirmed_field(&self,id:GasFieldId,ground:DVec3)->bool{self.gas.is_some_and(|proof|proof.id==id&&proof.ground==ground)}
     fn confirmed_building(&self,b:&Building,link:Option<DVec3>)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_building(b,link)}
+    fn confirmed_scanner_catalogue(&self,forest:&save::ForestWorldIdentity)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_scanner_catalogue(forest)}
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_building(b,link,frost)}
     fn confirmed_saved_topology(&self,buildings:&[Building],frost:&FrostSurface)->bool{IndustryRestore{world:self.world,home:self.home}.confirmed_saved_topology(buildings,frost)}

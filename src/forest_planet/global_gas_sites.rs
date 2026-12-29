@@ -6,7 +6,7 @@ use crate::{global_supply::GasFieldId,layout::{ForestLayout,ForestLayoutSettings
 use bevy::math::DVec3;
 use std::collections::BTreeMap;
 
-pub(crate) const GAS_CATALOG_VERSION:u32=1;
+pub(crate) use crate::global_supply::GAS_CATALOG_VERSION;
 // The real gasfeld.glb's transformed footprint fits inside this reserved
 // square (verified by the native actual-loaded asset witness). No gameplay
 // field size inferred from an arbitrary model name.
@@ -18,7 +18,7 @@ const CANDIDATES:usize=32;
 pub(crate) struct GasSite{pub id:GasFieldId,pub village:NodeId,pub direction:DVec3,pub ground:DVec3}
 #[derive(Debug)]
 pub(crate) struct GasCatalogue{
-    seed:u64,radius:f64,layout:ForestLayoutSettings,terrain:ForestTerrainSettings,
+    version:u32,seed:u64,radius:f64,layout:ForestLayoutSettings,terrain:ForestTerrainSettings,
     sites:BTreeMap<GasFieldId,GasSite>,
 }
 fn mix(mut x:u64)->u64{x^=x>>30;x=x.wrapping_mul(0xbf58476d1ce4e5b9);x^=x>>27;x=x.wrapping_mul(0x94d049bb133111eb);x^(x>>31)}
@@ -75,10 +75,10 @@ impl GasCatalogue{
         for v in &villages {for slot in 0..SLOTS {if let Some(site)=choose(terrain,layout,v,slot,&mut cache,&sites){
             if sites.insert(site.id,site).is_some(){return Err("duplicate deterministic gas site".into());}
         }}}
-        Ok(Self{seed:layout.seed(),radius:layout.radius_m(),layout:layout.settings(),terrain:terrain.settings(),sites})
+        Ok(Self{version:GAS_CATALOG_VERSION,seed:layout.seed(),radius:layout.radius_m(),layout:layout.settings(),terrain:terrain.settings(),sites})
     }
     pub(crate) fn matches(&self,terrain:&ForestTerrain,layout:&ForestLayout)->bool{
-        layout.matches_terrain(terrain)&&layout.seed()==self.seed&&layout.radius_m().to_bits()==self.radius.to_bits()
+        self.version==GAS_CATALOG_VERSION&&layout.matches_terrain(terrain)&&layout.seed()==self.seed&&layout.radius_m().to_bits()==self.radius.to_bits()
             &&layout.settings()==self.layout&&terrain.settings()==self.terrain
     }
     pub(crate) fn site(&self,id:GasFieldId)->Option<&GasSite>{self.sites.get(&id)}

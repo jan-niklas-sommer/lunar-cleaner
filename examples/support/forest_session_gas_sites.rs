@@ -118,6 +118,10 @@ impl NativeGasSites{
         world.get_resource::<Self>().is_some_and(|s|s.current(world)&&ground.is_finite()&&margin.is_finite()&&margin>=0.
             &&ground.try_normalize().is_some_and(|dir|s.catalogue.sites().all(|site|arc(dir,site.direction)>GAS_SITE_RADIUS_M+margin)))
     }
+    pub(super) fn confirms_catalogue(&self,world:&World,forest:&save::ForestWorldIdentity)->bool{
+        self.current(world)&&world.get_resource::<WorldView>().is_some_and(|v|
+            global_save_adapter::global_save_profile(&v.terrain,&v.layout,forest.nominal_frost_thickness_m).is_ok_and(|p|p.identity()==forest))
+    }
     /// Cold actual loaded checkpoint validates its own frost and immutable
     /// seed-derived source anchor, not the current old session's state.
     pub(super) fn confirms_saved(&self,world:&World,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{
@@ -139,6 +143,21 @@ impl NativeGasSites{
         near.sort_by(|a,b|arc(observer,a.direction).total_cmp(&arc(observer,b.direction)).then_with(||a.id.cmp(&b.id)));
         let s=near.into_iter().find(|s|fully_clear(frost,s)&&live_clear(world,s))?;
         Some(GasSiteProof{identity,source,id:s.id,ground:s.ground})
+    }
+    /// Read-only actual scanner consumer: exact paid frozen range supplied
+    /// by the owner; no revealed-resource mutation. Deterministic closest
+    /// physical distance, stable source ID tie break, no guest prediction.
+    pub(super) fn scanner_hint(&self,world:&World,play:&NativeSessionPlay,range:f64,revealed:&BTreeMap<GasFieldId,DVec3>)->Option<(f64,&'static str)>{
+        if !self.confirms_catalogue(world,play.bridge.profile().identity())||play.bridge.role()==SessionRole::Guest||play.bridge.fault().is_some()||play.fatal_visual
+            ||!range.is_finite()||range<=0.||world.get_resource::<fleet::Fleet>().is_some_and(|f|f.seated()||f.garage_open()) {return None;}
+        let movement=*play.bridge.runtime().movement();let observer=movement.direction();let heading=movement.heading();
+        let (site,distance)=self.catalogue.sites().filter(|s|!revealed.contains_key(&s.id))
+            .map(|s|(s,arc(observer,s.direction))).filter(|(_,d)|*d<=range)
+            .min_by(|(a,ad),(b,bd)|ad.total_cmp(bd).then_with(||a.id.cmp(&b.id)))?;
+        let direction=(site.direction-observer*site.direction.dot(observer)).try_normalize().unwrap_or(heading);
+        let forward=heading.dot(direction);let right=heading.cross(observer).dot(direction);
+        let bearing=if forward.abs()>=right.abs(){if forward>=0.{"voraus"}else{"hinter dir"}}else if right>=0.{"rechts"}else{"links"};
+        Some((distance,bearing))
     }
     pub(super) fn clear(&mut self,world:&mut World){for (_,r) in std::mem::take(&mut self.rows){if let Ok(e)=world.get_entity_mut(r.root){e.despawn();}}}
     /// Canonical revealed IDs only, bound nearby render roots. Undiscovered

@@ -18,6 +18,8 @@ FIELDBOOK_CONFIGURED_AUDIO = frozenset(
 # from their actual GLB headers. No review PNGs or unrelated model families.
 FIELDBOOK_INDUSTRY_MODELS = frozenset(
     "assets/models/supply/" + name + ".glb" for name in ("speicher", "solarzelle", "gasfeld")
+) | frozenset(
+    "assets/models/bots/" + name + ".glb" for name in ("kleiner_roboter", "grosser_roboter")
 )
 FIELDBOOK_INDUSTRY_TEXTURES = frozenset(
     "assets/materials/trims/" + family + "/" + name + ".png"
@@ -46,6 +48,6 @@ def check_fieldbook_manifest(manifest, enabled):
     if enabled: found.update(FIELDBOOK_INDUSTRY_TEXTURES.intersection(files))
     if enabled:
         if manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS:
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, three original industry models and seven exact trim dependencies")
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, five original industry and robot models and seven exact trim dependencies")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")

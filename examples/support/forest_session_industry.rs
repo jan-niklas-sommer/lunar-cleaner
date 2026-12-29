@@ -105,6 +105,7 @@ impl IndustryBookData {
 }
 #[derive(Clone,Copy,Debug,Eq,PartialEq)]
 pub(super) struct OfferId {world:WorldIdentity,serial:u64}
+impl OfferId { pub(super) fn serial(self)->u64{self.serial} }
 #[derive(Clone,Copy,Debug)]
 pub(super) enum OfferTarget {Build{id:BuildingId,kind:BuildKind,ground:DVec3},Robot(RobotQuote)}
 #[derive(Clone,Debug)]
@@ -237,6 +238,7 @@ impl NativeSessionIndustry {
                         let access=if let Some(reason)=consumer_issue{Availability::Disabled(DisabledReason::EffectConsumerMissing(reason))}
                             else if research_access.is_none(){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if !research_access.is_some_and(|a|a.local_rank_access(bridge,node)){Availability::Disabled(DisabledReason::LocalAccessDenied)}
+                            else if node.track==global_research::ResearchTrack::Geology&&!research_access.is_some_and(|a|a.scanner_ready(bridge)){Availability::Disabled(DisabledReason::MissingActualScene)}
                             else if q.status==QuoteStatus::Ready{Availability::Ready}else{Availability::Disabled(DisabledReason::QuoteDenied(q.status))};
                         (Some(q),access)
                     }
@@ -299,8 +301,8 @@ impl NativeSessionIndustry {
     /// Consume the one queued UI action against the actual local owner.
     /// Denials remain explicit, and the returned actual frame (if any) must
     /// finish with the other real consumers before a save or next tick.
-    pub(super) fn dispatch_pending(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
-        scene:Option<&mut dyn NativeIndustryScene>,research_access:Option<&dyn NativeResearchAccess>)->Option<DispatchResult> {
+    pub(super) fn dispatch_pending_with_fleet(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
+        scene:Option<&mut dyn NativeIndustryScene>,research_access:Option<&dyn NativeResearchAccess>,fleet:Option<&mut crate::fleet::Fleet>)->Option<DispatchResult> {
         let queued=self.queued.take()?;
         let outcome=(||{
             let stamp=self.checked(bridge,owner)?;
@@ -308,7 +310,7 @@ impl NativeSessionIndustry {
             match queued.action {
                 BookAction::PurchaseRank(node)=>{
                     let access=ResearchRef{inner:research_access.ok_or("actual local research access missing")?};
-                    owner.purchase_local_rank(bridge,node,&access).map(ActionOutcome::Rank)
+                    owner.purchase_local_rank(bridge,node,&access,fleet).map(ActionOutcome::Rank)
                 }
                 BookAction::ConfirmOffer(id)=>{
                     let offer=self.offer.take().ok_or("placement offer no longer present")?;
@@ -350,12 +352,12 @@ impl NativeSessionIndustry {
     /// tick. No wallclock or second receipt path. The caller closes the
     /// global frame only AFTER fleet/industry/direct+external stats complete.
     pub(super) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,owner:&mut ExtendedSessionOwner,
-        scene:Option<&mut dyn NativeIndustryScene>,sunlight:f64)->Result<Option<IndustryFrame>,String> {
+        scene:Option<&mut dyn NativeIndustryScene>)->Result<Option<IndustryFrame>,String> {
         let stamp=self.checked(bridge,owner)?;
         if owner.industry().is_none(){self.flow=None;return Ok(None);}
         let Some(frame)=bridge.extended_active_frame() else{return Ok(None);};
         let mut scene=SceneRef{inner:scene.ok_or("selected industry lacks actual native scene/consumer adapter")?};
-        let actual=owner.tick_industry(bridge,&mut scene,frame,sunlight)?;
+        let actual=owner.tick_industry(bridge,&mut scene,frame)?;
         if let Some(result)=actual.as_ref(){
             let m2=result.receipts.iter().map(|d|d.newly_thawed_m2).sum::<f64>();
             if !m2.is_finite()||m2<0.0{return Err("actual industry receipt total invalid".into());}
@@ -376,6 +378,7 @@ fn same_robot_quote(a:RobotQuote,b:RobotQuote)->bool {
 struct ResearchRef<'a>{inner:&'a dyn NativeResearchAccess}
 impl NativeResearchAccess for ResearchRef<'_>{
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool{self.inner.local_rank_access(bridge,node)}
+    fn scanner_ready(&self,bridge:&GlobalSessionBridge)->bool{self.inner.scanner_ready(bridge)}
 }
 struct SceneRef<'a>{inner:&'a mut dyn NativeIndustryScene}
 impl ExtendedSceneWitness for SceneRef<'_>{
@@ -385,6 +388,7 @@ impl ExtendedSceneWitness for SceneRef<'_>{
     fn confirmed_saved_field(&self,id:GasFieldId,ground:DVec3,frost:&FrostSurface)->bool{self.inner.confirmed_saved_field(id,ground,frost)}
     fn confirmed_saved_building(&self,b:&Building,link:Option<DVec3>,frost:&FrostSurface)->bool{self.inner.confirmed_saved_building(b,link,frost)}
     fn confirmed_saved_topology(&self,rows:&[Building],frost:&FrostSurface)->bool{self.inner.confirmed_saved_topology(rows,frost)}
+    fn confirmed_scanner_catalogue(&self,forest:&crate::save::ForestWorldIdentity)->bool{self.inner.confirmed_scanner_catalogue(forest)}
 }
 impl NativeIndustryScene for SceneRef<'_>{
     fn local_actor_ground(&self,bridge:&GlobalSessionBridge)->Option<DVec3>{self.inner.local_actor_ground(bridge)}

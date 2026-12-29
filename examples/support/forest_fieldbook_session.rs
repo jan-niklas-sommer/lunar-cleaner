@@ -15,6 +15,9 @@ struct OwnedSlot { path: PathBuf, already_owned: bool }
 pub(super) struct NativeBookController {
     root: PathBuf,
     extended:bool,
+    industry:bool,
+    configured_heat:bool,
+    host_fleet:bool,
     direction: DVec3,
     heading: DVec3,
     spawn_frame: LocalFrame,
@@ -70,6 +73,13 @@ fn configured_slot(key:&str)->Result<Option<PathBuf>,String> {
     }
     Ok(Some(path))
 }
+fn selected_extended_feature(key:&str,extended:bool,default_extended:bool)->Result<bool,String>{
+    match std::env::var_os(key){
+        None=>Ok(extended&&default_extended),Some(v) if v=="0"=>Ok(false),
+        Some(v) if v=="1"&&extended=>Ok(true),Some(v) if v=="1"=>Err(format!("{key}=1 requires explicit FOREST_FIELDBOOK_EXTENDED=1")),
+        _=>Err(format!("{key} must be 0 or 1")),
+    }
+}
 impl NativeBookController {
     pub(super) fn configured(root:&Path,direction:DVec3,heading:DVec3,spawn_frame:LocalFrame)->Result<Self,String> {
         // Explicit packager contract; don't fall back to substitute menu art.
@@ -85,6 +95,17 @@ impl NativeBookController {
             None=>false,Some(v) if v=="0"=>false,Some(v) if v=="1"=>true,
             _=>return Err("FOREST_FIELDBOOK_EXTENDED must be 0 or 1".into()),
         };
+        // New explicit extended candidates use actual configured tools and
+        // supply/research. A prior exact false capability profile remains
+        // selectable with 0; never infer or migrate from a saved file.
+        let configured_heat=selected_extended_feature("FOREST_FIELDBOOK_CONFIGURED_HEAT",extended,true)?;
+        let industry=selected_extended_feature("FOREST_FIELDBOOK_INDUSTRY",extended,true)?;
+        // Host/Guest V6 fleet remains explicit pending the two-machine proof;
+        // old Host profile and non-extended routes retain exact defaults.
+        let host_fleet=selected_extended_feature("FOREST_FIELDBOOK_HOST_FLEET",extended,false)?;
+        if industry&&["models/supply/speicher.glb","models/supply/solarzelle.glb","models/supply/gasfeld.glb"].iter().any(|p|!root.join(p).is_file()) {
+            return Err("Extended industry requires current --fieldbook original supply asset closure (or explicit FOREST_FIELDBOOK_INDUSTRY=0).".into());
+        }
         // Explicit distinct slots, never silently interpret the old V1/V2
         // fieldbook checkpoint as a schema-3 owner or overwrite it.
         let solo_slot=configured_slot(if extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT"}else{"FOREST_BOOK_SOLO_SLOT"})?;
@@ -113,13 +134,14 @@ impl NativeBookController {
                 return Err("private host invitation output must not alias a checkpoint slot".into());
             }
         }
-        let mut owner=Self {root:root.to_owned(),extended,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
+        let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
             continue_candidate:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
     }
     pub(super) fn extended_enabled(&self)->bool {self.extended}
+    pub(super) fn industry_enabled(&self)->bool {self.industry}
     fn refresh_candidate(&mut self) {
         let solo=self.solo_slot.as_ref().filter(|p|regular_slot(p)).cloned();
         let host=self.host_slot.as_ref().filter(|p|regular_slot(p)).cloned();
@@ -240,8 +262,10 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     if !art.loaded(world.resource::<AssetServer>()) {return Err("Original-Feldbuchgrafiken laden noch.".into());}
     let view=world.resource::<WorldView>();
     if owner.extended {
-        let NativeExtendedPrepared {play,owner:extended,fleet}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
-            owner.direction,owner.heading)?;
+        if owner.industry&&!native_industry_runtime::originals_ready(world){return Err("Originale Industrie-Assets und echter Gas-Katalog laden noch.".into());}
+        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?};
+        let NativeExtendedPrepared {play,owner:extended,fleet,ticket_out}=NativeSessionPlay::open_extended(request,&owner.root,&view.terrain,&view.layout,&view.support,
+            owner.direction,owner.heading,owner.industry,owner.configured_heat,owner.host_fleet,&witness)?;
         let identity=extended.as_ref().map(global_extended_owner::ExtendedSessionOwner::world_identity);
         let is_host=play.bridge.role()==SessionRole::Host;
         world.insert_resource(play);
@@ -251,10 +275,15 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
             if let Err(e)=attached {
                 // No previously active state was replaced, and no new ledger
                 // may survive a failed prepared-fleet installation.
-                world.remove_resource::<global_extended_owner::ExtendedSessionOwner>();
-                world.remove_resource::<NativeSessionPlay>();
+                clear_owner(world,owner);
                 return Err(e);
             }
+        }
+        if let Err(e)=native_industry_runtime::sync_presentations(world){clear_owner(world,owner);return Err(e);}
+        if let Some(path)=ticket_out{
+            let publish={let play=world.resource::<NativeSessionPlay>();play.controls.private_join_ticket(&play.bridge)
+                .and_then(|ticket|write_private_join_ticket(&path,ticket))};
+            if let Err(e)=publish{clear_owner(world,owner);return Err(e);}
         }
         if is_host {owner.issued_host_ticket=true;}
     } else {
@@ -266,6 +295,7 @@ fn start(world:&mut World,owner:&mut NativeBookController,request:NativeSessionR
     native_audio::begin_session(world);
     native_visuals::begin_session(world);
     native_configured_fx::begin_session(world);
+    native_story::begin_session(world);
     native_audio::menu_cue(world,MenuCue::Activate);
     owner.active_slot=slot;
     owner.waiting_guest=guest;
@@ -284,7 +314,7 @@ fn save_active(world:&World,owner:&mut NativeBookController)->Result<(),String> 
     if owner.extended {
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>().ok_or("Kein echter erweiterter Speicherbesitzer.")?;
         let fleet=if actual.fleet_profile().is_some(){Some(world.get_resource::<fleet::Fleet>().ok_or("Tatsaechliche Flotte nicht verfuegbar.")?)}else{None};
-        let witness=global_extended_owner::NoIndustrySceneWitness;
+        let witness=native_industry_scene::IndustryRestore {world,home:native_industry_runtime::home_direction(world)?};
         if slot.already_owned {actual.save(&play.bridge,layout,fleet,&slot.path,&witness)?;}
         else {actual.save_new(&play.bridge,layout,fleet,&slot.path,&witness)?;slot.already_owned=true;}
     } else if slot.already_owned {
@@ -300,6 +330,8 @@ fn clear_owner(world:&mut World,owner:&mut NativeBookController) {
     native_audio::end_session(world);
     native_visuals::end_session(world);
     native_configured_fx::end_session(world);
+    native_story::end_session(world);
+    native_industry_runtime::clear(world);
     if owner.extended {
         if let Err(e)=native_fleet::detach(world) {warn!("native fleet teardown unavailable: {e}");}
         world.remove_resource::<global_extended_owner::ExtendedSessionOwner>();
@@ -412,6 +444,12 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
                 return Err("Werkzeug aktuell nicht kaufbar.".into());
             }
             owner.purchase=Some(ShopAction::PurchaseAndSelect(index));
+            Ok(())
+        }
+        Intent::Forest(ForestBookIntent::Industry{world_epoch,world_profile,command}) if active&&!hidden&&page==Page::Industry&&!owner.waiting_guest=>{
+            if let Err(e)=native_industry_runtime::queue(world,world_epoch,world_profile,command){
+                world.resource_mut::<FieldState>().present_industry(e);native_audio::menu_cue(world,MenuCue::Reject);
+            }
             Ok(())
         }
         Intent::Forest(ForestBookIntent::SetGraphics(level)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{

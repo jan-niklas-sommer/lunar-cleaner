@@ -76,7 +76,9 @@ fn coherent(world:&World,play:&NativeSessionPlay)->bool {
         && play.object_scene_frame==Some(pilot.frame) && view.center.is_some() && stream.observers_ready()
         && play.history_ready && play.snow_ready && !play.fatal_visual && play.bridge.fault().is_none()
         && play.bridge.surface().is_some()
-        && play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some())
+        && (world.get_resource::<native_fleet::NativeFleetFrame>().zip(world.get_resource::<fleet::Fleet>())
+            .is_some_and(|(gate,f)|gate.is_active(play)&&gate.owns_seat(play,f))
+            ||play.controls.hud(&play.bridge).ok().is_some_and(|h|h.confirmed_local_pose.is_some()))
 }
 fn read_for_map(play:&NativeSessionPlay,ready:bool)->Option<MapConfirmedRead<'_>> {
     // Guest story is not yet a validated wire feature. Do not construct a
@@ -97,8 +99,9 @@ fn map_tick(world:&mut World) {
     let (active,ready,shop,has_adapter,guest)=world.get_resource::<NativeSessionPlay>().map_or((false,false,false,false,false),|play|
         (true,coherent(world,play),play.shop,play.map_adapter.is_some(),play.bridge.role()==SessionRole::Guest));
     let (fleet_context,fleet_garage)=world.get_resource::<NativeSessionPlay>().zip(world.get_resource::<native_fleet::NativeFleetFrame>())
-        .zip(world.get_resource::<fleet::Fleet>()).filter(|((play,gate),_)|gate.is_active(play))
-        .map_or((false,false),|((_,_),fleet)|(fleet.seated()||fleet.garage_open(),fleet.garage_open()));
+        .zip(world.get_resource::<fleet::Fleet>()).map_or((false,false),|((play,gate),fleet)|{
+            let garage=gate.is_active(play)&&fleet.garage_open();(gate.owns_seat(play,fleet)||garage,garage)
+        });
     let keys=world.resource::<ButtonInput<KeyCode>>();
     let key_map=keys.just_pressed(KeyCode::KeyM);
     let key_escape=keys.just_pressed(KeyCode::Escape);
