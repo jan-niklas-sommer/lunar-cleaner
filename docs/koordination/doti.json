@@ -1331,6 +1331,16 @@
       ],
       "note": "Static QA found cross-frame shared-edge T-junction risk. QA2 fixes only conforming bounded split path, no build.",
       "updated": "2026-12-29T11:57:37+00:00"
+    },
+    {
+      "task": "E249-LEGACY-RESTORE-ATOMIC",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet/save.rs"
+      ],
+      "note": "Static QA found old two-step wallet restore may mutate before late debit error. Keep same file format and validate detached state before single live install.",
+      "updated": "2026-12-29T11:58:52+00:00"
     }
   ],
   "acks": [
@@ -1368,5 +1378,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:57:38+00:00"
+  "reported_at": "2026-12-29T11:58:53+00:00"
 }
