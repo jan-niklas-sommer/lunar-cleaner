@@ -104,6 +104,23 @@ pub struct ForestBookAccess {
     pub can_join_file: bool,
     pub busy: bool,
 }
+/// Only actual applied graphics profile and master gain, supplied by the
+/// existing native visual/audio owner. Absent in the isolated Studio proof.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ForestGraphicsLevel { Low, #[default] Balanced, High }
+impl ForestGraphicsLevel {
+    pub fn next(self) -> Self {
+        match self { Self::Low=>Self::Balanced,Self::Balanced=>Self::High,Self::High=>Self::Low }
+    }
+    fn label(self)->&'static str {
+        match self { Self::Low=>"Niedrig",Self::Balanced=>"Ausgewogen",Self::High=>"Hoch" }
+    }
+}
+#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ForestBookSettings {
+    pub graphics: ForestGraphicsLevel,
+    pub master_volume_percent: u8,
+}
 /// These commands contain no world authority or join token. The caller must
 /// validate private ticket paths, selected slots, role and generation itself.
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
@@ -113,6 +130,8 @@ pub enum ForestBookIntent {
     Save,
     Leave,
     JoinPrivateFile { path: String },
+    SetGraphics(ForestGraphicsLevel),
+    SetMasterVolume(u8),
 }
 /// Only view data. The game supplies authoritative eligibility and a display-formatted quote.
 #[derive(Clone, Debug)]
@@ -140,6 +159,8 @@ pub struct FieldState {
     address: String,
     code: String,
     drawn: Option<Page>,
+    drawn_access: Option<ForestBookAccess>,
+    drawn_settings: Option<ForestBookSettings>,
     restore: Option<Action>,
     trail: Vec<(Page, Action)>,
     port: String,
@@ -167,6 +188,8 @@ pub enum Action {
     Continue,
     Save,
     Leave,
+    Graphics,
+    MasterVolume,
 }
 #[derive(Component)]
 pub struct Code;
@@ -545,6 +568,7 @@ fn activated(
     mut state: ResMut<FieldState>,
     data: Res<BookData>,
     access: Option<Res<ForestBookAccess>>,
+    settings: Option<Res<ForestBookSettings>>,
     mut intents: MessageWriter<FieldIntent>,
     mut forest: MessageWriter<ForestBookIntent>,
 ) {
@@ -560,6 +584,20 @@ fn activated(
         Action::Invite => visit(&mut state, Page::Invite, *a),
         Action::Settings => visit(&mut state, Page::Settings, *a),
         Action::Back => go_back(&mut state),
+        Action::Graphics if access.is_some() => {
+            if let Some(settings)=settings.as_ref() {
+                state.restore=Some(*a);
+                forest.write(ForestBookIntent::SetGraphics(settings.graphics.next()));
+            }
+        }
+        Action::MasterVolume if access.is_some() => {
+            if let Some(settings)=settings.as_ref() {
+                let v=settings.master_volume_percent.min(100);
+                let next=if v>=100 {0} else {(v/25+1)*25};
+                state.restore=Some(*a);
+                forest.write(ForestBookIntent::SetMasterVolume(next));
+            }
+        }
         Action::Continue if access.as_ref().is_some_and(|a| a.can_continue) => {
             forest.write(ForestBookIntent::Continue);
         }
@@ -648,6 +686,7 @@ fn rebuild(
     server: Res<AssetServer>,
     mut focus: ResMut<InputFocus>,
     access: Option<Res<ForestBookAccess>>,
+    settings: Option<Res<ForestBookSettings>>,
 ) {
     if s.hidden {
         if !old.is_empty() {
@@ -657,11 +696,16 @@ fn rebuild(
         s.drawn = None;
         return;
     }
-    let changed = access.as_ref().is_some_and(|a| a.is_changed());
+    let actual_access=access.as_ref().map(|a|**a);
+    let actual_settings=settings.as_ref().map(|v|**v);
+    let changed=s.drawn_access!=actual_access
+        || (s.page==Page::Settings && s.drawn_settings!=actual_settings);
     if s.drawn == Some(s.page) && !(s.page == Page::Shop && data.is_changed()) && !changed {
         return;
     }
     s.drawn = Some(s.page);
+    s.drawn_access=actual_access;
+    s.drawn_settings=actual_settings;
     for e in &old {
         c.entity(e).despawn();
     }
@@ -899,6 +943,19 @@ fn rebuild(
                 true,
                 RUST,
             );
+            if let (Some(_),Some(settings))=(access.as_ref(),settings.as_ref()) {
+                let graphics=format!("Grafik: {}",settings.graphics.label());
+                let volume=format!("Lautstärke: {} %",settings.master_volume_percent.min(100));
+                for (i,(key,label,icon)) in [
+                    (Action::Quiet,"Ruhige Bewegung: Aus","icon-settings"),
+                    (Action::Graphics,graphics.as_str(),"icon-solo"),
+                    (Action::MasterVolume,volume.as_str(),"icon-duo"),
+                    (Action::Back,"Zurück","icon-back"),
+                ].into_iter().enumerate() {
+                    let e=action(&mut c,p,&a,key,label,icon,281.+i as f32*84.,false,i as i32);
+                    buttons.push((key,e));
+                }
+            } else {
             for (i, (k, l, ico)) in [
                 (Action::Quiet, "Ruhige Bewegung: Aus", "icon-settings"),
                 (Action::Dusk, "Himmel: Eistag", "icon-solo"),
@@ -922,6 +979,7 @@ fn rebuild(
                         i as i32,
                     ),
                 ));
+            }
             }
         }
         Page::Host => {

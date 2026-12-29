@@ -36,6 +36,52 @@ pub(super) struct NativeVisualSession {
 impl NativeVisualSession {
     pub(super) fn rig(&self)->Option<CozyRig>{self.adjusted}
 }
+/// Native settings are a readback of actually installed owners, not UI wishes.
+pub(super) fn settings_read(world:&World)->Option<cozy_menu::ForestBookSettings> {
+    let profile=world.get_resource::<NativeVisualRig>()?;
+    let water=world.get_resource::<GlobalWaterSettings>()?;
+    let (graphics,expected_water)=match profile.options.quality {
+        CozyQuality::Low=>(cozy_menu::ForestGraphicsLevel::Low,GlobalWaterQuality::Low),
+        CozyQuality::Balanced=>(cozy_menu::ForestGraphicsLevel::Balanced,GlobalWaterQuality::Medium),
+        CozyQuality::High=>(cozy_menu::ForestGraphicsLevel::High,GlobalWaterQuality::High),
+    };
+    if water.quality!=expected_water {return None;}
+    let gain=world.get_resource::<bevy::audio::GlobalVolume>()?.volume.to_linear();
+    if !gain.is_finite()||!(0. ..=1.).contains(&gain) {return None;}
+    Some(cozy_menu::ForestBookSettings {graphics,master_volume_percent:(gain*100.).round() as u8})
+}
+pub(super) fn apply_graphics(world:&mut World,level:cozy_menu::ForestGraphicsLevel)->Result<(),String> {
+    let profile=world.get_resource::<NativeVisualRig>().ok_or("Kein aktives Grafikprofil.")?;
+    if !world.contains_resource::<GlobalWaterSettings>() {return Err("Wasserprofil nicht verfuegbar.".into());}
+    let (quality,water_quality)=match level {
+        cozy_menu::ForestGraphicsLevel::Low=>(CozyQuality::Low,GlobalWaterQuality::Low),
+        cozy_menu::ForestGraphicsLevel::Balanced=>(CozyQuality::Balanced,GlobalWaterQuality::Medium),
+        cozy_menu::ForestGraphicsLevel::High=>(CozyQuality::High,GlobalWaterQuality::High),
+    };
+    if profile.options.quality==quality&&world.resource::<GlobalWaterSettings>().quality==water_quality {return Ok(());}
+    let mut options=profile.options;
+    options.quality=quality; // preserve the actual existing capability gate; do not make High SSAO verified
+    let effective=world.get_resource::<NativeVisualSession>().and_then(|v|v.rig()).unwrap_or(profile.rig);
+    let frame=world.resource::<Pilot>().frame;
+    let mut cameras=world.query_filtered::<Entity,(With<GlobalCamera>,With<Camera3d>)>();
+    let camera=cameras.single(world).map_err(|_|"Keine eindeutige echte Spielkamera.")?;
+    let mut suns=world.query_filtered::<Entity,(With<NativeVisualSun>,With<DirectionalLight>)>();
+    let sun=suns.single(world).map_err(|_|"Kein eindeutiges echtes Licht-Rig.")?;
+    // Preflight the existing rig/pose before changing any applied settings.
+    let bundle=effective.sun_bundle(frame,options).map_err(str::to_owned)?;
+    {let mut commands=world.commands();global_lighting::configure_camera(&mut commands,camera,options,&effective).map_err(str::to_owned)?;}
+    world.flush(); // actual existing camera component commands, no fabricated UI acknowledgement
+    world.entity_mut(sun).insert(bundle);
+    world.resource_mut::<GlobalWaterSettings>().quality=water_quality;
+    world.resource_mut::<NativeVisualRig>().options=options;
+    Ok(())
+}
+pub(super) fn apply_master(world:&mut World,percent:u8)->Result<(),String> {
+    if percent>100 {return Err("Ungueltige Master-Lautstaerke.".into());}
+    let mut volume=world.get_resource_mut::<bevy::audio::GlobalVolume>().ok_or("Master-Audio nicht verfuegbar.")?;
+    volume.volume=bevy::audio::Volume::Linear(f32::from(percent)/100.);
+    Ok(())
+}
 /// Explicit verified --weather stage is required for native decorative assets.
 /// The exact runtime paths are checked before adding any shaders or providers.
 /// Do not parse a JSON manifest with an undeclared dependency.
@@ -233,7 +279,8 @@ fn weather_tick(
         if let Some(w)=decorative.as_deref_mut(){w.enabled=false;}
         return;
     }
-    let options=ForestWeatherOptions {quality:WeatherQuality::GroundLow,flakes:true,decorative_fog:false,
+    let weather_quality=if profile.options.quality==CozyQuality::High {WeatherQuality::VolumeHigh}else{WeatherQuality::GroundLow};
+    let options=ForestWeatherOptions {quality:weather_quality,flakes:true,decorative_fog:false,
         visor_frost:true,reduced_motion:book.quiet,reduce_flashes:true};
     // Existing distance fog owns whiteout; no additional unverified volumetric
     // camera flag/sky/key or shelter guessed in an authored building region.

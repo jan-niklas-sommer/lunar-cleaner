@@ -855,10 +855,19 @@ impl NativeSessionPlay {
             self.wetness_frontier=None;
             return;
         }
-        // The real Solo session exports paired receipts. Host/guest currently
-        // do not export the matching BeforeTiles; never invent their wetness.
-        if let SessionFrameAuthority::Solo(runtime)=&tick.session.authority {
-            for receipt in &runtime.heat.receipts { notice_confirmed_wetness(wet,&receipt.delta,&receipt.before); }
+        // Solo keeps its exact paired receipt path, including actual accepted
+        // positive changed surface. Host direct receipts now expose only the
+        // bounded genuine BeforeTiles prefix, never guessed remote/due prestate.
+        match &tick.session.authority {
+            SessionFrameAuthority::Solo(runtime)=>{
+                for receipt in &runtime.heat.receipts {notice_confirmed_wetness(wet,&receipt.delta,&receipt.before);}
+            }
+            SessionFrameAuthority::Host {..}=>match tick.session.confirmed_direct_receipts() {
+                Ok(rows)=>for row in rows {if let Some(before)=row.before {notice_confirmed_wetness(wet,row.delta,before);}},
+                Err(_)=>{wet.clear();self.wetness_frontier=None;return;}
+            },
+            // Guest snapshot/after-state alone is never a before witness.
+            _=>{},
         }
         self.wetness_frontier=Some(frontier);
     }

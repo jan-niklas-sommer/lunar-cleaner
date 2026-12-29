@@ -173,6 +173,7 @@ pub(super) fn install(app:&mut App) {
     // real reduced-motion toggle identical to its actual initial water/UI flag.
     let quiet=app.world().get_resource::<GlobalWaterSettings>().is_some_and(|settings|settings.reduced_motion);
     app.world_mut().resource_mut::<FieldState>().quiet=quiet;
+    if let Some(settings)=native_visuals::settings_read(app.world()) {app.insert_resource(settings);}
     native_interface::install(app);
 }
 fn open_book_key(keys:Res<ButtonInput<KeyCode>>,mut state:ResMut<FieldState>,mut owner:ResMut<NativeBookController>,play:Option<Res<NativeSessionPlay>>,map:Res<native_interface::NativeMapFrame>,mut cues:ResMut<native_audio::MenuQueue>) {
@@ -351,6 +352,14 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             owner.purchase=Some(ShopAction::PurchaseAndSelect(index));
             Ok(())
         }
+        Intent::Forest(ForestBookIntent::SetGraphics(level)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+            native_visuals::apply_graphics(world,level)?;
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
+        Intent::Forest(ForestBookIntent::SetMasterVolume(percent)) if !hidden&&page==Page::Settings&&!owner.waiting_guest=>{
+            native_visuals::apply_master(world,percent)?;
+            native_audio::menu_cue(world,MenuCue::Activate);Ok(())
+        }
         Intent::Field(FieldIntent::ReducedMotion(value))=>{
             if let Some(mut water)=world.get_resource_mut::<GlobalWaterSettings>() {water.reduced_motion=value;}
             native_audio::menu_cue(world,MenuCue::Activate);Ok(())
@@ -435,6 +444,15 @@ pub(super) fn book_sync(world:&mut World) {
         let current_catalog=if !world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {catalog(play)}else{Vec::new()};
         if *world.resource::<ForestBookAccess>()!=access { *world.resource_mut::<ForestBookAccess>()=access; }
         if !catalog_same(&world.resource::<BookData>().catalog,&current_catalog) {world.resource_mut::<BookData>().catalog=current_catalog;}
+        // Publish only the actual applied native owner readback. Missing/mismatched
+        // audio or visual resources do not leave a fake enabled setting behind.
+        match native_visuals::settings_read(world) {
+            Some(settings)=>{
+                if let Some(mut old)=world.get_resource_mut::<cozy_menu::ForestBookSettings>() {old.set_if_neq(settings);}
+                else {world.insert_resource(settings);}
+            }
+            None=>{world.remove_resource::<cozy_menu::ForestBookSettings>();}
+        }
     });
 }
 fn book_visibility(
