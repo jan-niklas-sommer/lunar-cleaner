@@ -1921,20 +1921,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E268-INDUSTRY-V15-NATIVE-PROOF",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_topology.rs",
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_gas_sites.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Exact authenticated real original installed paid roots and body-space measured gas/industry collider witness, same presentation resource and current lease/challenge; no central schedule yet",
-      "updated": "2026-12-29T18:15:07+00:00"
-    },
-    {
       "task": "E277-NATIVE-DOOR-EXTRACTOR",
       "slot": 5,
       "state": "working",
@@ -1980,17 +1966,31 @@
       "updated": "2026-12-29T18:19:06+00:00"
     },
     {
-      "task": "E264-VISOR-REAL-SETTING",
+      "task": "E249-V15-ACTUAL-PROFILE",
       "slot": 2,
       "state": "working",
       "scopes": [
-        "src/studio/cozy_menu/mod.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_visuals.rs",
-        "docs/abnahme/E264-original-shelter.md"
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_extended_checkpoint.rs",
+        "src/forest_planet/global_compact_extended_checkpoint.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_session_bridge.rs",
+        "docs/abnahme/E249-v15-profile.md"
       ],
-      "note": "Actual optional native visor owner only, real fieldbook settings row/readback and clear on disable, default preserved; no gameplay or duplicate config",
-      "updated": "2026-12-29T18:21:06+00:00"
+      "note": "Exact distinct explicit compact V15 profile identity salt and actual typed ledger HostV15 magic/path; no earlier save or role reinterpretation; native selector separate",
+      "updated": "2026-12-29T18:24:14+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V15-NATIVE-SCHEDULE",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_runtime.rs",
+        "examples/support/forest_session_industry_topology.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Actual V15 resource/schedule in existing runtime after canonical owner finalizer, before control dispatch recheck, actual propagated source grant; no central selector path yet",
+      "updated": "2026-12-29T18:24:15+00:00"
     },
     {
       "task": "E255-CROWN-NEUTRAL-CLEARANCE",
@@ -1998,10 +1998,11 @@
       "state": "working",
       "scopes": [
         "examples/support/forest_heat_volume.rs",
+        "examples/support/forest_session_visuals.rs",
         "docs/abnahme/E255-crown-bird.md"
       ],
-      "note": "Exact current original crown and own foot/weather/confirmed source+caps+icicles identity; shared neutral sphere no receiver exception; actual native hook once Dev2 releases",
-      "updated": "2026-12-29T18:22:10+00:00"
+      "note": "Exact actual current neutral clearance and one shared native butterfly/bird attempt with native cleanup; no additional effects or authority",
+      "updated": "2026-12-29T18:24:16+00:00"
     }
   ],
   "acks": [
@@ -2064,5 +2065,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:22:11+00:00"
+  "reported_at": "2026-12-29T18:24:16+00:00"
 }
