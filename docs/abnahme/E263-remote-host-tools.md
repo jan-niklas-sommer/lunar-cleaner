@@ -127,3 +127,21 @@ claimed. Grouped colleague E250: build explicit both-peer V11/V13+V12 profile,
 observe all14 with changing real selection, real contact/dry configured and
 due effects, stale/hidden/disconnect/rejoin and optional lane backpressure,
 no duplicate audio/impact or gameplay/paid/source changes.
+
+
+### Exact configured owner clock for V13 presentation
+
+V13 is not a V10 subscription and its confirmed WorldTime frame serial is not
+an elapsed-time estimate. The current authenticated Host stamp now carries
+`configured_owner_bits: Option<u64>` (canonical finite nonnegative f64 bits),
+exactly when that real selected tool is configured. This is the existing
+`PreviewCoopHost::configured_owner_now_s()` sample used by the same genuine
+configured queue, not a second clock or a wall-clock extrapolation. Events
+cannot claim a newer observed owner time than this current stamp. The Guest
+rejects rollback even across selection changes or a direct-tool interlude in
+that same Host/session binding; recovery clears presentation but retains the
+frontier, actual new binding resets it. `stamp.configured_owner_s()` returns
+that same actual lease-bound read to the native presenter. Direct/Hauch and
+unknown selection never get a fake clock. Existing V11, V12 and other wire
+formats unchanged; V13 is still not native enabled. Source fixtures extended
+for missing, invalid, foreign/direct, future and rolled-back clock, not executed.

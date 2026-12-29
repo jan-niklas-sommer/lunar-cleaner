@@ -1784,7 +1784,8 @@ impl PreviewCoopHost {
         if self.remote_tools.refresh_selection(economy).is_none(){return;}
         let Some((id,binding))=self.active else{return;};
         let Some((index,generation))=self.remote_tools.selection else{return;};
-        let stamp=RemoteHostToolStamp{host_session:self.local_session,generation,index,source_sequence:self.sequence(),confirmed_frame};
+        let configured_owner_bits=index.filter(|i|usize::from(*i)>=DIRECT_COUNT).map(|_|self.configured_owner_now_s().to_bits());
+        let stamp=RemoteHostToolStamp{host_session:self.local_session,generation,index,source_sequence:self.sequence(),confirmed_frame,configured_owner_bits};
         let mut frame=RemoteHostToolsFrame{stamp,events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
         let mut len=0;
         for event in pending.into_iter().chain(events.iter().copied()){
@@ -3096,6 +3097,9 @@ struct AppliedEquipmentProof{proof:AppliedActionProof,equipped:GuestEquipment}
 struct GuestRemoteTools{
     opted:bool,requested:bool,ready:bool,unsupported:bool,request_at:Option<Instant>,
     current:Option<(RemoteHostToolStamp,Instant)>,frontier:Option<RemoteHostToolStamp>,
+    // Retain last observed finite configured owner time even between other
+    // selected tools. Reset only for an actual new authenticated binding.
+    configured_owner_frontier:Option<f64>,
     proofs:VecDeque<AppliedRemoteBreathProof>,start_consumed:u64,serial_consumed:u64,
     flights:VecDeque<(RemoteHostToolEquipment,RemoteHostConfiguredLaunch,f64,Instant)>,
 }
@@ -3110,7 +3114,8 @@ impl GuestRemoteTools{
     }
     fn accept(&mut self,frame:RemoteHostToolsFrame,source:u64,revision:Option<u64>)->Option<RemoteHostToolsFrame>{
         frame.validate().ok()?;let stamp=frame.stamp;
-        if stamp.source_sequence>source{return None;}
+        if stamp.source_sequence>source||stamp.configured_owner_s().is_some_and(|now|
+            self.configured_owner_frontier.is_some_and(|prior|now<prior)){return None;}
         let mut new_frame=true;
         if let Some(old)=self.frontier{
             if old.host_session!=stamp.host_session||stamp.generation<old.generation||stamp.source_sequence<old.source_sequence
@@ -3120,6 +3125,7 @@ impl GuestRemoteTools{
             if old.generation!=stamp.generation{self.flights.clear();}
         }
         if self.current.is_none_or(|(_,at)|at.elapsed()>ACTION_PROOF_AGE){self.flights.clear();}
+        if let Some(now)=stamp.configured_owner_s(){self.configured_owner_frontier=Some(now);}
         self.frontier=Some(stamp);self.current=Some((stamp,Instant::now()));
         self.proofs.retain(|p|p.received.elapsed()<=ACTION_PROOF_AGE);
         self.flights.retain(|(_,_,_,at)|at.elapsed()<=Duration::from_secs(8));
@@ -4137,7 +4143,7 @@ mod tests {
         use super::*;
         let mut state=GuestRemoteTools::default();
         let eq=RemoteHostToolEquipment{index:1,generation:1};
-        let stamp=RemoteHostToolStamp{host_session:9,generation:1,index:Some(1),source_sequence:7,confirmed_frame:4};
+        let stamp=RemoteHostToolStamp{host_session:9,generation:1,index:Some(1),source_sequence:7,confirmed_frame:4,configured_owner_bits:None};
         let ray=ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]};
         let contact=ActionContact::Ground{point_body:[2001.7,0.,1.],normal_body:[1.,0.,0.],changed:true};
         let event=RemoteHostToolEvent::Direct{equipment:eq,command_sequence:5,source_sequence:7,ray,contact};
@@ -4155,7 +4161,7 @@ mod tests {
         assert_eq!(state.accept(live,8,None).unwrap().events,[None;REMOTE_TOOLS_EVENT_SLOTS]);
         let high=RemoteHostToolEquipment{index:10,generation:2};
         let launch=RemoteHostConfiguredLaunch{command_sequence:7,source_sequence:9,serial:3,mount_generation:2};
-        let high_stamp=RemoteHostToolStamp{index:Some(10),generation:2,source_sequence:9,confirmed_frame:6,..stamp};
+        let high_stamp=RemoteHostToolStamp{index:Some(10),generation:2,source_sequence:9,confirmed_frame:6,configured_owner_bits:Some(1.0f64.to_bits()),..stamp};
         let start=RemoteHostToolEvent::Configured{equipment:high,launch,owner_now_s:1.,phase:ConfiguredLifecyclePhase::Started{
             origin_body:[2001.7,0.,0.],end_body:[2001.7,0.,1.],due_owner_s:2.}};
         state.proofs.push_back(proof(7,9,false));
@@ -4163,14 +4169,23 @@ mod tests {
         assert_eq!(state.accept(start_frame,9,None).unwrap().events,start_frame.events);
         let due=RemoteHostToolEvent::Configured{equipment:high,launch,owner_now_s:2.,phase:ConfiguredLifecyclePhase::Ground{
             source_sequence:10,receipt_session:9,receipt_command:8,point_body:[2001.7,0.,1.],normal_body:Some([1.,0.,0.]),changed:true}};
-        let due_frame=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{source_sequence:10,confirmed_frame:7,..high_stamp},events:[Some(due),None,None,None]};
+        let due_frame=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{source_sequence:10,confirmed_frame:7,configured_owner_bits:Some(2.0f64.to_bits()),..high_stamp},events:[Some(due),None,None,None]};
         state.proofs.push_back(proof(8,10,true));
         assert_eq!(state.accept(due_frame,10,None).unwrap().events,due_frame.events);
         assert!(state.proof(9,8,10).is_none());
         let replay=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{confirmed_frame:8,..due_frame.stamp},..due_frame};
         assert_eq!(state.accept(replay,10,None).unwrap().events,[None;REMOTE_TOOLS_EVENT_SLOTS]);
         assert!(state.accept(live,10,None).is_none());
+        // Same binding, direct interlude does not reset the existing owner
+        // clock. A later configured stamp cannot roll it back.
+        let idle=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{index:Some(1),generation:3,confirmed_frame:9,
+            configured_owner_bits:None,..replay.stamp},events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
+        assert!(state.accept(idle,10,None).is_some());
+        let rollback=RemoteHostToolsFrame{stamp:RemoteHostToolStamp{index:Some(11),generation:4,confirmed_frame:10,
+            configured_owner_bits:Some(1.5f64.to_bits()),..idle.stamp},events:[None;REMOTE_TOOLS_EVENT_SLOTS]};
+        assert!(state.accept(rollback,10,None).is_none());
         state.clear_visual();assert!(state.current.is_none()&&state.flights.is_empty());
+        assert!(state.accept(rollback,10,None).is_none());
     }
     #[test]
     fn remote_direct_observation_requires_same_actual_accepted_tuple(){

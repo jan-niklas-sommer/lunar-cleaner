@@ -1380,7 +1380,7 @@ mod tests {
         assert!(decode_remote_host_breath_request(b,&request).is_err());
         let equipment=RemoteHostToolEquipment{index:1,generation:2};
         let reply=RemoteHostToolsReply::Frame(RemoteHostToolsFrame{
-            stamp:RemoteHostToolStamp{host_session:19,generation:2,index:Some(1),source_sequence:8,confirmed_frame:4},
+            stamp:RemoteHostToolStamp{host_session:19,generation:2,index:Some(1),source_sequence:8,confirmed_frame:4,configured_owner_bits:None},
             events:[Some(RemoteHostToolEvent::Direct{equipment,command_sequence:3,source_sequence:7,
                 ray:ActionRay{eye_body:[2001.7,0.,0.],forward_body:[0.,0.,1.]},
                 contact:ActionContact::Ground{point_body:[2001.7,0.,1.],normal_body:[1.,0.,0.],changed:true}}),None,None,None],
