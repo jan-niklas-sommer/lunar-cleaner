@@ -57,9 +57,39 @@ The native cache must invalidate its visible binding on every recovery or
 disconnect (including same-binding resync), retaining the preceding typed
 view only for rollback checking. readable_for checks current exact binding
 and source plus the bounded as-of clock frame, not collision readiness.
-There are no automatic subscriptions or native finalizer bindings yet.
+## Actual typed session braid
 
-Next: actual bridge/closed native frame-tail call and Guest read-only panel.
+The explicit Host calls ExtendedSessionOwner::enable_industry_view_v14
+before its first core tick, only with the actual selected compact Extended
+industry and WorldTime. The existing finish_confirmed_frame now closes
+its exact authority serial first, then optionally answers one authenticated
+industry demand via sync_confirmed_industry_publication. This uses the
+actual settled owner capture/ledger/Frost/clock (no second tick or payout);
+optional failure records a separate bridge industry_view_wire_error,
+never fails an already closed gameplay frame. That same helper may be
+called on an idle already-closed Host frame, with no pending tick.
+No native selector is wired by default.
+
+For an explicitly selected matching-build Guest use
+ExtendedSessionOwner::join_compact_guest_with_industry_read instead of
+the existing fleet-only join; returns the same actual bridge, immutable
+Fleet profile and GuestIndustryRead. Terms come from precisely the
+independently validated selected industry catalogue (not packet data).
+After its actual network poll call GuestIndustryRead::sync(bridge,interest),
+then view(bridge). Interest false hides the panel and consumes any pending
+optional candidate without requesting a new one. True interest requests
+bounded updates even if the Frost sequence did not advance, because
+industry can change without thawing new area. One typed previous view is
+retained only for chronology; no mutable Guest authority.
+The bridge renews an opaque Arc lease at actual Ready, explicit reconnect,
+disconnect, error and same-binding Recovered, and hides if current
+authenticated Frost/WorldTime is absent. Thus old data cannot reappear
+after resync merely because the same source/frame happens to match.
+The local typed read validates that exact lease alongside current
+binding/source and bounded as-of clock frame. These source-level hooks
+are ready, no automatic native selector/panel installation yet.
+
+Next: native explicit selector/Guest read-only panel.
 Structural paid obstacles require real scene/collision readiness including
 actual Guest body in Host movement/robot routes and genuine Guest original
 scene geometry; optional panel freshness alone never authorizes collision.

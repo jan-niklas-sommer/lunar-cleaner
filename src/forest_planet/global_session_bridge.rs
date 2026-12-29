@@ -978,6 +978,12 @@ pub struct GlobalSessionBridge {
     // One bounded encoded optional frame (or proof failure) at exact source.
     // Retries of the same frontier never rescan the canonical sparse surface.
     host_story_cache:Option<(SessionBinding,u64,Result<Vec<u8>,String>)>,
+    // Optional source-only E268 read. The typed IndustryView lives with the
+    // native read adjunct, keeping standalone path-imported bridge consumers
+    // independent of the industry domain.
+    industry_view_enabled:bool,
+    industry_view_lease:Arc<()>,
+    industry_view_wire_error:Option<String>,
 }
 impl GlobalSessionBridge {
     fn new(
@@ -1016,6 +1022,7 @@ impl GlobalSessionBridge {
             world_time_wire_error: None,
             story_wire_identity:None,story_context:None,story_inbox:None,
             guest_story_interest:false,story_wire_error:None,guest_story_context_failure:None,host_story_cache:None,
+            industry_view_enabled:false,industry_view_lease:Arc::new(()),industry_view_wire_error:None,
         }
     }
     pub fn fresh_solo(start: &SessionStart<'_>) -> Result<Self, String> {
@@ -1689,6 +1696,67 @@ impl GlobalSessionBridge {
             SessionAuthority::Guest{guest}=>guest.enable_remote_host_tools_v13(),
             _=>Err("V13 Host observation is only a network capability".into()),
         }
+    }
+    /// Explicit matching-build V14 only. Actual typed owner or validated
+    /// Guest selection must additionally prove that industry is selected.
+    /// No default or legacy connection receives a new packet.
+    pub(crate) fn enable_industry_view_v14(&mut self)->Result<(),String>{
+        if self.industry_view_enabled||self.authority_started||self.fault.is_some()
+            ||!self.compact_extended_network_selected()
+            ||self.story_wire_identity.as_ref().is_none_or(|i|!i.world_time_enabled()){
+            return Err("V14 needs an unstarted actual compact Extended network world".into());
+        }
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.enable_industry_view_v14()?,
+            SessionAuthority::Guest{guest}=>guest.enable_industry_view_v14()?,
+            _=>return Err("V14 only supports the real network owner/reader".into()),
+        }
+        self.industry_view_enabled=true;Ok(())
+    }
+    pub(crate) fn industry_view_wire_error(&self)->Option<&str>{self.industry_view_wire_error.as_deref()}
+    pub(crate) fn note_industry_view_wire_error(&mut self,error:Option<String>){self.industry_view_wire_error=error;}
+    pub(crate) fn take_host_industry_view_request(&mut self)->Option<SessionBinding>{
+        if !self.industry_view_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected()||self.confirmed_world_time().is_none(){return None;}
+        match &mut self.authority{
+            SessionAuthority::Host{host,..}=>host.take_industry_view_request(),
+            _=>None,
+        }
+    }
+    /// Real closed-frame owner publication only. Recheck exact source,
+    /// actual single confirmed world clock and existing binding before
+    /// handing the bounded body to the lower authenticated V14 lane.
+    pub(crate) fn send_host_industry_view(&mut self,binding:SessionBinding,source:u64,clock:WorldTimeSnapshot,body:Vec<u8>)->Result<bool,String>{
+        if !self.industry_view_enabled||self.fault.is_some()||self.extended_active_frame.is_some()
+            ||!self.compact_extended_network_selected()||self.extended_world_identity()!=Some(binding.world)
+            ||self.confirmed_world_time()!=Some(clock)||self.source_sequence()!=Some(source){
+            return Err("industry reply needs actual current closed owner Frost/WorldTime".into());
+        }
+        let SessionAuthority::Host{host,..}=&mut self.authority else{return Err("industry reply requires actual Host".into());};
+        // If this clock is already queued, force is harmless. If its slot
+        // is congested, the lower lane refuses the mismatched sent clock.
+        host.publish_world_time(clock,true)?;
+        host.send_industry_view(binding,body)
+    }
+    /// No industry domain or second Guest authority here. Return only the
+    /// real exact current authenticated Frost+clock witness and an opaque
+    /// in-process presentation lifetime, renewed on each actual recovery.
+    pub(crate) fn guest_industry_frontier(&self)->Option<(SessionBinding,u64,WorldTimeSnapshot,Arc<()>)>{
+        if !self.industry_view_enabled||self.fault.is_some()||!self.compact_extended_network_selected(){return None;}
+        let SessionAuthority::Guest{guest}=&self.authority else{return None;};
+        let binding=guest.industry_view_binding()?;
+        if self.guest_binding!=Some(binding)||self.extended_world_identity()!=Some(binding.world){return None;}
+        Some((binding,guest.sequence()?,self.confirmed_world_time()?,self.industry_view_lease.clone()))
+    }
+    pub(crate) fn request_guest_industry_view(&mut self)->Result<bool,String>{
+        if self.guest_industry_frontier().is_none(){return Ok(false);}
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return Ok(false);};
+        guest.request_industry_view()
+    }
+    pub(crate) fn take_guest_industry_view(&mut self)->Option<crate::transport::IndustryViewPacket>{
+        self.guest_industry_frontier()?;
+        let SessionAuthority::Guest{guest}=&mut self.authority else{return None;};
+        guest.take_industry_view()
     }
     pub(crate) fn remote_host_tools_v13_status(&self)->(bool,bool,bool){
         match &self.authority{SessionAuthority::Guest{guest}=>(guest.remote_host_tools_opted(),self.fault.is_none()&&guest.remote_host_tools_ready(),guest.remote_host_tools_unsupported()),_ =>(false,false,false)}
@@ -2429,6 +2497,7 @@ impl GlobalSessionBridge {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.reconnect(ticket)?;
             self.guest_binding = None;
+            if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
             self.object_wire_error = None;
             Ok(())
         } else {
@@ -2439,6 +2508,7 @@ impl GlobalSessionBridge {
         if let SessionAuthority::Guest { guest } = &mut self.authority {
             guest.disconnect();
             self.guest_binding = None;
+            if self.industry_view_enabled{self.industry_view_lease=Arc::new(());}
             Ok(())
         } else {
             Err("only guest disconnect is valid".into())
@@ -3250,6 +3320,13 @@ impl GlobalSessionBridge {
             }
             SessionAuthority::Guest { guest } => {
                 let mut network = guest.poll();
+                // Same-binding recovery also invalidates a presentation
+                // lifetime. Do not let old zero-area paid topology reappear
+                // merely because the Frost sequence happens to match.
+                if self.industry_view_enabled&&network.events.iter().any(|e|matches!(e,
+                    GuestEvent::Ready(_)|GuestEvent::Recovered{..}|GuestEvent::Disconnected(_)|GuestEvent::Error(_))){
+                    self.industry_view_lease=Arc::new(());
+                }
                 if guest.guest_action_opted(){guest.request_action_support()?;}
                 if guest.guest_equipment_opted(){guest.request_equipment_snapshot()?;}
                 // Optional V11 observation cannot interrupt the real owner

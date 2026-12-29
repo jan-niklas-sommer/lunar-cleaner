@@ -129,6 +129,14 @@ impl IndustryView{
             &&clock.is_some_and(|c|c.validate(self.world.profile).is_ok()&&c.confirmed_frame>=self.frame
                 &&c.confirmed_frame-self.frame<=crate::transport::INDUSTRY_VIEW_MAX_AGE_FRAMES)
     }
+    /// The actual bridge renews this opaque lifetime at reconnect or
+    /// same-binding recovery, even when the Frost source is unchanged.
+    pub(crate) fn readable_for_lease(&self,observed:crate::transport::SessionBinding,
+        observed_lease:&std::sync::Arc<()>,current:crate::transport::SessionBinding,
+        current_lease:&std::sync::Arc<()>,source:u64,clock:crate::global_world_time::WorldTimeSnapshot)->bool{
+        std::sync::Arc::ptr_eq(observed_lease,current_lease)
+            &&self.readable_for(observed,Some(current),Some(source),Some(clock))
+    }
     fn validate(&self,t:&IndustryViewTerms)->Result<(),String>{
         if self.world!=t.world||self.terms!=t.stamp||self.fields.len()>MAX_BUILDINGS
             ||self.buildings.len()>MAX_BUILDINGS||self.robots.len()>MAX_ROBOTS
@@ -399,6 +407,11 @@ mod tests{
         assert!(!view.readable_for(binding,None,Some(9),Some(clock)));
         assert!(!view.readable_for(binding,Some(binding),Some(10),Some(clock)));
         assert!(!view.readable_for(binding,Some(binding),Some(9),Some(expired)));
+        let lease=std::sync::Arc::new(());
+        let same_binding_after_recovery=std::sync::Arc::new(());
+        assert!(view.readable_for_lease(binding,&lease,binding,&lease,9,clock));
+        assert!(!view.readable_for_lease(binding,&lease,binding,&same_binding_after_recovery,9,clock));
+
 
         assert!(IndustryView::decode(&t,9,14,&bytes).is_err());
         assert!(IndustryView::decode(&t,8,13,&bytes).is_err());

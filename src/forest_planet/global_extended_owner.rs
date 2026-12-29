@@ -516,6 +516,22 @@ impl ExtendedSessionOwner {
         if !bridge.compact_extended_network_selected(){return Err("actual compact extended Guest identity missing".into());}
         Ok((bridge,profiles.fleet))
     }
+    /// Explicit matching-build V14 joins the same actual typed compact
+    /// Extended world, deriving frozen industry terms from exactly the
+    /// independently validated selected profile. No Guest owner/ledger.
+    pub(crate) fn join_compact_guest_with_industry_read(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>,GuestIndustryRead),String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let settings=profiles.industry.as_ref().ok_or("V14 requires actual selected industry catalogue")?;
+        if !profiles.world_time{return Err("V14 requires canonical world time".into());}
+        let mut bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        let world=bridge.extended_world_identity().ok_or("actual compact Extended Guest world missing")?;
+        if !bridge.compact_extended_network_selected(){return Err("actual compact Extended Guest identity missing".into());}
+        let terms=IndustryViewTerms::new(world,bridge.profile().identity(),settings)?;
+        bridge.enable_industry_view_v14()?;
+        Ok((bridge,profiles.fleet,GuestIndustryRead{terms,frontier:None,visible:None}))
+    }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
@@ -1023,6 +1039,33 @@ impl ExtendedSessionOwner {
     /// Actual selected compact-network Host after the existing whole-frame
     /// finalizer. No Guest owner/ledger, stale source, pending accepted
     /// work or storage transfer can yield an industry presentation view.
+    pub(crate) fn enable_industry_view_v14(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
+        self.check_bridge(bridge)?;
+        if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
+            ||self.industry.is_none()||!self.profiles.world_time{
+            return Err("V14 requires actual selected compact Extended Host industry".into());
+        }
+        bridge.enable_industry_view_v14()
+    }
+    /// Optional response to one authenticated peer demand at the existing
+    /// closed owner frame. There is no second tick, payout or transport
+    /// failure that can rollback already committed gameplay.
+    pub(crate) fn sync_confirmed_industry_publication(&self,bridge:&mut GlobalSessionBridge)->bool{
+        let Some(binding)=bridge.take_host_industry_view_request()else{return false;};
+        let result=(||->Result<bool,String>{
+            let(terms,view)=self.confirmed_industry_view(bridge)?.ok_or("actual selected Host industry missing")?;
+            let clock=bridge.confirmed_world_time().ok_or("actual confirmed industry Host clock unavailable")?;
+            if binding.world!=view.world()||clock.confirmed_frame!=view.confirmed_frame()
+                ||bridge.source_sequence()!=Some(view.source_sequence()){
+                return Err("foreign or stale actual closed Host industry read".into());
+            }
+            bridge.send_host_industry_view(binding,view.source_sequence(),clock,view.encode(&terms)?)
+        })();
+        match result{
+            Ok(sent)=>{if sent{bridge.note_industry_view_wire_error(None);}sent}
+            Err(error)=>{bridge.note_industry_view_wire_error(Some(error));false}
+        }
+    }
     pub(crate) fn confirmed_industry_view(&self,bridge:&GlobalSessionBridge)->Result<Option<(IndustryViewTerms,IndustryView)>,String>{
         self.check_bridge(bridge)?;
         if self.mode!=AuthorityMode::NormalHost||!bridge.compact_extended_network_selected()
@@ -1093,7 +1136,11 @@ impl ExtendedSessionOwner {
             return Err("industry not advanced on actual confirmed frame".into());
         }
         self.observe_confirmed_frame(bridge,frame)?;
-        bridge.end_extended_frame(self.world,frame.frame)
+        bridge.end_extended_frame(self.world,frame.frame)?;
+        // Optional publication follows the real close, never runs industry
+        // or world time a second time and never rejects a completed frame.
+        let _=self.sync_confirmed_industry_publication(bridge);
+        Ok(())
     }
     /// Split the actual industry state from the one bridge/ledger; the real
     /// scene supplies station/placement/consumer/link witnesses.
@@ -1169,6 +1216,46 @@ impl ExtendedSessionOwner {
     }
 }
 
+/// Native read-only Guest adjunct for V14. Owns exactly one bounded typed
+/// prior view (for chronological validation) and an optional lease for
+/// displaying it. No mutable World/Industry/Robot/Garage/economy ownership.
+#[derive(Resource)]
+pub(crate) struct GuestIndustryRead{
+    terms:IndustryViewTerms,frontier:Option<IndustryView>,
+    visible:Option<(crate::transport::SessionBinding,Arc<()>)>,
+}
+impl GuestIndustryRead{
+    pub(crate) fn sync(&mut self,bridge:&mut GlobalSessionBridge,interested:bool)->Result<(),String>{
+        let Some((binding,source,clock,lease))=bridge.guest_industry_frontier()else{
+            self.visible=None;return Ok(());
+        };
+        if binding.world!=self.terms.world(){self.visible=None;return Err("foreign Guest industry world".into());}
+        if self.visible.as_ref().is_some_and(|(b,l)|*b!=binding||!Arc::ptr_eq(l,&lease)){
+            self.visible=None;
+        }
+        if !interested{
+            self.visible=None;let _=bridge.take_guest_industry_view();return Ok(());
+        }
+        if let Some(packet)=bridge.take_guest_industry_view(){
+            match IndustryView::accept_transport(&self.terms,&packet,binding,source,clock,self.frontier.as_ref()){
+                Ok(view)=>{self.frontier=Some(view);self.visible=Some((binding,lease));}
+                Err(error)=>{self.visible=None;return Err(error);}
+            }
+        }
+        // Industry can change without a positive Frost delta; request on
+        // actual interest even at the same source, bounded in transport.
+        bridge.request_guest_industry_view()?;
+        Ok(())
+    }
+    /// True read-only current binding/source and bounded as-of clock frame.
+    /// A recovery changes the actual bridge lease even on the same session.
+    /// No panel snapshot grants structural collider/placement readiness.
+    pub(crate) fn view(&self,bridge:&GlobalSessionBridge)->Option<&IndustryView>{
+        let(observed,old_lease)=self.visible.as_ref()?;
+        let(binding,source,clock,lease)=bridge.guest_industry_frontier()?;
+        self.frontier.as_ref().filter(|v|v.readable_for_lease(*observed,old_lease,binding,&lease,source,clock))
+    }
+}
 /// Only for an explicitly selected capability set WITHOUT industry.
 /// Any attempted industry restore through this witness fails closed.
 pub(crate) struct NoIndustrySceneWitness;
