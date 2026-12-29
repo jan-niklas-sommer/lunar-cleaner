@@ -169,7 +169,7 @@ pub(super) fn animate(
                 "Joint_Gauge_Height" if p.max_altitude_m > 0. => {
                     needle(f.altitude / p.max_altitude_m)
                 }
-                "Joint_Gauge_Energy" => needle(f.garage.battery[i] / p.capacity_kwh),
+                "Joint_Gauge_Energy" => needle(f.garage.battery[i]/f.research_machine.capacity_kwh(p)),
                 "Joint_Gauge_Work" => needle(if heating { 1. } else { 0. }),
                 _ => continue,
             };

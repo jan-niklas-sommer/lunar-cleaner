@@ -539,7 +539,7 @@ pub(super) fn paint(
     // is open. Ownership and wallet are borrowed from the actual live state.
     let availability=(!play.legacy&&f.unified&&f.menu).then(||f.availability(
         &world,&pilot,play.economy,!play.fatal_visual,f.ready&&stream.observers_ready()&&play.snow_ready,play.foot_grounded));
-    let fraction = (f.garage.battery[i] / t.capacity_kwh).clamp(0., 1.);
+    let fraction = (f.garage.battery[i]/f.research_machine.capacity_kwh(t)).clamp(0.,1.);
     for (k, mut node, mut bg) in &mut tints {
         let color = match k {
             Tint::Tier(j) => {
@@ -612,9 +612,9 @@ pub(super) fn paint(
                 else{format!("{} | {:.0} EUR | {} | {}",choice.name,row.price,access,authored)}
             },
             Label::Selection if !choice.can_heat()=>format!("{}    ·    Nur Transport    ·    Höchsttempo {:.0} km/h    ·    Akku {:.1} kWh",
-                choice.name,choice.travel_speed_m_s*3.6,choice.capacity_kwh).replace('.',","),
+                choice.name,choice.travel_speed_m_s*3.6,f.research_machine.capacity_kwh(choice)).replace('.',","),
             Label::Selection=>format!("{}    ·    Arbeitstempo {:.0} km/h    ·    Akku {:.1} kWh    ·    Heizung {:.0} kW",
-                choice.name,choice.work_speed_m_s*3.6,choice.capacity_kwh,choice.heat_kw).replace('.',","),
+                choice.name,choice.work_speed_m_s*3.6,f.research_machine.capacity_kwh(choice),choice.heat_kw).replace('.',","),
             Label::Action if availability.is_some()=>{
                 let a=availability.as_ref().unwrap();let row=a.tiers[a.selected];
                 let action=if a.selected_pad!=FieldService::Ready {a.selected_pad.label()}

@@ -320,6 +320,50 @@ fn required_if(path: &str, key: &str, value: f64, enabled: bool) -> Result<(), S
     }
 }
 
+/// Runtime effective Engineering terms, minted from already validated paid
+/// rank state. The immutable wire/catalogue profile and old saves stay exact.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct FleetResearchFactors {
+    storage:f64, efficiency:f64,
+}
+impl Default for FleetResearchFactors {
+    fn default()->Self {Self{storage:1.0,efficiency:1.0}}
+}
+impl FleetResearchFactors {
+    pub fn new(storage:f64,efficiency:f64)->Result<Self,String>{
+        if !storage.is_finite()||storage<1.0||!efficiency.is_finite()||efficiency<1.0 {
+            return Err("invalid actual Engineering factors".into());
+        }
+        Ok(Self{storage,efficiency})
+    }
+    pub fn capacity_kwh(self,p:&VehicleProfile)->f64{
+        if self.storage==1.0 {p.capacity_kwh}else{p.capacity_kwh*self.storage}
+    }
+    // Same E128 machine consumption multiplier, once at actual expenditure.
+    // No energy mint, speed, work radius, pulse size or payout changes.
+    pub fn energy_kwh(self,p:&VehicleProfile,dt:f64,moving:bool,heating:bool)->f64{
+        let base=p.energy_kwh(dt,moving,heating);
+        if self.efficiency==1.0{base}else{base/self.efficiency}
+    }
+    pub fn validate(self,profiles:&FleetProfiles)->Result<(),String>{
+        profiles.validate()?;
+        for p in &profiles.tiers {
+            let capacity=self.capacity_kwh(p);
+            if !capacity.is_finite()||capacity<p.capacity_kwh{
+                return Err("Engineering capacity overflow".into());
+            }
+            for (moving,heating) in [(true,false),(false,true),(true,true)]{
+                let base=p.energy_kwh(profiles.pulse_s,moving,heating);
+                let actual=self.energy_kwh(p,profiles.pulse_s,moving,heating);
+                if !actual.is_finite()||actual<0.0||actual>base||base>0.0&&actual==0.0{
+                    return Err("Engineering consumption cannot be represented".into());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Proof of an already-booked normal-mode garage ledger, bound to the exact
 /// validated fleet catalog. No Deserialize or public fields: a checkpoint
 /// must obtain this proof from the real fleet profile, never arbitrary cost.
@@ -327,6 +371,7 @@ fn required_if(path: &str, key: &str, value: f64, enabled: bool) -> Result<(), S
 /// prices; the proof binds that aggregate to the supplied frozen price terms.
 #[derive(Clone, Debug)]
 pub struct ValidatedGarageLedger {
+    research:FleetResearchFactors,
     profile_version: u32,
     face_resolution: u32,
     vehicle_prices: [f64; 5],
@@ -398,7 +443,10 @@ impl ValidatedGarageLedger {
     /// Reject reuse with even a same-version catalog whose economic terms
     /// changed, including offsetting price changes with the same aggregate.
     pub fn matches_profile(&self, profiles: &FleetProfiles) -> bool {
-        profiles.validate().is_ok()
+        self.matches_researched_profile(profiles,FleetResearchFactors::default())
+    }
+    pub fn matches_researched_profile(&self,profiles:&FleetProfiles,research:FleetResearchFactors)->bool{
+        self.research==research&&research.validate(profiles).is_ok()
             && self.profile_version == profiles.version
             && self.face_resolution == profiles.face_resolution
             && profiles.tiers.iter().enumerate().all(|(i, tier)| {
@@ -422,7 +470,14 @@ impl FleetProfiles {
         purchase_spent: f64,
         charge_spent: f64,
     ) -> Result<ValidatedGarageLedger, String> {
-        self.validate()?;
+        self.validate_researched_garage_ledger(saved_profile_version,saved_face_resolution,owned,battery_kwh,purchase_spent,charge_spent,FleetResearchFactors::default())
+    }
+    pub fn validate_researched_garage_ledger(
+        &self,saved_profile_version:u32,saved_face_resolution:u32,
+        owned:[bool;5],battery_kwh:[f64;5],purchase_spent:f64,charge_spent:f64,
+        research:FleetResearchFactors,
+    )->Result<ValidatedGarageLedger,String>{
+        research.validate(self)?;
         if saved_profile_version != self.version || saved_face_resolution != self.face_resolution {
             return Err("Fahrstand hat ein unpassendes Flottenprofil".into());
         }
@@ -434,7 +489,7 @@ impl FleetProfiles {
                 }
                 purchase_total += tier.price;
             }
-            if !(0.0..=tier.capacity_kwh).contains(&battery_kwh[i])
+            if !(0.0..=research.capacity_kwh(tier)).contains(&battery_kwh[i])
                 || (!owned[i] && battery_kwh[i] != 0.0)
             {
                 return Err(format!("Ungültiger Akkustand für {}", tier.name));
@@ -452,6 +507,7 @@ impl FleetProfiles {
             return Err("Fahrstand hat eine ungültige Kauf- oder Ladebilanz".into());
         }
         Ok(ValidatedGarageLedger {
+            research,
             profile_version: self.version,
             face_resolution: self.face_resolution,
             vehicle_prices: std::array::from_fn(|i| self.tiers[i].price),

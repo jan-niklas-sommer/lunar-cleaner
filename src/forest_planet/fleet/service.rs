@@ -221,12 +221,12 @@ impl Fleet {
                 else if i>0&&!self.garage.owned[i-1]{TierAvailability::Predecessor}
                 else if !balance.is_finite()||balance+64.*f64::EPSILON*balance.max(p.price).max(1.)<p.price{TierAvailability::Funds}
                 else{TierAvailability::Buy};
-            FleetTierRead{ownership,battery_kwh:self.garage.battery[i],capacity_kwh:p.capacity_kwh,price:p.price}
+            FleetTierRead{ownership,battery_kwh:self.garage.battery[i],capacity_kwh:self.research_machine.capacity_kwh(p),price:p.price}
         });
         let charge_reason=if !enabled{FieldService::Unavailable}else if !ready{FieldService::Loading}
             else{match self.field_charge(world) {
                 Err(why)=>why,
-                Ok(()) if self.index.is_some_and(|i|self.garage.battery[i]>=self.profiles.tiers[i].capacity_kwh)=>FieldService::Full,
+                Ok(()) if self.index.is_some_and(|i|self.garage.battery[i]>=self.research_machine.capacity_kwh(&self.profiles.tiers[i]))=>FieldService::Full,
                 Ok(()) if !balance.is_finite()||balance<=0.=>FieldService::Funds,
                 Ok(())=>FieldService::Ready,
             }};

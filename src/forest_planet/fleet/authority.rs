@@ -42,9 +42,13 @@ impl GarageSpend {
     /// is not a wire command nor a replacement for the owner's wallet check.
     pub fn validate(&self, profiles: &FleetProfiles, garage: &Garage,
         balance: f64) -> Result<(), String> {
+        self.validate_researched(profiles,garage,balance,FleetResearchFactors::default())
+    }
+    pub fn validate_researched(&self,profiles:&FleetProfiles,garage:&Garage,balance:f64,
+        research:FleetResearchFactors)->Result<(),String>{
         let p = profiles.tiers.get(self.tier).ok_or("Fahrzeug unbekannt")?;
         let i = self.tier;
-        garage.validated_normal_ledger(profiles, profiles.version, profiles.face_resolution)?;
+        garage.validated_researched_ledger(profiles,research)?;
         let rounding = 64. * f64::EPSILON * self.cost.max(balance).max(1.);
         if !self.cost.is_finite() || self.cost <= 0. || !balance.is_finite()
             || balance < 0. || self.cost > balance + rounding {
@@ -57,7 +61,7 @@ impl GarageSpend {
             GarageSpendKind::Charge { delivered_kwh, elapsed_s }
                 if garage.owned[i] && elapsed_s.is_finite() && elapsed_s > 0.
                 && delivered_kwh.is_finite() && delivered_kwh > 0. => {
-                    let need = (p.capacity_kwh - garage.battery[i]).max(0.);
+                    let need = (research.capacity_kwh(p) - garage.battery[i]).max(0.);
                     let expected = (p.charge_kw * elapsed_s / 3600.).min(need)
                         .min(balance / p.price_per_kwh);
                     if delivered_kwh.to_bits() == expected.to_bits()

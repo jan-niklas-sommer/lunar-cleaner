@@ -1,7 +1,7 @@
 //! Optional native vehicle seat inside the spherical game. The foot controller,
 //! streamer, economy and frost surface live for the whole session.
 use super::*;
-use crate::fleet_profiles::{FleetProfiles, VehicleProfile};
+use crate::fleet_profiles::{FleetProfiles,VehicleProfile,FleetResearchFactors};
 mod art;
 mod audio;
 mod authority;
@@ -35,8 +35,9 @@ pub(super) struct Fleet {
     unified_garage_restored: bool,
     unified: bool,
     field_pad: Option<service::FieldPad>,
-    garage: Garage,
-    work: Work,
+    garage:Garage,
+    research_machine:FleetResearchFactors,
+    work:Work,
     home: DVec3,
     home_heading: DVec3,
     dir: DVec3,
@@ -74,7 +75,8 @@ impl Fleet {
             unified_garage_restored: false,
             unified: false,
             field_pad: None,
-            garage: Garage::new(&profiles, sandbox),
+            garage:Garage::new(&profiles,sandbox),
+            research_machine:FleetResearchFactors::default(),
             profiles,
             work: Work::default(),
             demo: if sandbox {
@@ -237,8 +239,21 @@ impl Fleet {
     /// Capture only the current normal garage's already booked subtotal; no
     /// detached FrostSurface or legacy career slot is created here.
     pub fn garage_ledger(&self) -> Result<crate::fleet_profiles::ValidatedGarageLedger, String> {
-        self.garage.validated_normal_ledger(&self.profiles, self.profiles.version,
-            self.profiles.face_resolution)
+        self.garage.validated_researched_ledger(&self.profiles,self.research_machine)
+    }
+    pub(crate) fn research_machine_factors(&self)->FleetResearchFactors{self.research_machine}
+    pub(crate) fn validate_research_machine(&self,factors:FleetResearchFactors)->Result<(),String>{
+        if !self.unified && factors!=FleetResearchFactors::default(){
+            return Err("Engineering requires actual unified normal fleet".into());
+        }
+        self.garage.validated_researched_ledger(&self.profiles,factors).map(|_|())
+    }
+    /// No battery/charge/cost changes: new researched capacity starts empty
+    /// and all delivered energy still follows the actual checkout path.
+    pub(crate) fn install_research_machine(&mut self,factors:FleetResearchFactors)->Result<(),String>{
+        self.validate_research_machine(factors)?;
+        self.research_machine=factors;
+        Ok(())
     }
     /// A matched combined-session checkpoint has already restored its wallet.
     /// Restore the garage only on a fresh fleet; never replay buys or charges.
@@ -249,7 +264,7 @@ impl Fleet {
             || self.garage.battery.iter().any(|&v| v != 0.)
             || self.garage.paid != 0. || self.garage.charge_cost != 0.
             || self.profiles.face_resolution != FINE_FACE_RESOLUTION
-            || !ledger.matches_profile(&self.profiles) {
+            || !ledger.matches_researched_profile(&self.profiles,self.research_machine) {
             return Err("unified garage restore needs a fresh matching fine fleet".into());
         }
         self.garage = Garage { owned: *ledger.owned(), battery: *ledger.battery_kwh(),

@@ -77,11 +77,11 @@ impl Fleet {
                         self.speed = 0.;
                         self.work.stop();
                         self.dirty = true;
-                        if let Err(e) = self.garage.charge_via(&self.profiles, play, i, dt) {
+                        if let Err(e) = self.garage.charge_via(&self.profiles,play,i,dt,self.research_machine) {
                             self.charging = false;
                             return Err(e);
                         }
-                        self.charging = self.garage.battery[i] < p.capacity_kwh;
+                        self.charging = self.garage.battery[i]<self.research_machine.capacity_kwh(p);
                         if !self.charging { self.msg = "Voll geladen".into(); }
                         return Ok(());
                     }
@@ -107,7 +107,7 @@ impl Fleet {
                 || input.climb != 0. && p.climb_m_s > 0.
                 || self.altitude > 0.
                 || input.steer != 0.;
-            let cost = p.energy_kwh(h, moving, heating);
+            let cost=self.research_machine.energy_kwh(p,h,moving,heating);
             if cost > self.garage.battery[i] {
                 self.speed = 0.;
                 self.work.switch(Mode::Off);

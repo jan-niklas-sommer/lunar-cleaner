@@ -3,7 +3,7 @@
 //! no free-form spending restore or silent V1/V2 migration.
 use crate::{
     fleet::{Garage, GarageSpend, GarageSpendKind},
-    fleet_profiles::{FleetProfiles, ValidatedGarageLedger},
+    fleet_profiles::{FleetProfiles,FleetResearchFactors,ValidatedGarageLedger},
     global_checkpoint::{self, AuthorityExpectation, CheckpointContext, CheckpointExpectation,
         GlobalCheckpoint, LoadedGlobalCheckpoint, MAX_FILE_BYTES},
     global_coop_adapter::{ExternalWalletDebit, ExtendedProfileIdentity},
@@ -24,6 +24,8 @@ use crate::{
 };
 use serde::{Deserialize, Deserializer, Serialize};
 use std::{collections::BTreeSet,path::Path,sync::Arc};
+#[path="../planet/daylight_core.rs"]
+mod industry_daylight;
 
 const LEDGER_SCHEMA:u16=2; // explicit persistent local external admissions; no old V3 import
 const MAX_ORDERS:usize=512+64+15+5;
@@ -317,7 +319,7 @@ impl SharedExternalLedger {
     /// defined; no second payment or synthetic fleet purchase is needed.
     pub(crate) fn debit_garage(
         &mut self,world:WorldIdentity,e:&mut ExternalWalletDebit<'_>,profiles:&FleetProfiles,
-        before:&Garage,offer:GarageSpend,key:GarageDebitKey,
+        before:&Garage,offer:GarageSpend,key:GarageDebitKey,research:FleetResearchFactors,
     )->Result<(),String> {
         // A valid typed purchase command settles its admission even when
         // subsequent affordability/profile checks decline before payment.
@@ -337,11 +339,11 @@ impl SharedExternalLedger {
         {
             return Err("extended garage requires the exact frozen fine fleet profile".into());
         }
-        offer.validate(profiles,before,e.economy().balance())?;
-        let proof=profiles.validate_normal_garage_ledger(
-            profiles.version,profiles.face_resolution,before.owned,before.battery,before.paid,before.charge_cost,
+        offer.validate_researched(profiles,before,e.economy().balance(),research)?;
+        let proof=profiles.validate_researched_garage_ledger(
+            profiles.version,profiles.face_resolution,before.owned,before.battery,before.paid,before.charge_cost,research,
         )?;
-        self.reconcile_garage(Some((&proof,profiles)))?;
+        self.reconcile_garage(Some((&proof,profiles)),research)?;
         let i=offer.tier();
         let cost=offer.cost();
         match (offer.kind(),purchase,charge_frame) {
@@ -377,7 +379,7 @@ impl SharedExternalLedger {
         validate_charge_frames(&self.charge)
     }
 
-    fn reconcile_garage(&self,garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>)->Result<(),String> {
+    fn reconcile_garage(&self,garage:Option<(&ValidatedGarageLedger,&FleetProfiles)>,research:FleetResearchFactors)->Result<(),String> {
         let mut owned=[false;5];
         let mut paid=0.0;
         for r in &self.orders {
@@ -401,18 +403,29 @@ impl SharedExternalLedger {
             if !c.valid() || (!owned[i]&&c.euros!=0.0) {
                 return Err("invalid charge receipt frontier for unowned vehicle".into());
             }
-            if let Some((_,profiles))=garage {
-                if !accumulated_match(c.delivered_kwh*profiles.tiers[i].price_per_kwh,c.euros,c.count) {
+            if let Some((proof,profiles))=garage {
+                let tier=&profiles.tiers[i];
+                if !accumulated_match(c.delivered_kwh*tier.price_per_kwh,c.euros,c.count) {
                     return Err("invalid frozen charge tariff".into());
+                }
+                // A purchased vehicle starts with base kWh, never a free
+                // researched battery expansion. All other energy must have
+                // an accepted paid charge at the exact tier tariff.
+                let initial=if owned[i]{tier.capacity_kwh}else{0.0};
+                let upper=initial+c.delivered_kwh;
+                let battery=proof.battery_kwh()[i];
+                if !upper.is_finite()||if c.count==0{battery>initial}
+                    else{battery-upper>accumulated_rounding(battery,upper,c.count)} {
+                    return Err("garage battery exceeds proven purchase and delivered energy".into());
                 }
             }
         }
         match garage {
-            Some((proof,profiles)) if proof.matches_profile(profiles)
+            Some((proof,profiles)) if proof.matches_researched_profile(profiles,research)
                 && profiles.face_resolution==FINE_FACE_RESOLUTION && &owned==proof.owned()
                 && paid.to_bits()==proof.purchase_spent().to_bits()
                 && self.garage_charge_total.to_bits()==proof.charge_spent().to_bits()=>Ok(()),
-            None if paid==0.0 && self.garage_charge_total==0.0
+            None if research==FleetResearchFactors::default()&&paid==0.0&&self.garage_charge_total==0.0
                 && self.charge.iter().all(|c|c.last_confirmed_frame.is_none())=>Ok(()),
             _=>Err("garage state and exact paid receipts differ".into()),
         }
@@ -440,7 +453,7 @@ impl SharedExternalLedger {
         {
             return Err("research state not equal to full canonical external order ledger".into());
         }
-        self.reconcile_garage(garage)?;
+        self.reconcile_garage(garage,paid_research_machine_factors(research)?)?;
         let total=self.orders.iter().map(|r|r.euros).sum::<f64>()+self.garage_charge_total;
         if !total.is_finite()||total<0.0 {return Err("external spend overflow".into());}
         Ok(ValidatedExternalSpend {total,addition_count:self.charge_count()?.checked_add(self.orders.len() as u64+14).ok_or("external count overflow")?})
@@ -497,6 +510,20 @@ struct ValidatedExternalSpend {total:f64,addition_count:u64}
 
 /// One exact derivation from the validated paid mutable research state.
 /// Rank zero/no section returns identity, never modifies immutable catalog.
+pub(crate) fn paid_research_machine_factors(research:Option<&GlobalResearch>)->Result<FleetResearchFactors,String>{
+    match research{
+        None=>Ok(FleetResearchFactors::default()),
+        Some(state)=>{let e=state.effects();FleetResearchFactors::new(e.machine_storage_capacity,e.machine_drive_efficiency)}
+    }
+}
+/// V6 wire car terms are the immutable base range. Until ranks have their
+/// real peer-proven effect version, only an actual local Solo fleet may use
+/// nonidentity Engineering. Do not silently downgrade a saved paid rank.
+fn validate_machine_mode(mode:AuthorityMode,profiles:&ExtendedProfiles,factors:FleetResearchFactors)->Result<(),String>{
+    if factors==FleetResearchFactors::default(){return Ok(());}
+    if mode!=AuthorityMode::NormalSolo{return Err("Engineering fleet ranks require local Solo until V6 rank support".into());}
+    factors.validate(profiles.fleet.as_ref().ok_or("Engineering rank requires actual frozen fleet")?)
+}
 pub(crate) fn paid_research_heat_factors(research:Option<&GlobalResearch>)->Result<ResearchHeatFactors,String>{
     match research {
         None=>Ok(ResearchHeatFactors::default()),
@@ -550,8 +577,68 @@ fn restore_prepared_wallet(
 /// Explicit immutable capabilities for NEW extended sessions. No enabling a
 /// missing historical section on restore. Selected campaign/fleet profiles
 /// must come from the already frozen authoritative configuration.
+#[derive(Clone,Debug)]
+pub(crate) struct FrozenIndustryEnvironment {
+    catalogue_version:u32,
+    scanner_range_m:f64,
+    daylight:DaylightTerms,
+}
+#[derive(Clone,Debug,Deserialize,Serialize)]
+struct DaylightTerms{tageslaenge_s:f64,achsenneigung_grad:f64,startphase:f64}
+impl FrozenIndustryEnvironment {
+    pub(crate) fn from_toml(balance:&str,day_profile:&str)->Result<Self,String>{
+        #[derive(Deserialize)]struct Snow{scanner_reichweite_m:f64}
+        #[derive(Deserialize)]struct Balance{eisschichten:Snow}
+        #[derive(Deserialize)]struct Campaign{tag_nacht:DaylightTerms}
+        #[derive(Deserialize)]struct Day{kampagne:Campaign}
+        let b:Balance=toml::from_str(balance).map_err(|e|e.to_string())?;
+        let d:Day=toml::from_str(day_profile).map_err(|e|e.to_string())?;
+        // Current native E235 sky deliberately uses the tracked compiled
+        // Standard E126 terms. Until its owner transports arbitrary frozen
+        // terms to both cameras, fail closed rather than show a different
+        // sun than the actual paid solar economy.
+        let standard:Day=toml::from_str(include_str!("../../assets/campaign-profiles/standard.toml")).map_err(|e|e.to_string())?;
+        let selected=&d.kampagne.tag_nacht;let visual=&standard.kampagne.tag_nacht;
+        if selected.tageslaenge_s.to_bits()!=visual.tageslaenge_s.to_bits()
+            ||selected.achsenneigung_grad.to_bits()!=visual.achsenneigung_grad.to_bits()
+            ||selected.startphase.to_bits()!=visual.startphase.to_bits(){
+            return Err("industrie day/night must match exact currently installed native sky".into());
+        }
+        let result=Self{catalogue_version:global_supply::GAS_CATALOG_VERSION,
+            scanner_range_m:b.eisschichten.scanner_reichweite_m,daylight:d.kampagne.tag_nacht};
+        result.frozen_bytes()?;
+        Ok(result)
+    }
+    fn frozen_bytes(&self)->Result<Vec<u8>,String>{
+        if self.catalogue_version!=global_supply::GAS_CATALOG_VERSION||!self.scanner_range_m.is_finite()||self.scanner_range_m<=0.0{
+            return Err("invalid actual frozen gas/scanner profile".into());
+        }
+        let (seconds,declination,phase)=self.daylight_terms();
+        industry_daylight::DaylightCycle::from_terms(seconds,declination,phase,bevy::math::DVec3::Z,
+            f64::from(crate::global_world_time::WORLD_TICK_HZ)).map_err(str::to_string)?;
+        postcard::to_stdvec(&(self.catalogue_version,self.scanner_range_m,&self.daylight)).map_err(|e|e.to_string())
+    }
+    pub(crate) fn daylight_terms(&self)->(f64,f64,f64){
+        (self.daylight.tageslaenge_s,self.daylight.achsenneigung_grad,self.daylight.startphase)
+    }
+    pub(crate) fn sun_direction(&self,forest:&ForestWorldIdentity,phase_tick:u64)->Result<bevy::math::DVec3,String>{
+        let (seconds,declination,phase)=self.daylight_terms();
+        let home=bevy::math::DVec3::from_array(forest.layout.origin_direction);
+        let cycle=industry_daylight::DaylightCycle::from_terms(seconds,declination,phase,home,
+            f64::from(crate::global_world_time::WORLD_TICK_HZ)).map_err(str::to_string)?;
+        Ok(cycle.instant(phase_tick).direction_to_sun)
+    }
+    pub(crate) fn effective_scanner_range(&self,factor:f64,forest:&ForestWorldIdentity)->Result<f64,String>{
+        let range=if factor==1.0{self.scanner_range_m}else{self.scanner_range_m*factor};
+        if !factor.is_finite()||factor<1.0||!range.is_finite()||range<=0.0||range>std::f64::consts::PI*forest.radius_m{
+            return Err("actual gas scanner range not representable".into());
+        }
+        Ok(range)
+    }
+}
 pub struct ExtendedProfiles {
     pub industry:Option<IndustrySettings>,
+    pub(crate) industry_environment:Option<FrozenIndustryEnvironment>,
     pub research:Option<FrozenResearchProfile>,
     pub fleet:Option<FleetProfiles>,
     pub progress_stats:bool,
@@ -560,7 +647,7 @@ pub struct ExtendedProfiles {
 }
 #[derive(PartialEq)]
 struct FrozenBindings {
-    industry:Option<Vec<u8>>, research:Option<Vec<u8>>, fleet:Option<Vec<u8>>,
+    industry:Option<Vec<u8>>,industry_environment:Option<Vec<u8>>,research:Option<Vec<u8>>,fleet:Option<Vec<u8>>,
     progress_stats:bool, world_time:bool, configured_heat:bool,
 }
 impl FrozenBindings {
@@ -569,8 +656,12 @@ impl FrozenBindings {
             && !profiles.world_time {
             return Err("extended timed capabilities require confirmed world time".into());
         }
+        if profiles.industry.is_some()!=profiles.industry_environment.is_some(){
+            return Err("industry needs actual frozen gas/scanner/daylight profile".into());
+        }
         Ok(Self {
             industry:profiles.industry.as_ref().map(IndustrySettings::frozen_identity_bytes).transpose()?,
+            industry_environment:profiles.industry_environment.as_ref().map(FrozenIndustryEnvironment::frozen_bytes).transpose()?,
             research:profiles.research.as_ref().map(FrozenResearchProfile::frozen_identity_bytes).transpose()?,
             fleet:profiles.fleet.as_ref().map(|fleet| {
                 fleet.validate()?;
@@ -614,9 +705,18 @@ pub(crate) fn validated_extended_identity(
         }
         terms.try_into().map_err(|_|"invalid frozen fleet wire tier count".into())
     }).transpose()?;
+    // Keep raw pricing terms for exact typed debit, but bind actual site
+    // recipe, scanner and daylight to the opaque industry network identity.
+    // No-industry capability bytes remain unchanged.
+    let industry_identity=binding.industry.as_ref().zip(binding.industry_environment.as_ref())
+        .map(|(pricing,environment)|postcard::to_stdvec(&(b"forest-industry-environment-v1",pricing,environment)).map_err(|e|e.to_string())).transpose()?;
+    if let Some(environment)=profiles.industry_environment.as_ref(){
+        environment.effective_scanner_range(1.0,context.profile.identity())?;
+        environment.sun_direction(context.profile.identity(),0)?;
+    }
     ExtendedProfileIdentity::from_validated_frozen_terms(
         context.profile,economy,context.story_settings,
-        binding.industry.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
+        industry_identity.as_deref(),binding.research.as_deref(),binding.fleet.as_deref(),
         binding.progress_stats,binding.world_time,binding.configured_heat,fleet_wire_terms,
     )
 }
@@ -626,16 +726,16 @@ struct GarageSnapshot {
     owned:[bool;5],battery:[f64;5],paid:f64,charge_cost:f64,
 }
 impl GarageSnapshot {
-    fn capture(proof:&ValidatedGarageLedger,profiles:&FleetProfiles)->Result<Self,String> {
-        if !proof.matches_profile(profiles)||profiles.face_resolution!=FINE_FACE_RESOLUTION {
+    fn capture(proof:&ValidatedGarageLedger,profiles:&FleetProfiles,research:FleetResearchFactors)->Result<Self,String>{
+        if !proof.matches_researched_profile(profiles,research)||profiles.face_resolution!=FINE_FACE_RESOLUTION {
             return Err("foreign garage proof profile".into());
         }
         Ok(Self {version:profiles.version,face_resolution:profiles.face_resolution,
             owned:*proof.owned(),battery:*proof.battery_kwh(),paid:proof.purchase_spent(),charge_cost:proof.charge_spent()})
     }
-    fn restore(&self,profiles:&FleetProfiles)->Result<ValidatedGarageLedger,String> {
-        profiles.validate_normal_garage_ledger(
-            self.version,self.face_resolution,self.owned,self.battery,self.paid,self.charge_cost,
+    fn restore(&self,profiles:&FleetProfiles,research:FleetResearchFactors)->Result<ValidatedGarageLedger,String>{
+        profiles.validate_researched_garage_ledger(
+            self.version,self.face_resolution,self.owned,self.battery,self.paid,self.charge_cost,research,
         )
     }
 }
@@ -734,6 +834,9 @@ pub fn capture_extended_checkpoint(
             return Err("captured research profile differs from extended immutable terms".into());
         }
     }
+    let machine=paid_research_machine_factors(parts.research)?;
+    validate_machine_mode(expected_mode,profiles,machine)?;
+    validate_scanner_rank(parts.research,profiles,context.profile.identity(),witness)?;
     let proof=parts.ledger.prove(parts.industry,parts.research,parts.garage.zip(profiles.fleet.as_ref()))?;
     if economy.research_heat_factors()!=paid_research_heat_factors(parts.research)? {
         return Err("actual effective heat does not match the confirmed paid research ranks".into());
@@ -770,7 +873,7 @@ pub fn capture_extended_checkpoint(
         core,ledger:parts.ledger.snapshot(frontier)?,
         industry:parts.industry.map(|s|s.capture_chunk(owner)).transpose()?,
         research:parts.research.map(|s|s.capture_chunk(owner)).transpose()?,
-        garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f)).transpose()?,
+        garage:parts.garage.zip(profiles.fleet.as_ref()).map(|(p,f)|GarageSnapshot::capture(p,f,machine)).transpose()?,
         stats:parts.stats.map(|s|s.capture_chunk(owner)).transpose()?,time,
     })
 }
@@ -863,6 +966,9 @@ pub trait ExtendedSceneWitness {
     /// Full sorted candidate geometry/link collision proof BEFORE inserting
     /// any saved row in the live scene. Fail closed without real geometry.
     fn confirmed_saved_topology(&self,buildings:&[global_supply::Building],_frost:&FrostSurface)->bool{buildings.is_empty()}
+    /// Exact seeded gas catalogue for the selected actual world, not a
+    /// fabricated hidden resource or a generic no-scene capability.
+    fn confirmed_scanner_catalogue(&self,_forest:&ForestWorldIdentity)->bool{false}
 }
 
 /// Read-only detached owner view used ONLY after decoding the same outer
@@ -929,6 +1035,17 @@ impl<W:ExtendedSceneWitness> ProgressAuthority for RestoreOwner<'_,W> {
     fn confirmed_receipt(&self,_:u64,_:&crate::thaw::ThawDelta)->Option<global_progress_stats::ReceiptAttribution>{None}
 }
 
+fn validate_scanner_rank(research:Option<&GlobalResearch>,profiles:&ExtendedProfiles,
+    forest:&ForestWorldIdentity,witness:&impl ExtendedSceneWitness)->Result<(),String>{
+    let Some(state)=research else{return Ok(());};
+    if state.rank(global_research::ResearchTrack::Geology)==0{return Ok(());}
+    if !witness.confirmed_scanner_catalogue(forest){
+        return Err("paid Geology rank requires exact actual scanner catalogue".into());
+    }
+    profiles.industry_environment.as_ref().ok_or("paid Geology requires actual gas/scanner profile")?
+        .effective_scanner_range(state.effects().scanner_range,forest)?;
+    Ok(())
+}
 /// Restore the actual typed external ledger, matching domain state and all
 /// core validators, in one detached state. The outer Session installs only
 /// this complete result. Exact expected world must be selected by the true
@@ -979,8 +1096,6 @@ fn restore_extended_payload(
         raw_time.is_none_or(|t|f>t.confirmed_frame))) {
         return Err("extended charge receipt after confirmed frame".into());
     }
-    let garage=cp.garage.as_ref().zip(profiles.fleet.as_ref())
-        .map(|(g,f)|g.restore(f)).transpose()?;
     // No debits here: validate the exact typed domain rows against the
     // canonical detached ledger and actual scene/frost before accepting it.
     let old_owner=RestoreOwner {world:expected_world,forest:context.profile.identity(),frontier,mode,
@@ -998,6 +1113,12 @@ fn restore_extended_payload(
     }
     let research=cp.research.as_deref().zip(profiles.research.as_ref())
         .map(|(b,p)|GlobalResearch::restore_chunk(b,p,&old_owner)).transpose()?;
+    // Derive the effective machine capacity from the validated paid rank;
+    // no untrusted multiplier in the snapshot and no purchase/charge replay.
+    let machine=paid_research_machine_factors(research.as_ref())?;
+    validate_machine_mode(mode,profiles,machine)?;
+    validate_scanner_rank(research.as_ref(),profiles,context.profile.identity(),witness)?;
+    let garage=cp.garage.as_ref().zip(profiles.fleet.as_ref()).map(|(g,f)|g.restore(f,machine)).transpose()?;
     let proof=ledger.prove(industry.as_ref(),research.as_ref(),garage.as_ref().zip(profiles.fleet.as_ref()))?;
     // Drop the detached pre-wallet view before restoring the complete spend.
     drop(old_owner);
@@ -1171,6 +1292,21 @@ pub fn validate_extended_successor(old:&ExtendedCheckpoint,new:&ExtendedCheckpoi
     if (count==0 && old.ledger.garage_charge_total.to_bits()!=new.ledger.garage_charge_total.to_bits())
         || (count>0 && old.ledger.garage_charge_total>=new.ledger.garage_charge_total)
     {return Err("vehicle charge total not a monotone append".into());}
+    if let (Some(a),Some(b))=(&old.garage,&new.garage){
+        for i in 0..5{
+            if a.owned[i]&&!b.owned[i]{return Err("vehicle ownership rollback".into());}
+            if !a.owned[i]{continue;} // new purchase validated by full ledger above
+            let before=old.ledger.charge[i];let after=new.ledger.charge[i];
+            let delivered=after.delivered_kwh-before.delivered_kwh;
+            let increase=b.battery[i]-a.battery[i];
+            if before.count==after.count{
+                if increase>0.0{return Err("vehicle battery increases without new charge".into());}
+            }else if increase-delivered>accumulated_rounding(after.delivered_kwh,before.delivered_kwh,after.count)
+                +accumulated_rounding(a.battery[i],b.battery[i],after.count-before.count){
+                return Err("vehicle battery increases beyond newly confirmed charge".into());
+            }
+        }
+    }
     if let (Some(a),Some(b))=(&old.industry,&new.industry) {
         IndustryState::validate_checkpoint_successor(a,b)?;
     }

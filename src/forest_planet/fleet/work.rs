@@ -283,6 +283,12 @@ impl Garage {
         )
     }
 
+    pub(super) fn validated_researched_ledger(&self,profiles:&FleetProfiles,research:FleetResearchFactors)
+        ->Result<crate::fleet_profiles::ValidatedGarageLedger,String>{
+        profiles.validate_researched_garage_ledger(profiles.version,profiles.face_resolution,
+            self.owned,self.battery,self.paid,self.charge_cost,research)
+    }
+
     pub fn new(profiles: &FleetProfiles, sandbox: bool) -> Self {
         Self {
             owned: [sandbox; 5],
@@ -337,21 +343,22 @@ impl Garage {
         i: usize,
         dt: f64,
     ) -> Result<(), String> {
-        self.charge_with(profiles, i, dt, e.sandbox(), e.balance(), |_, spend| e.pay_vehicle(spend.cost()))
+        self.charge_with(profiles,i,dt,e.sandbox(),e.balance(),FleetResearchFactors::default(),|_,spend|e.pay_vehicle(spend.cost()))
     }
     pub(super) fn charge_via(&mut self, profiles: &FleetProfiles, owner: &mut dyn FleetAuthority,
-        i: usize, dt: f64) -> Result<(), String> {
-        let (sandbox, balance) = (owner.economy().sandbox(), owner.economy().balance());
-        self.charge_with(profiles, i, dt, sandbox, balance, |before, spend| owner.pay_vehicle(spend, before, profiles))
+        i:usize,dt:f64,research:FleetResearchFactors)->Result<(),String>{
+        let (sandbox,balance)=(owner.economy().sandbox(),owner.economy().balance());
+        self.charge_with(profiles,i,dt,sandbox,balance,research,|before,spend|owner.pay_vehicle(spend,before,profiles))
     }
     fn charge_with(&mut self, profiles: &FleetProfiles, i: usize, dt: f64,
-        sandbox: bool, balance: f64, mut pay: impl FnMut(&Garage, GarageSpend) -> Result<(), String>,
+        sandbox:bool,balance:f64,research:FleetResearchFactors,mut pay:impl FnMut(&Garage,GarageSpend)->Result<(),String>,
     ) -> Result<(), String> {
         if !dt.is_finite() || dt < 0. || !self.owned.get(i).copied().unwrap_or(false) {
             return Err("Ungültiger Ladevorgang".into());
         }
         let p = &profiles.tiers[i];
-        let need = (p.capacity_kwh - self.battery[i]).max(0.);
+        let capacity=research.capacity_kwh(p);
+        let need = (capacity - self.battery[i]).max(0.);
         if need <= f64::EPSILON {
             return Ok(());
         }
@@ -364,7 +371,7 @@ impl Garage {
             pay(self, GarageSpend { tier: i, kind: GarageSpendKind::Charge { delivered_kwh: amount, elapsed_s: dt }, cost: amount * p.price_per_kwh })?;
             self.charge_cost += amount * p.price_per_kwh;
         }
-        self.battery[i] = (self.battery[i] + amount).min(p.capacity_kwh);
+        self.battery[i] = (self.battery[i] + amount).min(capacity);
         Ok(())
     }
 }

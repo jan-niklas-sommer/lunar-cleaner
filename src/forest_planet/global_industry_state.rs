@@ -303,10 +303,16 @@ impl IndustryState {
     pub(crate) fn tick_with_route_factor(
         &mut self,owner:&mut impl IndustryAuthority,tick:u64,dt_s:f64,sunlight:f64,route_factor:f64,
     )->Result<IndustryFrame,String>{
+        if !sunlight.is_finite()||!(0.0..=1.0).contains(&sunlight){return Err("invalid sunlight".into());}
+        self.tick_with_local_sunlight(owner,tick,dt_s,route_factor,|_|Ok(sunlight))
+    }
+    pub(crate) fn tick_with_local_sunlight(
+        &mut self,owner:&mut impl IndustryAuthority,tick:u64,dt_s:f64,route_factor:f64,
+        sunlight:impl FnMut(&Building)->Result<f64,String>,
+    )->Result<IndustryFrame,String>{
         self.check_owner(owner)?;
         self.validate_route_factor(route_factor)?;
         if !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
-            || !sunlight.is_finite() || !(0.0..=1.0).contains(&sunlight)
             || self.last_tick.is_some_and(|last| tick <= last)
             || self.last_tick != self.supply.last_tick()
             || self.last_tick != self.robots.last_tick()
@@ -314,7 +320,7 @@ impl IndustryState {
             return Err("replayed or mixed industry tick frontier".into());
         }
         let requests = owner.service_requests(tick,dt_s)?;
-        let frame = self.supply.tick(tick,dt_s,sunlight,&requests)?;
+        let frame=self.supply.tick_with_local_sunlight(tick,dt_s,&requests,sunlight)?;
         // Supply has now changed: all subsequent errors fault this owner.
         let result = (|| {
             for grant in frame.grants {

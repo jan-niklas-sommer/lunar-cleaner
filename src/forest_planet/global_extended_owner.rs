@@ -3,11 +3,11 @@
 //! ForestEconomy, Story, transport, world clock or live Garage.
 use crate::{
     fleet::{Fleet, Garage, GarageSpend, GarageSpendKind},
-    fleet_profiles::{FleetProfiles,ValidatedGarageLedger},
+    fleet_profiles::{FleetProfiles,FleetResearchFactors,ValidatedGarageLedger},
     global_automation::{JobId,Robot,RobotId,RobotKind,RobotQuote,WorkIntent,WorkPermit},
     global_checkpoint::{CheckpointContext,CheckpointExpectation},
     global_extended_checkpoint::{self,ExtendedCapture,ExtendedCheckpoint,ExtendedLoaded,ExtendedProfiles,
-        ExtendedSceneWitness,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
+        ExtendedSceneWitness,FrozenIndustryEnvironment,GarageDebitKey,LocalExternalAdmission,SharedExternalLedger},
     global_industry_state::{IndustryAuthority,IndustryDebitQuote,IndustryFrame,IndustryItem,IndustrySettings,
         IndustryState,PaidIndustryOrder},
     global_progress_stats::{FrameClock,GlobalProgressStats,ObserveResult,ProgressAuthority,ProgressReport,
@@ -56,8 +56,20 @@ fn load_profiles(root:&Path,select:ExtendedSelection)->Result<ExtendedProfiles,S
             Ok(profile)
         }
     }).transpose()?;
+    let industry_environment=select.industry.then(||{
+        let selected_day=match select.research {
+            Some(ResearchProfileSource::Standard)=>Some("standard.toml"),
+            Some(ResearchProfileSource::PlaytestKompakt)=>Some("playtest_kompakt.toml"),
+            _=>None,
+        };
+        let day=selected_day.map(|name|{
+            let p=root.join("campaign-profiles").join(name);
+            fs::read_to_string(&p).map_err(|e|format!("{}: {e}",p.display()))
+        }).transpose()?;
+        FrozenIndustryEnvironment::from_toml(&balance,day.as_deref().unwrap_or(&balance))
+    }).transpose()?;
     let fleet=select.fleet.then(||FleetProfiles::from_toml(&balance)?.for_global_field(FINE_FACE_RESOLUTION)).transpose()?;
-    Ok(ExtendedProfiles{industry,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
+    Ok(ExtendedProfiles{industry,industry_environment,research,fleet,progress_stats:select.progress_stats,world_time:select.world_time,
         configured_heat:select.configured_heat})
 }
 fn context<'a>(start:&SessionStart<'a>)->CheckpointContext<'a> {
@@ -88,6 +100,8 @@ impl PreparedExtendedSession {
                     ||initial.purchase_spent()!=0.0||initial.charge_spent()!=0.0 {
                     return Err("schema-3 owner requires actual pristine matching normal fleet".into());
                 }
+                let machine=global_extended_checkpoint::paid_research_machine_factors(owner.research.as_ref())?;
+                fleet.install_research_machine(machine)?;
                 if let Some(proof)=saved {fleet.restore_unified_garage(&proof)?;}
             }
             _=>return Err("actual native fleet/capability mismatch".into()),
@@ -203,9 +217,21 @@ impl ExtendedSessionOwner {
     pub(crate) fn industry(&self)->Option<&IndustryState>{self.industry.as_ref()}
     pub(crate) fn research(&self)->Option<&GlobalResearch>{self.research.as_ref()}
     pub(crate) fn research_effects(&self)->Option<ResearchEffects>{self.research.as_ref().map(GlobalResearch::effects)}
+    /// Same frozen terms as actual per-building solar generation. Native
+    /// sky samples these exact terms and the same confirmed phase_tick.
+    pub(crate) fn industry_daylight_terms(&self)->Option<(f64,f64,f64)>{
+        self.profiles.industry_environment.as_ref().map(FrozenIndustryEnvironment::daylight_terms)
+    }
+    /// Read-only hidden gas-site hint. Real matching catalogue and actor
+    /// position are checked by the native scanner; this changes no reveal.
+    pub(crate) fn actual_gas_scanner_range(&self,bridge:&GlobalSessionBridge)->Result<f64,String>{
+        self.check_bridge(bridge)?;
+        self.profiles.industry_environment.as_ref().ok_or("actual gas scanner capability unavailable")?
+            .effective_scanner_range(self.research_effects().map_or(1.0,|e|e.scanner_range),&self.forest)
+    }
     /// A frozen rank quote is not proof its effect has a real native sink.
-    /// Geology scanner range and Engineering storage/drive are still absent
-    /// from this Forest owner. Plasma also requires the installed E266 route.
+    /// Engineering consumes actual local Solo fleet terms, never dynamic
+    /// V6 wire limits. Plasma requires the actual installed E266 route.
     pub(crate) fn research_consumer_issue(&self,track:ResearchTrack)->Option<&'static str>{
         if self.research.is_none(){return Some("Forschung nicht aktiviert");}
         match track {
@@ -214,8 +240,10 @@ impl ExtendedSessionOwner {
             ResearchTrack::Plasma=>Some("Konfigurierte Plasma-Werkzeuge nicht aktiviert"),
             ResearchTrack::Robotics if self.industry.is_some()=>None,
             ResearchTrack::Robotics=>Some("Tatsächlicher Industrie-/Roboterowner fehlt"),
-            ResearchTrack::Geology=>Some("Native Scanner-Reichweite noch nicht angebunden"),
-            ResearchTrack::Engineering=>Some("Native Maschinen-Kapazität/Antrieb noch nicht angebunden"),
+            ResearchTrack::Geology if self.industry.is_some()&&self.profiles.industry_environment.is_some()=>None,
+            ResearchTrack::Geology=>Some("Tatsächlicher Gas-Scanner nicht aktiviert"),
+            ResearchTrack::Engineering if self.mode==AuthorityMode::NormalSolo&&self.profiles.fleet.is_some()=>None,
+            ResearchTrack::Engineering=>Some("Maschinenforschung nur mit tatsächlicher Solo-Flotte"),
         }
     }
     fn bind_research_consumers(&self,bridge:&mut GlobalSessionBridge)->Result<(),String>{
@@ -226,6 +254,12 @@ impl ExtendedSessionOwner {
             }
         }
         if let Some(industry)=self.industry.as_ref(){industry.validate_route_factor(research.effects().autonomous_route_efficiency)?;}
+        if let Some(profile)=self.fleet_profile(){
+            global_extended_checkpoint::paid_research_machine_factors(Some(research))?.validate(profile)?;
+        }
+        if let Some(profile)=self.profiles.industry_environment.as_ref(){
+            profile.effective_scanner_range(research.effects().scanner_range,&self.forest)?;
+        }
         let factors=global_extended_checkpoint::paid_research_heat_factors(Some(research))?;
         bridge.validate_extended_research_heat(self.world,factors)?;
         bridge.install_extended_research_heat(self.world,factors)
@@ -255,7 +289,10 @@ impl ExtendedSessionOwner {
             (None,None)=>None,
             (Some(p),Some(actual))=>{
                 let proof=actual.garage_ledger()?;
-                if !proof.matches_profile(p){return Err("actual fleet profile mismatch".into());}Some(proof)
+                let machine=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref())?;
+                if !proof.matches_researched_profile(p,machine)||actual.research_machine_factors()!=machine{
+                    return Err("actual fleet profile or paid Engineering mismatch".into());
+                }Some(proof)
             }
             _=>return Err("actual fleet/capability mismatch".into()),
         };
@@ -308,8 +345,9 @@ impl ExtendedSessionOwner {
             _=>return Err("vehicle checkout missing admitted local order".into()),
         };
         let world=self.world;let mut key=Some(key);
-        let result=bridge.with_extended_wallet(world,|wallet|self.ledger.debit_garage(world,wallet,profiles,before,offer,
-            key.take().expect("one actual garage checkout")));
+        let machine=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref());
+        let result=machine.and_then(|machine|bridge.with_extended_wallet(world,|wallet|
+            self.ledger.debit_garage(world,wallet,profiles,before,offer,key.take().expect("one actual garage checkout"),machine)));
         // If the actual bridge rejected before entering callback, close
         // the still-held admission without minting money or reusing its ID.
         if let Some(GarageDebitKey::Purchase(token))=key {self.ledger.cancel_local(token)?;}
@@ -322,9 +360,12 @@ impl ExtendedSessionOwner {
     /// Actual native local station/UI authorization, not a guest packet.
     /// Accepted local command uses one serial even when rank is declined.
     pub(crate) fn purchase_local_rank(&mut self,bridge:&mut GlobalSessionBridge,node:ResearchNode,
-        access:&impl NativeResearchAccess)->Result<ResearchReceipt,String> {
+        access:&impl NativeResearchAccess,mut fleet:Option<&mut Fleet>)->Result<ResearchReceipt,String>{
         self.check_bridge(bridge)?;
         if !access.local_rank_access(bridge,node){return Err("local research access denied".into());}
+        if node.track==ResearchTrack::Geology&&!access.scanner_ready(bridge){
+            return Err("actual matching gas catalogue unavailable".into());
+        }
         if let Some(reason)=self.research_consumer_issue(node.track){return Err(reason.into());}
         let quote=self.research_quote(bridge,node)?;
         let admission=self.ledger.admit_research(self.world,node)?;let order=admission.order();
@@ -339,7 +380,17 @@ impl ExtendedSessionOwner {
                 ResearchTrack::Thermodynamics=>bridge.validate_extended_research_heat(self.world,ResearchHeatFactors::new(target,current.plasma())?),
                 ResearchTrack::Plasma=>bridge.validate_extended_research_heat(self.world,ResearchHeatFactors::new(current.ordinary(),target)?),
                 ResearchTrack::Robotics=>self.industry.as_ref().ok_or("actual robotics owner unavailable")?.validate_route_factor(target),
-                _=>Err("research effect consumer unavailable".into()),
+                ResearchTrack::Geology=>self.profiles.industry_environment.as_ref().ok_or("actual gas scanner unavailable")?
+                    .effective_scanner_range(target,&self.forest).map(|_|()),
+                ResearchTrack::Engineering=>{
+                    let actual=fleet.as_deref().ok_or("actual Solo Fleet unavailable")?;
+                    let profile=self.fleet_profile().ok_or("actual frozen fleet profile unavailable")?;
+                    let current=global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref())?;
+                    if actual.research_machine_factors()!=current||!actual.garage_ledger()?.matches_researched_profile(profile,current){
+                        return Err("actual Fleet differs from paid Engineering terms".into());
+                    }
+                    actual.validate_research_machine(FleetResearchFactors::new(target,target)?)
+                }
             }
         })();
         if let Err(e)=preflight{self.ledger.cancel_local(admission)?;return Err(e);}
@@ -349,7 +400,15 @@ impl ExtendedSessionOwner {
         if let Some(token)=view.admission.take(){view.ledger.cancel_local(token)?;}
         drop(view);
         if result.as_ref().is_ok_and(|r|r.status==global_research::PurchaseStatus::Purchased){
-            if let Err(e)=self.bind_research_consumers(bridge){self.fault=Some(format!("paid rank effect install failed: {e}"));return Err(e);}
+            let install=(||{
+                self.bind_research_consumers(bridge)?;
+                if node.track==ResearchTrack::Engineering{
+                    let actual=fleet.as_deref_mut().ok_or("paid Engineering missing actual Fleet")?;
+                    actual.install_research_machine(global_extended_checkpoint::paid_research_machine_factors(self.research.as_ref())?)?;
+                }
+                Ok::<(),String>(())
+            })();
+            if let Err(e)=install{self.fault=Some(format!("paid rank effect install failed: {e}"));return Err(e);}
         }
         result
     }
@@ -471,16 +530,21 @@ impl ExtendedSessionOwner {
         let(industry,view)=self.industry_view(bridge,scene)?;industry.cancel_robot(&view,0,id)
     }
     pub(crate) fn tick_industry(&mut self,bridge:&mut GlobalSessionBridge,scene:&mut impl NativeIndustryScene,
-        frame:ConfirmedWorldFrame,sunlight:f64)->Result<Option<IndustryFrame>,String> {
+        frame:ConfirmedWorldFrame)->Result<Option<IndustryFrame>,String> {
         self.check_bridge(bridge)?;
         if self.industry.is_none(){return Ok(None);}
         if bridge.extended_active_frame()!=Some(frame)||bridge.confirmed_world_time().is_none_or(|t|t.confirmed_frame!=frame.frame){
             return Err("industry tick requires actual current confirmed authority frame".into());
         }
         let route_factor=self.research_effects().map_or(1.0,|e|e.autonomous_route_efficiency);
+        let sun=self.profiles.industry_environment.as_ref().ok_or("actual frozen industry sunlight missing")?
+            .sun_direction(&self.forest,frame.phase_tick)?;
         let (industry,mut view)=self.industry_view(bridge,scene)?;
         if industry.last_tick()==Some(frame.frame){return Ok(None);}
-        industry.tick_with_route_factor(&mut view,frame.frame,frame.simulated_dt_s,sunlight,route_factor).map(Some)
+        industry.tick_with_local_sunlight(&mut view,frame.frame,frame.simulated_dt_s,route_factor,|building|{
+            let up=building.ground.try_normalize().ok_or("invalid actual solar radial")?;
+            Ok(up.dot(sun).clamp(0.0,1.0))
+        }).map(Some)
     }
 }
 
@@ -495,6 +559,7 @@ impl ExtendedSceneWitness for NoIndustrySceneWitness {
 
 pub(crate) trait NativeResearchAccess {
     fn local_rank_access(&self,bridge:&GlobalSessionBridge,node:ResearchNode)->bool;
+    fn scanner_ready(&self,_bridge:&GlobalSessionBridge)->bool{false}
 }
 /// Real native ground/collision/station/consumer witnesses. No blanket true
 /// implementation or fake heat/power/receipt path is supplied here.

@@ -6,6 +6,7 @@ use bevy::math::DVec3;
 use serde::{Deserialize, Deserializer, Serialize, de::{self, SeqAccess, Visitor}};
 use std::{collections::{BTreeMap, BTreeSet}, marker::PhantomData, sync::Arc};
 
+pub(crate) const GAS_CATALOG_VERSION:u32=1; // shared actual immutable seeded catalogue recipe
 const MAX_BUILDINGS: usize = 512; // bounded topology/query work, not pricing
 const MAX_REQUESTS: usize = 128;
 pub(crate) const MAX_TICK_S: f64 = 1.0; // no unbounded offline catch-up
@@ -410,11 +411,17 @@ impl GlobalSupply {
     /// budgets. Rotate sorted consumers across ticks to avoid fixed ID
     /// preference; choose maximum actual transfer, then distance, then ID.
     pub fn tick(
-        &mut self, tick: u64, dt_s: f64, sunlight: f64, requests: &[ServiceRequest],
-    ) -> Result<SupplyFrame, String> {
+        &mut self,tick:u64,dt_s:f64,sunlight:f64,requests:&[ServiceRequest],
+    )->Result<SupplyFrame,String>{
+        if !sunlight.is_finite()||!(0.0..=1.0).contains(&sunlight){return Err("invalid sunlight".into());}
+        self.tick_with_local_sunlight(tick,dt_s,requests,|_|Ok(sunlight))
+    }
+    /// Real local solar incidence per already-paid actual building, from
+    /// the one confirmed world phase. Validate all inputs before transfer.
+    pub(crate) fn tick_with_local_sunlight(&mut self,tick:u64,dt_s:f64,requests:&[ServiceRequest],
+        mut sunlight:impl FnMut(&Building)->Result<f64,String>)->Result<SupplyFrame,String>{
         if !self.pending.is_empty() || self.last_tick.is_some_and(|last| tick <= last)
             || !dt_s.is_finite() || !(0.0..=MAX_TICK_S).contains(&dt_s)
-            || !sunlight.is_finite() || !(0.0..=1.0).contains(&sunlight)
             || requests.len() > MAX_REQUESTS
         {
             return Err("invalid or replayed supply tick".into());
@@ -431,9 +438,18 @@ impl GlobalSupply {
         }
         let power_cap = self.settings.ladeleistung_kw * dt_s / 3600.0;
         let gas_cap = self.settings.gas_l_pro_s * dt_s;
-        let solar_input = self.settings.solarzelle_kw * dt_s / 3600.0 * sunlight;
-        if !power_cap.is_finite() || !gas_cap.is_finite() || !solar_input.is_finite() {
+        let solar_full=self.settings.solarzelle_kw*dt_s/3600.0;
+        if !power_cap.is_finite()||!gas_cap.is_finite()||!solar_full.is_finite(){
             return Err("supply tick overflow".into());
+        }
+        let mut solar_inputs=BTreeMap::new();
+        for b in self.buildings.values().filter(|b|matches!(b.kind,BuildKind::Solarzelle{..})){
+            let light=sunlight(b)?;
+            let input=solar_full*light;
+            if !light.is_finite()||!(0.0..=1.0).contains(&light)||!input.is_finite(){
+                return Err("invalid actual local solar incidence".into());
+            }
+            solar_inputs.insert(b.id,input);
         }
         self.last_tick = Some(tick);
         let mut frame = SupplyFrame {
@@ -443,7 +459,7 @@ impl GlobalSupply {
         for b in self.buildings.values() {
             if let BuildKind::Solarzelle { speicher } = b.kind {
                 if let Some(stock) = self.stored_kwh.get_mut(&speicher) {
-                    let next = (*stock + solar_input).min(self.settings.speicher_kwh);
+                    let next=(*stock+solar_inputs[&b.id]).min(self.settings.speicher_kwh);
                     if next > *stock {
                         *stock = next;
                         frame.solar_flow.insert(b.id);
