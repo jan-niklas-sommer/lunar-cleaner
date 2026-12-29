@@ -1259,6 +1259,18 @@
       ],
       "note": "Jan explicitly took over Core. Integrate exact reviewed 2aa61c87 preserved Core session branch without changing existing Ready claim owner files outside branch delta; CPU/GPU deferred.",
       "updated": "2026-12-29T11:49:13+00:00"
+    },
+    {
+      "task": "E249-GARAGE-LEDGER",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/fleet_profiles.rs",
+        "src/forest_planet/fleet/save.rs",
+        "src/forest_planet/fleet/work.rs"
+      ],
+      "note": "Extract actual existing normal garage persisted-cost verification into reusable immutable validated ledger; same slot format and restore, no second debit or new balance.",
+      "updated": "2026-12-29T11:52:32+00:00"
     }
   ],
   "acks": [
@@ -1296,5 +1308,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T11:49:15+00:00"
+  "reported_at": "2026-12-29T11:52:33+00:00"
 }
