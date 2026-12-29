@@ -83,6 +83,7 @@ struct Cap {
     applied: Vec<(Vec3, f32)>,
     animating: bool,
     refresh: bool,
+    refine_pending: bool,
 }
 #[derive(Resource, Default)]
 pub struct GlobalVegetationCaps {
@@ -91,6 +92,7 @@ pub struct GlobalVegetationCaps {
     mark_cache: BTreeMap<DecorId, Vec<(Vec3, f32)>>,
     revision: Option<u64>,
     empty: BTreeMap<DecorId, Entity>,
+    replacement_waiting: BTreeSet<DecorId>,
     elapsed: f32,
     retry: BTreeMap<Entity, u64>,
     frame_index: u64,
@@ -103,6 +105,8 @@ pub struct CapStats {
     pub removed: usize,
     pub deferred: usize,
     pub updated: usize,
+    pub replacement_pending: usize,
+    pub refinement_pending: usize,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum BuildError {
@@ -331,6 +335,7 @@ impl GlobalVegetationCaps {
             self.remove(world, id);
         }
         self.empty.clear();
+        self.replacement_waiting.clear();
         self.retry.clear();
         self.revision = None;
         self.mark_cache.clear();
@@ -374,7 +379,7 @@ impl GlobalVegetationCaps {
             self.clear(world);
             return stats;
         }
-        let Ok(current) = sources(world, observer_body) else {
+        let Ok(mut current) = sources(world, observer_body) else {
             self.clear(world);
             return stats;
         };
@@ -390,13 +395,27 @@ impl GlobalVegetationCaps {
             })
             .map(|(&id, _)| id)
             .collect::<Vec<_>>();
+        self.replacement_waiting.retain(|id| wanted.contains_key(id));
         for id in stale {
+            if wanted.contains_key(&id) {
+                self.replacement_waiting.insert(id);
+            }
+            // Never retain an old cap against a different active source LOD.
             self.remove(world, id);
             stats.removed += 1;
         }
         self.empty.retain(|id, scene| wanted.get(id) == Some(scene));
         self.retry
             .retain(|scene, _| world.get_entity(*scene).is_ok());
+        // Promote just the nearest retry-eligible replacement. Its maximum
+        // cost is half the build budget; the other candidates keep distance
+        // order and fresh nearby arrivals cannot lose the entire budget.
+        if let Some(i) = current.iter().position(|s| {
+            self.replacement_waiting.contains(&s.id)
+                && !self.retry.get(&s.scene).is_some_and(|&n| n > self.frame_index)
+        }) {
+            current[..=i].rotate_right(1);
+        }
         if self.revision != Some(marks.revision()) {
             self.mark_cache.clear();
             for m in marks.snapshot().entries {
@@ -437,23 +456,30 @@ impl GlobalVegetationCaps {
                     },
                 ));
                 let dirty = cap.refresh || cap.applied.as_slice() != mark_slice;
-                if (dirty || (step && cap.animating))
+                let allowance = MAX_VERTICES
+                    .saturating_sub(vertices)
+                    .min(MAX_CAP_VERTICES.saturating_sub(cap.surface.anchors.len()))
+                    .min(
+                        FRAME_ANIMATION_VERTICES
+                            .saturating_sub(update_work + cap.surface.anchors.len()),
+                    );
+                // A mark may have arrived when there was no spare geometry
+                // budget. Keep it pending independently of the applied mark
+                // cache; do not retry against a full per-cap/global budget.
+                let retry_refine = cap.refine_pending && allowance > 0;
+                if (dirty || retry_refine || (step && cap.animating))
                     && update_work + cap.surface.anchors.len() <= FRAME_ANIMATION_VERTICES
                 {
-                    if dirty {
-                        let allowance = MAX_VERTICES
-                            .saturating_sub(vertices)
-                            .min(MAX_CAP_VERTICES.saturating_sub(cap.surface.anchors.len()))
-                            .min(
-                                FRAME_ANIMATION_VERTICES
-                                    .saturating_sub(update_work + cap.surface.anchors.len()),
-                            );
-                        let added = cap.surface.refine(mark_slice, allowance);
+                    if dirty || retry_refine {
+                        let (added, pending) = cap.surface.refine_progress(mark_slice, allowance);
                         vertices += added;
+                        cap.refine_pending = pending;
                         cap.animating =
                             apply_targets(&mut cap.surface, &source, marks, cap.refresh);
-                        cap.refresh = false;
-                        cap.applied = mark_slice.to_vec();
+                        if dirty {
+                            cap.refresh = false;
+                            cap.applied = mark_slice.to_vec();
+                        }
                     }
                     if step && cap.animating {
                         let amount = dt / THAW_SECONDS;
@@ -469,7 +495,7 @@ impl GlobalVegetationCaps {
                     update_work += cap.surface.anchors.len();
                     publish_geometry(world, cap);
                     stats.updated += 1;
-                } else if dirty || cap.animating {
+                } else if dirty || cap.animating || cap.refine_pending {
                     stats.deferred += 1;
                 }
                 continue;
@@ -496,6 +522,7 @@ impl GlobalVegetationCaps {
                 Ok(s) => s,
                 Err(BuildError::Empty) => {
                     self.empty.insert(id, source.scene);
+                    self.replacement_waiting.remove(&id);
                     continue;
                 }
                 Err(error) => {
@@ -509,7 +536,7 @@ impl GlobalVegetationCaps {
             let allowance = MAX_VERTICES
                 .saturating_sub(vertices + s.anchors.len())
                 .min(MAX_CAP_VERTICES.saturating_sub(s.anchors.len()));
-            s.refine(mark_slice, allowance);
+            let (_, refine_pending) = s.refine_progress(mark_slice, allowance);
             apply_targets(&mut s, &source, marks, true);
             vertices += s.anchors.len();
             let mesh = world
@@ -551,8 +578,10 @@ impl GlobalVegetationCaps {
                         applied: mark_slice.to_vec(),
                         animating: false,
                         refresh: false,
+                        refine_pending,
                     },
                 );
+                self.replacement_waiting.remove(&id);
                 stats.built += 1;
             } else {
                 world.despawn(entity);
@@ -563,6 +592,8 @@ impl GlobalVegetationCaps {
         }
         stats.resident = self.caps.len();
         stats.vertices = vertices;
+        stats.replacement_pending = self.replacement_waiting.len();
+        stats.refinement_pending = self.caps.values().filter(|c| c.refine_pending).count();
         stats
     }
 }

@@ -319,10 +319,17 @@ impl Surface {
     // large triangle can thaw even if none of its original corners did.
     // Midpoints retain the same leaf support and interpolated extrusion.
     pub(crate) fn refine(&mut self, marks: &[(Vec3, f32)], allowance: usize) -> usize {
+        self.refine_progress(marks, allowance).0
+    }
+
+    /// Report whether eligible triangles still need refinement. A caller with
+    /// a temporary zero budget must retain the work without scanning geometry.
+    pub(crate) fn refine_progress(&mut self, marks: &[(Vec3, f32)], allowance: usize) -> (usize, bool) {
         let start = self.anchors.len();
         if marks.is_empty() || allowance == 0 {
-            return 0;
+            return (0, !marks.is_empty());
         }
+        let mut pending = false;
         let mut split = HashMap::<(u32, u32), u32>::new();
         let triangles = std::mem::take(&mut self.indices);
         self.indices.reserve(triangles.len());
@@ -353,6 +360,7 @@ impl Surface {
                             < 1.
                 });
                 if !needed || self.anchors.len() - start >= allowance {
+                    pending |= needed;
                     self.indices.extend(ids);
                     continue;
                 }
@@ -377,7 +385,7 @@ impl Surface {
                 stack.extend([[u, mid, w], [mid, v, w]]);
             }
         }
-        self.anchors.len() - start
+        (self.anchors.len() - start, pending)
     }
 }
 
@@ -409,6 +417,27 @@ pub(crate) fn mesh_from_anchors(anchors: &[Anchor], indices: &[u32]) -> Mesh {
         anchors.iter().map(|a| a.rgba()).collect::<Vec<_>>(),
     )
     .with_inserted_indices(Indices::U32(indices.to_vec()))
+}
+
+#[cfg(test)]
+mod refinement_tests {
+    use super::*;
+
+    #[test]
+    fn deferred_cap_refines_after_budget_returns() {
+        let face = Face::new([Vec3::ZERO, Vec3::Z * 2., Vec3::X * 2.]).unwrap();
+        let mut cap = surface(&[face], 0.06, |_, _| 1.);
+        let marks = [(Vec3::new(0.5, 0.02, 0.5), 0.1)];
+        let count = cap.anchors.len();
+        assert_eq!(cap.refine_progress(&[], 0), (0, false));
+        assert_eq!(cap.refine_progress(&marks, 0), (0, true));
+        assert_eq!(cap.anchors.len(), count);
+        assert_eq!(cap.refine_progress(&marks, 1), (1, true));
+        let (added, pending) = cap.refine_progress(&marks, 4096);
+        assert!(added > 0 && !pending);
+        assert!(cap.anchors.iter().any(|a| a.base.distance(marks[0].0) < 0.06));
+        assert_eq!(cap.refine_progress(&marks, 4096), (0, false));
+    }
 }
 
 pub(crate) fn snow_material(
