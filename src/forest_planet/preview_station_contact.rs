@@ -4,7 +4,7 @@
 //! Physical support and station publication remain separate from ownership.
 use super::{BuildingFrame,NormalHomebasePlan};
 use bevy::math::DVec3;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap,BTreeSet};
 
 const FLOOR_TOL:f64=0.055;
 const SOLID_TOL:f64=0.015;
@@ -120,26 +120,76 @@ fn clip_positive(lo:&mut f64,hi:&mut f64,a:f64,b:f64,va:f64,vb:f64)->bool{
     true
 }
 
+/// One actual visible original Gltf mesh primitive beneath a named neutral
+/// mechanical joint. A conservative envelope of that individual real mesh
+/// (not its whole sweep zone, not its aggregate sparse assembly). Neutral
+/// contact is never a walkable surface and never changes paid ownership.
+#[derive(Clone,Debug,PartialEq)]
+pub(crate) struct StationNeutralPart{joint:String,min:DVec3,max:DVec3}
+impl StationNeutralPart{
+    pub(crate) fn from_actual_mesh(joint:&str,min:DVec3,max:DVec3)->Result<Self,String>{
+        if !joint.starts_with("Joint_")||joint.len()>48||!min.is_finite()||!max.is_finite()
+            ||!min.cmple(max).all()||(max-min).max_element()<0.01||min.abs().max(max.abs()).max_element()>=MAX_MODEL_M{
+            return Err("invalid actual neutral station mesh envelope".into());
+        }
+        Ok(Self{joint:joint.to_string(),min,max})
+    }
+    pub(crate) fn joint(&self)->&str{&self.joint}
+    pub(crate) fn bounds(&self)->(DVec3,DVec3){(self.min,self.max)}
+    fn contact(&self)->StationContactSolid{
+        // Exact visible primitive bounds; only a zero-thickness face gets
+        // a small numeric collision thickness. No artificial full sweep.
+        let margin=(DVec3::splat(0.002)-(self.max-self.min)).max(DVec3::ZERO)*0.5;
+        let min=self.min-margin;let max=self.max+margin;
+        StationContactSolid{name:self.joint.clone(),min,max,bottom:[min.y;2],top:[max.y;2]}
+    }
+}
 /// No mutable scene or paid stage state. Whole actual measured COL set
 /// for one original wing and exact source pin (validated before publication).
 #[derive(Clone,Debug,PartialEq)]
 pub(crate) struct StationPhysicalGeometry{
     wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>,
+    neutral:Vec<StationNeutralPart>,neutral_contacts:Vec<StationContactSolid>,
 }
 impl StationPhysicalGeometry{
-    pub(crate) fn from_verified_original(wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>)->Result<Self,String>{
+    pub(crate) fn from_verified_original(wing:NormalStationWing,path:&'static str,fnv64:u64,solids:Vec<StationContactSolid>,
+        neutral:Vec<(String,DVec3,DVec3)>)->Result<Self,String>{
+        if neutral.len()>42{return Err("bounded actual neutral joint primitives exceeded".into());}
+        let mut neutral=neutral.into_iter().map(|(joint,min,max)|StationNeutralPart::from_actual_mesh(&joint,min,max)).collect::<Result<Vec<_>,_>>()?;
         let required:BTreeSet<_>=match wing{
             NormalStationWing::Workshop=>["COL_Deck","COL_Ramp","COL_Roof","COL_Workbench","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3"].into_iter().collect(),
             NormalStationWing::Hangar=>["COL_Roof","COL_Post_0","COL_Post_1","COL_Post_2","COL_Post_3","COL_Post_4","COL_Post_5","COL_Post_6","COL_Post_7"].into_iter().collect(),
         };
         let actual:BTreeSet<_>=solids.iter().map(|s|s.name.as_str()).collect();
-        if fnv64==0||!path.starts_with("forest/claude/infrastructure/")||!path.ends_with("_lod0.glb")
-            ||actual!=required||solids.len()!=required.len(){return Err("incomplete original paid station contact set".into());}
-        Ok(Self{wing,path,fnv64,solids})
+        let path_valid=match wing{
+            NormalStationWing::Workshop=>matches!(path,"forest/claude/infrastructure/workshop/workshop_left_lod0.glb"|"forest/claude/infrastructure/workshop/workshop_right_lod0.glb"),
+            // Actual selected Hangar LOD0 originals do not use the suffix.
+            NormalStationWing::Hangar=>matches!(path,"forest/claude/infrastructure/hangar/hangar_left.glb"|"forest/claude/infrastructure/hangar/hangar_right.glb"),
+        };
+        if fnv64==0||!path_valid||actual!=required||solids.len()!=required.len(){return Err("incomplete original paid station contact set".into());}
+        drop(actual); // release borrowed names before moving the physical solids
+        // Exact counts from the selected original GLB primitives (both
+        // sides share the count, never substitute a missing moving panel).
+        let required_parts:BTreeMap<&str,usize>=match wing{
+            NormalStationWing::Workshop=>[("Joint_Lift",6),("Joint_GarageDoor",8)].into_iter().collect(),
+            NormalStationWing::Hangar=>[("Joint_Door_Aircraft",14),("Joint_Door_RobotLeft",14),("Joint_Door_RobotRight",14)].into_iter().collect(),
+        };
+        let counts={let mut counts=BTreeMap::new();for part in &neutral{*counts.entry(part.joint()).or_insert(0usize)+=1;}counts};
+        if counts!=required_parts{return Err("incomplete actual neutral station joint primitives".into());}drop(counts);
+        neutral.sort_by(|a,b|a.joint.cmp(&b.joint).then_with(||a.min.x.total_cmp(&b.min.x)).then_with(||a.min.y.total_cmp(&b.min.y))
+            .then_with(||a.min.z.total_cmp(&b.min.z)).then_with(||a.max.x.total_cmp(&b.max.x)).then_with(||a.max.y.total_cmp(&b.max.y)).then_with(||a.max.z.total_cmp(&b.max.z)));
+        let neutral_contacts=neutral.iter().map(StationNeutralPart::contact).collect();
+        Ok(Self{wing,path,fnv64,solids,neutral,neutral_contacts})
     }
     pub(crate) fn wing(&self)->NormalStationWing{self.wing}
     pub(crate) fn source(&self)->(&'static str,u64){(self.path,self.fnv64)}
     pub(crate) fn matches_plan(&self,plan:&NormalHomebasePlan)->bool{self.path==self.wing.original_path(plan)}
+    /// Original source and actual instantiated neutral parts are measured
+    /// independently. Stable sorted per-primitive envelopes must match.
+    pub(crate) fn matches_loaded_original(&self,actual:&Self)->bool{
+        self.wing==actual.wing&&self.source()==actual.source()&&self.solids==actual.solids&&self.neutral.len()==actual.neutral.len()
+            &&self.neutral.iter().zip(&actual.neutral).all(|(a,b)|a.joint==b.joint&&a.min.distance(b.min)<=0.002&&a.max.distance(b.max)<=0.002)
+    }
     pub(crate) fn floor_below(&self,frame:BuildingFrame,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
         if !dir.is_normalized()||!foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.{return None;}
         let cap=foot_radius+max_step_m.min(MAX_STATION_STEP_M);
@@ -157,12 +207,13 @@ impl StationPhysicalGeometry{
         let tilt=from_up.cross(frame.up).length().max(to_up.cross(frame.up).length()).clamp(0.,1.);
         let vertical_margin=radius*tilt;let radius=radius+(height+radius)*tilt;
         let height=height+2.*vertical_margin;a.y-=vertical_margin;b.y-=vertical_margin;
+        if !a.is_finite()||!b.is_finite()||!radius.is_finite()||!height.is_finite(){return true;}
         // Broad phase in the real selected base chart eliminates antipodal
         // projections and all far terrain without scanning any scene/world.
         if (a.x.min(b.x)>MAX_MODEL_M+radius||a.x.max(b.x)< -MAX_MODEL_M-radius)
             ||(a.z.min(b.z)>MAX_MODEL_M+radius||a.z.max(b.z)< -MAX_MODEL_M-radius)
             ||a.y.min(b.y)>MAX_MODEL_M||a.y.max(b.y)+height< -MAX_MODEL_M{return false;}
-        self.solids.iter().any(|s|s.blocks_sweep(a,b,radius,height,step.min(MAX_STATION_STEP_M)))
+        self.solids.iter().chain(&self.neutral_contacts).any(|s|s.blocks_sweep(a,b,radius,height,step.min(MAX_STATION_STEP_M)))
     }
     pub(crate) fn near_roof(&self,frame:BuildingFrame,eye:DVec3)->bool{
         let p=frame.to_local(eye);self.solids.iter().filter(|s|s.name=="COL_Roof").any(|s|

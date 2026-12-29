@@ -3,7 +3,8 @@
 //! owner or automatic purchase. The shared external ledger consumes the
 //! opaque same-frame admitted terms once. A real native prepared publication
 //! must be bound before any live paid operation is enabled.
-use crate::{preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalWorkshopSide,NormalHangarSide},
+use crate::{preview_world_support::{BuildingFrame,NormalHomebasePlan,NormalWorkshopSide,NormalHangarSide,
+    NormalStationWing,StationContactSolid,StationPhysicalGeometry,PreparedNormalStationSupport},
     replica::WorldIdentity,thaw::{FrostFace,FrostSurface,FrostTileKey}};
 use bevy::math::DVec3;
 use serde::{Deserialize,Serialize};
@@ -96,7 +97,6 @@ impl StationSolid {
     pub(crate) fn bottom_y(&self,z:f64)->f64{self.at(z,self.bottom)}
     pub(crate) fn top_y(&self,z:f64)->f64{self.at(z,self.top)}
     fn at(&self,z:f64,values:[f64;2])->f64{let t=((z-self.bounds.min.z)/(self.bounds.max.z-self.bounds.min.z)).clamp(0.,1.);values[0]+(values[1]-values[0])*t}
-    fn floor(&self)->bool{matches!(self.name.as_str(),"COL_Deck"|"COL_Ramp")}
     fn verify_triangles(&self,triangles:&[[DVec3;3]])->Result<(),String>{
         if !(12..=MAX_COLLIDER_TRIANGLES).contains(&triangles.len()){return Err(format!("{} invalid collider triangle count",self.name));}
         let mut seen=[false;8];let mut edges=BTreeMap::<([i64;3],[i64;3]),(u32,i32)>::new();let mut volume=0.;let origin=self.bounds.center();
@@ -204,9 +204,10 @@ impl FrozenStationSelection {
 /// Raw actual imported source measurements only; no native bool "collider
 /// ready" trusted. Collider triangles come from real Bevy mesh+indices.
 pub(crate) struct StationImportMeasurement {pub asset:StationAssetPin,pub anchors:BTreeMap<String,DVec3>,
-    pub triangles:BTreeMap<String,Vec<[DVec3;3]>>,pub joints:BTreeMap<String,StationBounds>,pub visible_meshes:usize,pub visible_top:f64}
+    pub triangles:BTreeMap<String,Vec<[DVec3;3]>>,pub joints:BTreeMap<String,StationBounds>,
+    pub neutral_parts:Vec<(String,DVec3,DVec3)>,pub visible_meshes:usize,pub visible_top:f64}
 #[derive(Clone)]
-pub(crate) struct VerifiedStationGeometry {reference:Arc<StationReference>}
+pub(crate) struct VerifiedStationGeometry {reference:Arc<StationReference>,physical:StationPhysicalGeometry}
 impl VerifiedStationGeometry {
     pub(crate) fn verify(selection:&FrozenStationSelection,target:StationStage,actual:StationImportMeasurement)->Result<Self,String>{
         let reference=match target{StationStage::Workshop=>selection.refs[0].clone(),StationStage::Hangar=>selection.refs[1].clone(),StationStage::Base=>return Err("original paid stage missing")};
@@ -222,37 +223,40 @@ impl VerifiedStationGeometry {
                 let deck=reference.solids.iter().find(|s|s.name=="COL_Deck").ok_or("actual workshop deck reference missing")?;
                 if !b.overlaps(j.sweep)||b.max.y>deck.bounds.max.y+TOL{return Err("actual workshop lift not flush in neutral".into());}
             }else if b.overlaps(j.sweep){return Err("actual station door not open in neutral".into());}
-        }Ok(Self{reference})
+        }
+        // Actual visible moving submeshes in the measured neutral pose are
+        // collision envelopes too, not the sparse whole joint sweep. Their
+        // aggregate must equal the exact independently accumulated visible
+        // joint bounds above; a missing mesh cannot be hidden behind a quote.
+        let mut measured=BTreeMap::<String,StationBounds>::new();
+        for (joint,min,max) in &actual.neutral_parts{
+            if !min.is_finite()||!max.is_finite()||!min.cmple(*max).all(){return Err("actual neutral joint mesh bounds invalid".into());}
+            let part=StationBounds{min:*min,max:*max};
+            measured.entry(joint.clone()).and_modify(|b|*b=b.union(part)).or_insert(part);
+        }
+        if measured!=actual.joints{return Err("actual neutral mesh parts do not close measured joint geometry".into());}
+        let solids=reference.solids.iter().map(|s|StationContactSolid::from_verified_reference(s.name(),s.bounds.min,s.bounds.max,s.bottom,s.top))
+            .collect::<Result<Vec<_>,String>>()?;
+        let wing=match target{StationStage::Workshop=>NormalStationWing::Workshop,StationStage::Hangar=>NormalStationWing::Hangar,
+            StationStage::Base=>return Err("original paid station stage missing".into())};
+        let physical=StationPhysicalGeometry::from_verified_original(wing,reference.pin.path,reference.pin.fnv64,solids,actual.neutral_parts)?;
+        Ok(Self{reference,physical})
     }
     pub(crate) fn target(&self)->StationStage{self.reference.target}
     pub(crate) fn reference(&self)->&StationReference{&self.reference}
     fn matches(&self,selection:&FrozenStationSelection,target:StationStage)->bool{selection.reference(target).is_some_and(|r|r.pin==self.reference.pin&&r.identity==self.reference.identity)}
-    /// Future actual WorldSupport integration: highest actual measured
-    /// deck/ramp plane below this foot/step cap, never the entire roof or
-    /// parking reference volume. Under-deck terrain remains distinct.
-    pub(crate) fn floor_below(&self,frame:BuildingFrame,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
-        if !dir.is_normalized()||!foot_radius.is_finite()||foot_radius<=0.||!max_step_m.is_finite()||max_step_m<0.||max_step_m>0.35{return None;}
-        self.reference.solids.iter().filter(|s|s.floor()).filter_map(|s|{
-            let slope=(s.top[1]-s.top[0])/(s.bounds.max.z-s.bounds.min.z);let intercept=s.top[0]-slope*s.bounds.min.z;
-            let denom=dir.dot(frame.up)-slope*dir.dot(frame.back);if denom<=0.{return None;}
-            let rad=(frame.origin.dot(frame.up)+intercept-slope*frame.origin.dot(frame.back))/denom;
-            let p=frame.to_local(dir*rad);(rad.is_finite()&&rad>0.&&rad<=foot_radius+max_step_m&&p.x>=s.bounds.min.x&&p.x<=s.bounds.max.x
-                &&p.z>=s.bounds.min.z&&p.z<=s.bounds.max.z).then_some(rad)
-        }).max_by(f64::total_cmp)
+    /// One actual shared analytic support/contact model. Do not retain a
+    /// second floor/blocker implementation in the original importer.
+    pub(crate) fn physical_support(&self)->StationPhysicalGeometry{self.physical.clone()}
+    pub(crate) fn matches_loaded_original(&self,actual:&Self)->bool{
+        self.reference.pin==actual.reference.pin&&self.reference.identity==actual.reference.identity
+            &&self.physical.matches_loaded_original(&actual.physical)
     }
-    /// Actual measured closed COL solids only. Local body footprint with
-    /// standing floor tolerance, never a blocking Zone/Bay/corridor box.
+    pub(crate) fn floor_below(&self,frame:BuildingFrame,dir:DVec3,foot_radius:f64,max_step_m:f64)->Option<f64>{
+        self.physical.floor_below(frame,dir,foot_radius,max_step_m)
+    }
     pub(crate) fn blocks_body(&self,frame:BuildingFrame,foot:DVec3,radius_m:f64,height_m:f64)->bool{
-        if !foot.is_finite()||!radius_m.is_finite()||radius_m<0.||!height_m.is_finite()||height_m<=0.{return true;}
-        let p=frame.to_local(foot);if p.length()>200.+radius_m{return false;}
-        self.reference.solids.iter().any(|s|{
-            let b=s.bounds;let dx=(b.min.x-p.x).max(p.x-b.max.x).max(0.);let dz=(b.min.z-p.z).max(p.z-b.max.z).max(0.);
-            if dx*dx+dz*dz>radius_m*radius_m{return false;}
-            if s.floor()&&p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z&&p.y>=s.at(p.z,s.top)-0.055{return false;}
-            let top=s.at(p.z-radius_m,s.top).max(s.at(p.z+radius_m,s.top));
-            let bottom=s.at(p.z-radius_m,s.bottom).min(s.at(p.z+radius_m,s.bottom));
-            p.y+height_m>bottom+0.015&&p.y<top-0.015
-        })
+        self.physical.blocks_sweep(frame,foot,foot,radius_m,height_m,0.)
     }
 }
 
@@ -455,26 +459,44 @@ impl StationPurchaseReceipt{
     pub(crate) fn frame(self)->u64{self.frame}
     pub(crate) fn euros(self)->f64{self.euros}
 }
-/// A future native exclusively prepared stage publication: all original
-/// roots/geometry, physical support and current occupancy must be proven
-/// BEFORE debit, so publishing the already-paid stage is infallible. This
-/// opaque capability has intentionally no constructor yet: the current
-/// native station inspection only loads/measures source assets, does NOT
-/// install stage support/roots. A bool/quote cannot mint the permit.
-/// The later real support adapter must create this from its owned prepared
-/// transaction, bound to the exact selected owner and current frame.
+/// Exclusively prepared actual station publication: original hidden
+/// root/geometry, physical support and current native occupancy must be
+/// proven BEFORE debit. The actual preflight adapter owns the exclusive
+/// prepared support and root publication guard. A bool/quote cannot mint
+/// the permit. No registration/activation of this route in the central
+/// session yet: the combined original Fleet+HD scene must bind it first.
 pub(crate) struct PreparedStationPublication<'a>{
     owner:Arc<()>,authority_lifetime:Arc<()>,world:WorldIdentity,source:u64,frame:u64,target:StationStage,
     publish:Box<dyn FnOnce(StationPurchaseReceipt)+'a>,
 }
-impl PreparedStationPublication<'_>{
+impl<'a> PreparedStationPublication<'a>{
+    /// Real native adapter only: a same-frame physical witness from the
+    /// actual selected visible base/site, verified neutral original shape,
+    /// and the exclusive prepared WorldSupport guard. The caller owns an
+    /// already prevalidated hidden-root publication (no fallible work left).
+    pub(crate) fn from_actual_prepared(selection:&FrozenStationSelection,witness:&StationSiteWitness,
+        geometry:&VerifiedStationGeometry,actual:&dyn StationAuthorityRead,support:PreparedNormalStationSupport<'a>,
+        publish_scene:impl FnOnce(StationPurchaseReceipt)+'a)->Result<Self,String>{
+        let target=geometry.target();
+        if actual.selected_station_terms()!=Some(selection.frozen_bytes())||!witness.matches(selection,target,actual)
+            ||!geometry.matches(selection,target)||target.predecessor()!=Some(actual.paid_stage())
+            ||actual.engineering_rank()<1{return Err("actual station prepared support/site/owner differs".into());}
+        Ok(Self{owner:selection.proof_owner.clone(),authority_lifetime:witness.authority_lifetime.clone(),world:witness.world,
+            source:witness.source,frame:witness.frame,target,publish:Box::new(move |receipt|{support.publish();publish_scene(receipt);})})
+    }
     pub(crate) fn matches(&self,selection:&FrozenStationSelection,target:StationStage,actual:&dyn StationAuthorityRead)->bool{
         self.target==target&&self.world==actual.world()&&self.source==actual.source_sequence()
             &&self.frame==actual.confirmed_frame()&&self.frame>0
             &&Arc::ptr_eq(&self.owner,&selection.proof_owner)&&Arc::ptr_eq(&self.authority_lifetime,actual.authority_lifetime())
     }
     pub(crate) fn target(&self)->StationStage{self.target}
-    pub(crate) fn publish(self,receipt:StationPurchaseReceipt){(self.publish)(receipt);}
+    pub(crate) fn publish(self,receipt:StationPurchaseReceipt){
+        // Only the canonical successful debit creates this receipt; a
+        // different frame/stage cannot release the prepared actual root.
+        assert!(receipt.world()==self.world&&receipt.source()==self.source&&receipt.frame()==self.frame&&receipt.target()==self.target,
+            "canonical station receipt differs from prepared publication");
+        (self.publish)(receipt);
+    }
 }
 impl StationAdmittedTerms{
     pub(crate) fn world(&self)->WorldIdentity{self.world}
