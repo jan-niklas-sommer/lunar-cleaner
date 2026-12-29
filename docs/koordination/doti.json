@@ -2000,19 +2000,6 @@
       "updated": "2026-12-29T20:13:26+00:00"
     },
     {
-      "task": "E268-V17-PAID-STATION",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_station.rs",
-        "examples/support/forest_session_hd_combined_station.rs",
-        "examples/support/forest_session_station_runtime.rs",
-        "docs/abnahme/E268-V17-paid-station.md"
-      ],
-      "note": "Existing real paid Workshop/Hangar native V17 no-peer Host using same original physical prepared transaction; no fake topology",
-      "updated": "2026-12-29T20:15:33+00:00"
-    },
-    {
       "task": "E271-ACTUAL-PRODUCT-ROLE",
       "slot": 3,
       "state": "working",
@@ -2043,6 +2030,18 @@
       ],
       "note": "Mandatory V18 bound dynamic transport + existing actual no-peer paid station support read/refresh; no fake guards or additional systems",
       "updated": "2026-12-29T20:15:35+00:00"
+    },
+    {
+      "task": "E249-V17-DYNAMIC-NATIVE",
+      "slot": 2,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_hd_combined_activation.rs",
+        "examples/support/forest_session_hd_combined_station.rs",
+        "docs/abnahme/E249-hd-combined-native-activation.md"
+      ],
+      "note": "Exact necessary real V18 current native robot/body presence and liveness integrated into existing activation, no fake grants or stale blockers",
+      "updated": "2026-12-29T20:18:24+00:00"
     }
   ],
   "acks": [
@@ -2107,5 +2106,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T20:15:36+00:00"
+  "reported_at": "2026-12-29T20:18:24+00:00"
 }
