@@ -1984,6 +1984,18 @@
       ],
       "note": "Actual original CC0 forest call audio, same current released crown exterior/weather and existing bounded ambience voice, actual deterministic phase and no fake bird",
       "updated": "2026-12-29T17:35:48+00:00"
+    },
+    {
+      "task": "E256-TOOL-QUALITY-RUNTIME",
+      "slot": 4,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/tool_vfx/runtime.rs",
+        "src/forest_planet/global_living_nature.rs",
+        "docs/abnahme/E256-graphics-profiles.md"
+      ],
+      "note": "Existing visual-only detail quality cap and consistent actual contact-bearing foliage wind/pose across profiles, never adjust MeltBudget or canonical heat/geometry by graphics setting; central hook later",
+      "updated": "2026-12-29T17:36:11+00:00"
     }
   ],
   "acks": [
@@ -2045,5 +2057,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T17:35:48+00:00"
+  "reported_at": "2026-12-29T17:36:11+00:00"
 }
