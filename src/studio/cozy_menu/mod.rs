@@ -98,6 +98,20 @@ pub enum FieldIntent {
     Purchase { id: String },
     ReducedMotion(bool),
 }
+/// Actual selected-profile/fresh-slot read. An occupied row does NOT claim
+/// decoded checkpoint validity; Continue is independently offered by its owner.
+#[derive(Clone,Copy,Debug,Default,PartialEq,Eq)]
+pub enum ForestFreshRole {Ready,Unsupported,Unconfigured,Occupied,InvitationMissing,#[default] Unavailable}
+impl ForestFreshRole{
+    pub fn ready(self)->bool{self==Self::Ready}
+    pub fn reason(self,lang:Language)->Option<&'static str>{match self{
+        Self::Ready=>None,Self::Unsupported=>Some(lang.text("Nicht in diesem Profil","Not in this profile")),
+        Self::Unconfigured=>Some(lang.text("Kein privater Speicherplatz","No private save slot")),
+        Self::Occupied=>Some(lang.text("Speicherplatz belegt","Save slot occupied")),
+        Self::InvitationMissing=>Some(lang.text("Kein privater Einladungsweg","No private invitation path")),
+        Self::Unavailable=>Some(lang.text("Speicherplatz nicht verfügbar","Save slot unavailable")),
+    }}
+}
 /// Optional Forest-native access snapshot. Omit in isolated studio use.
 /// The actual session owner updates this only from current validated state.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -108,7 +122,8 @@ pub struct ForestBookAccess {
     pub continue_choice: Option<u64>,
     pub can_save: bool,
     pub can_leave: bool,
-    pub can_host: bool,
+    pub fresh_solo:ForestFreshRole,
+    pub fresh_host:ForestFreshRole,
     pub can_join_file: bool,
     pub busy: bool,
 }
@@ -738,10 +753,10 @@ fn activated(
     }
     let Ok(a) = btn.get(ev.entity) else { return };
     match *a {
-        Action::Solo => {
+        Action::Solo if access.as_ref().is_none_or(|a|a.fresh_solo.ready()) => {
             intents.write(FieldIntent::StartSolo);
         }
-        Action::Host if access.as_ref().is_none_or(|a|a.can_host) => visit(&mut state, Page::Host, *a),
+        Action::Host if access.as_ref().is_none_or(|a|a.fresh_host.ready()) => visit(&mut state, Page::Host, *a),
         Action::Invite if access.as_ref().is_none_or(|a|a.can_join_file) => visit(&mut state, Page::Invite, *a),
         Action::Settings => visit(&mut state, Page::Settings, *a),
         Action::Audio if access.is_some()&&state.page==Page::Settings&&audio.as_ref().is_some_and(|r|r.valid()) => visit(&mut state,Page::Audio,*a),
@@ -849,7 +864,7 @@ fn activated(
             state.restore = Some(*a);
             state.notice.clear();
         }
-        Action::StartHost if access.as_ref().is_none_or(|a|a.can_host) => {
+        Action::StartHost if access.as_ref().is_none_or(|a|a.fresh_host.ready()) => {
             if let Some(port) = port_number(&state.port) {
                 intents.write(FieldIntent::Host { port });
             }
@@ -948,7 +963,8 @@ fn rebuild(
     let actual_language=language.as_ref().map(|v|v.0);
     let lang=actual_language.unwrap_or_default();
     let language_changed=s.drawn_language!=actual_language;
-    let previous_action=if language_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
+    let home_access_changed=s.page==Page::Home&&s.drawn_access!=actual_access;
+    let previous_action=if language_changed||home_access_changed||s.page==Page::Audio&&audio_presence_changed{focus.get().and_then(|e|old_action.get(e).ok()).copied()}else{None};
     let actual_journal=journal.as_deref().map(|j|j.rows.iter().take(8).map(|(label,_)|label.clone()).collect::<Vec<_>>());
     let actual_industry=industry.as_deref().map(|j|(j.world,j.options.get(s.industry_index.min(j.options.len().saturating_sub(1)))
         .map(|o|(o.command,o.title.clone(),o.enabled)),j.options.len()>1));
@@ -1083,25 +1099,32 @@ fn rebuild(
         focus.clear();
         return;
     }
-    let initial = if s.page == Page::Home && access.as_ref().is_some_and(|a| a.can_continue) {
-        Action::Continue
-    } else { first };
+    let initial = if s.page==Page::Home {
+        access.as_ref().map_or(first,|a|if a.can_continue{Action::Continue}else if a.fresh_solo.ready(){Action::Solo}
+            else if a.fresh_host.ready(){Action::Host}else if a.can_join_file{Action::Invite}else{Action::Settings})
+    }else{first};
     let restore = s.restore.take().or(previous_action).unwrap_or(initial);
     let mut buttons = vec![];
     let mut field_focus = None;
     match s.page {
         Page::Home => {
             if let Some(access) = access.as_ref() {
-                for (i,(key,label,icon,enabled)) in [
-                    (Action::Continue, lang.text("Fortsetzen","Continue"), "icon-back", access.can_continue),
-                    (Action::Solo, lang.text("Neue Welt","New world"), "icon-solo", true),
-                    (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo", access.can_host),
-                    (Action::Invite, lang.text("Beitreten","Join"), "icon-duo", access.can_join_file),
-                    (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings", true),
+                for (i,(key,label,icon,enabled,reason)) in [
+                    (Action::Continue, lang.text("Fortsetzen","Continue"), "icon-back", access.can_continue,None),
+                    (Action::Solo, lang.text("Neue Welt","New world"), "icon-solo", access.fresh_solo.ready(),
+                        if access.fresh_solo==ForestFreshRole::Unsupported{Some(lang.text("Nur Host und Gast","Host and guest only"))}else{access.fresh_solo.reason(lang)}),
+                    (Action::Host, lang.text("Runde hosten","Host a world"), "icon-duo", access.fresh_host.ready(),
+                        if access.fresh_host==ForestFreshRole::Unsupported{Some(lang.text("Nur lokales Solo","Local solo only"))}else{access.fresh_host.reason(lang)}),
+                    (Action::Invite, lang.text("Beitreten","Join"), "icon-duo", access.can_join_file,None),
+                    (Action::Settings, lang.text("Einstellungen","Settings"), "icon-settings", true,None),
                 ].into_iter().enumerate() {
-                    let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,
-                                 i==0 && access.can_continue || i==1 && !access.can_continue,
-                                 i as i32);
+                    let e=action(&mut c,p,&a,key,label,icon,237.+i as f32*75.,key==initial&&enabled,i as i32);
+                    if let Some(reason)=reason{
+                        // Small second line within the existing 70px paper
+                        // row; keep the actionable label and visible reason.
+                        text(&mut c,e,&a,reason,76.,47.,338.,16.,false,SECONDARY);
+                        c.entity(e).insert(Name::new(format!("{label}: {reason}")));
+                    }
                     if !enabled || access.busy {
                         c.entity(e).insert(InteractionDisabled).remove::<TabIndex>();
                     } else { buttons.push((key,e)); }
@@ -1311,7 +1334,8 @@ fn rebuild(
                 false,
             );
             c.entity(e).remove::<Address>().insert(Port);
-            field_focus = Some(e);
+            let host_allowed=access.as_ref().is_none_or(|a|a.fresh_host.ready());
+            if host_allowed{field_focus=Some(e);}else{c.entity(e).remove::<TabIndex>();}
             let e = text(
                 &mut c,
                 p,
@@ -1325,20 +1349,9 @@ fn rebuild(
                 SECONDARY,
             );
             c.entity(e).insert(Hint);
-            buttons.push((
-                Action::StartHost,
-                action(
-                    &mut c,
-                    p,
-                    &a,
-                    Action::StartHost,
-                    lang.text("Runde öffnen","Open world"),
-                    "icon-duo",
-                    493.,
-                    true,
-                    1,
-                ),
-            ));
+            let start=action(&mut c,p,&a,Action::StartHost,lang.text("Runde öffnen","Open world"),"icon-duo",493.,host_allowed,1);
+            if host_allowed{buttons.push((Action::StartHost,start));}
+            else{c.entity(start).insert(InteractionDisabled).remove::<TabIndex>();}
             buttons.push((
                 Action::Back,
                 action(
@@ -1731,11 +1744,11 @@ fn validate(
                 s.port = v;
             }
         }
-        let host_allowed=access.as_ref().is_none_or(|a|a.can_host);
+        let host_allowed=access.as_ref().is_none_or(|a|a.fresh_host.ready());
         let valid = host_allowed && port_number(&s.port).is_some() && !access.as_ref().is_some_and(|a| a.busy);
         for (mut h, mut color) in &mut hints {
             let msg = if !host_allowed {
-                lang.text("Host in diesem lokalen Profil nicht verfuegbar.","Hosting is unavailable in this local profile.")
+                access.as_ref().and_then(|a|a.fresh_host.reason(lang)).unwrap_or(lang.text("Host nicht verfuegbar","Hosting unavailable"))
             } else if valid {
                 lang.text("0 wählt einen freien Port.","0 selects an available port.")
             } else {
@@ -1950,6 +1963,14 @@ mod tests {
         let mut state=FieldState::default();visit(&mut state,Page::Settings,Action::Settings);visit(&mut state,Page::Audio,Action::Audio);
         state.present_audio_notice("readback pending");go_back(&mut state);
         assert_eq!((state.page,state.restore),(Page::Settings,Some(Action::Audio)));
+    }
+    #[test]
+    fn fresh_role_reasons_do_not_claim_checkpoint_or_unsupported_role(){
+        assert!(ForestFreshRole::Ready.ready());assert!(ForestFreshRole::Ready.reason(Language::De).is_none());
+        for status in [ForestFreshRole::Unsupported,ForestFreshRole::Unconfigured,ForestFreshRole::Occupied,
+            ForestFreshRole::InvitationMissing,ForestFreshRole::Unavailable]{
+            assert!(!status.ready());assert!(status.reason(Language::De).is_some());assert!(status.reason(Language::En).is_some());
+        }
     }
     #[test]
     fn field_eligibility_never_bypasses_the_authoritative_validator() {

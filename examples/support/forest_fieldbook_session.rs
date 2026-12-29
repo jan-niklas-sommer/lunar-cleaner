@@ -5,7 +5,7 @@ use super::*;
 use bevy::{camera::visibility::RenderLayers, ecs::system::SystemState,
     input_focus::{InputFocus, tab_navigation::TabNavigationPlugin}};
 use bevy_lunex::prelude::UiLunexPlugins;
-use cozy_menu::{BookData, CatalogActionLabel, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, ForestContinueRole, Page};
+use cozy_menu::{BookData, CatalogActionLabel, CatalogItem, FieldIntent, FieldState, ForestBookAccess, ForestBookIntent, ForestContinueRole, ForestFreshRole, Page};
 use preview_coop::TransportScope;
 use crate::locale::Language;
 use global_session_audio::MenuCue;
@@ -75,7 +75,9 @@ pub(super) struct NativeBookController {
     continue_preference: Option<SessionRole>,
     continue_candidate: Option<(SessionRole,PathBuf)>,
     continue_choice_available:bool,continue_choice_generation:u64,continue_choice_open:Option<u64>,
-    continue_choice_checked_at:Option<Instant>,
+    slot_checked_at:Option<Instant>,
+    fresh_solo:ForestFreshRole,
+    fresh_host:ForestFreshRole,
     host_ip: Ipv4Addr,
     host_port: u16,
     scope: TransportScope,
@@ -327,7 +329,7 @@ impl NativeBookController {
             }
         }
         let mut owner=Self {root:root.to_owned(),extended,industry,configured_heat,host_fleet,storage_power,jetpack,equipment_v9,equipment_v10,remote_breath_v11,remote_tools_v13,industry_view_v14,industry_topology_v15,normal_plan,normal_station,compact_station,combined_industry,station_wait:None,compact_solo,compact_network,compact_extended_network,hd_sandbox,direction,heading,spawn_frame,solo_slot,host_slot,continue_preference,
-            continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,continue_choice_checked_at:None,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
+            continue_candidate:None,continue_choice_available:false,continue_choice_generation:0,continue_choice_open:None,slot_checked_at:None,fresh_solo:ForestFreshRole::Unavailable,fresh_host:ForestFreshRole::Unavailable,host_ip,host_port,scope,ticket_out,issued_host_ticket:false,active_slot:None,waiting_guest:false,
             discard_confirm:false,suppress_input:true,purchase:None,purchase_in_flight:false,jetpack_queued:None,jetpack_in_flight:None,guest_queued:None,guest_pending:None,guest_queue_rejected:false,camera_layers:Some(None)};
         owner.refresh_candidate();
         Ok(owner)
@@ -381,29 +383,48 @@ impl NativeBookController {
             &&(!self.normal_station||actual.station_selection().is_some()&&actual.storage_power_enabled()==self.combined_industry
                 &&actual.industry().is_some()==self.combined_industry)
     }
-    /// Read only the already selected actual private path, not all saves or a
-    /// second owner. Availability is a filesystem witness, NOT a decoded
-    /// checkpoint claim: the original typed loader validates the one chosen
-    /// save/role/profile before any actual owner can be exposed.
-    fn available_continue_slot(&self,role:SessionRole)->Option<PathBuf>{
-        let selected=match role{SessionRole::Solo=>self.solo_slot.as_ref(),SessionRole::Host if !self.solo_only()=>self.host_slot.as_ref(),_=>None}?;
-        let path=unambiguous_private_path(selected).ok()?;
-        if !same_private_path(selected,&path){return None;}
-        let meta=std::fs::symlink_metadata(&path).ok()?;
-        if !meta.file_type().is_file()||meta.file_type().is_symlink()||meta.len()==0{return None;}
-        let slot=OwnedSlot{path,already_owned:true};
+    /// Exactly the selected private role path's metadata, no file content or
+    /// directory inventory. A valid absent slot permits Fresh; a nonempty
+    /// regular exact slot permits only offered Continue and still needs the
+    /// actual typed checkpoint loader. Never infer a different role/profile.
+    fn read_role_slot(&self,role:SessionRole)->(ForestFreshRole,Option<PathBuf>){
+        use ForestFreshRole as R;
+        let selected=match role{
+            SessionRole::Solo if self.industry_topology_v15=>return (R::Unsupported,None),
+            SessionRole::Solo if self.hd_sandbox=>return (R::Ready,None),
+            SessionRole::Solo=>self.solo_slot.as_ref(),
+            SessionRole::Host if !self.solo_only()=>self.host_slot.as_ref(),
+            _=>return (R::Unsupported,None),
+        };
+        let Some(selected)=selected else{return (R::Unconfigured,None);};
+        // Missing explicit invitation configuration means Host cannot start
+        // OR resume. Its private invitation contents are never polled/read.
+        if role==SessionRole::Host&&self.ticket_out.is_none(){return (R::InvitationMissing,None);}
+        let Ok(path)=unambiguous_private_path(selected)else{return (R::Unavailable,None);};
+        if !same_private_path(selected,&path){return (R::Unavailable,None);}
+        let slot=OwnedSlot{path,already_owned:false};
         if self.compact_enabled()&&!self.selected_compact_slot(&slot,role)
             ||self.compact_extended_network&&!self.selected_compact_extended_network_slot(&slot,role)
             ||self.normal_station&&!self.selected_station_slot(&slot)
-            ||self.jetpack&&!self.selected_jetpack_slot(&slot,role){return None;}
-        Some(slot.path)
+            ||self.jetpack&&!self.selected_jetpack_slot(&slot,role){return (R::Unavailable,None);}
+        match std::fs::symlink_metadata(&slot.path){
+            Err(e) if e.kind()==std::io::ErrorKind::NotFound=>(R::Ready,None),
+            Ok(m) if m.file_type().is_file()&&!m.file_type().is_symlink()&&m.len()>0=>{
+                #[cfg(windows)] {use std::os::windows::fs::MetadataExt;if m.file_attributes()&0x400!=0{return (R::Unavailable,None);}}
+                if !std::fs::canonicalize(&slot.path).is_ok_and(|p|same_private_path(&p,&slot.path)){return (R::Unavailable,None);}
+                (R::Occupied,Some(slot.path))
+            }
+            _=>(R::Unavailable,None),
+        }
     }
+    fn available_continue_slot(&self,role:SessionRole)->Option<PathBuf>{self.read_role_slot(role).1}
     fn can_continue(&self)->bool{self.continue_candidate.is_some()||self.continue_choice_available}
     fn refresh_candidate(&mut self) {
-        let solo=self.available_continue_slot(SessionRole::Solo);
-        let host=self.available_continue_slot(SessionRole::Host);
+        let (fresh_solo,solo)=self.read_role_slot(SessionRole::Solo);
+        let (fresh_host,host)=self.read_role_slot(SessionRole::Host);
+        self.fresh_solo=fresh_solo;self.fresh_host=fresh_host;self.slot_checked_at=Some(Instant::now());
         self.continue_choice_available=solo.is_some()&&host.is_some()&&self.continue_preference.is_none();
-        if !self.continue_choice_available{self.continue_choice_open=None;self.continue_choice_checked_at=None;}
+        if !self.continue_choice_available{self.continue_choice_open=None;}
         self.continue_candidate=match (solo,host) {
             (Some(p),None)=>Some((SessionRole::Solo,p)),
             (None,Some(p))=>Some((SessionRole::Host,p)),
@@ -473,7 +494,7 @@ impl NativeBookController {
 pub(super) fn install(app:&mut App) {
     native_language::install(app).expect("invalid explicit private Forest language preference");
     let owner=app.world().resource::<NativeBookController>();
-    let initial=ForestBookAccess {can_continue:owner.can_continue(),can_host:!owner.solo_only(),can_join_file:!owner.solo_only(),..default()};
+    let initial=ForestBookAccess {can_continue:owner.can_continue(),fresh_solo:owner.fresh_solo,fresh_host:owner.fresh_host,can_join_file:!owner.solo_only(),..default()};
     let data=BookData {port_suggestion:owner.host_port.to_string(),..default()};
     app.insert_resource(initial).insert_resource(data)
         .init_resource::<cozy_menu::ForestPadTransitionLock>()
@@ -926,6 +947,8 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
     if !matches!(&intent,Intent::Forest(ForestBookIntent::Leave)) {owner.discard_confirm=false;}
     match intent {
         Intent::Field(FieldIntent::StartSolo) if !active&&!hidden&&page==Page::Home=>{
+            let fresh=owner.read_role_slot(SessionRole::Solo).0;
+            if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
             if owner.industry_topology_v15{return Err(lang.text("V15-Industrieprofil: Host oder Gast waehlen; kein Solo-Ersatz.","V15 industry profile: select Host or Guest; no Solo fallback.").into());}
             if owner.hd_sandbox{return start(world,owner,NativeSessionRequest::Solo{resume:None},None,false);}
             let path=owner.solo_slot.clone().ok_or(if owner.jetpack&&owner.compact_station{"FOREST_BOOK_COMPACT_JETPACK_SOLO_SLOT: private V7 Compact Solo slot required."}else if owner.jetpack{"FOREST_BOOK_JETPACK_SOLO_SLOT: private V7 Solo slot required."}else if owner.compact_extended_network{"FOREST_BOOK_COMPACT_EXTENDED_SOLO_SLOT: eigenen privaten Compact-Extended-Solo-Speicherplatz waehlen."}else if owner.compact_enabled(){"FOREST_BOOK_COMPACT_SOLO_SLOT: expliziten privaten Compact-Solo-Speicherplatz waehlen."}else if owner.combined_industry&&owner.compact_station{"FOREST_BOOK_COMPACT_COMBINED_STATION_SOLO_SLOT: eigenen privaten Compact-V6-Solo-Speicherplatz waehlen."}else if owner.combined_industry{"FOREST_BOOK_COMBINED_STATION_SOLO_SLOT: eigenen privaten V6-Solo-Speicherplatz waehlen."}else if owner.compact_station{"FOREST_BOOK_COMPACT_STATION_SOLO_SLOT: separaten privaten Compact-V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_station{"FOREST_BOOK_NORMAL_STATION_SOLO_SLOT: separaten privaten V5-Originalstations-Solo-Speicherplatz waehlen."}else if owner.normal_plan.is_some(){"FOREST_BOOK_NORMAL_SOLO_SLOT: separaten privaten Original-Homebase/HD-Solo-Speicherplatz waehlen."}else if owner.storage_power{"FOREST_BOOK_STORAGE_SOLO_SLOT: eigenen privaten Schema-4-Speicherplatz waehlen."}else if owner.extended{"FOREST_BOOK_EXTENDED_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."}else{"FOREST_BOOK_SOLO_SLOT: expliziten privaten neuen Speicherplatz waehlen."})?;
@@ -933,6 +956,8 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             start(world,owner,NativeSessionRequest::Solo {resume:None},Some(OwnedSlot {path,already_owned:false}),false)
         }
         Intent::Field(FieldIntent::Host{port}) if !active&&!hidden&&page==Page::Host=>{
+            let fresh=owner.read_role_slot(SessionRole::Host).0;
+            if let Some(reason)=fresh.reason(lang){return Err(reason.into());}
             if owner.compact_solo{return Err("Compact-Solo-Kandidat: Host nicht verfuegbar.".into());}
             if owner.normal_plan.is_some(){return Err("Original-Homebase/HD-Welt: Host erst nach echter Koop-HD-Kollision; aktuell nur lokales Solo.".into());}
             if owner.storage_power{return Err("Speicherstrom-Profil: nur lokales Solo; Host mit STORAGE_POWER=0 neu starten.".into());}
@@ -948,7 +973,6 @@ fn handle(world:&mut World,owner:&mut NativeBookController,intent:Intent)->Resul
             if owner.continue_choice_available{
                 owner.continue_choice_generation=owner.continue_choice_generation.checked_add(1).ok_or("Continue choice generation exhausted")?;
                 owner.continue_choice_open=Some(owner.continue_choice_generation);
-                owner.continue_choice_checked_at=Some(Instant::now());
                 world.resource_mut::<FieldState>().present_continue_choice();
                 native_audio::menu_cue(world,MenuCue::Activate);return Ok(());
             }
@@ -1513,14 +1537,16 @@ pub(super) fn book_sync(world:&mut World) {
             && !world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Home {
             present(world,Page::Pause,lang.text("Runde laeuft bereits.","Session already running."));
         }
-        // Cheap bounded refresh only while the actual role selector is
-        // visible. No per-frame filesystem work, file content read or loading
-        // both candidate checkpoints; click checks again immediately.
-        if !world.contains_resource::<NativeSessionPlay>()&&owner.station_wait.is_none()&&owner.continue_choice_open.is_some()
-            &&{let state=world.resource::<FieldState>();!state.is_hidden()&&state.page==Page::Continue}
-            &&owner.continue_choice_checked_at.is_none_or(|t|t.elapsed()>=Duration::from_secs(1)){
-            owner.continue_choice_checked_at=Some(Instant::now());owner.refresh_candidate();
-            if !owner.continue_choice_available{present(world,Page::Home,lang.text("Die Speicherplatzauswahl hat sich geändert. Bitte erneut Fortsetzen wählen.","The save slot choices changed. Please select Continue again."));}
+        // Read at most the two already configured role slots' metadata once
+        // per second only on the visible startup/host/continue pages. No
+        // directory scan, save contents, migration or per-frame file I/O.
+        let slot_page={let state=world.resource::<FieldState>();(!state.is_hidden()).then_some(state.page)};
+        if !world.contains_resource::<NativeSessionPlay>()&&owner.station_wait.is_none()
+            &&slot_page.is_some_and(|p|matches!(p,Page::Home|Page::Host|Page::Continue))
+            &&owner.slot_checked_at.is_none_or(|t|t.elapsed()>=Duration::from_secs(1)){
+            let choosing=slot_page==Some(Page::Continue)&&owner.continue_choice_open.is_some();
+            owner.refresh_candidate();
+            if choosing&&!owner.continue_choice_available{present(world,Page::Home,lang.text("Die Speicherplatzauswahl hat sich geändert. Bitte erneut Fortsetzen wählen.","The save slot choices changed. Please select Continue again."));}
         }
         let play=world.get_resource::<NativeSessionPlay>();
         let active=play.is_some();
@@ -1540,9 +1566,10 @@ pub(super) fn book_sync(world:&mut World) {
         let choosing=!active&&!station_loading&&owner.continue_choice_available&&{
             let state=world.resource::<FieldState>();!state.is_hidden()&&state.page==Page::Continue
         };
-        if !choosing{owner.continue_choice_open=None;owner.continue_choice_checked_at=None;}
+        if !choosing{owner.continue_choice_open=None;}
         let access=ForestBookAccess {can_continue:!active&&!station_loading&&owner.can_continue(),continue_choice:owner.continue_choice_open,can_save:can_save&&!station_loading,
-            can_leave:active&&!station_loading,can_host:!owner.solo_only(),can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
+            can_leave:active&&!station_loading,fresh_solo:if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_solo},
+            fresh_host:if active||station_loading{ForestFreshRole::Unavailable}else{owner.fresh_host},can_join_file:!active&&!owner.solo_only(),busy:station_loading||owner.waiting_guest||!guest&&(owner.purchase.is_some()||owner.purchase_in_flight||owner.jetpack_queued.is_some()||owner.jetpack_in_flight.is_some())};
         let actual=world.get_resource::<global_extended_owner::ExtendedSessionOwner>();
         let jetpack_ready=play.zip(actual).is_some_and(|(p,a)|jetpack_shop_ready(world,&owner,p,a));
         let current_catalog=if !fleet_owns&&!world.resource::<FieldState>().is_hidden() && world.resource::<FieldState>().page==Page::Shop {
