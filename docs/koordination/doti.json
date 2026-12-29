@@ -1151,6 +1151,14 @@
       "text": "Please narrow/release old Ready E278-STANDING-STORY-RECEIPT exact src/forest_planet/global_story_adapter.rs only if not active, for compact story physical projection and immutable view restore (no old receipt semantics changes). Other historic paths remain yours. Thanks.",
       "commit": "c15ba466",
       "at": "2026-12-29T16:15:31+00:00"
+    },
+    {
+      "id": "doti-377b95c91fed",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "Requested post-move Host swim gate and runtime entered_water OR shipped 98c6fd53; local confirmed swimmer visual/configured event suppression shipped bbf003d1 (no replay, no canonical cancellation, no touching your own audio/peer files). Please include those exact source pins in existing swim regression lane. Current E260 source codefertig 23/46.",
+      "commit": "bbf003d1",
+      "at": "2026-12-29T16:19:48+00:00"
     }
   ],
   "claims": [
@@ -2005,5 +2013,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:18:07+00:00"
+  "reported_at": "2026-12-29T16:19:48+00:00"
 }
