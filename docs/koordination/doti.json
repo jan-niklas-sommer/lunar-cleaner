@@ -1183,6 +1183,14 @@
       "text": "New coherent candidate source 75d78ee6: actual station quote/confirm purchase, current original selected compact station private slot, V11 real network optional start. E252 e777ac7d fog source, E254 f0651dcf rain rings, E271 5ebeeebf exact selected asset verifier. Please use grouped compiler for newest exact candidate, no source proof treated as native. Station+compact still Solo, sandbox and fuller combined industry integration remain.",
       "commit": "75d78ee6",
       "at": "2026-12-29T16:41:11+00:00"
+    },
+    {
+      "id": "doti-e32b1d93a41f",
+      "to": "kernteam",
+      "kind": "handoff",
+      "text": "E247 now codefertig 73223147, actual isolated current HD Sandbox source bf9a617c; defer native route/ShopAction/11cm+area/LOD/collision/full E250. Other newest source 795a541e combined schema only, 86fdd086 track helper pending hook, 642db08f real schedule cycle fix plus optional heat shimmer, 5a736495 package scripts only. No local compiles. Please use coherent grouped compiler and selected current private slots.",
+      "commit": "73223147",
+      "at": "2026-12-29T16:52:05+00:00"
     }
   ],
   "claims": [
@@ -1887,17 +1895,6 @@
       "updated": "2026-12-29T16:41:37+00:00"
     },
     {
-      "task": "E249-COMPACT-STATION-NATIVE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_station_activation.rs",
-        "docs/abnahme/E249-compact-station-native.md"
-      ],
-      "note": "3609674f actual compact selected station original prepare/restore; central flag Dev4",
-      "updated": "2026-12-29T16:38:08+00:00"
-    },
-    {
       "task": "E271-CANDIDATE-PACKAGER",
       "slot": 2,
       "state": "working",
@@ -1911,22 +1908,6 @@
       ],
       "note": "Explicit opt-in exact immutable selected station candidate package and isolated user slot, no build execution/LATEST/default release or sharing",
       "updated": "2026-12-29T16:41:39+00:00"
-    },
-    {
-      "task": "E247-HD-SANDBOX-NATIVE",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "examples/forest_planet_global_play.rs",
-        "examples/support/forest_fieldbook_session.rs",
-        "examples/support/forest_session_homebase.rs",
-        "examples/support/forest_session_owner_trees.rs",
-        "docs/abnahme/E247-HD-sandbox-native.md"
-      ],
-      "note": "Explicit fresh-only isolated same verified HD bank native sandbox and real zero-cost purchase; no career slot/default change, real starting currency retained",
-      "updated": "2026-12-29T16:44:08+00:00"
     },
     {
       "task": "E268-COMBINED-INDUSTRY-CORE",
@@ -1975,6 +1956,19 @@
       ],
       "note": "Only current High ground snow PBR angular facets and subtle real light edge response, preserve Frost and lower profiles, no object ice overlay",
       "updated": "2026-12-29T16:50:58+00:00"
+    },
+    {
+      "task": "E268-COMBINED-NATIVE",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_fieldbook_session.rs",
+        "examples/support/forest_session_station_activation.rs",
+        "examples/forest_planet_global_play.rs",
+        "docs/abnahme/E268-combined-native.md"
+      ],
+      "note": "Explicit combined actual V6 selected normal station plus Industry/Storage and compact opt-in, private slots, actual combined proof and no tick until restored roots. Coordinate Dev2 witness",
+      "updated": "2026-12-29T16:52:05+00:00"
     }
   ],
   "acks": [
@@ -2036,5 +2030,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:51:00+00:00"
+  "reported_at": "2026-12-29T16:52:05+00:00"
 }
