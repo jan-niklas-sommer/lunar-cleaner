@@ -1884,16 +1884,6 @@
       "updated": "2026-12-29T13:52:52+00:00"
     },
     {
-      "task": "E251-STAGED-SNOW-PBR",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_snow_material.rs"
-      ],
-      "note": "5c3f920f exact active/staged PBR; E250 native shader readiness pending",
-      "updated": "2026-12-29T14:55:02+00:00"
-    },
-    {
       "task": "E254-WEATHER-WATER-RINGS",
       "slot": null,
       "state": "ready",
@@ -1929,18 +1919,6 @@
       "updated": "2026-12-29T17:01:30+00:00"
     },
     {
-      "task": "E251-MELT-EDGE-RIVULETS",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "assets/forest_preview/global_melt_wetness.wesl",
-        "assets/forest_preview/global_ground.wesl",
-        "docs/abnahme/E251-melt-edge-rivulets.md"
-      ],
-      "note": "Actual wet positive mask and ground slope source, static review, E250 native remains",
-      "updated": "2026-12-29T17:07:45+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-REMOTE-GEOMETRY",
       "slot": 6,
       "state": "working",
@@ -1952,18 +1930,6 @@
       ],
       "note": "Exact verified original scene source and canonical bounded actual remote actor patch and same loaded tree BVH, no second renderer or native profile activation; no save migration",
       "updated": "2026-12-29T18:37:08+00:00"
-    },
-    {
-      "task": "E256-TERRAIN-PAIR-HANDOVER",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_streaming_render.rs",
-        "src/forest_planet/global_stream_lod_fade.rs",
-        "docs/abnahme/E256-terrain-dither.md"
-      ],
-      "note": "Bounded pristine snowy nonwater exact compatible singleton existing old Earth+Snow hidden pair ownership, no duplicate render/mesh build or changed terrain/collision; subsequent actual native hook separately",
-      "updated": "2026-12-29T18:37:10+00:00"
     },
     {
       "task": "E269-ACTUAL-CURRENT-CAREER",
@@ -2007,6 +1973,21 @@
       ],
       "note": "Typed future actual exe-relative verified asset/role/source path, approval absent fail closed; no current default registration, no save scan/import/conversion",
       "updated": "2026-12-29T18:39:51+00:00"
+    },
+    {
+      "task": "E256-ACTUAL-TERRAIN-PAIR-PRESENT",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "examples/forest_planet_global_play.rs",
+        "examples/support/forest_session_terrain_fade.rs",
+        "examples/support/forest_session_snow_material.rs",
+        "assets/forest_preview/global_ground.wesl",
+        "examples/support/forest_session_visuals.rs",
+        "docs/abnahme/E256-terrain-dither.md"
+      ],
+      "note": "Exact paired old hidden shell transfer and actual selected pristine proof + one native complementary PBR phase, same stream owner/one canonical collision and incoming shadow, no renderer rebuild",
+      "updated": "2026-12-29T18:44:55+00:00"
     }
   ],
   "acks": [
@@ -2070,5 +2051,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:42:29+00:00"
+  "reported_at": "2026-12-29T18:44:56+00:00"
 }
