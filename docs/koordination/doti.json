@@ -1854,21 +1854,6 @@
       "updated": "2026-12-29T16:06:12+00:00"
     },
     {
-      "task": "E249-COMPACT-STORY-WIRE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/global_story_wire.rs",
-        "src/forest_planet/global_story_adapter.rs",
-        "src/forest_planet/preview_story.rs",
-        "src/forest_planet/thaw.rs",
-        "src/forest_planet/frost_tile_store.rs",
-        "docs/abnahme/E248-compact-frost.md"
-      ],
-      "note": "211af2a6 compact exact physical source; native transport and integration pending",
-      "updated": "2026-12-29T16:23:56+00:00"
-    },
-    {
       "task": "E268-NORMAL-STATION-ACTIVATION",
       "slot": 1,
       "state": "working",
@@ -1909,29 +1894,28 @@
       "updated": "2026-12-29T16:25:42+00:00"
     },
     {
-      "task": "E263-HOST-BREATH-V11-ROUTE",
-      "slot": 4,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_coop_adapter.rs",
-        "src/forest_planet/global_session_bridge.rs",
-        "docs/abnahme/E263-remote-host-breath.md"
-      ],
-      "note": "Actual accepted Host route read and negotiated bound V11 Guest event filter; no central effects activation",
-      "updated": "2026-12-29T16:25:15+00:00"
-    },
-    {
       "task": "E268-NATIVE-STATION-PROOF",
       "slot": 2,
       "state": "working",
       "scopes": [
         "examples/support/forest_session_homebase.rs",
         "examples/support/forest_session_station.rs",
-        "src/forest_planet/global_extended_owner.rs",
         "docs/abnahme/E268-native-station-support.md"
       ],
-      "note": "Exact currently loaded original base and paid scene proof; actual WorldSupport matching check and typed combined proof constructor; coordinate Dev1 and Dev4",
-      "updated": "2026-12-29T16:25:43+00:00"
+      "note": "Exact currently loaded original base and paid scene proof; actual WorldSupport matching check; compact owner reserved separately",
+      "updated": "2026-12-29T16:27:21+00:00"
+    },
+    {
+      "task": "E249-COMPACT-EXTENDED-OWNER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "docs/abnahme/E248-compact-frost.md"
+      ],
+      "note": "Explicit actual compact extended Solo owner, all14 economy, typed atomic save/restore; preserve native station guard and V11; coordinate constructor",
+      "updated": "2026-12-29T16:27:22+00:00"
     }
   ],
   "acks": [
@@ -1993,5 +1977,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T16:25:44+00:00"
+  "reported_at": "2026-12-29T16:27:23+00:00"
 }
