@@ -1,0 +1,220 @@
+//! Narrow E255 classification of the six *inspected* Claude cabin models.
+//! No generic name-only opt-out. Only the exact original four smoke leaves
+//! and their one imported primitive can ever receive this cosmetic witness.
+use crate::{
+    global_decor_render::{building_paths, DecorBaseSlot, DecorFrostSlot, DecorIdentity, DecorScene},
+    global_decor_stream::{DecorId, DecorLod},
+    preview_scene_contact::SceneContactTag,
+};
+use bevy::{asset::AssetId, prelude::*, world_serialization::WorldAssetRoot};
+use std::{collections::BTreeSet, path::Path};
+
+#[derive(Clone, Copy)]
+struct Cabin { model: &'static str, chimney_first_mesh: usize }
+// Read directly from the original art/claude-cozy/villages/haeuser GLB JSON:
+// these indices and the smoke Mesh2..5/Primitive0 are identical at LOD0/1/2.
+const CABINS: [Cabin; 6] = [
+    Cabin { model: "villages/haeuser/huette_ausguck", chimney_first_mesh: 24 },
+    Cabin { model: "villages/haeuser/huette_baecker", chimney_first_mesh: 24 },
+    Cabin { model: "villages/haeuser/huette_fischer", chimney_first_mesh: 18 },
+    Cabin { model: "villages/haeuser/huette_foerster", chimney_first_mesh: 14 },
+    Cabin { model: "villages/haeuser/huette_kraeuter", chimney_first_mesh: 15 },
+    Cabin { model: "villages/haeuser/huette_weber", chimney_first_mesh: 12 },
+];
+const SMOKE: [&str; 4] = ["Rauch_0", "Rauch_1", "Rauch_2", "Rauch_3"];
+const CHIMNEY: [&str; 4] = ["Frost_Kaminkopf_00", "Frost_Kaminkopf_01", "Frost_Kaminkopf_02", "Frost_Kaminkopf_03"];
+const MAX_NODES: usize = 8192;
+
+pub(crate) fn chimney_index(label: &str) -> Option<usize> {
+    CHIMNEY.iter().position(|&s| s == label)
+}
+fn expected(cabin: Cabin, desc: DecorScene) -> String {
+    let (main, frost) = building_paths(cabin.model, desc.lod);
+    if desc.frost { frost } else { main }
+}
+fn source_path(world: &World, scene: Entity) -> Option<&Path> {
+    Some(world.get::<WorldAssetRoot>(scene)?.0.path()?.path())
+}
+fn scene_spec(world: &World, scene: Entity) -> Option<(Cabin, DecorScene)> {
+    let desc = *world.get::<DecorScene>(scene)?;
+    if !matches!(desc.id, DecorId::Building(_)) { return None; }
+    let name = world.get::<Name>(scene).map(Name::as_str);
+    let path = source_path(world, scene);
+    CABINS.into_iter().find(|&c| {
+        let p = expected(c, desc);
+        name == Some(p.as_str()) || path == Some(Path::new(&p))
+    }).map(|c| (c, desc))
+}
+fn strict_source(world: &World, scene: Entity, cabin: Cabin, desc: DecorScene) -> Option<Entity> {
+    let p = expected(cabin, desc);
+    if world.get::<Name>(scene)?.as_str() != p { return None; }
+    let source = world.get::<WorldAssetRoot>(scene)?.0.path()?;
+    if source.path() != Path::new(&p) || source.label() != Some("Scene0")
+        || source.source().as_str().is_some() { return None; }
+    let slot = world.get::<ChildOf>(scene)?.parent();
+    let root = world.get::<ChildOf>(slot)?.parent();
+    let slot_ok = if desc.frost { world.get::<DecorFrostSlot>(slot).map(|s| s.0) }
+        else { world.get::<DecorBaseSlot>(slot).map(|s| s.0) };
+    (slot_ok == Some(desc.id) && world.get::<DecorIdentity>(root).map(|r| r.0) == Some(desc.id))
+        .then_some(root)
+}
+fn named_root(world: &World, scene: Entity, mut e: Entity) -> bool {
+    if world.get::<Name>(e).map(Name::as_str) != Some("Root") { return false; }
+    // Bevy may have an imported scene container between Root and WorldAssetRoot.
+    for _ in 0..16 {
+        let Some(p) = world.get::<ChildOf>(e).map(ChildOf::parent) else { return false; };
+        if p == scene { return true; }
+        if world.get::<DecorScene>(p).is_some() || world.get::<Mesh3d>(p).is_some() { return false; }
+        e = p;
+    }
+    false
+}
+fn exact_primitive(world: &World, scene: Entity, node: Entity, mesh: Entity,
+    label: &str, mesh_index: usize, cabin: Cabin, desc: DecorScene) -> bool {
+    let p = expected(cabin, desc);
+    let name_ok = world.get::<Name>(node).map(Name::as_str) == Some(label);
+    let parent_ok = world.get::<ChildOf>(node).map(ChildOf::parent)
+        .is_some_and(|root| named_root(world, scene, root));
+    let children_ok = world.get::<Children>(node).is_some_and(|c| c.len() == 1 && c.iter().next() == Some(mesh));
+    let no_descendants = world.get::<Children>(mesh).is_none_or(|c| c.is_empty());
+    let mesh_ok = world.get::<Mesh3d>(mesh).and_then(|h|h.0.path()).is_some_and(|path| {
+        path.source().as_str().is_none() && path.path() == Path::new(&p)
+            && path.label() == Some(format!("Mesh{mesh_index}/Primitive0").as_str())
+    });
+    name_ok && parent_ok && children_ok && no_descendants && mesh_ok
+        && world.get::<ChildOf>(mesh).map(ChildOf::parent) == Some(node)
+        && world.get::<Mesh3d>(node).is_none()
+        && world.get::<MeshMaterial3d<StandardMaterial>>(mesh).is_some()
+}
+
+#[derive(Component)]
+struct SmokeRig {
+    id: DecorId,
+    lod: DecorLod,
+    owner: Entity,
+    nodes: [Entity;4],
+    primitives: [Entity;4],
+    handles: [AssetId<Mesh>;4],
+    rest: [Transform;4],
+}
+#[derive(Component, Clone, Copy)]
+struct SmokePrimitive { scene: Entity, index: usize }
+
+/// Validated live identity. A stale injected marker, switched GLB/LOD or
+/// reparented mesh cannot exempt any wall/roof/other scene's primitive.
+fn proved_smoke_primitive(world: &World, mesh: Entity) -> bool {
+    let Some(mark) = world.get::<SmokePrimitive>(mesh) else { return false; };
+    let Some(rig) = world.get::<SmokeRig>(mark.scene) else { return false; };
+    let Some((cabin, desc)) = scene_spec(world, mark.scene) else { return false; };
+    let i = mark.index;
+    i < 4 && !desc.frost && desc.id == rig.id && desc.lod == rig.lod
+        && rig.primitives[i] == mesh
+        && strict_source(world, mark.scene, cabin, desc) == Some(rig.owner)
+        && world.get::<Mesh3d>(mesh).is_some_and(|h| h.0.id() == rig.handles[i])
+        && exact_primitive(world, mark.scene, rig.nodes[i], mesh, SMOKE[i], 2+i, cabin, desc)
+}
+
+pub fn is_smoke_primitive(world: &World, mesh: Entity) -> bool {
+    proved_smoke_primitive(world, mesh)
+        && world.get::<SceneContactTag>(mesh) == Some(&SceneContactTag::Ignore)
+}
+
+/// Before normal native entry tags and visible activation, prepare a loaded
+/// pending base scene once. Return 0 for other assets; a watched hut with
+/// missing/malformed evidence returns Err and must remain hidden.
+pub fn prepare_authored_smoke(world: &mut World, scene: Entity) -> Result<usize, &'static str> {
+    let Some((cabin, desc)) = scene_spec(world, scene) else { return Ok(0); };
+    if desc.frost { return Ok(0); }
+    if world.get::<SmokeRig>(scene).is_some() {
+        return smoke_scene_ready(world, scene).then_some(4).ok_or("stale cabin smoke witness");
+    }
+    let owner = strict_source(world, scene, cabin, desc).ok_or("foreign cabin scene")?;
+    let mut stack = vec![scene];
+    let mut seen = BTreeSet::new();
+    let mut found = [None;4];
+    while let Some(e) = stack.pop() {
+        if world.get_entity(e).is_err() || !seen.insert(e) || seen.len() > MAX_NODES {
+            return Err("invalid cabin smoke hierarchy");
+        }
+        if let Some(i) = world.get::<Name>(e).and_then(|n| SMOKE.iter().position(|&s| s == n.as_str())) {
+            if found[i].replace(e).is_some() { return Err("duplicate authored smoke node"); }
+        }
+        if let Some(children) = world.get::<Children>(e) { stack.extend(children.iter()); }
+    }
+    let [Some(a),Some(b),Some(c),Some(d)] = found else { return Err("incomplete original cabin smoke set"); };
+    let nodes = [a,b,c,d];
+    let mut rows = Vec::new();
+    for (i,node) in nodes.into_iter().enumerate() {
+        let mesh = world.get::<Children>(node).and_then(|c|c.iter().next()).ok_or("unloaded smoke primitive")?;
+        if !exact_primitive(world, scene, node, mesh, SMOKE[i], 2+i, cabin, desc)
+            || world.get::<SceneContactTag>(mesh).is_some_and(|tag| !matches!(tag, SceneContactTag::SolidBlocker | SceneContactTag::Ignore))
+            || world.get::<Visibility>(node).is_none() {
+            return Err("unproven authored smoke primitive");
+        }
+        let rest = *world.get::<Transform>(node).ok_or("missing smoke anchor")?;
+        if !rest.translation.is_finite() || !rest.rotation.is_finite() || !rest.scale.is_finite()
+            || rest.scale.min_element() <= 0. { return Err("invalid smoke rest transform"); }
+        rows.push((mesh,world.get::<Mesh3d>(mesh).unwrap().0.id(),rest));
+    }
+    let primitives = std::array::from_fn(|i| rows[i].0);
+    let handles = std::array::from_fn(|i| rows[i].1);
+    let rest = std::array::from_fn(|i| rows[i].2);
+    // Whole set preflighted; only these leaves and their actual primitive are
+    // changed. Animated visibility belongs to E255; the source GLB is intact.
+    world.entity_mut(scene).insert(SmokeRig { id: desc.id, lod: desc.lod, owner, nodes, primitives, handles, rest });
+    for i in 0..4 {
+        world.entity_mut(nodes[i]).insert(Visibility::Hidden);
+        world.entity_mut(primitives[i]).insert((SceneContactTag::Ignore, SmokePrimitive { scene, index:i }));
+    }
+    Ok(4)
+}
+
+/// Required in the actual native activation gate as well as preparation.
+pub fn smoke_scene_ready(world: &World, scene: Entity) -> bool {
+    let Some((_, desc)) = scene_spec(world, scene) else { return true; };
+    if desc.frost { return true; }
+    world.get::<SmokeRig>(scene).is_some_and(|rig| rig.primitives.iter().all(|&e| is_smoke_primitive(world,e)))
+}
+
+/// Current exact base node plus its immutable authored rest transform.
+pub fn smoke_node(world: &World, scene: Entity, node: Entity) -> Option<(u8, Transform)> {
+    let rig = world.get::<SmokeRig>(scene)?;
+    let i = rig.nodes.iter().position(|&e| e == node)?;
+    is_smoke_primitive(world, rig.primitives[i]).then_some((i as u8, rig.rest[i]))
+}
+
+/// On loss of confirmed authority/scene eligibility, ensure that our exact
+/// original cosmetic node cannot remain visible. Transform ownership remains
+/// separate (an authored AnimationPlayer may have legitimately started).
+pub fn hide_smoke_if_owned(world: &mut World, scene: Entity, node: Entity) -> bool {
+    let owned = world.get::<SmokeRig>(scene).and_then(|r| {
+        let i = r.nodes.iter().position(|&e| e == node)?;
+        Some(r.primitives[i])
+    }).is_some_and(|mesh| proved_smoke_primitive(world, mesh));
+    if owned {
+        if let Some(mut visibility) = world.get_mut::<Visibility>(node) {
+            *visibility = Visibility::Hidden;
+        }
+    }
+    owned
+}
+
+/// Both actual base/frost GLBs must be the same inspected cabin and LOD,
+/// mounted under the same retained identity. Non-cabins do not qualify.
+pub(crate) fn paired_cabin(world: &World, base: Entity, frost: Entity, id: DecorId, lod: DecorLod) -> bool {
+    let (Some((a,ad)), Some((b,bd))) = (scene_spec(world,base), scene_spec(world,frost)) else { return false; };
+    if ad.frost || !bd.frost || a.model != b.model || ad.id != id || bd.id != id
+        || ad.lod != lod || bd.lod != lod { return false; }
+    let (Some(ar),Some(br)) = (strict_source(world,base,a,ad),strict_source(world,frost,b,bd)) else { return false; };
+    ar == br && smoke_scene_ready(world,base)
+}
+
+/// Only source-stage actual paired chimney-rim snow primitives can enter the
+/// existing building deformation route. Owned/deformed meshes continue to
+/// use that owner's immutable Source record, not another scene-name match.
+pub(crate) fn authored_chimney(world: &World, scene: Entity, node: Entity, mesh: Entity, label: &str) -> bool {
+    let Some(i) = chimney_index(label) else { return false; };
+    let Some((cabin, desc)) = scene_spec(world, scene) else { return false; };
+    desc.frost && strict_source(world, scene, cabin, desc).is_some()
+        && exact_primitive(world,scene,node,mesh,label,cabin.chimney_first_mesh+i,cabin,desc)
+}

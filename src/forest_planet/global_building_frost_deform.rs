@@ -5,6 +5,7 @@ use crate::{
     global_decor_render::DecorBodyPose,
     global_decor_runtime::GlobalDecorRuntime,
     global_decor_stream::DecorId,
+    global_frost_scene::cosmetics,
     global_object_frost::{
         ActiveObjectGeometry, ConfirmedObjectFrostRead, DeformedObjectMesh, DeformedObjectRestMap,
         ObjectFrostSite, ObjectMarkEntry, ObjectPresentationStamp, ObjectSurface, ObjectVisualRead,
@@ -206,6 +207,11 @@ fn authored_node(w: &World, mesh: Entity, scene: Entity) -> Option<(Entity, Kind
                 && (name.contains("Dach") || name.contains("First"))
             {
                 Some(Kind::Roof)
+            } else if cosmetics::authored_chimney(w, scene, node, mesh, name) {
+                // The four real authored chimney-rim snow pieces have the
+                // same normal-shrink datum. Keep the existing paired base
+                // support/extent/vertex checks, not a second fake melt mesh.
+                Some(Kind::Roof)
             } else {
                 None
             };
@@ -246,6 +252,14 @@ fn prepare(
     }
     let (anchor, kind, label) =
         authored_node(w, g.mesh, g.scene).ok_or(PrepareError::Unsupported)?;
+    if cosmetics::chimney_index(&label).is_some() {
+        let (Some(base),Some(lod)) = (p.active_main,p.visible) else { return Err(PrepareError::Pending); };
+        if !cosmetics::paired_cabin(w,base,g.scene,g.id,lod) {
+            // Historic or still-unprepared base scenes do not certify smoke
+            // exclusion/support. Retry only after the actual paired gate.
+            return Err(PrepareError::Pending);
+        }
+    }
     let handle = w
         .get::<Mesh3d>(g.mesh)
         .ok_or(PrepareError::Pending)?
@@ -433,6 +447,9 @@ fn build_support(
         let Some(h) = w.get::<Mesh3d>(node) else {
             continue;
         };
+        if cosmetics::is_smoke_primitive(w, node) {
+            continue;
+        }
         let m = meshes.get(&h.0).ok_or(PrepareError::Pending)?;
         let Some(v) = positions(m) else {
             continue;
@@ -766,6 +783,41 @@ pub struct BuildingVertexWitness {
     pub shown: f32,
 }
 impl GlobalBuildingFrostDeform {
+    /// Real published four-piece chimney witness for E255. A habitable
+    /// village/clear ground is insufficient: each genuine chimney source must
+    /// have received its actual mark revision, finished deforming, and be
+    /// completely hidden by this owner. Pending LOD/mark updates fail closed.
+    pub fn chimney_clear(&self, world: &World, decor: &GlobalDecorRuntime,
+        marks: &dyn ConfirmedObjectFrostRead, id: DecorId) -> bool {
+        if !matches!(id, DecorId::Building(_)) { return false; }
+        let Some(stamp) = marks.presentation_stamp() else { return false; };
+        if self.mark_revision != Some(stamp) { return false; }
+        let Some(p) = decor.presence(id) else { return false; };
+        let (Some(base),Some(frost),Some(lod)) = (p.active_main,p.active_frost,p.visible) else { return false; };
+        if !cosmetics::paired_cabin(world,base,frost,id,lod) || !visible_node(world,base)
+            || !visible_node(world,frost) || !visible_node(world,p.root) {
+            return false;
+        }
+        let Some(entries) = self.mark_cache.get(&id) else { return false; };
+        let mut found = [false;4];
+        for (&entity,source) in &self.sources {
+            if source.id != id || source.root != p.root || source.scene != frost { continue; }
+            let Some(i) = cosmetics::chimney_index(&source.label) else { continue; };
+            if found[i] || source.kind != Kind::Roof || !current(world,decor,entity,source)
+                || source.fresh || source.animating || source.support.is_none()
+                || source.last_marks.as_slice() != entries.as_slice()
+                || source.owned.is_none() || !source.hidden_by_us
+                || world.get::<Visibility>(entity) != Some(&Visibility::Hidden)
+                || world.get::<SceneContactTag>(entity) != Some(&SceneContactTag::Ignore)
+                || source.vertices.is_empty()
+                || source.vertices.iter().any(|v| v.target != 0. || v.shown > CLEAR) {
+                return false;
+            }
+            found[i] = true;
+        }
+        found.into_iter().all(|v| v) && marks.presentation_stamp() == Some(stamp)
+    }
+
     pub fn vertex_witness(&self, mesh: Entity, vertex: usize) -> Option<BuildingVertexWitness> {
         let s = self.sources.get(&mesh)?;
         let v = s.vertices.get(vertex)?;

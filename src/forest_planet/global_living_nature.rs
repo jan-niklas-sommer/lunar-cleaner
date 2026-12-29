@@ -3,6 +3,9 @@
 //! Only explicitly cosmetic authored nodes may move. Original GLBs and
 //! gameplay/contact transforms are not rewritten.
 use crate::{
+    global_building_frost_deform::GlobalBuildingFrostDeform,
+    global_frost_scene::cosmetics,
+    global_object_frost::ConfirmedObjectFrostRead,
     global_decor_render::{DecorBaseSlot, DecorCurrentLod, DecorIdentity, DecorPresence, DecorScene, nature_species},
     global_decor_runtime::GlobalDecorRuntime,
     global_decor_stream::{DecorAnchor, DecorId},
@@ -10,7 +13,6 @@ use crate::{
     preview_scene_contact::SceneContactTag,
     preview_story::VillagePresentation,
     preview_streaming_mesh::LocalFrame,
-    preview_world_placements::PlacementId,
     thaw::FrostSurface,
 };
 use bevy::{animation::AnimationPlayer, math::DVec3, prelude::*};
@@ -230,13 +232,18 @@ fn scene_is_current(world: &World, id: DecorId, p: DecorPresence) -> Option<Enti
     Some(scene)
 }
 
-fn restore(world: &mut World, node: &Node) {
+fn restore(world: &mut World, scene: Entity, node: &Node) {
+    let smoke = matches!(node.motion, Motion::Smoke(_));
+    // Hide only the still proven original node. If the scene/source was
+    // replaced, never write either field on its foreign replacement.
+    if smoke && !cosmetics::hide_smoke_if_owned(world,scene,node.entity) { return; }
     // If another legitimate owner edited a field, don't overwrite its work.
     if world.get::<Transform>(node.entity) == Some(&node.last) {
         if let Some(mut transform) = world.get_mut::<Transform>(node.entity) {
             *transform = node.rest;
         }
     }
+    if smoke { return; }
     if let Some(initial) = node.rest_visibility {
         if world.get::<Visibility>(node.entity).copied() == node.last_visibility {
             if let Some(mut visibility) = world.get_mut::<Visibility>(node.entity) {
@@ -247,7 +254,7 @@ fn restore(world: &mut World, node: &Node) {
 }
 fn restore_binding(world: &mut World, binding: Binding) {
     for node in binding.nodes {
-        restore(world, &node);
+        restore(world, binding.scene, &node);
     }
 }
 
@@ -281,8 +288,8 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64)>) -> Option<Bind
             Some((tree, strength)) if name == (if tree { "Laub" } else { "Ground" }) =>
                 Motion::Plant { tree, flexibility: strength },
             None => {
-                let Some(i) = name.strip_prefix("Rauch_").and_then(|v| v.parse::<u8>().ok()) else { continue };
-                if i > 3 || !smoke_indices.insert(i) { continue; }
+                let Some((i,_)) = cosmetics::smoke_node(world,scene,entity) else { continue; };
+                if !smoke_indices.insert(i) { continue; }
                 Motion::Smoke(i)
             }
             _ => continue,
@@ -292,7 +299,9 @@ fn bind(world: &World, scene: Entity, plant: Option<(bool, f64)>) -> Option<Bind
         let visibility = world.get::<Visibility>(entity).copied();
         // Native preparer must establish hidden authored smoke, not rely on
         // this nearby-only adapter to hide distant overlapping GLB puffs.
-        if matches!(motion, Motion::Smoke(_)) && visibility != Some(Visibility::Hidden) {
+        if matches!(motion, Motion::Smoke(_))
+            && (visibility != Some(Visibility::Hidden)
+                || cosmetics::smoke_node(world,scene,entity).is_none_or(|(_,authored)| authored != rest)) {
             continue;
         }
         nodes.push(Node { entity, motion, rest, last: rest, rest_visibility: visibility, last_visibility: visibility });
@@ -364,15 +373,16 @@ impl GlobalLivingNature {
     /// decor and frost must be the same installed world: FrostSurface carries
     /// radius/raster but no world seed or authenticated identity, so only
     /// the world/session owner can establish that binding. Tree canopy and
-    /// chimney witnesses are the actual local object-frost owners' verdict;
-    /// absent/unconfirmed means false. No light is spawned: E248's
+    /// chimney witnesses come directly from the actual current paired building
+    /// deformation/mark owner; absent/unconfirmed means false. No light is spawned: E248's
     /// GlobalVillagePresentation already owns warm cabin lighting.
     pub fn sync(
         &mut self, world: &mut World, decor: &GlobalDecorRuntime, frost: &FrostSurface,
         input: LivingNatureInput<'_>,
         story: impl Fn(u32) -> Option<VillagePresentation>,
         canopy_exposed: impl Fn(VegetationId) -> bool,
-        chimney_exposed: impl Fn(PlacementId, DVec3) -> bool,
+        building_frost: &GlobalBuildingFrostDeform,
+        marks: &dyn ConfirmedObjectFrostRead,
     ) -> Result<LivingNatureStats, &'static str> {
         if !input.valid() {
             self.clear(world);
@@ -486,13 +496,14 @@ impl GlobalLivingNature {
             let status = story(building.id.village.0)
                 .filter(|s| s.progress.id == building.id.village.0);
             let fade=smooth((46.-distance)/9.).min(smooth((smoke_cut-distance)/4.));
+            let chimney_clear = status.is_some_and(|s| s.habitable)
+                && building_frost.chimney_clear(world,decor,marks,id);
             let mut failed=false;
             for node in &mut self.bindings.get_mut(&id).unwrap().nodes {
                 let Motion::Smoke(index)=node.motion else { continue };
+                if cosmetics::smoke_node(world,scene,node.entity).is_none() {failed=true;break;}
                 let Some((_,chimney))=local_axes(world,node,input.frame,DVec3::ZERO) else { failed=true;break };
-                let eligible=status.is_some_and(|s| s.habitable)
-                    && chimney_exposed(building.id,chimney)
-                    && !input.reduced_motion && fade>0.;
+                let eligible=chimney_clear && !input.reduced_motion && fade>0.;
                 let mut transform=node.rest;
                 let mut visibility=Some(Visibility::Hidden);
                 if eligible {

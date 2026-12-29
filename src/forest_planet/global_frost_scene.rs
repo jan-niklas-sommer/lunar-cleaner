@@ -2,6 +2,8 @@
 //! ledger and one existing vegetation-cap renderer. Building frost mesh reads
 //! are passed to the actual normal-shrink presentation owner; no second model,
 //! texture, ledger, local Patch or alternate global renderer is installed.
+#[path = "global_decor_cosmetics.rs"]
+pub mod cosmetics;
 use crate::{
     global_decor_render::DecorScene,
     global_decor_runtime::GlobalDecorRuntime,
@@ -191,7 +193,7 @@ fn building_meshes(world: &World, scene: Entity) -> Result<Vec<Entity>, FrostSce
         if !visible(world, e) {
             continue;
         }
-        if world.get::<Mesh3d>(e).is_some() {
+        if world.get::<Mesh3d>(e).is_some() && !cosmetics::is_smoke_primitive(world, e) {
             meshes.push(e);
         }
         if let Some(children) = world.get::<Children>(e) {
