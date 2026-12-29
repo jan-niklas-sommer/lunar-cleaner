@@ -1,0 +1,95 @@
+Native Probe · b35126a4cc24ff074ad0fa30bc880b550934acf0
+Asset-Paket · 391d342200246f9f88a4627cb293fe1432b478e3
+FOREST_VISUAL_PROFILE=high  1920x1080  seed=42  radius_m=2000
+
+pilot · clear-ice-day · PNG 252
+ICE_PHOTO bark-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 228) rebases=0
+ICE_PHOTO pine-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 231) rebases=1
+ICE_HIT Pine "atem" id=Vegetation(VegetationId(23199745)) surface=VegetationSnow shell=true point_m=Vec3(0.17579265, 1.098747, 0.030508734) dist=0.360 changed=1 remaining=Some(0.0)
+ICE_REPORT Edit { subject: Pine, phase: Spot } rays=1 generated=1 blocked=0 pulses=1 changed=1 revision=1 area=0 wallet=0.01
+ICE_REVISIT bark-spot id=Vegetation(VegetationId(23199745)) lod=Some(Lod0) draw=true exposed_vertices=230 revision=1
+ICE_PHOTO bark-spot revision=1 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 231) rebases=2
+ICE_REVISIT pine-mid id=Vegetation(VegetationId(23199745)) lod=Some(Lod1) draw=true exposed_vertices=181 revision=1
+ICE_PHOTO pine-mid revision=1 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 237) rebases=3
+ICE_REVISIT pine-far id=Vegetation(VegetationId(23199745)) lod=Some(Lod2) draw=true exposed_vertices=126 revision=1
+ICE_PHOTO pine-far revision=1 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 243) rebases=4
+ICE_REVISIT pine-away id=Vegetation(VegetationId(23199745)) lod=None draw=false exposed_vertices=0 revision=1
+ICE_PHOTO pine-away revision=1 area=0 wallet=0.01 caps_roofs_icicles=(500, 0, 0, 165) rebases=5
+ICE_REVISIT pine-revisit id=Vegetation(VegetationId(23199745)) lod=Some(Lod0) draw=true exposed_vertices=230 revision=1
+ICE_PHOTO pine-revisit revision=1 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 225) rebases=6
+ICE_REPORT Edit { subject: Pine, phase: Part } rays=4 generated=3 blocked=0 pulses=12 changed=12 revision=13 area=0 wallet=0.01
+ICE_PHOTO bark-part revision=13 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 225) rebases=6
+ICE_PHOTO pine-part revision=13 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 225) rebases=7
+ICE_REPORT Edit { subject: Pine, phase: Clear } rays=17 generated=14 blocked=24 pulses=289 changed=289 revision=302 area=0 wallet=0.01
+ICE_PHOTO bark-clear revision=302 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 225) rebases=8
+ICE_PHOTO pine-clear revision=302 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 228) rebases=9
+ICE_PHOTO rock-frozen revision=302 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 228) rebases=10
+ICE_HIT Stone "atem" id=Vegetation(VegetationId(23199753)) surface=VegetationSnow shell=true point_m=Vec3(0.27722663, 0.38001874, 0.15698521) dist=0.360 changed=1 remaining=Some(0.0)
+ICE_REPORT Edit { subject: Stone, phase: Spot } rays=1 generated=1 blocked=0 pulses=1 changed=1 revision=303 area=0 wallet=0.01
+ICE_PHOTO rock-spot revision=303 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 228) rebases=10
+ICE_REPORT Edit { subject: Stone, phase: Part } rays=1 generated=1 blocked=0 pulses=1 changed=1 revision=304 area=0 wallet=0.01
+ICE_PHOTO rock-part revision=304 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 228) rebases=10
+ICE_REPORT Edit { subject: Stone, phase: Clear } rays=2 generated=1 blocked=5 pulses=8 changed=8 revision=312 area=0 wallet=0.01
+ICE_PHOTO rock-clear revision=312 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 228) rebases=10
+ICE_PHOTO facade-frozen revision=312 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=11
+ICE_PHOTO cabin-frozen revision=312 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=12
+ICE_WALL_SUPPORT before=Some(0.38485518) hits=[SceneHit { distance_m: 0.35999992, kind: SnowSurface(12884894176) }, SceneHit { distance_m: 0.38485518, kind: SolidBlocker }, SceneHit { distance_m: 0.4760986, kind: SolidBlocker }]
+ICE_HIT Cabin "atem" id=Building(PlacementId { seed: 42, village: VillageId(353), slot: 1 }) surface=BuildingShell shell=true point_m=Vec3(-2.6777172, 1.4900635, 1.7697877) dist=0.360 changed=1 remaining=Some(0.0)
+ICE_REPORT Edit { subject: Cabin, phase: Spot } rays=1 generated=1 blocked=0 pulses=1 changed=1 revision=313 area=0 wallet=0.01
+ICE_WALL far=false tier=2 offset=0.130 solid_m=0.3849 ice_m=0.3352 ground_behind_m=2.7977 same_object=true confirmed=1 revision=313 area=0 wallet=0.01
+ICE_WALL far=true tier=0 offset=0.130 solid_m=0.3849 ice_m=0.3352 ground_behind_m=2.7977 same_object=true confirmed=1 revision=313 area=0 wallet=0.01
+ICE_WALL far=true tier=1 offset=0.130 solid_m=0.3849 ice_m=0.3352 ground_behind_m=2.7977 same_object=true confirmed=1 revision=313 area=0 wallet=0.01
+ICE_WALL far=false tier=2 offset=0.130 solid_m=0.3849 ice_m=0.3352 ground_behind_m=2.7977 same_object=true confirmed=1 revision=313 area=0 wallet=0.01
+ICE_WALL far=false tier=2 offset=0.130 solid_m=0.3849 ice_m=0.3352 ground_behind_m=2.7977 same_object=true confirmed=1 revision=313 area=0 wallet=0.01
+ICE_PHOTO facade-spot revision=313 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=13
+ICE_WALL_ADJACENT accepted=1 revision=314 area=0 wallet=0.01
+ICE_REPORT Edit { subject: Cabin, phase: Part } rays=5 generated=4 blocked=0 pulses=9 changed=9 revision=322 area=0 wallet=0.01
+ICE_PHOTO facade-part revision=322 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=13
+ICE_PHOTO cabin-part revision=322 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=14
+ICE_REPORT Edit { subject: Cabin, phase: Clear } rays=192 generated=130 blocked=97 pulses=3674 changed=3674 revision=3996 area=0 wallet=0.01
+ICE_PHOTO facade-clear revision=3996 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=15
+ICE_PHOTO cabin-clear revision=3996 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 246) rebases=16
+ICE_REVIEW_DONE photos=22
+
+trio · apricot-evening · PNG 65
+ICE_PHOTO hollow-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 255) rebases=0
+ICE_PHOTO glade-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 252) rebases=1
+ICE_PHOTO boulder-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 255) rebases=2
+ICE_PHOTO spruce-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 267) rebases=3
+ICE_PHOTO herbs-frozen revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 270) rebases=4
+ICE_HIT Trio "grosser_flammenwerfer" id=Vegetation(VegetationId(905904152)) surface=VegetationSnow shell=true point_m=Vec3(0.80115753, 1.041507, 1.1438766) dist=5.556 changed=6 remaining=Some(0.0)
+ICE_HIT Trio "grosser_flammenwerfer" id=Vegetation(VegetationId(905904144)) surface=VegetationSnow shell=true point_m=Vec3(-0.17934886, 0.40090036, -0.3703401) dist=3.550 changed=1 remaining=Some(0.0)
+ICE_HIT Trio "grosser_flammenwerfer" id=Building(PlacementId { seed: 42, village: VillageId(13822), slot: 2 }) surface=BuildingShell shell=true point_m=Vec3(0.03666159, 0.56302625, 2.5975199) dist=3.928 changed=5 remaining=Some(0.0)
+ICE_REPORT Edit { subject: Trio, phase: Part } rays=7 generated=7 blocked=3 pulses=34 changed=34 revision=34 area=0 wallet=0.01
+ICE_PHOTO hollow-part revision=34 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 255) rebases=5
+ICE_PHOTO glade-part revision=34 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 252) rebases=6
+ICE_PHOTO boulder-part revision=34 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 258) rebases=7
+ICE_PHOTO spruce-part revision=34 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 267) rebases=8
+ICE_PHOTO herbs-part revision=34 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 270) rebases=9
+ICE_REPORT Edit { subject: Trio, phase: Clear } rays=198 generated=145 blocked=269 pulses=3774 changed=3774 revision=3808 area=0 wallet=0.01
+ICE_PHOTO hollow-clear revision=3808 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 255) rebases=10
+ICE_PHOTO glade-clear revision=3808 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 252) rebases=11
+ICE_PHOTO boulder-clear revision=3808 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 258) rebases=12
+ICE_PHOTO spruce-clear revision=3808 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 267) rebases=13
+ICE_PHOTO herbs-clear revision=3808 area=0 wallet=0.01 caps_roofs_icicles=(500, 15, 188, 270) rebases=14
+ICE_REVIEW_DONE photos=15
+
+Kamerafahrt · 6c30b5d9996978818b35f54b140aea6ec2de1e6f
+Asset-Paket · d4476416581730a84ec6d4d19bd4cf4ef32fb1a7
+dolly · clear-ice-day · PNG 152
+ICE_PHOTO dolly revision=0 area=0 wallet=0.01 caps_roofs_icicles=(500, 13, 145, 231) rebases=0
+ICE_REVIEW_DONE photos=1
+
+CPU · Checkpoint und TCP-Wiedereinstieg am Originaldach im lokalen Prozess
+E278_ACTUAL_SCENE forest/claude/villages/haeuser/huette_foerster_lod0.glb vertices=66094 primitives=53
+E278_ACTUAL_SCENE forest/claude/villages/haeuser/huette_foerster_frost_lod0.glb vertices=8350 primitives=66
+E249_SOLO_REAL_SCENE object_consumed=28 changed=20 object_paid=0 ground=0.029926723 story=3 atomic_exact=true
+E249_HOST_REAL_SCENE marks_rev=14 source=14 object_paid=0 tcp_delta_rejoin=true
+
+CPU · Standard
+ICE_STAGED files=78 source_faces=200476 vertices=119284 ice_faces=200476
+ICE_STAGED files=24 source_faces=465592 vertices=375429 ice_faces=636268
+
+CPU · HD
+ICE_STAGED files=24 source_faces=465592 vertices=375429 ice_faces=636268
+ICE_STAGED files=78 source_faces=876491 vertices=582939 ice_faces=1041653

@@ -160,13 +160,15 @@ fn build_source(world:&World,row:&SnowResident)->Option<TerrainFadeSource>{
     terrain_fade_snow_row_matches(row,&s).then_some(s)
 }
 fn no_ranges(world:&mut World)->bool{
-    let mut q=world.query::<&VisibilityRange>();q.iter(world).next().is_none()
+    let mut q=world.query::<(Entity,&VisibilityRange,Option<&TerrainFadeRangeLease>)>();
+    q.iter(world).all(|(e,r,lease)|lease.is_none()&&crate::global_decor_render::ice_material::owns_ice_range(world,e,r))
 }
 fn exact_ranges(world:&mut World,marker:RetiredTerrainVisual,active:bool)->bool{
     let entities=[marker.old_earth,marker.old_shell,marker.new_earth,marker.new_shell];
     let mut q=world.query::<(Entity,&VisibilityRange,Option<&TerrainFadeRangeLease>)>();
     let mut count=0usize;
     for (e,r,lease) in q.iter(world){
+        if lease.is_none()&&!entities.contains(&e)&&crate::global_decor_render::ice_material::owns_ice_range(world,e,r){continue;}
         if !active||!entities.contains(&e)||lease.is_none_or(|l|l.owner!=marker||&l.range!=r){return false;}
         count+=1;
     }

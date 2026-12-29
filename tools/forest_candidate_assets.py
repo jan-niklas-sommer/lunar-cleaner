@@ -17,6 +17,7 @@ from pathlib import Path
 from forest_evening_package_check import APPROVED_FOLEY_COMMIT, CheckError, verify_assets, require, is_link, git
 from forest_fleet_assets import FLEET_MODELS, ENGINE_AUDIO, TOOL_AUDIO, FONTS
 from forest_fieldbook_assets import (FIELDBOOK_CONFIGURED_AUDIO, FIELDBOOK_INDUSTRY_ASSETS,
+                                     FIELDBOOK_INDUSTRY_ORIGINALS, FIELDBOOK_ROBOT_VISUALS,
                                      FIELDBOOK_JETPACK_ASSETS, FIELDBOOK_JETPACK_MODELS,
                                      FIELDBOOK_DRY_WEAR_ASSETS, FIELDBOOK_ENGINE_CABIN_AUDIO,
                                      FIELDBOOK_ENGINE_CABIN_PINS, FIELDBOOK_ENGINE_CABIN_BYTES, verify_dry_wear_sources)
@@ -62,7 +63,8 @@ def verify_candidate_assets(repo: Path, source: str, manifest: Path, *,
             "fleet_models": len(FLEET_MODELS), "fleet_engine_cues": len(ENGINE_AUDIO),
             "fleet_engine_cabin_cues": len(cabin_pins), "fleet_engine_cabin_original_pins": cabin_pins,
             "configured_tool_cues": len(FIELDBOOK_CONFIGURED_AUDIO),
-            "industry_original_payloads": len(FIELDBOOK_INDUSTRY_ASSETS),
+            "industry_original_payloads": len(FIELDBOOK_INDUSTRY_ORIGINALS),
+            "robot_visual_payloads": len(FIELDBOOK_ROBOT_VISUALS),
             "jetpack_original_payloads": len(FIELDBOOK_JETPACK_ASSETS | FIELDBOOK_JETPACK_MODELS),
             "dry_wear_original_shader_payloads": len(FIELDBOOK_DRY_WEAR_ASSETS),
             "dry_wear_source_pins": dry_wear_sources,

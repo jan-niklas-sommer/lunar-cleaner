@@ -483,7 +483,8 @@ fn butterfly_scene_current(world:&World,r:flower_pollen::ButterflyRequest,w:&glo
         ||current_transform(world,g.mesh).is_none()
         ||global_object_frost::object_site_at_mesh_point(world,g.mesh,r.frame,r.mesh_point).ok()!=Some(r.live)
         ||!decor.decor().presence(g.id).is_some_and(|p|p.visible==Some(g.lod)&&p.active_main==Some(g.scene)&&p.root==g.root)
-        ||!visuals.caps.original_foliage_clear(world,g.id,g.scene,r.frame,r.stamp){
+        ||!visuals.caps.original_foliage_clear(world,g.id,g.scene,r.frame,r.stamp)
+        ||!visuals.buildings.original_ice_clear(world,g.id,g.scene,r.frame,r.stamp){
         return false;
     }
     // Same exact local resident margin as the existing neutral proof. The
@@ -554,6 +555,7 @@ fn crown_bird_scene_current(world:&World,r:native_bird::CrownBirdRequest,w:&glob
     if !r.matches_read(source)||!source.current(world)||!matches!(r.id,global_decor_stream::DecorId::Vegetation(_))
         ||!decor.decor().presence(r.id).is_some_and(|p|p.visible==Some(r.lod)&&p.active_main==Some(r.scene)&&p.root==r.root)
         ||!visuals.caps.original_foliage_clear(world,r.id,r.scene,r.frame,r.stamp)
+        ||!visuals.buildings.original_ice_clear(world,r.id,r.scene,r.frame,r.stamp)
         ||!visuals.icicles.original_foliage_clear(world,r.id,r.scene,r.frame,r.stamp)
         ||current_transform(world,r.root).is_none(){return false;}
     // The existing original DecorBodyPose comes from the actual semantic

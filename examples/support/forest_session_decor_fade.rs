@@ -294,6 +294,7 @@ fn cleared(world:&World,id:DecorId,scene:Entity,a:&layout::VegetationAnchor,c:Cu
     world.get_resource::<NativeSessionPlay>().and_then(|p|p.bridge.surface()).and_then(|f|f.frost_at(a.direction))==Some(0)
         &&world.get_resource::<NativeObjectVisuals>().is_some_and(|v|
             v.caps.original_foliage_clear(world,id,scene,c.frame,c.key.marks)
+            &&v.buildings.original_ice_clear(world,id,scene,c.frame,c.key.marks)
             &&(!canopy_kind(a)||v.icicles.original_foliage_clear(world,id,scene,c.frame,c.key.marks)))
 }
 fn resident(world:&World,id:DecorId)->Option<(layout::VegetationAnchor,DecorPresence)>{
@@ -342,6 +343,7 @@ fn exact_lease(world:&World,l:&RangeLease)->bool{
 fn no_foreign_ranges(world:&mut World,owned:&[Active])->bool{
     let mut q=world.query::<(Entity,&VisibilityRange)>();let mut count=0usize;
     for(e,r)in q.iter(world){
+        if world.get::<DitherMesh>(e).is_none()&&crate::global_decor_render::ice_material::owns_ice_range(world,e,r){continue;}
         count+=1;
         if count>MAX_RANGE_MESHES||!owned.iter().any(|a|a.ranges.iter().any(|l|l.entity==e && &l.range==r && exact_lease(world,l))){return false;}
     }
@@ -489,4 +491,50 @@ fn synchronize(world:&mut World){
         let mut q=world.resource_mut::<DecorFadeQueue>();
         if !q.replace_admissions(state.prior.values().map(|p|p.token)){state.prior.clear();}
     });
+}
+
+#[cfg(test)]
+#[test]
+fn ice_ranges_do_not_displace_current_decor_leases() {
+    use crate::global_decor_render::ice_material::{IceMaterial, IcePalette, IceSettings};
+    use std::collections::HashSet;
+    let mut world = World::new();
+    let materials = Assets::<IceMaterial>::default();
+    let mut palette = IcePalette {
+        settings: IceSettings::load(Path::new("assets")).unwrap(),
+        near: materials.reserve_handle(),
+        distant: materials.reserve_handle(),
+        level: 0,
+        shader: default(),
+    };
+    let mut slots = HashSet::new();
+    let draws: Vec<_> = (0..100).map(|i| (world.spawn_empty().id(), i % 2 == 0)).collect();
+    for level in 0..3 {
+        palette.level = level;
+        world.insert_resource(palette.clone());
+        for &(e, far) in &draws {
+            palette.bind_pass(&mut world, e, far);
+            slots.insert(palette.range(far));
+        }
+        assert!(no_foreign_ranges(&mut world, &[]));
+    }
+    assert!(slots.len() <= 6);
+    // A material clone without the issued pass, a replaced handle and a
+    // mismatched visibility interval must all remain foreign.
+    let foreign = world.spawn((
+        MeshMaterial3d(palette.near.clone()),
+        palette.range(false),
+    )).id();
+    assert!(!no_foreign_ranges(&mut world, &[]));
+    world.despawn(foreign);
+    let far = draws[0].0;
+    world.entity_mut(far).insert(MeshMaterial3d(palette.near.clone()));
+    assert!(!no_foreign_ranges(&mut world, &[]));
+    palette.bind_pass(&mut world, far, true);
+    world.entity_mut(far).insert(palette.range(false));
+    assert!(!no_foreign_ranges(&mut world, &[]));
+    palette.bind_pass(&mut world, far, true);
+    assert!(no_foreign_ranges(&mut world, &[]));
+    world.remove_resource::<IcePalette>();
+    assert!(!no_foreign_ranges(&mut world, &[]));
 }

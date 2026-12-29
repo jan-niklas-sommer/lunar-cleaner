@@ -819,6 +819,22 @@ aux_clearance_deg = []
 wheel_base_m = 0.00
 wheel_radius_m = 0.00
 
+# Waldplanet · Eishaut auf Originalmodellen. Die Werte steuern nur die Darstellung.
+# Maximale Grunddicke in Metern je Meter Modellmaß im jeweiligen Urmodellraum.
+# Die Skalierung des Originals gilt auch für das Eis.
+[eishaut]
+baum_m = 0.034
+fels_m = 0.055
+haus_m = 0.038
+schmelze_s = 0.34  # Dauer des sichtbaren Rückzugs nach bestätigter Freilegung in Sekunden
+deckkraft = 0.36   # Anteil zwischen 0 und 1 bei voller Schicht
+rauheit = 0.23     # Wahrgenommene Rauheit von 0 (glatt) bis 1 (matt)
+kristalle = 0.64   # Stärke der Kristalldetails von 0 (aus) bis 1 (voll)
+# Kameraabstände in Metern je Grafikstufe Low, Medium, High.
+# Ab nah_m beginnt die Überblendung. Ab nah_m + blende_m bleibt nur Dithering.
+nah_m = [6.0, 10.0, 15.0]
+blende_m = [4.0, 6.0, 8.0]
+
 # E248 Waldplanet: vorläufige rein visuelle Meilensteine.
 # Auszahlung bleibt bis zur freigegebenen gemeinsamen Wallet-Integration null.
 # Planetensieg bleibt exakt die vollständig aufgetaute Referenzkugel.

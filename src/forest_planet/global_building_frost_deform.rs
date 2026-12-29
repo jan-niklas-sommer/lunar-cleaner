@@ -23,6 +23,9 @@ use bevy::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "ice_shell/mod.rs"]
+mod ice_shell;
+
 const MAX_SOURCES: usize = 2048;
 const MAX_VERTICES: usize = 40_000;
 const MAX_TRIANGLES: usize = 80_000;
@@ -39,6 +42,9 @@ const CLEAR: f32 = 0.0001;
 enum Kind {
     Roof,
     Icicle,
+    /// Small original Frost_* pieces, e.g. sill snow and window ice.
+    /// Their local Y=0 is the plane of the support in the GLB.
+    Deposit,
 }
 #[derive(Clone, Copy)]
 struct Vertex {
@@ -142,6 +148,7 @@ struct Source {
 }
 #[derive(Resource, Default)]
 pub struct GlobalBuildingFrostDeform {
+    coatings: ice_shell::Coatings,
     sources: BTreeMap<Entity, Source>,
     ignored: BTreeSet<Entity>,
     mark_revision: Option<ObjectPresentationStamp>,
@@ -217,6 +224,8 @@ fn authored_node(w: &World, mesh: Entity, scene: Entity) -> Option<(Entity, Kind
                 // same normal-shrink datum. Keep the existing paired base
                 // support/extent/vertex checks, not a second fake melt mesh.
                 Some(Kind::Roof)
+            } else if ice_shell::authored_deposit(w, mesh, name) {
+                Some(Kind::Deposit)
             } else {
                 None
             };
@@ -370,7 +379,7 @@ fn prepare(
     // Explicit authored datum is verified against actual exported extent;
     // reject a mislabeled arbitrary mesh or wrong local axis.
     let valid = match kind {
-        Kind::Roof => lo.y <= 0.015 && lo.y >= -0.15 && hi.y > 0.015 && hi.y < 1.5,
+        Kind::Roof | Kind::Deposit => lo.y <= 0.015 && lo.y >= -0.15 && hi.y > 0.015 && hi.y < 1.5,
         Kind::Icicle => lo.y < -0.5 && hi.y >= -0.02 && hi.y < 0.2,
     };
     if !valid {
@@ -565,6 +574,29 @@ fn overlaps(v: [Vec3; 3], m: &ObjectMarkEntry) -> bool {
     let r = Vec3::new(m.radius_m, m.radius_m.min(0.42), m.radius_m);
     (lo.cmple(m.point_m + r) & hi.cmpge(m.point_m - r)).all()
 }
+fn push_split(out: &mut Vec<[u32; 3]>, t: [u32; 3], mid: [Option<u32>; 3]) {
+    match mid.iter().filter(|m| m.is_some()).count() {
+        0 => out.push(t),
+        1 => {
+            let k = mid.iter().position(Option::is_some).unwrap();
+            let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+            let m = mid[k].unwrap();
+            out.extend([[a, m, c], [m, b, c]]);
+        }
+        2 => {
+            let k = (mid.iter().position(Option::is_none).unwrap() + 1) % 3;
+            let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
+            let m = mid[k].unwrap();
+            let n = mid[(k + 1) % 3].unwrap();
+            out.extend([[b, n, m], [a, m, c], [m, n, c]]);
+        }
+        _ => {
+            let [a, b, c] = t;
+            let [m, n, o] = mid.map(Option::unwrap);
+            out.extend([[a, m, o], [m, b, n], [o, n, c], [m, n, o]]);
+        }
+    }
+}
 // Local adaptive midpoint split. Split *shared geometric edges* on both
 // incident triangles, including duplicated authored UV seams. No hanging
 // T-junctions or random alpha holes; untouched triangles remain identical.
@@ -630,27 +662,7 @@ fn refine(s: &mut Source, marks: &[ObjectMarkEntry]) -> usize {
                 });
                 mid[k] = Some(i);
             }
-            match mid.iter().filter(|m| m.is_some()).count() {
-                0 => out.push(t),
-                1 => {
-                    let k = mid.iter().position(Option::is_some).unwrap();
-                    let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
-                    let m = mid[k].unwrap();
-                    out.extend([[a, m, c], [m, b, c]]);
-                }
-                2 => {
-                    let k = (mid.iter().position(Option::is_none).unwrap() + 1) % 3;
-                    let [a, b, c] = [t[k], t[(k + 1) % 3], t[(k + 2) % 3]];
-                    let m = mid[k].unwrap();
-                    let n = mid[(k + 1) % 3].unwrap();
-                    out.extend([[b, n, m], [a, m, c], [m, n, c]]);
-                }
-                _ => {
-                    let [a, b, c] = t;
-                    let [m, n, o] = mid.map(Option::unwrap);
-                    out.extend([[a, m, o], [m, b, n], [o, n, c], [m, n, o]]);
-                }
-            }
+            push_split(&mut out, t, mid);
         }
         s.tris = out;
     }
@@ -1044,7 +1056,9 @@ impl GlobalBuildingFrostDeform {
     }
 
     pub fn vertex_witness(&self, mesh: Entity, vertex: usize) -> Option<BuildingVertexWitness> {
-        let s = self.sources.get(&mesh)?;
+        let Some(s) = self.sources.get(&mesh) else {
+            return self.coatings.witness(mesh, vertex);
+        };
         let v = s.vertices.get(vertex)?;
         let p = projected(s, v);
         Some(BuildingVertexWitness {
@@ -1067,6 +1081,7 @@ impl GlobalBuildingFrostDeform {
         !self.sources.contains_key(&mesh) && !self.ignored.contains(&mesh)
     }
     pub fn clear(&mut self, w: &mut World) {
+        self.coatings.clear(w);
         for (e, s) in std::mem::take(&mut self.sources) {
             Self::release(w, e, s);
         }
@@ -1145,6 +1160,7 @@ impl GlobalBuildingFrostDeform {
             self.mark_revision = Some(stamp);
         }
         out.authority_available = true;
+        self.coatings.sync(w, d, marks, frame, &self.mark_cache, dt_s);
         let dead = self
             .sources
             .iter()
@@ -1212,8 +1228,8 @@ impl GlobalBuildingFrostDeform {
                         .iter()
                         .any(|m| overlaps(t.map(|i| s.vertices[i as usize].site.object_point_m), m))
                 });
-                if s.kind == Kind::Roof && intersects {
-                    if s.support.is_none() {
+                if s.kind != Kind::Icicle && intersects {
+                    if s.kind == Kind::Roof && s.support.is_none() {
                         match build_support(w, d, e, s) {
                             Ok(support) => {
                                 s.support = Some(support);
@@ -1340,6 +1356,7 @@ impl GlobalBuildingFrostDeform {
             match s.kind {
                 Kind::Roof => out.roofs += 1,
                 Kind::Icicle => out.icicles += 1,
+                Kind::Deposit => {}
             }
             out.owned_meshes += usize::from(s.owned.is_some());
             out.paired_support_vertices += s.paired_vertices;

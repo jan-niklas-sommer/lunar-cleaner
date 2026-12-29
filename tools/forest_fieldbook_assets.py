@@ -21,12 +21,18 @@ FIELDBOOK_INDUSTRY_MODELS = frozenset(
 ) | frozenset(
     "assets/models/bots/" + name + ".glb" for name in ("kleiner_roboter", "grosser_roboter")
 )
+# Visual LODs are required in addition to the immutable contact sources.
+FIELDBOOK_ROBOT_VISUALS = frozenset(
+    f"assets/models/bots/arbeitsroboter/{name}_lod{lod}.glb"
+    for name in ("kleiner_roboter", "grosser_roboter") for lod in range(3)
+)
 FIELDBOOK_INDUSTRY_TEXTURES = frozenset(
     "assets/materials/trims/" + family + "/" + name + ".png"
     for family in ("common", "tech") for name in ("base_color", "orm", "normal")
 ) | {"assets/materials/trims/tech/emissive.png"}
 FIELDBOOK_INDUSTRY_AUDIO = frozenset({"assets/audio/world/robot_small.wav", "assets/audio/world/robot_large.wav"})
-FIELDBOOK_INDUSTRY_ASSETS = FIELDBOOK_INDUSTRY_MODELS | FIELDBOOK_INDUSTRY_TEXTURES | FIELDBOOK_INDUSTRY_AUDIO
+FIELDBOOK_INDUSTRY_ORIGINALS = FIELDBOOK_INDUSTRY_MODELS | FIELDBOOK_INDUSTRY_TEXTURES | FIELDBOOK_INDUSTRY_AUDIO
+FIELDBOOK_INDUSTRY_ASSETS = FIELDBOOK_INDUSTRY_ORIGINALS | FIELDBOOK_ROBOT_VISUALS
 # Two existing CC0 source-backed supply loops, separate from the unchanged
 # nineteen industry model/trim/robot payloads and unrelated legacy inventory.
 FIELDBOOK_SUPPLY_AUDIO_PINS = {
@@ -107,6 +113,7 @@ def check_fieldbook_manifest(manifest, enabled):
     found.update(FIELDBOOK_MENU_AUDIO.intersection(files))
     found.update(FIELDBOOK_CONFIGURED_AUDIO.intersection(files))
     found.update(FIELDBOOK_INDUSTRY_MODELS.intersection(files))
+    found.update(FIELDBOOK_ROBOT_VISUALS.intersection(files))
     found.update(FIELDBOOK_INDUSTRY_AUDIO.intersection(files))
     found.update(FIELDBOOK_SUPPLY_AUDIO.intersection(files))
     found.update(FIELDBOOK_JETPACK_ASSETS.intersection(files))
@@ -129,6 +136,6 @@ def check_fieldbook_manifest(manifest, enabled):
                 raise ValueError(f"Missing or altered original Firing Order cabin PCM: {source}")
         if (manifest.get("fieldbook_profile") != FIELDBOOK_PROFILE or found != FIELDBOOK_ASSETS
                 or not FIELDBOOK_JETPACK_MODELS <= files.keys()):
-            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, seven exact trim dependencies, two original robot and two separate supply cues, original Jetpack catalog/three PCM cues, all three approved Cozy Jetpack LODs, exact original E154 WESL shader, and eight original Firing Order cabin PCM loops")
+            raise ValueError("Fieldbook package requires the exact 17 original menu PNGs, marker, six original UI cues and seven original configured tool/contact cues, ten original industry and robot models, six articulated robot LODs, seven exact trim dependencies, two original robot and two separate supply cues, original Jetpack catalog/three PCM cues, all three approved Cozy Jetpack LODs, exact original E154 WESL shader, and eight original Firing Order cabin PCM loops")
     elif "fieldbook_profile" in manifest or found:
         raise ValueError("Fieldbook assets require explicit --fieldbook")

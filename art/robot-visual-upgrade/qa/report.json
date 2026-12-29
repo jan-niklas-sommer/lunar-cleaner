@@ -1,0 +1,447 @@
+{
+  "kleiner_roboter": {
+    "original": {
+      "sha256": "376da71852cbd77076c239a1fea384e42a0bed5dc5bffe28480ec9b847790635",
+      "triangles": 3748,
+      "radius_m": 0.8517775519116828,
+      "y_min_m": 0.012999998480081557,
+      "y_max_m": 0.6074999998509883
+    },
+    "lods": [
+      {
+        "file": "assets/models/bots/arbeitsroboter/kleiner_roboter_lod0.glb",
+        "errors": [],
+        "sha256": "972cc0a0963e3fb5178c9bbaa950cb72f4bf63971c46e2d0928cb48b5a53abb0",
+        "bytes": 1803548,
+        "triangles": 40784,
+        "tread_textures": {
+          "tint": "0a71959c2ddf211ae74b5b44d47f429a4b069788ac2fb4b81583a538faa874ad",
+          "normal": "0a4fc743cf22b0e83c195a372be4e3d73dbc05d85004aad64050c90b566f02a4"
+        },
+        "belt_clearance_mm": [
+          -6e-05,
+          -1e-05,
+          -6e-05,
+          -6e-05,
+          -1e-05,
+          -6e-05
+        ],
+        "vertices": 36561,
+        "primitives": 44,
+        "materials": 9,
+        "e46_anchors": 17,
+        "welded_islands": 209,
+        "unmatched_edges": 0,
+        "repeated_halfedges": 0,
+        "inverted_or_flat_islands": 0,
+        "duplicate_triangles": 0,
+        "status_visible_rays": 18,
+        "detached_groups": 0,
+        "coplanar_findings": 0,
+        "min_m": [
+          -0.494,
+          0.0,
+          -0.795
+        ],
+        "max_m": [
+          0.494,
+          0.66,
+          0.48
+        ],
+        "sampled_poses": 162,
+        "joint_checks": {
+          "suspension": 27,
+          "eyelid": 6,
+          "axle": 144,
+          "fork": 9,
+          "hinge": 108
+        },
+        "contacts_outside_mounts": 0,
+        "work_pitch_degrees": -71.56505,
+        "emission_rays": 45,
+        "rim_radius_mm": 44.717,
+        "recess_mm": 52.0,
+        "head_poses_per_head": 108,
+        "minimum_head_ground_mm": 66.3884,
+        "sampled_radius_height_m": [
+          0.803557,
+          0.666269
+        ],
+        "bound_radius_height_m": [
+          0.803612,
+          0.666269
+        ]
+      },
+      {
+        "file": "assets/models/bots/arbeitsroboter/kleiner_roboter_lod1.glb",
+        "errors": [],
+        "sha256": "3529bc50363036d4286748964da7a3da17776ce61ec167483e5b3265e7f43c69",
+        "bytes": 971168,
+        "triangles": 18416,
+        "tread_textures": {
+          "tint": "0a71959c2ddf211ae74b5b44d47f429a4b069788ac2fb4b81583a538faa874ad",
+          "normal": "0a4fc743cf22b0e83c195a372be4e3d73dbc05d85004aad64050c90b566f02a4"
+        },
+        "belt_clearance_mm": [
+          -7e-05,
+          -6e-05,
+          -7e-05,
+          -7e-05,
+          -6e-05,
+          -7e-05
+        ],
+        "vertices": 19754,
+        "primitives": 44,
+        "materials": 9,
+        "e46_anchors": 17,
+        "welded_islands": 197,
+        "unmatched_edges": 0,
+        "repeated_halfedges": 0,
+        "inverted_or_flat_islands": 0,
+        "duplicate_triangles": 0,
+        "status_visible_rays": 18,
+        "detached_groups": 0,
+        "coplanar_findings": 0,
+        "min_m": [
+          -0.493,
+          0.0,
+          -0.795
+        ],
+        "max_m": [
+          0.493,
+          0.658,
+          0.48
+        ],
+        "sampled_poses": 162,
+        "joint_checks": {
+          "suspension": 27,
+          "eyelid": 6,
+          "axle": 144,
+          "fork": 9,
+          "hinge": 108
+        },
+        "contacts_outside_mounts": 0,
+        "work_pitch_degrees": -71.56505,
+        "emission_rays": 45,
+        "rim_radius_mm": 44.1354,
+        "recess_mm": 52.0,
+        "head_poses_per_head": 108,
+        "minimum_head_ground_mm": 66.3884,
+        "sampled_radius_height_m": [
+          0.803518,
+          0.665001
+        ],
+        "bound_radius_height_m": [
+          0.803612,
+          0.665001
+        ],
+        "silhouette_iou_vs_lod0": {
+          "front": 0.99636,
+          "side": 0.99464,
+          "top": 0.99835,
+          "work": 0.99755
+        }
+      },
+      {
+        "file": "assets/models/bots/arbeitsroboter/kleiner_roboter_lod2.glb",
+        "errors": [],
+        "sha256": "ab53ff8c631c884819dc1852545d89b48df24e23ea1f8f5fd87f170c62d63d59",
+        "bytes": 583116,
+        "triangles": 10012,
+        "tread_textures": {
+          "tint": "0a71959c2ddf211ae74b5b44d47f429a4b069788ac2fb4b81583a538faa874ad",
+          "normal": "0a4fc743cf22b0e83c195a372be4e3d73dbc05d85004aad64050c90b566f02a4"
+        },
+        "belt_clearance_mm": [
+          -4e-05,
+          -1e-05,
+          -4e-05,
+          -4e-05,
+          -1e-05,
+          -4e-05
+        ],
+        "vertices": 11825,
+        "primitives": 42,
+        "materials": 9,
+        "e46_anchors": 17,
+        "welded_islands": 150,
+        "unmatched_edges": 0,
+        "repeated_halfedges": 0,
+        "inverted_or_flat_islands": 0,
+        "duplicate_triangles": 0,
+        "status_visible_rays": 18,
+        "detached_groups": 0,
+        "coplanar_findings": 0,
+        "min_m": [
+          -0.493,
+          0.0,
+          -0.795
+        ],
+        "max_m": [
+          0.493,
+          0.658,
+          0.48
+        ],
+        "sampled_poses": 162,
+        "joint_checks": {
+          "suspension": 27,
+          "eyelid": 6,
+          "axle": 144,
+          "fork": 9,
+          "hinge": 108
+        },
+        "contacts_outside_mounts": 0,
+        "work_pitch_degrees": -71.56505,
+        "emission_rays": 45,
+        "rim_radius_mm": 42.7975,
+        "recess_mm": 52.0,
+        "head_poses_per_head": 108,
+        "minimum_head_ground_mm": 67.1921,
+        "sampled_radius_height_m": [
+          0.803588,
+          0.664926
+        ],
+        "bound_radius_height_m": [
+          0.803612,
+          0.664926
+        ],
+        "silhouette_iou_vs_lod0": {
+          "front": 0.98618,
+          "side": 0.989,
+          "top": 0.99702,
+          "work": 0.99066
+        }
+      }
+    ]
+  },
+  "grosser_roboter": {
+    "original": {
+      "sha256": "8429af4763d63194c1dd4b06e055d17ace60d25576935615c41a9e6715a1d66b",
+      "triangles": 5148,
+      "radius_m": 2.7264858602983604,
+      "y_min_m": 0.03899999916553498,
+      "y_max_m": 1.8225000032782552
+    },
+    "lods": [
+      {
+        "file": "assets/models/bots/arbeitsroboter/grosser_roboter_lod0.glb",
+        "errors": [],
+        "sha256": "62e75ec605006e3942259a01cfab56ba488b18655dcc4603b2971efe3a8ba71d",
+        "bytes": 2305484,
+        "triangles": 65976,
+        "tread_textures": {
+          "tint": "0a71959c2ddf211ae74b5b44d47f429a4b069788ac2fb4b81583a538faa874ad",
+          "normal": "0a4fc743cf22b0e83c195a372be4e3d73dbc05d85004aad64050c90b566f02a4"
+        },
+        "belt_clearance_mm": [
+          -5e-05,
+          -2e-05,
+          -5e-05,
+          -5e-05,
+          -2e-05,
+          -5e-05
+        ],
+        "vertices": 59323,
+        "primitives": 56,
+        "materials": 9,
+        "e46_anchors": 21,
+        "welded_islands": 332,
+        "unmatched_edges": 0,
+        "repeated_halfedges": 0,
+        "inverted_or_flat_islands": 0,
+        "duplicate_triangles": 0,
+        "status_visible_rays": 18,
+        "detached_groups": 0,
+        "coplanar_findings": 0,
+        "min_m": [
+          -1.482,
+          0.0,
+          -2.385
+        ],
+        "max_m": [
+          1.482,
+          1.854,
+          1.44
+        ],
+        "sampled_poses": 162,
+        "joint_checks": {
+          "suspension": 27,
+          "eyelid": 6,
+          "axle": 144,
+          "fork": 27,
+          "hinge": 324
+        },
+        "contacts_outside_mounts": 0,
+        "work_pitch_degrees": -71.56505,
+        "emission_rays": 135,
+        "rim_radius_mm": 134.1512,
+        "recess_mm": 156.0001,
+        "rim_radius_2_mm": 134.1512,
+        "recess_2_mm": 156.0001,
+        "rim_radius_3_mm": 134.1512,
+        "recess_3_mm": 156.0001,
+        "head_poses_per_head": 108,
+        "minimum_head_ground_mm": 195.3087,
+        "min_independent_joint_gap_mm": 43.7707,
+        "sampled_radius_height_m": [
+          2.57702,
+          1.894017
+        ],
+        "bound_radius_height_m": [
+          2.577031,
+          1.894017
+        ]
+      },
+      {
+        "file": "assets/models/bots/arbeitsroboter/grosser_roboter_lod1.glb",
+        "errors": [],
+        "sha256": "9680601fad6d029a6f9722f456a667b880f0eead64cf98855e9826ecc347301e",
+        "bytes": 1241768,
+        "triangles": 29352,
+        "tread_textures": {
+          "tint": "0a71959c2ddf211ae74b5b44d47f429a4b069788ac2fb4b81583a538faa874ad",
+          "normal": "0a4fc743cf22b0e83c195a372be4e3d73dbc05d85004aad64050c90b566f02a4"
+        },
+        "belt_clearance_mm": [
+          -0.00011,
+          -6e-05,
+          -0.00011,
+          -0.00011,
+          -6e-05,
+          -0.00011
+        ],
+        "vertices": 32074,
+        "primitives": 56,
+        "materials": 9,
+        "e46_anchors": 21,
+        "welded_islands": 322,
+        "unmatched_edges": 0,
+        "repeated_halfedges": 0,
+        "inverted_or_flat_islands": 0,
+        "duplicate_triangles": 0,
+        "status_visible_rays": 18,
+        "detached_groups": 0,
+        "coplanar_findings": 0,
+        "min_m": [
+          -1.479,
+          0.0,
+          -2.385
+        ],
+        "max_m": [
+          1.479,
+          1.854,
+          1.44
+        ],
+        "sampled_poses": 162,
+        "joint_checks": {
+          "suspension": 27,
+          "eyelid": 6,
+          "axle": 144,
+          "fork": 27,
+          "hinge": 324
+        },
+        "contacts_outside_mounts": 0,
+        "work_pitch_degrees": -71.56505,
+        "emission_rays": 135,
+        "rim_radius_mm": 132.406,
+        "recess_mm": 156.0001,
+        "rim_radius_2_mm": 132.406,
+        "recess_2_mm": 156.0001,
+        "rim_radius_3_mm": 132.406,
+        "recess_3_mm": 156.0001,
+        "head_poses_per_head": 108,
+        "minimum_head_ground_mm": 195.3087,
+        "min_independent_joint_gap_mm": 44.7694,
+        "sampled_radius_height_m": [
+          2.57702,
+          1.894331
+        ],
+        "bound_radius_height_m": [
+          2.577031,
+          1.894331
+        ],
+        "silhouette_iou_vs_lod0": {
+          "front": 0.9974,
+          "side": 0.99387,
+          "top": 0.99939,
+          "work": 0.99664
+        }
+      },
+      {
+        "file": "assets/models/bots/arbeitsroboter/grosser_roboter_lod2.glb",
+        "errors": [],
+        "sha256": "3a92dace1fcf7fedd8d07b89b40e1a981f35677bdd67aa5b31c8ef1614a94b26",
+        "bytes": 737324,
+        "triangles": 15476,
+        "tread_textures": {
+          "tint": "0a71959c2ddf211ae74b5b44d47f429a4b069788ac2fb4b81583a538faa874ad",
+          "normal": "0a4fc743cf22b0e83c195a372be4e3d73dbc05d85004aad64050c90b566f02a4"
+        },
+        "belt_clearance_mm": [
+          -4e-05,
+          -4e-05,
+          -4e-05,
+          -4e-05,
+          -4e-05,
+          -4e-05
+        ],
+        "vertices": 18401,
+        "primitives": 55,
+        "materials": 9,
+        "e46_anchors": 21,
+        "welded_islands": 238,
+        "unmatched_edges": 0,
+        "repeated_halfedges": 0,
+        "inverted_or_flat_islands": 0,
+        "duplicate_triangles": 0,
+        "status_visible_rays": 18,
+        "detached_groups": 0,
+        "coplanar_findings": 0,
+        "min_m": [
+          -1.479,
+          0.0,
+          -2.385
+        ],
+        "max_m": [
+          1.479,
+          1.854,
+          1.44
+        ],
+        "sampled_poses": 162,
+        "joint_checks": {
+          "suspension": 27,
+          "eyelid": 6,
+          "axle": 144,
+          "fork": 27,
+          "hinge": 324
+        },
+        "contacts_outside_mounts": 0,
+        "work_pitch_degrees": -71.56505,
+        "emission_rays": 135,
+        "rim_radius_mm": 128.3926,
+        "recess_mm": 156.0001,
+        "rim_radius_2_mm": 128.3926,
+        "recess_2_mm": 156.0001,
+        "rim_radius_3_mm": 128.3926,
+        "recess_3_mm": 156.0001,
+        "head_poses_per_head": 108,
+        "minimum_head_ground_mm": 198.071,
+        "min_independent_joint_gap_mm": 48.5315,
+        "sampled_radius_height_m": [
+          2.57702,
+          1.894331
+        ],
+        "bound_radius_height_m": [
+          2.577031,
+          1.894331
+        ],
+        "silhouette_iou_vs_lod0": {
+          "front": 0.98706,
+          "side": 0.98803,
+          "top": 0.99818,
+          "work": 0.99016
+        }
+      }
+    ]
+  }
+}

@@ -257,6 +257,7 @@ fn own_ranges_only(world:&mut World,pair:&Pair)->bool{
     let mut q=world.query::<(Entity,&VisibilityRange,Option<&RangeLease>)>();
     let mut count=0;
     for (e,range,lease) in q.iter(world){
+        if lease.is_none()&&!pair.ranges.contains_key(&e)&&crate::global_decor_render::ice_material::owns_ice_range(world,e,range){continue;}
         count+=1;if count>pair.ranges.len(){return false;}
         if pair.ranges.get(&e).is_none_or(|l|lease!=Some(l)||range!=&l.range){return false;}
     }
