@@ -1659,18 +1659,6 @@
       "updated": "2026-12-29T14:24:57+00:00"
     },
     {
-      "task": "E279-CONFIRMED-IMPACT",
-      "slot": 5,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/tool_vfx/runtime.rs",
-        "src/forest_planet/global_tool_presentation.rs",
-        "docs/abnahme/E279.md"
-      ],
-      "note": "Exact currently matched confirmed surface impact lifetime and rebase point/normal, no transfer to nearby unconfirmed ray; preserve protected 3D flames and no tests.",
-      "updated": "2026-12-29T14:28:59+00:00"
-    },
-    {
       "task": "E280-GUEST-ACTION-V8",
       "slot": 4,
       "state": "working",
@@ -1741,6 +1729,17 @@
       ],
       "note": "Actual normal original Homebase terrain/scene/support source, deterministic genuine placement and explicit current profile; legacy sandbox unchanged, no central edits/tests, paid stations later.",
       "updated": "2026-12-29T14:40:05+00:00"
+    },
+    {
+      "task": "E251-NATIVE-ICICLE-MATERIAL",
+      "slot": 5,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_vegetation_icicles.rs",
+        "docs/abnahme/E251-icicle-material.md"
+      ],
+      "note": "Actual native cone existing local-Y vertex color dielectric clearcoat, no geometry/anchor/mask change or legacy preview edit. No tests.",
+      "updated": "2026-12-29T14:42:48+00:00"
     }
   ],
   "acks": [
@@ -1795,9 +1794,11 @@
     "kernteam-f326c47bd92f",
     "kernteam-53ddcbbfd058",
     "kernteam-48cb3d72dbb1",
-    "kernteam-7530189c9e80"
+    "kernteam-7530189c9e80",
+    "kernteam-38789e3e5ad1",
+    "kernteam-1a12129672dd"
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T14:40:06+00:00"
+  "reported_at": "2026-12-29T14:42:51+00:00"
 }
