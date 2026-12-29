@@ -441,6 +441,8 @@ impl<'a> RobotScene<'a>{
     }
     /// Real authored Effect anchor from the reached chassis pose, radial
     /// first contact against canonical snow/earth and all current blockers.
+    /// A genuine first ground contact on partly cleared terrain remains a
+    /// contact; the owner checks the actual assigned frost in its work disc.
     /// No hit -> no WorkIntent, no replacement cone or synthetic payout.
     pub(super) fn contact(&self,id:RobotId,kind:RobotKind,from:DVec3,reached:DVec3,frost:&FrostSurface)->Option<DVec3>{
         if !self.permitted.borrow().contains(&id){return None;}
@@ -474,7 +476,9 @@ impl<'a> RobotScene<'a>{
         if let Some(d)=ray_sphere(self.actor+self.actor.normalize()*0.8,0.9){stop=Some(stop.map_or(d,|old|old.min(d)));}
         if self.fleet.blocks_body(origin+down*reach*0.5,0.05,reach*0.5){return None;}
         let hit=global_heat::first_ground_contact(&view.terrain,frost,SNOW_M,origin,down,reach,stop)?;
-        if !frost.frost_at(hit.direction).is_some_and(|v|v>0){return None;}
+        // A dry exact ground centre is not a fabricated thaw. Return it to
+        // the canonical bounded job/brush predicate instead of suppressing
+        // adjacent remaining assigned frost before the real payment owner.
         Some(hit.direction)
     }
     pub(super) fn observe(&self,read:&ExternalGroundRead<'_>)->Result<(),String>{

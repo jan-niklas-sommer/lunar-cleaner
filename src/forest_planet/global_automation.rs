@@ -190,6 +190,25 @@ pub(crate) fn default_work_contact(old:DVec3,reached:DVec3,frost:&FrostSurface)-
     if frost.frost_at(end).is_some_and(|v|v>0){Some(end)}
     else{mid.filter(|d|frost.frost_at(*d).is_some_and(|v|v>0))}
 }
+/// A genuine ground contact can lie on already clear earth while its actual
+/// finite-radius work footprint still covers assigned remaining frost. Do
+/// not re-aim or invent a contact. The existing canonical cap transaction is
+/// still the only authority for changed cells and paid area. The historical
+/// default contact remains centre-positive; this only admits the real native
+/// scene's verified dry contact when an assigned live cell is in its brush.
+fn brush_has_work(frost:&FrostSurface,center:DVec3,radius_m:f64,remaining:&VecDeque<FrostCell>)->bool{
+    match frost.frost_at(center){Some(v) if v>0=>return true,Some(0)=>{},_=>return false}
+    if !radius_m.is_finite()||radius_m<=0.||remaining.len()>MAX_ROUTE_CELLS{return false;}
+    let Some(center)=normalized(center)else{return false;};
+    // Same chord as apply_budgeted_disc. Use the actual assigned cell centre
+    // (not an expanded arbitrary area or a whole raster/tile scan). Only a
+    // current nonzero scalar can admit the stroke. Edge coverage and scalar
+    // budget can still legitimately produce zero canonical payment.
+    let chord=2.*((radius_m/frost.radius_m()).min(std::f64::consts::PI)*0.5).sin();
+    let chord2=chord*chord;
+    remaining.iter().any(|cell|frost.cell_direction(*cell).is_some_and(|point|point.distance_squared(center)<=chord2)
+        &&frost.frost_cell(*cell).is_some_and(|v|v>0))
+}
 impl GlobalAutomation {
     pub fn new(settings: RobotSettings, frost: &FrostSurface) -> Result<Self, String> {
         settings.validate()?;
@@ -408,14 +427,16 @@ impl GlobalAutomation {
             robot.ground = reached;
             robot.activity = RobotActivity::Travelling;
             if !job.reached_route { continue; } // transport to the work area is not thaw work
+            let radius_m=0.5*p.breite_m;
             let Some(center)=contact(robot.id,robot.kind,old,reached,frost).filter(|d|
-                d.is_finite()&&(d.length_squared()-1.0).abs()<=1e-6&&frost.frost_at(*d).is_some_and(|v|v>0))
+                d.is_finite()&&(d.length_squared()-1.0).abs()<=1e-6
+                    &&brush_has_work(frost,*d,radius_m,&job.remaining))
                 else{continue;};
             let budget_m2 = traveled * p.breite_m;
             if !budget_m2.is_finite() || budget_m2 <= 0.0 { continue; }
             let id = IntentId { tick, robot: robot.id, job: job.id };
             self.pending.insert(robot.id, id);
-            intents.push(WorkIntent { owner: Arc::clone(&self.owner), id, center, radius_m: 0.5 * p.breite_m, budget_m2 });
+            intents.push(WorkIntent { owner: Arc::clone(&self.owner), id, center, radius_m, budget_m2 });
         }
         Ok(intents)
     }
@@ -562,5 +583,31 @@ impl GlobalAutomation {
         state.next_job = snap.next_job;
         state.last_tick = snap.last_tick;
         Ok(state)
+    }
+}
+
+#[cfg(test)]
+mod remaining_brush_source_tests{
+    use super::*;
+    #[test]
+    fn actual_dry_center_admits_only_current_assigned_frost_within_the_original_brush(){
+        let mut frost=FrostSurface::new(2000.,crate::thaw::FINE_FACE_RESOLUTION).unwrap();
+        let center=frost.cell_direction(frost.cell_at(DVec3::Y).unwrap()).unwrap();
+        let inside=frost.cell_at((center+DVec3::X*0.00015).normalize()).unwrap();
+        let outside=frost.cell_at((center+DVec3::X*0.00065).normalize()).unwrap();
+        frost.apply_budgeted_disc(center,0.07,1.).unwrap();
+        assert_eq!(frost.frost_at(center),Some(0));
+        assert!(frost.frost_cell(inside).unwrap()>0&&frost.frost_cell(outside).unwrap()>0);
+        assert!(default_work_contact(center,center,&frost).is_none()); // historical path unchanged
+        assert!(brush_has_work(&frost,center,0.5,&VecDeque::from([inside])));
+        assert!(!brush_has_work(&frost,center,0.5,&VecDeque::from([outside])));
+        assert!(!brush_has_work(&frost,center,0.5,&VecDeque::new()));
+        // Real canonical disc clears the in-brush assignment. A stale still
+        // queued row is no longer sufficient; unassigned frost outside stays.
+        let delta=frost.apply_budgeted_disc(center,0.5,10.).unwrap();
+        assert!(delta.newly_thawed_m2>0.);
+        assert_eq!(frost.frost_cell(inside),Some(0));
+        assert!(!brush_has_work(&frost,center,0.5,&VecDeque::from([inside,outside])));
+        assert!(frost.frost_cell(outside).unwrap()>0);
     }
 }
