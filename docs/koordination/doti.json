@@ -1973,30 +1973,6 @@
       "updated": "2026-12-29T19:40:10+00:00"
     },
     {
-      "task": "E268-GAS-GENERATOR-ACTUAL-ROUTES",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_industry_scene.rs",
-        "examples/support/forest_session_gas_generator_geometry.rs",
-        "examples/support/forest_session_industry_topology.rs",
-        "docs/abnahme/E268-gas-generator.md"
-      ],
-      "note": "Exact actual native physical generator route planner and exhaustive safe new kind site/restore/topology handling with Dev1; no false network activation or legacy alteration",
-      "updated": "2026-12-29T19:40:11+00:00"
-    },
-    {
-      "task": "E268-GAS-GENERATOR-UI-MATCHES",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "examples/support/forest_session_industry_runtime.rs",
-        "docs/abnahme/E268-gas-generator-ui.md"
-      ],
-      "note": "Exact source frozen pending atomic domain plus physical geometry source commit, no native activation; scope remains reserved",
-      "updated": "2026-12-29T19:45:53+00:00"
-    },
-    {
       "task": "E249-ACTUAL-HD-COMBINED-TOPOLOGY-AUTHORITY",
       "slot": 4,
       "state": "working",
@@ -2038,6 +2014,18 @@
       ],
       "note": "Exact new selected gas generator original asset and frozen prototype terms closure only, preserve old inventories, no actual build or activation. Evening verifier shared path kept untouched until handoff",
       "updated": "2026-12-29T19:46:07+00:00"
+    },
+    {
+      "task": "E268-GAS-GENERATOR-NATIVE-ROOT",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_industry_scene.rs",
+        "examples/support/forest_session_gas_generator_geometry.rs",
+        "docs/abnahme/E268-gas-generator.md"
+      ],
+      "note": "Exact selected actual one resident generator native root + two separate actual physical link groups, real site/restore typed proof, same scene owner; no unproved purchase/activation until outer ready",
+      "updated": "2026-12-29T19:46:48+00:00"
     }
   ],
   "acks": [
@@ -2102,5 +2090,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T19:46:08+00:00"
+  "reported_at": "2026-12-29T19:46:49+00:00"
 }
