@@ -28,6 +28,24 @@ pub(super) struct Rig {
     dial: Option<Entity>,
 }
 
+/// Read-only exact current visible original rig. The global wrapper also
+/// checks its actual published MountedToolRead; this never installs a mount.
+pub(crate) fn actual_mounted_root(world:&World,id:&str)->Option<Entity>{
+    let root=world.get_resource::<Pool>()?.tools.iter().find(|(name,_)|*name==id)?.1;
+    if world.get::<Name>(root)?.as_str()!=id||world.get::<Rig>(root)?.tips[0].is_none()
+        ||world.get::<Visibility>(root)!=Some(&Visibility::Inherited)
+        ||!world.get::<InheritedVisibility>(root)?.get(){return None;}
+    let handle=&world.get::<WorldAssetRoot>(root)?.0;
+    let instance=world.get::<bevy::world_serialization::WorldInstance>(root)?;
+    let spawner=world.get_resource::<bevy::world_serialization::WorldInstanceSpawner>()?;
+    if !spawner.instance_is_ready(**instance){return None;}
+    let server=world.get_resource::<AssetServer>()?;
+    let path=server.get_path(handle.id())?;
+    let expected=format!("models/e226/{id}_lod0.glb");
+    (server.is_loaded_with_dependencies(handle.id())&&path.source().as_str().is_none()
+        &&path.path()==std::path::Path::new(&expected)&&path.label()==Some("Scene0")).then_some(root)
+}
+
 pub(super) fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     let root = commands
         .spawn((
