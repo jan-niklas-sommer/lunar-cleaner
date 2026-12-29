@@ -5,7 +5,7 @@ use crate::fleet_profiles::{FleetProfiles,VehicleProfile,FleetResearchFactors};
 mod art;
 mod audio;
 mod authority;
-pub(crate) use authority::{FleetAuthority, FleetPaidRead, GroundDisc, GarageSpend, GarageSpendKind};
+pub(crate) use authority::{FleetAuthority, FleetPaidRead, FleetWoodMode,FleetWoodRead,GroundDisc, GarageSpend, GarageSpendKind};
 use authority::PlayRead;
 use std::path::Path;
 mod drive;
@@ -87,6 +87,10 @@ pub(super) struct Fleet {
     restore_pending: bool,
     unified_garage_restored: bool,
     unified: bool,
+    // Set only on a pristine unified Fleet admitted by the actual selected
+    // normal HD owner. Never persisted as a separate world or inferred from
+    // user settings. Old Fleet remains None; missing HD reads fail closed.
+    hd_wood_world:Option<replica::WorldIdentity>,
     field_pad: Option<service::FieldPad>,
     garage:Garage,
     research_machine:FleetResearchFactors,
@@ -127,6 +131,7 @@ impl Fleet {
             restore_pending: false,
             unified_garage_restored: false,
             unified: false,
+            hd_wood_world:None,
             field_pad: None,
             garage:Garage::new(&profiles,sandbox),
             research_machine:FleetResearchFactors::default(),
@@ -264,6 +269,23 @@ impl Fleet {
         Ok(fleet)
     }
 
+    /// Bind exactly once during actual selected normal owner installation,
+    /// before any rig/seat exists. Restored Garage ownership is still allowed:
+    /// the detached prepared Fleet intentionally has no selected body.
+    pub(crate) fn bind_hd_wood_world(&mut self,world:replica::WorldIdentity)->Result<(),String>{
+        if !self.unified||world.epoch==0||world.profile==0||self.index.is_some()||self.driven||self.menu
+            ||self.hd_wood_world.is_some_and(|old|old!=world){return Err("cannot bind HD wood to foreign or active Fleet".into());}
+        self.hd_wood_world=Some(world);Ok(())
+    }
+    pub(crate) fn hd_wood_world(&self)->Option<replica::WorldIdentity>{self.hd_wood_world}
+    pub(crate) fn resolve_wood_mode<'a>(&self,offered:FleetWoodMode<'a>)->FleetWoodMode<'a>{
+        authority::resolve_wood_binding(self.hd_wood_world,offered)
+    }
+    /// Actual selected mechanical candidate key for the later same-camera
+    /// stationary HD scene gate. No simulated body for an empty Garage.
+    pub(crate) fn wood_pose_key(&self)->Option<(usize,DVec3,DVec3,f64)>{
+        self.index.map(|tier|(tier,self.dir,self.heading,self.altitude))
+    }
     pub fn seated(&self) -> bool { self.driven }
     pub fn garage_open(&self) -> bool { self.menu }
     pub fn profiles(&self) -> &FleetProfiles { &self.profiles }
@@ -417,7 +439,7 @@ impl Fleet {
     ) -> Result<(), String> {
         let pad=if self.unified {
             if !self.driven&&!play.foot_grounded(){return Err(FieldService::Airborne.label().into());}
-            Some(self.board_pad(world,play.frost(),play.paid_obstacles(),pilot.dir,i).map_err(|why|why.label().to_owned())?)
+            Some(self.board_pad(world,play.frost(),play.paid_obstacles(),self.resolve_wood_mode(play.wood_mode()),pilot.dir,i).map_err(|why|why.label().to_owned())?)
         } else {
             if !self.station(pilot.dir, play) {return Err("Zum Fahrzeugwechsel an die Basis - R halten".into());}
             None
@@ -456,6 +478,7 @@ impl Fleet {
                                 i,
                                 p,
                                 &self.profiles,
+                                true, // historical standalone swap only
                             )
                         });
                 if self.near(pilot.dir) || blocked {
@@ -492,21 +515,26 @@ impl Fleet {
         self.elapsed = 0.;
     }
     fn dismount(&mut self, world: &WorldView, play: &mut dyn FleetAuthority) -> Result<(), String> {
-        let i = self.index.unwrap();
+        let i=self.index.filter(|&i|self.garage.owned.get(i).copied()==Some(true)).ok_or("Kein bestaetigtes Fahrzeug im Sitz")?;
         if self.altitude > (if self.unified {0.01} else {self.profiles.clearance_m}) {
             return Err("Erst mit Strg landen • R zur Basis".into());
         }
         if self.speed.abs() > movement_settings().walk_speed_m_s {
             return Err("Erst abbremsen".into());
         }
+        let wood=self.resolve_wood_mode(play.wood_mode());
+        if !wood.is_available(){return Err(FieldService::Loading.label().into());}
+        // Selected HD exits must also be outside the actual parked chassis,
+        // not only outside a tree. The historical exit behaviour is unchanged.
+        let own=if wood.is_legacy(){None}else{self.paid_body_read(world,play.frost())?};
+        let mut unknown=false;
         let right = self.heading.cross(self.dir);
         for (side_index,side) in [-right, right, -self.heading, self.heading].into_iter().enumerate() {
             let at = step_dir(self.dir, side, self.exit_extent(i,side_index));
             let Some(foot)=world.support.walkable_ground(&world.terrain,at)else{continue;};
-            if world.woody.iter().any(|q|arc(*q,at)<0.55)
-                ||self.unified&&play.paid_obstacles().is_some_and(|p|p.blocks_foot(foot,movement_settings().stand_body_m)){
-                continue;
-            }
+            let height=movement_settings().stand_body_m;
+            if wood.is_legacy()&&(world.woody.iter().any(|q|arc(*q,at)<0.55)
+                ||self.unified&&play.paid_obstacles().is_some_and(|p|p.blocks_foot(foot,height))){continue;}
             let runtime = GlobalGameplayRuntime::new(
                 &world.terrain,
                 &world.support,
@@ -516,6 +544,14 @@ impl Fleet {
                 movement_settings(),
                 SNOW_M,
             )?;
+            if !wood.is_legacy(){
+                let foot=runtime.movement().foot_body();let height=runtime.settings().stand_body_m;
+                if play.paid_obstacles().is_some_and(|p|p.blocks_foot(foot,height))
+                    ||own.is_some_and(|body|body.blocks_hd_foot_sweep(foot,foot,height,0.30,0.002)){continue;}
+                match service::wood_service(wood.foot_at(foot,height)){
+                    Ok(())=>{},Err(FieldService::Loading)=>{unknown=true;continue;},Err(_)=>continue,
+                }
+            }
             play.replace_foot_runtime(runtime)?;
             self.driven = false;
             self.reset();
@@ -523,6 +559,7 @@ impl Fleet {
             self.dirty = true;
             return Ok(());
         }
+        if unknown{return Err(FieldService::Loading.label().into());}
         Err("Ausgang versperrt • R für Rückholung halten".into())
     }
 
@@ -562,6 +599,12 @@ impl Fleet {
             self.stop_work();
             self.msg = "Fahrzeugprofil passt nicht zur aktiven Schneedecke".into();
             return self.driven || self.menu;
+        }
+        if !self.resolve_wood_mode(play.wood_mode()).is_available(){
+            let consumed=self.requests_unified_input(keys,pad);
+            self.speed=0.;self.steer=0.;self.charging=false;self.recall=0.;self.work.stop();
+            self.msg="HD-Baumkontakt wird geladen".into();
+            return consumed;
         }
         let dt = dt.min(movement_settings().max_dt_s);
         let hit = |k, b| keys.just_pressed(k) || pad.is_some_and(|p| p.just_pressed(b));
@@ -684,7 +727,16 @@ impl Fleet {
                     // the seat boundary and become a simultaneous foot tool.
                     Ok(()) => return true,
                 }
-            } else if self.index.is_some_and(|i|self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03))
+            } else if self.hd_wood_world.is_some()&&play.foot_grounded()&&self.near_parked(world,pilot.dir){
+                let Some(i)=self.index else{self.msg=FieldService::Unavailable.label().into();return true;};
+                let wood=self.resolve_wood_mode(play.wood_mode());
+                let proof=if !self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03){Err(FieldService::Blocked)}
+                    else{service::wood_service(self.wood_pose_status(world,play.frost(),wood,i,(self.dir,self.heading,self.altitude)))};
+                match proof{
+                    Ok(())=>{self.reset();self.driven=true;},
+                    Err(why)=>{self.msg=why.label().into();return true;},
+                }
+            } else if self.hd_wood_world.is_none()&&self.index.is_some_and(|i|self.paid_clear(world,play.frost(),play.paid_obstacles(),i,self.dir,self.heading,self.altitude,0.03))
                 && (!self.unified||play.foot_grounded())&&self.near_parked(world,pilot.dir) {
                 self.reset();
                 self.driven = true;
@@ -706,11 +758,30 @@ impl Fleet {
             if self.recall >= self.profiles.station_recall_s {
                 let destination=if self.unified {
                     if let Some(i)=self.index {
-                        match self.recall_pad(world,play.frost(),play.paid_obstacles(),i) {
+                        match self.recall_pad(world,play.frost(),play.paid_obstacles(),self.resolve_wood_mode(play.wood_mode()),i) {
                             Ok(pad)=>(pad.direction,pad.heading),
                             Err(why)=>{self.recall=0.;self.msg=why.label().into();return true;}
                         }
-                    } else {(self.home,self.home_heading)}
+                    } else {
+                        // No-car HD recall still replaces the real foot body,
+                        // so its actual current destination needs the same
+                        // local published support and wood witness. Distant
+                        // recall stays unavailable until a destination read.
+                        let wood=self.resolve_wood_mode(play.wood_mode());
+                        if !wood.is_legacy(){
+                            let foot=world.support.walkable_ground(&world.terrain,self.home);
+                            let proof=if world.center.is_none_or(|center|arc(center,self.home)+8.>service::FIELD_SERVICE_READY_RADIUS_M){Err(FieldService::Loading)}
+                                else{foot.ok_or(FieldService::Blocked).and_then(|foot|{
+                                    let height=movement_settings().stand_body_m;
+                                    if play.paid_obstacles().is_some_and(|p|p.blocks_foot(foot,height)){Err(FieldService::Blocked)}
+                                    else{service::wood_service(wood.foot_at(foot,height))}
+                                })};
+                            if let Err(why)=proof{
+                                self.recall=0.;self.msg=why.label().into();return true;
+                            }
+                        }
+                        (self.home,self.home_heading)
+                    }
                 } else {(self.home,self.home_heading)};
                 self.dir = destination.0;
                 self.heading = destination.1;
@@ -740,7 +811,9 @@ impl Fleet {
             return false;
         }
         play.suppress_foot_contact();
-        let i = self.index.unwrap();
+        let Some(i)=self.index.filter(|&i|self.garage.owned.get(i).copied()==Some(true))else{
+            self.speed=0.;self.steer=0.;self.charging=false;self.work.stop();self.msg="Kein bestaetigtes Fahrzeug im Sitz".into();return true;
+        };
         let can_heat = self.profiles.tiers[i].can_heat();
         if !can_heat {
             self.work.switch(Mode::Off);
@@ -764,7 +837,7 @@ impl Fleet {
         if hit(KeyL, B::DPadUp) {
             if self.unified {
                 if self.charging {self.charging=false;self.msg.clear();}
-                else {match self.field_charge(world,play.frost(),play.paid_obstacles()) {
+                else {match self.field_charge(world,play.frost(),play.paid_obstacles(),self.resolve_wood_mode(play.wood_mode())) {
                     Ok(())=>{self.charging=true;self.msg.clear();}
                     Err(why)=>{self.charging=false;self.msg=why.label().into();}
                 }}
