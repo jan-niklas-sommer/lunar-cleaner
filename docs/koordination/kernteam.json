@@ -1151,6 +1151,14 @@
       "text": "E254 actual mut material binding fixed and verified in focused compilation on 546c01be; no other E254 change. Overall native check still blocked by three separate repros, waiting for exact handoff. Evidence docs/abnahme/E250-20261229-compiler.md.",
       "commit": "546c01be",
       "at": "2026-12-29T13:40:42+00:00"
+    },
+    {
+      "id": "kernteam-25cebd303361",
+      "to": "doti",
+      "kind": "handoff",
+      "text": "E244 old-bank actual approved-nature self-test 4/4, existing candidate preview+fleet audit both EXIT0; 132/132 GLBs, 44/44 old gallery, 15/15 fleet models, 50/50 WAVs. HD geometry failures still E244/E281 OPEN; detailed docs/abnahme/E250-20261229-geometry.md.",
+      "commit": "c213c9bc",
+      "at": "2026-12-29T13:42:00+00:00"
     }
   ],
   "claims": [
@@ -1607,26 +1615,6 @@
       "updated": "2026-12-29T13:32:31+00:00"
     },
     {
-      "task": "E250-QA-GEOMETRY",
-      "slot": 2,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E250-20261229-geometry.md"
-      ],
-      "note": "Reuse actual candidate; E244 new old-bank nature verifier --self-test + --fleet actual stage only; no additional stage/HD/native",
-      "updated": "2026-12-29T13:39:21+00:00"
-    },
-    {
-      "task": "E250-QA-FINANCE",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "docs/abnahme/E250-20261229-economy.md"
-      ],
-      "note": "c213c9bc real 5/5 targeted Python, 4000 scenario forecast; old unittest discover command failed unrelated package import, corrected direct invocation. No native E269 PASS.",
-      "updated": "2026-12-29T13:35:19+00:00"
-    },
-    {
       "task": "E250-QA-ROOTS",
       "slot": null,
       "state": "ready",
@@ -1763,5 +1751,5 @@
   ],
   "team": "kernteam",
   "capacity": 6,
-  "reported_at": "2026-12-29T13:40:44+00:00"
+  "reported_at": "2026-12-29T13:42:03+00:00"
 }
