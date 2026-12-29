@@ -24,6 +24,8 @@ mod water_rings;
 mod thermal_glow;
 #[path="forest_session_cabin_fill.rs"]
 mod cabin_fill;
+#[path="forest_session_pollen.rs"]
+mod flower_pollen;
 use global_heat_lighting::{GlobalHeatLightingPostUpdatePlugin,HeatLightFrame,HeatLightingPresent,HeatObservation,HeatOwner,HeatQuality};
 use global_living_nature::{GlobalLivingNature,LivingNatureInput,LivingNatureQuality};
 use global_tool_presentation::{MountedToolRead,ToolSubmission};
@@ -110,6 +112,7 @@ pub(super) struct NativeVisualSession {
     guest_binding:Option<(Option<u64>,Option<u64>)>,
     reset_living:bool,
     living:GlobalLivingNature,
+    pollen:flower_pollen::FlowerPollen,
     visor:Option<ForestWeatherVisor>,
 }
 impl NativeVisualSession {
@@ -193,7 +196,7 @@ pub(super) struct NativeWeatherReady;
 fn session_state(seed:u64,weather_assets:bool,sky:Option<native_sky::NativeSkyProjection>)->NativeVisualSession {
     NativeVisualSession {generation:0,active:false,mount_generation:0,mounted_id:None,
         tool_input:None,host_direct_source:None,guest_pending:None,guest_frontier:None,guest_tail:None,guest_presented:None,prepared:None,prepared_ground:false,heat_volume:heat_volume::HeatVolumeProbe::default(),weather_assets,weather:None,sky,weather_frame:None,adjusted:None,wind:None,
-        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),visor:None}
+        guest_binding:None,reset_living:false,living:GlobalLivingNature::new(seed),pollen:flower_pollen::FlowerPollen::default(),visor:None}
 }
 /// Swim proof only: this owner's remote player body in a plain session.
 pub(super) fn install_remote_player_only(app:&mut App,seed:u64) {
@@ -254,7 +257,7 @@ fn clear_owner_views(world:&mut World,state:&mut NativeVisualSession) {
     remote_breath::clear(world);
     state.tool_input=None;state.host_direct_source=None;state.guest_pending=None;state.guest_frontier=None;state.guest_tail=None;state.guest_presented=None;state.prepared=None;state.prepared_ground=false;state.heat_volume.clear();state.mounted_id=None;state.weather=None;
     state.weather_frame=None;state.adjusted=None;state.wind=None;state.guest_binding=None;state.reset_living=false;
-    state.living.clear(world);
+    clear_living(world,state);
     native_sky::clear(world);if let Some(sky)=&mut state.sky{sky.reset();}
     if let Some(visor)=&state.visor {visor.sync(world,None,false);}
     if let Some(mut weather)=world.get_resource_mut::<WeatherPresentation>() {weather.enabled=false;}
@@ -675,9 +678,13 @@ fn weather_tick(
     }
     state.weather_frame=Some(frame);
 }
+fn clear_living(world:&mut World,state:&mut NativeVisualSession){
+    state.living.clear(world);
+    state.pollen.clear(world);
+}
 fn living_tick(world:&mut World) {
     world.resource_scope(|world,mut state:Mut<NativeVisualSession>| {
-        if state.reset_living {state.living.clear(world);state.reset_living=false;}
+        if state.reset_living {clear_living(world,&mut state);state.reset_living=false;}
         let hidden=world.resource::<cozy_menu::FieldState>().is_hidden();
         let reduced=world.resource::<cozy_menu::FieldState>().quiet;
         let frame=world.resource::<Pilot>().frame;
@@ -694,20 +701,21 @@ fn living_tick(world:&mut World) {
                     normal_foot_is_current(p,world.resource::<Pilot>(),stream,world.get_resource::<GlobalDecorBridge>(),
                         world.get_resource::<VerifiedOwnerTreeBank>(),world.get_resource::<native_owner_trees::NativeOwnerTreeCollision>()))));
         if let Some(visor)=&state.visor {visor.sync(world,state.weather_frame.as_ref().map(|f|f.hud),current);}
-        let Some((wind,phase))=state.wind.filter(|_|current) else{state.living.clear(world);return;};
-        if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {state.living.clear(world);return;}
+        let Some((wind,phase))=state.wind.filter(|_|current) else{clear_living(world,&mut state);return;};
+        if !world.contains_resource::<NativeObjectVisuals>()||!world.contains_resource::<GlobalDecorBridge>() {clear_living(world,&mut state);return;}
         world.resource_scope(|world,play:Mut<NativeSessionPlay>| {
-            let Some(marks)=play.bridge.confirmed_object_read() else{state.living.clear(world);return;};
-            let Some(frost)=play.bridge.surface() else{state.living.clear(world);return;};
-            let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else{state.living.clear(world);return;};
+            let Some(marks)=play.bridge.confirmed_object_read() else{clear_living(world,&mut state);return;};
+            let Some(frost)=play.bridge.surface() else{clear_living(world,&mut state);return;};
+            let Some(body)=play.controls.hud(&play.bridge).ok().and_then(|h|h.confirmed_local_pose) else{clear_living(world,&mut state);return;};
             let observer=DVec3::from_array(body.camera_origin);
             let foot=DVec3::from_array(body.foot_body);
             let contacts=[foot];
             world.resource_scope(|world,decor:Mut<GlobalDecorBridge>| {
                 world.resource_scope(|world,visuals:Mut<NativeObjectVisuals>| {
-                    let _=state.living.sync(world,decor.decor(),frost,LivingNatureInput {frame,observer_body:observer,
+                    let input=LivingNatureInput {frame,observer_body:observer,
                         wind_body_mps:wind,visual_time_s:phase,contacts_body:if body.grounded&&foot.is_finite(){&contacts}else{&[]},
-                        quality,reduced_motion:reduced},|id|match play.bridge.role(){
+                        quality,reduced_motion:reduced};
+                    let living=state.living.sync(world,decor.decor(),frost,input,|id|match play.bridge.role(){
                             // guest_story_view is already authenticated against
                             // this exact current binding/frontier. No locally
                             // inferred habitability or duplicate story owner.
@@ -715,11 +723,22 @@ fn living_tick(world:&mut World) {
                             _=>play.bridge.story().and_then(|story|story.village(id)),
                         },|_|false,
                         &visuals.buildings,marks);
+                    // Same E255 lifetime/current scene and exactly the same
+                    // weather input; a lost confirmed time hides the tiny
+                    // flower layer without inventing a season or local clock.
+                    let state=&mut *state;
+                    let weather=play.bridge.confirmed_world_time().and_then(|time|
+                        state.weather_frame.as_ref().filter(|w|w.shared.tick==time.phase_tick));
+                    if let Some(weather)=weather.filter(|_|living.is_ok()) {
+                        let _=state.pollen.sync(world,play.bridge.profile().identity().seed,
+                            decor.decor(),frost,&visuals.caps,marks,input,weather);
+                    }else{state.pollen.clear(world);}
                 });
             });
         });
         // Original smoke pairs publish the current propagated cosmetic pose
         // after the actual Frost and same-frame camera/HD readiness gates.
-        // Unproven vegetation remains untouched by that narrow smoke path.
+        // Pollen uses those same gates and additionally proves its own visible
+        // original flower, fully hidden paired cap and confirmed frost point.
     });
 }
