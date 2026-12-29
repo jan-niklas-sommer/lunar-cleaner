@@ -1925,46 +1925,6 @@
       "updated": "2026-12-29T17:07:45+00:00"
     },
     {
-      "task": "E259-ORIGINAL-DRY-WEAR",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "examples/support/forest_session_dry_wear.rs",
-        "src/forest_planet/fleet/art.rs",
-        "src/forest_planet/fleet/mod.rs",
-        "docs/abnahme/E259-current-native-materials.md"
-      ],
-      "note": "Exact original UV-free factor-only local tool/Fleet exterior material candidate using existing WearMaterial and immutable original masks, bounded reversible, no remote/original geometry or thermal/optical/contact change; central & package later",
-      "updated": "2026-12-29T18:00:21+00:00"
-    },
-    {
-      "task": "E267-JETPACK-ASSET-STAGE",
-      "slot": 3,
-      "state": "working",
-      "scopes": [
-        "tools/forest_fieldbook_assets.py",
-        "tools/forest_preview_assets.py",
-        "tools/forest_candidate_assets.py",
-        "tools/forest_release_asset_contract.py",
-        "docs/abnahme/E267-jetpack-native.md"
-      ],
-      "note": "Exact original already staged Cozy 3 LOD GLB anchor closure, real original catalog PNG and 3 WAVs with exact notices existing fieldbook, no new art or stage/build",
-      "updated": "2026-12-29T18:03:45+00:00"
-    },
-    {
-      "task": "E268-INDUSTRY-V15-OWNER",
-      "slot": 6,
-      "state": "working",
-      "scopes": [
-        "src/forest_planet/global_session_bridge.rs",
-        "src/forest_planet/global_session_controls.rs",
-        "src/forest_planet/global_extended_owner.rs",
-        "docs/abnahme/E268-network-industry.md"
-      ],
-      "note": "Exact authenticated mandatory topology lease, real closed owner offer and actual root-proof API before ACK/Grant, lower/upper stateful control revoke/cancel, actual active peer topology mutation denied, no fake admission",
-      "updated": "2026-12-29T18:03:46+00:00"
-    },
-    {
       "task": "E256-E255-NATIVE-VISUAL-HOOKS",
       "slot": 4,
       "state": "working",
@@ -1977,6 +1937,47 @@
       ],
       "note": "One actual existing native lifecycle install/clear dither after wetness, and exact original cloth current wind call before resource scopes; no duplicate renderer or altered body contact",
       "updated": "2026-12-29T18:03:58+00:00"
+    },
+    {
+      "task": "E268-INDUSTRY-V15-OWNER",
+      "slot": 6,
+      "state": "working",
+      "scopes": [
+        "src/forest_planet/global_session_bridge.rs",
+        "src/forest_planet/global_session_controls.rs",
+        "src/forest_planet/global_extended_owner.rs",
+        "src/forest_planet/global_coop_adapter.rs",
+        "src/forest_planet/global_peer_movement.rs",
+        "docs/abnahme/E268-network-industry.md"
+      ],
+      "note": "Exact authenticated mandatory topology lease, real closed owner offer and actual root-proof API before ACK/Grant, lower/upper stateful control revoke/cancel incl prior due and movement neutralization before effects, active peer topology mutation denied, no fake admission",
+      "updated": "2026-12-29T18:06:02+00:00"
+    },
+    {
+      "task": "E267-JETPACK-ORIGINAL-PRESENTATION",
+      "slot": 3,
+      "state": "working",
+      "scopes": [
+        "examples/support/forest_session_jetpack.rs",
+        "docs/abnahme/E267-jetpack-native.md"
+      ],
+      "note": "One original approved Cozy local paid Jetpack from existing actual confirmed pose/owner thrust and ignition, same master original PCM, no fake avatar/camera or gameplay authority, central hook later",
+      "updated": "2026-12-29T18:06:07+00:00"
+    },
+    {
+      "task": "E259-DRY-WEAR-ASSETS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "tools/forest_fieldbook_assets.py",
+        "tools/forest_preview_assets.py",
+        "tools/forest_candidate_assets.py",
+        "tools/studio/build/Start-ForestCandidate.ps1",
+        "docs/abnahme/E259-current-native-materials.md",
+        "docs/abnahme/E271-candidate-assets.md"
+      ],
+      "note": "Exact original E154 shader pack closure and explicit fixed visual candidate with original WearMaterial shader, preserve newly selected Jetpack and prior package profiles, central hook later",
+      "updated": "2026-12-29T18:06:09+00:00"
     }
   ],
   "acks": [
@@ -2039,5 +2040,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:04:00+00:00"
+  "reported_at": "2026-12-29T18:06:10+00:00"
 }
