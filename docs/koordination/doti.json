@@ -687,6 +687,14 @@
       "text": "E266 code package uses inherited ready E278 GlobalHeat/Runtime paths only if needed for real canonical fictional restore effects; Jan authorized Core takeover. Preserved previous provenance, no concurrent edits.",
       "commit": null,
       "at": "2026-12-29T12:13:57+00:00"
+    },
+    {
+      "id": "doti-d24883204023",
+      "to": "kernteam",
+      "kind": "notice",
+      "text": "E251/E252/E254 native registration next: inherited examples/forest_planet_global_play.rs only, dev4 sole writer. Actual before/after frost receipts; no automatic old route replacement.",
+      "commit": null,
+      "at": "2026-12-29T12:14:22+00:00"
     }
   ],
   "claims": [
@@ -1299,16 +1307,6 @@
       "updated": "2026-12-29T11:56:46+00:00"
     },
     {
-      "task": "E249-TRUSTED-LAN",
-      "slot": 1,
-      "state": "working",
-      "scopes": [
-        "docs/abnahme/E249-lan.md"
-      ],
-      "note": "User authorized Core takeover: inherited ready scopes preview_coop.rs, global_coop_adapter.rs, global_session_bridge.rs, global_session_controls.rs, examples/forest_planet_global_play.rs. Preserve Kernteam board provenance; only one developer writes these. Explicit private LAN opt-in, local-only default, no listener/test runs.",
-      "updated": "2026-12-29T12:08:15+00:00"
-    },
-    {
       "task": "E255-LIVING-NATURE",
       "slot": 4,
       "state": "working",
@@ -1354,6 +1352,16 @@
       ],
       "note": "Explicit Core takeover includes inherited E278 ready paths global_heat.rs/global_object_heat.rs/global_gameplay_runtime.rs/global_tool_presentation.rs (read first, edit only needed and coordinate); existing native session/bridge/entry owned dev4. Canonical fictional snow heat area/catalog/cooldown; no fake or duplicate receipts. Tests deferred.",
       "updated": "2026-12-29T12:13:56+00:00"
+    },
+    {
+      "task": "E251-E254-NATIVE-VISUALS",
+      "slot": 1,
+      "state": "working",
+      "scopes": [
+        "docs/abnahme/E251-E254-native.md"
+      ],
+      "note": "Inherited Core ready global_play native entry and existing presentation ownership; explicitly user-authorized. Register actual lighting, water, wetness positive paired receipts on one scene, preserving previous modes; no build.",
+      "updated": "2026-12-29T12:14:21+00:00"
     }
   ],
   "acks": [
@@ -1391,5 +1399,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T12:13:58+00:00"
+  "reported_at": "2026-12-29T12:14:23+00:00"
 }
