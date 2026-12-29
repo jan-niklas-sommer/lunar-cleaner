@@ -1862,18 +1862,6 @@
       "updated": "2026-12-29T14:55:02+00:00"
     },
     {
-      "task": "E268-FLEET-COLD-PLACEMENT",
-      "slot": null,
-      "state": "ready",
-      "scopes": [
-        "src/forest_planet/fleet/authority.rs",
-        "src/forest_planet/fleet/service.rs",
-        "docs/abnahme/E268-fleet-station-collision.md"
-      ],
-      "note": "67f82668 selected real cold placement exterior proof, normal warm and legacy untouched",
-      "updated": "2026-12-29T16:33:22+00:00"
-    },
-    {
       "task": "E254-WEATHER-WATER-RINGS",
       "slot": null,
       "state": "ready",
@@ -1992,10 +1980,11 @@
         "examples/support/forest_session_doors.rs",
         "examples/forest_planet_global_play.rs",
         "examples/support/forest_session_homebase.rs",
+        "src/forest_planet/fleet/service.rs",
         "docs/abnahme/E277-native-doors.md"
       ],
-      "note": "Actual exact original native door input/root extraction and selection/owner scheduling; same original collision owner and atomic pose",
-      "updated": "2026-12-29T18:16:48+00:00"
+      "note": "Exact original native door input/root extraction and current canonical actual Fleet hull/head/wheel bounds read for safe atomic pose, shared single support owner",
+      "updated": "2026-12-29T18:18:04+00:00"
     }
   ],
   "acks": [
@@ -2058,5 +2047,5 @@
   ],
   "team": "doti",
   "capacity": 6,
-  "reported_at": "2026-12-29T18:16:49+00:00"
+  "reported_at": "2026-12-29T18:18:04+00:00"
 }
