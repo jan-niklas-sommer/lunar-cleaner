@@ -20,7 +20,7 @@ use crate::{
     global_research::{self,AuthorityMode,DebitResult,FrozenResearchProfile,GlobalResearch,PaidRank,
         RankDebitQuote,ResearchAuthority,ResearchEffects,ResearchNode,ResearchQuote,ResearchReceipt,ResearchTrack},
     global_session_bridge::{ConsumedLocalGroundOffer,ExternalGroundCause,ExternalGroundRead,GlobalSessionBridge,
-        SessionRole,SessionStart,SessionTick},
+        ExtendedReplicaCapture,SessionRole,SessionStart,SessionTick},
     global_supply::{self,BuildKind,BuildQuote,Building,BuildingId,ConsumerId,GasFieldId,ServiceNeed,ServiceRequest,
         ConsumedServiceGrant,InstalledServiceGrant},
     global_world_time::{ConfirmedWorldFrame,WorldTimeSnapshot},global_object_frost::ObjectPresentationStamp,
@@ -387,6 +387,7 @@ pub(crate) struct ExtendedSessionOwner {
 enum CapturedExtended<'a>{
     Legacy(ExtendedCheckpoint),
     Compact(CompactExtendedCheckpointRead<'a>),
+    CompactHost(CompactExtendedCheckpointRead<'a>),
 }
 impl ExtendedSessionOwner {
     pub(crate) fn fresh_solo(start:&SessionStart<'_>,selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
@@ -478,6 +479,18 @@ impl ExtendedSessionOwner {
         let owner=Self::from_fresh(&mut bridge,profiles)?;
         Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
     }
+    /// Explicit non-HD compact-network Extended fresh Host using real
+    /// frozen configured/Fleet/research/time terms and actual single owner.
+    pub(crate) fn fresh_compact_host_scoped(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection)->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let mut bridge=GlobalSessionBridge::fresh_compact_extended_host_scoped_with_configured(start,address,scope,
+            profiles.configured_heat,|actual|
+                global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        if !bridge.compact_extended_network_selected(){return Err("actual compact extended Host identity missing".into());}
+        let owner=Self::from_fresh(&mut bridge,profiles)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:None})
+    }
     /// Guest authenticates profile only, never creates a native owner.
     pub(crate) fn join_guest(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)->Result<GlobalSessionBridge,String>{
         Self::join_guest_with_fleet_profile(start,ticket,selection).map(|(bridge,_)|bridge)
@@ -492,6 +505,17 @@ impl ExtendedSessionOwner {
             global_extended_checkpoint::validated_extended_identity(&ctx,actual,&profiles))?;
         Ok((bridge,profiles.fleet))
     }
+    /// Read-only matching compact-network Guest validates independently
+    /// frozen terms before connecting. Only immutable actual Fleet profile
+    /// data returns for presentation, never a Guest Garage/ledger/wallet.
+    pub(crate) fn join_compact_guest_with_fleet_profile(start:&SessionStart<'_>,ticket:JoinTicket,selection:ExtendedSelection)
+        ->Result<(GlobalSessionBridge,Option<FleetProfiles>),String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let bridge=GlobalSessionBridge::join_compact_extended_guest_with_configured(start,ticket,profiles.configured_heat,|actual|
+            global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,actual,&profiles))?;
+        if !bridge.compact_extended_network_selected(){return Err("actual compact extended Guest identity missing".into());}
+        Ok((bridge,profiles.fleet))
+    }
     fn from_fresh(bridge:&mut GlobalSessionBridge,profiles:ExtendedProfiles)->Result<Self,String> {
         let world=bridge.extended_world_identity().ok_or("missing actual extended world")?;
         let mode=role(bridge)?;let forest=bridge.profile().identity().clone();
@@ -499,8 +523,8 @@ impl ExtendedSessionOwner {
         let frost=bridge.surface().ok_or("missing actual fine frost")?;
         let frontier=bridge.source_sequence().ok_or("missing canonical source frontier")?;
         let compact_storage=bridge.compact_extended_selected();
-        if compact_storage&&mode!=AuthorityMode::NormalSolo||frost.is_compact()!=compact_storage
-            ||economy.compact_paid_area_bits().is_some()!=compact_storage
+        if bridge.compact_extended_network_selected()!=(compact_storage&&mode==AuthorityMode::NormalHost)
+            ||frost.is_compact()!=compact_storage||economy.compact_paid_area_bits().is_some()!=compact_storage
             ||frontier!=0||economy.area()!=0.0||economy.sandbox()||economy.configured_heat_enabled()!=profiles.configured_heat
             ||profiles.normal_scene.is_some()&&mode!=AuthorityMode::NormalSolo
             ||bridge.fault().is_some()
@@ -630,6 +654,22 @@ impl ExtendedSessionOwner {
             CheckpointExpectation::host(None,minimum_source),witness)?;
         Self::prepare_loaded_host(start,address,scope,profiles,world,loaded)
     }
+    /// Cold actual role-specific typed compact Host restore; outer has
+    /// validated the complete ledger/domain and world/peer/source witness,
+    /// consumes the same reconstructed wallet rather than replaying spend.
+    pub(crate) fn resume_selected_compact_host_scoped(start:&SessionStart<'_>,path:&Path,address:SocketAddrV4,scope:TransportScope,
+        selection:ExtendedSelection,expected_world:Option<WorldIdentity>,minimum_source:u64,witness:&impl ExtendedSceneWitness)
+        ->Result<PreparedExtendedSession,String>{
+        let profiles=load_profiles(start.asset_root,selection)?;let ctx=context(start);
+        let(world,loaded)=global_extended_checkpoint::load_selected_compact_extended_host_checkpoint(path,&ctx,&profiles,
+            expected_world,minimum_source,COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness)?;
+        let identity=global_extended_checkpoint::validated_compact_extended_network_identity(&ctx,&loaded.core.economy,&profiles)?;
+        let CompactExtendedLoaded{core,ledger,industry,research,garage,stats,time}=loaded;
+        let mut bridge=GlobalSessionBridge::resume_compact_extended_host_scoped(start,address,scope,identity,world,core,time)?;
+        if !bridge.compact_extended_network_selected(){return Err("actual restored compact extended Host identity missing".into());}
+        let owner=Self::from_restored(&mut bridge,profiles,world,ledger,industry,research,stats)?;
+        Ok(PreparedExtendedSession{bridge,owner,saved_garage:garage})
+    }
     fn prepare_loaded_host(start:&SessionStart<'_>,address:SocketAddrV4,scope:TransportScope,profiles:ExtendedProfiles,
         world:WorldIdentity,loaded:ExtendedLoaded)->Result<PreparedExtendedSession,String> {
         let ctx=context(start);
@@ -724,7 +764,7 @@ impl ExtendedSessionOwner {
             ||self.research.as_ref().is_some_and(GlobalResearch::faulted)||bridge.fault().is_some()
             ||bridge.extended_world_identity()!=Some(self.world)||bridge.profile().identity()!=&self.forest
             ||bridge.compact_extended_selected()!=self.compact_storage
-            ||self.compact_storage&&self.mode!=AuthorityMode::NormalSolo
+            ||bridge.compact_extended_network_selected()!=(self.compact_storage&&self.mode==AuthorityMode::NormalHost)
             ||role(bridge)?!=self.mode||self.profiles.storage_power!=self.industry.as_ref().and_then(IndustryState::storage_power_evidence).is_some()
             ||(self.profiles.storage_power||self.profiles.normal_scene.is_some())&&self.mode!=AuthorityMode::NormalSolo
             ||bridge.economy().is_none_or(|e|e.sandbox()
@@ -829,13 +869,20 @@ impl ExtendedSessionOwner {
                 frost,economy,ledger:&self.ledger,clock,receipts:&[]};
             let parts=ExtendedCapture{ledger:&self.ledger,industry:self.industry.as_ref(),
                 research:self.research.as_ref(),garage:garage.as_ref(),stats:self.stats.as_ref(),time};
-            let cp=if self.compact_storage{
-                if replica.is_some(){return Err("compact extended capture cannot create a legacy host replica".into());}
-                CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
-                    frost,economy,story,marks,parts,witness)?)
-            }else{
-                CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
-                    frost,economy,story,replica,marks,parts,witness)?)
+            let cp=match (replica,self.compact_storage,self.mode){
+                (ExtendedReplicaCapture::Solo,true,AuthorityMode::NormalSolo)=>
+                    CapturedExtended::Compact(global_extended_checkpoint::capture_compact_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,marks,parts,witness)?),
+                (ExtendedReplicaCapture::CompactHost(host),true,AuthorityMode::NormalHost)=>
+                    CapturedExtended::CompactHost(global_extended_checkpoint::capture_compact_extended_host_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,host,marks,parts,witness)?),
+                (ExtendedReplicaCapture::Solo,false,AuthorityMode::NormalSolo)=>
+                    CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,None,marks,parts,witness)?),
+                (ExtendedReplicaCapture::LegacyHost(replica),false,AuthorityMode::NormalHost)=>
+                    CapturedExtended::Legacy(global_extended_checkpoint::capture_extended_checkpoint(ctx,&self.profiles,&view,
+                        frost,economy,story,Some(replica),marks,parts,witness)?),
+                _=>return Err("foreign actual extended checkpoint storage/role witness".into()),
             };
             f(ctx,cp)
         })
@@ -845,7 +892,7 @@ impl ExtendedSessionOwner {
         if self.compact_storage{return Err("explicit compact extended owner cannot produce a legacy leaf checkpoint".into());}
         self.with_capture(bridge,layout,fleet,witness,|_,cp|match cp{
             CapturedExtended::Legacy(cp)=>Ok(cp),
-            CapturedExtended::Compact(_)=>Err("explicit compact extended owner requires compact publication".into()),
+            CapturedExtended::Compact(_)|CapturedExtended::CompactHost(_)=>Err("explicit compact extended owner requires compact publication".into()),
         })
     }
     pub(crate) fn save(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
@@ -854,6 +901,8 @@ impl ExtendedSessionOwner {
             CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint(path,ctx,&self.profiles,&cp,witness),
             CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint(path,ctx,&self.profiles,&cp,
                 COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
+            CapturedExtended::CompactHost(cp)=>global_extended_checkpoint::write_compact_extended_host_checkpoint(path,ctx,&self.profiles,&cp,
+                COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
         })
     }
     pub(crate) fn save_new(&self,bridge:&GlobalSessionBridge,layout:&ForestLayout,fleet:Option<&Fleet>,path:&Path,
@@ -861,6 +910,8 @@ impl ExtendedSessionOwner {
         self.with_capture(bridge,layout,fleet,witness,|ctx,cp|match cp{
             CapturedExtended::Legacy(cp)=>global_extended_checkpoint::write_extended_checkpoint_new(path,ctx,&self.profiles,&cp,witness),
             CapturedExtended::Compact(cp)=>global_extended_checkpoint::write_compact_extended_checkpoint_new(path,ctx,&self.profiles,&cp,
+                COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
+            CapturedExtended::CompactHost(cp)=>global_extended_checkpoint::write_compact_extended_host_checkpoint_new(path,ctx,&self.profiles,&cp,
                 COMPACT_EXTENDED_FROST_LIMITS,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,witness),
         })
     }

@@ -37,7 +37,11 @@ pub(crate) use compact_extended::{CompactExtendedCheckpointRead,CompactExtendedL
     COMPACT_EXTENDED_CHECKPOINT_EXTENSION,MAX_COMPACT_EXTENDED_CHECKPOINT_BYTES,COMPACT_EXTENDED_FROST_LIMITS,
     validated_compact_extended_identity,capture_compact_extended_checkpoint,
     load_compact_extended_checkpoint,load_selected_compact_extended_checkpoint,load_compact_extended_checkpoint_successor,
-    write_compact_extended_checkpoint,write_compact_extended_checkpoint_new};
+    write_compact_extended_checkpoint,write_compact_extended_checkpoint_new,
+    COMPACT_EXTENDED_HOST_CHECKPOINT_EXTENSION,validated_compact_extended_network_identity,
+    capture_compact_extended_host_checkpoint,load_selected_compact_extended_host_checkpoint,
+    load_compact_extended_host_checkpoint_successor,
+    write_compact_extended_host_checkpoint,write_compact_extended_host_checkpoint_new};
 
 
 const LEDGER_SCHEMA:u16=2; // explicit persistent local external admissions; no old V3 import
